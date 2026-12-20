@@ -334,13 +334,14 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         return isEvent ? { ...page, records: page.records.map(withEventValues) } : page;
       }),
     enabled: tableReady,
-    // Keeping the grid mounted through sort and paging preserves focus and
-    // scroll. A changed constraint must never show rows for the previous one.
+    // Keeping the grid mounted during a sort preserves focus and scroll.
+    // A different page or constraint must show the new results or progress.
     placeholderData: (previous, previousQuery) => {
       const prior = previousQuery?.queryKey[3] as QueryInput | undefined;
       return previousQuery?.queryKey[0] === workspace &&
         previousQuery.queryKey[2] === name &&
         prior?.search === input.search &&
+        prior?.cursor === input.cursor &&
         JSON.stringify(prior?.filter) === JSON.stringify(input.filter)
         ? previous
         : undefined;
