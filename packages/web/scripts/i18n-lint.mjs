@@ -7,7 +7,10 @@ import { groupFor, productionFiles, webRoot } from './catalog-groups.mjs';
 // Add covered files as each group finishes its migration.
 const coveredByGroup = {
   shell: [
+    'src/accounts/account-errors.tsx',
     'src/accounts/language.tsx',
+    'src/accounts/your-account.tsx',
+    'src/accounts/connections.tsx',
     'src/accounts/screens.tsx',
     'src/accounts/workspace-template.tsx',
     'src/accounts/onboarding.tsx',

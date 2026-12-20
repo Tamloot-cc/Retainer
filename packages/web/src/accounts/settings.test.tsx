@@ -1,11 +1,12 @@
 import type { WorkspaceRole } from '@retainer/shared';
 import { WORKSPACE_BINDING_REQUIREMENTS } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { account } from '../api/account.js';
 import { type AgentWhatsAppStatus, api, WorkspaceContext } from '../api/client.js';
 import { router } from '../routes/extensions/test-router.js';
+import { renderLocalized as render } from '../test-render.js';
 import { AccountContext, type AccountState } from './context.js';
 import { SettingsPage } from './settings.js';
 

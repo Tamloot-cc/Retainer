@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { createUiI18n } from '../locales/i18n.js';
-import { providerNames, signInError, withoutSignInError } from './format.js';
+import {
+  APP_SCOPE_WORDS,
+  localizedAppScope,
+  localizedOrganizationRole,
+  localizedWorkspaceRole,
+  providerNames,
+  roleWords,
+  signInError,
+  withoutSignInError,
+} from './format.js';
 
 describe('signInError', () => {
   const i18n = createUiI18n();
@@ -49,5 +58,19 @@ describe('withoutSignInError', () => {
       '?client_id=c&sig=s',
     );
     expect(withoutSignInError('?error=access_denied')).toBe('');
+  });
+});
+
+describe('account role and scope descriptions', () => {
+  it('resolves descriptors when the same locale instance changes language', () => {
+    const i18n = createUiI18n('en');
+    expect(localizedWorkspaceRole(i18n, 'viewer')).toBe(roleWords('viewer'));
+    expect(localizedOrganizationRole(i18n, 'owner')).toBe(roleWords('owner', 'organization'));
+    expect(localizedAppScope(i18n, 'write')).toBe(APP_SCOPE_WORDS.write);
+    i18n.activate('he');
+    expect(localizedWorkspaceRole(i18n, 'viewer')).toMatch(/צופה/);
+    expect(localizedOrganizationRole(i18n, 'owner')).toMatch(/בעלות על הארגון/);
+    expect(localizedAppScope(i18n, 'write')).toBe('הוספה ושינוי של רשומות, אירועים והערות');
+    expect(localizedAppScope(i18n, 'admin')).toBeUndefined();
   });
 });

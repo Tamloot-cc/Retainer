@@ -858,6 +858,7 @@ export function Dialog({
   icon,
   closeDisabled,
   showClose = true,
+  closeLabel = 'Close',
   onEscapeKeyDown,
   onOpenAutoFocus,
   onCloseAutoFocus,
@@ -871,6 +872,7 @@ export function Dialog({
   icon?: ReactNode;
   closeDisabled?: boolean;
   showClose?: boolean;
+  closeLabel?: string;
   onEscapeKeyDown?: ComponentProps<typeof DialogPrimitive.Content>['onEscapeKeyDown'];
   onOpenAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onOpenAutoFocus'];
   onCloseAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onCloseAutoFocus'];
@@ -920,7 +922,7 @@ export function Dialog({
               <Button
                 size="icon"
                 variant="ghost"
-                aria-label="Close"
+                aria-label={closeLabel}
                 shortcut={closeDisabled ? null : DISMISS_SHORTCUT}
                 disabled={closeDisabled}
                 touch
@@ -953,14 +955,14 @@ export function Table({
       className="overflow-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring"
     >
       <table className="w-full border-separate border-spacing-0 text-sm">
-        <thead className="text-left text-xs text-muted-foreground">
+        <thead className="text-start text-xs text-muted-foreground">
           <tr>
             {headers.map((h, i) => (
               <th
                 key={h.label}
                 className={cn(
                   'h-9 whitespace-nowrap border-b border-border bg-muted/50 px-3 font-medium',
-                  i === 0 && 'sticky left-0 z-10 bg-muted',
+                  i === 0 && 'sticky start-0 z-10 bg-muted',
                   h.align === 'center' && 'text-center',
                 )}
               >
@@ -1012,7 +1014,7 @@ export function Td({
     <td
       className={cn(
         'max-w-72 border-b border-border px-3 py-2 align-top',
-        first && 'sticky left-0 bg-card font-medium',
+        first && 'sticky start-0 bg-card font-medium',
         ROW_STATE,
         align === 'center' && 'text-center',
       )}

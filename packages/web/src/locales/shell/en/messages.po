@@ -43,6 +43,12 @@ msgstr "<0>{0}</0> · <1>{1}</1>"
 msgid "<0>{0}</0> (<1>{1}</1>{2}{3})"
 msgstr "<0>{0}</0> (<1>{1}</1>{2}{3})"
 
+#. placeholder {0}: c.app.name
+#. placeholder {1}: c.person.name || c.person.email
+#: src/accounts/connections.tsx
+msgid "<0>{0}</0> for <1>{1}</1>"
+msgstr "<0>{0}</0> for <1>{1}</1>"
+
 #. placeholder {0}: invitation.invitedBy
 #. placeholder {1}: invitation.organization
 #: src/accounts/screens.tsx
@@ -54,6 +60,10 @@ msgstr "<0>{0}</0> invited you to <1><2>{1}</2></1>"
 #: src/accounts/screens.tsx
 msgid "<0><1>{0}</1></0> — {1}"
 msgstr "<0><1>{0}</1></0> — {1}"
+
+#: src/accounts/your-account.tsx
+msgid "A passkey signs you in with your fingerprint, face or device PIN. Signing in with {provider} keeps working either way."
+msgstr "A passkey signs you in with your fingerprint, face or device PIN. Signing in with {provider} keeps working either way."
 
 #: src/accounts/screens.tsx
 msgid "A workspace holds the records your agents and your team keep."
@@ -72,9 +82,33 @@ msgstr "Accept to join <0>{0}</0> and open its workspaces."
 msgid "Acme sales"
 msgstr "Acme sales"
 
+#: src/accounts/your-account.tsx
+msgid "Active Retainer CLI windows"
+msgstr "Active Retainer CLI windows"
+
+#: src/accounts/your-account.tsx
+msgid "Add a passkey"
+msgstr "Add a passkey"
+
+#: src/accounts/format.ts
+msgid "Add and change records, events and notes"
+msgstr "Add and change records, events and notes"
+
+#: src/accounts/format.ts
+msgid "Add objects and fields to the workspace's structure"
+msgstr "Add objects and fields to the workspace's structure"
+
+#: src/accounts/your-account.tsx
+msgid "added {date}"
+msgstr "added {date}"
+
 #: src/main.tsx
 msgid "Admin"
 msgstr "Admin"
+
+#: src/accounts/format.ts
+msgid "Admin: admin in every workspace, creates workspaces and invites people"
+msgstr "Admin: admin in every workspace, creates workspaces and invites people"
 
 #: src/accounts/format.ts
 msgid "Admin: can also change the workspace's structure and manage people and agents"
@@ -84,9 +118,25 @@ msgstr "Admin: can also change the workspace's structure and manage people and a
 msgid "Agent"
 msgstr "Agent"
 
+#: src/accounts/connections.tsx
+msgid "All workspaces you can open"
+msgstr "All workspaces you can open"
+
+#: src/accounts/connections.tsx
+msgid "An app can never do more than the person who connected it can do in that workspace."
+msgstr "An app can never do more than the person who connected it can do in that workspace."
+
+#: src/accounts/connections.tsx
+msgid "An app such as Claude appears here once someone connects it by signing in."
+msgstr "An app such as Claude appears here once someone connects it by signing in."
+
 #: src/accounts/onboarding.tsx
 msgid "An invitation is waiting for you. Reload this page to see it."
 msgstr "An invitation is waiting for you. Reload this page to see it."
+
+#: src/accounts/connections.tsx
+msgid "App"
+msgstr "App"
 
 #: src/accounts/onboarding.tsx
 msgid "Apply a template or review a proposed schema."
@@ -108,6 +158,10 @@ msgstr "Ask an owner or admin of your organization to create workspaces."
 msgid "Back to workspaces"
 msgstr "Back to workspaces"
 
+#: src/accounts/connections.tsx
+msgid "Can"
+msgstr "Can"
+
 #: src/main.tsx
 msgid "Chat is unavailable"
 msgstr "Chat is unavailable"
@@ -123,6 +177,20 @@ msgstr "Choose a template"
 #: src/accounts/onboarding.tsx
 msgid "Connect Codex or Claude Code"
 msgstr "Connect Codex or Claude Code"
+
+#: src/accounts/connections.tsx
+msgid "Connected"
+msgstr "Connected"
+
+#. placeholder {0}: connectedDate(c)
+#: src/accounts/connections.tsx
+msgid "Connected {0}"
+msgstr "Connected {0}"
+
+#: src/accounts/connections.tsx
+#: src/accounts/your-account.tsx
+msgid "Connected apps"
+msgstr "Connected apps"
 
 #: src/main.tsx
 msgid "Connecting…"
@@ -149,9 +217,29 @@ msgstr "Copy the prompt and paste it into your agent. It will help you connect a
 msgid "Could not check your session. Reload the page to try again."
 msgstr "Could not check your session. Reload the page to try again."
 
+#: src/accounts/account-errors.tsx
+msgid "Could not confirm that every session ended. Reload the page to check this session. If you are still signed in, you can end all sessions again."
+msgstr "Could not confirm that every session ended. Reload the page to check this session. If you are still signed in, you can end all sessions again."
+
+#: src/accounts/account-errors.tsx
+msgid "Could not confirm that the app was disconnected. Reload the list to check its access."
+msgstr "Could not confirm that the app was disconnected. Reload the list to check its access."
+
+#: src/accounts/account-errors.tsx
+msgid "Could not confirm that the CLI window ended. Reload the page to check whether it is still active."
+msgstr "Could not confirm that the CLI window ended. Reload the page to check whether it is still active."
+
 #: src/accounts/entry-errors.ts
 msgid "Could not confirm that the invitation was accepted. Reload the page to check your access."
 msgstr "Could not confirm that the invitation was accepted. Reload the page to check your access."
+
+#: src/accounts/account-errors.tsx
+msgid "Could not confirm that the passkey was added. Reload the page and check your passkeys before adding another."
+msgstr "Could not confirm that the passkey was added. Reload the page and check your passkeys before adding another."
+
+#: src/accounts/account-errors.tsx
+msgid "Could not confirm that the passkey was removed. Reload the page and check your passkeys."
+msgstr "Could not confirm that the passkey was removed. Reload the page and check your passkeys."
 
 #: src/accounts/entry-errors.ts
 msgid "Could not confirm that the workspace was created. Reload the page to check before creating another."
@@ -161,6 +249,7 @@ msgstr "Could not confirm that the workspace was created. Reload the page to che
 msgid "Could not confirm the decision. Reload the page to check the proposal status."
 msgstr "Could not confirm the decision. Reload the page to check the proposal status."
 
+#: src/accounts/account-errors.tsx
 #: src/accounts/entry-errors.ts
 msgid "Could not confirm the new name. Reload the page to check it."
 msgstr "Could not confirm the new name. Reload the page to check it."
@@ -197,6 +286,10 @@ msgstr "Could not sign in. Check your connection and enter your key again."
 #: src/accounts/entry-errors.ts
 msgid "Could not sign out. Check whether you are still signed in before trying again."
 msgstr "Could not sign out. Check whether you are still signed in before trying again."
+
+#: src/accounts/connections.tsx
+msgid "Couldn’t load connected accounts"
+msgstr "Couldn’t load connected accounts"
 
 #: src/main.tsx
 msgid "Couldn’t load the workspace schema"
@@ -239,6 +332,27 @@ msgstr "Dashboards are unavailable"
 msgid "Details"
 msgstr "Details"
 
+#: src/accounts/account-errors.tsx
+msgid "Device verification was canceled or timed out. Try again."
+msgstr "Device verification was canceled or timed out. Try again."
+
+#: src/accounts/connections.tsx
+msgid "Disconnect"
+msgstr "Disconnect"
+
+#. placeholder {0}: ending ? appName(ending) : ''
+#: src/accounts/connections.tsx
+msgid "Disconnect {0}?"
+msgstr "Disconnect {0}?"
+
+#: src/accounts/connections.tsx
+msgid "Disconnect {name}"
+msgstr "Disconnect {name}"
+
+#: src/accounts/connections.tsx
+msgid "Disconnect {name} for {person} in {workspace}"
+msgstr "Disconnect {name} for {person} in {workspace}"
+
 #: src/main.tsx
 msgid "Editor"
 msgstr "Editor"
@@ -251,9 +365,31 @@ msgstr "Editor: can also add and change records, comment and review"
 msgid "Empty workspace"
 msgstr "Empty workspace"
 
+#. placeholder {0}: isolate(row.machineName)
+#. placeholder {1}: isolate(row.targetName)
+#: src/accounts/your-account.tsx
+msgid "End CLI window on {0} for {1}"
+msgstr "End CLI window on {0} for {1}"
+
+#: src/accounts/your-account.tsx
+msgid "End now"
+msgstr "End now"
+
+#: src/accounts/your-account.tsx
+msgid "Ends every session you have, on every device, including this one."
+msgstr "Ends every session you have, on every device, including this one."
+
+#: src/accounts/your-account.tsx
+msgid "Enter a name."
+msgstr "Enter a name."
+
 #: src/accounts/entry-errors.ts
 msgid "Enter a workspace name."
 msgstr "Enter a workspace name."
+
+#: src/accounts/your-account.tsx
+msgid "For your security, adding a passkey needs a recent sign-in. <0>Sign in again</0> and you'll come back here."
+msgstr "For your security, adding a passkey needs a recent sign-in. <0>Sign in again</0> and you'll come back here."
 
 #: src/main.tsx
 msgid "Go home"
@@ -279,6 +415,10 @@ msgstr "Invitation"
 msgid "It doesn't exist, or you don't have a role in it. Ask one of its admins to add you."
 msgstr "It doesn't exist, or you don't have a role in it. Ask one of its admins to add you."
 
+#: src/accounts/connections.tsx
+msgid "It loses access at its next request. To use it again, connect it again from the app."
+msgstr "It loses access at its next request. To use it again, connect it again from the app."
+
 #: src/main.tsx
 msgid "Jobs are unavailable"
 msgstr "Jobs are unavailable"
@@ -301,9 +441,17 @@ msgstr "Language"
 msgid "Last used"
 msgstr "Last used"
 
+#: src/accounts/connections.tsx
+msgid "Loading connected apps…"
+msgstr "Loading connected apps…"
+
 #: src/main.tsx
 msgid "Loading Home…"
 msgstr "Loading Home…"
+
+#: src/accounts/your-account.tsx
+msgid "Loading passkeys…"
+msgstr "Loading passkeys…"
 
 #: src/accounts/screens.tsx
 msgid "Loading the invitation…"
@@ -325,9 +473,25 @@ msgstr "Loading…"
 msgid "Looking for more tools? Choose Standard under Account → View."
 msgstr "Looking for more tools? Choose Standard under Account → View."
 
+#: src/accounts/your-account.tsx
+msgid "Manage workspaces"
+msgstr "Manage workspaces"
+
+#: src/accounts/connections.tsx
+msgid "Manage your recordings"
+msgstr "Manage your recordings"
+
 #: src/main.tsx
 msgid "Managing <0>{organization}</0> / <1>{workspace}</1>"
 msgstr "Managing <0>{organization}</0> / <1>{workspace}</1>"
+
+#: src/accounts/format.ts
+msgid "Member: only the workspaces they are added to, with the role set there"
+msgstr "Member: only the workspaces they are added to, with the role set there"
+
+#: src/accounts/your-account.tsx
+msgid "Name"
+msgstr "Name"
 
 #: src/accounts/screens.tsx
 msgid "Name your workspace"
@@ -337,6 +501,10 @@ msgstr "Name your workspace"
 #: src/accounts/screens.tsx
 msgid "New here? Continue with {0} to create your account. A passkey works once you have added one."
 msgstr "New here? Continue with {0} to create your account. A passkey works once you have added one."
+
+#: src/accounts/connections.tsx
+msgid "No connected apps"
+msgstr "No connected apps"
 
 #: src/accounts/entry-errors.ts
 msgid "Only a workspace admin can rename it."
@@ -357,9 +525,21 @@ msgstr "Opening workspace…"
 msgid "Or name your own workspace"
 msgstr "Or name your own workspace"
 
+#: src/accounts/format.ts
+msgid "Owner: admin in every workspace, and manages the organization and its owners"
+msgstr "Owner: admin in every workspace, and manages the organization and its owners"
+
 #: src/main.tsx
 msgid "Page not found"
 msgstr "Page not found"
+
+#: src/accounts/your-account.tsx
+msgid "Passkey"
+msgstr "Passkey"
+
+#: src/accounts/your-account.tsx
+msgid "Passkeys"
+msgstr "Passkeys"
 
 #: src/auth/sign-in.tsx
 msgid "Personal API key"
@@ -373,13 +553,60 @@ msgstr "Platform admin"
 msgid "Propose template"
 msgstr "Propose template"
 
+#: src/accounts/connections.tsx
+msgid "Read your schedule and access your recordings"
+msgstr "Read your schedule and access your recordings"
+
 #: src/accounts/onboarding.tsx
 msgid "Reject"
 msgstr "Reject"
 
+#: src/accounts/connections.tsx
+msgid "Reload list"
+msgstr "Reload list"
+
+#: src/accounts/your-account.tsx
+msgid "Reload page"
+msgstr "Reload page"
+
+#: src/accounts/your-account.tsx
+msgid "Remove"
+msgstr "Remove"
+
+#: src/accounts/your-account.tsx
+msgid "Remove {label}"
+msgstr "Remove {label}"
+
+#: src/accounts/your-account.tsx
+msgid "Rename"
+msgstr "Rename"
+
+#: src/accounts/your-account.tsx
+msgid "Rename {label}"
+msgstr "Rename {label}"
+
+#: src/accounts/your-account.tsx
+msgid "Rename passkey"
+msgstr "Rename passkey"
+
 #: src/accounts/onboarding.tsx
 msgid "Rename workspace"
 msgstr "Rename workspace"
+
+#. placeholder {0}: isolate(c.cliMachineName)
+#: src/accounts/connections.tsx
+msgid "Retainer CLI on {0}"
+msgstr "Retainer CLI on {0}"
+
+#. placeholder {0}: c.cliMachineName
+#: src/accounts/connections.tsx
+msgid "Retainer CLI on <0>{0}</0>"
+msgstr "Retainer CLI on <0>{0}</0>"
+
+#. placeholder {0}: row.machineName
+#: src/accounts/your-account.tsx
+msgid "Retainer CLI on <0>{0}</0> until <1>{time}</1>"
+msgstr "Retainer CLI on <0>{0}</0> until <1>{time}</1>"
 
 #. placeholder {0}: boot.message
 #: src/main.tsx
@@ -410,6 +637,10 @@ msgstr "Saving language…"
 msgid "Schema change needs approval"
 msgstr "Schema change needs approval"
 
+#: src/accounts/format.ts
+msgid "See everything in the workspace"
+msgstr "See everything in the workspace"
+
 #: src/accounts/onboarding.tsx
 msgid "Select and copy the prompt below."
 msgstr "Select and copy the prompt below."
@@ -426,6 +657,7 @@ msgstr "Setup prompt"
 msgid "Sign in"
 msgstr "Sign in"
 
+#: src/accounts/account-errors.tsx
 #: src/accounts/entry-errors.ts
 msgid "Sign in to continue."
 msgstr "Sign in to continue."
@@ -438,6 +670,14 @@ msgstr "Sign in to see what your agents remember."
 #: src/main.tsx
 msgid "Sign out"
 msgstr "Sign out"
+
+#: src/accounts/your-account.tsx
+msgid "Sign out everywhere"
+msgstr "Sign out everywhere"
+
+#: src/accounts/your-account.tsx
+msgid "Sign out everywhere?"
+msgstr "Sign out everywhere?"
 
 #: src/accounts/format.ts
 msgid "Signing in did not work. Try again."
@@ -463,9 +703,17 @@ msgstr "Staff workspace access is unavailable"
 msgid "Switch to Standard"
 msgstr "Switch to Standard"
 
+#: src/accounts/connections.tsx
+msgid "Sync LinkedIn messages with matching contacts"
+msgstr "Sync LinkedIn messages with matching contacts"
+
 #: src/main.tsx
 msgid "System"
 msgstr "System"
+
+#: src/accounts/account-errors.tsx
+msgid "Technical details"
+msgstr "Technical details"
 
 #: src/accounts/onboarding.tsx
 #: src/accounts/workspace-template.tsx
@@ -481,9 +729,17 @@ msgstr "That account has no verified email address, so it cannot be used to sign
 msgid "That passkey did not work. Use {0} instead, or try another passkey saved for this site."
 msgstr "That passkey did not work. Use {0} instead, or try another passkey saved for this site."
 
+#: src/accounts/account-errors.tsx
+msgid "The device verification could not be completed. Reload your account and check your passkeys before trying again."
+msgstr "The device verification could not be completed. Reload your account and check your passkeys before trying again."
+
 #: src/accounts/entry-errors.ts
 msgid "The name was not saved. Enter a valid workspace name."
 msgstr "The name was not saved. Enter a valid workspace name."
+
+#: src/accounts/account-errors.tsx
+msgid "The passkey change could not be started. Try again or use another device."
+msgstr "The passkey change could not be started. Try again or use another device."
 
 #: src/accounts/onboarding.tsx
 msgid "The schema could not be applied. Review the proposal with your agent."
@@ -497,9 +753,17 @@ msgstr "The template was not proposed. Choose an available template."
 msgid "The workspace was not created. Check the name and selected template, then try again."
 msgstr "The workspace was not created. Check the name and selected template, then try again."
 
+#: src/accounts/account-errors.tsx
+msgid "This action could not be authorized. Reload the page to check your access before trying again."
+msgstr "This action could not be authorized. Reload the page to check your access before trying again."
+
 #: src/auth/sign-in.tsx
 msgid "This API key is unknown or revoked. Enter a valid personal API key."
 msgstr "This API key is unknown or revoked. Enter a valid personal API key."
+
+#: src/accounts/account-errors.tsx
+msgid "This device does not support the required passkey features. Use another device."
+msgstr "This device does not support the required passkey features. Use another device."
 
 #: src/accounts/entry-errors.ts
 msgid "This invitation has expired or was withdrawn. Ask for a new invitation."
@@ -511,6 +775,10 @@ msgstr "This invitation has expired or was withdrawn. Ask for a new invitation."
 #: src/accounts/screens.tsx
 msgid "This invitation is for <0>{0}</0>, and you're signed in as <1>{1}</1>. Sign out, then sign in with the {2} account for that address to accept it."
 msgstr "This invitation is for <0>{0}</0>, and you're signed in as <1>{1}</1>. Sign out, then sign in with the {2} account for that address to accept it."
+
+#: src/accounts/account-errors.tsx
+msgid "This item may have been removed. Reload the list to check."
+msgstr "This item may have been removed. Reload the list to check."
 
 #. placeholder {0}: session.actor.type
 #: src/main.tsx
@@ -537,6 +805,10 @@ msgstr "This organization has reached its member limit. Ask an organization admi
 msgid "This organization has reached its workspace limit. Ask an organization admin for help."
 msgstr "This organization has reached its workspace limit. Ask an organization admin for help."
 
+#: src/accounts/account-errors.tsx
+msgid "This passkey is already registered on your device. Check your passkeys or use another device."
+msgstr "This passkey is already registered on your device. Check your passkeys or use another device."
+
 #: src/main.tsx
 msgid "This server doesn’t run the workspace agent."
 msgstr "This server doesn’t run the workspace agent."
@@ -561,6 +833,10 @@ msgstr "Viewer"
 msgid "Viewer: can see everything in this workspace"
 msgstr "Viewer: can see everything in this workspace"
 
+#: src/accounts/your-account.tsx
+msgid "Waiting for your device…"
+msgstr "Waiting for your device…"
+
 #: src/accounts/screens.tsx
 msgid "Waiting for your passkey…"
 msgstr "Waiting for your passkey…"
@@ -573,9 +849,21 @@ msgstr "Welcome, {name}"
 msgid "Welcome, there"
 msgstr "Welcome, there"
 
+#: src/accounts/your-account.tsx
+msgid "Where you have access"
+msgstr "Where you have access"
+
+#: src/accounts/connections.tsx
+msgid "Workspace"
+msgstr "Workspace"
+
 #: src/accounts/onboarding.tsx
 msgid "Workspace name"
 msgstr "Workspace name"
+
+#: src/accounts/your-account.tsx
+msgid "You"
+msgstr "You"
 
 #: src/accounts/screens.tsx
 msgid "You can rename it later, and add records, people and agents once it exists."
@@ -589,9 +877,21 @@ msgstr "You can't open this workspace"
 msgid "You don’t have access to this information."
 msgstr "You don’t have access to this information."
 
+#: src/accounts/your-account.tsx
+msgid "You have no passkeys yet."
+msgstr "You have no passkeys yet."
+
 #: src/accounts/entry-errors.ts
 msgid "You no longer have permission to manage this workspace's schema. Ask a workspace admin for help."
 msgstr "You no longer have permission to manage this workspace's schema. Ask a workspace admin for help."
+
+#: src/accounts/your-account.tsx
+msgid "You'll need to sign in again on every device. Agent keys keep working."
+msgstr "You'll need to sign in again on every device. Agent keys keep working."
+
+#: src/accounts/your-account.tsx
+msgid "You're not in any workspace yet."
+msgstr "You're not in any workspace yet."
 
 #. placeholder {0}: preview ? new Intl.ListFormat(i18n.locale).format( account.organizations.map((o) => isolate(o.name)), ) : account.organizations.map((o) => o.name).join(', ')
 #: src/accounts/screens.tsx
@@ -604,6 +904,7 @@ msgid "You've been invited"
 msgstr "You've been invited"
 
 #: src/accounts/screens.tsx
+#: src/accounts/your-account.tsx
 msgid "Your account"
 msgstr "Your account"
 
@@ -611,9 +912,17 @@ msgstr "Your account"
 msgid "Your account was just set up in another tab or window. Sign in again."
 msgstr "Your account was just set up in another tab or window. Sign in again."
 
+#: src/accounts/your-account.tsx
+msgid "Your name and email come from the {providers} account you first signed in with; change them there."
+msgstr "Your name and email come from the {providers} account you first signed in with; change them there."
+
 #: src/auth/sign-in.tsx
 msgid "Your operator can issue a personal user key. It is never saved in browser storage."
 msgstr "Your operator can issue a personal user key. It is never saved in browser storage."
+
+#: src/accounts/account-errors.tsx
+msgid "Your passkeys could not be loaded."
+msgstr "Your passkeys could not be loaded."
 
 #: src/accounts/onboarding.tsx
 msgid "Your records will appear here once your first schema is applied."
