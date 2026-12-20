@@ -118,6 +118,8 @@ test('the clinic Home shows genuine calendar entries and decisions, with scoped 
     .getByRole('list', { name: 'About' })
     .getByRole('link', { name: 'Shiri Cohen', exact: true });
   await expect(patientLink).toHaveAttribute('href', `/app/w/${clinic.slug}/r/${patient.id}`);
+  if (screenshots)
+    await page.screenshot({ path: join(screenshots, 'calendar-linked-patient.png') });
   await patientLink.click();
   await expect(page.getByRole('heading', { name: 'Shiri Cohen', exact: true })).toBeVisible();
   await page.goBack();
