@@ -46,6 +46,7 @@ test('language is personal, follows the account across workspaces and devices, a
     expect(await a.owner`select ui_language from users where email = ${dana.email}`).toEqual([
       { ui_language: null },
     ]);
+    await page.mouse.move(0, 0);
     await page
       .getByRole('heading', { name: 'שפה', exact: true })
       .locator('..')
@@ -55,6 +56,7 @@ test('language is personal, follows the account across workspaces and devices, a
       .poll(async () => await a.owner`select ui_language from users where email = ${dana.email}`)
       .toEqual([{ ui_language: 'he' }]);
     await chooseAccountLanguage(page, 'en');
+    await page.mouse.move(0, 0);
     await page
       .getByRole('heading', { name: 'Language', exact: true })
       .locator('..')

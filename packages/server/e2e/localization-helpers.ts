@@ -11,6 +11,12 @@ export async function chooseAccountLanguage(page: Page, locale: 'en' | 'he') {
     .click();
   await expect(page.locator('html')).toHaveAttribute('lang', locale);
   await expect(page.locator('html')).toHaveAttribute('dir', locale === 'he' ? 'rtl' : 'ltr');
+  const selected = page.getByRole('group', { name: /^(Language|שפה)$/ }).getByRole('button', {
+    name: locale === 'he' ? 'עברית' : 'English',
+    exact: true,
+  });
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  await expect(selected).toBeEnabled();
 }
 
 export async function chooseKeyLanguage(page: Page, locale: 'en' | 'he') {
