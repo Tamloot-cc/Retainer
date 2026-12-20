@@ -29,7 +29,7 @@ const available = {
 
 function openSettings(role: WorkspaceRole, tab: string, whatsapp: AgentWhatsAppStatus) {
   router.search = { tab };
-  const user = { id: 'dana', name: 'Dana', email: 'dana@example.test' };
+  const user = { id: 'dana', name: 'Dana', email: 'dana@example.test', uiLanguage: null };
   const state: AccountState = {
     account: { user, organizations: [], invitations: [], providers: [] },
     workspace: { id: 'w1', slug: 'work', name: 'Work', role },

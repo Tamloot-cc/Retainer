@@ -281,6 +281,7 @@ function betterAuthFor(options: AuthOptions) {
       modelName: 'users',
       additionalFields: {
         disabledAt: { type: 'date', required: false, input: false },
+        uiLanguage: { type: 'string', required: false, input: false },
       },
     },
     session: {

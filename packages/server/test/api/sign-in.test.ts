@@ -424,7 +424,12 @@ describe('/account', () => {
     const res = await app.account('/account', { cookie: dana.cookie });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      user: { id: dana.userId, name: 'Dana viewer', email: 'dana.lists@acme.test' },
+      user: {
+        id: dana.userId,
+        name: 'Dana viewer',
+        email: 'dana.lists@acme.test',
+        uiLanguage: null,
+      },
       organizations: [
         {
           id: organizationId,

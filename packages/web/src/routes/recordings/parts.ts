@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { RetainerApiError } from '@retainer/sdk';
 import { isOutstanding, type RecordingSpeaker, type RecordingView } from '@retainer/shared';
 
 /**
@@ -87,33 +90,124 @@ export async function sha256Hex(data: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const RECORDING_STATUS = {
+  open: msg({ message: 'Recording', context: 'recording status' }),
+  sealed: msg({ message: 'Uploading', context: 'recording status' }),
+  joined: msg({ message: 'Saving', context: 'recording status' }),
+  done: msg({ message: 'Done', context: 'recording status' }),
+  discarded: msg({ message: 'Discarded', context: 'recording status' }),
+  failed: msg({ message: 'Failed', context: 'recording status' }),
+};
+const TRANSCRIBING = msg`Writing out the text`;
+export const RECORD_ACTION = msg({
+  message: 'Record',
+  context: 'start or manage audio recordings',
+});
+
 /** A status a member understands (§12): no "transcribing", no "sealed". */
 export function statusWords(recording: Pick<RecordingView, 'status' | 'transcript' | 'error'>) {
-  switch (recording.status) {
-    case 'open':
-      return 'Recording';
-    case 'sealed':
-      return 'Uploading';
-    case 'joined':
-      return recording.transcript === 'pending' ? 'Writing out the text' : 'Saving';
-    case 'done':
-      return recording.transcript === 'pending' ? 'Writing out the text' : 'Done';
-    case 'discarded':
-      return 'Discarded';
-    case 'failed':
-      return 'Failed';
-  }
+  return (recording.status === 'joined' || recording.status === 'done') &&
+    recording.transcript === 'pending'
+    ? TRANSCRIBING
+    : RECORDING_STATUS[recording.status];
 }
 
 /** Why a recording failed, in plain words. */
-export const ERROR_WORDS: Record<NonNullable<RecordingView['error']>, string> = {
-  missing_parts: 'Part of the audio never arrived.',
-  join_failed: 'The audio could not be put together.',
-  provider_failed: 'The audio could not be sent to be written out.',
-  transcription_failed: 'The text could not be written out.',
-  cannot_log: 'It could not be added to the timeline. An admin can check Settings → Recording.',
-  owner_left: 'The person who recorded it can no longer add to this workspace.',
+export const ERROR_WORDS: Record<NonNullable<RecordingView['error']>, MessageDescriptor> = {
+  missing_parts: msg`Part of the audio never arrived.`,
+  join_failed: msg`The audio could not be put together.`,
+  provider_failed: msg`The audio could not be sent to be written out.`,
+  transcription_failed: msg`The text could not be written out.`,
+  cannot_log: msg`It could not be added to the timeline. An admin can check Settings → Recording.`,
+  owner_left: msg`The person who recorded it can no longer add to this workspace.`,
 };
+
+const RECORDING_CHANGED = msg`The recording’s status changed. Check the available actions below.`;
+const RECORDING_ACTION_ERRORS = new Map<string, MessageDescriptor>([
+  ['recording_not_open', RECORDING_CHANGED],
+  ['recording_moved', RECORDING_CHANGED],
+  ['not_failed', RECORDING_CHANGED],
+  ['already_sealed', RECORDING_CHANGED],
+  ['cannot_add_without_text', RECORDING_CHANGED],
+  [
+    'recording_logged',
+    msg`This recording is already on the timeline. Open its event to manage it.`,
+  ],
+  [
+    'finish_unavailable',
+    msg`Send the rest of the audio file from the device that uploaded it, or discard the recording.`,
+  ],
+  ['retry_unavailable', msg`This recording can no longer be retried.`],
+  ['audio_erased', msg`The audio has been erased, so the recording cannot be transcribed.`],
+  [
+    'recording_off',
+    msg`Recording is turned off in this workspace. An admin can enable it in Settings.`,
+  ],
+  [
+    'workspace_setup_required',
+    msg`Ask your workspace agent to set up recording destinations before recording.`,
+  ],
+  [
+    'storage_quota_exceeded',
+    msg`There is no room for more audio in this workspace. Ask an admin to check audio storage.`,
+  ],
+  [
+    'recording_unavailable',
+    msg`Recording is unavailable. Ask an admin to check the recording settings.`,
+  ],
+  [
+    'invalid_calendar_entry',
+    msg`The selected meeting is no longer available. Choose another meeting.`,
+  ],
+  [
+    'unsupported_media_type',
+    msg`That audio format is unsupported. Try uploading a supported audio file.`,
+  ],
+]);
+export class RecordingLocalError extends Error {
+  constructor(name: string, message: string) {
+    super(message);
+    this.name = name;
+  }
+}
+const RECORDING_BROWSER_ERRORS = new Map<string, MessageDescriptor>([
+  ['UnsupportedRecordingBrowser', msg`This browser cannot record audio.`],
+  [
+    'RecordingInAnotherTab',
+    msg`This recording is still going in another tab. Switch to that tab to finish it.`,
+  ],
+  [
+    'DiscardStillPending',
+    msg`The recording could not be discarded yet. Retainer keeps trying, and sends nothing more of it.`,
+  ],
+  [
+    'AlreadyFinishedOnServer',
+    msg`The recording was already finished on the server, so it was not discarded.`,
+  ],
+
+  [
+    'NotAllowedError',
+    msg`The browser was not allowed to use the microphone. Allow it in the address bar, then try again.`,
+  ],
+  ['NotFoundError', msg`No microphone was found.`],
+  ['UnsupportedAudioFormat', msg`That file is not an audio format Retainer takes.`],
+  ['AudioFileTooLarge', msg`That file is too large to upload.`],
+]);
+const RECORDING_UNCERTAIN = msg`Couldn’t confirm the recording update. Check its current status before trying again.`;
+const RECORDING_SIGN_IN = msg`Sign in to continue.`;
+const RECORDING_FORBIDDEN = msg`You don’t have permission to change this recording.`;
+const RECORDING_GONE = msg`This recording is no longer available to you.`;
+
+/** Explain failed actions using their stable error codes, including uncertain writes. */
+export function recordingActionMessage(error: Error): MessageDescriptor {
+  if (error instanceof RetainerApiError) {
+    if (error.status === 401) return RECORDING_SIGN_IN;
+    if (error.status === 403) return RECORDING_FORBIDDEN;
+    if (error.status === 404 || error.status === 410) return RECORDING_GONE;
+    return RECORDING_ACTION_ERRORS.get(error.code) ?? RECORDING_UNCERTAIN;
+  }
+  return RECORDING_BROWSER_ERRORS.get(error.name) ?? RECORDING_UNCERTAIN;
+}
 
 /** Whether the Record button shows a mark: something still in progress, or failed. */
 export function recordingsMark(

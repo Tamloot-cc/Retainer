@@ -1,4 +1,5 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { useDirection } from '@radix-ui/react-direction';
 import type { ExtensionAppLink, SidebarIcon } from '@retainer/extension';
 import type { SimpleSidebarTool } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
@@ -146,10 +147,14 @@ type ShellProps = {
   searchAvailable?: boolean;
   /** The Record button and the panel it opens (recording spec §12). */
   recorder?: ShellRecorder | undefined;
+  keyLanguageMenu?: ReactNode;
   children: ReactNode;
 };
 
 export type ShellRecorder = {
+  label?: string;
+  markLabel?: string;
+  markDescription?: string;
   /** The recording state shown beside the Record label. */
   mark: 'recording' | 'busy' | 'failed' | null;
   open: boolean;
@@ -222,6 +227,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
     setShortcutPages([...groups.values()]);
   }, []);
   const drawerClose = useRef<HTMLButtonElement>(null);
+  const [drawerContent, setDrawerContent] = useState<HTMLDivElement | null>(null);
   const toggle = () => setCollapsed((c) => !c);
   useEffect(() => {
     try {
@@ -269,6 +275,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
           <DesktopSidebar collapsed={collapsed}>
             <Sidebar
               {...props}
+              recorder={drawer ? undefined : props.recorder}
               onShortcuts={openShortcuts}
               searchAvailable={searchAvailable}
               collapsed={collapsed}
@@ -281,7 +288,8 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
               onClick={() => setDrawer(false)}
             />
             <DialogPrimitive.Content
-              className="fixed inset-y-0 left-0 z-50 flex w-64 max-w-[85vw] flex-col border-r border-border bg-sidebar shadow-xl md:hidden"
+              ref={setDrawerContent}
+              className="fixed inset-y-0 start-0 z-50 flex w-64 max-w-[85vw] flex-col border-e border-border bg-sidebar shadow-xl md:hidden"
               onOpenAutoFocus={(event) => {
                 event.preventDefault();
                 drawerClose.current?.focus({ preventScroll: true });
@@ -297,6 +305,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
               </DialogPrimitive.Description>
               <Sidebar
                 {...props}
+                recordPortal={drawerContent}
                 searchAvailable={searchAvailable}
                 onShortcuts={() => {
                   setDrawer(false);
@@ -328,7 +337,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
             </DialogPrimitive.Content>
           </DialogPrimitive.Portal>
           {/* The frame sits above table cells, with the top bar left open. */}
-          <main className="min-w-0 flex-1 bg-background md:mb-[var(--workspace-bottom-inset)] md:mr-2 md:overflow-clip md:rounded-b-xl md:rounded-tl-xl md:relative md:isolate md:after:pointer-events-none md:after:absolute md:after:inset-0 md:after:z-[25] md:after:[clip-path:inset(3rem_0_0)] md:after:rounded-[inherit] md:after:ring-1 md:after:ring-inset md:after:ring-border md:[--page-height:calc(100dvh-var(--workspace-bottom-inset))]">
+          <main className="min-w-0 flex-1 bg-background md:mb-[var(--workspace-bottom-inset)] md:me-2 md:overflow-clip md:rounded-b-xl md:rounded-ss-xl md:relative md:isolate md:after:pointer-events-none md:after:absolute md:after:inset-0 md:after:z-[25] md:after:[clip-path:inset(3rem_0_0)] md:after:rounded-[inherit] md:after:ring-1 md:after:ring-inset md:after:ring-border md:[--page-height:calc(100dvh-var(--workspace-bottom-inset))]">
             <ShortcutPageContext.Provider value={registerShortcuts}>
               {children}
             </ShortcutPageContext.Provider>
@@ -353,6 +362,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
 
 function DesktopSidebar({ collapsed, children }: { collapsed: boolean; children: ReactNode }) {
   const id = useId();
+  const direction = useDirection() === 'rtl' ? -1 : 1;
   const [width, setWidth] = useState(() => {
     try {
       const saved = Number(localStorage.getItem(WIDTH_KEY));
@@ -394,21 +404,21 @@ function DesktopSidebar({ collapsed, children }: { collapsed: boolean; children:
           aria-valuetext={`${width} pixels`}
           tabIndex={0}
           title="Resize sidebar"
-          className="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none border-r-2 border-transparent hover:border-accent focus-visible:border-accent focus-visible:outline-none active:border-accent"
+          className="absolute inset-y-0 end-0 z-10 w-2 cursor-col-resize touch-none select-none border-e-2 border-transparent hover:border-accent focus-visible:border-accent focus-visible:outline-none active:border-accent"
           onPointerDown={(e) => {
             if (e.button !== 0 || !e.isPrimary) return;
-            dragOffset.current = width - e.clientX;
+            dragOffset.current = width - direction * e.clientX;
             e.currentTarget.setPointerCapture(e.pointerId);
             e.preventDefault();
             e.currentTarget.focus();
           }}
           onPointerMove={(e) => {
             if (e.isPrimary && e.currentTarget.hasPointerCapture(e.pointerId))
-              setWidth(clampWidth(e.clientX + dragOffset.current));
+              setWidth(clampWidth(direction * e.clientX + dragOffset.current));
           }}
           onPointerUp={(e) => {
             if (e.isPrimary && e.currentTarget.hasPointerCapture(e.pointerId))
-              saveWidth(e.clientX + dragOffset.current);
+              saveWidth(direction * e.clientX + dragOffset.current);
           }}
           onPointerCancel={(e) => {
             if (e.isPrimary) saveWidth(width);
@@ -416,7 +426,7 @@ function DesktopSidebar({ collapsed, children }: { collapsed: boolean; children:
           onKeyDown={(e) => {
             if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
             e.preventDefault();
-            saveWidth(width + (e.key === 'ArrowRight' ? 16 : -16));
+            saveWidth(width + direction * (e.key === 'ArrowRight' ? 16 : -16));
           }}
         />
       )}
@@ -443,10 +453,12 @@ function Sidebar({
   onSignOut,
   onSearch,
   recorder,
+  keyLanguageMenu,
   collapsed,
   onToggle,
   headerAction,
   onNavigate,
+  recordPortal,
 }: Omit<ShellProps, 'children'> & {
   onShortcuts: (opener: HTMLElement | null) => void;
   searchAvailable: boolean;
@@ -454,6 +466,7 @@ function Sidebar({
   onToggle?: () => void;
   headerAction?: ReactNode;
   onNavigate?: () => void;
+  recordPortal?: HTMLElement | null | undefined;
 }) {
   const theme = useTheme();
   const accountButton = useRef<HTMLButtonElement>(null);
@@ -654,7 +667,7 @@ function Sidebar({
           />
         ) : null}
         {recorder && (showTool('record') || recorder.mark || recorder.open) ? (
-          <RecordButton recorder={recorder} collapsed={collapsed} />
+          <RecordButton recorder={recorder} collapsed={collapsed} portalContainer={recordPortal} />
         ) : null}
         {simple ? (
           <div className="mt-3 flex flex-col gap-0.5">
@@ -798,6 +811,7 @@ function Sidebar({
               <MenuSeparator />
             </>
           ) : null}
+          {keyLanguageMenu}
           <MenuHeading>
             <span className="flex items-center justify-between gap-2">
               View
@@ -985,45 +999,56 @@ const RECORD_MARK = {
 } as const;
 
 /** Record: opens the recorder and the member's recordings, beside the sidebar. */
-function RecordButton({ recorder, collapsed }: { recorder: ShellRecorder; collapsed: boolean }) {
+function RecordButton({
+  recorder,
+  collapsed,
+  portalContainer,
+}: {
+  recorder: ShellRecorder;
+  collapsed: boolean;
+  portalContainer?: HTMLElement | null | undefined;
+}) {
   const description = useId();
+  const rtl = useDirection() === 'rtl';
+  const label = recorder.label ?? 'Record';
   const mark = recorder.mark ? RECORD_MARK[recorder.mark] : null;
   return (
     <>
       {mark ? (
         <span id={description} className="sr-only">
-          {mark.description}
+          {recorder.markDescription ?? mark.description}
         </span>
       ) : null}
       <Popover
-        label="Record"
+        label={label}
         open={recorder.open}
         onOpenChange={recorder.onOpenChange}
-        side="right"
+        side={portalContainer ? 'bottom' : rtl ? 'left' : 'right'}
+        portalContainer={portalContainer}
         className="w-[min(92vw,24rem)]"
         trigger={
           <SidebarIconButton
             // A ring and a dot: the record symbol at sidebar size.
             icon={discAnimation}
-            aria-label={collapsed ? 'Record' : undefined}
+            aria-label={collapsed ? label : undefined}
             aria-describedby={mark ? description : undefined}
-            title={mark?.description ?? 'Record'}
+            title={mark ? (recorder.markDescription ?? mark.description) : label}
             className={navItem(collapsed)}
           >
             {(icon) => (
               <>
                 {icon}
-                <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Record</span>
+                <span className={collapsed ? 'sr-only' : 'flex-1 text-start'}>{label}</span>
                 {mark && !collapsed ? (
                   <span aria-hidden className={cn('truncate text-xs', mark.tone)}>
-                    {mark.label}
+                    {recorder.markLabel ?? mark.label}
                   </span>
                 ) : null}
                 {mark && collapsed ? (
                   <span
                     aria-hidden
                     className={cn(
-                      'absolute right-1 top-1 h-2 w-2 rounded-full bg-current',
+                      'absolute end-1 top-1 h-2 w-2 rounded-full bg-current',
                       mark.tone,
                       recorder.mark === 'recording' && 'motion-safe:animate-pulse',
                     )}

@@ -1,12 +1,16 @@
 import { createHash } from 'node:crypto';
+import { RetainerApiError } from '@retainer/sdk';
 import type { RecordingPartInput } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
+import { createUiI18n } from '../../locales/i18n.js';
 import {
   clock,
   fileSlices,
   groupChunks,
   liveMediaType,
   outstandingRecordings,
+  RecordingLocalError,
+  recordingActionMessage,
   recordingsMark,
   speakerLabel,
   statusWords,
@@ -256,17 +260,69 @@ describe('recording words and pieces', () => {
     expect(uploadMediaType({ type: 'text/plain', name: 'notes.txt' }, ['audio/x-m4a'])).toBeNull();
   });
   it('says what a recording is doing in plain words', () => {
-    expect(statusWords({ status: 'joined', transcript: 'pending', error: null })).toBe(
+    const english = createUiI18n('en');
+    const hebrew = createUiI18n('he');
+    expect(english._(statusWords({ status: 'joined', transcript: 'pending', error: null }))).toBe(
       'Writing out the text',
     );
-    expect(statusWords({ status: 'sealed', transcript: 'pending', error: null })).toBe('Uploading');
-    expect(statusWords({ status: 'done', transcript: 'ready', error: null })).toBe('Done');
+    expect(english._(statusWords({ status: 'sealed', transcript: 'pending', error: null }))).toBe(
+      'Uploading',
+    );
+    expect(english._(statusWords({ status: 'done', transcript: 'ready', error: null }))).toBe(
+      'Done',
+    );
+    expect(hebrew._(statusWords({ status: 'done', transcript: 'ready', error: null }))).toBe(
+      'הושלמה',
+    );
     expect(recordingsMark([{ status: 'done', transcript: 'ready', mine: true }])).toBeNull();
     expect(recordingsMark([{ status: 'joined', transcript: 'pending', mine: true }])).toBe('busy');
     expect(recordingsMark([{ status: 'failed', transcript: 'pending', mine: false }])).toBeNull();
     expect(clock(3_725_000)).toBe('1:02:05');
     expect(clock(65_000)).toBe('1:05');
     expect(speakerLabel('speaker_0')).toBe('Speaker 1');
+  });
+
+  it('explains known action failures and uncertain writes using the UI language', () => {
+    const english = createUiI18n('en');
+    const hebrew = createUiI18n('he');
+    const changed = recordingActionMessage(
+      new RetainerApiError(409, 'recording_not_open', 'raw detail'),
+    );
+    expect(english._(changed)).toBe(
+      'The recording’s status changed. Check the available actions below.',
+    );
+    expect(hebrew._(changed)).toBe('מצב ההקלטה השתנה. אפשר לבדוק את הפעולות הזמינות שלהלן.');
+    expect(hebrew._(recordingActionMessage(new Error('secret raw detail')))).toBe(
+      'לא ניתן לאשר שההקלטה עודכנה. כדאי לבדוק את מצבה לפני ניסיון נוסף.',
+    );
+    for (const [name, englishText, hebrewText] of [
+      [
+        'UnsupportedRecordingBrowser',
+        'This browser cannot record audio.',
+        'הדפדפן הזה אינו תומך בהקלטת שמע.',
+      ],
+      [
+        'RecordingInAnotherTab',
+        'This recording is still going in another tab. Switch to that tab to finish it.',
+        'ההקלטה עדיין מתבצעת בכרטיסייה אחרת. יש לעבור אליה כדי לסיים את ההקלטה.',
+      ],
+      [
+        'DiscardStillPending',
+        'The recording could not be discarded yet. Retainer keeps trying, and sends nothing more of it.',
+        'ההקלטה טרם נמחקה. Retainer ממשיכה לנסות למחוק אותה, ולא שולחת חלקים נוספים ממנה.',
+      ],
+      [
+        'AlreadyFinishedOnServer',
+        'The recording was already finished on the server, so it was not discarded.',
+        'ההקלטה כבר הסתיימה בשרת ולכן לא נמחקה.',
+      ],
+    ]) {
+      const descriptor = recordingActionMessage(
+        new RecordingLocalError(name as string, 'raw diagnostic'),
+      );
+      expect(english._(descriptor)).toBe(englishText);
+      expect(hebrew._(descriptor)).toBe(hebrewText);
+    }
   });
 
   it('reads outstanding pages until a failure, however old', async () => {

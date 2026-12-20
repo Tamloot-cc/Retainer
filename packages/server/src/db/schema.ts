@@ -116,17 +116,22 @@ const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
  * models onto these tables. Columns follow this schema's naming instead of
  * its generated camelCase and naive timestamps.
  */
-export const users = pgTable('users', {
-  id: id(),
-  name: text('name').notNull(),
-  email: text('email').notNull().unique(),
-  emailVerified: boolean('email_verified').notNull().default(false),
-  image: text('image'),
-  /** Set by an operator. A disabled person has no session and no access. */
-  disabledAt: timestamptz('disabled_at'),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const users = pgTable(
+  'users',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    email: text('email').notNull().unique(),
+    emailVerified: boolean('email_verified').notNull().default(false),
+    image: text('image'),
+    /** Set by an operator. A disabled person has no session and no access. */
+    disabledAt: timestamptz('disabled_at'),
+    uiLanguage: text('ui_language').$type<'en' | 'he'>(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [check('users_ui_language', sql`${t.uiLanguage} in ('en', 'he')`)],
+);
 
 /** Installation authority. Only the operator changes grant periods. */
 export const platformAdminGrants = pgTable(

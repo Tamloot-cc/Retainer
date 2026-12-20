@@ -6,7 +6,7 @@ import { type Account, account as api, type CliBrowserApproval } from '../api/ac
 import { CliApprovalPage } from './cli-approval.js';
 
 const account: Account = {
-  user: { id: 'user', name: 'Dana', email: 'dana@example.test' },
+  user: { id: 'user', name: 'Dana', email: 'dana@example.test', uiLanguage: null },
   organizations: [],
   invitations: [],
   providers: ['google'],

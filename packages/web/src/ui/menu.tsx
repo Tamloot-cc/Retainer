@@ -196,7 +196,7 @@ export function MenuSteps<T extends string>({
 }: {
   label: string;
   value: T;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; lang?: string }[];
   onChange: (value: T) => void;
 }) {
   const index = Math.max(
@@ -225,7 +225,7 @@ export function MenuSteps<T extends string>({
           'absolute top-[12px] h-0.5 rounded-full bg-muted',
           options.length > 3 && 'max-sm:hidden',
         )}
-        style={{ left: inset, right: inset }}
+        style={{ insetInlineStart: inset, insetInlineEnd: inset }}
       />
       <span
         aria-hidden
@@ -233,7 +233,7 @@ export function MenuSteps<T extends string>({
           'absolute top-[12px] h-0.5 rounded-full bg-accent transition-[width] duration-200 ease-out motion-reduce:transition-none',
           options.length > 3 && 'max-sm:hidden',
         )}
-        style={{ left: inset, width: fill }}
+        style={{ insetInlineStart: inset, width: fill }}
       />
       {options.map((o, i) => (
         <MenuPrimitive.RadioItem
@@ -253,7 +253,9 @@ export function MenuSteps<T extends string>({
               'group-data-[state=checked]:ring-4 group-data-[state=checked]:ring-accent/20',
             )}
           />
-          <span className="whitespace-nowrap">{o.label}</span>
+          <span lang={o.lang} className="whitespace-nowrap">
+            {o.label}
+          </span>
         </MenuPrimitive.RadioItem>
       ))}
     </MenuPrimitive.RadioGroup>

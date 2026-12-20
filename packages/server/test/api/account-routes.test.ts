@@ -23,7 +23,7 @@ type Signed = { cookie: string; userId: string; email: string };
 
 async function person(name: string): Promise<Signed> {
   const email = `${name.toLowerCase()}-${Math.random().toString(16).slice(2, 8)}@acme.test`;
-  return { ...(await app.signIn({ email, name })), email };
+  return { ...(await app.signIn({ sub: email, email, name })), email };
 }
 
 /** An organization with a workspace and one person in each role. */
@@ -65,6 +65,80 @@ async function team() {
 
 const call = (path: string, who: Signed, method = 'GET', body?: unknown) =>
   app.account(path, { cookie: who.cookie, method, body });
+
+describe('UI language preference', () => {
+  it('persists only the signed-in person’s explicit selection, independently of workspace roles', async () => {
+    const t = await team();
+    const get = async (who: Signed) =>
+      ((await (await call('/account', who)).json()) as { user: { uiLanguage: string | null } })
+        .user;
+    expect(await get(t.viewer)).toMatchObject({ uiLanguage: null });
+    expect(await get(t.editor)).toMatchObject({ uiLanguage: null });
+    const save = await call('/account/preferences', t.viewer, 'PATCH', { uiLanguage: 'he' });
+    expect(save.status).toBe(200);
+    expect(await save.json()).toEqual({ uiLanguage: 'he' });
+    const secondSession = await app.signIn({
+      sub: t.viewer.email,
+      email: t.viewer.email,
+      name: 'Viewer',
+    });
+    expect(await get({ ...t.viewer, ...secondSession })).toMatchObject({ uiLanguage: 'he' });
+    expect(await get(t.editor)).toMatchObject({ uiLanguage: null });
+    expect(
+      (await call('/account/preferences', t.viewer, 'PATCH', { uiLanguage: 'en' })).status,
+    ).toBe(200);
+    expect(await get(t.viewer)).toMatchObject({ uiLanguage: 'en' });
+    // No workspace membership is required.
+    expect(
+      (await call('/account/preferences', t.outsider, 'PATCH', { uiLanguage: 'he' })).status,
+    ).toBe(200);
+  });
+
+  it('rejects invalid values, other users, credentials and cross-origin writes', async () => {
+    const dana = await person('Dana');
+    const path = '/account/preferences';
+    for (const body of [
+      { uiLanguage: 'fr' },
+      { uiLanguage: null },
+      {},
+      { uiLanguage: 'he', userId: dana.userId },
+    ]) {
+      expect((await call(path, dana, 'PATCH', body)).status).toBe(400);
+    }
+    expect((await app.account(path, { method: 'PATCH', body: { uiLanguage: 'he' } })).status).toBe(
+      401,
+    );
+    for (const headers of [
+      { origin: 'https://other.example', cookie: dana.cookie, 'x-retainer-client': 'web' },
+      { origin: ORIGIN, authorization: 'Bearer key', 'x-retainer-client': 'web' },
+      { origin: ORIGIN, cookie: dana.cookie },
+    ]) {
+      const response = await app.accounts.request(`${ORIGIN}${path}`, {
+        method: 'PATCH',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ uiLanguage: 'he' }),
+      });
+      expect(response.status).toBe(403);
+    }
+    // Better Auth must never accept the custom field through its generic update.
+    await app.accounts.request(`${ORIGIN}/account/auth/update-user`, {
+      method: 'POST',
+      headers: {
+        origin: ORIGIN,
+        cookie: dana.cookie,
+        'content-type': 'application/json',
+        'x-retainer-client': 'web',
+      },
+      body: JSON.stringify({ name: 'Dana', uiLanguage: 'he' }),
+    });
+    expect(await db.owner`select ui_language from users where id = ${dana.userId}`).toEqual([
+      { ui_language: null },
+    ]);
+    await expect(
+      db.owner`update users set ui_language = 'fr' where id = ${dana.userId}`,
+    ).rejects.toMatchObject({ code: '23514' });
+  });
+});
 
 describe('creating a workspace', () => {
   it('gives a new person their own organization, as its owner, with a seeded workspace', async () => {

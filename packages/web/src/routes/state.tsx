@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import type { FieldView, ObjectView, SchemaDescription } from '@retainer/shared';
 import { isInverseRelation, relationTargets, WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
@@ -12,8 +13,15 @@ import {
   useState,
 } from 'react';
 import { api, useWorkspace } from '../api/client.js';
-import { canRetryRead, isTransientReadError, readErrorDetail } from '../api/read-errors.js';
+import {
+  canRetryRead,
+  isTransientReadError,
+  readErrorDetail,
+  readErrorMessage,
+} from '../api/read-errors.js';
+import { useUiLanguage } from '../locales/context.js';
 import { Button, Notice, Stack } from '../ui/index.js';
+import { commonMessages } from '../ui/messages.js';
 export type ViewSearch = {
   /** Open the Activity tab explicitly, even when review items are waiting. */
   home?: string;
@@ -161,6 +169,7 @@ export function QueryError({
   retry,
   retrying,
   children,
+  copy,
 }: {
   error: Error;
   title: string;
@@ -168,24 +177,47 @@ export function QueryError({
   retry?: () => void;
   retrying?: boolean;
   children?: ReactNode;
+  copy?: { detail: string; retrying: string; retry: string };
 }) {
   const canRetry = retry && canRetryRead(error);
   const warning = !!stale && isTransientReadError(error);
   return (
     <Notice error={!warning} warning={warning}>
       <p className="font-semibold text-foreground">{title}</p>
-      <p className="mt-1 text-muted-foreground">{warning ? stale : readErrorDetail(error)}</p>
+      <p className="mt-1 text-muted-foreground">
+        {warning ? stale : (copy?.detail ?? readErrorDetail(error))}
+      </p>
       {canRetry || children ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {canRetry ? (
             <Button variant="primary" touch disabled={retrying} onClick={retry}>
-              {retrying ? 'Retrying…' : 'Try again'}
+              {retrying ? (copy?.retrying ?? 'Retrying…') : (copy?.retry ?? 'Try again')}
             </Button>
           ) : null}
           {children}
         </div>
       ) : null}
     </Notice>
+  );
+}
+
+/** Use this for migrated callers while the preview gate is present. */
+export function LocalizedQueryError(props: Omit<Parameters<typeof QueryError>[0], 'copy'>) {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
+  return (
+    <QueryError
+      {...props}
+      copy={
+        preview
+          ? {
+              detail: i18n._(readErrorMessage(props.error)),
+              retrying: t`Retrying…`,
+              retry: i18n._(commonMessages.tryAgain),
+            }
+          : undefined
+      }
+    />
   );
 }
 

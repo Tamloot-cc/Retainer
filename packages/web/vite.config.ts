@@ -2,9 +2,11 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip as gzipCallback } from 'node:zlib';
+import { lingui } from '@lingui/vite-plugin';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { checkCatalogs } from './scripts/check-catalogs.mjs';
 
 // Keep the browser's Host header: the API's CSRF check compares Origin to the
 // request origin, and Vite's string shorthand would rewrite Host to :8787.
@@ -45,7 +47,13 @@ function precompress(): Plugin {
 
 export default defineConfig({
   base: '/app/',
-  plugins: [react(), tailwindcss(), precompress()],
+  plugins: [
+    { name: 'retainer-catalog-conflicts', apply: 'build', buildStart: checkCatalogs },
+    react(),
+    lingui({ macroTransform: true, failOnMissing: true }),
+    tailwindcss(),
+    precompress(),
+  ],
   server: {
     proxy: {
       '/v1': api,

@@ -70,6 +70,9 @@ import {
 import { UpdatingBanner } from './api/maintenance.js';
 import { isTransientReadError } from './api/read-errors.js';
 import { SignIn } from './auth/sign-in.js';
+import { useUiLanguage } from './locales/context.js';
+import { keyLanguage } from './locales/preference.js';
+import { UiLanguageProvider } from './locales/provider.js';
 import { validateChatsSearch } from './routes/agent/chats-search.js';
 import { accessRequestsQuery } from './routes/automations/access-requests.js';
 import { validateAutomationsSearch } from './routes/automations/search.js';
@@ -96,6 +99,7 @@ import type { ReportFn, ViewSearch } from './routes/state.js';
 import { QueryError, ReportContext, sortObjects } from './routes/state.js';
 import { HomeReviewContext } from './ui/home-navigation.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
+import { KeyLanguageMenu } from './ui/key-language.js';
 import { hasShortcutLayer, matchesModifier } from './ui/keyboard.js';
 import { watchTheme } from './ui/theme.js';
 import { nextViewLevel } from './ui/view-level.js';
@@ -425,6 +429,7 @@ function Layout() {
             }}
             searchAvailable={!settingUp}
             recorder={settingUp || accountState?.staff ? undefined : recorder}
+            keyLanguageMenu={accountState ? undefined : <KeyLanguageMenu />}
           >
             {staffBanner}
             {session.actor.type !== 'user' ? (
@@ -618,7 +623,8 @@ const accountRoute = createRoute({
   loader: async () => {
     if (!workspaceSlug) throw notFound();
     try {
-      return await accountApi.me();
+      const readStartedAt = performance.now();
+      return { account: await accountApi.me(), readStartedAt };
     } catch (error) {
       if (error instanceof RetainerApiError && error.status === 401)
         throw redirect({ href: '/app/account', reloadDocument: true });
@@ -924,6 +930,7 @@ declare module '@tanstack/react-router' {
 }
 /** Key mode: today's app, signed in with a personal API key. */
 function KeyApp() {
+  const { apply } = useUiLanguage();
   const [session, setSession] = useState<Session | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState('');
@@ -933,7 +940,10 @@ function KeyApp() {
     void api
       .me(controller.signal)
       .then((s) => {
-        if (!controller.signal.aborted) setSession(s);
+        if (!controller.signal.aborted) {
+          apply(keyLanguage());
+          setSession(s);
+        }
       })
       .catch((e) => {
         if (!controller.signal.aborted && e.status !== 401) setError(e.message);
@@ -942,25 +952,27 @@ function KeyApp() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [apply]);
   useEffect(() => {
     function expired() {
       void client.cancelQueries();
       clearDrafts(client);
       client.clear();
       resetSessionTransport();
+      apply();
       setSession(null);
       setLoading(false);
     }
     window.addEventListener('retainer:unauthorized', expired);
     return () => window.removeEventListener('retainer:unauthorized', expired);
-  }, [client]);
+  }, [client, apply]);
   function activate(next: Session) {
     setError('');
     void client.cancelQueries();
     clearDrafts(client);
     client.clear();
     setClient(newQueryClient());
+    apply(keyLanguage());
     setSession(next);
     resetSessionTransport();
     if (window.location.pathname === '/app/sign-in') window.history.replaceState(null, '', '/app/');
@@ -973,6 +985,7 @@ function KeyApp() {
         clearDrafts(client);
         client.clear();
         resetSessionTransport();
+        apply();
         setSession(null);
         window.history.replaceState(null, '', '/app/sign-in');
       })
@@ -1255,6 +1268,7 @@ type Boot =
  * 401 to a person who is signed out, and the person otherwise.
  */
 function App() {
+  const { apply } = useUiLanguage();
   const [boot, setBoot] = useState<Boot>({ mode: 'loading' });
   // For the account screens outside a workspace; a workspace brings its own.
   const [accountClient] = useState(newQueryClient);
@@ -1262,6 +1276,7 @@ function App() {
   useEffect(() => {
     accountApi.me().then(
       (account) => {
+        apply(account.user.uiLanguage);
         setBoot({ mode: 'account', account });
         // Not awaited: a failed refresh only means the next load tries again.
         void refreshSession().catch(() => {});
@@ -1275,7 +1290,7 @@ function App() {
               : { mode: 'error', message: e.message },
         ),
     );
-  }, []);
+  }, [apply]);
   const loading = <Splash label="Checking session…" />;
   if (boot.mode === 'loading') return loading;
   if (boot.mode === 'key')
@@ -1325,15 +1340,17 @@ const container = document.getElementById('root');
 if (container)
   createRoot(container).render(
     <StrictMode>
-      <UpdatingBanner />
-      <AppErrorBoundary>
-        {publicCall ? (
-          <Suspense fallback={<Splash label="Loading…" />}>
-            <PublicCall slug={publicCall} />
-          </Suspense>
-        ) : (
-          <App />
-        )}
-      </AppErrorBoundary>
+      <UiLanguageProvider>
+        <UpdatingBanner />
+        <AppErrorBoundary>
+          {publicCall ? (
+            <Suspense fallback={<Splash label="Loading…" />}>
+              <PublicCall slug={publicCall} />
+            </Suspense>
+          ) : (
+            <App />
+          )}
+        </AppErrorBoundary>
+      </UiLanguageProvider>
     </StrictMode>,
   );

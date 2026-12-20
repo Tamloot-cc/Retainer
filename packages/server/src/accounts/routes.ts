@@ -95,6 +95,8 @@ export type { Person };
 
 const named = z.object({ name: z.string().max(200) });
 const role = z.object({ role: z.string() });
+const uiLanguageSchema = z.enum(['en', 'he']);
+type UiLanguage = z.infer<typeof uiLanguageSchema>;
 export type AccountsEnv = {
   Bindings: Record<string, unknown>;
   Variables: { person: Person; session?: AccountSession };
@@ -567,6 +569,18 @@ export function createAccountsApp(deps: AccountsDeps) {
     });
   });
 
+  account.patch('/preferences', async (c) => {
+    const session = c.get('session');
+    if (!session) throw forbidden('Use Your account to change preferences.');
+    const { uiLanguage } = await readBody(c, z.strictObject({ uiLanguage: uiLanguageSchema }));
+    const [saved] = await sql<{ uiLanguage: UiLanguage }[]>`
+      update users set ui_language = ${uiLanguage}, updated_at = now()
+      where id = ${session.user.id} and disabled_at is null
+      returning ui_language as "uiLanguage"`;
+    if (!saved) throw new AppError(401, 'unauthorized', 'sign in first');
+    return c.json(saved);
+  });
+
   if (deps.platformAdmin && !deps.restricted) {
     account.get('/platform-admin/workspaces', async (c) => {
       const session = c.get('session');
@@ -994,7 +1008,7 @@ export type AccountOrganization = {
 };
 
 export type AccountDescription = {
-  user: Person;
+  user: Person & { uiLanguage: UiLanguage | null };
   organizations: AccountOrganization[];
   /** Invitations sent to the person's address that they have not accepted. */
   invitations: Awaited<ReturnType<typeof people.invitationsFor>>;
@@ -1005,7 +1019,7 @@ export type AccountDescription = {
  * with their effective role (4.3). A workspace being deleted is left out.
  */
 export async function describeAccount(sql: Sql, person: Person): Promise<AccountDescription> {
-  const [rows, invitations] = await Promise.all([
+  const [rows, invitations, [preferences]] = await Promise.all([
     sql<
       {
         organization_id: string;
@@ -1029,6 +1043,9 @@ export async function describeAccount(sql: Sql, person: Person): Promise<Account
     where om.user_id = ${person.id}
     order by o.created_at, o.id, w.name, w.id`,
     people.invitationsFor(sql, person),
+    sql<
+      { ui_language: UiLanguage | null }[]
+    >`select ui_language from users where id = ${person.id}`,
   ]);
   const organizations = new Map<string, AccountOrganization>();
   for (const row of rows) {
@@ -1053,7 +1070,12 @@ export async function describeAccount(sql: Sql, person: Person): Promise<Account
     }
   }
   return {
-    user: { id: person.id, name: person.name, email: person.email },
+    user: {
+      id: person.id,
+      name: person.name,
+      email: person.email,
+      uiLanguage: preferences?.ui_language ?? null,
+    },
     organizations: [...organizations.values()],
     invitations,
   };
