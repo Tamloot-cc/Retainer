@@ -17,14 +17,15 @@ export function UiLanguageProvider({ children }: { children: ReactNode }) {
   const [preview] = useState(previewEnabled);
   const [locale, setLocale] = useState(() => {
     const initial = resolveLocale(preview);
-    setDocumentLanguage(initial);
+    // Until release, leave the legacy document language alone outside preview.
+    if (preview) setDocumentLanguage(initial);
     return initial;
   });
   const [i18n] = useState(() => createUiI18n(locale));
   const lastApplied = useRef(-1);
   const apply = useCallback(
     (preference?: UiLocale | null, readStartedAt = performance.now()) => {
-      if (readStartedAt < lastApplied.current) return;
+      if (!preview || readStartedAt < lastApplied.current) return;
       lastApplied.current = readStartedAt;
       const next = resolveLocale(preview, preference);
       setDocumentLanguage(next);
