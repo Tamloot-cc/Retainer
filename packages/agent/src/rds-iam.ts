@@ -16,9 +16,7 @@ export function rdsIamEndpoint(value: string) {
     url.pathname.length < 2 ||
     url.search ||
     url.hash ||
-    !Number.isInteger(port) ||
-    port < 1 ||
-    port > 65535
+    port === 0
   ) {
     throw new Error('Invalid passwordless RDS IAM database URL.');
   }

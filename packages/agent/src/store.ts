@@ -103,6 +103,9 @@ class JobAuthoringMemory extends MemoryPG {
   }
 }
 
+const connectionConfig = (connectionString: string): pg.PoolConfig =>
+  isRdsIamUrl(connectionString) ? rdsIamConnection(connectionString) : { connectionString };
+
 /**
  * Mastra's store for the agent runtime and the API's chat read endpoints:
  * a composite store with only the `memory` domain, in the `mastra` schema,
@@ -118,9 +121,7 @@ export function createMastraStore(opts: {
   fence?: number;
 }): MastraStoreHandle {
   const config: pg.PoolConfig = {
-    ...(isRdsIamUrl(opts.connectionString)
-      ? rdsIamConnection(opts.connectionString)
-      : { connectionString: opts.connectionString }),
+    ...connectionConfig(opts.connectionString),
     max: opts.max ?? 2,
     idleTimeoutMillis: 30_000,
   };
@@ -151,10 +152,7 @@ export function createMastraStore(opts: {
  * given (the migration role). Idempotent. Grants are the caller's job.
  */
 export async function initMastraSchema(connectionString: string): Promise<void> {
-  const pool = new pg.Pool({
-    ...(isRdsIamUrl(connectionString) ? rdsIamConnection(connectionString) : { connectionString }),
-    max: 1,
-  });
+  const pool = new pg.Pool({ ...connectionConfig(connectionString), max: 1 });
   pool.on('error', () => {});
   try {
     await pool.query(`create schema if not exists ${MASTRA_SCHEMA}`);

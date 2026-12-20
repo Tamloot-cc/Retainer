@@ -37,6 +37,14 @@ export const SECRET_BROKER_ROLE = 'retainer_secret_broker';
 export const EXECUTOR_ROLE = 'retainer_executor';
 /** The workspace agent's store role (agent spec §3.2): DML on the `mastra` schema only. */
 export const MASTRA_ROLE = 'retainer_mastra';
+/** Each role with its own login, and the setting that holds its database URL. */
+export const ROLE_LOGIN_URLS = [
+  [RUNTIME_ROLE, 'RETAINER_RUNTIME_DATABASE_URL'],
+  [CONTROL_ROLE, 'RETAINER_CONTROL_DATABASE_URL'],
+  [SECRET_BROKER_ROLE, 'RETAINER_SECRET_BROKER_DATABASE_URL'],
+  [EXECUTOR_ROLE, 'RETAINER_EXECUTOR_DATABASE_URL'],
+  [MASTRA_ROLE, 'RETAINER_MASTRA_DATABASE_URL'],
+] as const;
 export const DEFAULT_NOTES_QUOTA = { perDay: 500, perMonth: 5000 } as const;
 
 export const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
@@ -529,16 +537,10 @@ const configSchema = z
   )
   .refine(
     (config) => {
-      const urls = [
-        config.RETAINER_RUNTIME_DATABASE_URL,
-        config.RETAINER_CONTROL_DATABASE_URL,
-        config.RETAINER_EXECUTOR_DATABASE_URL,
-        config.RETAINER_SECRET_BROKER_DATABASE_URL,
-        config.RETAINER_MASTRA_DATABASE_URL,
-      ].filter((url): url is string => !!url);
+      const urls = ROLE_LOGIN_URLS.map(([, key]) => config[key]);
       return (
-        !urls.some(isRdsIamUrl) ||
-        (urls.every(isRdsIamUrl) && (!config.DATABASE_URL || isRdsIamUrl(config.DATABASE_URL)))
+        !urls.some((url) => url && isRdsIamUrl(url)) ||
+        [...urls, config.DATABASE_URL].every((url) => !url || isRdsIamUrl(url))
       );
     },
     {

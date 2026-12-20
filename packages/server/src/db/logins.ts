@@ -7,6 +7,7 @@ import {
   EXECUTOR_ROLE,
   MASTRA_ROLE,
   passwordOf,
+  ROLE_LOGIN_URLS,
   SECRET_BROKER_ROLE,
 } from '../config.js';
 import { createSql, RUNTIME_ROLE, type Sql } from './client.js';
@@ -39,19 +40,9 @@ export async function setRoleLogin(owner: Sql, role: LoginRole, password: string
     throw new Error(`The ${role} password must be printable ASCII without spaces.`);
   }
   const verifier = scramVerifier(password);
-  await owner.begin(async (tx) => {
-    // Two containers booting at once would otherwise update the role row
-    // concurrently, which Postgres refuses ("tuple concurrently updated").
-    await tx`select pg_advisory_xact_lock(${LOGIN_LOCK})`;
-    // A login for a role that is privileged, owns objects or can become
-    // another role would defeat the point. The migrations only create the
-    // roles when they are missing, so one made or altered by hand gets here.
-    const problems = await roleProblems(tx, role, true);
-    if (problems.length > 0) {
-      throw new Error(`${role} ${problems.join('; ')}. Fix that before giving it a login.`);
-    }
+  await alterLogin(owner, role, async (tx) => {
     // A stopped rollback to password authentication must remove the old IAM
-    // membership as well. Other memberships were rejected above.
+    // membership as well. Other memberships were rejected by alterLogin.
     const [iam] = await tx`select exists (
       select 1 from pg_auth_members where member = ${role}::regrole
         and roleid::regrole::text = 'rds_iam'
@@ -65,15 +56,31 @@ export async function setRoleLogin(owner: Sql, role: LoginRole, password: string
 /** RDS's predefined rds_iam role permits token authentication. Remove the old
  * verifier in the same transaction, after the deploy has drained all writers. */
 export async function setRdsIamLogin(owner: Sql, role: LoginRole): Promise<void> {
+  await alterLogin(owner, role, async (tx) => {
+    // Only these fixed application roles may receive the RDS authentication role.
+    await tx.unsafe(`grant rds_iam to ${role}`);
+    await tx.unsafe(`alter role ${role} login password null`);
+  });
+}
+
+/** Runs `alter` in one transaction, serialized, once the role is safe to log in as. */
+async function alterLogin(
+  owner: Sql,
+  role: LoginRole,
+  alter: (tx: TransactionSql) => Promise<void>,
+): Promise<void> {
   await owner.begin(async (tx) => {
+    // Two containers booting at once would otherwise update the role row
+    // concurrently, which Postgres refuses ("tuple concurrently updated").
     await tx`select pg_advisory_xact_lock(${LOGIN_LOCK})`;
+    // A login for a role that is privileged, owns objects or can become
+    // another role would defeat the point. The migrations only create the
+    // roles when they are missing, so one made or altered by hand gets here.
     const problems = await roleProblems(tx, role, true);
     if (problems.length > 0) {
       throw new Error(`${role} ${problems.join('; ')}. Fix that before giving it a login.`);
     }
-    // Only these fixed application roles may receive the RDS authentication role.
-    await tx.unsafe(`grant rds_iam to ${role}`);
-    await tx.unsafe(`alter role ${role} login password null`);
+    await alter(tx);
   });
 }
 
@@ -123,22 +130,13 @@ export async function enableOwnerIam(ownerUrl: string): Promise<void> {
 export const setRuntimeLogin = (owner: Sql, password: string) =>
   setRoleLogin(owner, RUNTIME_ROLE, password);
 
-function configuredLogins(config: Config) {
-  return [
-    [RUNTIME_ROLE, config.RETAINER_RUNTIME_DATABASE_URL],
-    [CONTROL_ROLE, config.RETAINER_CONTROL_DATABASE_URL],
-    [SECRET_BROKER_ROLE, config.RETAINER_SECRET_BROKER_DATABASE_URL],
-    [EXECUTOR_ROLE, config.RETAINER_EXECUTOR_DATABASE_URL],
-    [MASTRA_ROLE, config.RETAINER_MASTRA_DATABASE_URL],
-  ] as const;
-}
-
 /** Provisions the configured logins under the migration owner's permissions. */
 export async function applyLogins(
   config: Config,
   owner: Sql,
 ): Promise<{ runtime: boolean; control: boolean }> {
-  for (const [role, url] of configuredLogins(config)) {
+  for (const [role, key] of ROLE_LOGIN_URLS) {
+    const url = config[key];
     if (!url) continue;
     if (isRdsIamUrl(url)) await setRdsIamLogin(owner, role);
     else await setRoleLogin(owner, role, passwordOf(url));
@@ -150,7 +148,11 @@ export async function applyLogins(
 }
 
 /** What makes a role unsafe to log in as, in plain words. */
-async function roleProblems(tx: TransactionSql, name: LoginRole, iam = false): Promise<string[]> {
+async function roleProblems(
+  tx: TransactionSql,
+  name: LoginRole,
+  allowRdsIam: boolean,
+): Promise<string[]> {
   const mayBecome = LOGIN_ROLES[name];
   const [role] = await tx<
     {
@@ -172,7 +174,7 @@ async function roleProblems(tx: TransactionSql, name: LoginRole, iam = false): P
         where m.member = r.oid
           -- The one role it may switch to, as long as it does not inherit it.
           and not (m.roleid::regrole::text = ${mayBecome ?? ''} and not m.inherit_option)
-          and not (${iam} and m.roleid::regrole::text = 'rds_iam' and not m.admin_option)
+          and not (${allowRdsIam} and m.roleid::regrole::text = 'rds_iam' and not m.admin_option)
       ) as "memberOf",
       (select count(*) from pg_class c where c.relowner = r.oid)::int
         + (select count(*) from pg_namespace n where n.nspowner = r.oid)::int
@@ -213,7 +215,8 @@ export function scramVerifier(password: string, salt: Buffer = randomBytes(16)):
  * Never return connection errors: they may contain credentials.
  */
 export async function loginsPending(config: Config, owner: Sql): Promise<boolean> {
-  for (const [role, url] of configuredLogins(config)) {
+  for (const [role, key] of ROLE_LOGIN_URLS) {
+    const url = config[key];
     if (!url) continue;
     if ((await owner.begin((tx) => roleProblems(tx, role, isRdsIamUrl(url)))).length > 0)
       return true;
