@@ -37,6 +37,10 @@ test('a fresh scope ignores the old key and remembers each of the four levels in
   await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
   await expect(navigation.getByRole('group', { name: 'Records' })).toHaveCount(0);
   await expect(navigation.getByRole('link', { name: 'Patients' })).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('combobox').fill('add patient');
+  await expect(page.getByRole('option', { name: /^Add Patient/ })).toBeVisible();
+  await page.keyboard.press('Escape');
   const levels = ['Simple', 'Standard', 'Developer', 'Agent'] as const;
   for (const level of levels) {
     await page.goto(`${r.url}/app/briefing`);
@@ -311,4 +315,72 @@ test('the view shortcut keeps an open record editor and its unsaved input', asyn
   expect((await r.request(`/records/${record.id}`, undefined, r.keys.user)).fields.jobTitle).toBe(
     'Current title',
   );
+});
+
+test('Simple shows actual renamed business lists and removes deprecated lists after refresh', async ({
+  page,
+  retainer: r,
+}) => {
+  await r.request(
+    '/schema/changes',
+    {
+      operations: [
+        { op: 'update_object', object: 'appointment', labelPlural: 'ביקורים' },
+        {
+          op: 'create_object',
+          object: {
+            class: 'event',
+            nameSingular: 'memo',
+            namePlural: 'memos',
+            labelSingular: 'Memo',
+            labelPlural: 'Memos',
+            fields: [],
+          },
+        },
+      ],
+    },
+    r.keys.user,
+  );
+  await signIn(page, r.url, r.keys.user);
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(nav.getByRole('link', { name: 'ביקורים' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Memos' })).toBeVisible();
+  await expect(nav.getByRole('group', { name: 'Events' })).toHaveCount(0);
+  await nav.getByRole('link', { name: 'Memos' }).click();
+  await expect(
+    page.getByText('Logged by agents and integrations.', { exact: false }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
+  await r.request(
+    '/schema/changes',
+    { operations: [{ op: 'delete_object', object: 'memo' }] },
+    r.keys.user,
+  );
+  await refreshVisiblePage(page);
+  await expect(nav.getByRole('link', { name: 'Memos' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Switch to Standard' }).click();
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('combobox').fill('home');
+  await page.getByRole('option', { name: /^Home / }).click();
+  await expect(page.getByText('Your workspace story starts here')).toBeVisible();
+});
+
+test.describe('a key workspace awaiting setup', () => {
+  test.use({ workspaceTemplate: 'empty' });
+  test('preserves the existing setup surface in Simple', async ({ page, retainer: r }) => {
+    await signIn(page, r.url, r.keys.user);
+    await expect(page.getByRole('button', { name: /^Account: / })).toContainText('Simple view');
+    await expect(page.getByText('Your workspace story starts here')).toBeVisible();
+    await page
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('link', { name: 'Settings' })
+      .click();
+    await page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Schema' })
+      .click();
+    await expect(page).toHaveURL(/\/schema$/);
+    await expect(page.getByRole('button', { name: /^Account: / })).toContainText('Simple view');
+  });
 });

@@ -63,6 +63,7 @@ import {
   openWorkspace,
   resetSessionTransport,
   useAuth,
+  useWorkspace,
   WorkspaceContext,
 } from './api/client.js';
 import { UpdatingBanner } from './api/maintenance.js';
@@ -441,6 +442,7 @@ function Layout() {
             key={`command:${preferenceScope}`}
             open={command}
             onOpenChange={setCommand}
+            onHomeNavigate={() => setHomeVisit((visit) => visit + 1)}
             opener={commandOpener}
           />
           {accountState && creating ? (
@@ -495,7 +497,9 @@ const Activity = lazyRouteComponent(() => import('./routes/events/activity.js'),
 function HomePage() {
   const search = useSearch({ strict: false }) as ViewSearch;
   const { count, loading, visit } = useContext(HomeReviewContext);
-  const simple = useSimple();
+  const simpleLevel = useSimple();
+  const { schema } = useWorkspace();
+  const simple = simpleLevel && schema.workspace.initialized !== false;
   const explicitActivity = Object.keys(search).length > 0;
   // A level switch keeps the current Home surface and its open dialogs. The
   // next navigation to Home resolves the landing using the new preference.

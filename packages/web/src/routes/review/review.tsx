@@ -376,7 +376,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
     queryFn: (context) =>
       readWithStaleData(context, () =>
         api.review({
-          limit: preview ? PREVIEW_LIMIT : 50,
+          limit: filter === 'all' ? PREVIEW_LIMIT : 50,
           ...(cursor && filter !== 'schema' ? { [`${filter}Cursor`]: cursor } : {}),
           signal: context.signal,
         }),
@@ -385,7 +385,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   const changes = useSchemaChanges(
     'proposed',
     filter === 'schema' ? cursor : undefined,
-    filter === 'schema' ? 50 : PREVIEW_LIMIT,
+    preview ? PREVIEW_LIMIT : 50,
   );
   const sources = {
     pendingAssertions: useReviewPages(wid, 'pendingAssertions', preview),
@@ -464,6 +464,8 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
     }
     if (
       revealedDeep.current === search.assertion ||
+      review.isPending ||
+      deep.isPending ||
       !pending.some((row) => row.id === search.assertion)
     )
       return;

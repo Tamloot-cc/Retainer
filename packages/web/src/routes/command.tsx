@@ -115,10 +115,12 @@ export function Highlight({ text, query }: { text: string; query: string }) {
 export function CommandPalette({
   open,
   onOpenChange,
+  onHomeNavigate,
   opener,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onHomeNavigate: () => void;
   opener: RefObject<HTMLElement | null>;
 }) {
   const { session } = useWorkspace();
@@ -136,7 +138,11 @@ export function CommandPalette({
         }}
       >
         {open ? (
-          <PaletteContents onClose={() => onOpenChange(false)} onCreate={setCreating} />
+          <PaletteContents
+            onClose={() => onOpenChange(false)}
+            onCreate={setCreating}
+            onHomeNavigate={onHomeNavigate}
+          />
         ) : null}
       </CommandDialog>
       {creating && canMutate(session) ? (
@@ -160,9 +166,11 @@ export function CommandPalette({
 function PaletteContents({
   onClose,
   onCreate,
+  onHomeNavigate,
 }: {
   onClose: () => void;
   onCreate: (object: ObjectView) => void;
+  onHomeNavigate: () => void;
 }) {
   const { session, schema } = useWorkspace();
   const account = useAccount();
@@ -277,7 +285,7 @@ function PaletteContents({
         .filter((o) => o.class === 'entity')
         .map((o) => ({
           id: `create:${o.nameSingular}`,
-          title: simple ? `Add · ${o.labelSingular}` : `Create ${o.labelSingular.toLowerCase()}`,
+          title: simple ? `Add ${o.labelSingular}` : `Create ${o.labelSingular.toLowerCase()}`,
           detail: 'Add a record',
           icon: <Plus size={17} />,
           create: o,
@@ -411,6 +419,7 @@ function PaletteContents({
       );
     } else {
       onClose();
+      if (item.id === 'home') onHomeNavigate();
       void navigate({ to: item.to, search: item.search ?? {} });
     }
   };
@@ -474,7 +483,16 @@ function PaletteContents({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate" dir="auto">
-                      <Highlight text={item.title} query={typed} />
+                      {simple && item.create ? (
+                        <>
+                          Add{' '}
+                          <bdi>
+                            <Highlight text={item.create.labelSingular} query={typed} />
+                          </bdi>
+                        </>
+                      ) : (
+                        <Highlight text={item.title} query={typed} />
+                      )}
                     </span>
                     {item.detail ? (
                       <span className="block truncate text-xs text-muted-foreground">

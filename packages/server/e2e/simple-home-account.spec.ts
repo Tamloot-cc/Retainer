@@ -7,6 +7,7 @@ import { createRecord } from '../src/records/service.js';
 import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
+import { refreshVisiblePage } from './helpers.js';
 
 test.use({ withMicrosoft: false, timezoneId: 'UTC', locale: 'en-US', initialView: null });
 
@@ -98,6 +99,9 @@ test('the clinic Home shows genuine calendar entries and decisions, with scoped 
       endsAt: new Date(+start + 30 * 60000).toISOString(),
     });
     await sql`insert into calendar_entry_calendars(workspace_id,calendar_id,record_id) values (${clinic.id},${calendar},${record.id})`;
+    if (hour === 10)
+      await sql`insert into event_links (workspace_id,event_id,position,record_id,link)
+        values (${clinic.id},${record.id},0,${patient.id},'about')`;
   }
 
   await page.goto(`${a.url}/app/w/${clinic.slug}/`);
@@ -109,6 +113,20 @@ test('the clinic Home shows genuine calendar entries and decisions, with scoped 
     await mkdir(screenshots, { recursive: true });
     await page.screenshot({ path: join(screenshots, 'home-desktop.png') });
   }
+  await page.getByRole('link', { name: /Consultation · Shiri Cohen/ }).click();
+  await expect(page.getByRole('link', { name: 'Shiri Cohen', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await sql`update calendars set synced_at=now()-interval '1 day' where id=${calendar}`;
+  await refreshVisiblePage(page);
+  await expect(
+    page.getByText("Today's schedule may be incomplete or out of date.", { exact: false }),
+  ).toBeVisible();
+  await sql`update calendars set synced_at=now() where id=${calendar}`;
+  await refreshVisiblePage(page);
+  await expect(
+    page.getByText("Today's schedule may be incomplete or out of date.", { exact: false }),
+  ).toHaveCount(0);
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Main navigation' })

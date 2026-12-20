@@ -1094,7 +1094,11 @@ function NavLink({
           className={navItem(collapsed)}
         >
           {icon}
-          {collapsed ? null : <span className="truncate">{label}</span>}
+          {collapsed ? null : (
+            <span className="truncate" dir="auto">
+              {label}
+            </span>
+          )}
           {children}
         </Link>
       )}

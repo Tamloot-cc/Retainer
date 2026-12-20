@@ -15,7 +15,9 @@ const configurationTabs = [
 
 export function useSettingsNavigation() {
   const state = useAccount();
-  const simple = useSimple();
+  const simpleLevel = useSimple();
+  const { schema } = useWorkspace();
+  const simple = simpleLevel && schema.workspace.initialized !== false;
   const admin = state?.workspace.role === 'admin';
   const managesOrganization =
     !!state?.organization.role && isOrganizationManager(state.organization.role);

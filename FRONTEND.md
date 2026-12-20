@@ -242,7 +242,7 @@ participant handles wrap. Keyboard hints appear only on desktop and only
 where they apply. The page stays at its introduction on load; explicit
 keyboard movement scrolls the focused item into view.
 
-Home and the inbox share a **Home views** switch: **Needs review**, with its
+In Simple, Home previews the same sources with individual decisions and Show more per source, followed by Today’s calendar and a Recent activity link. Standard Home and the inbox share a **Home views** switch: **Needs review**, with its
 count, and **Activity** (5.3c). Explicit category and assertion links open that
 category. Suggested-merge reason badges (including **shared domain**) use the
 pending tone.
@@ -525,8 +525,7 @@ set for one object, shown as a table, a board or a calendar. Source:
 
 ### 5.3c Activity — `/app/`
 
-The Activity view of Home. The sidebar opens it when nothing waits for review
-(5.2), and the **Home views** switch reaches it at any time
+The Activity view of Home. In Standard and above the sidebar opens it when nothing waits for review (5.2). Simple Home reaches it through Recent activity, and the **Home views** switch reaches it at any time
 (`?home=activity`). `/app/activity` redirects here with its filters intact.
 Old home links carrying an assertion or a review tab redirect to `/app/review`.
 
@@ -775,16 +774,19 @@ A workspace with no template applied shows the template list
 
 ### 5.8 Developer view and Agent view
 
-A **View** control in the account menu with three levels, **Standard**,
-**Developer** and **Agent**, each adding to the one before
-([agent-view.md](docs/specs/agent-view.md)). Remembered per browser in
-`localStorage` (`retainer:view-level:v1`, holding `off`, `developer` or
-`agent`; refused storage leaves it at Standard and the control still works
-for the visit), available to every actor. In the menu it is a stepped
-slider; at Developer and Agent each page header ends in a badge that goes
-back to Standard; ⌘. steps through the levels and ⌘K lists them
-(agent-view.md §3). It changes what is displayed, never what is sent. `useDeveloper()` is true at Developer and Agent,
-`useAgentView()` at Agent only. At Developer (and Agent):
+The account menu's **View** control has four levels, **Simple**, **Standard**,
+**Developer** and **Agent** ([Simple view](docs/specs/simple-view.md),
+[Agent view](docs/specs/agent-view.md)). Simple is the first-visit default.
+The browser stores the chosen level under a scoped `retainer:view-level:v2`
+key for each workspace, actor and staff distinction. It holds `simple`,
+`off`, `developer` or `agent`. The old browser-wide key is ignored. With
+storage refused, the choice lasts for the visit. In the menu the levels are
+radio stops on a stepped slider, stacked on narrow screens. At Developer
+and Agent each page header has a badge that returns to Standard. ⌘. cycles
+through all four levels and ⌘K offers the other three. Permissions and
+available agent tools stay the same. `useSimple()` is true at Simple only,
+`useDeveloper()` at Developer and Agent, and `useAgentView()` at Agent only.
+At Developer (and Agent):
 
 - Object and field labels show their API names beside them: list column
   headers and the list's title, the filter and sort menus, the record's
@@ -1156,7 +1158,7 @@ this:
   for buttons and inputs, `rounded-lg` for popovers, dialogs and table
   shells.
 - The theme defaults to System. Choosing Light or Dark pins the appearance in this browser.
-- Keyboard first on the review inbox: `j`/`k` to move, `a` to accept,
+- Keyboard first on the Standard review inbox: `j`/`k` to move, `a` to accept,
   `r` to reject, `x` to select.
 - No native `<select>`. A choice is a `SelectMenu` (a button opening a
   searchable `OptionList`); a list of actions or of one-of-many settings is

@@ -264,10 +264,10 @@ ARCHITECTURE.md records history.
 
 ### 5.7 Developer view (D8)
 
-The account menu's **View** control has three levels: Standard, Developer
-and Agent ([agent-view.md](agent-view.md)). Each adds to the one before, so
-Agent includes all of Developer. Remembered per browser in `localStorage`,
-available to every actor. At Developer:
+The account menu's **View** control has four levels: Simple, Standard,
+Developer and Agent ([simple-view.md](simple-view.md), [agent-view.md](agent-view.md)).
+The level is remembered in this browser per workspace and actor. Agent includes
+all of Developer, and the control is available to every actor. At Developer:
 
 - Object and field labels show their API names beside them in lists,
   headers, filters and forms.

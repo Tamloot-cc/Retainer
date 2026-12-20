@@ -341,7 +341,7 @@ export const test = base.extend<
     /** Runs the agent runtime beside the server, answering from a fake Anthropic API. */
     agentFixture: boolean;
     voiceAgentFixture: boolean;
-    workspaceTemplate: 'starter' | 'sales' | 'clinic';
+    workspaceTemplate: 'starter' | 'sales' | 'clinic' | 'empty';
     retainer: {
       url: string;
       /** The fake model behind the agent (`agentFixture`): queue its answers. */
@@ -465,7 +465,10 @@ export const test = base.extend<
     dbUrl.pathname = `/${name}`;
     const owner = createSql(dbUrl.toString()),
       sql = createSql(dbUrl.toString(), { role: RUNTIME_ROLE });
-    const workspace = await createWorkspace(owner, { name: 'Acme', template: workspaceTemplate }),
+    const workspace = await createWorkspace(owner, {
+        name: 'Acme',
+        ...(workspaceTemplate === 'empty' ? {} : { template: workspaceTemplate }),
+      }),
       other = await createWorkspace(owner, { name: 'Other workspace', template: 'starter' });
     const user = (
       await createApiKey(owner, {
