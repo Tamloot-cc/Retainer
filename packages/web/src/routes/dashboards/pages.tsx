@@ -8,7 +8,7 @@ import {
   MessageSquarePlus,
   Sparkles,
 } from 'lucide-react';
-import { lazy, Suspense, useId, useState } from 'react';
+import { lazy, Suspense, useContext, useId, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
@@ -27,6 +27,7 @@ import {
 import { Menu, MenuAction, MenuLink, MenuSeparator } from '../../ui/menu.js';
 import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
+import { DeveloperContext, useSimple } from '../developer.js';
 import { QueryError } from '../state.js';
 import { dashboardKey } from './keys.js';
 
@@ -35,6 +36,7 @@ const DashboardView = lazy(() =>
 );
 
 export function DashboardsPage() {
+  const simple = useSimple();
   const { session } = useWorkspace();
   const list = useQuery({
     queryKey: [...dashboardKey(session.workspace.id), 'list'],
@@ -105,7 +107,7 @@ export function DashboardsPage() {
                 : 'Dashboards shared with you will appear here.'
             }
             action={
-              canBuild ? undefined : (
+              canBuild || (simple && !session.agentAvailable) ? undefined : (
                 <Button asChild touch>
                   <Link to="/chat">Open chat</Link>
                 </Button>
@@ -142,11 +144,15 @@ function DashboardDetail({
 }) {
   useSavedFeatureOpen('dashboard', dashboard.id, dashboard.issues.length > 0);
   const { session } = useWorkspace();
+  const simple = useSimple();
+  const canAsk = canStart('dashboard', session);
+  const { set: setView } = useContext(DeveloperContext);
   const client = useQueryClient();
   const navigate = useNavigate();
   const base = dashboardKey(session.workspace.id);
   const detail = [...base, 'detail', dashboard.id];
   const editable = hasScope(session, 'write');
+  const canManage = editable && !simple;
   const owned = sameActor(session.actor, dashboard.createdBy);
   const [dialog, setDialog] = useState<'rename' | 'delete'>();
   const [draft, setDraft] = useState('');
@@ -200,17 +206,19 @@ function DashboardDetail({
       eyebrowLink={{ to: '/dashboards' }}
       actions={
         <>
-          <Button
-            variant="outline"
-            size="small"
-            touch
-            disabled={openChat.isPending}
-            onClick={() => openChat.mutate()}
-          >
-            <Sparkles size={14} aria-hidden />
-            {dashboard.issues.length ? 'Fix with agent' : 'Edit with agent'}
-          </Button>
-          {editable || dashboard.chatId ? (
+          {(!simple || canAsk) && (
+            <Button
+              variant="outline"
+              size="small"
+              touch
+              disabled={openChat.isPending}
+              onClick={() => openChat.mutate()}
+            >
+              <Sparkles size={14} aria-hidden />
+              {dashboard.issues.length ? 'Fix with agent' : 'Edit with agent'}
+            </Button>
+          )}
+          {canManage || (dashboard.chatId && (!simple || session.agentAvailable)) ? (
             <Menu
               label="Dashboard actions"
               align="end"
@@ -238,8 +246,8 @@ function DashboardDetail({
                   </Link>
                 </MenuLink>
               ) : null}
-              {dashboard.chatId && editable ? <MenuSeparator /> : null}
-              {editable ? (
+              {dashboard.chatId && canManage ? <MenuSeparator /> : null}
+              {canManage ? (
                 <>
                   {owned ? (
                     <MenuAction
@@ -285,6 +293,20 @@ function DashboardDetail({
           Created by {actorLabel(dashboard.createdBy)} ·{' '}
           {dashboard.visibility === 'workspace' ? 'Shared with workspace' : 'Private'}
         </p>
+        {simple && dashboard.issues.length > 0 && !canAsk && (
+          <Notice>
+            {editable ? (
+              <>
+                Chat is unavailable.{' '}
+                <Button size="small" touch onClick={() => setView('off')}>
+                  Open in Standard
+                </Button>
+              </>
+            ) : (
+              'Ask a workspace admin to help fix this dashboard.'
+            )}
+          </Notice>
+        )}
         {error && !dialog ? <Notice error>{error.message}</Notice> : null}
         <Suspense fallback={<Loading>Loading dashboard…</Loading>}>
           <DashboardView saved program={dashboard.program} issues={dashboard.issues} />

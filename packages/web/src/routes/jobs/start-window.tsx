@@ -1,5 +1,6 @@
 import { type JobStartAt, jobStartDeadline } from '@retainer/shared';
 import { automationLanguage } from '../automations/copy.js';
+import { useSimple } from '../developer.js';
 
 const english = {
   schedule: 'Schedule job',
@@ -36,11 +37,13 @@ const hebrew: typeof english = {
   now: 'עכשיו',
 };
 
-export const jobTimingCopy = () => (automationLanguage() === 'he' ? hebrew : english);
+export const jobTimingCopy = (simple = false) =>
+  automationLanguage(simple) === 'he' ? hebrew : english;
 
 export function JobStartWindow({ startAt }: { startAt: JobStartAt }) {
-  const language = automationLanguage();
-  const copy = jobTimingCopy();
+  const simple = useSimple();
+  const language = automationLanguage(simple);
+  const copy = jobTimingCopy(simple);
   const format = new Intl.DateTimeFormat(language, {
     timeZone: startAt.timeZone,
     dateStyle: 'medium',

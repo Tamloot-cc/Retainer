@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
 import { joinOr } from '../../fields/common.js';
+import { Button } from '../../ui/index.js';
 import { ActionTooltip } from '../../ui/tooltip.js';
 import { recordTitle } from '../state.js';
 import { aggregateLabel, isPlainObject, operatorLabel } from './list-state.js';
@@ -49,26 +50,37 @@ function valueLabel(value: unknown, options: Map<string, string>, relative: bool
   return String(value);
 }
 
-export function describeFilter(filter: Record<string, unknown>, object: ObjectView): string {
+export function describeFilter(
+  filter: Record<string, unknown>,
+  object: ObjectView,
+  /** Names the records a relation condition points at; without it, they read as IDs do. */
+  recordName?: (id: string) => string,
+): string {
   return (
     Object.entries(filter)
       .map(([field, condition]) => {
         if ((field === 'and' || field === 'or') && Array.isArray(condition)) {
           const children = condition
             .filter(isPlainObject)
-            .map((part) => describeFilter(part, object));
+            .map((part) => describeFilter(part, object, recordName));
           return children.length > 1
             ? `(${children.join(` ${field} `)})`
             : (children[0] ?? (field === 'and' ? 'All records' : 'No records'));
         }
         if (field === 'not' && isPlainObject(condition))
-          return `Not (${describeFilter(condition, object)})`;
+          return `Not (${describeFilter(condition, object, recordName)})`;
         const label = fieldLabel(object, field);
+        const definition = object.fields.find((item) => item.name === field);
         const options = new Map(
-          object.fields
-            .find((item) => item.name === field)
-            ?.settings.options?.map((option) => [option.value, option.label]),
+          definition?.settings.options?.map((option) => [option.value, option.label]),
         );
+        function describeValue(value: unknown, relative: boolean): string {
+          if (recordName && definition?.type === 'relation') {
+            if (Array.isArray(value)) return joinOr(value.map((id) => describeValue(id, relative)));
+            if (typeof value === 'string') return recordName(value);
+          }
+          return valueLabel(value, options, relative);
+        }
         return Object.entries(isPlainObject(condition) ? condition : { eq: condition })
           .map(([op, value]) => {
             if (op === 'isNull' || op === 'isEmpty')
@@ -86,12 +98,107 @@ export function describeFilter(filter: Record<string, unknown>, object: ObjectVi
               object.fields.some(
                 (f) => f.name === field && (f.type === 'date' || f.type === 'date_time'),
               ) || BUILT_IN_LABELS.has(field);
-            return `${label} ${(date && operator) || operatorLabel(op)} ${valueLabel(value, options, relative)}`;
+            return `${label} ${(date && operator) || operatorLabel(op)} ${describeValue(value, relative)}`;
           })
           .join(' and ');
       })
       .filter(Boolean)
       .join(' and ') || 'All records'
+  );
+}
+
+// Resolve only the relation IDs in an explicit filter, in batches by target object.
+function relationFilterReads(filter: Record<string, unknown>, object: ObjectView) {
+  const targets = new Map<string, Set<string>>();
+  function visit(part: Record<string, unknown>) {
+    for (const [name, condition] of Object.entries(part)) {
+      if ((name === 'and' || name === 'or') && Array.isArray(condition)) {
+        for (const child of condition) if (isPlainObject(child)) visit(child);
+      } else if (name === 'not' && isPlainObject(condition)) {
+        visit(condition);
+      } else {
+        const field = object.fields.find((item) => item.name === name);
+        if (field?.type !== 'relation') continue;
+        const values = Object.values(isPlainObject(condition) ? condition : { eq: condition })
+          .flat()
+          .filter((value): value is string => typeof value === 'string');
+        if (!values.length) continue;
+        for (const target of relationTargets(field)) {
+          const ids = targets.get(target) ?? new Set<string>();
+          for (const id of values) ids.add(id);
+          targets.set(target, ids);
+        }
+      }
+    }
+  }
+  visit(filter);
+  return [...targets].flatMap(([target, ids]) => {
+    const values = [...ids].sort();
+    const reads: { target: string; ids: string[] }[] = [];
+    for (let start = 0; start < values.length; start += 200)
+      reads.push({ target, ids: values.slice(start, start + 200) });
+    return reads;
+  });
+}
+
+export function SimpleFilterSummary({
+  filter,
+  object,
+  search,
+}: {
+  filter: Record<string, unknown> | undefined;
+  object: ObjectView;
+  search: string;
+}) {
+  const { session } = useWorkspace();
+  const reads = relationFilterReads(filter ?? {}, object);
+  const labels = useQuery({
+    queryKey: [session.workspace.id, 'view-filter-labels', reads],
+    enabled: reads.length > 0,
+    queryFn: async ({ signal }) => {
+      const pages = await Promise.allSettled(
+        reads.map(({ target, ids }) =>
+          api.queryRecords(target, { filter: { id: { in: ids } }, limit: 200 }, signal),
+        ),
+      );
+      return {
+        names: Object.fromEntries(
+          pages.flatMap((page) =>
+            page.status === 'fulfilled'
+              ? page.value.records.map((record) => [record.id, recordTitle(record)] as const)
+              : [],
+          ),
+        ),
+        incomplete: pages.some((page) => page.status === 'rejected'),
+      };
+    },
+  });
+  const incomplete = !!(labels.error || labels.data?.incomplete);
+  const recordName = (id: string) =>
+    labels.data?.names[id] ?? (incomplete ? "Couldn't load record name" : 'Unavailable record');
+  return (
+    <section
+      aria-label="Active filters"
+      className="flex flex-wrap items-center gap-2 px-2 pb-2 text-xs text-muted-foreground"
+    >
+      {search.trim() && (
+        <span>
+          Search: <bdi>{search.trim()}</bdi>
+        </span>
+      )}
+      {filter && Object.keys(filter).length > 0 && (
+        <bdi className="rounded border border-border px-2 py-1">
+          {reads.length && labels.isPending
+            ? 'Loading filter labels…'
+            : describeFilter(filter, object, recordName)}
+        </bdi>
+      )}
+      {incomplete && (
+        <Button variant="ghost" size="small" touch onClick={() => void labels.refetch()}>
+          Retry filter labels
+        </Button>
+      )}
+    </section>
   );
 }
 

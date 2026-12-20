@@ -10,6 +10,7 @@ import { type ReactNode, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Dialog, Notice } from '../../ui/index.js';
 import { automationCopy, automationLanguage } from '../automations/copy.js';
+import { useSimple } from '../developer.js';
 import { Decide, DoneStrip, JobStarted, linkClass, ProblemList } from './decision.js';
 import { jobsKey, requestPlanChange, useJobWords, useRefreshJobs } from './model.js';
 import {
@@ -92,8 +93,9 @@ export function useDraftDecision(
   const words = useDraftWords(draft);
   const { objects, focus, starts, base, changes, replace } = words;
   const { draftId, version, start } = draft;
-  const copy = automationCopy();
-  const timing = jobTimingCopy();
+  const simple = useSimple();
+  const copy = automationCopy(simple);
+  const timing = jobTimingCopy(simple);
   const startAt = start?.input.startAt;
   const pending = draft.state === 'pending';
   const grant = version.consent;
@@ -374,7 +376,7 @@ export function useDraftDecision(
     decline.error ??
     (draft.canStart && !jobId ? prepared.error : null);
   const power = pending
-    ? (draft.newPower ?? []).map((change) => powerText(change, automationLanguage() === 'he'))
+    ? (draft.newPower ?? []).map((change) => powerText(change, automationLanguage(simple) === 'he'))
     : [];
   const details =
     turnOn && (power.length || replace) ? (
@@ -457,6 +459,7 @@ function ReplacedRules({
   objects: Parameters<typeof startText>[1];
   children: ReactNode;
 }) {
+  const simple = useSimple();
   const { work } = draft.routing ?? {};
   const waiting = work ? work.captured + work.sweeps + work.lateCalls : 0;
   return (
@@ -466,7 +469,9 @@ function ReplacedRules({
         {draft.triggers
           .filter(({ status }) => status !== 'disabled')
           .map((rule) => (
-            <li key={rule.id}>{triggerText(rule.source, objects, rule.mode, rule.keyMode)}</li>
+            <li key={rule.id}>
+              {triggerText(rule.source, objects, rule.mode, rule.keyMode, simple)}
+            </li>
           ))}
       </ul>
       <p>

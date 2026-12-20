@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { DeveloperContext } from '../../ui/view-level.js';
 import { router } from '../extensions/test-router.js';
 import { JobPage } from './detail.js';
 
@@ -113,20 +114,22 @@ it('refreshes a live job and its history through the final background settlement
   vi.spyOn(api, 'jobCapabilities').mockResolvedValue(capabilities);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={client}>
-      <WorkspaceContext.Provider
-        value={{
-          session: {
-            workspace: { id: 'workspace' },
-            actor: { type: 'user', id: 'ada' },
-            scopes: ['write'],
-          } as Session,
-          schema: { objects: [] } as unknown as SchemaDescription,
-        }}
-      >
-        <JobPage />
-      </WorkspaceContext.Provider>
-    </QueryClientProvider>,
+    <DeveloperContext.Provider value={{ level: 'off', set: () => {} }}>
+      <QueryClientProvider client={client}>
+        <WorkspaceContext.Provider
+          value={{
+            session: {
+              workspace: { id: 'workspace' },
+              actor: { type: 'user', id: 'ada' },
+              scopes: ['write'],
+            } as Session,
+            schema: { objects: [] } as unknown as SchemaDescription,
+          }}
+        >
+          <JobPage />
+        </WorkspaceContext.Provider>
+      </QueryClientProvider>
+    </DeveloperContext.Provider>,
   );
   expect(await screen.findByText('Running')).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Appointment confirmation' })).toBeTruthy();
@@ -157,20 +160,22 @@ const capabilities = {
 function renderJob() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={client}>
-      <WorkspaceContext.Provider
-        value={{
-          session: {
-            workspace: { id: 'workspace' },
-            actor: { type: 'user', id: 'ada' },
-            scopes: ['write'],
-          } as Session,
-          schema: { objects: [] } as unknown as SchemaDescription,
-        }}
-      >
-        <JobPage />
-      </WorkspaceContext.Provider>
-    </QueryClientProvider>,
+    <DeveloperContext.Provider value={{ level: 'off', set: () => {} }}>
+      <QueryClientProvider client={client}>
+        <WorkspaceContext.Provider
+          value={{
+            session: {
+              workspace: { id: 'workspace' },
+              actor: { type: 'user', id: 'ada' },
+              scopes: ['write'],
+            } as Session,
+            schema: { objects: [] } as unknown as SchemaDescription,
+          }}
+        >
+          <JobPage />
+        </WorkspaceContext.Provider>
+      </QueryClientProvider>
+    </DeveloperContext.Provider>,
   );
 }
 

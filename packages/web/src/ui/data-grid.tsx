@@ -15,7 +15,7 @@ import { Checkbox } from './choice.js';
 import { cn, isPlainClick, PLACEMENT, ROW_STATE } from './core.js';
 import { composing } from './keyboard.js';
 import { ApiName, CopyButton } from './layout.js';
-import { type EditorHandlers, EditorHostContext } from './property.js';
+import { type EditorHandlers, EditorHostContext, isViewControl } from './property.js';
 import { ActionTooltip, DescriptionTooltip } from './tooltip.js';
 
 type GridColumn = {
@@ -404,6 +404,7 @@ export function EditableCell({
   // The editor inside decides what a click outside (save) and Escape (drop
   // the draft) mean, and closes itself when it's done.
   const handlers = useRef<EditorHandlers | null>(null);
+  const content = useRef<HTMLDivElement>(null);
   return (
     <PopoverPrimitive.Root
       open={open}
@@ -445,10 +446,26 @@ export function EditableCell({
       </PopoverPrimitive.Anchor>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
+          ref={content}
           align="start"
           {...PLACEMENT}
           // The editor takes focus itself.
           onOpenAutoFocus={(e) => e.preventDefault()}
+          onInteractOutside={(event) => {
+            const original = event.detail.originalEvent;
+            // Focus may travel through a menu or a portal after leaving the
+            // editor to change View. Only a focus departure from the editor
+            // itself or a deliberate outside click can finish this edit.
+            if (
+              isViewControl(original.target) ||
+              (original instanceof FocusEvent &&
+                !(
+                  original.relatedTarget instanceof Node &&
+                  content.current?.contains(original.relatedTarget)
+                ))
+            )
+              event.preventDefault();
+          }}
           onEscapeKeyDown={(e) => {
             if (!handlers.current) return;
             e.preventDefault();

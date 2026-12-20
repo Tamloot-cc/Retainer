@@ -9,6 +9,7 @@ import { Link } from '@tanstack/react-router';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Checkbox, Notice, Radio } from '../../ui/index.js';
+import { useSimple } from '../developer.js';
 import { useJobWords } from '../jobs/model.js';
 import { startText } from '../jobs/plain.js';
 import { automationLanguage } from './copy.js';
@@ -31,7 +32,8 @@ export function AutomationChangeCard({
   setup: AutomationStatus;
   review: AutomationChangeReview;
 }) {
-  const lang = automationLanguage() === 'he' ? 1 : 0;
+  const simple = useSimple();
+  const lang = automationLanguage(simple) === 'he' ? 1 : 0;
   const label =
     review.action === 'stop' && review.component.kind === 'plan'
       ? (['Stop all jobs', 'עצירת כל המשימות'] as const)[lang]
@@ -334,6 +336,7 @@ export function AutomationChangeCard({
                   objects,
                   rule.mode,
                   rule.keyMode ?? undefined,
+                  simple,
                 );
                 return (
                   <Checkbox

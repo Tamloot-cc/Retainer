@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Dialog, Loading, LogoMark, Notice, Page, RelativeTime } from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
+import { useSimple } from '../developer.js';
 import { useDraft } from '../draft.js';
 import { jobsKey } from '../jobs/model.js';
 import { failedToLoad, QueryError } from '../state.js';
@@ -45,12 +46,13 @@ const SUGGESTIONS = [
 ];
 
 function Suggestions({ onSend, disabled }: { onSend: (text: string) => void; disabled?: boolean }) {
+  const simple = useSimple();
   return (
     <ul
       aria-label="Suggestions"
       className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
     >
-      {SUGGESTIONS.map((suggestion) => (
+      {(simple ? SUGGESTIONS.slice(0, 2) : SUGGESTIONS).map((suggestion) => (
         <li key={suggestion} className="shrink-0">
           <Button
             size="small"

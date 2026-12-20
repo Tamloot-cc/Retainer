@@ -37,7 +37,7 @@ import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js'
 import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
 import { useRememberCommand } from '../command-recents.js';
-import { useAgentDescription, useApiName } from '../developer.js';
+import { useAgentDescription, useApiName, useSimple } from '../developer.js';
 import {
   DEFAULT_EVENT_SORT,
   eventListObject,
@@ -86,7 +86,7 @@ import {
   saveRowDensity,
   shownColumnPrefs,
 } from './list-state.js';
-import { describeFilter, SettingsSummary } from './settings-summary.js';
+import { describeFilter, SettingsSummary, SimpleFilterSummary } from './settings-summary.js';
 import {
   DeleteViewDialog,
   useSaveView,
@@ -99,6 +99,7 @@ import { ViewTools } from './view-tools.js';
 import {
   applyChange,
   changesToSave,
+  combineListSearch,
   effectiveSearch,
   filterParam,
   hasChanges,
@@ -109,11 +110,13 @@ import {
 
 const PAGE_SIZE = 50;
 
-type ListFilter = { key: string; text: string; open: boolean };
+type ListSearchText = { key: string; text: string };
+type ListFilter = ListSearchText & { open: boolean };
 type ListSettings = { key: string; patch: UpdateViewInput };
 type ListSelection = { key: string; ids: string[] };
 type ListVisit = {
   filter: ListFilter;
+  simpleFilter: ListSearchText;
   picked: ListSelection;
   settings: ListSettings;
   scroll?: { top: number; left: number; anchor?: string; offset: number };
@@ -154,6 +157,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const client = useQueryClient();
   const navigate = useNavigate();
   const apiName = useApiName();
+  const simple = useSimple();
   const agentDescription = useAgentDescription();
   // An event type lists its built-in columns and links beside its fields (5.3).
   const object = useMemo(() => eventListObject(schemaObject, schema), [schemaObject, schema]);
@@ -245,6 +249,15 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     listFilter.key === listKey ? listFilter : { key: listKey, text: '', open: false };
   const configuredSearch = !!active && (active.search != null || !!base?.search);
   const filterText = configuredSearch ? (active.search ?? '') : currentFilter.text;
+  const [simpleFilter, setSimpleFilter] = useState<ListSearchText>(
+    () => entry.restored?.simpleFilter ?? { key: listKey, text: '' },
+  );
+  const temporaryText = simpleFilter.key === listKey ? simpleFilter.text : '';
+  const effectiveText = combineListSearch(filterText, temporaryText);
+  function setTemporarySearch(text: string) {
+    setSimpleFilter({ key: listKey, text });
+    if (search.cursor) void setSearch({ cursor: undefined }, { replace: true });
+  }
   const grouped = kind === 'table' && !!active?.groupBy;
   const [pinned, pin] = usePinnedView(workspace, objectName);
   const [detailsKey, setDetailsKey] = useState<string | null>(null);
@@ -286,7 +299,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   useEffect(() => {
     if (blocked || !focusAfterViewRecovery.current) return;
     focusAfterViewRecovery.current = false;
-    if (document.activeElement === document.body) searchTrigger.current?.focus();
+    if (document.activeElement === document.body)
+      (listSearch.current ?? searchTrigger.current)?.focus();
   }, [blocked]);
   useSavedFeatureOpen(
     'view',
@@ -308,7 +322,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     limit: PAGE_SIZE,
     cursor: search.cursor,
     include: ['relationReferences'],
-    search: filterText.trim() || undefined,
+    search: effectiveText,
     ...view.query,
     ...(querySort ? { sort: querySort } : {}),
   };
@@ -320,6 +334,18 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         return isEvent ? { ...page, records: page.records.map(withEventValues) } : page;
       }),
     enabled: tableReady,
+    // Keeping the grid mounted during a sort preserves focus and scroll.
+    // A different page or constraint must show the new results or progress.
+    placeholderData: (previous, previousQuery) => {
+      const prior = previousQuery?.queryKey[3] as QueryInput | undefined;
+      return previousQuery?.queryKey[0] === workspace &&
+        previousQuery.queryKey[2] === name &&
+        prior?.search === input.search &&
+        prior?.cursor === input.cursor &&
+        JSON.stringify(prior?.filter) === JSON.stringify(input.filter)
+        ? previous
+        : undefined;
+    },
     refetchOnMount: entry.restored?.picked.ids.length ? 'always' : true,
   });
   // Built once per copy of the view, so the grid's memos hold across renders.
@@ -348,7 +374,6 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         signal,
       ),
     enabled: tableReady,
-    placeholderData: (previous) => previous,
   });
 
   const order = useMemo(
@@ -468,11 +493,13 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     setEntry({ key: entryKey, restored });
     if (restored) {
       setListFilter(restored.filter);
+      setSimpleFilter(restored.simpleFilter);
       setPicked(restored.picked);
       setSettings(restored.settings);
     } else if (resetListView) {
       setSettings({ key: '', patch: {} });
       setListFilter({ key: '', text: '', open: false });
+      setSimpleFilter({ key: '', text: '' });
     }
   }
   const pendingRestore = useRef<string>(undefined);
@@ -527,11 +554,11 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   );
   useLayoutEffect(() => {
     const previous = history.get(entryKey);
-    const visit = { ...previous, filter: listFilter, picked, settings };
+    const visit = { ...previous, filter: listFilter, simpleFilter, picked, settings };
     history.set(entryKey, visit);
     // A sheet can be opened without a scroll event in its new history entry.
     if (records && !visit.scroll && gridElement.current) rememberPosition(gridElement.current);
-  }, [entryKey, history, listFilter, picked, settings, rememberPosition, records]);
+  }, [entryKey, history, listFilter, simpleFilter, picked, settings, rememberPosition, records]);
   const shownIds = useMemo(() => rows.map((r) => r.id), [rows]);
   const selectedIds = useMemo(
     () =>
@@ -555,7 +582,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     [selectionKey],
   );
   const selection = useMemo<GridSelection | undefined>(() => {
-    if (!writable) return undefined;
+    if (!writable || simple) return undefined;
     const selected = new Set(selectedIds);
     return {
       selected,
@@ -563,7 +590,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         selectRows(selected.has(id) ? selectedIds.filter((x) => x !== id) : [...selectedIds, id]),
       onToggleAll: () => selectRows(selectedIds.length === shownIds.length ? [] : shownIds),
     };
-  }, [writable, selectedIds, shownIds, selectRows]);
+  }, [writable, simple, selectedIds, shownIds, selectRows]);
 
   const openRow = useCallback((id: string) => void setSearch({ record: id }), [setSearch]);
   // Deleted from a menu or the bar: unselect them, and close the sheet on one.
@@ -753,18 +780,23 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     columns: gridColumns,
     sort: sort ? { column: sort.field, direction: sort.direction } : undefined,
     onSort: (column: string) => setSort(nextSort(view.sort, column)),
-    onResize: (column: string, width: number) =>
-      patchPrefs({ widths: { ...prefs?.widths, [column]: width } }),
-    onReorder: (column: string, target: string) => saveOrder(moveColumn(order, column, target)),
+    onResize: simple
+      ? undefined
+      : (column: string, width: number) =>
+          patchPrefs({ widths: { ...prefs?.widths, [column]: width } }),
+    onReorder: simple
+      ? undefined
+      : (column: string, target: string) => saveOrder(moveColumn(order, column, target)),
     onOpenRow: openRow,
     selectedRow: search.record,
   };
   const nextCursor = query.data?.nextCursor;
   const previous = search.cursor ? pages[search.cursor] : undefined;
 
-  const showSelectBar = selectedIds.length > 0 && kind === 'table';
+  const showSelectBar = !simple && selectedIds.length > 0 && kind === 'table';
   const canSearchList = !showSelectBar && !blocked;
-  const searchExpanded = canSearchList && (currentFilter.open || !!filterText || configuredSearch);
+  const searchExpanded =
+    !simple && canSearchList && (currentFilter.open || !!filterText || configuredSearch);
   const canCreate = writable && !isEvent;
   const canNavigateRows = tableReady && rows.length > 0;
   const plural = object.labelPlural.toLowerCase();
@@ -792,7 +824,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   usePageShortcuts({ label: object.labelPlural, entries });
 
   function openListSearch() {
-    if (!searchExpanded) flushSync(() => setListFilter({ key: listKey, text: '', open: true }));
+    if (!simple && !searchExpanded)
+      flushSync(() => setListFilter({ key: listKey, text: '', open: true }));
     listSearch.current?.focus();
   }
   usePageKeys((event) => {
@@ -836,7 +869,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   return (
     <Page
       layout="fill"
-      eyebrow={isEvent ? 'Events' : 'Records'}
+      eyebrow={simple ? undefined : isEvent ? 'Events' : 'Records'}
       eyebrowLink={isEvent ? { to: '/activity' } : undefined}
       title={object.labelPlural}
       icon={<ObjectIcon name={object.nameSingular} objectClass={object.class} />}
@@ -962,7 +995,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 details={details}
                 onDetails={() => setDetailsKey(details ? null : settingsKey)}
                 onSelect={(id) => {
-                  if (isEvent && !active && (!id || id === 'calendar')) {
+                  if (!simple && isEvent && !active && (!id || id === 'calendar')) {
                     rememberView(workspace, objectName, id);
                     void setSearch({
                       layout: id ? 'calendar' : undefined,
@@ -977,155 +1010,208 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 onEditAgent={onEditAgent}
                 onDelete={() => setViewDialog('delete')}
               />
-              <ViewTools
-                filterCount={filterCount}
-                key={`${listKey}:${phone}`}
-                phone={phone}
-                buttonRef={searchTrigger}
-                openSearch={openListSearch}
-                query={filterText}
-                columnsLabel={kind === 'board' ? 'Card fields' : 'Columns and row height'}
-                optionsLabel={kind === 'board' ? 'Board options' : 'Calendar options'}
-                reserveOptions={
-                  !!(writable && (views.data?.views.some((v) => v.kind !== 'table') || draftView))
-                }
-                search={
-                  <Button
-                    ref={searchTrigger}
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Search this view"
-                    aria-expanded={searchExpanded}
-                    shortcut="/"
-                    touch
-                    className="shrink-0 aria-expanded:bg-selection"
-                    tooltip={filterText ? `Search this view · ${filterText}` : 'Search this view'}
-                    onClick={() => {
-                      if (searchExpanded && !filterText && !configuredSearch)
-                        setListFilter({ key: listKey, text: '', open: false });
-                      else openListSearch();
-                    }}
-                  >
-                    <Search size={16} aria-hidden />
-                  </Button>
-                }
-                filter={(mobile) => (
-                  <FilterMenu
-                    mobile={mobile}
-                    filters={[
-                      ...filters.map(({ id, field, operator, value, remove }) => ({
-                        id,
-                        text: [field, operator, value].filter(Boolean).join(' '),
-                        remove,
-                      })),
-                      ...extraFilters,
-                    ]}
-                    clear={() => setFilter(undefined)}
-                    object={object}
-                    custom={custom.length > 0}
-                    onEditAgent={onEditAgent}
-                    onApply={(clause) => {
-                      setError('');
-                      setFilter({ clauses: addClause(clauses, clause), custom });
-                    }}
-                    onError={setError}
-                  />
-                )}
-                sort={(mobile) => (
-                  <SortMenu
-                    mobile={mobile}
-                    object={object}
-                    sort={sort}
-                    onChange={(next) => setSort(encodeSort(next))}
-                  />
-                )}
-                columns={
-                  kind !== 'calendar'
-                    ? (mobile) => (
-                        <ColumnsMenu
-                          mobile={mobile}
-                          title={kind === 'board' ? 'Card fields' : 'Columns'}
-                          object={object}
-                          columns={columns}
-                          order={order}
-                          onChange={saveOrder}
-                          onReset={() =>
-                            savePrefs({ order: defaultColumnOrder(object), widths: {} })
-                          }
-                          rowHeight={
-                            kind === 'table'
-                              ? {
-                                  value: density,
-                                  onChange: (next) => {
-                                    setDensity(next);
-                                    saveRowDensity(() => localStorage, workspace, name, next);
-                                  },
-                                }
-                              : undefined
-                          }
-                        />
-                      )
-                    : undefined
-                }
-                options={
-                  writable && active && active.kind !== 'table'
-                    ? (mobile) => (
-                        <ViewOptions
-                          mobile={mobile}
-                          object={object}
-                          view={active}
-                          onChange={amend}
-                        />
-                      )
-                    : undefined
-                }
-              />
+              {simple ? (
+                <SortMenu
+                  object={object}
+                  sort={sort}
+                  onChange={(next) => setSort(encodeSort(next))}
+                />
+              ) : (
+                <ViewTools
+                  filterCount={filterCount}
+                  key={`${listKey}:${phone}`}
+                  phone={phone}
+                  buttonRef={searchTrigger}
+                  openSearch={openListSearch}
+                  query={filterText}
+                  columnsLabel={kind === 'board' ? 'Card fields' : 'Columns and row height'}
+                  optionsLabel={kind === 'board' ? 'Board options' : 'Calendar options'}
+                  reserveOptions={
+                    !!(writable && (views.data?.views.some((v) => v.kind !== 'table') || draftView))
+                  }
+                  search={
+                    <Button
+                      ref={searchTrigger}
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Search this view"
+                      aria-expanded={searchExpanded}
+                      shortcut="/"
+                      touch
+                      className="shrink-0 aria-expanded:bg-selection"
+                      tooltip={filterText ? `Search this view · ${filterText}` : 'Search this view'}
+                      onClick={() => {
+                        if (searchExpanded && !filterText && !configuredSearch)
+                          setListFilter({ key: listKey, text: '', open: false });
+                        else openListSearch();
+                      }}
+                    >
+                      <Search size={16} aria-hidden />
+                    </Button>
+                  }
+                  filter={(mobile) => (
+                    <FilterMenu
+                      mobile={mobile}
+                      filters={[
+                        ...filters.map(({ id, field, operator, value, remove }) => ({
+                          id,
+                          text: [field, operator, value].filter(Boolean).join(' '),
+                          remove,
+                        })),
+                        ...extraFilters,
+                      ]}
+                      clear={() => setFilter(undefined)}
+                      object={object}
+                      custom={custom.length > 0}
+                      onEditAgent={onEditAgent}
+                      onApply={(clause) => {
+                        setError('');
+                        setFilter({ clauses: addClause(clauses, clause), custom });
+                      }}
+                      onError={setError}
+                    />
+                  )}
+                  sort={(mobile) => (
+                    <SortMenu
+                      mobile={mobile}
+                      object={object}
+                      sort={sort}
+                      onChange={(next) => setSort(encodeSort(next))}
+                    />
+                  )}
+                  columns={
+                    kind !== 'calendar'
+                      ? (mobile) => (
+                          <ColumnsMenu
+                            mobile={mobile}
+                            title={kind === 'board' ? 'Card fields' : 'Columns'}
+                            object={object}
+                            columns={columns}
+                            order={order}
+                            onChange={saveOrder}
+                            onReset={() =>
+                              savePrefs({ order: defaultColumnOrder(object), widths: {} })
+                            }
+                            rowHeight={
+                              kind === 'table'
+                                ? {
+                                    value: density,
+                                    onChange: (next) => {
+                                      setDensity(next);
+                                      saveRowDensity(() => localStorage, workspace, name, next);
+                                    },
+                                  }
+                                : undefined
+                            }
+                          />
+                        )
+                      : undefined
+                  }
+                  options={
+                    writable && active && active.kind !== 'table'
+                      ? (mobile) => (
+                          <ViewOptions
+                            mobile={mobile}
+                            object={object}
+                            view={active}
+                            onChange={amend}
+                          />
+                        )
+                      : undefined
+                  }
+                />
+              )}
             </fieldset>
           )}
-          <div className="flex min-w-0 flex-wrap items-center gap-2 py-1 empty:hidden">
-            {(!active || details || changed) && (
-              <>
-                {filters.map(({ id, remove, ...chip }) => (
-                  <FilterChip key={id} {...chip} onRemove={remove} />
-                ))}
-                {filterCount > 1 ? (
-                  <Button variant="ghost" size="small" onClick={() => setFilter(undefined)}>
-                    Clear filters
-                  </Button>
-                ) : null}
-              </>
-            )}
-            {changed ? (
-              <>
-                <Button variant="ghost" size="small" onClick={resetChanges}>
-                  Reset
-                </Button>
-                {writable && !view.error && !search.build ? (
+          {(simple || temporaryText) && !showSelectBar && (
+            <search
+              aria-label="Search list"
+              className="flex min-w-0 flex-wrap items-center gap-2 px-2 py-2"
+            >
+              <div className="min-w-0 flex-1 sm:max-w-80 pointer-coarse:[&_input]:min-h-11 pointer-coarse:[&_input]:text-base">
+                <Input
+                  ref={simple ? listSearch : undefined}
+                  type="search"
+                  dir="auto"
+                  aria-label={simple ? 'Search this view' : 'Additional search'}
+                  placeholder="Search"
+                  value={temporaryText}
+                  maxLength={200}
+                  onFocus={() => {
+                    const visit = history.get(entryKey);
+                    if (visit) visit.focus = 'search';
+                  }}
+                  onChange={(event) => setTemporarySearch(event.currentTarget.value)}
+                />
+              </div>
+              {simple &&
+                (active || calendarLayout || effective.filter || filterText || temporaryText) && (
                   <Button
+                    variant="ghost"
                     size="small"
-                    disabled={keep.isPending || update.isPending}
-                    onClick={saveChanges}
-                    tooltip={
-                      saved?.visibility === 'workspace'
-                        ? 'Save changes for everyone'
-                        : 'Save changes to this view'
-                    }
+                    touch
+                    onClick={() => {
+                      if (!settingsKey && !calendarLayout) {
+                        setListFilter({ key: listKey, text: '', open: false });
+                        setSimpleFilter({ key: listKey, text: '' });
+                      }
+                      selectView(undefined);
+                    }}
                   >
-                    <Save size={14} />
-                    Save view
+                    All <bdi>{object.labelPlural}</bdi>
                   </Button>
-                ) : null}
-              </>
-            ) : !saved && writable && (effective.filter || effective.sort) ? (
-              <Button variant="ghost" size="small" onClick={() => setViewDialog('new')}>
-                <BookmarkPlus size={14} />
-                Save as view…
-              </Button>
-            ) : null}
-          </div>
+                )}
+            </search>
+          )}
+          {simple && (filterText.trim() || filterCount > 0) && (
+            <SimpleFilterSummary filter={view.query.filter} object={object} search={filterText} />
+          )}
+          {!simple && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2 py-1 empty:hidden">
+              {(!active || details || changed) && (
+                <>
+                  {filters.map(({ id, remove, ...chip }) => (
+                    <FilterChip key={id} {...chip} onRemove={remove} />
+                  ))}
+                  {filterCount > 1 ? (
+                    <Button variant="ghost" size="small" onClick={() => setFilter(undefined)}>
+                      Clear filters
+                    </Button>
+                  ) : null}
+                </>
+              )}
+              {changed ? (
+                <>
+                  <Button variant="ghost" size="small" onClick={resetChanges}>
+                    Reset
+                  </Button>
+                  {writable && !view.error && !search.build ? (
+                    <Button
+                      size="small"
+                      disabled={keep.isPending || update.isPending}
+                      onClick={saveChanges}
+                      tooltip={
+                        saved?.visibility === 'workspace'
+                          ? 'Save changes for everyone'
+                          : 'Save changes to this view'
+                      }
+                    >
+                      <Save size={14} />
+                      Save view
+                    </Button>
+                  ) : null}
+                </>
+              ) : !saved && writable && (effective.filter || effective.sort) ? (
+                <Button variant="ghost" size="small" onClick={() => setViewDialog('new')}>
+                  <BookmarkPlus size={14} />
+                  Save as view…
+                </Button>
+              ) : null}
+            </div>
+          )}
         </div>
       )}
-      {!blocked && (active ? details : custom.length > 0) && (
+      {!simple && !blocked && (active ? details : custom.length > 0) && (
         <div className="max-h-40 overflow-auto border-b border-border px-4 py-2">
           {active && (
             <p className="mb-1 text-xs text-muted-foreground">
@@ -1326,7 +1412,9 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   : input.search
                     ? 'Try a different search.'
                     : base || effective.filter
-                      ? 'Adjust the filters or switch views.'
+                      ? simple
+                        ? 'Choose another view or show all records.'
+                        : 'Adjust the filters or switch views.'
                       : isEvent
                         ? `Ask your agent to log ${plural}.`
                         : canCreate
@@ -1334,12 +1422,13 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                           : `Ask your agent to add ${plural}.`
               }
               action={
-                input.search ? (
+                (simple ? temporaryText : input.search) ? (
                   <Button
                     touch
                     variant="primary"
                     onClick={() => {
-                      if (configuredSearch) amend({ search: '' });
+                      if (temporaryText) setTemporarySearch('');
+                      else if (configuredSearch) amend({ search: '' });
                       else setListFilter({ key: listKey, text: '', open: true });
                       void setSearch({ cursor: undefined }, { replace: true });
                       listSearch.current?.focus();

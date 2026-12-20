@@ -47,7 +47,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { composing } from '../../ui/keyboard.js';
-import { useDeveloper } from '../developer.js';
+import { useDeveloper, useSimple } from '../developer.js';
 import { fieldLabel, REASONS, ViaLabel } from '../events/event-details.js';
 import { JobStateBadge } from '../jobs/state.js';
 import {
@@ -318,6 +318,7 @@ export function RecordActivity({
   nav: MemoryNav;
   headerSchedule: boolean;
 }) {
+  const simple = useSimple();
   const { schema, session } = useWorkspace();
   const channel = nav.channel ?? '';
   const [search, setSearch] = useState<string | null>(null);
@@ -446,13 +447,14 @@ export function RecordActivity({
               {!headerSchedule ? (
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size={simple ? 'small' : 'icon'}
                   touch
                   tooltip="Open schedule"
                   aria-label="Open schedule"
                   onClick={() => nav.set({ tab: 'calendar' })}
                 >
-                  <CalendarDays size={16} />
+                  <CalendarDays size={16} aria-hidden />
+                  {simple && 'Schedule'}
                 </Button>
               ) : null}
             </span>

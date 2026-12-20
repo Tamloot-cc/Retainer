@@ -9,6 +9,7 @@ import { Badge, Button, Empty, Loading, Notice, Page } from '../../ui/index.js';
 import { SelectMenu } from '../../ui/picker.js';
 import { NewAutomation } from '../agent/automation.js';
 import { canStart } from '../agent/chats-search.js';
+import { useSimple } from '../developer.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { type AttentionJob, type AttentionLine, attentionLines } from './attention.js';
 import { automationCopy, automationLanguage } from './copy.js';
@@ -27,8 +28,9 @@ const columns =
 const usageKeys = ['phone', 'agent', 'llm'] as const;
 
 export function AutomationsPage() {
-  const copy = automationCopy();
-  const hebrew = automationLanguage() === 'he';
+  const simple = useSimple();
+  const copy = automationCopy(simple);
+  const hebrew = automationLanguage(simple) === 'he';
   const search: AutomationsSearch = useSearch({ from: '/automations' });
   const { session } = useWorkspace();
   const navigate = useNavigate({ from: '/automations' });
@@ -177,20 +179,22 @@ export function AutomationsPage() {
           {query.isPending && <Loading>{copy.loading}</Loading>}
           {(items.length > 0 || setups.length > 0) && (
             <div className="@container/automation-list">
-              <div
-                aria-hidden
-                className={`hidden px-4 pb-2 text-xs text-muted-foreground ${columns}`}
-              >
-                <div>{copy.columns.automation}</div>
-                {usageKeys.map((key) => (
-                  <div key={key} className="text-center">
-                    {copy.usage[key]}
-                  </div>
-                ))}
-                <div>{copy.columns.progress}</div>
-                <div>{copy.columns.lastRan}</div>
-                <div>{copy.columns.next}</div>
-              </div>
+              {!simple && (
+                <div
+                  aria-hidden
+                  className={`hidden px-4 pb-2 text-xs text-muted-foreground ${columns}`}
+                >
+                  <div>{copy.columns.automation}</div>
+                  {usageKeys.map((key) => (
+                    <div key={key} className="text-center">
+                      {copy.usage[key]}
+                    </div>
+                  ))}
+                  <div>{copy.columns.progress}</div>
+                  <div>{copy.columns.lastRan}</div>
+                  <div>{copy.columns.next}</div>
+                </div>
+              )}
               <ul
                 aria-label={copy.title}
                 className="divide-y divide-border rounded-xl border border-border"
@@ -297,7 +301,8 @@ function AttentionSection({
   data: { pages: Awaited<ReturnType<typeof api.listAutomations>>[] } | undefined;
   origin: AutomationsSearch;
 }) {
-  const copy = automationCopy();
+  const simple = useSimple();
+  const copy = automationCopy(simple);
   const [expanded, setExpanded] = useState(false);
   const items = data?.pages.flatMap((page) => page.items) ?? [];
   const setups = data?.pages.flatMap((page) => page.workspaceSetups ?? []) ?? [];
@@ -319,7 +324,7 @@ function AttentionSection({
         {copy.needsAttention}
         {total ? (
           <bdi className="rounded-full bg-muted px-1.5 text-xs font-semibold tabular-nums">
-            {new Intl.NumberFormat(automationLanguage()).format(total)}
+            {new Intl.NumberFormat(automationLanguage(simple)).format(total)}
           </bdi>
         ) : null}
       </h2>
@@ -366,7 +371,7 @@ function AttentionSection({
                       (item.ref.kind === 'question' ? copy.assignedQuestion : copy.untitled)}
                   </bdi>
                 </AutomationLink>
-                <UsageIndicators usage={item.usage} />
+                {!simple && <UsageIndicators usage={item.usage} />}
               </h3>
               <ul>
                 {lines.map((line) => (
@@ -440,7 +445,7 @@ function JobNames({
   total: number;
   origin: AutomationsSearch;
 }) {
-  const copy = automationCopy();
+  const copy = automationCopy(useSimple());
   const [first] = jobs;
   const many = total > 1;
   if (!first || (many && !first.label)) return <>{copy.jobCount(total)}</>;
@@ -467,7 +472,8 @@ function AttentionLineRow({
   line: AttentionLine;
   origin: AutomationsSearch;
 }) {
-  const copy = automationCopy();
+  const simple = useSimple();
+  const copy = automationCopy(simple);
   const { session } = useWorkspace();
   const client = useQueryClient();
   const refresh = () =>
@@ -517,7 +523,7 @@ function AttentionLineRow({
               review={review}
               origin={origin}
               target={item.ref}
-              label={reviewLabel(review, item.state, reviews.length > 1)}
+              label={reviewLabel(review, item.state, reviews.length > 1, simple)}
             />
           }
         />
@@ -659,13 +665,26 @@ function AttentionLineRow({
       return (
         <AttentionRow
           title={
-            followUp.review
-              ? `${copy.afterCall}: ${name}`
-              : followUp.state === 'paused'
-                ? copy.followUpPaused(name)
-                : followUp.state === 'blocked'
-                  ? copy.followUpBlocked(name)
-                  : copy.followUpNeeds(name)
+            simple ? (
+              <>
+                <bdi>{name}</bdi> ·{' '}
+                {followUp.review
+                  ? 'Review follow-up'
+                  : followUp.state === 'paused'
+                    ? 'Paused'
+                    : followUp.state === 'blocked'
+                      ? 'Blocked'
+                      : 'Needs attention'}
+              </>
+            ) : followUp.review ? (
+              `${copy.afterCall}: ${name}`
+            ) : followUp.state === 'paused' ? (
+              copy.followUpPaused(name)
+            ) : followUp.state === 'blocked' ? (
+              copy.followUpBlocked(name)
+            ) : (
+              copy.followUpNeeds(name)
+            )
           }
           text={followUp.review ? copy.changesText : copy.followUpText}
           action={
@@ -702,8 +721,8 @@ function AttentionLineRow({
 }
 
 /** "Today", "Yesterday" or "Dec 15", in the workspace's time zone. */
-function dayLabel(at: string, timeZone: string) {
-  const copy = automationCopy();
+function dayLabel(at: string, timeZone: string, simple = false) {
+  const copy = automationCopy(simple);
   const key = (date: Date) =>
     new Intl.DateTimeFormat('en-CA', {
       timeZone,
@@ -718,7 +737,7 @@ function dayLabel(at: string, timeZone: string) {
   const diff = days(new Date(at)) - days(new Date());
   if (diff === 0) return copy.today;
   if (diff === -1) return copy.yesterday;
-  return new Intl.DateTimeFormat(automationLanguage(), {
+  return new Intl.DateTimeFormat(automationLanguage(simple), {
     month: 'short',
     day: 'numeric',
     timeZone,
@@ -748,8 +767,9 @@ function AutomationRow({
   origin: AutomationsSearch;
   timeZone: string;
 }) {
+  const simple = useSimple();
   const { ref, start, state, name, recordLabel } = item;
-  const copy = automationCopy();
+  const copy = automationCopy(simple);
   const startLabel =
     start.kind === 'record_change' && start.operation === 'create'
       ? copy.onCreate
@@ -774,6 +794,83 @@ function AutomationRow({
       : undefined;
   const lastRan = item.lastRunAt ?? item.lastConversationAt;
   const originalZone = start.timeZone && start.timeZone !== timeZone ? start.timeZone : undefined;
+  if (simple)
+    return (
+      <li className="space-y-3 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <AutomationLink target={ref} origin={origin} className={nameLink}>
+            <bdi>{title}</bdi>
+          </AutomationLink>
+          <Badge
+            tone={state === 'active' ? 'success' : item.attention.length ? 'pending' : undefined}
+          >
+            {state === 'active' ? 'On' : state === 'archived' ? 'Off' : copy.states[state]}
+          </Badge>
+          {item.attention.includes('failure_pause') && (
+            <Badge tone="error">Paused after repeated failures</Badge>
+          )}
+        </div>
+        {item.description && (
+          <p dir="auto" className="wrap-anywhere">
+            {item.description}
+          </p>
+        )}
+        {recordLabel && (
+          <p>
+            <bdi>{recordLabel}</bdi>
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-muted-foreground">
+            {lastRan ? (
+              <>
+                Last activity <bdi>{dayLabel(lastRan, timeZone, true)}</bdi> · See activity for the
+                result
+              </>
+            ) : (
+              'No activity yet'
+            )}
+            {next && (
+              <>
+                {' '}
+                · Next{' '}
+                <AutomationTime
+                  at={next}
+                  zone={originalZone ?? timeZone}
+                  showZone={!!originalZone}
+                />
+              </>
+            )}
+          </p>
+          <AutomationLink target={ref} origin={origin} className={actionClass}>
+            View activity
+          </AutomationLink>
+        </div>
+        {item.followUps?.map((followUp) => (
+          <div key={followUp.planId} className="space-y-1 border-t border-border pt-3">
+            <p className="flex flex-wrap items-center gap-x-2">
+              <AutomationLink
+                target={{ kind: 'plan', id: followUp.planId }}
+                origin={origin}
+                className={nameLink}
+              >
+                <bdi>{followUp.name ?? copy.untitled}</bdi>
+              </AutomationLink>
+              <Badge tone={followUp.state === 'active' ? 'success' : 'pending'}>
+                {followUp.state === 'active' ? 'On' : copy.followUpState[followUp.state]}
+              </Badge>
+            </p>
+            {followUp.goal && <p dir="auto">{followUp.goal}</p>}
+            <p dir="auto" className="text-muted-foreground">
+              {followUp.lastJobOutcome ??
+                (followUp.lastRunAt
+                  ? dayLabel(followUp.lastRunAt, timeZone, true)
+                  : 'No activity yet')}
+            </p>
+          </div>
+        ))}
+      </li>
+    );
   return (
     <li className="min-w-0">
       <div
@@ -967,8 +1064,13 @@ function AutomationReviewLink({
   );
 }
 
-function reviewLabel(review: AutomationReview, state: AutomationItem['state'], multiple: boolean) {
-  const copy = automationCopy();
+function reviewLabel(
+  review: AutomationReview,
+  state: AutomationItem['state'],
+  multiple: boolean,
+  simple = false,
+) {
+  const copy = automationCopy(simple);
   if (review.kind === 'job' && review.action === 'access') return copy.reviewAccess;
   if (multiple) return review.kind === 'voice' ? copy.reviewVoice : copy.reviewJob;
   return state === 'draft' || state === 'awaiting_publication'
@@ -978,9 +1080,10 @@ function reviewLabel(review: AutomationReview, state: AutomationItem['state'], m
 
 /** Month and day (the year only when it isn't this one) and the time. */
 function AutomationTime({ at, zone, showZone }: { at: string; zone: string; showZone?: boolean }) {
+  const simple = useSimple();
   const year = (d: Date) =>
     new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: zone }).format(d);
-  const formatted = new Intl.DateTimeFormat(automationLanguage(), {
+  const formatted = new Intl.DateTimeFormat(automationLanguage(simple), {
     month: 'short',
     day: 'numeric',
     ...(year(new Date(at)) === year(new Date()) ? {} : { year: 'numeric' }),

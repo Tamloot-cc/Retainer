@@ -1,5 +1,6 @@
 import { RetainerApiError } from '@retainer/sdk';
 import {
+  type AutomationControlOption,
   inputSchema,
   type JobHeldResult,
   type JobPlanDetail,
@@ -13,7 +14,9 @@ import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Menu, MenuAction, MenuSeparator, Notice } from '../../ui/index.js';
 import { automationCopy } from '../automations/copy.js';
+import { AutomationEffectDialog } from '../automations/manage.js';
 import { AutomationSetup } from '../automations/setup.js';
+import { useSimple } from '../developer.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
 import { jobsKey, requestPlanChange, useVersionWords } from './model.js';
@@ -30,13 +33,17 @@ export function usePlanControls({
   focus,
   onDryRun,
   onPastVersions,
+  allowedControls,
 }: {
   plan: JobPlanDetail;
   live: number;
   focus: FocusWords;
   onDryRun?: () => void;
   onPastVersions?: () => void;
+  /** The changes this person may request; every change the plan permits when absent. */
+  allowedControls?: AutomationControlOption[];
 }) {
+  const simple = useSimple();
   const { session, accounts } = useWorkspace();
   const editable = plan.canEdit === true && canMutate(session);
   const followUp = plan.triggers.some(({ source }) => source.kind === 'inbound_call');
@@ -60,6 +67,7 @@ export function usePlanControls({
   });
   const canRevoke = !!version?.consent?.canGrant && version.consent.granted && canMutate(session);
   const [selection, setSelection] = useState<'discard' | 'archive' | 'stop'>();
+  const [togglePause, setTogglePause] = useState<boolean>();
   const menu = useRef<HTMLButtonElement>(null);
   const setActive = useMutation({
     mutationFn: ({ versionId, pause }: { versionId: string; pause: boolean }) =>
@@ -78,12 +86,16 @@ export function usePlanControls({
     editable &&
     plan.status !== 'archived' &&
     (plan.kind === 'one_off' || canMutate(session, 'admin'));
-  const canStop = plan.actions.stop.ok && !!plan.activeVersionId && live > 0;
+  const allowed = (action: AutomationControlOption['action']) =>
+    !allowedControls ||
+    allowedControls.some((option) => option.component.kind === 'plan' && option.action === action);
+  const canStop = plan.actions.stop.ok && !!plan.activeVersionId && live > 0 && allowed('stop');
   const canRestore =
     !!accounts &&
     editable &&
     plan.status === 'archived' &&
     !!plan.activeVersionId &&
+    allowed('restore_archive') &&
     (plan.kind === 'one_off' || canMutate(session, 'admin'));
   const paused = control && plan.status === 'paused';
   const active = control && plan.status === 'active';
@@ -134,7 +146,8 @@ export function usePlanControls({
     if (accounts) review.mutate(pause ? 'pause' : 'resume');
     else setActive.mutate({ versionId: version.id, pause });
   };
-  const hasMenu = !!onDryRun || !!onPastVersions || canStop || !!paused || canArchive || canRevoke;
+  const showArchive = !simple && canArchive;
+  const hasMenu = !!onDryRun || !!onPastVersions || canStop || !!paused || showArchive || canRevoke;
 
   const controls = (
     <fieldset className="flex min-w-0 flex-wrap items-center justify-end gap-1">
@@ -146,20 +159,20 @@ export function usePlanControls({
       ) ? (
         <RunSchedule key={version.id} version={version} />
       ) : null}
-      {paused || active ? (
+      {(paused && allowed('resume')) || (active && allowed('pause')) ? (
         <Button
           touch
           className="min-w-[6.5rem]"
           disabled={setActive.isPending || review.isPending}
-          onClick={() => toggle(!!active)}
+          onClick={() => (simple ? setTogglePause(!!active) : toggle(!!active))}
         >
           {active ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}
           {active
             ? followUp
-              ? automationCopy().pauseFollowUp
+              ? automationCopy(simple).pauseFollowUp
               : 'Pause'
             : followUp
-              ? automationCopy().resumeFollowUp
+              ? automationCopy(simple).resumeFollowUp
               : 'Resume'}
         </Button>
       ) : null}
@@ -180,7 +193,7 @@ export function usePlanControls({
         >
           {onDryRun ? <MenuAction onSelect={onDryRun}>Dry run</MenuAction> : null}
           {onPastVersions ? <MenuAction onSelect={onPastVersions}>Past versions</MenuAction> : null}
-          {(onDryRun || onPastVersions) && (canStop || paused || canArchive) ? (
+          {(onDryRun || onPastVersions) && (canStop || paused || showArchive) ? (
             <MenuSeparator />
           ) : null}
           {canStop ? (
@@ -198,7 +211,7 @@ export function usePlanControls({
               Revoke account consent
             </MenuAction>
           ) : null}
-          {canArchive ? (
+          {showArchive ? (
             <MenuAction
               destructive
               onSelect={() => (accounts ? review.mutate('archive') : setSelection('archive'))}
@@ -212,6 +225,14 @@ export function usePlanControls({
   );
   const feedback = (
     <>
+      {togglePause !== undefined && (
+        <AutomationEffectDialog
+          pause={togglePause}
+          component={followUp ? 'follow_up' : 'plan'}
+          onClose={() => setTogglePause(undefined)}
+          onConfirm={() => toggle(togglePause)}
+        />
+      )}
       {confirmation ? (
         <PlanConfirmationDialog
           {...confirmation}

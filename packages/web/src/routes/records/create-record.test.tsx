@@ -1,10 +1,12 @@
+import { RetainerApiError } from '@retainer/sdk';
 import type { FieldView, ObjectView, SchemaDescription, Session } from '@retainer/shared';
 import { WORKSPACE_BINDING_REQUIREMENTS } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { WorkspaceContext } from '../../api/client.js';
+import { api, WorkspaceContext } from '../../api/client.js';
+import { DeveloperContext, type ViewLevel } from '../../ui/view-level.js';
 import { CreateRecordDialog } from './create-record.js';
 
 const title: FieldView = {
@@ -52,36 +54,41 @@ const schema: SchemaDescription = {
   builtIns: [],
 };
 
-function renderComposer() {
+function renderComposer(level: ViewLevel = 'off') {
   const onCreated = vi.fn();
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <WorkspaceContext.Provider value={{ session, schema }}>
-        <CreateRecordDialog object={object} onClose={vi.fn()} onCreated={onCreated} />
-      </WorkspaceContext.Provider>
-    </QueryClientProvider>,
+    <DeveloperContext.Provider value={{ level: level, set: () => {} }}>
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkspaceContext.Provider value={{ session, schema }}>
+          <CreateRecordDialog object={object} onClose={vi.fn()} onCreated={onCreated} />
+        </WorkspaceContext.Provider>
+      </QueryClientProvider>
+    </DeveloperContext.Provider>,
   );
   return { user: userEvent.setup(), onCreated };
 }
 
-it('focuses the schema label first and returns to a required property on invalid submit', async () => {
-  const { user, onCreated } = renderComposer();
+it.each(['off', 'simple'] as const)(
+  'focuses the schema label first and returns to a required property on invalid submit (%s)',
+  async (level) => {
+    const { user, onCreated } = renderComposer(level);
 
-  const subject = await screen.findByRole('textbox', { name: 'Subject' });
-  expect(document.activeElement).toBe(subject);
-  await user.type(subject, 'Follow up');
-  const create = screen.getByRole('button', { name: 'Create ticket' });
-  await user.click(create);
-  expect(screen.getByText('Queue is required')).toBeTruthy();
-  const queue = screen.getByRole('textbox', { name: 'Queue', description: 'Queue is required' });
-  expect(document.activeElement).toBe(queue);
-  expect(queue.getAttribute('aria-invalid')).toBe('true');
-  await user.type(queue, 'Support');
-  expect(queue.getAttribute('aria-invalid')).toBe('false');
-  expect(queue.hasAttribute('aria-describedby')).toBe(false);
-  expect(subject).toHaveProperty('value', 'Follow up');
-  expect(onCreated).not.toHaveBeenCalled();
-});
+    const subject = await screen.findByRole('textbox', { name: 'Subject' });
+    expect(document.activeElement).toBe(subject);
+    await user.type(subject, 'Follow up');
+    const create = screen.getByRole('button', { name: 'Create ticket' });
+    await user.click(create);
+    expect(screen.getByText('Queue is required')).toBeTruthy();
+    const queue = screen.getByRole('textbox', { name: 'Queue', description: 'Queue is required' });
+    expect(document.activeElement).toBe(queue);
+    expect(queue.getAttribute('aria-invalid')).toBe('true');
+    await user.type(queue, 'Support');
+    expect(queue.getAttribute('aria-invalid')).toBe('false');
+    expect(queue.hasAttribute('aria-describedby')).toBe(false);
+    expect(subject).toHaveProperty('value', 'Follow up');
+    expect(onCreated).not.toHaveBeenCalled();
+  },
+);
 
 it('shows a schema description in the writing area and keeps property edits when collapsed', async () => {
   const { user } = renderComposer();
@@ -99,4 +106,37 @@ it('shows a schema description in the writing area and keeps property edits when
   expect(screen.queryByRole('textbox', { name: 'Assignee' })).toBeNull();
   await user.click(property);
   expect(screen.getByRole('textbox', { name: 'Assignee' })).toHaveProperty('value', 'Dana');
+});
+
+it('reveals optional details in Simple and retains their draft', async () => {
+  const { user } = renderComposer('simple');
+  expect(screen.queryByRole('textbox', { name: 'Assignee' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'More details' }));
+  await user.type(screen.getByRole('textbox', { name: 'Assignee' }), 'Dana');
+  await user.click(screen.getByRole('button', { name: 'Fewer details' }));
+  expect(screen.getByRole('textbox', { name: 'Assignee' })).toHaveProperty('value', 'Dana');
+});
+
+it('reveals and focuses an optional field reported by the server after submitting in Simple', async () => {
+  const request = vi.spyOn(api, 'createRecord').mockRejectedValueOnce(
+    new RetainerApiError(422, 'invalid_values', 'Some values are invalid', {
+      errors: [{ field: 'assignee', message: 'needs a valid name' }],
+    }),
+  );
+  try {
+    const { user, onCreated } = renderComposer('simple');
+    await user.type(screen.getByRole('textbox', { name: 'Subject' }), 'Follow up');
+    await user.type(screen.getByRole('textbox', { name: 'Queue' }), 'Support');
+    expect(screen.queryByRole('textbox', { name: 'Assignee' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Create ticket' }));
+    const input = await screen.findByRole('textbox', { name: 'Assignee' });
+    expect(input).toBe(document.activeElement);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBeTruthy();
+    expect(screen.getByText('Assignee needs a valid name')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveProperty('value', 'Follow up');
+    expect(onCreated).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+  }
 });

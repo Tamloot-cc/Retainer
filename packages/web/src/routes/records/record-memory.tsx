@@ -38,7 +38,7 @@ import {
   Tabs,
 } from '../../ui/index.js';
 import { RecordCalendar } from '../calendars/record-calendar.js';
-import { ApiLabel, useAgentView, useDeveloper } from '../developer.js';
+import { ApiLabel, useAgentView, useDeveloper, useSimple } from '../developer.js';
 import { byCursor, objectByName, QueryError, recordTitle, useView } from '../state.js';
 import { AgentContextPanel } from './agent-context.js';
 import { CommentsPanel } from './comments.js';
@@ -175,14 +175,21 @@ export function MemoryTabs({
   const { schema } = useWorkspace(),
     developer = useDeveloper(),
     agent = useAgentView();
+  const simple = useSimple();
   const isEvent = !!record.event;
-  const tabs = memoryTabs({
+  const allTabs = memoryTabs({
     isEvent,
     counts: record.counts,
     developer,
     agent,
     calendarEntry: !!record.calendar,
   });
+  // Keep a directly linked or already selected tab available when switching levels.
+  const tabs = simple
+    ? allTabs.filter(
+        ({ value }) => value === nav.tab || !['claims', 'facts', 'history'].includes(value),
+      )
+    : allTabs;
   const entity = !isEvent && !record.calendar;
   const inTimeline = entity && (nav.tab === 'calendar' || nav.tab === 'history');
   const tab =

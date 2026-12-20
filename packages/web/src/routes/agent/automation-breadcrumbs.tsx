@@ -2,6 +2,7 @@ import { Link, useLocation } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { automationCopy } from '../automations/copy.js';
+import { useSimple } from '../developer.js';
 
 export function AutomationBreadcrumbs({
   planId,
@@ -12,6 +13,7 @@ export function AutomationBreadcrumbs({
   planName?: string | null;
   current: string;
 }) {
+  const copy = automationCopy(useSimple());
   const state = useLocation({ select: (location) => location.state });
   const search = state?.automationsSearch;
   return (
@@ -24,7 +26,7 @@ export function AutomationBreadcrumbs({
             state={{ automationItem: state?.automationItem }}
             className="inline-flex items-center pointer-coarse:min-h-11 hover:underline"
           >
-            {automationCopy().title}
+            {copy.title}
           </Link>
         </li>
         {planId ? (

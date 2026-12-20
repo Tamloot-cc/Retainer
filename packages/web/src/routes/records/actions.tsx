@@ -30,6 +30,7 @@ import {
   usePointMenu,
   usePointMenuOpening,
 } from '../../ui/index.js';
+import { useSimple } from '../developer.js';
 import { isEventColumn } from '../events/event-list.js';
 import {
   ExtensionRunWatch,
@@ -233,6 +234,7 @@ export function recordActions(
 /** `recordActions` for this person, with the object's job and extension buttons. */
 export function useRecordActions(target: ActionTarget | null, host: ActionHost): RecordAction[] {
   const { session } = useWorkspace();
+  const simple = useSimple();
   const router = useRouter();
   const report = useReport();
   const objectName = target?.object?.nameSingular ?? target?.records[0]?.object ?? '';
@@ -240,7 +242,7 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
   const extensionButtons = useExtensionButtons(objectName, !!target);
   return useMemo(() => {
     if (!target) return [];
-    return recordActions(target, host, {
+    const actions = recordActions(target, host, {
       canWrite: canMutate(session),
       jobButtons: jobButtons ?? [],
       extensionButtons,
@@ -257,7 +259,8 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
         ),
       openTab: (address) => window.open(address, '_blank', 'noopener'),
     });
-  }, [target, host, session, jobButtons, extensionButtons, router, report]);
+    return simple ? actions.filter((action) => action.id !== 'field-history') : actions;
+  }, [target, host, session, jobButtons, extensionButtons, router, report, simple]);
 }
 
 /** Actions as menu items, a line between groups; an empty group leaves no line. */

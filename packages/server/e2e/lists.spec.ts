@@ -119,6 +119,9 @@ test('sorts from column headers, resizes columns, and collapses the sidebar', as
   await openRecordType(page, 'People');
   const grid = page.getByRole('region', { name: 'People' });
   const header = grid.getByRole('columnheader', { name: 'Job title' });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await header.scrollIntoViewIfNeeded();
+  const left = await grid.evaluate((element) => element.scrollLeft);
   await header.getByRole('button').click();
   await expect(header).toHaveAttribute('aria-sort', 'ascending');
   await expect(grid.getByRole('link', { name: / person$/ })).toHaveText([
@@ -126,6 +129,9 @@ test('sorts from column headers, resizes columns, and collapses the sidebar', as
     'Bravo person',
     'Alpha person',
   ]);
+  await expect(header.getByRole('button')).toBeFocused();
+  expect(await grid.evaluate((element) => element.scrollLeft)).toBe(left);
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await header.getByRole('button').click();
   await expect(header).toHaveAttribute('aria-sort', 'descending');
   await expect(grid.getByRole('link', { name: / person$/ }).first()).toHaveText('Alpha person');

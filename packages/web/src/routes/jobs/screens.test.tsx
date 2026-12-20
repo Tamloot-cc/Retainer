@@ -18,6 +18,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { DeveloperContext } from '../../ui/view-level.js';
 import { AutomationsPage } from '../automations/page.js';
 import { router } from '../extensions/test-router.js';
 import { JobBulkReviewPage } from './bulk-review.js';
@@ -42,15 +43,17 @@ const admin = {
 
 function show(children: ReactNode, session: Session = admin) {
   return render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <WorkspaceContext.Provider
-        value={{ session, schema: { objects: [] } as unknown as SchemaDescription }}
+    <DeveloperContext.Provider value={{ level: 'off', set: () => {} }}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        {children}
-      </WorkspaceContext.Provider>
-    </QueryClientProvider>,
+        <WorkspaceContext.Provider
+          value={{ session, schema: { objects: [] } as unknown as SchemaDescription }}
+        >
+          {children}
+        </WorkspaceContext.Provider>
+      </QueryClientProvider>
+    </DeveloperContext.Provider>,
   );
 }
 
@@ -437,17 +440,19 @@ it('confirms before stopping every live job when the workspace uses accounts', a
     .spyOn(api, 'decideAutomationChange')
     .mockResolvedValue({ stopped: 2 } as AutomationChangeReceipt);
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <WorkspaceContext.Provider
-        value={{
-          session: admin,
-          schema: { objects: [] } as unknown as SchemaDescription,
-          accounts: {} as never,
-        }}
-      >
-        <JobPlanControls plan={detail()} live={2} />
-      </WorkspaceContext.Provider>
-    </QueryClientProvider>,
+    <DeveloperContext.Provider value={{ level: 'off', set: () => {} }}>
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkspaceContext.Provider
+          value={{
+            session: admin,
+            schema: { objects: [] } as unknown as SchemaDescription,
+            accounts: {} as never,
+          }}
+        >
+          <JobPlanControls plan={detail()} live={2} />
+        </WorkspaceContext.Provider>
+      </QueryClientProvider>
+    </DeveloperContext.Provider>,
   );
   const open = async () => {
     await userEvent.click(screen.getByRole('button', { name: 'More plan actions' }));

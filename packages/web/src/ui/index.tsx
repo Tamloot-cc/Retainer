@@ -17,7 +17,7 @@ import {
 } from 'react';
 import { BrandMark } from './brand.js';
 import { Badge, cn, isPlainClick, NavigationContext, ROW_STATE } from './core.js';
-import { composing, DISMISS_SHORTCUT } from './keyboard.js';
+import { composing, DISMISS_SHORTCUT, useEditorViewShortcut } from './keyboard.js';
 import { ApiName, DescriptionLine } from './layout.js';
 import { CYCLE, LogoMark } from './logo-mark.js';
 import { ActionTooltip, InfoHint, Tooltip } from './tooltip.js';
@@ -870,11 +870,13 @@ export function Dialog({
   children: ReactNode;
 }) {
   const composer = layout === 'composer';
+  const onViewShortcut = useEditorViewShortcut();
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay backdrop-blur-xs" />
         <DialogPrimitive.Content
+          onKeyDownCapture={onViewShortcut}
           onEscapeKeyDown={(event) => {
             if (composing(event) || closeDisabled || event.repeat) event.preventDefault();
             else onEscapeKeyDown?.(event);

@@ -1,5 +1,5 @@
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect } from 'react';
-import { MODIFIER } from './view-level.js';
+import { type KeyboardEvent as ReactKeyboardEvent, useContext, useEffect } from 'react';
+import { DeveloperContext, MODIFIER, nextViewLevel } from './view-level.js';
 
 export const SUBMIT_SHORTCUT = `${MODIFIER}Enter`;
 export const SAVE_SHORTCUT = `${MODIFIER}S`;
@@ -34,6 +34,16 @@ export function matchesModifier(event: KeyboardEvent, key: string, allowRepeat =
     !event.shiftKey &&
     event.key.toLowerCase() === key.toLowerCase()
   );
+}
+
+/** Editors own the keyboard while open, including the presentation-only View shortcut. */
+export function useEditorViewShortcut() {
+  const view = useContext(DeveloperContext);
+  return (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (!matchesModifier(event.nativeEvent, '.')) return;
+    event.preventDefault();
+    view.set(nextViewLevel(view.level));
+  };
 }
 
 export function isPageKey(event: KeyboardEvent) {
