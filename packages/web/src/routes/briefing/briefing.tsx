@@ -15,7 +15,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { useAccount } from '../../accounts/context.js';
 import { api, useWorkspace } from '../../api/client.js';
 import { useUiLanguage } from '../../locales/context.js';
-import { isolate, useUiFormat } from '../../locales/format.js';
+import { useDisplay, useUiFormat } from '../../locales/format.js';
 import { ActorBadge } from '../../provenance/index.js';
 import {
   Code,
@@ -36,16 +36,17 @@ import {
 import { CONTEXT_BUDGETS } from '../records/agent-context.js';
 import { LocalizedQueryError } from '../state.js';
 
-type SectionId = 'instructions' | 'memory' | 'schema' | 'missing' | 'tools' | 'guides';
 /** The page's sections, in order: each heading, and its entry in the list at the side. */
-const SECTIONS = [
-  { id: 'instructions', title: msg`Connection instructions` },
-  { id: 'memory', title: msg`Memory read at the start` },
-  { id: 'schema', title: msg`Schema as the agent reads it` },
-  { id: 'missing', title: msg`Missing descriptions` },
-  { id: 'tools', title: msg`Tools` },
-  { id: 'guides', title: msg`Guides` },
-] as const;
+const SECTION_TITLES = {
+  instructions: msg`Connection instructions`,
+  memory: msg`Memory read at the start`,
+  schema: msg`Schema as the agent reads it`,
+  missing: msg`Missing descriptions`,
+  tools: msg`Tools`,
+  guides: msg`Guides`,
+};
+type SectionId = keyof typeof SECTION_TITLES;
+const SECTION_IDS = Object.keys(SECTION_TITLES) as SectionId[];
 /** A section heading's element id, which the side list follows. */
 const headingId = (id: SectionId) => `briefing-${id}-title`;
 
@@ -118,7 +119,7 @@ function fieldOptions(field: FieldView, readOnly: string): string {
   const s = field.settings;
   if (s.options?.length) return s.options.map((o) => o.value).join(', ');
   if (s.targetObjects?.length) return `→ ${s.targetObjects.join(' | ')}`;
-  if (s.targetObject) return `→ ${s.targetObject}${s.isInverse ? readOnly : ''}`;
+  if (s.targetObject) return `→ ${s.targetObject}${s.isInverse ? ` ${readOnly}` : ''}`;
   return '';
 }
 
@@ -155,10 +156,10 @@ export function BriefingPage() {
         nav={
           <SectionNav
             label={t`Sections`}
-            items={SECTIONS.map((s) => ({
-              id: headingId(s.id),
-              label: i18n._(s.title),
-              ...(s.id === 'missing' ? { meta: missingTotal } : {}),
+            items={SECTION_IDS.map((id) => ({
+              id: headingId(id),
+              label: i18n._(SECTION_TITLES[id]),
+              ...(id === 'missing' ? { meta: missingTotal } : {}),
             }))}
             onSelect={jumpTo}
           />
@@ -305,7 +306,7 @@ function BriefingSection({
 }) {
   const { i18n } = useLingui();
   const format = useUiFormat();
-  const section = SECTIONS.find((s) => s.id === id);
+  const { preview } = useUiLanguage();
   return (
     <section
       id={`briefing-${id}`}
@@ -314,9 +315,9 @@ function BriefingSection({
       className="flex scroll-mt-16 flex-col gap-3 outline-none"
     >
       <h2 id={headingId(id)} className="m-0 text-base font-semibold">
-        {section && i18n._(section.title)}
+        {i18n._(SECTION_TITLES[id])}
         {/* i18n-lint-ignore: punctuation around a regional number */}
-        {count === undefined ? '' : ` (${format.number(count)})`}
+        {count === undefined ? '' : ` (${preview ? format.number(count) : count})`}
       </h2>
       {children}
     </section>
@@ -389,12 +390,11 @@ function ProfileMemory({
 }) {
   const { t } = useLingui();
   const { preview } = useUiLanguage();
-  const format = useUiFormat();
-  const memoryLabel = preview
-    ? profile === 'me'
+  const memoryLabel = !preview
+    ? `${profile} memory` // Legacy English accessible name while preview is off.
+    : profile === 'me'
       ? t`Personal memory`
-      : t`Workspace memory`
-    : `${profile} memory`; // Legacy English accessible name while preview is off.
+      : t`Workspace memory`;
   const budget = CONTEXT_BUDGETS[0];
   const query = useQuery({
     queryKey: [workspaceId, 'agent-context', profile, budget],
@@ -420,8 +420,8 @@ function ProfileMemory({
                 <EntryTime
                   at={fact.validFrom}
                   label={t`Valid from`}
-                  format={preview ? format : undefined}
-                  localizedTitle={preview ? (date) => t`Valid from ${date}` : undefined}
+                  localized
+                  localizedTitle={(date) => t`Valid from ${date}`}
                 />
               }
             >
@@ -449,7 +449,8 @@ function ProfileMemory({
 
 function SchemaAsRead({ schema }: { schema: SchemaDescription }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+  const display = useDisplay();
+  const readOnly = t`(read only)`;
   return (
     <div className="flex flex-col gap-6">
       {schema.objects.map((object) => (
@@ -470,7 +471,7 @@ function SchemaAsRead({ schema }: { schema: SchemaDescription }) {
             </p>
           )}
           <Table
-            label={t`Fields of ${preview ? isolate(object.nameSingular) : object.nameSingular}`}
+            label={t`Fields of ${display(object.nameSingular)}`}
             headers={[
               { label: t`API name` },
               { label: t`Type` },
@@ -478,30 +479,29 @@ function SchemaAsRead({ schema }: { schema: SchemaDescription }) {
               { label: t`Description` },
             ]}
           >
-            {object.fields.map((f) => (
-              <Tr key={f.name}>
-                <Td first>
-                  <SchemaLink object={object.nameSingular} field={f.name}>
-                    <Code>{f.name}</Code>
-                  </SchemaLink>
-                </Td>
-                <Td>
-                  <Code>{f.type}</Code>
-                </Td>
-                <Td>
-                  {fieldOptions(f, ` ${t`(read only)`}`) ? (
-                    <Code>{fieldOptions(f, ` ${t`(read only)`}`)}</Code>
-                  ) : null}
-                </Td>
-                <Td>
-                  {blank(f.description) ? (
-                    <Muted>{/* i18n-lint-ignore: empty value glyph */}—</Muted>
-                  ) : (
-                    f.description?.trim()
-                  )}
-                </Td>
-              </Tr>
-            ))}
+            {object.fields.map((f) => {
+              const options = fieldOptions(f, readOnly);
+              return (
+                <Tr key={f.name}>
+                  <Td first>
+                    <SchemaLink object={object.nameSingular} field={f.name}>
+                      <Code>{f.name}</Code>
+                    </SchemaLink>
+                  </Td>
+                  <Td>
+                    <Code>{f.type}</Code>
+                  </Td>
+                  <Td>{options ? <Code>{options}</Code> : null}</Td>
+                  <Td>
+                    {blank(f.description) ? (
+                      <Muted>{/* i18n-lint-ignore: empty value glyph */}—</Muted>
+                    ) : (
+                      f.description?.trim()
+                    )}
+                  </Td>
+                </Tr>
+              );
+            })}
           </Table>
         </div>
       ))}
@@ -567,7 +567,7 @@ function Tools({ tools }: { tools: AgentBriefing['tools'] }) {
 
 function ToolDetails({ tool }: { tool: AgentBriefing['tools'][number] }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+  const display = useDisplay();
   const inputs = toolInputs(tool.inputSchema);
   return (
     <>
@@ -576,7 +576,7 @@ function ToolDetails({ tool }: { tool: AgentBriefing['tools'][number] }) {
       </p>
       {inputs.length ? (
         <Table
-          label={t`Inputs of ${preview ? isolate(tool.name) : tool.name}`}
+          label={t`Inputs of ${display(tool.name)}`}
           headers={[
             { label: t`Input` },
             { label: t`Type` },

@@ -1106,7 +1106,7 @@ msgstr "עובדות"
 msgid "Facts are removed in <0>Settings → Memory</0>."
 msgstr "אפשר להסיר עובדות דרך <0>הגדרות ← זיכרון</0>."
 
-#. placeholder {0}: preview ? isolate(object.nameSingular) : object.nameSingular
+#. placeholder {0}: display(object.nameSingular)
 #: src/routes/briefing/briefing.tsx
 msgid "Fields of {0}"
 msgstr "שדות של {0}"
@@ -1152,7 +1152,7 @@ msgstr "נדרש אישור להגדרה הראשונית של סביבת העב
 msgid "Input"
 msgstr "קלט"
 
-#. placeholder {0}: preview ? isolate(tool.name) : tool.name
+#. placeholder {0}: display(tool.name)
 #: src/routes/briefing/briefing.tsx
 msgid "Inputs of {0}"
 msgstr "קלטים של {0}"
@@ -1420,7 +1420,7 @@ msgstr "אין קלטים."
 msgid "No member connections."
 msgstr "אין חיבורים של חברים."
 
-#. placeholder {0}: preview ? isolate(typed) : typed
+#. placeholder {0}: display(typed)
 #: src/routes/command.tsx
 msgid "No results for “{0}”"
 msgstr "אין תוצאות עבור ״{0}״"

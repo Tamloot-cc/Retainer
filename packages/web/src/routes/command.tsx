@@ -35,7 +35,7 @@ import {
 import { useAccount } from '../accounts/context.js';
 import { api, canMutate, useWorkspace } from '../api/client.js';
 import { useUiLanguage } from '../locales/context.js';
-import { isolate, useUiFormat } from '../locales/format.js';
+import { useDisplay, useUiFormat } from '../locales/format.js';
 import {
   Command,
   CommandDialog,
@@ -178,8 +178,10 @@ function PaletteContents({
 }) {
   const { t } = useLingui();
   const { preview } = useUiLanguage();
+  const display = useDisplay();
   const format = useUiFormat();
   const { session, schema } = useWorkspace();
+  const titleOf = (record: { label: string | null }) => recordTitle(record, t`Untitled record`);
   const account = useAccount();
   const router = useRouter();
   const navigate = useNavigate();
@@ -320,7 +322,7 @@ function PaletteContents({
     developer: t`Switch to Developer view`,
     agent: t`Switch to Agent view`,
   };
-  const viewShortcut = preview ? isolate(VIEW_SHORTCUT) : VIEW_SHORTCUT;
+  const viewShortcut = display(VIEW_SHORTCUT);
   const viewActions: Item[] = VIEW_LEVELS.filter((level) => level !== view.level).map((level) => {
     const Icon = VIEW_ICONS[level];
     return {
@@ -347,12 +349,12 @@ function PaletteContents({
       return [
         {
           id: `recent:${record.id}`,
-          title: recordTitle(record, t`Untitled record`),
+          title: titleOf(record),
           detail: objectLabel(schema, record.object),
           icon: (
             <RecordAvatar
               id={record.id}
-              name={recordTitle(record, t`Untitled record`)}
+              name={titleOf(record)}
               object={record.object}
               objectClass={record.event ? 'event' : 'entity'}
             />
@@ -365,9 +367,9 @@ function PaletteContents({
     .filter((item, index, items) => items.findIndex((other) => other.id === item.id) === index);
   const records: Item[] = (data?.records ?? []).map((r) => ({
     id: `record:${r.id}`,
-    title: recordTitle(r, t`Untitled record`),
+    title: titleOf(r),
     detail: [objectLabel(schema, r.object), r.detail].filter(Boolean).join(' · '),
-    icon: <RecordAvatar id={r.id} name={recordTitle(r, t`Untitled record`)} object={r.object} />,
+    icon: <RecordAvatar id={r.id} name={titleOf(r)} object={r.object} />,
     to: `/r/${r.id}`,
     recent: { kind: 'record', id: r.id },
     hint: r.match === 'similar_label' ? t`Similar name` : undefined,
@@ -380,7 +382,7 @@ function PaletteContents({
         id: `fact:${f.id}`,
         title: f.content,
         detail: record
-          ? `${recordTitle(record, t`Untitled record`)} · ${objectLabel(schema, record.object)}`
+          ? `${titleOf(record)} · ${objectLabel(schema, record.object)}`
           : f.profile === 'me'
             ? t`Personal memory`
             : t`Workspace memory`,
@@ -398,7 +400,7 @@ function PaletteContents({
       format.date(new Date(e.occurredAt)),
       ...e.records.slice(0, 2).flatMap((id) => {
         const record = data?.references?.[id];
-        return record ? [recordTitle(record, t`Untitled record`)] : [];
+        return record ? [titleOf(record)] : [];
       }),
     ].join(' · '),
     icon: <ObjectIcon name={e.type} objectClass="event" />,
@@ -505,22 +507,20 @@ function PaletteContents({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate" dir="auto">
-                      {item.create && (simple || preview) ? (
-                        simple ? (
-                          <Trans>
-                            Add{' '}
-                            <bdi>
-                              <Highlight text={item.create.labelSingular} query={typed} />
-                            </bdi>
-                          </Trans>
-                        ) : (
-                          <Trans>
-                            Create{' '}
-                            <bdi>
-                              <Highlight text={item.create.labelSingular} query={typed} />
-                            </bdi>
-                          </Trans>
-                        )
+                      {item.create && simple ? (
+                        <Trans>
+                          Add{' '}
+                          <bdi>
+                            <Highlight text={item.create.labelSingular} query={typed} />
+                          </bdi>
+                        </Trans>
+                      ) : item.create && preview ? (
+                        <Trans>
+                          Create{' '}
+                          <bdi>
+                            <Highlight text={item.create.labelSingular} query={typed} />
+                          </bdi>
+                        </Trans>
                       ) : (
                         <Highlight text={item.title} query={typed} />
                       )}
@@ -556,7 +556,7 @@ function PaletteContents({
         {!items.length && !searching && !results.error ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
             <Search size={24} className="text-muted-foreground" />
-            <p className="text-sm font-medium">{t`No results for “${preview ? isolate(typed) : typed}”`}</p>
+            <p className="text-sm font-medium">{t`No results for “${display(typed)}”`}</p>
             <p className="text-xs text-muted-foreground">
               <Trans>Try a name, email, keyword, or page name.</Trans>
             </p>

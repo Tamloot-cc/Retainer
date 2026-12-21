@@ -1106,7 +1106,7 @@ msgstr "Facts"
 msgid "Facts are removed in <0>Settings → Memory</0>."
 msgstr "Facts are removed in <0>Settings → Memory</0>."
 
-#. placeholder {0}: preview ? isolate(object.nameSingular) : object.nameSingular
+#. placeholder {0}: display(object.nameSingular)
 #: src/routes/briefing/briefing.tsx
 msgid "Fields of {0}"
 msgstr "Fields of {0}"
@@ -1152,7 +1152,7 @@ msgstr "Initial workspace setup needs approval"
 msgid "Input"
 msgstr "Input"
 
-#. placeholder {0}: preview ? isolate(tool.name) : tool.name
+#. placeholder {0}: display(tool.name)
 #: src/routes/briefing/briefing.tsx
 msgid "Inputs of {0}"
 msgstr "Inputs of {0}"
@@ -1420,7 +1420,7 @@ msgstr "No inputs."
 msgid "No member connections."
 msgstr "No member connections."
 
-#. placeholder {0}: preview ? isolate(typed) : typed
+#. placeholder {0}: display(typed)
 #: src/routes/command.tsx
 msgid "No results for “{0}”"
 msgstr "No results for “{0}”"

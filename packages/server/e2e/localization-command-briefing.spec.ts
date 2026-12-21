@@ -43,7 +43,7 @@ for (const width of [1440, 320]) {
           }
           await expect(briefingHeading(locale)).toBeVisible();
           await expect(page.locator('#briefing-tools details[open]').first()).toBeAttached();
-          expect(await page.evaluate(() => document.body.dataset.localizationMounted)).toBe('yes');
+          expect(await page.evaluate('document.body.dataset.localizationMounted')).toBe('yes');
         }
         await expect(page.locator('html')).toHaveAttribute('lang', locale);
         await page.keyboard.press(shortcut);
@@ -61,9 +61,11 @@ for (const width of [1440, 320]) {
         const option = dialog.getByRole('option').filter({ hasText: title });
         await expect(option).toBeVisible();
         await page.screenshot({ path: info.outputPath(`command-${locale}-${width}.png`) });
-        expect(await dialog.evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
-          Math.ceil(await dialog.evaluate((node) => node.getBoundingClientRect().width)),
-        );
+        const size = await dialog.evaluate((node) => ({
+          scrollWidth: node.scrollWidth,
+          width: node.getBoundingClientRect().width,
+        }));
+        expect(size.scrollWidth).toBeLessThanOrEqual(Math.ceil(size.width));
         await option.click();
         await expect(page).toHaveURL(new RegExp(`/app/r/${record.id}$`));
 
@@ -96,12 +98,7 @@ for (const width of [1440, 320]) {
         await page.keyboard.press('Escape');
         await page.route('**/v1/agent-briefing', (route) => route.fulfill(fail));
         await page.goto(`${r.url}/app/briefing`);
-        await expect(
-          page.getByRole('heading', {
-            name: locale === 'he' ? 'המידע שנמסר לסוכנים' : 'What agents are told',
-            exact: true,
-          }),
-        ).toBeVisible();
+        await expect(briefingHeading(locale)).toBeVisible();
         await expect(
           page.getByRole('heading', {
             name: locale === 'he' ? 'הוראות התחברות' : 'Connection instructions',
@@ -139,10 +136,8 @@ for (const width of [1440, 320]) {
           const disclosure = page.locator('#briefing-tools details').first();
           await disclosure.locator('summary').click();
           await expect(disclosure).toHaveAttribute('open', '');
-          await page.evaluate(() => {
-            document.body.dataset.localizationMounted = 'yes';
-          });
-          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.evaluate("document.body.dataset.localizationMounted = 'yes'");
+          await page.evaluate('window.scrollTo(0, 0)');
         }
       }
     });

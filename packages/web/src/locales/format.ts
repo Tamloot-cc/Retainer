@@ -1,9 +1,16 @@
 import { useLingui } from '@lingui/react';
+import { useUiLanguage } from './context.js';
 import type { UiLocale } from './preference.js';
 import { weekStartsOn } from './region.js';
 
 export function isolate(text: string) {
   return `\u2068${text}\u2069`;
+}
+
+/** Isolates a stored name or value inside translated text, only in the language preview. */
+export function useDisplay() {
+  const { preview } = useUiLanguage();
+  return (value: string) => (preview ? isolate(value) : value);
 }
 
 export function wordsLocale(language: UiLocale, regionLocale: string): string {
