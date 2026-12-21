@@ -278,8 +278,10 @@ test('a passkey verifies the exact approval and step-up protects passkey changes
   await page.goto(`${accounts.url}/app/account`);
   await page.getByRole('button', { name: 'Add a passkey' }).click();
   await expect(page.getByText(/added/)).toHaveCount(1);
-  const [enrolled] = await accounts.owner<{ id: string }[]>`select id from passkeys`;
-  if (!enrolled) throw new Error('missing enrolled passkey');
+  const [enrolled] = await accounts.owner<
+    { id: string; name: string | null }[]
+  >`select id, name from passkeys`;
+  if (!enrolled?.name) throw new Error('missing enrolled passkey name');
   const passkey = enrolled.id;
   const rawDelete = await page.request.post(`${accounts.url}/account/auth/passkey/delete-passkey`, {
     data: { id: passkey },
@@ -373,9 +375,14 @@ test('a passkey verifies the exact approval and step-up protects passkey changes
   expect(await accounts.owner`select id from sessions`).toHaveLength(sessions);
 
   await page.goto(`${accounts.url}/app/account`);
-  await page.getByRole('button', { name: 'Remove \u2068Mac\u2069', exact: true }).first().click();
+  const removePasskey = page.getByRole('button', {
+    name: `Remove ${isolatedName(enrolled.name)}`,
+    exact: true,
+  });
+  await expect(removePasskey).toHaveCount(2);
+  await removePasskey.first().click();
   await expect(page.getByText(/added/)).toHaveCount(1);
-  await page.getByRole('button', { name: 'Remove \u2068Mac\u2069', exact: true }).click();
+  await removePasskey.click();
   await expect(page.getByText('You have no passkeys yet.')).toBeVisible();
 });
 
