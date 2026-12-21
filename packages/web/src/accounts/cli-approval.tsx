@@ -2,6 +2,7 @@ import type { I18n } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
+import { isKeyAccess, isOrganizationRole } from '@retainer/shared';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { useQuery } from '@tanstack/react-query';
 import { Terminal } from 'lucide-react';
@@ -30,18 +31,11 @@ function EndTime({ minutes }: { minutes: number }) {
     return () => window.clearInterval(timer);
   }, []);
   const end = new Date(now + minutes * 60000);
+  const day = { month: 'short', day: 'numeric' } as const;
+  const time = { hour: 'numeric', minute: '2-digit' } as const;
   const timestamp = preview
-    ? format.timestamp(
-        end,
-        { month: 'short', day: 'numeric' },
-        { hour: 'numeric', minute: '2-digit' },
-      )
-    : end.toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-      });
+    ? format.timestamp(end, day, time)
+    : end.toLocaleString(undefined, { ...day, ...time });
   return (
     <span className="font-normal text-muted-foreground">
       {' '}
@@ -78,9 +72,7 @@ function describeAction(
   const field = (key: string) => display(raw(key));
   const role = (key: string) => {
     const value = raw(key);
-    return preview && (value === 'owner' || value === 'admin' || value === 'member')
-      ? roleLabel(i18n, value)
-      : display(value);
+    return preview && isOrganizationRole(value) ? roleLabel(i18n, value) : display(value);
   };
   const name = field('name');
   const id = field('id');
@@ -101,9 +93,7 @@ function describeAction(
     case 'create API key': {
       const keyAccess = raw('access');
       const access =
-        preview && (keyAccess === 'read' || keyAccess === 'write' || keyAccess === 'schema')
-          ? i18n._(accessMessages[keyAccess])
-          : display(keyAccess);
+        preview && isKeyAccess(keyAccess) ? i18n._(accessMessages[keyAccess]) : display(keyAccess);
       return action.arguments.worksForMe
         ? i18n._(
             msg`Create the API key “${name}” with ${access} access in ${targetName}. This key will also work with your personal memory.`,

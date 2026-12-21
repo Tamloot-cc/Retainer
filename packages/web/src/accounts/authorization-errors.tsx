@@ -106,29 +106,21 @@ export function ConsentError({
     if (preview && submit.failure) errorRef.current?.focus();
   }, [preview, submit.failure]);
   if (!submit.failure) return null;
-  const message = consentMessage(submit.kind, submit.failure);
   if (!preview) return <Notice error>{(submit.failure.error as Error).message}</Notice>;
+  const message = consentMessage(submit.kind, submit.failure);
+  const toExtensions = submit.kind === 'installation' && extensionsHref;
   return (
     <div ref={errorRef} tabIndex={-1}>
       <Notice error>
         <p>{i18n._(message)}</p>
         <AccountFailureDetails failure={{ error: submit.failure.error, message }} />
         <p className="mt-2">
-          {submit.kind === 'installation' && extensionsHref ? (
-            <a
-              className="underline inline-flex items-center pointer-coarse:min-h-11"
-              href={extensionsHref}
-            >
-              <Trans>Open Extensions</Trans>
-            </a>
-          ) : (
-            <a
-              className="underline inline-flex items-center pointer-coarse:min-h-11"
-              href="/app/account"
-            >
-              <Trans>Your account</Trans>
-            </a>
-          )}
+          <a
+            className="underline inline-flex items-center pointer-coarse:min-h-11"
+            href={toExtensions || '/app/account'}
+          >
+            {toExtensions ? <Trans>Open Extensions</Trans> : <Trans>Your account</Trans>}
+          </a>
         </p>
       </Notice>
     </div>
@@ -149,7 +141,8 @@ export function AuthorizationReadError({
   const { t } = useLingui();
   const { preview } = useUiLanguage();
   if (!preview) return <Notice error>{error.message}</Notice>;
-  if (error instanceof RetainerApiError && error.status === 404)
+  const status = error instanceof RetainerApiError ? error.status : undefined;
+  if (status === 404)
     return (
       <Notice error>
         {kind === 'approval' ? (
@@ -164,7 +157,7 @@ export function AuthorizationReadError({
         )}
       </Notice>
     );
-  if (error instanceof RetainerApiError && error.status === 403)
+  if (status === 403)
     return (
       <Notice error>
         {kind === 'approval' ? (

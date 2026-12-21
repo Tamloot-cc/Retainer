@@ -14,6 +14,7 @@ import { useUiLanguage } from '../locales/context.js';
 import { BrandMark } from '../ui/brand.js';
 import { Button, Checkbox, Notice, Radio, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
+import { focusOpener } from './account-errors.js';
 import { ApprovalActions, ApprovalCard } from './approval-card.js';
 import {
   AuthorizationReadError,
@@ -97,8 +98,6 @@ function CliConsent({ account }: { account: Account }) {
   }
   const submit = useConsentSubmission('cli');
   const { pending, busy } = submit;
-  const answer = (accept: boolean) => submit.answer(accept);
-  const signOut = () => submit.signOut();
   const { name, email } = account.user;
   return (
     <div className="min-h-dvh bg-frame text-foreground">
@@ -154,7 +153,7 @@ function CliConsent({ account }: { account: Account }) {
                     variant="ghost"
                     className="h-auto min-h-11 px-1.5"
                     disabled={busy}
-                    onClick={() => void signOut()}
+                    onClick={() => void submit.signOut()}
                   >
                     {pending === 'sign-out' ? t`Signing out…` : t`Sign out`}
                   </Button>
@@ -202,7 +201,7 @@ function CliConsent({ account }: { account: Account }) {
               variant="outline"
               className="h-auto min-h-11 grow px-4 py-2 whitespace-normal sm:grow-0"
               disabled={busy}
-              onClick={() => void answer(false)}
+              onClick={() => void submit.answer(false)}
             >
               {pending === 'deny' ? t`Denying…` : t`Deny`}
             </Button>
@@ -210,7 +209,7 @@ function CliConsent({ account }: { account: Account }) {
               variant="primary"
               className="h-auto min-h-11 grow px-4 py-2 whitespace-normal sm:grow-0"
               disabled={busy}
-              onClick={() => void answer(true)}
+              onClick={() => void submit.answer(true)}
             >
               {pending === 'allow' ? t`Connecting…` : t`Allow connection`}
               <ArrowRight
@@ -277,9 +276,11 @@ function PersonConsent({ account }: { account: Account }) {
   const offerLinkedIn = Boolean(recorder && choice && choice.workspace.role !== 'viewer');
   const can = choice ? cappedScopes(asked, choice.workspace.role) : [];
   const offerClientDecisions = !recorder && can.includes('write');
+  const canAccept = !!choice && !(preview && client.error);
+  const locked = preview && (busy || !!client.error);
 
   function answer(accept: boolean) {
-    if (accept && (!choice || (preview && client.error))) return;
+    if (accept && !canAccept) return;
     return submit.answer(accept, {
       ...(accept && picked ? { workspaceId: picked } : {}),
       ...(accept && recorder && { recorderSchedule: true }),
@@ -292,13 +293,19 @@ function PersonConsent({ account }: { account: Account }) {
     const result = await client.refetch();
     if (preview && result.isSuccess)
       window.requestAnimationFrame(() => {
-        if (document.activeElement === document.body) {
-          const allow = allowButton.current;
-          (allow && !allow.disabled ? allow : firstWorkspace.current)?.focus();
-        }
+        if (document.activeElement === document.body)
+          focusOpener(allowButton.current, firstWorkspace.current);
       });
   }
 
+  const clientReadError = client.error ? (
+    <AuthorizationReadError
+      kind="client"
+      error={client.error}
+      retry={() => void retryClient()}
+      retrying={client.isFetching}
+    />
+  ) : null;
   if (client.error && (!preview || !client.data))
     return (
       <AccountFrame
@@ -306,12 +313,7 @@ function PersonConsent({ account }: { account: Account }) {
         account={account}
         signOutTo={preview ? window.location.pathname + window.location.search : undefined}
       >
-        <AuthorizationReadError
-          kind="client"
-          error={client.error}
-          retry={() => void retryClient()}
-          retrying={client.isFetching}
-        />
+        {clientReadError}
       </AccountFrame>
     );
   if (!client.data)
@@ -359,14 +361,7 @@ function PersonConsent({ account }: { account: Account }) {
               </Trans>
             </Notice>
           )}
-          {preview && client.error ? (
-            <AuthorizationReadError
-              kind="client"
-              error={client.error}
-              retry={() => void retryClient()}
-              retrying={client.isFetching}
-            />
-          ) : null}
+          {preview ? clientReadError : null}
           <ConsentError submit={submit} />
           <div>
             {/* Tells the app no, so it stops waiting. */}
@@ -377,7 +372,7 @@ function PersonConsent({ account }: { account: Account }) {
         </Stack>
       ) : (
         <ApprovalCard>
-          <fieldset disabled={preview && (busy || !!client.error)} className="flex flex-col gap-2">
+          <fieldset disabled={locked} className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-medium">
               <Trans>Workspace</Trans>
             </legend>
@@ -458,7 +453,7 @@ function PersonConsent({ account }: { account: Account }) {
               variant={preview ? 'card' : 'plain'}
               checked={allowLinkedIn}
               onChange={(event) => setAllowLinkedIn(event.target.checked)}
-              disabled={preview && (busy || !!client.error)}
+              disabled={locked}
               label={t`Allow LinkedIn message sync`}
               description={t`Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact.`}
             />
@@ -468,7 +463,7 @@ function PersonConsent({ account }: { account: Account }) {
               variant={preview ? 'card' : 'plain'}
               checked={clientDecisions}
               onChange={(event) => setClientDecisions(event.target.checked)}
-              disabled={preview && (busy || !!client.error)}
+              disabled={locked}
               label={t`Let this app ask you to approve automations`}
               description={t`Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer.`}
             />
@@ -492,20 +487,13 @@ function PersonConsent({ account }: { account: Account }) {
             </span>
           </p>
           <ReturnAddress host={returnsTo} />
-          {preview && client.error ? (
-            <AuthorizationReadError
-              kind="client"
-              error={client.error}
-              retry={() => void retryClient()}
-              retrying={client.isFetching}
-            />
-          ) : null}
+          {preview ? clientReadError : null}
           <ConsentError submit={submit} />
           <ApprovalActions>
             <Button
               ref={allowButton}
               variant="primary"
-              disabled={!choice || busy || (preview && !!client.error)}
+              disabled={!canAccept || busy}
               onClick={() => void answer(true)}
             >
               {preview && submit.pending === 'allow' ? t`Connecting…` : t`Allow`}
@@ -562,13 +550,14 @@ function InstallationConsent({ account }: { account: Account }) {
   const name = display(client.data?.name ?? t`This app`),
     returnsTo = hostOf(query.get('redirect_uri'));
   const installationName = display(choice?.name ?? '');
+  const selectClass = `mt-1 block w-full rounded-md border border-border bg-background p-2 ${preview ? 'pointer-coarse:min-h-11' : ''}`;
   const canAllow =
     choice &&
     asked.length > 0 &&
     asked.every((s) => choice.scopes.some((allowed) => allowed === s));
+  const canAccept = !!canAllow && !!client.data && !(preview && (client.error || options.error));
   function answer(accept: boolean) {
-    if (accept && (!canAllow || !client.data || (preview && (client.error || options.error))))
-      return;
+    if (accept && !canAccept) return;
     return submit.answer(
       accept,
       accept && choice
@@ -607,7 +596,7 @@ function InstallationConsent({ account }: { account: Account }) {
                 setWorkspace(e.target.value);
                 setPicked('');
               }}
-              className={`mt-1 block w-full rounded-md border border-border bg-background p-2 ${preview ? 'pointer-coarse:min-h-11' : ''}`}
+              className={selectClass}
             >
               <option value="">{t`Choose a workspace`}</option>
               {reachable.map(({ workspace: w, organization }) => (
@@ -640,7 +629,7 @@ function InstallationConsent({ account }: { account: Account }) {
               disabled={preview && busy}
               value={choice?.id ?? ''}
               onChange={(e) => setPicked(e.target.value)}
-              className={`mt-1 block w-full rounded-md border border-border bg-background p-2 ${preview ? 'pointer-coarse:min-h-11' : ''}`}
+              className={selectClass}
             >
               <option value="">{t`Choose an installation`}</option>
               {installations.map((i) => (
@@ -718,13 +707,7 @@ function InstallationConsent({ account }: { account: Account }) {
           }
         />
         <ApprovalActions>
-          <Button
-            variant="primary"
-            disabled={
-              !canAllow || !client.data || busy || (preview && (!!client.error || !!options.error))
-            }
-            onClick={() => void answer(true)}
-          >
+          <Button variant="primary" disabled={!canAccept || busy} onClick={() => void answer(true)}>
             {preview && submit.pending === 'allow' ? t`Connecting…` : t`Allow`}
           </Button>
           <Button disabled={busy} onClick={() => void answer(false)}>
