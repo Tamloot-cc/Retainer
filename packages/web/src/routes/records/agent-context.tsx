@@ -45,9 +45,6 @@ import { englishI18n } from './words.js';
 export const CONTEXT_BUDGETS = [2000, 8000, 16000] as const;
 export type ContextBudget = (typeof CONTEXT_BUDGETS)[number];
 
-const count = (n: number, one: string, many: string = `${one}s`) =>
-  `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
-
 /** What each section's left-out count is called. */
 const LEFT_OUT_WORDS = {
   linkedRecords: ['linked record', 'linked records'],
@@ -56,13 +53,18 @@ const LEFT_OUT_WORDS = {
 } as const;
 
 const words = (section: keyof typeof LEFT_OUT_WORDS, n: number, i18n: I18n) => {
+  const formatted = n.toLocaleString();
   if (section === 'linkedRecords')
     return translate(
       i18n,
-    )`${countPlural(n, { one: '# linked record', other: '# linked records' })}`;
+    )`${countPlural(n, { one: `${formatted} linked record`, other: `${formatted} linked records` })}`;
   if (section === 'facts')
-    return translate(i18n)`${countPlural(n, { one: '# fact', other: '# facts' })}`;
-  return translate(i18n)`${countPlural(n, { one: '# event', other: '# events' })}`;
+    return translate(
+      i18n,
+    )`${countPlural(n, { one: `${formatted} fact`, other: `${formatted} facts` })}`;
+  return translate(
+    i18n,
+  )`${countPlural(n, { one: `${formatted} event`, other: `${formatted} events` })}`;
 };
 
 /** "Left out: 1 event", or nothing when the whole pack fit. */
@@ -82,7 +84,18 @@ export function leftOutLine(
   n: number,
   i18n = englishI18n(),
 ): string {
-  return translate(i18n)`${words(section, n, i18n)} did not fit`;
+  const formatted = n.toLocaleString();
+  if (section === 'linkedRecords')
+    return translate(
+      i18n,
+    )`${countPlural(n, { one: `${formatted} linked record did not fit`, other: `${formatted} linked records did not fit` })}`;
+  if (section === 'facts')
+    return translate(
+      i18n,
+    )`${countPlural(n, { one: `${formatted} fact did not fit`, other: `${formatted} facts did not fit` })}`;
+  return translate(
+    i18n,
+  )`${countPlural(n, { one: `${formatted} event did not fit`, other: `${formatted} events did not fit` })}`;
 }
 
 /**
@@ -167,6 +180,7 @@ export function AgentContextView({
   const leftOut = leftOutSummary(pack.omitted, i18n);
   const larger = largerBudget(budget);
   const notSent = fieldsNotSent(pack, object);
+  const formattedNotSent = notSent.toLocaleString();
   const values = Object.entries(pack.record.fields);
   const plural = (name: string) => objectByName(schema, name)?.labelPlural ?? name;
   const eventTitles = new Map(pack.recentEvents.map((e) => [e.id, eventTitle(e)]));
@@ -247,9 +261,10 @@ export function AgentContextView({
             )}
             {notSent ? (
               <Muted small>
-                <Trans>{count(notSent, 'field has', 'fields have')} no value and </Trans>
-                {notSent === 1 ? t`is` : t`are`}
-                <Trans> not sent.</Trans>
+                {t`${countPlural(notSent, {
+                  one: `${formattedNotSent} field has no value and is not sent.`,
+                  other: `${formattedNotSent} fields have no value and are not sent.`,
+                })}`}
               </Muted>
             ) : null}
           </Section>
@@ -258,7 +273,7 @@ export function AgentContextView({
               pack.linkedRecords.map((group) => (
                 <Stack key={group.object} gap="small">
                   <p className="m-0 text-xs font-medium">
-                    {plural(group.object)} <Muted small>({group.total})</Muted>
+                    {plural(group.object)} <Muted small>({group.total.toLocaleString()})</Muted>
                   </p>
                   <EntryList label={plural(group.object)}>
                     {group.items.map((item) => (

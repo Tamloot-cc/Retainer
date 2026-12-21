@@ -1,4 +1,5 @@
 import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { FieldView, ObjectView } from '@retainer/shared';
 import {
@@ -46,8 +47,8 @@ import {
 import type { MobilePanel } from './view-tools.js';
 
 const BUILT_IN_SORTS = [
-  { name: 'updatedAt', label: 'Updated' },
-  { name: 'createdAt', label: 'Created' },
+  { name: 'updatedAt', label: msg`Updated` },
+  { name: 'createdAt', label: msg`Created` },
 ];
 
 /** What a filter's value starts as when its operator is chosen. */
@@ -90,12 +91,12 @@ export function SortMenu({
   sort: SortState | undefined;
   onChange: (sort: SortState | undefined) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const [open, setOpen] = useState(false);
   const [direction, setDirection] = useState<'asc' | 'desc'>('asc');
   const options = [
     ...object.fields.filter(isSortable).map((f) => fieldOption(f)),
-    ...BUILT_IN_SORTS.map((s) => ({ value: s.name, label: s.label })),
+    ...BUILT_IN_SORTS.map((s) => ({ value: s.name, label: i18n._(s.label) })),
   ];
   const current = sort ? (options.find((o) => o.value === sort.field)?.label ?? sort.field) : '';
   const shownDirection = sort?.direction ?? direction;

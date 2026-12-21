@@ -36,6 +36,7 @@ const visibleProps = new Set([
   'badge',
   'fallback',
   'caption',
+  'content',
 ]);
 
 export function lintSource(source, file) {

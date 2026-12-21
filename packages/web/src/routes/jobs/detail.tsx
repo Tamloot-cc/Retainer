@@ -138,15 +138,15 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
   const canReuse = !simple && job.canMakeReusable && session.agentAvailable;
   const canStop = job.canControl && live;
   const removals = changes.controls.filter(({ action }) => ['archive', 'delete'].includes(action));
-  const title = job.focus ? (job.focus.label ?? 'Untitled record') : job.name;
+  const title = job.focus ? (job.focus.label ?? t`Untitled record`) : job.name;
   const { automationPlanId, voiceId, focus } = job;
-  const stopLabel = notStarted ? timing.cancel : 'Stop this job';
+  const stopLabel = notStarted ? timing.cancel : t`Stop this job`;
   const fact = !live
     ? missed
       ? null
       : endedJobText(job, now, undefined, i18n).when
     : job.question
-      ? 'Waiting for your answer'
+      ? t`Waiting for your answer`
       : job.state !== 'stuck' && job.timer
         ? `Next look ${weekdayText(job.timer.at, now, undefined, i18n)}`
         : null;
@@ -342,7 +342,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       {missed || canReschedule ? (
         <Strip
           title={missed ? t`It never started` : t`Cancelled before it started`}
-          text={missed ? timing.missedExplanation : 'Schedule it again to review a new time.'}
+          text={missed ? timing.missedExplanation : t`Schedule it again to review a new time.`}
         >
           {canAcknowledge ? (
             <Button
@@ -410,15 +410,15 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
 /** When the agent reads a note sent now. */
 const noteTiming = (job: JobDetail) =>
   job.state === 'stuck'
-    ? 'The agent reads it after a retry.'
+    ? msg`The agent reads it after a retry.`
     : job.startAt && job.runsStarted === 0
-      ? 'The agent reads it when the job starts.'
+      ? msg`The agent reads it when the job starts.`
       : job.state === 'running'
-        ? 'The agent reads it as soon as its current run ends.'
-        : 'The agent reads it right away.';
+        ? msg`The agent reads it as soon as its current run ends.`
+        : msg`The agent reads it right away.`;
 
 function JobNote({ job, onSent }: { job: JobDetail; onSent: (receiptId: string) => void }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
@@ -458,7 +458,7 @@ function JobNote({ job, onSent }: { job: JobDetail; onSent: (receiptId: string) 
         onKeyDown={submitOnShortcut}
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">{noteTiming(job)}</p>
+        <p className="text-sm text-muted-foreground">{i18n._(noteTiming(job))}</p>
         <Button
           touch
           variant="primary"
@@ -483,7 +483,7 @@ function SentNote({
   receiptId: string;
   onUndone: () => Promise<void>;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const [timing] = useState(() => noteTiming(job));
   const undo = useMutation({
     mutationFn: () => api.withdrawJobNote(job.id, receiptId),
@@ -502,7 +502,7 @@ function SentNote({
         read ? undefined : { run: () => undo.mutate(), pending: undo.isPending, error: undo.error }
       }
     >
-      <Trans>Note sent.</Trans> {read ? t`The agent already read it.` : timing}
+      <Trans>Note sent.</Trans> {read ? t`The agent already read it.` : i18n._(timing)}
     </DoneStrip>
   );
 }

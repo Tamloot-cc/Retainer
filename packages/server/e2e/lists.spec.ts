@@ -565,7 +565,7 @@ test.describe('Sales workspace', () => {
     await signIn(page, r.url, r.keys.user);
     await page.goto(`${r.url}/app/o/deal?view=${view.id}&month=2026-03`);
     await expect(page.getByText('March 2026')).toBeVisible();
-    await expect(page.getByText('1 without a close date')).toBeVisible();
+    await expect(page.getByText(`1 without a ${isolatedName('Close date')}`)).toBeVisible();
     const day = (label: string) =>
       page.getByRole('heading', { name: label, exact: true }).locator('..');
     const entry = day('Wednesday, March 11').getByRole('button', { name: 'Acme renewal' });

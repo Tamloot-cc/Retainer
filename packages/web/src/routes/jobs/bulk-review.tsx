@@ -15,7 +15,7 @@ import { jobsKey } from './model.js';
 import { whenText } from './plain.js';
 
 function useBulkReview(planId: string, reviewId: string) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const key = jobsKey(session.workspace.id);
@@ -126,7 +126,7 @@ function useBulkReview(planId: string, reviewId: string) {
       decline: declineButton,
       start: (
         <Decide disabled={pending} onClick={() => confirm.mutate(evidence.approvalProof)}>
-          {startJobsLabel(evidence.records.length)}
+          {startJobsLabel(evidence.records.length, i18n)}
         </Decide>
       ),
     }),
@@ -155,6 +155,7 @@ function BulkCard({
   planId: string;
   reviewId: string;
 }) {
+  const { t } = useLingui();
   const words = useBatchWords(evidence, review.version);
   const { start, decline } = review.decide(evidence);
   return (
@@ -164,7 +165,7 @@ function BulkCard({
       rows={[
         {
           label: words.focus.title,
-          value: evidence.records.map(({ label }) => label ?? 'Untitled record').join(', '),
+          value: evidence.records.map(({ label }) => label ?? t`Untitled record`).join(', '),
         },
         ...words.summary,
       ]}

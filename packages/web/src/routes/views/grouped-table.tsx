@@ -238,7 +238,7 @@ function Section({
                 ? t`Couldn’t load more records`
                 : t`Couldn’t refresh this group`
             }
-            stale={query.isFetchNextPageError ? undefined : 'Showing the last loaded records.'}
+            stale={query.isFetchNextPageError ? undefined : t`Showing the last loaded records.`}
             retry={query.isFetchNextPageError ? undefined : () => void query.refetch()}
             retrying={query.isFetching}
           />

@@ -19,10 +19,6 @@ msgstr " · תבנית: {templates}"
 msgid " into "
 msgstr " לתוך "
 
-#: src/routes/records/agent-context.tsx
-msgid " not sent."
-msgstr " לא נשלחו."
-
 #: src/routes/records/record-memory.tsx
 msgid " on "
 msgstr " ב־"
@@ -84,11 +80,6 @@ msgstr "{0} — {1}"
 msgid "{0} and {rest} more"
 msgstr "{0} ועוד {rest}"
 
-#. placeholder {0}: words(section, n, i18n)
-#: src/routes/records/agent-context.tsx
-msgid "{0} did not fit"
-msgstr "{0} לא נכנסו לתקציב"
-
 #. placeholder {0}: builtIn.labelPlural
 #. placeholder {0}: object.labelPlural
 #: src/routes/schema/objects-tab.tsx
@@ -99,11 +90,6 @@ msgstr "שדות של {0}"
 #: src/fields/common.tsx
 msgid "{0} JSON"
 msgstr "JSON של {0}"
-
-#. placeholder {0}: count(notSent, 'field has', 'fields have')
-#: src/routes/records/agent-context.tsx
-msgid "{0} no value and "
-msgstr "{0} ללא ערך ולכן "
 
 #. placeholder {0}: shown.length
 #. placeholder {1}: object.fields.length
@@ -151,20 +137,36 @@ msgid "{label} set to"
 msgstr "הערך בשדה {label} הוגדר"
 
 #: src/routes/records/agent-context.tsx
-msgid "{n, plural, one {# event} other {# events}}"
-msgstr "{n, plural, one {אירוע אחד} two {שני אירועים} other {# אירועים}}"
+msgid "{n, plural, one {{formatted} event did not fit} other {{formatted} events did not fit}}"
+msgstr "{n, plural, one {אירוע אחד לא נכנס לתקציב} two {שני אירועים לא נכנסו לתקציב} other {{formatted} אירועים לא נכנסו לתקציב}}"
 
 #: src/routes/records/agent-context.tsx
-msgid "{n, plural, one {# fact} other {# facts}}"
-msgstr "{n, plural, one {עובדה אחת} two {שתי עובדות} other {# עובדות}}"
+msgid "{n, plural, one {{formatted} event} other {{formatted} events}}"
+msgstr "{n, plural, one {אירוע אחד} two {שני אירועים} other {{formatted} אירועים}}"
 
 #: src/routes/records/agent-context.tsx
-msgid "{n, plural, one {# linked record} other {# linked records}}"
-msgstr "{n, plural, one {רשומה מקושרת אחת} two {שתי רשומות מקושרות} other {# רשומות מקושרות}}"
+msgid "{n, plural, one {{formatted} fact did not fit} other {{formatted} facts did not fit}}"
+msgstr "{n, plural, one {עובדה אחת לא נכנסה לתקציב} two {שתי עובדות לא נכנסו לתקציב} other {{formatted} עובדות לא נכנסו לתקציב}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {{formatted} fact} other {{formatted} facts}}"
+msgstr "{n, plural, one {עובדה אחת} two {שתי עובדות} other {{formatted} עובדות}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {{formatted} linked record did not fit} other {{formatted} linked records did not fit}}"
+msgstr "{n, plural, one {רשומה מקושרת אחת לא נכנסה לתקציב} two {שתי רשומות מקושרות לא נכנסו לתקציב} other {{formatted} רשומות מקושרות לא נכנסו לתקציב}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {{formatted} linked record} other {{formatted} linked records}}"
+msgstr "{n, plural, one {רשומה מקושרת אחת} two {שתי רשומות מקושרות} other {{formatted} רשומות מקושרות}}"
 
 #: src/routes/schema/schema-model.ts
 msgid "{n, plural, one {# option} other {# options}}"
 msgstr "{n, plural, one {אפשרות אחת} two {שתי אפשרויות} other {# אפשרויות}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{notSent, plural, one {{formattedNotSent} field has no value and is not sent.} other {{formattedNotSent} fields have no value and are not sent.}}"
+msgstr "{notSent, plural, one {לשדה אחד אין ערך והוא אינו נשלח.} two {לשני שדות אין ערך והם אינם נשלחים.} other {ל־{formattedNotSent} שדות אין ערך והם אינם נשלחים.}}"
 
 #: src/routes/schema/schema.tsx
 msgid "{pending} proposed"
@@ -481,10 +483,6 @@ msgstr "אושר על ידי"
 #: src/routes/review/deletion-request.tsx
 msgid "Approving also deletes {0} linked to them."
 msgstr "האישור ימחק גם {0} המקושרות אליהן."
-
-#: src/routes/records/agent-context.tsx
-msgid "are"
-msgstr "הן"
 
 #: src/fields/files/index.tsx
 msgid "Attach a file (up to 25 MiB)"
@@ -1588,10 +1586,6 @@ msgstr "אינטגרציה"
 msgid "Inverse: derived from the other side, read only"
 msgstr "קשר הפוך: נגזר מהצד השני, לקריאה בלבד"
 
-#: src/routes/records/agent-context.tsx
-msgid "is"
-msgstr "הוא"
-
 #: src/fields/common.tsx
 msgid "Is empty"
 msgstr "ריק"
@@ -1903,6 +1897,10 @@ msgstr "שם"
 #: src/routes/schema/field-sheet.tsx
 msgid "Names {0} wherever they are referenced"
 msgstr "משמש כשם של {0} בכל הפניה"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Names this object’s records wherever they are referenced."
+msgstr "משמש למתן שם לרשומות של אובייקט זה בכל מקום שבו הן מוזכרות."
 
 #: src/routes/review/deletion-request.tsx
 #: src/routes/review/review.tsx
@@ -2426,6 +2424,10 @@ msgstr "הגנה על האובייקט {0}"
 msgid "Protected"
 msgstr "מוגן"
 
+#: src/routes/schema/objects-tab.tsx
+msgid "Protected: Retainer depends on it. It can be renamed but not deleted."
+msgstr "מוגן: Retainer תלויה בשדה הזה. ניתן לשנות את שמו, אך לא למחוק אותו."
+
 #: src/routes/review/question-page.tsx
 msgid "Question"
 msgstr "שאלה"
@@ -2439,6 +2441,10 @@ msgstr "הגדלת התקציב ל־{0}"
 #: src/routes/schema/objects-tab.tsx
 msgid "Read only"
 msgstr "קריאה בלבד"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Read only: written by the server, not directly."
+msgstr "לקריאה בלבד: השרת כותב את הערך, ואין לערוך אותו ישירות."
 
 #: src/routes/schema/objects-tab.tsx
 msgid "Read with"

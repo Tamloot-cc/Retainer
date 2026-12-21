@@ -1,3 +1,5 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import {
@@ -45,7 +47,7 @@ export function usePlanControls({
   /** The changes this person may request; every change the plan permits when absent. */
   allowedControls?: AutomationControlOption[];
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const copy = useAutomationCopy();
   const simple = useSimple();
   const { session, accounts } = useWorkspace();
@@ -55,7 +57,7 @@ export function usePlanControls({
   const control = plan.kind === 'shared' && editable && version;
   const client = useQueryClient();
   const queryKey = jobsKey(session.workspace.id);
-  const [message, setMessage] = useState<string>();
+  const [message, setMessage] = useState<MessageDescriptor>();
   const [reviewId, setReviewId] = useState<string>();
   const review = useMutation({
     mutationFn: (action: 'pause' | 'resume' | 'archive' | 'restore_archive') =>
@@ -103,7 +105,7 @@ export function usePlanControls({
     (plan.kind === 'one_off' || canMutate(session, 'admin'));
   const paused = control && plan.status === 'paused';
   const active = control && plan.status === 'active';
-  const stopLabel = `Stop all ${countFocus(focus, live)}`;
+  const stopLabel = t`Stop all ${countFocus(focus, live)}`;
   const confirmation: Confirmation | undefined =
     selection === 'discard' && paused
       ? {
@@ -134,7 +136,7 @@ export function usePlanControls({
                   ? await stopAll(plan.id, live)
                   : (await api.stopJobPlanJobs(plan.id, plan.activeVersionId ?? '')).affectedJobs;
                 if (typeof stopped === 'number')
-                  setMessage(t`${countFocus(focus, stopped)} stopped`);
+                  setMessage(msg`${countFocus(focus, stopped)} stopped`);
                 else setReviewId(stopped.requestId);
                 await Promise.all([
                   client.invalidateQueries({ queryKey }),
@@ -265,7 +267,7 @@ export function usePlanControls({
       {setActive.error ? (
         <Notice error>{<OperationFailure error={setActive.error} />}</Notice>
       ) : null}
-      {message ? <Notice>{message}</Notice> : null}
+      {message ? <Notice>{i18n._(message)}</Notice> : null}
     </>
   );
   return { controls, feedback };
@@ -289,13 +291,13 @@ async function stopAll(planId: string, confirmed: number) {
   return receipt.stopped;
 }
 
-function heldResult(result: JobHeldResult): string {
+function heldResult(result: JobHeldResult): MessageDescriptor {
   const count = result.affectedJobs;
   return count === 0
-    ? 'Discarded held work'
+    ? msg`Discarded held work`
     : count === 1
-      ? 'Discarded 1 held job'
-      : `Discarded ${count} held jobs`;
+      ? msg`Discarded 1 held job`
+      : msg`Discarded ${count} held jobs`;
 }
 
 function RunSchedule({ version }: { version: JobPlanVersion }) {

@@ -55,8 +55,8 @@ The full-catalog measurement uses the same initial static-import traversal and c
 
 | Screen | English Brotli | Hebrew Brotli | English gzip | Hebrew gzip |
 | --- | ---: | ---: | ---: | ---: |
-| Signed-in Activity | 401,750 | 459,932 | 481,048 | 551,738 |
-| Simple Home (Review) | 465,779 | 523,961 | 551,387 | 622,077 |
-| Public call | 385,556 | 443,738 | 463,206 | 533,896 |
+| Signed-in Activity | 404,907 | 466,057 | 484,874 | 559,337 |
+| Simple Home (Review) | 468,993 | 530,143 | 555,338 | 629,801 |
+| Public call | 388,717 | 449,867 | 467,051 | 541,514 |
 
-The on-demand Hebrew chunk saves about 58 KB Brotli (71 KB gzip) on the initial English paths. The final PR records the exact tested revision, test results, local and remote review findings, screenshots and deployment evidence.
+The on-demand Hebrew chunk saves about 61 KB Brotli (74 KB gzip) on the initial English paths. The final PR records the exact tested revision, test results, local and remote review findings, screenshots and deployment evidence.

@@ -6,6 +6,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { useDraftPreview } from '../../api/feature-activity.js';
+import { useUiFormat } from '../../locales/format.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { OperationFailure } from '../automations/failure.js';
@@ -184,6 +185,7 @@ export function ViewBuildPreview({
   groups?: AggregateGroup[] | undefined;
 }) {
   const { t, i18n } = useLingui();
+  const uiFormat = useUiFormat();
   const { session, schema } = useWorkspace();
   const object = objectByName(schema, preview.object);
   const records = useQuery({
@@ -223,7 +225,7 @@ export function ViewBuildPreview({
       />
       {count !== undefined && (
         <p className="text-xs font-medium">
-          {count.toLocaleString()} <Trans>matching</Trans> {count === 1 ? t`record` : t`records`}
+          {count === 1 ? t`1 matching record` : t`${uiFormat.number(count)} matching records`}
         </p>
       )}
       {records.error && <Notice error>{<OperationFailure error={records.error} read />}</Notice>}
@@ -231,7 +233,7 @@ export function ViewBuildPreview({
         {preview.groupBy
           ? groups?.slice(0, 5).map((group) => (
               <li key={group.overflow ? 'overflow' : (group.value ?? 'empty')}>
-                {group.label} · {group.total.toLocaleString()}
+                {group.label} · {uiFormat.number(group.total)}
               </li>
             ))
           : records.data?.records.map((record) => <li key={record.id}>{recordTitle(record)}</li>)}

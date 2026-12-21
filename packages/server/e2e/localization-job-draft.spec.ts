@@ -1,6 +1,6 @@
 import type { JobDraftReference, JobPlanVersionInput } from '@retainer/shared';
 import { expect, test } from './accounts-fixtures.js';
-import { chooseAccountLanguage } from './localization-helpers.js';
+import { chooseAccountLanguage, isolatedName } from './localization-helpers.js';
 
 const profile = {
   name: 'דנה Levi',
@@ -61,6 +61,14 @@ for (const width of [1440, 320]) {
         await chooseAccountLanguage(page, locale);
         await page.goto(new URL(draft.reviewPath, accounts.url).href);
         await expect(page.getByRole('heading', { name: version.name, exact: true })).toBeVisible();
+        await expect(
+          page.getByRole('region', {
+            name:
+              locale === 'he'
+                ? `להפעיל את ${isolatedName(version.name)}?`
+                : `Turn on ${isolatedName(version.name)}?`,
+          }),
+        ).toBeVisible();
         await expect(
           page.getByRole('link', { name: locale === 'he' ? 'פתיחת החלטה' : 'Open decision' }),
         ).toBeVisible();

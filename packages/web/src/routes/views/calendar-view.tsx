@@ -11,7 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { addMonths, format, isSameMonth, isToday, subMonths } from 'date-fns';
 import { useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { isolate } from '../../locales/format.js';
+import { isolate, useUiFormat } from '../../locales/format.js';
 import {
   CalendarDay,
   CalendarEntry,
@@ -82,6 +82,7 @@ export function CalendarView({
   onChangeView: (change: { dateField: string }) => void;
 }) {
   const { t } = useLingui();
+  const uiFormat = useUiFormat();
   const { session } = useWorkspace();
   const simple = useSimple();
   const name = object.nameSingular;
@@ -151,7 +152,7 @@ export function CalendarView({
 
   const draggable = writable && isWritable(field);
   const dayLabel = (d: Date) =>
-    d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+    uiFormat.date(d, { weekday: 'long', month: 'long', day: 'numeric' });
   /** The label of a `yyyy-MM-dd` day, read at noon so no time zone moves it. */
   const keyLabel = (day: string) => dayLabel(new Date(`${day}T12:00:00`));
   const dateValue = (r: PresentedRecord) => shownValue(r, field.name);
@@ -181,7 +182,7 @@ export function CalendarView({
   return (
     <>
       <CalendarHeader
-        title={month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+        title={uiFormat.date(month, { month: 'long', year: 'numeric' })}
         onPrevious={() => onMonth(monthParam(subMonths(month, 1)))}
         onNext={() => onMonth(monthParam(addMonths(month, 1)))}
         onToday={() => onMonth(undefined)}
@@ -193,7 +194,9 @@ export function CalendarView({
         ) : null}
         {undatedCount ? (
           <span>
-            {undatedCount.toLocaleString()} <Trans>without</Trans> {articled(field)}
+            {/^[aeiou]/i.test(field.label)
+              ? t`${uiFormat.number(undatedCount)} without an ${isolate(field.label)}`
+              : t`${uiFormat.number(undatedCount)} without a ${isolate(field.label)}`}
           </span>
         ) : null}
       </CalendarHeader>
@@ -253,9 +256,7 @@ export function CalendarView({
       >
         <MonthGrid
           label={t`${isolate(object.labelPlural)} by ${isolate(field.label)}`}
-          weekdays={days
-            .slice(0, 7)
-            .map((d) => d.toLocaleDateString(undefined, { weekday: 'short' }))}
+          weekdays={days.slice(0, 7).map((d) => uiFormat.date(d, { weekday: 'short' }))}
         >
           {days.map((d) => {
             const key = format(d, DAY);
@@ -292,10 +293,6 @@ export function CalendarView({
     </>
   );
 }
-
-/** "a close date", "an end date". */
-const articled = (field: FieldView) =>
-  `${/^[aeiou]/i.test(field.label) ? 'an' : 'a'} ${field.label.toLowerCase()}`;
 
 /** Every record in the range, a page at a time, up to `MAX_RECORDS`. */
 async function loadMonth(

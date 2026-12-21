@@ -350,7 +350,7 @@ function ObjectDetail({
   const { schema } = useWorkspace();
   const [query, setQuery] = useState('');
   const label = object.fields.find((f) => f.name === object.labelField);
-  const shown = object.fields.filter((f) => matchesField(f, query));
+  const shown = object.fields.filter((f) => matchesField(f, query, i18n));
   return (
     <>
       <EntityHeader
@@ -453,12 +453,14 @@ function ObjectDetail({
                           {f.label}
                         </TextButton>
                         {f.name === object.labelField ? (
-                          <Tooltip content="Names this object’s records wherever they are referenced.">
+                          <Tooltip
+                            content={t`Names this object’s records wherever they are referenced.`}
+                          >
                             <KeyRound size={13} aria-label={t`Label field`} />
                           </Tooltip>
                         ) : null}
                         {f.readOnly ? (
-                          <Tooltip content="Read only: written by the server, not directly.">
+                          <Tooltip content={t`Read only: written by the server, not directly.`}>
                             <Lock size={13} aria-label={t`Read only`} />
                           </Tooltip>
                         ) : null}
@@ -467,7 +469,7 @@ function ObjectDetail({
                             content={
                               f.coreRole
                                 ? i18n._(CORE_ROLE_TEXT[f.coreRole])
-                                : 'Protected: Retainer depends on it. It can be renamed but not deleted.'
+                                : t`Protected: Retainer depends on it. It can be renamed but not deleted.`
                             }
                           >
                             <ShieldCheck

@@ -161,13 +161,13 @@ function SampleRecord({
       id,
       title: label,
       type: object,
-      untitled: 'Untitled record',
+      untitled: t`Untitled record`,
     })),
     ...(search.data?.events ?? []).map(({ id, title, type }) => ({
       id,
       title,
       type,
-      untitled: 'Untitled event',
+      untitled: t`Untitled event`,
     })),
   ];
   return (

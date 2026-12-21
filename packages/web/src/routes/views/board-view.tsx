@@ -311,7 +311,7 @@ function Column({
         <QueryError
           error={query.error}
           title={t`Couldn’t load this column`}
-          stale={query.data ? 'Showing the last loaded cards.' : undefined}
+          stale={query.data ? t`Showing the last loaded cards.` : undefined}
           retry={() => void query.refetch()}
           retrying={query.isFetching}
         />

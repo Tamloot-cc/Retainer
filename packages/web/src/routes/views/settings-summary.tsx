@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
 import { joinOr } from '../../fields/common.js';
+import { formatFor } from '../../locales/format.js';
 import { Button } from '../../ui/index.js';
 import { ActionTooltip } from '../../ui/tooltip.js';
 import { englishI18n } from '../records/words.js';
@@ -30,6 +31,24 @@ export function fieldLabel(object: ObjectView, key: string, i18n = englishI18n()
   );
 }
 
+const relativeNames = new Map([
+  ['yesterday', msg`yesterday`],
+  ['today', msg`today`],
+  ['tomorrow', msg`tomorrow`],
+  ['this_week', msg`this week`],
+  ['this_month', msg`this month`],
+  ['this_quarter', msg`this quarter`],
+  ['this_year', msg`this year`],
+  ['last_week', msg`last week`],
+  ['last_month', msg`last month`],
+  ['last_quarter', msg`last quarter`],
+  ['last_year', msg`last year`],
+  ['next_week', msg`next week`],
+  ['next_month', msg`next month`],
+  ['next_quarter', msg`next quarter`],
+  ['next_year', msg`next year`],
+]);
+
 function valueLabel(
   value: unknown,
   options: Map<string, string>,
@@ -42,15 +61,23 @@ function valueLabel(
       i18n.locale === 'en' ? undefined : i18n.locale,
     );
   if (typeof value === 'boolean') return value ? translate(i18n)`Yes` : translate(i18n)`No`;
-  if (typeof value === 'string')
-    return options.get(value) ?? (relative ? value.replaceAll('_', ' ') : value);
+  if (typeof value === 'string') {
+    const named = relative ? relativeNames.get(value) : undefined;
+    return options.get(value) ?? (named ? i18n._(named) : value);
+  }
   if (isPlainObject(value)) {
     for (const [direction, count] of Object.entries(value)) {
-      if (typeof count !== 'number' || typeof value.unit !== 'string') continue;
-      const amount = `${count} ${value.unit}${count === 1 ? '' : 's'}`;
-      if (direction === 'ago') return `${amount} ago`;
-      if (direction === 'ahead') return `${amount} from today`;
-      if (direction === 'last' || direction === 'next') return `the ${direction} ${amount}`;
+      if (typeof count !== 'number' || !['day', 'week', 'month'].includes(String(value.unit)))
+        continue;
+      const amount = formatFor(i18n).number(count, {
+        style: 'unit',
+        unit: String(value.unit),
+        unitDisplay: 'long',
+      });
+      if (direction === 'ago') return translate(i18n)`${amount} ago`;
+      if (direction === 'ahead') return translate(i18n)`${amount} from today`;
+      if (direction === 'last') return translate(i18n)`the last ${amount}`;
+      if (direction === 'next') return translate(i18n)`the next ${amount}`;
     }
     const label = [value.first, value.last, value.city, value.country].filter(Boolean).join(' ');
     return (
@@ -197,7 +224,7 @@ export function SimpleFilterSummary({
   });
   const incomplete = !!(labels.error || labels.data?.incomplete);
   const recordName = (id: string) =>
-    labels.data?.names[id] ?? (incomplete ? "Couldn't load record name" : 'Unavailable record');
+    labels.data?.names[id] ?? (incomplete ? t`Couldn't load record name` : t`Unavailable record`);
   return (
     <section
       aria-label={t`Active filters`}

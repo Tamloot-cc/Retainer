@@ -1,3 +1,4 @@
+import { t as translate } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { JobBulkStartReceipt, JobPlanVersion, PreparedJobBatch } from '@retainer/shared';
 import { useMutation, useQueries } from '@tanstack/react-query';
@@ -6,13 +7,15 @@ import { type ReactNode, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Notice } from '../../ui/index.js';
 import { OperationFailure, PartialStopError } from '../automations/failure.js';
+import { englishI18n } from '../records/words.js';
 import { Decide, DecisionRows, DoneStrip, linkClass } from './decision.js';
 import { inputRows } from './input-fields.js';
 import { jobsKey, useRefreshJobs, useVersionWords } from './model.js';
 import { countFocus, shortLimitsText } from './plain.js';
 
 /** "Start 3 jobs", or "Start job" for one. */
-export const startJobsLabel = (n: number) => (n === 1 ? 'Start job' : `Start ${n} jobs`);
+export const startJobsLabel = (n: number, i18n = englishI18n()) =>
+  n === 1 ? translate(i18n)`Start job` : translate(i18n)`Start ${n} jobs`;
 
 /** What a batch asks, in words: the question, what each job does and whose account it uses. */
 export function useBatchWords(evidence: PreparedJobBatch, version: JobPlanVersion | undefined) {
@@ -26,8 +29,8 @@ export function useBatchWords(evidence: PreparedJobBatch, version: JobPlanVersio
   return {
     ...words,
     who,
-    question: `Start ${name} for ${who}?`,
-    does: `${description ?? goal}${accounts.length ? ` From ${member.name}’s account.` : ''}`,
+    question: t`Start ${name} for ${who}?`,
+    does: `${description ?? goal}${accounts.length ? t` From ${member.name}’s account.` : ''}`,
     summary: [
       ...inputRows(evidence.input, i18n),
       ...(words.abilities.length ? [{ label: t`Can do`, value: words.abilities.join(' ') }] : []),
@@ -85,6 +88,7 @@ export function JobBatchApproval({
   onStart: () => void;
   cancel?: ReactNode;
 }) {
+  const { i18n } = useLingui();
   const n = evidence.records.length;
   const words = useBatchWords(evidence, version);
   return (
@@ -107,7 +111,7 @@ export function JobBatchApproval({
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
         {cancel}
         <Decide disabled={pending} onClick={onStart}>
-          {startLabel ?? startJobsLabel(n)}
+          {startLabel ?? startJobsLabel(n, i18n)}
         </Decide>
       </div>
     </section>

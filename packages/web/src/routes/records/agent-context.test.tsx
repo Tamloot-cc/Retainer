@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { createUiI18n } from '../../locales/i18n.js';
 import { renderLocalized as render } from '../../test-render.js';
 import {
   AgentContextView,
@@ -120,6 +121,22 @@ describe('the agent context helpers', () => {
     expect(leftOutLine('facts', 2)).toBe('2 facts did not fit');
   });
 
+  it('uses complete Hebrew omission messages and the regional number format', () => {
+    const he = createUiI18n('he');
+    expect(leftOutLine('facts', 1, he)).toBe('עובדה אחת לא נכנסה לתקציב');
+    expect(leftOutLine('recentEvents', 2, he)).toBe('שני אירועים לא נכנסו לתקציב');
+    const region = vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (
+      this: number,
+    ) {
+      return new Intl.NumberFormat('de-DE').format(this);
+    });
+    expect(leftOutLine('linkedRecords', 1234, he)).toBe('1.234 רשומות מקושרות לא נכנסו לתקציב');
+    expect(leftOutSummary({ linkedRecords: 0, facts: 1234, recentEvents: 0 }, he)).toBe(
+      'לא נכללו: 1.234 עובדות',
+    );
+    region.mockRestore();
+  });
+
   it('counts the fields with no value, leaving out inverse relations', () => {
     expect(fieldsNotSent(pack, company)).toBe(2);
     expect(fieldsNotSent(pack, undefined)).toBe(0);
@@ -134,7 +151,14 @@ describe('the agent context helpers', () => {
 });
 
 describe('the Agent context tab', () => {
-  function show(options: { raw?: boolean; budget?: 2000 | 8000 | 16000; pack?: ContextPack } = {}) {
+  function show(
+    options: {
+      raw?: boolean;
+      budget?: 2000 | 8000 | 16000;
+      pack?: ContextPack;
+      locale?: 'en' | 'he';
+    } = {},
+  ) {
     const onBudget = vi.fn(),
       onRaw = vi.fn();
     render(
@@ -155,6 +179,7 @@ describe('the Agent context tab', () => {
           />
         </WorkspaceContext.Provider>
       </QueryClientProvider>,
+      { locale: options.locale },
     );
     return { onBudget, onRaw };
   }
@@ -179,6 +204,12 @@ describe('the Agent context tab', () => {
     const events = screen.getByRole('list', { name: 'Events in the pack' });
     expect(within(events).getByText('Pricing call')).toBeTruthy();
     expect(within(events).getByText('About')).toBeTruthy();
+  });
+
+  it('uses Hebrew grammar for empty fields while preserving their stored values', () => {
+    show({ locale: 'he' });
+    expect(screen.getByText('לשני שדות אין ערך והם אינם נשלחים.')).toBeTruthy();
+    expect(screen.getByText('ai_native')).toBeTruthy();
   });
 
   it('names a fact’s source event even when the pack left the event out', async () => {

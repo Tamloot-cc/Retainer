@@ -187,11 +187,11 @@ export function BindingDecisions({
             summary={
               [
                 target && target !== group.label ? `→ ${target}` : null,
-                fields ? fields + (fields === 1 ? ' field' : ' fields') : null,
-                skipped ? `${skipped} skipped` : null,
+                fields ? (fields === 1 ? t`1 field` : t`${fields} fields`) : null,
+                skipped ? t`${skipped} skipped` : null,
               ]
                 .filter(Boolean)
-                .join(' · ') || (list?.mapped ? 'Connected' : 'Not set')
+                .join(' · ') || (list?.mapped ? t`Connected` : t`Not set`)
             }
           >
             {content}
@@ -303,7 +303,7 @@ function DestinationRow({
   const [pick, setPick] = useState<string>();
   const suggested = row.options.find((option) => option.name === row.suggested);
   const value = pick ?? row.mapped ?? suggested?.id ?? (row.create ? 'create' : '');
-  const label = row.field ? row.label : 'Record list';
+  const label = row.field ? row.label : t`Record list`;
   const path = [row.binding, row.field].filter(Boolean).join('.');
   const mapped = row.options.find((option) => option.id === row.mapped);
   return (

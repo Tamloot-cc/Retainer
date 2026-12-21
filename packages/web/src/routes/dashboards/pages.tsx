@@ -67,7 +67,7 @@ export function DashboardsPage() {
           <QueryError
             error={list.error}
             title={data ? t`Couldn’t refresh dashboards` : t`Couldn’t load dashboards`}
-            stale={data ? 'Showing the last loaded dashboards.' : undefined}
+            stale={data ? t`Showing the last loaded dashboards.` : undefined}
             retry={() => void list.refetch()}
             retrying={list.isFetching}
           />
@@ -398,7 +398,7 @@ export function DashboardPage() {
     <QueryError
       error={dashboard.error}
       title={data ? t`Couldn’t refresh this dashboard` : t`Couldn’t load this dashboard`}
-      stale={data ? 'Showing the last loaded dashboard.' : undefined}
+      stale={data ? t`Showing the last loaded dashboard.` : undefined}
       retry={() => void dashboard.refetch()}
       retrying={dashboard.isFetching}
     />

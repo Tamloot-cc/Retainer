@@ -330,7 +330,7 @@ function VersionList({
       <ul className="flex flex-col gap-2 text-sm">
         {versions.map((version) => {
           const live = version.id === plan.activeVersionId;
-          const name = `Version ${version.number}`;
+          const name = t`Version ${version.number}`;
           return (
             <li key={version.id} className="flex items-center justify-between gap-4">
               <span className="min-w-0 wrap-anywhere">

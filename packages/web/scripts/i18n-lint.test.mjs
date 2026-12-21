@@ -12,6 +12,7 @@ for (const jsx of [
   '<Panel failure="Loading failed" />',
   '<Td mobileLabel="Name" />',
   '<Sheet eyebrow="Field" />',
+  '<Tooltip content="Read only" />',
   '<RunSection label="Output" />',
   '<RunSection preview="No results" />',
   '<button aria-label={failed && "Retry"} />',

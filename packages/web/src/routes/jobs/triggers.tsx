@@ -12,7 +12,7 @@ import { OperationFailure } from '../automations/failure.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { linkClass } from './decision.js';
 import { jobsKey, requestPlanChange, useJobWords } from './model.js';
-import { blockedText, countOf, type JobObjects, startText } from './plain.js';
+import { blockedText, count, countOf, type JobObjects, startText } from './plain.js';
 
 /** Whether a trigger names records, so it can say how many match now. */
 export const namesRecords = (source: JobTriggerSource) =>
@@ -57,16 +57,16 @@ export function TriggerMatches({
     );
   const { matched, wouldStart, sample } = preview.data;
   const objectId = matchedObject(source);
-  const names = sample.map(({ label }) => label ?? 'Untitled record');
+  const names = sample.map(({ label }) => label ?? t`Untitled record`);
   // Only a schedule starts jobs from what matches; the others wait for a change or a message.
   const starts =
     predict && source.kind === 'schedule' && matched
-      ? ` The next run would start ${wouldStart} job${wouldStart === 1 ? '' : 's'}.`
+      ? t` The next run would start ${count(wouldStart, 'job', i18n)}.`
       : '';
   return (
     <div className="text-sm text-muted-foreground">
       <p>
-        <Trans>Matches</Trans> {countOf(objects, objectId, matched, i18n)} <Trans>now.</Trans>
+        {t`Matches ${countOf(objects, objectId, matched, i18n)} now.`}
         {starts}{' '}
         {names.length > 0 ? (
           <button

@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type CalendarEntryReference,
@@ -6,7 +7,7 @@ import {
 } from '@retainer/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { api, useWorkspace } from '../../api/client.js';
-import { useUiFormat } from '../../locales/format.js';
+import { uiFormat, useUiFormat } from '../../locales/format.js';
 import {
   Badge,
   Button,
@@ -22,38 +23,20 @@ import { CandidateRecord } from '../records/record-actions.js';
 import { QueryError, recordTitle, useRecordLabel } from '../state.js';
 import { MeetingRow } from './meeting-row.js';
 
-export function calendarDate(
-  entry: CalendarEntryReference,
-  format?: ReturnType<typeof useUiFormat>,
-) {
+export function calendarDate(entry: CalendarEntryReference, format = uiFormat('en')) {
   const date = new Date(entry.startsAt);
-  if (format)
-    return entry.allDay
-      ? format.date(date, {
-          weekday: 'short',
-          month: 'short',
-          day: 'numeric',
-          timeZone: entry.timeZone ?? 'UTC',
-        })
-      : format.timestamp(
-          date,
-          { weekday: 'short', month: 'short', day: 'numeric' },
-          { hour: 'numeric', minute: '2-digit' },
-        );
   return entry.allDay
-    ? date.toLocaleDateString(undefined, {
+    ? format.date(date, {
         weekday: 'short',
         month: 'short',
         day: 'numeric',
         timeZone: entry.timeZone ?? 'UTC',
       })
-    : date.toLocaleString(undefined, {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-      });
+    : format.timestamp(
+        date,
+        { weekday: 'short', month: 'short', day: 'numeric' },
+        { hour: 'numeric', minute: '2-digit' },
+      );
 }
 
 function Entries({ record, period }: { record: string; period: 'upcoming' | 'past' }) {
@@ -132,10 +115,10 @@ export function RecordCalendar({ recordId }: { recordId: string }) {
 }
 
 const statuses = {
-  accepted: 'Accepted',
-  declined: 'Declined',
-  tentative: 'Tentative',
-  needs_action: 'No response',
+  accepted: msg`Accepted`,
+  declined: msg`Declined`,
+  tentative: msg`Tentative`,
+  needs_action: msg`No response`,
 };
 
 function AboutRecordLink({ id }: { id: string }) {
@@ -156,7 +139,8 @@ export function CalendarEntryDetails({
   entry: PresentedRecord;
   showSummary: boolean;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
+  const regional = useUiFormat();
   const simple = useSimple();
   if (!entry.calendar) return null;
   const { participants, about } = entry.calendar;
@@ -168,8 +152,8 @@ export function CalendarEntryDetails({
   const zone = typeof entry.fields.timeZone === 'string' ? entry.fields.timeZone : 'UTC';
   const format = (value: string) =>
     allDay
-      ? new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: zone })
-      : new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+      ? regional.date(new Date(value), { dateStyle: 'medium', timeZone: zone })
+      : regional.timestamp(new Date(value), { dateStyle: 'medium' }, { timeStyle: 'short' });
   return (
     <Section title={showSummary ? t`Calendar entry` : t`Meeting links`}>
       <Stack>
@@ -185,7 +169,17 @@ export function CalendarEntryDetails({
                 {allDay ? t` · All day` : ''}
               </p>
             ) : null}
-            {typeof entry.fields.status === 'string' ? <Badge>{entry.fields.status}</Badge> : null}
+            {typeof entry.fields.status === 'string' ? (
+              <Badge>
+                {entry.fields.status === 'confirmed'
+                  ? t`confirmed`
+                  : entry.fields.status === 'tentative'
+                    ? t`tentative`
+                    : entry.fields.status === 'cancelled'
+                      ? t`cancelled`
+                      : entry.fields.status}
+              </Badge>
+            ) : null}
             {typeof entry.fields.summary === 'string' ? (
               <p className="whitespace-pre-wrap text-sm">{entry.fields.summary}</p>
             ) : null}
@@ -230,8 +224,16 @@ export function CalendarEntryDetails({
                 ) : (
                   <span>{person.handle}</span>
                 )}
-                {person.role ? <Muted>{person.role}</Muted> : null}
-                {person.response ? <Badge>{statuses[person.response]}</Badge> : null}
+                {person.role ? (
+                  <Muted>
+                    {person.role === 'organizer'
+                      ? t`organizer`
+                      : person.role === 'guest'
+                        ? t`guest`
+                        : person.role}
+                  </Muted>
+                ) : null}
+                {person.response ? <Badge>{i18n._(statuses[person.response])}</Badge> : null}
               </li>
             ))}
           </ul>

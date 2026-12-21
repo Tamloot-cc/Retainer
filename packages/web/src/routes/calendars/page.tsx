@@ -20,6 +20,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { account as accountApi } from '../../api/account.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { CalendarHeader } from '../../ui/calendar.js';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Inset, Loading, Notice, Page, Truncate } from '../../ui/index.js';
@@ -209,17 +210,17 @@ export function CalendarsPage() {
     .map(({ id, reason }) => {
       const name =
         id === member
-          ? 'My calendar'
+          ? t`My calendar`
           : (others.find((item) => item.userId === id)?.name ??
             calendars.find((item) => item.id === id)?.name ??
-            'Calendar');
+            t`Calendar`);
       const message = {
-        missing: 'unavailable',
-        not_ready: 'syncing',
-        stale: 'out of date',
-        outside_window: 'outside its synced dates',
+        missing: t`unavailable`,
+        not_ready: t`syncing`,
+        stale: t`out of date`,
+        outside_window: t`outside its synced dates`,
       }[reason];
-      return `${name} (${message})`;
+      return t`${isolate(name)} (${message})`;
     })
     .join(', ');
 
@@ -362,7 +363,7 @@ export function CalendarsPage() {
               <Trans>My calendar</Trans>
             </span>
             {teammates.map((id) => {
-              const name = others.find((item) => item.userId === id)?.name ?? 'Teammate';
+              const name = others.find((item) => item.userId === id)?.name ?? t`Teammate`;
               const teammateCalendar = calendars.find((item) => item.owner === id);
               return (
                 <Button
@@ -451,7 +452,7 @@ export function CalendarsPage() {
                   calendar.data ? t`Couldn’t refresh the calendar` : t`Couldn’t load the calendar`
                 }
                 stale={
-                  calendar.data ? 'Showing the last loaded events and availability.' : undefined
+                  calendar.data ? t`Showing the last loaded events and availability.` : undefined
                 }
                 retry={() => void calendar.refetch()}
                 retrying={calendar.isFetching}
@@ -487,7 +488,7 @@ export function CalendarsPage() {
               role="status"
               className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
             >
-              <Trans>Availability incomplete for</Trans> {coverageLabel}.
+              {t`Availability incomplete for ${coverageLabel}.`}
             </p>
           ) : null}
           {calendar.data && period === 'agenda' ? (

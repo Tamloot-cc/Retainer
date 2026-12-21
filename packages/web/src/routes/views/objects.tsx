@@ -1041,8 +1041,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   buttonRef={searchTrigger}
                   openSearch={openListSearch}
                   query={filterText}
-                  columnsLabel={kind === 'board' ? 'Card fields' : 'Columns and row height'}
-                  optionsLabel={kind === 'board' ? 'Board options' : 'Calendar options'}
+                  columnsLabel={kind === 'board' ? t`Card fields` : t`Columns and row height`}
+                  optionsLabel={kind === 'board' ? t`Board options` : t`Calendar options`}
                   reserveOptions={
                     !!(writable && (views.data?.views.some((v) => v.kind !== 'table') || draftView))
                   }
@@ -1274,7 +1274,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             title={
               staleView ? t`Couldn’t refresh this saved view` : t`Couldn’t load this saved view`
             }
-            stale={staleView ? 'Using the last loaded view settings.' : undefined}
+            stale={staleView ? t`Using the last loaded view settings.` : undefined}
             retry={() => {
               if (!staleView) focusAfterViewRecovery.current = true;
               void views.refetch();

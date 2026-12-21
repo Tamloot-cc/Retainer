@@ -1,4 +1,5 @@
 import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,9 +15,9 @@ import { queryKey as extensionsQueryKey } from './model.js';
 import { ExtensionCard } from './surface.js';
 
 const syncIssueText = {
-  coverage: 'Kapso could not confirm full live message coverage.',
-  stalled: 'Live sync is stalled at its saved checkpoint.',
-  subscription: 'Kapso sent an unexpected webhook payload. Check the subscription configuration.',
+  coverage: msg`Kapso could not confirm full live message coverage.`,
+  stalled: msg`Live sync is stalled at its saved checkpoint.`,
+  subscription: msg`Kapso sent an unexpected webhook payload. Check the subscription configuration.`,
 };
 
 export function WhatsAppSettings({ review }: { review?: ReactNode }) {
@@ -106,14 +107,14 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
   const connection = settings.data.connection;
   const ready = !connection || state === 'expired';
   const labels = {
-    setup: 'Waiting for signup',
-    paused: 'Sync paused',
-    verified: 'Number verified',
-    binding: 'Finishing setup',
-    active: 'Connected',
-    attention: 'Needs attention',
-    cleanup: 'Disconnected · provider cleanup pending',
-    expired: 'Signup expired or failed',
+    setup: t`Waiting for signup`,
+    paused: t`Sync paused`,
+    verified: t`Number verified`,
+    binding: t`Finishing setup`,
+    active: t`Connected`,
+    attention: t`Needs attention`,
+    cleanup: t`Disconnected · provider cleanup pending`,
+    expired: t`Signup expired or failed`,
   };
   const Frame = review ? WhatsAppSetupCard : Section;
   return (
@@ -129,7 +130,9 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
             <Trans>Earlier chat history won't be imported. Only new messages sync.</Trans>
           </Muted>
         ) : null}
-        {connection?.syncIssue ? <Notice>{syncIssueText[connection.syncIssue]}</Notice> : null}
+        {connection?.syncIssue ? (
+          <Notice>{i18n._(syncIssueText[connection.syncIssue])}</Notice>
+        ) : null}
         {settings.data.bindingError ? (
           <Notice error>
             <Trans>

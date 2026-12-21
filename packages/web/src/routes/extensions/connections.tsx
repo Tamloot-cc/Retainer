@@ -12,6 +12,7 @@ import { Cable, KeyRound, List, Unplug, UsersRound } from 'lucide-react';
 import { type RefObject, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { useAccount } from '../../accounts/context.js';
 import { api, useWorkspace } from '../../api/client.js';
+import { useUiFormat } from '../../locales/format.js';
 import { ActionGroup, Badge, Button, Checkbox, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { OperationFailure, operationFailure } from '../automations/failure.js';
 import { englishI18n } from '../records/words.js';
@@ -34,8 +35,6 @@ type Release = {
     Partial<Pick<ExtensionManifest, 'oauth' | 'gettingStarted'>>;
 };
 type Values = Record<string, string | boolean | number>;
-const date = (value: string | null) =>
-  value ? new Date(value).toLocaleString() : 'No completed scan yet';
 /** An OAuth connection that imports nothing until the member connects again. */
 const failing = (c: ExtensionConnection) =>
   c.state === 'setup_failed' || c.state === 'needs_reconnect' || c.health === 'needs_reconnect';
@@ -431,20 +430,30 @@ export function MemberConnectionPanel({
 }
 
 function ConnectionBadges({ connection: { state, health } }: { connection: ExtensionConnection }) {
+  const { i18n } = useLingui();
   return (
     <Row>
-      <Badge tone={state === 'active' ? 'success' : 'neutral'}>{label(state)}</Badge>
-      {health !== 'ok' && health !== state ? <Badge tone="pending">{label(health)}</Badge> : null}
+      <Badge tone={state === 'active' ? 'success' : 'neutral'}>{label(state, i18n)}</Badge>
+      {health !== 'ok' && health !== state ? (
+        <Badge tone="pending">{label(health, i18n)}</Badge>
+      ) : null}
     </Row>
   );
 }
 
 function ConnectionScan({ connection }: { connection: ExtensionConnection }) {
+  const { t } = useLingui();
+  const format = useUiFormat();
   return (
     <ExtensionFacts
       items={[
-        ['Last completed scan', date(connection.lastSuccessfulScanAt)],
-        ['Failed imports', connection.failedItems],
+        [
+          t`Last completed scan`,
+          connection.lastSuccessfulScanAt
+            ? format.timestamp(new Date(connection.lastSuccessfulScanAt))
+            : t`No completed scan yet`,
+        ],
+        [t`Failed imports`, format.number(connection.failedItems)],
       ]}
     />
   );
@@ -570,7 +579,6 @@ function keyRequired(release: Release): Release {
     },
   };
 }
-const CLEANUP_RUNNING = 'Retainer is finishing an earlier attempt. Try again in a moment.';
 function closePopup(popup: RefObject<Window | null>) {
   popup.current?.close();
   popup.current = null;
@@ -793,7 +801,8 @@ function OAuthStart({
       await new Promise(() => {});
     },
   });
-  const name = `Connect with ${provider}`;
+  const { t } = useLingui();
+  const name = t`Connect with ${provider}`;
   return (
     <form
       aria-label={name}
@@ -806,7 +815,7 @@ function OAuthStart({
         {start.error ? (
           <Notice error>
             {start.error instanceof RetainerApiError && start.error.code === 'cleanup_running' ? (
-              CLEANUP_RUNNING
+              t`Retainer is finishing an earlier attempt. Try again in a moment.`
             ) : (
               <OperationFailure error={start.error} />
             )}

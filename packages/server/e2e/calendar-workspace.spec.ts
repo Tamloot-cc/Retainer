@@ -197,7 +197,9 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
     await expect(page.getByRole('button', { name: title }).first()).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByText(/Calendar needs to sync/)).toBeVisible();
-  await expect(page.getByText(/Availability incomplete for Eli Calendar/)).toBeVisible();
+  await expect(
+    page.getByText(/Availability incomplete for \u2068Eli Calendar\u2069/),
+  ).toBeVisible();
   const kickoff = page.getByRole('button', { name: /Customer kickoff/ });
   await kickoff.focus();
   const scrollTop = await grid.evaluate((element) => element.scrollTop);

@@ -11,7 +11,7 @@ msgstr ""
 msgid " (Off)"
 msgstr " (Off)"
 
-#. placeholder {0}: waiting ? count(waiting, 'start', i18n) : 'Some starts'
+#. placeholder {0}: waiting ? count(waiting, 'start', i18n) : t`Some starts`
 #: src/routes/jobs/draft-decision.tsx
 msgid " {0} may still be waiting."
 msgstr " {0} may still be waiting."
@@ -45,6 +45,11 @@ msgstr " Ends by {0} at the latest."
 msgid " for "
 msgstr " for "
 
+#. placeholder {0}: member.name
+#: src/routes/jobs/batch-approval.tsx
+msgid " From {0}’s account."
+msgstr " From {0}’s account."
+
 #: src/routes/jobs/plain.ts
 msgid " It was the last run: the job reached its run limit."
 msgstr " It was the last run: the job reached its run limit."
@@ -56,6 +61,11 @@ msgstr " It was the last run: the job reached its time limit."
 #: src/routes/jobs/decision.tsx
 msgid " just now."
 msgstr " just now."
+
+#. placeholder {0}: count(wouldStart, 'job', i18n)
+#: src/routes/jobs/triggers.tsx
+msgid " The next run would start {0}."
+msgstr " The next run would start {0}."
 
 #: src/routes/jobs/plain.ts
 msgid " Then it would ask you a question."
@@ -177,6 +187,11 @@ msgstr "{0} (required)"
 msgid "{0} {1} becomes {2}"
 msgstr "{0} {1} becomes {2}"
 
+#. placeholder {0}: records(sweep.skippedLive)
+#: src/routes/jobs/plan-overview.tsx
+msgid "{0} already had a live job"
+msgstr "{0} already had a live job"
+
 #. placeholder {0}: capital(joinWords(verbs, 'and', i18n.locale === 'en' ? undefined : i18n.locale))
 #: src/routes/jobs/plain.ts
 msgid "{0} appointments in {whose}"
@@ -205,6 +220,17 @@ msgstr "{0} changes"
 msgid "{0} chat"
 msgstr "{0} chat"
 
+#. placeholder {0}: count(n, 'change', i18n)
+#. placeholder {1}: base.number
+#: src/routes/jobs/draft-decision.tsx
+msgid "{0} from version {1}"
+msgstr "{0} from version {1}"
+
+#. placeholder {0}: records(sweep.skippedReentry)
+#: src/routes/jobs/plan-overview.tsx
+msgid "{0} had a job too recently"
+msgstr "{0} had a job too recently"
+
 #. placeholder {0}: countFocus(focus, live)
 #. placeholder {0}: focus.title
 #: src/routes/jobs/plain.ts
@@ -212,7 +238,7 @@ msgstr "{0} chat"
 msgid "{0} in progress"
 msgstr "{0} in progress"
 
-#. placeholder {0}: stats.sendsLast30Days === 1 ? `1 ${noun}` : `${stats.sendsLast30Days} ${plural(noun, i18n)}`
+#. placeholder {0}: count(stats.sendsLast30Days, noun, i18n)
 #: src/routes/jobs/plain.ts
 msgid "{0} in the last 30 days"
 msgstr "{0} in the last 30 days"
@@ -222,10 +248,20 @@ msgstr "{0} in the last 30 days"
 msgid "{0} jobs couldn’t be stopped. Try again."
 msgstr "{0} jobs couldn’t be stopped. Try again."
 
+#. placeholder {0}: records(sweep.skippedStop)
+#: src/routes/jobs/plan-overview.tsx
+msgid "{0} matched the stop rule"
+msgstr "{0} matched the stop rule"
+
 #. placeholder {0}: format.number(ms)
 #: src/routes/extensions/run-inspection.tsx
 msgid "{0} ms"
 msgstr "{0} ms"
+
+#. placeholder {0}: result.waitingFor.name
+#: src/routes/automations/setup.tsx
+msgid "{0} must allow it to use their account."
+msgstr "{0} must allow it to use their account."
 
 #. placeholder {0}: fieldLabel(key)
 #: src/routes/jobs/input-fields.tsx
@@ -236,6 +272,11 @@ msgstr "{0} needs a JSON array."
 #: src/routes/jobs/input-fields.tsx
 msgid "{0} needs a JSON object."
 msgstr "{0} needs a JSON object."
+
+#. placeholder {0}: countFocus(focus, live)
+#: src/routes/jobs/plain.ts
+msgid "{0} on hold"
+msgstr "{0} on hold"
 
 #. placeholder {0}: count(result.affectedJobs, 'job', i18n)
 #: src/routes/jobs/plan-overview.tsx
@@ -271,6 +312,11 @@ msgstr "{0} that ended"
 #: src/routes/jobs/plan-overview.tsx
 msgid "{0} to show"
 msgstr "{0} to show"
+
+#. placeholder {0}: records(sweep.capped)
+#: src/routes/jobs/plan-overview.tsx
+msgid "{0} wait for the next run (over the limit)"
+msgstr "{0} wait for the next run (over the limit)"
 
 #. placeholder {0}: fieldLabel(name)
 #: src/routes/jobs/input-fields.tsx
@@ -316,9 +362,33 @@ msgstr "{count} filled"
 msgid "{count} previously cleared"
 msgstr "{count} previously cleared"
 
+#: src/routes/jobs/draft-decision.tsx
+msgid "{displayName} can’t be turned on yet"
+msgstr "{displayName} can’t be turned on yet"
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "{displayName} can’t run yet"
+msgstr "{displayName} can’t run yet"
+
+#: src/routes/extensions/decisions.tsx
+msgid "{fields} fields"
+msgstr "{fields} fields"
+
+#: src/routes/jobs/record-start.tsx
+msgid "{jobCount} jobs"
+msgstr "{jobCount} jobs"
+
 #: src/routes/jobs/plain.ts
 msgid "{member}’s calendar"
 msgstr "{member}’s calendar"
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "{memberName} declined"
+msgstr "{memberName} declined"
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "{memberName} must allow it to use their account."
+msgstr "{memberName} must allow it to use their account."
 
 #: src/routes/automations/copy.ts
 msgid "{n} are back in line."
@@ -340,13 +410,33 @@ msgstr "{n} jobs started."
 msgid "{name} is blocked"
 msgstr "{name} is blocked"
 
+#: src/routes/automations/setup.tsx
+msgid "{name} is out of date"
+msgstr "{name} is out of date"
+
 #: src/routes/automations/copy.ts
 msgid "{name} is paused"
 msgstr "{name} is paused"
 
+#: src/routes/automations/setup.tsx
+msgid "{name} is ready to start"
+msgstr "{name} is ready to start"
+
+#: src/routes/automations/setup.tsx
+msgid "{name} is set up"
+msgstr "{name} is set up"
+
+#: src/routes/automations/setup.tsx
+msgid "{name} isn’t ready yet"
+msgstr "{name} isn’t ready yet"
+
 #: src/routes/automations/copy.ts
 msgid "{name} needs attention"
 msgstr "{name} needs attention"
+
+#: src/routes/automations/setup.tsx
+msgid "{name} was declined"
+msgstr "{name} was declined"
 
 #: src/routes/extensions/connections.tsx
 msgid "{provider} couldn't be reached to end an earlier connection. Try again in a few minutes."
@@ -364,6 +454,19 @@ msgstr "{shown} match now."
 msgid "{shown} matches now."
 msgstr "{shown} matches now."
 
+#: src/routes/extensions/decisions.tsx
+msgid "{skipped} skipped"
+msgstr "{skipped} skipped"
+
+#. placeholder {0}: draft.accounts.map(isolate).join(', ')
+#: src/routes/jobs/draft-decision.tsx
+msgid "{summary} It acts as you, with {0}."
+msgstr "{summary} It acts as you, with {0}."
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "{summary} It acts as you."
+msgstr "{summary} It acts as you."
+
 #: src/routes/jobs/plain.ts
 msgid "{text} ({n} times)"
 msgstr "{text} ({n} times)"
@@ -371,6 +474,10 @@ msgstr "{text} ({n} times)"
 #: src/routes/extensions/run-history.tsx
 msgid "1 attempt"
 msgstr "1 attempt"
+
+#: src/routes/extensions/decisions.tsx
+msgid "1 field"
+msgstr "1 field"
 
 #: src/routes/automations/copy.ts
 msgid "1 is back in line."
@@ -469,6 +576,10 @@ msgstr "A start rule is blocked"
 msgid "a WhatsApp message failed to deliver"
 msgstr "a WhatsApp message failed to deliver"
 
+#: src/routes/extensions/setup.tsx
+msgid "A workspace admin can change this extension."
+msgstr "A workspace admin can change this extension."
+
 #: src/routes/extensions/list.tsx
 msgid "A workspace admin can set up these extensions."
 msgstr "A workspace admin can set up these extensions."
@@ -476,6 +587,10 @@ msgstr "A workspace admin can set up these extensions."
 #: src/routes/extensions/setup.tsx
 msgid "A workspace admin can set up this extension."
 msgstr "A workspace admin can set up this extension."
+
+#: src/routes/jobs/start-card.tsx
+msgid "A workspace member with write access can start the job."
+msgstr "A workspace member with write access can start the job."
 
 #: src/routes/extensions/bindings.tsx
 msgid "About these fields"
@@ -653,6 +768,10 @@ msgstr "An admin must enable this extension before you connect."
 msgid "an AI model"
 msgstr "an AI model"
 
+#: src/routes/jobs/draft-decision.tsx
+msgid "An editor of this workspace can turn it on."
+msgstr "An editor of this workspace can turn it on."
+
 #. placeholder {0}: changes.length - 2
 #. placeholder {1}: changes.length === 3 ? '' : 's'
 #: src/routes/jobs/plain.ts
@@ -722,6 +841,10 @@ msgstr "Applies to the {0} in progress at their next look."
 msgid "Apply changes"
 msgstr "Apply changes"
 
+#: src/routes/jobs/draft-decision.tsx
+msgid "Apply changes?"
+msgstr "Apply changes?"
+
 #: src/routes/extensions/setup.tsx
 msgid "Apply update"
 msgstr "Apply update"
@@ -780,8 +903,16 @@ msgid "As its own app, which reaches this workspace with its app credentials."
 msgstr "As its own app, which reaches this workspace with its app credentials."
 
 #: src/routes/jobs/draft-decision.tsx
-msgid "Ask"
-msgstr "Ask"
+msgid "Ask {memberName} for access"
+msgstr "Ask {memberName} for access"
+
+#: src/routes/jobs/plan-overview.tsx
+msgid "Ask an editor to fix the plan. When the fix applies, the automation resumes."
+msgstr "Ask an editor to fix the plan. When the fix applies, the automation resumes."
+
+#: src/routes/automations/setup.tsx
+msgid "Ask the agent to prepare it again."
+msgstr "Ask the agent to prepare it again."
 
 #: src/routes/jobs/plain.ts
 msgid "Ask the model"
@@ -820,6 +951,7 @@ msgid "Authorize retry"
 msgstr "Authorize retry"
 
 #: src/routes/automations/copy.ts
+#: src/routes/jobs/plan.tsx
 msgid "Automation"
 msgstr "Automation"
 
@@ -947,6 +1079,10 @@ msgstr "Calling is unavailable on this server."
 #: src/routes/jobs/plain.ts
 msgid "calls"
 msgstr "calls"
+
+#: src/routes/extensions/detail.tsx
+msgid "Calls"
+msgstr "Calls"
 
 #: src/routes/jobs/plain.ts
 msgid "Can be started from a different kind of record"
@@ -1153,9 +1289,17 @@ msgstr "Check the job inputs. Make sure required values are present and match th
 msgid "Check this mapping. Choose an available destination or a compatible field."
 msgstr "Check this mapping. Choose an available destination or a compatible field."
 
+#: src/routes/automations/setup.tsx
+msgid "Check who it starts for, then start it."
+msgstr "Check who it starts for, then start it."
+
 #: src/routes/jobs/version-page.tsx
 msgid "Checking"
 msgstr "Checking"
+
+#: src/routes/automations/setup.tsx
+msgid "Checking {name}"
+msgstr "Checking {name}"
 
 #: src/routes/automations/setup.tsx
 msgid "Checking automation…"
@@ -1168,6 +1312,14 @@ msgstr "Checking draft"
 #: src/routes/extensions/setup.tsx
 msgid "Checking extension availability…"
 msgstr "Checking extension availability…"
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "Checking it"
+msgstr "Checking it"
+
+#: src/routes/jobs/start-card.tsx
+msgid "Checking it…"
+msgstr "Checking it…"
 
 #: src/routes/automations/setup.tsx
 msgid "Checking phone agent and after-call work…"
@@ -1243,6 +1395,10 @@ msgid "Connect Gmail"
 msgstr "Connect Gmail"
 
 #: src/routes/extensions/connections.tsx
+msgid "Connect with {provider}"
+msgstr "Connect with {provider}"
+
+#: src/routes/extensions/connections.tsx
 msgid "Connect your {provider} account"
 msgstr "Connect your {provider} account"
 
@@ -1254,8 +1410,10 @@ msgstr "Connect your business number"
 msgid "Connect your own account to share its data with this workspace."
 msgstr "Connect your own account to share its data with this workspace."
 
+#: src/routes/extensions/decisions.tsx
 #: src/routes/extensions/model.ts
 #: src/routes/extensions/setting-fields.tsx
+#: src/routes/extensions/whatsapp-settings.tsx
 msgid "Connected"
 msgstr "Connected"
 
@@ -1515,6 +1673,7 @@ msgid "Decline"
 msgstr "Decline"
 
 #: src/routes/automations/manage.tsx
+#: src/routes/jobs/draft-decision.tsx
 #: src/routes/jobs/version-page.tsx
 msgid "Declined"
 msgstr "Declined"
@@ -1616,6 +1775,18 @@ msgstr "Discard queued calls and stop jobs held with work queued. New calls afte
 msgid "Discard waiting starts?"
 msgstr "Discard waiting starts?"
 
+#: src/routes/jobs/plan-controls.tsx
+msgid "Discarded {count} held jobs"
+msgstr "Discarded {count} held jobs"
+
+#: src/routes/jobs/plan-controls.tsx
+msgid "Discarded 1 held job"
+msgstr "Discarded 1 held job"
+
+#: src/routes/jobs/plan-controls.tsx
+msgid "Discarded held work"
+msgstr "Discarded held work"
+
 #: src/routes/extensions/connections.tsx
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Disconnect"
@@ -1632,6 +1803,10 @@ msgstr "Disconnect account"
 #: src/routes/extensions/model.ts
 msgid "Disconnected"
 msgstr "Disconnected"
+
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Disconnected · provider cleanup pending"
+msgstr "Disconnected · provider cleanup pending"
 
 #: src/routes/extensions/connections.tsx
 msgid "Disconnecting keeps imported records in the workspace. A completed scan can still have pending or failed imports."
@@ -1963,6 +2138,7 @@ msgstr "Extension runs"
 msgid "Extension settings"
 msgstr "Extension settings"
 
+#: src/routes/extensions/detail.tsx
 #: src/routes/extensions/setup.tsx
 msgid "Extensions"
 msgstr "Extensions"
@@ -1975,6 +2151,10 @@ msgstr "Failed"
 #: src/routes/extensions/detail.tsx
 msgid "failed imports"
 msgstr "failed imports"
+
+#: src/routes/extensions/connections.tsx
+msgid "Failed imports"
+msgstr "Failed imports"
 
 #: src/routes/jobs/detail.tsx
 msgid "Failed once. It tries again soon."
@@ -2021,6 +2201,10 @@ msgstr "Finished checking a page of records for newly mapped fields."
 msgid "Finished: {0}{last}"
 msgstr "Finished: {0}{last}"
 
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Finishing setup"
+msgstr "Finishing setup"
+
 #: src/routes/extensions/callback.tsx
 msgid "Finishing the connection."
 msgstr "Finishing the connection."
@@ -2053,10 +2237,6 @@ msgstr "Follow-up needs attention"
 #: src/routes/jobs/draft-review.tsx
 msgid "for"
 msgstr "for"
-
-#: src/routes/jobs/draft-decision.tsx
-msgid "for access"
-msgstr "for access"
 
 #: src/routes/jobs/plain.ts
 msgid "For every {who}."
@@ -2196,6 +2376,10 @@ msgstr "Incoming calls"
 msgid "Input"
 msgstr "Input"
 
+#: src/routes/extensions/detail.tsx
+msgid "Input tokens"
+msgstr "Input tokens"
+
 #: src/routes/extensions/setup.tsx
 msgid "Install"
 msgstr "Install"
@@ -2236,6 +2420,10 @@ msgstr "is stuck"
 msgid "is waiting."
 msgstr "is waiting."
 
+#: src/routes/jobs/draft-decision.tsx
+msgid "It can’t use {memberName}’s account, so it stays off."
+msgstr "It can’t use {memberName}’s account, so it stays off."
+
 #: src/routes/automations/copy.ts
 msgid "It can’t use the account until you allow it."
 msgstr "It can’t use the account until you allow it."
@@ -2271,6 +2459,10 @@ msgstr "It loses its access to this workspace and stops running. The data it bro
 #: src/routes/jobs/plain.ts
 msgid "It lost access to an account or record it needs."
 msgstr "It lost access to an account or record it needs."
+
+#: src/routes/automations/setup.tsx
+msgid "It needs a phone number or web link before it can start after calls."
+msgstr "It needs a phone number or web link before it can start after calls."
 
 #: src/routes/jobs/detail.tsx
 msgid "It never started"
@@ -2317,6 +2509,10 @@ msgstr "It starts when a record {0}"
 #: src/routes/jobs/detail.tsx
 msgid "It stopped trying"
 msgstr "It stopped trying"
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "It uses {memberName}’s account, so {memberName} must allow it first."
+msgstr "It uses {memberName}’s account, so {memberName} must allow it first."
 
 #: src/routes/automations/copy.ts
 msgid "It waits for your answer."
@@ -2371,6 +2567,7 @@ msgid "Its runs failed twice in a row. Retry it once the cause is fixed."
 msgstr "Its runs failed twice in a row. Retry it once the cause is fixed."
 
 #: src/routes/jobs/plain.ts
+#: src/routes/jobs/record-start.tsx
 msgid "job"
 msgstr "job"
 
@@ -2416,6 +2613,14 @@ msgid "joins their job or starts one"
 msgstr "joins their job or starts one"
 
 #: src/routes/extensions/whatsapp-settings.tsx
+msgid "Kapso could not confirm full live message coverage."
+msgstr "Kapso could not confirm full live message coverage."
+
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Kapso sent an unexpected webhook payload. Check the subscription configuration."
+msgstr "Kapso sent an unexpected webhook payload. Check the subscription configuration."
+
+#: src/routes/extensions/whatsapp-settings.tsx
 msgid "Keep connection"
 msgstr "Keep connection"
 
@@ -2450,6 +2655,10 @@ msgstr "Last activity"
 msgid "Last attempt"
 msgstr "Last attempt"
 
+#: src/routes/extensions/connections.tsx
+msgid "Last completed scan"
+msgstr "Last completed scan"
+
 #: src/routes/automations/copy.ts
 msgid "Last job outcome"
 msgstr "Last job outcome"
@@ -2470,6 +2679,10 @@ msgstr "Last successful scan: {0}"
 #: src/routes/extensions/run-history.tsx
 msgid "Last updated"
 msgstr "Last updated"
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "Let {displayName} use your account?"
+msgstr "Let {displayName} use your account?"
 
 #: src/routes/automations/change.tsx
 msgid "Let them finish"
@@ -2500,6 +2713,10 @@ msgstr "live job"
 #: src/routes/automations/change.tsx
 msgid "live jobs"
 msgstr "live jobs"
+
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Live sync is stalled at its saved checkpoint."
+msgstr "Live sync is stalled at its saved checkpoint."
 
 #: src/routes/automations/copy.ts
 msgid "LLM"
@@ -2621,9 +2838,10 @@ msgstr "Matched by LinkedIn profile and submitted enrichment values."
 msgid "matched."
 msgstr "matched."
 
+#. placeholder {0}: countOf(objects, objectId, matched, i18n)
 #: src/routes/jobs/triggers.tsx
-msgid "Matches"
-msgstr "Matches"
+msgid "Matches {0} now."
+msgstr "Matches {0} now."
 
 #: src/routes/jobs/plain.ts
 msgid "May have tried to {step}; it isn’t known whether it went through"
@@ -2748,6 +2966,7 @@ msgstr "moves"
 #: src/routes/automations/copy.ts
 #: src/routes/automations/page.tsx
 #: src/routes/extensions/model.ts
+#: src/routes/extensions/whatsapp-settings.tsx
 msgid "Needs attention"
 msgstr "Needs attention"
 
@@ -2842,6 +3061,10 @@ msgstr "New list: {0}"
 msgid "New option “{0}”"
 msgstr "New option “{0}”"
 
+#: src/routes/jobs/draft-decision.tsx
+msgid "New start rules replace the current ones."
+msgstr "New start rules replace the current ones."
+
 #: src/routes/builds/preview.tsx
 msgid "New version of"
 msgstr "New version of"
@@ -2866,6 +3089,11 @@ msgstr "Next look"
 #: src/routes/jobs/plain.ts
 msgid "No"
 msgstr "No"
+
+#. placeholder {0}: plural(noun, i18n)
+#: src/routes/jobs/plain.ts
+msgid "no {0}"
+msgstr "no {0}"
 
 #. placeholder {0}: plural(noun, i18n)
 #: src/routes/jobs/plain.ts
@@ -2927,6 +3155,10 @@ msgstr "No check has run yet. The first runs at the next scheduled time."
 #: src/routes/automations/copy.ts
 msgid "No completed jobs"
 msgstr "No completed jobs"
+
+#: src/routes/extensions/connections.tsx
+msgid "No completed scan yet"
+msgstr "No completed scan yet"
 
 #: src/routes/extensions/list.tsx
 msgid "No extensions available"
@@ -3082,9 +3314,17 @@ msgstr "Note sent."
 msgid "Note taken back. The agent won’t read it."
 msgstr "Note taken back. The agent won’t read it."
 
+#: src/routes/jobs/plain.ts
+msgid "nothing"
+msgstr "nothing"
+
 #: src/routes/jobs/how.tsx
 msgid "Nothing"
 msgstr "Nothing"
+
+#: src/routes/automations/setup.tsx
+msgid "Nothing changed."
+msgstr "Nothing changed."
 
 #: src/routes/automations/copy.ts
 msgid "Nothing goes out until it is fixed and resumed."
@@ -3102,13 +3342,17 @@ msgstr "Nothing needs you right now."
 msgid "Nothing runs"
 msgstr "Nothing runs"
 
+#: src/routes/jobs/plan-overview.tsx
+msgid "Nothing skipped."
+msgstr "Nothing skipped."
+
 #: src/routes/jobs/start-window.tsx
 msgid "Now"
 msgstr "Now"
 
-#: src/routes/jobs/triggers.tsx
-msgid "now."
-msgstr "now."
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Number verified"
+msgstr "Number verified"
 
 #: src/routes/extensions/detail.tsx
 msgid "OAuth connection"
@@ -3206,6 +3450,10 @@ msgstr "One-off job"
 #: src/routes/jobs/plain.ts
 msgid "Only {fence}."
 msgstr "Only {fence}."
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "Only {memberName} can start this job."
+msgstr "Only {memberName} can start this job."
 
 #: src/routes/extensions/model.ts
 msgid "Only people you contacted first"
@@ -3349,6 +3597,10 @@ msgid "Output"
 msgstr "Output"
 
 #: src/routes/extensions/detail.tsx
+msgid "Output tokens"
+msgstr "Output tokens"
+
+#: src/routes/extensions/detail.tsx
 msgid "Overview"
 msgstr "Overview"
 
@@ -3456,12 +3708,21 @@ msgid "Picked up, said nothing"
 msgstr "Picked up, said nothing"
 
 #: src/routes/builds/preview.tsx
+msgid "Pin"
+msgstr "Pin"
+
+#: src/routes/builds/preview.tsx
 msgid "Pinned"
 msgstr "Pinned"
 
 #: src/routes/jobs/plain.ts
 msgid "Placed a call"
 msgstr "Placed a call"
+
+#. placeholder {0}: template.variables.map((key) => `{{${key}}}`).join(', ')
+#: src/routes/jobs/plain.ts
+msgid "Placeholders: {0}"
+msgstr "Placeholders: {0}"
 
 #: src/routes/jobs/plan-controls.tsx
 msgid "Plan actions"
@@ -3481,12 +3742,16 @@ msgid "prepared{by} {0}"
 msgstr "prepared{by} {0}"
 
 #: src/routes/jobs/record-start.tsx
-msgid "Preparing"
-msgstr "Preparing"
+msgid "Preparing {jobs}…"
+msgstr "Preparing {jobs}…"
 
 #: src/routes/extensions/connections.tsx
 msgid "Preparing Gmail…"
 msgstr "Preparing Gmail…"
+
+#: src/routes/jobs/start-card.tsx
+msgid "Preparing it…"
+msgstr "Preparing it…"
 
 #: src/routes/jobs/bulk-review.tsx
 msgid "Preparing the jobs…"
@@ -3509,6 +3774,10 @@ msgid "Private"
 msgstr "Private"
 
 #: src/routes/builds/preview.tsx
+msgid "Propose"
+msgstr "Propose"
+
+#: src/routes/builds/preview.tsx
 msgid "Propose new version"
 msgstr "Propose new version"
 
@@ -3520,6 +3789,10 @@ msgstr "Proposed"
 #: src/routes/jobs/plain.ts
 msgid "proposed{by} {0}"
 msgstr "proposed{by} {0}"
+
+#: src/routes/builds/preview.tsx
+msgid "Publish"
+msgstr "Publish"
 
 #: src/routes/extensions/connections.tsx
 msgid "Qualifying message text is shared with workspace members and agents that can read Conversations. History for newly added addresses follows the workspace limit at the time they are added."
@@ -3545,6 +3818,11 @@ msgstr "Queued at"
 #: src/routes/automations/change.tsx
 msgid "queued items"
 msgstr "queued items"
+
+#. placeholder {0}: button.text
+#: src/routes/jobs/plain.ts
+msgid "Quick reply: {0}"
+msgstr "Quick reply: {0}"
 
 #. placeholder {0}: change.before
 #. placeholder {1}: change.after
@@ -3646,6 +3924,10 @@ msgstr "Record change"
 msgid "Record created"
 msgstr "Record created"
 
+#: src/routes/extensions/decisions.tsx
+msgid "Record list"
+msgstr "Record list"
+
 #: src/routes/extensions/run-inspection.tsx
 msgid "Record unavailable"
 msgstr "Record unavailable"
@@ -3696,8 +3978,20 @@ msgid "Replaced"
 msgstr "Replaced"
 
 #: src/routes/jobs/draft-decision.tsx
+msgid "Replaced by a newer draft"
+msgstr "Replaced by a newer draft"
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "Replaced by a newer draft."
+msgstr "Replaced by a newer draft."
+
+#: src/routes/jobs/draft-decision.tsx
 msgid "Replaces"
 msgstr "Replaces"
+
+#: src/routes/builds/preview.tsx
+msgid "Request access"
+msgstr "Request access"
 
 #: src/routes/builds/preview.tsx
 msgid "Request access from"
@@ -3754,6 +4048,7 @@ msgid "Retainer couldn't confirm it ended its access in"
 msgstr "Retainer couldn't confirm it ended its access in"
 
 #: src/routes/automations/failure.tsx
+#: src/routes/extensions/connections.tsx
 msgid "Retainer is finishing an earlier attempt. Try again in a moment."
 msgstr "Retainer is finishing an earlier attempt. Try again in a moment."
 
@@ -4003,6 +4298,10 @@ msgstr "Save"
 msgid "Save a record"
 msgstr "Save a record"
 
+#: src/routes/builds/preview.tsx
+msgid "Save as new"
+msgstr "Save as new"
+
 #: src/routes/extensions/detail.tsx
 msgid "Save extension settings"
 msgstr "Save extension settings"
@@ -4010,6 +4309,10 @@ msgstr "Save extension settings"
 #: src/routes/extensions/detail.tsx
 msgid "Save settings"
 msgstr "Save settings"
+
+#: src/routes/builds/preview.tsx
+msgid "Save view"
+msgstr "Save view"
 
 #: src/routes/builds/preview.tsx
 msgid "Saved"
@@ -4038,9 +4341,17 @@ msgstr "Saving stops pending runs and starts again with the new values. The conn
 msgid "Saving…"
 msgstr "Saving…"
 
+#: src/routes/jobs/draft-decision.tsx
+msgid "Schedule {displayName}?"
+msgstr "Schedule {displayName}?"
+
 #: src/routes/jobs/start-window.tsx
 msgid "Schedule again"
 msgstr "Schedule again"
+
+#: src/routes/jobs/detail.tsx
+msgid "Schedule it again to review a new time."
+msgstr "Schedule it again to review a new time."
 
 #: src/routes/jobs/start-window.tsx
 msgid "Schedule job"
@@ -4221,6 +4532,10 @@ msgstr "Show fewer"
 msgid "Show less"
 msgstr "Show less"
 
+#: src/routes/extensions/list.tsx
+msgid "Showing the last loaded catalog and installations."
+msgstr "Showing the last loaded catalog and installations."
+
 #: src/routes/automations/copy.ts
 msgid "Showing the last loaded results."
 msgstr "Showing the last loaded results."
@@ -4244,6 +4559,10 @@ msgstr "Sign in to continue."
 #: src/routes/extensions/callback.tsx
 msgid "Sign in to Retainer"
 msgstr "Sign in to Retainer"
+
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Signup expired or failed"
+msgstr "Signup expired or failed"
 
 #: src/routes/extensions/decisions.tsx
 msgid "Skip"
@@ -4273,6 +4592,15 @@ msgstr "Skipped because the person has no name."
 msgid "Skipped because the record changed during enrichment."
 msgstr "Skipped because the record changed during enrichment."
 
+#. placeholder {0}: parts.join('; ')
+#: src/routes/jobs/plan-overview.tsx
+msgid "Skipped: {0}."
+msgstr "Skipped: {0}."
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "Some starts"
+msgstr "Some starts"
+
 #: src/routes/jobs/draft-review.tsx
 msgid "Someone starts it, from a record or a chat."
 msgstr "Someone starts it, from a record or a chat."
@@ -4301,6 +4629,18 @@ msgstr "start"
 msgid "Start"
 msgstr "Start"
 
+#: src/routes/jobs/draft-decision.tsx
+msgid "Start {displayName}?"
+msgstr "Start {displayName}?"
+
+#: src/routes/jobs/batch-approval.tsx
+msgid "Start {n} jobs"
+msgstr "Start {n} jobs"
+
+#: src/routes/jobs/batch-approval.tsx
+msgid "Start {name} for {who}?"
+msgstr "Start {name} for {who}?"
+
 #: src/routes/extensions/detail.tsx
 msgid "Start a connection from the app to approve access. Revoke its connection here to disconnect it."
 msgstr "Start a connection from the app to approve access. Revoke its connection here to disconnect it."
@@ -4309,6 +4649,7 @@ msgstr "Start a connection from the app to approve access. Revoke its connection
 msgid "Start before"
 msgstr "Start before"
 
+#: src/routes/jobs/batch-approval.tsx
 #: src/routes/jobs/draft-decision.tsx
 #: src/routes/jobs/record-start.tsx
 #: src/routes/jobs/start-card.tsx
@@ -4336,6 +4677,8 @@ msgstr "Start window"
 msgid "started"
 msgstr "started"
 
+#: src/routes/jobs/decision.tsx
+#: src/routes/jobs/draft-decision.tsx
 #: src/routes/jobs/plan-overview.tsx
 #: src/routes/jobs/state.tsx
 msgid "Started"
@@ -4444,6 +4787,11 @@ msgstr "Status"
 msgid "Still running"
 msgstr "Still running"
 
+#. placeholder {0}: countFocus(focus, live)
+#: src/routes/jobs/plan-controls.tsx
+msgid "Stop all {0}"
+msgstr "Stop all {0}"
+
 #: src/routes/automations/change.tsx
 msgid "Stop all jobs"
 msgstr "Stop all jobs"
@@ -4463,6 +4811,10 @@ msgstr "Stop the jobs held with work queued. Their history stays available and t
 #: src/routes/automations/change.tsx
 msgid "Stop them too"
 msgstr "Stop them too"
+
+#: src/routes/jobs/detail.tsx
+msgid "Stop this job"
+msgstr "Stop this job"
 
 #: src/routes/automations/copy.ts
 #: src/routes/jobs/plain.ts
@@ -4533,6 +4885,10 @@ msgstr "Sync"
 msgid "Sync one-to-one text from your existing WhatsApp Business number when the customer has one matching Person in this workspace. Workspace members and agents with access to the conversation can read its messages. Imported conversations remain after disconnect."
 msgstr "Sync one-to-one text from your existing WhatsApp Business number when the customer has one matching Person in this workspace. Workspace members and agents with access to the conversation can read its messages. Imported conversations remain after disconnect."
 
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Sync paused"
+msgstr "Sync paused"
+
 #: src/routes/jobs/plain.ts
 msgid "Takes new kinds of action"
 msgstr "Takes new kinds of action"
@@ -4573,17 +4929,57 @@ msgstr "The acting member or an approved account was unavailable."
 msgid "The agent already read it."
 msgstr "The agent already read it."
 
+#: src/routes/jobs/plan-overview.tsx
+msgid "The agent can find the cause. When the fix applies, the automation resumes."
+msgstr "The agent can find the cause. When the fix applies, the automation resumes."
+
 #: src/routes/jobs/detail.tsx
 msgid "The agent continues once you answer."
 msgstr "The agent continues once you answer."
+
+#: src/routes/automations/setup.tsx
+msgid "The agent hasn’t finished setting it up. Tell it here what is missing."
+msgstr "The agent hasn’t finished setting it up. Tell it here what is missing."
+
+#: src/routes/jobs/detail.tsx
+msgid "The agent reads it after a retry."
+msgstr "The agent reads it after a retry."
+
+#: src/routes/jobs/detail.tsx
+msgid "The agent reads it as soon as its current run ends."
+msgstr "The agent reads it as soon as its current run ends."
+
+#: src/routes/jobs/detail.tsx
+msgid "The agent reads it right away."
+msgstr "The agent reads it right away."
+
+#: src/routes/jobs/detail.tsx
+msgid "The agent reads it when the job starts."
+msgstr "The agent reads it when the job starts."
+
+#: src/routes/automations/setup.tsx
+msgid "The agent stopped before it finished setting it up. Its chat has what was said so far; continue there."
+msgstr "The agent stopped before it finished setting it up. Its chat has what was said so far; continue there."
 
 #: src/routes/jobs/detail.tsx
 msgid "The agent stops working on"
 msgstr "The agent stops working on"
 
+#: src/routes/automations/manage.tsx
+msgid "The agent will answer new calls and messages again. After-call automations keep their current state."
+msgstr "The agent will answer new calls and messages again. After-call automations keep their current state."
+
+#: src/routes/automations/manage.tsx
+msgid "The agent will stop answering new calls and messages. Follow-up for calls already taken continues."
+msgstr "The agent will stop answering new calls and messages. Follow-up for calls already taken continues."
+
 #: src/routes/automations/failure.tsx
 msgid "The authorization expired. Open the connection and authorize it again."
 msgstr "The authorization expired. Open the connection and authorize it again."
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "The automation changed after this was prepared. Ask the agent to prepare it again."
+msgstr "The automation changed after this was prepared. Ask the agent to prepare it again."
 
 #: src/routes/automations/change.tsx
 msgid "The automation changed. Prepare a fresh review."
@@ -4620,6 +5016,11 @@ msgstr "The change conflicts with the current state. Reload the item and review 
 #: src/routes/automations/failure.tsx
 msgid "The change could not be confirmed. Check its current state before trying again."
 msgstr "The change could not be confirmed. Check its current state before trying again."
+
+#: src/routes/jobs/draft-decision.tsx
+#: src/routes/jobs/start-card.tsx
+msgid "The check found a problem. Ask the agent to fix it."
+msgstr "The check found a problem. Ask the agent to fix it."
 
 #: src/routes/automations/copy.ts
 msgid "The connection dropped while sending. It waits for your answer."
@@ -4685,6 +5086,10 @@ msgstr "The job draft needs corrections. Ask the agent to fix it using the detai
 msgid "The job never started. Schedule it again to review a new time."
 msgstr "The job never started. Schedule it again to review a new time."
 
+#: src/routes/jobs/draft-decision.tsx
+msgid "The linked Voice uses a private account. Its owner must review and publish the Job."
+msgstr "The linked Voice uses a private account. Its owner must review and publish the Job."
+
 #: src/routes/extensions/run-details.ts
 msgid "The match could not be checked because the model was unavailable."
 msgstr "The match could not be checked because the model was unavailable."
@@ -4704,6 +5109,10 @@ msgstr "The model returned an unusable match result."
 #: src/routes/jobs/triggers.tsx
 msgid "The original customer link changed."
 msgstr "The original customer link changed."
+
+#: src/routes/automations/setup.tsx
+msgid "The person who started it can finish it in its chat."
+msgstr "The person who started it can finish it in its chat."
 
 #: src/routes/builds/preview.tsx
 msgid "The phone agent changed. Ask the agent to prepare this again."
@@ -4773,6 +5182,10 @@ msgstr "The WhatsApp template is unavailable or approval could not be confirmed"
 msgid "Then waited until"
 msgstr "Then waited until"
 
+#: src/routes/automations/setup.tsx
+msgid "There is nothing left to decide."
+msgstr "There is nothing left to decide."
+
 #: src/routes/extensions/detail.tsx
 msgid "These credentials work for this app in this workspace. They have no access to personal memory."
 msgstr "These credentials work for this app in this workspace. They have no access to personal memory."
@@ -4784,6 +5197,18 @@ msgstr "They wait for your answer."
 #: src/routes/extensions/connections.tsx
 msgid "This account is already connected in this workspace."
 msgstr "This account is already connected in this workspace."
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "This automation cannot be published yet."
+msgstr "This automation cannot be published yet."
+
+#: src/routes/automations/manage.tsx
+msgid "This automation pauses. Work it has already done stays recorded."
+msgstr "This automation pauses. Work it has already done stays recorded."
+
+#: src/routes/automations/manage.tsx
+msgid "This automation resumes. You may be asked to review its access or held work."
+msgstr "This automation resumes. You may be asked to review its access or held work."
 
 #: src/routes/automations/change.tsx
 msgid "This automation will be closed to new work. Its history stays available."
@@ -4821,9 +5246,29 @@ msgstr "This draft is unavailable in the current workspace."
 msgid "This extension can access data throughout this workspace."
 msgstr "This extension can access data throughout this workspace."
 
+#: src/routes/extensions/setup.tsx
+msgid "This extension has no bindings to edit."
+msgstr "This extension has no bindings to edit."
+
 #: src/routes/extensions/detail.tsx
 msgid "This extension has no settings"
 msgstr "This extension has no settings"
+
+#: src/routes/extensions/setup.tsx
+msgid "This extension is already on the newest version."
+msgstr "This extension is already on the newest version."
+
+#: src/routes/extensions/setup.tsx
+msgid "This extension is not installed in this workspace."
+msgstr "This extension is not installed in this workspace."
+
+#: src/routes/automations/manage.tsx
+msgid "This follow-up pauses. The phone agent continues answering calls."
+msgstr "This follow-up pauses. The phone agent continues answering calls."
+
+#: src/routes/automations/manage.tsx
+msgid "This follow-up resumes. The phone agent’s answering state stays the same."
+msgstr "This follow-up resumes. The phone agent’s answering state stays the same."
 
 #: src/routes/builds/preview.tsx
 msgid "This has expired. Ask the agent to prepare it again."
@@ -4837,6 +5282,10 @@ msgstr "This is a different Google account. Disconnect the current account befor
 msgid "This is no longer open. Ask the agent to prepare it again."
 msgstr "This is no longer open. Ask the agent to prepare it again."
 
+#: src/routes/jobs/draft-decision.tsx
+msgid "This is out of date"
+msgstr "This is out of date"
+
 #: src/routes/automations/failure.tsx
 msgid "This item is no longer available. Return to the list."
 msgstr "This item is no longer available. Return to the list."
@@ -4848,6 +5297,14 @@ msgstr "this job"
 #: src/routes/jobs/record-start.tsx
 msgid "This job action changed. Close this window and open the current action."
 msgstr "This job action changed. Close this window and open the current action."
+
+#: src/routes/jobs/record-start.tsx
+msgid "This job changed. Check it again before you start it."
+msgstr "This job changed. Check it again before you start it."
+
+#: src/routes/jobs/start-card.tsx
+msgid "This job is no longer available. Ask the agent to prepare it again."
+msgstr "This job is no longer available. Ask the agent to prepare it again."
 
 #: src/routes/jobs/start-window.tsx
 msgid "This job never ran."
@@ -4885,9 +5342,18 @@ msgstr "This server does not offer this extension."
 msgid "This server no longer offers the installed version of this extension."
 msgstr "This server no longer offers the installed version of this extension."
 
+#: src/routes/extensions/setup.tsx
+msgid "This server no longer offers the installed version."
+msgstr "This server no longer offers the installed version."
+
 #: src/routes/automations/setup.tsx
 msgid "This setup is no longer open."
 msgstr "This setup is no longer open."
+
+#: src/routes/automations/setup.tsx
+#: src/routes/jobs/draft-decision.tsx
+msgid "This takes a few seconds."
+msgstr "This takes a few seconds."
 
 #: src/routes/jobs/plan-controls.tsx
 msgid "This turns off the plan’s triggers and closes it to new starts. Jobs that already started can continue."
@@ -4963,6 +5429,10 @@ msgstr "Turn off"
 msgid "Turn on"
 msgstr "Turn on"
 
+#: src/routes/jobs/draft-decision.tsx
+msgid "Turn on {displayName}?"
+msgstr "Turn on {displayName}?"
+
 #: src/routes/automations/setup.tsx
 msgid "Turn on both"
 msgstr "Turn on both"
@@ -4983,6 +5453,11 @@ msgstr "Two runs failed in a row."
 #: src/routes/jobs/plain.ts
 msgid "Two runs failed in a row. Retry once the cause is fixed."
 msgstr "Two runs failed in a row. Retry once the cause is fixed."
+
+#: src/routes/extensions/detail.tsx
+#: src/routes/extensions/list.tsx
+msgid "Unavailable extension"
+msgstr "Unavailable extension"
 
 #: src/routes/jobs/plain.ts
 msgid "Unavailable WhatsApp template"
@@ -5034,10 +5509,18 @@ msgstr "Unticking takes a calendar’s meetings off your schedule immediately. N
 msgid "Untitled automation"
 msgstr "Untitled automation"
 
+#: src/routes/jobs/preview.tsx
+msgid "Untitled event"
+msgstr "Untitled event"
+
 #: src/routes/jobs/batch-approval.tsx
+#: src/routes/jobs/bulk-review.tsx
+#: src/routes/jobs/detail.tsx
 #: src/routes/jobs/draft-review.tsx
+#: src/routes/jobs/preview.tsx
 #: src/routes/jobs/record-start.tsx
 #: src/routes/jobs/start-card.tsx
+#: src/routes/jobs/triggers.tsx
 msgid "Untitled record"
 msgstr "Untitled record"
 
@@ -5047,6 +5530,10 @@ msgstr "Untitled record"
 #: src/routes/jobs/plain.ts
 msgid "Up to {0} over {1}."
 msgstr "Up to {0} over {1}."
+
+#: src/routes/builds/preview.tsx
+msgid "Update"
+msgstr "Update"
 
 #: src/routes/jobs/plain.ts
 msgid "Update a record"
@@ -5155,6 +5642,11 @@ msgstr "value"
 msgid "Version"
 msgstr "Version"
 
+#. placeholder {0}: version.number
+#: src/routes/jobs/version-page.tsx
+msgid "Version {0}"
+msgstr "Version {0}"
+
 #. placeholder {0}: v.number
 #. placeholder {1}: versionStatus(v, plan, i18n).label
 #: src/routes/jobs/version-page.tsx
@@ -5220,9 +5712,26 @@ msgstr "waiting"
 msgid "Waiting"
 msgstr "Waiting"
 
+#. placeholder {0}: result.waitingFor.name
+#: src/routes/automations/setup.tsx
+msgid "Waiting for {0}"
+msgstr "Waiting for {0}"
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "Waiting for {memberName}"
+msgstr "Waiting for {memberName}"
+
+#: src/routes/jobs/draft-decision.tsx
+msgid "Waiting for an editor"
+msgstr "Waiting for an editor"
+
 #: src/routes/extensions/detail.tsx
 msgid "Waiting for destinations:"
 msgstr "Waiting for destinations:"
+
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Waiting for signup"
+msgstr "Waiting for signup"
 
 #: src/routes/jobs/bulk-review.tsx
 #: src/routes/jobs/draft-decision.tsx
@@ -5467,6 +5976,11 @@ msgstr "Your calendar list changed while you were choosing. Review it and save a
 #: src/routes/extensions/calendar-sources.tsx
 msgid "Your calendars appear here after the first sync."
 msgstr "Your calendars appear here after the first sync."
+
+#: src/routes/automations/setup.tsx
+#: src/routes/builds/preview.tsx
+msgid "Your connected account"
+msgstr "Your connected account"
 
 #: src/routes/extensions/connections.tsx
 msgid "Your key no longer works. Reconnect with a new key."

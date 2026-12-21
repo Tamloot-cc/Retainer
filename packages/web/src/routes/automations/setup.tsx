@@ -223,6 +223,7 @@ function SetupProgress({
   inline: boolean;
   onward: ReactNode;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const has = (state: string) => result.steps.some((step) => step.state === state);
   const own = result.ownerId === session.actor.id;
@@ -230,34 +231,34 @@ function SetupProgress({
   const problems = [...new Set(result.steps.flatMap((step) => step.problems ?? []))];
   const start = result.decisions.find(({ kind }) => kind === 'start');
   const [title, text, resume] = has('cancelled')
-    ? [`${name} was declined`, 'Nothing changed.', false]
+    ? [t`${name} was declined`, t`Nothing changed.`, false]
     : result.complete
-      ? [`${name} is set up`, 'There is nothing left to decide.', false]
+      ? [t`${name} is set up`, t`There is nothing left to decide.`, false]
       : result.waitingFor
         ? [
-            `Waiting for ${result.waitingFor.name}`,
-            `${result.waitingFor.name} must allow it to use their account.`,
+            t`Waiting for ${result.waitingFor.name}`,
+            t`${result.waitingFor.name} must allow it to use their account.`,
             false,
           ]
         : start
-          ? [`${name} is ready to start`, 'Check who it starts for, then start it.', false]
+          ? [t`${name} is ready to start`, t`Check who it starts for, then start it.`, false]
           : has('checking')
-            ? [`Checking ${name}`, 'This takes a few seconds.', false]
+            ? [t`Checking ${name}`, t`This takes a few seconds.`, false]
             : has('expired')
-              ? [`${name} is out of date`, 'Ask the agent to prepare it again.', true]
+              ? [t`${name} is out of date`, t`Ask the agent to prepare it again.`, true]
               : has('waiting_for_line')
                 ? [
-                    `${name} isn’t ready yet`,
-                    'It needs a phone number or web link before it can start after calls.',
+                    t`${name} isn’t ready yet`,
+                    t`It needs a phone number or web link before it can start after calls.`,
                     true,
                   ]
                 : [
-                    `${name} isn’t ready yet`,
+                    t`${name} isn’t ready yet`,
                     inline
-                      ? 'The agent hasn’t finished setting it up. Tell it here what is missing.'
+                      ? t`The agent hasn’t finished setting it up. Tell it here what is missing.`
                       : own
-                        ? 'The agent stopped before it finished setting it up. Its chat has what was said so far; continue there.'
-                        : 'The person who started it can finish it in its chat.',
+                        ? t`The agent stopped before it finished setting it up. Its chat has what was said so far; continue there.`
+                        : t`The person who started it can finish it in its chat.`,
                     true,
                   ];
   const decision = start?.url ?? start?.path;
@@ -444,7 +445,7 @@ function CombinedDecision({
       edit={false}
       access={null}
       others=""
-      uses={ownAccess ? 'Your connected account' : undefined}
+      uses={ownAccess ? t`Your connected account` : undefined}
       error={publish.error}
       afterCallRows={[
         {
@@ -526,6 +527,7 @@ function VoiceAccessDecision({
   proposalId: string;
   legacy?: boolean;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const query = useQuery({
@@ -583,7 +585,7 @@ function VoiceAccessDecision({
       edit={!!proposal.base_version_id}
       access={own ? 'own' : review.requested ? 'waiting' : others ? 'ask' : null}
       others={others}
-      uses={ownAccess && !own ? 'Your connected account' : undefined}
+      uses={ownAccess && !own ? t`Your connected account` : undefined}
       error={decide.error}
       primary={
         <VoiceDecisionButtons

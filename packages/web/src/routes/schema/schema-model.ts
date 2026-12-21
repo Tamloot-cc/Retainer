@@ -53,12 +53,16 @@ export function typeDetail(field: FieldView, objects: ObjectView[], i18n: I18n =
 }
 
 /** Whether a field matches the field filter: label, API name or type. */
-export function matchesField(field: FieldView, query: string) {
+export function matchesField(field: FieldView, query: string, i18n = englishI18n()) {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [field.label, field.name, fields[field.type].label, field.type].some((v) =>
-    v.toLowerCase().includes(q),
-  );
+  return [
+    field.label,
+    field.name,
+    fields[field.type].label,
+    fieldTypeLabel(field.type, i18n),
+    field.type,
+  ].some((v) => v.toLowerCase().includes(q));
 }
 
 /**

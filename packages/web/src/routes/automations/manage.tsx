@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { AutomationControlOption, AutomationDetail, AutomationRef } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -212,15 +213,15 @@ function ChangeHistory({
 function automationEffect(pause: boolean, component: AutomationControlOption['component']['kind']) {
   if (component === 'voice_agent')
     return pause
-      ? 'The agent will stop answering new calls and messages. Follow-up for calls already taken continues.'
-      : 'The agent will answer new calls and messages again. After-call automations keep their current state.';
+      ? msg`The agent will stop answering new calls and messages. Follow-up for calls already taken continues.`
+      : msg`The agent will answer new calls and messages again. After-call automations keep their current state.`;
   if (component === 'follow_up')
     return pause
-      ? 'This follow-up pauses. The phone agent continues answering calls.'
-      : 'This follow-up resumes. The phone agent’s answering state stays the same.';
+      ? msg`This follow-up pauses. The phone agent continues answering calls.`
+      : msg`This follow-up resumes. The phone agent’s answering state stays the same.`;
   return pause
-    ? 'This automation pauses. Work it has already done stays recorded.'
-    : 'This automation resumes. You may be asked to review its access or held work.';
+    ? msg`This automation pauses. Work it has already done stays recorded.`
+    : msg`This automation resumes. You may be asked to review its access or held work.`;
 }
 
 /** Asks before pausing or resuming a component in Simple, where the effect is said first. */
@@ -235,6 +236,7 @@ export function AutomationEffectDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const { i18n } = useLingui();
   const changeLabel = useChangeLabel();
   const label = changeLabel(
     { action: pause ? 'pause' : 'resume', component: { kind: component } },
@@ -244,7 +246,7 @@ export function AutomationEffectDialog({
     <Dialog
       open
       title={`${label}?`}
-      description={automationEffect(pause, component)}
+      description={i18n._(automationEffect(pause, component))}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}

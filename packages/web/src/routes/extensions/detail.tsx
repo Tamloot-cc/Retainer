@@ -15,6 +15,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useAccount } from '../../accounts/context.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { formatFor } from '../../locales/format.js';
 import { ActorBadge } from '../../provenance/index.js';
 import {
   Badge,
@@ -80,7 +81,7 @@ type Tab = 'overview' | 'connections' | 'bindings' | 'settings' | 'runs' | 'cred
 
 /** `/extensions/:id`: one installed extension, its state up top and the rest in tabs. */
 /** Every extension page's breadcrumb leads back to the list. */
-const CRUMB = { eyebrow: 'Extensions', eyebrowLink: { to: '/extensions' } } as const;
+const crumbLink = { to: '/extensions' } as const;
 
 export function ExtensionPage() {
   const { t, i18n } = useLingui();
@@ -88,7 +89,7 @@ export function ExtensionPage() {
   const { data, error, retry, fetching } = useExtensions();
   if (error)
     return (
-      <Page {...CRUMB} title={t`Extension`}>
+      <Page eyebrow={t`Extensions`} eyebrowLink={crumbLink} title={t`Extension`}>
         <QueryError
           error={error}
           title={t`Couldn’t load this extension`}
@@ -99,7 +100,7 @@ export function ExtensionPage() {
     );
   if (!data)
     return (
-      <Page {...CRUMB} title={t`Extension`}>
+      <Page eyebrow={t`Extensions`} eyebrowLink={crumbLink} title={t`Extension`}>
         <Loading>
           <Trans>Loading extension…</Trans>
         </Loading>
@@ -108,7 +109,7 @@ export function ExtensionPage() {
   const installation = data.installed.find((i) => i.id === id);
   if (!installation)
     return (
-      <Page {...CRUMB} title={t`Extension`}>
+      <Page eyebrow={t`Extensions`} eyebrowLink={crumbLink} title={t`Extension`}>
         <Empty
           title={t`Extension not found`}
           description={t`It is not installed in this workspace, or the address is wrong.`}
@@ -165,7 +166,7 @@ function InstalledExtension({
   const manifest = release?.manifest;
   const name = extensionName(
     installation.registrationId,
-    manifest?.name ?? 'Unavailable extension',
+    manifest?.name ?? t`Unavailable extension`,
   );
   const gone = isGone(installation);
   const tabs: { value: Tab; label: string; hint?: string }[] = [
@@ -215,7 +216,8 @@ function InstalledExtension({
   const showMenu = reconnect || canEnable || canDisable || (admin && !gone);
   return (
     <Page
-      {...CRUMB}
+      eyebrow={t`Extensions`}
+      eyebrowLink={crumbLink}
       title={name}
       avatar={<ExtensionIcon registrationId={installation.registrationId} />}
       {...(manifest ? { description: manifest.description } : {})}
@@ -488,16 +490,16 @@ function ModelUsage({ installationId }: { installationId: string }) {
         <Trans>No model calls yet this month.</Trans>
       </Muted>
     );
-  const number = new Intl.NumberFormat();
+  const number = formatFor(i18n);
   return (
     <ExtensionFacts
       items={[
-        ['Calls', number.format(model.requests)],
+        [t`Calls`, number.number(model.requests)],
         [
-          'Input tokens',
-          number.format(model.inputTokens + model.cacheReadTokens + model.cacheWriteTokens),
+          t`Input tokens`,
+          number.number(model.inputTokens + model.cacheReadTokens + model.cacheWriteTokens),
         ],
-        ['Output tokens', number.format(model.outputTokens)],
+        [t`Output tokens`, number.number(model.outputTokens)],
       ]}
     />
   );

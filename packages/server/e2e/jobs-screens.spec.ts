@@ -278,7 +278,9 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
 
   // The review card: the sweep in words with what it matches now, and the rules.
   await page.goto(new URL(draft.reviewPath, accounts.url).href);
-  const decision = page.getByRole('region', { name: 'Turn on Pre-treatment follow-up?' });
+  const decision = page.getByRole('region', {
+    name: `Turn on ${isolatedName('Pre-treatment follow-up')}?`,
+  });
   await expect(decision.getByRole('link', { name: 'Open decision' })).toBeVisible();
   await expect(decision.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
   const startRules = page.getByRole('region', { name: 'When it starts' });

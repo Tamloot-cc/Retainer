@@ -88,7 +88,7 @@ export function DoneStrip({
 /** A job that started: a way to it and, right after starting it, Undo, which stops it. */
 export function JobStarted({
   jobId,
-  label = 'Started',
+  label,
   undoable,
 }: {
   jobId: string;
@@ -117,7 +117,7 @@ export function JobStarted({
         </Link>
       }
     >
-      {label}
+      {label ?? t`Started`}
       {undoable ? t` just now.` : '.'}
     </DoneStrip>
   );

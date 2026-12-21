@@ -29,7 +29,7 @@ import {
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
 import { selectViewLevel } from './helpers.js';
-import { chooseAccountLanguage } from './localization-helpers.js';
+import { chooseAccountLanguage, isolatedName } from './localization-helpers.js';
 import { captureState } from './state-audit-capture.js';
 
 test.use({ withMicrosoft: false, jobsAuthoring: true });
@@ -1224,8 +1224,12 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     await expect(page.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
     const reviewShots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
     if (reviewShots) await page.screenshot({ path: join(reviewShots, 'decision-phone.png') });
-    await page.getByRole('button', { name: 'Ask Riley Chen for access', exact: true }).click();
-    await expect(page.getByText('Waiting for Riley Chen', { exact: true })).toBeVisible();
+    await page
+      .getByRole('button', { name: `Ask ${isolatedName('Riley Chen')} for access`, exact: true })
+      .click();
+    await expect(
+      page.getByText(`Waiting for ${isolatedName('Riley Chen')}`, { exact: true }),
+    ).toBeVisible();
 
     const consent = await member.newPage();
     await consent.goto(`${accounts.url}/app/w/browser-jobs/`);

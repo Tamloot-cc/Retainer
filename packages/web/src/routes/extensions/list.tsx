@@ -57,7 +57,7 @@ export function ExtensionsPage() {
     <QueryError
       error={error}
       title={data ? t`Couldn’t refresh extensions` : t`Couldn’t load extensions`}
-      stale={data ? 'Showing the last loaded catalog and installations.' : undefined}
+      stale={data ? t`Showing the last loaded catalog and installations.` : undefined}
       retry={retry}
       retrying={fetching}
     />
@@ -114,7 +114,7 @@ export function ExtensionsPage() {
                       registration={installation.registrationId}
                       name={extensionName(
                         installation.registrationId,
-                        release?.manifest.name ?? 'Unavailable extension',
+                        release?.manifest.name ?? t`Unavailable extension`,
                       )}
                       version={installation.version}
                       description={release?.manifest.description}

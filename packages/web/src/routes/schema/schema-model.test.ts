@@ -1,6 +1,7 @@
 import type { FieldType, FieldView, ObjectView, SchemaDiffField } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import { uiFormat } from '../../locales/format.js';
+import { createUiI18n } from '../../locales/i18n.js';
 import { sortObjects } from '../state.js';
 import { buildDiagram, diagramEdgeSelection, diagramView } from './diagram-model.js';
 import {
@@ -335,6 +336,8 @@ describe('schema page model', () => {
     expect(matchesField(f, '')).toBe(true);
     expect(matchesField(f, 'RELATION')).toBe(true);
     expect(matchesField(f, 'single sel')).toBe(true);
+    expect(matchesField(f, 'בחירה יחידה', createUiI18n('he'))).toBe(true);
+    expect(matchesField(f, 'single sel', createUiI18n('he'))).toBe(true);
     expect(matchesField(f, 'money')).toBe(false);
   });
 

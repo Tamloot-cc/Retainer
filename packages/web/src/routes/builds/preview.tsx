@@ -1,3 +1,5 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   FeatureBuildAction,
@@ -34,14 +36,14 @@ import {
   voiceBlockerText,
 } from '../voice-agents/preview.js';
 
-const labels: Record<FeatureBuildAction, string> = {
-  pin: 'Pin',
-  save_view: 'Save view',
-  update: 'Update',
-  save_as_new: 'Save as new',
-  propose: 'Propose',
-  publish: 'Publish',
-  request_access: 'Request access',
+const labels: Record<FeatureBuildAction, MessageDescriptor> = {
+  pin: msg`Pin`,
+  save_view: msg`Save view`,
+  update: msg`Update`,
+  save_as_new: msg`Save as new`,
+  propose: msg`Propose`,
+  publish: msg`Publish`,
+  request_access: msg`Request access`,
 };
 
 export function BuildProblems({
@@ -195,7 +197,7 @@ export function BuildPreview({
   journey?: boolean;
   onPublished?: (id: string) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { session, staff } = useWorkspace();
   const client = useQueryClient();
   const heading = useId();
@@ -273,7 +275,7 @@ export function BuildPreview({
         edit={!!data.target}
         access={review?.requested ? 'waiting' : others ? 'ask' : null}
         others={others}
-        uses={ownAccess ? 'Your connected account' : undefined}
+        uses={ownAccess ? t`Your connected account` : undefined}
         error={keep.error ?? query.error}
         primary={voiceButtons}
         details={
@@ -401,7 +403,7 @@ export function BuildPreview({
                       : t`Update view`
                     : action === 'propose' && data?.target
                       ? t`Propose new version`
-                      : labels[action]}
+                      : i18n._(labels[action])}
                 </Button>
               ))
             )}
@@ -498,7 +500,7 @@ export function BuildPreview({
       title={data?.automationRequestId ? t`Details` : t`Review draft`}
       breadcrumbs={
         data?.feature === 'voice_agent' ? (
-          <AutomationBreadcrumbs current={data.title ?? 'Review draft'} />
+          <AutomationBreadcrumbs current={data.title ?? t`Review draft`} />
         ) : undefined
       }
     >

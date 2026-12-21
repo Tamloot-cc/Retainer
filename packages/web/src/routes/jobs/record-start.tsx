@@ -167,10 +167,10 @@ export function JobRecordStart({
     });
   }
   const jobCount = review?.evidence.records.length ?? recordIds.length;
-  const jobs = jobCount === 1 ? 'job' : `${jobCount} jobs`;
+  const jobs = jobCount === 1 ? t`job` : t`${jobCount} jobs`;
   const updated =
     reviewChanged && !pending && !start.isError
-      ? 'This job changed. Check it again before you start it.'
+      ? t`This job changed. Check it again before you start it.`
       : undefined;
 
   return (
@@ -231,7 +231,7 @@ export function JobRecordStart({
             version={version}
             pending={pending}
             error={prepare.error ?? start.error}
-            startLabel={approvalChanged ? 'Review again' : undefined}
+            startLabel={approvalChanged ? t`Review again` : undefined}
             status={updated}
             onStart={approvalChanged ? reviewAgain : () => start.mutate(review)}
             cancel={
@@ -277,9 +277,7 @@ export function JobRecordStart({
                 </Button>
               </>
             ) : (
-              <Loading>
-                <Trans>Preparing</Trans> {jobs}…
-              </Loading>
+              <Loading>{t`Preparing ${jobs}…`}</Loading>
             )
           ) : (
             <JobInputForm schema={schema.data} onSubmit={submit} disabled={pending}>

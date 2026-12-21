@@ -1,3 +1,4 @@
+import { t as translate } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   JobPlanDetail,
@@ -24,6 +25,7 @@ import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { useSimple } from '../developer.js';
+import { englishI18n } from '../records/words.js';
 import { byCursor, QueryError } from '../state.js';
 import { buttonLinkClass, linkClass, Strip } from './decision.js';
 import { Fact, VersionGroups } from './how.js';
@@ -233,8 +235,8 @@ export function PlanOverview({
               title={t`Five runs failed, so it paused itself`}
               text={
                 canAskAgent
-                  ? 'The agent can find the cause. When the fix applies, the automation resumes.'
-                  : 'Ask an editor to fix the plan. When the fix applies, the automation resumes.'
+                  ? t`The agent can find the cause. When the fix applies, the automation resumes.`
+                  : t`Ask an editor to fix the plan. When the fix applies, the automation resumes.`
               }
             >
               {canAskAgent ? fixWithAgent() : null}
@@ -733,14 +735,22 @@ function PlanHow({
 }
 
 /** Why a matching record got no job, in words, with how many. */
-function skippedText(sweep: JobSweep, records: (count: number) => string) {
+function skippedText(sweep: JobSweep, records: (count: number) => string, i18n = englishI18n()) {
   const parts = [
-    sweep.skippedLive ? `${records(sweep.skippedLive)} already had a live job` : null,
-    sweep.skippedStop ? `${records(sweep.skippedStop)} matched the stop rule` : null,
-    sweep.skippedReentry ? `${records(sweep.skippedReentry)} had a job too recently` : null,
-    sweep.capped ? `${records(sweep.capped)} wait for the next run (over the limit)` : null,
+    sweep.skippedLive
+      ? translate(i18n)`${records(sweep.skippedLive)} already had a live job`
+      : null,
+    sweep.skippedStop ? translate(i18n)`${records(sweep.skippedStop)} matched the stop rule` : null,
+    sweep.skippedReentry
+      ? translate(i18n)`${records(sweep.skippedReentry)} had a job too recently`
+      : null,
+    sweep.capped
+      ? translate(i18n)`${records(sweep.capped)} wait for the next run (over the limit)`
+      : null,
   ].filter((part): part is string => !!part);
-  return parts.length ? `Skipped: ${parts.join('; ')}.` : 'Nothing skipped.';
+  return parts.length
+    ? translate(i18n)`Skipped: ${parts.join('; ')}.`
+    : translate(i18n)`Nothing skipped.`;
 }
 
 /** The latest runs of a "for each record that matches" schedule, with what each started. */
@@ -802,7 +812,7 @@ function PlanSweeps({ plan }: { plan: JobPlanDetail }) {
               time={<RelativeTime at={sweep.tickAt} />}
             >
               <EntryText>
-                {records(sweep.matched)} <Trans>matched.</Trans> {skippedText(sweep, records)}
+                {records(sweep.matched)} <Trans>matched.</Trans> {skippedText(sweep, records, i18n)}
               </EntryText>
             </Entry>
           );

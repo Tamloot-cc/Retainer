@@ -3,7 +3,7 @@ import { ENRICHMENT } from '@retainer/runner/enrichment-contract';
 import { callTool } from '../test/helpers/app.js';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
-import { chooseKeyLanguage } from './localization-helpers.js';
+import { chooseKeyLanguage, isolatedName } from './localization-helpers.js';
 
 test.use({
   workspaceTemplate: 'starter',
@@ -108,8 +108,11 @@ for (const width of [1440, 320]) {
         } else {
           await page.getByRole('button', { name: he ? 'מיון' : 'Sort', exact: true }).click();
         }
+        const sortDialog = page.getByRole('dialog', { name: he ? 'מיון רשומות' : 'Sort records' });
+        await expect(sortDialog).toBeVisible();
+        await expect(sortDialog.getByText(he ? 'עודכן' : 'Updated', { exact: true })).toBeVisible();
         await expect(
-          page.getByRole('dialog', { name: he ? 'מיון רשומות' : 'Sort records' }),
+          sortDialog.getByText(he ? 'תאריך יצירה' : 'Created', { exact: true }),
         ).toBeVisible();
         await page.screenshot({ path: info.outputPath(`view-sort-${locale}-${width}.png`) });
         await page.keyboard.press('Escape');
@@ -130,6 +133,13 @@ for (const width of [1440, 320]) {
         await page.goto(`${r.url}/app/calendar`);
         await expect(
           page.getByRole('heading', { name: he ? 'לוח שנה' : 'Calendar', exact: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole('status').filter({
+            hasText: he
+              ? `${isolatedName('היומן שלי')} (לא זמין)`
+              : `${isolatedName('My calendar')} (unavailable)`,
+          }),
         ).toBeVisible();
         await page.screenshot({ path: info.outputPath(`calendar-${locale}-${width}.png`) });
 
@@ -156,6 +166,9 @@ for (const width of [1440, 320]) {
         await page.goto(`${r.url}${previewPath}`);
         await expect(
           page.getByRole('region', { name: 'Companies tracked' }).getByText('1', { exact: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole('button', { name: he ? 'הצמדה' : 'Pin', exact: true }),
         ).toBeVisible();
         await page.screenshot({ path: info.outputPath(`build-preview-${locale}-${width}.png`) });
         await page.goto(path);

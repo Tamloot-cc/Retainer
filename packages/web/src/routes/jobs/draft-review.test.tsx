@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { renderLocalized as render } from '../../test-render.js';
 import { router } from '../extensions/test-router.js';
 import { JobDraftReviewPage, StoredJobDraftCard } from './draft-review.js';
@@ -162,7 +163,9 @@ it('asks to turn a draft on, with when it starts, whose account it uses and its 
     </QueryClientProvider>,
   );
 
-  const card = await screen.findByRole('region', { name: 'Turn on Pre-treatment reminders?' });
+  const card = await screen.findByRole('region', {
+    name: `Turn on ${isolate('Pre-treatment reminders')}?`,
+  });
   expect(
     within(card).getByText('Emails patients two days before treatment and stops after the visit.'),
   ).toBeTruthy();
@@ -210,7 +213,7 @@ function showPage(
 
 it('keeps Details read-only and opens the single decision card', async () => {
   showPage(draft, {}, true);
-  await screen.findByRole('region', { name: 'Turn on Pre-treatment reminders?' });
+  await screen.findByRole('region', { name: `Turn on ${isolate('Pre-treatment reminders')}?` });
   for (const title of ['When it starts', 'What it does', 'What it can do'])
     expect(screen.getByRole('region', { name: title })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
@@ -228,7 +231,9 @@ it('turns a first version on from the decision card, then offers Pause', async (
   const pause = vi.spyOn(api, 'pauseJobPlan').mockResolvedValue({} as never);
   showPage(review);
   vi.mocked(api.jobDraftReview).mockImplementation(async () => ({ ...review }));
-  const strip = await screen.findByRole('region', { name: 'Turn on Pre-treatment reminders?' });
+  const strip = await screen.findByRole('region', {
+    name: `Turn on ${isolate('Pre-treatment reminders')}?`,
+  });
   fireEvent.click(within(strip).getByRole('button', { name: 'Turn on' }));
   expect(await screen.findByText('On since just now.')).toBeTruthy();
   expect(publish).toHaveBeenCalledOnce();
@@ -268,7 +273,7 @@ it('asks the account’s owner before anyone can turn it on', async () => {
       },
     },
   });
-  fireEvent.click(await screen.findByRole('button', { name: 'Ask Dana for access' }));
+  fireEvent.click(await screen.findByRole('button', { name: `Ask ${isolate('Dana')} for access` }));
   await waitFor(() => expect(request).toHaveBeenCalledWith(draft.draftId, 'request'));
   expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
 });

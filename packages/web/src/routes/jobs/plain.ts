@@ -954,7 +954,7 @@ export function planFacts(
   if (status === 'paused')
     return [
       noun ? t(i18n)`No ${plural(noun, i18n)} go out` : t(i18n)`Nothing runs`,
-      ...(live ? [`${countFocus(focus, live)} on hold`] : []),
+      ...(live ? [t(i18n)`${countFocus(focus, live)} on hold`] : []),
     ];
   if (status === 'archived')
     return live ? [t(i18n)`${countFocus(focus, live)} still in progress`] : [];
@@ -979,9 +979,7 @@ export function planFacts(
   }
   facts.push(
     stats.sendsLast30Days
-      ? t(
-          i18n,
-        )`${stats.sendsLast30Days === 1 ? `1 ${noun}` : `${stats.sendsLast30Days} ${plural(noun, i18n)}`} in the last 30 days`
+      ? t(i18n)`${count(stats.sendsLast30Days, noun, i18n)} in the last 30 days`
       : t(i18n)`No ${plural(noun, i18n)} in the last 30 days`,
   );
   return facts;
@@ -1183,14 +1181,14 @@ export function messageLines(
           template.body,
           template.footer,
           template.variables.length
-            ? `Placeholders: ${template.variables.map((key) => `{{${key}}}`).join(', ')}`
+            ? t(i18n)`Placeholders: ${template.variables.map((key) => `{{${key}}}`).join(', ')}`
             : '',
           ...template.buttons.map((button) =>
             button.type === 'url'
               ? `${button.text} → ${button.url}`
               : button.type === 'phone'
                 ? `${button.text} → ${button.phone}`
-                : `Quick reply: ${button.text}`,
+                : t(i18n)`Quick reply: ${button.text}`,
           ),
         ]
           .filter(Boolean)
@@ -1257,7 +1255,7 @@ export function recordsText(
   focus: FocusWords,
   i18n = englishI18n(),
 ) {
-  const many = (id: string) => objects.get(id)?.view.labelPlural.toLowerCase() ?? 'records';
+  const many = (id: string) => objects.get(id)?.view.labelPlural.toLowerCase() ?? t(i18n)`records`;
   const of = (...operations: string[]) => [
     ...new Set(
       grant.records
@@ -1275,7 +1273,10 @@ export function recordsText(
     ...(reads.length ? [t(i18n)`reads ${listWords(reads, i18n)}`] : []),
     ...(searches.length ? [t(i18n)`searches ${listWords(searches, i18n)}`] : []),
   ];
-  if (looks.length) sentences.push(`${capital(looks.join(' and '))}.`);
+  if (looks.length)
+    sentences.push(
+      `${capital(joinWords(looks, 'and', i18n.locale === 'en' ? undefined : i18n.locale))}.`,
+    );
   if (updates.length)
     sentences.push(
       t(
@@ -1298,7 +1299,7 @@ export function perJobLimitsText(
 ) {
   const parts = [
     ...(noun
-      ? [limits.maxSends ? count(limits.maxSends, noun, i18n) : `no ${plural(noun, i18n)}`]
+      ? [limits.maxSends ? count(limits.maxSends, noun, i18n) : t(i18n)`no ${plural(noun, i18n)}`]
       : []),
     count(limits.maxRuns, 'run', i18n),
     count(limits.maxDays, 'day', i18n),
@@ -1442,7 +1443,7 @@ export function versionRows(
 }
 
 /** The rows that differ between two versions, each with its old value ("Nothing" for a new row). */
-export function changedRows(before: VersionRow[], after: VersionRow[], _i18n = englishI18n()) {
+export function changedRows(before: VersionRow[], after: VersionRow[], i18n = englishI18n()) {
   const changed = new Map<
     VersionRow['key'],
     Pick<VersionRow, 'label' | 'group'> & { was: string }
@@ -1453,7 +1454,7 @@ export function changedRows(before: VersionRow[], after: VersionRow[], _i18n = e
       changed.set(key, {
         label,
         group,
-        was: old ? (old.short ?? old.lines.join(' ')) : 'nothing',
+        was: old ? (old.short ?? old.lines.join(' ')) : t(i18n)`nothing`,
       });
   }
   return changed;

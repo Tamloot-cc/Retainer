@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { JobDraftCard, JobPlanDetail } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,11 +22,11 @@ function waitingMessage({
   validation: JobPlanDetail['versions'][number]['validation']['status'] | undefined;
   writable: boolean;
 }) {
-  if (unavailable) return 'This job is no longer available. Ask the agent to prepare it again.';
-  if (validation === 'invalid') return 'The check found a problem. Ask the agent to fix it.';
-  if (!writable) return 'A workspace member with write access can start the job.';
-  if (validation === 'pending') return 'Checking it…';
-  return 'Preparing it…';
+  if (unavailable) return msg`This job is no longer available. Ask the agent to prepare it again.`;
+  if (validation === 'invalid') return msg`The check found a problem. Ask the agent to fix it.`;
+  if (!writable) return msg`A workspace member with write access can start the job.`;
+  if (validation === 'pending') return msg`Checking it…`;
+  return msg`Preparing it…`;
 }
 
 export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_start' }> }) {
@@ -109,7 +110,7 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
           ? `Runs once, now. ${prepared.description ?? prepared.goal}`
           : error
             ? null
-            : waitingMessage({ unavailable: !!unavailable, validation, writable })
+            : i18n._(waitingMessage({ unavailable: !!unavailable, validation, writable }))
       }
       rows={
         prepared

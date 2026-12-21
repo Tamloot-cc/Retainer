@@ -410,15 +410,15 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
       : currentRelease;
   const toDetail = () => void navigate({ to: '/extensions/$id', params: { id } });
   const problem = !installation
-    ? 'This extension is not installed in this workspace.'
+    ? t`This extension is not installed in this workspace.`
     : !canMutate(session, 'admin')
-      ? 'A workspace admin can change this extension.'
+      ? t`A workspace admin can change this extension.`
       : !release
         ? mode === 'upgrade'
-          ? 'This extension is already on the newest version.'
-          : 'This server no longer offers the installed version.'
+          ? t`This extension is already on the newest version.`
+          : t`This server no longer offers the installed version.`
         : mode === 'bindings' && !release.manifest.bindings
-          ? 'This extension has no bindings to edit.'
+          ? t`This extension has no bindings to edit.`
           : null;
   if (problem || !installation || !release)
     return (

@@ -9,6 +9,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { Button, Dialog, Notice } from '../../ui/index.js';
 import { useAutomationCopy } from '../automations/copy.js';
 import { OperationFailure } from '../automations/failure.js';
@@ -204,6 +205,8 @@ export function useDraftDecision(
     </Button>
   ) : null;
 
+  const displayName = isolate(version.name);
+  const memberName = isolate(draft.member.name);
   let title: string;
   let text: ReactNode = null;
   let primary: ReactNode = null;
@@ -216,12 +219,12 @@ export function useDraftDecision(
   const waiting = { tone: 'pending', label: t`Waiting for you` } as const;
 
   if (jobId) {
-    title = startAt ? copy.states.scheduled : 'Started';
+    title = startAt ? copy.states.scheduled : t`Started`;
     badge = { tone: 'success', label: title };
     done = <JobStarted jobId={jobId} label={title} undoable={begin.isSuccess} />;
   } else if (draft.state === 'approved') {
     const live = draft.activeVersionId === version.id;
-    title = live ? 'On' : 'Not live';
+    title = live ? t`On` : t`Not live`;
     badge = live ? { tone: 'success', label: t`On` } : { tone: 'neutral', label: t`Not live` };
     const requestId = draft.automationRequestId;
     done = undo.isSuccess ? (
@@ -258,8 +261,8 @@ export function useDraftDecision(
       </DoneStrip>
     );
   } else if (!pending) {
-    title = draft.state === 'superseded' ? 'Replaced by a newer draft' : 'Declined';
-    badge = { tone: 'neutral', label: title === 'Declined' ? title : t`Replaced` };
+    title = draft.state === 'superseded' ? t`Replaced by a newer draft` : t`Declined`;
+    badge = { tone: 'neutral', label: draft.state !== 'superseded' ? title : t`Replaced` };
     done = (
       <DoneStrip
         after={
@@ -274,28 +277,33 @@ export function useDraftDecision(
           ) : null
         }
       >
-        {title === 'Declined' ? t`Declined. Nothing changed.` : `${title}.`}
+        {draft.state !== 'superseded'
+          ? t`Declined. Nothing changed.`
+          : t`Replaced by a newer draft.`}
       </DoneStrip>
     );
   } else if (draft.stale) {
-    title = 'This is out of date';
-    text = 'The automation changed after this was prepared. Ask the agent to prepare it again.';
+    title = t`This is out of date`;
+    text = t`The automation changed after this was prepared. Ask the agent to prepare it again.`;
     secondary = declineButton;
   } else if (draft.validation.status !== 'valid') {
     const checking = draft.validation.status === 'pending';
-    title = checking ? 'Checking it' : `${version.name} can’t run yet`;
+    title = checking ? t`Checking it` : t`${displayName} can’t run yet`;
     text = checking
-      ? 'This takes a few seconds.'
-      : 'The check found a problem. Ask the agent to fix it.';
+      ? t`This takes a few seconds.`
+      : t`The check found a problem. Ask the agent to fix it.`;
     secondary = checking ? null : declineButton;
   } else if (declined) {
-    title = `${draft.member.name} declined`;
-    text = `It can’t use ${draft.member.name}’s account, so it stays off.`;
+    title = t`${memberName} declined`;
+    text = t`It can’t use ${memberName}’s account, so it stays off.`;
     secondary = declineButton;
   } else if (ownerDecision) {
     badge = waiting;
-    title = `Let ${version.name} use your account?`;
-    text = `${turnOnText({ starts, grant: version.grantCeiling, focus, member: null }, i18n)} It acts as you${draft.accounts.length ? `, with ${draft.accounts.join(', ')}` : ''}.`;
+    title = t`Let ${displayName} use your account?`;
+    const summary = turnOnText({ starts, grant: version.grantCeiling, focus, member: null }, i18n);
+    text = draft.accounts.length
+      ? t`${summary} It acts as you, with ${draft.accounts.map(isolate).join(', ')}.`
+      : t`${summary} It acts as you.`;
     secondary = requested ? (
       <Button touch disabled={busy} onClick={() => access.mutate('decline')}>
         <Trans>Decline</Trans>
@@ -307,24 +315,24 @@ export function useDraftDecision(
       </Decide>
     );
   } else if (requested) {
-    title = `Waiting for ${draft.member.name}`;
-    text = `${draft.member.name} must allow it to use their account.`;
+    title = t`Waiting for ${memberName}`;
+    text = t`${memberName} must allow it to use their account.`;
     secondary = declineButton;
   } else if (draft.publisherBlocker) {
-    title = `${version.name} can’t be turned on yet`;
+    title = t`${displayName} can’t be turned on yet`;
     text =
       draft.publisherBlocker.code === 'linked_voice_private_account'
-        ? 'The linked Voice uses a private account. Its owner must review and publish the Job.'
-        : 'This automation cannot be published yet.';
+        ? t`The linked Voice uses a private account. Its owner must review and publish the Job.`
+        : t`This automation cannot be published yet.`;
     secondary = declineButton;
   } else if (ask) {
     badge = waiting;
-    title = `Turn on ${version.name}?`;
-    text = `It uses ${draft.member.name}’s account, so ${draft.member.name} must allow it first.`;
+    title = t`Turn on ${displayName}?`;
+    text = t`It uses ${memberName}’s account, so ${memberName} must allow it first.`;
     secondary = declineButton;
     primary = (
       <Decide disabled={busy} onClick={() => access.mutate('request')}>
-        <Trans>Ask</Trans> {draft.member.name} <Trans>for access</Trans>
+        {t`Ask ${memberName} for access`}
       </Decide>
     );
   } else if (turnOn) {
@@ -332,7 +340,7 @@ export function useDraftDecision(
     if (draft.baseVersionId) {
       const n = base && changes ? changeCount(base, version, changes, replace) : undefined;
       title =
-        base && n ? `${count(n, 'change', i18n)} from version ${base.number}` : 'Apply changes?';
+        base && n ? t`${count(n, 'change', i18n)} from version ${base.number}` : t`Apply changes?`;
       text = base
         ? [
             versionChangeText(
@@ -346,13 +354,13 @@ export function useDraftDecision(
               },
               i18n,
             ),
-            replace ? 'New start rules replace the current ones.' : '',
+            replace ? t`New start rules replace the current ones.` : '',
           ]
             .filter(Boolean)
             .join(' ')
         : null;
     } else {
-      title = `Turn on ${version.name}?`;
+      title = t`Turn on ${displayName}?`;
       text = `${turnOnText({ starts, grant: version.grantCeiling, focus, member: account }, i18n)}${matches ? ` ${matches}` : ''}`;
     }
     secondary = declineButton;
@@ -366,7 +374,7 @@ export function useDraftDecision(
     );
   } else if (draft.canStart) {
     badge = waiting;
-    title = startAt ? `Schedule ${version.name}?` : `Start ${version.name}?`;
+    title = startAt ? t`Schedule ${displayName}?` : t`Start ${displayName}?`;
     text = version.description ?? version.goal;
     secondary = declineButton;
     primary = (
@@ -378,11 +386,11 @@ export function useDraftDecision(
       </Decide>
     );
   } else {
-    title = draft.kind === 'shared' ? 'Waiting for an editor' : `Waiting for ${draft.member.name}`;
+    title = draft.kind === 'shared' ? t`Waiting for an editor` : t`Waiting for ${memberName}`;
     text =
       draft.kind === 'shared'
-        ? 'An editor of this workspace can turn it on.'
-        : `Only ${draft.member.name} can start this job.`;
+        ? t`An editor of this workspace can turn it on.`
+        : t`Only ${memberName} can start this job.`;
   }
 
   const error =
@@ -495,7 +503,7 @@ function ReplacedRules({
       <p>
         <Trans>Earlier events aren’t replayed.</Trans>
         {waiting || work?.unread
-          ? t` ${waiting ? count(waiting, 'start', i18n) : 'Some starts'} may still be waiting.`
+          ? t` ${waiting ? count(waiting, 'start', i18n) : t`Some starts`} may still be waiting.`
           : ''}
       </p>
       {children}

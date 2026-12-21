@@ -1,3 +1,5 @@
+import type { I18n } from '@lingui/core';
+import { t as translate } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { isElementNode } from '@openuidev/lang-core';
 import {
@@ -136,11 +138,16 @@ function chartRows(
   labels: unknown[],
   series: unknown[][],
   pie: boolean,
-  currency?: string,
+  currency: string | undefined,
+  i18n: I18n,
 ): ChartDatum[] {
   const rows = labels.map((label, index) => {
     const values = series.map((values) => values[index] ?? null);
-    return { label: text(label) || 'No value', values, amounts: values.map(numberOf) };
+    return {
+      label: text(label) || translate(i18n)`No value`,
+      values,
+      amounts: values.map(numberOf),
+    };
   });
   if (!pie || rows.length <= 7) return rows;
   const sorted = [...rows].sort((a, b) => (b.amounts[0] ?? 0) - (a.amounts[0] ?? 0));
@@ -149,7 +156,7 @@ function chartRows(
   return [
     ...sorted.slice(0, 6),
     {
-      label: 'Other',
+      label: translate(i18n)`Other`,
       values: [currency ? { amount, currency } : amount],
       amounts: [amount],
     },
@@ -184,6 +191,7 @@ function ChartTile({
     series.map((entry) => entry.values),
     kind === 'pie' && !mixed,
     currency,
+    i18n,
   );
   const names = series.map(({ name }) => name);
   const validPie =
