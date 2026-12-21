@@ -188,6 +188,11 @@ msgstr "{0} פגישות ב־{whose}"
 msgid "{0} at {1}"
 msgstr "{0} בשעה {1}"
 
+#. placeholder {0}: uiFormat.number(run.attempt)
+#: src/routes/extensions/run-history.tsx
+msgid "{0} attempts"
+msgstr "{0} ניסיונות"
+
 #. placeholder {0}: capital(withArticle(what, i18n))
 #: src/routes/jobs/plain.ts
 msgid "{0} changes"
@@ -217,6 +222,11 @@ msgstr "{0} ב־30 הימים האחרונים"
 msgid "{0} jobs couldn’t be stopped. Try again."
 msgstr "לא ניתן היה לעצור {0} משימות. אפשר לנסות שוב."
 
+#. placeholder {0}: format.number(ms)
+#: src/routes/extensions/run-inspection.tsx
+msgid "{0} ms"
+msgstr "{0} אלפיות השנייה"
+
 #. placeholder {0}: fieldLabel(key)
 #: src/routes/jobs/input-fields.tsx
 msgid "{0} needs a JSON array."
@@ -231,6 +241,11 @@ msgstr "{0} דורש אובייקט JSON."
 #: src/routes/jobs/plan-overview.tsx
 msgid "{0} put back in line"
 msgstr "{0} חזרו לתור"
+
+#. placeholder {0}: format.number(ms / 1000, { maximumFractionDigits: 1 })
+#: src/routes/extensions/run-inspection.tsx
+msgid "{0} s"
+msgstr "{0} שנ׳"
 
 #. placeholder {0}: blocked.length
 #: src/routes/jobs/plan-overview.tsx
@@ -285,6 +300,22 @@ msgstr "{begins} ופועלת מטעם {member}."
 msgid "{begins}."
 msgstr "{begins}."
 
+#: src/routes/extensions/run-inspection.tsx
+msgid "{count} already populated"
+msgstr "{count} שכבר מולאו"
+
+#: src/routes/extensions/run-inspection.tsx
+msgid "{count} awaiting review"
+msgstr "{count} לבדיקה"
+
+#: src/routes/extensions/run-inspection.tsx
+msgid "{count} filled"
+msgstr "{count} שמולאו"
+
+#: src/routes/extensions/run-inspection.tsx
+msgid "{count} previously cleared"
+msgstr "{count} שנוקו קודם"
+
 #: src/routes/jobs/plain.ts
 msgid "{member}’s calendar"
 msgstr "היומן של {member}"
@@ -336,6 +367,10 @@ msgstr "{shown} מתאים כעת."
 #: src/routes/jobs/plain.ts
 msgid "{text} ({n} times)"
 msgstr "{text} ({n} פעמים)"
+
+#: src/routes/extensions/run-history.tsx
+msgid "1 attempt"
+msgstr "ניסיון אחד"
 
 #: src/routes/automations/copy.ts
 msgid "1 is back in line."
@@ -2157,6 +2192,10 @@ msgstr "כולל"
 msgid "Incoming calls"
 msgstr "שיחות נכנסות"
 
+#: src/routes/extensions/run-inspection.tsx
+msgid "Input"
+msgstr "קלט"
+
 #: src/routes/extensions/setup.tsx
 msgid "Install"
 msgstr "התקנה"
@@ -2898,6 +2937,10 @@ msgid "No failed runs"
 msgstr "אין הרצות שנכשלו"
 
 #: src/routes/extensions/run-inspection.tsx
+msgid "No field results"
+msgstr "אין תוצאות לשדות"
+
+#: src/routes/extensions/run-inspection.tsx
 msgid "No field-level output was recorded."
 msgstr "לא נרשם פלט ברמת השדה."
 
@@ -3300,6 +3343,10 @@ msgstr "משימות עם שיחות יוצאות"
 #: src/routes/builds/preview.tsx
 msgid "outbound plans."
 msgstr "תוכניות יוצאות."
+
+#: src/routes/extensions/run-inspection.tsx
+msgid "Output"
+msgstr "פלט"
 
 #: src/routes/extensions/detail.tsx
 msgid "Overview"
@@ -3900,6 +3947,10 @@ msgstr "מזהה הרצה"
 msgid "Run now"
 msgstr "הרצה עכשיו"
 
+#: src/routes/extensions/run-inspection.tsx
+msgid "Run outcome"
+msgstr "תוצאת הרצה"
+
 #: src/routes/extensions/run-history.tsx
 msgid "Run queued for retry."
 msgstr "ההרצה הועברה לתור לניסיון חוזר."
@@ -4491,6 +4542,7 @@ msgid "Teammates can see the title, time, guests, location, meeting link and des
 msgstr "עמיתים יכולים לראות את הכותרת, השעה, המשתתפים, המיקום, קישור הפגישה ותיאור כל אירוע ביומנים שנבחרו לייבוא, כולל אירועים אישיים ופרטיים. הסנכרון מתחיל ביומן הראשי וכולל את"
 
 #: src/routes/extensions/bindings.tsx
+#: src/routes/extensions/run-history.tsx
 #: src/routes/jobs/decision.tsx
 msgid "Technical details"
 msgstr "פרטים טכניים"

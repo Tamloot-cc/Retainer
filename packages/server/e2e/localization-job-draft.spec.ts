@@ -60,7 +60,7 @@ for (const width of [1440, 320]) {
         await page.goto(`${accounts.url}/app/account`);
         await chooseAccountLanguage(page, locale);
         await page.goto(new URL(draft.reviewPath, accounts.url).href);
-        await expect(page.getByRole('heading', { name: version.name })).toBeVisible();
+        await expect(page.getByRole('heading', { name: version.name, exact: true })).toBeVisible();
         await expect(
           page.getByRole('link', { name: locale === 'he' ? 'פתיחת החלטה' : 'Open decision' }),
         ).toBeVisible();

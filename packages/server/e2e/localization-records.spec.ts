@@ -78,10 +78,20 @@ for (const width of [1440, 320]) {
           exact: true,
         });
         await expect(edit).toBeVisible();
-        await page.screenshot({ path: info.outputPath(`record-${locale}-${width}.png`) });
+        if (!mobile)
+          await expect(
+            page.getByText(he ? 'טעינת פעילות…' : 'Loading activity…', { exact: true }),
+          ).toHaveCount(0);
+        await page.screenshot({
+          animations: 'disabled',
+          path: info.outputPath(`record-${locale}-${width}.png`),
+        });
         await edit.click();
         await expect(page.getByRole('option', { name: option, exact: true })).toBeVisible();
-        await page.screenshot({ path: info.outputPath(`record-picker-${locale}-${width}.png`) });
+        await page.screenshot({
+          animations: 'disabled',
+          path: info.outputPath(`record-picker-${locale}-${width}.png`),
+        });
         if (he) {
           const write = page.waitForRequest(
             (req) => req.url().endsWith(`/records/${record.id}`) && req.method() === 'PATCH',
@@ -98,7 +108,10 @@ for (const width of [1440, 320]) {
         const history = page.getByRole('dialog', { name: historyName, exact: true });
         await expect(history).toBeVisible();
         await expect(history.getByText('12', { exact: true })).toBeVisible();
-        await page.screenshot({ path: info.outputPath(`record-history-${locale}-${width}.png`) });
+        await page.screenshot({
+          animations: 'disabled',
+          path: info.outputPath(`record-history-${locale}-${width}.png`),
+        });
         await page.keyboard.press('Escape');
         if (mobile)
           await page.getByRole('button', { name: he ? 'פעילות' : 'Activity', exact: true }).tap();
@@ -106,22 +119,44 @@ for (const width of [1440, 320]) {
         await expect(
           page.getByText('Prefers דנה as the contact person.', { exact: true }),
         ).toBeVisible();
-        await page.screenshot({ path: info.outputPath(`record-facts-${locale}-${width}.png`) });
+        await page.screenshot({
+          animations: 'disabled',
+          path: info.outputPath(`record-facts-${locale}-${width}.png`),
+        });
 
         await page.goto(`${r.url}/app/schema?object=company&field=stage`);
         const field = page.getByRole('dialog', { name: stage, exact: true });
         await expect(field).toBeVisible();
         await expect(
+          field.getByText(`${isolatedName('Company')} · ${he ? 'שדה' : 'field'}`, { exact: true }),
+        ).toBeVisible();
+        await expect
+          .poll(async () => {
+            const bounds = await field.boundingBox();
+            return bounds ? Math.round(he ? bounds.x : bounds.x + bounds.width) : null;
+          })
+          .toBe(he ? 0 : width);
+        if (mobile) expect(Math.round((await field.boundingBox())?.width ?? 0)).toBe(width);
+        await expect(
           field.getByText(he ? 'בחירה יחידה' : 'Single select', { exact: true }),
         ).toBeVisible();
-        await page.screenshot({ path: info.outputPath(`schema-field-${locale}-${width}.png`) });
+        await page.screenshot({
+          animations: 'disabled',
+          path: info.outputPath(`schema-field-${locale}-${width}.png`),
+        });
         await page.keyboard.press('Escape');
 
         await page.goto(`${r.url}/app/review`);
         await expect(
           page.getByRole('button', { name: he ? 'אישור' : 'Accept', exact: true }),
         ).toBeVisible();
-        await page.screenshot({ path: info.outputPath(`review-${locale}-${width}.png`) });
+        await expect(
+          page.getByText(he ? 'טעינת פריטים לבדיקה…' : 'Loading review items…', { exact: true }),
+        ).toHaveCount(0);
+        await page.screenshot({
+          animations: 'disabled',
+          path: info.outputPath(`review-${locale}-${width}.png`),
+        });
         expect(await page.evaluate('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
           width,
         );

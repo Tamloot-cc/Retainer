@@ -1,11 +1,12 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { ENRICHMENT } from '@retainer/runner/enrichment-contract';
 import { callTool } from '../test/helpers/app.js';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
 import { chooseKeyLanguage } from './localization-helpers.js';
 
 test.use({
-  workspaceTemplate: 'sales',
+  workspaceTemplate: 'starter',
   agentFixture: true,
   recordButtonFixture: true,
   initialView: 'off',
@@ -25,18 +26,18 @@ for (const width of [1440, 320]) {
       retainer: r,
     }, info) => {
       const { record } = await r.request(
-        '/objects/deal/records',
+        '/objects/task/records',
         {
-          values: { name: 'דנה Levi · Acme Q4', stage: 'proposal' },
+          values: { title: 'דנה Levi · Acme Q4', status: 'todo' },
         },
         r.keys.user,
       );
       const view = await r.request(
-        '/objects/deal/views',
+        '/objects/task/views',
         {
           name: 'דנה Levi · Pipeline',
           kind: 'table',
-          filter: { stage: 'proposal' },
+          filter: { status: 'todo' },
         },
         r.keys.user,
       );
@@ -52,6 +53,18 @@ for (const width of [1440, 320]) {
         r.keys.user,
       );
       const extension = await r.installRecordButton();
+      const { record: company } = await r.request('/objects/company/records', {
+        values: { name: 'Acme · דנה' },
+      });
+      await r.request(
+        `/extensions/${extension}/record-buttons/${ENRICHMENT.enrichCompanyNow}`,
+        { recordId: company.id },
+        r.keys.writer,
+      );
+      await r.finishRecordButton(extension, company.id, 'matched_shortcut', {
+        employee_count: 42,
+        headquarters: { city: 'Springfield' },
+      });
       const client = new Client({ name: 'localization-browser-test', version: '1' });
       await client.connect(
         new StreamableHTTPClientTransport(new URL(`${r.url}/mcp`), {
@@ -76,7 +89,7 @@ for (const width of [1440, 320]) {
         await client.close();
       }
       await signIn(page, r.url, r.keys.user);
-      const path = `${r.url}/app/o/deal?view=${view.id}`;
+      const path = `${r.url}/app/o/task?view=${view.id}`;
       await page.goto(path);
       for (const locale of ['en', 'he'] as const) {
         const he = locale === 'he';
@@ -107,7 +120,7 @@ for (const width of [1440, 320]) {
         await page.goto(`${r.url}/app/dashboards/${dashboard.id}`);
         await expect(page.getByRole('heading', { name: 'דנה Levi · Snapshot' })).toBeVisible();
         await expect(
-          page.getByRole('region', { name: 'Companies tracked' }).getByText('0', { exact: true }),
+          page.getByRole('region', { name: 'Companies tracked' }).getByText('1', { exact: true }),
         ).toBeVisible();
         await expect(
           page.getByRole('button', { name: he ? 'פעולות בלוח המחוונים' : 'Dashboard actions' }),
@@ -126,20 +139,29 @@ for (const width of [1440, 320]) {
         ).toBeVisible();
         await page.screenshot({ path: info.outputPath(`automations-${locale}-${width}.png`) });
         await page.goto(`${r.url}/app/extensions/${extension}?tab=runs`);
-        await expect(
-          page.getByRole('region', { name: he ? 'היסטוריית הרצות' : 'Run history' }),
-        ).toBeVisible();
+        const history = page.getByRole('region', { name: he ? 'היסטוריית הרצות' : 'Run history' });
+        await expect(history).toBeVisible();
+        const run = history
+          .getByRole('listitem')
+          .filter({ hasText: he ? 'העשרת חברה' : 'Enrich company' });
+        await run.locator(':scope > details > summary').click();
+        const input = run.locator('summary').filter({ hasText: he ? /^קלט/ : /^Input/ });
+        const output = run.locator('summary').filter({ hasText: he ? /^פלט/ : /^Output/ });
+        await expect(input).toContainText('Acme · דנה');
+        await expect(output).toContainText(he ? '2 שמולאו' : '2 filled');
+        await input.click();
+        await output.click();
         await page.screenshot({ path: info.outputPath(`extensions-${locale}-${width}.png`) });
 
         await page.goto(`${r.url}${previewPath}`);
         await expect(
-          page.getByRole('region', { name: 'Companies tracked' }).getByText('0', { exact: true }),
+          page.getByRole('region', { name: 'Companies tracked' }).getByText('1', { exact: true }),
         ).toBeVisible();
         await page.screenshot({ path: info.outputPath(`build-preview-${locale}-${width}.png`) });
         await page.goto(path);
       }
       const result = await r.request(`/records/${record.id}`, undefined, r.keys.user);
-      expect(result.fields.name).toBe('דנה Levi · Acme Q4');
+      expect(result.fields.title).toBe('דנה Levi · Acme Q4');
     });
   });
 }

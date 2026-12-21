@@ -283,7 +283,7 @@ test.describe('Sales workspace', () => {
     await expect(
       inspector.getByRole('heading', { name: 'Point of contact', exact: true }),
     ).toBeFocused();
-    await expect(inspector.getByText(/Each deal has one person/).first()).toBeVisible();
+    await expect(inspector.getByText(/Each Deal has one Person/).first()).toBeVisible();
     await inspector.getByRole('button', { name: 'Go to People' }).click();
     await expect(inspector.getByRole('heading', { name: 'People', exact: true })).toBeFocused();
     await expect(page).toHaveURL(/tab=diagram/);

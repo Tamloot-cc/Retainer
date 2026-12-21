@@ -10,6 +10,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import {
   Check,
   Code,
@@ -78,12 +79,12 @@ export function FieldSheet({
   onClose: () => void;
   onNavigate: (object: string, field?: string) => void;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   return (
     <Sheet
-      eyebrow={`${object.labelSingular} · field`}
+      eyebrow={t`${isolate(object.labelSingular)} · field`}
       title={field.label}
-      description={t`Definition of the ${field.label} field`}
+      description={t`Definition of the ${isolate(field.label)} field`}
       onClose={onClose}
       getReturnFocus={() =>
         Array.from(

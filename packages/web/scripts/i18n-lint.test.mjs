@@ -11,6 +11,9 @@ for (const jsx of [
   '<img alt="A cat" />',
   '<Panel failure="Loading failed" />',
   '<Td mobileLabel="Name" />',
+  '<Sheet eyebrow="Field" />',
+  '<RunSection label="Output" />',
+  '<RunSection preview="No results" />',
   '<button aria-label={failed && "Retry"} />',
   '<button aria-description={label ?? "Retry"} />',
   `<button aria-valuetext={\`Retry \${count}\`} />`,
@@ -26,7 +29,7 @@ test('accepts macros and aliases, technical props, dynamic text and nested trans
     import { Trans as Tx, useLingui as useTranslation } from '@lingui/react/macro';
     function Example() {
       const { t: tr } = useTranslation();
-      return <Tx>Retry <button id="retry" aria-controls="panel" className="button" aria-label={tr\`Retry\`}>now</button></Tx>;
+      return <Tx>Retry <button id="retry" name="retry" aria-controls="panel" className="button" aria-label={tr\`Retry\`}>now</button></Tx>;
     }
   `,
       'fixture.tsx',

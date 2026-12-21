@@ -63,6 +63,11 @@ msgstr "{0, plural, one {# field} other {# fields}}"
 msgid "{0, plural, one {# record was not deleted and stays selected} other {# records were not deleted and stay selected}}: {1}"
 msgstr "{0, plural, one {# record was not deleted and stays selected} other {# records were not deleted and stay selected}}: {1}"
 
+#. placeholder {0}: isolate(object.labelSingular)
+#: src/routes/schema/field-sheet.tsx
+msgid "{0} · field"
+msgstr "{0} · field"
+
 #. placeholder {0}: names[id]
 #: src/fields/files/index.tsx
 msgid "{0} · Ready to attach"
@@ -1005,7 +1010,7 @@ msgstr "Declined"
 msgid "Definition"
 msgstr "Definition"
 
-#. placeholder {0}: field.label
+#. placeholder {0}: isolate(field.label)
 #: src/routes/schema/field-sheet.tsx
 msgid "Definition of the {0} field"
 msgstr "Definition of the {0} field"

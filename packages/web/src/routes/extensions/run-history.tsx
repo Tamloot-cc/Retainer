@@ -120,9 +120,9 @@ function RunRow({
         <div className="space-y-3 border-t border-border/70 px-4 py-3 sm:ps-16">
           <RunInspection installationId={installationId} run={run} outcome={outcome} open={open} />
           <RunSection
-            name="Technical details"
+            label={t`Technical details`}
             icon={Info}
-            preview={run.attempt === 1 ? '1 attempt' : `${run.attempt} attempts`}
+            preview={run.attempt === 1 ? t`1 attempt` : t`${uiFormat.number(run.attempt)} attempts`}
           >
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm sm:gap-x-5">
               <dt className="mt-0.5 text-xs text-muted-foreground">

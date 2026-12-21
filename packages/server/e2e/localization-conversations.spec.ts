@@ -66,6 +66,7 @@ for (const width of [1440, 320]) {
           if (width === 320) await page.keyboard.press('Escape');
         }
         await expect(page.getByRole('heading', { name: title })).toBeVisible();
+        await expect(page.getByRole('link', { name: title, exact: true }).last()).toBeVisible();
         await expect(
           page.getByText(locale === 'he' ? 'סיכום' : 'Summary', { exact: true }).first(),
         ).toBeVisible();

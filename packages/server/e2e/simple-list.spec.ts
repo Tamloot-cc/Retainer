@@ -168,7 +168,7 @@ test('Simple search intersects saved and temporary terms across every layout and
   for (const view of saved) expect((await r.request(`/views/${view.id}`)).search).toBe('implant');
   await open(0);
   await expect(row('Implant only')).toBeVisible();
-  await page.getByRole('button', { name: 'All Deals', exact: true }).click();
+  await page.getByRole('button', { name: `All ${isolatedName('Deals')}`, exact: true }).click();
   await expect(row('Shiri only')).toBeVisible();
   await expect(page).not.toHaveURL(/view=|filter=/);
   // No agent runtime is configured in this fixture. Standard is a usable

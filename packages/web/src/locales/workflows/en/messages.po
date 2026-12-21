@@ -188,6 +188,11 @@ msgstr "{0} appointments in {whose}"
 msgid "{0} at {1}"
 msgstr "{0} at {1}"
 
+#. placeholder {0}: uiFormat.number(run.attempt)
+#: src/routes/extensions/run-history.tsx
+msgid "{0} attempts"
+msgstr "{0} attempts"
+
 #. placeholder {0}: capital(withArticle(what, i18n))
 #: src/routes/jobs/plain.ts
 msgid "{0} changes"
@@ -217,6 +222,11 @@ msgstr "{0} in the last 30 days"
 msgid "{0} jobs couldn’t be stopped. Try again."
 msgstr "{0} jobs couldn’t be stopped. Try again."
 
+#. placeholder {0}: format.number(ms)
+#: src/routes/extensions/run-inspection.tsx
+msgid "{0} ms"
+msgstr "{0} ms"
+
 #. placeholder {0}: fieldLabel(key)
 #: src/routes/jobs/input-fields.tsx
 msgid "{0} needs a JSON array."
@@ -231,6 +241,11 @@ msgstr "{0} needs a JSON object."
 #: src/routes/jobs/plan-overview.tsx
 msgid "{0} put back in line"
 msgstr "{0} put back in line"
+
+#. placeholder {0}: format.number(ms / 1000, { maximumFractionDigits: 1 })
+#: src/routes/extensions/run-inspection.tsx
+msgid "{0} s"
+msgstr "{0} s"
 
 #. placeholder {0}: blocked.length
 #: src/routes/jobs/plan-overview.tsx
@@ -285,6 +300,22 @@ msgstr "{begins} and acts for {member}."
 msgid "{begins}."
 msgstr "{begins}."
 
+#: src/routes/extensions/run-inspection.tsx
+msgid "{count} already populated"
+msgstr "{count} already populated"
+
+#: src/routes/extensions/run-inspection.tsx
+msgid "{count} awaiting review"
+msgstr "{count} awaiting review"
+
+#: src/routes/extensions/run-inspection.tsx
+msgid "{count} filled"
+msgstr "{count} filled"
+
+#: src/routes/extensions/run-inspection.tsx
+msgid "{count} previously cleared"
+msgstr "{count} previously cleared"
+
 #: src/routes/jobs/plain.ts
 msgid "{member}’s calendar"
 msgstr "{member}’s calendar"
@@ -336,6 +367,10 @@ msgstr "{shown} matches now."
 #: src/routes/jobs/plain.ts
 msgid "{text} ({n} times)"
 msgstr "{text} ({n} times)"
+
+#: src/routes/extensions/run-history.tsx
+msgid "1 attempt"
+msgstr "1 attempt"
 
 #: src/routes/automations/copy.ts
 msgid "1 is back in line."
@@ -2157,6 +2192,10 @@ msgstr "including"
 msgid "Incoming calls"
 msgstr "Incoming calls"
 
+#: src/routes/extensions/run-inspection.tsx
+msgid "Input"
+msgstr "Input"
+
 #: src/routes/extensions/setup.tsx
 msgid "Install"
 msgstr "Install"
@@ -2898,6 +2937,10 @@ msgid "No failed runs"
 msgstr "No failed runs"
 
 #: src/routes/extensions/run-inspection.tsx
+msgid "No field results"
+msgstr "No field results"
+
+#: src/routes/extensions/run-inspection.tsx
 msgid "No field-level output was recorded."
 msgstr "No field-level output was recorded."
 
@@ -3300,6 +3343,10 @@ msgstr "Outbound Jobs"
 #: src/routes/builds/preview.tsx
 msgid "outbound plans."
 msgstr "outbound plans."
+
+#: src/routes/extensions/run-inspection.tsx
+msgid "Output"
+msgstr "Output"
 
 #: src/routes/extensions/detail.tsx
 msgid "Overview"
@@ -3900,6 +3947,10 @@ msgstr "Run ID"
 msgid "Run now"
 msgstr "Run now"
 
+#: src/routes/extensions/run-inspection.tsx
+msgid "Run outcome"
+msgstr "Run outcome"
+
 #: src/routes/extensions/run-history.tsx
 msgid "Run queued for retry."
 msgstr "Run queued for retry."
@@ -4491,6 +4542,7 @@ msgid "Teammates can see the title, time, guests, location, meeting link and des
 msgstr "Teammates can see the title, time, guests, location, meeting link and description of every event on calendars you choose to import, including personal and private ones. Sync starts with your primary calendar and covers the past"
 
 #: src/routes/extensions/bindings.tsx
+#: src/routes/extensions/run-history.tsx
 #: src/routes/jobs/decision.tsx
 msgid "Technical details"
 msgstr "Technical details"

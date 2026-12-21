@@ -31,6 +31,11 @@ const visibleProps = new Set([
   'accessibleLabel',
   'closeLabel',
   'dismissLabel',
+  'eyebrow',
+  'preview',
+  'badge',
+  'fallback',
+  'caption',
 ]);
 
 export function lintSource(source, file) {

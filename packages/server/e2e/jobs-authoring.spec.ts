@@ -682,7 +682,7 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
       where id=${id ?? ''}`;
     await hebrew.goto(`${app}/automations`);
     const missedRow = hebrew
-      .getByRole('list', { name: 'דורש טיפול' })
+      .getByRole('list', { name: 'דרוש טיפול' })
       .getByRole('heading', { name: 'Check the second handoff' })
       .getByRole('link');
     await expect(missedRow).toBeVisible();

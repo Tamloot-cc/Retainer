@@ -4,18 +4,19 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isolate, useUiFormat } from '../../locales/format.js';
 import { RecordLink } from '../../ui/index.js';
 import { failedToLoad, objectLabel, QueryError, recordTitle } from '../state.js';
 import { queryKey } from './model.js';
 import { type ExtensionRun, runTriggerLabel } from './run-details.js';
 
 export function RunSection({
-  name,
+  label,
   preview,
   icon: Icon,
   children,
 }: {
-  name: string;
+  label: string;
   preview: string;
   icon: LucideIcon;
   children: ReactNode;
@@ -24,7 +25,7 @@ export function RunSection({
     <details className="group/section min-w-0 overflow-hidden rounded-md border border-border bg-card">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         <Icon size={14} className="shrink-0 text-muted-foreground" aria-hidden />
-        <span className="text-sm font-medium">{name}</span>
+        <span className="text-sm font-medium">{label}</span>
         <span className="min-w-0 flex-1 truncate text-end text-xs text-muted-foreground">
           {preview}
         </span>
@@ -50,12 +51,6 @@ const fieldGroups = [
   { status: 'cleared', label: msg`Previously cleared`, tone: 'text-muted-foreground' },
 ] as const;
 
-const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-
-function duration(ms: number) {
-  return ms < 1000 ? `${ms} ms` : `${seconds.format(ms / 1000)} s`;
-}
-
 export function RunInspection({
   installationId,
   run,
@@ -68,6 +63,11 @@ export function RunInspection({
   open: boolean;
 }) {
   const { t, i18n } = useLingui();
+  const format = useUiFormat();
+  const duration = (ms: number) =>
+    ms < 1000
+      ? t`${format.number(ms)} ms`
+      : t`${format.number(ms / 1000, { maximumFractionDigits: 1 })} s`;
   const { schema } = useWorkspace();
   const inspection = useQuery({
     queryKey: [
@@ -110,13 +110,13 @@ export function RunInspection({
     }))
     .filter((group) => group.fields.length);
   const recordTrigger = input.trigger === 'recordButton' || input.trigger === 'change';
-  const triggerLabel = runTriggerLabel(input.trigger);
+  const triggerLabel = runTriggerLabel(input.trigger, i18n);
   return (
     <div className="space-y-2">
       <RunSection
-        name="Input"
+        label={t`Input`}
         icon={ArrowDownToLine}
-        preview={input.record ? recordTitle(input.record) : triggerLabel}
+        preview={input.record ? isolate(recordTitle(input.record)) : triggerLabel}
       >
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2">
           {recordTrigger ? (
@@ -155,12 +155,24 @@ export function RunInspection({
         </dl>
       </RunSection>
       <RunSection
-        name="Output"
+        label={t`Output`}
         icon={ArrowUpFromLine}
         preview={
           groups
-            .map((group) => `${group.fields.length} ${i18n._(group.label).toLowerCase()}`)
-            .join(' · ') || (outcome ? 'Run outcome' : 'No field results')
+            .map((group) => {
+              const count = format.number(group.fields.length);
+              switch (group.status) {
+                case 'applied':
+                  return t`${count} filled`;
+                case 'pending_review':
+                  return t`${count} awaiting review`;
+                case 'populated':
+                  return t`${count} already populated`;
+                default:
+                  return t`${count} previously cleared`;
+              }
+            })
+            .join(' · ') || (outcome ? t`Run outcome` : t`No field results`)
         }
       >
         {!groups.length && outcome ? <p className="mb-1">{outcome}</p> : null}
