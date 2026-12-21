@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { Link, useLocation } from '@tanstack/react-router';
 import {
   createContext,
@@ -7,6 +8,7 @@ import {
   useLayoutEffect,
   useRef,
 } from 'react';
+import { useLocalizedI18n } from '../locales/context.js';
 import { cn } from './core.js';
 
 declare module '@tanstack/react-router' {
@@ -18,6 +20,10 @@ declare module '@tanstack/react-router' {
 export const HomeReviewContext = createContext({ count: 0, loading: false, visit: 0 });
 
 export function HomeNavigation({ current }: { current: 'activity' | 'review' }) {
+  const i18n = useLocalizedI18n(true);
+  const label = i18n?._(msg`Home views`) ?? 'Home views';
+  const review = i18n?._(msg`Needs review`) ?? 'Needs review';
+  const activity = i18n?._(msg`Activity`) ?? 'Activity';
   const { count } = useContext(HomeReviewContext);
   const focus = useLocation({ select: (location) => location.state.focusNavigation });
   const nav = useRef<HTMLElement>(null);
@@ -35,7 +41,7 @@ export function HomeNavigation({ current }: { current: 'activity' | 'review' }) 
   return (
     <nav
       ref={nav}
-      aria-label="Home views"
+      aria-label={label}
       className="flex shrink-0 gap-2 border-b border-border px-3 md:px-5"
     >
       <Link
@@ -45,9 +51,10 @@ export function HomeNavigation({ current }: { current: 'activity' | 'review' }) 
         activeOptions={{ exact: true }}
         className={item(current === 'review')}
       >
-        Needs review
+        {review}
         {count > 0 ? (
           <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">
+            {/* i18n-lint-ignore: visual numeric badge capped at 99 */}
             {count > 99 ? '99+' : count}
           </span>
         ) : null}
@@ -60,7 +67,7 @@ export function HomeNavigation({ current }: { current: 'activity' | 'review' }) 
         activeOptions={{ exact: true }}
         className={item(current === 'activity')}
       >
-        Activity
+        {activity}
       </Link>
     </nav>
   );

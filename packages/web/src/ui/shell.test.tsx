@@ -1,7 +1,9 @@
 import type { SimpleSidebarTool } from '@retainer/shared';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import type { MouseEventHandler, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { UiLanguageContext } from '../locales/context.js';
+import { isolatedName, renderLocalized as render } from '../test-render.js';
 import { objectIcon, Shell, type ShellApp, type ShellRecorder } from './shell.js';
 import type { ViewLevel } from './view-level.js';
 
@@ -33,6 +35,8 @@ function shell(
   collapsed: boolean,
   options: {
     accounts?: boolean;
+    preview?: boolean;
+    inboxCount?: number;
     agent?: boolean;
     apps?: ShellApp[];
     recorder?: ShellRecorder;
@@ -42,9 +46,10 @@ function shell(
   } = {},
 ) {
   localStorage.setItem('retainer:sidebar:collapsed', collapsed ? '1' : '0');
-  render(
+  return render(
     <Shell
       workspace="Acme"
+      inboxCount={options.inboxCount}
       agentAvailable={options.agent}
       recorder={options.recorder}
       {...(options.apps ? { apps: options.apps } : {})}
@@ -71,6 +76,15 @@ function shell(
     >
       <p>Page</p>
     </Shell>,
+    options.preview
+      ? {
+          wrapper: ({ children }) => (
+            <UiLanguageContext.Provider value={{ preview: true, locale: 'en', apply: () => {} }}>
+              {children}
+            </UiLanguageContext.Provider>
+          ),
+        }
+      : {},
   );
 }
 
@@ -96,6 +110,35 @@ describe('the View control', () => {
 });
 
 describe('the sidebar', () => {
+  for (const count of [1, 2, 3]) {
+    it(`localizes the review count ${count}`, () => {
+      const { i18n } = shell(false, { preview: true, inboxCount: count });
+      expect(
+        screen.getByRole('link', {
+          name: `Home, ${count} ${count === 1 ? 'needs' : 'need'} review`,
+        }),
+      ).toBeTruthy();
+      act(() => i18n.activate('he'));
+      expect(
+        screen.getByRole('link', {
+          name: `בית, ${count} ${count === 1 ? 'ממתין' : 'ממתינים'} לבדיקה`,
+        }),
+      ).toBeTruthy();
+    });
+  }
+  it('changes the copy on the mounted rail and preserves its open object group', () => {
+    const { i18n } = shell(true, { preview: true, viewLevel: 'agent' });
+    const trigger = openSection('Records');
+    const record = screen.getByRole('link', { name: 'Companies' });
+    act(() => i18n.activate('he'));
+    expect(screen.getByRole('button', { name: 'רשומות' })).toBe(trigger);
+    expect(screen.getByRole('link', { name: 'Companies' })).toBe(record);
+    expect(screen.getByRole('link', { name: 'אוטומציות' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: `חשבון: ${isolatedName('Dana Levi')}` }),
+    ).toBeTruthy();
+  });
+
   it('shows the ordinary Simple links while the sidebar selection is unavailable', () => {
     shell(false, { agent: true, viewLevel: 'simple' });
     expect(screen.getByRole('link', { name: 'Calendar' })).toBeTruthy();

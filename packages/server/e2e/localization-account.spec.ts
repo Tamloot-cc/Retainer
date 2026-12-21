@@ -1,7 +1,11 @@
 import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
-import { chooseAccountLanguage, enableHebrewPreview } from './localization-helpers.js';
+import {
+  chooseAccountLanguage,
+  enableHebrewPreview,
+  isolatedName,
+} from './localization-helpers.js';
 
 test.use({ locale: 'he-IL' });
 
@@ -62,10 +66,14 @@ test('language is personal, follows the account across workspaces and devices, a
       .locator('..')
       .screenshot({ path: info.outputPath('account-language-en.png') });
     await page.goto(`${a.url}/app/w/${first.slug}/`);
-    await expect(page.getByRole('button', { name: 'Workspace: First' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: `Workspace: ${isolatedName('First')}` }),
+    ).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await page.goto(`${a.url}/app/w/${next.slug}/`);
-    await expect(page.getByRole('button', { name: 'Workspace: Second' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: `Workspace: ${isolatedName('Second')}` }),
+    ).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
     const device = await second.newPage();
@@ -74,7 +82,7 @@ test('language is personal, follows the account across workspaces and devices, a
       device.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'English' }),
     ).toHaveAttribute('aria-pressed', 'true');
     await chooseAccountLanguage(device, 'he');
-    await page.getByRole('button', { name: 'Account: Dana' }).click();
+    await page.getByRole('button', { name: `Account: ${isolatedName('Dana')}` }).click();
     await page.getByRole('menuitem', { name: /Your account/ }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'he');
     await expect(
@@ -86,7 +94,9 @@ test('language is personal, follows the account across workspaces and devices, a
     await member.goto(`${a.url}/app/account`);
     await chooseAccountLanguage(member, 'he');
     await member.goto(`${a.url}/app/w/${next.slug}/`);
-    await expect(member.getByRole('button', { name: 'Workspace: Second' })).toBeVisible();
+    await expect(
+      member.getByRole('button', { name: `סביבת עבודה: ${isolatedName('Second')}` }),
+    ).toBeVisible();
     await expect(member.locator('html')).toHaveAttribute('lang', 'he');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 

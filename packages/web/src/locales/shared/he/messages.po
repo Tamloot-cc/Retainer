@@ -7,13 +7,74 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: he\n"
 
+#: src/ui/shell.tsx
+msgid "{inboxCount, plural, one {Home, {count} needs review} other {Home, {count} need review}}"
+msgstr "{inboxCount, plural, one {בית, {count} ממתין לבדיקה} two {בית, {count} ממתינים לבדיקה} other {בית, {count} ממתינים לבדיקה}}"
+
 #: src/ui/picker.tsx
 msgid "{label} options"
 msgstr "אפשרויות עבור {label}"
 
+#: src/ui/shell.tsx
+msgid "{width} pixels"
+msgstr "{width} פיקסלים"
+
+#: src/ui/shell.tsx
+msgid "A recording is being processed"
+msgstr "הקלטה נמצאת בעיבוד"
+
+#: src/ui/shell.tsx
+msgid "A recording needs attention"
+msgstr "הקלטה דורשת טיפול"
+
+#: src/ui/shell.tsx
+msgid "Account"
+msgstr "חשבון"
+
+#. placeholder {0}: display(user.name)
+#: src/ui/shell.tsx
+msgid "Account: {0}"
+msgstr "חשבון: {0}"
+
+#: src/ui/home-navigation.tsx
+msgid "Activity"
+msgstr "פעילות"
+
+#: src/ui/view-level.ts
+msgid "Agent"
+msgstr "סוכן"
+
+#: src/ui/shell.tsx
+msgid "Agent briefing"
+msgstr "תדריך לסוכן"
+
+#: src/ui/view-level.ts
+msgid "Agent view"
+msgstr "תצוגת סוכן"
+
+#: src/ui/shell.tsx
+msgid "Apps"
+msgstr "אפליקציות"
+
+#: src/ui/shell.tsx
+msgid "Automations"
+msgstr "אוטומציות"
+
+#: src/ui/index.tsx
+msgid "Back to Standard view"
+msgstr "חזרה לתצוגה רגילה"
+
+#: src/ui/shell.tsx
+msgid "Calendar"
+msgstr "לוח שנה"
+
 #: src/ui/messages.ts
 msgid "Cancel"
 msgstr "ביטול"
+
+#: src/ui/shell.tsx
+msgid "Chat"
+msgstr "צ׳אט"
 
 #: src/ui/picker.tsx
 msgid "Choose…"
@@ -23,6 +84,14 @@ msgstr "בחירה…"
 msgid "Close"
 msgstr "סגירה"
 
+#: src/ui/shell.tsx
+msgid "Close navigation"
+msgstr "סגירת הניווט"
+
+#: src/ui/shell.tsx
+msgid "Collapse sidebar"
+msgstr "צמצום סרגל הצד"
+
 #: src/ui/layout.tsx
 msgid "Copied"
 msgstr "הועתק"
@@ -31,25 +100,151 @@ msgstr "הועתק"
 msgid "Copy failed"
 msgstr "ההעתקה נכשלה"
 
+#: src/ui/shortcuts.tsx
+msgid "Cycle through themes"
+msgstr "מעבר בין ערכות נושא"
+
+#: src/ui/shortcuts.tsx
+msgid "Cycle through views"
+msgstr "מעבר בין תצוגות"
+
+#: src/ui/theme.ts
+msgid "Dark"
+msgstr "כהה"
+
+#: src/ui/shell.tsx
+msgid "Dashboards"
+msgstr "לוחות מחוונים"
+
 #: src/ui/messages.ts
 msgid "Delete"
 msgstr "מחיקה"
+
+#: src/ui/view-level.ts
+msgid "Developer"
+msgstr "מפתח"
+
+#: src/ui/view-level.ts
+msgid "Developer view"
+msgstr "תצוגת מפתח"
 
 #: src/ui/messages.ts
 msgid "Dismiss"
 msgstr "סגירה"
 
+#: src/ui/shell.tsx
+msgid "Documentation"
+msgstr "תיעוד"
+
+#: src/ui/shell.tsx
+msgid "Events"
+msgstr "אירועים"
+
+#: src/ui/shell.tsx
+msgid "Expand sidebar"
+msgstr "הרחבת סרגל הצד"
+
+#: src/api/maintenance.tsx
+msgid "Extension operations are paused while Retainer updates."
+msgstr "פעולות הרחבות מושהות בזמן העדכון של Retainer."
+
+#: src/ui/shell.tsx
+msgid "Home"
+msgstr "בית"
+
+#: src/ui/home-navigation.tsx
+msgid "Home views"
+msgstr "תצוגות הבית"
+
 #: src/api/read-errors.ts
 msgid "It may have been removed or is no longer available to you."
 msgstr "ייתכן שהמידע הוסר או שכבר אין לך גישה אליו."
+
+#: src/ui/shell.tsx
+#: src/ui/shortcuts.tsx
+msgid "Keyboard shortcuts"
+msgstr "קיצורי מקלדת"
 
 #: src/ui/key-language.tsx
 msgid "Language"
 msgstr "שפה"
 
+#: src/ui/index.tsx
+msgid "Leave Agent view"
+msgstr "יציאה מתצוגת סוכן"
+
+#: src/ui/index.tsx
+msgid "Leave Developer view"
+msgstr "יציאה מתצוגת מפתח"
+
+#: src/ui/theme.ts
+msgid "Light"
+msgstr "בהיר"
+
+#: src/ui/shell.tsx
+msgid "Main navigation"
+msgstr "ניווט ראשי"
+
+#: src/ui/shell.tsx
+msgid "Manage workspaces"
+msgstr "ניהול סביבות עבודה"
+
+#: src/ui/shell.tsx
+msgid "Navigate your workspace"
+msgstr "ניווט בסביבת העבודה"
+
+#: src/ui/shell.tsx
+msgid "Navigation"
+msgstr "ניווט"
+
+#: src/ui/shell.tsx
+msgid "Needs attention"
+msgstr "דרוש טיפול"
+
+#: src/ui/home-navigation.tsx
+msgid "Needs review"
+msgstr "ממתין לבדיקה"
+
+#: src/ui/shell.tsx
+msgid "New workspace"
+msgstr "סביבת עבודה חדשה"
+
 #: src/ui/picker.tsx
 msgid "No matches"
 msgstr "אין תוצאות תואמות"
+
+#: src/ui/shortcuts.tsx
+msgid "No matching shortcuts."
+msgstr "לא נמצאו קיצורים תואמים."
+
+#: src/ui/index.tsx
+msgid "Open navigation"
+msgstr "פתיחת הניווט"
+
+#: src/ui/shell.tsx
+msgid "Processing"
+msgstr "בעיבוד"
+
+#: src/ui/shell.tsx
+msgid "Record"
+msgstr "הקלטה"
+
+#: src/ui/shell.tsx
+msgctxt "recording status"
+msgid "Recording"
+msgstr "בהקלטה"
+
+#: src/ui/shell.tsx
+msgid "Recording now"
+msgstr "מתבצעת הקלטה"
+
+#: src/ui/shell.tsx
+msgid "Records"
+msgstr "רשומות"
+
+#: src/ui/shell.tsx
+msgid "Resize sidebar"
+msgstr "שינוי רוחב סרגל הצד"
 
 #: src/ui/messages.ts
 msgid "Retry"
@@ -59,13 +254,45 @@ msgstr "ניסיון נוסף"
 msgid "Save"
 msgstr "שמירה"
 
+#: src/api/maintenance.tsx
+msgid "Saving is paused while Retainer updates. Your work is still here."
+msgstr "השמירה מושהית בזמן העדכון של Retainer. העבודה נשמרה על המסך."
+
+#: src/ui/shell.tsx
+msgid "Search"
+msgstr "חיפוש"
+
 #: src/ui/picker.tsx
 msgid "Search {label}"
 msgstr "חיפוש: {label}"
 
+#: src/ui/shortcuts.tsx
+msgid "Search shortcuts"
+msgstr "חיפוש קיצורים"
+
+#: src/ui/shortcuts.tsx
+msgid "Search shortcuts…"
+msgstr "חיפוש קיצורים…"
+
+#: src/ui/shortcuts.tsx
+msgid "Search workspace"
+msgstr "חיפוש בסביבת העבודה"
+
 #: src/ui/picker.tsx
 msgid "Search…"
 msgstr "חיפוש…"
+
+#: src/ui/index.tsx
+msgid "Sections"
+msgstr "סעיפים"
+
+#: src/ui/shell.tsx
+msgid "Settings"
+msgstr "הגדרות"
+
+#: src/ui/shortcuts.tsx
+msgid "Show keyboard shortcuts"
+msgstr "הצגת קיצורי מקלדת"
 
 #: src/api/read-errors.ts
 msgid "Sign in to continue."
@@ -75,21 +302,82 @@ msgstr "יש להתחבר כדי להמשיך."
 msgid "Sign in with your personal API key."
 msgstr "יש להתחבר עם מפתח ה־API האישי שלך."
 
+#: src/ui/shell.tsx
+msgid "Sign out"
+msgstr "התנתקות"
+
+#: src/ui/view-level.ts
+msgid "Simple"
+msgstr "פשוטה"
+
+#: src/ui/view-level.ts
+msgid "Simple view"
+msgstr "תצוגה פשוטה"
+
+#: src/api/maintenance.tsx
+msgid "Some information is temporarily unavailable while Retainer updates."
+msgstr "מידע מסוים אינו זמין זמנית בזמן העדכון של Retainer."
+
+#: src/ui/view-level.ts
+msgid "Standard"
+msgstr "רגילה"
+
+#: src/ui/view-level.ts
+msgid "Standard view"
+msgstr "תצוגה רגילה"
+
+#: src/ui/theme.ts
+msgid "System"
+msgstr "מערכת"
+
 #: src/api/read-errors.ts
 msgid "The request could not be completed."
 msgstr "לא ניתן להשלים את הבקשה."
+
+#: src/ui/shell.tsx
+msgid "Theme"
+msgstr "ערכת נושא"
 
 #: src/api/read-errors.ts
 msgid "This record was deleted."
 msgstr "הרשומה נמחקה."
 
+#: src/ui/shortcuts.tsx
+msgid "Toggle desktop sidebar"
+msgstr "פתיחה וסגירה של סרגל הצד"
+
 #: src/ui/messages.ts
 msgid "Try again"
 msgstr "ניסיון נוסף"
 
+#: src/api/maintenance.tsx
+msgid "Updating, back in a moment. Your work is still here."
+msgstr "מתבצע עדכון, נחזור בעוד רגע. העבודה נשמרה על המסך."
+
+#: src/ui/shell.tsx
+msgid "View"
+msgstr "תצוגה"
+
+#: src/ui/shortcuts.tsx
+msgid "Workspace"
+msgstr "סביבת עבודה"
+
+#. placeholder {0}: display(workspace)
+#: src/ui/shell.tsx
+msgid "Workspace: {0}"
+msgstr "סביבת עבודה: {0}"
+
+#: src/ui/shell.tsx
+msgid "Workspaces"
+msgstr "סביבות עבודה"
+
 #: src/api/read-errors.ts
 msgid "You don’t have access to this information."
 msgstr "אין לך גישה למידע הזה."
+
+#: src/ui/shell.tsx
+msgid "Your account"
+msgstr "החשבון שלך"
 
 #: src/ui/sign-in-frame.tsx
 msgid "Your agents remember.<0/>You stay in control."
