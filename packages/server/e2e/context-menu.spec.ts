@@ -56,7 +56,7 @@ test('right-clicking a selected row acts on all of them; another row is selected
   await grid.getByRole('checkbox', { name: 'Select \u2068Avi Katz\u2069' }).check();
   await expect(page.getByText('3 selected')).toBeVisible();
   await grid.getByRole('link', { name: 'Avi Katz' }).click({ button: 'right' });
-  await expect(menu(page)).toHaveAccessibleName('Actions for 3 people');
+  await expect(menu(page)).toHaveAccessibleName(`Actions for 3 ${isolatedName('People')}`);
   await menu(page)
     .getByRole('menuitem', { name: `Delete 3 ${isolatedName('People')}…` })
     .click();

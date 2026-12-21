@@ -185,9 +185,7 @@ export function ConnectedApps({
                   <ConnectionName connection={c} />
                 </p>
                 <p className="text-muted-foreground">
-                  <Trans>Workspace</Trans>{' '}
-                  ·{' '}
-                  {workspaceName(c)}
+                  <Trans>Workspace</Trans> · {workspaceName(c)}
                 </p>
                 <p>
                   <ConnectionScopes connection={c} />

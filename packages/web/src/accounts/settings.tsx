@@ -629,9 +629,7 @@ function Invitations({
               <bdi dir="ltr">{i.email}</bdi>
             </Td>
             <Td mobileLabel={t`Invited by`}>
-              <bdi dir="auto">
-                {i.invitedBy ?? '—'}
-              </bdi>
+              <bdi dir="auto">{i.invitedBy ?? '—'}</bdi>
             </Td>
             <Td mobileLabel={t`Expires`}>{date(i.expiresAt)}</Td>
             <Td>
@@ -730,9 +728,7 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
                   {k.name}
                 </bdi>
                 <span className="block font-mono text-xs font-normal text-muted-foreground">
-                  <bdi dir="ltr">
-                    {k.prefix}…
-                  </bdi>
+                  <bdi dir="ltr">{k.prefix}…</bdi>
                 </span>
                 {k.worksFor ? (
                   <span className="block text-xs font-normal text-muted-foreground wrap-anywhere">

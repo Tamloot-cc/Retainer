@@ -112,8 +112,7 @@ export function AgentWhatsAppSettings({
               </span>
               {status.masked ? (
                 <Muted>
-                  ·{' '}
-                  <bdi dir="ltr">{status.masked}</bdi>
+                  · <bdi dir="ltr">{status.masked}</bdi>
                 </Muted>
               ) : null}
             </p>

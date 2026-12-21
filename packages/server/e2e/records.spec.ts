@@ -248,7 +248,10 @@ test('opens records from the list in a side sheet and edits fields inline', asyn
 test('creates a record from the list with a schema-driven form', async ({ page, retainer: r }) => {
   await signIn(page, r.url, r.keys.user);
   await openRecordType(page, 'People');
-  const newPerson = page.getByRole('button', { name: `New ${isolatedName('Person')}`, exact: true });
+  const newPerson = page.getByRole('button', {
+    name: `New ${isolatedName('Person')}`,
+    exact: true,
+  });
   await newPerson.click();
   const form = page.getByRole('dialog', { name: `New ${isolatedName('Person')}` });
   await expect(form.getByLabel('First name')).toBeFocused();

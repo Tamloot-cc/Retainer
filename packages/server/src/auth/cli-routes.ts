@@ -46,7 +46,10 @@ function agentChatRoute(method: string, path: string): boolean {
   return method === 'GET' || method === 'DELETE';
 }
 
-type WriteNoticeType = Extract<import('@retainer/shared').CliNoticeEvent, { target?: string }>['type'];
+type WriteNoticeType = Extract<
+  import('@retainer/shared').CliNoticeEvent,
+  { target?: string }
+>['type'];
 const writeKinds: Record<WriteNoticeType, string> = {
   created_records: 'Created records',
   upserted_records: 'Upserted records',

@@ -485,13 +485,7 @@ function SchemaAsRead({ schema }: { schema: SchemaDescription }) {
                     <Code>{f.type}</Code>
                   </Td>
                   <Td>{options ? <Code>{options}</Code> : null}</Td>
-                  <Td>
-                    {blank(f.description) ? (
-                      <Muted>—</Muted>
-                    ) : (
-                      f.description?.trim()
-                    )}
-                  </Td>
+                  <Td>{blank(f.description) ? <Muted>—</Muted> : f.description?.trim()}</Td>
                 </Tr>
               );
             })}

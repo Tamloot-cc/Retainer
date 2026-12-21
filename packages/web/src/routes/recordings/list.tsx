@@ -98,15 +98,13 @@ export function RecordingList({
               {r.durationMs ? (
                 <>
                   {' '}
-                  ·{' '}
-                  <bdi dir="ltr">{clock(r.durationMs)}</bdi>
+                  · <bdi dir="ltr">{clock(r.durationMs)}</bdi>
                 </>
               ) : null}
               {r.partial ? (
                 <>
                   {' '}
-                  ·{' '}
-                  <Trans>Part of the audio</Trans>
+                  · <Trans>Part of the audio</Trans>
                 </>
               ) : null}
             </Muted>

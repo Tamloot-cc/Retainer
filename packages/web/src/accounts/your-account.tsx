@@ -123,8 +123,7 @@ export function YourAccount({ account }: { account: Account }) {
                       </strong>
                       <span className="text-muted-foreground">
                         {' '}
-                        ·{' '}
-                        {localizedOrganizationRole(i18n, organization.role)}
+                        · {localizedOrganizationRole(i18n, organization.role)}
                       </span>
                     </p>
                   ) : null}
@@ -136,8 +135,7 @@ export function YourAccount({ account }: { account: Account }) {
                         </a>
                         <span className="text-muted-foreground">
                           {' '}
-                          —{' '}
-                          {localizedWorkspaceRole(i18n, workspace.role)}
+                          — {localizedWorkspaceRole(i18n, workspace.role)}
                         </span>
                       </li>
                     ))}
@@ -450,8 +448,7 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
                     <bdi dir="auto">{name}</bdi>
                     <span className="text-muted-foreground">
                       {' '}
-                      ·{' '}
-                      <Trans>added {date}</Trans>
+                      · <Trans>added {date}</Trans>
                     </span>
                   </span>
                   <Button

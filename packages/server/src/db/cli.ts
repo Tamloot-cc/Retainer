@@ -44,7 +44,10 @@ export function noticeValues(notice: ActionNotice) {
     presentation: { event: notice.event, undo } satisfies CliNoticePresentation,
     kind: notice.kind,
     detail: notice.detail ?? notice.kind,
-    undo: undo.kind === 'irreversible' ? "This can't be undone." : undoPrefixes[undo.kind] + undo.command,
+    undo:
+      undo.kind === 'irreversible'
+        ? "This can't be undone."
+        : undoPrefixes[undo.kind] + undo.command,
     urgent: notice.urgent ?? false,
     workspacePath: notice.workspacePath ?? null,
   };
