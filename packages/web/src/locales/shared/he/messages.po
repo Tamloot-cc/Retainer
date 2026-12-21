@@ -12,6 +12,10 @@ msgid "Cancel"
 msgstr "ביטול"
 
 #: src/ui/messages.ts
+msgid "Close"
+msgstr "סגירה"
+
+#: src/ui/messages.ts
 msgid "Delete"
 msgstr "מחיקה"
 

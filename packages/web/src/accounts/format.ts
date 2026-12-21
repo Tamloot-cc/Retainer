@@ -14,18 +14,26 @@ import {
   WORKSPACE_ROLES,
   type WorkspaceRole,
 } from '@retainer/shared';
+import { useUiLanguage } from '../locales/context.js';
+import { useUiFormat } from '../locales/format.js';
 
 /** Plain words for roles, keys and dates on the accounts screens (accounts spec 5.1). */
 
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
+const SHORT_DATE: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' };
+
 export const shortDate = (value: string | Date) =>
-  new Date(value).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  new Date(value).toLocaleDateString(undefined, SHORT_DATE);
+
+/** `shortDate`, in the interface language's words when the preview is on. */
+export function useShortDate() {
+  const { preview } = useUiLanguage();
+  const format = useUiFormat();
+  return (value: string | Date) =>
+    preview ? format.date(new Date(value), SHORT_DATE) : shortDate(value);
+}
 
 const description = (role: WorkspaceRole | OrganizationRole, kind: 'workspace' | 'organization') =>
   kind === 'workspace'
@@ -144,3 +152,23 @@ const workspaceRoleMessages = {
 
 export const localizedWorkspaceRole = (i18n: I18n, role: WorkspaceRole) =>
   i18n._(workspaceRoleMessages[role]);
+
+const organizationRoleMessages = {
+  owner: msg`Owner: admin in every workspace, and manages the organization and its owners`,
+  admin: msg`Admin: admin in every workspace, creates workspaces and invites people`,
+  member: msg`Member: only the workspaces they are added to, with the role set there`,
+};
+
+export const localizedOrganizationRole = (i18n: I18n, role: OrganizationRole) =>
+  i18n._(organizationRoleMessages[role]);
+
+const appScopeMessages = {
+  read: msg`See everything in the workspace`,
+  write: msg`Add and change records, events and notes`,
+  'schema:write': msg`Add objects and fields to the workspace's structure`,
+};
+
+export function localizedAppScope(i18n: I18n, scope: Scope) {
+  const message = appScopeMessages[scope as keyof typeof appScopeMessages];
+  return message ? i18n._(message) : undefined;
+}

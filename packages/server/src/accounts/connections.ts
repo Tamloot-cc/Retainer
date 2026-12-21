@@ -21,6 +21,7 @@ export type Connection = {
   person: { id: string; name: string; email: string };
   /** What the app asked for and the person allowed; their role caps it. */
   scopes: string[];
+  cliMachineName?: string;
   recorderSchedule?: boolean;
   recorderLinkedIn?: boolean;
   connectedAt: string;
@@ -101,6 +102,7 @@ export async function listMyConnections(sql: Sql, person: Person): Promise<Conne
       id: login.id,
       app: { name: `Retainer CLI on ${login.machine_name}`, uri: null },
       workspace: null,
+      cliMachineName: login.machine_name,
       person: { id: person.id, name: person.name, email: person.email },
       scopes: ['read'],
       connectedAt: login.created_at.toISOString(),

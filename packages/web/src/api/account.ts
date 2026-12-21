@@ -100,6 +100,7 @@ export type Connection = {
   workspace: { id: string; slug: string; name: string } | null;
   person: { id: string; name: string; email: string };
   scopes: (Scope | 'recorder')[];
+  cliMachineName?: string;
   recorderSchedule?: boolean;
   recorderLinkedIn?: boolean;
   connectedAt: string;
