@@ -16,7 +16,11 @@ import {
   isolatedName,
 } from './localization-helpers.js';
 
-const owner = { name: 'דנה Levi · Acme Q4', email: 'localization-approval@example.test' };
+const owner = {
+  sub: 'localization-approval-owner',
+  name: 'דנה Levi · Acme Q4',
+  email: 'localization-approval@example.test',
+};
 const mixed = 'Studio ירושלים · Q4';
 const iso = isolatedName;
 
@@ -395,6 +399,37 @@ for (const width of [1440, 320]) {
         await expect(page.getByText(owner.name, { exact: true })).toBeVisible();
         await evidence(page, info, `cli-consent-${locale}-${width}`);
       }
+      // A stale session can fail consent. The person must still be able to
+      // sign out and resume the same signed request after signing back in.
+      const signedQuery = new URL(page.url()).search;
+      await page.route(
+        '**/account/oauth/consent',
+        (route) =>
+          route.fulfill({
+            status: 401,
+            json: { error: { code: 'unauthorized', message: 'expired session' } },
+          }),
+        { times: 1 },
+      );
+      await page.getByRole('button', { name: 'אישור החיבור', exact: true }).click();
+      await expect(page.getByText('יש להתחבר כדי להמשיך.', { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'אישור החיבור', exact: true })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'דחייה', exact: true })).toBeDisabled();
+      const signOut = page.getByRole('button', { name: 'התנתקות', exact: true });
+      await expect(signOut).toBeEnabled();
+      await evidence(page, info, `cli-consent-access-he-${width}`);
+      expect(await a.owner`select id from cli_logins`).toHaveLength(0);
+      await signOut.click();
+      await expect(
+        page.getByRole('button', { name: 'Continue with Google', exact: true }),
+      ).toBeVisible();
+      expect(new URL(page.url()).search).toBe(signedQuery);
+      await a.signIn(context, owner);
+      await page.reload();
+      await expect(
+        page.getByRole('heading', { name: 'חיבור Retainer CLI', exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'אישור החיבור', exact: true })).toBeEnabled();
       const query = new URL(page.url()).search.slice(1);
       const write = page.waitForRequest(
         (r) => r.method() === 'POST' && r.url().endsWith('/account/oauth/consent'),

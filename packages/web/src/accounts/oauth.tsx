@@ -152,7 +152,7 @@ function CliConsent({ account }: { account: Account }) {
                   <Button
                     variant="ghost"
                     className="h-auto min-h-11 px-1.5"
-                    disabled={busy}
+                    disabled={pending !== null}
                     onClick={() => void submit.signOut()}
                   >
                     {pending === 'sign-out' ? t`Signing out…` : t`Sign out`}

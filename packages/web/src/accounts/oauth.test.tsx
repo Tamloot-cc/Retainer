@@ -233,3 +233,35 @@ it('allows retrying a failed sign-out on the CLI consent screen', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'התנתקות' }));
   expect(signOut).toHaveBeenCalledTimes(2);
 });
+
+it('keeps an uncertain CLI consent locked even after a failed account switch', async () => {
+  const approve = vi
+    .spyOn(api, 'oauthConsent')
+    .mockRejectedValue(new Error('lost consent response'));
+  const signOut = vi
+    .spyOn(accountModule, 'signOutOfAccount')
+    .mockRejectedValue(new Error('session was not ended'));
+  mount('/cli', account, true);
+  await userEvent.click(await screen.findByRole('button', { name: 'Allow connection' }));
+  const uncertain =
+    'Could not confirm the connection. Check Connected apps in Your account and the terminal before starting another connection.';
+  expect(await screen.findByText(uncertain)).toBeTruthy();
+  expect(
+    (screen.getByRole('button', { name: 'Allow connection' }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect(signOut).toHaveBeenCalledTimes(1);
+  expect(
+    await screen.findByText(
+      'Could not sign out. Check whether you are still signed in before trying again.',
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText(uncertain)).toBeTruthy();
+  expect(
+    (screen.getByRole('button', { name: 'Allow connection' }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  expect((screen.getByRole('button', { name: 'Deny' }) as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect(signOut).toHaveBeenCalledTimes(2);
+  expect(approve).toHaveBeenCalledTimes(1);
+});

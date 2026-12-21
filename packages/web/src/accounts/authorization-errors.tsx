@@ -50,21 +50,30 @@ function consentMessage(kind: ConsentKind, failure: ConsentFailure) {
 export function useConsentSubmission(kind: ConsentKind) {
   const { preview } = useUiLanguage();
   const running = useRef(false);
+  const consentLocked = useRef(false);
   const [pending, setPending] = useState<ConsentAction | null>(null);
   const [failure, setFailure] = useState<ConsentFailure | null>(null);
-  const blocked = preview && failure !== null && failure.action !== 'sign-out';
+  const [signOutFailure, setSignOutFailure] = useState<ConsentFailure | null>(null);
+  const blocked = preview && failure !== null;
   async function run(action: ConsentAction, write: () => Promise<void>) {
-    if (running.current || blocked) return;
+    if (running.current || (action !== 'sign-out' && consentLocked.current)) return;
     running.current = true;
     setPending(action);
-    setFailure(null);
+    setSignOutFailure(null);
+    // Signing out can recover access, but its failure must not unlock an
+    // earlier consent with an uncertain outcome.
+    if (action !== 'sign-out' || !preview) setFailure(null);
     try {
       await write();
       // Successful consent/sign-out navigates away; keep the lock until it does.
     } catch (error) {
-      setFailure({ error, action });
+      if (action === 'sign-out') setSignOutFailure({ error, action });
+      else {
+        consentLocked.current = preview;
+        setFailure({ error, action });
+      }
       setPending(null);
-      running.current = preview && action !== 'sign-out';
+      running.current = false;
     }
   }
   function answer(
@@ -86,6 +95,7 @@ export function useConsentSubmission(kind: ConsentKind) {
     pending,
     busy: pending !== null || blocked,
     failure,
+    signOutFailure,
     answer,
     signOut: () =>
       run('sign-out', () => signOutOfAccount(window.location.pathname + window.location.search)),
@@ -103,17 +113,25 @@ export function ConsentError({
   const { preview } = useUiLanguage();
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (preview && submit.failure) errorRef.current?.focus();
-  }, [preview, submit.failure]);
-  if (!submit.failure) return null;
-  if (!preview) return <Notice error>{(submit.failure.error as Error).message}</Notice>;
-  const message = consentMessage(submit.kind, submit.failure);
+    if (preview && (submit.failure || submit.signOutFailure)) errorRef.current?.focus();
+  }, [preview, submit.failure, submit.signOutFailure]);
+  const latest = submit.signOutFailure ?? submit.failure;
+  if (!latest) return null;
+  if (!preview) return <Notice error>{(latest.error as Error).message}</Notice>;
+  const failures = [submit.failure, submit.signOutFailure].filter((failure) => failure !== null);
   const toExtensions = submit.kind === 'installation' && extensionsHref;
   return (
     <div ref={errorRef} tabIndex={-1}>
       <Notice error>
-        <p>{i18n._(message)}</p>
-        <AccountFailureDetails failure={{ error: submit.failure.error, message }} />
+        {failures.map((failure) => {
+          const message = consentMessage(submit.kind, failure);
+          return (
+            <div key={failure.action}>
+              <p>{i18n._(message)}</p>
+              <AccountFailureDetails failure={{ error: failure.error, message }} />
+            </div>
+          );
+        })}
         <p className="mt-2">
           <a
             className="underline inline-flex items-center pointer-coarse:min-h-11"
