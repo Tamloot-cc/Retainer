@@ -253,15 +253,21 @@ function Layout() {
         pageReports.current.delete(id);
       }
   }, [here]);
-  // A report from work that outlives this layout (a sign-out, another key) is dropped.
+  // This layout's messages go with it (to the account page, on sign-out), and a
+  // report from work that outlives it (another key) is dropped.
   const live = useRef(true);
+  const reports = useRef(new Set<string | number>());
   useEffect(() => {
     live.current = true;
+    const owned = reports.current;
     return () => {
       live.current = false;
+      for (const id of owned) toast.dismiss(id);
+      owned.clear();
     };
   }, []);
   const forget = useCallback((ended: { id: string | number }) => {
+    reports.current.delete(ended.id);
     pageReports.current.delete(ended.id);
   }, []);
   const setReport = useCallback<ReportFn>(
@@ -272,6 +278,7 @@ function Layout() {
       const id = options?.error
         ? toast.error(node, { ...ended, duration: Number.POSITIVE_INFINITY })
         : toast(node, ended);
+      reports.current.add(id);
       if (options?.page) pageReports.current.set(id, options.page);
     },
     [forget],
@@ -286,6 +293,13 @@ function Layout() {
   // Simple's way to more tools: a toast once per visit. Closing it ends it for good.
   const hintActions = useRef({ dismissHint, switchLevel: developerView.set });
   const hintOpen = useRef(false);
+  useEffect(
+    () => () => {
+      if (hintOpen.current) toast.dismiss(HINT_TOAST);
+      hintOpen.current = false;
+    },
+    [],
+  );
   hintActions.current = { dismissHint, switchLevel: developerView.set };
   // Signed in with an agent's or integration's key: a toast that stays for the session.
   const keyNotice =

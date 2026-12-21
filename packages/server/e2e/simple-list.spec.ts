@@ -411,3 +411,28 @@ test.describe('View controls on a touchscreen', () => {
     expect((await r.request(`/records/${record.id}`)).fields.name).toBe('Harbor Glassworks');
   });
 });
+
+test('Simple shows and clears a search typed in Standard on a view without one', async ({
+  page,
+  retainer: r,
+}) => {
+  for (const name of ['Harbor renewal', 'Other deal'])
+    await r.request('/objects/deal/records', { values: { name, stage: 'lead' } });
+  const view = await r.request('/objects/deal/views', { name: 'Plain', kind: 'table' });
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/o/deal?view=${view.id}`);
+  const row = (name: string) => page.getByRole('link', { name, exact: true });
+  await expect(row('Other deal')).toBeVisible();
+  await page.getByRole('button', { name: 'Search this view' }).click();
+  await page.getByRole('searchbox', { name: 'Search this view' }).fill('Harbor');
+  await expect(row('Other deal')).toHaveCount(0);
+
+  // The text still narrows the list in Simple, so Simple says so and can clear it.
+  await level(page, 'Simple');
+  await expect(row('Other deal')).toHaveCount(0);
+  const summary = page.getByRole('region', { name: 'Active filters' });
+  await expect(summary).toContainText('Harbor');
+  await summary.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(row('Other deal')).toBeVisible();
+  await expect(row('Harbor renewal')).toBeVisible();
+});

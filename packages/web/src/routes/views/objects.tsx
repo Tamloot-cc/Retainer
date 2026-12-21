@@ -329,6 +329,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     !!draftView ||
     'filter' in overrides ||
     'search' in overrides ||
+    // Text typed in Standard's search keeps narrowing the list here.
+    (!configuredSearch && !!currentFilter.text.trim()) ||
     hasChanges(base, { filter: search.filter });
   const view = parseListSearch(effective, i18n);
   const { clauses, custom } = view;
