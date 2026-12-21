@@ -364,7 +364,7 @@ describe('column totals', () => {
 });
 
 describe('row density', () => {
-  it('defaults to compact and isolates persisted choices by workspace and object', () => {
+  it('defaults to one line and isolates persisted choices by workspace and object', () => {
     const items: Record<string, string> = {};
     const store = () => ({
       getItem: (k: string) => items[k] ?? null,
@@ -372,19 +372,25 @@ describe('row density', () => {
         items[k] = v;
       },
     });
-    expect(loadRowDensity(store, 'a', 'task')).toBe('compact');
-    saveRowDensity(store, 'a', 'task', 'expanded');
-    expect(loadRowDensity(store, 'a', 'task')).toBe('expanded');
-    expect(loadRowDensity(store, 'a', 'person')).toBe('compact');
-    expect(loadRowDensity(store, 'b', 'task')).toBe('compact');
-    saveRowDensity(store, 'a', 'task', 'compact');
-    expect(loadRowDensity(store, 'a', 'task')).toBe('compact');
+    expect(loadRowDensity(store, 'a', 'task')).toBe(1);
+    saveRowDensity(store, 'a', 'task', 3);
+    expect(loadRowDensity(store, 'a', 'task')).toBe(3);
+    expect(loadRowDensity(store, 'a', 'person')).toBe(1);
+    expect(loadRowDensity(store, 'b', 'task')).toBe(1);
+    saveRowDensity(store, 'a', 'task', 2);
+    expect(loadRowDensity(store, 'a', 'task')).toBe(2);
+    saveRowDensity(store, 'a', 'task', 1);
+    expect(loadRowDensity(store, 'a', 'task')).toBe(1);
+  });
+  it('falls back to one line for an unknown stored value', () => {
+    const store = () => ({ getItem: () => 'expanded' });
+    expect(loadRowDensity(store, 'a', 'task')).toBe(1);
   });
   it('tolerates blocked browser storage', () => {
     const blocked = () => {
       throw new Error('Storage blocked');
     };
-    expect(loadRowDensity(blocked, 'a', 'task')).toBe('compact');
-    expect(() => saveRowDensity(blocked, 'a', 'task', 'expanded')).not.toThrow();
+    expect(loadRowDensity(blocked, 'a', 'task')).toBe(1);
+    expect(() => saveRowDensity(blocked, 'a', 'task', 3)).not.toThrow();
   });
 });

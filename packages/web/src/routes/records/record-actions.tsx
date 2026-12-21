@@ -187,6 +187,7 @@ export function BulkDeleteDialog({
           </span>
         ) : null}
       </Stack>,
+      { error: failed.length > 0 },
     );
     onDone(
       failed.map((f) => f.id),

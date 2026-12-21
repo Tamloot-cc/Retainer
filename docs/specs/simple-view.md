@@ -204,7 +204,8 @@ record together. Move focus to the next item or the section heading.
 **Lists.** Keep existing [saved views](views.md), including boards and
 calendars, and their configured columns, filters, groups and ordering.
 Respect explicit URLs, pinned and last-used views. Show a readable summary
-of active filters, including those supplied in a link. **All patients**
+of filters the saved view doesn't have, such as those supplied in a link;
+like Standard, a view's own filters stay out of the toolbar. **All patients**
 (using the workspace label) leaves the saved view and clears temporary
 filters and search. Keep quick filters out of Simple. A missing view can
 be made in Standard or through Chat.

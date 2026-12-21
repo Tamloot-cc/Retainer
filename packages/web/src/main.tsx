@@ -27,9 +27,9 @@ import {
   useRouterState,
   useSearch,
 } from '@tanstack/react-router';
+import { X } from 'lucide-react';
 import {
   lazy,
-  type ReactNode,
   StrictMode,
   Suspense,
   useCallback,
@@ -40,6 +40,7 @@ import {
   useState,
 } from 'react';
 import { createRoot } from 'react-dom/client';
+import { toast } from 'sonner';
 import {
   AccountContext,
   type AccountState,
@@ -106,7 +107,9 @@ import { HomeReviewContext } from './ui/home-navigation.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
 import { KeyLanguageMenu } from './ui/key-language.js';
 import { hasShortcutLayer, matchesModifier } from './ui/keyboard.js';
+import { commonMessages } from './ui/messages.js';
 import { watchTheme } from './ui/theme.js';
+import { Toaster } from './ui/toaster.js';
 import { nextViewLevel } from './ui/view-level.js';
 
 const onboarding = () => loadModule('onboarding', () => import('./accounts/onboarding.js'));
@@ -134,6 +137,10 @@ function workspaceSchemaQuery(client: QueryClient, workspaceId: string) {
 // scoped in memory across the account page and workspace route transitions.
 const visitLevels = new Map<string, ViewLevel>();
 const visitHints = new Set<string>();
+// The Simple hint shows once per visit, until it is dismissed for good.
+const hintsShown = new Set<string>();
+const HINT_TOAST = 'simple-view-hint';
+const KEY_TOAST = 'key-session';
 
 function readPreferences(scope: string) {
   let hintDismissed = visitHints.has(scope);
@@ -185,8 +192,9 @@ function Layout() {
   const [creating, setCreating] = useState(false);
   const [homeVisit, setHomeVisit] = useState(0);
   const commandOpener = useRef<HTMLElement | null>(null);
-  const [command, setCommand] = useState(false),
-    [shown, setShown] = useState<{ node: ReactNode; path?: string } | null>(null);
+  const [command, setCommand] = useState(false);
+  // Toasts that belong to one page, by the page they were made on.
+  const pageReports = useRef(new Map<string | number, string>());
   const preferenceScope = JSON.stringify([
     session.workspace.id,
     session.actor.type,
@@ -232,27 +240,124 @@ function Layout() {
     [preferences],
   );
   // A report that belongs to the page it was made on goes when the person
-  // leaves that page (#147); others stay above the next screen until dismissed.
+  // leaves that page (#147); others stay over the next screen until they time out.
   // A report's page is the browser's pathname; the router's subscription
   // only renders the shell again when it changes.
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const here = typeof window === 'undefined' ? pathname : window.location.pathname;
-  const report = shown && (!shown.path || shown.path === here) ? shown.node : null;
   // Leaving its page ends a page-scoped report, so coming back does not revive it.
   useEffect(() => {
-    if (shown?.path && shown.path !== here) setShown(null);
-  }, [here, shown]);
+    for (const [id, path] of pageReports.current)
+      if (path !== here) {
+        toast.dismiss(id);
+        pageReports.current.delete(id);
+      }
+  }, [here]);
+  // This layout's messages go with it (to the account page, on sign-out), and a
+  // report from work that outlives it (another key) is dropped.
+  const live = useRef(true);
+  const reports = useRef(new Set<string | number>());
+  useEffect(() => {
+    live.current = true;
+    const owned = reports.current;
+    return () => {
+      live.current = false;
+      for (const id of owned) toast.dismiss(id);
+      owned.clear();
+    };
+  }, []);
+  const forget = useCallback((ended: { id: string | number }) => {
+    reports.current.delete(ended.id);
+    pageReports.current.delete(ended.id);
+  }, []);
   const setReport = useCallback<ReportFn>(
-    (node, options) =>
-      setShown(node ? { node, ...(options?.page ? { path: options.page } : {}) } : null),
-    [],
+    (node, options) => {
+      if (!node || !live.current) return;
+      // An error waits to be read and dismissed; other news leaves on its own.
+      const ended = { onAutoClose: forget, onDismiss: forget };
+      const id = options?.error
+        ? toast.error(node, { ...ended, duration: Number.POSITIVE_INFINITY })
+        : toast(node, ended);
+      reports.current.add(id);
+      if (options?.page) pageReports.current.set(id, options.page);
+    },
+    [forget],
   );
+  const showHint = viewLevel === 'simple' && !preferences.hintDismissed;
   const client = useQueryClient();
   const schema = useQuery({
     ...workspaceSchemaQuery(client, session.workspace.id),
     refetchInterval: (query) => (query.state.data?.workspace.initialized === false ? 3000 : false),
   });
   const settingUp = schema.data?.workspace.initialized === false;
+  // Simple's way to more tools: a toast once per visit. Closing it ends it for good.
+  const hintActions = useRef({ dismissHint, switchLevel: developerView.set });
+  const hintOpen = useRef(false);
+  useEffect(
+    () => () => {
+      if (hintOpen.current) toast.dismiss(HINT_TOAST);
+      hintOpen.current = false;
+    },
+    [],
+  );
+  hintActions.current = { dismissHint, switchLevel: developerView.set };
+  // Signed in with an agent's or integration's key: a toast that stays for the session.
+  const keyNotice =
+    session.actor.type !== 'user' ? i18n._(keyActorMessages[session.actor.type]) : null;
+  useEffect(() => {
+    if (!keyNotice) return;
+    toast(keyNotice, {
+      id: KEY_TOAST,
+      duration: Number.POSITIVE_INFINITY,
+      dismissible: false,
+      closeButton: false,
+    });
+    return () => {
+      toast.dismiss(KEY_TOAST);
+    };
+  }, [keyNotice]);
+  const wantHint = showHint && !!schema.data && !settingUp;
+  useEffect(() => {
+    if (!wantHint) {
+      // Only a hint shown here: Sonner delivers a dismissal a frame later, and a
+      // stray one would remove a hint created in that frame.
+      if (hintOpen.current) toast.dismiss(HINT_TOAST);
+      hintOpen.current = false;
+      return;
+    }
+    if (hintsShown.has(preferenceScope)) return;
+    hintsShown.add(preferenceScope);
+    hintOpen.current = true;
+    // Its own close button ends the hint for good; the app hiding it, or time, doesn't.
+    toast(
+      <span>
+        <Trans>Looking for more tools? Choose Standard under Account → View.</Trans>{' '}
+        <Button
+          size="small"
+          variant="outline"
+          data-view-level-control=""
+          className="mt-2"
+          onClick={() => hintActions.current.switchLevel('off')}
+        >
+          <Trans>Switch to Standard</Trans>
+        </Button>
+        <Button
+          variant="ghost"
+          size="iconSmall"
+          touch
+          aria-label={i18n._(commonMessages.dismiss)}
+          className="absolute end-1.5 top-1.5 text-muted-foreground"
+          onClick={() => {
+            hintActions.current.dismissHint();
+            toast.dismiss(HINT_TOAST);
+          }}
+        >
+          <X size={14} aria-hidden />
+        </Button>
+      </span>,
+      { id: HINT_TOAST, duration: 10_000, dismissible: false, closeButton: false },
+    );
+  }, [wantHint, preferenceScope, i18n._]);
   const simpleSidebar = useQuery({
     ...simpleSidebarQuery(session.workspace.id, schema.data?.workspace.schemaVersion ?? 0),
     enabled: viewLevel === 'simple' && !!schema.data && !settingUp,
@@ -457,23 +562,6 @@ function Layout() {
             keyLanguageMenu={accountState ? undefined : <KeyLanguageMenu />}
           >
             {staffBanner}
-            {session.actor.type !== 'user' ? (
-              <Notice>{i18n._(keyActorMessages[session.actor.type])}</Notice>
-            ) : null}
-            {viewLevel === 'simple' && !preferences.hintDismissed && !settingUp ? (
-              <Notice onDismiss={dismissHint}>
-                <Trans>Looking for more tools? Choose Standard under Account → View.</Trans>{' '}
-                <Button
-                  size="small"
-                  variant="outline"
-                  data-view-level-control=""
-                  onClick={() => developerView.set('off')}
-                >
-                  <Trans>Switch to Standard</Trans>
-                </Button>
-              </Notice>
-            ) : null}
-            {report ? <Notice onDismiss={() => setShown(null)}>{report}</Notice> : null}
             <HomeReviewContext.Provider
               value={{
                 count: reviewCount,
@@ -578,7 +666,14 @@ const rootRoute = createRootRoute({
     const accountPage = useRouterState({
       select: (state) => state.matches.some((match) => match.routeId === '/account'),
     });
-    return accountPage ? <Outlet /> : <Layout />;
+    return (
+      <>
+        {/* Inside the router, so messages may hold links. Before the layout, so it
+            listens before the layout's first effects send anything. */}
+        <Toaster />
+        {accountPage ? <Outlet /> : <Layout />}
+      </>
+    );
   },
   validateSearch,
   notFoundComponent: function NotFoundPage() {

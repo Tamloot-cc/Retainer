@@ -353,6 +353,10 @@ msgstr "אין תוצאות תואמות"
 msgid "No matching shortcuts."
 msgstr "לא נמצאו קיצורים תואמים."
 
+#: src/ui/toaster.tsx
+msgid "Notifications"
+msgstr "התראות"
+
 #: src/ui/review.tsx
 msgid "now "
 msgstr "כעת "
@@ -360,6 +364,14 @@ msgstr "כעת "
 #: src/ui/calendar.tsx
 msgid "Open {label}"
 msgstr "פתיחת {label}"
+
+#: src/ui/index.tsx
+msgid "Open full page"
+msgstr "פתיחת עמוד מלא"
+
+#: src/ui/index.tsx
+msgid "Open in side panel"
+msgstr "פתיחה בחלונית צד"
 
 #: src/ui/index.tsx
 msgid "Open navigation"

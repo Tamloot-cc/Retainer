@@ -68,7 +68,7 @@ export type DisplayProps = {
   /** Rich text is opt-in on detail surfaces. Compact cells show a short text value. */
   renderMarkdown?: boolean;
   /** Grid hosts clip by width; other compact hosts keep their short preview. */
-  textLines?: 1 | 2;
+  textLines?: 1 | 2 | 3;
   references?: Record<string, RecordReference>;
 };
 export type InputProps = {
@@ -192,6 +192,9 @@ export function moneyText(v: MoneyValue): string {
     return `${v.amountMicros / 1e6} ${v.currency}`;
   }
 }
+/** Wraps text to the lines a list row has room for. */
+const LINE_CLAMP = { 2: 'line-clamp-2', 3: 'line-clamp-3' } as const;
+
 export function FieldDisplay({
   field,
   value,
@@ -210,8 +213,8 @@ export function FieldDisplay({
             dir="auto"
             style={{ textAlign: 'start', unicodeBidi: 'isolate' }}
             className={
-              textLines === 2
-                ? 'line-clamp-2 whitespace-normal [overflow-wrap:anywhere]'
+              textLines === 2 || textLines === 3
+                ? `${LINE_CLAMP[textLines]} whitespace-normal [overflow-wrap:anywhere]`
                 : !compact && field.settings.format === 'markdown'
                   ? 'whitespace-pre-wrap'
                   : undefined

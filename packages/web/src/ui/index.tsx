@@ -2,13 +2,30 @@ import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Slot } from '@radix-ui/react-slot';
-import { Link, type LinkProps } from '@tanstack/react-router';
+import {
+  type HistoryState,
+  Link,
+  type LinkProps,
+  useLocation,
+  useRouter,
+} from '@tanstack/react-router';
 import { cva } from 'class-variance-authority';
-import { ArrowUpRight, ChevronRight, Inbox, Menu, TriangleAlert, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Inbox,
+  Maximize2,
+  Menu,
+  PanelRightOpen,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 import {
   type ComponentProps,
   type CSSProperties,
   type HTMLAttributes,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
   type Ref,
@@ -22,6 +39,15 @@ import { composing, DISMISS_SHORTCUT, useEditorViewShortcut } from './keyboard.j
 import { ApiName, DescriptionLine } from './layout.js';
 import { CYCLE, LogoMark } from './logo-mark.js';
 import { commonMessages } from './messages.js';
+import { usePhoneLayout } from './phone-layout.js';
+
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    /** The history index of the list whose row opened this page, so its crumb can go back to it. */
+    fromList?: number;
+  }
+}
+
 import { ActionTooltip, InfoHint, Tooltip } from './tooltip.js';
 import { DeveloperContext, isDeveloper, VIEW_NAMES } from './view-level.js';
 
@@ -438,6 +464,7 @@ export function Page({
   lang,
   eyebrow,
   eyebrowLink,
+  onEyebrow,
   title,
   titleInHeader = false,
   icon,
@@ -457,6 +484,8 @@ export function Page({
   eyebrow?: string;
   /** Where the eyebrow crumb leads; without it the crumb is plain text. */
   eyebrowLink?: LinkProps;
+  /** Follows the eyebrow crumb instead of its link, such as going back to the list. */
+  onEyebrow?: () => void;
   title: ReactNode;
   titleInHeader?: boolean;
   icon?: ReactNode;
@@ -471,6 +500,10 @@ export function Page({
 )) {
   const hasNavigation = useContext(NavigationContext);
   const { i18n } = useLingui();
+  const crumbLink = eyebrowLink && {
+    ...eyebrowLink,
+    onClick: (event: MouseEvent<HTMLAnchorElement>) => followEyebrow(event, onEyebrow),
+  };
   const openNavigation = i18n._(msg`Open navigation`);
   const fill = layout !== 'default';
   const record = layout === 'record';
@@ -523,11 +556,12 @@ export function Page({
                   >
                     <bdi>{title}</bdi>
                   </h1>
-                  {eyebrowLink ? (
+                  {crumbLink ? (
                     <Link
-                      {...eyebrowLink}
-                      className="hidden text-xs text-muted-foreground hover:text-foreground hover:underline @[46rem]/record:inline"
+                      {...crumbLink}
+                      className="inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground hover:underline pointer-coarse:min-h-8"
                     >
+                      <ChevronLeft size={12} aria-hidden className="shrink-0 rtl:rotate-180" />
                       <bdi>{eyebrow}</bdi>
                     </Link>
                   ) : null}
@@ -541,9 +575,9 @@ export function Page({
             <>
               {eyebrow ? (
                 <>
-                  {eyebrowLink ? (
+                  {crumbLink ? (
                     <Link
-                      {...eyebrowLink}
+                      {...crumbLink}
                       className={cn(
                         CRUMB,
                         'rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -743,61 +777,142 @@ export function Tabs({
     </div>
   );
 }
+/** Marks a page opened from a list row with that list's place in history. */
+const listOrigin = (prev: HistoryState & { __TSR_index?: number }) => ({
+  fromList: prev.__TSR_index,
+});
+
+/** A record's or event's own page, opened from a list row: its crumb can go back to the list. */
+export function recordPage(id: string, event: boolean) {
+  return event
+    ? ({ to: '/e/$id', params: { id }, state: listOrigin } as const)
+    : ({ to: '/r/$id', params: { id }, state: listOrigin } as const);
+}
+
 /**
- * Links to the record page, or with `inSheet` opens it in the current list's sheet
- * (`?record=`).
+ * On a page a list row opened, goes back to that list as it was (its view,
+ * filters, scroll and focus), past any tabs opened on the page since.
  */
-export function RecordLink({
-  id,
-  inSheet = false,
-  avatar,
-  wrap = false,
-  showOpenIcon = false,
-  children,
-}: {
+export function useListReturn(): (() => void) | undefined {
+  const router = useRouter();
+  const steps = useLocation({
+    select: ({ state }) =>
+      typeof state.fromList === 'number' ? state.__TSR_index - state.fromList : 0,
+  });
+  return steps > 0 ? () => router.history.go(-steps) : undefined;
+}
+
+/** Follows the crumb's own action on a plain click; ⌘, Ctrl, Shift or a middle click keep the link. */
+function followEyebrow(event: MouseEvent<HTMLAnchorElement>, onEyebrow?: () => void) {
+  const modified =
+    event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+  if (!onEyebrow || modified) return;
+  event.preventDefault();
+  onEyebrow();
+}
+
+type RecordLinkProps = {
   id: string;
+  /** Opens the record in the current list's sheet (`?record=`); on a phone, its page. */
   inSheet?: boolean;
+  /** An event: its page is `/e/$id`. */
+  event?: boolean;
   avatar?: ReactNode;
-  showOpenIcon?: boolean;
+  /** Adds hover buttons for the sheet and the full page. */
+  openIcons?: boolean;
   /** Show the full name over multiple lines instead of truncating. */
   wrap?: boolean;
   children: ReactNode;
-}) {
+};
+
+function recordLinkLook({ avatar, wrap = false, children }: RecordLinkProps) {
   const textClassName = wrap ? 'whitespace-normal [overflow-wrap:anywhere]' : 'truncate';
-  const className = cn(
-    'inline-flex min-w-0 max-w-full items-center gap-1.5 font-medium',
-    avatar ? 'group/record' : textClassName,
-    !avatar && 'hover:underline',
-    showOpenIcon && 'w-full',
+  return {
+    className: cn(
+      'inline-flex min-w-0 max-w-full items-center gap-1.5 font-medium',
+      avatar ? 'group/record' : textClassName,
+      !avatar && 'hover:underline',
+    ),
+    content: avatar ? (
+      <>
+        {avatar}
+        <span className={cn('min-w-0 group-hover/record:underline', textClassName)}>
+          {children}
+        </span>
+      </>
+    ) : (
+      children
+    ),
+  };
+}
+
+/** Links to the record page, or from a list row, opens it there (see `inSheet`). */
+export function RecordLink(props: RecordLinkProps) {
+  if (props.inSheet || props.openIcons) return <ListRecordLink {...props} />;
+  const { className, content } = recordLinkLook(props);
+  return (
+    <Link to="/r/$id" params={{ id: props.id }} className={className}>
+      {content}
+    </Link>
   );
-  const content = avatar ? (
-    <>
-      {avatar}
-      {showOpenIcon ? (
-        <ArrowUpRight
-          aria-hidden
-          size={13}
-          className="order-last ms-auto shrink-0 text-muted-foreground pointer-fine:opacity-0 group-hover/record:opacity-100 group-focus-visible/record:opacity-100"
-        />
-      ) : null}
-      <span className={cn('min-w-0 group-hover/record:underline', textClassName)}>{children}</span>
-    </>
-  ) : (
-    children
-  );
-  return inSheet ? (
+}
+
+/** A list row's record link: the sheet where there is room, else the page; optional open icons. */
+function ListRecordLink(props: RecordLinkProps) {
+  const { id, inSheet = false, event = false, openIcons = false } = props;
+  const { t } = useLingui();
+  const phone = usePhoneLayout();
+  const sheet = inSheet && !phone;
+  const { className, content } = recordLinkLook(props);
+  const page = recordPage(id, event);
+  const sheetLink = {
+    to: '.',
+    search: (prev: Record<string, unknown>) => ({ ...prev, record: id }),
+  } as const;
+  // The marker returns focus to the row, even when it opened the page.
+  const link = (
     <Link
-      to="."
-      search={(prev: Record<string, unknown>) => ({ ...prev, record: id })}
-      data-record-sheet-trigger={id}
+      {...(sheet ? sheetLink : page)}
+      data-record-sheet-trigger={inSheet ? id : undefined}
       className={className}
     >
       {content}
     </Link>
-  ) : (
-    <Link to="/r/$id" params={{ id }} className={className}>
-      {content}
-    </Link>
+  );
+  if (!openIcons) return link;
+  // Shown on row hover. Pointer shortcuts only: the row keeps one tab stop, and its menu opens the page in a new tab.
+  return (
+    <span className="group/open flex w-full min-w-0 items-center gap-1">
+      {link}
+      <span className="ms-auto flex shrink-0 items-center pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within/open:opacity-100">
+        {sheet && (
+          <Button
+            asChild
+            variant="ghost"
+            size="iconSmall"
+            touch
+            tooltip={t`Open in side panel`}
+            className="text-muted-foreground"
+          >
+            <Link {...sheetLink} tabIndex={-1} aria-label={t`Open in side panel`}>
+              <PanelRightOpen size={14} aria-hidden className="rtl:-scale-x-100" />
+            </Link>
+          </Button>
+        )}
+        <Button
+          asChild
+          variant="ghost"
+          size="iconSmall"
+          touch
+          tooltip={t`Open full page`}
+          className="text-muted-foreground"
+        >
+          <Link {...page} tabIndex={-1} aria-label={t`Open full page`}>
+            <Maximize2 size={13} aria-hidden />
+          </Link>
+        </Button>
+      </span>
+    </span>
   );
 }
 /** Links to the event page. `title` for a row's own name, styled as a record's link is. */

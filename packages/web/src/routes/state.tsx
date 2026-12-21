@@ -258,11 +258,12 @@ export function ReadMore({
 }
 
 /**
- * Reports the outcome of an action whose screen goes away with it (a
- * deleted or merged record): the shell shows it above the next
- * screen until dismissed. `page` keeps it to that page (the browser's
- * pathname when the action started), for an outcome that means nothing elsewhere.
+ * Reports the outcome of an action, such as a deleted or merged record whose
+ * screen goes away with it: the shell shows it as a toast over the page, which
+ * leaves on its own. `error` keeps it until dismissed. `page` keeps it to that
+ * page (the browser's pathname when the action started), for an outcome that
+ * means nothing elsewhere.
  */
-export type ReportFn = (report: ReactNode, options?: { page?: string }) => void;
+export type ReportFn = (report: ReactNode, options?: { page?: string; error?: boolean }) => void;
 export const ReportContext = createContext<ReportFn>(() => {});
 export const useReport = () => useContext(ReportContext);

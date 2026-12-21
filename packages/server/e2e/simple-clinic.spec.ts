@@ -145,8 +145,8 @@ for (const width of [1440, 390]) {
       if (width === 390) await activate(page.getByRole('button', { name: 'Details', exact: true }));
       await captureSimple(page, 'simple-patient', screen);
       await page.goto(`${r.url}/app/o/patient`);
-      await expect(page.getByRole('searchbox', { name: 'Search this view' })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Shiri Cohen', exact: true })).toBeVisible();
+      await activate(page.getByRole('button', { name: 'Search this view' }));
       const listSearch = page.getByRole('searchbox', { name: 'Search this view' });
       await listSearch.fill('Shiri');
       await expect(page.getByRole('link', { name: 'Shiri Cohen', exact: true })).toBeVisible();

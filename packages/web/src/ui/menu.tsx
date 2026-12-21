@@ -222,7 +222,8 @@ export function MenuSteps<T extends string>({
       <span
         aria-hidden
         className={cn(
-          'absolute top-[12px] h-0.5 rounded-full bg-muted',
+          // Above the options' hover box, below their dots.
+          'absolute top-[12px] z-[1] h-0.5 rounded-full bg-muted',
           options.length > 3 && 'max-sm:hidden',
         )}
         style={{ insetInlineStart: inset, insetInlineEnd: inset }}
@@ -230,7 +231,7 @@ export function MenuSteps<T extends string>({
       <span
         aria-hidden
         className={cn(
-          'absolute top-[12px] h-0.5 rounded-full bg-accent transition-[width] duration-200 ease-out motion-reduce:transition-none',
+          'absolute top-[12px] z-[1] h-0.5 rounded-full bg-accent transition-[width] duration-200 ease-out motion-reduce:transition-none',
           options.length > 3 && 'max-sm:hidden',
         )}
         style={{ insetInlineStart: inset, width: fill }}
@@ -248,7 +249,7 @@ export function MenuSteps<T extends string>({
           <span
             aria-hidden
             className={cn(
-              'size-2.5 rounded-full border-2 transition-colors',
+              'relative z-[2] size-2.5 rounded-full border-2 transition-colors',
               i <= index ? 'border-accent bg-accent' : 'border-border bg-card',
               'group-data-[state=checked]:ring-4 group-data-[state=checked]:ring-accent/20',
             )}

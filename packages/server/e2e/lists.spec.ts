@@ -58,6 +58,30 @@ test('searches the workspace with the command palette and keeps list filters in 
   await expect(page.getByRole('heading', { name: 'Other person' })).toBeVisible();
 });
 
+test('the full-page crumb goes back to the list it came from, past record tabs', async ({
+  page,
+  retainer: r,
+}) => {
+  await r.request('/objects/person/records', { values: { name: 'Dana Levi', jobTitle: 'CTO' } });
+  await r.request('/objects/person/records', { values: { name: 'Other person', jobTitle: 'CEO' } });
+  await signIn(page, r.url, r.keys.user);
+  await openRecordType(page, 'People');
+  const grid = page.getByRole('region', { name: 'People' });
+  await grid.getByRole('button', { name: 'Job title', exact: true }).click();
+  await expect(page).toHaveURL(/sort=/);
+  const list = page.url();
+  const row = grid.getByRole('row', { name: /Dana Levi/ });
+  await row.hover();
+  await row.getByRole('link', { name: 'Open full page' }).click();
+  const heading = page.getByRole('heading', { name: 'Dana Levi', exact: true });
+  await expect(heading).toBeVisible();
+  await page.getByRole('button', { name: /^Comments/ }).click();
+  await expect(page).toHaveURL(/tab=|comments/);
+  await heading.locator('..').getByRole('link').click();
+  await expect(page).toHaveURL(list);
+  await expect(grid.getByRole('link', { name: 'Dana Levi', exact: true })).toBeVisible();
+});
+
 test('a narrow records table keeps the name and data visible and preserves its place', async ({
   page,
   retainer: r,
@@ -98,9 +122,13 @@ test('a narrow records table keeps the name and data visible and preserves its p
     expect(
       gridBox && headerBox && gridBox.x + gridBox.width - headerBox.x - headerBox.width,
     ).toBeGreaterThanOrEqual(125);
+    // A phone opens the record as a full page; its crumb goes back to the same place.
     await record.click();
-    const sheet = page.getByRole('dialog', { name: 'Dana Levi' });
-    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    const heading = page.getByRole('heading', { name: 'Dana Levi', exact: true });
+    await expect(heading).toBeVisible();
+    await heading.locator('..').getByRole('link').click();
+    await expect(record).toBeVisible();
+    await expect(grid.getByRole('link', { name: 'Other person' })).toHaveCount(0);
     await expect(record).toBeFocused();
     expect(await grid.evaluate((el) => el.scrollLeft)).toBe(left);
     await expect(
@@ -770,7 +798,7 @@ test('text uses resized column width and supports persistent two-line rows', asy
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft');
   await page.screenshot({ path: testInfo.outputPath('compact.png') });
   await page.getByRole('button', { name: 'Columns and row height' }).click();
-  await page.getByRole('button', { name: 'Expanded', exact: true }).click();
+  await page.getByRole('button', { name: '2 lines', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await size()).height).toBe(40);
   for (const value of [hebrew, 'X'.repeat(180)])
@@ -782,7 +810,7 @@ test('text uses resized column width and supports persistent two-line rows', asy
   await page.screenshot({ path: testInfo.outputPath('expanded.png') });
   await page.reload();
   await page.getByRole('button', { name: 'Columns and row height' }).click();
-  await expect(page.getByRole('button', { name: 'Expanded', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: '2 lines', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -790,14 +818,14 @@ test('text uses resized column width and supports persistent two-line rows', asy
   await expect.poll(async () => (await size()).height).toBe(40);
   await openRecordType(page, 'People');
   await page.getByRole('button', { name: 'Columns and row height' }).click();
-  await expect(page.getByRole('button', { name: 'Compact', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: '1 line', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await page.keyboard.press('Escape');
   await openRecordType(page, 'Tasks');
   await page.getByRole('button', { name: 'Columns and row height' }).click();
-  await expect(page.getByRole('button', { name: 'Expanded', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: '2 lines', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -808,7 +836,17 @@ test('text uses resized column width and supports persistent two-line rows', asy
   ).toBeChecked();
   await grid.getByRole('checkbox', { name: `Select \u2068${title}\u2069`, exact: true }).uncheck();
   await page.getByRole('button', { name: 'Columns and row height' }).click();
-  await page.getByRole('button', { name: 'Compact', exact: true }).click();
+  await page.getByRole('button', { name: '3 lines', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect
+    .poll(() =>
+      grid
+        .getByText('X'.repeat(180), { exact: true })
+        .evaluate((el) => el.getBoundingClientRect().height),
+    )
+    .toBe(60);
+  await page.getByRole('button', { name: 'Columns and row height' }).click();
+  await page.getByRole('button', { name: '1 line', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await size()).height).toBe(compact.height);
   await grid.getByRole('link', { name: title, exact: true }).click();

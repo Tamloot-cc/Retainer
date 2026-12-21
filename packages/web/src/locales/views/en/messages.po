@@ -182,6 +182,10 @@ msgstr "≥"
 msgid "1 active filter"
 msgstr "1 active filter"
 
+#: src/routes/views/list-controls.tsx
+msgid "1 line"
+msgstr "1 line"
+
 #: src/routes/views/chat-block.tsx
 msgid "1 matching record"
 msgstr "1 matching record"
@@ -189,6 +193,14 @@ msgstr "1 matching record"
 #: src/routes/views/list-state.ts
 msgid "1 record"
 msgstr "1 record"
+
+#: src/routes/views/list-controls.tsx
+msgid "2 lines"
+msgstr "2 lines"
+
+#: src/routes/views/list-controls.tsx
+msgid "3 lines"
+msgstr "3 lines"
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "About"
@@ -244,10 +256,6 @@ msgstr "Agenda"
 #: src/routes/views/view-bar.tsx
 msgid "All {0}"
 msgstr "All {0}"
-
-#: src/routes/views/objects.tsx
-msgid "All {plural}"
-msgstr "All {plural}"
 
 #: src/routes/calendars/calendar-grid.tsx
 #: src/routes/calendars/calendar-model.ts
@@ -497,6 +505,7 @@ msgid "Clear all"
 msgstr "Clear all"
 
 #: src/routes/views/objects.tsx
+#: src/routes/views/settings-summary.tsx
 msgid "Clear filters"
 msgstr "Clear filters"
 
@@ -535,10 +544,6 @@ msgstr "Columns and row height"
 #: src/routes/views/settings-summary.tsx
 msgid "Columns: {0}"
 msgstr "Columns: {0}"
-
-#: src/routes/views/list-controls.tsx
-msgid "Compact"
-msgstr "Compact"
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "confirmed"
@@ -807,10 +812,6 @@ msgstr "Everyone in the workspace"
 #: src/routes/dashboards/chat-block.tsx
 msgid "Existing dashboard"
 msgstr "Existing dashboard"
-
-#: src/routes/views/list-controls.tsx
-msgid "Expanded"
-msgstr "Expanded"
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx
@@ -1547,10 +1548,6 @@ msgid "Saved view unavailable"
 msgstr "Saved view unavailable"
 
 #: src/routes/views/view-bar.tsx
-msgid "Saved views"
-msgstr "Saved views"
-
-#: src/routes/views/view-bar.tsx
 msgid "Saves the filter, sort and columns on screen now, so anyone can come back to them."
 msgstr "Saves the filter, sort and columns on screen now, so anyone can come back to them."
 
@@ -1593,8 +1590,8 @@ msgid "Search this view"
 msgstr "Search this view"
 
 #: src/routes/views/objects.tsx
-msgid "Search this view · {filterText}"
-msgstr "Search this view · {filterText}"
+msgid "Search this view · {searchText}"
+msgstr "Search this view · {searchText}"
 
 #: src/routes/views/settings-summary.tsx
 msgid "Search:"
@@ -1961,10 +1958,6 @@ msgstr "View tools"
 #: src/routes/views/view-bar.tsx
 msgid "View: {0}"
 msgstr "View: {0}"
-
-#: src/routes/views/view-bar.tsx
-msgid "View: {name}"
-msgstr "View: {name}"
 
 #: src/routes/views/view-bar.tsx
 msgid "Views"

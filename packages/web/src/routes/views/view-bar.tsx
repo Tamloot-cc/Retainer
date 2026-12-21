@@ -203,7 +203,7 @@ export function ViewSwitcher({
   const focusSelected = useRef(false);
   function choose(id: string) {
     if (id === selected) return;
-    focusSelected.current = !simple;
+    focusSelected.current = true;
     onSelect(id);
   }
   const allLabel = t`All ${isolate(object.labelPlural)}`;
@@ -260,7 +260,7 @@ export function ViewSwitcher({
     if (node.firstElementChild) observer.observe(node.firstElementChild);
     if (node.parentElement) observer.observe(node.parentElement);
     return () => observer.disconnect();
-  }, [selected, views, compact, phone, order, simple]);
+  }, [selected, views, compact, phone, order]);
   const choices = (
     <MenuChoices value={selected} onChange={choose}>
       {tabs.map((tab) => (
@@ -280,49 +280,6 @@ export function ViewSwitcher({
       ))}
     </MenuChoices>
   );
-  if (simple) {
-    const currentTab = tabs.find((tab) => tab.id === selected);
-    const name = currentTab?.name ?? allLabel;
-    return (
-      <div className="flex min-w-0 flex-1 items-center px-2 py-1">
-        <Menu
-          label={t`Saved views`}
-          trigger={
-            <Button
-              variant="outline"
-              size="small"
-              touch
-              aria-label={t`View: ${name}`}
-              className="min-w-0 max-w-full gap-2"
-            >
-              <bdi className="truncate">{name}</bdi>
-              <ChevronDown size={14} className="shrink-0" aria-hidden />
-            </Button>
-          }
-        >
-          {choices}
-          {writable && <MenuSeparator />}
-          {onEditAgent && (
-            <MenuAction onSelect={onEditAgent}>
-              <MessageSquarePlus size={14} /> <Trans>Edit with the agent</Trans>
-            </MenuAction>
-          )}
-          {writable &&
-            (newWithAgent ? (
-              <MenuLink>
-                <Link to="/chat" search={{ new: 'view', object: object.nameSingular }}>
-                  <MessageSquarePlus size={14} /> <Trans>Ask Chat to create a view</Trans>
-                </Link>
-              </MenuLink>
-            ) : (
-              <MenuAction onSelect={() => setLevel('off')}>
-                <Trans>Create a view in Standard</Trans>
-              </MenuAction>
-            ))}
-        </Menu>
-      </div>
-    );
-  }
   return (
     <div className="relative flex min-w-0 flex-1 items-center self-end">
       <div
@@ -429,7 +386,7 @@ export function ViewSwitcher({
                     </MenuAction>
                   </>
                 )}
-                {current && (
+                {current && !simple && (
                   <MenuAction onSelect={onDetails}>
                     <ListChecks size={14} />
                     {details ? t`Hide view settings` : t`Show view settings`}
@@ -441,7 +398,7 @@ export function ViewSwitcher({
                     <Trans>Edit with the agent</Trans>
                   </MenuAction>
                 )}
-                {current && writable && !draft && (
+                {current && writable && !draft && !simple && (
                   <>
                     <MenuAction onSelect={onEdit}>
                       <Settings2 size={14} />
@@ -482,7 +439,14 @@ export function ViewSwitcher({
           {choices}
         </Menu>
       )}
-      {writable && <AddView object={object} onNew={onNew} agent={newWithAgent} />}
+      {writable && (
+        <AddView
+          object={object}
+          onNew={simple ? undefined : onNew}
+          agent={newWithAgent}
+          onStandard={() => setLevel('off')}
+        />
+      )}
       <div
         className={
           phone
@@ -496,14 +460,17 @@ export function ViewSwitcher({
   );
 }
 
+/** Without onNew (Simple), views come from Chat, or from Standard where they are made. */
 function AddView({
   object,
   onNew,
   agent,
+  onStandard,
 }: {
   object: ObjectView;
-  onNew: () => void;
+  onNew?: () => void;
   agent: boolean;
+  onStandard: () => void;
 }) {
   const { t } = useLingui();
   return (
@@ -521,17 +488,24 @@ function AddView({
         </Button>
       }
     >
-      <MenuAction onSelect={onNew}>
-        <Plus size={14} />
-        <Trans>New view…</Trans>
-      </MenuAction>
+      {onNew && (
+        <MenuAction onSelect={onNew}>
+          <Plus size={14} />
+          <Trans>New view…</Trans>
+        </MenuAction>
+      )}
       {agent && (
         <MenuLink>
           <Link to="/chat" search={{ new: 'view', object: object.nameSingular }}>
             <MessageSquarePlus size={14} />
-            <Trans>Ask the agent to create a view…</Trans>
+            {onNew ? t`Ask the agent to create a view…` : t`Ask Chat to create a view`}
           </Link>
         </MenuLink>
+      )}
+      {!onNew && !agent && (
+        <MenuAction onSelect={onStandard}>
+          <Trans>Create a view in Standard</Trans>
+        </MenuAction>
       )}
     </Menu>
   );

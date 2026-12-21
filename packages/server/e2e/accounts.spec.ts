@@ -4,6 +4,7 @@ import { createOrganization, setOrganizationMember } from '../src/workspaces/org
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { callTool } from '../test/helpers/app.js';
 import { expect, test } from './accounts-fixtures.js';
+import { selectViewLevel } from './helpers.js';
 
 // Accounts mode in the browser (accounts spec 5, 8). Google is faked; the
 // web app and the server are the real ones.
@@ -309,6 +310,10 @@ test('switching workspaces is a page load to the other address', async ({
   await expect(page).toHaveURL(/\/app\/w\/first-/);
   await expect(page.getByRole('button', { name: 'Workspace: \u2068First\u2069' })).toBeVisible();
 
+  // The workspace's messages stay with it: the Simple hint closes on the account page.
+  await selectViewLevel(page, 'Simple');
+  await expect(page.getByRole('button', { name: 'Switch to Standard' })).toBeVisible();
+
   // Open the account in this document, keeping the workspace in browser history.
   const workspaceUrl = page.url();
   const documentStart = await page.evaluate(() => performance.timeOrigin);
@@ -318,6 +323,7 @@ test('switching workspaces is a page load to the other address', async ({
   await accountLink.click();
   await expect(page).toHaveURL(`${a.url}/app/account`);
   await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Switch to Standard' })).toHaveCount(0);
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
   await page.goBack();
   await expect(page).toHaveURL(workspaceUrl);

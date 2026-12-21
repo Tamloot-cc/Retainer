@@ -130,10 +130,10 @@ test('keeps keyboard-focused rows below the sticky column header', async ({
   const rows = table.locator('tbody tr');
   await expect(rows).toHaveCount(18);
   await keys(page).press('k');
-  await expect(rows.last().getByRole('link')).toBeFocused();
+  await expect(rows.last().getByRole('link').first()).toBeFocused();
   for (let n = 0; n < 12; n++) await keys(page).press('k');
   const focused = rows.nth(5);
-  await expect(focused.getByRole('link')).toBeFocused();
+  await expect(focused.getByRole('link').first()).toBeFocused();
   const rowBox = await focused.boundingBox();
   const headerBox = await table.getByRole('columnheader').nth(1).boundingBox();
   if (!rowBox || !headerBox) throw new Error('Expected a visible focused row and column header');

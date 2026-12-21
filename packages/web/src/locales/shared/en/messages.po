@@ -353,6 +353,10 @@ msgstr "No matches"
 msgid "No matching shortcuts."
 msgstr "No matching shortcuts."
 
+#: src/ui/toaster.tsx
+msgid "Notifications"
+msgstr "Notifications"
+
 #: src/ui/review.tsx
 msgid "now "
 msgstr "now "
@@ -360,6 +364,14 @@ msgstr "now "
 #: src/ui/calendar.tsx
 msgid "Open {label}"
 msgstr "Open {label}"
+
+#: src/ui/index.tsx
+msgid "Open full page"
+msgstr "Open full page"
+
+#: src/ui/index.tsx
+msgid "Open in side panel"
+msgstr "Open in side panel"
 
 #: src/ui/index.tsx
 msgid "Open navigation"

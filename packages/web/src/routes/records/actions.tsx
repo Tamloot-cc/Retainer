@@ -270,7 +270,9 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
         },
         copy: (text) =>
           void copyText(text).then((copied) =>
-            report(copied ? t`Copied.` : t`Couldn’t copy: the browser blocked the clipboard.`),
+            copied
+              ? report(t`Copied.`)
+              : report(t`Couldn’t copy: the browser blocked the clipboard.`, { error: true }),
           ),
         openTab: (address) => window.open(address, '_blank', 'noopener'),
       },

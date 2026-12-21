@@ -430,7 +430,8 @@ export function formatAggregate(
   return `${label} ${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 }
 
-export type RowDensity = 'compact' | 'expanded';
+/** How many lines of text a list row shows. */
+export type RowDensity = 1 | 2 | 3;
 const densityKey = (workspace: string, object: string) =>
   `retainer:row-density:${workspace}:${object}`;
 
@@ -440,9 +441,10 @@ export function loadRowDensity(
   object: string,
 ): RowDensity {
   try {
-    return storage().getItem(densityKey(workspace, object)) === 'expanded' ? 'expanded' : 'compact';
+    const lines = Number(storage().getItem(densityKey(workspace, object)));
+    return lines === 2 || lines === 3 ? lines : 1;
   } catch {
-    return 'compact';
+    return 1;
   }
 }
 
@@ -453,7 +455,7 @@ export function saveRowDensity(
   density: RowDensity,
 ): void {
   try {
-    storage().setItem(densityKey(workspace, object), density);
+    storage().setItem(densityKey(workspace, object), String(density));
   } catch {
     // Keep the preference for this visit when browser storage is unavailable.
   }
