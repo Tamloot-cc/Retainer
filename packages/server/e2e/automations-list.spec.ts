@@ -675,8 +675,10 @@ test('confirms stopping every live job, and asks which start rules a restore tur
   expect((await box(turnOff)).top).toBeLessThan((await box(ruleTitle)).bottom);
   await page.setViewportSize(phone);
   await inBothDirections('turn-off-phone', async (start) => {
+    await expect
+      .poll(async () => (await box(turnOff)).top - (await box(ruleTitle)).bottom)
+      .toBeGreaterThanOrEqual(0);
     const button = await box(turnOff);
-    expect(button.top).toBeGreaterThanOrEqual((await box(ruleTitle)).bottom);
     expect(button[start]).toBeCloseTo((await box(ruleTitle))[start], 0);
     expect(button.height).toBeGreaterThanOrEqual(44);
   });
