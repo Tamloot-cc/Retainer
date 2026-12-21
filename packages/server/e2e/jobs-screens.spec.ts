@@ -746,7 +746,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   });
   await page.goto(new URL(bulk.path, accounts.url).href);
   const several = page.getByRole('region', {
-    name: 'Start Pre-treatment follow-up for 2 patients?',
+    name: `Start ${isolatedName('Pre-treatment follow-up')} for 2 patients?`,
   });
   await expect(several.getByRole('button', { name: 'Start 2 jobs' })).toBeVisible();
   await expect(page.getByText('Maya Shapiro')).toBeVisible();

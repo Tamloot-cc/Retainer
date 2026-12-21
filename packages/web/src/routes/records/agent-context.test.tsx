@@ -130,11 +130,14 @@ describe('the agent context helpers', () => {
     ) {
       return new Intl.NumberFormat('de-DE').format(this);
     });
-    expect(leftOutLine('linkedRecords', 1234, he)).toBe('1.234 רשומות מקושרות לא נכנסו לתקציב');
-    expect(leftOutSummary({ linkedRecords: 0, facts: 1234, recentEvents: 0 }, he)).toBe(
-      'לא נכללו: 1.234 עובדות',
-    );
-    region.mockRestore();
+    try {
+      expect(leftOutLine('linkedRecords', 1234, he)).toBe('1.234 רשומות מקושרות לא נכנסו לתקציב');
+      expect(leftOutSummary({ linkedRecords: 0, facts: 1234, recentEvents: 0 }, he)).toBe(
+        'לא נכללו: 1.234 עובדות',
+      );
+    } finally {
+      region.mockRestore();
+    }
   });
 
   it('counts the fields with no value, leaving out inverse relations', () => {

@@ -45,7 +45,7 @@ msgstr " מסתיים לכל המאוחר ב־{0}."
 msgid " for "
 msgstr " עבור "
 
-#. placeholder {0}: member.name
+#. placeholder {0}: isolate(member.name)
 #: src/routes/jobs/batch-approval.tsx
 msgid " From {0}’s account."
 msgstr " מחשבון {0}."
@@ -258,7 +258,7 @@ msgstr "{0} התאימו לכלל העצירה"
 msgid "{0} ms"
 msgstr "{0} אלפיות השנייה"
 
-#. placeholder {0}: result.waitingFor.name
+#. placeholder {0}: isolate(result.waitingFor.name)
 #: src/routes/automations/setup.tsx
 msgid "{0} must allow it to use their account."
 msgstr "נדרש אישור של {0} לשימוש בחשבון."
@@ -3085,6 +3085,16 @@ msgstr "הבא"
 msgid "Next look"
 msgstr "בדיקה הבאה"
 
+#. placeholder {0}: weekdayText(job.timer.at, now, undefined, i18n)
+#: src/routes/jobs/detail.tsx
+msgid "Next look · {0}"
+msgstr "בדיקה הבאה · {0}"
+
+#. placeholder {0}: weekdayText(job.timer.at, now, undefined, i18n)
+#: src/routes/jobs/detail.tsx
+msgid "Next look {0}"
+msgstr "בדיקה הבאה {0}"
+
 #: src/routes/jobs/input-fields.tsx
 #: src/routes/jobs/plain.ts
 msgid "No"
@@ -3346,6 +3356,7 @@ msgstr "דבר אינו פועל"
 msgid "Nothing skipped."
 msgstr "לא דולג דבר."
 
+#: src/routes/jobs/detail.tsx
 #: src/routes/jobs/start-window.tsx
 msgid "Now"
 msgstr "עכשיו"
@@ -4274,6 +4285,7 @@ msgid "Runs once, now, from"
 msgstr "מופעל פעם אחת, עכשיו, מתוך"
 
 #: src/routes/jobs/draft-review.tsx
+#: src/routes/jobs/start-card.tsx
 msgid "Runs once, now."
 msgstr "פועל פעם אחת, עכשיו."
 
@@ -4731,6 +4743,11 @@ msgstr "התחלות"
 #: src/routes/jobs/plan-overview.tsx
 msgid "Starts"
 msgstr "התחלות"
+
+#. placeholder {0}: whenText(job.startAt.at, now, undefined, i18n)
+#: src/routes/jobs/detail.tsx
+msgid "Starts · {0}"
+msgstr "התחלה · {0}"
 
 #. placeholder {0}: sweep.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS
 #. placeholder {1}: reenterText(sweep.reenter, who, i18n)
@@ -5712,7 +5729,7 @@ msgstr "ממתין"
 msgid "Waiting"
 msgstr "ממתינה"
 
-#. placeholder {0}: result.waitingFor.name
+#. placeholder {0}: isolate(result.waitingFor.name)
 #: src/routes/automations/setup.tsx
 msgid "Waiting for {0}"
 msgstr "ממתינה ל־{0}"

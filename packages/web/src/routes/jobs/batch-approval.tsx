@@ -5,6 +5,7 @@ import { useMutation, useQueries } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { Notice } from '../../ui/index.js';
 import { OperationFailure, PartialStopError } from '../automations/failure.js';
 import { englishI18n } from '../records/words.js';
@@ -20,7 +21,8 @@ export const startJobsLabel = (n: number, i18n = englishI18n()) =>
 /** What a batch asks, in words: the question, what each job does and whose account it uses. */
 export function useBatchWords(evidence: PreparedJobBatch, version: JobPlanVersion | undefined) {
   const { t, i18n } = useLingui();
-  const { member, accounts, description, goal, records, name } = evidence;
+  const { member, accounts, description, goal, records } = evidence;
+  const name = isolate(evidence.name);
   const words = useVersionWords(version, {
     member: member.name,
     accounts: accounts.map(({ label }) => label),
@@ -30,7 +32,7 @@ export function useBatchWords(evidence: PreparedJobBatch, version: JobPlanVersio
     ...words,
     who,
     question: t`Start ${name} for ${who}?`,
-    does: `${description ?? goal}${accounts.length ? t` From ${member.name}’s account.` : ''}`,
+    does: `${description ?? goal}${accounts.length ? t` From ${isolate(member.name)}’s account.` : ''}`,
     summary: [
       ...inputRows(evidence.input, i18n),
       ...(words.abilities.length ? [{ label: t`Can do`, value: words.abilities.join(' ') }] : []),

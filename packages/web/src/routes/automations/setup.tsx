@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { Button, Loading, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { BuildPreview } from '../builds/preview.js';
@@ -227,7 +228,7 @@ function SetupProgress({
   const { session } = useWorkspace();
   const has = (state: string) => result.steps.some((step) => step.state === state);
   const own = result.ownerId === session.actor.id;
-  const name = result.title;
+  const name = isolate(result.title);
   const problems = [...new Set(result.steps.flatMap((step) => step.problems ?? []))];
   const start = result.decisions.find(({ kind }) => kind === 'start');
   const [title, text, resume] = has('cancelled')
@@ -236,8 +237,8 @@ function SetupProgress({
       ? [t`${name} is set up`, t`There is nothing left to decide.`, false]
       : result.waitingFor
         ? [
-            t`Waiting for ${result.waitingFor.name}`,
-            t`${result.waitingFor.name} must allow it to use their account.`,
+            t`Waiting for ${isolate(result.waitingFor.name)}`,
+            t`${isolate(result.waitingFor.name)} must allow it to use their account.`,
             false,
           ]
         : start

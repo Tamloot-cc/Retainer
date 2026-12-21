@@ -107,7 +107,7 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
       title={version?.name ?? t`Job`}
       text={
         prepared
-          ? `Runs once, now. ${prepared.description ?? prepared.goal}`
+          ? `${t`Runs once, now.`} ${prepared.description ?? prepared.goal}`
           : error
             ? null
             : i18n._(waitingMessage({ unavailable: !!unavailable, validation, writable }))

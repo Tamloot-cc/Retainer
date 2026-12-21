@@ -148,7 +148,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
     : job.question
       ? t`Waiting for your answer`
       : job.state !== 'stuck' && job.timer
-        ? `Next look ${weekdayText(job.timer.at, now, undefined, i18n)}`
+        ? t`Next look ${weekdayText(job.timer.at, now, undefined, i18n)}`
         : null;
   const error = control.error ?? reuse.error ?? reschedule.error;
   const hasMenu =
@@ -650,7 +650,7 @@ function NextStep({ job, now }: { job: JobDetail; now: Date }) {
   if (!isLive(job) || job.state === 'stuck') return null;
   if (job.question)
     return (
-      <Step tone="next" when="Now" title={t`Waiting for your answer`}>
+      <Step tone="next" when={t`Now`} title={t`Waiting for your answer`}>
         <p className="text-muted-foreground">
           <Trans>The agent continues once you answer.</Trans>
         </p>
@@ -660,7 +660,7 @@ function NextStep({ job, now }: { job: JobDetail; now: Date }) {
     return (
       <Step
         tone="next"
-        when={`Starts · ${whenText(job.startAt.at, now, undefined, i18n)}`}
+        when={t`Starts · ${whenText(job.startAt.at, now, undefined, i18n)}`}
         title={t`First look`}
       >
         <div className="text-muted-foreground">
@@ -672,7 +672,7 @@ function NextStep({ job, now }: { job: JobDetail; now: Date }) {
   return (
     <Step
       tone="next"
-      when={`Next look · ${weekdayText(job.timer.at, now, undefined, i18n)}`}
+      when={t`Next look · ${weekdayText(job.timer.at, now, undefined, i18n)}`}
       title={t`Looks again`}
     >
       <p dir="auto" className="text-muted-foreground wrap-anywhere">

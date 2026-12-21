@@ -18,6 +18,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { renderLocalized as render } from '../../test-render.js';
 import { DeveloperContext } from '../../ui/view-level.js';
 import { AutomationsPage } from '../automations/page.js';
@@ -839,9 +840,13 @@ it('asks to start several jobs by name, and closes the question on Decline', asy
   const decline = vi.spyOn(api, 'declineJobBulkReview').mockResolvedValue(undefined);
   show(<JobPlanPage />);
   const strip = within(
-    await screen.findByRole('region', { name: 'Start Pre-treatment follow-up for 2 records?' }),
+    await screen.findByRole('region', {
+      name: `Start ${isolate('Pre-treatment follow-up')} for 2 records?`,
+    }),
   );
-  expect(strip.getByText('Emails each patient until they book. From Ada’s account.')).toBeTruthy();
+  expect(
+    strip.getByText(`Emails each patient until they book. From ${isolate('Ada')}’s account.`),
+  ).toBeTruthy();
   expect(strip.getByRole('button', { name: 'Start 2 jobs' })).toBeTruthy();
   expect(
     within(screen.getByRole('list', { name: 'Records' }))

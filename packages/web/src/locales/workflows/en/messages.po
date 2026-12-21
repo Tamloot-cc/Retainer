@@ -45,7 +45,7 @@ msgstr " Ends by {0} at the latest."
 msgid " for "
 msgstr " for "
 
-#. placeholder {0}: member.name
+#. placeholder {0}: isolate(member.name)
 #: src/routes/jobs/batch-approval.tsx
 msgid " From {0}’s account."
 msgstr " From {0}’s account."
@@ -258,7 +258,7 @@ msgstr "{0} matched the stop rule"
 msgid "{0} ms"
 msgstr "{0} ms"
 
-#. placeholder {0}: result.waitingFor.name
+#. placeholder {0}: isolate(result.waitingFor.name)
 #: src/routes/automations/setup.tsx
 msgid "{0} must allow it to use their account."
 msgstr "{0} must allow it to use their account."
@@ -3085,6 +3085,16 @@ msgstr "Next"
 msgid "Next look"
 msgstr "Next look"
 
+#. placeholder {0}: weekdayText(job.timer.at, now, undefined, i18n)
+#: src/routes/jobs/detail.tsx
+msgid "Next look · {0}"
+msgstr "Next look · {0}"
+
+#. placeholder {0}: weekdayText(job.timer.at, now, undefined, i18n)
+#: src/routes/jobs/detail.tsx
+msgid "Next look {0}"
+msgstr "Next look {0}"
+
 #: src/routes/jobs/input-fields.tsx
 #: src/routes/jobs/plain.ts
 msgid "No"
@@ -3346,6 +3356,7 @@ msgstr "Nothing runs"
 msgid "Nothing skipped."
 msgstr "Nothing skipped."
 
+#: src/routes/jobs/detail.tsx
 #: src/routes/jobs/start-window.tsx
 msgid "Now"
 msgstr "Now"
@@ -4274,6 +4285,7 @@ msgid "Runs once, now, from"
 msgstr "Runs once, now, from"
 
 #: src/routes/jobs/draft-review.tsx
+#: src/routes/jobs/start-card.tsx
 msgid "Runs once, now."
 msgstr "Runs once, now."
 
@@ -4731,6 +4743,11 @@ msgstr "starts"
 #: src/routes/jobs/plan-overview.tsx
 msgid "Starts"
 msgstr "Starts"
+
+#. placeholder {0}: whenText(job.startAt.at, now, undefined, i18n)
+#: src/routes/jobs/detail.tsx
+msgid "Starts · {0}"
+msgstr "Starts · {0}"
 
 #. placeholder {0}: sweep.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS
 #. placeholder {1}: reenterText(sweep.reenter, who, i18n)
@@ -5712,7 +5729,7 @@ msgstr "waiting"
 msgid "Waiting"
 msgstr "Waiting"
 
-#. placeholder {0}: result.waitingFor.name
+#. placeholder {0}: isolate(result.waitingFor.name)
 #: src/routes/automations/setup.tsx
 msgid "Waiting for {0}"
 msgstr "Waiting for {0}"

@@ -55,8 +55,10 @@ The full-catalog measurement uses the same initial static-import traversal and c
 
 | Screen | English Brotli | Hebrew Brotli | English gzip | Hebrew gzip |
 | --- | ---: | ---: | ---: | ---: |
-| Signed-in Activity | 404,907 | 466,057 | 484,874 | 559,337 |
-| Simple Home (Review) | 468,993 | 530,143 | 555,338 | 629,801 |
-| Public call | 388,717 | 449,867 | 467,051 | 541,514 |
+| Signed-in Activity | 404,825 | 466,017 | 484,921 | 559,412 |
+| Simple Home (Review) | 468,966 | 530,158 | 555,410 | 629,901 |
+| Public call | 388,603 | 449,795 | 467,094 | 541,585 |
 
-The on-demand Hebrew chunk saves about 61 KB Brotli (74 KB gzip) on the initial English paths. The final PR records the exact tested revision, test results, local and remote review findings, screenshots and deployment evidence.
+The on-demand Hebrew chunk saves about 61 KB Brotli (74 KB gzip) on the initial English paths. The release browser suite covers 325 distinct cases across 79 files. The complete suite and subsequent targeted reruns exercise the same real Postgres fixture and production build, with fresh databases and one or two workers per group. The final PR records the exact tested revision, test results, local and remote review findings, screenshots and deployment evidence.
+
+During the full repository test run, clock skew between the app and Postgres exposed customer-message dispatch and send checks comparing database-written due times with the application clock. The shared database clock now determines message eligibility, with a real Postgres regression test for application clock skew. The weekly missed-tick fixture selects a previous weekday to avoid its delivery-jitter window, and the transcription fixture compares database timestamps with the database clock.

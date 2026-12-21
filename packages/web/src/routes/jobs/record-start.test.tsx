@@ -5,6 +5,7 @@ import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { renderLocalized as render } from '../../test-render.js';
 import { JobRecordStart } from './record-start.js';
 
@@ -254,9 +255,11 @@ it.each([false, true])(
     const modal = within(screen.getByRole('dialog', { name: 'Follow up' }));
     expect(modal.getByText('Dana')).toBeTruthy();
     expect(modal.getByText('Ari')).toBeTruthy();
-    expect(modal.getByText('Start Personal follow-up for 2 records?')).toBeTruthy();
+    expect(modal.getByText(`Start ${isolate('Personal follow-up')} for 2 records?`)).toBeTruthy();
     expect(
-      modal.getByText('Follow up with each person From Casey’s account.', { exact: false }),
+      modal.getByText(`Follow up with each person From ${isolate('Casey')}’s account.`, {
+        exact: false,
+      }),
     ).toBeTruthy();
     expect(start).not.toHaveBeenCalled();
     await user.click(confirm);
