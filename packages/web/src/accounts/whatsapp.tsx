@@ -33,6 +33,7 @@ export function AgentWhatsAppSettings({
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const codeField = useRef<HTMLInputElement>(null);
+  const phoneField = useRef<HTMLInputElement>(null);
   const fieldId = useId();
   const refresh = () => client.invalidateQueries({ queryKey: ['agent-whatsapp', workspace.id] });
   const mutation = useMutation({
@@ -72,14 +73,23 @@ export function AgentWhatsAppSettings({
       }
     : null;
   const blocked = mutation.isPending || (preview && settingsFailureBlocked(failure));
+  const errorCode =
+    preview && mutation.error instanceof RetainerApiError ? mutation.error.code : undefined;
+  const invalidPhone = errorCode === 'invalid_phone';
+  const invalidCode = errorCode === 'invalid_code';
   useEffect(() => {
     if (sent) codeField.current?.focus();
   }, [sent]);
+  useEffect(() => {
+    if (invalidPhone) phoneField.current?.focus();
+    if (invalidCode) codeField.current?.focus();
+  }, [invalidPhone, invalidCode]);
   const submit = (event: FormEvent, action: Action) => {
     event.preventDefault();
     if (!blocked) mutation.mutate(action);
   };
   const helpId = `${fieldId}-help`;
+  const errorId = `${fieldId}-error`;
   return (
     <Stack>
       <div className="space-y-3 text-sm">
@@ -193,7 +203,8 @@ export function AgentWhatsAppSettings({
                   autoComplete="one-time-code"
                   pattern="[0-9]{6}"
                   maxLength={6}
-                  aria-describedby={helpId}
+                  aria-describedby={invalidCode ? `${helpId} ${errorId}` : helpId}
+                  aria-invalid={invalidCode || undefined}
                   autoCorrect="off"
                   autoCapitalize="none"
                   spellCheck={false}
@@ -208,6 +219,7 @@ export function AgentWhatsAppSettings({
                 <Input
                   touch={preview}
                   key="phone"
+                  ref={phoneField}
                   id={fieldId}
                   name="phone"
                   dir="ltr"
@@ -215,7 +227,8 @@ export function AgentWhatsAppSettings({
                   type="tel"
                   enterKeyHint="send"
                   autoComplete="tel"
-                  aria-describedby={helpId}
+                  aria-describedby={invalidPhone ? `${helpId} ${errorId}` : helpId}
+                  aria-invalid={invalidPhone || undefined}
                   required
                   value={phone}
                   onChange={(event) => {
@@ -264,7 +277,11 @@ export function AgentWhatsAppSettings({
             <Trans>Connect WhatsApp</Trans>
           </Button>
         )}
-        <SettingsWriteError failure={failure} />
+        {failure ? (
+          <div id={errorId}>
+            <SettingsWriteError failure={failure} />
+          </div>
+        ) : null}
       </div>
       {workspace.role === 'admin' ? (
         <WhatsAppMembers workspaceId={workspace.id} refresh={refresh} />

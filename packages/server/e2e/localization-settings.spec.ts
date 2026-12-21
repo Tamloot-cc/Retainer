@@ -110,6 +110,17 @@ for (const width of [1440, 320]) {
         await expect(page.getByLabel('Workspace name')).toHaveValue(workspaceName);
         await evidence(page, info, `workspace-en-${width}`);
         const sections = page.getByRole('navigation', { name: 'Settings sections' });
+        await activate(sections.getByRole('button', { name: 'Memory', exact: true }));
+        await expect(
+          page.getByRole('heading', { name: 'About this workspace', exact: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByText('Agents add what they learn about this team here.'),
+        ).toBeVisible();
+        await expect(
+          page.getByText('Agents that work for you add what they learn about you here.'),
+        ).toBeVisible();
+        await evidence(page, info, `memory-en-${width}`);
         await activate(sections.getByRole('button', { name: 'Organization', exact: true }));
         await expect(page.getByLabel('Organization name')).toHaveValue(orgName);
         await evidence(page, info, `organization-en-${width}`);
@@ -160,6 +171,16 @@ for (const width of [1440, 320]) {
         await activate(removeDialog.getByRole('button', { name: 'הסרה', exact: true }));
         await expect(page.getByText(candidate.name, { exact: true })).toHaveCount(0);
         const heSections = page.getByRole('navigation', { name: 'מדורי הגדרות' });
+        await activate(heSections.getByRole('button', { name: 'זיכרון', exact: true }));
+        await expect(
+          page.getByRole('heading', { name: 'על סביבת העבודה', exact: true }),
+        ).toBeVisible();
+        await expect(page.getByText('כאן הסוכנים שומרים את מה שלמדו על הצוות.')).toBeVisible();
+        await expect(
+          page.getByText('כאן הסוכנים שעובדים עבורך שומרים את מה שלמדו עליך.'),
+        ).toBeVisible();
+        await evidence(page, info, `memory-he-${width}`);
+        await activate(heSections.getByRole('button', { name: 'סביבת עבודה', exact: true }));
         // Switch a workspace role using the stored member ID and enum.
         const role = page.getByRole('button', {
           name: `התפקיד של ${iso(mixed)} עורך`,
@@ -330,13 +351,26 @@ for (const width of [1440, 320]) {
         await page.getByRole('textbox', { name: 'מספר WhatsApp', exact: true }).fill('123');
         await activate(page.getByRole('button', { name: 'שליחת קוד ב־WhatsApp' }));
         await expect(page.getByRole('alert')).toContainText('קידומת מדינה');
+        await expect(
+          page.getByRole('textbox', { name: 'מספר WhatsApp', exact: true }),
+        ).toHaveAttribute('aria-invalid', 'true');
+        await expect(
+          page.getByRole('textbox', { name: 'מספר WhatsApp', exact: true }),
+        ).toBeFocused();
         await page
           .getByRole('textbox', { name: 'מספר WhatsApp', exact: true })
           .fill('+12125550105');
         await activate(page.getByRole('button', { name: 'שליחת קוד ב־WhatsApp' }));
         const code = page.getByRole('textbox', { name: 'קוד אימות' });
         await expect(code).toBeFocused();
-        await code.fill(a.lastWhatsAppCode() ?? '');
+        const realCode = a.lastWhatsAppCode();
+        if (!realCode) throw new Error('Missing fixture code');
+        await code.fill(realCode === '000000' ? '111111' : '000000');
+        await activate(page.getByRole('button', { name: 'אימות וחיבור' }));
+        await expect(page.getByRole('alert')).toContainText('הקוד שגוי או שפג תוקפו');
+        await expect(code).toHaveAttribute('aria-invalid', 'true');
+        await expect(code).toBeFocused();
+        await code.fill(realCode);
         await activate(page.getByRole('button', { name: 'אימות וחיבור' }));
         await expect(page.getByRole('link', { name: 'פתיחת צ׳אט ב־WhatsApp' })).toBeVisible();
         await evidence(page, info, `whatsapp-he-${width}`);

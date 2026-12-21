@@ -556,7 +556,7 @@ function InviteDialog({
           </Button>
         </Stack>
       ) : (
-        <form onSubmit={(e) => void submit(e)}>
+        <form method="post" onSubmit={(e) => void submit(e)}>
           <Stack>
             <Label htmlFor="invite-email">
               <Trans>Email</Trans>
@@ -900,7 +900,7 @@ function CreateKey({
           </Button>
         </Stack>
       ) : (
-        <form onSubmit={(e) => void submit(e)}>
+        <form method="post" onSubmit={(e) => void submit(e)}>
           <Stack>
             <Label htmlFor="key-name">
               <Trans>Name</Trans>
@@ -998,7 +998,12 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
         title={t`Workspace name`}
         description={t`Renaming keeps the workspace address, so links and agents keep working.`}
       >
-        <form onSubmit={(e) => void rename(e)} onKeyDown={(event) => submitOnShortcut(event, 's')}>
+        <form
+          method="post"
+          aria-label={preview ? t`Workspace settings` : undefined}
+          onSubmit={(e) => void rename(e)}
+          onKeyDown={(event) => submitOnShortcut(event, 's')}
+        >
           <Stack>
             <div className="flex w-full max-w-md items-center gap-2">
               <Input
@@ -1088,6 +1093,7 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
         description={t`Everyone loses access immediately, including API keys and connected apps. An operator can restore the workspace within 7 days. After that, its data is permanently deleted.`}
       >
         <form
+          method="post"
           onSubmit={(e) => {
             e.preventDefault();
             if (matches && !busy) void remove();
@@ -1184,6 +1190,8 @@ function OrganizationTab({ state }: { state: AccountState }) {
       <SettingsSection title={t`Organization name`}>
         {owner ? (
           <form
+            method="post"
+            aria-label={preview ? t`Organization settings` : undefined}
             className="flex w-full max-w-md items-center gap-2"
             onKeyDown={(event) => submitOnShortcut(event, 's')}
             onSubmit={(e) => {
@@ -1414,7 +1422,7 @@ export function NewWorkspaceDialog({
       onOpenChange={(next) => !write.busy && !write.blocked && onOpenChange(next)}
       title={t`New workspace`}
     >
-      <form onSubmit={(e) => void submit(e)}>
+      <form method="post" onSubmit={(e) => void submit(e)}>
         <Stack>
           <Label htmlFor="new-workspace-name">
             <Trans>Name</Trans>

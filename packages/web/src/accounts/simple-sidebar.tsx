@@ -80,6 +80,7 @@ export function SimpleSidebarSetting() {
         </Muted>
       ) : (
         <form
+          method="post"
           aria-label={t`Simple view sidebar`}
           onSubmit={(event) => {
             event.preventDefault();

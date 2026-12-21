@@ -960,13 +960,16 @@ export function Table({
     <section
       aria-label={label}
       tabIndex={label ? 0 : undefined}
-      className="overflow-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring"
+      className={cn(
+        'overflow-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring',
+        stackOnMobile && '@container/settings-table',
+      )}
     >
       <table
         className={cn(
           'w-full border-separate border-spacing-0 text-sm',
           stackOnMobile &&
-            'max-sm:block max-sm:[&_thead]:sr-only max-sm:[&_tbody]:block max-sm:[&_tbody>tr]:grid max-sm:[&_tbody>tr]:grid-cols-2 max-sm:[&_tbody>tr]:gap-x-2 max-sm:[&_tbody>tr]:border-b max-sm:[&_tbody>tr]:border-border max-sm:[&_tbody>tr:last-child]:border-0 max-sm:[&_td]:static max-sm:[&_td]:min-w-0 max-sm:[&_td]:max-w-none max-sm:[&_td]:border-0 max-sm:[&_td:first-child]:col-span-2 max-sm:[&_td:last-child]:col-span-2 max-sm:[&_td:empty]:hidden max-sm:[&_td]:wrap-anywhere',
+            '@max-[36rem]/settings-table:block @max-[36rem]/settings-table:[&_thead]:hidden @max-[36rem]/settings-table:[&_tbody]:block @max-[36rem]/settings-table:[&_tbody>tr]:grid @max-[36rem]/settings-table:[&_tbody>tr]:grid-cols-2 @max-[36rem]/settings-table:[&_tbody>tr]:gap-x-2 @max-[36rem]/settings-table:[&_tbody>tr]:border-b @max-[36rem]/settings-table:[&_tbody>tr]:border-border @max-[36rem]/settings-table:[&_tbody>tr:last-child]:border-0 @max-[36rem]/settings-table:[&_td]:static @max-[36rem]/settings-table:[&_td]:min-w-0 @max-[36rem]/settings-table:[&_td]:max-w-none @max-[36rem]/settings-table:[&_td]:border-0 @max-[36rem]/settings-table:[&_td:first-child]:col-span-2 @max-[36rem]/settings-table:[&_td:last-child]:col-span-2 @max-[36rem]/settings-table:[&_td:empty]:hidden @max-[36rem]/settings-table:[&_td]:wrap-anywhere',
         )}
       >
         <thead className="text-start text-xs text-muted-foreground">
@@ -974,6 +977,7 @@ export function Table({
             {headers.map((h, i) => (
               <th
                 key={h.label}
+                scope="col"
                 className={cn(
                   'h-9 whitespace-nowrap border-b border-border bg-muted/50 px-3 font-medium',
                   i === 0 && 'sticky start-0 z-10 bg-muted',
@@ -1036,7 +1040,9 @@ export function Td({
       )}
     >
       {mobileLabel ? (
-        <span className="mb-1 block text-xs text-muted-foreground sm:hidden">{mobileLabel}</span>
+        <span className="mb-1 hidden text-xs text-muted-foreground @max-[36rem]/settings-table:block">
+          {mobileLabel}
+        </span>
       ) : null}
       {children}
     </td>

@@ -42,14 +42,14 @@ real selector's change. A web unit test changes locale with the Create Key
 dialog mounted and verifies its draft and failure message in both languages.
 
 The tests capture English and Hebrew Settings at 1440 and 320 CSS pixels,
-including the Workspace, Organization, Connections and key-mode sidebar
+including the Workspace, Organization, Memory, Connections and key-mode sidebar
 surfaces, invitation and API-key dialogs, an uncertain key creation, WhatsApp
 connection, and workspace creation/deletion confirmations. PNGs are written to
 `packages/server/test-results/localization-*` and included in the PR's evidence.
 The test contexts use `en-GB` and Hebrew UI, checking names, dates, picker and
 form text, touch actions and no document-level overflow. The original compact
 static table squeezed names into a few characters at 320px despite passing the
-page-overflow assertion. In preview the settings tables now stack a row's
+page-overflow assertion. In preview the settings tables use a named container query to stack a row's
 identity, labeled data and actions at narrow widths. Desktop tables retain the
 logical leading edge. Dialogs retain the app's Radix behavior and restore focus
 when their trigger disappears. Technical values and user content use direction
@@ -99,7 +99,7 @@ These are explicit owner dependencies for this staged migration.
 | Conversations | `routes/recordings/settings.tsx`, the embedded Recording settings panel, including its form values, control defaults, loading and failure states. The shell tab is localized; the owner migrates the panel. |
 | Records | `routes/records/record-memory.tsx` FactsPanel defaults and fact-row/provenance UI. Settings supplies localized profile headings, empty/retract/confirm/done words; generic loading, failure, pagination and attribution remain records-owner work. |
 | Records and workflows | Schema and Extensions content under their respective routes, and Jobs surface outside the shared shell-owned time-zone control. |
-| Shared | Common picker, table, copy button and hint now support opt-in localized labels and narrow touch layouts. Other callers, shell navigation, account/workspace switcher, breadcrumbs, shortcut dialog, Notice dismissal and shared defaults remain the shared owner's work. The added shared PO entries and existing duplicate-ID check are retained. |
+| Shared | Common picker, table, copy button and hint support opt-in localized labels and narrow touch layouts. The locale context and read-error helpers provide opt-in behavior to callers. Other callers, shell navigation, account/workspace switcher, breadcrumbs, shortcut dialog, Notice dismissal and shared defaults remain the shared owner's work. The added shared PO entries and existing duplicate-ID check are retained. |
 | Shell | OAuth consent, CLI approvals, platform directory, Briefing, command palette and other shell navigation flows remain subsequent migrations. |
 | Shell / account API | Account workspace/organization PATCH, `/account/organizations/:id/invitations`, `/account/workspaces/:id/keys` and workspace DELETE may return `invalid_request` without a reason specific to the field. Local form constraints and the action identify the correction. Generic 403/404 and unknown write outcomes ask the person to check access or the actual state before another write. Stable field/reason codes would allow more specific guidance. No error handling parses English. |
 
@@ -109,16 +109,24 @@ original values and direction. Neither is a missing shell translation.
 
 ## Verification
 
-The final check results and exact tested revision are recorded in the PR. The
-initial local checks passed the catalog consistency/missing/duplicate checks,
-AST lint tooling, 835 web unit tests, repo typecheck, lint and build. Five
-new real-Postgres browser cases, eight account regressions and the focused locale tests passed on the isolated Compose project
-`retainer-localization-settings` (port 55474). Re-run extraction twice and the
-full set of requested checks after local review and simplification before
-publishing, then settle the PR and verify the hosted deploy. The workspace
-quota case confirms structured details reach the form and the draft survives
-a definite refusal. The local cross-agent review led to submission locks
-through navigation, actionable known rejections, preview-only touch changes
-and clearing stale dialog errors. A browser regression in the legacy
-Automations layout passed on the subsequent isolated run after restoring the
-legacy picker alignment.
+The exact tested revision and final CI results are recorded in the PR. The final
+local checks after review and simplification passed:
+
+- Two consecutive extractions produced identical PO files. Catalog sync,
+  missing, strict compilation, duplicate-ID and additive AST coverage checks
+  passed, including 15 tooling tests.
+- The web unit suite passed all 836 tests in 105 files, as did repo typecheck,
+  lint and production build.
+- All 62 targeted real-Postgres Playwright cases passed on Compose project
+  `retainer-localization-settings` (port 55474). The three account-mode Settings
+  cases then passed again with the additional Memory screenshots and assertions.
+  The workspace quota case verifies that structured details reach the form and
+  the draft survives a definite refusal. The key-mode tests use the real selector
+  on the same mounted form. The earlier preview-off Automations alignment case
+  passed in the final full targeted run after restoring legacy picker alignment.
+- Local Claude review led to navigation submission locks, actionable known
+  rejections, preview-only touch changes and clearing stale dialog errors.
+  Claude `/simplify` consolidated name isolation, opt-in localized shared
+  controls, repeated load errors and preview stale-read handling without changing
+  translation IDs. Final tests ran after these changes and the responsive table
+  and form-accessibility review.
