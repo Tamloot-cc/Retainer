@@ -87,3 +87,12 @@ count grammar, the temporary Automations title discrepancy, and missing
 translated state coverage. The count now uses an ICU plural and browser-region
 formatted number. The temporary transition is explicitly owned above. The
 final checks and current-head CI are recorded in the PR.
+
+After Claude simplification, the staff directory uses the existing localized
+query-error component, count formatting runs only in preview, and the View
+and Theme maps use the same descriptor type as other groups. The final build,
+repository typecheck and lint passed, as did two unchanged catalog extractions,
+all 15 i18n tooling tests, all 846 web unit tests in 106 files, and all 29
+focused browser tests on the isolated Postgres project. The final captures
+include the View badge at both widths and the staff directory's mixed-name
+search results in both languages.
