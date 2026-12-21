@@ -43,4 +43,11 @@ The preview gate remains a release blocker until all groups integrate and the sp
 
 ## Verification
 
-The PR records the final exact tested revision and CI/deployment results. Focused browser cases exercise real authorization and decision writes at both viewport sizes, preview-off OAuth, recorder and CLI regressions, account and Settings continuity, and full web unit, typecheck, lint and production build checks. Run extraction twice and require identical PO files, then `i18n:check` and `i18n:lint` before handing off.
+The final source revision `5ee21ef6` passed all local checks after Claude review and simplification.
+
+- Two extractions produced identical catalogs, with strict compile, missing Hebrew, duplicate-ID and additive AST coverage checks passing (`i18n:lint` includes 15 tooling tests).
+- All 839 web unit tests in 105 files, repository typecheck, lint and production build passed.
+- All 30 focused real-Postgres Playwright cases passed, including six new authorization cases at both viewport sizes, existing preview-off OAuth, recorder and CLI tests and account, Settings and entry regressions. All 36 screenshots are captured from this revision. The initial browser assertions incorrectly treated the recorder grant reference as a workspace ID and expected the preview account's connection list to use rows. They now check the grant reference's actual workspace and permissions and the exact isolated disconnect accessible name.
+- Local Claude review identified a retry lock on failed sign-out. Unlike consent, a sign-out cannot duplicate a grant. The fix preserves retryable sign-out and includes a unit regression. Claude `/simplify` consolidated duplicated guards, read error elements, role/access helpers, focus recovery and date options. Its changes were kept and the tests rerun.
+
+The PR records the final current-head CI and hosted deployment results.
