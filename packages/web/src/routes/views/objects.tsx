@@ -34,6 +34,7 @@ import {
   Page,
   RecordAvatar,
   RecordLink,
+  recordPage,
 } from '../../ui/index.js';
 import { composing, nextIndex, usePageKeys } from '../../ui/keyboard.js';
 import { usePhoneLayout } from '../../ui/phone-layout.js';
@@ -613,13 +614,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
 
   // A phone has no room for the sheet: records open as a full page there.
   const openRow = useCallback(
-    (id: string) =>
-      void (phone
-        ? navigate({
-            ...(isEvent ? { to: '/e/$id', params: { id } } : { to: '/r/$id', params: { id } }),
-            state: (prev) => ({ fromList: prev.__TSR_index }),
-          })
-        : setSearch({ record: id })),
+    (id: string) => void (phone ? navigate(recordPage(id, isEvent)) : setSearch({ record: id })),
     [phone, isEvent, navigate, setSearch],
   );
   // Deleted from a menu or the bar: unselect them, and close the sheet on one.

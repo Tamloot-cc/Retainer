@@ -27,6 +27,7 @@ import {
   useRouterState,
   useSearch,
 } from '@tanstack/react-router';
+import { X } from 'lucide-react';
 import {
   lazy,
   StrictMode,
@@ -106,6 +107,7 @@ import { HomeReviewContext } from './ui/home-navigation.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
 import { KeyLanguageMenu } from './ui/key-language.js';
 import { hasShortcutLayer, matchesModifier } from './ui/keyboard.js';
+import { commonMessages } from './ui/messages.js';
 import { watchTheme } from './ui/theme.js';
 import { Toaster } from './ui/toaster.js';
 import { nextViewLevel } from './ui/view-level.js';
@@ -138,13 +140,6 @@ const visitHints = new Set<string>();
 // The Simple hint shows once per visit, until it is dismissed for good.
 const hintsShown = new Set<string>();
 const HINT_TOAST = 'simple-view-hint';
-// Sonner reports every removal as a dismissal; only the person closing the hint ends it for good.
-const hint = { shown: false, closingByApp: false };
-function hideHint() {
-  if (!hint.shown) return;
-  hint.closingByApp = true;
-  toast.dismiss(HINT_TOAST);
-}
 const KEY_TOAST = 'key-session';
 
 function readPreferences(scope: string) {
@@ -266,14 +261,21 @@ function Layout() {
       live.current = false;
     };
   }, []);
-  const setReport = useCallback<ReportFn>((node, options) => {
-    if (!node || !live.current) return;
-    // An error waits to be read and dismissed; other news leaves on its own.
-    const id = options?.error
-      ? toast.error(node, { duration: Number.POSITIVE_INFINITY })
-      : toast(node);
-    if (options?.page) pageReports.current.set(id, options.page);
+  const forget = useCallback((ended: { id: string | number }) => {
+    pageReports.current.delete(ended.id);
   }, []);
+  const setReport = useCallback<ReportFn>(
+    (node, options) => {
+      if (!node || !live.current) return;
+      // An error waits to be read and dismissed; other news leaves on its own.
+      const ended = { onAutoClose: forget, onDismiss: forget };
+      const id = options?.error
+        ? toast.error(node, { ...ended, duration: Number.POSITIVE_INFINITY })
+        : toast(node, ended);
+      if (options?.page) pageReports.current.set(id, options.page);
+    },
+    [forget],
+  );
   const showHint = viewLevel === 'simple' && !preferences.hintDismissed;
   const client = useQueryClient();
   const schema = useQuery({
@@ -283,6 +285,7 @@ function Layout() {
   const settingUp = schema.data?.workspace.initialized === false;
   // Simple's way to more tools: a toast once per visit. Closing it ends it for good.
   const hintActions = useRef({ dismissHint, switchLevel: developerView.set });
+  const hintOpen = useRef(false);
   hintActions.current = { dismissHint, switchLevel: developerView.set };
   // Signed in with an agent's or integration's key: a toast that stays for the session.
   const keyNotice =
@@ -302,12 +305,16 @@ function Layout() {
   const wantHint = showHint && !!schema.data && !settingUp;
   useEffect(() => {
     if (!wantHint) {
-      hideHint();
+      // Only a hint shown here: Sonner delivers a dismissal a frame later, and a
+      // stray one would remove a hint created in that frame.
+      if (hintOpen.current) toast.dismiss(HINT_TOAST);
+      hintOpen.current = false;
       return;
     }
     if (hintsShown.has(preferenceScope)) return;
     hintsShown.add(preferenceScope);
-    hint.shown = true;
+    hintOpen.current = true;
+    // Its own close button ends the hint for good; the app hiding it, or time, doesn't.
     toast(
       <span>
         <Trans>Looking for more tools? Choose Standard under Account → View.</Trans>{' '}
@@ -316,28 +323,27 @@ function Layout() {
           variant="outline"
           data-view-level-control=""
           className="mt-2"
-          onClick={() => {
-            hideHint();
-            hintActions.current.switchLevel('off');
-          }}
+          onClick={() => hintActions.current.switchLevel('off')}
         >
           <Trans>Switch to Standard</Trans>
         </Button>
+        <Button
+          variant="ghost"
+          size="iconSmall"
+          touch
+          aria-label={i18n._(commonMessages.dismiss)}
+          className="absolute end-1.5 top-1.5 text-muted-foreground"
+          onClick={() => {
+            hintActions.current.dismissHint();
+            toast.dismiss(HINT_TOAST);
+          }}
+        >
+          <X size={14} aria-hidden />
+        </Button>
       </span>,
-      {
-        id: HINT_TOAST,
-        duration: 10_000,
-        onAutoClose: () => {
-          hint.shown = false;
-        },
-        onDismiss: () => {
-          hint.shown = false;
-          if (hint.closingByApp) hint.closingByApp = false;
-          else hintActions.current.dismissHint();
-        },
-      },
+      { id: HINT_TOAST, duration: 10_000, dismissible: false, closeButton: false },
     );
-  }, [wantHint, preferenceScope]);
+  }, [wantHint, preferenceScope, i18n._]);
   const simpleSidebar = useQuery({
     ...simpleSidebarQuery(session.workspace.id, schema.data?.workspace.schemaVersion ?? 0),
     enabled: viewLevel === 'simple' && !!schema.data && !settingUp,
@@ -648,10 +654,10 @@ const rootRoute = createRootRoute({
     });
     return (
       <>
-        {accountPage ? <Outlet /> : <Layout />}
-        {/* Inside the router, so messages may hold links, and mounted while the
-            workspace loads, so nothing sent meanwhile is lost. */}
+        {/* Inside the router, so messages may hold links. Before the layout, so it
+            listens before the layout's first effects send anything. */}
         <Toaster />
+        {accountPage ? <Outlet /> : <Layout />}
       </>
     );
   },

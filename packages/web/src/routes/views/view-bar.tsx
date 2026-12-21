@@ -260,7 +260,7 @@ export function ViewSwitcher({
     if (node.firstElementChild) observer.observe(node.firstElementChild);
     if (node.parentElement) observer.observe(node.parentElement);
     return () => observer.disconnect();
-  }, [selected, views, compact, phone, order, simple]);
+  }, [selected, views, compact, phone, order]);
   const choices = (
     <MenuChoices value={selected} onChange={choose}>
       {tabs.map((tab) => (
