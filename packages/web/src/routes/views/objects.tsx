@@ -425,7 +425,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   field={f}
                   value={r.fields[f.name]}
                   compact
-                  textLines={density === 'expanded' ? 2 : 1}
+                  textLines={density}
                   references={references}
                 />
               );
@@ -800,7 +800,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const filterCount = filters.length + extraFilters.length;
   const grid = {
     label: object.labelPlural,
-    expanded: density === 'expanded',
+    lines: density,
     columns: gridColumns,
     sort: sort ? { column: sort.field, direction: sort.direction } : undefined,
     onSort: (column: string) => setSort(nextSort(view.sort, column)),

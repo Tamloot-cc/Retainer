@@ -74,8 +74,8 @@ test.describe('touch toolbar', () => {
       const options = page.getByRole('dialog', { name: 'Visible columns' });
       await expect(options).toBeVisible();
       await expect(options.getByRole('checkbox', { name: 'Emails' })).toBeChecked();
-      await options.getByRole('button', { name: 'Expanded' }).tap();
-      await expect(options.getByRole('button', { name: 'Expanded' })).toHaveAttribute(
+      await options.getByRole('button', { name: '2 lines' }).tap();
+      await expect(options.getByRole('button', { name: '2 lines' })).toHaveAttribute(
         'aria-pressed',
         'true',
       );

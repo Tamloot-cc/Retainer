@@ -182,6 +182,10 @@ msgstr "≥"
 msgid "1 active filter"
 msgstr "1 active filter"
 
+#: src/routes/views/list-controls.tsx
+msgid "1 line"
+msgstr "1 line"
+
 #: src/routes/views/chat-block.tsx
 msgid "1 matching record"
 msgstr "1 matching record"
@@ -189,6 +193,14 @@ msgstr "1 matching record"
 #: src/routes/views/list-state.ts
 msgid "1 record"
 msgstr "1 record"
+
+#: src/routes/views/list-controls.tsx
+msgid "2 lines"
+msgstr "2 lines"
+
+#: src/routes/views/list-controls.tsx
+msgid "3 lines"
+msgstr "3 lines"
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "About"
@@ -532,10 +544,6 @@ msgstr "Columns and row height"
 msgid "Columns: {0}"
 msgstr "Columns: {0}"
 
-#: src/routes/views/list-controls.tsx
-msgid "Compact"
-msgstr "Compact"
-
 #: src/routes/calendars/record-calendar.tsx
 msgid "confirmed"
 msgstr "confirmed"
@@ -803,10 +811,6 @@ msgstr "Everyone in the workspace"
 #: src/routes/dashboards/chat-block.tsx
 msgid "Existing dashboard"
 msgstr "Existing dashboard"
-
-#: src/routes/views/list-controls.tsx
-msgid "Expanded"
-msgstr "Expanded"
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx

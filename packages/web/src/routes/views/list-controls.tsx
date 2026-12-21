@@ -436,12 +436,13 @@ export function ColumnsMenu({
           <Segmented
             label={t`Row height`}
             className="pointer-coarse:[&>button]:min-h-11"
-            value={rowHeight.value}
+            value={String(rowHeight.value)}
             options={[
-              { value: 'compact', label: t`Compact` },
-              { value: 'expanded', label: t`Expanded` },
+              { value: '1', label: t`1 line` },
+              { value: '2', label: t`2 lines` },
+              { value: '3', label: t`3 lines` },
             ]}
-            onChange={rowHeight.onChange}
+            onChange={(next) => rowHeight.onChange(Number(next) as RowDensity)}
           />
         </PanelFooter>
       ) : null}

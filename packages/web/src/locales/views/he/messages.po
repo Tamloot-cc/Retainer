@@ -182,6 +182,10 @@ msgstr "≥"
 msgid "1 active filter"
 msgstr "מסנן פעיל אחד"
 
+#: src/routes/views/list-controls.tsx
+msgid "1 line"
+msgstr "שורה אחת"
+
 #: src/routes/views/chat-block.tsx
 msgid "1 matching record"
 msgstr "רשומה תואמת אחת"
@@ -189,6 +193,14 @@ msgstr "רשומה תואמת אחת"
 #: src/routes/views/list-state.ts
 msgid "1 record"
 msgstr "רשומה אחת"
+
+#: src/routes/views/list-controls.tsx
+msgid "2 lines"
+msgstr "2 שורות"
+
+#: src/routes/views/list-controls.tsx
+msgid "3 lines"
+msgstr "3 שורות"
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "About"
@@ -532,10 +544,6 @@ msgstr "עמודות וגובה שורות"
 msgid "Columns: {0}"
 msgstr "עמודות: {0}"
 
-#: src/routes/views/list-controls.tsx
-msgid "Compact"
-msgstr "קומפקטי"
-
 #: src/routes/calendars/record-calendar.tsx
 msgid "confirmed"
 msgstr "אושר"
@@ -803,10 +811,6 @@ msgstr "כולם בסביבת העבודה"
 #: src/routes/dashboards/chat-block.tsx
 msgid "Existing dashboard"
 msgstr "לוח מחוונים קיים"
-
-#: src/routes/views/list-controls.tsx
-msgid "Expanded"
-msgstr "מורחב"
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx

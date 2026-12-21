@@ -68,7 +68,7 @@ export type DisplayProps = {
   /** Rich text is opt-in on detail surfaces. Compact cells show a short text value. */
   renderMarkdown?: boolean;
   /** Grid hosts clip by width; other compact hosts keep their short preview. */
-  textLines?: 1 | 2;
+  textLines?: 1 | 2 | 3;
   references?: Record<string, RecordReference>;
 };
 export type InputProps = {
@@ -212,6 +212,8 @@ export function FieldDisplay({
             className={
               textLines === 2
                 ? 'line-clamp-2 whitespace-normal [overflow-wrap:anywhere]'
+                : textLines === 3
+                  ? 'line-clamp-3 whitespace-normal [overflow-wrap:anywhere]'
                 : !compact && field.settings.format === 'markdown'
                   ? 'whitespace-pre-wrap'
                   : undefined

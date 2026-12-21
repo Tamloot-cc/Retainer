@@ -68,14 +68,14 @@ export function DataGrid({
   onOpenRow,
   selectedRow,
   selection,
-  expanded = false,
+  lines = 1,
   keyboardRows = false,
 }: {
   label: string;
   ref?: Ref<HTMLElement>;
   onScroll?: UIEventHandler<HTMLElement>;
-  /** Two-line rows; cell renderers decide which values wrap. */
-  expanded?: boolean;
+  /** Lines of text a row has room for; cell renderers decide which values wrap. */
+  lines?: 1 | 2 | 3;
   keyboardRows?: boolean;
   columns: GridColumn[];
   rows: GridRow[];
@@ -300,7 +300,7 @@ export function DataGrid({
           selectedRow={selectedRow}
           selection={selection}
           pinLeft={pinLeft}
-          expanded={expanded}
+          lines={lines}
           keyboardRows={keyboardRows}
         />
       </table>
@@ -320,7 +320,7 @@ const GridBody = memo(function GridBody({
   selectedRow,
   selection,
   pinLeft,
-  expanded,
+  lines,
   keyboardRows,
 }: {
   rows: GridRow[];
@@ -329,7 +329,7 @@ const GridBody = memo(function GridBody({
   selectedRow?: string;
   selection?: GridSelection;
   pinLeft: number;
-  expanded: boolean;
+  lines: 1 | 2 | 3;
   keyboardRows: boolean;
 }) {
   const { t } = useLingui();
@@ -377,7 +377,7 @@ const GridBody = memo(function GridBody({
                 <div
                   className={cn(
                     'flex items-center gap-1 overflow-hidden whitespace-nowrap px-3 [&>*]:min-w-0 [&>*]:truncate',
-                    expanded ? 'h-14' : 'h-9 pointer-coarse:h-11',
+                    lines === 3 ? 'h-19' : lines === 2 ? 'h-14' : 'h-9 pointer-coarse:h-11',
                     i === 0 ? 'text-foreground' : 'text-secondary-foreground',
                   )}
                 >

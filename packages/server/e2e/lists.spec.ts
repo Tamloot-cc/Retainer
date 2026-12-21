@@ -774,7 +774,7 @@ test('text uses resized column width and supports persistent two-line rows', asy
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft');
   await page.screenshot({ path: testInfo.outputPath('compact.png') });
   await page.getByRole('button', { name: 'Columns and row height' }).click();
-  await page.getByRole('button', { name: 'Expanded', exact: true }).click();
+  await page.getByRole('button', { name: '2 lines', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await size()).height).toBe(40);
   for (const value of [hebrew, 'X'.repeat(180)])
@@ -786,7 +786,7 @@ test('text uses resized column width and supports persistent two-line rows', asy
   await page.screenshot({ path: testInfo.outputPath('expanded.png') });
   await page.reload();
   await page.getByRole('button', { name: 'Columns and row height' }).click();
-  await expect(page.getByRole('button', { name: 'Expanded', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: '2 lines', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -794,14 +794,14 @@ test('text uses resized column width and supports persistent two-line rows', asy
   await expect.poll(async () => (await size()).height).toBe(40);
   await openRecordType(page, 'People');
   await page.getByRole('button', { name: 'Columns and row height' }).click();
-  await expect(page.getByRole('button', { name: 'Compact', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: '1 line', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await page.keyboard.press('Escape');
   await openRecordType(page, 'Tasks');
   await page.getByRole('button', { name: 'Columns and row height' }).click();
-  await expect(page.getByRole('button', { name: 'Expanded', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: '2 lines', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -812,7 +812,17 @@ test('text uses resized column width and supports persistent two-line rows', asy
   ).toBeChecked();
   await grid.getByRole('checkbox', { name: `Select \u2068${title}\u2069`, exact: true }).uncheck();
   await page.getByRole('button', { name: 'Columns and row height' }).click();
-  await page.getByRole('button', { name: 'Compact', exact: true }).click();
+  await page.getByRole('button', { name: '3 lines', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect
+    .poll(() =>
+      grid
+        .getByText('X'.repeat(180), { exact: true })
+        .evaluate((el) => el.getBoundingClientRect().height),
+    )
+    .toBe(60);
+  await page.getByRole('button', { name: 'Columns and row height' }).click();
+  await page.getByRole('button', { name: '1 line', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await size()).height).toBe(compact.height);
   await grid.getByRole('link', { name: title, exact: true }).click();
