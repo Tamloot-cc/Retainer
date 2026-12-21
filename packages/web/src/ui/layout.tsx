@@ -69,7 +69,7 @@ export function NavItem({
         />
         <span className="truncate">{label}</span>
         {meta !== undefined ? (
-          <span className="ml-auto pl-2 text-xs font-normal tabular-nums text-muted-foreground">
+          <span className="ms-auto ps-2 text-xs font-normal tabular-nums text-muted-foreground">
             {meta}
           </span>
         ) : null}
@@ -145,7 +145,7 @@ export function TextButton({
       type="button"
       onClick={onClick}
       className={cn(
-        'max-w-full truncate rounded-sm text-left font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'max-w-full truncate rounded-sm text-start font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         className,
       )}
     >
@@ -157,7 +157,10 @@ export function TextButton({
 /** An API name or other identifier, set in monospace. */
 export function Code({ children }: { children: ReactNode }) {
   return (
-    <code className="min-w-0 rounded-sm bg-muted px-1 py-px font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+    <code
+      dir="ltr"
+      className="min-w-0 rounded-sm bg-muted px-1 py-px font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]"
+    >
       {children}
     </code>
   );
@@ -171,9 +174,10 @@ export function Code({ children }: { children: ReactNode }) {
 export function ApiName({ children, title }: { children: ReactNode; title?: string | undefined }) {
   return (
     <code
+      dir="ltr"
       data-api-name
       title={title}
-      className="ml-1.5 shrink-0 font-mono text-[11px] font-normal text-muted-foreground/80 [overflow-wrap:anywhere]"
+      className="ms-1.5 shrink-0 font-mono text-[11px] font-normal text-muted-foreground/80 [overflow-wrap:anywhere]"
     >
       {children}
     </code>

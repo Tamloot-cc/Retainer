@@ -1,3 +1,5 @@
+import { msg, plural } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useDirection } from '@radix-ui/react-direction';
 import type { ExtensionAppLink, SidebarIcon } from '@retainer/extension';
@@ -49,6 +51,8 @@ import userAnimation from 'react-useanimations/lib/user';
 import usersAnimation from 'react-useanimations/lib/users';
 import xSquareAnimation from 'react-useanimations/lib/xSquare';
 import zoomInAnimation from 'react-useanimations/lib/zoomIn';
+import { useUiLanguage } from '../locales/context.js';
+import { useDisplay, useUiFormat } from '../locales/format.js';
 import { automationCopy } from '../routes/automations/copy.js';
 import { BrandMark } from './brand.js';
 import { type CategoryColor, objectColor } from './colors.js';
@@ -82,6 +86,7 @@ import {
   nextViewLevel,
   VIEW_LABELS,
   VIEW_LEVELS,
+  VIEW_NAMES,
   VIEW_SHORTCUT,
   type ViewLevel,
 } from './view-level.js';
@@ -196,10 +201,11 @@ const OBJECT_ANIMATIONS: Record<ObjectIconName, Animation> = {
 
 /** The drawer's opener lives in the page header, outside this file. */
 function navigationButton() {
-  return document.querySelector<HTMLElement>('button[aria-label="Open navigation"]');
+  return document.querySelector<HTMLElement>('button[data-navigation-trigger]');
 }
 
 export function Shell({ children, searchAvailable = true, ...props }: ShellProps) {
+  const { t } = useLingui();
   const [collapsed, setCollapsed] = useState(readCollapsed),
     [drawer, setDrawer] = useState(false);
   const [shortcutPages, setShortcutPages] = useState<ShortcutPage[]>();
@@ -299,9 +305,11 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
                 if (document.activeElement !== document.body) event.preventDefault();
               }}
             >
-              <DialogPrimitive.Title className="sr-only">Navigation</DialogPrimitive.Title>
+              <DialogPrimitive.Title className="sr-only">
+                <Trans>Navigation</Trans>
+              </DialogPrimitive.Title>
               <DialogPrimitive.Description className="sr-only">
-                Navigate your workspace
+                <Trans>Navigate your workspace</Trans>
               </DialogPrimitive.Description>
               <Sidebar
                 {...props}
@@ -319,7 +327,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
                       <DialogPrimitive.Close
                         {...events}
                         ref={drawerClose}
-                        aria-label="Close navigation"
+                        aria-label={t`Close navigation`}
                         data-view-level-control=""
                         className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       >
@@ -361,6 +369,7 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
 }
 
 function DesktopSidebar({ collapsed, children }: { collapsed: boolean; children: ReactNode }) {
+  const { t } = useLingui();
   const id = useId();
   const direction = useDirection() === 'rtl' ? -1 : 1;
   const [width, setWidth] = useState(() => {
@@ -395,15 +404,15 @@ function DesktopSidebar({ collapsed, children }: { collapsed: boolean; children:
         // biome-ignore lint/a11y/useSemanticElements: a keyboard-adjustable splitter has no native element.
         <div
           role="separator"
-          aria-label="Resize sidebar"
+          aria-label={t`Resize sidebar`}
           aria-orientation="vertical"
           aria-controls={id}
           aria-valuemin={MIN_WIDTH}
           aria-valuemax={MAX_WIDTH}
           aria-valuenow={width}
-          aria-valuetext={`${width} pixels`}
+          aria-valuetext={t`${width} pixels`}
           tabIndex={0}
-          title="Resize sidebar"
+          title={t`Resize sidebar`}
           className="absolute inset-y-0 end-0 z-10 w-2 cursor-col-resize touch-none select-none border-e-2 border-transparent hover:border-accent focus-visible:border-accent focus-visible:outline-none active:border-accent"
           onPointerDown={(e) => {
             if (e.button !== 0 || !e.isPrimary) return;
@@ -468,20 +477,34 @@ function Sidebar({
   onNavigate?: () => void;
   recordPortal?: HTMLElement | null | undefined;
 }) {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
+  const display = useDisplay();
+  const format = useUiFormat();
+  const count = inboxCount ? format.number(inboxCount) : '';
+  const homeLabel = inboxCount
+    ? preview
+      ? i18n._(
+          msg`${plural(inboxCount, { one: `Home, ${count} needs review`, other: `Home, ${count} need review` })}`,
+        )
+      : `Home, ${inboxCount} need review`
+    : undefined;
   const theme = useTheme();
   const accountButton = useRef<HTMLButtonElement>(null);
-  const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  const toggleLabel = collapsed ? t`Expand sidebar` : t`Collapse sidebar`;
   const simple = isSimple(viewLevel);
   const showTool = (tool: SimpleSidebarTool) =>
     !simple || !simpleSidebar || simpleSidebar.tools.includes(tool);
   const recordSections = [
     {
-      label: 'Records',
+      id: 'records',
+      label: t`Records`,
       icon: folderAnimation,
       entries: objects.filter((object) => object.class === 'entity'),
     },
     {
-      label: 'Events',
+      id: 'events',
+      label: t`Events`,
       icon: activityAnimation,
       entries: objects.filter((object) => object.class === 'event'),
     },
@@ -497,19 +520,19 @@ function Sidebar({
         {collapsed ? null : accounts &&
           (accounts.workspaces.length > 1 || accounts.onNewWorkspace) ? (
           <Menu
-            label="Workspaces"
+            label={t`Workspaces`}
             trigger={
               <SidebarIconButton
                 icon={chevronsUpAnimation}
                 size={14}
-                aria-label={`Workspace: ${workspace}`}
-                className="-ml-1 flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+                aria-label={t`Workspace: ${display(workspace)}`}
+                className="-ms-1 flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-start hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
               >
                 {(icon) => (
                   <>
                     <BrandMark className="h-6 w-6" />
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-                      {workspace}
+                      <bdi>{workspace}</bdi>
                     </span>
                     {icon}
                   </>
@@ -526,7 +549,7 @@ function Sidebar({
             >
               {accounts.workspaces.map((w) => (
                 <MenuChoice key={w.id} value={w.id}>
-                  {w.name}
+                  <bdi>{w.name}</bdi>
                 </MenuChoice>
               ))}
             </MenuChoices>
@@ -540,7 +563,7 @@ function Sidebar({
                     accounts.onNewWorkspace?.();
                   }}
                 >
-                  New workspace
+                  <Trans>New workspace</Trans>
                 </SidebarMenuAction>
               </>
             ) : null}
@@ -548,7 +571,9 @@ function Sidebar({
         ) : (
           <>
             <BrandMark className="h-6 w-6" />
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{workspace}</span>
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+              <bdi>{workspace}</bdi>
+            </span>
           </>
         )}
         {onToggle ? (
@@ -572,18 +597,18 @@ function Sidebar({
         {headerAction}
       </div>
       <nav
-        aria-label="Main navigation"
+        aria-label={t`Main navigation`}
         className={cn(
           'flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden overscroll-contain p-2',
           // Keep the scrollbar clear of the desktop resize handle.
-          !collapsed && 'md:mr-2 md:pr-0',
+          !collapsed && 'md:me-2 md:pe-0',
         )}
       >
         <SidebarItemIcon
           icon={zoomInAnimation}
           render={(icon, events) => (
             <ActionTooltip
-              label={collapsed ? 'Search' : undefined}
+              label={collapsed ? t`Search` : undefined}
               shortcut={searchAvailable ? SEARCH_SHORTCUT : undefined}
             >
               <button
@@ -594,7 +619,9 @@ function Sidebar({
                 className={cn(navItem(collapsed), 'mb-2')}
               >
                 {icon}
-                <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Search</span>
+                <span className={collapsed ? 'sr-only' : 'flex-1 text-start'}>
+                  <Trans>Search</Trans>
+                </span>
                 {collapsed || !searchAvailable ? null : (
                   <span aria-hidden className="hidden md:inline">
                     <ShortcutKeys keys={SEARCH_SHORTCUT} />
@@ -607,9 +634,9 @@ function Sidebar({
         <NavLink
           to={!simple && inboxCount ? '/review' : '/'}
           icon={homeAnimation}
-          label="Home"
+          label={t`Home`}
           active={homeActive}
-          accessibleLabel={inboxCount ? `Home, ${inboxCount} need review` : undefined}
+          accessibleLabel={homeLabel}
           collapsed={collapsed}
           exact
           onNavigate={() => {
@@ -622,11 +649,12 @@ function Sidebar({
               className={cn(
                 'rounded-full bg-accent font-medium tabular-nums text-accent-foreground',
                 collapsed
-                  ? 'absolute right-1 top-1 h-2 w-2 overflow-hidden text-[0px]'
-                  : 'ml-auto px-1.5 text-[11px] leading-4',
+                  ? 'absolute end-1 top-1 h-2 w-2 overflow-hidden text-[0px]'
+                  : 'ms-auto px-1.5 text-[11px] leading-4',
               )}
             >
-              {inboxCount > 99 ? '99+' : inboxCount}
+              {/* i18n-lint-ignore: visual numeric badge capped at 99 */}
+              {inboxCount > 99 ? '99+' : preview ? count : inboxCount}
             </span>
           ) : null}
         </NavLink>
@@ -634,7 +662,7 @@ function Sidebar({
           <NavLink
             to="/chat"
             icon={chatAnimation}
-            label="Chat"
+            label={t`Chat`}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -643,7 +671,7 @@ function Sidebar({
           <NavLink
             to="/calendar"
             icon={calendarAnimation}
-            label="Calendar"
+            label={t`Calendar`}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -652,7 +680,7 @@ function Sidebar({
           <NavLink
             to="/dashboards"
             icon={dashboardAnimation}
-            label="Dashboards"
+            label={t`Dashboards`}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -661,7 +689,7 @@ function Sidebar({
           <NavLink
             to="/automations"
             icon={workflowAnimation}
-            label={automationCopy(simple).title}
+            label={preview ? t`Automations` : automationCopy(simple).title}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -689,24 +717,24 @@ function Sidebar({
               ))}
           </div>
         ) : (
-          recordSections.map(({ label, icon, entries }, index) => {
+          recordSections.map(({ id, label, icon, entries }, index) => {
             const links = (navigate?: () => void) =>
               entries.map((object) => (
                 <ObjectLink key={object.name} object={object} onNavigate={navigate} />
               ));
             return collapsed ? (
-              <RailGroup key={label} label={label} icon={icon} separated={index === 0}>
+              <RailGroup key={id} label={label} icon={icon} separated={index === 0}>
                 {links}
               </RailGroup>
             ) : (
-              <NavGroup key={label} label={label} collapsed={false} indent>
+              <NavGroup key={id} label={label} collapsed={false} indent>
                 {links(onNavigate)}
               </NavGroup>
             );
           })
         )}
         {!simple && apps?.length ? (
-          <NavGroup label="Apps" collapsed={collapsed}>
+          <NavGroup label={t`Apps`} collapsed={collapsed}>
             {apps.map((app) => (
               <AppLink key={app.installationId} app={app} collapsed={collapsed} />
             ))}
@@ -717,7 +745,7 @@ function Sidebar({
             <NavLink
               to="/briefing"
               icon={messageSquareAnimation}
-              label="Agent briefing"
+              label={t`Agent briefing`}
               collapsed={collapsed}
               onNavigate={onNavigate}
             />
@@ -725,7 +753,7 @@ function Sidebar({
           <NavLink
             to="/settings"
             icon={settingsAnimation}
-            label="Settings"
+            label={t`Settings`}
             collapsed={collapsed}
             active={settingsActive}
             onNavigate={onNavigate}
@@ -739,7 +767,7 @@ function Sidebar({
         )}
       >
         <Menu
-          label="Account"
+          label={t`Account`}
           viewLevelControl
           onKeyDown={(event) => {
             const key = event.nativeEvent;
@@ -763,10 +791,10 @@ function Sidebar({
               icon={chevronDownAnimation}
               size={14}
               ref={accountButton}
-              aria-label={`Account: ${user.name}`}
+              aria-label={t`Account: ${display(user.name)}`}
               title={collapsed ? user.name : undefined}
               className={cn(
-                'flex min-w-0 items-center gap-2 rounded-md text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
+                'flex min-w-0 items-center gap-2 rounded-md text-start hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
                 collapsed ? 'p-0.5' : 'flex-1 p-1',
               )}
             >
@@ -781,10 +809,13 @@ function Sidebar({
                   {collapsed ? null : (
                     <>
                       <span className="min-w-0 flex-1 leading-tight">
-                        <span className="block truncate text-sm font-medium">{user.name}</span>
+                        <span className="block truncate text-sm font-medium">
+                          <bdi>{user.name}</bdi>
+                        </span>
                         <span className="block truncate text-xs text-muted-foreground">
                           {user.detail}
-                          {viewLevel === 'off' ? '' : ` · ${VIEW_LABELS[viewLevel]} view`}
+                          {/* i18n-lint-ignore: middot separates the role and view name */}
+                          {viewLevel === 'off' ? '' : ` · ${i18n._(VIEW_NAMES[viewLevel])}`}
                         </span>
                       </span>
                       {icon}
@@ -799,13 +830,15 @@ function Sidebar({
             <>
               <AccountMenuLink
                 icon={userAnimation}
-                label="Your account"
+                label={t`Your account`}
                 detail={accounts.email}
                 onNavigate={onNavigate}
               />
               {accounts.manageHref ? (
                 <MenuLink>
-                  <a href={accounts.manageHref}>Manage workspaces</a>
+                  <a href={accounts.manageHref}>
+                    <Trans>Manage workspaces</Trans>
+                  </a>
                 </MenuLink>
               ) : null}
               <MenuSeparator />
@@ -814,31 +847,39 @@ function Sidebar({
           {keyLanguageMenu}
           <MenuHeading>
             <span className="flex items-center justify-between gap-2">
-              View
+              <Trans>View</Trans>
               <ShortcutKeys keys={VIEW_SHORTCUT} />
             </span>
           </MenuHeading>
           <MenuSteps
-            label="View"
+            label={t`View`}
             value={viewLevel}
-            options={VIEW_LEVELS.map((level) => ({ value: level, label: VIEW_LABELS[level] }))}
+            options={VIEW_LEVELS.map((level) => ({
+              value: level,
+              label: i18n._(VIEW_LABELS[level]),
+            }))}
             onChange={onViewLevelChange}
           />
           <MenuSeparator />
           <MenuHeading>
             <span className="flex items-center justify-between gap-2">
-              Theme
+              <Trans>Theme</Trans>
               <ShortcutKeys keys={THEME_SHORTCUT} />
             </span>
           </MenuHeading>
-          <MenuSteps label="Theme" value={theme} options={themeOptions} onChange={setTheme} />
+          <MenuSteps
+            label={t`Theme`}
+            value={theme}
+            options={themeOptions.map((option) => ({ ...option, label: i18n._(option.label) }))}
+            onChange={setTheme}
+          />
           <MenuSeparator />
           <SidebarMenuAction
             icon={commandAnimation}
             shortcut={HELP_SHORTCUT}
             onSelect={() => onShortcuts(accountButton.current)}
           >
-            Keyboard shortcuts
+            <Trans>Keyboard shortcuts</Trans>
           </SidebarMenuAction>
           <SidebarItemIcon
             icon={bookOpenAnimation}
@@ -852,15 +893,15 @@ function Sidebar({
                   rel="noreferrer"
                 >
                   {icon}
-                  Documentation
-                  <ExternalLink size={12} className="ml-auto text-muted-foreground" />
+                  <Trans>Documentation</Trans>
+                  <ExternalLink size={12} className="ms-auto text-muted-foreground" />
                 </a>
               </MenuLink>
             )}
           />
           <MenuSeparator />
           <SidebarMenuAction icon={logOutAnimation} onSelect={onSignOut}>
-            Sign out
+            <Trans>Sign out</Trans>
           </SidebarMenuAction>
         </Menu>
       </div>
@@ -881,6 +922,7 @@ function RailGroup({
   children: (navigate: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const rtl = useDirection() === 'rtl';
   return (
     <div className={cn('shrink-0', separated && 'mt-4')}>
       <Popover
@@ -888,7 +930,7 @@ function RailGroup({
         label={label}
         open={open}
         onOpenChange={setOpen}
-        side="right"
+        side={rtl ? 'left' : 'right'}
         onOpenAutoFocus={(event) => {
           const first = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>(
             'a[href]',
@@ -989,11 +1031,19 @@ const navItem = (collapsed: boolean) =>
   );
 
 const RECORD_MARK = {
-  recording: { label: 'Recording', description: 'Recording now', tone: 'text-destructive' },
-  busy: { label: 'Processing', description: 'A recording is being processed', tone: 'text-info' },
+  recording: {
+    label: msg({ message: 'Recording', context: 'recording status' }),
+    description: msg`Recording now`,
+    tone: 'text-destructive',
+  },
+  busy: {
+    label: msg`Processing`,
+    description: msg`A recording is being processed`,
+    tone: 'text-info',
+  },
   failed: {
-    label: 'Needs attention',
-    description: 'A recording needs attention',
+    label: msg`Needs attention`,
+    description: msg`A recording needs attention`,
     tone: 'text-destructive',
   },
 } as const;
@@ -1008,15 +1058,16 @@ function RecordButton({
   collapsed: boolean;
   portalContainer?: HTMLElement | null | undefined;
 }) {
+  const { t, i18n } = useLingui();
   const description = useId();
   const rtl = useDirection() === 'rtl';
-  const label = recorder.label ?? 'Record';
+  const label = recorder.label ?? t`Record`;
   const mark = recorder.mark ? RECORD_MARK[recorder.mark] : null;
   return (
     <>
       {mark ? (
         <span id={description} className="sr-only">
-          {recorder.markDescription ?? mark.description}
+          {recorder.markDescription ?? i18n._(mark.description)}
         </span>
       ) : null}
       <Popover
@@ -1032,7 +1083,7 @@ function RecordButton({
             icon={discAnimation}
             aria-label={collapsed ? label : undefined}
             aria-describedby={mark ? description : undefined}
-            title={mark ? (recorder.markDescription ?? mark.description) : label}
+            title={mark ? (recorder.markDescription ?? i18n._(mark.description)) : label}
             className={navItem(collapsed)}
           >
             {(icon) => (
@@ -1041,7 +1092,7 @@ function RecordButton({
                 <span className={collapsed ? 'sr-only' : 'flex-1 text-start'}>{label}</span>
                 {mark && !collapsed ? (
                   <span aria-hidden className={cn('truncate text-xs', mark.tone)}>
-                    {recorder.markLabel ?? mark.label}
+                    {recorder.markLabel ?? i18n._(mark.label)}
                   </span>
                 ) : null}
                 {mark && collapsed ? (
@@ -1081,7 +1132,11 @@ function AppLink({ app, collapsed }: { app: ShellApp; collapsed: boolean }) {
           className={navItem(collapsed)}
         >
           {icon}
-          {collapsed ? null : <span className="truncate">{app.label}</span>}
+          {collapsed ? null : (
+            <span className="truncate" dir="auto">
+              {app.label}
+            </span>
+          )}
         </a>
       )}
     />
@@ -1266,7 +1321,9 @@ function AccountMenuLink({
             {icon}
             <span className="min-w-0">
               {label}
-              <small className="block max-w-56 truncate text-muted-foreground">{detail}</small>
+              <small dir="ltr" className="block max-w-56 truncate text-muted-foreground">
+                {detail}
+              </small>
             </span>
           </Link>
         </MenuLink>

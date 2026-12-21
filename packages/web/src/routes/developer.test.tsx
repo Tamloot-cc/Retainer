@@ -5,8 +5,11 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../api/client.js';
+import { UiLanguageContext } from '../locales/context.js';
+import { renderLocalized } from '../test-render.js';
 import {
   DeveloperContext,
+  DeveloperFacts,
   readViewLevel,
   useAgentView,
   useDeveloper,
@@ -142,6 +145,24 @@ describe('a record in developer view', () => {
       </QueryClientProvider>,
     );
   }
+
+  it('localizes developer facts while copying the original record ID', async () => {
+    renderLocalized(
+      <UiLanguageContext.Provider value={{ preview: true, locale: 'he', apply: () => {} }}>
+        <DeveloperContext.Provider value={{ level: 'developer', set: vi.fn() }}>
+          <DeveloperFacts record={acme} object={company} />
+        </DeveloperContext.Provider>
+      </UiLanguageContext.Provider>,
+      { locale: 'he' },
+    );
+    expect(screen.getByText('מזהה')).toBeTruthy();
+    expect(screen.getByText('נכתב באמצעות')).toBeTruthy();
+    expect(screen.getByText('PATCH /v1/records/c1').getAttribute('dir')).toBe('ltr');
+    const copy = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText: copy } });
+    await userEvent.click(screen.getByRole('button', { name: 'העתקת מזהה' }));
+    expect(copy).toHaveBeenCalledWith('c1');
+  });
 
   it('shows nothing extra when off', () => {
     show(false, 'json');

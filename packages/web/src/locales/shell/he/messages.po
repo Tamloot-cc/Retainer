@@ -626,6 +626,10 @@ msgstr "ההנחיה הועתקה. אפשר להדביק אותה אצל הסו�
 msgid "Copy address"
 msgstr "העתקת כתובת"
 
+#: src/routes/developer.tsx
+msgid "Copy ID"
+msgstr "העתקת מזהה"
+
 #: src/accounts/settings.tsx
 msgid "Copy invitation link"
 msgstr "העתקת קישור להזמנה"
@@ -835,6 +839,10 @@ msgstr "לא ניתן לטעון את הגדרות WhatsApp"
 msgid "Couldn’t load workspace members"
 msgstr "לא ניתן לטעון את חברי סביבת העבודה"
 
+#: src/accounts/platform-admin.tsx
+msgid "Couldn’t load workspaces."
+msgstr "לא ניתן לטעון את סביבות העבודה."
+
 #: src/accounts/time-zone.tsx
 msgid "Couldn’t load your time zone"
 msgstr "לא ניתן לטעון את אזור הזמן"
@@ -953,6 +961,10 @@ msgstr "תיאור"
 #: src/accounts/onboarding.tsx
 msgid "Details"
 msgstr "פרטים"
+
+#: src/routes/developer.tsx
+msgid "Developer"
+msgstr "מפתח"
 
 #: src/accounts/oauth.tsx
 msgid "Device"
@@ -1139,6 +1151,10 @@ msgstr "היסטוריה"
 msgid "Home"
 msgstr "בית"
 
+#: src/routes/developer.tsx
+msgid "ID"
+msgstr "מזהה"
+
 #. placeholder {0}: display(workspace.name)
 #: src/accounts/whatsapp.tsx
 msgid "Include the country code. WhatsApp uses your agent permissions in {0}."
@@ -1301,6 +1317,10 @@ msgstr "הגדרת סביבת העבודה נטענת…"
 msgid "Loading workspace…"
 msgstr "סביבת העבודה נטענת…"
 
+#: src/accounts/platform-admin.tsx
+msgid "Loading workspaces…"
+msgstr "סביבות העבודה בטעינה…"
+
 #: src/main.tsx
 #: src/routes/briefing/briefing.tsx
 msgid "Loading…"
@@ -1308,8 +1328,9 @@ msgstr "בטעינה…"
 
 #: src/main.tsx
 msgid "Looking for more tools? Choose Standard under Account → View."
-msgstr "כלים נוספים זמינים בבחירת Standard בתפריט Account ← View."
+msgstr "כלים נוספים זמינים בבחירת רגילה בתפריט חשבון ← תצוגה."
 
+#: src/accounts/platform-admin.tsx
 #: src/accounts/your-account.tsx
 msgid "Manage workspaces"
 msgstr "ניהול סביבות עבודה"
@@ -1388,6 +1409,10 @@ msgstr "מפתחות חדשים, חיבורי אפליקציות, חלונות �
 msgid "New workspace"
 msgstr "סביבת עבודה חדשה"
 
+#: src/accounts/platform-admin.tsx
+msgid "Next"
+msgstr "הבא"
+
 #: src/routes/briefing/briefing.tsx
 msgid "No"
 msgstr "לא"
@@ -1425,9 +1450,17 @@ msgstr "אין חיבורים של חברים."
 msgid "No results for “{0}”"
 msgstr "אין תוצאות עבור ״{0}״"
 
+#: src/accounts/platform-admin.tsx
+msgid "No workspaces found."
+msgstr "לא נמצאו סביבות עבודה."
+
 #: src/accounts/settings.tsx
 msgid "None yet"
 msgstr "אין עדיין"
+
+#: src/routes/developer.tsx
+msgid "Object"
+msgstr "אובייקט"
 
 #: src/routes/command.tsx
 msgid "Objects and fields"
@@ -1501,6 +1534,10 @@ msgstr "ארגון"
 msgid "Organization name"
 msgstr "שם הארגון"
 
+#: src/accounts/platform-admin.tsx
+msgid "Organization or workspace name"
+msgstr "שם הארגון או סביבת העבודה"
+
 #: src/accounts/settings.tsx
 msgid "Organization people"
 msgstr "חברי הארגון"
@@ -1525,6 +1562,11 @@ msgstr "בעלים"
 #: src/accounts/format.ts
 msgid "Owner: admin in every workspace, and manages the organization and its owners"
 msgstr "בעלות על הארגון – ניהול כל סביבות העבודה, הארגון ובעלי הארגון"
+
+#. placeholder {0}: preview ? format.number(search.page) : search.page
+#: src/accounts/platform-admin.tsx
+msgid "Page {0}"
+msgstr "עמוד {0}"
 
 #: src/main.tsx
 msgid "Page not found"
@@ -1558,6 +1600,10 @@ msgstr "זיכרון אישי"
 #: src/main.tsx
 msgid "Platform admin"
 msgstr "מנהל מערכת בפלטפורמה"
+
+#: src/accounts/platform-admin.tsx
+msgid "Previous"
+msgstr "הקודם"
 
 #: src/accounts/cli-approval.tsx
 msgid "Processing the decision…"
@@ -1857,6 +1903,10 @@ msgstr "מבנה הנתונים כפי שהסוכן קורא אותו"
 msgid "Schema change needs approval"
 msgstr "נדרש אישור לשינוי מבנה הנתונים"
 
+#: src/accounts/platform-admin.tsx
+msgid "Search"
+msgstr "חיפוש"
+
 #: src/routes/command.tsx
 msgid "Search and commands"
 msgstr "חיפוש ופקודות"
@@ -2023,7 +2073,7 @@ msgstr "מעבר לתצוגה פשוטה"
 
 #: src/main.tsx
 msgid "Switch to Standard"
-msgstr "מעבר ל־Standard"
+msgstr "מעבר לתצוגה רגילה"
 
 #: src/routes/command.tsx
 msgid "Switch to Standard view"
@@ -2347,6 +2397,10 @@ msgstr "האפליקציה תציג לך טופס אישור ותשלח את ת�
 msgid "Try a name, email, keyword, or page name."
 msgstr "אפשר לחפש שם, כתובת דוא״ל, מילת מפתח או שם של עמוד."
 
+#: src/accounts/platform-admin.tsx
+msgid "Try again"
+msgstr "ניסיון נוסף"
+
 #: src/routes/briefing/briefing.tsx
 msgid "Type"
 msgstr "סוג"
@@ -2362,6 +2416,10 @@ msgstr "יש להקליד את שם סביבת העבודה לאישור"
 #: src/accounts/cli-approval.tsx
 msgid "Unattended CLI access"
 msgstr "גישת CLI ללא השגחה"
+
+#: src/routes/developer.tsx
+msgid "Unknown"
+msgstr "לא ידוע"
 
 #: src/routes/command.tsx
 msgid "Untitled event"
@@ -2574,6 +2632,10 @@ msgstr "סקירת סביבת העבודה"
 msgid "Workspace preferences and administration"
 msgstr "העדפות וניהול סביבת העבודה"
 
+#: src/accounts/platform-admin.tsx
+msgid "Workspace results"
+msgstr "תוצאות חיפוש סביבות עבודה"
+
 #: src/accounts/time-zone.tsx
 msgid "Workspace schedules use this time zone."
 msgstr "לוחות הזמנים בסביבת העבודה משתמשים באזור הזמן הזה."
@@ -2597,6 +2659,10 @@ msgstr "קריאה וכתיבה"
 #: src/accounts/oauth.tsx
 msgid "Write workspace records"
 msgstr "כתיבת רשומות בסביבת העבודה"
+
+#: src/routes/developer.tsx
+msgid "Written with"
+msgstr "נכתב באמצעות"
 
 #: src/routes/briefing/briefing.tsx
 msgid "Yes"

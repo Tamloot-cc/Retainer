@@ -1,5 +1,7 @@
+import { msg } from '@lingui/core/macro';
 import type { ObjectView, PresentedRecord } from '@retainer/shared';
 import { useCallback, useContext } from 'react';
+import { useLocalizedI18n } from '../locales/context.js';
 import { ApiName, Code, CopyButton, Property, PropertyList, Row, Section } from '../ui/index.js';
 import {
   asViewLevel,
@@ -100,25 +102,32 @@ export function DeveloperFacts({
   record: Pick<PresentedRecord, 'id' | 'object'>;
   object: ObjectView | undefined;
 }) {
+  const i18n = useLocalizedI18n(true);
   if (!useDeveloper()) return null;
+  const developer = i18n?._(msg`Developer`) ?? 'Developer';
+  const objectLabel = i18n?._(msg`Object`) ?? 'Object';
+  const id = i18n?._(msg`ID`) ?? 'ID';
+  const copyId = i18n?._(msg`Copy ID`) ?? 'Copy ID';
+  const unknown = i18n?._(msg`Unknown`) ?? 'unknown';
+  const written = i18n?._(msg`Written with`) ?? 'Written with';
   const path = object ? writePath(object, record.id) : undefined;
   return (
-    <Section title="Developer">
+    <Section title={developer}>
       <PropertyList>
-        <Property label="Object">
+        <Property label={objectLabel}>
           <Row>
             <Code>{record.object}</Code>
-            <Code>{object?.class ?? 'unknown'}</Code>
+            <Code>{object?.class ?? unknown}</Code>
           </Row>
         </Property>
-        <Property label="ID">
+        <Property label={id}>
           <Row nowrap>
             <Code>{record.id}</Code>
-            <CopyButton value={record.id} label="Copy ID" />
+            <CopyButton value={record.id} label={copyId} localized />
           </Row>
         </Property>
         {path ? (
-          <Property label="Written with">
+          <Property label={written}>
             <Row>
               <Code>{path.tool}</Code>
               {path.routes.map((r) => (

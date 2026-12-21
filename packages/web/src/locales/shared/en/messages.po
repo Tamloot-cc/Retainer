@@ -7,13 +7,74 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en\n"
 
+#: src/ui/shell.tsx
+msgid "{inboxCount, plural, one {Home, {count} needs review} other {Home, {count} need review}}"
+msgstr "{inboxCount, plural, one {Home, {count} needs review} other {Home, {count} need review}}"
+
 #: src/ui/picker.tsx
 msgid "{label} options"
 msgstr "{label} options"
 
+#: src/ui/shell.tsx
+msgid "{width} pixels"
+msgstr "{width} pixels"
+
+#: src/ui/shell.tsx
+msgid "A recording is being processed"
+msgstr "A recording is being processed"
+
+#: src/ui/shell.tsx
+msgid "A recording needs attention"
+msgstr "A recording needs attention"
+
+#: src/ui/shell.tsx
+msgid "Account"
+msgstr "Account"
+
+#. placeholder {0}: display(user.name)
+#: src/ui/shell.tsx
+msgid "Account: {0}"
+msgstr "Account: {0}"
+
+#: src/ui/home-navigation.tsx
+msgid "Activity"
+msgstr "Activity"
+
+#: src/ui/view-level.ts
+msgid "Agent"
+msgstr "Agent"
+
+#: src/ui/shell.tsx
+msgid "Agent briefing"
+msgstr "Agent briefing"
+
+#: src/ui/view-level.ts
+msgid "Agent view"
+msgstr "Agent view"
+
+#: src/ui/shell.tsx
+msgid "Apps"
+msgstr "Apps"
+
+#: src/ui/shell.tsx
+msgid "Automations"
+msgstr "Automations"
+
+#: src/ui/index.tsx
+msgid "Back to Standard view"
+msgstr "Back to Standard view"
+
+#: src/ui/shell.tsx
+msgid "Calendar"
+msgstr "Calendar"
+
 #: src/ui/messages.ts
 msgid "Cancel"
 msgstr "Cancel"
+
+#: src/ui/shell.tsx
+msgid "Chat"
+msgstr "Chat"
 
 #: src/ui/picker.tsx
 msgid "Choose…"
@@ -23,6 +84,14 @@ msgstr "Choose…"
 msgid "Close"
 msgstr "Close"
 
+#: src/ui/shell.tsx
+msgid "Close navigation"
+msgstr "Close navigation"
+
+#: src/ui/shell.tsx
+msgid "Collapse sidebar"
+msgstr "Collapse sidebar"
+
 #: src/ui/layout.tsx
 msgid "Copied"
 msgstr "Copied"
@@ -31,25 +100,151 @@ msgstr "Copied"
 msgid "Copy failed"
 msgstr "Copy failed"
 
+#: src/ui/shortcuts.tsx
+msgid "Cycle through themes"
+msgstr "Cycle through themes"
+
+#: src/ui/shortcuts.tsx
+msgid "Cycle through views"
+msgstr "Cycle through views"
+
+#: src/ui/theme.ts
+msgid "Dark"
+msgstr "Dark"
+
+#: src/ui/shell.tsx
+msgid "Dashboards"
+msgstr "Dashboards"
+
 #: src/ui/messages.ts
 msgid "Delete"
 msgstr "Delete"
+
+#: src/ui/view-level.ts
+msgid "Developer"
+msgstr "Developer"
+
+#: src/ui/view-level.ts
+msgid "Developer view"
+msgstr "Developer view"
 
 #: src/ui/messages.ts
 msgid "Dismiss"
 msgstr "Dismiss"
 
+#: src/ui/shell.tsx
+msgid "Documentation"
+msgstr "Documentation"
+
+#: src/ui/shell.tsx
+msgid "Events"
+msgstr "Events"
+
+#: src/ui/shell.tsx
+msgid "Expand sidebar"
+msgstr "Expand sidebar"
+
+#: src/api/maintenance.tsx
+msgid "Extension operations are paused while Retainer updates."
+msgstr "Extension operations are paused while Retainer updates."
+
+#: src/ui/shell.tsx
+msgid "Home"
+msgstr "Home"
+
+#: src/ui/home-navigation.tsx
+msgid "Home views"
+msgstr "Home views"
+
 #: src/api/read-errors.ts
 msgid "It may have been removed or is no longer available to you."
 msgstr "It may have been removed or is no longer available to you."
+
+#: src/ui/shell.tsx
+#: src/ui/shortcuts.tsx
+msgid "Keyboard shortcuts"
+msgstr "Keyboard shortcuts"
 
 #: src/ui/key-language.tsx
 msgid "Language"
 msgstr "Language"
 
+#: src/ui/index.tsx
+msgid "Leave Agent view"
+msgstr "Leave Agent view"
+
+#: src/ui/index.tsx
+msgid "Leave Developer view"
+msgstr "Leave Developer view"
+
+#: src/ui/theme.ts
+msgid "Light"
+msgstr "Light"
+
+#: src/ui/shell.tsx
+msgid "Main navigation"
+msgstr "Main navigation"
+
+#: src/ui/shell.tsx
+msgid "Manage workspaces"
+msgstr "Manage workspaces"
+
+#: src/ui/shell.tsx
+msgid "Navigate your workspace"
+msgstr "Navigate your workspace"
+
+#: src/ui/shell.tsx
+msgid "Navigation"
+msgstr "Navigation"
+
+#: src/ui/shell.tsx
+msgid "Needs attention"
+msgstr "Needs attention"
+
+#: src/ui/home-navigation.tsx
+msgid "Needs review"
+msgstr "Needs review"
+
+#: src/ui/shell.tsx
+msgid "New workspace"
+msgstr "New workspace"
+
 #: src/ui/picker.tsx
 msgid "No matches"
 msgstr "No matches"
+
+#: src/ui/shortcuts.tsx
+msgid "No matching shortcuts."
+msgstr "No matching shortcuts."
+
+#: src/ui/index.tsx
+msgid "Open navigation"
+msgstr "Open navigation"
+
+#: src/ui/shell.tsx
+msgid "Processing"
+msgstr "Processing"
+
+#: src/ui/shell.tsx
+msgid "Record"
+msgstr "Record"
+
+#: src/ui/shell.tsx
+msgctxt "recording status"
+msgid "Recording"
+msgstr "Recording"
+
+#: src/ui/shell.tsx
+msgid "Recording now"
+msgstr "Recording now"
+
+#: src/ui/shell.tsx
+msgid "Records"
+msgstr "Records"
+
+#: src/ui/shell.tsx
+msgid "Resize sidebar"
+msgstr "Resize sidebar"
 
 #: src/ui/messages.ts
 msgid "Retry"
@@ -59,13 +254,45 @@ msgstr "Retry"
 msgid "Save"
 msgstr "Save"
 
+#: src/api/maintenance.tsx
+msgid "Saving is paused while Retainer updates. Your work is still here."
+msgstr "Saving is paused while Retainer updates. Your work is still here."
+
+#: src/ui/shell.tsx
+msgid "Search"
+msgstr "Search"
+
 #: src/ui/picker.tsx
 msgid "Search {label}"
 msgstr "Search {label}"
 
+#: src/ui/shortcuts.tsx
+msgid "Search shortcuts"
+msgstr "Search shortcuts"
+
+#: src/ui/shortcuts.tsx
+msgid "Search shortcuts…"
+msgstr "Search shortcuts…"
+
+#: src/ui/shortcuts.tsx
+msgid "Search workspace"
+msgstr "Search workspace"
+
 #: src/ui/picker.tsx
 msgid "Search…"
 msgstr "Search…"
+
+#: src/ui/index.tsx
+msgid "Sections"
+msgstr "Sections"
+
+#: src/ui/shell.tsx
+msgid "Settings"
+msgstr "Settings"
+
+#: src/ui/shortcuts.tsx
+msgid "Show keyboard shortcuts"
+msgstr "Show keyboard shortcuts"
 
 #: src/api/read-errors.ts
 msgid "Sign in to continue."
@@ -75,21 +302,82 @@ msgstr "Sign in to continue."
 msgid "Sign in with your personal API key."
 msgstr "Sign in with your personal API key."
 
+#: src/ui/shell.tsx
+msgid "Sign out"
+msgstr "Sign out"
+
+#: src/ui/view-level.ts
+msgid "Simple"
+msgstr "Simple"
+
+#: src/ui/view-level.ts
+msgid "Simple view"
+msgstr "Simple view"
+
+#: src/api/maintenance.tsx
+msgid "Some information is temporarily unavailable while Retainer updates."
+msgstr "Some information is temporarily unavailable while Retainer updates."
+
+#: src/ui/view-level.ts
+msgid "Standard"
+msgstr "Standard"
+
+#: src/ui/view-level.ts
+msgid "Standard view"
+msgstr "Standard view"
+
+#: src/ui/theme.ts
+msgid "System"
+msgstr "System"
+
 #: src/api/read-errors.ts
 msgid "The request could not be completed."
 msgstr "The request could not be completed."
+
+#: src/ui/shell.tsx
+msgid "Theme"
+msgstr "Theme"
 
 #: src/api/read-errors.ts
 msgid "This record was deleted."
 msgstr "This record was deleted."
 
+#: src/ui/shortcuts.tsx
+msgid "Toggle desktop sidebar"
+msgstr "Toggle desktop sidebar"
+
 #: src/ui/messages.ts
 msgid "Try again"
 msgstr "Try again"
 
+#: src/api/maintenance.tsx
+msgid "Updating, back in a moment. Your work is still here."
+msgstr "Updating, back in a moment. Your work is still here."
+
+#: src/ui/shell.tsx
+msgid "View"
+msgstr "View"
+
+#: src/ui/shortcuts.tsx
+msgid "Workspace"
+msgstr "Workspace"
+
+#. placeholder {0}: display(workspace)
+#: src/ui/shell.tsx
+msgid "Workspace: {0}"
+msgstr "Workspace: {0}"
+
+#: src/ui/shell.tsx
+msgid "Workspaces"
+msgstr "Workspaces"
+
 #: src/api/read-errors.ts
 msgid "You don’t have access to this information."
 msgstr "You don’t have access to this information."
+
+#: src/ui/shell.tsx
+msgid "Your account"
+msgstr "Your account"
 
 #: src/ui/sign-in-frame.tsx
 msgid "Your agents remember.<0/>You stay in control."

@@ -52,7 +52,15 @@ for (const locale of ['en', 'he'] as const) {
         await input.fill(r.keys.user);
         await activate(button);
         await expect(
-          page.getByRole('button', { name: mobile ? 'Open navigation' : /^Account: / }),
+          page.getByRole('button', {
+            name: mobile
+              ? hebrew
+                ? 'פתיחת הניווט'
+                : 'Open navigation'
+              : hebrew
+                ? /^חשבון: /
+                : /^Account: /,
+          }),
         ).toBeVisible();
         expect(await page.evaluate('JSON.stringify(localStorage)')).not.toContain(r.keys.user);
         expect(await page.evaluate('document.cookie')).not.toContain(r.keys.user);

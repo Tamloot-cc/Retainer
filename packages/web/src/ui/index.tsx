@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Slot } from '@radix-ui/react-slot';
 import { Link, type LinkProps } from '@tanstack/react-router';
@@ -15,12 +16,14 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useLocalizedI18n } from '../locales/context.js';
 import { Badge, cn, isPlainClick, NavigationContext, ROW_STATE } from './core.js';
 import { composing, DISMISS_SHORTCUT, useEditorViewShortcut } from './keyboard.js';
 import { ApiName, DescriptionLine } from './layout.js';
 import { CYCLE, LogoMark } from './logo-mark.js';
+import { commonMessages } from './messages.js';
 import { ActionTooltip, InfoHint, Tooltip } from './tooltip.js';
-import { DeveloperContext, isDeveloper, VIEW_LABELS } from './view-level.js';
+import { DeveloperContext, isDeveloper, VIEW_NAMES } from './view-level.js';
 
 // Adapted from shadcn/ui Button (MIT); see THIRD_PARTY.md.
 const buttonVariants = cva(
@@ -275,7 +278,7 @@ export function Notice({
   warning = false,
   announce = true,
   onDismiss,
-  dismissLabel = 'Dismiss',
+  dismissLabel,
 }: {
   children: ReactNode;
   error?: boolean;
@@ -286,6 +289,8 @@ export function Notice({
   onDismiss?: () => void;
   dismissLabel?: string;
 }) {
+  const i18n = useLocalizedI18n(true);
+  const dismiss = dismissLabel ?? i18n?._(commonMessages.dismiss) ?? 'Dismiss';
   return (
     <div
       role={error ? 'alert' : announce ? 'status' : undefined}
@@ -304,7 +309,7 @@ export function Notice({
         <Button
           variant="ghost"
           size="iconSmall"
-          aria-label={dismissLabel}
+          aria-label={dismiss}
           onClick={onDismiss}
           className="-my-0.5 size-6 shrink-0 pointer-coarse:size-8"
         >
@@ -397,15 +402,22 @@ const CRUMB =
  */
 function ViewBadge() {
   const view = useContext(DeveloperContext);
+  const i18n = useLocalizedI18n(true);
   if (!isDeveloper(view.level)) return null;
-  const label = `${VIEW_LABELS[view.level]} view`;
+  const label =
+    i18n?._(VIEW_NAMES[view.level]) ?? (view.level === 'agent' ? 'Agent view' : 'Developer view');
+  const back = i18n?._(msg`Back to Standard view`) ?? 'Back to Standard view';
+  const leave =
+    view.level === 'agent'
+      ? (i18n?._(msg`Leave Agent view`) ?? 'Leave Agent view')
+      : (i18n?._(msg`Leave Developer view`) ?? 'Leave Developer view');
   return (
-    <span className="ml-auto flex h-6 shrink-0 items-center gap-0.5 rounded-full bg-selection pl-2.5 pr-0.5 text-xs font-medium text-selection-foreground">
+    <span className="ms-auto flex h-6 shrink-0 items-center gap-0.5 rounded-full bg-selection ps-2.5 pe-0.5 text-xs font-medium text-selection-foreground">
       {label}
-      <ActionTooltip label="Back to Standard view">
+      <ActionTooltip label={back}>
         <button
           type="button"
-          aria-label={`Leave ${label}`}
+          aria-label={leave}
           data-view-level-control=""
           onClick={() => view.set('off')}
           className="flex size-5 items-center justify-center rounded-full hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-8"
@@ -461,6 +473,8 @@ export function Page({
   | { layout: 'fill'; description?: never }
 )) {
   const hasNavigation = useContext(NavigationContext);
+  const i18n = useLocalizedI18n(true);
+  const openNavigation = i18n?._(msg`Open navigation`) ?? 'Open navigation';
   const fill = layout !== 'default';
   const record = layout === 'record';
   return (
@@ -475,7 +489,7 @@ export function Page({
     >
       <header
         className={cn(
-          'sticky top-0 z-30 flex shrink-0 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur md:px-5 md:before:pointer-events-none md:before:absolute md:before:inset-y-0 md:before:left-0 md:before:w-px md:before:bg-background',
+          'sticky top-0 z-30 flex shrink-0 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur md:px-5 md:before:pointer-events-none md:before:absolute md:before:inset-y-0 md:before:start-0 md:before:w-px md:before:bg-background',
           record ? 'min-h-16 flex-wrap gap-y-0 py-2 @[46rem]/record:flex-nowrap' : 'h-12',
         )}
       >
@@ -484,9 +498,10 @@ export function Page({
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Open navigation"
+              aria-label={openNavigation}
+              data-navigation-trigger=""
               data-view-level-control=""
-              className="-ml-1 size-11 shrink-0 md:hidden"
+              className="-ms-1 size-11 shrink-0 md:hidden"
             >
               <Menu size={16} />
             </Button>
@@ -516,7 +531,7 @@ export function Page({
                       {...eyebrowLink}
                       className="hidden text-xs text-muted-foreground hover:text-foreground hover:underline @[46rem]/record:inline"
                     >
-                      {eyebrow}
+                      <bdi>{eyebrow}</bdi>
                     </Link>
                   ) : null}
                 </div>
@@ -537,15 +552,17 @@ export function Page({
                         'rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       )}
                     >
-                      {eyebrow}
+                      <bdi>{eyebrow}</bdi>
                     </Link>
                   ) : (
-                    <span className={CRUMB}>{eyebrow}</span>
+                    <span className={CRUMB}>
+                      <bdi>{eyebrow}</bdi>
+                    </span>
                   )}
                   <ChevronRight
                     size={14}
                     aria-hidden
-                    className="hidden shrink-0 text-muted-foreground/60 sm:inline"
+                    className="hidden shrink-0 text-muted-foreground/60 rtl:rotate-180 sm:inline"
                   />
                 </>
               ) : null}
@@ -653,7 +670,7 @@ export function Tabs({
   sticky = false,
   wrap = false,
   wrapLabels = false,
-  label = 'Sections',
+  label,
   focusCurrent = false,
   hintLabel,
 }: {
@@ -667,6 +684,8 @@ export function Tabs({
   focusCurrent?: boolean;
   hintLabel?: string;
 }) {
+  const i18n = useLocalizedI18n(true);
+  const sectionsLabel = label ?? i18n?._(msg`Sections`) ?? 'Sections';
   const row = useRef<HTMLElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the current tab, read from the DOM, is what changed.
   useLayoutEffect(() => {
@@ -674,11 +693,11 @@ export function Tabs({
     const current = nav?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!nav || !current) return;
     if (focusCurrent) current.focus({ preventScroll: true });
-    const left = current.offsetLeft - nav.offsetLeft;
-    const right = left + current.offsetWidth;
-    if (left < nav.scrollLeft) nav.scrollLeft = left;
-    else if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth;
-  }, [value, focusCurrent]);
+    const bounds = nav.getBoundingClientRect();
+    const selected = current.getBoundingClientRect();
+    if (selected.left < bounds.left) nav.scrollLeft += selected.left - bounds.left;
+    else if (selected.right > bounds.right) nav.scrollLeft += selected.right - bounds.right;
+  }, [value, focusCurrent, i18n?.locale]);
   const current = items.find((i) => i.value === value);
   return (
     <div
@@ -689,7 +708,7 @@ export function Tabs({
     >
       <nav
         ref={row}
-        aria-label={label}
+        aria-label={sectionsLabel}
         className={cn(
           'flex min-w-0 flex-1 gap-1',
           wrap ? 'flex-wrap' : 'overflow-x-auto overflow-y-hidden [scrollbar-width:none]',
@@ -864,7 +883,7 @@ export function Dialog({
   icon,
   closeDisabled,
   showClose = true,
-  closeLabel = 'Close',
+  closeLabel,
   onEscapeKeyDown,
   onOpenAutoFocus,
   onCloseAutoFocus,
@@ -884,6 +903,8 @@ export function Dialog({
   onCloseAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onCloseAutoFocus'];
   children: ReactNode;
 }) {
+  const i18n = useLocalizedI18n(true);
+  const close = closeLabel ?? i18n?._(commonMessages.close) ?? 'Close';
   const composer = layout === 'composer';
   const onViewShortcut = useEditorViewShortcut();
   return (
@@ -910,7 +931,7 @@ export function Dialog({
           <DialogPrimitive.Title
             className={cn(
               composer
-                ? 'flex shrink-0 items-center gap-2.5 pt-4 pb-2 pr-16 pl-5 text-sm font-medium text-muted-foreground wrap-anywhere sm:pt-5 sm:pl-7'
+                ? 'flex shrink-0 items-center gap-2.5 pt-4 pb-2 pe-16 ps-5 text-sm font-medium text-muted-foreground wrap-anywhere sm:pt-5 sm:ps-7'
                 : 'pe-10 text-base font-semibold wrap-anywhere',
               layout === 'reference' && 'flex shrink-0 items-center gap-2',
             )}
@@ -928,7 +949,7 @@ export function Dialog({
               <Button
                 size="icon"
                 variant="ghost"
-                aria-label={closeLabel}
+                aria-label={close}
                 shortcut={closeDisabled ? null : DISMISS_SHORTCUT}
                 disabled={closeDisabled}
                 touch

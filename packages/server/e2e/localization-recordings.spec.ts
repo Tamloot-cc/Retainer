@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures.js';
-import { refreshVisiblePage, signIn, signOut } from './helpers.js';
+import { refreshVisiblePage, signIn } from './helpers.js';
 import { chooseKeyLanguage, enableHebrewPreview, isolatedName } from './localization-helpers.js';
 
 test.use({
@@ -85,7 +85,8 @@ test('key language switches in place with a busy recording, mixed title and port
 
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'he');
-  await signOut(page);
+  await page.getByRole('button', { name: /^חשבון: / }).click();
+  await page.getByRole('menuitem', { name: 'התנתקות' }).click();
   await expect(page.getByLabel('Personal API key')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });

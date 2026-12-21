@@ -424,8 +424,10 @@ test('creates, renames and deletes a workspace from the organization Settings jo
   await page.goto(`${a.url}/app/w/${first.slug}/settings?tab=organization`);
   await expect(page.getByLabel('שם הארגון')).toHaveValue(orgName);
   // The workspace switcher is owned by shared navigation; the dialog is shell-owned.
-  await page.getByRole('button', { name: `Workspace: ${workspaceName}`, exact: true }).click();
-  await page.getByRole('menuitem', { name: 'New workspace' }).click();
+  await page
+    .getByRole('button', { name: `סביבת עבודה: ${iso(workspaceName)}`, exact: true })
+    .click();
+  await page.getByRole('menuitem', { name: 'סביבת עבודה חדשה' }).click();
   const creation = page.getByRole('dialog', { name: 'סביבת עבודה חדשה' });
   await expect(creation.getByRole('textbox', { name: 'שם', exact: true })).toBeFocused();
   await creation.getByRole('textbox', { name: 'שם', exact: true }).fill('צוות Acme');

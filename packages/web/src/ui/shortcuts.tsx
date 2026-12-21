@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { Keyboard, Search } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ShortcutKeys } from './core.js';
@@ -34,6 +35,7 @@ export function ShortcutsDialog({
   onClose: () => void;
   returnFocus: () => void;
 }) {
+  const { t } = useLingui();
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
   // The reference can open over a non-modal record sheet. Handle Escape
@@ -54,13 +56,13 @@ export function ShortcutsDialog({
     return () => window.removeEventListener('keydown', dismiss, true);
   }, [onClose]);
   const workspace: ShortcutPage = {
-    label: 'Workspace',
+    label: t`Workspace`,
     entries: [
-      ...(searchAvailable ? [['Search workspace', SEARCH_SHORTCUT] as const] : []),
-      ['Cycle through views', VIEW_SHORTCUT],
-      ['Cycle through themes', THEME_SHORTCUT],
-      ...(desktop ? [['Toggle desktop sidebar', SIDEBAR_SHORTCUT] as const] : []),
-      ['Show keyboard shortcuts', HELP_SHORTCUT],
+      ...(searchAvailable ? [[t`Search workspace`, SEARCH_SHORTCUT] as const] : []),
+      [t`Cycle through views`, VIEW_SHORTCUT],
+      [t`Cycle through themes`, THEME_SHORTCUT],
+      ...(desktop ? [[t`Toggle desktop sidebar`, SIDEBAR_SHORTCUT] as const] : []),
+      [t`Show keyboard shortcuts`, HELP_SHORTCUT],
     ],
   };
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -80,7 +82,7 @@ export function ShortcutsDialog({
       open
       layout="reference"
       onOpenChange={onClose}
-      title="Keyboard shortcuts"
+      title={t`Keyboard shortcuts`}
       icon={<Keyboard size={18} aria-hidden />}
       onOpenAutoFocus={(e) => {
         e.preventDefault();
@@ -101,8 +103,8 @@ export function ShortcutsDialog({
         <Input
           ref={search}
           type="search"
-          aria-label="Search shortcuts"
-          placeholder="Search shortcuts…"
+          aria-label={t`Search shortcuts`}
+          placeholder={t`Search shortcuts…`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -128,7 +130,7 @@ export function ShortcutsDialog({
         ))}
         {!visibleGroups.length && (
           <p role="status" className="text-sm text-muted-foreground">
-            No matching shortcuts.
+            <Trans>No matching shortcuts.</Trans>
           </p>
         )}
       </div>

@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { openRecordType, signIn } from './helpers.js';
+import { enableHebrewPreview } from './localization-helpers.js';
 
 test('keeps a draft mounted while a restricted save retries itself', async ({
   page,
@@ -62,4 +63,27 @@ test('opens an existing session and reads records during a write pause', async (
   await page.getByText('Quiet Reader', { exact: true }).click();
   expect((await detail).status()).toBe(200);
   await expect(page.getByRole('dialog', { name: 'Quiet Reader' })).toBeVisible();
+});
+
+test.describe('Hebrew interface', () => {
+  test.use({ locale: 'he-IL' });
+  test('announces maintenance in the preview language', async ({ page, context, retainer: r }) => {
+    await enableHebrewPreview(context);
+    let first = true;
+    await page.route('**/account', async (route) => {
+      if (!first) return route.continue();
+      first = false;
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        headers: { 'retry-after': '1' },
+        body: JSON.stringify({ error: { code: 'maintenance' } }),
+      });
+    });
+    await page.goto(`${r.url}/app`);
+    await expect(
+      page.getByRole('status').filter({ hasText: 'מתבצע עדכון, נחזור בעוד רגע.' }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'כניסה', exact: true })).toBeVisible();
+  });
 });

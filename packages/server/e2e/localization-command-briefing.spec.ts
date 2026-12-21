@@ -34,12 +34,12 @@ for (const width of [1440, 320]) {
         if (locale === 'he') {
           if (width === 320) await page.getByRole('button', { name: 'Open navigation' }).tap();
           await chooseKeyLanguage(page, locale);
-          await expect(page.getByRole('menu', { name: 'Account' })).toBeHidden();
+          await expect(page.getByRole('menu', { name: 'חשבון' })).toBeHidden();
           if (width === 320) {
             await page.keyboard.press('Escape');
-            await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
+            await expect(page.getByRole('button', { name: 'פתיחת הניווט' })).toBeFocused();
           } else {
-            await expect(page.getByRole('button', { name: /^Account: / })).toBeFocused();
+            await expect(page.getByRole('button', { name: /^חשבון: / })).toBeFocused();
           }
           await expect(briefingHeading(locale)).toBeVisible();
           await expect(page.locator('#briefing-tools details[open]').first()).toBeAttached();

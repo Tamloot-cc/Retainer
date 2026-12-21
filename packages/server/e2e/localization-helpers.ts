@@ -20,14 +20,13 @@ export async function chooseAccountLanguage(page: Page, locale: 'en' | 'he') {
 }
 
 export async function chooseKeyLanguage(page: Page, locale: 'en' | 'he') {
-  await page.getByRole('button', { name: /^Account: / }).click();
+  await page.getByRole('button', { name: /^(Account|חשבון): / }).click();
   await page
     .getByRole('menuitemradio', { name: locale === 'he' ? 'עברית' : 'English', exact: true })
     .click();
-  await expect(page.getByRole('menu', { name: 'Account' })).toHaveAttribute(
-    'dir',
-    locale === 'he' ? 'rtl' : 'ltr',
-  );
+  await expect(
+    page.getByRole('menu', { name: locale === 'he' ? 'חשבון' : 'Account' }),
+  ).toHaveAttribute('dir', locale === 'he' ? 'rtl' : 'ltr');
   await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveAttribute('lang', locale);
   await expect(page.locator('html')).toHaveAttribute('dir', locale === 'he' ? 'rtl' : 'ltr');

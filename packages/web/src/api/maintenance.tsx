@@ -1,13 +1,15 @@
+import { msg } from '@lingui/core/macro';
+import { useLingui } from '@lingui/react/macro';
 import { isMaintenance, isMaintenanceRead, retryAfterMs, waitForRetry } from '@retainer/sdk';
 import { useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { NetworkError } from './read-errors.js';
 
 const messages = {
-  writes: 'Saving is paused while Retainer updates. Your work is still here.',
-  extensions: 'Extension operations are paused while Retainer updates.',
-  reads: 'Some information is temporarily unavailable while Retainer updates.',
-  all: 'Updating, back in a moment. Your work is still here.',
+  writes: msg`Saving is paused while Retainer updates. Your work is still here.`,
+  extensions: msg`Extension operations are paused while Retainer updates.`,
+  reads: msg`Some information is temporarily unavailable while Retainer updates.`,
+  all: msg`Updating, back in a moment. Your work is still here.`,
 };
 type Pause = keyof typeof messages;
 const waiting = new Map<Pause, number>();
@@ -60,7 +62,8 @@ export async function updatingFetch(
 }
 
 export function UpdatingBanner() {
-  const message = useSyncExternalStore(
+  const { i18n } = useLingui();
+  const pause = useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
       return () => {
@@ -69,11 +72,12 @@ export function UpdatingBanner() {
     },
     () => {
       for (const pause of ['all', 'writes', 'extensions', 'reads'] as const) {
-        if (waiting.get(pause)) return messages[pause];
+        if (waiting.get(pause)) return pause;
       }
       return '';
     },
   );
+  const message = pause ? i18n._(messages[pause]) : '';
   // Mount the live region before dialogs open: modal aria-hiding preserves
   // it, and the portal keeps the banner above the dialog overlay.
   return createPortal(

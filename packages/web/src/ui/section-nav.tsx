@@ -130,11 +130,11 @@ export function SectionNav({
       <p className="hidden text-[11px] font-medium text-muted-foreground md:block">{label}</p>
       <div className="relative">
         {/* The line, then its lit part. */}
-        <div aria-hidden className="absolute inset-y-0 left-0 hidden w-px bg-border md:block" />
+        <div aria-hidden className="absolute inset-y-0 start-0 hidden w-px bg-border md:block" />
         {thumb ? (
           <div
             aria-hidden
-            className="absolute left-0 hidden w-px bg-accent transition-[top,height] duration-200 ease-out motion-reduce:transition-none md:block"
+            className="absolute start-0 hidden w-px bg-accent transition-[top,height] duration-200 ease-out motion-reduce:transition-none md:block"
             style={{ top: thumb.top, height: thumb.height }}
           />
         ) : null}
@@ -154,14 +154,14 @@ export function SectionNav({
                     onSelect(item.id);
                   }}
                   className={cn(
-                    'flex w-full items-center gap-2 rounded-md border border-border px-2.5 py-1.5 text-left text-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 md:rounded-none md:border-0 md:py-1.5 md:pl-3.5 md:pr-0',
+                    'flex w-full items-center gap-2 rounded-md border border-border px-2.5 py-1.5 text-start text-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 md:rounded-none md:border-0 md:py-1.5 md:ps-3.5 md:pe-0',
                     on ? 'text-foreground' : 'text-muted-foreground',
                     item.id === current && 'max-md:bg-selection max-md:font-medium',
                   )}
                 >
                   <span className="truncate">{item.label}</span>
                   {item.meta !== undefined ? (
-                    <span className="ml-auto pl-2 text-xs tabular-nums text-muted-foreground">
+                    <span className="ms-auto ps-2 text-xs tabular-nums text-muted-foreground">
                       {item.meta}
                     </span>
                   ) : null}
