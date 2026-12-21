@@ -23,6 +23,7 @@ import {
   PropertyList,
   RecordAvatar,
   Stack,
+  useListReturn,
 } from '../../ui/index.js';
 import { DISMISS_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
 import { Menu, MenuAction } from '../../ui/menu.js';
@@ -56,7 +57,8 @@ function EventView({ id }: { id: string }) {
     client = useQueryClient(),
     nav = useMemoryNav(),
     apiName = useApiName(),
-    agentDescription = useAgentDescription();
+    agentDescription = useAgentDescription(),
+    backToList = useListReturn();
   // The record read: it carries the tab counts, and the sheet shares its cache.
   const query = useRecord(id);
   const [confirm, setConfirm] = useState(false),
@@ -182,6 +184,7 @@ function EventView({ id }: { id: string }) {
     <Page
       eyebrow={classLabel(type, i18n) ?? r.object}
       eyebrowLink={{ to: '/o/$object', params: { object: r.object } }}
+      onEyebrow={backToList}
       title={<bdi>{title}</bdi>}
       icon={<ObjectIcon name={r.object} objectClass="event" />}
       avatar={<RecordAvatar id={r.id} name={title} object={r.object} objectClass="event" large />}

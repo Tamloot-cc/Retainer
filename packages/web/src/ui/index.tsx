@@ -2,7 +2,13 @@ import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Slot } from '@radix-ui/react-slot';
-import { Link, type LinkProps } from '@tanstack/react-router';
+import {
+  type HistoryState,
+  Link,
+  type LinkProps,
+  useLocation,
+  useRouter,
+} from '@tanstack/react-router';
 import { cva } from 'class-variance-authority';
 import {
   ArrowUpRight,
@@ -19,6 +25,7 @@ import {
   type ComponentProps,
   type CSSProperties,
   type HTMLAttributes,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
   type Ref,
@@ -36,8 +43,8 @@ import { usePhoneLayout } from './phone-layout.js';
 
 declare module '@tanstack/react-router' {
   interface HistoryState {
-    /** Set when a list row opened this record's page, so its crumb can go back to the list. */
-    fromList?: boolean;
+    /** The history index of the list whose row opened this page, so its crumb can go back to it. */
+    fromList?: number;
   }
 }
 
@@ -548,18 +555,7 @@ export function Page({
                   {eyebrowLink ? (
                     <Link
                       {...eyebrowLink}
-                      onClick={(event) => {
-                        // ⌘, Ctrl, Shift or a middle click still open the list's link.
-                        const modified =
-                          event.button !== 0 ||
-                          event.metaKey ||
-                          event.ctrlKey ||
-                          event.shiftKey ||
-                          event.altKey;
-                        if (!onEyebrow || modified) return;
-                        event.preventDefault();
-                        onEyebrow();
-                      }}
+                      onClick={(event) => followEyebrow(event, onEyebrow)}
                       className="inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground hover:underline pointer-coarse:min-h-8"
                     >
                       <ChevronLeft size={12} aria-hidden className="shrink-0 rtl:rotate-180" />
@@ -579,6 +575,7 @@ export function Page({
                   {eyebrowLink ? (
                     <Link
                       {...eyebrowLink}
+                      onClick={(event) => followEyebrow(event, onEyebrow)}
                       className={cn(
                         CRUMB,
                         'rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -778,6 +775,33 @@ export function Tabs({
     </div>
   );
 }
+/** Marks a page opened from a list row with that list's place in history. */
+const listOrigin = (prev: HistoryState & { __TSR_index?: number }) => ({
+  fromList: prev.__TSR_index,
+});
+
+/**
+ * On a page a list row opened, goes back to that list as it was (its view,
+ * filters, scroll and focus), past any tabs opened on the page since.
+ */
+export function useListReturn(): (() => void) | undefined {
+  const router = useRouter();
+  const steps = useLocation({
+    select: ({ state }) =>
+      typeof state.fromList === 'number' ? state.__TSR_index - state.fromList : 0,
+  });
+  return steps > 0 ? () => router.history.go(-steps) : undefined;
+}
+
+/** Follows the crumb's own action on a plain click; ⌘, Ctrl, Shift or a middle click keep the link. */
+function followEyebrow(event: MouseEvent<HTMLAnchorElement>, onEyebrow?: () => void) {
+  const modified =
+    event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+  if (!onEyebrow || modified) return;
+  event.preventDefault();
+  onEyebrow();
+}
+
 /**
  * Links to the record page, or with `inSheet` opens it in the current list's sheet
  * (`?record=`). `openIcons` adds hover buttons for the sheet and the full page;
@@ -834,7 +858,7 @@ export function RecordLink({
     // A list row keeps the marker that returns focus to it, even when it opens the page.
     <Link
       {...page}
-      state={inSheet ? { fromList: true } : undefined}
+      state={inSheet ? listOrigin : undefined}
       data-record-sheet-trigger={inSheet ? id : undefined}
       className={className}
     >
@@ -859,7 +883,7 @@ export function RecordLink({
         <ActionTooltip label={t`Open full page`}>
           <Link
             {...page}
-            state={{ fromList: true }}
+            state={listOrigin}
             tabIndex={-1}
             aria-label={t`Open full page`}
             className={icon}

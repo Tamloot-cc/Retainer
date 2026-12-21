@@ -193,10 +193,13 @@ export function SimpleFilterSummary({
   filter,
   object,
   search,
+  onClear,
 }: {
   filter: Record<string, unknown> | undefined;
   object: ObjectView;
   search: string;
+  /** Drops the filters and search shown here, back to the view as saved. */
+  onClear: () => void;
 }) {
   const { t, i18n } = useLingui();
   const { session } = useWorkspace();
@@ -247,6 +250,9 @@ export function SimpleFilterSummary({
           <Trans>Retry filter labels</Trans>
         </Button>
       )}
+      <Button variant="ghost" size="small" touch onClick={onClear}>
+        <Trans>Clear filters</Trans>
+      </Button>
     </section>
   );
 }

@@ -58,6 +58,30 @@ test('searches the workspace with the command palette and keeps list filters in 
   await expect(page.getByRole('heading', { name: 'Other person' })).toBeVisible();
 });
 
+test('the full-page crumb goes back to the list it came from, past record tabs', async ({
+  page,
+  retainer: r,
+}) => {
+  await r.request('/objects/person/records', { values: { name: 'Dana Levi', jobTitle: 'CTO' } });
+  await r.request('/objects/person/records', { values: { name: 'Other person', jobTitle: 'CEO' } });
+  await signIn(page, r.url, r.keys.user);
+  await openRecordType(page, 'People');
+  const grid = page.getByRole('region', { name: 'People' });
+  await grid.getByRole('button', { name: 'Job title', exact: true }).click();
+  await expect(page).toHaveURL(/sort=/);
+  const list = page.url();
+  const row = grid.getByRole('row', { name: /Dana Levi/ });
+  await row.hover();
+  await row.getByRole('link', { name: 'Open full page' }).click();
+  const heading = page.getByRole('heading', { name: 'Dana Levi', exact: true });
+  await expect(heading).toBeVisible();
+  await page.getByRole('button', { name: /^Comments/ }).click();
+  await expect(page).toHaveURL(/tab=|comments/);
+  await heading.locator('..').getByRole('link').click();
+  await expect(page).toHaveURL(list);
+  await expect(grid.getByRole('link', { name: 'Dana Levi', exact: true })).toBeVisible();
+});
+
 test('a narrow records table keeps the name and data visible and preserves its place', async ({
   page,
   retainer: r,

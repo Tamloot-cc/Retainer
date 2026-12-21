@@ -29,7 +29,6 @@ import {
 } from '@tanstack/react-router';
 import {
   lazy,
-  type ReactNode,
   StrictMode,
   Suspense,
   useCallback,
@@ -139,6 +138,13 @@ const visitHints = new Set<string>();
 // The Simple hint shows once per visit, until it is dismissed for good.
 const hintsShown = new Set<string>();
 const HINT_TOAST = 'simple-view-hint';
+// Sonner reports every removal as a dismissal; only the person closing the hint ends it for good.
+const hint = { shown: false, closingByApp: false };
+function hideHint() {
+  if (!hint.shown) return;
+  hint.closingByApp = true;
+  toast.dismiss(HINT_TOAST);
+}
 const KEY_TOAST = 'key-session';
 
 function readPreferences(scope: string) {
@@ -252,8 +258,16 @@ function Layout() {
         pageReports.current.delete(id);
       }
   }, [here]);
+  // A report from work that outlives this layout (a sign-out, another key) is dropped.
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
   const setReport = useCallback<ReportFn>((node, options) => {
-    if (!node) return;
+    if (!node || !live.current) return;
     // An error waits to be read and dismissed; other news leaves on its own.
     const id = options?.error
       ? toast.error(node, { duration: Number.POSITIVE_INFINITY })
@@ -285,14 +299,15 @@ function Layout() {
       toast.dismiss(KEY_TOAST);
     };
   }, [keyNotice]);
-  const wantHint = showHint && !settingUp;
+  const wantHint = showHint && !!schema.data && !settingUp;
   useEffect(() => {
     if (!wantHint) {
-      toast.dismiss(HINT_TOAST);
+      hideHint();
       return;
     }
     if (hintsShown.has(preferenceScope)) return;
     hintsShown.add(preferenceScope);
+    hint.shown = true;
     toast(
       <span>
         <Trans>Looking for more tools? Choose Standard under Account → View.</Trans>{' '}
@@ -302,14 +317,25 @@ function Layout() {
           data-view-level-control=""
           className="mt-2"
           onClick={() => {
-            toast.dismiss(HINT_TOAST);
+            hideHint();
             hintActions.current.switchLevel('off');
           }}
         >
           <Trans>Switch to Standard</Trans>
         </Button>
       </span>,
-      { id: HINT_TOAST, duration: 10_000, onDismiss: () => hintActions.current.dismissHint() },
+      {
+        id: HINT_TOAST,
+        duration: 10_000,
+        onAutoClose: () => {
+          hint.shown = false;
+        },
+        onDismiss: () => {
+          hint.shown = false;
+          if (hint.closingByApp) hint.closingByApp = false;
+          else hintActions.current.dismissHint();
+        },
+      },
     );
   }, [wantHint, preferenceScope]);
   const simpleSidebar = useQuery({
@@ -528,7 +554,6 @@ function Layout() {
               <Outlet />
             </HomeReviewContext.Provider>
           </Shell>
-          <Toaster />
           <CommandPalette
             key={`command:${preferenceScope}`}
             open={command}
@@ -621,7 +646,14 @@ const rootRoute = createRootRoute({
     const accountPage = useRouterState({
       select: (state) => state.matches.some((match) => match.routeId === '/account'),
     });
-    return accountPage ? <Outlet /> : <Layout />;
+    return (
+      <>
+        {accountPage ? <Outlet /> : <Layout />}
+        {/* Inside the router, so messages may hold links, and mounted while the
+            workspace loads, so nothing sent meanwhile is lost. */}
+        <Toaster />
+      </>
+    );
   },
   validateSearch,
   notFoundComponent: function NotFoundPage() {

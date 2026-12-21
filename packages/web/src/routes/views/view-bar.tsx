@@ -203,7 +203,7 @@ export function ViewSwitcher({
   const focusSelected = useRef(false);
   function choose(id: string) {
     if (id === selected) return;
-    focusSelected.current = !simple;
+    focusSelected.current = true;
     onSelect(id);
   }
   const allLabel = t`All ${isolate(object.labelPlural)}`;

@@ -180,6 +180,24 @@ test('Simple search intersects saved and temporary terms across every layout and
   await page.getByRole('button', { name: `All ${isolatedName('Deals')}`, exact: true }).click();
   await expect(row('Shiri only')).toBeVisible();
   await expect(page).not.toHaveURL(/view=|filter=/);
+  // On All, a filter from a link can be cleared even though the All tab is already active.
+  await page.goto(
+    `${r.url}/app/o/deal?${new URLSearchParams({ filter: JSON.stringify(JSON.stringify({ stage: { eq: 'lead' } })) })}`,
+  );
+  const summary = page.getByRole('region', { name: 'Active filters' });
+  await expect(summary).toContainText('Lead');
+  await summary.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(summary).toHaveCount(0);
+  await expect(page).not.toHaveURL(/filter=/);
+  await expect(row('Shiri only')).toBeVisible();
+  // Sorting a saved view leaves its own filters out of the toolbar.
+  await open(0, null);
+  await page
+    .getByRole('region', { name: 'Deals', exact: true })
+    .getByRole('button', { name: 'Stage', exact: true })
+    .click();
+  await expect(page).toHaveURL(/sort=/);
+  await expect(summary).toHaveCount(0);
   // No agent runtime is configured in this fixture. Standard is a usable
   // fallback for an authorized person who wants to create a view.
   await page.getByRole('button', { name: 'Add view' }).click();

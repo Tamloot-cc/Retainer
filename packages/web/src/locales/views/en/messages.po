@@ -505,6 +505,7 @@ msgid "Clear all"
 msgstr "Clear all"
 
 #: src/routes/views/objects.tsx
+#: src/routes/views/settings-summary.tsx
 msgid "Clear filters"
 msgstr "Clear filters"
 

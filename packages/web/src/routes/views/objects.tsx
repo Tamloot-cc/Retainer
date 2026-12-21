@@ -323,6 +323,12 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   // The URL's filter and sort are unsaved changes on top of the view.
   const effective = effectiveSearch(active, search);
   const changed = !!draftView || Object.keys(overrides).length > 0 || hasChanges(base, search);
+  // Simple summarizes only the filters the view doesn't have: from a link or an edit.
+  const filtersChanged =
+    !!draftView ||
+    'filter' in overrides ||
+    'search' in overrides ||
+    hasChanges(base, { filter: search.filter });
   const view = parseListSearch(effective, i18n);
   const { clauses, custom } = view;
   const tableReady = !blocked && !view.error && kind === 'table' && !grouped;
@@ -611,7 +617,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       void (phone
         ? navigate({
             ...(isEvent ? { to: '/e/$id', params: { id } } : { to: '/r/$id', params: { id } }),
-            state: { fromList: true },
+            state: (prev) => ({ fromList: prev.__TSR_index }),
           })
         : setSearch({ record: id })),
     [phone, isEvent, navigate, setSearch],
@@ -1180,8 +1186,19 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             </search>
           )}
           {/* Like Standard's chips: a saved view's own filters stay out of the toolbar. */}
-          {simple && (!active || changed) && (filterText.trim() || filterCount > 0) && (
-            <SimpleFilterSummary filter={view.query.filter} object={object} search={filterText} />
+          {simple && (!active || filtersChanged) && (filterText.trim() || filterCount > 0) && (
+            <SimpleFilterSummary
+              filter={view.query.filter}
+              object={object}
+              search={filterText}
+              onClear={() => {
+                // Back to the view as saved: no link filter, unsaved search or temporary search.
+                setListFilter({ key: listKey, text: '', open: false });
+                setSimpleFilter({ key: listKey, text: '' });
+                setSettings({ key: '', patch: {} });
+                selectView(search.view ?? (calendarLayout ? 'calendar' : undefined));
+              }}
+            />
           )}
           {!simple && (
             <div className="flex min-w-0 flex-wrap items-center gap-2 py-1 empty:hidden">

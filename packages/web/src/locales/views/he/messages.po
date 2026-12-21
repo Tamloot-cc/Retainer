@@ -505,6 +505,7 @@ msgid "Clear all"
 msgstr "ניקוי הכול"
 
 #: src/routes/views/objects.tsx
+#: src/routes/views/settings-summary.tsx
 msgid "Clear filters"
 msgstr "ניקוי מסננים"
 

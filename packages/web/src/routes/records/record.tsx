@@ -1,10 +1,18 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useLocation, useNavigate, useParams, useRouter } from '@tanstack/react-router';
+import { useNavigate, useParams } from '@tanstack/react-router';
 import { CalendarClock } from 'lucide-react';
 import { useState } from 'react';
 import { useWorkspace } from '../../api/client.js';
 import { useUiFormat } from '../../locales/format.js';
-import { ActionGroup, Button, Notice, ObjectIcon, Page, RecordAvatar } from '../../ui/index.js';
+import {
+  ActionGroup,
+  Button,
+  Notice,
+  ObjectIcon,
+  Page,
+  RecordAvatar,
+  useListReturn,
+} from '../../ui/index.js';
 import { calendarDate } from '../calendars/record-calendar.js';
 import { useSimple } from '../developer.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
@@ -20,8 +28,7 @@ export function RecordPage() {
   const format = useUiFormat();
   const { id } = useParams({ strict: false }) as { id: string };
   const simple = useSimple();
-  const router = useRouter();
-  const fromList = useLocation({ select: (location) => !!location.state.fromList });
+  const backToList = useListReturn();
   const { schema } = useWorkspace();
   const nav = useMemoryNav();
   const navigate = useNavigate();
@@ -82,8 +89,7 @@ export function RecordPage() {
       eyebrowLink={
         r.calendar ? { to: '/calendar' } : { to: '/o/$object', params: { object: r.object } }
       }
-      // From a list, go back to it as it was: its view, filters and search.
-      onEyebrow={fromList ? () => router.history.back() : undefined}
+      onEyebrow={backToList}
       title={recordTitle(r, t`Untitled record`)}
       icon={<ObjectIcon name={r.object} objectClass={object?.class} />}
       avatar={
