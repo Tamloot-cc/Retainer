@@ -248,10 +248,14 @@ describe('record right-click menu', () => {
       .mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const report = mount(<List />);
-    for (const expected of ['Couldn’t copy: the browser blocked the clipboard.', 'Copied.']) {
+    // A failure stays until dismissed; success leaves on its own.
+    for (const expected of [
+      ['Couldn’t copy: the browser blocked the clipboard.', { error: true }],
+      ['Copied.'],
+    ]) {
       fireEvent.contextMenu(link('a'), { clientX: 40, clientY: 60 });
       await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
-      await vi.waitFor(() => expect(report).toHaveBeenLastCalledWith(expected));
+      await vi.waitFor(() => expect(report).toHaveBeenLastCalledWith(...expected));
     }
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/app/r/a'));
   });

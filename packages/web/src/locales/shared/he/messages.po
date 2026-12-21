@@ -353,6 +353,10 @@ msgstr "אין תוצאות תואמות"
 msgid "No matching shortcuts."
 msgstr "לא נמצאו קיצורים תואמים."
 
+#: src/ui/toaster.tsx
+msgid "Notifications"
+msgstr "התראות"
+
 #: src/ui/review.tsx
 msgid "now "
 msgstr "כעת "

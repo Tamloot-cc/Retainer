@@ -5,7 +5,7 @@ import { type ReactNode, useCallback, useEffect } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button } from '../../ui/index.js';
 import { OperationFailure } from '../automations/failure.js';
-import { useReport } from '../state.js';
+import { type ReportFn, useReport } from '../state.js';
 import { queryKey, stateLabel } from './model.js';
 
 const inProgress = (status: string) =>
@@ -24,7 +24,7 @@ const exaButtons = new Set([
 function useRunWatch(
   button: ExtensionRecordButton,
   runId: string | undefined,
-  report: (message: ReactNode) => void,
+  report: ReportFn,
   onEnd: () => void,
 ) {
   const { session } = useWorkspace();
@@ -49,6 +49,7 @@ function useRunWatch(
         <Trans>
           Couldn’t check the status of “<bdi>{button.label}</bdi>”.
         </Trans>,
+        { error: true },
       );
     } else if (run.data && !inProgress(run.data.status)) {
       if (run.data.status === 'succeeded') {
@@ -71,7 +72,9 @@ function useRunWatch(
           );
         }
       } else {
-        report(<ExtensionOutcome label={button.label} status={run.data.status} />);
+        report(<ExtensionOutcome label={button.label} status={run.data.status} />, {
+          error: true,
+        });
       }
       void client.invalidateQueries({ queryKey: [workspace] });
     } else {
@@ -96,7 +99,7 @@ export function ExtensionRunWatch({
   runId: string;
   /** Handed back to `onEnd`. */
   runKey: string;
-  report: (message: ReactNode) => void;
+  report: ReportFn;
   onEnd: (runKey: string) => void;
 }) {
   const end = useCallback(() => onEnd(runKey), [onEnd, runKey]);
@@ -111,7 +114,7 @@ export function ExtensionRunWatch({
 export async function startExtensionRun(
   button: ExtensionRecordButton,
   recordId: string,
-  report: (message: ReactNode) => void,
+  report: ReportFn,
 ): Promise<string | undefined> {
   try {
     const { id } = await api.runExtensionRecordButton(button, recordId);
@@ -129,6 +132,7 @@ export async function startExtensionRun(
         </Trans>{' '}
         <OperationFailure error={error} />
       </>,
+      { error: true },
     );
     return undefined;
   }
@@ -150,7 +154,7 @@ function RecordButton({
 }: {
   button: ExtensionRecordButton;
   recordId: string;
-  report: (message: ReactNode) => void;
+  report: ReportFn;
 }) {
   const {
     mutate,
