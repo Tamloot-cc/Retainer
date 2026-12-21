@@ -18,8 +18,10 @@ type Action = 'send' | 'verify' | 'switch' | 'disconnect';
 export function AgentWhatsAppSettings({
   state,
   status,
+  statusReadFailed,
 }: {
   state: AccountState;
+  statusReadFailed: boolean;
   status: Extract<AgentWhatsAppStatus, { available: true }>;
 }) {
   const { t, i18n } = useLingui();
@@ -72,7 +74,8 @@ export function AgentWhatsAppSettings({
         action: mutation.variables === 'send' ? ('sendCode' as const) : ('whatsapp' as const),
       }
     : null;
-  const blocked = mutation.isPending || (preview && settingsFailureBlocked(failure));
+  const inputBlocked = mutation.isPending || (preview && settingsFailureBlocked(failure));
+  const blocked = inputBlocked || statusReadFailed;
   const errorCode =
     preview && mutation.error instanceof RetainerApiError ? mutation.error.code : undefined;
   const invalidPhone = errorCode === 'invalid_phone';
@@ -195,7 +198,7 @@ export function AgentWhatsAppSettings({
                   id={fieldId}
                   name="code"
                   dir="ltr"
-                  disabled={blocked}
+                  disabled={inputBlocked}
                   type="text"
                   inputMode="numeric"
                   enterKeyHint="done"
@@ -223,7 +226,7 @@ export function AgentWhatsAppSettings({
                   id={fieldId}
                   name="phone"
                   dir="ltr"
-                  disabled={blocked}
+                  disabled={inputBlocked}
                   type="tel"
                   enterKeyHint="send"
                   autoComplete="tel"
@@ -284,7 +287,11 @@ export function AgentWhatsAppSettings({
         ) : null}
       </div>
       {workspace.role === 'admin' ? (
-        <WhatsAppMembers workspaceId={workspace.id} refresh={refresh} />
+        <WhatsAppMembers
+          workspaceId={workspace.id}
+          refresh={refresh}
+          statusReadFailed={statusReadFailed}
+        />
       ) : null}
     </Stack>
   );
@@ -293,8 +300,10 @@ export function AgentWhatsAppSettings({
 function WhatsAppMembers({
   workspaceId,
   refresh,
+  statusReadFailed,
 }: {
   workspaceId: string;
+  statusReadFailed: boolean;
   refresh: () => Promise<unknown>;
 }) {
   const { t } = useLingui();
@@ -320,6 +329,7 @@ function WhatsAppMembers({
   });
   const failure = change.error ? { error: change.error, action: 'whatsapp' as const } : null;
   const unavailable =
+    statusReadFailed ||
     change.isPending ||
     (preview && (settingsFailureBlocked(failure) || channels.isError || members.isError));
   const readError = channels.error ?? members.error;

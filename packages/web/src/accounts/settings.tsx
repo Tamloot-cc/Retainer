@@ -145,12 +145,13 @@ export function SettingsPage() {
               retrying={whatsapp.isFetching}
             />
           ) : null}
-          {whatsappStatus && (!preview || !whatsapp.error) ? (
+          {whatsappStatus ? (
             <SettingsSection title={t`Workspace agent on WhatsApp`}>
               <AgentWhatsAppSettings
                 key={state.workspace.id}
                 state={state}
                 status={whatsappStatus}
+                statusReadFailed={preview && whatsapp.isError}
               />
             </SettingsSection>
           ) : null}

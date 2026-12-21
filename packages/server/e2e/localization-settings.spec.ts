@@ -7,6 +7,7 @@ import {
 } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
+import { refreshVisiblePage } from './helpers.js';
 import {
   chooseAccountLanguage,
   enableHebrewPreview,
@@ -363,6 +364,28 @@ for (const width of [1440, 320]) {
         await activate(page.getByRole('button', { name: 'שליחת קוד ב־WhatsApp' }));
         const code = page.getByRole('textbox', { name: 'קוד אימות' });
         await expect(code).toBeFocused();
+        // Returning to the tab during a service outage keeps the current form and draft.
+        await code.fill('123');
+        const mountedCode = await code.evaluateHandle((element) => element);
+        await page.route('**/v1/agent/whatsapp', (route) =>
+          route.fulfill({
+            status: 503,
+            json: { error: { code: 'unavailable', message: 'internal detail' } },
+          }),
+        );
+        await refreshVisiblePage(page);
+        const statusError = page
+          .getByRole('alert')
+          .filter({ hasText: 'לא ניתן לטעון את הגדרות WhatsApp' });
+        await expect(statusError).toBeVisible();
+        await expect(code).toHaveValue('123');
+        await expect(page.getByRole('button', { name: 'אימות וחיבור' })).toBeDisabled();
+        await evidence(page, info, `whatsapp-refresh-he-${width}`);
+        await page.unroute('**/v1/agent/whatsapp');
+        await activate(statusError.getByRole('button', { name: 'ניסיון נוסף' }));
+        await expect(statusError).toHaveCount(0);
+        expect(await code.evaluate((node, previous) => node === previous, mountedCode)).toBe(true);
+        await expect(code).toHaveValue('123');
         const realCode = a.lastWhatsAppCode();
         if (!realCode) throw new Error('Missing fixture code');
         await code.fill(realCode === '000000' ? '111111' : '000000');

@@ -83,6 +83,10 @@ isolation.
   disconnect and admin enable/disable. Stable `invalid_phone`, `invalid_code`,
   `delivery_failed` and `rate_limited` codes preserve the corrective action.
   An uncertain connection write requires reading its status before another write.
+  A transient status refresh failure leaves the verification form and its draft
+  mounted, disables writes, and allows retrying the status read. The browser
+  test injects a transient response after a code has been requested in both
+  viewport sizes and verifies the same input and draft survive recovery.
 - Time zone and sidebar settings retain their IANA zones, tool enums and object
   IDs. Time zone uses the existing workspace schedule rules. Regional dates use
   the earlier short-date helper, and WhatsApp's numeric date uses browser-region
