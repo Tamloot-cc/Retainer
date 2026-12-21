@@ -7,6 +7,10 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: he\n"
 
+#: src/routes/briefing/briefing.tsx
+msgid " · the object itself"
+msgstr " · האובייקט עצמו"
+
 #: src/accounts/onboarding.tsx
 msgid ", required"
 msgstr ", חובה"
@@ -24,6 +28,10 @@ msgstr "· מסתיים ב־<0>{0}</0>"
 msgid "· Until <0>{timestamp}</0> if approved now"
 msgstr "· עד <0>{timestamp}</0> אם יאושר עכשיו"
 
+#: src/routes/briefing/briefing.tsx
+msgid "(read only)"
+msgstr "(לקריאה בלבד)"
+
 #: src/accounts/settings.tsx
 msgid "(you)"
 msgstr "(אני)"
@@ -37,6 +45,11 @@ msgstr "{0, plural, =0 {אין חברים משויכים} one {חבר אחד מ�
 #: src/accounts/cli-approval.tsx
 msgid "{0, plural, one {# minute} other {# minutes}}"
 msgstr "{0, plural, one {דקה אחת} two {שתי דקות} other {# דקות}}"
+
+#. placeholder {0}: query.data.omitted.facts
+#: src/routes/briefing/briefing.tsx
+msgid "{0, plural, one {# more fact did not fit.} other {# more facts did not fit.}}"
+msgstr "{0, plural, one {עובדה נוספת אחת לא נכנסה.} two {שתי עובדות נוספות לא נכנסו.} other {# עובדות נוספות לא נכנסו.}}"
 
 #. placeholder {0}: display(i.name)
 #. placeholder {0}: display(w.name)
@@ -185,6 +198,10 @@ msgstr "מכירות Acme"
 msgid "Act without asking in <0>{0}</0>"
 msgstr "פעולה ללא בקשת אישור ב־<0>{0}</0>"
 
+#: src/routes/command.tsx
+msgid "Actions"
+msgstr "פעולות"
+
 #: src/accounts/settings.tsx
 msgid "Active API keys"
 msgstr "מפתחות API פעילים"
@@ -193,9 +210,22 @@ msgstr "מפתחות API פעילים"
 msgid "Active Retainer CLI windows"
 msgstr "חלונות גישה פעילים של Retainer CLI"
 
+#: src/routes/command.tsx
+msgid "Activity"
+msgstr "פעילות"
+
 #: src/accounts/settings.tsx
 msgid "Add"
 msgstr "הוספה"
+
+#. placeholder {0}: o.labelSingular
+#: src/routes/command.tsx
+msgid "Add {0}"
+msgstr "הוספת {0}"
+
+#: src/routes/command.tsx
+msgid "Add <0><1/></0>"
+msgstr "הוספת <0><1/></0>"
 
 #: src/accounts/your-account.tsx
 msgid "Add a passkey"
@@ -204,6 +234,10 @@ msgstr "הוספת מפתח גישה"
 #: src/accounts/cli-approval.tsx
 msgid "Add a passkey in <0>Your account</0> to approve unattended work."
 msgstr "כדי לאשר עבודה ללא השגחה, יש להוסיף מפתח גישה ב<0>חשבון שלך</0>."
+
+#: src/routes/command.tsx
+msgid "Add a record"
+msgstr "הוספת רשומה"
 
 #: src/accounts/format.ts
 msgid "Add and change records, events and notes"
@@ -253,6 +287,14 @@ msgstr "מנהל מערכת: ניתן גם לשנות את מבנה סביבת �
 #: src/main.tsx
 msgid "Agent"
 msgstr "סוכן"
+
+#: src/routes/command.tsx
+msgid "Agent briefing"
+msgstr "תדריך לסוכן"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Agent view"
+msgstr "תצוגת סוכן"
 
 #: src/accounts/memory.tsx
 msgid "Agents add what they learn about this team here."
@@ -335,6 +377,10 @@ msgstr "מפתחות API"
 msgid "API keys and connected apps"
 msgstr "מפתחות API ואפליקציות מחוברות"
 
+#: src/routes/briefing/briefing.tsx
+msgid "API name"
+msgstr "שם API"
+
 #: src/accounts/connections.tsx
 msgid "App"
 msgstr "אפליקציה"
@@ -360,6 +406,7 @@ msgid "Ask an owner or admin of your organization to create workspaces."
 msgstr "כדי ליצור סביבות עבודה יש לפנות לבעלי הארגון או למנהל הארגון."
 
 #: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
 msgid "Automations"
 msgstr "אוטומציות"
 
@@ -367,12 +414,25 @@ msgstr "אוטומציות"
 msgid "Back to workspaces"
 msgstr "חזרה לסביבות העבודה"
 
+#: src/routes/command.tsx
+msgid "Browse events"
+msgstr "עיון באירועים"
+
+#: src/routes/command.tsx
+msgid "Browse records"
+msgstr "עיון ברשומות"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Built-ins"
+msgstr "רכיבים מובנים"
+
 #. placeholder {0}: k.createdBy.name
 #: src/accounts/settings.tsx
 msgid "by <0>{0}</0>"
 msgstr "על ידי <0>{0}</0>"
 
 #: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
 msgid "Calendar"
 msgstr "לוח שנה"
 
@@ -414,6 +474,7 @@ msgid "Change time zone"
 msgstr "שינוי אזור זמן"
 
 #: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
 msgid "Chat"
 msgstr "צ׳אט"
 
@@ -469,9 +530,17 @@ msgstr "בחירת התקנה"
 msgid "Choose the sidebar links for everyone in this workspace using Simple view."
 msgstr "בחירת הקישורים בסרגל הצד לכל מי שמשתמש בתצוגה הפשוטה בסביבת העבודה."
 
+#: src/routes/command.tsx
+msgid "Close search"
+msgstr "סגירת החיפוש"
+
 #: src/accounts/oauth.tsx
 msgid "Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact."
 msgstr "Companion יכול לשמור הודעות משיחות שנפתחו על ידך באירועים של סביבת העבודה, כאשר הפרופיל ב־LinkedIn תואם לאיש קשר קיים."
+
+#: src/routes/command.tsx
+msgid "Conflicts and suggestions"
+msgstr "התנגשויות והצעות"
 
 #: src/accounts/oauth.tsx
 msgid "Connect {appName} to Retainer"
@@ -518,6 +587,10 @@ msgstr "חובר ב־{0}"
 msgid "Connected apps"
 msgstr "אפליקציות מחוברות"
 
+#: src/routes/command.tsx
+msgid "Connected apps and integrations"
+msgstr "אפליקציות ואינטגרציות מחוברות"
+
 #. placeholder {0}: workspace.name
 #: src/accounts/whatsapp.tsx
 msgid "Connected to <0>{0}</0>"
@@ -531,6 +604,10 @@ msgstr "מתבצע חיבור ל־Retainer"
 #: src/main.tsx
 msgid "Connecting…"
 msgstr "מתבצע חיבור…"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Connection instructions"
+msgstr "הוראות התחברות"
 
 #: src/accounts/settings-navigation.tsx
 msgid "Connections"
@@ -738,6 +815,10 @@ msgstr "לא ניתן לטעון את חיבורי החברים"
 msgid "Couldn’t load organization settings"
 msgstr "לא ניתן לטעון את הגדרות הארגון"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Couldn’t load the briefing"
+msgstr "לא ניתן לטעון את התדריך"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Couldn’t load the sidebar settings"
 msgstr "לא ניתן לטעון את הגדרות סרגל הצד"
@@ -765,6 +846,23 @@ msgstr "לא ניתן לפתוח את הדף"
 #: src/accounts/language.tsx
 msgid "Couldn’t save your language. Try again."
 msgstr "לא ניתן לשמור את שפת הממשק. כדאי לנסות שוב."
+
+#: src/routes/command.tsx
+msgid "Couldn’t search the workspace"
+msgstr "לא ניתן לבצע חיפוש בסביבת העבודה"
+
+#: src/routes/command.tsx
+msgid "Create"
+msgstr "יצירה"
+
+#. placeholder {0}: preview ? o.labelSingular : o.labelSingular.toLowerCase()
+#: src/routes/command.tsx
+msgid "Create {0}"
+msgstr "יצירת {0}"
+
+#: src/routes/command.tsx
+msgid "Create <0><1/></0>"
+msgstr "יצירת <0><1/></0>"
 
 #: src/accounts/screens.tsx
 msgid "Create a workspace"
@@ -814,6 +912,7 @@ msgid "Creating…"
 msgstr "מתבצעת יצירה…"
 
 #: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
 msgid "Dashboards"
 msgstr "לוחות מחוונים"
 
@@ -846,6 +945,10 @@ msgstr "דחייה"
 #: src/accounts/oauth.tsx
 msgid "Denying…"
 msgstr "הבקשה נדחית…"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Description"
+msgstr "תיאור"
 
 #: src/accounts/onboarding.tsx
 msgid "Details"
@@ -966,6 +1069,18 @@ msgstr "יש להזין מספר WhatsApp הכולל קידומת מדינה."
 msgid "Enter a workspace name."
 msgstr "יש להזין שם לסביבת העבודה."
 
+#: src/routes/command.tsx
+msgid "Events"
+msgstr "אירועים"
+
+#: src/routes/command.tsx
+msgid "Events across your workspace"
+msgstr "אירועים ברחבי סביבת העבודה"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Every object and field has a description."
+msgstr "לכל אובייקט ושדה יש תיאור."
+
 #: src/accounts/settings-navigation.tsx
 msgid "Everyone in the organization, invitations and workspaces"
 msgstr "כל חברי הארגון, ההזמנות וסביבות העבודה"
@@ -979,8 +1094,22 @@ msgid "Expires"
 msgstr "בתוקף עד"
 
 #: src/accounts/settings-navigation.tsx
+#: src/routes/command.tsx
 msgid "Extensions"
 msgstr "הרחבות"
+
+#: src/routes/command.tsx
+msgid "Facts"
+msgstr "עובדות"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Facts are removed in <0>Settings → Memory</0>."
+msgstr "אפשר להסיר עובדות דרך <0>הגדרות ← זיכרון</0>."
+
+#. placeholder {0}: preview ? isolate(object.nameSingular) : object.nameSingular
+#: src/routes/briefing/briefing.tsx
+msgid "Fields of {0}"
+msgstr "שדות של {0}"
 
 #: src/accounts/your-account.tsx
 msgid "For your security, adding a passkey needs a recent sign-in. <0>Sign in again</0> and you'll come back here."
@@ -990,13 +1119,25 @@ msgstr "מטעמי אבטחה, הוספת מפתח גישה מחייבת כני�
 msgid "Go home"
 msgstr "חזרה לדף הבית"
 
+#: src/routes/command.tsx
+msgid "Go to"
+msgstr "מעבר אל"
+
 #: src/accounts/screens.tsx
 msgid "Go to your workspaces"
 msgstr "מעבר לסביבות העבודה שלך"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Guides"
+msgstr "מדריכים"
+
 #: src/accounts/cli-approval.tsx
 msgid "History"
 msgstr "היסטוריה"
+
+#: src/routes/command.tsx
+msgid "Home"
+msgstr "בית"
 
 #. placeholder {0}: display(workspace.name)
 #: src/accounts/whatsapp.tsx
@@ -1006,6 +1147,15 @@ msgstr "יש לכלול את קידומת המדינה. WhatsApp משתמש בה
 #: src/accounts/onboarding.tsx
 msgid "Initial workspace setup needs approval"
 msgstr "נדרש אישור להגדרה הראשונית של סביבת העבודה"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Input"
+msgstr "קלט"
+
+#. placeholder {0}: preview ? isolate(tool.name) : tool.name
+#: src/routes/briefing/briefing.tsx
+msgid "Inputs of {0}"
+msgstr "קלטים של {0}"
 
 #: src/accounts/oauth.tsx
 msgid "Installation"
@@ -1152,6 +1302,7 @@ msgid "Loading workspace…"
 msgstr "סביבת העבודה נטענת…"
 
 #: src/main.tsx
+#: src/routes/briefing/briefing.tsx
 msgid "Loading…"
 msgstr "בטעינה…"
 
@@ -1195,6 +1346,14 @@ msgstr "חברים"
 msgid "Memory"
 msgstr "זיכרון"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Memory read at the start"
+msgstr "זיכרון הנקרא בתחילת העבודה"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Missing descriptions"
+msgstr "תיאורים חסרים"
+
 #: src/accounts/settings.tsx
 #: src/accounts/your-account.tsx
 msgid "Name"
@@ -1207,6 +1366,14 @@ msgstr "כדאי לתת למפתח את שם הסוכן או האפליקציה 
 #: src/accounts/screens.tsx
 msgid "Name your workspace"
 msgstr "שם סביבת העבודה שלך"
+
+#: src/routes/command.tsx
+msgid "Navigate"
+msgstr "ניווט"
+
+#: src/routes/command.tsx
+msgid "New automation"
+msgstr "אוטומציה חדשה"
 
 #. placeholder {0}: providerNames(providers, i18n)
 #: src/accounts/screens.tsx
@@ -1221,6 +1388,10 @@ msgstr "מפתחות חדשים, חיבורי אפליקציות, חלונות �
 msgid "New workspace"
 msgstr "סביבת עבודה חדשה"
 
+#: src/routes/briefing/briefing.tsx
+msgid "No"
+msgstr "לא"
+
 #: src/accounts/cli-approval.tsx
 msgid "No actions recorded."
 msgstr "לא תועדו פעולות."
@@ -1233,13 +1404,34 @@ msgstr "אין עדיין מפתחות API"
 msgid "No connected apps"
 msgstr "אין אפליקציות מחוברות"
 
+#: src/routes/briefing/briefing.tsx
+msgid "No description."
+msgstr "אין תיאור."
+
+#: src/routes/briefing/briefing.tsx
+msgid "No facts."
+msgstr "אין עובדות."
+
+#: src/routes/briefing/briefing.tsx
+msgid "No inputs."
+msgstr "אין קלטים."
+
 #: src/accounts/whatsapp.tsx
 msgid "No member connections."
 msgstr "אין חיבורים של חברים."
 
+#. placeholder {0}: preview ? isolate(typed) : typed
+#: src/routes/command.tsx
+msgid "No results for “{0}”"
+msgstr "אין תוצאות עבור ״{0}״"
+
 #: src/accounts/settings.tsx
 msgid "None yet"
 msgstr "אין עדיין"
+
+#: src/routes/command.tsx
+msgid "Objects and fields"
+msgstr "אובייקטים ושדות"
 
 #: src/accounts/oauth.tsx
 msgid "Only a workspace admin can connect this app."
@@ -1253,9 +1445,17 @@ msgstr "רק מנהל סביבת העבודה יכול לשנות את שמה."
 msgid "Only the workspaces they are added to, with the role set there"
 msgstr "גישה רק לסביבות העבודה שאליהן צורפו, בהתאם לתפקיד שנקבע בכל אחת מהן"
 
+#: src/routes/command.tsx
+msgid "Open"
+msgstr "פתיחה"
+
 #: src/accounts/authorization-errors.tsx
 msgid "Open Extensions"
 msgstr "פתיחת הרחבות"
+
+#: src/routes/command.tsx
+msgid "Open in new tab"
+msgstr "פתיחה בכרטיסייה חדשה"
 
 #: src/accounts/cli-approval.tsx
 msgid "Open in workspace"
@@ -1283,6 +1483,10 @@ msgstr "{0} בפתיחה…"
 #: src/main.tsx
 msgid "Opening workspace…"
 msgstr "סביבת העבודה נפתחת…"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Options"
+msgstr "אפשרויות"
 
 #: src/accounts/screens.tsx
 msgid "Or name your own workspace"
@@ -1346,6 +1550,11 @@ msgstr "אדם"
 msgid "Personal API key"
 msgstr "מפתח API אישי"
 
+#: src/routes/briefing/briefing.tsx
+#: src/routes/command.tsx
+msgid "Personal memory"
+msgstr "זיכרון אישי"
+
 #: src/main.tsx
 msgid "Platform admin"
 msgstr "מנהל מערכת בפלטפורמה"
@@ -1398,6 +1607,10 @@ msgstr "סיבה"
 msgid "Reason from CLI: <0>{reason}</0>"
 msgstr "הסיבה שהתקבלה מה־CLI: <0>{reason}</0>"
 
+#: src/routes/command.tsx
+msgid "Recent"
+msgstr "אחרונים"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Record"
 msgstr "הקלטה"
@@ -1417,6 +1630,10 @@ msgstr "הקלטה"
 #: src/accounts/settings-navigation.tsx
 msgid "Recording meetings, and how long their audio is kept"
 msgstr "הקלטת פגישות ומשך שמירת השמע שלהן"
+
+#: src/routes/command.tsx
+msgid "Records"
+msgstr "רשומות"
 
 #: src/accounts/onboarding.tsx
 msgid "Reject"
@@ -1493,6 +1710,10 @@ msgstr "שינוי השם שומר על כתובת סביבת העבודה, כך
 msgid "Requested operation: {operation}"
 msgstr "הפעולה המבוקשת: {operation}"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Required"
+msgstr "חובה"
+
 #: src/accounts/whatsapp.tsx
 msgid "Resend code"
 msgstr "שליחה חוזרת של הקוד"
@@ -1542,6 +1763,10 @@ msgstr "Retainer מאפשרת לסוכנים שלך לשמור את המידע �
 #: src/routes/state.tsx
 msgid "Retrying…"
 msgstr "מתבצע ניסיון נוסף…"
+
+#: src/routes/command.tsx
+msgid "Review"
+msgstr "בדיקה"
 
 #: src/accounts/settings.tsx
 msgid "Revoke"
@@ -1620,16 +1845,45 @@ msgid "schema"
 msgstr "קריאה, כתיבה ושינוי מבנה"
 
 #: src/accounts/settings-navigation.tsx
+#: src/routes/command.tsx
 msgid "Schema"
 msgstr "מבנה נתונים"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Schema as the agent reads it"
+msgstr "מבנה הנתונים כפי שהסוכן קורא אותו"
 
 #: src/accounts/onboarding.tsx
 msgid "Schema change needs approval"
 msgstr "נדרש אישור לשינוי מבנה הנתונים"
 
+#: src/routes/command.tsx
+msgid "Search and commands"
+msgstr "חיפוש ופקודות"
+
+#: src/routes/command.tsx
+msgid "Search or run a command…"
+msgstr "חיפוש או הפעלת פקודה…"
+
+#: src/routes/command.tsx
+msgid "Search results"
+msgstr "תוצאות חיפוש"
+
+#: src/routes/command.tsx
+msgid "Search the workspace"
+msgstr "חיפוש בסביבת העבודה"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Search, Home, Settings, Account and the workspace contact list are always visible."
 msgstr "החיפוש, דף הבית, ההגדרות, החשבון ורשימת אנשי הקשר של סביבת העבודה תמיד מוצגים."
+
+#: src/routes/command.tsx
+msgid "Searching"
+msgstr "מתבצע חיפוש"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Sections"
+msgstr "סעיפים"
 
 #: src/accounts/format.ts
 msgid "See everything in the workspace"
@@ -1652,6 +1906,7 @@ msgid "Set up your workspace with your agent."
 msgstr "אפשר להגדיר את סביבת העבודה בעזרת הסוכן שלך."
 
 #: src/accounts/settings-navigation.tsx
+#: src/routes/command.tsx
 msgid "Settings"
 msgstr "הגדרות"
 
@@ -1666,6 +1921,10 @@ msgstr "הנחיית הגדרה"
 #: src/accounts/memory.tsx
 msgid "Shared with workspace members and their agents."
 msgstr "משותף עם חברי סביבת העבודה והסוכנים שלהם."
+
+#: src/routes/command.tsx
+msgid "Show more results"
+msgstr "הצגת תוצאות נוספות"
 
 #: src/accounts/simple-sidebar.tsx
 msgid "Sidebar links"
@@ -1730,6 +1989,10 @@ msgstr "מתבצעת כניסה…"
 msgid "Signing out…"
 msgstr "מתבצעת התנתקות…"
 
+#: src/routes/command.tsx
+msgid "Similar name"
+msgstr "שם דומה"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Simple view sidebar"
 msgstr "סרגל הצד בתצוגה הפשוטה"
@@ -1746,9 +2009,25 @@ msgstr "משהו השתבש"
 msgid "Staff workspace access is unavailable"
 msgstr "גישת הצוות לסביבת העבודה אינה זמינה"
 
+#: src/routes/command.tsx
+msgid "Switch to Agent view"
+msgstr "מעבר לתצוגת סוכן"
+
+#: src/routes/command.tsx
+msgid "Switch to Developer view"
+msgstr "מעבר לתצוגת מפתח"
+
+#: src/routes/command.tsx
+msgid "Switch to Simple view"
+msgstr "מעבר לתצוגה פשוטה"
+
 #: src/main.tsx
 msgid "Switch to Standard"
 msgstr "מעבר ל־Standard"
+
+#: src/routes/command.tsx
+msgid "Switch to Standard view"
+msgstr "מעבר לתצוגה רגילה"
 
 #. placeholder {0}: workspace.name
 #: src/accounts/whatsapp.tsx
@@ -1841,6 +2120,10 @@ msgstr "לא ניתן להחיל את מבנה הנתונים. כדאי לבדו
 msgid "The template was not proposed. Choose an available template."
 msgstr "התבנית לא הוצעה. יש לבחור תבנית זמינה."
 
+#: src/routes/briefing/briefing.tsx
+msgid "The text every agent gets when it connects, in full."
+msgstr "הטקסט המלא שכל סוכן מקבל בעת ההתחברות."
+
 #: src/accounts/entry-errors.ts
 #: src/accounts/settings-errors.tsx
 msgid "The workspace was not created. Check the name and selected template, then try again."
@@ -1921,6 +2204,10 @@ msgstr "תוקף ההזמנה פג או שהיא בוטלה. יש לבקש הז�
 #: src/accounts/screens.tsx
 msgid "This invitation is for <0>{0}</0>, and you're signed in as <1>{1}</1>. Sign out, then sign in with the {2} account for that address to accept it."
 msgstr "ההזמנה מיועדת לכתובת <0>{0}</0>, והחשבון המחובר הוא <1>{1}</1>. יש להתנתק ולהתחבר באמצעות חשבון {2} של הכתובת שהוזמנה כדי לקבל את ההזמנה."
+
+#: src/routes/briefing/briefing.tsx
+msgid "This is what Retainer gives an agent that connects to this workspace. The agent also has its own instructions and tools from the app it runs in; Retainer cannot see those."
+msgstr "זה המידע ש־Retainer מספק לסוכן שמתחבר לסביבת העבודה. לסוכן יש גם הוראות וכלים משלו באפליקציה שבה הוא פועל, ול־Retainer אין גישה אליהם."
 
 #: src/accounts/account-errors.tsx
 #: src/accounts/settings-errors.tsx
@@ -2048,9 +2335,21 @@ msgstr "נשלחו יותר מדי בקשות. יש להמתין מעט ולנס
 msgid "Too many requests. Wait before requesting another code."
 msgstr "נשלחו יותר מדי בקשות. יש להמתין לפני בקשת קוד נוסף."
 
+#: src/routes/briefing/briefing.tsx
+msgid "Tools"
+msgstr "כלים"
+
 #: src/accounts/oauth.tsx
 msgid "Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer."
 msgstr "האפליקציה תציג לך טופס אישור ותשלח את תשובתך ל־Retainer. יש לאפשר זאת רק לאפליקציה שאפשר לסמוך עליה שתמתין לתשובה שלך."
+
+#: src/routes/command.tsx
+msgid "Try a name, email, keyword, or page name."
+msgstr "אפשר לחפש שם, כתובת דוא״ל, מילת מפתח או שם של עמוד."
+
+#: src/routes/briefing/briefing.tsx
+msgid "Type"
+msgstr "סוג"
 
 #: src/accounts/settings-errors.tsx
 msgid "Type the workspace's current name to confirm deletion."
@@ -2063,6 +2362,18 @@ msgstr "יש להקליד את שם סביבת העבודה לאישור"
 #: src/accounts/cli-approval.tsx
 msgid "Unattended CLI access"
 msgstr "גישת CLI ללא השגחה"
+
+#: src/routes/command.tsx
+msgid "Untitled event"
+msgstr "אירוע ללא שם"
+
+#: src/routes/command.tsx
+msgid "Untitled record"
+msgstr "רשומה ללא שם"
+
+#: src/routes/command.tsx
+msgid "Up to 50 per category"
+msgstr "עד 50 בכל קטגוריה"
 
 #: src/accounts/cli-approval.tsx
 msgid "Urgent alerts arrive immediately, with a digest every 15 minutes."
@@ -2084,6 +2395,18 @@ msgstr "יש להתחבר באמצעות החשבון של כתובת הדוא״
 msgid "User"
 msgstr "משתמש"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Valid from"
+msgstr "בתוקף מ־"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Valid from {date}"
+msgstr "בתוקף מ־{date}"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Value formats"
+msgstr "פורמטים של ערכים"
+
 #: src/accounts/whatsapp.tsx
 msgid "Verification code"
 msgstr "קוד אימות"
@@ -2099,6 +2422,10 @@ msgstr "יש לאמת את כתובת הדוא״ל של החשבון לפני א
 #: src/accounts/whatsapp.tsx
 msgid "Verify your WhatsApp number"
 msgstr "אימות מספר ה־WhatsApp שלך"
+
+#: src/routes/command.tsx
+msgid "View · {viewShortcut} steps through them"
+msgstr "תצוגה · {viewShortcut} למעבר בין התצוגות"
 
 #: src/accounts/format.ts
 #: src/main.tsx
@@ -2133,9 +2460,21 @@ msgstr "איזה כיף שהגעת, {name}"
 msgid "Welcome, there"
 msgstr "ברוך בואך ל־Retainer"
 
+#: src/routes/briefing/briefing.tsx
+msgid "What agents are told"
+msgstr "המידע שנמסר לסוכנים"
+
 #: src/accounts/settings-navigation.tsx
 msgid "What agents remember about this workspace and about you"
 msgstr "מה הסוכנים זוכרים על סביבת העבודה ועליך"
+
+#: src/routes/briefing/briefing.tsx
+msgid "What get_context returns for workspace memory and your personal memory, at the default budget."
+msgstr "מה ש־get_context מחזיר עבור הזיכרון של סביבת העבודה והזיכרון האישי, במסגרת התקציב המוגדר כברירת מחדל."
+
+#: src/routes/briefing/briefing.tsx
+msgid "What get_context returns for workspace memory, at the default budget."
+msgstr "מה ש־get_context מחזיר עבור הזיכרון של סביבת העבודה, במסגרת התקציב המוגדר כברירת מחדל."
 
 #: src/accounts/settings.tsx
 msgid "What it can do"
@@ -2177,6 +2516,10 @@ msgstr "הרשאות הגישה שלך"
 msgid "Who has access to this workspace, and their roles"
 msgstr "למי יש גישה לסביבת העבודה ומה התפקידים שלהם"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Without a description, an agent has only the field’s name to decide what belongs in it."
+msgstr "ללא תיאור, הסוכן נעזר בשם השדה בלבד כדי להחליט איזה מידע להזין בו."
+
 #. placeholder {0}: k.worksFor.name
 #: src/accounts/settings.tsx
 msgid "Works for <0>{0}</0>"
@@ -2197,6 +2540,10 @@ msgstr "גישה לסביבות עבודה"
 msgid "Workspace agent on WhatsApp"
 msgstr "הסוכן של סביבת העבודה ב־WhatsApp"
 
+#: src/routes/command.tsx
+msgid "Workspace and personal settings"
+msgstr "הגדרות סביבת העבודה והגדרות אישיות"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Workspace contact list"
 msgstr "רשימת אנשי הקשר של סביבת העבודה"
@@ -2209,10 +2556,19 @@ msgstr "כתובת MCP של סביבת העבודה"
 msgid "Workspace members"
 msgstr "חברי סביבת העבודה"
 
+#: src/routes/briefing/briefing.tsx
+#: src/routes/command.tsx
+msgid "Workspace memory"
+msgstr "זיכרון סביבת העבודה"
+
 #: src/accounts/onboarding.tsx
 #: src/accounts/settings.tsx
 msgid "Workspace name"
 msgstr "שם סביבת העבודה"
+
+#: src/routes/command.tsx
+msgid "Workspace overview"
+msgstr "סקירת סביבת העבודה"
 
 #: src/accounts/settings-navigation.tsx
 msgid "Workspace preferences and administration"
@@ -2241,6 +2597,10 @@ msgstr "קריאה וכתיבה"
 #: src/accounts/oauth.tsx
 msgid "Write workspace records"
 msgstr "כתיבת רשומות בסביבת העבודה"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Yes"
+msgstr "כן"
 
 #: src/accounts/your-account.tsx
 msgid "You"

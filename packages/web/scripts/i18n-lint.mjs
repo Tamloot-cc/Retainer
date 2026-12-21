@@ -30,9 +30,11 @@ const coveredByGroup = {
     'src/auth/sign-in.tsx',
     'src/main.tsx',
     'src/routes/route-loading.tsx',
+    'src/routes/command.tsx',
+    'src/routes/briefing/briefing.tsx',
   ],
   conversations: ['src/routes/recordings/list.tsx', 'src/routes/recordings/panel.tsx'],
-  shared: ['src/ui/key-language.tsx', 'src/ui/sign-in-frame.tsx'],
+  shared: ['src/ui/key-language.tsx', 'src/ui/sign-in-frame.tsx', 'src/ui/command.tsx'],
 };
 const visibleProps = new Set([
   'title',

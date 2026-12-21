@@ -7,6 +7,10 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en\n"
 
+#: src/routes/briefing/briefing.tsx
+msgid " · the object itself"
+msgstr " · the object itself"
+
 #: src/accounts/onboarding.tsx
 msgid ", required"
 msgstr ", required"
@@ -24,6 +28,10 @@ msgstr "· Ends <0>{0}</0>"
 msgid "· Until <0>{timestamp}</0> if approved now"
 msgstr "· Until <0>{timestamp}</0> if approved now"
 
+#: src/routes/briefing/briefing.tsx
+msgid "(read only)"
+msgstr "(read only)"
+
 #: src/accounts/settings.tsx
 msgid "(you)"
 msgstr "(you)"
@@ -37,6 +45,11 @@ msgstr "{0, plural, one {# assigned member} other {# assigned members}}"
 #: src/accounts/cli-approval.tsx
 msgid "{0, plural, one {# minute} other {# minutes}}"
 msgstr "{0, plural, one {# minute} other {# minutes}}"
+
+#. placeholder {0}: query.data.omitted.facts
+#: src/routes/briefing/briefing.tsx
+msgid "{0, plural, one {# more fact did not fit.} other {# more facts did not fit.}}"
+msgstr "{0, plural, one {# more fact did not fit.} other {# more facts did not fit.}}"
 
 #. placeholder {0}: display(i.name)
 #. placeholder {0}: display(w.name)
@@ -185,6 +198,10 @@ msgstr "Acme sales"
 msgid "Act without asking in <0>{0}</0>"
 msgstr "Act without asking in <0>{0}</0>"
 
+#: src/routes/command.tsx
+msgid "Actions"
+msgstr "Actions"
+
 #: src/accounts/settings.tsx
 msgid "Active API keys"
 msgstr "Active API keys"
@@ -193,9 +210,22 @@ msgstr "Active API keys"
 msgid "Active Retainer CLI windows"
 msgstr "Active Retainer CLI windows"
 
+#: src/routes/command.tsx
+msgid "Activity"
+msgstr "Activity"
+
 #: src/accounts/settings.tsx
 msgid "Add"
 msgstr "Add"
+
+#. placeholder {0}: o.labelSingular
+#: src/routes/command.tsx
+msgid "Add {0}"
+msgstr "Add {0}"
+
+#: src/routes/command.tsx
+msgid "Add <0><1/></0>"
+msgstr "Add <0><1/></0>"
 
 #: src/accounts/your-account.tsx
 msgid "Add a passkey"
@@ -204,6 +234,10 @@ msgstr "Add a passkey"
 #: src/accounts/cli-approval.tsx
 msgid "Add a passkey in <0>Your account</0> to approve unattended work."
 msgstr "Add a passkey in <0>Your account</0> to approve unattended work."
+
+#: src/routes/command.tsx
+msgid "Add a record"
+msgstr "Add a record"
 
 #: src/accounts/format.ts
 msgid "Add and change records, events and notes"
@@ -253,6 +287,14 @@ msgstr "Admin: can also change the workspace's structure and manage people and a
 #: src/main.tsx
 msgid "Agent"
 msgstr "Agent"
+
+#: src/routes/command.tsx
+msgid "Agent briefing"
+msgstr "Agent briefing"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Agent view"
+msgstr "Agent view"
 
 #: src/accounts/memory.tsx
 msgid "Agents add what they learn about this team here."
@@ -335,6 +377,10 @@ msgstr "API keys"
 msgid "API keys and connected apps"
 msgstr "API keys and connected apps"
 
+#: src/routes/briefing/briefing.tsx
+msgid "API name"
+msgstr "API name"
+
 #: src/accounts/connections.tsx
 msgid "App"
 msgstr "App"
@@ -360,6 +406,7 @@ msgid "Ask an owner or admin of your organization to create workspaces."
 msgstr "Ask an owner or admin of your organization to create workspaces."
 
 #: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
 msgid "Automations"
 msgstr "Automations"
 
@@ -367,12 +414,25 @@ msgstr "Automations"
 msgid "Back to workspaces"
 msgstr "Back to workspaces"
 
+#: src/routes/command.tsx
+msgid "Browse events"
+msgstr "Browse events"
+
+#: src/routes/command.tsx
+msgid "Browse records"
+msgstr "Browse records"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Built-ins"
+msgstr "Built-ins"
+
 #. placeholder {0}: k.createdBy.name
 #: src/accounts/settings.tsx
 msgid "by <0>{0}</0>"
 msgstr "by <0>{0}</0>"
 
 #: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
 msgid "Calendar"
 msgstr "Calendar"
 
@@ -414,6 +474,7 @@ msgid "Change time zone"
 msgstr "Change time zone"
 
 #: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
 msgid "Chat"
 msgstr "Chat"
 
@@ -469,9 +530,17 @@ msgstr "Choose an installation"
 msgid "Choose the sidebar links for everyone in this workspace using Simple view."
 msgstr "Choose the sidebar links for everyone in this workspace using Simple view."
 
+#: src/routes/command.tsx
+msgid "Close search"
+msgstr "Close search"
+
 #: src/accounts/oauth.tsx
 msgid "Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact."
 msgstr "Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact."
+
+#: src/routes/command.tsx
+msgid "Conflicts and suggestions"
+msgstr "Conflicts and suggestions"
 
 #: src/accounts/oauth.tsx
 msgid "Connect {appName} to Retainer"
@@ -518,6 +587,10 @@ msgstr "Connected {0}"
 msgid "Connected apps"
 msgstr "Connected apps"
 
+#: src/routes/command.tsx
+msgid "Connected apps and integrations"
+msgstr "Connected apps and integrations"
+
 #. placeholder {0}: workspace.name
 #: src/accounts/whatsapp.tsx
 msgid "Connected to <0>{0}</0>"
@@ -531,6 +604,10 @@ msgstr "Connecting to Retainer"
 #: src/main.tsx
 msgid "Connecting…"
 msgstr "Connecting…"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Connection instructions"
+msgstr "Connection instructions"
 
 #: src/accounts/settings-navigation.tsx
 msgid "Connections"
@@ -738,6 +815,10 @@ msgstr "Couldn’t load member connections"
 msgid "Couldn’t load organization settings"
 msgstr "Couldn’t load organization settings"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Couldn’t load the briefing"
+msgstr "Couldn’t load the briefing"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Couldn’t load the sidebar settings"
 msgstr "Couldn’t load the sidebar settings"
@@ -765,6 +846,23 @@ msgstr "Couldn’t open this page"
 #: src/accounts/language.tsx
 msgid "Couldn’t save your language. Try again."
 msgstr "Couldn’t save your language. Try again."
+
+#: src/routes/command.tsx
+msgid "Couldn’t search the workspace"
+msgstr "Couldn’t search the workspace"
+
+#: src/routes/command.tsx
+msgid "Create"
+msgstr "Create"
+
+#. placeholder {0}: preview ? o.labelSingular : o.labelSingular.toLowerCase()
+#: src/routes/command.tsx
+msgid "Create {0}"
+msgstr "Create {0}"
+
+#: src/routes/command.tsx
+msgid "Create <0><1/></0>"
+msgstr "Create <0><1/></0>"
 
 #: src/accounts/screens.tsx
 msgid "Create a workspace"
@@ -814,6 +912,7 @@ msgid "Creating…"
 msgstr "Creating…"
 
 #: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
 msgid "Dashboards"
 msgstr "Dashboards"
 
@@ -846,6 +945,10 @@ msgstr "Deny"
 #: src/accounts/oauth.tsx
 msgid "Denying…"
 msgstr "Denying…"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Description"
+msgstr "Description"
 
 #: src/accounts/onboarding.tsx
 msgid "Details"
@@ -966,6 +1069,18 @@ msgstr "Enter a WhatsApp number with its country code."
 msgid "Enter a workspace name."
 msgstr "Enter a workspace name."
 
+#: src/routes/command.tsx
+msgid "Events"
+msgstr "Events"
+
+#: src/routes/command.tsx
+msgid "Events across your workspace"
+msgstr "Events across your workspace"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Every object and field has a description."
+msgstr "Every object and field has a description."
+
 #: src/accounts/settings-navigation.tsx
 msgid "Everyone in the organization, invitations and workspaces"
 msgstr "Everyone in the organization, invitations and workspaces"
@@ -979,8 +1094,22 @@ msgid "Expires"
 msgstr "Expires"
 
 #: src/accounts/settings-navigation.tsx
+#: src/routes/command.tsx
 msgid "Extensions"
 msgstr "Extensions"
+
+#: src/routes/command.tsx
+msgid "Facts"
+msgstr "Facts"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Facts are removed in <0>Settings → Memory</0>."
+msgstr "Facts are removed in <0>Settings → Memory</0>."
+
+#. placeholder {0}: preview ? isolate(object.nameSingular) : object.nameSingular
+#: src/routes/briefing/briefing.tsx
+msgid "Fields of {0}"
+msgstr "Fields of {0}"
 
 #: src/accounts/your-account.tsx
 msgid "For your security, adding a passkey needs a recent sign-in. <0>Sign in again</0> and you'll come back here."
@@ -990,13 +1119,25 @@ msgstr "For your security, adding a passkey needs a recent sign-in. <0>Sign in a
 msgid "Go home"
 msgstr "Go home"
 
+#: src/routes/command.tsx
+msgid "Go to"
+msgstr "Go to"
+
 #: src/accounts/screens.tsx
 msgid "Go to your workspaces"
 msgstr "Go to your workspaces"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Guides"
+msgstr "Guides"
+
 #: src/accounts/cli-approval.tsx
 msgid "History"
 msgstr "History"
+
+#: src/routes/command.tsx
+msgid "Home"
+msgstr "Home"
 
 #. placeholder {0}: display(workspace.name)
 #: src/accounts/whatsapp.tsx
@@ -1006,6 +1147,15 @@ msgstr "Include the country code. WhatsApp uses your agent permissions in {0}."
 #: src/accounts/onboarding.tsx
 msgid "Initial workspace setup needs approval"
 msgstr "Initial workspace setup needs approval"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Input"
+msgstr "Input"
+
+#. placeholder {0}: preview ? isolate(tool.name) : tool.name
+#: src/routes/briefing/briefing.tsx
+msgid "Inputs of {0}"
+msgstr "Inputs of {0}"
 
 #: src/accounts/oauth.tsx
 msgid "Installation"
@@ -1152,6 +1302,7 @@ msgid "Loading workspace…"
 msgstr "Loading workspace…"
 
 #: src/main.tsx
+#: src/routes/briefing/briefing.tsx
 msgid "Loading…"
 msgstr "Loading…"
 
@@ -1195,6 +1346,14 @@ msgstr "Members"
 msgid "Memory"
 msgstr "Memory"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Memory read at the start"
+msgstr "Memory read at the start"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Missing descriptions"
+msgstr "Missing descriptions"
+
 #: src/accounts/settings.tsx
 #: src/accounts/your-account.tsx
 msgid "Name"
@@ -1207,6 +1366,14 @@ msgstr "Name it after the agent or app that will use it."
 #: src/accounts/screens.tsx
 msgid "Name your workspace"
 msgstr "Name your workspace"
+
+#: src/routes/command.tsx
+msgid "Navigate"
+msgstr "Navigate"
+
+#: src/routes/command.tsx
+msgid "New automation"
+msgstr "New automation"
 
 #. placeholder {0}: providerNames(providers, i18n)
 #: src/accounts/screens.tsx
@@ -1221,6 +1388,10 @@ msgstr "New keys, app connections, new access windows, ownership and account cha
 msgid "New workspace"
 msgstr "New workspace"
 
+#: src/routes/briefing/briefing.tsx
+msgid "No"
+msgstr "No"
+
 #: src/accounts/cli-approval.tsx
 msgid "No actions recorded."
 msgstr "No actions recorded."
@@ -1233,13 +1404,34 @@ msgstr "No API keys yet"
 msgid "No connected apps"
 msgstr "No connected apps"
 
+#: src/routes/briefing/briefing.tsx
+msgid "No description."
+msgstr "No description."
+
+#: src/routes/briefing/briefing.tsx
+msgid "No facts."
+msgstr "No facts."
+
+#: src/routes/briefing/briefing.tsx
+msgid "No inputs."
+msgstr "No inputs."
+
 #: src/accounts/whatsapp.tsx
 msgid "No member connections."
 msgstr "No member connections."
 
+#. placeholder {0}: preview ? isolate(typed) : typed
+#: src/routes/command.tsx
+msgid "No results for “{0}”"
+msgstr "No results for “{0}”"
+
 #: src/accounts/settings.tsx
 msgid "None yet"
 msgstr "None yet"
+
+#: src/routes/command.tsx
+msgid "Objects and fields"
+msgstr "Objects and fields"
 
 #: src/accounts/oauth.tsx
 msgid "Only a workspace admin can connect this app."
@@ -1253,9 +1445,17 @@ msgstr "Only a workspace admin can rename it."
 msgid "Only the workspaces they are added to, with the role set there"
 msgstr "Only the workspaces they are added to, with the role set there"
 
+#: src/routes/command.tsx
+msgid "Open"
+msgstr "Open"
+
 #: src/accounts/authorization-errors.tsx
 msgid "Open Extensions"
 msgstr "Open Extensions"
+
+#: src/routes/command.tsx
+msgid "Open in new tab"
+msgstr "Open in new tab"
 
 #: src/accounts/cli-approval.tsx
 msgid "Open in workspace"
@@ -1283,6 +1483,10 @@ msgstr "Opening {0}…"
 #: src/main.tsx
 msgid "Opening workspace…"
 msgstr "Opening workspace…"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Options"
+msgstr "Options"
 
 #: src/accounts/screens.tsx
 msgid "Or name your own workspace"
@@ -1346,6 +1550,11 @@ msgstr "Person"
 msgid "Personal API key"
 msgstr "Personal API key"
 
+#: src/routes/briefing/briefing.tsx
+#: src/routes/command.tsx
+msgid "Personal memory"
+msgstr "Personal memory"
+
 #: src/main.tsx
 msgid "Platform admin"
 msgstr "Platform admin"
@@ -1398,6 +1607,10 @@ msgstr "Reason"
 msgid "Reason from CLI: <0>{reason}</0>"
 msgstr "Reason from CLI: <0>{reason}</0>"
 
+#: src/routes/command.tsx
+msgid "Recent"
+msgstr "Recent"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Record"
 msgstr "Record"
@@ -1417,6 +1630,10 @@ msgstr "Recording"
 #: src/accounts/settings-navigation.tsx
 msgid "Recording meetings, and how long their audio is kept"
 msgstr "Recording meetings, and how long their audio is kept"
+
+#: src/routes/command.tsx
+msgid "Records"
+msgstr "Records"
 
 #: src/accounts/onboarding.tsx
 msgid "Reject"
@@ -1493,6 +1710,10 @@ msgstr "Renaming keeps the workspace address, so links and agents keep working."
 msgid "Requested operation: {operation}"
 msgstr "Requested operation: {operation}"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Required"
+msgstr "Required"
+
 #: src/accounts/whatsapp.tsx
 msgid "Resend code"
 msgstr "Resend code"
@@ -1542,6 +1763,10 @@ msgstr "Retainer gives your agents a place to remember your work."
 #: src/routes/state.tsx
 msgid "Retrying…"
 msgstr "Retrying…"
+
+#: src/routes/command.tsx
+msgid "Review"
+msgstr "Review"
 
 #: src/accounts/settings.tsx
 msgid "Revoke"
@@ -1620,16 +1845,45 @@ msgid "schema"
 msgstr "schema"
 
 #: src/accounts/settings-navigation.tsx
+#: src/routes/command.tsx
 msgid "Schema"
 msgstr "Schema"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Schema as the agent reads it"
+msgstr "Schema as the agent reads it"
 
 #: src/accounts/onboarding.tsx
 msgid "Schema change needs approval"
 msgstr "Schema change needs approval"
 
+#: src/routes/command.tsx
+msgid "Search and commands"
+msgstr "Search and commands"
+
+#: src/routes/command.tsx
+msgid "Search or run a command…"
+msgstr "Search or run a command…"
+
+#: src/routes/command.tsx
+msgid "Search results"
+msgstr "Search results"
+
+#: src/routes/command.tsx
+msgid "Search the workspace"
+msgstr "Search the workspace"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Search, Home, Settings, Account and the workspace contact list are always visible."
 msgstr "Search, Home, Settings, Account and the workspace contact list are always visible."
+
+#: src/routes/command.tsx
+msgid "Searching"
+msgstr "Searching"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Sections"
+msgstr "Sections"
 
 #: src/accounts/format.ts
 msgid "See everything in the workspace"
@@ -1652,6 +1906,7 @@ msgid "Set up your workspace with your agent."
 msgstr "Set up your workspace with your agent."
 
 #: src/accounts/settings-navigation.tsx
+#: src/routes/command.tsx
 msgid "Settings"
 msgstr "Settings"
 
@@ -1666,6 +1921,10 @@ msgstr "Setup prompt"
 #: src/accounts/memory.tsx
 msgid "Shared with workspace members and their agents."
 msgstr "Shared with workspace members and their agents."
+
+#: src/routes/command.tsx
+msgid "Show more results"
+msgstr "Show more results"
 
 #: src/accounts/simple-sidebar.tsx
 msgid "Sidebar links"
@@ -1730,6 +1989,10 @@ msgstr "Signing in…"
 msgid "Signing out…"
 msgstr "Signing out…"
 
+#: src/routes/command.tsx
+msgid "Similar name"
+msgstr "Similar name"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Simple view sidebar"
 msgstr "Simple view sidebar"
@@ -1746,9 +2009,25 @@ msgstr "Something went wrong"
 msgid "Staff workspace access is unavailable"
 msgstr "Staff workspace access is unavailable"
 
+#: src/routes/command.tsx
+msgid "Switch to Agent view"
+msgstr "Switch to Agent view"
+
+#: src/routes/command.tsx
+msgid "Switch to Developer view"
+msgstr "Switch to Developer view"
+
+#: src/routes/command.tsx
+msgid "Switch to Simple view"
+msgstr "Switch to Simple view"
+
 #: src/main.tsx
 msgid "Switch to Standard"
 msgstr "Switch to Standard"
+
+#: src/routes/command.tsx
+msgid "Switch to Standard view"
+msgstr "Switch to Standard view"
 
 #. placeholder {0}: workspace.name
 #: src/accounts/whatsapp.tsx
@@ -1841,6 +2120,10 @@ msgstr "The schema could not be applied. Review the proposal with your agent."
 msgid "The template was not proposed. Choose an available template."
 msgstr "The template was not proposed. Choose an available template."
 
+#: src/routes/briefing/briefing.tsx
+msgid "The text every agent gets when it connects, in full."
+msgstr "The text every agent gets when it connects, in full."
+
 #: src/accounts/entry-errors.ts
 #: src/accounts/settings-errors.tsx
 msgid "The workspace was not created. Check the name and selected template, then try again."
@@ -1921,6 +2204,10 @@ msgstr "This invitation has expired or was withdrawn. Ask for a new invitation."
 #: src/accounts/screens.tsx
 msgid "This invitation is for <0>{0}</0>, and you're signed in as <1>{1}</1>. Sign out, then sign in with the {2} account for that address to accept it."
 msgstr "This invitation is for <0>{0}</0>, and you're signed in as <1>{1}</1>. Sign out, then sign in with the {2} account for that address to accept it."
+
+#: src/routes/briefing/briefing.tsx
+msgid "This is what Retainer gives an agent that connects to this workspace. The agent also has its own instructions and tools from the app it runs in; Retainer cannot see those."
+msgstr "This is what Retainer gives an agent that connects to this workspace. The agent also has its own instructions and tools from the app it runs in; Retainer cannot see those."
 
 #: src/accounts/account-errors.tsx
 #: src/accounts/settings-errors.tsx
@@ -2048,9 +2335,21 @@ msgstr "Too many requests. Wait a moment and try again."
 msgid "Too many requests. Wait before requesting another code."
 msgstr "Too many requests. Wait before requesting another code."
 
+#: src/routes/briefing/briefing.tsx
+msgid "Tools"
+msgstr "Tools"
+
 #: src/accounts/oauth.tsx
 msgid "Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer."
 msgstr "Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer."
+
+#: src/routes/command.tsx
+msgid "Try a name, email, keyword, or page name."
+msgstr "Try a name, email, keyword, or page name."
+
+#: src/routes/briefing/briefing.tsx
+msgid "Type"
+msgstr "Type"
 
 #: src/accounts/settings-errors.tsx
 msgid "Type the workspace's current name to confirm deletion."
@@ -2063,6 +2362,18 @@ msgstr "Type the workspace's name to confirm"
 #: src/accounts/cli-approval.tsx
 msgid "Unattended CLI access"
 msgstr "Unattended CLI access"
+
+#: src/routes/command.tsx
+msgid "Untitled event"
+msgstr "Untitled event"
+
+#: src/routes/command.tsx
+msgid "Untitled record"
+msgstr "Untitled record"
+
+#: src/routes/command.tsx
+msgid "Up to 50 per category"
+msgstr "Up to 50 per category"
 
 #: src/accounts/cli-approval.tsx
 msgid "Urgent alerts arrive immediately, with a digest every 15 minutes."
@@ -2084,6 +2395,18 @@ msgstr "Use the account for the invited email address to accept this invitation.
 msgid "User"
 msgstr "User"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Valid from"
+msgstr "Valid from"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Valid from {date}"
+msgstr "Valid from {date}"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Value formats"
+msgstr "Value formats"
+
 #: src/accounts/whatsapp.tsx
 msgid "Verification code"
 msgstr "Verification code"
@@ -2099,6 +2422,10 @@ msgstr "Verify your account email before approving unattended work."
 #: src/accounts/whatsapp.tsx
 msgid "Verify your WhatsApp number"
 msgstr "Verify your WhatsApp number"
+
+#: src/routes/command.tsx
+msgid "View · {viewShortcut} steps through them"
+msgstr "View · {viewShortcut} steps through them"
 
 #: src/accounts/format.ts
 #: src/main.tsx
@@ -2133,9 +2460,21 @@ msgstr "Welcome, {name}"
 msgid "Welcome, there"
 msgstr "Welcome, there"
 
+#: src/routes/briefing/briefing.tsx
+msgid "What agents are told"
+msgstr "What agents are told"
+
 #: src/accounts/settings-navigation.tsx
 msgid "What agents remember about this workspace and about you"
 msgstr "What agents remember about this workspace and about you"
+
+#: src/routes/briefing/briefing.tsx
+msgid "What get_context returns for workspace memory and your personal memory, at the default budget."
+msgstr "What get_context returns for workspace memory and your personal memory, at the default budget."
+
+#: src/routes/briefing/briefing.tsx
+msgid "What get_context returns for workspace memory, at the default budget."
+msgstr "What get_context returns for workspace memory, at the default budget."
 
 #: src/accounts/settings.tsx
 msgid "What it can do"
@@ -2177,6 +2516,10 @@ msgstr "Where you have access"
 msgid "Who has access to this workspace, and their roles"
 msgstr "Who has access to this workspace, and their roles"
 
+#: src/routes/briefing/briefing.tsx
+msgid "Without a description, an agent has only the field’s name to decide what belongs in it."
+msgstr "Without a description, an agent has only the field’s name to decide what belongs in it."
+
 #. placeholder {0}: k.worksFor.name
 #: src/accounts/settings.tsx
 msgid "Works for <0>{0}</0>"
@@ -2197,6 +2540,10 @@ msgstr "Workspace access"
 msgid "Workspace agent on WhatsApp"
 msgstr "Workspace agent on WhatsApp"
 
+#: src/routes/command.tsx
+msgid "Workspace and personal settings"
+msgstr "Workspace and personal settings"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Workspace contact list"
 msgstr "Workspace contact list"
@@ -2209,10 +2556,19 @@ msgstr "Workspace MCP URL"
 msgid "Workspace members"
 msgstr "Workspace members"
 
+#: src/routes/briefing/briefing.tsx
+#: src/routes/command.tsx
+msgid "Workspace memory"
+msgstr "Workspace memory"
+
 #: src/accounts/onboarding.tsx
 #: src/accounts/settings.tsx
 msgid "Workspace name"
 msgstr "Workspace name"
+
+#: src/routes/command.tsx
+msgid "Workspace overview"
+msgstr "Workspace overview"
 
 #: src/accounts/settings-navigation.tsx
 msgid "Workspace preferences and administration"
@@ -2241,6 +2597,10 @@ msgstr "write"
 #: src/accounts/oauth.tsx
 msgid "Write workspace records"
 msgstr "Write workspace records"
+
+#: src/routes/briefing/briefing.tsx
+msgid "Yes"
+msgstr "Yes"
 
 #: src/accounts/your-account.tsx
 msgid "You"

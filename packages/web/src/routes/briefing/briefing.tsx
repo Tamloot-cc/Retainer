@@ -1,3 +1,5 @@
+import { msg } from '@lingui/core/macro';
+import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import type {
   AgentBriefing,
   FieldView,
@@ -12,6 +14,8 @@ import { Lightbulb } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useAccount } from '../../accounts/context.js';
 import { api, useWorkspace } from '../../api/client.js';
+import { useUiLanguage } from '../../locales/context.js';
+import { isolate, useUiFormat } from '../../locales/format.js';
 import { ActorBadge } from '../../provenance/index.js';
 import {
   Code,
@@ -30,21 +34,20 @@ import {
   Tr,
 } from '../../ui/index.js';
 import { CONTEXT_BUDGETS } from '../records/agent-context.js';
-import { QueryError } from '../state.js';
+import { LocalizedQueryError } from '../state.js';
 
 type SectionId = 'instructions' | 'memory' | 'schema' | 'missing' | 'tools' | 'guides';
 /** The page's sections, in order: each heading, and its entry in the list at the side. */
-const SECTIONS: { id: SectionId; title: string }[] = [
-  { id: 'instructions', title: 'Connection instructions' },
-  { id: 'memory', title: 'Memory read at the start' },
-  { id: 'schema', title: 'Schema as the agent reads it' },
-  { id: 'missing', title: 'Missing descriptions' },
-  { id: 'tools', title: 'Tools' },
-  { id: 'guides', title: 'Guides' },
-];
+const SECTIONS = [
+  { id: 'instructions', title: msg`Connection instructions` },
+  { id: 'memory', title: msg`Memory read at the start` },
+  { id: 'schema', title: msg`Schema as the agent reads it` },
+  { id: 'missing', title: msg`Missing descriptions` },
+  { id: 'tools', title: msg`Tools` },
+  { id: 'guides', title: msg`Guides` },
+] as const;
 /** A section heading's element id, which the side list follows. */
 const headingId = (id: SectionId) => `briefing-${id}-title`;
-const sectionTitle = (id: SectionId) => SECTIONS.find((s) => s.id === id)?.title ?? id;
 
 /** An object or field with no description, as §6.4 lists them. */
 export type MissingDescriptions = {
@@ -111,11 +114,11 @@ export function toolInputs(inputSchema: Record<string, unknown>) {
 }
 
 /** A field's options or target, for the schema table. */
-function fieldOptions(field: FieldView): string {
+function fieldOptions(field: FieldView, readOnly: string): string {
   const s = field.settings;
   if (s.options?.length) return s.options.map((o) => o.value).join(', ');
   if (s.targetObjects?.length) return `→ ${s.targetObjects.join(' | ')}`;
-  if (s.targetObject) return `→ ${s.targetObject}${s.isInverse ? ' (read only)' : ''}`;
+  if (s.targetObject) return `→ ${s.targetObject}${s.isInverse ? readOnly : ''}`;
   return '';
 }
 
@@ -125,6 +128,7 @@ function fieldOptions(field: FieldView): string {
  * the same source the agent gets it from.
  */
 export function BriefingPage() {
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace();
   const account = useAccount();
   const briefing = useQuery({
@@ -140,18 +144,20 @@ export function BriefingPage() {
   const missing = useMemo(() => missingDescriptions(schema), [schema]);
   const missingTotal = missingCount(missing);
   return (
-    <Page title="What agents are told" eyebrow="Agent view">
+    <Page title={t`What agents are told`} eyebrow={t`Agent view`}>
       <p className="m-0 max-w-prose text-sm text-secondary-foreground">
-        This is what Retainer gives an agent that connects to this workspace. The agent also has its
-        own instructions and tools from the app it runs in; Retainer cannot see those.
+        <Trans>
+          This is what Retainer gives an agent that connects to this workspace. The agent also has
+          its own instructions and tools from the app it runs in; Retainer cannot see those.
+        </Trans>
       </p>
       <SplitView
         nav={
           <SectionNav
-            label="Sections"
+            label={t`Sections`}
             items={SECTIONS.map((s) => ({
               id: headingId(s.id),
-              label: s.title,
+              label: i18n._(s.title),
               ...(s.id === 'missing' ? { meta: missingTotal } : {}),
             }))}
             onSelect={jumpTo}
@@ -159,9 +165,14 @@ export function BriefingPage() {
         }
       >
         <BriefingSection id="instructions">
-          <Muted small>The text every agent gets when it connects, in full.</Muted>
+          <Muted small>
+            <Trans>The text every agent gets when it connects, in full.</Trans>
+          </Muted>
           {briefing.data ? (
-            <pre className="m-0 whitespace-pre-wrap rounded-lg border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed [overflow-wrap:anywhere]">
+            <pre
+              dir="ltr"
+              className="m-0 whitespace-pre-wrap rounded-lg border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed [overflow-wrap:anywhere]"
+            >
               {briefing.data.instructions}
             </pre>
           ) : (
@@ -170,16 +181,24 @@ export function BriefingPage() {
         </BriefingSection>
         <BriefingSection id="memory">
           <Muted small>
-            What get_context returns for workspace memory
-            {profiles.includes('me') ? ' and your personal memory' : ''}, at the default budget.
+            {profiles.includes('me') ? (
+              <Trans>
+                What get_context returns for workspace memory and your personal memory, at the
+                default budget.
+              </Trans>
+            ) : (
+              <Trans>What get_context returns for workspace memory, at the default budget.</Trans>
+            )}
             {account ? (
               <>
                 {' '}
-                Facts are removed in{' '}
-                <Link to="/settings" search={{ tab: 'memory' }} className="underline">
-                  Settings → Memory
-                </Link>
-                .
+                <Trans>
+                  Facts are removed in{' '}
+                  <Link to="/settings" search={{ tab: 'memory' }} className="underline">
+                    Settings → Memory
+                  </Link>
+                  .
+                </Trans>
               </>
             ) : null}
           </Muted>
@@ -193,18 +212,28 @@ export function BriefingPage() {
         </BriefingSection>
         <BriefingSection id="missing" count={missingTotal}>
           <Muted small>
-            Without a description, an agent has only the field’s name to decide what belongs in it.
+            <Trans>
+              Without a description, an agent has only the field’s name to decide what belongs in
+              it.
+            </Trans>
           </Muted>
           {missing.length ? (
-            <ul aria-label="Missing descriptions" className="m-0 flex list-none flex-col gap-3 p-0">
+            <ul
+              aria-label={t`Missing descriptions`}
+              className="m-0 flex list-none flex-col gap-3 p-0"
+            >
               {missing.map((group) => (
                 <li key={group.object.nameSingular} className="flex flex-col gap-1 text-sm">
                   <SchemaLink object={group.object.nameSingular}>
-                    {group.object.labelSingular} <Code>{group.object.nameSingular}</Code>
-                    {group.objectMissing ? <Muted small> · the object itself</Muted> : null}
+                    <bdi>{group.object.labelSingular}</bdi> <Code>{group.object.nameSingular}</Code>
+                    {group.objectMissing ? (
+                      <Muted small>
+                        <Trans> · the object itself</Trans>
+                      </Muted>
+                    ) : null}
                   </SchemaLink>
                   {group.fields.length ? (
-                    <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0 pl-3">
+                    <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0 ps-3">
                       {group.fields.map((f) => (
                         <li key={f.name}>
                           <SchemaLink object={group.object.nameSingular} field={f.name}>
@@ -218,7 +247,9 @@ export function BriefingPage() {
               ))}
             </ul>
           ) : (
-            <Muted small>Every object and field has a description.</Muted>
+            <Muted small>
+              <Trans>Every object and field has a description.</Trans>
+            </Muted>
           )}
         </BriefingSection>
         <BriefingSection id="tools">
@@ -237,7 +268,9 @@ export function BriefingPage() {
                   summary={
                     <>
                       <Code>{guide.name}</Code>
-                      <span className="text-muted-foreground">{guide.description}</span>
+                      <span dir="auto" className="text-muted-foreground">
+                        {guide.description}
+                      </span>
                     </>
                   }
                 >
@@ -270,6 +303,9 @@ function BriefingSection({
   count?: number;
   children: ReactNode;
 }) {
+  const { i18n } = useLingui();
+  const format = useUiFormat();
+  const section = SECTIONS.find((s) => s.id === id);
   return (
     <section
       id={`briefing-${id}`}
@@ -278,8 +314,9 @@ function BriefingSection({
       className="flex scroll-mt-16 flex-col gap-3 outline-none"
     >
       <h2 id={headingId(id)} className="m-0 text-base font-semibold">
-        {sectionTitle(id)}
-        {count === undefined ? '' : ` (${count})`}
+        {section && i18n._(section.title)}
+        {/* i18n-lint-ignore: punctuation around a regional number */}
+        {count === undefined ? '' : ` (${format.number(count)})`}
       </h2>
       {children}
     </section>
@@ -287,14 +324,17 @@ function BriefingSection({
 }
 
 function BriefingState({ query }: { query: { error: Error | null; refetch: () => unknown } }) {
+  const { t } = useLingui();
   return query.error ? (
-    <QueryError
+    <LocalizedQueryError
       error={query.error}
-      title="Couldn’t load the briefing"
+      title={t`Couldn’t load the briefing`}
       retry={() => void query.refetch()}
     />
   ) : (
-    <Muted small>Loading…</Muted>
+    <Muted small>
+      <Trans>Loading…</Trans>
+    </Muted>
   );
 }
 
@@ -347,6 +387,14 @@ function ProfileMemory({
   profile: 'workspace' | 'me';
   workspaceId: string;
 }) {
+  const { t } = useLingui();
+  const { preview } = useUiLanguage();
+  const format = useUiFormat();
+  const memoryLabel = preview
+    ? profile === 'me'
+      ? t`Personal memory`
+      : t`Workspace memory`
+    : `${profile} memory`; // Legacy English accessible name while preview is off.
   const budget = CONTEXT_BUDGETS[0];
   const query = useQuery({
     queryKey: [workspaceId, 'agent-context', profile, budget],
@@ -362,25 +410,37 @@ function ProfileMemory({
       {!query.data ? (
         <BriefingState query={query} />
       ) : query.data.facts.length ? (
-        <EntryList label={`${profile} memory`}>
+        <EntryList label={memoryLabel}>
           {query.data.facts.map((fact) => (
             <Entry
               key={fact.id}
               icon={Lightbulb}
               title={<ActorBadge actor={fact.writtenBy} />}
-              time={<EntryTime at={fact.validFrom} label="Valid from" />}
+              time={
+                <EntryTime
+                  at={fact.validFrom}
+                  label={t`Valid from`}
+                  format={preview ? format : undefined}
+                  localizedTitle={preview ? (date) => t`Valid from ${date}` : undefined}
+                />
+              }
             >
               <EntryText>{fact.content}</EntryText>
             </Entry>
           ))}
         </EntryList>
       ) : (
-        <Muted small>No facts.</Muted>
+        <Muted small>
+          <Trans>No facts.</Trans>
+        </Muted>
       )}
       {query.data?.omitted.facts ? (
         <Muted small>
-          {query.data.omitted.facts} more {query.data.omitted.facts === 1 ? 'fact' : 'facts'} did
-          not fit.
+          <Plural
+            value={query.data.omitted.facts}
+            one="# more fact did not fit."
+            other="# more facts did not fit."
+          />
         </Muted>
       ) : null}
     </div>
@@ -388,6 +448,8 @@ function ProfileMemory({
 }
 
 function SchemaAsRead({ schema }: { schema: SchemaDescription }) {
+  const { t } = useLingui();
+  const { preview } = useUiLanguage();
   return (
     <div className="flex flex-col gap-6">
       {schema.objects.map((object) => (
@@ -399,17 +461,21 @@ function SchemaAsRead({ schema }: { schema: SchemaDescription }) {
             <Muted small>{object.class}</Muted>
           </Row>
           {blank(object.description) ? (
-            <Muted small>No description.</Muted>
+            <Muted small>
+              <Trans>No description.</Trans>
+            </Muted>
           ) : (
-            <p className="m-0 text-sm">{object.description?.trim()}</p>
+            <p dir="auto" className="m-0 text-sm">
+              {object.description?.trim()}
+            </p>
           )}
           <Table
-            label={`Fields of ${object.nameSingular}`}
+            label={t`Fields of ${preview ? isolate(object.nameSingular) : object.nameSingular}`}
             headers={[
-              { label: 'API name' },
-              { label: 'Type' },
-              { label: 'Options' },
-              { label: 'Description' },
+              { label: t`API name` },
+              { label: t`Type` },
+              { label: t`Options` },
+              { label: t`Description` },
             ]}
           >
             {object.fields.map((f) => (
@@ -422,33 +488,51 @@ function SchemaAsRead({ schema }: { schema: SchemaDescription }) {
                 <Td>
                   <Code>{f.type}</Code>
                 </Td>
-                <Td>{fieldOptions(f) ? <Code>{fieldOptions(f)}</Code> : null}</Td>
-                <Td>{blank(f.description) ? <Muted>—</Muted> : f.description?.trim()}</Td>
+                <Td>
+                  {fieldOptions(f, ` ${t`(read only)`}`) ? (
+                    <Code>{fieldOptions(f, ` ${t`(read only)`}`)}</Code>
+                  ) : null}
+                </Td>
+                <Td>
+                  {blank(f.description) ? (
+                    <Muted>{/* i18n-lint-ignore: empty value glyph */}—</Muted>
+                  ) : (
+                    f.description?.trim()
+                  )}
+                </Td>
               </Tr>
             ))}
           </Table>
         </div>
       ))}
       <div className="flex flex-col gap-2">
-        <h3 className="m-0 text-sm font-semibold">Built-ins</h3>
+        <h3 className="m-0 text-sm font-semibold">
+          <Trans>Built-ins</Trans>
+        </h3>
         {schema.builtIns.map((b) => (
           <div key={b.name} className="flex flex-col gap-1 text-sm">
             <Row>
               <Code>{b.name}</Code>
               <Muted small>{b.labelPlural}</Muted>
             </Row>
-            <p className="m-0">{b.description}</p>
+            <p dir="auto" className="m-0">
+              {b.description}
+            </p>
           </div>
         ))}
       </div>
       {Object.keys(schema.valueFormats).length ? (
         <div className="flex flex-col gap-2">
-          <h3 className="m-0 text-sm font-semibold">Value formats</h3>
+          <h3 className="m-0 text-sm font-semibold">
+            <Trans>Value formats</Trans>
+          </h3>
           <dl className="m-0 flex flex-col gap-1.5 text-sm">
             {Object.entries(schema.valueFormats).map(([type, format]) => (
               <div key={type} className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
                 <dt className="shrink-0 font-mono text-xs sm:w-28">{type}</dt>
-                <dd className="m-0 [overflow-wrap:anywhere]">{format}</dd>
+                <dd dir="auto" className="m-0 [overflow-wrap:anywhere]">
+                  {format}
+                </dd>
               </div>
             ))}
           </dl>
@@ -482,18 +566,22 @@ function Tools({ tools }: { tools: AgentBriefing['tools'] }) {
 }
 
 function ToolDetails({ tool }: { tool: AgentBriefing['tools'][number] }) {
+  const { t } = useLingui();
+  const { preview } = useUiLanguage();
   const inputs = toolInputs(tool.inputSchema);
   return (
     <>
-      <p className="m-0 whitespace-pre-line">{tool.description}</p>
+      <p dir="auto" className="m-0 whitespace-pre-line">
+        {tool.description}
+      </p>
       {inputs.length ? (
         <Table
-          label={`Inputs of ${tool.name}`}
+          label={t`Inputs of ${preview ? isolate(tool.name) : tool.name}`}
           headers={[
-            { label: 'Input' },
-            { label: 'Type' },
-            { label: 'Required' },
-            { label: 'Description' },
+            { label: t`Input` },
+            { label: t`Type` },
+            { label: t`Required` },
+            { label: t`Description` },
           ]}
         >
           {inputs.map((input) => (
@@ -504,13 +592,17 @@ function ToolDetails({ tool }: { tool: AgentBriefing['tools'][number] }) {
               <Td>
                 <Code>{input.type}</Code>
               </Td>
-              <Td>{input.required ? 'Yes' : 'No'}</Td>
-              <Td>{input.description}</Td>
+              <Td>{input.required ? t`Yes` : t`No`}</Td>
+              <Td>
+                <span dir="auto">{input.description}</span>
+              </Td>
             </Tr>
           ))}
         </Table>
       ) : (
-        <Muted small>No inputs.</Muted>
+        <Muted small>
+          <Trans>No inputs.</Trans>
+        </Muted>
       )}
     </>
   );

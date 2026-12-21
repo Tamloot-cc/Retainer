@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import type { uiFormat } from '../locales/format.js';
 import { cn } from './core.js';
 import { Button } from './index.js';
 
@@ -141,17 +142,33 @@ export function EntryText({ clamp, children }: { clamp?: 3 | 4; children: ReactN
 }
 
 /** A moment in a row: the date and time, with the year only when it isn't this one. */
-export function EntryTime({ at, label }: { at: string; label?: string }) {
+export function EntryTime({
+  at,
+  label,
+  format,
+  localizedTitle,
+}: {
+  at: string;
+  label?: string;
+  format?: ReturnType<typeof uiFormat>;
+  localizedTitle?: (date: string) => string;
+}) {
   const date = new Date(at);
-  const text = date.toLocaleString(undefined, {
+  const dateOptions: Intl.DateTimeFormatOptions = {
     month: 'short',
     day: 'numeric',
     ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  };
+  const timeOptions = { hour: 'numeric', minute: '2-digit' } as const;
+  const text = format
+    ? format.timestamp(date, dateOptions, timeOptions)
+    : date.toLocaleString(undefined, { ...dateOptions, ...timeOptions });
+  const full = format ? format.timestamp(date) : date.toLocaleString();
   return (
-    <time dateTime={at} title={label ? `${label} ${date.toLocaleString()}` : date.toLocaleString()}>
+    <time
+      dateTime={at}
+      title={localizedTitle ? localizedTitle(full) : label ? `${label} ${full}` : full}
+    >
       {text}
     </time>
   );

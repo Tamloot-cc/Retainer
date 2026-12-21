@@ -6,11 +6,13 @@ import { composing } from './keyboard.js';
 /** cmdk interaction with Retainer's Radix modal and visual tokens. */
 export function CommandDialog({
   open,
+  title,
   onOpenChange,
   onCloseAutoFocus,
   children,
 }: {
   open: boolean;
+  title: string;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus: ComponentProps<typeof Dialog.Content>['onCloseAutoFocus'];
   children: ReactNode;
@@ -38,7 +40,7 @@ export function CommandDialog({
           className="fixed left-1/2 top-[min(12dvh,8rem)] z-50 w-[min(94vw,40rem)] -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
           aria-describedby={undefined}
         >
-          <Dialog.Title className="sr-only">Search and commands</Dialog.Title>
+          <Dialog.Title className="sr-only">{title}</Dialog.Title>
           {children}
         </Dialog.Content>
       </Dialog.Portal>

@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { ObjectView } from '@retainer/shared';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouter } from '@tanstack/react-router';
@@ -33,6 +34,8 @@ import {
 } from 'react';
 import { useAccount } from '../accounts/context.js';
 import { api, canMutate, useWorkspace } from '../api/client.js';
+import { useUiLanguage } from '../locales/context.js';
+import { isolate, useUiFormat } from '../locales/format.js';
 import {
   Command,
   CommandDialog,
@@ -49,7 +52,6 @@ import {
   DeveloperContext,
   isSimple,
   VIEW_ICONS,
-  VIEW_LABELS,
   VIEW_LEVELS,
   VIEW_SHORTCUT,
 } from '../ui/view-level.js';
@@ -62,8 +64,8 @@ import {
 } from './command-recents.js';
 import {
   eventTitle,
+  LocalizedQueryError,
   objectLabel,
-  QueryError,
   recordTitle,
   sortObjects,
   useDebounced,
@@ -123,6 +125,7 @@ export function CommandPalette({
   onHomeNavigate: () => void;
   opener: RefObject<HTMLElement | null>;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const [creating, setCreating] = useState<ObjectView | null>(null);
   const navigate = useNavigate();
@@ -130,6 +133,7 @@ export function CommandPalette({
     <>
       <CommandDialog
         open={open}
+        title={t`Search and commands`}
         onOpenChange={onOpenChange}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -172,6 +176,9 @@ function PaletteContents({
   onCreate: (object: ObjectView) => void;
   onHomeNavigate: () => void;
 }) {
+  const { t } = useLingui();
+  const { preview } = useUiLanguage();
+  const format = useUiFormat();
   const { session, schema } = useWorkspace();
   const account = useAccount();
   const router = useRouter();
@@ -208,43 +215,49 @@ function PaletteContents({
   });
   const objects = sortObjects(schema.objects);
   const destinations: Item[] = [
-    { id: 'home', title: 'Home', detail: 'Workspace overview', icon: <Home size={17} />, to: '/' },
+    {
+      id: 'home',
+      title: t`Home`,
+      detail: t`Workspace overview`,
+      icon: <Home size={17} />,
+      to: '/',
+    },
     {
       id: 'review',
-      title: 'Review',
-      detail: 'Conflicts and suggestions',
+      title: t`Review`,
+      detail: t`Conflicts and suggestions`,
       icon: <ShieldCheck size={17} />,
       to: '/review',
     },
     {
       id: 'activity',
-      title: 'Activity',
-      detail: 'Events across your workspace',
+      title: t`Activity`,
+      detail: t`Events across your workspace`,
       icon: <CalendarDays size={17} />,
       to: '/activity',
     },
     {
       id: 'schema',
-      title: 'Schema',
-      detail: 'Objects and fields',
+      title: t`Schema`,
+      detail: t`Objects and fields`,
       icon: <Layers size={17} />,
       to: '/schema',
     },
     {
       id: 'extensions',
-      title: 'Extensions',
-      detail: 'Connected apps and integrations',
+      title: t`Extensions`,
+      detail: t`Connected apps and integrations`,
       icon: <Puzzle size={17} />,
       to: '/extensions',
     },
-    { id: 'calendar', title: 'Calendar', icon: <CalendarDays size={17} />, to: '/calendar' },
-    { id: 'automations', title: 'Automations', icon: <Workflow size={17} />, to: '/automations' },
+    { id: 'calendar', title: t`Calendar`, icon: <CalendarDays size={17} />, to: '/calendar' },
+    { id: 'automations', title: t`Automations`, icon: <Workflow size={17} />, to: '/automations' },
     ...(session.agentAvailable
       ? [
-          { id: 'chat', title: 'Chat', icon: <MessageSquare size={17} />, to: '/chat' },
+          { id: 'chat', title: t`Chat`, icon: <MessageSquare size={17} />, to: '/chat' },
           {
             id: 'dashboards',
-            title: 'Dashboards',
+            title: t`Dashboards`,
             icon: <LayoutDashboard size={17} />,
             to: '/dashboards',
           },
@@ -254,7 +267,7 @@ function PaletteContents({
       ? [
           {
             id: 'briefing',
-            title: 'Agent briefing',
+            title: t`Agent briefing`,
             icon: <MessageSquare size={17} />,
             to: '/briefing',
           },
@@ -264,8 +277,8 @@ function PaletteContents({
       ? [
           {
             id: 'settings',
-            title: 'Settings',
-            detail: 'Workspace and personal settings',
+            title: t`Settings`,
+            detail: t`Workspace and personal settings`,
             icon: <Settings size={17} />,
             to: '/settings',
           },
@@ -275,7 +288,7 @@ function PaletteContents({
   const objectItems: Item[] = objects.map((o) => ({
     id: `object:${o.nameSingular}`,
     title: o.labelPlural,
-    detail: o.class === 'event' ? 'Browse events' : 'Browse records',
+    detail: o.class === 'event' ? t`Browse events` : t`Browse records`,
     icon: <ObjectIcon name={o.nameSingular} objectClass={o.class} />,
     to: `/o/${o.nameSingular}`,
     recent: { kind: 'object', id: o.nameSingular },
@@ -285,8 +298,10 @@ function PaletteContents({
         .filter((o) => o.class === 'entity')
         .map((o) => ({
           id: `create:${o.nameSingular}`,
-          title: simple ? `Add ${o.labelSingular}` : `Create ${o.labelSingular.toLowerCase()}`,
-          detail: 'Add a record',
+          title: simple
+            ? t`Add ${o.labelSingular}`
+            : t`Create ${preview ? o.labelSingular : o.labelSingular.toLowerCase()}`,
+          detail: t`Add a record`,
           icon: <Plus size={17} />,
           create: o,
         }))
@@ -294,17 +309,24 @@ function PaletteContents({
   if (!simple && canStart('automation', session))
     actions.unshift({
       id: 'new-automation',
-      title: 'New automation',
+      title: t`New automation`,
       icon: <Plus size={17} />,
       run: () => void navigate({ to: '/chat', search: { new: 'automation' } }),
     });
   // The View control's levels, for everyone (agent view spec §3).
+  const viewTitles = {
+    simple: t`Switch to Simple view`,
+    off: t`Switch to Standard view`,
+    developer: t`Switch to Developer view`,
+    agent: t`Switch to Agent view`,
+  };
+  const viewShortcut = preview ? isolate(VIEW_SHORTCUT) : VIEW_SHORTCUT;
   const viewActions: Item[] = VIEW_LEVELS.filter((level) => level !== view.level).map((level) => {
     const Icon = VIEW_ICONS[level];
     return {
       id: `view:${level}`,
-      title: `Switch to ${VIEW_LABELS[level]} view`,
-      detail: `View · ${VIEW_SHORTCUT} steps through them`,
+      title: viewTitles[level],
+      detail: t`View · ${viewShortcut} steps through them`,
       icon: <Icon size={17} />,
       run: () => view.set(level),
     };
@@ -325,12 +347,12 @@ function PaletteContents({
       return [
         {
           id: `recent:${record.id}`,
-          title: recordTitle(record),
+          title: recordTitle(record, t`Untitled record`),
           detail: objectLabel(schema, record.object),
           icon: (
             <RecordAvatar
               id={record.id}
-              name={recordTitle(record)}
+              name={recordTitle(record, t`Untitled record`)}
               object={record.object}
               objectClass={record.event ? 'event' : 'entity'}
             />
@@ -343,12 +365,12 @@ function PaletteContents({
     .filter((item, index, items) => items.findIndex((other) => other.id === item.id) === index);
   const records: Item[] = (data?.records ?? []).map((r) => ({
     id: `record:${r.id}`,
-    title: recordTitle(r),
+    title: recordTitle(r, t`Untitled record`),
     detail: [objectLabel(schema, r.object), r.detail].filter(Boolean).join(' · '),
-    icon: <RecordAvatar id={r.id} name={recordTitle(r)} object={r.object} />,
+    icon: <RecordAvatar id={r.id} name={recordTitle(r, t`Untitled record`)} object={r.object} />,
     to: `/r/${r.id}`,
     recent: { kind: 'record', id: r.id },
-    hint: r.match === 'similar_label' ? 'Similar name' : undefined,
+    hint: r.match === 'similar_label' ? t`Similar name` : undefined,
   }));
   const facts: Item[] = (simple ? [] : (data?.facts ?? [])).flatMap((f) => {
     const record = f.record ? data?.references?.[f.record] : undefined;
@@ -358,10 +380,10 @@ function PaletteContents({
         id: `fact:${f.id}`,
         title: f.content,
         detail: record
-          ? `${recordTitle(record)} · ${objectLabel(schema, record.object)}`
+          ? `${recordTitle(record, t`Untitled record`)} · ${objectLabel(schema, record.object)}`
           : f.profile === 'me'
-            ? 'Personal memory'
-            : 'Workspace memory',
+            ? t`Personal memory`
+            : t`Workspace memory`,
         icon: <Lightbulb size={17} />,
         to: record ? `/r/${record.id}` : '/settings',
         search: record ? { tab: 'facts', fact: f.id } : { tab: 'memory' },
@@ -370,13 +392,13 @@ function PaletteContents({
   });
   const events: Item[] = (data?.events ?? []).map((e) => ({
     id: `event:${e.id}`,
-    title: eventTitle(e),
+    title: eventTitle(e, t`Untitled event`),
     detail: [
       objectLabel(schema, e.type),
-      new Date(e.occurredAt).toLocaleDateString(),
+      format.date(new Date(e.occurredAt)),
       ...e.records.slice(0, 2).flatMap((id) => {
         const record = data?.references?.[id];
-        return record ? [recordTitle(record)] : [];
+        return record ? [recordTitle(record, t`Untitled record`)] : [];
       }),
     ].join(' · '),
     icon: <ObjectIcon name={e.type} objectClass="event" />,
@@ -384,12 +406,12 @@ function PaletteContents({
     recent: { kind: 'record', id: e.id },
   }));
   const groups = [
-    { title: 'Recent', items: typed ? [] : recents },
-    { title: 'Go to', items: [...objectItems, ...destinations].filter(match) },
-    { title: 'Records', items: records },
-    { title: 'Facts', items: facts },
-    { title: 'Events', items: events },
-    { title: 'Actions', items: [...actions, ...viewActions].filter(match) },
+    { id: 'recent', title: t`Recent`, items: typed ? [] : recents },
+    { id: 'go-to', title: t`Go to`, items: [...objectItems, ...destinations].filter(match) },
+    { id: 'records', title: t`Records`, items: records },
+    { id: 'facts', title: t`Facts`, items: facts },
+    { id: 'events', title: t`Events`, items: events },
+    { id: 'actions', title: t`Actions`, items: [...actions, ...viewActions].filter(match) },
   ];
   const items = groups.flatMap((group) => group.items);
   const more =
@@ -426,7 +448,7 @@ function PaletteContents({
   const current = items.find((item) => item.id === selected);
   return (
     <Command
-      label="Search the workspace"
+      label={t`Search the workspace`}
       shouldFilter={false}
       loop
       value={selected}
@@ -442,8 +464,8 @@ function PaletteContents({
         <Search size={19} className="shrink-0 text-muted-foreground" />
         <CommandInput
           autoFocus
-          aria-label="Search the workspace"
-          placeholder="Search or run a command…"
+          aria-label={t`Search the workspace`}
+          placeholder={t`Search or run a command…`}
           maxLength={500}
           value={text}
           onValueChange={(value) => {
@@ -457,14 +479,14 @@ function PaletteContents({
           <Loader2
             size={16}
             className="text-muted-foreground motion-safe:animate-spin"
-            aria-label="Searching"
+            aria-label={t`Searching`}
           />
         ) : null}
-        <ActionTooltip label="Close search" shortcut={DISMISS_SHORTCUT}>
+        <ActionTooltip label={t`Close search`} shortcut={DISMISS_SHORTCUT}>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close search"
+            aria-label={t`Close search`}
             className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:grid pointer-coarse:size-11 pointer-coarse:shrink-0 pointer-coarse:place-items-center"
           >
             <span className="pointer-coarse:hidden">{DISMISS_SHORTCUT}</span>
@@ -472,10 +494,10 @@ function PaletteContents({
           </button>
         </ActionTooltip>
       </div>
-      <CommandList aria-label="Search results" aria-busy={searching}>
+      <CommandList aria-label={t`Search results`} aria-busy={searching}>
         {groups.map((group) =>
           group.items.length ? (
-            <CommandGroup key={group.title} heading={group.title}>
+            <CommandGroup key={group.id} heading={group.title}>
               {group.items.map((item) => (
                 <CommandItem key={item.id} value={item.id} onSelect={() => activate(item)}>
                   <span className="flex size-8 shrink-0 items-center justify-center text-muted-foreground">
@@ -483,19 +505,28 @@ function PaletteContents({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate" dir="auto">
-                      {simple && item.create ? (
-                        <>
-                          Add{' '}
-                          <bdi>
-                            <Highlight text={item.create.labelSingular} query={typed} />
-                          </bdi>
-                        </>
+                      {item.create && (simple || preview) ? (
+                        simple ? (
+                          <Trans>
+                            Add{' '}
+                            <bdi>
+                              <Highlight text={item.create.labelSingular} query={typed} />
+                            </bdi>
+                          </Trans>
+                        ) : (
+                          <Trans>
+                            Create{' '}
+                            <bdi>
+                              <Highlight text={item.create.labelSingular} query={typed} />
+                            </bdi>
+                          </Trans>
+                        )
                       ) : (
                         <Highlight text={item.title} query={typed} />
                       )}
                     </span>
                     {item.detail ? (
-                      <span className="block truncate text-xs text-muted-foreground">
+                      <span className="block truncate text-xs text-muted-foreground" dir="auto">
                         <Highlight text={item.detail} query={typed} />
                       </span>
                     ) : null}
@@ -503,7 +534,10 @@ function PaletteContents({
                   {item.hint ? (
                     <span className="shrink-0 text-[10px] text-muted-foreground">{item.hint}</span>
                   ) : null}
-                  <ArrowRight size={14} className="text-muted-foreground opacity-50" />
+                  <ArrowRight
+                    size={14}
+                    className="text-muted-foreground opacity-50 rtl:rotate-180"
+                  />
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -511,9 +545,9 @@ function PaletteContents({
         )}
         {typed === query && results.error ? (
           <div className="px-3 py-4">
-            <QueryError
+            <LocalizedQueryError
               error={results.error}
-              title="Couldn’t search the workspace"
+              title={t`Couldn’t search the workspace`}
               retry={() => void results.refetch()}
               retrying={results.isFetching}
             />
@@ -522,17 +556,19 @@ function PaletteContents({
         {!items.length && !searching && !results.error ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
             <Search size={24} className="text-muted-foreground" />
-            <p className="text-sm font-medium">No results for “{typed}”</p>
+            <p className="text-sm font-medium">{t`No results for “${preview ? isolate(typed) : typed}”`}</p>
             <p className="text-xs text-muted-foreground">
-              Try a name, email, keyword, or page name.
+              <Trans>Try a name, email, keyword, or page name.</Trans>
             </p>
           </div>
         ) : null}
         {more ? (
           <CommandGroup>
             <CommandItem value="more" onSelect={() => setExpanded(true)}>
-              <Search size={16} /> Show more results{' '}
-              <span className="ml-auto text-xs text-muted-foreground">Up to 50 per category</span>
+              <Search size={16} /> <Trans>Show more results</Trans>{' '}
+              <span className="ms-auto text-xs text-muted-foreground">
+                <Trans>Up to 50 per category</Trans>
+              </span>
             </CommandItem>
           </CommandGroup>
         ) : null}
@@ -540,16 +576,16 @@ function PaletteContents({
       <div className="flex h-10 items-center justify-between gap-2 border-t border-border px-4 text-[11px] text-muted-foreground">
         <span className="flex items-center gap-1">
           <ArrowUp size={12} />
-          <ArrowDown size={12} /> Navigate <CornerDownLeft size={12} className="ml-2" />{' '}
-          {current?.create ? 'Create' : 'Open'}
+          <ArrowDown size={12} /> <Trans>Navigate</Trans>{' '}
+          <CornerDownLeft size={12} className="ms-2" /> {current?.create ? t`Create` : t`Open`}
         </span>
         {current?.to ? (
           <span className="hidden items-center gap-2 sm:inline-flex">
-            Open in new tab <ShortcutKeys keys={SUBMIT_SHORTCUT} />
+            <Trans>Open in new tab</Trans> <ShortcutKeys keys={SUBMIT_SHORTCUT} />
           </span>
         ) : (
           <span className="flex items-center gap-1">
-            <Clock3 size={12} /> {session.workspace.name}
+            <Clock3 size={12} /> <bdi>{session.workspace.name}</bdi>
           </span>
         )}
       </div>
