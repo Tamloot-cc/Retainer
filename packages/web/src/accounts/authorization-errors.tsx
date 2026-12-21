@@ -1,0 +1,190 @@
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
+import { RetainerApiError } from '@retainer/sdk';
+import { useEffect, useRef, useState } from 'react';
+import { account as accountApi, signOutOfAccount } from '../api/account.js';
+import { useUiLanguage } from '../locales/context.js';
+import { LocalizedQueryError } from '../routes/state.js';
+import { Notice } from '../ui/index.js';
+import { AccountFailureDetails } from './account-errors.js';
+
+type ConsentKind = 'person' | 'installation' | 'cli';
+type ConsentAction = 'allow' | 'deny' | 'sign-out';
+type ConsentFailure = { error: unknown; action: ConsentAction };
+
+function consentMessage(kind: ConsentKind, failure: ConsentFailure) {
+  const { action, error } = failure;
+  if (action === 'sign-out')
+    return msg`Could not sign out. Check whether you are still signed in before trying again.`;
+  if (error instanceof RetainerApiError) {
+    switch (error.code) {
+      case 'expired_authorization':
+        return msg`This authorization link expired. Start the connection again from the requesting app.`;
+      case 'invalid_request':
+        return kind === 'cli'
+          ? msg`This connection request is invalid. Start again in the terminal with retainer login.`
+          : msg`This connection request is invalid. Start a new connection from the requesting app.`;
+      case 'wrong_workspace':
+        return msg`This request is for a different workspace. Start a connection from the correct workspace.`;
+      case 'stale_plan':
+        return msg`The installation changed. Review its current permissions in Extensions and start the connection again.`;
+      case 'quota_exceeded':
+        return msg`Too many app connections are waiting for consent. Wait a moment and start the connection again.`;
+    }
+    if (error.status === 401) return msg`Sign in to continue.`;
+    if (error.status === 403)
+      return msg`This connection could not be authorized. Check your account and workspace access before starting again.`;
+    if (error.status === 404)
+      return msg`The app or workspace is no longer available. Check your access and start the connection again.`;
+  }
+  if (action === 'deny')
+    return msg`Could not confirm that the request was declined. Return to the requesting app to check its status.`;
+  if (kind === 'installation')
+    return msg`Could not confirm the connection. Check the app credentials in Extensions before starting another connection.`;
+  if (kind === 'cli')
+    return msg`Could not confirm the connection. Check Connected apps in Your account and the terminal before starting another connection.`;
+  return msg`Could not confirm the connection. Check Connected apps in Your account before starting another connection.`;
+}
+
+/** A consent response lost after a write must not cause a second submission. */
+export function useConsentSubmission(kind: ConsentKind) {
+  const { preview } = useUiLanguage();
+  const running = useRef(false);
+  const [pending, setPending] = useState<ConsentAction | null>(null);
+  const [failure, setFailure] = useState<ConsentFailure | null>(null);
+  const blocked = preview && failure !== null && failure.action !== 'sign-out';
+  async function run(action: ConsentAction, write: () => Promise<void>) {
+    if (running.current || blocked) return;
+    running.current = true;
+    setPending(action);
+    setFailure(null);
+    try {
+      await write();
+      // Successful consent/sign-out navigates away; keep the lock until it does.
+    } catch (error) {
+      setFailure({ error, action });
+      setPending(null);
+      running.current = preview && action !== 'sign-out';
+    }
+  }
+  function answer(
+    accept: boolean,
+    fields: Omit<Parameters<typeof accountApi.oauthConsent>[0], 'oauthQuery' | 'accept'> = {},
+  ) {
+    return run(accept ? 'allow' : 'deny', async () => {
+      const { url } = await accountApi.oauthConsent({
+        oauthQuery: window.location.search.slice(1),
+        accept,
+        ...fields,
+      });
+      if (typeof url !== 'string' || !url) throw new Error('Invalid consent response');
+      window.location.assign(url);
+    });
+  }
+  return {
+    kind,
+    pending,
+    busy: pending !== null || blocked,
+    failure,
+    answer,
+    signOut: () =>
+      run('sign-out', () => signOutOfAccount(window.location.pathname + window.location.search)),
+  };
+}
+
+export function ConsentError({
+  submit,
+  extensionsHref,
+}: {
+  submit: ReturnType<typeof useConsentSubmission>;
+  extensionsHref?: string;
+}) {
+  const { i18n } = useLingui();
+  const { preview } = useUiLanguage();
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (preview && submit.failure) errorRef.current?.focus();
+  }, [preview, submit.failure]);
+  if (!submit.failure) return null;
+  const message = consentMessage(submit.kind, submit.failure);
+  if (!preview) return <Notice error>{(submit.failure.error as Error).message}</Notice>;
+  return (
+    <div ref={errorRef} tabIndex={-1}>
+      <Notice error>
+        <p>{i18n._(message)}</p>
+        <AccountFailureDetails failure={{ error: submit.failure.error, message }} />
+        <p className="mt-2">
+          {submit.kind === 'installation' && extensionsHref ? (
+            <a
+              className="underline inline-flex items-center pointer-coarse:min-h-11"
+              href={extensionsHref}
+            >
+              <Trans>Open Extensions</Trans>
+            </a>
+          ) : (
+            <a
+              className="underline inline-flex items-center pointer-coarse:min-h-11"
+              href="/app/account"
+            >
+              <Trans>Your account</Trans>
+            </a>
+          )}
+        </p>
+      </Notice>
+    </div>
+  );
+}
+
+export function AuthorizationReadError({
+  kind,
+  error,
+  retry,
+  retrying,
+}: {
+  kind: 'client' | 'installations' | 'approval';
+  error: Error;
+  retry: () => void;
+  retrying: boolean;
+}) {
+  const { t } = useLingui();
+  const { preview } = useUiLanguage();
+  if (!preview) return <Notice error>{error.message}</Notice>;
+  if (error instanceof RetainerApiError && error.status === 404)
+    return (
+      <Notice error>
+        {kind === 'approval' ? (
+          <Trans>
+            This CLI request is no longer available. Ask the terminal to start a new request.
+          </Trans>
+        ) : (
+          <Trans>
+            This app or installation is no longer available. Start the connection again from the
+            requesting app.
+          </Trans>
+        )}
+      </Notice>
+    );
+  if (error instanceof RetainerApiError && error.status === 403)
+    return (
+      <Notice error>
+        {kind === 'approval' ? (
+          <Trans>
+            This request cannot be opened with the current account. Sign in with the account that
+            requested it.
+          </Trans>
+        ) : (
+          <Trans>
+            You don’t have access to this connection. Check your account and workspace access before
+            starting again.
+          </Trans>
+        )}
+      </Notice>
+    );
+  const title =
+    kind === 'approval'
+      ? t`Couldn’t check the CLI request`
+      : kind === 'installations'
+        ? t`Couldn’t load approved installations`
+        : t`Couldn’t check the connection request`;
+  return <LocalizedQueryError error={error} title={title} retry={retry} retrying={retrying} />;
+}
