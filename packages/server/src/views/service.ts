@@ -17,6 +17,7 @@ import {
 import { z } from 'zod';
 import { type buildContextSchema, recordBuild } from '../agent-runtime/feature-activity.js';
 import { type Caller, viewReader } from '../caller.js';
+import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import type { StoredViewConfig } from '../db/schema.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -676,7 +677,10 @@ async function withViews<T>(
   return inWorkspace(sql, caller.workspaceId, async (tx) => {
     await lockSchemaShared(tx, caller.workspaceId);
     await admitCaller(tx, caller, write);
-    return fn(tx, await getSchema(tx, caller.workspaceId));
+    const result = await fn(tx, await getSchema(tx, caller.workspaceId));
+    // After the view's own locks, like record writes (cli.md, ordinary agent writes).
+    await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
+    return result;
   });
 }
 

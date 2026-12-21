@@ -368,7 +368,7 @@ because they see the person. On every other route the caller stays the agent
 of §4.4, elevated or not.
 
 **Ordinary agent writes.** Record creation, upserts and patches, event logging
-and linking, facts, schema proposals, automation authoring and safe controls
+and linking, facts, saved views, schema proposals, automation authoring and safe controls
 use the CLI agent actor whether an elevation exists or not. They recheck the
 login and required role in their transaction, after domain locks. The role
 and login are fenced through commit. Assertion precedence is the same as for MCP. An unattended request also records its
@@ -707,6 +707,9 @@ writes, and reaches no decision route. Extension sends require elevation.
 
 - `POST /v1/objects/:object/records`, `…/upsert`, `POST /v1/records/upsert`,
   `PATCH /v1/records/:id`.
+- `POST /v1/objects/:object/views`, `PATCH /v1/views/:id`,
+  `DELETE /v1/views/:id` (saved views, as `retainer view create`, `update` and
+  `delete`).
 - `POST /v1/events`, `POST /v1/events/:id/links`,
   `POST /v1/records/:id/facts` (including `me` and `workspace`).
 - `POST /v1/schema/changes`, `POST /v1/templates/:name/apply` (admins only,

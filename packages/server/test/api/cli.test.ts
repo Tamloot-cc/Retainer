@@ -585,6 +585,80 @@ it.each(['schema', 'template'] as const)(
   },
 );
 
+it('lets CLI logins create, change and delete saved views as ordinary writes', async () => {
+  const t = await fixture('editor');
+  const actor = { type: 'agent', id: `cli:${decodeJwt(t.login.access_token).cli_login}` };
+  const created = await t.request('/v1/objects/company/views', 'POST', {
+    name: 'Big companies',
+    kind: 'table',
+    sort: [{ field: 'name', direction: 'asc' }],
+  });
+  expect(created.status).toBe(201);
+  const view = (await created.json()) as { id: string; createdBy: unknown };
+  expect(view.createdBy).toMatchObject(actor);
+
+  const renamed = await t.request(`/v1/views/${view.id}`, 'PATCH', { name: 'Companies' });
+  expect(renamed.status).toBe(200);
+  expect(await renamed.json()).toMatchObject({ name: 'Companies', updatedBy: actor });
+
+  const deleted = await t.request(`/v1/views/${view.id}`, 'DELETE');
+  expect(deleted.status).toBe(200);
+  expect(await db.owner`select id from views where id=${view.id}`).toHaveLength(0);
+
+  const userHeaders = { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id };
+  const own = await t.request(
+    '/v1/objects/company/views',
+    'POST',
+    { name: 'Mine', kind: 'table', visibility: 'private' },
+    userHeaders,
+  );
+  expect(own.status).toBe(201);
+  const { id: privateId } = (await own.json()) as { id: string };
+  expect((await t.request(`/v1/views/${privateId}`)).status).toBe(200);
+  expect((await t.request(`/v1/views/${privateId}`, 'PATCH', { name: 'Taken' })).status).toBe(404);
+  expect((await t.request(`/v1/views/${privateId}`, 'DELETE')).status).toBe(404);
+  expect(await db.owner`select name from views where id=${privateId}`).toMatchObject([
+    { name: 'Mine' },
+  ]);
+
+  const shared = await t.request(
+    '/v1/objects/company/views',
+    'POST',
+    { name: 'Shared', kind: 'table' },
+    userHeaders,
+  );
+  const { id: sharedId } = (await shared.json()) as { id: string };
+  expect((await t.request(`/v1/views/${sharedId}`, 'PATCH', { name: 'Team' })).status).toBe(200);
+  expect(
+    (await t.request(`/v1/views/${sharedId}`, 'PATCH', { visibility: 'private' })).status,
+  ).toBe(403);
+
+  // The login is rechecked after the view's row lock, so a downgrade while it waits wins.
+  const lock = await holdLock(db, (tx) => tx`select id from views where id=${sharedId} for update`);
+  const pending = Promise.resolve(t.request(`/v1/views/${sharedId}`, 'DELETE'));
+  try {
+    await lockWaiters(db, 1);
+    await setWorkspaceMember(db.owner, {
+      workspace: t.workspace.id,
+      email: t.email,
+      role: 'viewer',
+    });
+  } finally {
+    await lock.release();
+  }
+  expect((await pending).status).toBe(403);
+  expect(await db.owner`select name from views where id=${sharedId}`).toMatchObject([
+    { name: 'Team' },
+  ]);
+
+  const viewer = await fixture('viewer');
+  const refused = await viewer.request('/v1/objects/company/views', 'POST', {
+    name: 'Nope',
+    kind: 'table',
+  });
+  expect(refused.status).toBe(403);
+});
+
 it('admits admin schema proposals as the agent and keeps destructive decisions gated', async () => {
   const t = await fixture();
   const actor = { type: 'agent', id: `cli:${decodeJwt(t.login.access_token).cli_login}` };
