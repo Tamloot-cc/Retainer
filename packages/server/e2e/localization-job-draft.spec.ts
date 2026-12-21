@@ -75,6 +75,9 @@ for (const width of [1440, 320]) {
         await expect(
           page.getByRole('region', { name: locale === 'he' ? 'מתי מתחילה' : 'When it starts' }),
         ).toBeVisible();
+        await expect(
+          page.getByRole('region', { name: locale === 'he' ? 'פעולות אפשריות' : 'What it can do' }),
+        ).toBeVisible();
         await page.screenshot({ path: info.outputPath(`job-draft-${locale}-${width}.png`) });
         expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(
           true,

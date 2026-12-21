@@ -153,7 +153,9 @@ export function VersionGroups({
   return (
     <>
       {does.length ? <Group title={t`What it does`}>{does}</Group> : null}
-      <Group title={t`What it can do`}>{group('can')}</Group>
+      <Group title={t({ message: 'What it can do', context: 'Job capabilities' })}>
+        {group('can')}
+      </Group>
     </>
   );
 }

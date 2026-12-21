@@ -5806,8 +5806,9 @@ msgid "What happened"
 msgstr "מה קרה"
 
 #: src/routes/jobs/how.tsx
+msgctxt "Job capabilities"
 msgid "What it can do"
-msgstr "פעולות שהמפתח מאפשר"
+msgstr "פעולות אפשריות"
 
 #: src/routes/jobs/how.tsx
 msgid "What it does"

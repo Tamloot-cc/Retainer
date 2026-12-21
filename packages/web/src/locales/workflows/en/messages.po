@@ -5806,6 +5806,7 @@ msgid "What happened"
 msgstr "What happened"
 
 #: src/routes/jobs/how.tsx
+msgctxt "Job capabilities"
 msgid "What it can do"
 msgstr "What it can do"
 
