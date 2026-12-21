@@ -709,7 +709,8 @@ writes, and reaches no decision route. Extension sends require elevation.
   `PATCH /v1/records/:id`.
 - `POST /v1/objects/:object/views`, `PATCH /v1/views/:id`,
   `DELETE /v1/views/:id` (saved views, as `retainer view create`, `update` and
-  `delete`).
+  `delete`). The CLI saves workspace views only: its actor lasts one login, so
+  a private view of its own would be lost at the next login.
 - `POST /v1/events`, `POST /v1/events/:id/links`,
   `POST /v1/records/:id/facts` (including `me` and `workspace`).
 - `POST /v1/schema/changes`, `POST /v1/templates/:name/apply` (admins only,

@@ -597,6 +597,16 @@ it('lets CLI logins create, change and delete saved views as ordinary writes', a
   const view = (await created.json()) as { id: string; createdBy: unknown };
   expect(view.createdBy).toMatchObject(actor);
 
+  const privateView = await t.request('/v1/objects/company/views', 'POST', {
+    name: 'Only this login',
+    kind: 'table',
+    visibility: 'private',
+  });
+  expect(privateView.status).toBe(403);
+  expect(
+    (await t.request(`/v1/views/${view.id}`, 'PATCH', { visibility: 'private' })).status,
+  ).toBe(403);
+
   const renamed = await t.request(`/v1/views/${view.id}`, 'PATCH', { name: 'Companies' });
   expect(renamed.status).toBe(200);
   expect(await renamed.json()).toMatchObject({ name: 'Companies', updatedBy: actor });

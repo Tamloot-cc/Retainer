@@ -757,6 +757,9 @@ export async function createViewInTransaction(
 ): Promise<SavedView> {
   if (caller.staff && input.visibility !== 'workspace')
     throw forbidden('Staff can save workspace views');
+  // A CLI actor lasts one login, so a private view of its own would be lost at the next login.
+  if (caller.cli && input.visibility !== 'workspace')
+    throw forbidden('The CLI saves workspace views');
   const schema = await getSchema(tx, caller.workspaceId);
   const object = requireObject(schema, objectName);
   if (object.state.class === 'calendar') {
@@ -883,6 +886,7 @@ export async function updateViewInTransaction(
 ): Promise<SavedView> {
   if (caller.staff && input.visibility === 'private')
     throw forbidden('Staff can save workspace views');
+  if (caller.cli && input.visibility === 'private') throw forbidden('The CLI saves workspace views');
   const { row, object } = await loadView(tx, schema, caller, id, true);
   if (input.visibility !== undefined && input.visibility !== row.visibility) {
     if (!sameActor(row.created_by, caller.actor))
