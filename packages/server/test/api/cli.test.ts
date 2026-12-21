@@ -603,9 +603,9 @@ it('lets CLI logins create, change and delete saved views as ordinary writes', a
     visibility: 'private',
   });
   expect(privateView.status).toBe(403);
-  expect(
-    (await t.request(`/v1/views/${view.id}`, 'PATCH', { visibility: 'private' })).status,
-  ).toBe(403);
+  expect((await t.request(`/v1/views/${view.id}`, 'PATCH', { visibility: 'private' })).status).toBe(
+    403,
+  );
 
   const renamed = await t.request(`/v1/views/${view.id}`, 'PATCH', { name: 'Companies' });
   expect(renamed.status).toBe(200);

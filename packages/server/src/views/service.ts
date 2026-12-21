@@ -886,7 +886,8 @@ export async function updateViewInTransaction(
 ): Promise<SavedView> {
   if (caller.staff && input.visibility === 'private')
     throw forbidden('Staff can save workspace views');
-  if (caller.cli && input.visibility === 'private') throw forbidden('The CLI saves workspace views');
+  if (caller.cli && input.visibility === 'private')
+    throw forbidden('The CLI saves workspace views');
   const { row, object } = await loadView(tx, schema, caller, id, true);
   if (input.visibility !== undefined && input.visibility !== row.visibility) {
     if (!sameActor(row.created_by, caller.actor))
