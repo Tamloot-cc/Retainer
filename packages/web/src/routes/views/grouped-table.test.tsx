@@ -1,4 +1,10 @@
-import type { ObjectView, SavedView, SchemaDescription, Session } from '@retainer/shared';
+import type {
+  GroupMatch,
+  ObjectView,
+  SavedView,
+  SchemaDescription,
+  Session,
+} from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -18,7 +24,7 @@ const view = {
   hiddenGroups: [],
 } as unknown as SavedView;
 
-function show() {
+function show(selectedView = view, locale: 'en' | 'he' = 'en') {
   // Every section is on screen, so each loads its first page.
   vi.stubGlobal(
     'IntersectionObserver',
@@ -42,7 +48,7 @@ function show() {
       >
         <GroupedTable
           object={object}
-          view={view}
+          view={selectedView}
           input={{}}
           render={(pages) =>
             pages
@@ -52,6 +58,7 @@ function show() {
         />
       </WorkspaceContext.Provider>
     </QueryClientProvider>,
+    { locale },
   );
 }
 
@@ -61,6 +68,27 @@ afterEach(() => {
 });
 
 describe('GroupedTable', () => {
+  it('translates earlier overflow for a built-in date without changing its group match', async () => {
+    const match: GroupMatch = { field: 'createdAt', granularity: 'day', values: [], exclude: true };
+    vi.spyOn(api, 'aggregate').mockResolvedValue({
+      total: 1,
+      values: [],
+      groups: [{ value: null, label: 'Earlier', overflow: true, total: 1, values: [], match }],
+    });
+    const query = vi.spyOn(api, 'queryRecords').mockResolvedValue({
+      records: [{ id: 'earlier-deal' }] as never,
+      nextCursor: null,
+    });
+    show({ ...view, groupBy: 'createdAt', granularity: 'day' }, 'he');
+    expect(await screen.findByText('תאריכים מוקדמים יותר')).toBeTruthy();
+    expect(await screen.findByText('earlier-deal')).toBeTruthy();
+    expect(query).toHaveBeenCalledWith(
+      'deal',
+      expect.objectContaining({ groupMatch: match }),
+      expect.anything(),
+    );
+  });
+
   it('keeps the rows and says so when Show more fails', async () => {
     vi.spyOn(api, 'aggregate').mockResolvedValue({
       total: 30,

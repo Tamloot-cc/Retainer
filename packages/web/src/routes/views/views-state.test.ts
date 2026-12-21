@@ -1,4 +1,4 @@
-import type { FieldView, SavedView } from '@retainer/shared';
+import type { AggregateGroup, FieldView, SavedView } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import { createUiI18n } from '../../locales/i18n.js';
 import { isolatedName } from '../../test-render.js';
@@ -184,11 +184,21 @@ describe('board columns', () => {
     const he = createUiI18n('he');
     for (const type of ['date', 'date_time'] as const) {
       const date = field('date', { type });
-      const earlier = { value: null, label: 'Earlier', overflow: true };
+      const earlier = { value: null, label: 'Earlier', overflow: true } as const;
       expect(groupDisplayLabel(earlier, date, en)).toBe('Earlier');
       expect(groupDisplayLabel(earlier, date, he)).toBe('תאריכים מוקדמים יותר');
     }
-    const other = { value: null, label: 'Other', overflow: true };
+    for (const field of ['createdAt', 'updatedAt', 'occurredAt']) {
+      const earlier: Pick<AggregateGroup, 'value' | 'label' | 'overflow' | 'match'> = {
+        value: null,
+        label: 'Earlier',
+        overflow: true,
+        match: { field, granularity: 'day', values: [], exclude: true },
+      };
+      expect(groupDisplayLabel(earlier, undefined, en)).toBe('Earlier');
+      expect(groupDisplayLabel(earlier, undefined, he)).toBe('תאריכים מוקדמים יותר');
+    }
+    const other = { value: null, label: 'Other', overflow: true } as const;
     expect(groupDisplayLabel(other, stage, en)).toBe('Other');
     expect(groupDisplayLabel(other, stage, he)).toBe('אחר');
     const stored = { value: 'earlier', label: 'Earlier' };
