@@ -178,8 +178,9 @@ describe('transcription (§6.2)', () => {
     expect(waiting?.due_at.getTime()).toBeGreaterThan(Date.now() + 30_000);
     job.ready = true;
     expect((await deliver(job)).status).toBe(200);
-    const [due] = await db.owner`select due_at from recordings where id=${id}`;
-    expect(due?.due_at.getTime()).toBeLessThanOrEqual(Date.now());
+    const [due] =
+      await db.owner`select due_at <= clock_timestamp() as ready from recordings where id=${id}`;
+    expect(due?.ready).toBe(true);
     await worker.tick();
     await worker.tick();
     const done = await read(keys.editor, id);

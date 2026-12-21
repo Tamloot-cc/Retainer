@@ -1292,11 +1292,14 @@ describe('Jobs transaction engine', () => {
 
   it('routes only the latest missed tick', async () => {
     const f = await fixture(4, 0, true);
+    // The latest weekly tick is already past its delivery jitter, even when
+    // this test starts at the same minute as a real schedule tick.
+    const previousWeekday = (new Date().getUTCDay() + 6) % 7;
     const trigger = required(
       await f.jobs.createTrigger(f.caller, f.plan.id, {
         expectedVersionId: f.version.id,
         mode: 'start',
-        source: { kind: 'schedule', cron: '0 9 * * 1' },
+        source: { kind: 'schedule', cron: `0 9 * * ${previousWeekday}` },
       }),
     );
     await f.owner`update job_triggers set next_tick_at=clock_timestamp()-interval '5 weeks',due_at=clock_timestamp()-interval '5 weeks' where id=${String(trigger.id)}`;

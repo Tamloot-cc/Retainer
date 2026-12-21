@@ -316,6 +316,24 @@ it('answers in order, sends through the provider and logs one event after an hou
   expect(JSON.stringify(last?.[0].opening)).toContain('Second question');
 });
 
+it('dispatches messages and sends ready replies when the application clock trails Postgres', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Hello');
+  const [clock] = await db.owner<{ now: Date }[]>`select clock_timestamp() as now`;
+  if (!clock) throw new Error('Database clock unavailable');
+  vi.setSystemTime(new Date(clock.now.getTime() - 1000));
+  try {
+    expect(await f.drain()).toBe(1);
+    expect((await message(f, 'Another question')).status).toBe(200);
+    expect(await f.drain()).toBe(1);
+    expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'sent']);
+    expect(f.sent).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('offers the created patient handle on the next WhatsApp message and links the appointment', async () => {
   const model: typeof fakeModel = vi.fn(async (session, turns) => {
     const reply = { calls: [], text: 'Thanks, noted.', usage: usage() };
