@@ -481,14 +481,12 @@ function Sidebar({
   const { preview } = useUiLanguage();
   const display = useDisplay();
   const format = useUiFormat();
-  const count = inboxCount ? format.number(inboxCount) : '';
-  const homeLabel = inboxCount
-    ? preview
-      ? i18n._(
-          msg`${plural(inboxCount, { one: `Home, ${count} needs review`, other: `Home, ${count} need review` })}`,
-        )
-      : `Home, ${inboxCount} need review`
-    : undefined;
+  const count = preview && inboxCount ? format.number(inboxCount) : '';
+  const homeLabel = !inboxCount
+    ? undefined
+    : preview
+      ? t`${plural(inboxCount, { one: `Home, ${count} needs review`, other: `Home, ${count} need review` })}`
+      : `Home, ${inboxCount} need review`;
   const theme = useTheme();
   const accountButton = useRef<HTMLButtonElement>(null);
   const toggleLabel = collapsed ? t`Expand sidebar` : t`Collapse sidebar`;

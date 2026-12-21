@@ -2397,10 +2397,6 @@ msgstr "Trust this app to show your approval form and send your answer to Retain
 msgid "Try a name, email, keyword, or page name."
 msgstr "Try a name, email, keyword, or page name."
 
-#: src/accounts/platform-admin.tsx
-msgid "Try again"
-msgstr "Try again"
-
 #: src/routes/briefing/briefing.tsx
 msgid "Type"
 msgstr "Type"

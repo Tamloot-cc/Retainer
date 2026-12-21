@@ -1,3 +1,4 @@
+import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { Bot, Code, Eye, LayoutDashboard, type LucideIcon } from 'lucide-react';
 import { createContext } from 'react';
@@ -8,7 +9,7 @@ import { createContext } from 'react';
  */
 export const VIEW_LEVELS = ['simple', 'off', 'developer', 'agent'] as const;
 export type ViewLevel = (typeof VIEW_LEVELS)[number];
-export const VIEW_LABELS: Record<ViewLevel, ReturnType<typeof msg>> = {
+export const VIEW_LABELS: Record<ViewLevel, MessageDescriptor> = {
   simple: msg`Simple`,
   off: msg`Standard`,
   developer: msg`Developer`,

@@ -2397,10 +2397,6 @@ msgstr "האפליקציה תציג לך טופס אישור ותשלח את ת�
 msgid "Try a name, email, keyword, or page name."
 msgstr "אפשר לחפש שם, כתובת דוא״ל, מילת מפתח או שם של עמוד."
 
-#: src/accounts/platform-admin.tsx
-msgid "Try again"
-msgstr "ניסיון נוסף"
-
 #: src/routes/briefing/briefing.tsx
 msgid "Type"
 msgstr "סוג"

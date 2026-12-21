@@ -1,8 +1,9 @@
+import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useSyncExternalStore } from 'react';
 
 export type Theme = 'light' | 'system' | 'dark';
-export const themeOptions: { value: Theme; label: ReturnType<typeof msg> }[] = [
+export const themeOptions: { value: Theme; label: MessageDescriptor }[] = [
   { value: 'light', label: msg`Light` },
   { value: 'system', label: msg`System` },
   { value: 'dark', label: msg`Dark` },

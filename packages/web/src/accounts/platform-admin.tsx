@@ -2,14 +2,15 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { type Account, account as accountApi, staffWorkspaceHref } from '../api/account.js';
-import { canRetryRead, readErrorMessage, staleReadInPreview } from '../api/read-errors.js';
+import { staleReadInPreview } from '../api/read-errors.js';
 import { useUiLanguage } from '../locales/context.js';
 import { useUiFormat } from '../locales/format.js';
+import { LocalizedQueryError } from '../routes/state.js';
 import { Button, Input, Label, Muted, Notice, Panel, Stack } from '../ui/index.js';
 import { AccountFrame } from './screens.js';
 
 export function StaffDirectory({ account }: { account: Account }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const { preview } = useUiLanguage();
   const format = useUiFormat();
   const [search, setSearch] = useState({ q: '', page: 1 });
@@ -44,22 +45,16 @@ export function StaffDirectory({ account }: { account: Account }) {
         </form>
       </search>
       {results.error ? (
-        <Notice error>
-          {preview ? (
-            <>
-              <p>
-                <Trans>Couldn’t load workspaces.</Trans> {i18n._(readErrorMessage(results.error))}
-              </p>
-              {canRetryRead(results.error) ? (
-                <Button onClick={() => void results.refetch()} variant="outline" size="small">
-                  <Trans>Try again</Trans>
-                </Button>
-              ) : null}
-            </>
-          ) : (
-            results.error.message
-          )}
-        </Notice>
+        preview ? (
+          <LocalizedQueryError
+            error={results.error}
+            title={t`Couldn’t load workspaces.`}
+            retry={() => void results.refetch()}
+            retrying={results.isRefetching}
+          />
+        ) : (
+          <Notice error>{results.error.message}</Notice>
+        )
       ) : null}
       <Panel>
         <div aria-live="polite">
