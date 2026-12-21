@@ -54,26 +54,34 @@ test('Simple search intersects saved and temporary terms across every layout and
     const params = new URLSearchParams({ view: saved[i].id, month: '2030-03' });
     if (stage) params.set('filter', JSON.stringify(JSON.stringify({ stage: { eq: stage } })));
     await page.goto(`${r.url}/app/o/deal?${params}`);
+    // Simple opens its search from the toolbar button, like Standard.
+    await page.getByRole('button', { name: 'Search this view' }).click();
     await expect(page.getByRole('searchbox', { name: 'Search this view' })).toHaveValue('');
   };
   const query = page.getByRole('searchbox', { name: 'Search this view' });
+  // An empty search closes on blur, as in Standard; reopen it from the toolbar.
+  const type = async (text: string) => {
+    if (!(await query.isVisible()))
+      await page.getByRole('button', { name: 'Search this view' }).click();
+    await query.fill(text);
+  };
   const row = (name: string) => page.getByRole('link', { name, exact: true });
 
   await open(0, null);
   await expect(page.getByText('1–50 of 55', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(page.getByText('51–55 of 55', { exact: true })).toBeVisible();
-  await query.fill('Shiri');
+  await type('Shiri');
   await expect(page.getByText('1–50 of 53', { exact: true })).toBeVisible();
   await expect(row('Implant only')).toHaveCount(0);
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(page.getByText('51–53 of 53', { exact: true })).toBeVisible();
-  await query.fill('');
+  await type('');
   await expect(page.getByText('1–50 of 55', { exact: true })).toBeVisible();
 
   await open(0);
   await expect(row('Implant only')).toBeVisible();
-  await query.fill('Shiri');
+  await type('Shiri');
   await expect(row('Implant Shiri March')).toBeVisible();
   await expect(row('Implant only')).toHaveCount(0);
   await expect(row('Shiri only')).toHaveCount(0);
@@ -99,7 +107,7 @@ test('Simple search intersects saved and temporary terms across every layout and
   await expect(query).toHaveValue('Shiri');
   await expect(row('Implant Shiri March')).toBeVisible();
   await expect(row('Implant Shiri undated')).toHaveCount(0);
-  await query.fill('');
+  await type('');
   await expect(row('Implant Shiri March')).toBeVisible();
   await level(page, 'Standard');
   await expect(page.getByRole('searchbox', { name: 'Search this view' })).toHaveValue('March');
@@ -109,7 +117,7 @@ test('Simple search intersects saved and temporary terms across every layout and
 
   await open(1);
   await expect(page.getByText('4 records', { exact: true })).toBeVisible();
-  await query.fill('Shiri');
+  await type('Shiri');
   await expect(page.getByText('3 records', { exact: true })).toBeVisible();
   await expect(row('Implant Shiri March')).toBeVisible();
   await expect(row('Implant only')).toHaveCount(0);
@@ -119,7 +127,7 @@ test('Simple search intersects saved and temporary terms across every layout and
     'Harbor Workshop',
   );
   await expect(page.getByRole('region', { name: 'Qualified, 4' })).toBeVisible();
-  await query.fill('Shiri');
+  await type('Shiri');
   await expect(page.getByRole('region', { name: 'Qualified, 3' })).toContainText(
     'Implant Shiri March',
   );
@@ -129,7 +137,7 @@ test('Simple search intersects saved and temporary terms across every layout and
 
   // Subsequent group and board pages keep both terms, including when the URL narrows the view.
   await open(1, 'lead');
-  await query.fill('Shiri');
+  await type('Shiri');
   const group = page
     .locator('details')
     .filter({ has: page.getByText('Lead · 50', { exact: true }) });
@@ -139,7 +147,7 @@ test('Simple search intersects saved and temporary terms across every layout and
   await expect(row('Z Implant Shiri 49')).toBeVisible();
   await expect(row('Z Implant only lead')).toHaveCount(0);
   await open(2, 'lead');
-  await query.fill('Shiri');
+  await type('Shiri');
   const lane = page.getByRole('region', { name: 'Lead, 50' });
   await expect(lane).toBeVisible();
   await lane.getByRole('button', { name: 'Show more' }).click();
@@ -155,13 +163,13 @@ test('Simple search intersects saved and temporary terms across every layout and
   });
   await open(3);
   await expect(page.getByRole('button', { name: /Implant only/ })).toBeVisible();
-  await query.fill('Shiri');
+  await type('Shiri');
   await expect(page.getByRole('button', { name: /Implant Shiri March/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Implant Shiri second/ })).toBeVisible();
   await expect(page.getByText(/1 without/)).toBeVisible();
   await captureSimple(page, 'simple-saved-calendar', 'desktop');
   await expect(page.getByRole('button', { name: /Implant only|Shiri only/ })).toHaveCount(0);
-  await query.fill('');
+  await type('');
   await expect(page.getByRole('button', { name: /Implant only/ })).toBeVisible();
   await page.unroute('**/v1/objects/deal/query');
 
@@ -173,10 +181,10 @@ test('Simple search intersects saved and temporary terms across every layout and
   await expect(page).not.toHaveURL(/view=|filter=/);
   // No agent runtime is configured in this fixture. Standard is a usable
   // fallback for an authorized person who wants to create a view.
-  await page.getByRole('button', { name: `View: All ${isolatedName('Deals')}` }).click();
+  await page.getByRole('button', { name: 'Add view' }).click();
   await expect(page.getByRole('menuitem', { name: /Ask Chat/ })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Create a view in Standard' }).click();
-  await expect(page.getByRole('button', { name: 'Add view' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
 });
 
 test('Simple respects a reader and preserves populated details on edits', async ({
@@ -327,6 +335,7 @@ test('the same search constraint works for conversation lists', async ({ page, r
   await page.goto(`${r.url}/app/o/conversation?view=${saved.id}`);
   const query = page.getByRole('searchbox', { name: 'Search this view' });
   await expect(page.getByText('Implant consultation Dana', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Search this view' }).click();
   await query.fill('Shiri');
   await expect(page.getByText('Implant consultation Shiri', { exact: true })).toBeVisible();
   await expect(page.getByText('Implant consultation Dana', { exact: true })).toHaveCount(0);

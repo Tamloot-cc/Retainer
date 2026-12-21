@@ -245,10 +245,6 @@ msgstr "Agenda"
 msgid "All {0}"
 msgstr "All {0}"
 
-#: src/routes/views/objects.tsx
-msgid "All {plural}"
-msgstr "All {plural}"
-
 #: src/routes/calendars/calendar-grid.tsx
 #: src/routes/calendars/calendar-model.ts
 msgid "All day"
@@ -1547,10 +1543,6 @@ msgid "Saved view unavailable"
 msgstr "Saved view unavailable"
 
 #: src/routes/views/view-bar.tsx
-msgid "Saved views"
-msgstr "Saved views"
-
-#: src/routes/views/view-bar.tsx
 msgid "Saves the filter, sort and columns on screen now, so anyone can come back to them."
 msgstr "Saves the filter, sort and columns on screen now, so anyone can come back to them."
 
@@ -1593,8 +1585,8 @@ msgid "Search this view"
 msgstr "Search this view"
 
 #: src/routes/views/objects.tsx
-msgid "Search this view · {filterText}"
-msgstr "Search this view · {filterText}"
+msgid "Search this view · {searchText}"
+msgstr "Search this view · {searchText}"
 
 #: src/routes/views/settings-summary.tsx
 msgid "Search:"
@@ -1961,10 +1953,6 @@ msgstr "View tools"
 #: src/routes/views/view-bar.tsx
 msgid "View: {0}"
 msgstr "View: {0}"
-
-#: src/routes/views/view-bar.tsx
-msgid "View: {name}"
-msgstr "View: {name}"
 
 #: src/routes/views/view-bar.tsx
 msgid "Views"

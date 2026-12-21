@@ -245,10 +245,6 @@ msgstr "סדר יום"
 msgid "All {0}"
 msgstr "כל {0}"
 
-#: src/routes/views/objects.tsx
-msgid "All {plural}"
-msgstr "כל {plural}"
-
 #: src/routes/calendars/calendar-grid.tsx
 #: src/routes/calendars/calendar-model.ts
 msgid "All day"
@@ -1547,10 +1543,6 @@ msgid "Saved view unavailable"
 msgstr "התצוגה השמורה אינה זמינה"
 
 #: src/routes/views/view-bar.tsx
-msgid "Saved views"
-msgstr "תצוגות שמורות"
-
-#: src/routes/views/view-bar.tsx
 msgid "Saves the filter, sort and columns on screen now, so anyone can come back to them."
 msgstr "שמירת המסננים, המיון והעמודות במסך הנוכחי כדי שאפשר יהיה לחזור אליהם."
 
@@ -1593,8 +1585,8 @@ msgid "Search this view"
 msgstr "חיפוש בתצוגה זו"
 
 #: src/routes/views/objects.tsx
-msgid "Search this view · {filterText}"
-msgstr "חיפוש בתצוגה זו · {filterText}"
+msgid "Search this view · {searchText}"
+msgstr "חיפוש בתצוגה זו · {searchText}"
 
 #: src/routes/views/settings-summary.tsx
 msgid "Search:"
@@ -1961,10 +1953,6 @@ msgstr "כלי תצוגה"
 #: src/routes/views/view-bar.tsx
 msgid "View: {0}"
 msgstr "תצוגה: {0}"
-
-#: src/routes/views/view-bar.tsx
-msgid "View: {name}"
-msgstr "תצוגה: {name}"
 
 #: src/routes/views/view-bar.tsx
 msgid "Views"

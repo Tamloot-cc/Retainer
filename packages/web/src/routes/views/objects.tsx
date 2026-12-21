@@ -808,8 +808,13 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
 
   const showSelectBar = !simple && selectedIds.length > 0 && kind === 'table';
   const canSearchList = !showSelectBar && !blocked;
-  const searchExpanded =
-    !simple && canSearchList && (currentFilter.open || !!filterText || configuredSearch);
+  // Simple types a temporary search on top of the view's own (§5); Standard edits the view's.
+  const searchText = simple ? temporaryText : filterText;
+  const keepSearchOpen = simple ? !!temporaryText : !!filterText || configuredSearch;
+  const searchExpanded = canSearchList && (currentFilter.open || keepSearchOpen);
+  function closeListSearch() {
+    setListFilter({ key: listKey, text: currentFilter.text, open: false });
+  }
   const canCreate = writable && !isEvent;
   const canNavigateRows = tableReady && rows.length > 0;
   const plural = isolate(object.labelPlural);
@@ -837,8 +842,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   usePageShortcuts({ label: object.labelPlural, entries });
 
   function openListSearch() {
-    if (!simple && !searchExpanded)
-      flushSync(() => setListFilter({ key: listKey, text: '', open: true }));
+    if (!searchExpanded)
+      flushSync(() => setListFilter({ key: listKey, text: currentFilter.text, open: true }));
     listSearch.current?.focus();
   }
   usePageKeys((event) => {
@@ -878,6 +883,26 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       openRow(id);
     }
   });
+
+  const searchButton = (
+    <Button
+      ref={searchTrigger}
+      variant="ghost"
+      size="icon"
+      aria-label={t`Search this view`}
+      aria-expanded={searchExpanded}
+      shortcut="/"
+      touch
+      className="shrink-0 aria-expanded:bg-selection"
+      tooltip={searchText ? t`Search this view · ${searchText}` : t`Search this view`}
+      onClick={() => {
+        if (searchExpanded && !keepSearchOpen) closeListSearch();
+        else openListSearch();
+      }}
+    >
+      <Search size={16} aria-hidden />
+    </Button>
+  );
 
   return (
     <Page
@@ -962,15 +987,12 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                         type="search"
                         aria-label={t`Search this view`}
                         placeholder={t`Search`}
-                        value={filterText}
+                        dir="auto"
+                        value={searchText}
                         maxLength={200}
                         onBlur={(event) => {
-                          if (
-                            !filterText &&
-                            !configuredSearch &&
-                            event.relatedTarget !== searchTrigger.current
-                          )
-                            setListFilter({ key: listKey, text: '', open: false });
+                          if (!keepSearchOpen && event.relatedTarget !== searchTrigger.current)
+                            closeListSearch();
                         }}
                         onFocus={() => {
                           const visit = history.get(entryKey);
@@ -978,7 +1000,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                         }}
                         onChange={(event) => {
                           const text = event.currentTarget.value;
-                          if (configuredSearch) amend({ search: text });
+                          if (simple) setTemporarySearch(text);
+                          else if (configuredSearch) amend({ search: text });
                           else {
                             setListFilter({ key: listKey, text, open: true });
                             if (search.cursor)
@@ -993,8 +1016,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                           )
                             return;
                           event.preventDefault();
-                          if (!filterText && !configuredSearch)
-                            setListFilter({ key: listKey, text: '', open: false });
+                          if (!keepSearchOpen) closeListSearch();
                           searchTrigger.current?.focus();
                         }}
                       />
@@ -1028,11 +1050,14 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 onDelete={() => setViewDialog('delete')}
               />
               {simple ? (
-                <SortMenu
-                  object={object}
-                  sort={sort}
-                  onChange={(next) => setSort(encodeSort(next))}
-                />
+                <>
+                  {searchButton}
+                  <SortMenu
+                    object={object}
+                    sort={sort}
+                    onChange={(next) => setSort(encodeSort(next))}
+                  />
+                </>
               ) : (
                 <ViewTools
                   filterCount={filterCount}
@@ -1046,28 +1071,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   reserveOptions={
                     !!(writable && (views.data?.views.some((v) => v.kind !== 'table') || draftView))
                   }
-                  search={
-                    <Button
-                      ref={searchTrigger}
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t`Search this view`}
-                      aria-expanded={searchExpanded}
-                      shortcut="/"
-                      touch
-                      className="shrink-0 aria-expanded:bg-selection"
-                      tooltip={
-                        filterText ? t`Search this view · ${filterText}` : t`Search this view`
-                      }
-                      onClick={() => {
-                        if (searchExpanded && !filterText && !configuredSearch)
-                          setListFilter({ key: listKey, text: '', open: false });
-                        else openListSearch();
-                      }}
-                    >
-                      <Search size={16} aria-hidden />
-                    </Button>
-                  }
+                  search={searchButton}
                   filter={(mobile) => (
                     <FilterMenu
                       mobile={mobile}
@@ -1142,17 +1146,16 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               )}
             </fieldset>
           )}
-          {(simple || temporaryText) && !showSelectBar && (
+          {!simple && temporaryText && !showSelectBar && (
             <search
               aria-label={t`Search list`}
               className="flex min-w-0 flex-wrap items-center gap-2 px-2 py-2"
             >
               <div className="min-w-0 flex-1 sm:max-w-80 pointer-coarse:[&_input]:min-h-11 pointer-coarse:[&_input]:text-base">
                 <Input
-                  ref={simple ? listSearch : undefined}
                   type="search"
                   dir="auto"
-                  aria-label={simple ? t`Search this view` : t`Additional search`}
+                  aria-label={t`Additional search`}
                   placeholder={t`Search`}
                   value={temporaryText}
                   maxLength={200}
@@ -1163,23 +1166,6 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   onChange={(event) => setTemporarySearch(event.currentTarget.value)}
                 />
               </div>
-              {simple &&
-                (active || calendarLayout || effective.filter || filterText || temporaryText) && (
-                  <Button
-                    variant="ghost"
-                    size="small"
-                    touch
-                    onClick={() => {
-                      if (!settingsKey && !calendarLayout) {
-                        setListFilter({ key: listKey, text: '', open: false });
-                        setSimpleFilter({ key: listKey, text: '' });
-                      }
-                      selectView(undefined);
-                    }}
-                  >
-                    {t`All ${plural}`}
-                  </Button>
-                )}
             </search>
           )}
           {simple && (filterText.trim() || filterCount > 0) && (
