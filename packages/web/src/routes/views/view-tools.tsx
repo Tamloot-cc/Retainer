@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import {
   ArrowUpDown,
   Columns3,
@@ -47,6 +48,7 @@ export function ViewTools({
   filterCount: number;
   query: string;
 }) {
+  const { t } = useLingui();
   const [selected, setSelected] = useState<Tool | null>(null);
   const restore = useRef(false);
   const searching = useRef(false);
@@ -74,9 +76,13 @@ export function ViewTools({
       size="icon"
       touch
       ref={buttonRef}
-      aria-label="View tools"
+      aria-label={t`View tools`}
       aria-description={
-        filterCount ? `${filterCount} active filter${filterCount === 1 ? '' : 's'}` : undefined
+        filterCount
+          ? filterCount === 1
+            ? t`1 active filter`
+            : t`${filterCount} active filters`
+          : undefined
       }
       className="relative shrink-0 aria-expanded:bg-selection"
     >
@@ -110,7 +116,7 @@ export function ViewTools({
   return (
     <Menu
       trigger={trigger}
-      label="View tools"
+      label={t`View tools`}
       align="end"
       onCloseAutoFocus={(event) => {
         if (searching.current) {
@@ -126,11 +132,11 @@ export function ViewTools({
         }}
       >
         <Search size={16} />
-        Search this view
+        <Trans>Search this view</Trans>
       </MenuAction>
       <MenuAction onSelect={() => setSelected('filter')}>
         <ListFilter size={16} />
-        Filter{' '}
+        <Trans>Filter</Trans>{' '}
         {filterCount > 0 && (
           <span aria-hidden className="ms-auto">
             {filterCount}
@@ -139,7 +145,7 @@ export function ViewTools({
       </MenuAction>
       <MenuAction onSelect={() => setSelected('sort')}>
         <ArrowUpDown size={16} />
-        Sort
+        <Trans>Sort</Trans>
       </MenuAction>
       {columns && (
         <MenuAction onSelect={() => setSelected('columns')}>

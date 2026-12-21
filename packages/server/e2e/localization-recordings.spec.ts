@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures.js';
 import { refreshVisiblePage, signIn } from './helpers.js';
-import { chooseKeyLanguage, enableHebrewPreview, isolatedName } from './localization-helpers.js';
+import { chooseKeyLanguage, isolatedName } from './localization-helpers.js';
 
 test.use({
   locale: 'en-US',
@@ -15,7 +15,6 @@ test('key language switches in place with a busy recording, mixed title and port
   context,
   retainer: r,
 }, info) => {
-  await enableHebrewPreview(context);
   await r.request('/recordings/settings', { enabled: true }, r.keys.user, 'PUT');
   const title = 'דנה Levi · Acme Q4';
   const { recording } = await r.request(
@@ -91,7 +90,7 @@ test('key language switches in place with a busy recording, mixed title and port
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
 
-test('storage denial keeps preview off and uses the same default assets', async ({
+test('storage denial still allows the language selector', async ({
   page,
   context,
   retainer: r,
@@ -99,14 +98,14 @@ test('storage denial keeps preview off and uses the same default assets', async 
   await context.addInitScript(() => {
     const original = Storage.prototype.getItem;
     Storage.prototype.getItem = function (key) {
-      if (key === 'retainer:preview:he') throw new DOMException('denied', 'SecurityError');
+      if (key === 'retainer:key:ui-language') throw new DOMException('denied', 'SecurityError');
       return original.call(this, key);
     };
   });
   await signIn(page, r.url, r.keys.user);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await page.getByRole('button', { name: /^Account: / }).click();
-  await expect(page.getByRole('menuitemradio', { name: 'עברית' })).toHaveCount(0);
+  await expect(page.getByRole('menuitemradio', { name: 'עברית' })).toBeVisible();
 });
 
 test('key-mode language changes for the visit when writing storage is denied', async ({
@@ -114,7 +113,6 @@ test('key-mode language changes for the visit when writing storage is denied', a
   context,
   retainer: r,
 }) => {
-  await enableHebrewPreview(context);
   await context.addInitScript(() => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -137,7 +135,6 @@ test.describe('phone', () => {
     context,
     retainer: r,
   }, info) => {
-    await enableHebrewPreview(context);
     await r.request('/recordings/settings', { enabled: true }, r.keys.user, 'PUT');
     const title = 'דנה Levi · Acme Q4';
     await r.request(
@@ -186,4 +183,25 @@ test.describe('phone', () => {
       await page.keyboard.press('Escape');
     }
   });
+});
+
+test('loads the Hebrew catalog on first selection and reuses it without remounting the shell', async ({
+  page,
+  retainer: r,
+}) => {
+  const bundles: string[] = [];
+  page.on('request', (request) => {
+    if (/\/assets\/he-catalog-[^/]+\.js$/.test(request.url())) bundles.push(request.url());
+  });
+  await signIn(page, r.url, r.keys.user);
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(nav).toBeVisible();
+  const original = await nav.evaluateHandle((node) => node);
+  expect(bundles).toHaveLength(0);
+  await chooseKeyLanguage(page, 'he');
+  expect(bundles).toHaveLength(1);
+  await expect(page.getByRole('navigation', { name: 'ניווט ראשי' })).toBeVisible();
+  await chooseKeyLanguage(page, 'en');
+  expect(bundles).toHaveLength(1);
+  expect(await nav.evaluate((node, before) => node === before, original)).toBe(true);
 });

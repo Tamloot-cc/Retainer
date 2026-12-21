@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures.js';
 import { refreshVisiblePage, signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 import { captureState } from './state-audit-capture.js';
 
 test.use({ standaloneFixture: true, workspaceTemplate: 'sales', hasTouch: true });
@@ -43,7 +44,9 @@ test('saved-view reads fail closed, recover the requested filter, and require an
   const retry = failure.getByRole('button', { name: 'Try again' });
   await expect(retry).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`view=${view.id}`));
-  await expect(page.getByRole('button', { name: 'View: All deals', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: `View: All ${isolatedName('Deals')}`, exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   expect(reads).toHaveLength(0);
   await captureState(page, 'saved-view-error');
@@ -59,7 +62,9 @@ test('saved-view reads fail closed, recover the requested filter, and require an
 
   await page.getByRole('link', { name: 'Open deal' }).click();
   const sheet = page.getByRole('dialog', { name: 'Open deal' });
-  await sheet.getByRole('button', { name: 'Edit Close date', exact: true }).click();
+  await sheet
+    .getByRole('button', { name: `Edit ${isolatedName('Close date')}`, exact: true })
+    .click();
   const draft = sheet.locator('input[type="date"]');
   await draft.fill('2027-01-12');
   fail = true;
@@ -78,7 +83,9 @@ test('saved-view reads fail closed, recover the requested filter, and require an
   await expect(failure).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Open deal' })).toHaveCount(0);
-  await failure.getByRole('button', { name: 'Show all deals' }).click();
+  await failure
+    .getByRole('button', { name: `Show all ${isolatedName('Deals')}`, exact: true })
+    .click();
   await expect(page).not.toHaveURL(/view=/);
   await expect(page.getByRole('link', { name: 'Closed deal' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open deal' })).toBeVisible();
@@ -113,7 +120,9 @@ test('a failed draft read offers retry and an explicit fallback', async ({ page,
   await page.goto(`${r.url}/app/o/deal?draft=${encodeURIComponent(draft)}`);
   await requested;
   const error = page.getByRole('alert').filter({ hasText: 'Couldn’t load this draft view' });
-  await expect(error.getByRole('button', { name: 'Show all deals' })).toBeVisible();
+  await expect(
+    error.getByRole('button', { name: `Show all ${isolatedName('Deals')}`, exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0);
   await page.unroute(read);
   await error.getByRole('button', { name: 'Try again' }).click();
@@ -134,7 +143,9 @@ test('a successful read distinguishes a missing view and waits for an explicit f
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Only deal' })).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(id));
-  await page.getByRole('button', { name: 'Show all deals' }).click();
+  await page
+    .getByRole('button', { name: `Show all ${isolatedName('Deals')}`, exact: true })
+    .click();
   await expect(page).not.toHaveURL(/view=/);
   await expect(page.getByRole('link', { name: 'Only deal' })).toBeVisible();
 });
@@ -271,15 +282,19 @@ test('record lists keep controls during loading and distinguish first use from z
   });
   try {
     await page.goto(`${r.url}/app/o/person`);
-    await expect(page.getByRole('status').filter({ hasText: 'Loading people…' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'New person' })).toBeVisible();
+    await expect(
+      page.getByRole('status').filter({ hasText: `Loading ${isolatedName('People')}…` }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: `New ${isolatedName('Person')}` })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Search this view' })).toBeVisible();
-    await expect(page.getByText('No people yet')).toHaveCount(0);
+    await expect(page.getByText(`No ${isolatedName('People')} yet`)).toHaveCount(0);
     await captureState(page, 'people-loading');
   } finally {
     release();
   }
-  await expect(page.getByRole('heading', { name: 'No people yet' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: `No ${isolatedName('People')} yet` }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next' })).toHaveCount(0);
   await captureState(page, 'people-first-use');
 
@@ -289,7 +304,12 @@ test('record lists keep controls during loading and distinguish first use from z
   await page.getByRole('button', { name: 'Search this view' }).click();
   const search = page.getByRole('searchbox', { name: 'Search this view' });
   await search.fill('north');
-  await expect(page.getByRole('heading', { name: 'No deals match “north”' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', {
+      name: `No ${isolatedName('Deals')} match “${isolatedName('north')}”`,
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(search).toHaveValue('north');
   await expect(page.getByRole('button', { name: 'Next' })).toHaveCount(0);
   await captureState(page, 'deals-no-matches');
@@ -301,11 +321,15 @@ test('record lists keep controls during loading and distinguish first use from z
   const deals = '**/v1/objects/deal/query';
   await page.route(deals, (route) => route.abort());
   await refreshVisiblePage(page);
-  await expect(page.getByText('Couldn’t refresh deals')).toBeVisible();
+  await expect(
+    page.getByText(`Couldn’t refresh ${isolatedName('Deals')}`, { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('link', { name: 'South warehouse' })).toBeVisible();
   await page.unroute(deals);
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText('Couldn’t refresh deals')).toHaveCount(0);
+  await expect(
+    page.getByText(`Couldn’t refresh ${isolatedName('Deals')}`, { exact: true }),
+  ).toHaveCount(0);
 });
 
 test('a delayed or failed next page keeps Previous available and shows progress in the footer', async ({
@@ -332,13 +356,15 @@ test('a delayed or failed next page keeps Previous available and shows progress 
   try {
     await page.getByRole('button', { name: 'Next' }).click();
     const footer = page.locator('main footer');
-    await expect(footer.getByRole('status')).toContainText('Loading people…');
+    await expect(footer.getByRole('status')).toContainText(`Loading ${isolatedName('People')}…`);
     await expect(footer.getByRole('button', { name: 'Previous' })).toBeEnabled();
-    await expect(page.getByText('No people yet')).toHaveCount(0);
+    await expect(page.getByText(`No ${isolatedName('People')} yet`)).toHaveCount(0);
   } finally {
     release();
   }
-  await expect(page.getByRole('alert').getByText('Couldn’t load people')).toBeVisible();
+  await expect(
+    page.getByRole('alert').getByText(`Couldn’t load ${isolatedName('People')}`, { exact: true }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Previous' }).click();
   await expect(page.getByRole('table')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
@@ -359,6 +385,6 @@ test('command search shows a failure independently of local results and recovers
   await expect(page.getByText(/No results for/)).toHaveCount(0);
   await page.unroute(searchRoute);
   await failure.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText('No results for “nothingmatches123”')).toBeVisible();
+  await expect(page.getByText('No results for “\u2068nothingmatches123\u2069”')).toBeVisible();
   await expect(search).toHaveValue('nothingmatches123');
 });

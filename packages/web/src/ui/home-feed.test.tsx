@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { HomeCard } from './feed.js';
 
 vi.mock('@tanstack/react-router', async (original) => ({

@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { CalendarPlus } from 'lucide-react';
 import { useMemo } from 'react';
 import type { CalendarColor } from '../../ui/colors.js';
@@ -56,6 +57,7 @@ export function Agenda({
   /** Opens "Ask agent to schedule"; without it, free gaps have no Schedule button. */
   schedule?: (slot: Slot) => void;
 }) {
+  const { t, i18n } = useLingui();
   const instant = now ? +now : undefined;
   // An unknown calendar is never shown as free, so no gaps unless availability is complete.
   const gaps = useMemo(
@@ -77,14 +79,14 @@ export function Agenda({
         quiet
         title={
           complete
-            ? 'No meetings or busy blocks this week.'
-            : 'No calendar items available for this week.'
+            ? t`No meetings or busy blocks this week.`
+            : t`No calendar items available for this week.`
         }
       />
     );
   return (
     <section
-      aria-label="Agenda"
+      aria-label={t`Agenda`}
       className="min-h-0 flex-1 overflow-auto overscroll-contain px-3 @sm:px-5"
     >
       {occupied.map(({ date, items }) => (
@@ -94,8 +96,12 @@ export function Agenda({
             className="sticky top-0 z-10 border-b border-border bg-background pt-2"
           >
             <Button variant="ghost" size="small" onClick={() => showDay(date)}>
-              {dateLabel(date, { weekday: 'long', month: 'short', day: 'numeric' })}
-              {date === today ? <span className="text-xs text-muted-foreground">Today</span> : null}
+              {dateLabel(date, { weekday: 'long', month: 'short', day: 'numeric' }, i18n)}
+              {date === today ? (
+                <span className="text-xs text-muted-foreground">
+                  <Trans>Today</Trans>
+                </span>
+              ) : null}
             </Button>
           </h3>
           <ul className="divide-y divide-border">
@@ -110,7 +116,7 @@ export function Agenda({
                   />
                 );
               const item = row.item;
-              const time = meetingTimeLabel(item, zone);
+              const time = meetingTimeLabel(item, zone, i18n);
               const id = item.id;
               return (
                 <MeetingRow
@@ -125,14 +131,18 @@ export function Agenda({
                           {name}
                         </span>
                       ))}
-                      {id ? null : <span>· Only the time is shared</span>}
+                      {id ? null : (
+                        <span>
+                          <Trans>· Only the time is shared</Trans>
+                        </span>
+                      )}
                     </>
                   }
                 >
                   {id ? (
                     <button
                       type="button"
-                      aria-label={meetingTitle(item, time)}
+                      aria-label={meetingTitle(item, time, i18n)}
                       data-record-sheet-trigger={id}
                       className="max-w-full rounded-sm text-start font-semibold wrap-anywhere hover:underline focus-visible:outline-ring"
                       onClick={() => open(id)}
@@ -140,7 +150,9 @@ export function Agenda({
                       {item.label}
                     </button>
                   ) : (
-                    <span className="font-medium text-muted-foreground">Busy</span>
+                    <span className="font-medium text-muted-foreground">
+                      <Trans>Busy</Trans>
+                    </span>
                   )}
                 </MeetingRow>
               );
@@ -161,24 +173,27 @@ function FreeRow({
   zone: string;
   schedule?: (slot: Slot) => void;
 }) {
+  const { t, i18n } = useLingui();
   const from = new Date(gap.start).toISOString();
-  const length = durationLabel(gap.end - gap.start);
+  const length = durationLabel(gap.end - gap.start, i18n);
   return (
     <MeetingRow
-      time={meetingTime(from, new Date(gap.end).toISOString(), zone)}
+      time={meetingTime(from, new Date(gap.end).toISOString(), zone, i18n)}
       startsAt={from}
       details={null}
     >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-muted-foreground">Free · {length}</span>
+        <span className="text-muted-foreground">
+          <Trans>Free ·</Trans> {length}
+        </span>
         {schedule ? (
           <button
             type="button"
-            aria-label={`Schedule at ${meetingStart(from, zone)}`}
+            aria-label={t`Schedule at ${meetingStart(from, zone)}`}
             onClick={() => schedule(slotDefaults(gap.start, zone))}
             className="-my-1 inline-flex min-h-7 items-center gap-1 rounded-sm px-1.5 text-xs font-medium text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
           >
-            <CalendarPlus size={13} aria-hidden /> Schedule
+            <CalendarPlus size={13} aria-hidden /> <Trans>Schedule</Trans>
           </button>
         ) : null}
       </div>

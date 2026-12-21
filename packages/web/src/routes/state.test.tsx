@@ -1,9 +1,10 @@
 import { RetainerApiError } from '@retainer/sdk';
 import { QueryClient } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { updatingFetch } from '../api/maintenance.js';
 import { NetworkError, readWithStaleData } from '../api/read-errors.js';
+import { renderLocalized as render } from '../test-render.js';
 import { QueryError } from './state.js';
 
 afterEach(() => vi.restoreAllMocks());
@@ -23,14 +24,15 @@ describe('request recovery', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
-  it('preserves specific validation messages', () => {
+  it('gives guidance for rejected input without exposing raw diagnostics', () => {
     render(
       <QueryError
         error={new RetainerApiError(422, 'invalid_input', 'Stage is required.')}
         title="Couldn’t check this view"
       />,
     );
-    expect(screen.getByText('Stage is required.')).toBeTruthy();
+    expect(screen.getByText('Check the fields or filters and try again.')).toBeTruthy();
+    expect(screen.queryByText('Stage is required.')).toBeNull();
   });
 
   it('distinguishes a removed resource from a transient failure', () => {

@@ -6,3 +6,1987 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "X-Generator: @lingui/cli\n"
 "Language: en\n"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid " · All day"
+msgstr " · All day"
+
+#: src/routes/views/objects.tsx
+msgid " · more available"
+msgstr " · more available"
+
+#: src/routes/views/settings-summary.tsx
+msgid " and "
+msgstr " and "
+
+#. placeholder {0}: total.toLocaleString()
+#: src/routes/views/list-state.ts
+msgid " of {0}"
+msgstr " of {0}"
+
+#: src/routes/views/settings-summary.tsx
+msgid " or "
+msgstr " or "
+
+#: src/routes/calendars/agenda.tsx
+msgid "· Only the time is shared"
+msgstr "· Only the time is shared"
+
+#. placeholder {0}: dashboard.name
+#: src/routes/dashboards/pages.tsx
+msgid "“{0}” will be removed from Dashboards."
+msgstr "“{0}” will be removed from Dashboards."
+
+#. placeholder {0}: dateLabel(first, DAY_OPTIONS, i18n)
+#: src/routes/calendars/meeting-card.tsx
+msgid "{0} · All day"
+msgstr "{0} · All day"
+
+#. placeholder {0}: isolate(name)
+#: src/routes/calendars/page.tsx
+msgid "{0} ({message})"
+msgstr "{0} ({message})"
+
+#. placeholder {0}: isolate(object.labelPlural)
+#. placeholder {1}: isolate(field.label)
+#: src/routes/views/board-view.tsx
+#: src/routes/views/calendar-view.tsx
+msgid "{0} by {1}"
+msgstr "{0} by {1}"
+
+#. placeholder {0}: uiFormat.number(count)
+#: src/routes/views/chat-block.tsx
+msgid "{0} matching records"
+msgstr "{0} matching records"
+
+#. placeholder {0}: aggregateLabel(f, op, i18n)
+#. placeholder {0}: isolate(f.label)
+#. placeholder {1}: f.label
+#. placeholder {1}: isolate(label)
+#: src/routes/views/objects.tsx
+#: src/routes/views/view-bar.tsx
+msgid "{0} of {1}"
+msgstr "{0} of {1}"
+
+#. placeholder {0}: aggregateLabel(field, op, i18n)
+#. placeholder {1}: label(name)
+#: src/routes/views/settings-summary.tsx
+msgid "{0} of {1} in the footer"
+msgstr "{0} of {1} in the footer"
+
+#. placeholder {0}: schemaField ? aggregateLabel(schemaField, op, i18n) : op
+#. placeholder {1}: label(field)
+#: src/routes/views/settings-summary.tsx
+msgid "{0} of {1} per group"
+msgstr "{0} of {1} per group"
+
+#. placeholder {0}: i18n._(KIND_LABELS[view.kind])
+#: src/routes/views/view-bar.tsx
+msgid "{0} options"
+msgstr "{0} options"
+
+#. placeholder {0}: i18n._(p.label)
+#: src/routes/calendars/page.tsx
+msgid "{0} view"
+msgstr "{0} view"
+
+#. placeholder {0}: uiFormat.number(undatedCount)
+#. placeholder {1}: isolate(field.label)
+#: src/routes/views/calendar-view.tsx
+msgid "{0} without a {1}"
+msgstr "{0} without a {1}"
+
+#. placeholder {0}: uiFormat.number(undatedCount)
+#. placeholder {1}: isolate(field.label)
+#: src/routes/views/calendar-view.tsx
+msgid "{0} without an {1}"
+msgstr "{0} without an {1}"
+
+#: src/routes/views/settings-summary.tsx
+msgid "{amount} ago"
+msgstr "{amount} ago"
+
+#: src/routes/views/settings-summary.tsx
+msgid "{amount} from today"
+msgstr "{amount} from today"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "{count} more meeting from {from}"
+msgstr "{count} more meeting from {from}"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "{count} more meetings from {from}"
+msgstr "{count} more meetings from {from}"
+
+#: src/routes/views/list-state.ts
+msgid "{count} records"
+msgstr "{count} records"
+
+#: src/routes/views/view-tools.tsx
+msgid "{filterCount} active filters"
+msgstr "{filterCount} active filters"
+
+#: src/routes/calendars/free-gaps.ts
+msgid "{hours} hr"
+msgstr "{hours} hr"
+
+#: src/routes/calendars/free-gaps.ts
+msgid "{hours} hr {rest} min"
+msgstr "{hours} hr {rest} min"
+
+#: src/routes/views/settings-summary.tsx
+msgid "{label} is empty"
+msgstr "{label} is empty"
+
+#: src/routes/views/settings-summary.tsx
+msgid "{label} is not empty"
+msgstr "{label} is not empty"
+
+#: src/routes/views/list-state.ts
+msgid "{label}: mixed currencies"
+msgstr "{label}: mixed currencies"
+
+#: src/routes/views/views-state.ts
+msgid "{plural} have no date field to place on a calendar"
+msgstr "{plural} have no date field to place on a calendar"
+
+#: src/routes/views/views-state.ts
+msgid "{plural} have no select or single relation to group by"
+msgstr "{plural} have no select or single relation to group by"
+
+#: src/routes/calendars/free-gaps.ts
+msgid "{rest} min"
+msgstr "{rest} min"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "+{hidden} more"
+msgstr "+{hidden} more"
+
+#: src/routes/views/list-state.ts
+msgid "<"
+msgstr "<"
+
+#: src/routes/views/list-state.ts
+msgid ">"
+msgstr ">"
+
+#: src/routes/views/list-state.ts
+msgid "≤"
+msgstr "≤"
+
+#: src/routes/views/list-state.ts
+msgid "≥"
+msgstr "≥"
+
+#: src/routes/views/view-tools.tsx
+msgid "1 active filter"
+msgstr "1 active filter"
+
+#: src/routes/views/chat-block.tsx
+msgid "1 matching record"
+msgstr "1 matching record"
+
+#: src/routes/views/list-state.ts
+msgid "1 record"
+msgstr "1 record"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "About"
+msgstr "About"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Accepted"
+msgstr "Accepted"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/settings-summary.tsx
+msgid "Active filters"
+msgstr "Active filters"
+
+#: src/routes/views/list-controls.tsx
+msgid "Add a filter"
+msgstr "Add a filter"
+
+#: src/routes/views/list-controls.tsx
+msgid "Add a filter · {count} active"
+msgstr "Add a filter · {count} active"
+
+#: src/routes/views/calendar-view.tsx
+msgid "Add a filter to see the rest."
+msgstr "Add a filter to see the rest."
+
+#: src/routes/calendars/page.tsx
+msgid "Add teammate"
+msgstr "Add teammate"
+
+#: src/routes/calendars/page.tsx
+msgid "Add teammate calendar"
+msgstr "Add teammate calendar"
+
+#: src/routes/views/view-bar.tsx
+msgid "Add view"
+msgstr "Add view"
+
+#: src/routes/views/objects.tsx
+msgid "Additional search"
+msgstr "Additional search"
+
+#: src/routes/views/objects.tsx
+msgid "Adjust the filters or switch views."
+msgstr "Adjust the filters or switch views."
+
+#: src/routes/calendars/agenda.tsx
+#: src/routes/calendars/page.tsx
+msgid "Agenda"
+msgstr "Agenda"
+
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/views/view-bar.tsx
+msgid "All {0}"
+msgstr "All {0}"
+
+#: src/routes/views/objects.tsx
+msgid "All {plural}"
+msgstr "All {plural}"
+
+#: src/routes/calendars/calendar-grid.tsx
+#: src/routes/calendars/calendar-model.ts
+msgid "All day"
+msgstr "All day"
+
+#. placeholder {0}: dateRangeLabel(first, last, { month: 'short', day: 'numeric' }, i18n)
+#: src/routes/calendars/calendar-model.ts
+msgid "All day, {0}"
+msgstr "All day, {0}"
+
+#: src/routes/views/settings-summary.tsx
+msgid "All records"
+msgstr "All records"
+
+#: src/routes/views/view-bar.tsx
+msgid "All views"
+msgstr "All views"
+
+#. placeholder {0}: dateLabel(week[0]?.date ?? '', { month: 'long', day: 'numeric' }, i18n)
+#: src/routes/calendars/month.tsx
+msgid "All-day events, week of {0}"
+msgstr "All-day events, week of {0}"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "All-day meetings"
+msgstr "All-day meetings"
+
+#: src/routes/views/list-controls.tsx
+msgid "Apply filter"
+msgstr "Apply filter"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/settings-summary.tsx
+msgid "ascending"
+msgstr "ascending"
+
+#: src/routes/views/list-controls.tsx
+msgid "Ascending"
+msgstr "Ascending"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Ask a workspace admin to help fix this dashboard."
+msgstr "Ask a workspace admin to help fix this dashboard."
+
+#: src/routes/views/view-bar.tsx
+msgid "Ask a workspace editor to update this view."
+msgstr "Ask a workspace editor to update this view."
+
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Ask agent to schedule"
+msgstr "Ask agent to schedule"
+
+#: src/routes/views/view-bar.tsx
+msgid "Ask Chat to create a view"
+msgstr "Ask Chat to create a view"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Ask the agent for a dashboard, such as “deals by stage this quarter”, then pin it."
+msgstr "Ask the agent for a dashboard, such as “deals by stage this quarter”, then pin it."
+
+#: src/routes/views/view-bar.tsx
+msgid "Ask the agent to create a view…"
+msgstr "Ask the agent to create a view…"
+
+#: src/routes/views/objects.tsx
+msgid "Ask your agent to add {plural}."
+msgstr "Ask your agent to add {plural}."
+
+#: src/routes/views/objects.tsx
+msgid "Ask your agent to log {plural}."
+msgstr "Ask your agent to log {plural}."
+
+#: src/routes/calendars/page.tsx
+msgid "Availability incomplete for {coverageLabel}."
+msgstr "Availability incomplete for {coverageLabel}."
+
+#: src/routes/views/list-state.ts
+msgid "Average"
+msgstr "Average"
+
+#: src/routes/views/views-state.ts
+msgid "Board"
+msgstr "Board"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Board layout"
+msgstr "Board layout"
+
+#: src/routes/views/objects.tsx
+msgid "Board options"
+msgstr "Board options"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Building dashboard…"
+msgstr "Building dashboard…"
+
+#: src/routes/calendars/agenda.tsx
+#: src/routes/calendars/calendar-grid.tsx
+#: src/routes/calendars/calendar-model.ts
+msgid "Busy"
+msgstr "Busy"
+
+#. placeholder {0}: item.calendars.map(({ name }) => name).join(', ')
+#: src/routes/calendars/calendar-model.ts
+msgid "Busy, {time}, from {0}. Only the time is shared."
+msgstr "Busy, {time}, from {0}. Only the time is shared."
+
+#. placeholder {0}: view.granularity
+#: src/routes/views/settings-summary.tsx
+msgid "By {0}"
+msgstr "By {0}"
+
+#: src/routes/calendars/page.tsx
+#: src/routes/views/view-bar.tsx
+#: src/routes/views/views-state.ts
+msgid "Calendar"
+msgstr "Calendar"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Calendar entry"
+msgstr "Calendar entry"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Calendar layout"
+msgstr "Calendar layout"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar needs to sync"
+msgstr "Calendar needs to sync"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar not ready"
+msgstr "Calendar not ready"
+
+#: src/routes/views/objects.tsx
+msgid "Calendar options"
+msgstr "Calendar options"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar sync status"
+msgstr "Calendar sync status"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar time zone"
+msgstr "Calendar time zone"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar view"
+msgstr "Calendar view"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar view: {periodLabel}"
+msgstr "Calendar view: {periodLabel}"
+
+#: src/routes/calendars/schedule-dialog.tsx
+#: src/routes/dashboards/pages.tsx
+#: src/routes/views/view-bar.tsx
+msgid "Cancel"
+msgstr "Cancel"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "cancelled"
+msgstr "cancelled"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Cancelled"
+msgstr "Cancelled"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/objects.tsx
+msgid "Card fields"
+msgstr "Card fields"
+
+#: src/routes/dashboards/library.tsx
+msgid "Category"
+msgstr "Category"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Chat is unavailable."
+msgstr "Chat is unavailable."
+
+#: src/routes/views/chat-block.tsx
+msgid "Check this view setting."
+msgstr "Check this view setting."
+
+#: src/routes/views/chat-block.tsx
+msgid "Checking view…"
+msgstr "Checking view…"
+
+#: src/routes/views/views-state.ts
+msgid "Choose a date field to place records on the calendar."
+msgstr "Choose a date field to place records on the calendar."
+
+#: src/routes/views/view-bar.tsx
+msgid "Choose a field"
+msgstr "Choose a field"
+
+#: src/routes/views/views-state.ts
+msgid "Choose a select or single relation to group the board by."
+msgstr "Choose a select or single relation to group the board by."
+
+#: src/routes/calendars/calendar-model.ts
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Choose a start and end time."
+msgstr "Choose a start and end time."
+
+#: src/routes/calendars/free-time-select.tsx
+msgid "Choose a time on {label}"
+msgstr "Choose a time on {label}"
+
+#: src/routes/calendars/calendar-model.ts
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Choose an end time after the start."
+msgstr "Choose an end time after the start."
+
+#: src/routes/views/list-controls.tsx
+msgid "Choose another field"
+msgstr "Choose another field"
+
+#: src/routes/views/objects.tsx
+msgid "Choose another view or show all records."
+msgstr "Choose another view or show all records."
+
+#: src/routes/views/list-controls.tsx
+msgid "Choose how to sort"
+msgstr "Choose how to sort"
+
+#: src/routes/views/objects.tsx
+msgid "Choose New {singular} to add your first one."
+msgstr "Choose New {singular} to add your first one."
+
+#: src/routes/views/views-state.ts
+msgid "Choose the date field to place records by"
+msgstr "Choose the date field to place records by"
+
+#: src/routes/views/views-state.ts
+msgid "Choose the field whose options become columns"
+msgstr "Choose the field whose options become columns"
+
+#: src/routes/views/list-controls.tsx
+msgid "Clear"
+msgstr "Clear"
+
+#: src/routes/views/list-controls.tsx
+msgid "Clear all"
+msgstr "Clear all"
+
+#: src/routes/views/objects.tsx
+msgid "Clear filters"
+msgstr "Clear filters"
+
+#: src/routes/views/objects.tsx
+msgid "Clear search"
+msgstr "Clear search"
+
+#: src/routes/views/objects.tsx
+msgid "Clear selection"
+msgstr "Clear selection"
+
+#: src/routes/views/objects.tsx
+msgid "Column preferences could not be saved in this browser"
+msgstr "Column preferences could not be saved in this browser"
+
+#: src/routes/views/view-bar.tsx
+msgid "Column total"
+msgstr "Column total"
+
+#. placeholder {0}: Object.entries(widths) .map(([name, width]) => `${label(name)} ${width} px`) .join(', ')
+#: src/routes/views/settings-summary.tsx
+msgid "Column widths · {0}"
+msgstr "Column widths · {0}"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/view-bar.tsx
+msgid "Columns"
+msgstr "Columns"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/objects.tsx
+msgid "Columns and row height"
+msgstr "Columns and row height"
+
+#. placeholder {0}: [object.labelField, ...view.columns.order] .filter((name): name is string => !!name) .map(label) .join(', ')
+#: src/routes/views/settings-summary.tsx
+msgid "Columns: {0}"
+msgstr "Columns: {0}"
+
+#: src/routes/views/list-controls.tsx
+msgid "Compact"
+msgstr "Compact"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "confirmed"
+msgstr "confirmed"
+
+#: src/routes/calendars/page.tsx
+msgid "Connect Google Calendar to see your meetings here"
+msgstr "Connect Google Calendar to see your meetings here"
+
+#: src/routes/views/list-state.ts
+msgid "contains"
+msgstr "contains"
+
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Continue in Chat"
+msgstr "Continue in Chat"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t load {plural}"
+msgstr "Couldn’t load {plural}"
+
+#: src/routes/views/board-view.tsx
+msgid "Couldn’t load board totals"
+msgstr "Couldn’t load board totals"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Couldn’t load dashboards"
+msgstr "Couldn’t load dashboards"
+
+#: src/routes/views/grouped-table.tsx
+msgid "Couldn’t load groups"
+msgstr "Couldn’t load groups"
+
+#: src/routes/views/board-view.tsx
+msgid "Couldn’t load more cards"
+msgstr "Couldn’t load more cards"
+
+#: src/routes/views/grouped-table.tsx
+msgid "Couldn’t load more records"
+msgstr "Couldn’t load more records"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Couldn't load record name"
+msgstr "Couldn't load record name"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Couldn’t load related events"
+msgstr "Couldn’t load related events"
+
+#: src/routes/calendars/page.tsx
+msgid "Couldn’t load the calendar"
+msgstr "Couldn’t load the calendar"
+
+#: src/routes/views/board-view.tsx
+msgid "Couldn’t load this column"
+msgstr "Couldn’t load this column"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Couldn’t load this dashboard"
+msgstr "Couldn’t load this dashboard"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t load this draft view"
+msgstr "Couldn’t load this draft view"
+
+#: src/routes/views/grouped-table.tsx
+msgid "Couldn’t load this group"
+msgstr "Couldn’t load this group"
+
+#: src/routes/views/calendar-view.tsx
+msgid "Couldn’t load this month’s records"
+msgstr "Couldn’t load this month’s records"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t load this saved view"
+msgstr "Couldn’t load this saved view"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t refresh {plural}"
+msgstr "Couldn’t refresh {plural}"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Couldn’t refresh dashboards"
+msgstr "Couldn’t refresh dashboards"
+
+#: src/routes/calendars/page.tsx
+msgid "Couldn’t refresh the calendar"
+msgstr "Couldn’t refresh the calendar"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Couldn’t refresh this dashboard"
+msgstr "Couldn’t refresh this dashboard"
+
+#: src/routes/views/grouped-table.tsx
+msgid "Couldn’t refresh this group"
+msgstr "Couldn’t refresh this group"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t refresh this saved view"
+msgstr "Couldn’t refresh this saved view"
+
+#: src/routes/views/view-bar.tsx
+msgid "Count only"
+msgstr "Count only"
+
+#: src/routes/views/view-bar.tsx
+msgid "Create a view in Standard"
+msgstr "Create a view in Standard"
+
+#: src/routes/views/view-bar.tsx
+msgid "Create view"
+msgstr "Create view"
+
+#: src/routes/views/list-controls.tsx
+msgid "Created"
+msgstr "Created"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Created at"
+msgstr "Created at"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Created by"
+msgstr "Created by"
+
+#: src/routes/calendars/page.tsx
+msgid "Current"
+msgstr "Current"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Current time"
+msgstr "Current time"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Dashboard"
+msgstr "Dashboard"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Dashboard actions"
+msgstr "Dashboard actions"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Dashboards"
+msgstr "Dashboards"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Dashboards shared with you will appear here."
+msgstr "Dashboards shared with you will appear here."
+
+#: src/routes/views/view-bar.tsx
+#: src/routes/views/views-state.ts
+msgid "Date field"
+msgstr "Date field"
+
+#: src/routes/calendars/page.tsx
+msgid "Day"
+msgstr "Day"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Declined"
+msgstr "Declined"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Delete"
+msgstr "Delete"
+
+#. placeholder {0}: isolate(view.name)
+#: src/routes/views/view-bar.tsx
+msgid "Delete “{0}”?"
+msgstr "Delete “{0}”?"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Delete dashboard"
+msgstr "Delete dashboard"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Delete dashboard?"
+msgstr "Delete dashboard?"
+
+#: src/routes/views/view-bar.tsx
+msgid "Delete view"
+msgstr "Delete view"
+
+#: src/routes/views/view-bar.tsx
+msgid "Delete view…"
+msgstr "Delete view…"
+
+#: src/routes/views/objects.tsx
+msgid "Delete…"
+msgstr "Delete…"
+
+#: src/routes/views/view-bar.tsx
+msgid "Deleting…"
+msgstr "Deleting…"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/settings-summary.tsx
+msgid "descending"
+msgstr "descending"
+
+#: src/routes/views/list-controls.tsx
+msgid "Descending"
+msgstr "Descending"
+
+#: src/routes/views/view-bar.tsx
+msgid "Description"
+msgstr "Description"
+
+#: src/routes/views/chat-block.tsx
+msgid "Drafting view…"
+msgstr "Drafting view…"
+
+#: src/routes/views/views-state.ts
+msgid "Each group becomes a column"
+msgstr "Each group becomes a column"
+
+#: src/routes/views/views-state.ts
+msgid "Earlier"
+msgstr "Earlier"
+
+#: src/routes/views/list-state.ts
+msgid "Earliest"
+msgstr "Earliest"
+
+#: src/routes/views/view-bar.tsx
+msgid "Edit view"
+msgstr "Edit view"
+
+#: src/routes/views/view-bar.tsx
+msgid "Edit view…"
+msgstr "Edit view…"
+
+#: src/routes/dashboards/pages.tsx
+#: src/routes/views/list-controls.tsx
+msgid "Edit with agent"
+msgstr "Edit with agent"
+
+#: src/routes/views/view-bar.tsx
+msgid "Edit with the agent"
+msgstr "Edit with the agent"
+
+#: src/routes/views/list-state.ts
+msgid "Empty"
+msgstr "Empty"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Empty groups hidden"
+msgstr "Empty groups hidden"
+
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "End"
+msgstr "End"
+
+#: src/routes/views/objects.tsx
+msgid "Events"
+msgstr "Events"
+
+#: src/routes/views/objects.tsx
+msgid "Events can’t be merged"
+msgstr "Events can’t be merged"
+
+#: src/routes/views/view-bar.tsx
+msgid "Everyone in the workspace"
+msgstr "Everyone in the workspace"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Existing dashboard"
+msgstr "Existing dashboard"
+
+#: src/routes/views/list-controls.tsx
+msgid "Expanded"
+msgstr "Expanded"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/view-tools.tsx
+msgid "Filter"
+msgstr "Filter"
+
+#: src/routes/views/list-controls.tsx
+msgid "Filter by"
+msgstr "Filter by"
+
+#: src/routes/views/list-controls.tsx
+msgid "Filter operator"
+msgstr "Filter operator"
+
+#: src/routes/views/objects.tsx
+msgid "First page"
+msgstr "First page"
+
+#: src/routes/views/view-bar.tsx
+msgid "Fix view in Standard"
+msgstr "Fix view in Standard"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Fix with agent"
+msgstr "Fix with agent"
+
+#: src/routes/views/objects.tsx
+msgid "Focus list search"
+msgstr "Focus list search"
+
+#: src/routes/calendars/agenda.tsx
+msgid "Free ·"
+msgstr "Free ·"
+
+#. placeholder {0}: item.calendars.map(({ name }) => name).join(', ')
+#: src/routes/calendars/calendar-grid.tsx
+msgid "From {0}. Only the time is shared."
+msgstr "From {0}. Only the time is shared."
+
+#: src/routes/views/objects.tsx
+msgid "Go back to see earlier results."
+msgstr "Go back to see earlier results."
+
+#: src/routes/calendars/page.tsx
+msgid "Google Calendar stopped syncing. Reconnect it to see your meetings here"
+msgstr "Google Calendar stopped syncing. Reconnect it to see your meetings here"
+
+#: src/routes/views/view-bar.tsx
+#: src/routes/views/views-state.ts
+msgid "Group by"
+msgstr "Group by"
+
+#. placeholder {0}: label(view.groupBy)
+#: src/routes/views/settings-summary.tsx
+msgid "Grouped by {0}"
+msgstr "Grouped by {0}"
+
+#: src/routes/dashboards/library.tsx
+msgid "groups"
+msgstr "groups"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Groups ascending"
+msgstr "Groups ascending"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Groups descending"
+msgstr "Groups descending"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "guest"
+msgstr "guest"
+
+#: src/routes/views/list-state.ts
+msgid "has all of"
+msgstr "has all of"
+
+#: src/routes/views/list-state.ts
+msgid "has any of"
+msgstr "has any of"
+
+#: src/routes/views/list-controls.tsx
+msgid "Hidden"
+msgstr "Hidden"
+
+#. placeholder {0}: values.join(', ')
+#: src/routes/views/settings-summary.tsx
+msgid "Hidden groups: {0}"
+msgstr "Hidden groups: {0}"
+
+#: src/routes/views/view-bar.tsx
+msgid "Hide view settings"
+msgstr "Hide view settings"
+
+#: src/routes/views/list-state.ts
+msgid "is"
+msgstr "is"
+
+#: src/routes/views/settings-summary.tsx
+msgid "is after"
+msgstr "is after"
+
+#: src/routes/views/list-state.ts
+msgid "is any of"
+msgstr "is any of"
+
+#: src/routes/views/settings-summary.tsx
+msgid "is before"
+msgstr "is before"
+
+#: src/routes/views/list-state.ts
+msgid "is empty"
+msgstr "is empty"
+
+#: src/routes/views/list-state.ts
+msgid "is empty / not empty"
+msgstr "is empty / not empty"
+
+#: src/routes/views/list-state.ts
+msgid "is not"
+msgstr "is not"
+
+#: src/routes/views/list-state.ts
+msgid "is not empty"
+msgstr "is not empty"
+
+#: src/routes/views/settings-summary.tsx
+msgid "is on or after"
+msgstr "is on or after"
+
+#: src/routes/views/settings-summary.tsx
+msgid "is on or before"
+msgstr "is on or before"
+
+#: src/routes/views/list-state.ts
+msgid "is within"
+msgstr "is within"
+
+#: src/routes/views/objects.tsx
+msgid "It was deleted or is no longer shared with you."
+msgstr "It was deleted or is no longer shared with you."
+
+#: src/routes/calendars/meeting-card.tsx
+msgid "Join"
+msgstr "Join"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Join meeting"
+msgstr "Join meeting"
+
+#: src/routes/views/settings-summary.tsx
+msgid "largest first"
+msgstr "largest first"
+
+#: src/routes/views/settings-summary.tsx
+msgid "last month"
+msgstr "last month"
+
+#: src/routes/views/settings-summary.tsx
+msgid "last quarter"
+msgstr "last quarter"
+
+#: src/routes/calendars/page.tsx
+msgid "Last synced {last}"
+msgstr "Last synced {last}"
+
+#: src/routes/calendars/page.tsx
+msgid "Last synced {last} · Calendar needs to sync"
+msgstr "Last synced {last} · Calendar needs to sync"
+
+#: src/routes/views/settings-summary.tsx
+msgid "last week"
+msgstr "last week"
+
+#: src/routes/views/settings-summary.tsx
+msgid "last year"
+msgstr "last year"
+
+#: src/routes/views/list-state.ts
+msgid "Latest"
+msgstr "Latest"
+
+#: src/routes/views/view-bar.tsx
+msgid "Layout"
+msgstr "Layout"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "linked record"
+msgstr "linked record"
+
+#: src/routes/views/objects.tsx
+msgid "Loading {plural}…"
+msgstr "Loading {plural}…"
+
+#: src/routes/calendars/page.tsx
+#: src/routes/views/calendar-view.tsx
+msgid "Loading calendar…"
+msgstr "Loading calendar…"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Loading dashboard…"
+msgstr "Loading dashboard…"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Loading dashboards…"
+msgstr "Loading dashboards…"
+
+#: src/routes/dashboards/library.tsx
+msgid "Loading data"
+msgstr "Loading data"
+
+#: src/routes/dashboards/library.tsx
+msgid "Loading data…"
+msgstr "Loading data…"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Loading filter labels…"
+msgstr "Loading filter labels…"
+
+#: src/routes/views/board-view.tsx
+#: src/routes/views/grouped-table.tsx
+msgid "Loading groups…"
+msgstr "Loading groups…"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Loading meetings…"
+msgstr "Loading meetings…"
+
+#: src/routes/views/grouped-table.tsx
+msgid "Loading records…"
+msgstr "Loading records…"
+
+#: src/routes/views/objects.tsx
+msgid "Loading view…"
+msgstr "Loading view…"
+
+#: src/routes/views/board-view.tsx
+#: src/routes/views/grouped-table.tsx
+msgid "Loading…"
+msgstr "Loading…"
+
+#: src/routes/calendars/meeting-card.tsx
+msgid "Location:"
+msgstr "Location:"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Make private"
+msgstr "Make private"
+
+#. placeholder {0}: view.search
+#: src/routes/views/settings-summary.tsx
+msgid "Matching “{0}”"
+msgstr "Matching “{0}”"
+
+#: src/routes/views/list-state.ts
+msgid "Max"
+msgstr "Max"
+
+#: src/routes/calendars/meeting-card.tsx
+msgid "Meeting details"
+msgstr "Meeting details"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Meeting links"
+msgstr "Meeting links"
+
+#: src/routes/views/objects.tsx
+msgid "Merge…"
+msgstr "Merge…"
+
+#: src/routes/views/list-state.ts
+msgid "Min"
+msgstr "Min"
+
+#: src/routes/dashboards/format.ts
+#: src/routes/dashboards/library.tsx
+msgid "Mixed currencies"
+msgstr "Mixed currencies"
+
+#: src/routes/calendars/page.tsx
+msgid "Month"
+msgstr "Month"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Most records first"
+msgstr "Most records first"
+
+#. placeholder {0}: f.label
+#: src/routes/views/list-controls.tsx
+msgid "Move {0} left"
+msgstr "Move {0} left"
+
+#. placeholder {0}: f.label
+#: src/routes/views/list-controls.tsx
+msgid "Move {0} right"
+msgstr "Move {0} right"
+
+#: src/routes/views/view-bar.tsx
+msgid "Move earlier"
+msgstr "Move earlier"
+
+#: src/routes/views/view-bar.tsx
+msgid "Move later"
+msgstr "Move later"
+
+#: src/routes/views/list-controls.tsx
+msgid "Move left"
+msgstr "Move left"
+
+#: src/routes/views/list-controls.tsx
+msgid "Move right"
+msgstr "Move right"
+
+#: src/routes/calendars/page.tsx
+msgid "My calendar"
+msgstr "My calendar"
+
+#: src/routes/dashboards/pages.tsx
+#: src/routes/views/view-bar.tsx
+msgid "Name"
+msgstr "Name"
+
+#: src/routes/views/objects.tsx
+msgid "New {singular}"
+msgstr "New {singular}"
+
+#: src/routes/dashboards/pages.tsx
+msgid "New dashboard"
+msgstr "New dashboard"
+
+#: src/routes/views/view-bar.tsx
+msgid "New view"
+msgstr "New view"
+
+#: src/routes/views/view-bar.tsx
+msgid "New view…"
+msgstr "New view…"
+
+#: src/routes/views/objects.tsx
+msgid "Next"
+msgstr "Next"
+
+#: src/routes/views/objects.tsx
+msgid "Next / previous record"
+msgstr "Next / previous record"
+
+#: src/routes/calendars/page.tsx
+msgid "Next day"
+msgstr "Next day"
+
+#: src/routes/views/settings-summary.tsx
+msgid "next month"
+msgstr "next month"
+
+#: src/routes/calendars/page.tsx
+msgid "Next month"
+msgstr "Next month"
+
+#: src/routes/views/settings-summary.tsx
+msgid "next quarter"
+msgstr "next quarter"
+
+#: src/routes/views/settings-summary.tsx
+msgid "next week"
+msgstr "next week"
+
+#: src/routes/calendars/page.tsx
+msgid "Next week"
+msgstr "Next week"
+
+#: src/routes/views/settings-summary.tsx
+msgid "next year"
+msgstr "next year"
+
+#: src/routes/views/list-state.ts
+#: src/routes/views/settings-summary.tsx
+msgid "No"
+msgstr "No"
+
+#. placeholder {0}: isolate(field.label)
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/views/board-view.tsx
+#: src/routes/views/views-state.ts
+msgid "No {0}"
+msgstr "No {0}"
+
+#. placeholder {0}: isolate(input.search)
+#: src/routes/views/objects.tsx
+msgid "No {plural} match “{0}”"
+msgstr "No {plural} match “{0}”"
+
+#: src/routes/views/objects.tsx
+msgid "No {plural} match this view"
+msgstr "No {plural} match this view"
+
+#: src/routes/views/objects.tsx
+msgid "No {plural} yet"
+msgstr "No {plural} yet"
+
+#: src/routes/calendars/agenda.tsx
+msgid "No calendar items available for this week."
+msgstr "No calendar items available for this week."
+
+#: src/routes/dashboards/pages.tsx
+msgid "No dashboards yet"
+msgstr "No dashboards yet"
+
+#: src/routes/dashboards/library.tsx
+#: src/routes/dashboards/table.tsx
+msgid "No data"
+msgstr "No data"
+
+#: src/routes/views/list-controls.tsx
+msgid "No fields match"
+msgstr "No fields match"
+
+#: src/routes/views/grouped-table.tsx
+msgid "No groups to display."
+msgstr "No groups to display."
+
+#: src/routes/calendars/agenda.tsx
+msgid "No meetings or busy blocks this week."
+msgstr "No meetings or busy blocks this week."
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "No participants"
+msgstr "No participants"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "No past meetings"
+msgstr "No past meetings"
+
+#: src/routes/views/list-state.ts
+#: src/routes/views/settings-summary.tsx
+msgid "No records"
+msgstr "No records"
+
+#: src/routes/calendars/calendar-model.ts
+#: src/routes/calendars/record-calendar.tsx
+msgid "No response"
+msgstr "No response"
+
+#: src/routes/views/objects.tsx
+msgid "No results on this page"
+msgstr "No results on this page"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "No upcoming meetings"
+msgstr "No upcoming meetings"
+
+#: src/routes/dashboards/library.tsx
+#: src/routes/views/settings-summary.tsx
+#: src/routes/views/views-state.ts
+msgid "No value"
+msgstr "No value"
+
+#. placeholder {0}: describeFilter(condition, object, recordName, i18n)
+#: src/routes/views/settings-summary.tsx
+msgid "Not ({0})"
+msgstr "Not ({0})"
+
+#: src/routes/views/list-state.ts
+msgid "Not empty"
+msgstr "Not empty"
+
+#: src/routes/calendars/page.tsx
+msgid "Not syncing"
+msgstr "Not syncing"
+
+#: src/routes/calendars/page.tsx
+msgid "Not syncing: reconnect your calendar"
+msgstr "Not syncing: reconnect your calendar"
+
+#: src/routes/views/objects.tsx
+msgid "Object unavailable"
+msgstr "Object unavailable"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Occurred at"
+msgstr "Occurred at"
+
+#: src/routes/views/view-bar.tsx
+msgid "Only its creator"
+msgstr "Only its creator"
+
+#: src/routes/views/view-bar.tsx
+msgid "Only me"
+msgstr "Only me"
+
+#: src/routes/views/view-bar.tsx
+msgid "Only the person who made this view can change this"
+msgstr "Only the person who made this view can change this"
+
+#: src/routes/views/view-bar.tsx
+msgid "Only you"
+msgstr "Only you"
+
+#: src/routes/calendars/meeting-card.tsx
+msgid "Open"
+msgstr "Open"
+
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/views/view-bar.tsx
+msgid "Open {0}"
+msgstr "Open {0}"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Open {full}"
+msgstr "Open {full}"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Open at source"
+msgstr "Open at source"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Open chat"
+msgstr "Open chat"
+
+#: src/routes/views/objects.tsx
+msgid "Open focused record"
+msgstr "Open focused record"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Open in Google Calendar"
+msgstr "Open in Google Calendar"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Open in Standard"
+msgstr "Open in Standard"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Open source chat"
+msgstr "Open source chat"
+
+#: src/routes/views/chat-block.tsx
+msgid "Open view"
+msgstr "Open view"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "organizer"
+msgstr "organizer"
+
+#: src/routes/dashboards/library.tsx
+#: src/routes/views/views-state.ts
+msgid "Other"
+msgstr "Other"
+
+#: src/routes/calendars/page.tsx
+msgid "out of date"
+msgstr "out of date"
+
+#: src/routes/calendars/page.tsx
+msgid "outside its synced dates"
+msgstr "outside its synced dates"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Participant"
+msgstr "Participant"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Participants"
+msgstr "Participants"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Past"
+msgstr "Past"
+
+#: src/routes/views/list-state.ts
+msgid "Percent empty"
+msgstr "Percent empty"
+
+#: src/routes/views/list-state.ts
+msgid "Percent not empty"
+msgstr "Percent not empty"
+
+#: src/routes/views/view-bar.tsx
+msgid "Pin as default"
+msgstr "Pin as default"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Pin dashboard"
+msgstr "Pin dashboard"
+
+#: src/routes/views/view-bar.tsx
+msgid "Pinned default"
+msgstr "Pinned default"
+
+#. placeholder {0}: label(view.dateField)
+#: src/routes/views/settings-summary.tsx
+msgid "Placed by {0}"
+msgstr "Placed by {0}"
+
+#: src/routes/views/objects.tsx
+msgid "Previous"
+msgstr "Previous"
+
+#: src/routes/calendars/page.tsx
+msgid "Previous day"
+msgstr "Previous day"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Previous draft. Live data is paused."
+msgstr "Previous draft. Live data is paused."
+
+#: src/routes/calendars/page.tsx
+msgid "Previous month"
+msgstr "Previous month"
+
+#: src/routes/calendars/page.tsx
+msgid "Previous week"
+msgstr "Previous week"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Private"
+msgstr "Private"
+
+#: src/routes/views/grouped-table.tsx
+msgid "record"
+msgstr "record"
+
+#: src/routes/views/grouped-table.tsx
+msgid "records"
+msgstr "records"
+
+#: src/routes/views/objects.tsx
+msgid "Records"
+msgstr "Records"
+
+#: src/routes/views/calendar-view.tsx
+msgid "records of this month."
+msgstr "records of this month."
+
+#: src/routes/views/views-state.ts
+msgid "Records sit on this date"
+msgstr "Records sit on this date"
+
+#: src/routes/dashboards/library.tsx
+msgid "Refreshing"
+msgstr "Refreshing"
+
+#: src/routes/dashboards/library.tsx
+msgid "Refreshing…"
+msgstr "Refreshing…"
+
+#: src/routes/calendars/page.tsx
+msgid "Remove {name} calendar"
+msgstr "Remove {name} calendar"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Remove {text}"
+msgstr "Remove {text}"
+
+#: src/routes/views/objects.tsx
+msgid "Remove a setting to preview the change."
+msgstr "Remove a setting to preview the change."
+
+#: src/routes/views/list-controls.tsx
+msgid "Remove filter"
+msgstr "Remove filter"
+
+#: src/routes/views/list-controls.tsx
+msgid "Remove filter: {text}"
+msgstr "Remove filter: {text}"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Rename"
+msgstr "Rename"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Rename dashboard"
+msgstr "Rename dashboard"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/objects.tsx
+msgid "Reset"
+msgstr "Reset"
+
+#: src/routes/views/objects.tsx
+msgid "Reset to undo."
+msgstr "Reset to undo."
+
+#: src/routes/views/settings-summary.tsx
+msgid "Retry filter labels"
+msgstr "Retry filter labels"
+
+#: src/routes/views/objects.tsx
+msgid "Review and save this view"
+msgstr "Review and save this view"
+
+#: src/routes/views/list-controls.tsx
+msgid "Row height"
+msgstr "Row height"
+
+#: src/routes/views/objects.tsx
+msgid "Run"
+msgstr "Run"
+
+#: src/routes/views/view-bar.tsx
+msgid "Save"
+msgstr "Save"
+
+#: src/routes/dashboards/chat-block.tsx
+#: src/routes/views/chat-block.tsx
+msgid "Save as new"
+msgstr "Save as new"
+
+#: src/routes/views/objects.tsx
+msgid "Save as view…"
+msgstr "Save as view…"
+
+#: src/routes/views/objects.tsx
+msgid "Save changes for everyone"
+msgstr "Save changes for everyone"
+
+#: src/routes/views/objects.tsx
+msgid "Save changes to this view"
+msgstr "Save changes to this view"
+
+#: src/routes/views/objects.tsx
+msgid "Save the view to keep it or reset to undo."
+msgstr "Save the view to keep it or reset to undo."
+
+#: src/routes/views/chat-block.tsx
+#: src/routes/views/objects.tsx
+msgid "Save view"
+msgstr "Save view"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Saved"
+msgstr "Saved"
+
+#: src/routes/views/objects.tsx
+msgid "Saved view unavailable"
+msgstr "Saved view unavailable"
+
+#: src/routes/views/view-bar.tsx
+msgid "Saved views"
+msgstr "Saved views"
+
+#: src/routes/views/view-bar.tsx
+msgid "Saves the filter, sort and columns on screen now, so anyone can come back to them."
+msgstr "Saves the filter, sort and columns on screen now, so anyone can come back to them."
+
+#: src/routes/views/view-bar.tsx
+msgid "Saving…"
+msgstr "Saving…"
+
+#: src/routes/calendars/agenda.tsx
+msgid "Schedule"
+msgstr "Schedule"
+
+#. placeholder {0}: meetingStart(from, zone)
+#: src/routes/calendars/agenda.tsx
+msgid "Schedule at {0}"
+msgstr "Schedule at {0}"
+
+#: src/routes/calendars/page.tsx
+msgid "Schedule with agent"
+msgstr "Schedule with agent"
+
+#: src/routes/views/objects.tsx
+msgid "Search"
+msgstr "Search"
+
+#: src/routes/views/list-controls.tsx
+msgid "Search fields…"
+msgstr "Search fields…"
+
+#: src/routes/views/objects.tsx
+msgid "Search list"
+msgstr "Search list"
+
+#: src/routes/views/calendar-view.tsx
+msgid "Search or choose a narrower view."
+msgstr "Search or choose a narrower view."
+
+#: src/routes/views/objects.tsx
+#: src/routes/views/view-tools.tsx
+msgid "Search this view"
+msgstr "Search this view"
+
+#: src/routes/views/objects.tsx
+msgid "Search this view · {filterText}"
+msgstr "Search this view · {filterText}"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Search:"
+msgstr "Search:"
+
+#: src/routes/views/objects.tsx
+msgid "Select focused record"
+msgstr "Select focused record"
+
+#: src/routes/views/objects.tsx
+msgid "selected"
+msgstr "selected"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Share with workspace"
+msgstr "Share with workspace"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Shared"
+msgstr "Shared"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Shared with workspace"
+msgstr "Shared with workspace"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Show {hidden} more all-day event"
+msgstr "Show {hidden} more all-day event"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Show {hidden} more all-day events"
+msgstr "Show {hidden} more all-day events"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Show {what}"
+msgstr "Show {what}"
+
+#: src/routes/views/objects.tsx
+msgid "Show all {plural}"
+msgstr "Show all {plural}"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Show less"
+msgstr "Show less"
+
+#: src/routes/views/board-view.tsx
+#: src/routes/views/grouped-table.tsx
+msgid "Show more"
+msgstr "Show more"
+
+#: src/routes/views/view-bar.tsx
+msgid "Show view settings"
+msgstr "Show view settings"
+
+#: src/routes/dashboards/library.tsx
+msgid "Showing"
+msgstr "Showing"
+
+#: src/routes/views/calendar-view.tsx
+msgid "Showing the first"
+msgstr "Showing the first"
+
+#: src/routes/views/board-view.tsx
+msgid "Showing the last loaded cards."
+msgstr "Showing the last loaded cards."
+
+#: src/routes/dashboards/pages.tsx
+msgid "Showing the last loaded dashboard."
+msgstr "Showing the last loaded dashboard."
+
+#: src/routes/dashboards/pages.tsx
+msgid "Showing the last loaded dashboards."
+msgstr "Showing the last loaded dashboards."
+
+#: src/routes/calendars/page.tsx
+msgid "Showing the last loaded events and availability."
+msgstr "Showing the last loaded events and availability."
+
+#: src/routes/views/grouped-table.tsx
+msgid "Showing the last loaded records."
+msgstr "Showing the last loaded records."
+
+#: src/routes/views/objects.tsx
+msgid "Showing the last loaded results."
+msgstr "Showing the last loaded results."
+
+#: src/routes/views/list-controls.tsx
+msgid "Shown"
+msgstr "Shown"
+
+#: src/routes/views/settings-summary.tsx
+msgid "smallest first"
+msgstr "smallest first"
+
+#: src/routes/dashboards/dashboard-view.tsx
+msgid "Some dashboard data is unavailable"
+msgstr "Some dashboard data is unavailable"
+
+#: src/routes/views/objects.tsx
+msgid "Some saved view fields are no longer available. Review the view settings."
+msgstr "Some saved view fields are no longer available. Review the view settings."
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/view-tools.tsx
+msgid "Sort"
+msgstr "Sort"
+
+#: src/routes/views/list-controls.tsx
+msgid "Sort by"
+msgstr "Sort by"
+
+#. placeholder {0}: sort.direction === 'asc' ? t`ascending` : t`descending`
+#: src/routes/views/list-controls.tsx
+msgid "Sort by {current} ({0})"
+msgstr "Sort by {current} ({0})"
+
+#: src/routes/views/list-controls.tsx
+msgid "Sort direction"
+msgstr "Sort direction"
+
+#: src/routes/views/list-controls.tsx
+msgid "Sort records"
+msgstr "Sort records"
+
+#. placeholder {0}: label(field)
+#: src/routes/views/settings-summary.tsx
+msgid "Sorted by {0}, {order}"
+msgstr "Sorted by {0}, {order}"
+
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Start"
+msgstr "Start"
+
+#: src/routes/views/list-state.ts
+msgid "Sum"
+msgstr "Sum"
+
+#: src/routes/calendars/page.tsx
+msgid "syncing"
+msgstr "syncing"
+
+#: src/routes/calendars/page.tsx
+msgid "Syncing your calendar"
+msgstr "Syncing your calendar"
+
+#: src/routes/views/views-state.ts
+msgid "Table"
+msgstr "Table"
+
+#: src/routes/calendars/page.tsx
+msgid "Teammate"
+msgstr "Teammate"
+
+#: src/routes/views/chat-block.tsx
+msgid "Technical details"
+msgstr "Technical details"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "tentative"
+msgstr "tentative"
+
+#: src/routes/calendars/calendar-model.ts
+#: src/routes/calendars/record-calendar.tsx
+msgid "Tentative"
+msgstr "Tentative"
+
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/views/view-bar.tsx
+msgid "The {0} stay as they are; only this view goes, for everyone in the workspace."
+msgstr "The {0} stay as they are; only this view goes, for everyone in the workspace."
+
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/views/view-bar.tsx
+msgid "The {0} stay as they are; only this view goes."
+msgstr "The {0} stay as they are; only this view goes."
+
+#: src/routes/views/views-state.ts
+msgid "The date field this calendar was placed by was removed, or can no longer place it. "
+msgstr "The date field this calendar was placed by was removed, or can no longer place it. "
+
+#: src/routes/views/objects.tsx
+msgid "The draft contains invalid settings. Review the highlighted fields and ask the agent to correct the draft."
+msgstr "The draft contains invalid settings. Review the highlighted fields and ask the agent to correct the draft."
+
+#: src/routes/views/views-state.ts
+msgid "The field this board was grouped by was removed, or can no longer group it. "
+msgstr "The field this board was grouped by was removed, or can no longer group it. "
+
+#: src/routes/views/settings-summary.tsx
+msgid "the last {amount}"
+msgstr "the last {amount}"
+
+#: src/routes/views/settings-summary.tsx
+msgid "the next {amount}"
+msgstr "the next {amount}"
+
+#: src/routes/views/chat-block.tsx
+msgid "The view draft cannot be read. Ask the agent to prepare it again."
+msgstr "The view draft cannot be read. Ask the agent to prepare it again."
+
+#: src/routes/views/chat-block.tsx
+msgid "The view draft is incomplete."
+msgstr "The view draft is incomplete."
+
+#: src/routes/views/list-state.ts
+msgid "This address contains an invalid filter"
+msgstr "This address contains an invalid filter"
+
+#: src/routes/views/list-state.ts
+msgid "This address contains an invalid sort"
+msgstr "This address contains an invalid sort"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "This dashboard draft is incomplete."
+msgstr "This dashboard draft is incomplete."
+
+#: src/routes/views/objects.tsx
+msgid "This draft is unavailable."
+msgstr "This draft is unavailable."
+
+#: src/routes/views/settings-summary.tsx
+msgid "this month"
+msgstr "this month"
+
+#: src/routes/views/objects.tsx
+msgid "This object is no longer in the schema."
+msgstr "This object is no longer in the schema."
+
+#: src/routes/dashboards/library.tsx
+msgid "This part couldn’t load"
+msgstr "This part couldn’t load"
+
+#: src/routes/dashboards/library.tsx
+msgid "This part uses data that was removed or is unavailable"
+msgstr "This part uses data that was removed or is unavailable"
+
+#: src/routes/views/settings-summary.tsx
+msgid "this quarter"
+msgstr "this quarter"
+
+#: src/routes/calendars/calendar-model.ts
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "This time is skipped or repeated in this time zone. Choose another time."
+msgstr "This time is skipped or repeated in this time zone. Choose another time."
+
+#: src/routes/views/list-controls.tsx
+msgid "This view has a filter the menu can’t edit."
+msgstr "This view has a filter the menu can’t edit."
+
+#: src/routes/views/settings-summary.tsx
+msgid "this week"
+msgstr "this week"
+
+#: src/routes/views/settings-summary.tsx
+msgid "this year"
+msgstr "this year"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Through"
+msgstr "Through"
+
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Times are in {zone}. You can edit the draft in Chat before sending it."
+msgstr "Times are in {zone}. You can edit the draft in Chat before sending it."
+
+#: src/routes/views/settings-summary.tsx
+msgid "today"
+msgstr "today"
+
+#: src/routes/calendars/agenda.tsx
+#: src/routes/calendars/page.tsx
+msgid "Today"
+msgstr "Today"
+
+#: src/routes/views/settings-summary.tsx
+msgid "tomorrow"
+msgstr "tomorrow"
+
+#: src/routes/views/objects.tsx
+msgid "Try a different search."
+msgstr "Try a different search."
+
+#: src/routes/calendars/page.tsx
+msgid "unavailable"
+msgstr "unavailable"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Unavailable record"
+msgstr "Unavailable record"
+
+#: src/routes/views/list-state.ts
+msgid "Unique values"
+msgstr "Unique values"
+
+#: src/routes/views/view-bar.tsx
+msgid "Unpin default view"
+msgstr "Unpin default view"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Upcoming"
+msgstr "Upcoming"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Update dashboard"
+msgstr "Update dashboard"
+
+#: src/routes/views/chat-block.tsx
+msgid "Update view"
+msgstr "Update view"
+
+#: src/routes/views/list-controls.tsx
+msgid "Updated"
+msgstr "Updated"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Updated at"
+msgstr "Updated at"
+
+#: src/routes/views/calendar-view.tsx
+msgid "Updating…"
+msgstr "Updating…"
+
+#: src/routes/views/objects.tsx
+msgid "Using the last loaded view settings."
+msgstr "Using the last loaded view settings."
+
+#: src/routes/dashboards/library.tsx
+msgid "Value"
+msgstr "Value"
+
+#: src/routes/views/view-bar.tsx
+msgid "View actions"
+msgstr "View actions"
+
+#: src/routes/views/objects.tsx
+msgid "View controls"
+msgstr "View controls"
+
+#: src/routes/dashboards/library.tsx
+msgid "View data table"
+msgstr "View data table"
+
+#: src/routes/views/chat-block.tsx
+msgid "View draft"
+msgstr "View draft"
+
+#: src/routes/views/view-bar.tsx
+msgid "View menu"
+msgstr "View menu"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "View record"
+msgstr "View record"
+
+#: src/routes/views/settings-summary.tsx
+msgid "View settings"
+msgstr "View settings"
+
+#: src/routes/views/view-tools.tsx
+msgid "View tools"
+msgstr "View tools"
+
+#. placeholder {0}: tab.name
+#: src/routes/views/view-bar.tsx
+msgid "View: {0}"
+msgstr "View: {0}"
+
+#: src/routes/views/view-bar.tsx
+msgid "View: {name}"
+msgstr "View: {name}"
+
+#: src/routes/views/view-bar.tsx
+msgid "Views"
+msgstr "Views"
+
+#: src/routes/views/list-controls.tsx
+msgid "Visible columns"
+msgstr "Visible columns"
+
+#: src/routes/calendars/page.tsx
+msgid "Week"
+msgstr "Week"
+
+#: src/routes/views/view-bar.tsx
+msgid "Who can see it"
+msgstr "Who can see it"
+
+#: src/routes/views/list-state.ts
+#: src/routes/views/settings-summary.tsx
+msgid "Yes"
+msgstr "Yes"
+
+#: src/routes/views/settings-summary.tsx
+msgid "yesterday"
+msgstr "yesterday"

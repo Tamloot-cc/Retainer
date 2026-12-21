@@ -1,8 +1,4 @@
-import { type BrowserContext, expect, type Page } from '@playwright/test';
-
-export async function enableHebrewPreview(context: BrowserContext) {
-  await context.addInitScript(() => sessionStorage.setItem('retainer:preview:he', '1'));
-}
+import { expect, type Page } from '@playwright/test';
 
 export async function chooseAccountLanguage(page: Page, locale: 'en' | 'he') {
   await page

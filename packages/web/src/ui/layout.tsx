@@ -1,7 +1,7 @@
 import { msg } from '@lingui/core/macro';
+import { useLingui } from '@lingui/react/macro';
 import { Check as CheckIcon, Copy, type LucideIcon, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { useLocalizedI18n } from '../locales/context.js';
 import type { CategoryColor } from './colors.js';
 import { cn, type Tone } from './core.js';
 import { ActionTooltip } from './tooltip.js';
@@ -219,7 +219,6 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 const COPY_STATUS = { copied: msg`Copied`, failed: msg`Copy failed` };
-const COPY_STATUS_EN = { copied: 'Copied', failed: 'Copy failed' };
 
 /** A small button that copies `value` to the clipboard and says so. */
 export function CopyButton({
@@ -227,17 +226,15 @@ export function CopyButton({
   label,
   iconOnly = false,
   className,
-  localized = false,
 }: {
   value: string;
   label: string;
   iconOnly?: boolean;
   className?: string;
-  localized?: boolean;
 }) {
-  const i18n = useLocalizedI18n(localized);
+  const { i18n } = useLingui();
   const [status, setStatus] = useState<'copied' | 'failed' | ''>('');
-  const statusText = status && (i18n ? i18n._(COPY_STATUS[status]) : COPY_STATUS_EN[status]);
+  const statusText = status && i18n._(COPY_STATUS[status]);
   const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(reset.current), []);
   async function copy() {
@@ -258,7 +255,7 @@ export function CopyButton({
             'inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             className,
             status && 'pointer-fine:opacity-100',
-            i18n && 'pointer-coarse:min-h-11 pointer-coarse:min-w-11',
+            'pointer-coarse:min-h-11 pointer-coarse:min-w-11',
           )}
         >
           <Icon size={12} aria-hidden />
@@ -276,7 +273,10 @@ export function CopyButton({
 export function JsonBlock({ value, label }: { value: unknown; label: string }) {
   return (
     <section aria-label={label}>
-      <pre className="max-h-[70vh] overflow-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed">
+      <pre
+        dir="ltr"
+        className="max-h-[70vh] overflow-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed"
+      >
         {JSON.stringify(value, null, 2)}
       </pre>
     </section>
@@ -299,7 +299,10 @@ export function Disclosure({ summary, children }: { summary: string; children: R
 export function CodeBlock({ code, summary }: { code: string; summary: string }) {
   return (
     <Disclosure summary={summary}>
-      <pre className="max-h-[70vh] overflow-auto border-t border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed">
+      <pre
+        dir="ltr"
+        className="max-h-[70vh] overflow-auto border-t border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed"
+      >
         <code>{code}</code>
       </pre>
     </Disclosure>
@@ -308,10 +311,11 @@ export function CodeBlock({ code, summary }: { code: string; summary: string }) 
 
 /** A yes/no cell: a check mark or a faint dash. */
 export function Check({ value }: { value: boolean }) {
+  const { t } = useLingui();
   return value ? (
-    <CheckIcon size={15} role="img" aria-label="Yes" className="inline-block" />
+    <CheckIcon size={15} role="img" aria-label={t`Yes`} className="inline-block" />
   ) : (
-    <span role="img" aria-label="No" className="text-muted-foreground/50">
+    <span role="img" aria-label={t`No`} className="text-muted-foreground/50">
       –
     </span>
   );
@@ -350,7 +354,7 @@ export function TimelineItem({
     <li className="group/item relative flex gap-3 pb-6 last:pb-0">
       <span
         aria-hidden
-        className="absolute bottom-0 left-[13px] top-7 w-px bg-border group-last/item:hidden"
+        className="absolute bottom-0 start-[13px] top-7 w-px bg-border group-last/item:hidden"
       />
       <span
         aria-hidden

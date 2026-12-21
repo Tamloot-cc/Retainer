@@ -1,4 +1,7 @@
+import type { I18n, MessageDescriptor } from '@lingui/core';
+import { msg, t } from '@lingui/core/macro';
 import type { UIMessage } from 'ai';
+import { englishI18n } from '../../locales/i18n.js';
 import type { LogoMood } from '../../ui/index.js';
 
 /** A message as the chat shows it: the AI SDK's UI message (agent spec §6.1). */
@@ -111,19 +114,21 @@ function upsertCounts(part: ToolPart) {
   return { saved: results.length - failed, failed };
 }
 
-const records = (count: number) => `${count} ${count === 1 ? 'record' : 'records'}`;
+const records = (count: number, i18n: I18n) =>
+  count === 1 ? t(i18n)`1 record` : t(i18n)`${count} records`;
 
-function savedRecords(saved: number, failed: number) {
-  return `Saved ${records(saved)}${failed ? `, ${failed} failed` : ''}`;
+function savedRecords(saved: number, failed: number, i18n: I18n) {
+  const savedCount = records(saved, i18n);
+  return failed ? t(i18n)`Saved ${savedCount}, ${failed} failed` : t(i18n)`Saved ${savedCount}`;
 }
 
-function bulkToolLine(part: ToolPart) {
+function bulkToolLine(part: ToolPart, i18n: I18n) {
   const counts = upsertCounts(part);
-  if (counts) return savedRecords(counts.saved, counts.failed);
+  if (counts) return savedRecords(counts.saved, counts.failed, i18n);
   const { items } = inputOf(part);
-  const label = Array.isArray(items) ? records(items.length) : 'records';
-  if (dryRun(part)) return `Would save ${label}`;
-  return toolFinished(part) ? `Tried to save ${label}` : `Saving ${label}`;
+  const label = Array.isArray(items) ? records(items.length, i18n) : t(i18n)`records`;
+  if (dryRun(part)) return t(i18n)`Would save ${label}`;
+  return toolFinished(part) ? t(i18n)`Tried to save ${label}` : t(i18n)`Saving ${label}`;
 }
 
 type ToolRun = [ToolPart, ...ToolPart[]];
@@ -166,15 +171,15 @@ export function groupTraceParts(parts: ChatPart[]): TracePart[] {
   return trace;
 }
 
-export function toolGroupLine(calls: ToolRun) {
+export function toolGroupLine(calls: ToolRun, i18n: I18n = englishI18n()) {
   const [first] = calls;
   const name = toolName(first);
   const count = calls.length;
   const error = toolError(first);
   if (name === 'upsert_record' && !dryRun(first)) {
     return error
-      ? `Tried to save ${records(count)}, but ${toolErrorText(error)}`
-      : savedRecords(count, 0);
+      ? t(i18n)`Tried to save ${records(count, i18n)}, but ${toolErrorText(error, i18n)}`
+      : savedRecords(count, 0, i18n);
   }
   if (name === 'upsert_records' && upsertCounts(first)) {
     let saved = 0;
@@ -184,10 +189,12 @@ export function toolGroupLine(calls: ToolRun) {
       saved += counts?.saved ?? 0;
       failed += counts?.failed ?? 0;
     }
-    return savedRecords(saved, failed);
+    return savedRecords(saved, failed, i18n);
   }
-  const label = toolLine({ ...first, input: undefined });
-  return `${label} (${count} calls)${error ? `, but ${toolErrorText(error)}` : ''}`;
+  const label = toolLine({ ...first, input: undefined }, i18n);
+  return error
+    ? t(i18n)`${label} (${count} calls), but ${toolErrorText(error, i18n)}`
+    : t(i18n)`${label} (${count} calls)`;
 }
 
 export function toolHasFailures(part: ToolPart) {
@@ -198,7 +205,7 @@ export function toolHasFailures(part: ToolPart) {
 }
 
 /** One short line saying what a tool call does, in plain words. */
-export function toolLine(part: ToolPart): string {
+export function toolLine(part: ToolPart, i18n: I18n = englishI18n()): string {
   const name = toolName(part);
   const input = inputOf(part);
   const done = toolFinished(part);
@@ -206,59 +213,67 @@ export function toolLine(part: ToolPart): string {
   switch (name) {
     case 'search': {
       const q = quoted(input.query);
-      return q ? verb(`Searching for ${q}`, `Searched for ${q}`) : verb('Searching', 'Searched');
+      return q
+        ? verb(t(i18n)`Searching for ${q}`, t(i18n)`Searched for ${q}`)
+        : verb(t(i18n)`Searching`, t(i18n)`Searched`);
     }
     case 'web_search': {
       const q = quoted(input.query);
       return q
-        ? verb(`Searching the web for ${q}`, `Searched the web for ${q}`)
-        : verb('Searching the web', 'Searched the web');
+        ? verb(t(i18n)`Searching the web for ${q}`, t(i18n)`Searched the web for ${q}`)
+        : verb(t(i18n)`Searching the web`, t(i18n)`Searched the web`);
     }
     case 'query_records': {
-      const object = typeof input.object === 'string' ? input.object : 'records';
-      return verb(`Looking through ${object}`, `Looked through ${object}`);
+      const object = typeof input.object === 'string' ? input.object : t(i18n)`records`;
+      return verb(t(i18n)`Looking through ${object}`, t(i18n)`Looked through ${object}`);
     }
     case 'aggregate_records':
-      return verb('Calculating totals', 'Calculated totals');
+      return verb(t(i18n)`Calculating totals`, t(i18n)`Calculated totals`);
     case 'list_views':
-      return verb('Finding saved views', 'Found saved views');
+      return verb(t(i18n)`Finding saved views`, t(i18n)`Found saved views`);
     case 'check_view':
-      return verb('Checking the view', 'Checked the view');
+      return verb(t(i18n)`Checking the view`, t(i18n)`Checked the view`);
     case 'prepare_build':
       return toolFinished(part)
         ? toolError(part)
-          ? 'Checked draft'
-          : 'Prepared draft'
-        : 'Preparing draft';
+          ? t(i18n)`Checked draft`
+          : t(i18n)`Prepared draft`
+        : t(i18n)`Preparing draft`;
     case 'get_build_status':
-      return toolFinished(part) ? 'Checked draft status' : 'Checking draft status';
+      return toolFinished(part) ? t(i18n)`Checked draft status` : t(i18n)`Checking draft status`;
     case 'check_dashboard':
-      return verb('Checking the dashboard', 'Checked the dashboard');
+      return verb(t(i18n)`Checking the dashboard`, t(i18n)`Checked the dashboard`);
     case 'get_record':
-      return verb('Opening a record', 'Opened a record');
+      return verb(t(i18n)`Opening a record`, t(i18n)`Opened a record`);
     case 'get_context':
       if (input.recordId === 'me' || input.record === 'me')
-        return verb('Reading your personal memory', 'Read your personal memory');
+        return verb(t(i18n)`Reading your personal memory`, t(i18n)`Read your personal memory`);
       if (input.recordId === 'workspace' || input.record === 'workspace')
-        return verb("Reading the workspace's memory", "Read the workspace's memory");
-      return verb('Reading what is known about a record', 'Read what is known about a record');
+        return verb(t(i18n)`Reading the workspace's memory`, t(i18n)`Read the workspace's memory`);
+      return verb(
+        t(i18n)`Reading what is known about a record`,
+        t(i18n)`Read what is known about a record`,
+      );
     case 'get_timeline':
-      return verb('Reading a timeline', 'Read a timeline');
+      return verb(t(i18n)`Reading a timeline`, t(i18n)`Read a timeline`);
     case 'describe_schema':
-      return verb('Reading how this workspace is set up', 'Read how this workspace is set up');
+      return verb(
+        t(i18n)`Reading how this workspace is set up`,
+        t(i18n)`Read how this workspace is set up`,
+      );
     case 'get_event_content':
-      return verb('Reading a conversation', 'Read a conversation');
+      return verb(t(i18n)`Reading a conversation`, t(i18n)`Read a conversation`);
     case 'upsert_record':
-      if (dryRun(part)) return 'Would save a record';
-      return verb('Saving a record', 'Saved a record');
+      if (dryRun(part)) return t(i18n)`Would save a record`;
+      return verb(t(i18n)`Saving a record`, t(i18n)`Saved a record`);
     case 'upsert_records':
-      return bulkToolLine(part);
+      return bulkToolLine(part, i18n);
     case 'log_event':
-      return verb('Logging an event', 'Logged an event');
+      return verb(t(i18n)`Logging an event`, t(i18n)`Logged an event`);
     case 'remember':
-      return verb('Remembering a fact', 'Remembered a fact');
+      return verb(t(i18n)`Remembering a fact`, t(i18n)`Remembered a fact`);
     default:
-      return verb(`Using ${name}`, `Used ${name}`);
+      return verb(t(i18n)`Using ${name}`, t(i18n)`Used ${name}`);
   }
 }
 
@@ -342,9 +357,9 @@ export function segmentParts(parts: ChatPart[]): Segment[] {
  * words. Only calls that finished and worked count; the steps inside show
  * the rest. Thinking alone is "Thought it through".
  */
-export function stepsSummary(parts: ChatPart[]): string {
+export function stepsSummary(parts: ChatPart[], i18n: I18n = englishI18n()): string {
   const tools = parts.filter(isToolPart);
-  if (tools.length === 0) return 'Thought it through';
+  if (tools.length === 0) return t(i18n)`Thought it through`;
   let read = false;
   let web = false;
   let noted = false;
@@ -372,50 +387,53 @@ export function stepsSummary(parts: ChatPart[]): string {
     else noted = true;
   }
   const said: string[] = [];
-  if (read) said.push('checked your workspace');
-  if (web) said.push('searched the web');
-  if (saved) said.push(`saved ${records(saved)}`);
-  if (wouldSave) said.push('would save changes');
-  if (noted) said.push('took notes');
-  if (other) said.push('used other tools');
+  if (read) said.push(t(i18n)`checked your workspace`);
+  if (web) said.push(t(i18n)`searched the web`);
+  if (saved) said.push(t(i18n)`saved ${records(saved, i18n)}`);
+  if (wouldSave) said.push(t(i18n)`would save changes`);
+  if (noted) said.push(t(i18n)`took notes`);
+  if (other) said.push(t(i18n)`used other tools`);
   if (said.length === 0)
     return tools.some((part) => !toolFinished(part))
-      ? 'Stopped before finishing'
-      : "Tried, but it didn't work";
-  const text = said.join(', ').replace(/, ([^,]*)$/, ' and $1');
+      ? t(i18n)`Stopped before finishing`
+      : t(i18n)`Tried, but it didn't work`;
+  const text =
+    i18n.locale === 'en'
+      ? said.join(', ').replace(/, ([^,]*)$/, ' and $1')
+      : new Intl.ListFormat(i18n.locale).format(said);
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Why a tool call failed, in plain words. */
-export function toolErrorText(code: string) {
+export function toolErrorText(code: string, i18n: I18n = englishI18n()) {
   switch (code) {
     case 'elevation_required':
-      return 'this needs a CLI elevation';
+      return t(i18n)`this needs a CLI elevation`;
     case 'role':
-      return "your role doesn't allow it";
+      return t(i18n)`your role doesn't allow it`;
     case 'extension_removed':
-      return 'the extension is no longer installed';
+      return t(i18n)`the extension is no longer installed`;
     case 'not_found':
-      return 'not found';
+      return t(i18n)`not found`;
     case 'invalid_input':
-      return 'the request was not valid';
+      return t(i18n)`the request was not valid`;
     default:
-      return 'it failed';
+      return t(i18n)`it failed`;
   }
 }
 
 /** How a turn that didn't complete ended, in plain words (`data-turn-end`, agent spec §3.4). */
-export const TURN_ENDINGS: Record<string, string> = {
-  refused: 'The agent declined to answer this.',
-  incomplete: 'The answer was cut short.',
-  context_limit_reached: 'This chat is too long to continue. Start a new chat.',
-  history_rejected: 'This chat can no longer continue. Start a new chat.',
-  model_unavailable: 'The model is unavailable right now. Send your message again in a moment.',
-  limit_reached: 'The agent reached its limit for this message or for today.',
-  cancelled: 'Stopped.',
-  timed_out: 'The agent ran out of time on this message.',
-  failed: 'Something went wrong while answering.',
-};
+export const TURN_ENDINGS = {
+  refused: msg`The agent declined to answer this.`,
+  incomplete: msg`The answer was cut short.`,
+  context_limit_reached: msg`This chat is too long to continue. Start a new chat.`,
+  history_rejected: msg`This chat can no longer continue. Start a new chat.`,
+  model_unavailable: msg`The model is unavailable right now. Send your message again in a moment.`,
+  limit_reached: msg`The agent reached its limit for this message or for today.`,
+  cancelled: msg`Stopped.`,
+  timed_out: msg`The agent ran out of time on this message.`,
+  failed: msg`Something went wrong while answering.`,
+} satisfies Record<string, MessageDescriptor>;
 
 /** Endings worth asking again after: something went wrong, not the agent's choice. */
 export const RETRYABLE = new Set([
@@ -451,24 +469,26 @@ export function errorCode(error: unknown): string | undefined {
 }
 
 /** Why a message couldn't be sent, in plain words. */
-export function sendErrorText(error: unknown) {
+export function sendErrorText(error: unknown, i18n: I18n = englishI18n()) {
   // The server's forward lost the agent mid-turn; the turn itself may still finish.
   if (error instanceof Error && error.message === 'connection to the agent was lost')
-    return 'The connection to the agent was lost. Its answer may still finish: reload the page to see it.';
+    return t(
+      i18n,
+    )`The connection to the agent was lost. Its answer may still finish: reload the page to see it.`;
   switch (errorCode(error)) {
     case 'turn_running':
-      return 'The agent is still answering your last message. Wait for it, or stop it.';
+      return t(i18n)`The agent is still answering your last message. Wait for it, or stop it.`;
     case 'turn_stopping':
-      return 'The agent is still stopping. Try again in a few seconds.';
+      return t(i18n)`The agent is still stopping. Try again in a few seconds.`;
     case 'limit_reached':
-      return "You've reached today's limit for the agent. Try again tomorrow.";
+      return t(i18n)`You've reached today's limit for the agent. Try again tomorrow.`;
     case 'agent_unavailable':
-      return "The agent isn't available right now. Try again later.";
+      return t(i18n)`The agent isn't available right now. Try again later.`;
     case 'unauthorized':
     case 'not_found':
-      return "This chat isn't available any more. Reload the page.";
+      return t(i18n)`This chat isn't available any more. Reload the page.`;
     default:
-      return "The message couldn't be sent. Check your connection and try again.";
+      return t(i18n)`The message couldn't be sent. Check your connection and try again.`;
   }
 }
 
@@ -518,12 +538,12 @@ export function avatarMood(input: {
 }
 
 /** The words beside the mark, so the motion is never the only signal. */
-export const MOOD_TEXT: Partial<Record<LogoMood, string>> = {
-  thinking: 'Thinking…',
-  reading: 'Reading…',
-  saving: 'Saving to your workspace…',
-  working: 'Writing the answer…',
-  stopping: 'Stopping…',
+export const MOOD_TEXT: Partial<Record<LogoMood, ReturnType<typeof msg>>> = {
+  thinking: msg`Thinking…`,
+  reading: msg`Reading…`,
+  saving: msg`Saving to your workspace…`,
+  working: msg`Writing the answer…`,
+  stopping: msg`Stopping…`,
 };
 
 /** The query-cache prefix for a workspace's agent chats. */

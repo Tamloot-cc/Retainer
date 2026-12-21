@@ -16,12 +16,11 @@ import {
   workspaceHref,
 } from '../api/account.js';
 import { canMutate, useWorkspace } from '../api/client.js';
-import { staleReadInPreview } from '../api/read-errors.js';
-import { useUiLanguage } from '../locales/context.js';
+import { staleRead } from '../api/read-errors.js';
 import { isolate } from '../locales/format.js';
 import { useSimple } from '../routes/developer.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
-import { failedToLoad, LocalizedQueryError, useView } from '../routes/state.js';
+import { failedToLoad, QueryError, useView } from '../routes/state.js';
 import {
   ActionGroup,
   Button,
@@ -79,7 +78,7 @@ export function SettingsPage() {
   const { t } = useLingui();
   const { state, admin, whatsappStatus, whatsapp, tabs, allowedTabs } = useSettingsNavigation();
   const simple = useSimple();
-  const { preview } = useUiLanguage();
+
   const { session } = useWorkspace();
   const { search } = useView();
   // Key and staff settings share one page. Retain panels that were already
@@ -132,13 +131,13 @@ export function SettingsPage() {
         <MemoryTab />
       ) : tab === 'connections' ? (
         <Stack>
-          {preview && whatsapp.isPending ? (
+          {whatsapp.isPending ? (
             <Notice>
               <Trans>Loading WhatsApp settings…</Trans>
             </Notice>
           ) : null}
-          {preview && whatsapp.error ? (
-            <LocalizedQueryError
+          {whatsapp.error ? (
+            <QueryError
               error={whatsapp.error}
               title={t`Couldn’t load WhatsApp settings`}
               retry={() => void whatsapp.refetch()}
@@ -151,7 +150,7 @@ export function SettingsPage() {
                 key={state.workspace.id}
                 state={state}
                 status={whatsappStatus}
-                statusReadFailed={preview && whatsapp.isError}
+                statusReadFailed={whatsapp.isError}
               />
             </SettingsSection>
           ) : null}
@@ -213,14 +212,14 @@ function RoleGuide({ scope }: { scope: 'workspace' | 'organization' }) {
 
 function WorkspaceMembers({ state }: { state: AccountState }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const display = useDisplay();
   const date = useShortDate();
   const client = useQueryClient();
   const key = ['account', 'members', state.workspace.id];
   const members = useQuery({
     queryKey: key,
-    queryFn: staleReadInPreview(preview, () => accountApi.members(state.workspace.id)),
+    queryFn: staleRead(() => accountApi.members(state.workspace.id)),
   });
   const [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null),
     [inviting, setInviting] = useState(false),
@@ -232,9 +231,9 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
       await accountApi.setMemberRole(state.workspace.id, userId, role);
       await refresh();
     });
-  const blocked = change.busy || change.blocked || (preview && members.isError);
+  const blocked = change.busy || change.blocked || members.isError;
   const loadError = members.error && (
-    <LocalizedQueryError
+    <QueryError
       error={members.error}
       title={t`Couldn’t load workspace members`}
       retry={() => void members.refetch()}
@@ -264,7 +263,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
         <ActionGroup label={t`Member actions`}>
           {admin && members.data.candidates.length ? (
             <Button
-              touch={preview}
+              touch={true}
               disabled={blocked}
               onClick={() => {
                 change.clear();
@@ -276,7 +275,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
           ) : null}
           {manager ? (
             <Button
-              touch={preview}
+              touch={true}
               disabled={blocked}
               variant="primary"
               onClick={() => setInviting(true)}
@@ -287,10 +286,10 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
         </ActionGroup>
       }
     >
-      <SettingsWriteError failure={change.failure} onDismiss={change.clear} />
-      {preview ? loadError : null}
+      <SettingsWriteError failure={change.failure} />
+      {loadError}
       <Table
-        stackOnMobile={preview}
+        stackOnMobile={true}
         label={t`Workspace members`}
         headers={[{ label: t`Person` }, { label: t`Role` }, { label: t`Joined` }, { label: '' }]}
       >
@@ -313,14 +312,13 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
                   <bdi dir="ltr">{m.email}</bdi>
                 </span>
               </Td>
-              <Td mobileLabel={preview ? t`Role` : undefined}>
+              <Td mobileLabel={t`Role`}>
                 {throughOrganization ? (
                   <span title={organizationRoleHint(i18n, m.organizationRole)}>
                     <Trans>Admin in every workspace</Trans>
                   </span>
                 ) : admin && !you ? (
                   <SelectMenu
-                    localized
                     disabled={blocked}
                     label={t`Role for ${display(m.name)}`}
                     size="small"
@@ -332,15 +330,15 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
                   <span title={workspaceRoleHint(i18n, m.role)}>{roleLabel(i18n, m.role)}</span>
                 )}
               </Td>
-              <Td mobileLabel={preview ? t`Joined` : undefined}>{date(m.joinedAt)}</Td>
+              <Td mobileLabel={t`Joined`}>{date(m.joinedAt)}</Td>
               <Td>
                 {admin && !throughOrganization && !you ? (
                   <Button
-                    touch={preview}
+                    touch={true}
                     size="small"
                     variant="ghost"
                     disabled={blocked}
-                    aria-label={preview ? t`Remove ${display(m.name)}` : undefined}
+                    aria-label={t`Remove ${display(m.name)}`}
                     onClick={() => {
                       change.clear();
                       setRemoving({ userId: m.userId, name: m.name });
@@ -358,7 +356,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
       {!manager ? (
         <p className="text-sm text-muted-foreground">
           {askable.length
-            ? t`To invite someone new, ask ${preview ? new Intl.ListFormat(i18n.locale, { type: 'disjunction' }).format(askable.map((m) => isolate(m.name))) : askable.map((m) => m.name).join(' or ')}.`
+            ? t`To invite someone new, ask ${new Intl.ListFormat(i18n.locale, { type: 'disjunction' }).format(askable.map((m) => isolate(m.name)))}.`
             : t`To invite someone new, ask an organization admin.`}
         </p>
       ) : null}
@@ -378,7 +376,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
         description={t`They lose access at their next request. Agent keys they created keep working, and their past changes keep their name.`}
       >
         <Button
-          touch={preview}
+          touch={true}
           variant="destructive"
           disabled={blocked}
           onClick={async () => {
@@ -440,7 +438,7 @@ function AddMember({
   onAdd: (userId: string, role: WorkspaceRole) => Promise<void>;
 }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const [person, setPerson] = useState<string | null>(null),
     [role, setRole] = useState<WorkspaceRole>('editor');
   return (
@@ -452,7 +450,6 @@ function AddMember({
     >
       <Stack>
         <SelectMenu
-          localized
           disabled={busy}
           label={t`Person`}
           fill
@@ -466,7 +463,6 @@ function AddMember({
           onChange={setPerson}
         />
         <SelectMenu
-          localized
           disabled={busy}
           label={t`Role`}
           fill
@@ -475,7 +471,7 @@ function AddMember({
           onChange={(v) => setRole(v as WorkspaceRole)}
         />
         <Button
-          touch={preview}
+          touch={true}
           variant="primary"
           disabled={!person || blocked || !candidates.some((c) => c.userId === person)}
           onClick={() => person && void onAdd(person, role)}
@@ -503,7 +499,7 @@ function InviteDialog({
   canInviteOwner: boolean;
 }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const display = useDisplay();
   const [link, setLink] = useState(''),
     [role, setRole] = useState<string>(workspace ? 'editor' : 'member');
@@ -547,12 +543,12 @@ function InviteDialog({
             <Code>
               <bdi dir="ltr">{link}</bdi>
             </Code>
-            <CopyButton localized value={link} label={t`Copy invitation link`} />
+            <CopyButton value={link} label={t`Copy invitation link`} />
           </div>
           <Muted small>
             <Trans>The link works once, for 7 days. You won't see it again.</Trans>
           </Muted>
-          <Button touch={preview} onClick={() => changeOpen(false)}>
+          <Button touch={true} onClick={() => changeOpen(false)}>
             <Trans>Done</Trans>
           </Button>
         </Stack>
@@ -562,7 +558,7 @@ function InviteDialog({
             <Label htmlFor="invite-email">
               <Trans>Email</Trans>
               <Input
-                touch={preview}
+                touch={true}
                 id="invite-email"
                 name="email"
                 type="email"
@@ -573,7 +569,6 @@ function InviteDialog({
               />
             </Label>
             <SelectMenu
-              localized
               disabled={write.busy}
               label={t`Role`}
               fill
@@ -583,7 +578,7 @@ function InviteDialog({
             />
             <SettingsWriteError failure={write.failure} />
             <Button
-              touch={preview}
+              touch={true}
               type="submit"
               variant="primary"
               disabled={write.busy || write.blocked}
@@ -610,7 +605,7 @@ function Invitations({
 }) {
   const { t } = useLingui();
   const date = useShortDate();
-  const { preview } = useUiLanguage();
+
   const write = useSettingsWrite('revokeInvite');
   return (
     <section className="flex flex-col gap-2">
@@ -619,8 +614,8 @@ function Invitations({
       </h3>
       <SettingsWriteError failure={write.failure} />
       <Table
-        stackOnMobile={preview}
-        label={preview ? t`Waiting to accept` : undefined}
+        stackOnMobile={true}
+        label={t`Waiting to accept`}
         headers={[
           { label: t`Email` },
           { label: t`Invited by` },
@@ -633,21 +628,18 @@ function Invitations({
             <Td first>
               <bdi dir="ltr">{i.email}</bdi>
             </Td>
-            <Td mobileLabel={preview ? t`Invited by` : undefined}>
-              <bdi dir="auto">
-                {/* i18n-lint-ignore: empty-value dash */}
-                {i.invitedBy ?? '—'}
-              </bdi>
+            <Td mobileLabel={t`Invited by`}>
+              <bdi dir="auto">{i.invitedBy ?? '—'}</bdi>
             </Td>
-            <Td mobileLabel={preview ? t`Expires` : undefined}>{date(i.expiresAt)}</Td>
+            <Td mobileLabel={t`Expires`}>{date(i.expiresAt)}</Td>
             <Td>
               {canRevoke ? (
                 <Button
-                  touch={preview}
+                  touch={true}
                   size="small"
                   variant="ghost"
                   disabled={write.busy || write.blocked}
-                  aria-label={preview ? t`Revoke invitation for ${isolate(i.email)}` : undefined}
+                  aria-label={t`Revoke invitation for ${isolate(i.email)}`}
                   onClick={() =>
                     void write.run(async () => {
                       await accountApi.revokeInvitation(organizationId, i.id);
@@ -672,23 +664,23 @@ function Invitations({
 
 function WorkspaceKeys({ state }: { state: AccountState }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const display = useDisplay();
   const date = useShortDate();
   const client = useQueryClient();
   const key = ['account', 'keys', state.workspace.id];
   const keys = useQuery({
     queryKey: key,
-    queryFn: staleReadInPreview(preview, () => accountApi.keys(state.workspace.id)),
+    queryFn: staleRead(() => accountApi.keys(state.workspace.id)),
   });
   const [creating, setCreating] = useState(false),
     [revoking, setRevoking] = useState<WorkspaceKey | null>(null);
   const write = useSettingsWrite('revokeKey');
-  const blocked = write.busy || write.blocked || (preview && keys.isError);
+  const blocked = write.busy || write.blocked || keys.isError;
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const active = keys.data?.keys.filter((k) => !k.revokedAt) ?? [];
   const loadError = keys.error && (
-    <LocalizedQueryError
+    <QueryError
       error={keys.error}
       title={t`Couldn’t load API keys`}
       retry={() => void keys.refetch()}
@@ -700,9 +692,9 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
       title={t`API keys`}
       actions={
         <Button
-          touch={preview}
+          touch={true}
           variant="primary"
-          disabled={blocked || (preview && !keys.data)}
+          disabled={blocked || !keys.data}
           onClick={() => setCreating(true)}
         >
           <Trans>Create key</Trans>
@@ -710,7 +702,7 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
       }
     >
       <SettingsWriteError failure={write.failure} />
-      {preview && keys.data ? loadError : null}
+      {keys.data ? loadError : null}
       {!keys.data ? (
         failedToLoad(keys) ? (
           loadError
@@ -725,7 +717,7 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
         </p>
       ) : (
         <Table
-          stackOnMobile={preview}
+          stackOnMobile={true}
           label={t`Active API keys`}
           headers={[{ label: t`Name` }, { label: t`Can` }, { label: t`Created` }, { label: '' }]}
         >
@@ -736,10 +728,7 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
                   {k.name}
                 </bdi>
                 <span className="block font-mono text-xs font-normal text-muted-foreground">
-                  <bdi dir="ltr">
-                    {/* i18n-lint-ignore: API key redaction marker */}
-                    {k.prefix}…
-                  </bdi>
+                  <bdi dir="ltr">{k.prefix}…</bdi>
                 </span>
                 {k.worksFor ? (
                   <span className="block text-xs font-normal text-muted-foreground wrap-anywhere">
@@ -749,8 +738,8 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
                   </span>
                 ) : null}
               </Td>
-              <Td mobileLabel={preview ? t`Can` : undefined}>{keyAccessWords(i18n, k.scopes)}</Td>
-              <Td mobileLabel={preview ? t`Created` : undefined}>
+              <Td mobileLabel={t`Can`}>{keyAccessWords(i18n, k.scopes)}</Td>
+              <Td mobileLabel={t`Created`}>
                 {date(k.createdAt)}
                 {k.createdBy ? (
                   <span className="text-muted-foreground">
@@ -763,11 +752,11 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
               </Td>
               <Td>
                 <Button
-                  touch={preview}
+                  touch={true}
                   size="small"
                   variant="ghost"
                   disabled={blocked}
-                  aria-label={preview ? t`Revoke ${display(k.name)}` : undefined}
+                  aria-label={t`Revoke ${display(k.name)}`}
                   onClick={() => setRevoking(k)}
                 >
                   <Trans>Revoke</Trans>
@@ -793,7 +782,7 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
         description={t`It stops working at once. Anything using it will need a new key.`}
       >
         <Button
-          touch={preview}
+          touch={true}
           variant="destructive"
           disabled={blocked}
           onClick={async () => {
@@ -832,7 +821,7 @@ function WorkspaceConnectedApps({ workspaceId }: { workspaceId: string }) {
             <Code>
               <bdi dir="ltr">{pinnedAddress}</bdi>
             </Code>
-            <CopyButton localized value={pinnedAddress} label={t`Copy address`} />
+            <CopyButton value={pinnedAddress} label={t`Copy address`} />
           </div>
         </Stack>
       )}
@@ -850,7 +839,7 @@ function CreateKey({
   workspaceId: string;
 }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const [access, setAccess] = useState<KeyAccess>('write'),
     [worksForMe, setWorksForMe] = useState(false),
     [created, setCreated] = useState<string>('');
@@ -892,11 +881,11 @@ function CreateKey({
             <Code>
               <bdi dir="ltr">{created}</bdi>
             </Code>
-            <CopyButton localized value={created} label={t`Copy key`} />
+            <CopyButton value={created} label={t`Copy key`} />
           </div>
           <Instructions title={t`Connect over MCP`}>{mcpInstructions}</Instructions>
           <Instructions title={t`Call the REST API`}>{restInstructions}</Instructions>
-          <Button touch={preview} onClick={() => changeOpen(false)}>
+          <Button touch={true} onClick={() => changeOpen(false)}>
             <Trans>Done</Trans>
           </Button>
         </Stack>
@@ -906,7 +895,7 @@ function CreateKey({
             <Label htmlFor="key-name">
               <Trans>Name</Trans>
               <Input
-                touch={preview}
+                touch={true}
                 id="key-name"
                 name="name"
                 dir="auto"
@@ -920,9 +909,7 @@ function CreateKey({
             <Segmented
               disabled={write.busy}
               className={
-                preview
-                  ? 'flex-wrap [&>button]:h-auto [&>button]:min-h-8 [&>button]:whitespace-normal [&>button]:pointer-coarse:min-h-11'
-                  : undefined
+                'flex-wrap [&>button]:h-auto [&>button]:min-h-8 [&>button]:whitespace-normal [&>button]:pointer-coarse:min-h-11'
               }
               label={t`What it can do`}
               value={access}
@@ -938,7 +925,7 @@ function CreateKey({
             />
             <SettingsWriteError failure={write.failure} />
             <Button
-              touch={preview}
+              touch={true}
               type="submit"
               variant="primary"
               disabled={write.busy || write.blocked}
@@ -958,7 +945,7 @@ function Instructions({ title, children }: { title: string; children: string }) 
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2 text-sm font-medium">
         {title}
-        <CopyButton localized value={children} label={t`Copy: ${title}`} />
+        <CopyButton value={children} label={t`Copy: ${title}`} />
       </div>
       <pre dir="ltr" className="overflow-x-auto rounded-md bg-muted p-2 font-mono text-xs">
         {children}
@@ -973,7 +960,7 @@ function Instructions({ title, children }: { title: string; children: string }) 
 
 function WorkspacePreferences({ state }: { state: AccountState }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const { session } = useWorkspace();
   const write = useSettingsWrite('rename', true);
   const saving = write.busy || write.blocked;
@@ -1001,14 +988,14 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
       >
         <form
           method="post"
-          aria-label={preview ? t`Workspace settings` : undefined}
+          aria-label={t`Workspace settings`}
           onSubmit={(e) => void rename(e)}
           onKeyDown={(event) => submitOnShortcut(event, 's')}
         >
           <Stack>
             <div className="flex w-full max-w-md items-center gap-2">
               <Input
-                touch={preview}
+                touch={true}
                 name="name"
                 dir="auto"
                 disabled={write.busy}
@@ -1018,7 +1005,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
                 defaultValue={state.workspace.name}
               />
               <Button
-                touch={preview}
+                touch={true}
                 type="submit"
                 disabled={saving}
                 shortcut={saving ? null : SAVE_SHORTCUT}
@@ -1047,7 +1034,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
  */
 function DeleteWorkspace({ state }: { state: AccountState }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const display = useDisplay();
   const [open, setOpen] = useState(false),
     [typed, setTyped] = useState('');
@@ -1069,7 +1056,7 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
       actions={
         <ActionGroup>
           <Button
-            touch={preview}
+            touch={true}
             variant="ghost"
             className="text-destructive hover:text-destructive"
             onClick={() => setOpen(true)}
@@ -1104,7 +1091,7 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
             <Label htmlFor="delete-workspace-name">
               <Trans>Type the workspace's name to confirm</Trans>
               <Input
-                touch={preview}
+                touch={true}
                 id="delete-workspace-name"
                 dir="auto"
                 autoComplete="off"
@@ -1116,12 +1103,7 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
             </Label>
             <SettingsWriteError failure={write.failure} />
             <ActionGroup>
-              <Button
-                touch={preview}
-                type="submit"
-                variant="destructive"
-                disabled={!matches || busy}
-              >
+              <Button touch={true} type="submit" variant="destructive" disabled={!matches || busy}>
                 <Trans>Delete workspace</Trans>
               </Button>
             </ActionGroup>
@@ -1138,13 +1120,13 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
 
 function OrganizationTab({ state }: { state: AccountState }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const display = useDisplay();
   const client = useQueryClient();
   const key = ['account', 'organization', state.organization.id];
   const details = useQuery({
     queryKey: key,
-    queryFn: staleReadInPreview(preview, () => accountApi.organization(state.organization.id)),
+    queryFn: staleRead(() => accountApi.organization(state.organization.id)),
   });
   const [inviting, setInviting] = useState(false),
     [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null);
@@ -1152,15 +1134,14 @@ function OrganizationTab({ state }: { state: AccountState }) {
   const owner = state.organization.role === 'owner';
   const rename = useSettingsWrite('rename');
   const change = useSettingsWrite('member');
-  const blocked =
-    rename.busy || rename.blocked || change.busy || change.blocked || (preview && details.isError);
+  const blocked = rename.busy || rename.blocked || change.busy || change.blocked || details.isError;
   usePageShortcuts(
     owner && details.data && !blocked
       ? { label: t`Organization settings`, entries: [[t`Save organization name`, SAVE_SHORTCUT]] }
       : undefined,
   );
   const loadError = details.error && (
-    <LocalizedQueryError
+    <QueryError
       error={details.error}
       title={t`Couldn’t load organization settings`}
       retry={() => void details.refetch()}
@@ -1177,7 +1158,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
     );
   const org = details.data;
   const roleOptions = organizationRoleOptions(i18n, owner);
-  const workspaceList = preview ? new Intl.ListFormat(i18n.locale) : null;
+  const workspaceList = new Intl.ListFormat(i18n.locale);
   const run = (action: () => Promise<unknown>) =>
     change.run(async () => {
       await action();
@@ -1185,14 +1166,14 @@ function OrganizationTab({ state }: { state: AccountState }) {
     });
   return (
     <Stack>
-      <SettingsWriteError failure={rename.failure} onDismiss={rename.clear} />
-      <SettingsWriteError failure={change.failure} onDismiss={change.clear} />
-      {preview ? loadError : null}
+      <SettingsWriteError failure={rename.failure} />
+      <SettingsWriteError failure={change.failure} />
+      {loadError}
       <SettingsSection title={t`Organization name`}>
         {owner ? (
           <form
             method="post"
-            aria-label={preview ? t`Organization settings` : undefined}
+            aria-label={t`Organization settings`}
             className="flex w-full max-w-md items-center gap-2"
             onKeyDown={(event) => submitOnShortcut(event, 's')}
             onSubmit={(e) => {
@@ -1206,7 +1187,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
             }}
           >
             <Input
-              touch={preview}
+              touch={true}
               name="name"
               dir="auto"
               aria-label={t`Organization name`}
@@ -1214,7 +1195,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
               defaultValue={org.name}
             />
             <Button
-              touch={preview}
+              touch={true}
               type="submit"
               disabled={blocked}
               shortcut={blocked ? null : SAVE_SHORTCUT}
@@ -1232,7 +1213,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
         title={t`People`}
         actions={
           <Button
-            touch={preview}
+            touch={true}
             variant="primary"
             disabled={blocked}
             onClick={() => setInviting(true)}
@@ -1242,7 +1223,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
         }
       >
         <Table
-          stackOnMobile={preview}
+          stackOnMobile={true}
           label={t`Organization people`}
           headers={[
             { label: t`Person` },
@@ -1271,10 +1252,9 @@ function OrganizationTab({ state }: { state: AccountState }) {
                     <bdi dir="ltr">{m.email}</bdi>
                   </span>
                 </Td>
-                <Td mobileLabel={preview ? t`Role` : undefined}>
+                <Td mobileLabel={t`Role`}>
                   {manageable ? (
                     <SelectMenu
-                      localized
                       disabled={blocked}
                       label={t`Organization role for ${display(m.name)}`}
                       size="small"
@@ -1296,7 +1276,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
                     </span>
                   )}
                 </Td>
-                <Td mobileLabel={preview ? t`Workspaces` : undefined}>
+                <Td mobileLabel={t`Workspaces`}>
                   {m.role === 'member'
                     ? m.workspaces.length
                       ? workspaceList
@@ -1312,11 +1292,11 @@ function OrganizationTab({ state }: { state: AccountState }) {
                 <Td>
                   {manageable ? (
                     <Button
-                      touch={preview}
+                      touch={true}
                       size="small"
                       variant="ghost"
                       disabled={blocked}
-                      aria-label={preview ? t`Remove ${display(m.name)}` : undefined}
+                      aria-label={t`Remove ${display(m.name)}`}
                       onClick={() => {
                         change.clear();
                         setRemoving({ userId: m.userId, name: m.name });
@@ -1368,7 +1348,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
         description={t`This ends their role in every workspace at their next request. Agent keys they created keep working, and their past changes keep their name.`}
       >
         <Button
-          touch={preview}
+          touch={true}
           variant="destructive"
           disabled={blocked}
           onClick={async () => {
@@ -1404,7 +1384,7 @@ export function NewWorkspaceDialog({
   organizationId: string;
 }): ReactNode {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const write = useSettingsWrite('createWorkspace', true);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -1428,7 +1408,7 @@ export function NewWorkspaceDialog({
           <Label htmlFor="new-workspace-name">
             <Trans>Name</Trans>
             <Input
-              touch={preview}
+              touch={true}
               id="new-workspace-name"
               name="name"
               dir="auto"
@@ -1441,7 +1421,7 @@ export function NewWorkspaceDialog({
           <WorkspaceTemplateField />
           <SettingsWriteError failure={write.failure} />
           <Button
-            touch={preview}
+            touch={true}
             type="submit"
             variant="primary"
             disabled={write.busy || write.blocked}

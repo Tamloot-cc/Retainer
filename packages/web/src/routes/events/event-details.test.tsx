@@ -1,10 +1,11 @@
 import type { EventDetails, ObjectView, SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { AddAbout, EventDetailsView, ViaLabel } from './event-details.js';
 
 const conversation = {
@@ -69,8 +70,8 @@ describe('ViaLabel', () => {
     );
     expect(screen.getByText('Participant')).toBeTruthy();
     expect(screen.getByText('About')).toBeTruthy();
-    expect(screen.getByText('Via field Deal')).toBeTruthy();
-    expect(screen.getByText('Via field renamedAway')).toBeTruthy();
+    expect(screen.getByText('Via field \u2068Deal\u2069')).toBeTruthy();
+    expect(screen.getByText('Via field \u2068renamedAway\u2069')).toBeTruthy();
   });
 
   it('reads a rollup as a sentence linking the record it came from, not a badge', async () => {
@@ -79,7 +80,7 @@ describe('ViaLabel', () => {
       { object: 'person' },
     );
     expect(await screen.findByRole('link', { name: 'Dana Levi' })).toBeTruthy();
-    const sentence = screen.getByText('Rolled up via Employer of');
+    const sentence = screen.getByText('Rolled up via \u2068Employer\u2069 of');
     // Unlike direct attachments, no badge.
     expect(sentence.closest('.border')).toBeNull();
     expect(api.record).toHaveBeenCalledWith('p1', [], expect.anything());
@@ -93,7 +94,7 @@ describe('ViaLabel', () => {
         references={{ p1: { id: 'p1', object: 'person', label: 'Dana Levi' } }}
       />,
     );
-    expect(screen.getByText('Rolled up via Employer of')).toBeTruthy();
+    expect(screen.getByText('Rolled up via \u2068Employer\u2069 of')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Dana Levi' })).toBeTruthy();
     expect(api.record).not.toHaveBeenCalled();
   });
@@ -121,7 +122,7 @@ describe('ViaLabel', () => {
       {},
       [vendor],
     );
-    expect(screen.getByText('Rolled up via Parent of')).toBeTruthy();
+    expect(screen.getByText('Rolled up via \u2068Parent\u2069 of')).toBeTruthy();
   });
 
   it('guesses the field and shows the source unavailable when the map lacks it', () => {
@@ -132,7 +133,7 @@ describe('ViaLabel', () => {
         references={{}}
       />,
     );
-    expect(screen.getByText('Rolled up via Employer of')).toBeTruthy();
+    expect(screen.getByText('Rolled up via \u2068Employer\u2069 of')).toBeTruthy();
     expect(screen.getByText('Unavailable record')).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
     expect(api.record).not.toHaveBeenCalled();
@@ -145,9 +146,9 @@ describe('ViaLabel', () => {
         <ViaLabel via={{ kind: 'rollup', field: 'gone', record: 'p2' }} recordObject={company} />
       </>,
     );
-    expect(screen.getByText('Rolled up via Employer of')).toBeTruthy();
+    expect(screen.getByText('Rolled up via \u2068Employer\u2069 of')).toBeTruthy();
     // A field the schema no longer has keeps its API name.
-    expect(screen.getByText('Rolled up via gone of')).toBeTruthy();
+    expect(screen.getByText('Rolled up via \u2068gone\u2069 of')).toBeTruthy();
     await vi.waitFor(() =>
       expect(screen.getAllByRole('link', { name: 'Dana Levi' })).toHaveLength(2),
     );
@@ -221,14 +222,14 @@ describe('EventDetailsView', () => {
     const remove = vi.spyOn(api, 'removeAbout').mockResolvedValue({} as never);
     renderIn(<EventDetailsView id="e1" event={{ ...event, about: ['e9'] }} editable />);
     expect(screen.queryByText('Not about any record')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Remove about record' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove \u2068about record\u2069' }));
     expect(remove).toHaveBeenCalledWith('e1', 'e9');
   });
 
   it('removes a participant by its link ID', async () => {
     const remove = vi.spyOn(api, 'removeParticipant').mockResolvedValue({} as never);
     renderIn(<EventDetailsView id="e1" event={event} editable />);
-    await userEvent.click(screen.getByRole('button', { name: 'Remove +15550100' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove \u2068+15550100\u2069' }));
     expect(remove).toHaveBeenCalledWith('e1', 'l2');
   });
 

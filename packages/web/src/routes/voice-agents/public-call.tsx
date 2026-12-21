@@ -1,9 +1,12 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { CustomerTestAdmission } from '@retainer/sdk';
 import { AudioLines, Phone, PhoneOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { updatingFetch } from '../../api/maintenance.js';
 import { Button, Loading, Notice } from '../../ui/index.js';
-import { browserCustomerCall } from './audio.js';
+import { type BrowserCallState, browserCustomerCall, CALL_STATUS } from './audio.js';
 
 type Turnstile = {
   render(element: HTMLElement, options: Record<string, unknown>): string;
@@ -45,22 +48,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     error?: { message?: string };
   };
   if (!response.ok) {
-    throw new Error(
-      response.status === 404
-        ? 'This link is not available.'
-        : (body.error?.message ?? 'Something went wrong.'),
-    );
+    throw new Response(null, { status: response.status });
   }
   return body;
 }
 
 /** A voice agent's public web link (spec §9): no sign-in, a browser check, a talk button. */
 export function PublicCall({ slug }: { slug: string }) {
+  const { t, i18n } = useLingui();
   const base = `/voice-agents/lines/${encodeURIComponent(slug)}`;
   const [line, setLine] = useState<{ name: string; siteKey: string }>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<MessageDescriptor>();
   const [token, setToken] = useState<string>();
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<BrowserCallState>(null);
   const [connecting, setConnecting] = useState(false);
   const [open, setOpen] = useState(false);
   const challenge = useRef<HTMLDivElement>(null);
@@ -75,7 +75,13 @@ export function PublicCall({ slug }: { slug: string }) {
         setLine(found);
         document.title = found.name;
       },
-      (e: Error) => !controller.signal.aborted && setError(e.message),
+      (e: unknown) =>
+        !controller.signal.aborted &&
+        setError(
+          e instanceof Response && e.status === 404
+            ? msg`This link is not available.`
+            : msg`Couldn’t open the call. Check your connection and reload.`,
+        ),
     );
     return () => {
       controller.abort();
@@ -100,7 +106,7 @@ export function PublicCall({ slug }: { slug: string }) {
         });
         widget.current = { turnstile, id };
       },
-      (e: Error) => !cancelled && setError(e.message),
+      () => !cancelled && setError(msg`The browser check could not load. Reload to try again.`),
     );
     return () => {
       cancelled = true;
@@ -130,12 +136,15 @@ export function PublicCall({ slug }: { slug: string }) {
           }),
         (message) => {
           setStatus(message);
-          if (message !== 'Call connected') setOpen(false);
+          if (message !== 'connected') setOpen(false);
         },
       );
       setOpen(true);
-    } catch (e) {
-      if (!controller.signal.aborted) setError((e as Error).message);
+    } catch {
+      if (!controller.signal.aborted)
+        setError(
+          msg`Couldn’t start the call. Check microphone access and your connection before trying again.`,
+        );
     } finally {
       if (startRequest.current === controller) {
         startRequest.current = undefined;
@@ -158,15 +167,15 @@ export function PublicCall({ slug }: { slug: string }) {
           <AudioLines aria-hidden size={36} strokeWidth={1.5} />
         </div>
         <h1 dir="auto" className="max-w-full wrap-anywhere text-2xl font-semibold tracking-tight">
-          {line?.name ?? 'Talk to us'}
+          {line?.name ?? t`Talk to us`}
         </h1>
         {line ? (
           <>
             <p role="status" className="text-sm text-muted-foreground">
-              {status ||
+              {(status ? i18n._(CALL_STATUS[status]) : null) ||
                 (open || connecting
-                  ? 'Connecting…'
-                  : 'Allow microphone access to talk in your browser.')}
+                  ? t`Connecting…`
+                  : t`Allow microphone access to talk in your browser.`)}
             </p>
             <div ref={challenge} className="w-full empty:hidden" />
             <Button
@@ -176,13 +185,17 @@ export function PublicCall({ slug }: { slug: string }) {
               onClick={() => (open ? end() : void start())}
             >
               {open ? <PhoneOff size={18} aria-hidden /> : <Phone size={18} aria-hidden />}
-              {open ? 'End call' : connecting ? 'Connecting…' : 'Talk'}
+              {open ? t`End call` : connecting ? t`Connecting…` : t`Talk`}
             </Button>
           </>
         ) : (
-          !error && <Loading>Loading…</Loading>
+          !error && (
+            <Loading>
+              <Trans>Loading…</Trans>
+            </Loading>
+          )
         )}
-        {error && <Notice error>{error}</Notice>}
+        {error && <Notice error>{i18n._(error)}</Notice>}
       </section>
     </main>
   );

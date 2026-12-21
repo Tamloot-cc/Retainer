@@ -6,3 +6,1987 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "X-Generator: @lingui/cli\n"
 "Language: he\n"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid " · All day"
+msgstr " · כל היום"
+
+#: src/routes/views/objects.tsx
+msgid " · more available"
+msgstr " · יש תוצאות נוספות"
+
+#: src/routes/views/settings-summary.tsx
+msgid " and "
+msgstr " וגם "
+
+#. placeholder {0}: total.toLocaleString()
+#: src/routes/views/list-state.ts
+msgid " of {0}"
+msgstr " מתוך {0}"
+
+#: src/routes/views/settings-summary.tsx
+msgid " or "
+msgstr " או "
+
+#: src/routes/calendars/agenda.tsx
+msgid "· Only the time is shared"
+msgstr "· מוצג הזמן בלבד"
+
+#. placeholder {0}: dashboard.name
+#: src/routes/dashboards/pages.tsx
+msgid "“{0}” will be removed from Dashboards."
+msgstr "״{0}״ יוסר מלוחות המחוונים."
+
+#. placeholder {0}: dateLabel(first, DAY_OPTIONS, i18n)
+#: src/routes/calendars/meeting-card.tsx
+msgid "{0} · All day"
+msgstr "{0} · כל היום"
+
+#. placeholder {0}: isolate(name)
+#: src/routes/calendars/page.tsx
+msgid "{0} ({message})"
+msgstr "{0} ({message})"
+
+#. placeholder {0}: isolate(object.labelPlural)
+#. placeholder {1}: isolate(field.label)
+#: src/routes/views/board-view.tsx
+#: src/routes/views/calendar-view.tsx
+msgid "{0} by {1}"
+msgstr "{0} לפי {1}"
+
+#. placeholder {0}: uiFormat.number(count)
+#: src/routes/views/chat-block.tsx
+msgid "{0} matching records"
+msgstr "{0} רשומות תואמות"
+
+#. placeholder {0}: aggregateLabel(f, op, i18n)
+#. placeholder {0}: isolate(f.label)
+#. placeholder {1}: f.label
+#. placeholder {1}: isolate(label)
+#: src/routes/views/objects.tsx
+#: src/routes/views/view-bar.tsx
+msgid "{0} of {1}"
+msgstr " {0} מתוך {1}"
+
+#. placeholder {0}: aggregateLabel(field, op, i18n)
+#. placeholder {1}: label(name)
+#: src/routes/views/settings-summary.tsx
+msgid "{0} of {1} in the footer"
+msgstr "{0} של {1} בתחתית העמודה"
+
+#. placeholder {0}: schemaField ? aggregateLabel(schemaField, op, i18n) : op
+#. placeholder {1}: label(field)
+#: src/routes/views/settings-summary.tsx
+msgid "{0} of {1} per group"
+msgstr "{0} של {1} בכל קבוצה"
+
+#. placeholder {0}: i18n._(KIND_LABELS[view.kind])
+#: src/routes/views/view-bar.tsx
+msgid "{0} options"
+msgstr "אפשרויות {0}"
+
+#. placeholder {0}: i18n._(p.label)
+#: src/routes/calendars/page.tsx
+msgid "{0} view"
+msgstr "תצוגת {0}"
+
+#. placeholder {0}: uiFormat.number(undatedCount)
+#. placeholder {1}: isolate(field.label)
+#: src/routes/views/calendar-view.tsx
+msgid "{0} without a {1}"
+msgstr "{0} ללא {1}"
+
+#. placeholder {0}: uiFormat.number(undatedCount)
+#. placeholder {1}: isolate(field.label)
+#: src/routes/views/calendar-view.tsx
+msgid "{0} without an {1}"
+msgstr "{0} ללא {1}"
+
+#: src/routes/views/settings-summary.tsx
+msgid "{amount} ago"
+msgstr "לפני {amount}"
+
+#: src/routes/views/settings-summary.tsx
+msgid "{amount} from today"
+msgstr "בעוד {amount}"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "{count} more meeting from {from}"
+msgstr "עוד פגישה אחת ({count}) מ־{from}"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "{count} more meetings from {from}"
+msgstr "עוד {count} פגישות מ־{from}"
+
+#: src/routes/views/list-state.ts
+msgid "{count} records"
+msgstr "{count} רשומות"
+
+#: src/routes/views/view-tools.tsx
+msgid "{filterCount} active filters"
+msgstr "{filterCount} מסננים פעילים"
+
+#: src/routes/calendars/free-gaps.ts
+msgid "{hours} hr"
+msgstr "{hours} שעות"
+
+#: src/routes/calendars/free-gaps.ts
+msgid "{hours} hr {rest} min"
+msgstr "{hours} שעות ו־{rest} דקות"
+
+#: src/routes/views/settings-summary.tsx
+msgid "{label} is empty"
+msgstr "{label} ריק"
+
+#: src/routes/views/settings-summary.tsx
+msgid "{label} is not empty"
+msgstr "{label} אינו ריק"
+
+#: src/routes/views/list-state.ts
+msgid "{label}: mixed currencies"
+msgstr "{label}: מטבעות מעורבים"
+
+#: src/routes/views/views-state.ts
+msgid "{plural} have no date field to place on a calendar"
+msgstr "ל־{plural} אין שדה תאריך למיקום ביומן"
+
+#: src/routes/views/views-state.ts
+msgid "{plural} have no select or single relation to group by"
+msgstr "ל־{plural} אין שדה בחירה או קשר יחיד לקיבוץ"
+
+#: src/routes/calendars/free-gaps.ts
+msgid "{rest} min"
+msgstr "{rest} דקות"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "+{hidden} more"
+msgstr "עוד {hidden}+"
+
+#: src/routes/views/list-state.ts
+msgid "<"
+msgstr "<"
+
+#: src/routes/views/list-state.ts
+msgid ">"
+msgstr ">"
+
+#: src/routes/views/list-state.ts
+msgid "≤"
+msgstr "≤"
+
+#: src/routes/views/list-state.ts
+msgid "≥"
+msgstr "≥"
+
+#: src/routes/views/view-tools.tsx
+msgid "1 active filter"
+msgstr "מסנן פעיל אחד"
+
+#: src/routes/views/chat-block.tsx
+msgid "1 matching record"
+msgstr "רשומה תואמת אחת"
+
+#: src/routes/views/list-state.ts
+msgid "1 record"
+msgstr "רשומה אחת"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "About"
+msgstr "אודות"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Accepted"
+msgstr "התקבל"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/settings-summary.tsx
+msgid "Active filters"
+msgstr "מסננים פעילים"
+
+#: src/routes/views/list-controls.tsx
+msgid "Add a filter"
+msgstr "הוספת מסנן"
+
+#: src/routes/views/list-controls.tsx
+msgid "Add a filter · {count} active"
+msgstr "הוספת מסנן · {count} פעילים"
+
+#: src/routes/views/calendar-view.tsx
+msgid "Add a filter to see the rest."
+msgstr "יש להוסיף מסנן כדי לראות את השאר."
+
+#: src/routes/calendars/page.tsx
+msgid "Add teammate"
+msgstr "הוספת עמית"
+
+#: src/routes/calendars/page.tsx
+msgid "Add teammate calendar"
+msgstr "הוספת יומן של עמית"
+
+#: src/routes/views/view-bar.tsx
+msgid "Add view"
+msgstr "הוספת תצוגה"
+
+#: src/routes/views/objects.tsx
+msgid "Additional search"
+msgstr "חיפוש נוסף"
+
+#: src/routes/views/objects.tsx
+msgid "Adjust the filters or switch views."
+msgstr "אפשר לשנות את המסננים או להחליף תצוגה."
+
+#: src/routes/calendars/agenda.tsx
+#: src/routes/calendars/page.tsx
+msgid "Agenda"
+msgstr "סדר יום"
+
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/views/view-bar.tsx
+msgid "All {0}"
+msgstr "כל {0}"
+
+#: src/routes/views/objects.tsx
+msgid "All {plural}"
+msgstr "כל {plural}"
+
+#: src/routes/calendars/calendar-grid.tsx
+#: src/routes/calendars/calendar-model.ts
+msgid "All day"
+msgstr "כל היום"
+
+#. placeholder {0}: dateRangeLabel(first, last, { month: 'short', day: 'numeric' }, i18n)
+#: src/routes/calendars/calendar-model.ts
+msgid "All day, {0}"
+msgstr "כל היום, {0}"
+
+#: src/routes/views/settings-summary.tsx
+msgid "All records"
+msgstr "כל הרשומות"
+
+#: src/routes/views/view-bar.tsx
+msgid "All views"
+msgstr "כל התצוגות"
+
+#. placeholder {0}: dateLabel(week[0]?.date ?? '', { month: 'long', day: 'numeric' }, i18n)
+#: src/routes/calendars/month.tsx
+msgid "All-day events, week of {0}"
+msgstr "אירועים של יום שלם, השבוע של {0}"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "All-day meetings"
+msgstr "פגישות של יום שלם"
+
+#: src/routes/views/list-controls.tsx
+msgid "Apply filter"
+msgstr "החלת סינון"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/settings-summary.tsx
+msgid "ascending"
+msgstr "עולה"
+
+#: src/routes/views/list-controls.tsx
+msgid "Ascending"
+msgstr "סדר עולה"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Ask a workspace admin to help fix this dashboard."
+msgstr "יש לפנות למנהל סביבת העבודה לתיקון לוח המחוונים."
+
+#: src/routes/views/view-bar.tsx
+msgid "Ask a workspace editor to update this view."
+msgstr "יש לפנות לעורך בסביבת העבודה לעדכון התצוגה."
+
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Ask agent to schedule"
+msgstr "בקשה מהסוכן לתאם"
+
+#: src/routes/views/view-bar.tsx
+msgid "Ask Chat to create a view"
+msgstr "בקשה בצ׳אט ליצור תצוגה"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Ask the agent for a dashboard, such as “deals by stage this quarter”, then pin it."
+msgstr "אפשר לבקש מהסוכן לוח מחוונים, למשל ״עסקאות לפי שלב ברבעון הנוכחי״, ואז להצמיד אותו."
+
+#: src/routes/views/view-bar.tsx
+msgid "Ask the agent to create a view…"
+msgstr "בקשה מהסוכן ליצור תצוגה…"
+
+#: src/routes/views/objects.tsx
+msgid "Ask your agent to add {plural}."
+msgstr "אפשר לבקש מהסוכן להוסיף {plural}."
+
+#: src/routes/views/objects.tsx
+msgid "Ask your agent to log {plural}."
+msgstr "אפשר לבקש מהסוכן לתעד {plural}."
+
+#: src/routes/calendars/page.tsx
+msgid "Availability incomplete for {coverageLabel}."
+msgstr "נתוני הזמינות אינם מלאים עבור {coverageLabel}."
+
+#: src/routes/views/list-state.ts
+msgid "Average"
+msgstr "ממוצע"
+
+#: src/routes/views/views-state.ts
+msgid "Board"
+msgstr "לוח"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Board layout"
+msgstr "פריסת לוח"
+
+#: src/routes/views/objects.tsx
+msgid "Board options"
+msgstr "אפשרויות לוח"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Building dashboard…"
+msgstr "בונה לוח מחוונים…"
+
+#: src/routes/calendars/agenda.tsx
+#: src/routes/calendars/calendar-grid.tsx
+#: src/routes/calendars/calendar-model.ts
+msgid "Busy"
+msgstr "תפוס"
+
+#. placeholder {0}: item.calendars.map(({ name }) => name).join(', ')
+#: src/routes/calendars/calendar-model.ts
+msgid "Busy, {time}, from {0}. Only the time is shared."
+msgstr "תפוס, {time}, מאת {0}. מוצג הזמן בלבד."
+
+#. placeholder {0}: view.granularity
+#: src/routes/views/settings-summary.tsx
+msgid "By {0}"
+msgstr "לפי {0}"
+
+#: src/routes/calendars/page.tsx
+#: src/routes/views/view-bar.tsx
+#: src/routes/views/views-state.ts
+msgid "Calendar"
+msgstr "לוח שנה"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Calendar entry"
+msgstr "פריט ביומן"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Calendar layout"
+msgstr "פריסת יומן"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar needs to sync"
+msgstr "נדרש סנכרון של היומן"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar not ready"
+msgstr "היומן עדיין אינו מוכן"
+
+#: src/routes/views/objects.tsx
+msgid "Calendar options"
+msgstr "אפשרויות לוח שנה"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar sync status"
+msgstr "מצב סנכרון היומן"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar time zone"
+msgstr "אזור הזמן של היומן"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar view"
+msgstr "תצוגת יומן"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendar view: {periodLabel}"
+msgstr "תצוגת יומן: {periodLabel}"
+
+#: src/routes/calendars/schedule-dialog.tsx
+#: src/routes/dashboards/pages.tsx
+#: src/routes/views/view-bar.tsx
+msgid "Cancel"
+msgstr "ביטול"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "cancelled"
+msgstr "בוטל"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Cancelled"
+msgstr "בוטל"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/objects.tsx
+msgid "Card fields"
+msgstr "שדות בכרטיס"
+
+#: src/routes/dashboards/library.tsx
+msgid "Category"
+msgstr "קטגוריה"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Chat is unavailable."
+msgstr "הצ׳אט אינו זמין."
+
+#: src/routes/views/chat-block.tsx
+msgid "Check this view setting."
+msgstr "יש לבדוק הגדרת תצוגה זו."
+
+#: src/routes/views/chat-block.tsx
+msgid "Checking view…"
+msgstr "בודק תצוגה…"
+
+#: src/routes/views/views-state.ts
+msgid "Choose a date field to place records on the calendar."
+msgstr "בחירת שדה תאריך למיקום רשומות ביומן."
+
+#: src/routes/views/view-bar.tsx
+msgid "Choose a field"
+msgstr "בחירת שדה"
+
+#: src/routes/views/views-state.ts
+msgid "Choose a select or single relation to group the board by."
+msgstr "בחירת שדה בחירה או קשר יחיד לקיבוץ הלוח."
+
+#: src/routes/calendars/calendar-model.ts
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Choose a start and end time."
+msgstr "בחירת זמן התחלה וסיום."
+
+#: src/routes/calendars/free-time-select.tsx
+msgid "Choose a time on {label}"
+msgstr "בחירת שעה ב־{label}"
+
+#: src/routes/calendars/calendar-model.ts
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Choose an end time after the start."
+msgstr "יש לבחור שעת סיום מאוחרת משעת ההתחלה."
+
+#: src/routes/views/list-controls.tsx
+msgid "Choose another field"
+msgstr "בחירת שדה אחר"
+
+#: src/routes/views/objects.tsx
+msgid "Choose another view or show all records."
+msgstr "אפשר לבחור תצוגה אחרת או להציג את כל הרשומות."
+
+#: src/routes/views/list-controls.tsx
+msgid "Choose how to sort"
+msgstr "בחירת סדר המיון"
+
+#: src/routes/views/objects.tsx
+msgid "Choose New {singular} to add your first one."
+msgstr "בחרו {singular} חדש כדי להוסיף פריט ראשון."
+
+#: src/routes/views/views-state.ts
+msgid "Choose the date field to place records by"
+msgstr "בחירת שדה התאריך למיקום הרשומות"
+
+#: src/routes/views/views-state.ts
+msgid "Choose the field whose options become columns"
+msgstr "בחירת השדה שהאפשרויות שלו הופכות לעמודות"
+
+#: src/routes/views/list-controls.tsx
+msgid "Clear"
+msgstr "ניקוי"
+
+#: src/routes/views/list-controls.tsx
+msgid "Clear all"
+msgstr "ניקוי הכול"
+
+#: src/routes/views/objects.tsx
+msgid "Clear filters"
+msgstr "ניקוי מסננים"
+
+#: src/routes/views/objects.tsx
+msgid "Clear search"
+msgstr "ניקוי חיפוש"
+
+#: src/routes/views/objects.tsx
+msgid "Clear selection"
+msgstr "ביטול בחירה"
+
+#: src/routes/views/objects.tsx
+msgid "Column preferences could not be saved in this browser"
+msgstr "שמירת העדפות העמודות בדפדפן נכשלה"
+
+#: src/routes/views/view-bar.tsx
+msgid "Column total"
+msgstr "סך הכול בעמודה"
+
+#. placeholder {0}: Object.entries(widths) .map(([name, width]) => `${label(name)} ${width} px`) .join(', ')
+#: src/routes/views/settings-summary.tsx
+msgid "Column widths · {0}"
+msgstr "רוחב עמודות · {0}"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/view-bar.tsx
+msgid "Columns"
+msgstr "עמודות"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/objects.tsx
+msgid "Columns and row height"
+msgstr "עמודות וגובה שורות"
+
+#. placeholder {0}: [object.labelField, ...view.columns.order] .filter((name): name is string => !!name) .map(label) .join(', ')
+#: src/routes/views/settings-summary.tsx
+msgid "Columns: {0}"
+msgstr "עמודות: {0}"
+
+#: src/routes/views/list-controls.tsx
+msgid "Compact"
+msgstr "קומפקטי"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "confirmed"
+msgstr "אושר"
+
+#: src/routes/calendars/page.tsx
+msgid "Connect Google Calendar to see your meetings here"
+msgstr "חיבור Google Calendar להצגת הפגישות כאן"
+
+#: src/routes/views/list-state.ts
+msgid "contains"
+msgstr "מכיל"
+
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Continue in Chat"
+msgstr "המשך בצ׳אט"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t load {plural}"
+msgstr "לא ניתן לטעון {plural}"
+
+#: src/routes/views/board-view.tsx
+msgid "Couldn’t load board totals"
+msgstr "טעינת סיכומי הלוח נכשלה"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Couldn’t load dashboards"
+msgstr "טעינת לוחות המחוונים נכשלה"
+
+#: src/routes/views/grouped-table.tsx
+msgid "Couldn’t load groups"
+msgstr "טעינת הקבוצות נכשלה"
+
+#: src/routes/views/board-view.tsx
+msgid "Couldn’t load more cards"
+msgstr "טעינת כרטיסים נוספים נכשלה"
+
+#: src/routes/views/grouped-table.tsx
+msgid "Couldn’t load more records"
+msgstr "טעינת רשומות נוספות נכשלה"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Couldn't load record name"
+msgstr "לא ניתן לטעון את שם הרשומה"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Couldn’t load related events"
+msgstr "טעינת אירועים קשורים נכשלה"
+
+#: src/routes/calendars/page.tsx
+msgid "Couldn’t load the calendar"
+msgstr "טעינת היומן נכשלה"
+
+#: src/routes/views/board-view.tsx
+msgid "Couldn’t load this column"
+msgstr "טעינת העמודה נכשלה"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Couldn’t load this dashboard"
+msgstr "טעינת לוח המחוונים נכשלה"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t load this draft view"
+msgstr "טעינת טיוטת התצוגה נכשלה"
+
+#: src/routes/views/grouped-table.tsx
+msgid "Couldn’t load this group"
+msgstr "טעינת הקבוצה נכשלה"
+
+#: src/routes/views/calendar-view.tsx
+msgid "Couldn’t load this month’s records"
+msgstr "טעינת הרשומות של החודש נכשלה"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t load this saved view"
+msgstr "טעינת התצוגה השמורה נכשלה"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t refresh {plural}"
+msgstr "לא ניתן לרענן {plural}"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Couldn’t refresh dashboards"
+msgstr "רענון לוחות המחוונים נכשל"
+
+#: src/routes/calendars/page.tsx
+msgid "Couldn’t refresh the calendar"
+msgstr "רענון היומן נכשל"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Couldn’t refresh this dashboard"
+msgstr "רענון לוח המחוונים נכשל"
+
+#: src/routes/views/grouped-table.tsx
+msgid "Couldn’t refresh this group"
+msgstr "רענון הקבוצה נכשל"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t refresh this saved view"
+msgstr "רענון התצוגה השמורה נכשל"
+
+#: src/routes/views/view-bar.tsx
+msgid "Count only"
+msgstr "ספירה בלבד"
+
+#: src/routes/views/view-bar.tsx
+msgid "Create a view in Standard"
+msgstr "יצירת תצוגה במצב רגיל"
+
+#: src/routes/views/view-bar.tsx
+msgid "Create view"
+msgstr "יצירת תצוגה"
+
+#: src/routes/views/list-controls.tsx
+msgid "Created"
+msgstr "תאריך יצירה"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Created at"
+msgstr "נוצר ב־"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Created by"
+msgstr "נוצר על ידי"
+
+#: src/routes/calendars/page.tsx
+msgid "Current"
+msgstr "עדכני"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Current time"
+msgstr "השעה כעת"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Dashboard"
+msgstr "לוח מחוונים"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Dashboard actions"
+msgstr "פעולות בלוח המחוונים"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Dashboards"
+msgstr "לוחות מחוונים"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Dashboards shared with you will appear here."
+msgstr "לוחות מחוונים ששותפו איתך יופיעו כאן."
+
+#: src/routes/views/view-bar.tsx
+#: src/routes/views/views-state.ts
+msgid "Date field"
+msgstr "שדה תאריך"
+
+#: src/routes/calendars/page.tsx
+msgid "Day"
+msgstr "יום"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Declined"
+msgstr "נדחה"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Delete"
+msgstr "מחיקה"
+
+#. placeholder {0}: isolate(view.name)
+#: src/routes/views/view-bar.tsx
+msgid "Delete “{0}”?"
+msgstr "למחוק את ״{0}״?"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Delete dashboard"
+msgstr "מחיקת לוח מחוונים"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Delete dashboard?"
+msgstr "למחוק את לוח המחוונים?"
+
+#: src/routes/views/view-bar.tsx
+msgid "Delete view"
+msgstr "מחיקת תצוגה"
+
+#: src/routes/views/view-bar.tsx
+msgid "Delete view…"
+msgstr "מחיקת תצוגה…"
+
+#: src/routes/views/objects.tsx
+msgid "Delete…"
+msgstr "מחיקה…"
+
+#: src/routes/views/view-bar.tsx
+msgid "Deleting…"
+msgstr "במחיקה…"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/settings-summary.tsx
+msgid "descending"
+msgstr "יורד"
+
+#: src/routes/views/list-controls.tsx
+msgid "Descending"
+msgstr "סדר יורד"
+
+#: src/routes/views/view-bar.tsx
+msgid "Description"
+msgstr "תיאור"
+
+#: src/routes/views/chat-block.tsx
+msgid "Drafting view…"
+msgstr "מכין טיוטת תצוגה…"
+
+#: src/routes/views/views-state.ts
+msgid "Each group becomes a column"
+msgstr "כל קבוצה הופכת לעמודה"
+
+#: src/routes/views/views-state.ts
+msgid "Earlier"
+msgstr "תאריכים מוקדמים יותר"
+
+#: src/routes/views/list-state.ts
+msgid "Earliest"
+msgstr "המוקדם ביותר"
+
+#: src/routes/views/view-bar.tsx
+msgid "Edit view"
+msgstr "עריכת תצוגה"
+
+#: src/routes/views/view-bar.tsx
+msgid "Edit view…"
+msgstr "עריכת תצוגה…"
+
+#: src/routes/dashboards/pages.tsx
+#: src/routes/views/list-controls.tsx
+msgid "Edit with agent"
+msgstr "עריכה עם הסוכן"
+
+#: src/routes/views/view-bar.tsx
+msgid "Edit with the agent"
+msgstr "עריכה בעזרת הסוכן"
+
+#: src/routes/views/list-state.ts
+msgid "Empty"
+msgstr "ריק"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Empty groups hidden"
+msgstr "קבוצות ריקות מוסתרות"
+
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "End"
+msgstr "סיום"
+
+#: src/routes/views/objects.tsx
+msgid "Events"
+msgstr "אירועים"
+
+#: src/routes/views/objects.tsx
+msgid "Events can’t be merged"
+msgstr "אי אפשר למזג אירועים"
+
+#: src/routes/views/view-bar.tsx
+msgid "Everyone in the workspace"
+msgstr "כולם בסביבת העבודה"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Existing dashboard"
+msgstr "לוח מחוונים קיים"
+
+#: src/routes/views/list-controls.tsx
+msgid "Expanded"
+msgstr "מורחב"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/view-tools.tsx
+msgid "Filter"
+msgstr "סינון"
+
+#: src/routes/views/list-controls.tsx
+msgid "Filter by"
+msgstr "סינון לפי"
+
+#: src/routes/views/list-controls.tsx
+msgid "Filter operator"
+msgstr "אופרטור סינון"
+
+#: src/routes/views/objects.tsx
+msgid "First page"
+msgstr "עמוד ראשון"
+
+#: src/routes/views/view-bar.tsx
+msgid "Fix view in Standard"
+msgstr "תיקון התצוגה במצב רגיל"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Fix with agent"
+msgstr "תיקון בעזרת הסוכן"
+
+#: src/routes/views/objects.tsx
+msgid "Focus list search"
+msgstr "מיקוד בחיפוש ברשימה"
+
+#: src/routes/calendars/agenda.tsx
+msgid "Free ·"
+msgstr "פנוי ·"
+
+#. placeholder {0}: item.calendars.map(({ name }) => name).join(', ')
+#: src/routes/calendars/calendar-grid.tsx
+msgid "From {0}. Only the time is shared."
+msgstr "מאת {0}. מוצג הזמן בלבד."
+
+#: src/routes/views/objects.tsx
+msgid "Go back to see earlier results."
+msgstr "חזרה לתוצאות קודמות."
+
+#: src/routes/calendars/page.tsx
+msgid "Google Calendar stopped syncing. Reconnect it to see your meetings here"
+msgstr "סנכרון Google Calendar הופסק. יש לחבר אותו מחדש כדי לראות את הפגישות כאן"
+
+#: src/routes/views/view-bar.tsx
+#: src/routes/views/views-state.ts
+msgid "Group by"
+msgstr "קיבוץ לפי"
+
+#. placeholder {0}: label(view.groupBy)
+#: src/routes/views/settings-summary.tsx
+msgid "Grouped by {0}"
+msgstr "מקובץ לפי {0}"
+
+#: src/routes/dashboards/library.tsx
+msgid "groups"
+msgstr "קבוצות"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Groups ascending"
+msgstr "קבוצות בסדר עולה"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Groups descending"
+msgstr "קבוצות בסדר יורד"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "guest"
+msgstr "אורח"
+
+#: src/routes/views/list-state.ts
+msgid "has all of"
+msgstr "מכיל את כל"
+
+#: src/routes/views/list-state.ts
+msgid "has any of"
+msgstr "מכיל אחד מאלה"
+
+#: src/routes/views/list-controls.tsx
+msgid "Hidden"
+msgstr "מוסתר"
+
+#. placeholder {0}: values.join(', ')
+#: src/routes/views/settings-summary.tsx
+msgid "Hidden groups: {0}"
+msgstr "קבוצות מוסתרות: {0}"
+
+#: src/routes/views/view-bar.tsx
+msgid "Hide view settings"
+msgstr "הסתרת הגדרות התצוגה"
+
+#: src/routes/views/list-state.ts
+msgid "is"
+msgstr "הוא"
+
+#: src/routes/views/settings-summary.tsx
+msgid "is after"
+msgstr "אחרי"
+
+#: src/routes/views/list-state.ts
+msgid "is any of"
+msgstr "אחד מאלה"
+
+#: src/routes/views/settings-summary.tsx
+msgid "is before"
+msgstr "לפני"
+
+#: src/routes/views/list-state.ts
+msgid "is empty"
+msgstr "ריק"
+
+#: src/routes/views/list-state.ts
+msgid "is empty / not empty"
+msgstr "ריק / לא ריק"
+
+#: src/routes/views/list-state.ts
+msgid "is not"
+msgstr "אינו"
+
+#: src/routes/views/list-state.ts
+msgid "is not empty"
+msgstr "אינו ריק"
+
+#: src/routes/views/settings-summary.tsx
+msgid "is on or after"
+msgstr "בתאריך זה או אחריו"
+
+#: src/routes/views/settings-summary.tsx
+msgid "is on or before"
+msgstr "בתאריך זה או לפניו"
+
+#: src/routes/views/list-state.ts
+msgid "is within"
+msgstr "בטווח"
+
+#: src/routes/views/objects.tsx
+msgid "It was deleted or is no longer shared with you."
+msgstr "הפריט נמחק או שאינו משותף איתך עוד."
+
+#: src/routes/calendars/meeting-card.tsx
+msgid "Join"
+msgstr "הצטרפות"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Join meeting"
+msgstr "הצטרפות לפגישה"
+
+#: src/routes/views/settings-summary.tsx
+msgid "largest first"
+msgstr "מהגדול לקטן"
+
+#: src/routes/views/settings-summary.tsx
+msgid "last month"
+msgstr "בחודש שעבר"
+
+#: src/routes/views/settings-summary.tsx
+msgid "last quarter"
+msgstr "ברבעון שעבר"
+
+#: src/routes/calendars/page.tsx
+msgid "Last synced {last}"
+msgstr "סונכרן לאחרונה {last}"
+
+#: src/routes/calendars/page.tsx
+msgid "Last synced {last} · Calendar needs to sync"
+msgstr "סונכרן לאחרונה {last} · נדרש סנכרון של היומן"
+
+#: src/routes/views/settings-summary.tsx
+msgid "last week"
+msgstr "בשבוע שעבר"
+
+#: src/routes/views/settings-summary.tsx
+msgid "last year"
+msgstr "בשנה שעברה"
+
+#: src/routes/views/list-state.ts
+msgid "Latest"
+msgstr "המאוחר ביותר"
+
+#: src/routes/views/view-bar.tsx
+msgid "Layout"
+msgstr "פריסה"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "linked record"
+msgstr "רשומה מקושרת"
+
+#: src/routes/views/objects.tsx
+msgid "Loading {plural}…"
+msgstr "טעינת {plural}…"
+
+#: src/routes/calendars/page.tsx
+#: src/routes/views/calendar-view.tsx
+msgid "Loading calendar…"
+msgstr "טוען יומן…"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Loading dashboard…"
+msgstr "טוען לוח מחוונים…"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Loading dashboards…"
+msgstr "טוען לוחות מחוונים…"
+
+#: src/routes/dashboards/library.tsx
+msgid "Loading data"
+msgstr "טוען נתונים"
+
+#: src/routes/dashboards/library.tsx
+msgid "Loading data…"
+msgstr "טוען נתונים…"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Loading filter labels…"
+msgstr "טוען תוויות מסננים…"
+
+#: src/routes/views/board-view.tsx
+#: src/routes/views/grouped-table.tsx
+msgid "Loading groups…"
+msgstr "טוען קבוצות…"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Loading meetings…"
+msgstr "טוען פגישות…"
+
+#: src/routes/views/grouped-table.tsx
+msgid "Loading records…"
+msgstr "טוען רשומות…"
+
+#: src/routes/views/objects.tsx
+msgid "Loading view…"
+msgstr "טוען תצוגה…"
+
+#: src/routes/views/board-view.tsx
+#: src/routes/views/grouped-table.tsx
+msgid "Loading…"
+msgstr "בטעינה…"
+
+#: src/routes/calendars/meeting-card.tsx
+msgid "Location:"
+msgstr "מיקום:"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Make private"
+msgstr "הפיכה לפרטי"
+
+#. placeholder {0}: view.search
+#: src/routes/views/settings-summary.tsx
+msgid "Matching “{0}”"
+msgstr "התאמה ל־״{0}״"
+
+#: src/routes/views/list-state.ts
+msgid "Max"
+msgstr "מקסימום"
+
+#: src/routes/calendars/meeting-card.tsx
+msgid "Meeting details"
+msgstr "פרטי פגישה"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Meeting links"
+msgstr "קישורים לפגישה"
+
+#: src/routes/views/objects.tsx
+msgid "Merge…"
+msgstr "מיזוג…"
+
+#: src/routes/views/list-state.ts
+msgid "Min"
+msgstr "מינימום"
+
+#: src/routes/dashboards/format.ts
+#: src/routes/dashboards/library.tsx
+msgid "Mixed currencies"
+msgstr "מטבעות מעורבים"
+
+#: src/routes/calendars/page.tsx
+msgid "Month"
+msgstr "חודש"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Most records first"
+msgstr "רוב הרשומות בראש"
+
+#. placeholder {0}: f.label
+#: src/routes/views/list-controls.tsx
+msgid "Move {0} left"
+msgstr "העברת {0} שמאלה"
+
+#. placeholder {0}: f.label
+#: src/routes/views/list-controls.tsx
+msgid "Move {0} right"
+msgstr "העברת {0} ימינה"
+
+#: src/routes/views/view-bar.tsx
+msgid "Move earlier"
+msgstr "העברה מוקדם יותר"
+
+#: src/routes/views/view-bar.tsx
+msgid "Move later"
+msgstr "העברה מאוחר יותר"
+
+#: src/routes/views/list-controls.tsx
+msgid "Move left"
+msgstr "העברה שמאלה"
+
+#: src/routes/views/list-controls.tsx
+msgid "Move right"
+msgstr "העברה ימינה"
+
+#: src/routes/calendars/page.tsx
+msgid "My calendar"
+msgstr "היומן שלי"
+
+#: src/routes/dashboards/pages.tsx
+#: src/routes/views/view-bar.tsx
+msgid "Name"
+msgstr "שם"
+
+#: src/routes/views/objects.tsx
+msgid "New {singular}"
+msgstr "הוספת {singular}"
+
+#: src/routes/dashboards/pages.tsx
+msgid "New dashboard"
+msgstr "לוח מחוונים חדש"
+
+#: src/routes/views/view-bar.tsx
+msgid "New view"
+msgstr "תצוגה חדשה"
+
+#: src/routes/views/view-bar.tsx
+msgid "New view…"
+msgstr "תצוגה חדשה…"
+
+#: src/routes/views/objects.tsx
+msgid "Next"
+msgstr "הבא"
+
+#: src/routes/views/objects.tsx
+msgid "Next / previous record"
+msgstr "הרשומה הבאה / הקודמת"
+
+#: src/routes/calendars/page.tsx
+msgid "Next day"
+msgstr "היום הבא"
+
+#: src/routes/views/settings-summary.tsx
+msgid "next month"
+msgstr "בחודש הבא"
+
+#: src/routes/calendars/page.tsx
+msgid "Next month"
+msgstr "החודש הבא"
+
+#: src/routes/views/settings-summary.tsx
+msgid "next quarter"
+msgstr "ברבעון הבא"
+
+#: src/routes/views/settings-summary.tsx
+msgid "next week"
+msgstr "בשבוע הבא"
+
+#: src/routes/calendars/page.tsx
+msgid "Next week"
+msgstr "השבוע הבא"
+
+#: src/routes/views/settings-summary.tsx
+msgid "next year"
+msgstr "בשנה הבאה"
+
+#: src/routes/views/list-state.ts
+#: src/routes/views/settings-summary.tsx
+msgid "No"
+msgstr "לא"
+
+#. placeholder {0}: isolate(field.label)
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/views/board-view.tsx
+#: src/routes/views/views-state.ts
+msgid "No {0}"
+msgstr "ללא {0}"
+
+#. placeholder {0}: isolate(input.search)
+#: src/routes/views/objects.tsx
+msgid "No {plural} match “{0}”"
+msgstr "אין {plural} שתואמים ל־״{0}״"
+
+#: src/routes/views/objects.tsx
+msgid "No {plural} match this view"
+msgstr "אין {plural} שמתאימים לתצוגה הזו"
+
+#: src/routes/views/objects.tsx
+msgid "No {plural} yet"
+msgstr "אין עדיין {plural}"
+
+#: src/routes/calendars/agenda.tsx
+msgid "No calendar items available for this week."
+msgstr "אין פריטים ביומן לשבוע זה."
+
+#: src/routes/dashboards/pages.tsx
+msgid "No dashboards yet"
+msgstr "אין עדיין לוחות מחוונים"
+
+#: src/routes/dashboards/library.tsx
+#: src/routes/dashboards/table.tsx
+msgid "No data"
+msgstr "אין נתונים"
+
+#: src/routes/views/list-controls.tsx
+msgid "No fields match"
+msgstr "לא נמצאו שדות מתאימים"
+
+#: src/routes/views/grouped-table.tsx
+msgid "No groups to display."
+msgstr "אין קבוצות להצגה."
+
+#: src/routes/calendars/agenda.tsx
+msgid "No meetings or busy blocks this week."
+msgstr "אין פגישות או זמנים תפוסים השבוע."
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "No participants"
+msgstr "אין משתתפים"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "No past meetings"
+msgstr "אין פגישות קודמות"
+
+#: src/routes/views/list-state.ts
+#: src/routes/views/settings-summary.tsx
+msgid "No records"
+msgstr "אין רשומות"
+
+#: src/routes/calendars/calendar-model.ts
+#: src/routes/calendars/record-calendar.tsx
+msgid "No response"
+msgstr "אין תשובה"
+
+#: src/routes/views/objects.tsx
+msgid "No results on this page"
+msgstr "אין תוצאות בעמוד זה"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "No upcoming meetings"
+msgstr "אין פגישות קרובות"
+
+#: src/routes/dashboards/library.tsx
+#: src/routes/views/settings-summary.tsx
+#: src/routes/views/views-state.ts
+msgid "No value"
+msgstr "ללא ערך"
+
+#. placeholder {0}: describeFilter(condition, object, recordName, i18n)
+#: src/routes/views/settings-summary.tsx
+msgid "Not ({0})"
+msgstr "לא ({0})"
+
+#: src/routes/views/list-state.ts
+msgid "Not empty"
+msgstr "לא ריק"
+
+#: src/routes/calendars/page.tsx
+msgid "Not syncing"
+msgstr "לא מסונכרן"
+
+#: src/routes/calendars/page.tsx
+msgid "Not syncing: reconnect your calendar"
+msgstr "לא מסונכרן: יש לחבר מחדש את היומן"
+
+#: src/routes/views/objects.tsx
+msgid "Object unavailable"
+msgstr "האובייקט אינו זמין"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Occurred at"
+msgstr "מועד האירוע"
+
+#: src/routes/views/view-bar.tsx
+msgid "Only its creator"
+msgstr "רק מי שיצר"
+
+#: src/routes/views/view-bar.tsx
+msgid "Only me"
+msgstr "רק אני"
+
+#: src/routes/views/view-bar.tsx
+msgid "Only the person who made this view can change this"
+msgstr "רק מי שיצר את התצוגה יכול לשנות אותה"
+
+#: src/routes/views/view-bar.tsx
+msgid "Only you"
+msgstr "רק לך"
+
+#: src/routes/calendars/meeting-card.tsx
+msgid "Open"
+msgstr "פתיחה"
+
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/views/view-bar.tsx
+msgid "Open {0}"
+msgstr "פתיחת {0}"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Open {full}"
+msgstr "פתיחת {full}"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Open at source"
+msgstr "פתיחה במקור"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Open chat"
+msgstr "פתיחת צ׳אט"
+
+#: src/routes/views/objects.tsx
+msgid "Open focused record"
+msgstr "פתיחת הרשומה שבמוקד"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Open in Google Calendar"
+msgstr "פתיחה ב־Google Calendar"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Open in Standard"
+msgstr "פתיחה במצב רגיל"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Open source chat"
+msgstr "פתיחת צ׳אט המקור"
+
+#: src/routes/views/chat-block.tsx
+msgid "Open view"
+msgstr "פתיחת תצוגה"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "organizer"
+msgstr "מארגן"
+
+#: src/routes/dashboards/library.tsx
+#: src/routes/views/views-state.ts
+msgid "Other"
+msgstr "אחר"
+
+#: src/routes/calendars/page.tsx
+msgid "out of date"
+msgstr "לא מעודכן"
+
+#: src/routes/calendars/page.tsx
+msgid "outside its synced dates"
+msgstr "מחוץ לטווח שסונכרן"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Participant"
+msgstr "משתתף"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Participants"
+msgstr "משתתפים"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Past"
+msgstr "עבר"
+
+#: src/routes/views/list-state.ts
+msgid "Percent empty"
+msgstr "אחוז ערכים ריקים"
+
+#: src/routes/views/list-state.ts
+msgid "Percent not empty"
+msgstr "אחוז ערכים לא ריקים"
+
+#: src/routes/views/view-bar.tsx
+msgid "Pin as default"
+msgstr "הצמדה כברירת מחדל"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Pin dashboard"
+msgstr "הצמדת לוח מחוונים"
+
+#: src/routes/views/view-bar.tsx
+msgid "Pinned default"
+msgstr "ברירת מחדל מוצמדת"
+
+#. placeholder {0}: label(view.dateField)
+#: src/routes/views/settings-summary.tsx
+msgid "Placed by {0}"
+msgstr "מיקום לפי {0}"
+
+#: src/routes/views/objects.tsx
+msgid "Previous"
+msgstr "הקודם"
+
+#: src/routes/calendars/page.tsx
+msgid "Previous day"
+msgstr "היום הקודם"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Previous draft. Live data is paused."
+msgstr "טיוטה קודמת. הצגת נתונים חיים מושהית."
+
+#: src/routes/calendars/page.tsx
+msgid "Previous month"
+msgstr "החודש הקודם"
+
+#: src/routes/calendars/page.tsx
+msgid "Previous week"
+msgstr "השבוע הקודם"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Private"
+msgstr "פרטי"
+
+#: src/routes/views/grouped-table.tsx
+msgid "record"
+msgstr "רשומה"
+
+#: src/routes/views/grouped-table.tsx
+msgid "records"
+msgstr "רשומות"
+
+#: src/routes/views/objects.tsx
+msgid "Records"
+msgstr "רשומות"
+
+#: src/routes/views/calendar-view.tsx
+msgid "records of this month."
+msgstr "רשומות החודש."
+
+#: src/routes/views/views-state.ts
+msgid "Records sit on this date"
+msgstr "רשומות מוצגות בתאריך זה"
+
+#: src/routes/dashboards/library.tsx
+msgid "Refreshing"
+msgstr "מרענן"
+
+#: src/routes/dashboards/library.tsx
+msgid "Refreshing…"
+msgstr "מרענן…"
+
+#: src/routes/calendars/page.tsx
+msgid "Remove {name} calendar"
+msgstr "הסרת היומן של {name}"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Remove {text}"
+msgstr "הסרת {text}"
+
+#: src/routes/views/objects.tsx
+msgid "Remove a setting to preview the change."
+msgstr "אפשר להסיר הגדרה כדי לראות את השינוי."
+
+#: src/routes/views/list-controls.tsx
+msgid "Remove filter"
+msgstr "הסרת מסנן"
+
+#: src/routes/views/list-controls.tsx
+msgid "Remove filter: {text}"
+msgstr "הסרת מסנן: {text}"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Rename"
+msgstr "שינוי שם"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Rename dashboard"
+msgstr "שינוי שם לוח מחוונים"
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/objects.tsx
+msgid "Reset"
+msgstr "איפוס"
+
+#: src/routes/views/objects.tsx
+msgid "Reset to undo."
+msgstr "איפוס לביטול השינוי."
+
+#: src/routes/views/settings-summary.tsx
+msgid "Retry filter labels"
+msgstr "ניסיון נוסף לטעינת תוויות המסננים"
+
+#: src/routes/views/objects.tsx
+msgid "Review and save this view"
+msgstr "בדיקה ושמירת התצוגה"
+
+#: src/routes/views/list-controls.tsx
+msgid "Row height"
+msgstr "גובה שורה"
+
+#: src/routes/views/objects.tsx
+msgid "Run"
+msgstr "הפעלה"
+
+#: src/routes/views/view-bar.tsx
+msgid "Save"
+msgstr "שמירה"
+
+#: src/routes/dashboards/chat-block.tsx
+#: src/routes/views/chat-block.tsx
+msgid "Save as new"
+msgstr "שמירה כחדש"
+
+#: src/routes/views/objects.tsx
+msgid "Save as view…"
+msgstr "שמירה כתצוגה…"
+
+#: src/routes/views/objects.tsx
+msgid "Save changes for everyone"
+msgstr "שמירת שינויים עבור כולם"
+
+#: src/routes/views/objects.tsx
+msgid "Save changes to this view"
+msgstr "שמירת שינויים בתצוגה"
+
+#: src/routes/views/objects.tsx
+msgid "Save the view to keep it or reset to undo."
+msgstr "שמירת התצוגה כדי לשמור את השינוי, או איפוס לביטול."
+
+#: src/routes/views/chat-block.tsx
+#: src/routes/views/objects.tsx
+msgid "Save view"
+msgstr "שמירת תצוגה"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Saved"
+msgstr "נשמר"
+
+#: src/routes/views/objects.tsx
+msgid "Saved view unavailable"
+msgstr "התצוגה השמורה אינה זמינה"
+
+#: src/routes/views/view-bar.tsx
+msgid "Saved views"
+msgstr "תצוגות שמורות"
+
+#: src/routes/views/view-bar.tsx
+msgid "Saves the filter, sort and columns on screen now, so anyone can come back to them."
+msgstr "שמירת המסננים, המיון והעמודות במסך הנוכחי כדי שאפשר יהיה לחזור אליהם."
+
+#: src/routes/views/view-bar.tsx
+msgid "Saving…"
+msgstr "בשמירה…"
+
+#: src/routes/calendars/agenda.tsx
+msgid "Schedule"
+msgstr "תיאום"
+
+#. placeholder {0}: meetingStart(from, zone)
+#: src/routes/calendars/agenda.tsx
+msgid "Schedule at {0}"
+msgstr "תיאום בשעה {0}"
+
+#: src/routes/calendars/page.tsx
+msgid "Schedule with agent"
+msgstr "תיאום בעזרת הסוכן"
+
+#: src/routes/views/objects.tsx
+msgid "Search"
+msgstr "חיפוש"
+
+#: src/routes/views/list-controls.tsx
+msgid "Search fields…"
+msgstr "חיפוש שדות…"
+
+#: src/routes/views/objects.tsx
+msgid "Search list"
+msgstr "חיפוש ברשימה"
+
+#: src/routes/views/calendar-view.tsx
+msgid "Search or choose a narrower view."
+msgstr "אפשר לחפש או לבחור תצוגה מצומצמת יותר."
+
+#: src/routes/views/objects.tsx
+#: src/routes/views/view-tools.tsx
+msgid "Search this view"
+msgstr "חיפוש בתצוגה זו"
+
+#: src/routes/views/objects.tsx
+msgid "Search this view · {filterText}"
+msgstr "חיפוש בתצוגה זו · {filterText}"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Search:"
+msgstr "חיפוש:"
+
+#: src/routes/views/objects.tsx
+msgid "Select focused record"
+msgstr "בחירת הרשומה שבמוקד"
+
+#: src/routes/views/objects.tsx
+msgid "selected"
+msgstr "נבחרו"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Share with workspace"
+msgstr "שיתוף עם סביבת העבודה"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Shared"
+msgstr "משותף"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Shared with workspace"
+msgstr "משותף עם סביבת העבודה"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Show {hidden} more all-day event"
+msgstr "הצגת עוד אירוע אחד של יום שלם ({hidden})"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Show {hidden} more all-day events"
+msgstr "הצגת עוד {hidden} אירועים של יום שלם"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Show {what}"
+msgstr "הצגת {what}"
+
+#: src/routes/views/objects.tsx
+msgid "Show all {plural}"
+msgstr "הצגת כל {plural}"
+
+#: src/routes/calendars/calendar-grid.tsx
+msgid "Show less"
+msgstr "הצגת פחות"
+
+#: src/routes/views/board-view.tsx
+#: src/routes/views/grouped-table.tsx
+msgid "Show more"
+msgstr "הצגת עוד"
+
+#: src/routes/views/view-bar.tsx
+msgid "Show view settings"
+msgstr "הצגת הגדרות התצוגה"
+
+#: src/routes/dashboards/library.tsx
+msgid "Showing"
+msgstr "מוצגים"
+
+#: src/routes/views/calendar-view.tsx
+msgid "Showing the first"
+msgstr "מוצגים הראשונים"
+
+#: src/routes/views/board-view.tsx
+msgid "Showing the last loaded cards."
+msgstr "מוצגים הכרטיסים האחרונים שנטענו."
+
+#: src/routes/dashboards/pages.tsx
+msgid "Showing the last loaded dashboard."
+msgstr "מוצג לוח המחוונים האחרון שנטען."
+
+#: src/routes/dashboards/pages.tsx
+msgid "Showing the last loaded dashboards."
+msgstr "מוצגים לוחות המחוונים האחרונים שנטענו."
+
+#: src/routes/calendars/page.tsx
+msgid "Showing the last loaded events and availability."
+msgstr "מוצגים האירועים ונתוני הזמינות האחרונים שנטענו."
+
+#: src/routes/views/grouped-table.tsx
+msgid "Showing the last loaded records."
+msgstr "מוצגות הרשומות האחרונות שנטענו."
+
+#: src/routes/views/objects.tsx
+msgid "Showing the last loaded results."
+msgstr "מוצגות התוצאות האחרונות שנטענו."
+
+#: src/routes/views/list-controls.tsx
+msgid "Shown"
+msgstr "מוצג"
+
+#: src/routes/views/settings-summary.tsx
+msgid "smallest first"
+msgstr "מהקטן לגדול"
+
+#: src/routes/dashboards/dashboard-view.tsx
+msgid "Some dashboard data is unavailable"
+msgstr "חלק מנתוני לוח המחוונים אינם זמינים"
+
+#: src/routes/views/objects.tsx
+msgid "Some saved view fields are no longer available. Review the view settings."
+msgstr "חלק מהשדות בתצוגה השמורה אינם זמינים עוד. יש לבדוק את הגדרות התצוגה."
+
+#: src/routes/views/list-controls.tsx
+#: src/routes/views/view-tools.tsx
+msgid "Sort"
+msgstr "מיון"
+
+#: src/routes/views/list-controls.tsx
+msgid "Sort by"
+msgstr "מיון לפי"
+
+#. placeholder {0}: sort.direction === 'asc' ? t`ascending` : t`descending`
+#: src/routes/views/list-controls.tsx
+msgid "Sort by {current} ({0})"
+msgstr "מיון לפי {current} ({0})"
+
+#: src/routes/views/list-controls.tsx
+msgid "Sort direction"
+msgstr "כיוון המיון"
+
+#: src/routes/views/list-controls.tsx
+msgid "Sort records"
+msgstr "מיון רשומות"
+
+#. placeholder {0}: label(field)
+#: src/routes/views/settings-summary.tsx
+msgid "Sorted by {0}, {order}"
+msgstr "ממוין לפי {0}, {order}"
+
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Start"
+msgstr "התחלה"
+
+#: src/routes/views/list-state.ts
+msgid "Sum"
+msgstr "סכום"
+
+#: src/routes/calendars/page.tsx
+msgid "syncing"
+msgstr "בסנכרון"
+
+#: src/routes/calendars/page.tsx
+msgid "Syncing your calendar"
+msgstr "מסנכרן את היומן שלך"
+
+#: src/routes/views/views-state.ts
+msgid "Table"
+msgstr "טבלה"
+
+#: src/routes/calendars/page.tsx
+msgid "Teammate"
+msgstr "חבר צוות"
+
+#: src/routes/views/chat-block.tsx
+msgid "Technical details"
+msgstr "פרטים טכניים"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "tentative"
+msgstr "זמני"
+
+#: src/routes/calendars/calendar-model.ts
+#: src/routes/calendars/record-calendar.tsx
+msgid "Tentative"
+msgstr "אולי"
+
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/views/view-bar.tsx
+msgid "The {0} stay as they are; only this view goes, for everyone in the workspace."
+msgstr "{0} נשארים כפי שהם. רק התצוגה הזו תימחק עבור כל המשתמשים במרחב העבודה."
+
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/views/view-bar.tsx
+msgid "The {0} stay as they are; only this view goes."
+msgstr "{0} נשארים כפי שהם. רק התצוגה הזו תימחק."
+
+#: src/routes/views/views-state.ts
+msgid "The date field this calendar was placed by was removed, or can no longer place it. "
+msgstr "שדה התאריך של היומן הוסר או שכבר אי אפשר למקם באמצעותו רשומות. "
+
+#: src/routes/views/objects.tsx
+msgid "The draft contains invalid settings. Review the highlighted fields and ask the agent to correct the draft."
+msgstr "הטיוטה כוללת הגדרות לא תקינות. יש לבדוק את השדות המסומנים ולבקש מהסוכן לתקן את הטיוטה."
+
+#: src/routes/views/views-state.ts
+msgid "The field this board was grouped by was removed, or can no longer group it. "
+msgstr "השדה שלפיו הלוח קובץ הוסר או שכבר אי אפשר לקבץ לפיו. "
+
+#: src/routes/views/settings-summary.tsx
+msgid "the last {amount}"
+msgstr "ב־{amount} האחרונים"
+
+#: src/routes/views/settings-summary.tsx
+msgid "the next {amount}"
+msgstr "ב־{amount} הבאים"
+
+#: src/routes/views/chat-block.tsx
+msgid "The view draft cannot be read. Ask the agent to prepare it again."
+msgstr "לא ניתן לקרוא את טיוטת התצוגה. יש לבקש מהסוכן להכין אותה מחדש."
+
+#: src/routes/views/chat-block.tsx
+msgid "The view draft is incomplete."
+msgstr "טיוטת התצוגה אינה שלמה."
+
+#: src/routes/views/list-state.ts
+msgid "This address contains an invalid filter"
+msgstr "הכתובת כוללת מסנן לא תקין"
+
+#: src/routes/views/list-state.ts
+msgid "This address contains an invalid sort"
+msgstr "הכתובת כוללת מיון לא תקין"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "This dashboard draft is incomplete."
+msgstr "טיוטת לוח המחוונים אינה שלמה."
+
+#: src/routes/views/objects.tsx
+msgid "This draft is unavailable."
+msgstr "הטיוטה אינה זמינה."
+
+#: src/routes/views/settings-summary.tsx
+msgid "this month"
+msgstr "החודש"
+
+#: src/routes/views/objects.tsx
+msgid "This object is no longer in the schema."
+msgstr "האובייקט הוסר מהסכמה."
+
+#: src/routes/dashboards/library.tsx
+msgid "This part couldn’t load"
+msgstr "טעינת החלק הזה נכשלה"
+
+#: src/routes/dashboards/library.tsx
+msgid "This part uses data that was removed or is unavailable"
+msgstr "חלק זה משתמש בנתונים שהוסרו או שאינם זמינים"
+
+#: src/routes/views/settings-summary.tsx
+msgid "this quarter"
+msgstr "הרבעון הזה"
+
+#: src/routes/calendars/calendar-model.ts
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "This time is skipped or repeated in this time zone. Choose another time."
+msgstr "שעה זו מדולגת או חוזרת על עצמה באזור הזמן הזה. יש לבחור שעה אחרת."
+
+#: src/routes/views/list-controls.tsx
+msgid "This view has a filter the menu can’t edit."
+msgstr "התצוגה כוללת מסנן שאי אפשר לערוך מהתפריט."
+
+#: src/routes/views/settings-summary.tsx
+msgid "this week"
+msgstr "השבוע"
+
+#: src/routes/views/settings-summary.tsx
+msgid "this year"
+msgstr "השנה"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Through"
+msgstr "עד"
+
+#: src/routes/calendars/schedule-dialog.tsx
+msgid "Times are in {zone}. You can edit the draft in Chat before sending it."
+msgstr "השעות לפי {zone}. אפשר לערוך את הטיוטה בצ׳אט לפני השליחה."
+
+#: src/routes/views/settings-summary.tsx
+msgid "today"
+msgstr "היום"
+
+#: src/routes/calendars/agenda.tsx
+#: src/routes/calendars/page.tsx
+msgid "Today"
+msgstr "היום"
+
+#: src/routes/views/settings-summary.tsx
+msgid "tomorrow"
+msgstr "מחר"
+
+#: src/routes/views/objects.tsx
+msgid "Try a different search."
+msgstr "אפשר לנסות חיפוש אחר."
+
+#: src/routes/calendars/page.tsx
+msgid "unavailable"
+msgstr "לא זמין"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Unavailable record"
+msgstr "רשומה לא זמינה"
+
+#: src/routes/views/list-state.ts
+msgid "Unique values"
+msgstr "ערכים ייחודיים"
+
+#: src/routes/views/view-bar.tsx
+msgid "Unpin default view"
+msgstr "ביטול הצמדה כברירת מחדל"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "Upcoming"
+msgstr "קרוב"
+
+#: src/routes/dashboards/chat-block.tsx
+msgid "Update dashboard"
+msgstr "עדכון לוח מחוונים"
+
+#: src/routes/views/chat-block.tsx
+msgid "Update view"
+msgstr "עדכון תצוגה"
+
+#: src/routes/views/list-controls.tsx
+msgid "Updated"
+msgstr "עודכן"
+
+#: src/routes/views/settings-summary.tsx
+msgid "Updated at"
+msgstr "עודכן ב־"
+
+#: src/routes/views/calendar-view.tsx
+msgid "Updating…"
+msgstr "מעדכן…"
+
+#: src/routes/views/objects.tsx
+msgid "Using the last loaded view settings."
+msgstr "נעשה שימוש בהגדרות התצוגה האחרונות שנטענו."
+
+#: src/routes/dashboards/library.tsx
+msgid "Value"
+msgstr "ערך"
+
+#: src/routes/views/view-bar.tsx
+msgid "View actions"
+msgstr "פעולות בתצוגה"
+
+#: src/routes/views/objects.tsx
+msgid "View controls"
+msgstr "פקדי תצוגה"
+
+#: src/routes/dashboards/library.tsx
+msgid "View data table"
+msgstr "צפייה בטבלת הנתונים"
+
+#: src/routes/views/chat-block.tsx
+msgid "View draft"
+msgstr "טיוטת תצוגה"
+
+#: src/routes/views/view-bar.tsx
+msgid "View menu"
+msgstr "תפריט תצוגה"
+
+#: src/routes/calendars/record-calendar.tsx
+msgid "View record"
+msgstr "צפייה ברשומה"
+
+#: src/routes/views/settings-summary.tsx
+msgid "View settings"
+msgstr "הגדרות תצוגה"
+
+#: src/routes/views/view-tools.tsx
+msgid "View tools"
+msgstr "כלי תצוגה"
+
+#. placeholder {0}: tab.name
+#: src/routes/views/view-bar.tsx
+msgid "View: {0}"
+msgstr "תצוגה: {0}"
+
+#: src/routes/views/view-bar.tsx
+msgid "View: {name}"
+msgstr "תצוגה: {name}"
+
+#: src/routes/views/view-bar.tsx
+msgid "Views"
+msgstr "תצוגות"
+
+#: src/routes/views/list-controls.tsx
+msgid "Visible columns"
+msgstr "עמודות מוצגות"
+
+#: src/routes/calendars/page.tsx
+msgid "Week"
+msgstr "שבוע"
+
+#: src/routes/views/view-bar.tsx
+msgid "Who can see it"
+msgstr "מי יכול לראות"
+
+#: src/routes/views/list-state.ts
+#: src/routes/views/settings-summary.tsx
+msgid "Yes"
+msgstr "כן"
+
+#: src/routes/views/settings-summary.tsx
+msgid "yesterday"
+msgstr "אתמול"

@@ -1,3 +1,5 @@
+import { msg, plural } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { VoicePublicationReview } from '@retainer/sdk';
 import type { VoiceAgentDefinition } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
@@ -5,7 +7,6 @@ import type { ReactNode } from 'react';
 import { Button, Notice } from '../../ui/index.js';
 import { Decide, DecisionCard, type DecisionRow, linkClass } from '../jobs/decision.js';
 import { Clamped } from '../jobs/how.js';
-import { count } from '../jobs/plain.js';
 import { voiceBlockerText } from './preview.js';
 import { actionSentences, callLengthText } from './words.js';
 
@@ -27,6 +28,7 @@ export function VoiceDecisionButtons({
   /** The decision page is already the destination of Review. */
   reviewing?: boolean;
 }) {
+  const { t } = useLingui();
   if (!review) return null;
   const { actions } = review;
   if (actions.review.ok && review.requestId && !reviewing)
@@ -36,7 +38,7 @@ export function VoiceDecisionButtons({
         to="/automations/decide/$requestId"
         params={{ requestId: review.requestId }}
       >
-        Review
+        <Trans>Review</Trans>
       </Link>
     );
   if (actions.allow.ok || actions.decline.ok)
@@ -44,12 +46,12 @@ export function VoiceDecisionButtons({
       <>
         {actions.allow.ok && (
           <Decide disabled={busy} onClick={() => onAction('allow')}>
-            Allow
+            <Trans>Allow</Trans>
           </Decide>
         )}
         {actions.decline.ok && (
           <Button touch disabled={busy} onClick={() => onAction('decline')}>
-            Decline
+            <Trans>Decline</Trans>
           </Button>
         )}
       </>
@@ -57,13 +59,13 @@ export function VoiceDecisionButtons({
   if (actions.request.ok)
     return (
       <Decide disabled={busy} onClick={() => onAction('request')}>
-        Ask {others} for access
+        <Trans>Ask {others} for access</Trans>
       </Decide>
     );
   if (actions.publish.ok)
     return (
       <Decide disabled={busy} onClick={() => onAction('publish')}>
-        {edit ? 'Apply changes' : 'Turn on'}
+        {edit ? t`Apply changes` : t`Turn on`}
       </Decide>
     );
   return null;
@@ -99,23 +101,24 @@ export function VoiceDecisionCard({
   children?: ReactNode;
   afterCallRows?: readonly DecisionRow[];
 }) {
+  const { t, i18n } = useLingui();
   const { name, actions, voice, instructions } = definition;
   const lines = review?.lines ?? [];
   const title =
     access === 'own'
-      ? `Let ${name} use your account?`
+      ? t`Let ${name} use your account?`
       : access === 'waiting'
-        ? `Waiting for ${others}`
+        ? t`Waiting for ${others}`
         : edit
-          ? `Apply changes to ${name}?`
-          : `Turn on ${name}?`;
+          ? t`Apply changes to ${name}?`
+          : t`Turn on ${name}?`;
   return (
     <DecisionCard
-      eyebrow="Phone agent"
+      eyebrow={t`Phone agent`}
       title={title}
       text={
         access === 'ask' ? (
-          `It uses accounts of ${others}, who must allow it first.`
+          t`It uses accounts of ${others}, who must allow it first.`
         ) : access === 'waiting' ? (
           `${others} must allow it to use their account.`
         ) : (
@@ -124,21 +127,29 @@ export function VoiceDecisionCard({
       }
       rows={[
         ...(lines.length
-          ? [{ label: 'Answers', value: <bdi dir="ltr">{lines.join(', ')}</bdi> }]
+          ? [{ label: t`Answers`, value: <bdi dir="ltr">{lines.join(', ')}</bdi> }]
           : []),
-        { label: 'Says first', value: <bdi>{voice.greeting}</bdi> },
-        ...(actions.length ? [{ label: 'Can do', value: actionSentences(actions).join(' ') }] : []),
-        ...(uses ? [{ label: 'Uses', value: uses }] : []),
-        { label: 'Each call', value: callLengthText(voice.maxSeconds) },
+        { label: t`Says first`, value: <bdi>{voice.greeting}</bdi> },
+        ...(actions.length
+          ? [{ label: t`Can do`, value: actionSentences(actions).join(' ') }]
+          : []),
+        ...(uses ? [{ label: t`Uses`, value: uses }] : []),
+        { label: t`Each call`, value: callLengthText(voice.maxSeconds, i18n) },
         ...afterCallRows,
         ...(edit && review && (review.followUps || review.outbound)
           ? [
               {
-                label: 'Also affects',
+                label: t`Also affects`,
                 value: [
-                  review.followUps ? count(review.followUps, 'after-call automation') : null,
+                  review.followUps
+                    ? i18n._(
+                        msg`${plural(review.followUps, { one: '# after-call automation', other: '# after-call automations' })}`,
+                      )
+                    : null,
                   review.outbound
-                    ? `${count(review.outbound, 'automation')} that call${review.outbound === 1 ? 's' : ''} people`
+                    ? i18n._(
+                        msg`${plural(review.outbound, { one: '# automation that calls people', other: '# automations that call people' })}`,
+                      )
                     : null,
                 ]
                   .filter(Boolean)
@@ -156,11 +167,17 @@ export function VoiceDecisionCard({
       }
     >
       {children}
-      {review?.blocker ? <Notice error>{voiceBlockerText(review.blocker)}</Notice> : null}
+      {review?.blocker ? <Notice error>{voiceBlockerText(review.blocker, i18n)}</Notice> : null}
       {review?.declinedOwners.length ? (
-        <Notice>{review.declinedOwners.join(', ')} declined access.</Notice>
+        <Notice>
+          <Trans>{review.declinedOwners.join(', ')} declined access.</Trans>
+        </Notice>
       ) : null}
-      {error ? <Notice error>{error.message}</Notice> : null}
+      {error ? (
+        <Notice
+          error
+        >{t`Couldn’t confirm your decision. Reload and check the decision status before trying again.`}</Notice>
+      ) : null}
     </DecisionCard>
   );
 }

@@ -75,6 +75,7 @@ export async function acceptAssertion(
   const pending = await loadPending(tx, context.workspaceId, assertionId, true);
   await recheckElevation(tx, context.cli, 'editor', {
     kind: 'Accepted pending values',
+    event: { type: 'accepted_assertion', id: assertionId },
     detail: `Accepted assertion ${assertionId}`,
   });
   if (pending.status !== 'pending_review') {
@@ -132,6 +133,7 @@ export async function rejectAssertion(
     for update`;
   await recheckElevation(tx, context.cli, 'editor', {
     kind: 'Rejected pending values',
+    event: { type: 'rejected_assertion', id: assertionId },
     detail: `Rejected assertion ${assertionId}`,
   });
   if (!row) throw notFound('assertion', { id: assertionId });

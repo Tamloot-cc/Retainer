@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError, type RetainerClient } from '@retainer/sdk';
 import type { Session } from '@retainer/shared';
 import { useEffect, useRef, useState } from 'react';
@@ -58,6 +59,7 @@ function target(
  * signed in as the member who started; it never posts the code otherwise.
  */
 export function ConnectCallback(props: { account?: Account; session?: Session }) {
+  const { t } = useLingui();
   const [returned] = useState(() => read(window.location.search));
   const [outcome, setOutcome] = useState<'working' | 'sign-in' | 'cannot'>('working');
   const started = useRef(false);
@@ -105,28 +107,34 @@ export function ConnectCallback(props: { account?: Account; session?: Session })
   }, [props.account, props.session, returned]);
   if (outcome === 'sign-in')
     return (
-      <AccountFrame title="Sign in to Retainer">
+      <AccountFrame title={t`Sign in to Retainer`}>
         <Notice>{SIGN_IN_FIRST}</Notice>
         <Button asChild>
-          <a href="/app/">Open Retainer</a>
+          <a href="/app/">
+            <Trans>Open Retainer</Trans>
+          </a>
         </Button>
       </AccountFrame>
     );
   if (outcome === 'cannot')
     return (
       <AccountFrame
-        title="Connecting didn't finish"
+        title={t`Connecting didn't finish`}
         {...(props.account ? { account: props.account } : {})}
       >
         <Notice>{CANNOT_FINISH}</Notice>
         <Button asChild>
-          <a href="/app/">Open Retainer</a>
+          <a href="/app/">
+            <Trans>Open Retainer</Trans>
+          </a>
         </Button>
       </AccountFrame>
     );
   return (
-    <AccountFrame title="Connecting…">
-      <Loading>Finishing the connection.</Loading>
+    <AccountFrame title={t`Connecting…`}>
+      <Loading>
+        <Trans>Finishing the connection.</Trans>
+      </Loading>
     </AccountFrame>
   );
 }

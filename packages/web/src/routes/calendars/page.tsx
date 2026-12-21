@@ -1,3 +1,5 @@
+import { msg, t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { GOOGLE_CALENDAR_REGISTRATION_ID, isIanaTimeZone } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -18,6 +20,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { account as accountApi } from '../../api/account.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { CalendarHeader } from '../../ui/calendar.js';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Inset, Loading, Notice, Page, Truncate } from '../../ui/index.js';
@@ -26,6 +29,7 @@ import { Menu, MenuAction, MenuChoice, MenuChoices, MenuSeparator } from '../../
 import { PHONE_QUERY, usePhoneLayout } from '../../ui/phone-layout.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { RecordSheet } from '../records/record-view.js';
+import { englishI18n } from '../records/words.js';
 import { QueryError } from '../state.js';
 import { Agenda } from './agenda.js';
 import { TimedGrid } from './calendar-grid.js';
@@ -48,28 +52,34 @@ import { PhoneLayout } from './meeting-card.js';
 import { MonthView } from './month.js';
 import { ScheduleDialog } from './schedule-dialog.js';
 
-const connectText = 'Connect Google Calendar to see your meetings here';
-const reconnectText = 'Google Calendar stopped syncing. Reconnect it to see your meetings here';
+const connectText = msg`Connect Google Calendar to see your meetings here`;
+const reconnectText = msg`Google Calendar stopped syncing. Reconnect it to see your meetings here`;
 const periods = [
-  { id: 'day', label: 'Day', key: 'D', icon: CalendarClock },
-  { id: 'week', label: 'Week', key: 'W', icon: CalendarRange },
-  { id: 'month', label: 'Month', key: 'M', icon: CalendarDays },
-  { id: 'agenda', label: 'Agenda', key: undefined, icon: List },
+  { id: 'day', label: msg`Day`, key: 'D', icon: CalendarClock },
+  { id: 'week', label: msg`Week`, key: 'W', icon: CalendarRange },
+  { id: 'month', label: msg`Month`, key: 'M', icon: CalendarDays },
+  { id: 'agenda', label: msg`Agenda`, key: undefined, icon: List },
 ] as const;
 const navigationKeys = { previous: 'K', today: 'T', next: 'J' };
 const rangeLabel = { month: 'month', week: 'week', day: 'day', agenda: 'week' } as const;
 
-function syncLabel(item: Calendar, member: string | undefined, zone: string) {
+function syncLabel(item: Calendar, member: string | undefined, zone: string, i18n = englishI18n()) {
   if (item.needsReconnect)
-    return item.owner === member ? 'Not syncing: reconnect your calendar' : 'Not syncing';
+    return item.owner === member
+      ? translate(i18n)`Not syncing: reconnect your calendar`
+      : translate(i18n)`Not syncing`;
   if (item.freshness === 'not_ready')
-    return item.owner === member ? 'Syncing your calendar' : 'Calendar not ready';
+    return item.owner === member
+      ? translate(i18n)`Syncing your calendar`
+      : translate(i18n)`Calendar not ready`;
   const last = item.syncedAt
     ? new Date(item.syncedAt).toLocaleString(undefined, { timeZone: zone })
     : null;
   if (item.freshness === 'stale')
-    return last ? `Last synced ${last} · Calendar needs to sync` : 'Calendar needs to sync';
-  return last ? `Last synced ${last}` : 'Current';
+    return last
+      ? translate(i18n)`Last synced ${last} · Calendar needs to sync`
+      : translate(i18n)`Calendar needs to sync`;
+  return last ? translate(i18n)`Last synced ${last}` : translate(i18n)`Current`;
 }
 
 const emptyCalendars: Calendar[] = [];
@@ -77,6 +87,7 @@ const emptyCalendars: Calendar[] = [];
 type CalendarPosition = { date: string; period: CalendarPeriod; zone: string };
 
 export function CalendarsPage() {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -171,7 +182,10 @@ export function CalendarsPage() {
     [calendars],
   );
   const zones = [...new Set([browserZone, zone, ...availableZones])];
-  const items = useMemo(() => calendarItems(calendars, member), [calendars, member]);
+  const items = useMemo(
+    () => calendarItems(calendars, member, i18n),
+    [calendars, member, i18n.locale, i18n],
+  );
   const colors = useMemo(() => calendarColors(calendars, member), [calendars, member]);
   const showDay = (date: string) => move((current) => ({ ...current, date, period: 'day' }));
   const days = useMemo(() => calendarDays(dates, zone, items), [dates, zone, items]);
@@ -180,10 +194,10 @@ export function CalendarsPage() {
   const today = civil(now, zone);
   const heading =
     period === 'month'
-      ? dateLabel(selected, { month: 'long', year: 'numeric' })
+      ? dateLabel(selected, { month: 'long', year: 'numeric' }, i18n)
       : period === 'day'
-        ? dateLabel(selected, { month: 'long', day: 'numeric', year: 'numeric' })
-        : dateRangeLabel(first, last, { month: 'short', day: 'numeric', year: 'numeric' });
+        ? dateLabel(selected, { month: 'long', day: 'numeric', year: 'numeric' }, i18n)
+        : dateRangeLabel(first, last, { month: 'short', day: 'numeric', year: 'numeric' }, i18n);
   const canSchedule = session.agentAvailable === true && canMutate(session);
   const openSchedule = (draft: Slot, trigger?: HTMLElement) => {
     scheduleOpener.current =
@@ -196,21 +210,21 @@ export function CalendarsPage() {
     .map(({ id, reason }) => {
       const name =
         id === member
-          ? 'My calendar'
+          ? t`My calendar`
           : (others.find((item) => item.userId === id)?.name ??
             calendars.find((item) => item.id === id)?.name ??
-            'Calendar');
+            t`Calendar`);
       const message = {
-        missing: 'unavailable',
-        not_ready: 'syncing',
-        stale: 'out of date',
-        outside_window: 'outside its synced dates',
+        missing: t`unavailable`,
+        not_ready: t`syncing`,
+        stale: t`out of date`,
+        outside_window: t`outside its synced dates`,
       }[reason];
-      return `${name} (${message})`;
+      return t`${isolate(name)} (${message})`;
     })
     .join(', ');
 
-  const periodLabel = periods.find(({ id }) => id === period)?.label;
+  const periodLabel = i18n._(periods.find(({ id }) => id === period)?.label ?? msg`Week`);
   const step = (direction: number) =>
     move((current) => ({
       ...current,
@@ -220,24 +234,29 @@ export function CalendarsPage() {
   const next = () => step(1);
   const goToday = () => move((current) => ({ ...current, date: civil(new Date(), current.zone) }));
   const navigation = [
-    { label: 'Today', key: navigationKeys.today, action: goToday, icon: Clock },
+    { label: t`Today`, key: navigationKeys.today, action: goToday, icon: Clock },
     {
-      label: `Previous ${rangeLabel[period]}`,
+      label:
+        period === 'month'
+          ? t`Previous month`
+          : period === 'day'
+            ? t`Previous day`
+            : t`Previous week`,
       key: navigationKeys.previous,
       action: previous,
       icon: ChevronLeft,
     },
     {
-      label: `Next ${rangeLabel[period]}`,
+      label: period === 'month' ? t`Next month` : period === 'day' ? t`Next day` : t`Next week`,
       key: navigationKeys.next,
       action: next,
       icon: ChevronRight,
     },
   ];
   usePageShortcuts({
-    label: 'Calendar',
+    label: t`Calendar`,
     entries: [
-      ...periods.flatMap((p) => (p.key ? [[`${p.label} view`, p.key] as const] : [])),
+      ...periods.flatMap((p) => (p.key ? [[t`${i18n._(p.label)} view`, p.key] as const] : [])),
       ...navigation.map(({ label, key }) => [label, key] as const),
     ],
   });
@@ -257,7 +276,7 @@ export function CalendarsPage() {
 
   return (
     <Page
-      title="Calendar"
+      title={t`Calendar`}
       layout="fill"
       actions={
         canSchedule ? (
@@ -272,7 +291,7 @@ export function CalendarsPage() {
               )
             }
           >
-            <CalendarPlus size={14} /> Schedule with agent
+            <CalendarPlus size={14} /> <Trans>Schedule with agent</Trans>
           </Button>
         ) : null
       }
@@ -289,7 +308,7 @@ export function CalendarsPage() {
             shortcuts={navigationKeys}
           >
             <Menu
-              label="Calendar view"
+              label={t`Calendar view`}
               align="end"
               onKeyDown={(event) => calendarKey(event.nativeEvent)}
               trigger={
@@ -297,7 +316,7 @@ export function CalendarsPage() {
                   size="small"
                   touch
                   className="w-24"
-                  aria-label={`Calendar view: ${periodLabel}`}
+                  aria-label={t`Calendar view: ${periodLabel}`}
                 >
                   {periodLabel}
                   <ChevronDown size={14} aria-hidden />
@@ -318,7 +337,7 @@ export function CalendarsPage() {
                     shortcut={key}
                     icon={<Icon size={15} aria-hidden className="text-muted-foreground" />}
                   >
-                    {label}
+                    {i18n._(label)}
                   </MenuChoice>
                 ))}
               </MenuChoices>
@@ -340,9 +359,11 @@ export function CalendarsPage() {
             </Menu>
           </CalendarHeader>
           <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 text-xs md:px-5">
-            <span className="font-semibold">My calendar</span>
+            <span className="font-semibold">
+              <Trans>My calendar</Trans>
+            </span>
             {teammates.map((id) => {
-              const name = others.find((item) => item.userId === id)?.name ?? 'Teammate';
+              const name = others.find((item) => item.userId === id)?.name ?? t`Teammate`;
               const teammateCalendar = calendars.find((item) => item.owner === id);
               return (
                 <Button
@@ -350,8 +371,8 @@ export function CalendarsPage() {
                   variant="outline"
                   size="small"
                   onClick={() => setTeammates((list) => list.filter((item) => item !== id))}
-                  aria-label={`Remove ${name} calendar`}
-                  tooltip={`Remove ${name} calendar`}
+                  aria-label={t`Remove ${name} calendar`}
+                  tooltip={t`Remove ${name} calendar`}
                   touch
                   className="min-w-0 max-w-full"
                 >
@@ -363,7 +384,7 @@ export function CalendarsPage() {
             })}
             {addable.length ? (
               <select
-                aria-label="Add teammate calendar"
+                aria-label={t`Add teammate calendar`}
                 value=""
                 className="max-w-full rounded border border-border bg-card p-1 pointer-coarse:min-h-11"
                 onChange={(event) => {
@@ -371,7 +392,9 @@ export function CalendarsPage() {
                   if (id) setTeammates((list) => [...list, id]);
                 }}
               >
-                <option value="">Add teammate</option>
+                <option value="">
+                  <Trans>Add teammate</Trans>
+                </option>
                 {addable.map((item) => (
                   <option key={item.userId} value={item.userId} disabled={members.length >= 20}>
                     {item.name}
@@ -381,7 +404,7 @@ export function CalendarsPage() {
             ) : null}
             {zones.length > 1 ? (
               <select
-                aria-label="Calendar time zone"
+                aria-label={t`Calendar time zone`}
                 value={zone}
                 className="max-w-full rounded border border-border bg-card p-1 pointer-coarse:min-h-11"
                 onChange={(event) => {
@@ -404,7 +427,7 @@ export function CalendarsPage() {
           </div>
           {calendars.length ? (
             <ul
-              aria-label="Calendar sync status"
+              aria-label={t`Calendar sync status`}
               className="flex max-h-[18dvh] shrink-0 flex-wrap gap-x-4 gap-y-1 overflow-auto border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
             >
               {calendars.map((item) => (
@@ -416,7 +439,7 @@ export function CalendarsPage() {
                   ) : (
                     <CircleAlert size={12} aria-hidden />
                   )}
-                  {syncLabel(item, member, zone)}
+                  {syncLabel(item, member, zone, i18n)}
                 </li>
               ))}
             </ul>
@@ -426,10 +449,10 @@ export function CalendarsPage() {
               <QueryError
                 error={calendar.error}
                 title={
-                  calendar.data ? 'Couldn’t refresh the calendar' : 'Couldn’t load the calendar'
+                  calendar.data ? t`Couldn’t refresh the calendar` : t`Couldn’t load the calendar`
                 }
                 stale={
-                  calendar.data ? 'Showing the last loaded events and availability.' : undefined
+                  calendar.data ? t`Showing the last loaded events and availability.` : undefined
                 }
                 retry={() => void calendar.refetch()}
                 retrying={calendar.isFetching}
@@ -438,7 +461,9 @@ export function CalendarsPage() {
           ) : null}
           {calendar.isPending ? (
             <Inset>
-              <Loading>Loading calendar…</Loading>
+              <Loading>
+                <Trans>Loading calendar…</Trans>
+              </Loading>
             </Inset>
           ) : null}
           {calendar.data && !ownConnected ? (
@@ -450,10 +475,10 @@ export function CalendarsPage() {
                     params={{ id: installed.id }}
                     search={{ tab: 'connections' }}
                   >
-                    {ownNeedsReconnect ? reconnectText : connectText}
+                    {i18n._(ownNeedsReconnect ? reconnectText : connectText)}
                   </Link>
                 ) : (
-                  <Link to="/extensions">{connectText}</Link>
+                  <Link to="/extensions">{i18n._(connectText)}</Link>
                 )}
               </Notice>
             </div>
@@ -463,7 +488,7 @@ export function CalendarsPage() {
               role="status"
               className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
             >
-              Availability incomplete for {coverageLabel}.
+              {t`Availability incomplete for ${coverageLabel}.`}
             </p>
           ) : null}
           {calendar.data && period === 'agenda' ? (

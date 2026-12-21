@@ -2,7 +2,7 @@ import { runCli } from '../src/operator/commands.js';
 import { createOrganization } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
-import { chooseAccountLanguage, enableHebrewPreview } from './localization-helpers.js';
+import { chooseAccountLanguage } from './localization-helpers.js';
 
 const mixed = 'דנה Levi · Acme Q4';
 const person = { email: 'staff-localization@example.test', name: 'Staff Dana' };
@@ -22,7 +22,6 @@ for (const width of [1440, 320]) {
       context,
       accounts: a,
     }, info) => {
-      await enableHebrewPreview(context);
       await a.signIn(context, person);
       const [staff] = await a.owner<
         { id: string }[]

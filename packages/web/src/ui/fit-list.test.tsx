@@ -1,5 +1,6 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { FitList, fitCount } from './fit-list.js';
 
 describe('fitCount', () => {

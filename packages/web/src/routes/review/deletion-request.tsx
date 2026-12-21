@@ -1,3 +1,6 @@
+import { plural as countPlural, msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
+import { RetainerApiError } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { Trash2 } from 'lucide-react';
@@ -21,12 +24,16 @@ import {
   ReviewReason,
   ReviewText,
 } from '../../ui/review.js';
-import { dropRecords, plural } from '../records/record-actions.js';
+import { dropRecords } from '../records/record-actions.js';
 import { describeImpact } from '../records/write-model.js';
 import { QueryError, recordTitle } from '../state.js';
 
 /** Why a request takes no decision. One still pending has no records left. */
-const closedLabel = { pending: 'Already deleted', approved: 'Approved', declined: 'Declined' };
+const closedLabel = {
+  pending: msg`Already deleted`,
+  approved: msg`Approved`,
+  declined: msg`Declined`,
+};
 
 /** An agent's request to delete records, decided as a whole. */
 export function DeletionRequestCard({
@@ -38,6 +45,7 @@ export function DeletionRequestCard({
   onDecided?: (message: string) => void;
   preview?: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace(),
     client = useQueryClient();
   const request = useQuery({
@@ -50,18 +58,23 @@ export function DeletionRequestCard({
     onSuccess: (result) => {
       onDecided?.(
         result.status === 'approved'
-          ? `Deleted ${plural(result.deletedRecordIds.length, 'record', 'records')}.`
-          : 'Deletion request declined.',
+          ? t`Deleted ${countPlural(result.deletedRecordIds.length, { one: '# record', other: '# records' })}.`
+          : t`Deletion request declined.`,
       );
       dropRecords(client, session.workspace.id, result.deletedRecordIds);
     },
   });
-  if (request.isPending) return <Notice>Loading the deletion request…</Notice>;
+  if (request.isPending)
+    return (
+      <Notice>
+        <Trans>Loading the deletion request…</Trans>
+      </Notice>
+    );
   if (request.isError)
     return (
       <QueryError
         error={request.error}
-        title="Couldn’t load the deletion request"
+        title={t`Couldn’t load the deletion request`}
         retry={() => void request.refetch()}
         retrying={request.isFetching}
       />
@@ -71,8 +84,8 @@ export function DeletionRequestCard({
   const pending = status === 'pending' && records.length > 0;
   const busy = decide.isPending || request.isFetching;
   const title = records.length
-    ? `Delete ${plural(records.length, 'record', 'records')}`
-    : 'Delete records';
+    ? t`Delete ${countPlural(records.length, { one: '# record', other: '# records' })}`
+    : t`Delete records`;
   return (
     <ReviewCard>
       <ReviewCardHeader
@@ -86,7 +99,7 @@ export function DeletionRequestCard({
         }
         status={
           <Badge tone={pending ? 'pending' : 'neutral'}>
-            {pending ? 'Needs approval' : closedLabel[status]}
+            {pending ? t`Needs approval` : i18n._(closedLabel[status])}
           </Badge>
         }
       />
@@ -95,7 +108,16 @@ export function DeletionRequestCard({
         {decide.error ? (
           <QueryError
             error={decide.error}
-            title="Couldn’t update the deletion request"
+            title={t`Couldn’t update the deletion request`}
+            copy={
+              decide.error instanceof RetainerApiError && decide.error.code === 'record_changed'
+                ? {
+                    detail: t`The records changed since you opened this request. Look at them again before approving.`,
+                    retry: t`Try again`,
+                    retrying: t`Retrying…`,
+                  }
+                : undefined
+            }
             retry={() => {
               decide.reset();
               void request.refetch();
@@ -103,13 +125,15 @@ export function DeletionRequestCard({
           />
         ) : pending && changed ? (
           <Notice warning>
-            These records, or the ones deleted with them, changed since this was requested. Check
-            them again before you approve.
+            <Trans>
+              These records, or the ones deleted with them, changed since this was requested. Check
+              them again before you approve.
+            </Trans>
           </Notice>
         ) : null}
         {records.length ? (
           <ul
-            aria-label="Records to delete"
+            aria-label={t`Records to delete`}
             className="max-h-80 space-y-1.5 overflow-y-auto text-sm"
           >
             {records.map((record) => (
@@ -133,7 +157,9 @@ export function DeletionRequestCard({
         ) : null}
         {pending && related.length ? (
           <ReviewText>
-            Approving also deletes {describeImpact(related, schema.objects)} linked to them.
+            <Trans>
+              Approving also deletes {describeImpact(related, schema.objects, i18n)} linked to them.
+            </Trans>
           </ReviewText>
         ) : null}
       </ReviewCardBody>
@@ -144,21 +170,21 @@ export function DeletionRequestCard({
               to="/deletion-requests/$workspaceId/$requestId"
               params={{ workspaceId: session.workspace.id, requestId: id }}
             >
-              Review deletion
+              <Trans>Review deletion</Trans>
             </Link>
           </Button>
         </ReviewCardFooter>
       ) : pending && canMutate(session) && session.actor.type === 'user' ? (
         <ReviewCardFooter>
           <Button disabled={busy} onClick={() => decide.mutate(undefined)}>
-            Decline
+            <Trans>Decline</Trans>
           </Button>
           <Button
             variant="destructive"
             disabled={busy || !!decide.error}
             onClick={() => decide.mutate(fingerprint)}
           >
-            Delete {plural(records.length, 'record', 'records')}
+            {t`Delete ${countPlural(records.length, { one: '# record', other: '# records' })}`}
           </Button>
         </ReviewCardFooter>
       ) : null}
@@ -168,17 +194,20 @@ export function DeletionRequestCard({
 
 /** The direct link to one request, which is the same one the inbox shows. */
 export function DeletionRequestPage() {
+  const { t } = useLingui();
   const { workspaceId, requestId } = useParams({ strict: false }) as {
     workspaceId: string;
     requestId: string;
   };
   const { session } = useWorkspace();
   return (
-    <Page title="Review deletion request">
+    <Page title={t`Review deletion request`}>
       {workspaceId === session.workspace.id ? (
         <DeletionRequestCard id={requestId} />
       ) : (
-        <Notice error>This deletion request is unavailable in the current workspace.</Notice>
+        <Notice error>
+          <Trans>This deletion request is unavailable in the current workspace.</Trans>
+        </Notice>
       )}
     </Page>
   );

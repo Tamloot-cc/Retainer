@@ -1,10 +1,11 @@
 import type { SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { addressExpired, EventRecording, renewDelay } from './event-recording.js';
 
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -23,7 +24,7 @@ const recording = {
 };
 
 function renderIn(children: ReactNode) {
-  render(
+  return render(
     <QueryClientProvider client={new QueryClient()}>
       <WorkspaceContext.Provider
         value={{
@@ -144,4 +145,32 @@ describe('the playback address (§5.6)', () => {
     expect(addressExpired('2026-12-02T10:00:20Z', now)).toBe(true);
     expect(addressExpired('2026-12-02T10:10:00Z', now)).toBe(false);
   });
+});
+
+it('keeps a speaker-name draft when language changes, then sends the original speaker ID', async () => {
+  vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
+  vi.spyOn(api, 'recordingPlayback').mockResolvedValue({
+    url: 'https://bytes.test/audio',
+    expiresAt: new Date().toISOString(),
+    mediaType: 'audio/webm',
+    durationMs: 125_000,
+  });
+  vi.spyOn(api, 'recordingTranscript').mockResolvedValue({
+    turns: [{ speaker: 'speaker_0', startMs: 0, text: 'דנה Levi · Acme Q4' }],
+    speakers: {},
+    nextAfter: null,
+  });
+  const named = vi.spyOn(api, 'nameRecordingSpeakers').mockResolvedValue({} as never);
+  const { i18n } = renderIn(<EventRecording recording={recording} canEdit />);
+  await screen.findByText('דנה Levi · Acme Q4');
+  await userEvent.click(screen.getByRole('button', { name: /^Name Speaker 1$/ }));
+  const input = screen.getByRole('textbox', { name: /^Name for Speaker 1$/ });
+  await userEvent.type(input, 'דנה Levi');
+  await act(async () => i18n.activate('he'));
+  expect(screen.getByRole('textbox', { name: /^שם עבור דובר 1$/ })).toBe(input);
+  expect(input).toHaveProperty('value', 'דנה Levi');
+  await userEvent.click(screen.getByRole('button', { name: /^שמירה$/ }));
+  await waitFor(() =>
+    expect(named).toHaveBeenCalledWith('rec1', { speakers: { speaker_0: { name: 'דנה Levi' } } }),
+  );
 });

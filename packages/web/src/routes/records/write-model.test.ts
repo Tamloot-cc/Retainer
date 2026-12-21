@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import type { FieldView, ObjectView, PresentedRecord } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import {
@@ -124,8 +125,8 @@ describe('prepareCreateValues', () => {
     const { errors } = prepareCreateValues(list, { ...initialDraft(list), stage: 'won' });
     expect(Object.keys(errors)).toEqual(['stage']);
     expect(prepareCreateValues(list, {}).errors).toMatchObject({
-      active: 'is required',
-      stage: 'is required',
+      active: msg`is required`,
+      stage: msg`is required`,
     });
   });
   it('normalizes values the way the server does', () => {
@@ -178,7 +179,7 @@ describe('many-to-many relations', () => {
       errors: {},
     });
     expect(prepareCreateValues(list, { title: 'X', contacts: [] }).errors).toEqual({
-      contacts: 'is required',
+      contacts: msg`is required`,
     });
   });
   it('merges a set as one value that the newest wins, not a combined list', () => {
@@ -204,7 +205,7 @@ describe('serverFieldErrors', () => {
 
 describe('describeImpact', () => {
   it('names each object by its label, singular or plural, in one sentence', () => {
-    expect(describeImpact([{ object: 'person', count: 2 }], [person, company])).toBe('2 people');
+    expect(describeImpact([{ object: 'person', count: 2 }], [person, company])).toBe('2 People');
     expect(
       describeImpact(
         [
@@ -214,7 +215,7 @@ describe('describeImpact', () => {
         ],
         [person, company],
       ),
-    ).toBe('1 company, 1 person and 3 gone');
+    ).toBe('1 Company, 1 Person and 3 gone');
     expect(describeImpact([], [person])).toBe('');
   });
 });

@@ -1,7 +1,8 @@
 import type { FieldView } from '@retainer/shared';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { FieldDisplay, selectOptions } from '../fields/common.js';
+import { renderLocalized as render } from '../test-render.js';
 import { CATEGORY_COLORS, categoryColor, objectColor } from './colors.js';
 
 const stage = {

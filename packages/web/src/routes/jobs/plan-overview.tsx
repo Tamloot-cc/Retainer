@@ -1,3 +1,5 @@
+import { t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   JobPlanDetail,
   JobPlanStats,
@@ -11,16 +13,19 @@ import { ListChecks } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { formatFor } from '../../locales/format.js';
 import { Entry, EntryList, EntryText, RelativeTime } from '../../ui/entry.js';
 import { Badge, Button, Notice, Page, Tabs } from '../../ui/index.js';
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { ChatThread } from '../agent/chat.js';
-import { automationCopy } from '../automations/copy.js';
+import { useAutomationCopy } from '../automations/copy.js';
+import { OperationFailure } from '../automations/failure.js';
 import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { useSimple } from '../developer.js';
+import { englishI18n } from '../records/words.js';
 import { byCursor, QueryError } from '../state.js';
 import { buttonLinkClass, linkClass, Strip } from './decision.js';
 import { Fact, VersionGroups } from './how.js';
@@ -68,6 +73,8 @@ export function PlanOverview({
   /** A failed refresh, said over the last plan read so it isn't taken as current. */
   readError?: ReactNode;
 }) {
+  const copy = useAutomationCopy();
+  const { t, i18n } = useLingui();
   const simple = useSimple();
   const { session, accounts, staff } = useWorkspace();
   const client = useQueryClient();
@@ -97,7 +104,7 @@ export function PlanOverview({
     onSuccess: () => client.invalidateQueries({ queryKey: [session.workspace.id] }),
   });
   const shared = plan.kind === 'shared';
-  const focus = focusWords(objects, planFocus(active, plan.triggers, objects));
+  const focus = focusWords(objects, planFocus(active, plan.triggers, objects), i18n);
   const noun = sendNoun(active.grantCeiling);
   const live = stats.data ? liveTotal(stats.data) : 0;
   const now = new Date();
@@ -131,7 +138,7 @@ export function PlanOverview({
     shared && plan.canEdit && plan.status !== 'archived' && session.agentAvailable;
   const fixWithAgent = () => (
     <Button variant="primary" touch disabled={edit.isPending} onClick={() => edit.mutate()}>
-      {edit.isPending ? 'Opening chat…' : 'Fix with agent'}
+      {edit.isPending ? t`Opening chat…` : t`Fix with agent`}
     </Button>
   );
   const how = (
@@ -145,7 +152,7 @@ export function PlanOverview({
       now={now}
     />
   );
-  const facts = planFacts({ status: plan.status, stats: stats.data, noun, focus, now });
+  const facts = planFacts({ status: plan.status, stats: stats.data, noun, focus, now }, i18n);
   const blocked = plan.triggers.filter(({ status }) => status === 'blocked');
   const setTab = (next: PlanTab) =>
     void navigate({
@@ -182,8 +189,8 @@ export function PlanOverview({
         >
           {recent && (
             <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              Changed by {recent.actor.name ?? recent.actor.id} · <RelativeTime at={recent.at} />{' '}
-              {recent.note && ` · ${recent.note}`}{' '}
+              <Trans>Changed by</Trans> {recent.actor.name ?? recent.actor.id} ·{' '}
+              <RelativeTime at={recent.at} /> {recent.note && ` · ${recent.note}`}{' '}
               {recent.canUndo && (
                 <Button
                   size="small"
@@ -191,12 +198,12 @@ export function PlanOverview({
                   onClick={() => undo.mutate(recent.requestId)}
                   disabled={undo.isPending}
                 >
-                  Undo
+                  <Trans>Undo</Trans>
                 </Button>
               )}
             </p>
           )}
-          {undo.error && <Notice error>{undo.error.message}</Notice>}
+          {undo.error && <Notice error>{<OperationFailure error={undo.error} />}</Notice>}
           {!recent && active.note && <p className="text-sm text-muted-foreground">{active.note}</p>}
           {simple && active.description && (
             <p dir="auto" className="wrap-anywhere">
@@ -207,30 +214,29 @@ export function PlanOverview({
           {simple && detail.error && !notAllowed(detail.error) && (
             <QueryError
               error={detail.error}
-              title="Couldn’t load available actions"
+              title={t`Couldn’t load available actions`}
               retry={() => void detail.refetch()}
               retrying={detail.isFetching}
             />
           )}
-          {edit.error ? <Notice error>{edit.error.message}</Notice> : null}
+          {edit.error ? <Notice error>{<OperationFailure error={edit.error} />}</Notice> : null}
           {feedback}
           {plan.operatorPauses?.map((pause) => (
             <Notice key={pause.at} announce={false}>
-              Operator paused this plan on {new Date(pause.at).toLocaleString()}. {pause.reason}
+              <Trans>Operator paused this plan on</Trans>{' '}
+              {formatFor(i18n).timestamp(new Date(pause.at))}. {pause.reason}
             </Notice>
           ))}
           {plan.status === 'paused' && plan.heldInboundCalls ? (
-            <Notice announce={false}>
-              {automationCopy(simple).heldCalls(plan.heldInboundCalls)}
-            </Notice>
+            <Notice announce={false}>{copy.heldCalls(plan.heldInboundCalls)}</Notice>
           ) : null}
           {plan.status === 'paused' && plan.pausedReason === 'failures' ? (
             <Strip
-              title="Five runs failed, so it paused itself"
+              title={t`Five runs failed, so it paused itself`}
               text={
                 canAskAgent
-                  ? 'The agent can find the cause. When the fix applies, the automation resumes.'
-                  : 'Ask an editor to fix the plan. When the fix applies, the automation resumes.'
+                  ? t`The agent can find the cause. When the fix applies, the automation resumes.`
+                  : t`Ask an editor to fix the plan. When the fix applies, the automation resumes.`
               }
             >
               {canAskAgent ? fixWithAgent() : null}
@@ -240,10 +246,10 @@ export function PlanOverview({
             <Strip
               title={
                 blocked.length === 1
-                  ? 'A start rule is blocked'
-                  : `${blocked.length} start rules are blocked`
+                  ? t`A start rule is blocked`
+                  : t`${blocked.length} start rules are blocked`
               }
-              text={blockedText(blocked[0]?.blockedCode)}
+              text={blockedText(blocked[0]?.blockedCode, i18n)}
             >
               {canAskAgent && !(plan.status === 'paused' && plan.pausedReason === 'failures')
                 ? fixWithAgent()
@@ -252,8 +258,8 @@ export function PlanOverview({
           ) : null}
           {draft ? (
             <Strip
-              title="Changes to approve"
-              text={versionChangeText(active, draft, { noun, focus, live })}
+              title={t`Changes to approve`}
+              text={versionChangeText(active, draft, { noun, focus, live }, i18n)}
             >
               {detail.data?.setupRequestId ? (
                 <Link
@@ -262,7 +268,7 @@ export function PlanOverview({
                   params={{ requestId: detail.data.setupRequestId }}
                   search={{}}
                 >
-                  Apply changes
+                  <Trans>Apply changes</Trans>
                 </Link>
               ) : draft.reviewDraftId ? (
                 <Link
@@ -271,7 +277,7 @@ export function PlanOverview({
                   params={{ requestId: draft.reviewDraftId }}
                   search={{ kind: 'job' }}
                 >
-                  Review changes
+                  <Trans>Review changes</Trans>
                 </Link>
               ) : (
                 <Link
@@ -280,7 +286,7 @@ export function PlanOverview({
                   params={{ planId: plan.id }}
                   search={{ version: draft.id }}
                 >
-                  Review changes
+                  <Trans>Review changes</Trans>
                 </Link>
               )}
             </Strip>
@@ -291,7 +297,7 @@ export function PlanOverview({
           {stats.error && !notAllowed(stats.error) ? (
             <QueryError
               error={stats.error}
-              title="Couldn’t load the counts"
+              title={t`Couldn’t load the counts`}
               retry={() => void stats.refetch()}
               retrying={stats.isFetching}
             />
@@ -299,16 +305,16 @@ export function PlanOverview({
           {shared ? (
             <div className="flex flex-col gap-4">
               <Tabs
-                label="Show"
+                label={t`Show`}
                 value={tab}
                 onChange={(next) => setTab(next === 'how' ? 'how' : 'people')}
                 items={[
                   {
                     value: 'people',
-                    label: simple ? 'Activity' : focus.title,
+                    label: simple ? t`Activity` : focus.title,
                     ...(stats.data ? { count: live } : {}),
                   },
-                  ...(!simple || tab === 'how' ? [{ value: 'how', label: 'How it works' }] : []),
+                  ...(!simple || tab === 'how' ? [{ value: 'how', label: t`How it works` }] : []),
                 ]}
               />
               {tab === 'people' ? (
@@ -324,12 +330,12 @@ export function PlanOverview({
       </div>
       {chatId && (
         <aside
-          aria-label={`${active.name} chat`}
+          aria-label={t`${active.name} chat`}
           className="fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background md:sticky md:top-0 md:h-screen md:w-[420px] md:shrink-0"
         >
           <div className="flex justify-end border-b border-border p-2">
             <Button onClick={() => setChatId(undefined)} touch>
-              Close chat
+              <Trans>Close chat</Trans>
             </Button>
           </div>
           {(recent?.note ?? active.note) && (
@@ -358,6 +364,7 @@ function PlanPeople({
   focus: FocusWords;
   show: 'live' | 'ended';
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const navigate = useNavigate();
   const key = [...jobsKey(session.workspace.id), 'plan', plan.id];
@@ -386,7 +393,7 @@ function PlanPeople({
   const retryAll = useMutation({
     mutationFn: () => api.retryJobPlanJobs(plan.id, control ?? ''),
     onSuccess: async (result) => {
-      setMessage(`${count(result.affectedJobs, 'job')} put back in line`);
+      setMessage(t`${count(result.affectedJobs, 'job', i18n)} put back in line`);
       await refresh();
     },
   });
@@ -415,12 +422,12 @@ function PlanPeople({
         <div>
           {show === 'live' && control && stuckCount > 1 ? (
             <Button touch disabled={retryAll.isPending} onClick={() => retryAll.mutate()}>
-              {retryAll.isPending ? 'Retrying…' : `Retry all ${stuckCount}`}
+              {retryAll.isPending ? t`Retrying…` : t`Retry all ${stuckCount}`}
             </Button>
           ) : null}
         </div>
         <fieldset className="flex w-full rounded-lg bg-muted p-0.5 sm:w-auto">
-          <legend className="sr-only">{`${focus.title} to show`}</legend>
+          <legend className="sr-only">{t`${focus.title} to show`}</legend>
           {(
             [
               ['live', 'In progress', live],
@@ -445,24 +452,26 @@ function PlanPeople({
           ))}
         </fieldset>
       </div>
-      {retryAll.error ? <Notice error>{retryAll.error.message}</Notice> : null}
+      {retryAll.error ? <Notice error>{<OperationFailure error={retryAll.error} />}</Notice> : null}
       {message ? <Notice>{message}</Notice> : null}
       {jobs.error ? (
         <QueryError
           error={jobs.error}
-          title={`Couldn’t load the ${focus.many}`}
+          title={t`Couldn’t load the ${focus.many}`}
           retry={() => void jobs.refetch()}
           retrying={jobs.isFetching}
         />
       ) : null}
       {jobs.data && !rows.length && !pinned.length ? (
         <p className="text-sm text-muted-foreground">
-          {show === 'live' ? `No ${focus.many} in progress.` : `No ${focus.many} have ended yet.`}
+          {show === 'live' ? t`No ${focus.many} in progress.` : t`No ${focus.many} have ended yet.`}
         </p>
       ) : null}
       {rows.length || pinned.length ? (
         <ul
-          aria-label={show === 'live' ? `${focus.title} in progress` : `${focus.title} that ended`}
+          aria-label={
+            show === 'live' ? t`${focus.title} in progress` : t`${focus.title} that ended`
+          }
           className="divide-y divide-border rounded-xl border border-border"
         >
           {(show === 'live' ? [...pinned, ...rows] : rows).map((job) =>
@@ -483,7 +492,7 @@ function PlanPeople({
       {jobs.hasNextPage ? (
         <div>
           <Button disabled={jobs.isFetchingNextPage} onClick={() => void jobs.fetchNextPage()}>
-            {jobs.isFetchingNextPage ? 'Loading…' : `More ${focus.many}`}
+            {jobs.isFetchingNextPage ? t`Loading…` : t`More ${focus.many}`}
           </Button>
         </div>
       ) : null}
@@ -517,25 +526,36 @@ function LiveRow({
   now: Date;
   onRetried: () => Promise<unknown>;
 }) {
+  const { t, i18n } = useLingui();
   const retry = useMutation({
     mutationFn: () => api.retryJob(job.id),
     onSuccess: onRetried,
   });
-  const next = continuesText(job, planActive, now);
+  const next = continuesText(job, planActive, now, undefined, i18n);
   return (
     <li className={rowClass}>
       <div className="min-w-0 flex-1 text-sm">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <JobName job={job} />
-          {job.state === 'stuck' ? <Badge tone="error">Stuck</Badge> : null}
-          {job.state === 'needs_you' ? <Badge tone="pending">Needs you</Badge> : null}
+          {job.state === 'stuck' ? (
+            <Badge tone="error">
+              <Trans>Stuck</Trans>
+            </Badge>
+          ) : null}
+          {job.state === 'needs_you' ? (
+            <Badge tone="pending">
+              <Trans>Needs you</Trans>
+            </Badge>
+          ) : null}
         </p>
-        <p className="wrap-anywhere text-muted-foreground">{liveJobText(job, planActive)}</p>
-        {retry.error ? <p className="text-destructive">{retry.error.message}</p> : null}
+        <p className="wrap-anywhere text-muted-foreground">{liveJobText(job, planActive, i18n)}</p>
+        {retry.error ? (
+          <p className="text-destructive">{<OperationFailure error={retry.error} />}</p>
+        ) : null}
       </div>
       {job.actions.retry.ok ? (
         <Button touch disabled={retry.isPending} onClick={() => retry.mutate()}>
-          {retry.isPending ? 'Retrying…' : 'Retry'}
+          {retry.isPending ? t`Retrying…` : t`Retry`}
         </Button>
       ) : next ? (
         <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{next}</span>
@@ -545,7 +565,8 @@ function LiveRow({
 }
 
 function EndedRow({ job, now }: { job: JobView; now: Date }) {
-  const { reason, when } = endedJobText(job, now);
+  const { i18n } = useLingui();
+  const { reason, when } = endedJobText(job, now, undefined, i18n);
   return (
     <li className={rowClass}>
       <div className="min-w-0 flex-1 text-sm">
@@ -577,7 +598,8 @@ function PlanHow({
   previous: JobPlanVersion | undefined;
   now: Date;
 }) {
-  const simple = useSimple();
+  const copy = useAutomationCopy();
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const { disable, reviewId } = useDisableTrigger(plan.id);
   const grant = version.grantCeiling;
@@ -593,7 +615,7 @@ function PlanHow({
         </p>
       ) : null}
       <VersionGroups
-        rows={versionRows(version, { objects, tools, focus })}
+        rows={versionRows(version, { objects, tools, focus }, i18n)}
         extra={
           grant.calls
             ? {
@@ -602,7 +624,7 @@ function PlanHow({
                     target={{ kind: 'voice_agent', id: grant.calls.agentId }}
                     className={linkClass}
                   >
-                    Voice settings
+                    <Trans>Voice settings</Trans>
                   </AutomationLink>
                 ),
               }
@@ -610,7 +632,7 @@ function PlanHow({
         }
         start={
           plan.triggers.length ? (
-            <Fact label="Starts">
+            <Fact label={t`Starts`}>
               <ul className="flex flex-col gap-2">
                 {plan.triggers.map((trigger) => {
                   const { title, text } = startText(
@@ -618,7 +640,7 @@ function PlanHow({
                     objects,
                     trigger.mode,
                     trigger.keyMode,
-                    simple,
+                    i18n,
                   );
                   return (
                     <li key={trigger.id} className="flex flex-col gap-0.5">
@@ -630,7 +652,7 @@ function PlanHow({
                             </>
                           ) : null}
                           <span className="font-medium text-foreground">{title}</span>
-                          {trigger.status === 'disabled' ? ' (Off)' : ''}
+                          {trigger.status === 'disabled' ? t` (Off)` : ''}
                         </span>
                         {trigger.status === 'enabled' && canTurnOff ? (
                           <button
@@ -640,8 +662,8 @@ function PlanHow({
                             className={`shrink-0 self-start whitespace-nowrap max-sm:min-h-11 ${linkClass}`}
                           >
                             {trigger.source.kind === 'inbound_call'
-                              ? automationCopy(simple).disableFollowUp
-                              : 'Turn off'}
+                              ? copy.disableFollowUp
+                              : t`Turn off`}
                           </button>
                         ) : null}
                       </div>
@@ -654,18 +676,22 @@ function PlanHow({
                         />
                       ) : null}
                       {trigger.status === 'blocked' ? (
-                        <span className="text-destructive">{blockedText(trigger.blockedCode)}</span>
+                        <span className="text-destructive">
+                          {blockedText(trigger.blockedCode, i18n)}
+                        </span>
                       ) : null}
                     </li>
                   );
                 })}
               </ul>
-              {disable.error ? <Notice error>{disable.error.message}</Notice> : null}
+              {disable.error ? (
+                <Notice error>{<OperationFailure error={disable.error} />}</Notice>
+              ) : null}
               {reviewId ? <AutomationSetup requestId={reviewId} /> : null}
               {sweeps || plan.triggers.some(({ source }) => source.kind === 'schedule') ? (
                 <details className="mt-2">
                   <summary className="w-fit cursor-pointer text-foreground underline underline-offset-4 pointer-coarse:min-h-11">
-                    Recent checks
+                    <Trans>Recent checks</Trans>
                   </summary>
                   <div className="mt-3 flex flex-col gap-4">
                     <TimeZoneLine />
@@ -678,7 +704,7 @@ function PlanHow({
         }
       />
       <p className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-2 text-sm">
-        <span className="text-muted-foreground">{versionLine(version, now)}</span>
+        <span className="text-muted-foreground">{versionLine(version, now, undefined, i18n)}</span>
         <span className="flex gap-4">
           {previous ? (
             <Link
@@ -687,7 +713,7 @@ function PlanHow({
               params={{ planId: plan.id }}
               search={{ version: previous.id }}
             >
-              Past versions
+              <Trans>Past versions</Trans>
             </Link>
           ) : null}
           <Link
@@ -696,7 +722,7 @@ function PlanHow({
             params={{ planId: plan.id }}
             search={{ version: version.id }}
           >
-            Full plan
+            <Trans>Full plan</Trans>
           </Link>
         </span>
       </p>
@@ -709,18 +735,27 @@ function PlanHow({
 }
 
 /** Why a matching record got no job, in words, with how many. */
-function skippedText(sweep: JobSweep, records: (count: number) => string) {
+function skippedText(sweep: JobSweep, records: (count: number) => string, i18n = englishI18n()) {
   const parts = [
-    sweep.skippedLive ? `${records(sweep.skippedLive)} already had a live job` : null,
-    sweep.skippedStop ? `${records(sweep.skippedStop)} matched the stop rule` : null,
-    sweep.skippedReentry ? `${records(sweep.skippedReentry)} had a job too recently` : null,
-    sweep.capped ? `${records(sweep.capped)} wait for the next run (over the limit)` : null,
+    sweep.skippedLive
+      ? translate(i18n)`${records(sweep.skippedLive)} already had a live job`
+      : null,
+    sweep.skippedStop ? translate(i18n)`${records(sweep.skippedStop)} matched the stop rule` : null,
+    sweep.skippedReentry
+      ? translate(i18n)`${records(sweep.skippedReentry)} had a job too recently`
+      : null,
+    sweep.capped
+      ? translate(i18n)`${records(sweep.capped)} wait for the next run (over the limit)`
+      : null,
   ].filter((part): part is string => !!part);
-  return parts.length ? `Skipped: ${parts.join('; ')}.` : 'Nothing skipped.';
+  return parts.length
+    ? translate(i18n)`Skipped: ${parts.join('; ')}.`
+    : translate(i18n)`Nothing skipped.`;
 }
 
 /** The latest runs of a "for each record that matches" schedule, with what each started. */
 function PlanSweeps({ plan }: { plan: JobPlanDetail }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const { objects } = useJobWords();
   const sweeps = useInfiniteQuery({
@@ -741,37 +776,43 @@ function PlanSweeps({ plan }: { plan: JobPlanDetail }) {
     return source?.kind === 'schedule' ? source.records?.objectTypeId : undefined;
   };
   return (
-    <section className="space-y-2" aria-label="Recent checks for matching records">
+    <section className="space-y-2" aria-label={t`Recent checks for matching records`}>
       {sweeps.error ? (
         <QueryError
           error={sweeps.error}
-          title="Couldn’t load scheduled runs"
+          title={t`Couldn’t load scheduled runs`}
           retry={() => void sweeps.refetch()}
           retrying={sweeps.isFetching}
         />
       ) : null}
       {sweeps.data && !rows.length ? (
         <p className="text-sm text-muted-foreground">
-          No check has run yet. The first runs at the next scheduled time.
+          <Trans>No check has run yet. The first runs at the next scheduled time.</Trans>
         </p>
       ) : null}
-      <EntryList label="Recent checks">
+      <EntryList label={t`Recent checks`}>
         {rows.map((sweep) => {
-          const records = (n: number) => countOf(objects, objectOf(sweep.triggerId), n);
+          const records = (n: number) => countOf(objects, objectOf(sweep.triggerId), n, i18n);
           return (
             <Entry
               key={sweep.id}
               icon={ListChecks}
               title={
                 <>
-                  <span className="font-medium">Started {count(sweep.started, 'job')}</span>
-                  {sweep.finishedAt ? null : <Badge>Still running</Badge>}
+                  <span className="font-medium">
+                    <Trans>Started</Trans> {count(sweep.started, 'job', i18n)}
+                  </span>
+                  {sweep.finishedAt ? null : (
+                    <Badge>
+                      <Trans>Still running</Trans>
+                    </Badge>
+                  )}
                 </>
               }
               time={<RelativeTime at={sweep.tickAt} />}
             >
               <EntryText>
-                {records(sweep.matched)} matched. {skippedText(sweep, records)}
+                {records(sweep.matched)} <Trans>matched.</Trans> {skippedText(sweep, records, i18n)}
               </EntryText>
             </Entry>
           );
@@ -779,7 +820,7 @@ function PlanSweeps({ plan }: { plan: JobPlanDetail }) {
       </EntryList>
       {sweeps.hasNextPage ? (
         <Button disabled={sweeps.isFetchingNextPage} onClick={() => void sweeps.fetchNextPage()}>
-          Earlier checks
+          <Trans>Earlier checks</Trans>
         </Button>
       ) : null}
     </section>

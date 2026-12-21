@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -30,6 +31,7 @@ export function upcomingToday(items: Meeting[], date: string, now: Date, zone: s
 }
 
 export function TodayPreview() {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const [now, setNow] = useState(() => new Date());
   const zone = browserZone;
@@ -64,43 +66,51 @@ export function TodayPreview() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 id="today-heading" className="text-lg font-semibold">
-            Today
+            <Trans>Today</Trans>
           </h2>
-          <Muted>{dateLabel(date, { weekday: 'long', month: 'short', day: 'numeric' })}</Muted>
+          <Muted>
+            {dateLabel(date, { weekday: 'long', month: 'short', day: 'numeric' }, i18n)}
+          </Muted>
         </div>
         <Button asChild touch>
           <Link to="/calendar" search={{ period: 'day', date }}>
-            Open calendar
+            <Trans>Open calendar</Trans>
           </Link>
         </Button>
       </div>
       {calendar.error && (
         <QueryError
           error={calendar.error}
-          title="Couldn't load today's calendar"
-          stale={calendar.data ? 'Showing the last loaded calendar entries.' : undefined}
+          title={t`Couldn't load today's calendar`}
+          stale={calendar.data ? t`Showing the last loaded calendar entries.` : undefined}
           retry={() => void calendar.refetch()}
           retrying={calendar.isFetching}
         />
       )}
-      {calendar.isPending && <Loading>Loading today's calendar…</Loading>}
+      {calendar.isPending && (
+        <Loading>
+          <Trans>Loading today's calendar…</Trans>
+        </Loading>
+      )}
       {calendar.data && !connected && (
         <Notice>
           {calendars.some((item) => item.needsReconnect)
-            ? 'Your calendar stopped syncing. Reconnect it to see upcoming meetings.'
-            : 'Your calendar is not connected. Open Calendar to connect it.'}{' '}
+            ? t`Your calendar stopped syncing. Reconnect it to see upcoming meetings.`
+            : t`Your calendar is not connected. Open Calendar to connect it.`}{' '}
           <Link to="/calendar" search={{ period: 'day', date }}>
-            Check calendar connection
+            <Trans>Check calendar connection</Trans>
           </Link>
         </Notice>
       )}
       {calendar.data && connected && (stale || incomplete) && (
         <Notice warning>
-          Today's schedule may be incomplete or out of date. Open Calendar to check sync status.
+          <Trans>
+            Today's schedule may be incomplete or out of date. Open Calendar to check sync status.
+          </Trans>
         </Notice>
       )}
       {upcoming.length ? (
-        <ul className="divide-y divide-border" aria-label="Upcoming calendar entries">
+        <ul className="divide-y divide-border" aria-label={t`Upcoming calendar entries`}>
           {upcoming.map((item) => (
             <MeetingRow
               key={item.key}
@@ -113,13 +123,15 @@ export function TodayPreview() {
                   <bdi>{item.label}</bdi>
                 </RecordLink>
               ) : (
-                'Busy'
+                t`Busy`
               )}
             </MeetingRow>
           ))}
         </ul>
       ) : calendar.isSuccess && connected && !stale && !incomplete ? (
-        <Muted>No upcoming calendar entries today.</Muted>
+        <Muted>
+          <Trans>No upcoming calendar entries today.</Trans>
+        </Muted>
       ) : null}
     </section>
   );

@@ -7,11 +7,7 @@ import {
 } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
-import {
-  chooseAccountLanguage,
-  enableHebrewPreview,
-  isolatedName,
-} from './localization-helpers.js';
+import { chooseAccountLanguage, isolatedName } from './localization-helpers.js';
 
 const person = {
   sub: 'localization-account-dana',
@@ -48,7 +44,6 @@ for (const width of [1440, 320]) {
       accounts: a,
       browser,
     }, info) => {
-      await enableHebrewPreview(context);
       await a.signIn(context, person);
       const other = await browser.newContext();
       try {
@@ -158,9 +153,10 @@ for (const width of [1440, 320]) {
           const settings = await other.newPage();
           await settings.goto(`${a.url}/app/w/${workspace.slug}/settings?tab=connections`);
           await expect(
-            settings
-              .getByRole('row', { name: /Riley Owner/ })
-              .getByRole('button', { name: 'Disconnect', exact: true }),
+            settings.getByRole('row', { name: /Riley Owner/ }).getByRole('button', {
+              name: `Disconnect ${iso('Claude · צוות')} for ${iso('Riley Owner')} in ${iso(workspace.name)}`,
+              exact: true,
+            }),
           ).toBeVisible();
           await settings.close();
         }
@@ -374,7 +370,6 @@ test('recent sign-in and unknown sign-out result have localized recovery', async
   browser,
   accounts: a,
 }, info) => {
-  await enableHebrewPreview(context);
   await a.signIn(context, person);
   const second = await browser.newContext();
   try {
@@ -430,7 +425,6 @@ test('read failures, permissions and a lost rename result recover with the real 
   context,
   accounts: a,
 }, info) => {
-  await enableHebrewPreview(context);
   await a.signIn(context, person);
   const org = await createOrganization(a.owner, { name: 'Shared team' });
   await setOrganizationMember(a.owner, {
@@ -529,7 +523,6 @@ test.describe('staff account', () => {
     context,
     accounts: a,
   }, info) => {
-    await enableHebrewPreview(context);
     await a.signIn(context, person);
     const [user] = await a.owner<
       { id: string }[]

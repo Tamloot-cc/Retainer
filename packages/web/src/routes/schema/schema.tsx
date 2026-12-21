@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { Link } from '@tanstack/react-router';
 import { Clock } from 'lucide-react';
 import { lazy, Suspense } from 'react';
@@ -12,6 +13,7 @@ import { useSchemaChanges } from './schema-model.js';
 const DiagramTab = lazy(() => import('./diagram-tab.js').then((m) => ({ default: m.DiagramTab })));
 
 export function SchemaPage() {
+  const { t } = useLingui();
   const { schema } = useWorkspace(),
     { search, setSearch } = useView();
   const { tabs } = useSettingsNavigation();
@@ -30,7 +32,7 @@ export function SchemaPage() {
           <Button size="small" className="pointer-coarse:min-h-11" asChild>
             <Link to="/review" search={{ tab: 'schema' }}>
               <Clock size={14} aria-hidden />
-              {pending} proposed
+              <Trans>{pending} proposed</Trans>
             </Link>
           </Button>
         ) : null
@@ -43,15 +45,21 @@ export function SchemaPage() {
           void setSearch({ tab: v, cursor: undefined, field: undefined, status: undefined })
         }
         items={[
-          { value: 'objects', label: 'Objects', count: schema.objects.length },
-          { value: 'diagram', label: 'Diagram' },
-          { value: 'history', label: 'Change history', count: all.data?.total },
+          { value: 'objects', label: t`Objects`, count: schema.objects.length },
+          { value: 'diagram', label: t`Diagram` },
+          { value: 'history', label: t`Change history`, count: all.data?.total },
         ]}
       />
       {tab === 'objects' ? (
         <ObjectsTab />
       ) : tab === 'diagram' ? (
-        <Suspense fallback={<Notice>Loading diagram…</Notice>}>
+        <Suspense
+          fallback={
+            <Notice>
+              <Trans>Loading diagram…</Trans>
+            </Notice>
+          }
+        >
           <DiagramTab />
         </Suspense>
       ) : (
@@ -59,19 +67,23 @@ export function SchemaPage() {
       )}
       <details className="text-sm">
         <summary className="cursor-pointer py-2 font-medium pointer-coarse:min-h-11">
-          Schema details
+          <Trans>Schema details</Trans>
         </summary>
         <Muted>
-          Version {schema.workspace.schemaVersion}
-          {templates ? ` · Template: ${templates}` : ''}
-          {' · Agents propose changes; people approve them.'}
+          <Trans>Version {schema.workspace.schemaVersion}</Trans>
+          {templates ? t` · Template: ${templates}` : ''}
+          {t` · Agents propose changes; people approve them.`}
         </Muted>
         {bindings ? (
           <Muted>
-            Workspace contact: {bindings.contact.object.name}.{' '}
-            {bindings.contact.linkedin && <>LinkedIn profile: {bindings.contact.linkedin.name}. </>}
-            Conversation: {bindings.conversation.object.name}. Notes:{' '}
-            {bindings.conversation.notes.name}.
+            <Trans>Workspace contact: {bindings.contact.object.name}. </Trans>
+            {bindings.contact.linkedin && (
+              <Trans>LinkedIn profile: {bindings.contact.linkedin.name}. </Trans>
+            )}
+            <Trans>
+              Conversation: {bindings.conversation.object.name}. Notes:{' '}
+              {bindings.conversation.notes.name}.
+            </Trans>
           </Muted>
         ) : null}
       </details>

@@ -2,54 +2,11 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from '@babel/parser';
-import { groupFor, productionFiles, webRoot } from './catalog-groups.mjs';
+import { productionFiles, webRoot } from './catalog-groups.mjs';
 
-// Add covered files as each group finishes its migration.
-const coveredByGroup = {
-  shell: [
-    'src/accounts/account-errors.tsx',
-    'src/accounts/authorization-errors.tsx',
-    'src/accounts/approval-card.tsx',
-    'src/accounts/cli-approval.tsx',
-    'src/accounts/oauth.tsx',
-    'src/accounts/format.ts',
-    'src/accounts/memory.tsx',
-    'src/accounts/settings.tsx',
-    'src/accounts/settings-navigation.tsx',
-    'src/accounts/settings-dialog.tsx',
-    'src/accounts/settings-errors.tsx',
-    'src/accounts/simple-sidebar.tsx',
-    'src/accounts/time-zone.tsx',
-    'src/accounts/whatsapp.tsx',
-    'src/accounts/language.tsx',
-    'src/accounts/your-account.tsx',
-    'src/accounts/connections.tsx',
-    'src/accounts/screens.tsx',
-    'src/accounts/workspace-template.tsx',
-    'src/accounts/onboarding.tsx',
-    'src/accounts/platform-admin.tsx',
-    'src/auth/sign-in.tsx',
-    'src/main.tsx',
-    'src/routes/route-loading.tsx',
-    'src/routes/command.tsx',
-    'src/routes/developer.tsx',
-    'src/routes/briefing/briefing.tsx',
-  ],
-  conversations: ['src/routes/recordings/list.tsx', 'src/routes/recordings/panel.tsx'],
-  shared: [
-    'src/ui/key-language.tsx',
-    'src/ui/sign-in-frame.tsx',
-    'src/ui/command.tsx',
-    'src/ui/shell.tsx',
-    'src/ui/view-level.ts',
-    'src/ui/theme.ts',
-    'src/ui/shortcuts.tsx',
-    'src/ui/home-navigation.tsx',
-    'src/ui/index.tsx',
-    'src/ui/section-nav.tsx',
-    'src/api/maintenance.tsx',
-  ],
-};
+// Product names read the same in every language.
+const untranslatable = new Set(['Retainer']);
+
 const visibleProps = new Set([
   'title',
   'placeholder',
@@ -61,6 +18,25 @@ const visibleProps = new Set([
   'description',
   'tooltip',
   'emptyText',
+  'hint',
+  'subtitle',
+  'heading',
+  'failure',
+  'empty',
+  'confirmLabel',
+  'cancelLabel',
+  'doneLabel',
+  'retractLabel',
+  'mobileLabel',
+  'accessibleLabel',
+  'closeLabel',
+  'dismissLabel',
+  'eyebrow',
+  'preview',
+  'badge',
+  'fallback',
+  'caption',
+  'content',
 ]);
 
 export function lintSource(source, file) {
@@ -69,7 +45,8 @@ export function lintSource(source, file) {
   const translatedElements = new Set();
   const translationTags = new Set();
   const hooks = new Set();
-  const suppressions = new Set();
+  const suppressions = new Map();
+  const usedSuppressions = new Set();
 
   for (const comment of ast.comments ?? []) {
     if (!comment.value.includes('i18n-lint-ignore')) continue;
@@ -84,7 +61,7 @@ export function lintSource(source, file) {
       const suffix = line.slice(comment.loc.end.column);
       const standalone =
         !prefix.trim().replace(/\{$/, '').trim() && !suffix.trim().replace(/^\}/, '').trim();
-      suppressions.add(comment.loc.end.line + (standalone ? 1 : 0));
+      suppressions.set(comment.loc.end.line + (standalone ? 1 : 0), comment.loc.start.line);
     }
   }
 
@@ -143,7 +120,11 @@ export function lintSource(source, file) {
     const line =
       node.loc.start.line +
       (node.type === 'JSXText' ? (literal.match(/^\s*/)?.[0].match(/\n/g)?.length ?? 0) : 0);
-    if (!literal.trim() || suppressions.has(line)) return;
+    if (!/[\p{L}\p{N}]/u.test(literal) || untranslatable.has(literal.trim())) return;
+    if (suppressions.has(line)) {
+      usedSuppressions.add(line);
+      return;
+    }
     failures.push(`${file}:${line}: unmarked visible literal ${JSON.stringify(literal.trim())}`);
   }
 
@@ -215,18 +196,15 @@ export function lintSource(source, file) {
   visit(ast.program, (node) => {
     if (node.type === 'JSXElement' || node.type === 'JSXFragment') jsx(node);
   });
+  // A suppression that hides nothing would silently cover the next literal added there.
+  for (const [line, commentLine] of suppressions)
+    if (!usedSuppressions.has(line))
+      failures.push(`${file}:${commentLine}: i18n-lint-ignore suppresses nothing; remove it`);
   return failures;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const files = process.argv.includes('--all')
-    ? productionFiles().filter((file) => file.endsWith('.tsx'))
-    : Object.entries(coveredByGroup).flatMap(([group, paths]) => {
-        for (const file of paths) {
-          if (groupFor(file) !== group) throw new Error(`${file} must be covered by its own group`);
-        }
-        return paths;
-      });
+  const files = productionFiles().filter((file) => file.endsWith('.tsx'));
   const failures = files.flatMap((file) =>
     lintSource(readFileSync(resolve(webRoot, file), 'utf8'), file),
   );

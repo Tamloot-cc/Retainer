@@ -361,7 +361,8 @@ export class CustomerLines {
       if (predecessor) return undefined;
       for (;;) {
         // Only the oldest unfinished message may move: answers go out in order.
-        const [next] = await tx<MessageRow[]>`select * from customer_messages
+        const [next] = await tx<(MessageRow & { due: boolean })[]>`select *,
+          (due_at <= clock_timestamp()) as due from customer_messages
           where conversation_id = ${id} and status in ('queued','processing','reply_ready','sending')
           order by received_at, id limit 1 for update`;
         if (!next) {
@@ -370,7 +371,7 @@ export class CustomerLines {
             : undefined;
           return successor ? { successor } : undefined;
         }
-        if (next.status !== 'queued' || next.due_at > new Date()) return undefined;
+        if (next.status !== 'queued' || !next.due) return undefined;
         if (Date.now() - next.received_at.getTime() >= REPLY_WINDOW_MS) {
           await this.settle(tx, next.id, 'expired');
           continue;
@@ -478,9 +479,11 @@ export class CustomerLines {
           caller_number: string;
           last: Date;
           active: boolean;
+          due: boolean;
         })[]
       >`
         select m.*, n.number as line_number, c.caller_number,
+          (m.due_at <= clock_timestamp()) as due,
           (n.whatsapp and n.unassigned_at is null and l.detached_at is null) as active,
           (select max(received_at) from customer_messages x where x.conversation_id = c.id) as last
         from customer_messages m
@@ -489,8 +492,8 @@ export class CustomerLines {
         join customer_numbers n on n.workspace_id = l.workspace_id and n.id = l.number_id
         where m.conversation_id = ${id} and m.status in ('reply_ready','sending','processing','queued')
         order by m.received_at, m.id limit 1 for update of m skip locked`;
-      if (!row || row.status !== 'reply_ready' || row.due_at > new Date() || !row.reply)
-        return undefined;
+      // Compare the database-written due_at with the database clock.
+      if (row?.status !== 'reply_ready' || !row.due || !row.reply) return undefined;
       if (!row.active) {
         await this.settle(tx, row.id, 'failed');
         return undefined;

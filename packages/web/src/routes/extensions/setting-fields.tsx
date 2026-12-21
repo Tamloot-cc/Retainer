@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { ExtensionInstallation, ExtensionManifest } from '@retainer/extension';
 import { Checkbox, Input, Label, Muted, SelectMenu } from '../../ui/index.js';
 import { optionLabel } from './model.js';
@@ -42,6 +43,7 @@ export function SettingFields({
   omitSetting?: string;
   onlyKeys?: string[];
 }) {
+  const { t, i18n } = useLingui();
   const presence = connectionSecrets
     ? Object.fromEntries(connectionSecrets.map((name) => [name, true]))
     : existing?.secrets;
@@ -65,13 +67,17 @@ export function SettingFields({
               allowNewCredentials &&
               (definition.secret ? !presence?.[key] : !Object.hasOwn(existing.settings, key))
             );
-          const caption = `${definition.label}${definition.required ? ' (required)' : ''}`;
+          const caption = definition.required
+            ? t`${definition.label} (required)`
+            : definition.label;
           const details =
             definition.description || locked ? (
               <>
                 {definition.description ? <Muted small>{definition.description}</Muted> : null}
                 {locked ? (
-                  <Muted small>Use Reconnect to change credentials or account settings.</Muted>
+                  <Muted small>
+                    <Trans>Use Reconnect to change credentials or account settings.</Trans>
+                  </Muted>
                 ) : null}
               </>
             ) : null;
@@ -105,7 +111,7 @@ export function SettingFields({
                   }
                   placeholder={
                     presence?.[key]
-                      ? 'Connected'
+                      ? t`Connected`
                       : references[key] || providedSecrets.includes(key)
                         ? providedLabel
                         : ''
@@ -119,7 +125,7 @@ export function SettingFields({
                     value={typeof values[key] === 'string' ? String(values[key]) : null}
                     options={definition.options.map((value) => ({
                       value,
-                      label: optionLabel(key, value),
+                      label: optionLabel(key, value, i18n),
                     }))}
                     onChange={(value) => onChange(key, value)}
                     fill

@@ -1,6 +1,7 @@
 import type { FieldView, ObjectView, PresentedRecord } from '@retainer/shared';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../../test-render.js';
 import { defaultColumnOrder, resolveColumns } from '../views/list-state.js';
 import {
   eventColumnOrder,

@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { EditableCell } from './data-grid.js';
 import { PropertyEditor } from './property.js';
 
@@ -67,7 +68,7 @@ describe('EditableCell', () => {
         <Cell onOutside={onOutside} />
       </>,
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Edit Stage of Acme' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit \u2068Stage of Acme\u2069' }));
     await userEvent.clear(screen.getByRole('textbox', { name: 'Stage' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Stage' }), 'Draft');
     await userEvent.click(screen.getByRole('button', { name: 'Account: Dana' }));
@@ -82,7 +83,7 @@ describe('EditableCell', () => {
   it('lets the editor decide what a click outside means', async () => {
     const onOutside = vi.fn();
     render(<Cell onOutside={onOutside} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Edit Stage of Acme' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit \u2068Stage of Acme\u2069' }));
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Stage' }));
     await userEvent.click(screen.getByRole('button', { name: 'Another cell' }));
     expect(onOutside).toHaveBeenCalledOnce();
@@ -92,7 +93,7 @@ describe('EditableCell', () => {
     const onOutside = vi.fn(),
       onSave = vi.fn();
     render(<Cell onOutside={onOutside} onSave={onSave} />);
-    const pencil = screen.getByRole('button', { name: 'Edit Stage of Acme' });
+    const pencil = screen.getByRole('button', { name: 'Edit \u2068Stage of Acme\u2069' });
     await userEvent.click(pencil);
     await userEvent.click(pencil);
     expect(onOutside).toHaveBeenCalledOnce();

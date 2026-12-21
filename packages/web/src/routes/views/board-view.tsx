@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   AggregateGroup,
   AggregateInput,
@@ -14,6 +15,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
+import { isolate } from '../../locales/format.js';
 import { categoryColor } from '../../ui/colors.js';
 import {
   Board,
@@ -33,7 +35,13 @@ import { isWritable } from '../records/write-model.js';
 import { QueryError, ReadMore, recordTitle } from '../state.js';
 import { defaultColumnOrder, formatAggregate } from './list-state.js';
 import { MissingLayoutField } from './view-bar.js';
-import { andFilter, type BoardGroup, groupCondition, groupKey } from './views-state.js';
+import {
+  andFilter,
+  type BoardGroup,
+  groupCondition,
+  groupDisplayLabel,
+  groupKey,
+} from './views-state.js';
 
 const PAGE_SIZE = 25;
 /** How many of the view's fields a card shows under its title. */
@@ -74,6 +82,7 @@ export function BoardView({
   onOpen: (id: string) => void;
   onChangeView: (change: { groupBy: string }) => void;
 }) {
+  const { t, i18n } = useLingui();
   const field = object.fields.find((f) => f.name === view.groupBy);
   const moves = useRecordMoves<Card>();
 
@@ -106,6 +115,7 @@ export function BoardView({
 
   const groups = displayViewGroups(totals.data?.groups ?? [], view, field).map((group) => ({
     ...group,
+    label: groupDisplayLabel(group, field, i18n),
     key: group.overflow ? 'overflow' : groupKey(group.value),
   }));
   const cardFields = (order ?? defaultColumnOrder(object))
@@ -142,14 +152,16 @@ export function BoardView({
         <Inset>
           <QueryError
             error={totals.error}
-            title="Couldn’t load board totals"
+            title={t`Couldn’t load board totals`}
             retry={() => void totals.refetch()}
             retrying={totals.isFetching}
           />
         </Inset>
       ) : null}
       {!totals.data && field.type === 'relation' && !totals.error && (
-        <Notice>Loading groups…</Notice>
+        <Notice>
+          <Trans>Loading groups…</Trans>
+        </Notice>
       )}
       <DragArea<Card>
         names={{
@@ -162,7 +174,7 @@ export function BoardView({
           if (group && !group.overflow) void moves.move(card, field, group.value, group.label);
         }}
       >
-        <Board label={`${object.labelPlural} by ${field.label.toLowerCase()}`}>
+        <Board label={t`${isolate(object.labelPlural)} by ${isolate(field.label)}`}>
           {groups.map((group) => (
             <Column
               key={group.key}
@@ -193,8 +205,9 @@ export function BoardView({
 }
 
 function ColumnTotal({ field, group }: { field: FieldView; group: AggregateGroup | undefined }) {
+  const { i18n } = useLingui();
   const value = group?.values[0];
-  return value ? formatAggregate(field, value) : null;
+  return value ? formatAggregate(field, value, i18n) : null;
 }
 
 function MoveNoticeBar({ notice, onDismiss }: { notice: MoveNotice; onDismiss: () => void }) {
@@ -239,6 +252,7 @@ function Column({
   onOpen: (id: string) => void;
   toCard: (card: Card) => { title: string; fields: CardField[] };
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const name = object.nameSingular;
   const input: QueryInput = {
@@ -285,20 +299,27 @@ function Column({
       meta={meta}
       locked={locked || !draggable}
       footer={
-        <ReadMore compact query={query} label="Show more" failure="Couldn’t load more cards" />
+        <ReadMore
+          compact
+          query={query}
+          label={t`Show more`}
+          failure={t`Couldn’t load more cards`}
+        />
       }
     >
       {query.error && !query.isFetchNextPageError ? (
         <QueryError
           error={query.error}
-          title="Couldn’t load this column"
-          stale={query.data ? 'Showing the last loaded cards.' : undefined}
+          title={t`Couldn’t load this column`}
+          stale={query.data ? t`Showing the last loaded cards.` : undefined}
           retry={() => void query.refetch()}
           retrying={query.isFetching}
         />
       ) : null}
       {query.isPending ? (
-        <ColumnNote>Loading…</ColumnNote>
+        <ColumnNote>
+          <Trans>Loading…</Trans>
+        </ColumnNote>
       ) : shown.length ? (
         shown.map((card) => (
           <BoardCard
@@ -315,7 +336,7 @@ function Column({
           />
         ))
       ) : !query.error ? (
-        <ColumnNote>No {object.labelPlural.toLowerCase()}</ColumnNote>
+        <ColumnNote>{t`No ${isolate(object.labelPlural)}`}</ColumnNote>
       ) : null}
     </BoardColumn>
   );

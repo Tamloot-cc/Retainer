@@ -1,7 +1,7 @@
 import type { FieldView, ObjectView } from '@retainer/shared';
-import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { ActorBadge, SourceBadge } from '../provenance/index.js';
+import { renderLocalized as render } from '../test-render.js';
 import { categoryColor, objectColor } from './colors.js';
 import { initials, ObjectIcon, RecordAvatar } from './identity.js';
 import { recordCategory } from './record-colors.js';

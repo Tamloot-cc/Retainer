@@ -1,6 +1,7 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 function prepareView(
   retainer: { anthropic?: import('../../agent/test/fake-anthropic.js').FakeAnthropic | undefined },
@@ -319,7 +320,9 @@ test.describe('the views starter', () => {
     await page.getByRole('menuitem', { name: 'Ask the agent to create a view' }).click();
     await expect(page).toHaveURL(/\/chat\?new=view&object=deal$/);
     await expect(page.getByText(/Save it to keep it/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Remove View · Deals skill' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Remove View · \u2068Deals\u2069 skill' }),
+    ).toBeVisible();
     const message = page.getByRole('textbox', { name: 'Message' });
     await message.fill('Suggest a few useful views');
     await message.press('Enter');
@@ -347,8 +350,10 @@ test('overflow keeps the selected tab in sight and a pin takes precedence over t
   await selected.click();
   await page.getByRole('menuitem', { name: 'Pin as default' }).click();
   await controls.getByRole('button', { name: 'All views' }).click();
-  await page.getByRole('menuitemradio', { name: 'All people' }).click();
-  await expect(controls.getByRole('button', { name: 'View: All people' })).toBeVisible();
+  await page.getByRole('menuitemradio', { name: `All ${isolatedName('People')}` }).click();
+  await expect(
+    controls.getByRole('button', { name: `View: All ${isolatedName('People')}` }),
+  ).toBeVisible();
   await page.goto(url);
   await expect(selected).toBeInViewport({ ratio: 0.99 });
   await selected.click();
@@ -375,7 +380,7 @@ test.describe('view toolbar layout stability', () => {
     await page.goto(`${r.url}/app/o/deal`);
     const group = page.getByRole('group', { name: 'View controls' });
     const button = (name: string) => group.getByRole('button', { name, exact: true });
-    const labels = ['All deals', 'Stages', 'Upcoming'];
+    const labels = [`All ${isolatedName('Deals')}`, 'Stages', 'Upcoming'];
     const targets = [
       ...labels.map((name) => group.getByText(name, { exact: true })),
       ...['Add view', 'Search this view', 'Filter', 'Sort'].map(button),
@@ -421,7 +426,7 @@ test('tabs share the longest label width within the minimum and maximum', async 
   const url = `${r.url}/app/o/person`;
   await page.goto(url);
   const controls = page.getByRole('group', { name: 'View controls' });
-  const all = controls.getByRole('button', { name: 'View: All people' });
+  const all = controls.getByRole('button', { name: `View: All ${isolatedName('People')}` });
   await expect(all).toHaveCSS('width', '168px');
   const medium = 'Follow-up group 100';
   const long = 'People with follow-up appointments that need to be rescheduled this month';
@@ -464,7 +469,7 @@ test('switching, dragging and moving tabs keeps keyboard focus and personal orde
   await button('Leaders').press('Enter');
   const current = button('View: Leaders');
   await expect(current).toBeFocused();
-  const all = button('All people');
+  const all = button(`All ${isolatedName('People')}`);
   await current.dragTo(all);
   const first = () => controls.getByRole('button').first();
   await expect(first()).toHaveAccessibleName('View: Leaders');
@@ -472,7 +477,7 @@ test('switching, dragging and moving tabs keeps keyboard focus and personal orde
   await expect(first()).toHaveAccessibleName('View: Leaders');
   await current.press('Enter');
   await page.getByRole('menuitem', { name: 'Move later' }).press('Enter');
-  await expect(first()).toHaveAccessibleName('All people');
+  await expect(first()).toHaveAccessibleName(`All ${isolatedName('People')}`);
   await expect(current).toBeFocused();
   await button('Filter').click();
   const panel = page.getByRole('dialog', { name: 'Add a filter' });

@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.js';
 import { openRecordType, signIn, signOut } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 const usd = (dollars: number) => ({ currency: 'USD', amountMicros: dollars * 1_000_000 });
 
@@ -45,7 +46,9 @@ test('searches the workspace with the command palette and keeps list filters in 
   await page.getByRole('button', { name: 'Apply filter' }).click();
   await expect(page.getByRole('link', { name: 'Dana Levi' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Other person' })).not.toBeVisible();
-  await expect(page.getByRole('button', { name: 'Remove filter Job title' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Remove filter \u2068Job title\u2069' }),
+  ).toBeVisible();
   expect(page.url()).toContain('filter=');
   await page.reload();
   await expect(page.getByRole('link', { name: 'Dana Levi' })).toBeVisible();
@@ -100,7 +103,9 @@ test('a narrow records table keeps the name and data visible and preserves its p
     await sheet.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(record).toBeFocused();
     expect(await grid.evaluate((el) => el.scrollLeft)).toBe(left);
-    await expect(page.getByRole('button', { name: 'Remove filter Job title' })).toBeInViewport();
+    await expect(
+      page.getByRole('button', { name: 'Remove filter \u2068Job title\u2069' }),
+    ).toBeInViewport();
     expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
   }
 });
@@ -139,17 +144,16 @@ test('sorts from column headers, resizes columns, and collapses the sidebar', as
   await expect(header).not.toHaveAttribute('aria-sort', /.+/);
   expect(page.url()).not.toContain('sort=');
 
-  const resize = grid.getByRole('separator', { name: 'Resize Job title' });
+  const resize = grid.getByRole('separator', { name: 'Resize \u2068Job title\u2069' });
   const before = Number(await resize.getAttribute('aria-valuenow'));
   await resize.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect(resize).toHaveAttribute('aria-valuenow', String(before + 32));
   await page.reload();
-  await expect(page.getByRole('separator', { name: 'Resize Job title' })).toHaveAttribute(
-    'aria-valuenow',
-    String(before + 32),
-  );
+  await expect(
+    page.getByRole('separator', { name: 'Resize \u2068Job title\u2069' }),
+  ).toHaveAttribute('aria-valuenow', String(before + 32));
 
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
   await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
@@ -199,8 +203,8 @@ test('selects rows in a list to delete them together or merge two', async ({
   await signIn(page, r.url, r.keys.user);
   await openRecordType(page, 'Companies');
   const grid = page.getByRole('region', { name: 'Companies' });
-  await grid.getByRole('checkbox', { name: 'Select One' }).check();
-  await grid.getByRole('checkbox', { name: 'Select Two' }).check();
+  await grid.getByRole('checkbox', { name: 'Select \u2068One\u2069' }).check();
+  await grid.getByRole('checkbox', { name: 'Select \u2068Two\u2069' }).check();
   await expect(page.getByText('2 selected')).toBeVisible();
   // Checking a box selects; it does not open the record.
   expect(new URL(page.url()).searchParams.get('record')).toBeNull();
@@ -210,13 +214,17 @@ test('selects rows in a list to delete them together or merge two', async ({
   await page.screenshot({ path: '/tmp/retainer-web-list-selection.png' });
 
   // The warning counts what both deletes cascade to, once each.
-  await page.getByRole('button', { name: 'Delete 2 companies…' }).click();
-  const confirm = page.getByRole('dialog', { name: 'Delete 2 companies?' });
+  await page.getByRole('button', { name: `Delete 2 ${isolatedName('Companies')}…` }).click();
+  const confirm = page.getByRole('dialog', { name: `Delete 2 ${isolatedName('Companies')}?` });
   await expect(
-    confirm.getByText('Deleting them also deletes 3 people linked to them.'),
+    confirm.getByText(`Deleting them also deletes 3 ${isolatedName('People')} linked to them.`),
   ).toBeVisible();
-  await confirm.getByRole('button', { name: 'Delete 2 companies', exact: true }).click();
-  await expect(page.getByText('Deleted 2 companies and 3 linked records.')).toBeVisible();
+  await confirm
+    .getByRole('button', { name: `Delete 2 ${isolatedName('Companies')}`, exact: true })
+    .click();
+  await expect(
+    page.getByText(`Deleted 2 ${isolatedName('Companies')} and 3 linked records.`),
+  ).toBeVisible();
   await expect(grid.getByRole('link', { name: 'Three' })).toBeVisible();
   await expect(grid.getByRole('link', { name: 'One' })).not.toBeVisible();
   await expect(page.getByText('2 selected')).not.toBeVisible();
@@ -270,7 +278,11 @@ test('aligns the footer on a wide grid and edits a cell in place', async ({
   // The pencil edits in place without opening the record.
   const row = grid.getByRole('row').filter({ hasText: 'Avi Katz' });
   await row.hover();
-  await row.getByRole('button', { name: 'Edit Job title of Avi Katz' }).click();
+  await row
+    .getByRole('button', {
+      name: `Edit ${isolatedName(`${isolatedName('Job title')} of ${isolatedName('Avi Katz')}`)}`,
+    })
+    .click();
   const input = page.getByRole('textbox', { name: 'Job title', exact: true });
   await expect(input).toBeFocused();
   await page.screenshot({ path: '/tmp/retainer-web-grid-edit.png' });
@@ -283,7 +295,11 @@ test('aligns the footer on a wide grid and edits a cell in place', async ({
 
   // Escape drops a draft.
   await row.hover();
-  await row.getByRole('button', { name: 'Edit Job title of Avi Katz' }).click();
+  await row
+    .getByRole('button', {
+      name: `Edit ${isolatedName(`${isolatedName('Job title')} of ${isolatedName('Avi Katz')}`)}`,
+    })
+    .click();
   await input.fill('Discarded');
   await page.keyboard.press('Escape');
   await expect(input).not.toBeVisible();
@@ -315,7 +331,9 @@ test('explains field labels, edits table cells, and copies contact values', asyn
 
   const row = grid.getByRole('row').filter({ hasText: 'Avi Katz' });
   const email = row.getByRole('cell').filter({ hasText: 'avi@example.test' });
-  const copy = email.getByRole('button', { name: 'Copy Emails of Avi Katz' });
+  const copy = email.getByRole('button', {
+    name: `Copy ${isolatedName(`${isolatedName('Emails')} of ${isolatedName('Avi Katz')}`)}`,
+  });
   await expect(copy).toHaveCSS('opacity', '0');
   await email.hover();
   await expect(copy).toHaveCSS('opacity', '1');
@@ -327,7 +345,9 @@ test('explains field labels, edits table cells, and copies contact values', asyn
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   const jobTitle = row.getByRole('cell', { name: /CTO/ });
-  const pencil = jobTitle.getByRole('button', { name: 'Edit Job title of Avi Katz' });
+  const pencil = jobTitle.getByRole('button', {
+    name: `Edit ${isolatedName(`${isolatedName('Job title')} of ${isolatedName('Avi Katz')}`)}`,
+  });
   await expect(pencil).toHaveCSS('opacity', '0');
   await jobTitle.getByText('CTO', { exact: true }).click();
   const input = page.getByRole('textbox', { name: 'Job title', exact: true });
@@ -378,7 +398,11 @@ test('copies a primary link used as a record label and still opens the record', 
   const grid = page.getByRole('region', { name: 'Sites' });
   const cell = grid.getByRole('rowheader').filter({ hasText: url });
   await cell.hover();
-  await cell.getByRole('button', { name: `Copy Website of ${url}` }).click();
+  await cell
+    .getByRole('button', {
+      name: `Copy ${isolatedName(`${isolatedName('Website')} of ${isolatedName(url)}`)}`,
+    })
+    .click();
   await expect.poll(() => page.evaluate<string>('navigator.clipboard.readText()')).toBe(url);
   expect(new URL(page.url()).searchParams.get('record')).toBeNull();
   await cell.getByRole('link', { name: url }).click();
@@ -479,7 +503,9 @@ test.describe('Sales workspace', () => {
 
     await expect(page.getByRole('region', { name: 'Lead, 2' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Qualified, 1' })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'No stage, 1' })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: `No ${isolatedName('Stage')}, 1` }),
+    ).toBeVisible();
 
     // A column total is a view setting, saved for everyone.
     await page.getByRole('button', { name: 'Board options' }).click();
@@ -541,7 +567,7 @@ test.describe('Sales workspace', () => {
     await signIn(page, r.url, r.keys.user);
     await page.goto(`${r.url}/app/o/deal?view=${view.id}&month=2026-03`);
     await expect(page.getByText('March 2026')).toBeVisible();
-    await expect(page.getByText('1 without a close date')).toBeVisible();
+    await expect(page.getByText(`1 without a ${isolatedName('Close date')}`)).toBeVisible();
     const day = (label: string) =>
       page.getByRole('heading', { name: label, exact: true }).locator('..');
     const entry = day('Wednesday, March 11').getByRole('button', { name: 'Acme renewal' });
@@ -683,7 +709,7 @@ test('fits as many of a list as its column holds, and counts the rest', async ({
   const grid = page.getByRole('region', { name: 'People' });
   const row = grid.getByRole('row').filter({ hasText: 'Ada person' });
   const cell = row.getByRole('cell').filter({ hasText: first });
-  const resize = grid.getByRole('separator', { name: 'Resize Emails' });
+  const resize = grid.getByRole('separator', { name: 'Resize \u2068Emails\u2069' });
 
   // Narrow: one address and a count of the rest, all on one line.
   const narrow = Number(await resize.getAttribute('aria-valuenow'));
@@ -736,7 +762,7 @@ test('text uses resized column width and supports persistent two-line rows', asy
   await expect(text).toBeVisible();
   const compact = await size();
   expect(compact.height).toBeLessThanOrEqual(20);
-  const resize = page.getByRole('separator', { name: 'Resize Title', exact: true });
+  const resize = page.getByRole('separator', { name: 'Resize \u2068Title\u2069', exact: true });
   await resize.focus();
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
   await expect.poll(async () => (await size()).width).toBeGreaterThan(compact.width + 100);
@@ -776,9 +802,11 @@ test('text uses resized column width and supports persistent two-line rows', asy
     'true',
   );
   await page.keyboard.press('Escape');
-  await grid.getByRole('checkbox', { name: `Select ${title}`, exact: true }).check();
-  await expect(grid.getByRole('checkbox', { name: `Select ${title}`, exact: true })).toBeChecked();
-  await grid.getByRole('checkbox', { name: `Select ${title}`, exact: true }).uncheck();
+  await grid.getByRole('checkbox', { name: `Select \u2068${title}\u2069`, exact: true }).check();
+  await expect(
+    grid.getByRole('checkbox', { name: `Select \u2068${title}\u2069`, exact: true }),
+  ).toBeChecked();
+  await grid.getByRole('checkbox', { name: `Select \u2068${title}\u2069`, exact: true }).uncheck();
   await page.getByRole('button', { name: 'Columns and row height' }).click();
   await page.getByRole('button', { name: 'Compact', exact: true }).click();
   await page.keyboard.press('Escape');

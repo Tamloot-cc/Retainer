@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { signIn, signOut } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 const shortcut = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
 
@@ -80,11 +81,11 @@ test('keyboard search, contextual results, fact navigation, recent validation an
   await input.fill('create person');
   await input.press('ArrowDown');
   await input.press('Enter');
-  const form = page.getByRole('dialog', { name: 'New person', exact: true });
+  const form = page.getByRole('dialog', { name: `New ${isolatedName('Person')}`, exact: true });
   await expect(form).toBeVisible();
   await form.getByLabel('First name', { exact: true }).fill('Avi');
   await form.getByLabel('Last name', { exact: true }).fill('Cohen');
-  await form.getByRole('button', { name: 'Create person', exact: true }).click();
+  await form.getByRole('button', { name: `Create ${isolatedName('Person')}`, exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Avi Cohen', exact: true })).toBeVisible();
   // Delete a visited record outside the browser; recents must re-check before showing its label.
   await r.request(`/records/${dana.id}`, undefined, r.keys.user, 'DELETE');
@@ -108,7 +109,9 @@ test('new-tab navigation, empty/error states, query races, mobile layout and rea
   await page.keyboard.press(shortcut);
   const dialog = page.getByRole('dialog', { name: 'Search and commands' });
   const input = dialog.getByRole('combobox');
-  await expect(dialog.getByRole('option').filter({ hasText: 'Create person' })).toHaveCount(0);
+  await expect(
+    dialog.getByRole('option').filter({ hasText: `Create ${isolatedName('Person')}` }),
+  ).toHaveCount(0);
   await expect(dialog.getByRole('option').filter({ hasText: 'Settings' })).toHaveCount(0);
   await input.fill('companies');
   await input.press('ArrowDown');
@@ -119,7 +122,9 @@ test('new-tab navigation, empty/error states, query races, mobile layout and rea
   await popup.close();
   await expect(dialog).toBeVisible();
   await input.fill('zzzznothingmatches');
-  await expect(dialog.getByText('No results for “zzzznothingmatches”')).toBeVisible();
+  await expect(
+    dialog.getByText(`No results for “${isolatedName('zzzznothingmatches')}”`, { exact: true }),
+  ).toBeVisible();
   await page.route('**/v1/search', async (route) => {
     const body = route.request().postDataJSON();
     if (body.query === 'broken')
@@ -154,7 +159,9 @@ test('new-tab navigation, empty/error states, query races, mobile layout and rea
   await signOut(page);
   await signIn(page, r.url, r.keys.agent);
   await page.keyboard.press(shortcut);
-  await expect(dialog.getByRole('option').filter({ hasText: 'Create person' })).toHaveCount(0);
+  await expect(
+    dialog.getByRole('option').filter({ hasText: `Create ${isolatedName('Person')}` }),
+  ).toHaveCount(0);
 });
 
 test('expands bounded results and removes old hits immediately when the query changes', async ({

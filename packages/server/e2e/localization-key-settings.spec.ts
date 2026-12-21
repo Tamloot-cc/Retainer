@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { chooseKeyLanguage, enableHebrewPreview } from './localization-helpers.js';
+import { chooseKeyLanguage } from './localization-helpers.js';
 
 for (const width of [1440, 320]) {
   test.describe(`key settings at ${width}px`, () => {
@@ -14,7 +14,6 @@ for (const width of [1440, 320]) {
       context,
       retainer: r,
     }, info) => {
-      await enableHebrewPreview(context);
       await page.goto(`${r.url}/app/`);
       await page.getByLabel('Personal API key', { exact: true }).fill(r.keys.user);
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();

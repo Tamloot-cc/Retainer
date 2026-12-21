@@ -1,4 +1,5 @@
 import { msg } from '@lingui/core/macro';
+import { useLingui } from '@lingui/react/macro';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Slot } from '@radix-ui/react-slot';
 import { Link, type LinkProps } from '@tanstack/react-router';
@@ -16,7 +17,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useLocalizedI18n } from '../locales/context.js';
 import { Badge, cn, isPlainClick, NavigationContext, ROW_STATE } from './core.js';
 import { composing, DISMISS_SHORTCUT, useEditorViewShortcut } from './keyboard.js';
 import { ApiName, DescriptionLine } from './layout.js';
@@ -289,8 +289,8 @@ export function Notice({
   onDismiss?: () => void;
   dismissLabel?: string;
 }) {
-  const i18n = useLocalizedI18n(true);
-  const dismiss = dismissLabel ?? i18n?._(commonMessages.dismiss) ?? 'Dismiss';
+  const { i18n } = useLingui();
+  const dismiss = dismissLabel ?? i18n._(commonMessages.dismiss);
   return (
     <div
       role={error ? 'alert' : announce ? 'status' : undefined}
@@ -402,15 +402,12 @@ const CRUMB =
  */
 function ViewBadge() {
   const view = useContext(DeveloperContext);
-  const i18n = useLocalizedI18n(true);
+  const { i18n } = useLingui();
   if (!isDeveloper(view.level)) return null;
-  const label =
-    i18n?._(VIEW_NAMES[view.level]) ?? (view.level === 'agent' ? 'Agent view' : 'Developer view');
-  const back = i18n?._(msg`Back to Standard view`) ?? 'Back to Standard view';
+  const label = i18n._(VIEW_NAMES[view.level]);
+  const back = i18n._(msg`Back to Standard view`);
   const leave =
-    view.level === 'agent'
-      ? (i18n?._(msg`Leave Agent view`) ?? 'Leave Agent view')
-      : (i18n?._(msg`Leave Developer view`) ?? 'Leave Developer view');
+    view.level === 'agent' ? i18n._(msg`Leave Agent view`) : i18n._(msg`Leave Developer view`);
   return (
     <span className="ms-auto flex h-6 shrink-0 items-center gap-0.5 rounded-full bg-selection ps-2.5 pe-0.5 text-xs font-medium text-selection-foreground">
       {label}
@@ -473,8 +470,8 @@ export function Page({
   | { layout: 'fill'; description?: never }
 )) {
   const hasNavigation = useContext(NavigationContext);
-  const i18n = useLocalizedI18n(true);
-  const openNavigation = i18n?._(msg`Open navigation`) ?? 'Open navigation';
+  const { i18n } = useLingui();
+  const openNavigation = i18n._(msg`Open navigation`);
   const fill = layout !== 'default';
   const record = layout === 'record';
   return (
@@ -684,8 +681,8 @@ export function Tabs({
   focusCurrent?: boolean;
   hintLabel?: string;
 }) {
-  const i18n = useLocalizedI18n(true);
-  const sectionsLabel = label ?? i18n?._(msg`Sections`) ?? 'Sections';
+  const { i18n } = useLingui();
+  const sectionsLabel = label ?? i18n._(msg`Sections`);
   const row = useRef<HTMLElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the current tab, read from the DOM, is what changed.
   useLayoutEffect(() => {
@@ -697,7 +694,7 @@ export function Tabs({
     const selected = current.getBoundingClientRect();
     if (selected.left < bounds.left) nav.scrollLeft += selected.left - bounds.left;
     else if (selected.right > bounds.right) nav.scrollLeft += selected.right - bounds.right;
-  }, [value, focusCurrent, i18n?.locale]);
+  }, [value, focusCurrent, i18n.locale]);
   const current = items.find((i) => i.value === value);
   return (
     <div
@@ -780,7 +777,7 @@ export function RecordLink({
         <ArrowUpRight
           aria-hidden
           size={13}
-          className="order-last ml-auto shrink-0 text-muted-foreground pointer-fine:opacity-0 group-hover/record:opacity-100 group-focus-visible/record:opacity-100"
+          className="order-last ms-auto shrink-0 text-muted-foreground pointer-fine:opacity-0 group-hover/record:opacity-100 group-focus-visible/record:opacity-100"
         />
       ) : null}
       <span className={cn('min-w-0 group-hover/record:underline', textClassName)}>{children}</span>
@@ -903,8 +900,8 @@ export function Dialog({
   onCloseAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onCloseAutoFocus'];
   children: ReactNode;
 }) {
-  const i18n = useLocalizedI18n(true);
-  const close = closeLabel ?? i18n?._(commonMessages.close) ?? 'Close';
+  const { i18n } = useLingui();
+  const close = closeLabel ?? i18n._(commonMessages.close);
   const composer = layout === 'composer';
   const onViewShortcut = useEditorViewShortcut();
   return (

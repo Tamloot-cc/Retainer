@@ -1,8 +1,10 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { AutomationStatus } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { Button, Loading, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { BuildPreview } from '../builds/preview.js';
@@ -20,16 +22,24 @@ import { count, dryRunText, versionRows } from '../jobs/plain.js';
 import { VoiceDecisionButtons, VoiceDecisionCard } from '../voice-agents/decision-card.js';
 import { missingVoiceOwners, voiceAgentsKey } from '../voice-agents/preview.js';
 import { AutomationChangeCard } from './change.js';
+import { OperationFailure } from './failure.js';
 import { AutomationLink, ContinueAutomation } from './page.js';
 
 export function AutomationDecisionPage() {
+  const { t } = useLingui();
   const { requestId } = useParams({ from: '/automations/decide/$requestId' });
   const { kind, proposal } = useSearch({ from: '/automations/decide/$requestId' });
   return (
     // The title sits in the card's own column, so the page shows none of its own.
-    <Page title="Decision" titleInHeader breadcrumbs={<AutomationBreadcrumbs current="Decision" />}>
+    <Page
+      title={t`Decision`}
+      titleInHeader
+      breadcrumbs={<AutomationBreadcrumbs current="Decision" />}
+    >
       <div className="mx-auto flex w-full max-w-[560px] flex-col gap-5">
-        <h1 className="text-xl font-semibold tracking-tight">Automation decision</h1>
+        <h1 className="text-xl font-semibold tracking-tight">
+          <Trans>Automation decision</Trans>
+        </h1>
         {kind === 'job' ? (
           <StandaloneJobDecision key={requestId} draftId={requestId} />
         ) : kind === 'voice' && proposal ? (
@@ -48,8 +58,13 @@ export function AutomationDecisionPage() {
  * to its request rather than a second independent decision. */
 function StandaloneJobDecision({ draftId }: { draftId: string }) {
   const query = useDraft(draftId);
-  if (query.error) return <Notice error>{query.error.message}</Notice>;
-  if (!query.data) return <Loading>Loading decision…</Loading>;
+  if (query.error) return <Notice error>{<OperationFailure error={query.error} read />}</Notice>;
+  if (!query.data)
+    return (
+      <Loading>
+        <Trans>Loading decision…</Trans>
+      </Loading>
+    );
   const requestId = query.data.automationRequestId;
   return requestId ? (
     <AutomationSetup requestId={requestId} standalone />
@@ -71,6 +86,7 @@ export function AutomationSetup({
   standalone?: boolean;
   redirectDecision?: boolean;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -102,10 +118,20 @@ export function AutomationSetup({
   const [deciding, setDeciding] = useState<string>();
   const decidable = redirectDecision ? undefined : jobDecision(query.data);
   if (decidable && decidable !== deciding) setDeciding(decidable);
-  if (query.error) return <Notice error>{query.error.message}</Notice>;
-  if (!query.data) return <Loading>Checking automation…</Loading>;
+  if (query.error) return <Notice error>{<OperationFailure error={query.error} read />}</Notice>;
+  if (!query.data)
+    return (
+      <Loading>
+        <Trans>Checking automation…</Trans>
+      </Loading>
+    );
   const result = query.data;
-  if (redirectDecision && result.needsDecision) return <Loading>Opening decision…</Loading>;
+  if (redirectDecision && result.needsDecision)
+    return (
+      <Loading>
+        <Trans>Opening decision…</Trans>
+      </Loading>
+    );
   // A draft's card stays through the decision made on it, with what it did and its Undo.
   if (deciding && !result.jobSetup?.combined)
     return <JobDecision result={result} draftId={deciding} inline={inline} />;
@@ -119,13 +145,13 @@ export function AutomationSetup({
   const onward =
     (inline || standalone) && ref ? (
       <AutomationLink target={ref} className={linkClass}>
-        {ref.kind === 'voice_agent' ? 'Open phone agent' : 'Open automation'}
+        {ref.kind === 'voice_agent' ? t`Open phone agent` : t`Open automation`}
       </AutomationLink>
     ) : null;
   if (result.applied || undo.isSuccess) {
     const undone = undo.isSuccess || result.undone;
     return (
-      <section aria-label="Automation change applied">
+      <section aria-label={t`Automation change applied`}>
         <DoneStrip
           after={onward}
           undo={
@@ -134,7 +160,7 @@ export function AutomationSetup({
               : undefined
           }
         >
-          <strong className="font-semibold">{undone ? 'Undone' : 'Applied'}</strong> ·{' '}
+          <strong className="font-semibold">{undone ? t`Undone` : t`Applied`}</strong> ·{' '}
           <bdi>{result.note ?? result.title}</bdi>
         </DoneStrip>
       </section>
@@ -198,41 +224,42 @@ function SetupProgress({
   inline: boolean;
   onward: ReactNode;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const has = (state: string) => result.steps.some((step) => step.state === state);
   const own = result.ownerId === session.actor.id;
-  const name = result.title;
+  const name = isolate(result.title);
   const problems = [...new Set(result.steps.flatMap((step) => step.problems ?? []))];
   const start = result.decisions.find(({ kind }) => kind === 'start');
   const [title, text, resume] = has('cancelled')
-    ? [`${name} was declined`, 'Nothing changed.', false]
+    ? [t`${name} was declined`, t`Nothing changed.`, false]
     : result.complete
-      ? [`${name} is set up`, 'There is nothing left to decide.', false]
+      ? [t`${name} is set up`, t`There is nothing left to decide.`, false]
       : result.waitingFor
         ? [
-            `Waiting for ${result.waitingFor.name}`,
-            `${result.waitingFor.name} must allow it to use their account.`,
+            t`Waiting for ${isolate(result.waitingFor.name)}`,
+            t`${isolate(result.waitingFor.name)} must allow it to use their account.`,
             false,
           ]
         : start
-          ? [`${name} is ready to start`, 'Check who it starts for, then start it.', false]
+          ? [t`${name} is ready to start`, t`Check who it starts for, then start it.`, false]
           : has('checking')
-            ? [`Checking ${name}`, 'This takes a few seconds.', false]
+            ? [t`Checking ${name}`, t`This takes a few seconds.`, false]
             : has('expired')
-              ? [`${name} is out of date`, 'Ask the agent to prepare it again.', true]
+              ? [t`${name} is out of date`, t`Ask the agent to prepare it again.`, true]
               : has('waiting_for_line')
                 ? [
-                    `${name} isn’t ready yet`,
-                    'It needs a phone number or web link before it can start after calls.',
+                    t`${name} isn’t ready yet`,
+                    t`It needs a phone number or web link before it can start after calls.`,
                     true,
                   ]
                 : [
-                    `${name} isn’t ready yet`,
+                    t`${name} isn’t ready yet`,
                     inline
-                      ? 'The agent hasn’t finished setting it up. Tell it here what is missing.'
+                      ? t`The agent hasn’t finished setting it up. Tell it here what is missing.`
                       : own
-                        ? 'The agent stopped before it finished setting it up. Its chat has what was said so far; continue there.'
-                        : 'The person who started it can finish it in its chat.',
+                        ? t`The agent stopped before it finished setting it up. Its chat has what was said so far; continue there.`
+                        : t`The person who started it can finish it in its chat.`,
                     true,
                   ];
   const decision = start?.url ?? start?.path;
@@ -247,11 +274,11 @@ function SetupProgress({
       actions={
         resume && own && !inline ? (
           <ContinueAutomation requestId={requestId} variant="primary">
-            Continue in its chat
+            <Trans>Continue in its chat</Trans>
           </ContinueAutomation>
         ) : decision ? (
           <a href={decision} className={buttonLinkClass}>
-            Review
+            <Trans>Review</Trans>
           </a>
         ) : result.complete ? (
           onward
@@ -281,6 +308,7 @@ function JobDecision({
   draftId: string;
   inline: boolean;
 }) {
+  const { i18n } = useLingui();
   const navigate = useNavigate();
   const { tools } = useJobWords();
   const { preview } = result;
@@ -290,8 +318,8 @@ function JobDecision({
     'Trying it now…'
   ) : reports.length ? (
     <>
-      On {count(reports.length, 'sample')}:{' '}
-      {[...new Set(reports.map((report) => dryRunText(report, tools)))].join(' ')}
+      <Trans>On</Trans> {count(reports.length, 'sample', i18n)}:{' '}
+      {[...new Set(reports.map((report) => dryRunText(report, tools, i18n)))].join(' ')}
     </>
   ) : preview.state === 'skipped' ? (
     'Nothing here to try it on yet.'
@@ -351,6 +379,7 @@ function CombinedDecision({
   draftId: string;
   inline: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -384,9 +413,20 @@ function CombinedDecision({
         });
     },
   });
-  if (voice.error || job.error) return <Notice error>{(voice.error ?? job.error)?.message}</Notice>;
-  if (!voice.data || !draft) return <Loading>Checking phone agent and after-call work…</Loading>;
-  if (!proposal) return <DoneStrip>This setup is no longer open.</DoneStrip>;
+  if (voice.error || job.error)
+    return <Notice error>{<OperationFailure error={voice.error ?? job.error} read />}</Notice>;
+  if (!voice.data || !draft)
+    return (
+      <Loading>
+        <Trans>Checking phone agent and after-call work…</Trans>
+      </Loading>
+    );
+  if (!proposal)
+    return (
+      <DoneStrip>
+        <Trans>This setup is no longer open.</Trans>
+      </DoneStrip>
+    );
   const { version } = draft;
   const { ownAccess } = missingVoiceOwners(review, session.actor);
   const own = result.ownerId === session.actor.id;
@@ -406,36 +446,40 @@ function CombinedDecision({
       edit={false}
       access={null}
       others=""
-      uses={ownAccess ? 'Your connected account' : undefined}
+      uses={ownAccess ? t`Your connected account` : undefined}
       error={publish.error}
       afterCallRows={[
         {
-          label: 'After each answered call',
+          label: t`After each answered call`,
           value: <bdi>{version.description ?? version.goal}</bdi>,
         },
-        ...versionRows(version, {
-          objects,
-          tools,
-          focus: { one: 'contact', many: 'contacts', title: 'Contacts' },
-          member: draft.member.name,
-          accounts: draft.accounts,
-        })
+        ...versionRows(
+          version,
+          {
+            objects,
+            tools,
+            focus: { one: 'contact', many: 'contacts', title: t`Contacts` },
+            member: draft.member.name,
+            accounts: draft.accounts,
+          },
+          i18n,
+        )
           .filter((row) => row.group === 'can')
           .map((row) => ({
             label:
-              row.key === 'acts' ? 'After-call account' : `After-call ${row.label.toLowerCase()}`,
+              row.key === 'acts' ? t`After-call account` : t`After-call ${row.label.toLowerCase()}`,
             value: row.lines.join(' '),
           })),
         ...(preview
           ? [
               {
-                label: 'Tried',
+                label: t`Tried`,
                 value: running ? (
                   'Trying it now…'
                 ) : (
                   <span role="status">
                     {reports.length
-                      ? reports.map((report) => dryRunText(report, tools)).join(' ')
+                      ? reports.map((report) => dryRunText(report, tools, i18n)).join(' ')
                       : preview.explanation}
                   </span>
                 ),
@@ -446,14 +490,14 @@ function CombinedDecision({
       primary={
         own ? (
           <Decide disabled={!ready || publish.isPending} onClick={() => publish.mutate('approve')}>
-            Turn on both
+            <Trans>Turn on both</Trans>
           </Decide>
         ) : null
       }
       secondary={
         own ? (
           <Button touch disabled={publish.isPending} onClick={() => publish.mutate('decline')}>
-            Decline
+            <Trans>Decline</Trans>
           </Button>
         ) : null
       }
@@ -465,7 +509,7 @@ function CombinedDecision({
           search={{ proposal: proposalId }}
           target={inline ? '_blank' : undefined}
         >
-          Details
+          <Trans>Details</Trans>
         </Link>
       }
     >
@@ -484,6 +528,7 @@ function VoiceAccessDecision({
   proposalId: string;
   legacy?: boolean;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const query = useQuery({
@@ -504,22 +549,31 @@ function VoiceAccessDecision({
         : api.decideVoiceAccess(id, proposalId, action, review?.accessDigest ?? undefined),
     onSuccess: () => client.invalidateQueries({ queryKey: [session.workspace.id] }),
   });
-  if (query.error) return <Notice error>{query.error.message}</Notice>;
-  if (!query.data) return <Loading>Loading the decision…</Loading>;
+  if (query.error) return <Notice error>{<OperationFailure error={query.error} read />}</Notice>;
+  if (!query.data)
+    return (
+      <Loading>
+        <Trans>Loading the decision…</Trans>
+      </Loading>
+    );
   if (decide.isSuccess && decide.variables === 'publish')
     return (
       <DoneStrip
         after={
           <Link className={linkClass} to="/voice-agents/$id" params={{ id }} search={{}}>
-            Open phone agent
+            <Trans>Open phone agent</Trans>
           </Link>
         }
       >
-        Applied. The phone agent is live.
+        <Trans>Applied. The phone agent is live.</Trans>
       </DoneStrip>
     );
   if (!proposal || !review)
-    return <DoneStrip>This change is no longer open. Ask the agent to prepare it again.</DoneStrip>;
+    return (
+      <DoneStrip>
+        <Trans>This change is no longer open. Ask the agent to prepare it again.</Trans>
+      </DoneStrip>
+    );
   if (legacy && review.requestId)
     return <AutomationSetup requestId={review.requestId} standalone />;
   const own = review.actions.allow.ok;
@@ -532,7 +586,7 @@ function VoiceAccessDecision({
       edit={!!proposal.base_version_id}
       access={own ? 'own' : review.requested ? 'waiting' : others ? 'ask' : null}
       others={others}
-      uses={ownAccess && !own ? 'Your connected account' : undefined}
+      uses={ownAccess && !own ? t`Your connected account` : undefined}
       error={decide.error}
       primary={
         <VoiceDecisionButtons
@@ -551,7 +605,7 @@ function VoiceAccessDecision({
           params={{ id }}
           search={{ proposal: proposalId }}
         >
-          Details
+          <Trans>Details</Trans>
         </Link>
       }
     />

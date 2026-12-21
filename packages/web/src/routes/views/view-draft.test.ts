@@ -1,5 +1,6 @@
 import { displayViewGroups, type ObjectView } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
+import { createUiI18n } from '../../locales/i18n.js';
 import { describeFilter } from './settings-summary.js';
 import { parseViewDraft } from './view-draft.js';
 
@@ -45,6 +46,19 @@ describe('view draft settings', () => {
     ).toBe(
       '((Stage is Lead or Company is empty) and Not (Close date is within the next 2 weeks) and Close date is before 3 days ago)',
     );
+  });
+
+  it('localizes named and rolling relative dates and preserves unknown values in Hebrew', () => {
+    const he = createUiI18n('he');
+    expect(describeFilter({ closeDate: { within: 'this_quarter' } }, object, undefined, he)).toBe(
+      'Close date בטווח הרבעון הזה',
+    );
+    expect(
+      describeFilter({ closeDate: { within: { last: 2, unit: 'week' } } }, object, undefined, he),
+    ).toBe('Close date בטווח ב־שבועיים האחרונים');
+    expect(
+      describeFilter({ closeDate: { within: 'future_custom_period' } }, object, undefined, he),
+    ).toBe('Close date בטווח future_custom_period');
   });
 
   it('orders dates by period and keeps the overflow last when some groups are hidden', () => {

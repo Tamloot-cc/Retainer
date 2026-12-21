@@ -1,8 +1,12 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Loading, Muted, Notice, Row, Section, Stack } from '../../ui/index.js';
+import { operationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
 import { ExtensionIcon } from './branding.js';
 
@@ -11,12 +15,13 @@ import { queryKey as extensionsQueryKey } from './model.js';
 import { ExtensionCard } from './surface.js';
 
 const syncIssueText = {
-  coverage: 'Kapso could not confirm full live message coverage.',
-  stalled: 'Live sync is stalled at its saved checkpoint.',
-  subscription: 'Kapso sent an unexpected webhook payload. Check the subscription configuration.',
+  coverage: msg`Kapso could not confirm full live message coverage.`,
+  stalled: msg`Live sync is stalled at its saved checkpoint.`,
+  subscription: msg`Kapso sent an unexpected webhook payload. Check the subscription configuration.`,
 };
 
 export function WhatsAppSettings({ review }: { review?: ReactNode }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const queryClient = useQueryClient();
   const queryKey = [session.workspace.id, 'whatsapp'];
@@ -30,16 +35,16 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
   });
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<MessageDescriptor>();
   const state = settings.data?.connection?.state;
 
   async function act(action: () => Promise<unknown>) {
     setBusy(true);
-    setError('');
+    setError(undefined);
     try {
       await action();
     } catch (error) {
-      setError((error as Error).message);
+      setError(operationFailure(error));
     } finally {
       await queryClient.invalidateQueries({ queryKey });
       setBusy(false);
@@ -71,7 +76,7 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
     window.history.replaceState(window.history.state, '', url);
     void api
       .whatsAppVerify()
-      .catch((error: Error) => setError(error.message))
+      .catch((error: Error) => setError(operationFailure(error)))
       .finally(() =>
         queryClient.invalidateQueries({ queryKey: [session.workspace.id, 'whatsapp'] }),
       );
@@ -81,30 +86,39 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
     return (
       <QueryError
         error={settings.error}
-        title="Couldn’t load WhatsApp settings"
+        title={t`Couldn’t load WhatsApp settings`}
         retry={() => void settings.refetch()}
         retrying={settings.isFetching}
       />
     );
-  if (review && settings.isPending) return <Loading>Loading WhatsApp setup…</Loading>;
+  if (review && settings.isPending)
+    return (
+      <Loading>
+        <Trans>Loading WhatsApp setup…</Trans>
+      </Loading>
+    );
   if (!settings.data?.available && !settings.data?.connection)
-    return review ? <Notice>WhatsApp setup is currently unavailable.</Notice> : null;
+    return review ? (
+      <Notice>
+        <Trans>WhatsApp setup is currently unavailable.</Trans>
+      </Notice>
+    ) : null;
   if (review && state === 'verified') return review;
   const connection = settings.data.connection;
   const ready = !connection || state === 'expired';
   const labels = {
-    setup: 'Waiting for signup',
-    paused: 'Sync paused',
-    verified: 'Number verified',
-    binding: 'Finishing setup',
-    active: 'Connected',
-    attention: 'Needs attention',
-    cleanup: 'Disconnected · provider cleanup pending',
-    expired: 'Signup expired or failed',
+    setup: t`Waiting for signup`,
+    paused: t`Sync paused`,
+    verified: t`Number verified`,
+    binding: t`Finishing setup`,
+    active: t`Connected`,
+    attention: t`Needs attention`,
+    cleanup: t`Disconnected · provider cleanup pending`,
+    expired: t`Signup expired or failed`,
   };
   const Frame = review ? WhatsAppSetupCard : Section;
   return (
-    <Frame title={review ? 'Connect your business number' : 'WhatsApp'}>
+    <Frame title={review ? t`Connect your business number` : t`WhatsApp`}>
       <Stack>
         {connection ? (
           <p role="status">
@@ -112,18 +126,25 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
           </p>
         ) : null}
         {connection?.history === 'unavailable' ? (
-          <Muted>Earlier chat history won't be imported. Only new messages sync.</Muted>
+          <Muted>
+            <Trans>Earlier chat history won't be imported. Only new messages sync.</Trans>
+          </Muted>
         ) : null}
-        {connection?.syncIssue ? <Notice>{syncIssueText[connection.syncIssue]}</Notice> : null}
+        {connection?.syncIssue ? (
+          <Notice>{i18n._(syncIssueText[connection.syncIssue])}</Notice>
+        ) : null}
         {settings.data.bindingError ? (
           <Notice error>
-            Restore the Person phone field and the Conversation Message medium to connect WhatsApp.
+            <Trans>
+              Restore the Person phone field and the Conversation Message medium to connect
+              WhatsApp.
+            </Trans>
           </Notice>
         ) : null}
-        {error ? <Notice error>{error}</Notice> : null}
+        {error ? <Notice error>{i18n._(error)}</Notice> : null}
         {admin && ready ? (
           <form
-            aria-label="WhatsApp setup"
+            aria-label={t`WhatsApp setup`}
             onSubmit={(event) => {
               event.preventDefault();
               void act(async () => {
@@ -134,26 +155,32 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
           >
             <Stack>
               <Muted>
-                Sync one-to-one text from your existing WhatsApp Business number when the customer
-                has one matching Person in this workspace. Workspace members and agents with access
-                to the conversation can read its messages. Imported conversations remain after
-                disconnect.
+                <Trans>
+                  Sync one-to-one text from your existing WhatsApp Business number when the customer
+                  has one matching Person in this workspace. Workspace members and agents with
+                  access to the conversation can read its messages. Imported conversations remain
+                  after disconnect.
+                </Trans>
               </Muted>
               <Muted>
-                Meta unlinks companion devices during signup. Relink supported devices afterward.
-                Existing broadcast lists become read-only, and messages from some clients will only
-                appear in WhatsApp.
+                <Trans>
+                  Meta unlinks companion devices during signup. Relink supported devices afterward.
+                  Existing broadcast lists become read-only, and messages from some clients will
+                  only appear in WhatsApp.
+                </Trans>
               </Muted>
               <Muted>
-                Retainer syncs new messages from the time you connect. Earlier chat history isn't
-                imported, even if you choose to share it in the WhatsApp Business app.
+                <Trans>
+                  Retainer syncs new messages from the time you connect. Earlier chat history isn't
+                  imported, even if you choose to share it in the WhatsApp Business app.
+                </Trans>
               </Muted>
               <Row>
                 <Button
                   type="submit"
                   disabled={busy || settings.data.bindingError || !settings.data.available}
                 >
-                  Continue to WhatsApp
+                  <Trans>Continue to WhatsApp</Trans>
                 </Button>
               </Row>
             </Stack>
@@ -168,7 +195,7 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
                   disabled={busy}
                   onClick={() => void act(() => api.whatsAppVerify())}
                 >
-                  {state === 'attention' ? 'Reverify number' : 'Check signup'}
+                  {state === 'attention' ? t`Reverify number` : t`Check signup`}
                 </Button>
               ) : null}
               {state === 'attention' ? (
@@ -182,7 +209,7 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
                     })
                   }
                 >
-                  Reauthorize in WhatsApp
+                  <Trans>Reauthorize in WhatsApp</Trans>
                 </Button>
               ) : null}
               {state === 'active' ? (
@@ -191,7 +218,7 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
                   disabled={busy}
                   onClick={() => void act(() => api.whatsAppReplies(!connection.replies))}
                 >
-                  {connection.replies ? 'Disable replies' : 'Enable replies'}
+                  {connection.replies ? t`Disable replies` : t`Enable replies`}
                 </Button>
               ) : null}
               <Button
@@ -203,17 +230,19 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
                 }
               >
                 {state === 'cleanup'
-                  ? 'Retry provider cleanup'
+                  ? t`Retry provider cleanup`
                   : state === 'setup' || state === 'verified'
-                    ? 'Cancel signup'
-                    : 'Disconnect'}
+                    ? t`Cancel signup`
+                    : t`Disconnect`}
               </Button>
             </Row>
             {confirm ? (
               <Stack>
                 <p>
-                  Disconnecting stops imports and replies. Saved conversations keep their existing
-                  access and deletion controls.
+                  <Trans>
+                    Disconnecting stops imports and replies. Saved conversations keep their existing
+                    access and deletion controls.
+                  </Trans>
                 </p>
                 <Row>
                   <Button
@@ -227,10 +256,10 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
                       })
                     }
                   >
-                    Confirm disconnect
+                    <Trans>Confirm disconnect</Trans>
                   </Button>
                   <Button type="button" variant="outline" onClick={() => setConfirm(false)}>
-                    Keep connection
+                    <Trans>Keep connection</Trans>
                   </Button>
                 </Row>
               </Stack>

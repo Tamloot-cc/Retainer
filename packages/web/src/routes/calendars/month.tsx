@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import { useMemo } from 'react';
 import { CalendarDay, MonthGrid, MoreEntries } from '../../ui/calendar.js';
 import { type DayRowLayout, hiddenOn, layoutDayRow } from './all-day.js';
@@ -52,6 +53,7 @@ export function MonthView({
   open: (id: string) => void;
   showDay: (date: string) => void;
 }) {
+  const { i18n } = useLingui();
   const weeks = useMemo(() => {
     const result: { week: CalendarDayData[]; row: DayRowLayout }[] = [];
     for (let index = 0; index < days.length; index += 7) {
@@ -64,7 +66,7 @@ export function MonthView({
   return (
     <MonthGrid
       label={label}
-      weekdays={days.slice(0, 7).map(({ date }) => dateLabel(date, { weekday: 'short' }))}
+      weekdays={days.slice(0, 7).map(({ date }) => dateLabel(date, { weekday: 'short' }, i18n))}
       minWeek={`${WEEK_REM}rem`}
     >
       {weeks.map(({ week, row }) => (
@@ -100,12 +102,13 @@ function MonthWeek({
   open: (id: string) => void;
   showDay: (date: string) => void;
 }) {
+  const { t, i18n } = useLingui();
   const lanes = Math.min(row.lanes, MONTH_LANES);
   return (
     <div className="relative col-span-full grid grid-cols-subgrid">
       {week.map(({ date, items }, column) => {
         const { visible, hidden } = monthDayRows(row, column, items);
-        const label = dateLabel(date, { dateStyle: 'full' });
+        const label = dateLabel(date, { dateStyle: 'full' }, i18n);
         return (
           <CalendarDay
             key={date}
@@ -143,7 +146,7 @@ function MonthWeek({
       })}
       {lanes ? (
         <section
-          aria-label={`All-day events, week of ${dateLabel(week[0]?.date ?? '', { month: 'long', day: 'numeric' })}`}
+          aria-label={t`All-day events, week of ${dateLabel(week[0]?.date ?? '', { month: 'long', day: 'numeric' }, i18n)}`}
           className="pointer-events-none absolute inset-x-0 grid grid-cols-7"
           style={{
             top: `${FIRST_ROW_REM}rem`,

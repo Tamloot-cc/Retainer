@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { ObjectView } from '@retainer/shared';
 import { useQueryClient } from '@tanstack/react-query';
@@ -6,6 +9,7 @@ import { type Ref, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import type { InputProps } from '../../fields/common.js';
 import { fields } from '../../fields/index.js';
+import { isolate } from '../../locales/format.js';
 import { cn, focusFirst } from '../../ui/core.js';
 import {
   ApiName,
@@ -22,6 +26,7 @@ import {
 import { DISMISS_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
 import { useAgentDescription, useApiName, useSimple } from '../developer.js';
 import { CreateProperty, hasPropertyPicker } from './create-property.js';
+import { fieldValueHint, recordWriteFailure } from './words.js';
 import {
   creatableFields,
   initialDraft,
@@ -45,6 +50,7 @@ export function CreateRecordDialog({
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     client = useQueryClient(),
     apiName = useApiName(),
@@ -54,14 +60,14 @@ export function CreateRecordDialog({
   const list = useMemo(() => creatableFields(object), [object]);
   const [draft, setDraft] = useState(() => initialDraft(list)),
     [openProperty, setOpenProperty] = useState<string | null>(null),
-    [errors, setErrors] = useState<Record<string, string>>({}),
-    [error, setError] = useState(''),
+    [errors, setErrors] = useState<Record<string, MessageDescriptor>>({}),
+    [error, setError] = useState<MessageDescriptor | null>(null),
     [conflict, setConflict] = useState(''),
     [saving, setBusy] = useState(false),
     [uploads, setUploads] = useState<Record<string, boolean>>({}),
     [key] = useState(() => crypto.randomUUID());
   const busy = saving || Object.values(uploads).some(Boolean);
-  const noun = object.labelSingular.toLowerCase();
+  const noun = isolate(object.labelSingular);
   const formId = useId();
   const label = list.find((field) => field.name === object.labelField);
   const description = list.find(
@@ -94,7 +100,7 @@ export function CreateRecordDialog({
     focusError.current = false;
   }, [errors]);
 
-  function reportFieldErrors(next: Record<string, string>) {
+  function reportFieldErrors(next: Record<string, MessageDescriptor>) {
     focusError.current = true;
     setErrors(next);
     const first = list.find((field) => next[field.name]);
@@ -113,7 +119,7 @@ export function CreateRecordDialog({
     if (busy) return;
     const { values, errors } = prepareCreateValues(list, draft);
     reportFieldErrors(errors);
-    setError('');
+    setError(null);
     if (Object.keys(errors).length) return;
     setBusy(true);
     try {
@@ -122,7 +128,17 @@ export function CreateRecordDialog({
       void client.invalidateQueries({ queryKey: [session.workspace.id] });
     } catch (e) {
       const failure = e instanceof RetainerApiError ? e : null;
-      const fieldErrors = serverFieldErrors(failure?.details);
+      const fieldErrors = Object.fromEntries(
+        Object.keys(serverFieldErrors(failure?.details)).map((name) => {
+          const field = list.find((f) => f.name === name);
+          return [
+            name,
+            failure?.code === 'unique_conflict'
+              ? msg`This value is already in use.`
+              : fieldValueHint(field?.type ?? ''),
+          ];
+        }),
+      );
       const holder = (failure?.details as { recordId?: unknown } | undefined)?.recordId;
       reportFieldErrors(fieldErrors);
       setConflict(failure?.code === 'unique_conflict' && typeof holder === 'string' ? holder : '');
@@ -131,10 +147,10 @@ export function CreateRecordDialog({
       // form changed since.
       setError(
         failure?.code === 'idempotency_key_reused'
-          ? 'A record may already have been created from this form. Check the list before creating another.'
+          ? msg`A record may already have been created from this form. Check the list before creating another.`
           : Object.keys(fieldErrors).length
-            ? 'Some values need a change.'
-            : (e as Error).message,
+            ? msg`Some values need a change.`
+            : recordWriteFailure(e),
       );
     } finally {
       setBusy(false);
@@ -142,12 +158,13 @@ export function CreateRecordDialog({
   }
 
   function inputProps(field: InputProps['field']) {
+    const fieldError = errors[field.name];
     return {
       field,
       value: draft[field.name] ?? null,
       apiName: apiName(field.name),
       descriptionLine: agentDescription(field.description),
-      error: errors[field.name] ? `${field.label} ${errors[field.name]}` : undefined,
+      error: fieldError ? t`${isolate(field.label)} ${i18n._(fieldError)}` : undefined,
       onChange: (value: unknown) => {
         setDraft((previous) => ({ ...previous, [field.name]: value }));
         setErrors((previous) => {
@@ -173,7 +190,7 @@ export function CreateRecordDialog({
         event.preventDefault();
         returnFocus.focus({ preventScroll: true });
       }}
-      title={`New ${noun}`}
+      title={t`New ${noun}`}
       layout="composer"
       icon={<ObjectIcon name={object.nameSingular} objectClass={object.class} size={18} />}
       closeDisabled={busy}
@@ -233,7 +250,7 @@ export function CreateRecordDialog({
                   aria-expanded={moreDetails}
                   onClick={() => setMoreDetails(!moreDetails)}
                 >
-                  {moreDetails ? 'Fewer details' : 'More details'}
+                  {moreDetails ? t`Fewer details` : t`More details`}
                 </Button>
               )}
               <div className="flex flex-wrap gap-2">
@@ -289,14 +306,20 @@ export function CreateRecordDialog({
           {error ? (
             <Notice error>
               <Row>
-                {error}
-                {conflict ? <RecordLink id={conflict}>View that record</RecordLink> : null}
+                {i18n._(error)}
+                {conflict ? (
+                  <RecordLink id={conflict}>
+                    <Trans>View that record</Trans>
+                  </RecordLink>
+                ) : null}
               </Row>
             </Notice>
           ) : null}
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
             {list.length > 0 ? (
-              <p className="mr-auto text-xs text-muted-foreground">Values are recorded as yours.</p>
+              <p className="me-auto text-xs text-muted-foreground">
+                <Trans>Values are recorded as yours.</Trans>
+              </p>
             ) : null}
             <div className="flex flex-wrap justify-end gap-2">
               <Button
@@ -306,7 +329,7 @@ export function CreateRecordDialog({
                 shortcut={DISMISS_SHORTCUT}
                 onClick={dismiss}
               >
-                Cancel
+                <Trans>Cancel</Trans>
               </Button>
               <Button
                 type="submit"
@@ -315,8 +338,8 @@ export function CreateRecordDialog({
                 className="h-auto min-h-9 rounded-lg whitespace-normal px-3.5 py-1.5 pointer-coarse:min-h-11"
                 disabled={busy}
               >
-                {busy ? 'Creating…' : `Create ${noun}`}
-                {busy ? null : <ArrowRight size={14} aria-hidden />}
+                {busy ? t`Creating…` : t`Create ${noun}`}
+                {busy ? null : <ArrowRight size={14} aria-hidden className="rtl:rotate-180" />}
               </Button>
             </div>
           </div>
@@ -340,6 +363,7 @@ function DraftField({
   error?: string;
   ref?: Ref<HTMLDivElement>;
 }) {
+  const { t, i18n } = useLingui();
   const { field, value, onChange } = input;
   const id = useId();
   const errorId = `${id}-error`;
@@ -361,7 +385,7 @@ function DraftField({
           {...controlState}
           dir="auto"
           value={String(value ?? '')}
-          placeholder={writing === 'title' ? field.label : `Add ${field.label.toLowerCase()}…`}
+          placeholder={writing === 'title' ? field.label : t`Add ${isolate(field.label)}…`}
           onChange={(event) => onChange(event.currentTarget.value)}
           className={cn(
             'w-full border-b border-transparent bg-transparent text-foreground caret-primary outline-none placeholder:text-muted-foreground focus-visible:border-input/80',
@@ -386,7 +410,7 @@ function DraftField({
       label={field.label}
       apiName={apiName}
       descriptionLine={descriptionLine}
-      hint={field.isNullable ? undefined : 'Required'}
+      hint={field.isNullable ? undefined : t`Required`}
       error={error}
       errorId={errorId}
       className="pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_input:not([type=checkbox],[type=radio])]:min-h-11 pointer-coarse:[&_input:not([type=checkbox],[type=radio])]:text-base"

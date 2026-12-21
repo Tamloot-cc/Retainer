@@ -1,4 +1,6 @@
 import { useChat } from '@ai-sdk/react';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { AgentChatDetail } from '@retainer/sdk';
 import { suggestedReplies } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,36 +33,33 @@ import {
 import { chatStarter } from './starter.js';
 import { chatTransport } from './transport.js';
 
-const ABOUT =
-  'Ask the agent about your workspace. It reads your records, searches the web and saves what it learns, as an agent working for you. Its changes never outrank a person’s.';
+const ABOUT = msg`Ask the agent about your workspace. It reads your records, searches the web and saves what it learns, as an agent working for you. Its changes never outrank a person’s.`;
 
 /** The column a chat's thread and message box share. */
 const COLUMN = 'mx-auto w-full max-w-3xl px-4 md:px-8';
 
 /** One-click questions for an empty chat (shadcn/ui Suggestion). They work in any workspace. */
 const SUGGESTIONS = [
-  'What should I follow up on?',
-  'What happened in my recent conversations?',
-  'How is this workspace set up?',
-  'What do you remember about me?',
+  msg`What should I follow up on?`,
+  msg`What happened in my recent conversations?`,
+  msg`How is this workspace set up?`,
+  msg`What do you remember about me?`,
 ];
 
 function Suggestions({ onSend, disabled }: { onSend: (text: string) => void; disabled?: boolean }) {
+  const { t, i18n } = useLingui();
   const simple = useSimple();
   return (
-    <ul
-      aria-label="Suggestions"
-      className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
-    >
+    <ul aria-label={t`Suggestions`} className="flex flex-wrap gap-2">
       {(simple ? SUGGESTIONS.slice(0, 2) : SUGGESTIONS).map((suggestion) => (
-        <li key={suggestion} className="shrink-0">
+        <li key={suggestion.id} className="min-w-0 max-w-full">
           <Button
             size="small"
             disabled={disabled}
-            className="rounded-full px-3 font-normal md:h-7"
-            onClick={() => onSend(suggestion)}
+            className="h-auto min-h-8 max-w-full rounded-full px-3 py-1.5 text-start font-normal whitespace-normal wrap-anywhere md:min-h-7 md:py-1 pointer-coarse:min-h-11"
+            onClick={() => onSend(i18n._(suggestion))}
           >
-            {suggestion}
+            {i18n._(suggestion)}
           </Button>
         </li>
       ))}
@@ -74,9 +73,10 @@ function Suggestions({ onSend, disabled }: { onSend: (text: string) => void; dis
  * created until the person sends.
  */
 export function ChatsPage() {
+  const { t, i18n } = useLingui();
   const { session, schema, staff } = useWorkspace();
   const search = useSearch({ strict: false }) as ChatsSearch;
-  const starter = chatStarter(search, session, schema, staff);
+  const starter = chatStarter(search, session, schema, staff, i18n);
   const navigate = useNavigate();
 
   const calendar = useLocation({
@@ -100,7 +100,7 @@ export function ChatsPage() {
   // Removing the preset returns to the normal composer, keeping the typed draft.
   const kind = draft?.value.skill === undefined ? starter?.skill.kind : draft.value.skill?.kind;
   const creating = kind === starter?.skill.kind && kind === 'automation';
-  const title = creating ? 'New automation' : 'Chat';
+  const title = creating ? t`New automation` : t`Chat`;
   const chats = useQuery({
     queryKey: [...agentKey(session.workspace.id), 'chats'],
     queryFn: ({ signal }) => api.agentChats(signal),
@@ -132,11 +132,11 @@ export function ChatsPage() {
     <Page
       title={title}
       breadcrumbs={creating ? <AutomationBreadcrumbs current={title} /> : undefined}
-      description={kind === starter?.skill.kind ? (starter?.about ?? ABOUT) : undefined}
+      description={kind === starter?.skill.kind ? (starter?.about ?? i18n._(ABOUT)) : undefined}
       actions={
         !creating && (
           <Button touch onClick={() => start.mutate({})} disabled={start.isPending}>
-            <MessageSquarePlus size={14} /> New chat
+            <MessageSquarePlus size={14} /> <Trans>New chat</Trans>
           </Button>
         )
       }
@@ -152,12 +152,14 @@ export function ChatsPage() {
           initialSkill={starter?.skill}
           startingChat
         />
-        <p className="text-xs text-muted-foreground">Only you can see your chats.</p>
+        <p className="text-xs text-muted-foreground">
+          <Trans>Only you can see your chats.</Trans>
+        </p>
         {creating && !draft?.value.text.trim() && (
           <div className="flex flex-wrap gap-2">
             {[
-              ...(session.jobsAvailable ? ['Follow up with someone'] : []),
-              ...(session.voiceAvailable ? ['Answer customer calls'] : []),
+              ...(session.jobsAvailable ? [t`Follow up with someone`] : []),
+              ...(session.voiceAvailable ? [t`Answer customer calls`] : []),
             ].map((example) => (
               <Button
                 key={example}
@@ -176,19 +178,23 @@ export function ChatsPage() {
           <Suggestions disabled={start.isPending} onSend={(text) => start.mutate({ text })} />
         )}
       </div>
-      {start.error ? <Notice error>{sendErrorText(start.error)}</Notice> : null}
+      {start.error ? <Notice error>{sendErrorText(start.error, i18n)}</Notice> : null}
       {creating ? null : failedToLoad(chats) ? (
         <QueryError
           error={chats.error}
-          title="Couldn’t load chats"
+          title={t`Couldn’t load chats`}
           retry={() => void chats.refetch()}
           retrying={chats.isFetching}
         />
       ) : !chats.data ? (
-        <Loading>Loading your chats…</Loading>
+        <Loading>
+          <Trans>Loading your chats…</Trans>
+        </Loading>
       ) : list.length ? (
-        <section aria-label="Your chats" className="flex flex-col">
-          <h2 className="mb-2 text-sm font-medium text-muted-foreground">Your chats</h2>
+        <section aria-label={t`Your chats`} className="flex flex-col">
+          <h2 className="mb-2 text-sm font-medium text-muted-foreground">
+            <Trans>Your chats</Trans>
+          </h2>
           <ul className="divide-y divide-border rounded-lg border border-border">
             {list.map((chat) => (
               <li key={chat.id}>
@@ -198,13 +204,17 @@ export function ChatsPage() {
                   className="flex items-center gap-3 px-3 py-2.5 text-sm hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="min-w-0 flex-1 truncate" dir="auto">
-                    {chat.title || 'Untitled chat'}
+                    {chat.title || t`Untitled chat`}
                   </span>
                   {chat.client === 'whatsapp' ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">WhatsApp</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      <Trans>WhatsApp</Trans>
+                    </span>
                   ) : null}
                   {chat.status === 'running' ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">Answering…</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      <Trans>Answering…</Trans>
+                    </span>
                   ) : null}
                   <span className="shrink-0 text-xs text-muted-foreground">
                     <RelativeTime at={chat.lastActiveAt ?? chat.createdAt} />
@@ -215,7 +225,9 @@ export function ChatsPage() {
           </ul>
         </section>
       ) : (
-        <p className="text-sm text-muted-foreground">No chats yet</p>
+        <p className="text-sm text-muted-foreground">
+          <Trans>No chats yet</Trans>
+        </p>
       )}
     </Page>
   );
@@ -228,6 +240,7 @@ export function ChatPage() {
 }
 
 export function ChatThread({ id, panelTitle }: { id: string; panelTitle?: string }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const key = [...agentKey(session.workspace.id), 'chat', id];
   const detail = useQuery({
@@ -241,10 +254,10 @@ export function ChatThread({ id, panelTitle }: { id: string; panelTitle?: string
   // A failed refetch keeps the chat: unmounting it would drop a live turn or a refused message.
   if (failedToLoad(detail))
     return (
-      <Page title="Chat" eyebrow="Chat" eyebrowLink={{ to: '/chat' }}>
+      <Page title={t`Chat`} eyebrow={t`Chat`} eyebrowLink={{ to: '/chat' }}>
         <QueryError
           error={detail.error}
-          title="Couldn’t load this chat"
+          title={t`Couldn’t load this chat`}
           retry={() => void detail.refetch()}
           retrying={detail.isFetching}
         />
@@ -252,8 +265,10 @@ export function ChatThread({ id, panelTitle }: { id: string; panelTitle?: string
     );
   if (!detail.data)
     return (
-      <Page title="Chat" eyebrow="Chat" eyebrowLink={{ to: '/chat' }}>
-        <Loading>Loading the chat…</Loading>
+      <Page title={t`Chat`} eyebrow={t`Chat`} eyebrowLink={{ to: '/chat' }}>
+        <Loading>
+          <Trans>Loading the chat…</Trans>
+        </Loading>
       </Page>
     );
   return (
@@ -276,6 +291,7 @@ function Conversation({
   updatedAt: number;
   panelTitle?: string;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -424,7 +440,7 @@ function Conversation({
 
   const cancel = useMutation({
     mutationFn: () => api.cancelAgentChat(chat.id),
-    onError: () => setStopError("The agent couldn't be stopped. Try again."),
+    onError: () => setStopError('stop'),
     // Stop cut the stream that would have carried the turn's ending: the saved chat,
     // fetched once the cancel lands, has it.
     onSettled: turnSettled,
@@ -457,10 +473,10 @@ function Conversation({
   const avatarInThread =
     showIntro || (refused.length === 0 && messages.at(-1)?.role === 'assistant');
   const showProgress = stopping || (mood === 'working' && runningBefore);
-  const moodText = stopping
+  const moodMessage = stopping
     ? MOOD_TEXT.stopping
     : mood === 'working' && runningBefore
-      ? 'Still working on your last message…'
+      ? msg`Still working on your last message…`
       : MOOD_TEXT[mood];
   // The last answer ended short of done and the chat can go on: offer to ask again.
   const retryable =
@@ -488,23 +504,23 @@ function Conversation({
   return (
     <Page
       layout="fill"
-      eyebrow="Chat"
+      eyebrow={t`Chat`}
       eyebrowLink={{ to: '/chat' }}
-      title={panelTitle || chat.title || 'New chat'}
+      title={panelTitle || chat.title || t`New chat`}
       actions={
         panelTitle ? undefined : (
           <>
             <Button size="small" asChild touch>
               <Link to="/chat">
-                <MessageSquarePlus size={14} /> New chat
+                <MessageSquarePlus size={14} /> <Trans>New chat</Trans>
               </Link>
             </Button>
             <Button
               size="iconSmall"
               variant="ghost"
               touch
-              aria-label="Delete chat"
-              title="Delete chat"
+              aria-label={t`Delete chat`}
+              title={t`Delete chat`}
               onClick={() => setDeleting(true)}
             >
               <Trash2 size={14} />
@@ -513,7 +529,7 @@ function Conversation({
         )
       }
     >
-      <MessageScroller label="Messages" className="flex-1" contentClassName={`${COLUMN} py-6`}>
+      <MessageScroller label={t`Messages`} className="flex-1" contentClassName={`${COLUMN} py-6`}>
         {showIntro ? (
           <MessageScrollerItem messageId="intro">
             <div className="flex flex-col gap-4">
@@ -521,8 +537,8 @@ function Conversation({
                 <LogoMark mood={mood} size={32} className="shrink-0" />
                 <p className="pt-1.5 text-sm text-muted-foreground">
                   {panelTitle
-                    ? 'Ask the agent what you want to change about this automation.'
-                    : ABOUT}
+                    ? t`Ask the agent what you want to change about this automation.`
+                    : i18n._(ABOUT)}
                 </p>
               </div>
               {locked || panelTitle ? null : (
@@ -548,7 +564,7 @@ function Conversation({
             afterLastAnswer={
               replies.length > 0 ? (
                 // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics on flex lists.
-                <ul role="list" aria-label="Suggested replies" className="flex flex-wrap gap-2">
+                <ul role="list" aria-label={t`Suggested replies`} className="flex flex-wrap gap-2">
                   {replies.map((reply) => (
                     <li className="min-w-0 max-w-full" key={reply}>
                       <Button
@@ -580,28 +596,28 @@ function Conversation({
             }
           >
             {showProgress && !avatarInThread && mood !== 'error' ? <LogoMark mood={mood} /> : null}
-            {moodText ?? ''}
+            {moodMessage ? i18n._(moodMessage) : ''}
           </p>
           {error ? (
             <Notice error onDismiss={clearError}>
               <span className="flex items-center gap-2">
                 {!avatarInThread ? <LogoMark mood="error" /> : null}
-                {sendErrorText(error)}
+                {sendErrorText(error, i18n)}
               </span>
             </Notice>
           ) : null}
           {stopError ? (
             <Notice error onDismiss={() => setStopError(null)}>
-              {stopError}
+              {t`The agent couldn't be stopped. Try again.`}
             </Notice>
           ) : null}
           {over ? (
             <Notice announce={false}>
-              This chat can’t continue.{' '}
+              <Trans>This chat can’t continue. </Trans>
               <Link to="/chat" className="underline">
-                Start a new chat
-              </Link>{' '}
-              to keep going.
+                <Trans>Start a new chat</Trans>
+              </Link>
+              <Trans> to keep going.</Trans>
             </Notice>
           ) : (
             <Composer
@@ -618,13 +634,17 @@ function Conversation({
       <Dialog
         open={deleting}
         onOpenChange={setDeleting}
-        title="Delete this chat?"
-        description="The chat and everything in it are erased. This can’t be undone. What the agent saved to your workspace stays."
+        title={t`Delete this chat?`}
+        description={t`The chat and everything in it are erased. This can’t be undone. What the agent saved to your workspace stays.`}
       >
-        {remove.error ? <Notice error>The chat couldn’t be deleted. Try again.</Notice> : null}
+        {remove.error ? (
+          <Notice error>
+            <Trans>The chat couldn’t be deleted. Try again.</Trans>
+          </Notice>
+        ) : null}
         <div className="flex justify-end gap-2">
           <Button touch onClick={() => setDeleting(false)}>
-            Cancel
+            <Trans>Cancel</Trans>
           </Button>
           <Button
             touch
@@ -632,7 +652,7 @@ function Conversation({
             disabled={remove.isPending}
             onClick={() => remove.mutate()}
           >
-            Delete chat
+            <Trans>Delete chat</Trans>
           </Button>
         </div>
       </Dialog>

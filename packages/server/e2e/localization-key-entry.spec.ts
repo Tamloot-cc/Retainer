@@ -1,6 +1,5 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures.js';
-import { enableHebrewPreview } from './localization-helpers.js';
 
 for (const locale of ['en', 'he'] as const) {
   for (const width of [1440, 320]) {
@@ -20,7 +19,7 @@ for (const locale of ['en', 'he'] as const) {
         retainer: r,
       }, info) => {
         const hebrew = locale === 'he';
-        await enableHebrewPreview(context);
+
         await page.goto(`${r.url}/app/`);
         const input = page.getByLabel(hebrew ? 'מפתח API אישי' : 'Personal API key', {
           exact: true,

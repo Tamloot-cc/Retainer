@@ -2,6 +2,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useState } from 'react';
 import { account } from '../api/account.js';
 import { useUiLanguage } from '../locales/context.js';
+import { loadUiLocale } from '../locales/i18n.js';
 import type { UiLocale } from '../locales/preference.js';
 import { Button, Notice, Panel } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
@@ -13,11 +14,6 @@ const LANGUAGES = [
 ] as const;
 
 export function AccountLanguage() {
-  const { preview } = useUiLanguage();
-  return preview ? <LanguagePreference /> : null;
-}
-
-function LanguagePreference() {
   const { t, i18n } = useLingui();
   const { locale, apply } = useUiLanguage();
   const [pending, setPending] = useState<UiLocale | null>(null);
@@ -27,8 +23,9 @@ function LanguagePreference() {
     setPending(next);
     setFailed(null);
     try {
+      await loadUiLocale(next);
       const saved = await account.setUiLanguage(next);
-      apply(saved.uiLanguage);
+      await apply(saved.uiLanguage);
     } catch {
       setFailed(next);
     } finally {

@@ -1,3 +1,5 @@
+import { msg, t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { JobActionView, JobDetail, JobQuestion, JobRunView } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,9 +22,11 @@ import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { useStartChat } from '../agent/use-start-chat.js';
-import { changeLabel, useAutomationChanges } from '../automations/manage.js';
+import { OperationFailure } from '../automations/failure.js';
+import { useAutomationChanges, useChangeLabel } from '../automations/manage.js';
 import { useSimple } from '../developer.js';
 import { WhatsAppDelivery } from '../events/whatsapp-delivery.js';
+import { englishI18n } from '../records/words.js';
 import { AgentQuestionCard } from '../review/agent-question.js';
 import { byCursor, QueryError } from '../state.js';
 import { DoneStrip, linkClass, StatusLine, Strip } from './decision.js';
@@ -45,10 +49,11 @@ import {
   whenText,
   wokeText,
 } from './plain.js';
-import { JobStartWindow, jobTimingCopy } from './start-window.js';
+import { JobStartWindow, useJobTimingCopy } from './start-window.js';
 import { isLive, JobStateBadge } from './state.js';
 
 export function JobPage() {
+  const { t } = useLingui();
   const { jobId } = useParams({ from: '/jobs/$jobId' });
   const { session } = useWorkspace();
   const workspaceId = session.workspace.id;
@@ -70,16 +75,18 @@ export function JobPage() {
   }, [client, queryKey, dataUpdatedAt]);
   if (!query.data || (query.error && !isTransientReadError(query.error)))
     return (
-      <Page title="Job" breadcrumbs={<AutomationBreadcrumbs current="Job" />}>
+      <Page title={t`Job`} breadcrumbs={<AutomationBreadcrumbs current="Job" />}>
         {query.error ? (
           <QueryError
             error={query.error}
-            title="Couldn’t load this job"
+            title={t`Couldn’t load this job`}
             retry={() => void query.refetch()}
             retrying={query.isFetching}
           />
         ) : (
-          <Loading>Loading job…</Loading>
+          <Loading>
+            <Trans>Loading job…</Trans>
+          </Loading>
         )}
       </Page>
     );
@@ -87,6 +94,8 @@ export function JobPage() {
 }
 
 function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly string[] }) {
+  const changeLabel = useChangeLabel();
+  const { t, i18n } = useLingui();
   const simple = useSimple();
   const { session } = useWorkspace();
   const navigate = useNavigate();
@@ -117,7 +126,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
 
   const now = new Date();
   const live = isLive(job);
-  const timing = jobTimingCopy(simple);
+  const timing = useJobTimingCopy();
   const missed = job.startStatus === 'missed_start';
   const notStarted = !!job.startAt && job.runsStarted === 0;
   const canReschedule =
@@ -129,17 +138,17 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
   const canReuse = !simple && job.canMakeReusable && session.agentAvailable;
   const canStop = job.canControl && live;
   const removals = changes.controls.filter(({ action }) => ['archive', 'delete'].includes(action));
-  const title = job.focus ? (job.focus.label ?? 'Untitled record') : job.name;
+  const title = job.focus ? (job.focus.label ?? t`Untitled record`) : job.name;
   const { automationPlanId, voiceId, focus } = job;
-  const stopLabel = notStarted ? timing.cancel : 'Stop this job';
+  const stopLabel = notStarted ? timing.cancel : t`Stop this job`;
   const fact = !live
     ? missed
       ? null
-      : endedJobText(job, now).when
+      : endedJobText(job, now, undefined, i18n).when
     : job.question
-      ? 'Waiting for your answer'
+      ? t`Waiting for your answer`
       : job.state !== 'stuck' && job.timer
-        ? `Next look ${weekdayText(job.timer.at, now)}`
+        ? t`Next look ${weekdayText(job.timer.at, now, undefined, i18n)}`
         : null;
   const error = control.error ?? reuse.error ?? reschedule.error;
   const hasMenu =
@@ -159,7 +168,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           <JobStateBadge {...job} />
           {automationPlanId ? (
             <span>
-              in{' '}
+              <Trans>in</Trans>{' '}
               <Link
                 className={linkClass}
                 to="/jobs/plans/$planId"
@@ -179,18 +188,26 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       }
       titleActions={
         <fieldset className="flex items-center justify-end gap-1">
-          <legend className="sr-only">Job actions</legend>
+          <legend className="sr-only">
+            <Trans>Job actions</Trans>
+          </legend>
           {canStop ? (
             <Button touch aria-expanded={writing} onClick={() => setWriting(!writing)}>
-              Send a note
+              <Trans>Send a note</Trans>
             </Button>
           ) : null}
           {hasMenu ? (
             <Menu
-              label="More job actions"
+              label={t`More job actions`}
               align="end"
               trigger={
-                <Button ref={menu} size="icon" variant="ghost" aria-label="More job actions" touch>
+                <Button
+                  ref={menu}
+                  size="icon"
+                  variant="ghost"
+                  aria-label={t`More job actions`}
+                  touch
+                >
                   <Ellipsis size={18} aria-hidden />
                 </Button>
               }
@@ -199,7 +216,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
                 <MenuAction
                   onSelect={() => void navigate({ to: '/r/$id', params: { id: focus.id } })}
                 >
-                  Open {focus.label ?? 'record'}
+                  <Trans>Open</Trans> {focus.label ?? t`record`}
                 </MenuAction>
               ) : null}
               {!simple && automationPlanId ? (
@@ -212,7 +229,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
                     })
                   }
                 >
-                  How it works
+                  <Trans>How it works</Trans>
                 </MenuAction>
               ) : null}
               {voiceId ? (
@@ -221,7 +238,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
                     void navigate({ to: '/voice-agents/$id', params: { id: voiceId } })
                   }
                 >
-                  Voice settings
+                  <Trans>Voice settings</Trans>
                 </MenuAction>
               ) : null}
               {canReuse ? (
@@ -233,7 +250,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
                     )
                   }
                 >
-                  Make reusable
+                  <Trans>Make reusable</Trans>
                 </MenuAction>
               ) : null}
               {(canStop || removals.length > 0) &&
@@ -268,12 +285,12 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           returnFocus={menu.current}
         >
           <p className="text-sm">
-            The agent stops working on {focus ? <bdi>{title}</bdi> : 'this job'}. Anything it
-            already sent stays sent. You can’t undo this.
+            <Trans>The agent stops working on</Trans> {focus ? <bdi>{title}</bdi> : t`this job`}
+            <Trans>. Anything it already sent stays sent. You can’t undo this.</Trans>
           </p>
           <div className="flex justify-end gap-2">
             <Button touch autoFocus onClick={() => setStopping(false)}>
-              Cancel
+              <Trans>Cancel</Trans>
             </Button>
             <Button
               touch
@@ -288,7 +305,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           </div>
         </JobDialog>
       ) : null}
-      {error ? <Notice error>{error.message}</Notice> : null}
+      {error ? <Notice error>{<OperationFailure error={error} />}</Notice> : null}
       {changes.feedback}
       {question ? (
         <AgentQuestionCard
@@ -309,7 +326,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
         />
       ) : null}
       {live && job.state === 'stuck' ? (
-        <Strip title="It stopped trying" text={stateReasonText(job)}>
+        <Strip title={t`It stopped trying`} text={stateReasonText(job, i18n)}>
           {job.actions.retry.ok ? (
             <Button
               touch
@@ -317,15 +334,15 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
               disabled={control.isPending}
               onClick={() => control.mutate('retry')}
             >
-              Retry
+              <Trans>Retry</Trans>
             </Button>
           ) : null}
         </Strip>
       ) : null}
       {missed || canReschedule ? (
         <Strip
-          title={missed ? 'It never started' : 'Cancelled before it started'}
-          text={missed ? timing.missedExplanation : 'Schedule it again to review a new time.'}
+          title={missed ? t`It never started` : t`Cancelled before it started`}
+          text={missed ? timing.missedExplanation : t`Schedule it again to review a new time.`}
         >
           {canAcknowledge ? (
             <Button
@@ -372,15 +389,16 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       {!simple && !automationPlanId ? <OneOffHow job={job} /> : null}
       {changes.history}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border pt-4 text-sm">
-        {!simple && <p className="text-muted-foreground">{usageText(job, now)}</p>}
+        {!simple && <p className="text-muted-foreground">{usageText(job, now, undefined, i18n)}</p>}
         {focus ? (
           <Link className={linkClass} to="/r/$id" params={{ id: focus.id }}>
             {focus.label ? (
               <span>
-                <bdi>{focus.label}</bdi>’s record
+                <bdi>{focus.label}</bdi>
+                <Trans>’s record</Trans>
               </span>
             ) : (
-              'Open record'
+              t`Open record`
             )}
           </Link>
         ) : null}
@@ -392,14 +410,15 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
 /** When the agent reads a note sent now. */
 const noteTiming = (job: JobDetail) =>
   job.state === 'stuck'
-    ? 'The agent reads it after a retry.'
+    ? msg`The agent reads it after a retry.`
     : job.startAt && job.runsStarted === 0
-      ? 'The agent reads it when the job starts.'
+      ? msg`The agent reads it when the job starts.`
       : job.state === 'running'
-        ? 'The agent reads it as soon as its current run ends.'
-        : 'The agent reads it right away.';
+        ? msg`The agent reads it as soon as its current run ends.`
+        : msg`The agent reads it right away.`;
 
 function JobNote({ job, onSent }: { job: JobDetail; onSent: (receiptId: string) => void }) {
+  const { t, i18n } = useLingui();
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
@@ -411,7 +430,7 @@ function JobNote({ job, onSent }: { job: JobDetail; onSent: (receiptId: string) 
   });
   useEffect(() => box.current?.focus(), []);
   usePageShortcuts(
-    note.isPending ? undefined : { label: 'Job', entries: [['Send note', SUBMIT_SHORTCUT]] },
+    note.isPending ? undefined : { label: t`Job`, entries: [[t`Send note`, SUBMIT_SHORTCUT]] },
   );
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -424,7 +443,7 @@ function JobNote({ job, onSent }: { job: JobDetail; onSent: (receiptId: string) 
   return (
     <form className="flex flex-col gap-2 rounded-xl border border-border p-4" onSubmit={submit}>
       <label className="text-sm font-medium" htmlFor={id}>
-        Tell the agent something new
+        <Trans>Tell the agent something new</Trans>
       </label>
       <textarea
         ref={box}
@@ -439,7 +458,7 @@ function JobNote({ job, onSent }: { job: JobDetail; onSent: (receiptId: string) 
         onKeyDown={submitOnShortcut}
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">{noteTiming(job)}</p>
+        <p className="text-sm text-muted-foreground">{i18n._(noteTiming(job))}</p>
         <Button
           touch
           variant="primary"
@@ -447,10 +466,10 @@ function JobNote({ job, onSent }: { job: JobDetail; onSent: (receiptId: string) 
           shortcut={SUBMIT_SHORTCUT}
           disabled={note.isPending || !text.trim()}
         >
-          Send note
+          <Trans>Send note</Trans>
         </Button>
       </div>
-      {note.error ? <Notice error>{note.error.message}</Notice> : null}
+      {note.error ? <Notice error>{<OperationFailure error={note.error} />}</Notice> : null}
     </form>
   );
 }
@@ -464,12 +483,18 @@ function SentNote({
   receiptId: string;
   onUndone: () => Promise<void>;
 }) {
+  const { t, i18n } = useLingui();
   const [timing] = useState(() => noteTiming(job));
   const undo = useMutation({
     mutationFn: () => api.withdrawJobNote(job.id, receiptId),
     onSuccess: onUndone,
   });
-  if (undo.isSuccess) return <DoneStrip>Note taken back. The agent won’t read it.</DoneStrip>;
+  if (undo.isSuccess)
+    return (
+      <DoneStrip>
+        <Trans>Note taken back. The agent won’t read it.</Trans>
+      </DoneStrip>
+    );
   const read = undo.error instanceof RetainerApiError && undo.error.status === 409;
   return (
     <DoneStrip
@@ -477,13 +502,14 @@ function SentNote({
         read ? undefined : { run: () => undo.mutate(), pending: undo.isPending, error: undo.error }
       }
     >
-      Note sent. {read ? 'The agent already read it.' : timing}
+      <Trans>Note sent.</Trans> {read ? t`The agent already read it.` : i18n._(timing)}
     </DoneStrip>
   );
 }
 
 /** A one-off job has no automation page, so how it works is said here. */
 function OneOffHow({ job }: { job: JobDetail }) {
+  const { i18n } = useLingui();
   const { session } = useWorkspace();
   const { objects, tools } = useJobWords();
   const [open, setOpen] = useState(false);
@@ -503,12 +529,17 @@ function OneOffHow({ job }: { job: JobDetail }) {
       {version ? (
         <div className="flex flex-col gap-8 pt-4 font-normal">
           <VersionGroups
-            rows={versionRows(version, {
-              objects,
-              tools,
-              focus: focusWords(objects, planFocus(version, [], objects)),
-              member: job.startedBy.type === 'user' ? (job.startedBy.name ?? undefined) : undefined,
-            })}
+            rows={versionRows(
+              version,
+              {
+                objects,
+                tools,
+                focus: focusWords(objects, planFocus(version, [], objects), i18n),
+                member:
+                  job.startedBy.type === 'user' ? (job.startedBy.name ?? undefined) : undefined,
+              },
+              i18n,
+            )}
           />
           <PlanCode source={version.source} />
         </div>
@@ -517,7 +548,9 @@ function OneOffHow({ job }: { job: JobDetail }) {
           {job.goal}
         </p>
       ) : (
-        <Loading>Loading how it works…</Loading>
+        <Loading>
+          <Trans>Loading how it works…</Trans>
+        </Loading>
       )}
     </Fold>
   );
@@ -553,24 +586,25 @@ export function Fold({
 }
 
 /** Why a run has no ending yet, in words. */
-function unsettledText(run: JobRunView) {
-  if (run.state === 'leased') return 'Working on it now';
-  if (run.state === 'retry_due') return 'Failed once. It tries again soon.';
-  if (run.state === 'fenced') return 'Cut short when the job was stopped or changed';
-  return 'This run failed';
+function unsettledText(run: JobRunView, i18n = englishI18n()) {
+  if (run.state === 'leased') return translate(i18n)`Working on it now`;
+  if (run.state === 'retry_due') return translate(i18n)`Failed once. It tries again soon.`;
+  if (run.state === 'fenced') return translate(i18n)`Cut short when the job was stopped or changed`;
+  return translate(i18n)`This run failed`;
 }
 
 /** How a run ended, as a bullet; nothing when it just waits. */
-function endingText(run: JobRunView): string | null {
+function endingText(run: JobRunView, i18n = englishI18n()): string | null {
   const { ending } = run;
-  if (!ending || run.state !== 'settled') return unsettledText(run);
-  const last = lastRunText(run.finalReason) ?? '';
-  if (run.settledState === 'stopped') return 'Stopped: its record matches the stop rule';
-  if (ending.kind === 'ask') return `Asked: ${ending.question}${last}`;
+  if (!ending || run.state !== 'settled') return unsettledText(run, i18n);
+  const last = lastRunText(run.finalReason, i18n) ?? '';
+  if (run.settledState === 'stopped')
+    return translate(i18n)`Stopped: its record matches the stop rule`;
+  if (ending.kind === 'ask') return translate(i18n)`Asked: ${ending.question}${last}`;
   if (ending.kind === 'finish')
     return run.settledState && run.settledState !== 'done' && run.settledState !== 'expired'
-      ? `Meant to finish (${ending.outcome}), but news had arrived, so it runs again`
-      : `Finished: ${ending.outcome}${last}`;
+      ? translate(i18n)`Meant to finish (${ending.outcome}), but news had arrived, so it runs again`
+      : translate(i18n)`Finished: ${ending.outcome}${last}`;
   return last.trim() || null;
 }
 
@@ -612,16 +646,23 @@ function Step({
 
 /** What comes next: an answer, a start time, or the next look. */
 function NextStep({ job, now }: { job: JobDetail; now: Date }) {
+  const { t, i18n } = useLingui();
   if (!isLive(job) || job.state === 'stuck') return null;
   if (job.question)
     return (
-      <Step tone="next" when="Now" title="Waiting for your answer">
-        <p className="text-muted-foreground">The agent continues once you answer.</p>
+      <Step tone="next" when={t`Now`} title={t`Waiting for your answer`}>
+        <p className="text-muted-foreground">
+          <Trans>The agent continues once you answer.</Trans>
+        </p>
       </Step>
     );
   if (job.startAt && job.runsStarted === 0)
     return (
-      <Step tone="next" when={`Starts · ${whenText(job.startAt.at, now)}`} title="First look">
+      <Step
+        tone="next"
+        when={t`Starts · ${whenText(job.startAt.at, now, undefined, i18n)}`}
+        title={t`First look`}
+      >
         <div className="text-muted-foreground">
           <JobStartWindow startAt={job.startAt} />
         </div>
@@ -629,7 +670,11 @@ function NextStep({ job, now }: { job: JobDetail; now: Date }) {
     );
   if (job.state === 'running' || !job.timer) return null;
   return (
-    <Step tone="next" when={`Next look · ${weekdayText(job.timer.at, now)}`} title="Looks again">
+    <Step
+      tone="next"
+      when={t`Next look · ${weekdayText(job.timer.at, now, undefined, i18n)}`}
+      title={t`Looks again`}
+    >
       <p dir="auto" className="text-muted-foreground wrap-anywhere">
         {job.timer.reason}
       </p>
@@ -649,7 +694,8 @@ function JobStory({
   refresh: () => Promise<void>;
   now: Date;
 }) {
-  const timing = jobTimingCopy(useSimple());
+  const { t, i18n } = useLingui();
+  const timing = useJobTimingCopy();
   const { tools, timeZone } = useJobWords();
   const runs = useInfiniteQuery({
     queryKey: [...queryKey, 'runs'],
@@ -667,7 +713,10 @@ function JobStory({
   const byRun = new Map<string, JobActionView[]>();
   for (const action of actions.data?.pages.flatMap(({ items }) => items) ?? [])
     byRun.set(action.runId, [action, ...(byRun.get(action.runId) ?? [])]);
-  const ended = job.endedAt && job.startStatus !== 'missed_start' ? endedJobText(job, now) : null;
+  const ended =
+    job.endedAt && job.startStatus !== 'missed_start'
+      ? endedJobText(job, now, undefined, i18n)
+      : null;
   // The last run's own ending already says how a finished job ended.
   const latest = runRows[0];
   const endedByRun =
@@ -675,12 +724,14 @@ function JobStory({
     latest?.ending?.kind === 'finish' &&
     (!latest.settledState || latest.settledState === 'done');
   return (
-    <section className="flex flex-col gap-4" aria-label="What happened">
-      <h2 className="text-base font-semibold">What happened</h2>
+    <section className="flex flex-col gap-4" aria-label={t`What happened`}>
+      <h2 className="text-base font-semibold">
+        <Trans>What happened</Trans>
+      </h2>
       {runs.error ? (
         <QueryError
           error={runs.error}
-          title="Couldn’t load job runs"
+          title={t`Couldn’t load job runs`}
           retry={() => void runs.refetch()}
           retrying={runs.isFetching}
         />
@@ -688,15 +739,15 @@ function JobStory({
       {actions.error ? (
         <QueryError
           error={actions.error}
-          title="Couldn’t load job actions"
+          title={t`Couldn’t load job actions`}
           retry={() => void actions.refetch()}
           retrying={actions.isFetching}
         />
       ) : null}
-      <ol aria-label="Runs" className="flex flex-col">
+      <ol aria-label={t`Runs`} className="flex flex-col">
         <NextStep job={job} now={now} />
         {ended && job.endedAt && !endedByRun ? (
-          <Step when={whenText(job.endedAt, now)} title={ended.when.split(' ')[0] ?? ''}>
+          <Step when={whenText(job.endedAt, now, undefined, i18n)} title={ended.verb}>
             <p dir="auto" className="text-muted-foreground wrap-anywhere">
               {ended.reason}
             </p>
@@ -720,7 +771,7 @@ function JobStory({
       </ol>
       {runs.data && !runRows.length && !(job.startAt && isLive(job)) ? (
         <p className="text-sm text-muted-foreground">
-          {job.startAt ? timing.neverRan : 'No runs yet. The first run starts soon.'}
+          {job.startAt ? timing.neverRan : t`No runs yet. The first run starts soon.`}
         </p>
       ) : null}
       {runs.hasNextPage || actions.hasNextPage ? (
@@ -733,7 +784,7 @@ function JobStory({
               if (actions.hasNextPage) void actions.fetchNextPage();
             }}
           >
-            {runs.hasNextPage ? 'Earlier runs' : 'Earlier actions'}
+            {runs.hasNextPage ? t`Earlier runs` : t`Earlier actions`}
           </Button>
         </div>
       ) : null}
@@ -762,9 +813,10 @@ function RunStep({
   refresh: () => Promise<void>;
   now: Date;
 }) {
+  const { t, i18n } = useLingui();
   const simple = useSimple();
-  const ending = endingText(run);
-  const bullets = [...didText(actions, tools, timeZone), ...(ending ? [ending] : [])];
+  const ending = endingText(run, i18n);
+  const bullets = [...didText(actions, tools, timeZone, i18n), ...(ending ? [ending] : [])];
   const wait = next && run.ending && run.ending.kind !== 'finish' ? run.ending.next : null;
   const steps = (
     simple
@@ -775,8 +827,8 @@ function RunStep({
   ));
   return (
     <Step
-      when={whenText(run.claimedAt, now)}
-      title={wokeText(run.woke, { sweep }) || `Run ${run.number}`}
+      when={whenText(run.claimedAt, now, undefined, i18n)}
+      title={wokeText(run.woke, { sweep }, i18n) || t`Run ${run.number}`}
       tone={run.state === 'failed' ? 'failed' : 'done'}
     >
       {run.logLine && (!simple || run.state === 'failed') ? (
@@ -804,13 +856,14 @@ function RunStep({
             )}
           >
             {steps.length ? (
-              <ul aria-label={`What run ${run.number} did`} className="flex flex-col gap-2 pt-2">
+              <ul aria-label={t`What run ${run.number} did`} className="flex flex-col gap-2 pt-2">
                 {steps}
               </ul>
             ) : null}
             {wait ? (
               <p dir="auto" className="pt-2 text-muted-foreground wrap-anywhere">
-                Then waited until {weekdayText(wait.at, now)}: {wait.reason}
+                <Trans>Then waited until</Trans> {weekdayText(wait.at, now, undefined, i18n)}:{' '}
+                {wait.reason}
               </p>
             ) : null}
           </Fold>
@@ -831,11 +884,12 @@ function ToolStep({
   tools: readonly { operation: string; label: string }[];
   refresh: () => Promise<void>;
 }) {
-  const call = callText(action);
+  const { i18n } = useLingui();
+  const call = callText(action, i18n);
   return (
     <li className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
-        <span>{actionText(action, tools)}</span>
+        <span>{actionText(action, tools, i18n)}</span>
         {/* A call that was placed says how it went, not that placing it is done. */}
         {call ? (
           <span className="text-muted-foreground">{call}</span>
@@ -845,17 +899,17 @@ function ToolStep({
         {action.whatsapp && <WhatsAppDelivery delivery={action.whatsapp} />}
         {action.whatsapp?.eventId && (
           <Link className={linkClass} to="/e/$id" params={{ id: action.whatsapp.eventId }}>
-            Open message
+            <Trans>Open message</Trans>
           </Link>
         )}
         {action.call?.eventId ? (
           <Link className={linkClass} to="/e/$id" params={{ id: action.call.eventId }}>
-            Open call
+            <Trans>Open call</Trans>
           </Link>
         ) : null}
       </div>
-      {action.status === 'failed' && actionErrorText(action.errorCode) ? (
-        <p className="text-muted-foreground">{actionErrorText(action.errorCode)}</p>
+      {action.status === 'failed' && actionErrorText(action.errorCode, i18n) ? (
+        <p className="text-muted-foreground">{actionErrorText(action.errorCode, i18n)}</p>
       ) : null}
       {action.status === 'unknown' && action.retryRequestHash ? (
         <ActionRetry jobId={jobId} action={action} refresh={refresh} />
@@ -865,15 +919,16 @@ function ToolStep({
 }
 
 const actionStatus = {
-  pending: ['In progress', 'neutral'],
-  done: ['Done', 'success'],
-  failed: ['Not done', 'error'],
-  unknown: ['Unknown: may have gone out', 'pending'],
+  pending: [msg`In progress`, 'neutral'],
+  done: [msg`Done`, 'success'],
+  failed: [msg`Not done`, 'error'],
+  unknown: [msg`Unknown: may have gone out`, 'pending'],
 } as const;
 
 function ActionStatus({ action }: { action: JobActionView }) {
+  const { i18n } = useLingui();
   const [label, tone] = actionStatus[action.status];
-  return <Badge tone={tone}>{label}</Badge>;
+  return <Badge tone={tone}>{i18n._(label)}</Badge>;
 }
 
 function ActionRetry({
@@ -902,7 +957,7 @@ function ActionRetry({
         disabled={retry.isPending || retry.isSuccess}
         onClick={() => dialog.current?.showModal()}
       >
-        Review retry
+        <Trans>Review retry</Trans>
       </Button>
       <dialog
         ref={dialog}
@@ -911,14 +966,14 @@ function ActionRetry({
         className="m-auto max-w-sm rounded-lg border border-border bg-popover p-4 text-foreground backdrop:bg-black/45 modal:overscroll-contain backdrop:overflow-hidden backdrop:overscroll-contain"
       >
         <h1 id={title} className="font-semibold">
-          Authorize another attempt?
+          <Trans>Authorize another attempt?</Trans>
         </h1>
         <p id={description} className="my-3 text-sm">
-          The first attempt may have reached the provider. Retrying could repeat it.
+          <Trans>The first attempt may have reached the provider. Retrying could repeat it.</Trans>
         </p>
         <form method="dialog" className="flex justify-end gap-2">
           <Button type="submit" variant="outline" autoFocus>
-            Cancel
+            <Trans>Cancel</Trans>
           </Button>
           <Button
             type="submit"
@@ -926,14 +981,16 @@ function ActionRetry({
               if (action.retryRequestHash) retry.mutate(action.retryRequestHash);
             }}
           >
-            Authorize retry
+            <Trans>Authorize retry</Trans>
           </Button>
         </form>
       </dialog>
       {retry.error ? (
-        <Notice error>{retry.error.message}</Notice>
+        <Notice error>{<OperationFailure error={retry.error} />}</Notice>
       ) : retry.isSuccess ? (
-        <Notice>Retry authorized</Notice>
+        <Notice>
+          <Trans>Retry authorized</Trans>
+        </Notice>
       ) : null}
     </>
   );

@@ -8,8 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Terminal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { type Account, account as accountApi, type CliBrowserApproval } from '../api/account.js';
-import { staleReadInPreview } from '../api/read-errors.js';
-import { useUiLanguage } from '../locales/context.js';
+import { staleRead } from '../api/read-errors.js';
 import { useUiFormat } from '../locales/format.js';
 import { Button, Notice } from '../ui/index.js';
 import { AccountFailureDetails, accountFailureMessage } from './account-errors.js';
@@ -19,11 +18,11 @@ import {
   ConsentError,
   useConsentSubmission,
 } from './authorization-errors.js';
+import { cliHistoryWords } from './cli-history.js';
 import { roleLabel, useDisplay } from './format.js';
 import { AccountFrame } from './screens.js';
 
 function EndTime({ minutes }: { minutes: number }) {
-  const { preview } = useUiLanguage();
   const format = useUiFormat();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -33,9 +32,7 @@ function EndTime({ minutes }: { minutes: number }) {
   const end = new Date(now + minutes * 60000);
   const day = { month: 'short', day: 'numeric' } as const;
   const time = { hour: 'numeric', minute: '2-digit' } as const;
-  const timestamp = preview
-    ? format.timestamp(end, day, time)
-    : end.toLocaleString(undefined, { ...day, ...time });
+  const timestamp = format.timestamp(end, day, time);
   return (
     <span className="font-normal text-muted-foreground">
       {' '}
@@ -63,7 +60,6 @@ const statuses = {
 function describeAction(
   approval: CliBrowserApproval,
   i18n: I18n,
-  preview: boolean,
   display: (value: string) => string,
 ) {
   const { action } = approval;
@@ -72,7 +68,7 @@ function describeAction(
   const field = (key: string) => display(raw(key));
   const role = (key: string) => {
     const value = raw(key);
-    return preview && isOrganizationRole(value) ? roleLabel(i18n, value) : display(value);
+    return isOrganizationRole(value) ? roleLabel(i18n, value) : display(value);
   };
   const name = field('name');
   const id = field('id');
@@ -92,8 +88,9 @@ function describeAction(
       );
     case 'create API key': {
       const keyAccess = raw('access');
-      const access =
-        preview && isKeyAccess(keyAccess) ? i18n._(accessMessages[keyAccess]) : display(keyAccess);
+      const access = isKeyAccess(keyAccess)
+        ? i18n._(accessMessages[keyAccess])
+        : display(keyAccess);
       return action.arguments.worksForMe
         ? i18n._(
             msg`Create the API key “${name}” with ${access} access in ${targetName}. This key will also work with your personal memory.`,
@@ -111,7 +108,7 @@ function describeAction(
       return i18n._(msg`Remove ${email} as an owner of ${targetName}.`);
     default: {
       const operation = display(action.operation);
-      return preview ? i18n._(msg`Requested operation: ${operation}`) : action.operation;
+      return i18n._(msg`Requested operation: ${operation}`);
     }
   }
 }
@@ -120,13 +117,9 @@ type DecisionFailure = { error: unknown; writeStarted: boolean };
 const writeFailure = msg`Could not confirm that the decision was saved. Check the request status before making another decision.`;
 const verificationFailure = msg`Device verification could not be completed. Try again or use another device.`;
 
-function decisionMessage(i18n: I18n, preview: boolean, failure: DecisionFailure) {
-  if (!preview)
-    return failure.error instanceof Error
-      ? failure.error.message
-      : 'The approval could not be saved.';
+function decisionMessage(i18n: I18n, failure: DecisionFailure) {
   if (!failure.writeStarted)
-    return accountFailureMessage(i18n, true, {
+    return accountFailureMessage(i18n, {
       error: failure.error,
       message: verificationFailure,
     });
@@ -159,12 +152,12 @@ function decisionMessage(i18n: I18n, preview: boolean, failure: DecisionFailure)
 
 export function CliApprovalPage({ account, id }: { account: Account; id: string }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const format = useUiFormat();
   const display = useDisplay();
   const request = useQuery({
     queryKey: ['cli-approval', id],
-    queryFn: staleReadInPreview(preview, () => accountApi.cliApproval(id)),
+    queryFn: staleRead(() => accountApi.cliApproval(id)),
     retry: false,
   });
   const [answer, setAnswer] = useState<'approved' | 'denied' | null>(null);
@@ -184,22 +177,22 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
   const reason = typeof requestedReason === 'string' ? requestedReason : '';
   const status = approval?.status === 'pending' && answer ? answer : approval?.status;
   const pending = status === 'pending';
-  const blocked = preview && (!!request.error || checking || !!failure?.writeStarted);
+  const blocked = !!request.error || checking || !!failure?.writeStarted;
   useEffect(() => {
-    if (preview && focusStatus.current && status && status !== 'pending') {
+    if (focusStatus.current && status && status !== 'pending') {
       statusRef.current?.focus();
       focusStatus.current = false;
     }
-  }, [preview, status]);
+  }, [status]);
   useEffect(() => {
-    if (preview && failure) errorRef.current?.focus();
-  }, [preview, failure]);
+    if (failure) errorRef.current?.focus();
+  }, [failure]);
   useEffect(() => {
-    if (preview && focusDecision.current && !checking && !blocked && pending) {
+    if (focusDecision.current && !checking && !blocked && pending) {
       denyRef.current?.focus();
       focusDecision.current = false;
     }
-  }, [preview, checking, blocked, pending]);
+  }, [checking, blocked, pending]);
   async function decide(allow: boolean) {
     if (!approval || running.current || blocked || !pending) return;
     running.current = true;
@@ -242,8 +235,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
       running.current = false;
     }
   }
-  const timestamp = (value: string) =>
-    preview ? format.timestamp(new Date(value)) : new Date(value).toLocaleString();
+  const timestamp = (value: string) => format.timestamp(new Date(value));
   const title = unattended
     ? t`Unattended CLI access`
     : approval?.kind === 'elevation'
@@ -254,7 +246,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
   return (
     <AccountFrame title={title} account={account} signOutTo={window.location.pathname}>
       <ApprovalCard>
-        {request.error && (!answer || preview) ? (
+        {request.error ? (
           <AuthorizationReadError
             kind="approval"
             error={request.error}
@@ -291,12 +283,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                   </Trans>
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  <Trans>
-                    Connected{' '}
-                    {preview
-                      ? format.date(new Date(approval.connectedAt))
-                      : new Date(approval.connectedAt).toLocaleDateString()}
-                  </Trans>
+                  <Trans>Connected {format.date(new Date(approval.connectedAt))}</Trans>
                 </p>
               </div>
             </div>
@@ -380,9 +367,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                       </Trans>
                     </p>
                     <details className="text-muted-foreground">
-                      <summary
-                        className={`cursor-pointer font-medium ${preview ? 'pointer-coarse:py-3' : ''}`}
-                      >
+                      <summary className={`cursor-pointer font-medium ${'pointer-coarse:py-3'}`}>
                         <Trans>What still needs approval?</Trans>
                       </summary>
                       <p className="mt-2">
@@ -405,7 +390,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
               </>
             ) : (
               <>
-                <p>{describeAction(approval, i18n, preview, display)}</p>
+                <p>{describeAction(approval, i18n, display)}</p>
                 {reason ? (
                   <p className="text-muted-foreground">
                     <Trans>
@@ -422,23 +407,35 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                 </h2>
                 {approval.history.length ? (
                   <ul className="divide-y divide-border">
-                    {approval.history.map((item) => (
-                      <li key={item.id} className="space-y-1 py-3">
-                        {/* These are the original stored history strings, also sent in CLI email. */}
-                        <Trans>
-                          <strong dir="auto">{item.kind}</strong> · <bdi>{timestamp(item.at)}</bdi>
-                        </Trans>
-                        <p dir="auto">{item.detail}</p>
-                        <p className="text-muted-foreground" dir="auto">
-                          {item.undo}
-                        </p>
-                        {item.href ? (
-                          <a className="underline" href={item.href}>
-                            <Trans>Open in workspace</Trans>
-                          </a>
-                        ) : null}
-                      </li>
-                    ))}
+                    {approval.history.map((item) => {
+                      const words = cliHistoryWords(i18n, item);
+                      return (
+                        <li key={item.id} className="space-y-1 py-3">
+                          <Trans>
+                            <strong dir="auto">{words.kind}</strong> ·{' '}
+                            <bdi>{timestamp(item.at)}</bdi>
+                          </Trans>
+                          {words.detail ? (
+                            <p dir="auto" className="whitespace-pre-line wrap-anywhere">
+                              {words.detail}
+                            </p>
+                          ) : null}
+                          <p className="text-muted-foreground" dir="auto">
+                            {words.undo}
+                          </p>
+                          {words.command ? (
+                            <code dir="ltr" className="block wrap-anywhere text-xs">
+                              {words.command}
+                            </code>
+                          ) : null}
+                          {item.href ? (
+                            <a className="underline" href={item.href}>
+                              <Trans>Open in workspace</Trans>
+                            </a>
+                          ) : null}
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : (
                   <p>
@@ -473,11 +470,11 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                 {failure ? (
                   <div ref={errorRef} tabIndex={-1}>
                     <Notice error>
-                      <p>{decisionMessage(i18n, preview, failure)}</p>
+                      <p>{decisionMessage(i18n, failure)}</p>
                       <AccountFailureDetails
                         failure={{ error: failure.error, message: writeFailure }}
                       />
-                      {preview && failure.writeStarted ? (
+                      {failure.writeStarted ? (
                         <Button
                           touch
                           size="small"
@@ -494,15 +491,15 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                 {signInRequired ? (
                   <Button
                     variant="outline"
-                    touch={preview}
+                    touch={true}
                     disabled={busy || signOut.busy}
                     onClick={() => void signOut.signOut()}
                   >
-                    {preview && signOut.pending ? t`Signing out…` : t`Sign in again`}
+                    {signOut.pending ? t`Signing out…` : t`Sign in again`}
                   </Button>
                 ) : null}
                 <ConsentError submit={signOut} />
-                {preview && busy ? (
+                {busy ? (
                   <Notice>
                     <Trans>Processing the decision…</Trans>
                   </Notice>

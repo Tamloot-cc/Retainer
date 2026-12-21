@@ -57,6 +57,13 @@ type WhatsAppReply = {
   consent: 'needed' | 'opted_in' | 'withdrawn';
   open: boolean;
   reason: string | null;
+  reasonCode?:
+    | 'recipient_unlinked'
+    | 'business_disconnected'
+    | 'replies_disabled'
+    | 'window_closed'
+    | 'consent_required'
+    | null;
   attempts: WhatsAppAttempt[];
   unresolved?: boolean;
   acknowledgeableSendId?: string | null;

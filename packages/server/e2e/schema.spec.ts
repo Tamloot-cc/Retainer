@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { openWorkspacePage, signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test('approves a schema proposal and refreshes the schema', async ({ page, retainer: r }) => {
   await r.request('/schema/changes', {
@@ -93,8 +94,8 @@ test('changes a text field’s format and edits its Markdown source', async ({
   const block = page.locator('pre').filter({ hasText: code });
   expect(await block.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
-  await page.getByRole('button', { name: 'Source for Brief' }).click();
-  const source = page.getByRole('dialog', { name: 'Source for Brief' });
+  await page.getByRole('button', { name: `Source for ${isolatedName('Brief')}` }).click();
+  const source = page.getByRole('dialog', { name: `Source for ${isolatedName('Brief')}` });
   await expect(source.getByText('inbox', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(source).toBeHidden();
@@ -103,11 +104,11 @@ test('changes a text field’s format and edits its Markdown source', async ({
     updatedAt: record.updatedAt,
     fields: { brief: original },
   });
-  await page.getByRole('button', { name: 'Show plain text for Brief' }).click();
+  await page.getByRole('button', { name: `Show plain text for ${isolatedName('Brief')}` }).click();
   await expect(page.getByText(/## Next steps/).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Render Markdown for Brief' }).click();
+  await page.getByRole('button', { name: `Render Markdown for ${isolatedName('Brief')}` }).click();
 
-  await page.getByRole('button', { name: 'Edit Brief' }).click();
+  await page.getByRole('button', { name: `Edit ${isolatedName('Brief')}` }).click();
   const editor = page.getByRole('textbox', { name: 'Brief', exact: true });
   await expect(editor).toHaveValue(original);
   await editor.press('ControlOrMeta+a');
@@ -197,7 +198,11 @@ test('shows why a schema approval failed, with the records in the way', async ({
   await page.getByRole('link', { name: /^Needs review/ }).click();
   await page.getByRole('combobox', { name: 'Review queue' }).selectOption('schema');
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(page.getByText(/^The structure change could not be applied: .+/)).toBeVisible();
+  await expect(
+    page.getByText(
+      'The structure change could not be applied. Check the affected records or proposal before trying again.',
+    ),
+  ).toBeVisible();
   await expect(page.getByRole('link', { name: 'Twin One' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Twin Two' })).toBeVisible();
 });
@@ -237,7 +242,7 @@ test('lists facts as a built-in and event types beside objects, and shows what a
   await page.goto(`${r.url}/app/e/${meeting.id}`);
   await expect(page.getByRole('heading', { name: 'Pilot review' })).toBeVisible();
   await expect(page.getByText('Conversation · Source: calendar', { exact: false })).toBeVisible();
-  await expect(page.getByText('Event · Conversation')).toBeVisible();
+  await expect(page.getByText(`Event · ${isolatedName('Conversation')}`)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Acme Pilot Co' })).toBeVisible();
 });
 
@@ -278,7 +283,7 @@ test.describe('Sales workspace', () => {
     await expect(
       inspector.getByRole('heading', { name: 'Point of contact', exact: true }),
     ).toBeFocused();
-    await expect(inspector.getByText(/Each deal has one person/).first()).toBeVisible();
+    await expect(inspector.getByText(/Each Deal has one Person/).first()).toBeVisible();
     await inspector.getByRole('button', { name: 'Go to People' }).click();
     await expect(inspector.getByRole('heading', { name: 'People', exact: true })).toBeFocused();
     await expect(page).toHaveURL(/tab=diagram/);

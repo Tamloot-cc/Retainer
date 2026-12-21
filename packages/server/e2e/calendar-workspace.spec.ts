@@ -9,6 +9,7 @@ import {
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
 import { selectCalendarView } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test.use({ withMicrosoft: false, timezoneId: 'UTC', locale: 'en-US' });
 
@@ -196,7 +197,9 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
     await expect(page.getByRole('button', { name: title }).first()).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByText(/Calendar needs to sync/)).toBeVisible();
-  await expect(page.getByText(/Availability incomplete for Eli Calendar/)).toBeVisible();
+  await expect(
+    page.getByText(/Availability incomplete for \u2068Eli Calendar\u2069/),
+  ).toBeVisible();
   const kickoff = page.getByRole('button', { name: /Customer kickoff/ });
   await kickoff.focus();
   const scrollTop = await grid.evaluate((element) => element.scrollTop);
@@ -211,7 +214,9 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await expect(sheet.getByText(newGuest, { exact: true })).toBeVisible();
   await expect(sheet.getByRole('link', { name: 'Join meeting' })).toHaveAttribute('href', joinUrl);
   await expect(sheet.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'Edit Title', exact: true })).toHaveCount(0);
+  await expect(
+    sheet.getByRole('button', { name: `Edit ${isolatedName('Title')}`, exact: true }),
+  ).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(kickoff).toBeFocused();
   expect(await grid.evaluate((element) => element.scrollTop)).toBe(scrollTop);

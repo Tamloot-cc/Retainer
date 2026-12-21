@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { openRecordType, signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test('edits schema-driven scalar and composite fields through the real API', async ({
   page,
@@ -89,14 +90,14 @@ test('edits schema-driven scalar and composite fields through the real API', asy
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/r/${record.id}`);
   async function edit(label: string, change: () => Promise<unknown>) {
-    await page.getByRole('button', { name: `Edit ${label}`, exact: true }).click();
+    await page.getByRole('button', { name: `Edit ${isolatedName(label)}`, exact: true }).click();
     await change();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     // The button reads "Saving…" while in flight; the editor closes once the write lands.
     await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
   }
   async function editWithShortcut(label: string, value: string) {
-    await page.getByRole('button', { name: `Edit ${label}`, exact: true }).click();
+    await page.getByRole('button', { name: `Edit ${isolatedName(label)}`, exact: true }).click();
     const field = page.getByLabel(label, { exact: true });
     await field.fill(value);
     await field.press('ControlOrMeta+s');
@@ -104,14 +105,14 @@ test('edits schema-driven scalar and composite fields through the real API', asy
   }
   // Fields chosen from a list save on the pick and close; the list goes away.
   async function pick(label: string, option: string) {
-    await page.getByRole('button', { name: `Edit ${label}`, exact: true }).click();
+    await page.getByRole('button', { name: `Edit ${isolatedName(label)}`, exact: true }).click();
     await page.getByRole('option', { name: option, exact: true }).click();
     await expect(page.getByRole('listbox')).toHaveCount(0);
   }
   await editWithShortcut('Score', '42.5');
   // Keep the mouse hint visible while clicking the edit control in the next row.
   await page.getByText('Score', { exact: true }).hover();
-  await page.getByRole('button', { name: 'Edit Score', exact: true }).hover();
+  await page.getByRole('button', { name: `Edit ${isolatedName('Score')}`, exact: true }).hover();
   await expect(page.locator('[data-action-tooltip][data-hoverable]')).toHaveText('Edit');
   await pick('Active', 'Yes');
   await editWithShortcut('Renewal date', '2026-12-01');
@@ -119,13 +120,13 @@ test('edits schema-driven scalar and composite fields through the real API', asy
   await edit('Budget', async () => {
     await page.getByLabel('Amount', { exact: true }).fill('0.000001');
     await page.getByRole('button', { name: 'Currency USD' }).click();
-    await page.getByRole('combobox', { name: 'Search currency' }).fill('shekel');
+    await page.getByRole('combobox', { name: `Search ${isolatedName('Currency')}` }).fill('shekel');
     await page.getByRole('option', { name: 'ILS', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Currency ILS' })).toBeVisible();
   });
   await pick('Stage', 'Ready');
   // Several choices are kept until the list is left: here with ⌘/Ctrl+Enter.
-  await page.getByRole('button', { name: 'Edit Topics', exact: true }).click();
+  await page.getByRole('button', { name: `Edit ${isolatedName('Topics')}`, exact: true }).click();
   await page.getByRole('option', { name: 'Security', exact: true }).click();
   await expect(page.getByRole('option', { name: 'Security', exact: true })).toHaveAttribute(
     'aria-selected',
@@ -149,12 +150,14 @@ test('edits schema-driven scalar and composite fields through the real API', asy
   });
   await edit('Address', () => page.getByLabel('City', { exact: true }).fill('Tel Aviv'));
   await edit('Name', () => page.getByLabel('First name', { exact: true }).fill('Danielle'));
-  await page.getByRole('button', { name: 'Edit Company', exact: true }).click();
+  await page.getByRole('button', { name: `Edit ${isolatedName('Company')}`, exact: true }).click();
   await page.getByRole('combobox', { name: 'Company', exact: true }).fill('Acme');
   await expect(page.getByRole('option', { name: 'Acme Company' })).toHaveCount(1);
   await page.getByRole('option', { name: 'Acme Company' }).click();
   await expect(page.getByRole('listbox')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Edit Metadata', exact: true })).not.toBeVisible();
+  await expect(
+    page.getByRole('button', { name: `Edit ${isolatedName('Metadata')}`, exact: true }),
+  ).not.toBeVisible();
   const updated = await r.request(`/records/${record.id}`);
   expect(updated.fields).toMatchObject({
     name: { first: 'Danielle', last: 'Levi' },
@@ -208,7 +211,9 @@ test('opens records from the list in a side sheet and edits fields inline', asyn
   expect((await r.request(`/records/${dana.id}`)).fields.jobTitle).toBe('Chief Technology Officer');
 
   // Escape cancels an edit without closing the sheet; the next Escape closes it.
-  await sheet.getByRole('button', { name: 'Edit Job title', exact: true }).click();
+  await sheet
+    .getByRole('button', { name: `Edit ${isolatedName('Job title')}`, exact: true })
+    .click();
   await input.fill('Discarded draft');
   await page.keyboard.press('Escape');
   await expect(input).not.toBeVisible();
@@ -243,9 +248,12 @@ test('opens records from the list in a side sheet and edits fields inline', asyn
 test('creates a record from the list with a schema-driven form', async ({ page, retainer: r }) => {
   await signIn(page, r.url, r.keys.user);
   await openRecordType(page, 'People');
-  const newPerson = page.getByRole('button', { name: 'New person', exact: true });
+  const newPerson = page.getByRole('button', {
+    name: `New ${isolatedName('Person')}`,
+    exact: true,
+  });
   await newPerson.click();
-  const form = page.getByRole('dialog', { name: 'New person' });
+  const form = page.getByRole('dialog', { name: `New ${isolatedName('Person')}` });
   await expect(form.getByLabel('First name')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(form).toBeHidden();
@@ -255,7 +263,7 @@ test('creates a record from the list with a schema-driven form', async ({ page, 
   await form.getByLabel('Last name').fill('Peretz');
   await form.getByRole('button', { name: 'Job title', exact: true }).click();
   await form.getByRole('textbox', { name: 'Job title', exact: true }).fill('Head of Sales');
-  await form.getByRole('button', { name: 'Create person', exact: true }).click();
+  await form.getByRole('button', { name: `Create ${isolatedName('Person')}`, exact: true }).click();
   // The new record opens in the sheet over the list, which already shows it.
   const sheet = page.getByRole('dialog', { name: 'Noa Peretz' });
   await expect(sheet.getByRole('button', { name: 'Head of Sales', exact: true })).toBeVisible();
@@ -276,8 +284,8 @@ test.describe('touch composer', () => {
   }) => {
     await signIn(page, r.url, r.keys.user);
     await page.goto(`${r.url}/app/o/task`);
-    await page.getByRole('button', { name: 'New task', exact: true }).tap();
-    const composer = page.getByRole('dialog', { name: 'New task', exact: true });
+    await page.getByRole('button', { name: `New ${isolatedName('Task')}`, exact: true }).tap();
+    const composer = page.getByRole('dialog', { name: `New ${isolatedName('Task')}`, exact: true });
     await expect(composer.getByRole('textbox', { name: 'Title', exact: true })).toHaveCSS(
       'font-size',
       '24px',
@@ -292,7 +300,9 @@ test.describe('touch composer', () => {
     await expect(dateInput).toHaveCSS('min-height', '44px');
     await expect(dateInput).toHaveCSS('font-size', '16px');
     await page.setViewportSize({ width: 320, height: 380 });
-    await expect(composer.getByRole('button', { name: 'Create task' })).toBeInViewport();
+    await expect(
+      composer.getByRole('button', { name: `Create ${isolatedName('Task')}` }),
+    ).toBeInViewport();
   });
 });
 
@@ -338,22 +348,30 @@ test('checks required fields and shows a unique conflict on the field', async ({
   expect(holder.fields.jobTitle).toBe('CTO');
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/o/candidate`);
-  await page.getByRole('button', { name: 'New candidate', exact: true }).click();
-  const form = page.getByRole('dialog', { name: 'New candidate' });
+  await page.getByRole('button', { name: `New ${isolatedName('Candidate')}`, exact: true }).click();
+  const form = page.getByRole('dialog', { name: `New ${isolatedName('Candidate')}` });
   await form.getByLabel('First name').fill('Second');
   await form.getByRole('button', { name: 'Emails', exact: true }).click();
   await form.getByRole('button', { name: 'Add email' }).click();
   await form.getByRole('textbox', { name: 'Email 1' }).fill('taken@acme.test');
-  await form.getByRole('button', { name: 'Create candidate', exact: true }).click();
-  await expect(form.getByText('Job title is required')).toBeVisible();
+  await form
+    .getByRole('button', { name: `Create ${isolatedName('Candidate')}`, exact: true })
+    .click();
+  await expect(form.getByText(`${isolatedName('Job title')} is required`)).toBeVisible();
   await form.getByRole('textbox', { name: 'Job title', exact: true }).fill('CFO');
   await form.getByRole('button', { name: /^Emails/ }).click();
   await expect(form.getByRole('textbox', { name: 'Email 1' })).toBeHidden();
-  await form.getByRole('button', { name: 'Create candidate', exact: true }).click();
-  await expect(form.getByText('Emails already belongs to another record')).toBeVisible();
+  await form
+    .getByRole('button', { name: `Create ${isolatedName('Candidate')}`, exact: true })
+    .click();
+  await expect(
+    form.getByText(`${isolatedName('Emails')} This value is already in use.`),
+  ).toBeVisible();
   const email = form.getByRole('textbox', { name: 'Email 1' });
   await expect(email).toHaveValue('taken@acme.test');
-  await expect(email).toHaveAccessibleDescription('Emails already belongs to another record');
+  await expect(email).toHaveAccessibleDescription(
+    `${isolatedName('Emails')} This value is already in use.`,
+  );
   await expect(form.getByRole('link', { name: 'View that record' })).toBeVisible();
   expect((await r.request('/objects/candidate/query', {})).records).toHaveLength(1);
 });
@@ -367,11 +385,11 @@ test('deletes a record from its sheet and reports it', async ({ page, retainer: 
   const sheet = page.getByRole('dialog', { name: 'Dana Levi' });
   await sheet.getByRole('button', { name: 'Record actions' }).click();
   await page.getByRole('menuitem', { name: 'Delete…' }).click();
-  const confirm = page.getByRole('dialog', { name: 'Delete Dana Levi?' });
+  const confirm = page.getByRole('dialog', { name: `Delete ${isolatedName('Dana Levi')}?` });
   await confirm.getByRole('button', { name: 'Delete record', exact: true }).click();
-  await expect(page.getByText('Deleted Dana Levi.')).toBeVisible();
+  await expect(page.getByText(`Deleted ${isolatedName('Dana Levi')}.`)).toBeVisible();
   await expect(sheet).not.toBeVisible();
-  await expect(page.getByText('No people yet')).toBeVisible();
+  await expect(page.getByText(`No ${isolatedName('People')} yet`)).toBeVisible();
   await expect(r.request(`/records/${record.id}`)).rejects.toThrow(/record_deleted/);
 });
 
@@ -402,10 +420,14 @@ test('warns before a delete that cascades to linked records', async ({ page, ret
   await page.goto(`${r.url}/app/r/${acme.id}`);
   await page.getByRole('button', { name: 'Record actions' }).click();
   await page.getByRole('menuitem', { name: 'Delete…' }).click();
-  const confirm = page.getByRole('dialog', { name: 'Delete Acme?' });
-  await expect(confirm.getByText('Deleting it also deletes 1 person linked to it.')).toBeVisible();
+  const confirm = page.getByRole('dialog', { name: `Delete ${isolatedName('Acme')}?` });
+  await expect(
+    confirm.getByText(`Deleting it also deletes 1 ${isolatedName('Person')} linked to it.`),
+  ).toBeVisible();
   await confirm.getByRole('button', { name: 'Delete record', exact: true }).click();
-  await expect(page.getByText('Deleted Acme and 1 linked record.')).toBeVisible();
+  await expect(
+    page.getByText(`Deleted ${isolatedName('Acme')} and 1 linked record.`),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Companies', exact: true })).toBeVisible();
 });
 
@@ -512,7 +534,7 @@ test('shows API names, IDs, write paths and JSON in developer view, remembered p
   });
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/r/${dana.id}`);
-  await expect(page.getByText('Record · Person')).toBeVisible();
+  await expect(page.getByText(`Record · ${isolatedName('Person')}`)).toBeVisible();
   await expect(page.getByText('upsert_record')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'JSON' })).toHaveCount(0);
 
@@ -718,7 +740,7 @@ test('a task shows its current state alongside the timeline on desktop and mobil
   }
   await page.getByRole('button', { name: 'Details', exact: true }).click();
   await expect(summary).toBeInViewport();
-  await page.getByRole('button', { name: 'Edit Assignee', exact: true }).click();
+  await page.getByRole('button', { name: `Edit ${isolatedName('Assignee')}`, exact: true }).click();
   await page.getByRole('textbox', { name: 'Assignee', exact: true }).fill('Eden');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(summary).toContainText('Eden');

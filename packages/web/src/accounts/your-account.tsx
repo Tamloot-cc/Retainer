@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type PublicKeyCredentialCreationOptionsJSON,
@@ -43,7 +44,6 @@ import {
   localizedOrganizationRole,
   localizedWorkspaceRole,
   providerNames,
-  roleWords,
   useShortDate,
 } from './format.js';
 import { AccountLanguage } from './language.js';
@@ -56,16 +56,15 @@ type Passkey = { id: string; name?: string | null; createdAt: string | Date };
 export function WorkspaceAccountPage() {
   const { account, readStartedAt } = useLoaderData({ from: '/account' });
   const { apply } = useUiLanguage();
-  useLayoutEffect(
-    () => apply(account.user.uiLanguage, readStartedAt),
-    [apply, account.user.uiLanguage, readStartedAt],
-  );
+  useLayoutEffect(() => {
+    void apply(account.user.uiLanguage, readStartedAt);
+  }, [apply, account.user.uiLanguage, readStartedAt]);
   return <YourAccount account={account} />;
 }
 
 export function YourAccount({ account }: { account: Account }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const providers = providerNames(account.providers, i18n);
   const accessPanel = useRef<HTMLElement>(null);
   const [connectedLogins, setConnectedLogins] = useState<Set<string> | null>(null);
@@ -97,10 +96,7 @@ export function YourAccount({ account }: { account: Account }) {
       <AccountLanguage />
       <Passkeys providers={account.providers} />
       <Panel title={t`Connected apps`}>
-        <ConnectedApps
-          showWorkspace
-          onConnectionsLoaded={preview ? connectionsLoaded : undefined}
-        />
+        <ConnectedApps showWorkspace onConnectionsLoaded={connectionsLoaded} />
       </Panel>
       <Elevations account={account} connectedLogins={connectedLogins} accessPanel={accessPanel} />
       {account.platformAdmin ? (
@@ -110,11 +106,7 @@ export function YourAccount({ account }: { account: Account }) {
           </a>
         </Panel>
       ) : null}
-      <section
-        ref={accessPanel}
-        tabIndex={preview ? -1 : undefined}
-        aria-label={t`Where you have access`}
-      >
+      <section ref={accessPanel} tabIndex={-1} aria-label={t`Where you have access`}>
         <Panel title={t`Where you have access`}>
           {account.organizations.length === 0 ? (
             <Muted>
@@ -131,10 +123,7 @@ export function YourAccount({ account }: { account: Account }) {
                       </strong>
                       <span className="text-muted-foreground">
                         {' '}
-                        {/* i18n-lint-ignore: visual separator between the name and role */}·{' '}
-                        {preview
-                          ? localizedOrganizationRole(i18n, organization.role)
-                          : roleWords(organization.role, 'organization')}
+                        · {localizedOrganizationRole(i18n, organization.role)}
                       </span>
                     </p>
                   ) : null}
@@ -146,10 +135,7 @@ export function YourAccount({ account }: { account: Account }) {
                         </a>
                         <span className="text-muted-foreground">
                           {' '}
-                          {/* i18n-lint-ignore: visual separator between the workspace and role */}—{' '}
-                          {preview
-                            ? localizedWorkspaceRole(i18n, workspace.role)
-                            : roleWords(workspace.role)}
+                          — {localizedWorkspaceRole(i18n, workspace.role)}
                         </span>
                       </li>
                     ))}
@@ -172,10 +158,9 @@ function ReloadAccountFailure({
   failure: AccountFailure;
   reloadRef?: Ref<HTMLButtonElement>;
 }) {
-  const { preview } = useUiLanguage();
   return (
     <AccountFailureNotice failure={failure}>
-      {preview && !failure.retryable ? (
+      {!failure.retryable ? (
         <Button
           ref={reloadRef}
           touch
@@ -200,17 +185,16 @@ function Elevations({
   accessPanel: RefObject<HTMLElement | null>;
 }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const format = useUiFormat();
   const endFocus = useRef(false);
   const list = useRef<HTMLDivElement>(null);
   const [elevations, setElevations] = useState(account.elevations ?? []);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<AccountFailure | null>(null);
-  const visible =
-    preview && connectedLogins
-      ? elevations.filter((row) => connectedLogins.has(row.loginId))
-      : elevations;
+  const visible = connectedLogins
+    ? elevations.filter((row) => connectedLogins.has(row.loginId))
+    : elevations;
   useLayoutEffect(() => {
     if (endFocus.current && pending === null) {
       endFocus.current = false;
@@ -226,7 +210,7 @@ function Elevations({
     setError(null);
     try {
       await accountApi.endCliElevation(id);
-      endFocus.current = preview && focusWasOn(trigger);
+      endFocus.current = focusWasOn(trigger);
       setElevations((rows) => rows.filter((row) => row.id !== id));
     } catch (failure) {
       setError({ error: failure, message: accountFailures.end });
@@ -240,9 +224,11 @@ function Elevations({
       <div ref={list}>
         {visible.map((row) => {
           const expires = new Date(row.expiresAt);
-          const time = preview
-            ? format.time(expires, { hour: 'numeric', minute: '2-digit', second: '2-digit' })
-            : expires.toLocaleTimeString();
+          const time = format.time(expires, {
+            hour: 'numeric',
+            minute: '2-digit',
+            second: '2-digit',
+          });
           return (
             <div
               key={row.id}
@@ -262,13 +248,9 @@ function Elevations({
               <Button
                 size="small"
                 variant="outline"
-                touch={preview}
-                aria-label={
-                  preview
-                    ? t`End CLI window on ${isolate(row.machineName)} for ${isolate(row.targetName)}`
-                    : undefined
-                }
-                disabled={pending !== null || (preview && error !== null)}
+                touch={true}
+                aria-label={t`End CLI window on ${isolate(row.machineName)} for ${isolate(row.targetName)}`}
+                disabled={pending !== null || error !== null}
                 onClick={(event) => void end(row.id, event.currentTarget)}
               >
                 <Trans>End now</Trans>
@@ -283,7 +265,7 @@ function Elevations({
 
 function Passkeys({ providers }: { providers: Account['providers'] }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const shortDate = useShortDate();
   const opener = useRef<HTMLButtonElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -309,7 +291,6 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
       setLoadError({
         error: failure,
         message: accountFailures.loadPasskeys,
-        legacy: 'Your passkeys could not be loaded.',
       });
     } finally {
       setLoading(false);
@@ -333,14 +314,6 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
       const client = await authClient();
       const name = defaultName();
       const hasPasskeys = !!passkeys?.length;
-      if (!hasPasskeys && !preview) {
-        writeStarted = true;
-        const result = await client.passkey.addPasskey({ name });
-        if (result.error && 'code' in result.error && result.error.code === 'SESSION_NOT_FRESH') {
-          setStale(true);
-        } else if (result.error) throw result.error;
-        return;
-      }
       const options = await client.$fetch<PublicKeyCredentialCreationOptionsJSON>(
         '/passkey/generate-register-options',
         {
@@ -397,21 +370,21 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
       const assertion = await startAuthentication({ optionsJSON: proof.options });
       writeStarted = true;
       await accountApi.removePasskey(passkey.id, { id: proof.id, assertion });
-      removeFocus.current = preview && focusWasOn(trigger);
+      removeFocus.current = focusWasOn(trigger);
       await load();
     } catch (failure) {
       setError(passkeyFailure(failure, 'remove', writeStarted));
-      if (preview && !writeStarted) await load();
+      if (!writeStarted) await load();
     } finally {
       setBusy(false);
     }
   }
   async function rename(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!renaming || busy || (preview && ((error && !error.retryable) || loadError))) return;
+    if (!renaming || busy || (error && !error.retryable) || loadError) return;
     const field = e.currentTarget.elements.namedItem('name') as HTMLInputElement;
     const name = field.value.trim();
-    if (preview && !name) {
+    if (!name) {
       setValidation(true);
       field.focus();
       return;
@@ -429,17 +402,17 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
       setError({
         error: failure,
         message: accountFailures.rename,
-        legacy: 'The passkey was not renamed. Try again.',
       });
-      if (!preview) setRenaming(null);
     } finally {
       setBusy(false);
     }
   }
   const blocked =
     busy ||
-    (preview &&
-      (loading || passkeys === null || loadError !== null || (error !== null && !error.retryable)));
+    loading ||
+    passkeys === null ||
+    loadError !== null ||
+    (error !== null && !error.retryable);
   const provider = providerNames(providers, i18n);
   return (
     <Panel title={t`Passkeys`}>
@@ -451,7 +424,7 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
           </Trans>
         </Muted>
         {passkeys === null ? (
-          preview && !loadError ? (
+          !loadError ? (
             <Notice>
               <Trans>Loading passkeys…</Trans>
             </Notice>
@@ -475,16 +448,15 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
                     <bdi dir="auto">{name}</bdi>
                     <span className="text-muted-foreground">
                       {' '}
-                      {/* i18n-lint-ignore: visual separator before the date */}·{' '}
-                      <Trans>added {date}</Trans>
+                      · <Trans>added {date}</Trans>
                     </span>
                   </span>
                   <Button
                     size="small"
                     variant="ghost"
-                    touch={preview}
+                    touch={true}
                     disabled={blocked}
-                    aria-label={preview ? t`Rename ${label}` : undefined}
+                    aria-label={t`Rename ${label}`}
                     onClick={(event) => {
                       opener.current = event.currentTarget;
                       setValidation(false);
@@ -497,9 +469,9 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
                   <Button
                     size="small"
                     variant="ghost"
-                    touch={preview}
+                    touch={true}
                     disabled={blocked}
-                    aria-label={preview ? t`Remove ${label}` : undefined}
+                    aria-label={t`Remove ${label}`}
                     onClick={(event) => void remove(passkey, event.currentTarget)}
                   >
                     <Trans>Remove</Trans>
@@ -511,11 +483,11 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
         )}
         {loadError ? (
           <AccountFailureNotice failure={loadError}>
-            {preview ? (
+            {
               <Button touch size="small" disabled={loading} onClick={() => void load()}>
                 {i18n._(commonMessages.tryAgain)}
               </Button>
-            ) : null}
+            }
           </AccountFailureNotice>
         ) : null}
         {error && !renaming ? <ReloadAccountFailure failure={error} reloadRef={reload} /> : null}
@@ -539,7 +511,7 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
           </Notice>
         ) : null}
         <div>
-          <Button ref={addButton} touch={preview} disabled={blocked} onClick={() => void add()}>
+          <Button ref={addButton} touch={true} disabled={blocked} onClick={() => void add()}>
             {busy ? t`Waiting for your device…` : t`Add a passkey`}
           </Button>
         </div>
@@ -550,15 +522,13 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
         closeLabel={i18n._(commonMessages.close)}
         onOpenChange={(open) => !open && !busy && setRenaming(null)}
         onCloseAutoFocus={(event) => {
-          if (preview) {
-            event.preventDefault();
-            focusOpener(opener.current, reload.current ?? addButton.current);
-          }
+          event.preventDefault();
+          focusOpener(opener.current, reload.current ?? addButton.current);
         }}
         title={t`Rename passkey`}
       >
         <form
-          noValidate={preview}
+          noValidate={true}
           onSubmit={(e) => void rename(e)}
           onKeyDown={(event) => submitOnShortcut(event, 's')}
         >
@@ -570,10 +540,10 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
                 name="name"
                 dir="auto"
                 required
-                aria-invalid={preview ? validation : undefined}
+                aria-invalid={validation}
                 aria-describedby={validation ? 'passkey-name-error' : undefined}
                 maxLength={100}
-                touch={preview}
+                touch={true}
                 defaultValue={renaming?.name ?? ''}
                 autoFocus
                 onChange={() => setValidation(false)}
@@ -590,7 +560,7 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
             <Button
               type="submit"
               variant="primary"
-              touch={preview}
+              touch={true}
               disabled={blocked}
               shortcut={blocked ? null : SAVE_SHORTCUT}
             >
@@ -616,7 +586,7 @@ function defaultName(): string {
 
 function SignOutEverywhere() {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const trigger = useRef<HTMLButtonElement>(null);
   const reload = useRef<HTMLButtonElement>(null);
   const [confirm, setConfirm] = useState(false),
@@ -632,16 +602,15 @@ function SignOutEverywhere() {
       if (revoked.error) throw revoked.error;
       revokedAll = true;
       const signedOut = await client.signOut();
-      if (preview && signedOut.error) throw signedOut.error;
+      if (signedOut.error) throw signedOut.error;
       window.location.assign('/app/');
     } catch (failure) {
       setConfirm(false);
       setError({
         error: failure,
-        message: accountFailures.signOut,
-        legacy: revokedAll
-          ? 'Your sessions ended. Reload the page to sign in again.'
-          : 'Your other sessions could not be ended. Nothing changed; try again.',
+        message: revokedAll
+          ? msg`Your other sessions ended. Reload the page to check this session.`
+          : accountFailures.signOut,
       });
     } finally {
       setBusy(false);
@@ -657,9 +626,9 @@ function SignOutEverywhere() {
         <div>
           <Button
             ref={trigger}
-            touch={preview}
+            touch={true}
             variant="destructive"
-            disabled={busy || (preview && error !== null)}
+            disabled={busy || error !== null}
             onClick={() => setConfirm(true)}
           >
             <Trans>Sign out everywhere</Trans>
@@ -672,20 +641,13 @@ function SignOutEverywhere() {
         closeLabel={i18n._(commonMessages.close)}
         onOpenChange={(open) => !busy && setConfirm(open)}
         onCloseAutoFocus={(event) => {
-          if (preview) {
-            event.preventDefault();
-            focusOpener(trigger.current, reload.current);
-          }
+          event.preventDefault();
+          focusOpener(trigger.current, reload.current);
         }}
         title={t`Sign out everywhere?`}
         description={t`You'll need to sign in again on every device. Agent keys keep working.`}
       >
-        <Button
-          variant="destructive"
-          touch={preview}
-          disabled={busy}
-          onClick={() => void signOut()}
-        >
+        <Button variant="destructive" touch={true} disabled={busy} onClick={() => void signOut()}>
           <Trans>Sign out everywhere</Trans>
         </Button>
       </Dialog>

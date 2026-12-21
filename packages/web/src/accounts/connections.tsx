@@ -3,9 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { account as accountApi, type Connection } from '../api/account.js';
 import { readWithStaleData } from '../api/read-errors.js';
-import { useUiLanguage } from '../locales/context.js';
 import { isolate } from '../locales/format.js';
-import { failedToLoad, LocalizedQueryError } from '../routes/state.js';
+import { failedToLoad, QueryError } from '../routes/state.js';
 import { Button, Dialog, Empty, Muted, Notice, Table, Td, Tr } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import {
@@ -17,8 +16,7 @@ import {
 import { localizedAppScope, useShortDate } from './format.js';
 
 function ConnectionName({ connection: c }: { connection: Connection }) {
-  const { preview } = useUiLanguage();
-  if (preview && c.cliMachineName !== undefined) {
+  if (c.cliMachineName !== undefined) {
     return (
       <Trans>
         Retainer CLI on <bdi dir="auto">{c.cliMachineName}</bdi>
@@ -30,16 +28,14 @@ function ConnectionName({ connection: c }: { connection: Connection }) {
       <bdi dir="auto">{c.app.name}</bdi> for{' '}
       <bdi dir={c.person.name ? 'auto' : 'ltr'}>{c.person.name || c.person.email}</bdi>
     </Trans>
-  ) : preview ? (
-    <bdi dir="auto">{c.app.name}</bdi>
   ) : (
-    c.app.name
+    <bdi dir="auto">{c.app.name}</bdi>
   );
 }
 
 function ConnectionScopes({ connection: c }: { connection: Connection }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const scopes = [
     ...c.scopes.map((scope) =>
       scope === 'recorder'
@@ -50,7 +46,7 @@ function ConnectionScopes({ connection: c }: { connection: Connection }) {
     ),
     c.recorderLinkedIn && t`Sync LinkedIn messages with matching contacts`,
   ].filter((scope): scope is string => typeof scope === 'string');
-  return preview ? new Intl.ListFormat(i18n.locale).format(scopes) : scopes.join('; ');
+  return new Intl.ListFormat(i18n.locale).format(scopes);
 }
 
 /**
@@ -70,7 +66,7 @@ export function ConnectedApps({
   onConnectionsLoaded?: (connections: Connection[]) => void;
 }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const shortDate = useShortDate();
   const client = useQueryClient();
   const opener = useRef<HTMLButtonElement>(null);
@@ -83,7 +79,7 @@ export function ConnectedApps({
         workspaceId
           ? (await accountApi.workspaceConnections(workspaceId)).connections
           : (await accountApi.connections()).connections;
-      return preview ? readWithStaleData(context, read) : read();
+      return readWithStaleData(context, read);
     },
   });
   useEffect(() => {
@@ -97,9 +93,9 @@ export function ConnectedApps({
     onError: (e) => setError({ error: e, message: accountFailures.disconnect }),
     onSettled: () => setEnding(null),
   });
-  const blocked = disconnect.isPending || (preview && (error !== null || list.isError));
+  const blocked = disconnect.isPending || error !== null || list.isError;
   const loadFailure = (error: Error) => (
-    <LocalizedQueryError
+    <QueryError
       error={error}
       title={t`Couldn’t load connected accounts`}
       retry={() => void list.refetch()}
@@ -118,7 +114,6 @@ export function ConnectedApps({
     c.workspace ? <bdi dir="auto">{c.workspace.name}</bdi> : t`All workspaces you can open`;
   const connectedDate = (c: Connection) => shortDate(c.connectedAt);
   const appName = (c: Connection) => {
-    if (!preview) return c.app.name;
     return c.cliMachineName !== undefined
       ? t`Retainer CLI on ${isolate(c.cliMachineName)}`
       : isolate(c.app.name);
@@ -134,9 +129,9 @@ export function ConnectedApps({
     <Button
       size="small"
       variant="ghost"
-      touch={preview}
+      touch={true}
       disabled={blocked}
-      aria-label={preview ? disconnectLabel(c) : undefined}
+      aria-label={disconnectLabel(c)}
       onClick={(event) => {
         opener.current = event.currentTarget;
         setEnding(c);
@@ -148,11 +143,8 @@ export function ConnectedApps({
   return (
     <div ref={region} tabIndex={-1} className="outline-none">
       {error ? (
-        <AccountFailureNotice
-          failure={error}
-          onDismiss={preview ? undefined : () => setError(null)}
-        >
-          {preview ? (
+        <AccountFailureNotice failure={error} onDismiss={undefined}>
+          {
             <Button
               touch
               size="small"
@@ -165,10 +157,10 @@ export function ConnectedApps({
             >
               <Trans>Reload list</Trans>
             </Button>
-          ) : null}
+          }
         </AccountFailureNotice>
       ) : null}
-      {preview && list.isError ? loadFailure(list.error) : null}
+      {list.isError ? loadFailure(list.error) : null}
       {list.data.length === 0 ? (
         workspaceId ? (
           <p className="text-sm text-muted-foreground">
@@ -180,7 +172,7 @@ export function ConnectedApps({
             description={t`An app such as Claude appears here once someone connects it by signing in.`}
           />
         )
-      ) : preview && showWorkspace ? (
+      ) : showWorkspace ? (
         <ul className="divide-y divide-border rounded-lg border border-border">
           {list.data.map((c) => (
             <li
@@ -193,9 +185,7 @@ export function ConnectedApps({
                   <ConnectionName connection={c} />
                 </p>
                 <p className="text-muted-foreground">
-                  <Trans>Workspace</Trans>{' '}
-                  {/* i18n-lint-ignore: visual separator before the workspace name */}·{' '}
-                  {workspaceName(c)}
+                  <Trans>Workspace</Trans> · {workspaceName(c)}
                 </p>
                 <p>
                   <ConnectionScopes connection={c} />
@@ -210,8 +200,8 @@ export function ConnectedApps({
         </ul>
       ) : (
         <Table
-          stackOnMobile={preview}
-          label={preview ? t`Connected apps` : undefined}
+          stackOnMobile={true}
+          label={t`Connected apps`}
           headers={[
             { label: t`App` },
             ...(showWorkspace ? [{ label: t`Workspace` }] : []),
@@ -227,10 +217,10 @@ export function ConnectedApps({
                 <ConnectionName connection={c} />
               </Td>
               {showWorkspace ? <Td>{workspaceName(c)}</Td> : null}
-              <Td mobileLabel={preview ? t`Can` : undefined}>
+              <Td mobileLabel={t`Can`}>
                 <ConnectionScopes connection={c} />
               </Td>
-              <Td mobileLabel={preview ? t`Connected` : undefined}>{connectedDate(c)}</Td>
+              <Td mobileLabel={t`Connected`}>{connectedDate(c)}</Td>
               <Td>{action(c)}</Td>
             </Tr>
           ))}
@@ -249,17 +239,15 @@ export function ConnectedApps({
         closeLabel={i18n._(commonMessages.close)}
         onOpenChange={(open) => !open && !disconnect.isPending && setEnding(null)}
         onCloseAutoFocus={(event) => {
-          if (preview) {
-            event.preventDefault();
-            focusOpener(opener.current, region.current);
-          }
+          event.preventDefault();
+          focusOpener(opener.current, region.current);
         }}
         title={t`Disconnect ${ending ? appName(ending) : ''}?`}
         description={t`It loses access at its next request. To use it again, connect it again from the app.`}
       >
         <Button
           variant="destructive"
-          touch={preview}
+          touch={true}
           disabled={disconnect.isPending}
           onClick={() => ending && disconnect.mutate(ending.id)}
         >

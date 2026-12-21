@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { hasShortcutLayer, isPageKey, submitOnShortcut } from './keyboard.js';
 
 function Form({

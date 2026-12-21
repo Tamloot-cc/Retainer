@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
-import { chooseKeyLanguage, enableHebrewPreview, isolatedName } from './localization-helpers.js';
+import { chooseKeyLanguage, isolatedName } from './localization-helpers.js';
 
 for (const width of [1440, 320]) {
   test.describe(`workspace navigation at ${width}px`, () => {
@@ -22,7 +22,7 @@ for (const width of [1440, 320]) {
         { values: { name: 'דנה Levi · Acme Q4' } },
         r.keys.user,
       );
-      await enableHebrewPreview(context);
+
       await signIn(page, r.url, r.keys.user);
       const mobile = width === 320;
       if (mobile) await page.getByRole('button', { name: 'Open navigation' }).tap();
@@ -95,14 +95,15 @@ for (const width of [1440, 320]) {
           menu.getByRole('menuitemradio', { name: he ? 'פשוטה' : 'Simple', exact: true }),
         ).toHaveAttribute('aria-checked', 'true');
         await page.keyboard.press('Escape');
-        // Automations uses the global language in navigation while its route
-        // retains the legacy Simple/Advanced language rules until the workflows migration.
+        // Both the route and navigation follow the interface language.
         const automations = nav.getByRole('link', {
           name: he ? 'אוטומציות' : 'Automations',
           exact: true,
         });
         await automations.click();
-        await expect(page.getByRole('heading', { name: 'Automations', exact: true })).toBeVisible();
+        await expect(
+          page.getByRole('heading', { name: he ? 'אוטומציות' : 'Automations', exact: true }),
+        ).toBeVisible();
         if (mobile)
           await page.getByRole('button', { name: he ? 'פתיחת הניווט' : 'Open navigation' }).tap();
         await account.click();

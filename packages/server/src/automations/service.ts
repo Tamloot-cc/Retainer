@@ -560,12 +560,21 @@ export class Automations {
       await this.access(tx, caller, surface, true);
       await recheckCliDataWrite(tx, workspace, cli, 'editor', {
         kind,
+        event: {
+          type:
+            operation === 'preview'
+              ? 'automation_previewed'
+              : 'applied' in result && result.applied
+                ? 'automation_change_applied'
+                : 'automation_prepared',
+          name: row.note ?? row.title,
+        },
         detail: row.note ?? row.title,
         ...('undo' in result && result.undo && { undo: `retainer automation undo ${row.id}` }),
         ...(operation === 'prepare' &&
           'steps' in result &&
           result.steps.some(({ state }) => state === 'checking') && {
-            undo: `If applied after checking: retainer automation undo ${row.id}`,
+            undoPresentation: { kind: 'if_applied', command: `retainer automation undo ${row.id}` },
           }),
       });
       await tx`insert into automation_request_steps(workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
@@ -1379,6 +1388,7 @@ export class Automations {
     row.undo = published?.undo;
     await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
       kind: 'Automation applied',
+      event: { type: 'automation_applied', name: row.note ?? row.title },
       detail: row.note ?? row.title,
       ...(row.undo && { undo: `retainer automation undo ${row.id}` }),
     });
@@ -1575,6 +1585,7 @@ export class Automations {
       }
       await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
         kind: 'Automation undone',
+        event: { type: 'automation_undone', name: row.title },
         detail: row.title,
       });
       await tx`update automation_requests set undone_at=clock_timestamp() where id=${id} and workspace_id=${workspace}`;

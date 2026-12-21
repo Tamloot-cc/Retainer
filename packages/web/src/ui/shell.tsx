@@ -51,9 +51,7 @@ import userAnimation from 'react-useanimations/lib/user';
 import usersAnimation from 'react-useanimations/lib/users';
 import xSquareAnimation from 'react-useanimations/lib/xSquare';
 import zoomInAnimation from 'react-useanimations/lib/zoomIn';
-import { useUiLanguage } from '../locales/context.js';
 import { useDisplay, useUiFormat } from '../locales/format.js';
-import { automationCopy } from '../routes/automations/copy.js';
 import { BrandMark } from './brand.js';
 import { type CategoryColor, objectColor } from './colors.js';
 import { cn, NavigationContext, ShortcutKeys } from './core.js';
@@ -478,15 +476,13 @@ function Sidebar({
   recordPortal?: HTMLElement | null | undefined;
 }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const display = useDisplay();
   const format = useUiFormat();
-  const count = preview && inboxCount ? format.number(inboxCount) : '';
+  const count = inboxCount ? format.number(inboxCount) : '';
   const homeLabel = !inboxCount
     ? undefined
-    : preview
-      ? t`${plural(inboxCount, { one: `Home, ${count} needs review`, other: `Home, ${count} need review` })}`
-      : `Home, ${inboxCount} need review`;
+    : t`${plural(inboxCount, { one: `Home, ${count} needs review`, other: `Home, ${count} need review` })}`;
   const theme = useTheme();
   const accountButton = useRef<HTMLButtonElement>(null);
   const toggleLabel = collapsed ? t`Expand sidebar` : t`Collapse sidebar`;
@@ -652,7 +648,7 @@ function Sidebar({
               )}
             >
               {/* i18n-lint-ignore: visual numeric badge capped at 99 */}
-              {inboxCount > 99 ? '99+' : preview ? count : inboxCount}
+              {inboxCount > 99 ? '99+' : count}
             </span>
           ) : null}
         </NavLink>
@@ -687,7 +683,7 @@ function Sidebar({
           <NavLink
             to="/automations"
             icon={workflowAnimation}
-            label={preview ? t`Automations` : automationCopy(simple).title}
+            label={t`Automations`}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -812,7 +808,6 @@ function Sidebar({
                         </span>
                         <span className="block truncate text-xs text-muted-foreground">
                           {user.detail}
-                          {/* i18n-lint-ignore: middot separates the role and view name */}
                           {viewLevel === 'off' ? '' : ` · ${i18n._(VIEW_NAMES[viewLevel])}`}
                         </span>
                       </span>

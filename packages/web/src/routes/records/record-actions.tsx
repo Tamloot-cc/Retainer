@@ -1,10 +1,15 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { plural as countPlural } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { PresentedRecord, RecordReference } from '@retainer/shared';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { ActionGroup, Button, Dialog, Muted, Notice, RecordLink, Stack } from '../../ui/index.js';
 import { QueryError, recordTitle as title, useRecordLabel, useReport } from '../state.js';
+import { recordWriteFailure } from './words.js';
 import { describeImpact } from './write-model.js';
 
 type ActionProps = {
@@ -20,10 +25,11 @@ export function DeleteDialog({
   onClose,
   onGone,
 }: ActionProps & { isEvent: boolean }) {
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace(),
     report = useReport();
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<MessageDescriptor | null>(null);
   // Counted by the server over every cascading link, at any depth.
   const impact = useQuery({
     queryKey: [session.workspace.id, 'deleteImpact', record.id],
@@ -32,13 +38,13 @@ export function DeleteDialog({
   const linked = impact.data?.records ?? [];
   async function remove() {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       if (isEvent) {
         // Deleting an event also retracts the claims that cite it (6.4).
         const result = await api.deleteEvent(record.id);
         report(
-          `Deleted ${title(record)}: ${plural(result.retractedAssertions, 'value', 'values')} retracted, ${plural(result.recomputedRecordIds.length, 'record', 'records')} recomputed, ${plural(result.hiddenFactIds.length, 'fact', 'facts')} hidden.`,
+          t`Deleted ${isolate(title(record))}: ${countPlural(result.retractedAssertions, { one: '# value retracted', other: '# values retracted' })}, ${countPlural(result.recomputedRecordIds.length, { one: '# record recomputed', other: '# records recomputed' })}, ${countPlural(result.hiddenFactIds.length, { one: '# fact hidden', other: '# facts hidden' })}.`,
         );
         onGone();
         return;
@@ -47,12 +53,12 @@ export function DeleteDialog({
       const others = result.deletedRecordIds.filter((id) => id !== record.id).length;
       report(
         others
-          ? `Deleted ${title(record)} and ${others} linked ${others === 1 ? 'record' : 'records'}.`
-          : `Deleted ${title(record)}.`,
+          ? t`Deleted ${isolate(title(record))} and ${countPlural(others, { one: '# linked record', other: '# linked records' })}.`
+          : t`Deleted ${isolate(title(record))}.`,
       );
       onGone();
     } catch (e) {
-      setError((e as Error).message);
+      setError(recordWriteFailure(e));
       setBusy(false);
     }
   }
@@ -62,33 +68,41 @@ export function DeleteDialog({
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
       }}
-      title={`Delete ${title(record)}?`}
+      title={t`Delete ${isolate(title(record))}?`}
       description={
         isEvent
-          ? 'The values it recorded are retracted and affected records recomputed. Facts with no other live sources are hidden. It can’t be restored from the app.'
-          : 'It disappears from lists, search and the records that link to it. Its history stays stored, but it can’t be restored from the app.'
+          ? t`The values it recorded are retracted and affected records recomputed. Facts with no other live sources are hidden. It can’t be restored from the app.`
+          : t`It disappears from lists, search and the records that link to it. Its history stays stored, but it can’t be restored from the app.`
       }
     >
       <Stack>
-        {error ? <Notice error>{error}</Notice> : null}
+        {error ? <Notice error>{i18n._(error)}</Notice> : null}
         {record.event?.linkedInSync ? (
           <Notice error>
-            This is part of a LinkedIn conversation synced from Companion. Deleting it deletes every
-            message of the conversation and stops it from syncing again.
+            <Trans>
+              This is part of a LinkedIn conversation synced from Companion. Deleting it deletes
+              every message of the conversation and stops it from syncing again.
+            </Trans>
           </Notice>
         ) : null}
         {impact.error ? (
           <QueryError
             error={impact.error}
-            title="Couldn’t load what deleting these records will affect"
+            title={t`Couldn’t load what deleting these records will affect`}
             retry={() => void impact.refetch()}
             retrying={impact.isFetching}
           />
         ) : null}
-        {impact.isPending ? <Notice>Checking linked records…</Notice> : null}
+        {impact.isPending ? (
+          <Notice>
+            <Trans>Checking linked records…</Trans>
+          </Notice>
+        ) : null}
         {linked.length ? (
           <Notice error>
-            Deleting it also deletes {describeImpact(linked, schema.objects)} linked to it.
+            <Trans>
+              Deleting it also deletes {describeImpact(linked, schema.objects, i18n)} linked to it.
+            </Trans>
           </Notice>
         ) : null}
         <ActionGroup>
@@ -97,10 +111,10 @@ export function DeleteDialog({
             disabled={busy || !impact.data}
             onClick={() => void remove()}
           >
-            {busy ? 'Deleting…' : 'Delete record'}
+            {busy ? t`Deleting…` : t`Delete record`}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Cancel
+            <Trans>Cancel</Trans>
           </Button>
         </ActionGroup>
       </Stack>
@@ -126,6 +140,7 @@ export function BulkDeleteDialog({
   onClose: () => void;
   onDone: (failed: string[], deleted: string[]) => void;
 }) {
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace(),
     client = useQueryClient(),
     report = useReport();
@@ -152,7 +167,7 @@ export function BulkDeleteDialog({
         // Someone else deleted it meanwhile: it is gone either way.
         if (e instanceof RetainerApiError && (e.status === 404 || e.code === 'record_deleted'))
           gone.add(id);
-        else failed.push({ id, message: (e as Error).message });
+        else failed.push({ id, message: i18n._(recordWriteFailure(e)) });
       }
     }
     const deleted = ids.filter((id) => gone.has(id));
@@ -162,13 +177,13 @@ export function BulkDeleteDialog({
     report(
       <Stack>
         <span>
-          Deleted {plural(deleted.length, noun[0], noun[1])}
-          {cascaded ? ` and ${plural(cascaded, 'linked record', 'linked records')}` : ''}.
+          {cascaded
+            ? t`Deleted ${plural(deleted.length, noun[0], noun[1])} and ${countPlural(cascaded, { one: '# linked record', other: '# linked records' })}.`
+            : t`Deleted ${plural(deleted.length, noun[0], noun[1])}.`}
         </span>
         {failed.length ? (
           <span>
-            {plural(failed.length, 'record was', 'records were')} not deleted and{' '}
-            {failed.length === 1 ? 'stays' : 'stay'} selected: {failed[0]?.message}
+            {t`${countPlural(failed.length, { one: '# record was not deleted and stays selected', other: '# records were not deleted and stay selected' })}: ${failed[0]?.message}`}
           </span>
         ) : null}
       </Stack>,
@@ -184,22 +199,29 @@ export function BulkDeleteDialog({
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
       }}
-      title={`Delete ${count}?`}
-      description="They disappear from lists, search and the records that link to them. Their history stays stored, but they can’t be restored from the app."
+      title={t`Delete ${count}?`}
+      description={t`They disappear from lists, search and the records that link to them. Their history stays stored, but they can’t be restored from the app.`}
     >
       <Stack>
         {impact.error ? (
           <QueryError
             error={impact.error}
-            title="Couldn’t load what deleting these records will affect"
+            title={t`Couldn’t load what deleting these records will affect`}
             retry={() => void impact.refetch()}
             retrying={impact.isFetching}
           />
         ) : null}
-        {impact.isPending ? <Notice>Checking linked records…</Notice> : null}
+        {impact.isPending ? (
+          <Notice>
+            <Trans>Checking linked records…</Trans>
+          </Notice>
+        ) : null}
         {linked.length ? (
           <Notice error>
-            Deleting them also deletes {describeImpact(linked, schema.objects)} linked to them.
+            <Trans>
+              Deleting them also deletes {describeImpact(linked, schema.objects, i18n)} linked to
+              them.
+            </Trans>
           </Notice>
         ) : null}
         <ActionGroup>
@@ -208,10 +230,10 @@ export function BulkDeleteDialog({
             disabled={busy || !impact.data}
             onClick={() => void remove()}
           >
-            {busy ? `Deleting… ${progress} of ${ids.length}` : `Delete ${count}`}
+            {busy ? t`Deleting… ${progress} of ${ids.length}` : t`Delete ${count}`}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Cancel
+            <Trans>Cancel</Trans>
           </Button>
         </ActionGroup>
       </Stack>
@@ -219,7 +241,8 @@ export function BulkDeleteDialog({
   );
 }
 
-export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many: string) =>
+  `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 /**
  * A link to a record by ID. With `references` (a page's map of the records it
@@ -238,12 +261,19 @@ export function CandidateRecord({
   return reference ? (
     <RecordLink id={id}>{title(reference)}</RecordLink>
   ) : (
-    <Muted>Unavailable record</Muted>
+    <Muted>
+      <Trans>Unavailable record</Trans>
+    </Muted>
   );
 }
 function FetchedRecord({ id }: { id: string }) {
+  const { t, i18n } = useLingui();
   const record = useRecordLabel(id);
-  return <RecordLink id={id}>{record.data ? title(record.data) : 'Record'}</RecordLink>;
+  return (
+    <RecordLink id={id}>
+      {record.data ? title(record.data) : t({ message: 'Record', context: 'CRM entry' })}
+    </RecordLink>
+  );
 }
 /** After records are deleted: drop their own queries and refresh the rest. */
 export function dropRecords(client: QueryClient, workspace: string, ids: Iterable<string>) {

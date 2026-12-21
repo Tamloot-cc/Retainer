@@ -7,6 +7,7 @@ import {
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
 import { selectViewLevel } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test.use({ platformAdmin: true, withMicrosoft: false });
 
@@ -39,12 +40,14 @@ test('a hosted viewer remains read-only across Simple and Agent and staff retain
   await expect(
     page.getByRole('heading', { name: 'Companies', level: 1, exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'No companies yet', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: `No ${isolatedName('Companies')} yet`, exact: true }),
+  ).toBeVisible();
   await selectViewLevel(page, 'Simple');
   await expect(page.getByRole('searchbox', { name: 'Search this view' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'New company' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `New ${isolatedName('Company')}` })).toHaveCount(0);
   await selectViewLevel(page, 'Agent');
-  await expect(page.getByRole('button', { name: 'New company' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `New ${isolatedName('Company')}` })).toHaveCount(0);
 
   const staff = { name: 'Riley Staff', email: 'staff@workshop.test' };
   await accounts.signIn(context, staff);
@@ -62,8 +65,8 @@ test('a hosted viewer remains read-only across Simple and Agent and staff retain
   await page.goto(`${accounts.url}/app/staff/w/simple-workshop/o/company`);
   await expect(page.getByText('Managing Harbor Workshop / Workshop')).toBeVisible();
   await selectViewLevel(page, 'Simple');
-  await page.getByRole('button', { name: 'New company', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'New company' })).toBeVisible();
+  await page.getByRole('button', { name: `New ${isolatedName('Company')}`, exact: true }).click();
+  await expect(page.getByRole('dialog', { name: `New ${isolatedName('Company')}` })).toBeVisible();
   await expect(page.getByRole('button', { name: 'More details' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByText('Managing Harbor Workshop / Workshop')).toBeVisible();

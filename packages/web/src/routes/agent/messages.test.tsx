@@ -1,6 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../../test-render.js';
 import { MessageScroller } from '../../ui/message.js';
 import { ChatMessages } from './messages.js';
 import type { ChatMessage } from './model.js';

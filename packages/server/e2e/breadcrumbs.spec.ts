@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test('the top bar breadcrumb leads back to the list a page belongs to', async ({
   page,
@@ -18,11 +19,11 @@ test('the top bar breadcrumb leads back to the list a page belongs to', async ({
   await signIn(page, r.url, r.keys.user);
 
   await page.goto(`${r.url}/app/r/${dana.id}`);
-  await crumbs.getByRole('link', { name: 'Record · Person' }).click();
+  await crumbs.getByRole('link', { name: `Record · ${isolatedName('Person')}` }).click();
   await expect(page).toHaveURL(/\/app\/o\/person/);
 
   await page.goto(`${r.url}/app/e/${event.id}`);
-  await crumbs.getByRole('link', { name: 'Event · Conversation' }).click();
+  await crumbs.getByRole('link', { name: `Event · ${isolatedName('Conversation')}` }).click();
   await expect(page).toHaveURL(/\/app\/o\/conversation/);
   await crumbs.getByRole('link', { name: 'Events', exact: true }).click();
   await expect(page).toHaveURL(`${r.url}/app/?home=activity`);

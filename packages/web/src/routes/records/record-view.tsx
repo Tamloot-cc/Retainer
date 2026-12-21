@@ -1,6 +1,10 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { AssertionView, FieldView, ObjectView, PresentedRecord } from '@retainer/shared';
 import {
+  FieldValueError,
   isCollectionRelation,
   isInverseRelation,
   isPolymorphic,
@@ -9,12 +13,13 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { FileText, History, Maximize2, Pencil } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { FieldPicker, pickerFor } from '../../fields/common.js';
 import { primaryCopyValue } from '../../fields/copy-value.js';
 import { fields } from '../../fields/index.js';
+import { useDisplay, useUiFormat } from '../../locales/format.js';
 import { AssertionSource, SourcedValue } from '../../provenance/index.js';
 import {
   ActionGroup,
@@ -57,9 +62,11 @@ import {
 import { RecordActions } from './actions.js';
 import { type MemoryNav, type MemoryState, MemoryTabs, pointsAt } from './record-memory.js';
 import { RecordSummary, recordSummary } from './record-summary.js';
+import { fieldValueHint, recordStatus, recordWriteFailure } from './words.js';
 import { isWritable } from './write-model.js';
 
 function AssertionCard({ assertion }: { assertion: AssertionView }) {
+  const { i18n } = useLingui();
   const { schema } = useWorkspace();
   const field = objectByName(schema, assertion.object)?.fields.find(
     (f) => f.name === assertion.field,
@@ -69,7 +76,7 @@ function AssertionCard({ assertion }: { assertion: AssertionView }) {
     <Panel>
       <Stack>
         <Row>
-          <Badge>{assertion.status}</Badge>
+          <Badge>{recordStatus(assertion.status, i18n)}</Badge>
           <RecordLink id={assertion.recordId}>
             {recordTitle({ label: assertion.recordLabel })}
           </RecordLink>
@@ -82,7 +89,9 @@ function AssertionCard({ assertion }: { assertion: AssertionView }) {
             references={assertion.relationReferences}
           />
         ) : (
-          <Muted>Field unavailable</Muted>
+          <Muted>
+            <Trans>Field unavailable</Trans>
+          </Muted>
         )}
         <AssertionSource assertion={assertion} />
       </Stack>
@@ -121,31 +130,35 @@ export function RecordSheet({
   onClose: () => void;
   readOnly?: boolean;
 }) {
+  const { t, i18n } = useLingui();
+  const format = useUiFormat();
   const simple = useSimple();
   const { schema, session } = useWorkspace();
   const record = useRecord(id);
   // The tab belongs to one record; opening another row starts it fresh.
   const [memory, setMemory] = useState<{ id: string } & MemoryState>({ id });
   const nav = memory.id === id ? memory : { id };
-  const [extensionReport, setExtensionReport] = useState<{ id: string; message: string }>();
+  const [extensionReport, setExtensionReport] = useState<{ id: string; message: ReactNode }>();
   const reportExtension = useCallback(
-    (message: string) => setExtensionReport({ id, message }),
+    (message: ReactNode) => setExtensionReport({ id, message }),
     [id],
   );
   const r = record.data;
   const object = r ? objectByName(schema, r.object) : undefined;
-  const summary = r ? recordSummary(r, object) : [];
+  const summary = r ? recordSummary(r, object, i18n) : [];
   return (
     <Sheet
       onClose={onClose}
       getReturnFocus={(opener) => recordSheetReturnFocus(id, opener)}
-      eyebrow={simple ? object?.labelSingular : classLabel(object)}
-      title={r ? recordTitle(r) : 'Record'}
+      eyebrow={simple ? object?.labelSingular : classLabel(object, i18n)}
+      title={
+        r ? recordTitle(r, t`Untitled record`) : t({ message: 'Record', context: 'CRM entry' })
+      }
       avatar={
         r ? (
           <RecordAvatar
             id={r.id}
-            name={recordTitle(r)}
+            name={recordTitle(r, t`Untitled record`)}
             object={r.object}
             objectClass={object?.class}
             large
@@ -157,26 +170,27 @@ export function RecordSheet({
           <RecordSummary record={r} items={summary} />
         ) : r?.upcoming?.[0] ? (
           <>
-            Next: <bdi>{r.upcoming[0].title}</bdi>, <bdi>{calendarDate(r.upcoming[0])}</bdi>
+            <Trans>Next: </Trans>
+            <bdi>{r.upcoming[0].title}</bdi>, <bdi>{calendarDate(r.upcoming[0], format)}</bdi>
           </>
         ) : r ? (
-          `Updated ${new Date(r.updatedAt).toLocaleString()}`
+          t`Updated ${format.timestamp(new Date(r.updatedAt))}`
         ) : undefined
       }
       description={
         simple
           ? readOnly || r?.calendar?.managed || !canMutate(session)
-            ? 'Record details'
-            : 'Select a value to edit it.'
+            ? t`Record details`
+            : t`Select a value to edit it.`
           : readOnly || r?.calendar?.managed
-            ? 'Calendar entry details'
-            : 'Record details. Click a value to edit it.'
+            ? t`Calendar entry details`
+            : t`Record details. Click a value to edit it.`
       }
       actions={
         <>
           {r && !readOnly ? <RecordActions record={r} requestedId={id} onGone={onClose} /> : null}
-          <Button asChild variant="ghost" size="icon" tooltip="Open full page" touch>
-            <Link to="/r/$id" params={{ id: r?.id ?? id }} aria-label="Open full page">
+          <Button asChild variant="ghost" size="icon" tooltip={t`Open full page`} touch>
+            <Link to="/r/$id" params={{ id: r?.id ?? id }} aria-label={t`Open full page`}>
               <Maximize2 size={15} />
             </Link>
           </Button>
@@ -203,12 +217,14 @@ export function RecordSheet({
       ) : failedToLoad(record) ? (
         <QueryError
           error={record.error}
-          title="Couldn’t load this record"
+          title={t`Couldn’t load this record`}
           retry={() => void record.refetch()}
           retrying={record.isFetching}
         />
       ) : (
-        <Notice>Loading record…</Notice>
+        <Notice>
+          <Trans>Loading record…</Trans>
+        </Notice>
       )}
     </Sheet>
   );
@@ -228,6 +244,7 @@ export function RecordView({
   pagePane?: 'details' | 'activity';
   nav: MemoryNav;
 }) {
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace(),
     apiName = useApiName(),
     agentDescription = useAgentDescription();
@@ -246,11 +263,11 @@ export function RecordView({
   usePageShortcuts(
     !readOnly && canMutate(session)
       ? {
-          label: r.event ? 'Event' : 'Record',
+          label: r.event ? t`Event` : t({ message: 'Record', context: 'CRM entry' }),
           entries: [
-            ['Post a comment in Comments', SUBMIT_SHORTCUT],
+            [t`Post a comment in Comments`, SUBMIT_SHORTCUT],
             ...(canWrite && own.some(isWritable)
-              ? [['Save field edit', SAVE_OR_SUBMIT_SHORTCUT] as const]
+              ? [[t`Save field edit`, SAVE_OR_SUBMIT_SHORTCUT] as const]
               : []),
           ],
         }
@@ -267,7 +284,9 @@ export function RecordView({
   return (
     <>
       {r.id !== requestedId ? (
-        <Notice>This record was merged. You’re viewing the surviving record.</Notice>
+        <Notice>
+          <Trans>This record was merged. You’re viewing the surviving record.</Trans>
+        </Notice>
       ) : null}
       <div
         className={
@@ -285,7 +304,7 @@ export function RecordView({
               timeline.current?.focus({ preventScroll: true });
             }}
           >
-            Jump to activity ↓
+            <Trans>Jump to activity ↓</Trans>
           </button>
         ) : null}
         <div className={pagePane ? 'contents' : 'flex min-w-0 flex-col gap-5'}>
@@ -298,13 +317,13 @@ export function RecordView({
           >
             <DeveloperFacts record={r} object={object} />
             {r.event ? (
-              <Section title="Event">
+              <Section title={t`Event`}>
                 <EventDetailsView id={r.id} event={r.event} editable={canWrite} />
               </Section>
             ) : null}
             {r.calendar ? <CalendarEntryDetails entry={r} showSummary={calendarSummary} /> : null}
             {!calendarSummary ? (
-              <Section title={simple && entity ? 'Details' : 'Fields'}>
+              <Section title={simple && entity ? t`Details` : t`Fields`}>
                 <PropertyList>
                   {own.map((f) => (
                     <FieldProperty
@@ -326,13 +345,13 @@ export function RecordView({
                     aria-expanded={allDetails}
                     onClick={() => setAllDetails(!allDetails)}
                   >
-                    {allDetails ? 'Hide empty details' : 'Show all details'}
+                    {allDetails ? t`Hide empty details` : t`Show all details`}
                   </Button>
                 )}
               </Section>
             ) : null}
             {inverse.length || incoming.length ? (
-              <Section title={simple && entity ? 'Linked records' : 'Relations'}>
+              <Section title={simple && entity ? t`Linked records` : t`Relations`}>
                 <PropertyList>
                   {inverse.map((f) => {
                     const Display = fields[f.type].Display;
@@ -358,7 +377,9 @@ export function RecordView({
                                 [f.settings.inverseField]: pointsAt(f, rid),
                               })}
                             >
-                              View all {f.label.toLowerCase()}
+                              <Trans>
+                                View all <bdi>{f.label}</bdi>
+                              </Trans>
                             </ObjectLink>
                           ) : null}
                         </div>
@@ -374,7 +395,9 @@ export function RecordView({
                         object={o.nameSingular}
                         filter={JSON.stringify({ [f.name]: pointsAt(f, rid) })}
                       >
-                        View {o.labelPlural.toLowerCase()} linking here
+                        <Trans>
+                          View <bdi>{o.labelPlural}</bdi> linking here
+                        </Trans>
                       </ObjectLink>
                     </Property>
                   ))}
@@ -418,6 +441,8 @@ export function FieldHistoryDialog({
   field: Pick<FieldView, 'name' | 'label'>;
   onClose: () => void;
 }) {
+  const { t, i18n } = useLingui();
+  const isolate = useDisplay();
   const { session } = useWorkspace();
   const [cursor, setCursor] = useState<string>();
   const hist = useQuery({
@@ -430,20 +455,34 @@ export function FieldHistoryDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={`History of ${field.label}`}
+      title={t`History of ${isolate(field.label)}`}
     >
       <Stack>
-        {hist.error ? <QueryError error={hist.error} title="Couldn’t load record history" /> : null}
-        {hist.isPending ? <Notice>Loading history…</Notice> : null}
+        {hist.error ? (
+          <QueryError error={hist.error} title={t`Couldn’t load record history`} />
+        ) : null}
+        {hist.isPending ? (
+          <Notice>
+            <Trans>Loading history…</Trans>
+          </Notice>
+        ) : null}
         {hist.data?.items.map((a) => (
           <AssertionCard key={a.id} assertion={a} />
         ))}
-        {hist.data && !hist.data.items.length ? <Muted>No assertions for this field.</Muted> : null}
+        {hist.data && !hist.data.items.length ? (
+          <Muted>
+            <Trans>No assertions for this field.</Trans>
+          </Muted>
+        ) : null}
         <Row>
-          {cursor ? <Button onClick={() => setCursor(undefined)}>First page</Button> : null}
+          {cursor ? (
+            <Button onClick={() => setCursor(undefined)}>
+              <Trans>First page</Trans>
+            </Button>
+          ) : null}
           {hist.data?.nextCursor ? (
             <Button onClick={() => setCursor(hist.data?.nextCursor ?? undefined)}>
-              Next page of history
+              <Trans>Next page of history</Trans>
             </Button>
           ) : null}
         </Row>
@@ -468,6 +507,8 @@ export function FieldProperty({
   onHistory: () => void;
   hidden?: boolean;
 }) {
+  const { t, i18n } = useLingui();
+  const isolate = useDisplay();
   const { session } = useWorkspace();
   const simple = useSimple();
   const descriptionLine = useAgentDescription()(field.description);
@@ -501,14 +542,19 @@ export function FieldProperty({
       actions={
         <>
           {copyValue ? (
-            <CopyButton label={`Copy ${field.label}`} value={copyValue} iconOnly />
+            <CopyButton label={t`Copy ${isolate(field.label)}`} value={copyValue} iconOnly />
           ) : null}
           {canRenderMarkdown ? (
             <Button
               variant="ghost"
               size="iconSmall"
-              aria-label={`${markdown ? 'Show plain text' : 'Render Markdown'} for ${field.label}`}
-              title={markdown ? 'Show plain text' : 'Render Markdown'}
+              touch
+              aria-label={
+                markdown
+                  ? t`Show plain text for ${isolate(field.label)}`
+                  : t`Render Markdown for ${isolate(field.label)}`
+              }
+              title={markdown ? t`Show plain text` : t`Render Markdown`}
               aria-pressed={markdown}
               onClick={() => setMarkdownOverride(!markdown)}
             >
@@ -520,8 +566,9 @@ export function FieldProperty({
               ref={editButton}
               variant="ghost"
               size="iconSmall"
-              aria-label={`Edit ${field.label}`}
-              title="Edit"
+              touch
+              aria-label={t`Edit ${isolate(field.label)}`}
+              title={t`Edit`}
               tooltipSide="right"
               tooltipSideOffset={32}
               onClick={() => setEditing(true)}
@@ -534,8 +581,9 @@ export function FieldProperty({
             <Button
               variant="ghost"
               size="iconSmall"
-              aria-label={`History of ${field.label}`}
-              title="History"
+              touch
+              aria-label={t`History of ${isolate(field.label)}`}
+              title={t`History`}
               onClick={onHistory}
             >
               <History size={13} />
@@ -591,11 +639,12 @@ export function InlineEditor({
   field: FieldView;
   onDone: (outside?: boolean) => void;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     client = useQueryClient();
   const current = record.fields[field.name] ?? null;
   const [draft, setDraft] = useState<unknown>(current),
-    [error, setError] = useState(''),
+    [error, setError] = useState<MessageDescriptor | null>(null),
     [saving, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
     [stale, setStale] = useState(false);
@@ -624,16 +673,17 @@ export function InlineEditor({
       });
       await refresh();
       if (result.fields[field.name] !== 'applied') {
-        setError('Saved to history; the current value was not replaced.');
+        setError(msg`Saved to history; the current value was not replaced.`);
       } else onDone(outside);
     } catch (e) {
       if (e instanceof RetainerApiError && e.status === 412) {
         setStale(true);
         setError(
-          'This record changed. Your draft is preserved below. Compare it with the current value before retrying.',
+          msg`This record changed. Your draft is preserved below. Compare it with the current value before retrying.`,
         );
         await refresh();
-      } else setError((e as Error).message);
+      } else
+        setError(e instanceof FieldValueError ? fieldValueHint(field.type) : recordWriteFailure(e));
     } finally {
       setBusy(false);
     }
@@ -641,15 +691,15 @@ export function InlineEditor({
   const problems =
     error || stale ? (
       <>
-        {error ? <Notice error>{error}</Notice> : null}
+        {error ? <Notice error>{i18n._(error)}</Notice> : null}
         {stale ? (
-          <Panel title="Current value">
+          <Panel title={t`Current value`}>
             <Display field={field} value={current} references={record.relationReferences} />
           </Panel>
         ) : null}
       </>
     ) : null;
-  const saveLabel = busy ? 'Saving…' : stale ? 'Retry with latest version' : 'Save';
+  const saveLabel = busy ? t`Saving…` : stale ? t`Retry with latest version` : t`Save`;
   return (
     <PropertyEditor
       kind={picker ? 'picker' : 'form'}
@@ -669,7 +719,7 @@ export function InlineEditor({
       footerStart={
         !picker && field.isNullable ? (
           <Button size="small" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>
-            Clear
+            <Trans>Clear</Trans>
           </Button>
         ) : null
       }
@@ -685,7 +735,7 @@ export function InlineEditor({
                 shortcut={DISMISS_SHORTCUT}
                 onClick={() => onDone()}
               >
-                Cancel
+                <Trans>Cancel</Trans>
               </Button>
             )}
             <Button

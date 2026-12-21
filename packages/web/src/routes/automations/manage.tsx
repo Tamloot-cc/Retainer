@@ -1,3 +1,5 @@
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { AutomationControlOption, AutomationDetail, AutomationRef } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -6,7 +8,8 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Dialog, EntryTime, Notice } from '../../ui/index.js';
 import { useSimple } from '../developer.js';
 import { changeLabels } from './change.js';
-import { automationCopy, automationLanguage } from './copy.js';
+import { useAutomationCopy } from './copy.js';
+import { OperationFailure } from './failure.js';
 import { AutomationSetup } from './setup.js';
 
 /**
@@ -68,7 +71,7 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
     pending: prepare.isPending,
     /** The change just applied here, if any. */
     applied: applied?.option,
-    failure: error ? <Notice error>{error.message}</Notice> : null,
+    failure: error ? <Notice error>{<OperationFailure error={error} />}</Notice> : null,
     confirmation: confirmation && (
       <AutomationEffectDialog
         pause={confirmation.action === 'pause'}
@@ -80,7 +83,7 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
     feedback: (
       <>
         {applied ? <AutomationSetup key={applied.requestId} requestId={applied.requestId} /> : null}
-        {error ? <Notice error>{error.message}</Notice> : null}
+        {error ? <Notice error>{<OperationFailure error={error} />}</Notice> : null}
       </>
     ),
     history: simple ? null : (
@@ -90,24 +93,27 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
 }
 
 /** A change's button label, with "answering" and "follow-up" named where a page has both. */
-export function changeLabel(
-  {
-    action,
-    component,
-  }: {
-    action: AutomationControlOption['action'];
-    component: Pick<AutomationControlOption['component'], 'kind'>;
-  },
-  simple = false,
-) {
-  const copy = automationCopy(simple);
-  if (simple && component.kind === 'follow_up') {
-    if (action === 'pause') return copy.pauseFollowUp;
-    if (action === 'resume') return copy.resumeFollowUp;
-  }
-  if (component.kind === 'voice_agent' && action === 'pause') return copy.pauseAnswering;
-  if (component.kind === 'voice_agent' && action === 'resume') return copy.resumeAnswering;
-  return changeLabels[action][automationLanguage(simple) === 'he' ? 1 : 0];
+export function useChangeLabel() {
+  const { i18n } = useLingui();
+  const copy = useAutomationCopy();
+  return function changeLabel(
+    {
+      action,
+      component,
+    }: {
+      action: AutomationControlOption['action'];
+      component: Pick<AutomationControlOption['component'], 'kind'>;
+    },
+    simple = false,
+  ) {
+    if (simple && component.kind === 'follow_up') {
+      if (action === 'pause') return copy.pauseFollowUp;
+      if (action === 'resume') return copy.resumeFollowUp;
+    }
+    if (component.kind === 'voice_agent' && action === 'pause') return copy.pauseAnswering;
+    if (component.kind === 'voice_agent' && action === 'resume') return copy.resumeAnswering;
+    return i18n._(changeLabels[action]);
+  };
 }
 
 /** The changes as buttons, for a page whose header has no menu for them. */
@@ -118,6 +124,8 @@ export function AutomationManagement({
   target: AutomationRef;
   actions?: AutomationControlOption['action'][];
 }) {
+  const { t } = useLingui();
+  const changeLabel = useChangeLabel();
   const simple = useSimple();
   const changes = useAutomationChanges(target);
   const direct = changes.controls.filter(
@@ -132,9 +140,7 @@ export function AutomationManagement({
       {changes.confirmation}
       {direct.length > 0 && (
         <fieldset className="flex flex-wrap gap-2">
-          <legend className="sr-only">
-            {automationLanguage(simple) === 'he' ? 'פעולות אוטומציה' : 'Automation actions'}
-          </legend>
+          <legend className="sr-only">{t`Automation actions`}</legend>
           {direct.map((option) => (
             <Button
               key={option.action}
@@ -162,13 +168,12 @@ function ChangeHistory({
   cursor: string | undefined;
   onCursor: (cursor: string | undefined) => void;
 }) {
-  const lang = automationLanguage() === 'he' ? 1 : 0;
+  const { t, i18n } = useLingui();
+
   if (!history?.items.length && !cursor) return null;
   return (
     <details className="text-sm">
-      <summary className="min-h-11 content-center cursor-pointer">
-        {['Change history', 'היסטוריית שינויים'][lang]}
-      </summary>
+      <summary className="min-h-11 content-center cursor-pointer">{t`Change history`}</summary>
       <ul className="space-y-2">
         {history?.items.map(({ id, action, receipt, note, canReadRequest }) => (
           <li key={id} className="flex flex-wrap items-center gap-2">
@@ -178,26 +183,26 @@ function ChangeHistory({
                 params={{ requestId: id }}
                 className="inline-flex min-h-11 items-center underline"
               >
-                {changeLabels[action][lang]}
+                {i18n._(changeLabels[action])}
               </Link>
             ) : (
-              <span>{changeLabels[action][lang]}</span>
+              <span>{i18n._(changeLabels[action])}</span>
             )}
             {note && <span>{note}</span>}
             {receipt.actor.name && <span>{receipt.actor.name}</span>}
             <EntryTime at={receipt.at} />
-            {receipt.decision === 'decline' && ['Declined', 'נדחה'][lang]}
+            {receipt.decision === 'decline' && t`Declined`}
           </li>
         ))}
       </ul>
       {cursor && (
         <Button touch onClick={() => onCursor(undefined)}>
-          {['Newest', 'חדש ביותר'][lang]}
+          {t`Newest`}
         </Button>
       )}
       {history?.nextCursor && (
         <Button touch onClick={() => onCursor(history.nextCursor ?? undefined)}>
-          {['Older', 'ישן יותר'][lang]}
+          {t`Older`}
         </Button>
       )}
     </details>
@@ -208,15 +213,15 @@ function ChangeHistory({
 function automationEffect(pause: boolean, component: AutomationControlOption['component']['kind']) {
   if (component === 'voice_agent')
     return pause
-      ? 'The agent will stop answering new calls and messages. Follow-up for calls already taken continues.'
-      : 'The agent will answer new calls and messages again. After-call automations keep their current state.';
+      ? msg`The agent will stop answering new calls and messages. Follow-up for calls already taken continues.`
+      : msg`The agent will answer new calls and messages again. After-call automations keep their current state.`;
   if (component === 'follow_up')
     return pause
-      ? 'This follow-up pauses. The phone agent continues answering calls.'
-      : 'This follow-up resumes. The phone agent’s answering state stays the same.';
+      ? msg`This follow-up pauses. The phone agent continues answering calls.`
+      : msg`This follow-up resumes. The phone agent’s answering state stays the same.`;
   return pause
-    ? 'This automation pauses. Work it has already done stays recorded.'
-    : 'This automation resumes. You may be asked to review its access or held work.';
+    ? msg`This automation pauses. Work it has already done stays recorded.`
+    : msg`This automation resumes. You may be asked to review its access or held work.`;
 }
 
 /** Asks before pausing or resuming a component in Simple, where the effect is said first. */
@@ -231,6 +236,8 @@ export function AutomationEffectDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const { i18n } = useLingui();
+  const changeLabel = useChangeLabel();
   const label = changeLabel(
     { action: pause ? 'pause' : 'resume', component: { kind: component } },
     true,
@@ -239,14 +246,14 @@ export function AutomationEffectDialog({
     <Dialog
       open
       title={`${label}?`}
-      description={automationEffect(pause, component)}
+      description={i18n._(automationEffect(pause, component))}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
     >
       <div className="flex justify-end gap-2">
         <Button touch autoFocus onClick={onClose}>
-          Cancel
+          <Trans>Cancel</Trans>
         </Button>
         <Button
           touch

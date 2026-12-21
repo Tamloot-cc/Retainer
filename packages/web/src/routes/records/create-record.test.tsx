@@ -2,10 +2,11 @@ import { RetainerApiError } from '@retainer/sdk';
 import type { FieldView, ObjectView, SchemaDescription, Session } from '@retainer/shared';
 import { WORKSPACE_BINDING_REQUIREMENTS } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { isolatedName, renderLocalized as render } from '../../test-render.js';
 import { DeveloperContext, type ViewLevel } from '../../ui/view-level.js';
 import { CreateRecordDialog } from './create-record.js';
 
@@ -76,10 +77,13 @@ it.each(['off', 'simple'] as const)(
     const subject = await screen.findByRole('textbox', { name: 'Subject' });
     expect(document.activeElement).toBe(subject);
     await user.type(subject, 'Follow up');
-    const create = screen.getByRole('button', { name: 'Create ticket' });
+    const create = screen.getByRole('button', { name: `Create ${isolatedName('Ticket')}` });
     await user.click(create);
-    expect(screen.getByText('Queue is required')).toBeTruthy();
-    const queue = screen.getByRole('textbox', { name: 'Queue', description: 'Queue is required' });
+    expect(screen.getByText(`${isolatedName('Queue')} is required`)).toBeTruthy();
+    const queue = screen.getByRole('textbox', {
+      name: 'Queue',
+      description: `${isolatedName('Queue')} is required`,
+    });
     expect(document.activeElement).toBe(queue);
     expect(queue.getAttribute('aria-invalid')).toBe('true');
     await user.type(queue, 'Support');
@@ -128,12 +132,14 @@ it('reveals and focuses an optional field reported by the server after submittin
     await user.type(screen.getByRole('textbox', { name: 'Subject' }), 'Follow up');
     await user.type(screen.getByRole('textbox', { name: 'Queue' }), 'Support');
     expect(screen.queryByRole('textbox', { name: 'Assignee' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Create ticket' }));
+    await user.click(screen.getByRole('button', { name: `Create ${isolatedName('Ticket')}` }));
     const input = await screen.findByRole('textbox', { name: 'Assignee' });
     expect(input).toBe(document.activeElement);
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')).toBeTruthy();
-    expect(screen.getByText('Assignee needs a valid name')).toBeTruthy();
+    expect(
+      screen.getByText(`${isolatedName('Assignee')} Check the text and its length.`),
+    ).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveProperty('value', 'Follow up');
     expect(onCreated).not.toHaveBeenCalled();
   } finally {

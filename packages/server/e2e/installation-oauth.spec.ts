@@ -43,7 +43,9 @@ test('reviews workspace app OAuth in the browser and disconnects it from Extensi
   if (/\/app\/oauth\/sign-in\?/.test(page.url())) await page.reload();
   await expect(page).toHaveURL(/\/app\/oauth\/consent\?/);
   await expect(
-    page.getByRole('heading', { name: 'Connect Browser workspace app to this workspace' }),
+    page.getByRole('heading', {
+      name: 'Connect \u2068Browser workspace app\u2069 to this workspace',
+    }),
   ).toBeVisible();
   await expect(page.getByText(/will act as an integration/)).toBeVisible();
   await expect(page.getByText(/continues if you leave/)).toBeVisible();

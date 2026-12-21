@@ -7,13 +7,26 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en\n"
 
+#: src/ui/mapping.tsx
+msgid " to "
+msgstr " to "
+
+#. placeholder {0}: display(label)
+#: src/ui/picker.tsx
+msgid "{0} options"
+msgstr "{0} options"
+
 #: src/ui/shell.tsx
 msgid "{inboxCount, plural, one {Home, {count} needs review} other {Home, {count} need review}}"
 msgstr "{inboxCount, plural, one {Home, {count} needs review} other {Home, {count} need review}}"
 
-#: src/ui/picker.tsx
-msgid "{label} options"
-msgstr "{label} options"
+#: src/ui/calendar.tsx
+msgid "{label}, today"
+msgstr "{label}, today"
+
+#: src/ui/calendar.tsx
+msgid "{title}, choose a date"
+msgstr "{title}, choose a date"
 
 #: src/ui/shell.tsx
 msgid "{width} pixels"
@@ -27,6 +40,11 @@ msgstr "A recording is being processed"
 msgid "A recording needs attention"
 msgstr "A recording needs attention"
 
+#. placeholder {0}: display(label)
+#: src/ui/tooltip.tsx
+msgid "About {0}"
+msgstr "About {0}"
+
 #: src/ui/shell.tsx
 msgid "Account"
 msgstr "Account"
@@ -36,6 +54,7 @@ msgstr "Account"
 msgid "Account: {0}"
 msgstr "Account: {0}"
 
+#: src/ui/feed.tsx
 #: src/ui/home-navigation.tsx
 msgid "Activity"
 msgstr "Activity"
@@ -51,6 +70,14 @@ msgstr "Agent briefing"
 #: src/ui/view-level.ts
 msgid "Agent view"
 msgstr "Agent view"
+
+#: src/ui/review.tsx
+msgid "All ({total})"
+msgstr "All ({total})"
+
+#: src/ui/review.tsx
+msgid "Answer to give the job context for its next run."
+msgstr "Answer to give the job context for its next run."
 
 #: src/ui/shell.tsx
 msgid "Apps"
@@ -76,11 +103,25 @@ msgstr "Cancel"
 msgid "Chat"
 msgstr "Chat"
 
+#: src/api/read-errors.ts
+msgid "Check the fields or filters and try again."
+msgstr "Check the fields or filters and try again."
+
+#: src/ui/review.tsx
+msgid "Check the records and what would be deleted with them, then approve or decline the whole request."
+msgstr "Check the records and what would be deleted with them, then approve or decline the whole request."
+
+#: src/ui/calendar.tsx
+msgid "Choose a date"
+msgstr "Choose a date"
+
 #: src/ui/picker.tsx
 msgid "Choose…"
 msgstr "Choose…"
 
+#: src/ui/bottom-sheet.tsx
 #: src/ui/messages.ts
+#: src/ui/sheet.tsx
 msgid "Close"
 msgstr "Close"
 
@@ -92,13 +133,38 @@ msgstr "Close navigation"
 msgid "Collapse sidebar"
 msgstr "Collapse sidebar"
 
+#: src/ui/review.tsx
+msgid "Compare the current and proposed values, then accept or reject the suggestion."
+msgstr "Compare the current and proposed values, then accept or reject the suggestion."
+
+#: src/ui/review.tsx
+msgid "Compare the records and choose which values to keep. The older record is kept automatically."
+msgstr "Compare the records and choose which values to keep. The older record is kept automatically."
+
 #: src/ui/layout.tsx
 msgid "Copied"
 msgstr "Copied"
 
+#. placeholder {0}: display(label)
+#: src/ui/data-grid.tsx
+msgid "Copy {0}"
+msgstr "Copy {0}"
+
 #: src/ui/layout.tsx
 msgid "Copy failed"
 msgstr "Copy failed"
+
+#: src/ui/key-language.tsx
+msgid "Could not change the language. Try again."
+msgstr "Could not change the language. Try again."
+
+#: src/api/read-errors.ts
+msgid "Couldn’t reach Retainer. Check your connection."
+msgstr "Couldn’t reach Retainer. Check your connection."
+
+#: src/ui/review.tsx
+msgid "Current value"
+msgstr "Current value"
 
 #: src/ui/shortcuts.tsx
 msgid "Cycle through themes"
@@ -120,6 +186,14 @@ msgstr "Dashboards"
 msgid "Delete"
 msgstr "Delete"
 
+#: src/ui/review.tsx
+msgid "Deleted"
+msgstr "Deleted"
+
+#: src/ui/review.tsx
+msgid "Deletion requests"
+msgstr "Deletion requests"
+
 #: src/ui/view-level.ts
 msgid "Developer"
 msgstr "Developer"
@@ -136,6 +210,15 @@ msgstr "Dismiss"
 msgid "Documentation"
 msgstr "Documentation"
 
+#. placeholder {0}: display(label)
+#: src/ui/data-grid.tsx
+msgid "Edit {0}"
+msgstr "Edit {0}"
+
+#: src/ui/review.tsx
+msgid "Edited"
+msgstr "Edited"
+
 #: src/ui/shell.tsx
 msgid "Events"
 msgstr "Events"
@@ -148,6 +231,10 @@ msgstr "Expand sidebar"
 msgid "Extension operations are paused while Retainer updates."
 msgstr "Extension operations are paused while Retainer updates."
 
+#: src/ui/review.tsx
+msgid "For example, adding a Deal type or a Renewal date field. Workspace admins approve these changes."
+msgstr "For example, adding a Deal type or a Renewal date field. Workspace admins approve these changes."
+
 #: src/ui/shell.tsx
 msgid "Home"
 msgstr "Home"
@@ -156,14 +243,30 @@ msgstr "Home"
 msgid "Home views"
 msgstr "Home views"
 
+#: src/ui/month-picker.tsx
+msgid "in view"
+msgstr "in view"
+
 #: src/api/read-errors.ts
 msgid "It may have been removed or is no longer available to you."
 msgstr "It may have been removed or is no longer available to you."
+
+#: src/ui/entry.tsx
+msgid "just now"
+msgstr "just now"
 
 #: src/ui/shell.tsx
 #: src/ui/shortcuts.tsx
 msgid "Keyboard shortcuts"
 msgstr "Keyboard shortcuts"
+
+#: src/ui/review.tsx
+msgid "Keyboard: j / k move · x select · a accept · r reject"
+msgstr "Keyboard: j / k move · x select · a accept · r reject"
+
+#: src/ui/diagram.tsx
+msgid "Label field"
+msgstr "Label field"
 
 #: src/ui/key-language.tsx
 msgid "Language"
@@ -181,6 +284,14 @@ msgstr "Leave Developer view"
 msgid "Light"
 msgstr "Light"
 
+#: src/ui/entry.tsx
+msgid "Load more"
+msgstr "Load more"
+
+#: src/ui/entry.tsx
+msgid "Loading…"
+msgstr "Loading…"
+
 #: src/ui/shell.tsx
 msgid "Main navigation"
 msgstr "Main navigation"
@@ -188,6 +299,10 @@ msgstr "Main navigation"
 #: src/ui/shell.tsx
 msgid "Manage workspaces"
 msgstr "Manage workspaces"
+
+#: src/ui/markdown.tsx
+msgid "Markdown table"
+msgstr "Markdown table"
 
 #: src/ui/shell.tsx
 msgid "Navigate your workspace"
@@ -205,9 +320,30 @@ msgstr "Needs attention"
 msgid "Needs review"
 msgstr "Needs review"
 
+#: src/ui/review.tsx
+msgid "New"
+msgstr "New"
+
 #: src/ui/shell.tsx
 msgid "New workspace"
 msgstr "New workspace"
+
+#: src/ui/calendar.tsx
+msgid "Next day"
+msgstr "Next day"
+
+#: src/ui/calendar.tsx
+#: src/ui/month-picker.tsx
+msgid "Next month"
+msgstr "Next month"
+
+#: src/ui/calendar.tsx
+msgid "Next week"
+msgstr "Next week"
+
+#: src/ui/layout.tsx
+msgid "No"
+msgstr "No"
 
 #: src/ui/picker.tsx
 msgid "No matches"
@@ -217,13 +353,58 @@ msgstr "No matches"
 msgid "No matching shortcuts."
 msgstr "No matching shortcuts."
 
+#: src/ui/review.tsx
+msgid "now "
+msgstr "now "
+
+#: src/ui/calendar.tsx
+msgid "Open {label}"
+msgstr "Open {label}"
+
 #: src/ui/index.tsx
 msgid "Open navigation"
 msgstr "Open navigation"
 
+#: src/ui/review.tsx
+msgid "Open the related activity to check its participants. These items are handled in the activity details."
+msgstr "Open the related activity to check its participants. These items are handled in the activity details."
+
+#: src/ui/review.tsx
+msgid "Participant issues"
+msgstr "Participant issues"
+
+#: src/ui/review.tsx
+msgid "Possible duplicates"
+msgstr "Possible duplicates"
+
+#: src/ui/calendar.tsx
+msgid "Previous day"
+msgstr "Previous day"
+
+#: src/ui/calendar.tsx
+#: src/ui/month-picker.tsx
+msgid "Previous month"
+msgstr "Previous month"
+
+#: src/ui/calendar.tsx
+msgid "Previous week"
+msgstr "Previous week"
+
 #: src/ui/shell.tsx
 msgid "Processing"
 msgstr "Processing"
+
+#: src/ui/review.tsx
+msgid "Proposed updates"
+msgstr "Proposed updates"
+
+#: src/ui/review.tsx
+msgid "Proposed value"
+msgstr "Proposed value"
+
+#: src/ui/review.tsx
+msgid "Questions"
+msgstr "Questions"
 
 #: src/ui/shell.tsx
 msgid "Record"
@@ -242,6 +423,16 @@ msgstr "Recording now"
 msgid "Records"
 msgstr "Records"
 
+#. placeholder {0}: display(field)
+#: src/ui/data-grid.tsx
+msgid "Remove filter {0}"
+msgstr "Remove filter {0}"
+
+#. placeholder {0}: display(c.label)
+#: src/ui/data-grid.tsx
+msgid "Resize {0}"
+msgstr "Resize {0}"
+
 #: src/ui/shell.tsx
 msgid "Resize sidebar"
 msgstr "Resize sidebar"
@@ -249,6 +440,10 @@ msgstr "Resize sidebar"
 #: src/ui/messages.ts
 msgid "Retry"
 msgstr "Retry"
+
+#: src/ui/review.tsx
+msgid "Review queue"
+msgstr "Review queue"
 
 #: src/ui/messages.ts
 msgid "Save"
@@ -258,13 +453,18 @@ msgstr "Save"
 msgid "Saving is paused while Retainer updates. Your work is still here."
 msgstr "Saving is paused while Retainer updates. Your work is still here."
 
+#: src/ui/message.tsx
+msgid "Scroll to the latest message"
+msgstr "Scroll to the latest message"
+
 #: src/ui/shell.tsx
 msgid "Search"
 msgstr "Search"
 
+#. placeholder {0}: display(label)
 #: src/ui/picker.tsx
-msgid "Search {label}"
-msgstr "Search {label}"
+msgid "Search {0}"
+msgstr "Search {0}"
 
 #: src/ui/shortcuts.tsx
 msgid "Search shortcuts"
@@ -286,6 +486,19 @@ msgstr "Search…"
 msgid "Sections"
 msgstr "Sections"
 
+#. placeholder {0}: display(r.label)
+#: src/ui/data-grid.tsx
+msgid "Select {0}"
+msgstr "Select {0}"
+
+#: src/ui/data-grid.tsx
+msgid "Select all rows on this page"
+msgstr "Select all rows on this page"
+
+#: src/ui/data-grid.tsx
+msgid "Select row"
+msgstr "Select row"
+
 #: src/ui/shell.tsx
 msgid "Settings"
 msgstr "Settings"
@@ -293,6 +506,14 @@ msgstr "Settings"
 #: src/ui/shortcuts.tsx
 msgid "Show keyboard shortcuts"
 msgstr "Show keyboard shortcuts"
+
+#: src/ui/entry.tsx
+msgid "Show less"
+msgstr "Show less"
+
+#: src/ui/entry.tsx
+msgid "Show more"
+msgstr "Show more"
 
 #: src/api/read-errors.ts
 msgid "Sign in to continue."
@@ -318,6 +539,15 @@ msgstr "Simple view"
 msgid "Some information is temporarily unavailable while Retainer updates."
 msgstr "Some information is temporarily unavailable while Retainer updates."
 
+#: src/ui/review.tsx
+msgid "Someone with write access can answer these questions."
+msgstr "Someone with write access can answer these questions."
+
+#. placeholder {0}: display(c.label)
+#: src/ui/data-grid.tsx
+msgid "Sort by {0}"
+msgstr "Sort by {0}"
+
 #: src/ui/view-level.ts
 msgid "Standard"
 msgstr "Standard"
@@ -325,6 +555,10 @@ msgstr "Standard"
 #: src/ui/view-level.ts
 msgid "Standard view"
 msgstr "Standard view"
+
+#: src/ui/review.tsx
+msgid "Structure changes"
+msgstr "Structure changes"
 
 #: src/ui/theme.ts
 msgid "System"
@@ -342,6 +576,14 @@ msgstr "Theme"
 msgid "This record was deleted."
 msgstr "This record was deleted."
 
+#: src/ui/month-picker.tsx
+msgid "today"
+msgstr "today"
+
+#: src/ui/calendar.tsx
+msgid "Today"
+msgstr "Today"
+
 #: src/ui/shortcuts.tsx
 msgid "Toggle desktop sidebar"
 msgstr "Toggle desktop sidebar"
@@ -358,6 +600,14 @@ msgstr "Updating, back in a moment. Your work is still here."
 msgid "View"
 msgstr "View"
 
+#: src/ui/review.tsx
+msgid "was "
+msgstr "was "
+
+#: src/ui/review.tsx
+msgid "Why"
+msgstr "Why"
+
 #: src/ui/shortcuts.tsx
 msgid "Workspace"
 msgstr "Workspace"
@@ -370,6 +620,18 @@ msgstr "Workspace: {0}"
 #: src/ui/shell.tsx
 msgid "Workspaces"
 msgstr "Workspaces"
+
+#: src/ui/layout.tsx
+msgid "Yes"
+msgstr "Yes"
+
+#: src/ui/review.tsx
+msgid "You can view these suggestions. A workspace admin can act on them."
+msgstr "You can view these suggestions. A workspace admin can act on them."
+
+#: src/ui/review.tsx
+msgid "You can view these suggestions. Someone with write access can act on them."
+msgstr "You can view these suggestions. Someone with write access can act on them."
 
 #: src/api/read-errors.ts
 msgid "You don’t have access to this information."

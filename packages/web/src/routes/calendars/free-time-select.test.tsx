@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../../test-render.js';
 import { FreeTimeSelect } from './free-time-select.js';
 
 const ny = 'America/New_York';

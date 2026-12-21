@@ -4,17 +4,14 @@ import {
   KEY_ACCESS,
   type KeyAccess,
   keyAccessOf,
-  ORGANIZATION_ROLE_DESCRIPTIONS,
   ORGANIZATION_ROLES,
   type OrganizationRole,
   type Scope,
   SIGN_IN_PROVIDER_NAMES,
   type SignInProvider,
-  WORKSPACE_ROLE_DESCRIPTIONS,
   WORKSPACE_ROLES,
   type WorkspaceRole,
 } from '@retainer/shared';
-import { useUiLanguage } from '../locales/context.js';
 import { useUiFormat } from '../locales/format.js';
 
 export { useDisplay } from '../locales/format.js';
@@ -22,31 +19,14 @@ export { useDisplay } from '../locales/format.js';
 /** Plain words for roles, keys and dates on the accounts screens (accounts spec 5.1). */
 
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 const SHORT_DATE: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' };
 
-export const shortDate = (value: string | Date) =>
-  new Date(value).toLocaleDateString(undefined, SHORT_DATE);
-
-/** `shortDate`, in the interface language's words when the preview is on. */
+/** Short date (year, month, day) in the interface language. */
 export function useShortDate() {
-  const { preview } = useUiLanguage();
   const format = useUiFormat();
-  return (value: string | Date) =>
-    preview ? format.date(new Date(value), SHORT_DATE) : shortDate(value);
+  return (value: string | Date) => format.date(new Date(value), SHORT_DATE);
 }
-
-const description = (role: WorkspaceRole | OrganizationRole, kind: 'workspace' | 'organization') =>
-  kind === 'workspace'
-    ? WORKSPACE_ROLE_DESCRIPTIONS[role as WorkspaceRole]
-    : ORGANIZATION_ROLE_DESCRIPTIONS[role as OrganizationRole];
-
-/** "Editor: can also add and change records, comment and review". */
-export const roleWords = (
-  role: WorkspaceRole | OrganizationRole,
-  kind: 'workspace' | 'organization' = 'workspace',
-) => `${capital(role)}: ${lower(description(role, kind))}`;
 
 const roleLabels = {
   viewer: msg`Viewer`,
@@ -102,12 +82,6 @@ export const keyAccessWords = (i18n: I18n, scopes: readonly Scope[]) =>
   i18n._(KEY_ACCESS_WORDS[keyAccessOf(scopes)]);
 
 /** What an app connected over sign-in may do, in plain words (accounts spec 5). */
-export const APP_SCOPE_WORDS: Partial<Record<Scope, string>> = {
-  read: 'See everything in the workspace',
-  write: 'Add and change records, events and notes',
-  'schema:write': "Add objects and fields to the workspace's structure",
-};
-
 /** "Google", "Microsoft" or "Google or Microsoft", for sentences on the sign-in page. */
 export function providerNames(providers: readonly SignInProvider[], i18n?: I18n): string {
   if (i18n && providers.length !== 1) {

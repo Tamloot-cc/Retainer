@@ -1,3 +1,5 @@
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, isToday, isYesterday } from 'date-fns';
 import {
@@ -14,18 +16,20 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../api/client.js';
+import { useUiFormat } from '../../locales/format.js';
 import { Badge, Button, CopyButton, Empty, Loading, Notice } from '../../ui/index.js';
+import { OperationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
 import { type Installation, queryKey, stateLabel } from './model.js';
 import { type ExtensionRun, runDetails } from './run-details.js';
 import { RunInspection, RunSection } from './run-inspection.js';
 
 const filters = [
-  { value: 'all', label: 'All runs', empty: 'No runs yet.' },
-  { value: 'active', label: 'In progress', empty: 'No runs in progress' },
-  { value: 'succeeded', label: 'Succeeded', empty: 'No successful runs' },
-  { value: 'failed', label: 'Failed', empty: 'No failed runs' },
-  { value: 'cancelled', label: 'Cancelled', empty: 'No cancelled runs' },
+  { value: 'all', label: msg`All runs`, empty: msg`No runs yet.` },
+  { value: 'active', label: msg`In progress`, empty: msg`No runs in progress` },
+  { value: 'succeeded', label: msg`Succeeded`, empty: msg`No successful runs` },
+  { value: 'failed', label: msg`Failed`, empty: msg`No failed runs` },
+  { value: 'cancelled', label: msg`Cancelled`, empty: msg`No cancelled runs` },
 ] as const;
 type Filter = (typeof filters)[number];
 
@@ -44,13 +48,6 @@ const statusStyles = {
   other: { icon: Minus, tone: 'neutral', color: 'bg-muted text-muted-foreground' },
 } as const;
 
-const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
-const timeFormatter = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
-const timestampFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium',
-  timeStyle: 'medium',
-});
-
 function RunRow({
   run,
   registrationId,
@@ -66,8 +63,10 @@ function RunRow({
   retrying: boolean;
   onRetry: () => void;
 }) {
+  const { t, i18n } = useLingui();
+  const uiFormat = useUiFormat();
   const [open, setOpen] = useState(false);
-  const { title, trigger, outcome } = runDetails(registrationId, run);
+  const { title, trigger, outcome } = runDetails(registrationId, run, i18n);
   const status =
     run.status === 'succeeded' || run.status === 'failed'
       ? statusStyles[run.status]
@@ -103,13 +102,13 @@ function RunRow({
           </span>
           <span className="col-start-2 row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 sm:contents">
             <span>
-              <Badge tone={status.tone}>{stateLabel(run.status)}</Badge>
+              <Badge tone={status.tone}>{stateLabel(run.status, i18n)}</Badge>
             </span>
             <time
               dateTime={run.createdAt}
-              className="text-xs text-muted-foreground tabular-nums sm:text-right"
+              className="text-xs text-muted-foreground tabular-nums sm:text-end"
             >
-              {timeFormatter.format(created)}
+              {uiFormat.time(created, { timeStyle: 'short' })}
             </time>
           </span>
           <ChevronDown
@@ -118,43 +117,57 @@ function RunRow({
             className="col-start-3 row-start-1 mt-2 text-muted-foreground group-open:rotate-180 sm:col-start-5 sm:mt-0"
           />
         </summary>
-        <div className="space-y-3 border-t border-border/70 px-4 py-3 sm:pl-16">
+        <div className="space-y-3 border-t border-border/70 px-4 py-3 sm:ps-16">
           <RunInspection installationId={installationId} run={run} outcome={outcome} open={open} />
           <RunSection
-            name="Technical details"
+            label={t`Technical details`}
             icon={Info}
-            preview={run.attempt === 1 ? '1 attempt' : `${run.attempt} attempts`}
+            preview={run.attempt === 1 ? t`1 attempt` : t`${uiFormat.number(run.attempt)} attempts`}
           >
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm sm:gap-x-5">
-              <dt className="mt-0.5 text-xs text-muted-foreground">Queued at</dt>
+              <dt className="mt-0.5 text-xs text-muted-foreground">
+                <Trans>Queued at</Trans>
+              </dt>
               <dd>
-                <time dateTime={run.createdAt}>{timestampFormatter.format(created)}</time>
+                <time dateTime={run.createdAt}>
+                  {uiFormat.timestamp(created, { dateStyle: 'medium' }, { timeStyle: 'medium' })}
+                </time>
               </dd>
-              <dt className="mt-0.5 text-xs text-muted-foreground">Last updated</dt>
+              <dt className="mt-0.5 text-xs text-muted-foreground">
+                <Trans>Last updated</Trans>
+              </dt>
               <dd>
                 <time dateTime={run.updatedAt}>
-                  {timestampFormatter.format(new Date(run.updatedAt))}
+                  {uiFormat.timestamp(
+                    new Date(run.updatedAt),
+                    { dateStyle: 'medium' },
+                    { timeStyle: 'medium' },
+                  )}
                 </time>
               </dd>
               {run.code ? (
                 <>
-                  <dt className="mt-0.5 text-xs text-muted-foreground">Result code</dt>
+                  <dt className="mt-0.5 text-xs text-muted-foreground">
+                    <Trans>Result code</Trans>
+                  </dt>
                   <dd>
                     <code className="text-xs [overflow-wrap:anywhere]">{run.code}</code>
                   </dd>
                 </>
               ) : null}
-              <dt className="mt-0.5 text-xs text-muted-foreground">Run ID</dt>
+              <dt className="mt-0.5 text-xs text-muted-foreground">
+                <Trans>Run ID</Trans>
+              </dt>
               <dd className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 sm:flex">
                 <code className="text-xs [overflow-wrap:anywhere]">{run.id}</code>
-                <CopyButton value={run.id} label="Copy run ID" iconOnly />
+                <CopyButton value={run.id} label={t`Copy run ID`} iconOnly />
               </dd>
             </dl>
           </RunSection>
           {canRetry ? (
             <Button size="small" disabled={retrying} onClick={onRetry}>
               <RotateCcw size={13} aria-hidden />
-              Retry run
+              <Trans>Retry run</Trans>
             </Button>
           ) : null}
         </div>
@@ -174,6 +187,8 @@ export function RunHistory({
   admin: boolean;
   onAll: () => void;
 }) {
+  const { t, i18n } = useLingui();
+  const uiFormat = useUiFormat();
   const client = useQueryClient();
   const [filter, setFilter] = useState<Filter>(filters[0]);
   const [cursors, setCursors] = useState<string[]>([]);
@@ -214,10 +229,12 @@ export function RunHistory({
       <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
         <h2 id="extension-run-history" className="flex items-center gap-2 text-base font-semibold">
           <History size={17} className="text-muted-foreground" aria-hidden />
-          Run history
+          <Trans>Run history</Trans>
         </h2>
         <fieldset className="flex min-w-0 flex-wrap gap-0.5 rounded-lg bg-muted/65 p-1 sm:gap-1">
-          <legend className="sr-only">Filter by run status</legend>
+          <legend className="sr-only">
+            <Trans>Filter by run status</Trans>
+          </legend>
           {filters.map((option) => (
             <Button
               key={option.value}
@@ -227,42 +244,50 @@ export function RunHistory({
               className="px-1.5 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs sm:px-2"
               onClick={() => selectFilter(option)}
             >
-              {option.label}
+              {i18n._(option.label)}
             </Button>
           ))}
         </fieldset>
       </header>
       {connection ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">
-          Viewing one connection
+          <Trans>Viewing one connection</Trans>
           <Button variant="ghost" size="small" onClick={onAll}>
-            Show all connections
+            <Trans>Show all connections</Trans>
           </Button>
         </div>
       ) : null}
       {retry.error ? (
         <Notice error onDismiss={retry.reset}>
-          {retry.error.message}
+          {<OperationFailure error={retry.error} />}
         </Notice>
       ) : null}
-      {retry.isSuccess ? <Notice onDismiss={retry.reset}>Run queued for retry.</Notice> : null}
+      {retry.isSuccess ? (
+        <Notice onDismiss={retry.reset}>
+          <Trans>Run queued for retry.</Trans>
+        </Notice>
+      ) : null}
       {runs.error ? (
         <QueryError
           error={runs.error}
-          title="Couldn’t load extension runs"
+          title={t`Couldn’t load extension runs`}
           retry={() => void runs.refetch()}
           retrying={runs.isFetching}
         />
       ) : null}
-      {runs.isPending ? <Loading>Loading runs…</Loading> : null}
+      {runs.isPending ? (
+        <Loading>
+          <Trans>Loading runs…</Trans>
+        </Loading>
+      ) : null}
       {runs.data && !days.size ? (
         <div className="rounded-lg border border-border bg-card px-4 py-6">
           <Empty
             quiet
-            title={cursor ? 'No runs on this page' : filter.empty}
+            title={cursor ? t`No runs on this page` : i18n._(filter.empty)}
             description={
               filter.value === 'all' && !cursor
-                ? 'Runs appear here as the extension does work.'
+                ? t`Runs appear here as the extension does work.`
                 : undefined
             }
           />
@@ -273,14 +298,14 @@ export function RunHistory({
           <h3 id={`runs-${day}`} className="px-1 text-xs font-semibold text-muted-foreground">
             <time dateTime={day}>
               {isToday(group.date)
-                ? 'Today'
+                ? t`Today`
                 : isYesterday(group.date)
-                  ? 'Yesterday'
-                  : dateFormatter.format(group.date)}
+                  ? t`Yesterday`
+                  : uiFormat.date(group.date, { dateStyle: 'medium' })}
             </time>
           </h3>
           <ul
-            aria-label="Extension runs"
+            aria-label={t`Extension runs`}
             className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card"
           >
             {group.runs.map((run) => (
@@ -306,7 +331,7 @@ export function RunHistory({
             onClick={() => setCursors((pages) => pages.slice(0, -1))}
           >
             <ArrowLeft size={14} aria-hidden />
-            Newer runs
+            <Trans>Newer runs</Trans>
           </Button>
           <Button
             variant="ghost"
@@ -316,7 +341,7 @@ export function RunHistory({
               if (nextCursor) setCursors((pages) => [...pages, nextCursor]);
             }}
           >
-            Older runs
+            <Trans>Older runs</Trans>
             <ArrowRight size={14} aria-hidden />
           </Button>
         </div>

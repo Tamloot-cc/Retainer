@@ -211,6 +211,7 @@ export async function mergeRecords(
       throw new AppError(409, 'not_pending', 'This suggestion has already been decided.');
     await recheckElevation(tx, context.cli, 'editor', {
       kind: 'Merged records',
+      event: { type: 'merged_records', from: b, into: a },
       detail: `Merged ${b} into ${a}`,
       urgent: true,
     });
@@ -331,6 +332,7 @@ export async function dismissMergeSuggestion(
     for update`;
   await recheckElevation(tx, context.cli, 'editor', {
     kind: 'Dismissed duplicate suggestions',
+    event: { type: 'dismissed_duplicate', id },
     detail: `Dismissed suggestion ${id}`,
   });
   if (!row) throw notFound('merge suggestion', { id });

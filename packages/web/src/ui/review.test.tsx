@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { ChangeLine, ReviewComparison, ReviewIntroduction, ReviewQueueFilter } from './review.js';
 
 describe('Review inbox explanations', () => {

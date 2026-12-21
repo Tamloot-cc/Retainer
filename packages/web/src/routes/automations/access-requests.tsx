@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { AutomationAccessRequest } from '@retainer/shared';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -23,11 +24,16 @@ export function useAccessRequests() {
 }
 
 export function AccountAccessRequests({ items }: { items?: AutomationAccessRequest[] }) {
+  const { t } = useLingui();
   const simple = useSimple();
   if (!items?.length) return null;
   return (
-    <section aria-label="Account access to allow" className="space-y-2">
-      {!simple && <h2 className="text-sm font-semibold">Account access to allow</h2>}
+    <section aria-label={t`Account access to allow`} className="space-y-2">
+      {!simple && (
+        <h2 className="text-sm font-semibold">
+          <Trans>Account access to allow</Trans>
+        </h2>
+      )}
       {items.map(({ kind, candidateId, title, path }) => (
         <article
           key={`${kind}-${candidateId}`}
@@ -37,17 +43,17 @@ export function AccountAccessRequests({ items }: { items?: AutomationAccessReque
             <h3 className="font-medium wrap-anywhere">
               {simple && (
                 <>
-                  Allow this automation to use your account? <br />
+                  <Trans>Allow this automation to use your account?</Trans> <br />
                 </>
               )}
               <bdi>{title}</bdi>
             </h3>
             <p className="text-sm text-muted-foreground">
-              Needs permission to use your connected account.
+              <Trans>Needs permission to use your connected account.</Trans>
             </p>
           </div>
           <a className={linkClass} href={path}>
-            Review access
+            <Trans>Review access</Trans>
           </a>
         </article>
       ))}

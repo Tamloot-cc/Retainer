@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { openRecordType, signIn, signOut, submitKey } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test('hides mutations from agent and read-only keys and isolates a replacement session', async ({
   page,
@@ -9,18 +10,22 @@ test('hides mutations from agent and read-only keys and isolates a replacement s
     await r.request('/objects/person/records', { values: { name: 'Private Acme person' } })
   ).record;
   await signIn(page, r.url, r.keys.agent);
-  await expect(page.getByText('This key represents a agent.', { exact: false })).toBeVisible();
+  await expect(page.getByText('This key represents an agent.', { exact: false })).toBeVisible();
   await page.goto(`${r.url}/app/r/${record.id}`);
-  await expect(page.getByRole('button', { name: 'Edit Job title' })).not.toBeVisible();
+  await expect(
+    page.getByRole('button', { name: `Edit ${isolatedName('Job title')}` }),
+  ).not.toBeVisible();
   await expect(page.getByRole('button', { name: 'Record actions' })).not.toBeVisible();
   await openRecordType(page, 'People');
   await expect(page.getByRole('link', { name: 'Private Acme person' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'New person' })).not.toBeVisible();
+  await expect(
+    page.getByRole('button', { name: `New ${isolatedName('Person')}` }),
+  ).not.toBeVisible();
   await signOut(page);
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await submitKey(page, r.keys.other);
   await openRecordType(page, 'People');
-  await expect(page.getByText('No people yet')).toBeVisible();
+  await expect(page.getByText(`No ${isolatedName('People')} yet`)).toBeVisible();
   await expect(page.getByText('Private Acme person')).not.toBeVisible();
 });
 
@@ -59,7 +64,7 @@ test('discards a previous session response that arrives after a replacement logi
   await signOut(page);
   await submitKey(page, r.keys.other);
   await openRecordType(page, 'People');
-  await expect(page.getByText('No people yet')).toBeVisible();
+  await expect(page.getByText(`No ${isolatedName('People')} yet`)).toBeVisible();
   release();
   await expect(page.getByText('Previous session secret')).not.toBeVisible();
   await expect(page.getByText('Other workspace', { exact: true })).toBeVisible();

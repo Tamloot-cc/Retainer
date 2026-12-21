@@ -20,7 +20,11 @@ test('comments on a company: posted once despite a lost response, edited, delete
     await route.abort('failed');
   });
   await page.getByRole('button', { name: 'Post comment' }).click();
-  await expect(page.getByText(/Your comment was not posted/)).toBeVisible();
+  await expect(
+    page.getByText('Your comment could not be confirmed. Try again; it posts once.', {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(box).toHaveValue(/Their procurement/);
   await box.focus();
   await page.keyboard.press('ControlOrMeta+Enter');

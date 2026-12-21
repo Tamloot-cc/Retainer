@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { CalendarEntry } from './calendar.js';
 
 describe('calendar entry accessibility', () => {

@@ -1,9 +1,10 @@
 import type { PresentedComment, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { CommentsPanel, commentPermissions, conversationOrder } from './comments.js';
 
 const dana = { type: 'user', id: 'dana', name: 'Dana' } as const;
@@ -122,7 +123,7 @@ describe('comments panel', () => {
     expect(box.value).toBe('line one\nline two');
 
     await userEvent.keyboard('{Meta>}{Enter}{/Meta}');
-    expect(await screen.findByText(/was not posted: network down/)).toBeTruthy();
+    expect(await screen.findByText(/could not be confirmed/)).toBeTruthy();
     expect(box.value).toBe('line one\nline two');
 
     await userEvent.click(screen.getByRole('button', { name: 'Post comment' }));
@@ -143,7 +144,7 @@ describe('comments panel', () => {
     const box = await screen.findByLabelText('Add a comment');
     await userEvent.type(box, 'first');
     await userEvent.click(screen.getByRole('button', { name: 'Post comment' }));
-    await screen.findByText(/was not posted/);
+    await screen.findByText(/could not be confirmed/);
     await userEvent.type(box, ' try');
     await userEvent.click(screen.getByRole('button', { name: 'Post comment' }));
     await waitFor(() => expect(add).toHaveBeenCalledTimes(2));

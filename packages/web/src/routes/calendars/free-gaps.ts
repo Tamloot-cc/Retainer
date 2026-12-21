@@ -1,8 +1,10 @@
+import { t } from '@lingui/core/macro';
 // The free gaps between meetings (`freeGaps`) are ported from CalendarKit Pro's
 // Flow layout, `selectFlowDay` in src/core/models/lists.ts
 // (https://github.com/Zesor/calendarkit-pro, commit a7794fa).
 // Copyright (c) 2024 Zesor, MIT License; see packages/web/THIRD_PARTY.md.
 import type { CalendarInterval } from '@retainer/shared';
+import { englishI18n } from '../records/words.js';
 import { dayBounds, localDateTime, MINUTE } from './calendar-model.js';
 
 export type FreeGap = { start: number; end: number };
@@ -61,10 +63,10 @@ export function freeGaps(
 }
 
 /** "2 hr", "45 min", "1 hr 30 min". */
-export function durationLabel(milliseconds: number) {
+export function durationLabel(milliseconds: number, i18n = englishI18n()) {
   const minutes = Math.round(milliseconds / MINUTE);
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (!hours) return `${rest} min`;
-  return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
+  if (!hours) return t(i18n)`${rest} min`;
+  return rest ? t(i18n)`${hours} hr ${rest} min` : t(i18n)`${hours} hr`;
 }

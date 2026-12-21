@@ -1,3 +1,5 @@
+import { msg, plural } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import {
   SCHEMA_CHANGE_STATUSES,
   type SchemaChange,
@@ -37,14 +39,18 @@ import {
   useSchemaChanges,
 } from './schema-model.js';
 
-const STATUS: Record<SchemaChangeStatus, { label: string; icon: LucideIcon; tone: Tone }> = {
-  applied: { label: 'Applied', icon: CircleCheck, tone: 'success' },
-  proposed: { label: 'Proposed', icon: Clock, tone: 'pending' },
-  rejected: { label: 'Rejected', icon: CircleX, tone: 'neutral' },
-  failed: { label: 'Failed', icon: TriangleAlert, tone: 'error' },
+const STATUS: Record<
+  SchemaChangeStatus,
+  { label: ReturnType<typeof msg>; icon: LucideIcon; tone: Tone }
+> = {
+  applied: { label: msg`Applied`, icon: CircleCheck, tone: 'success' },
+  proposed: { label: msg`Proposed`, icon: Clock, tone: 'pending' },
+  rejected: { label: msg`Rejected`, icon: CircleX, tone: 'neutral' },
+  failed: { label: msg`Failed`, icon: TriangleAlert, tone: 'error' },
 };
 
 export function HistoryTab() {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     { search, setSearch } = useView();
   const status = parseStatus(search.status);
@@ -54,43 +60,47 @@ export function HistoryTab() {
     <Stack>
       <Row>
         <SelectMenu
-          label="Status"
+          label={t`Status`}
           className="pointer-coarse:min-h-11"
           value={status ?? ''}
           options={[
-            { value: '', label: 'All statuses' },
+            { value: '', label: t`All statuses` },
             ...SCHEMA_CHANGE_STATUSES.map((s) => ({
               value: s,
-              label: STATUS[s].label,
-              content: <IconLabel icon={STATUS[s].icon}>{STATUS[s].label}</IconLabel>,
+              label: i18n._(STATUS[s].label),
+              content: <IconLabel icon={STATUS[s].icon}>{i18n._(STATUS[s].label)}</IconLabel>,
             })),
           ]}
           onChange={(next) => void setSearch({ status: next || undefined, cursor: undefined })}
         />
         {changes.data ? (
-          <Muted>
-            {changes.data.total} {changes.data.total === 1 ? 'change' : 'changes'}
-          </Muted>
+          <Muted>{t`${plural(changes.data.total, { one: '# change', other: '# changes' })}`}</Muted>
         ) : null}
       </Row>
       {changes.error ? (
         <QueryError
           error={changes.error}
-          title="Couldn’t load schema history"
+          title={t`Couldn’t load schema history`}
           retry={() => void changes.refetch()}
           retrying={changes.isFetching}
         />
       ) : null}
-      {changes.isPending ? <Notice>Loading history…</Notice> : null}
+      {changes.isPending ? (
+        <Notice>
+          <Trans>Loading history…</Trans>
+        </Notice>
+      ) : null}
       {changes.data && !changes.data.changes.length ? (
         <Empty
-          title={status ? `No ${STATUS[status].label.toLowerCase()} changes` : 'No changes yet'}
-          description="Changes appear here when an agent proposes one or a template is applied."
+          title={
+            status ? t`No ${i18n._(STATUS[status].label).toLowerCase()} changes` : t`No changes yet`
+          }
+          description={t`Changes appear here when an agent proposes one or a template is applied.`}
         />
       ) : null}
       {changes.data?.changes.length ? (
         <Panel>
-          <Timeline label="Schema changes">
+          <Timeline label={t`Schema changes`}>
             {changes.data.changes.map((c) => (
               <ChangeItem key={c.id} change={c} canDecide={canAdmin} />
             ))}
@@ -104,7 +114,7 @@ export function HistoryTab() {
               className="pointer-coarse:min-h-11"
               onClick={() => void setSearch({ cursor: undefined })}
             >
-              Newest
+              <Trans>Newest</Trans>
             </Button>
           ) : null}
           {changes.data?.nextCursor ? (
@@ -112,7 +122,7 @@ export function HistoryTab() {
               className="pointer-coarse:min-h-11"
               onClick={() => void setSearch({ cursor: changes.data?.nextCursor ?? undefined })}
             >
-              Older changes
+              <Trans>Older changes</Trans>
             </Button>
           ) : null}
         </Row>
@@ -122,18 +132,27 @@ export function HistoryTab() {
 }
 
 function ChangeItem({ change, canDecide }: { change: SchemaChange; canDecide: boolean }) {
+  const { t, i18n } = useLingui();
   const { objects } = useWorkspace().schema;
   const groups = useSchemaChangeGroups(change.operations);
   const s = STATUS[change.status];
   return (
     <TimelineItem icon={s.icon} tone={s.tone}>
       <Row>
-        <Badge tone={s.tone}>{s.label}</Badge>
-        {change.appliedVersion ? <Muted>v{change.appliedVersion}</Muted> : null}
+        <Badge tone={s.tone}>{i18n._(s.label)}</Badge>
+        {change.appliedVersion ? (
+          <Muted>
+            <Trans>v{change.appliedVersion}</Trans>
+          </Muted>
+        ) : null}
         {change.isDestructive ? (
-          <Badge>Destructive</Badge>
+          <Badge>
+            <Trans>Destructive</Trans>
+          </Badge>
         ) : isInitialWorkspaceSetup(change) ? (
-          <Badge>Initial workspace setup</Badge>
+          <Badge>
+            <Trans>Initial workspace setup</Trans>
+          </Badge>
         ) : null}
         <Muted>
           <RelativeTime at={change.createdAt} />
@@ -142,14 +161,14 @@ function ChangeItem({ change, canDecide }: { change: SchemaChange; canDecide: bo
       {groups.length ? (
         // What the change did (or, proposed, would do now), from the engine's diff.
         <>
-          <div>{summarizeSchemaChange(groups)}</div>
+          <div>{summarizeSchemaChange(groups, i18n)}</div>
           <SchemaChangeDetails groups={groups} />
         </>
       ) : (
         // No diff: a failed change, or one that changed nothing. Show what was asked.
         change.request.map((op, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a change's operations never reorder.
-          <div key={i}>{describeOperation(op, objects)}</div>
+          <div key={i}>{describeOperation(op, objects, i18n)}</div>
         ))
       )}
       {change.workspaceBindingsDiff && (
@@ -157,21 +176,27 @@ function ChangeItem({ change, canDecide }: { change: SchemaChange; canDecide: bo
       )}
       {change.reason ? <Muted>“{change.reason}”</Muted> : null}
       <Row>
-        <Muted>By</Muted>
+        <Muted>
+          <Trans>By</Trans>
+        </Muted>
         <ActorBadge actor={change.requestedBy} />
         {change.decidedBy ? (
           <>
-            <Muted>{change.status === 'rejected' ? 'rejected by' : 'approved by'}</Muted>
+            <Muted>{change.status === 'rejected' ? t`rejected by` : t`approved by`}</Muted>
             <ActorBadge actor={change.decidedBy} />
           </>
         ) : null}
       </Row>
-      {change.error ? <Notice error>{change.error}</Notice> : null}
+      {change.error ? (
+        <Notice
+          error
+        >{t`The structure change could not be applied. Check the affected records or proposal before trying again.`}</Notice>
+      ) : null}
       {canDecide && change.status === 'proposed' ? (
         <Row>
           <Button size="small" className="pointer-coarse:min-h-11" asChild>
             <Link to="/review" search={{ tab: 'schema' }}>
-              Review in inbox
+              <Trans>Review in inbox</Trans>
             </Link>
           </Button>
         </Row>

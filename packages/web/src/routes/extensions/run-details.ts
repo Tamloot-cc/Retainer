@@ -1,97 +1,104 @@
+import { msg, t } from '@lingui/core/macro';
 import type { api } from '../../api/client.js';
+import { englishI18n } from '../records/words.js';
 import { exaRegistrationId } from './branding.js';
 import { stateLabel } from './model.js';
 
 export type ExtensionRun = Awaited<ReturnType<typeof api.extensionRuns>>['runs'][number];
 
 const triggers = new Map([
-  ['change', 'Record change'],
-  ['recordButton', 'Record button'],
-  ['schedule', 'Scheduled'],
-  ['job', 'Background job'],
-  ['configure', 'Configuration'],
-  ['install', 'Installation'],
-  ['uninstall', 'Uninstallation'],
-  ['connect', 'Connection'],
-  ['disconnect', 'Disconnection'],
-  ['route', 'Extension route'],
-  ['serverRoute', 'Server route'],
-  ['tool', 'Tool call'],
+  ['change', msg`Record change`],
+  ['recordButton', msg`Record button`],
+  ['schedule', msg`Scheduled`],
+  ['job', msg`Background job`],
+  ['configure', msg`Configuration`],
+  ['install', msg`Installation`],
+  ['uninstall', msg`Uninstallation`],
+  ['connect', msg`Connection`],
+  ['disconnect', msg`Disconnection`],
+  ['route', msg`Extension route`],
+  ['serverRoute', msg`Server route`],
+  ['tool', msg`Tool call`],
 ]);
 
 const exaFunctions = new Map([
-  ['enrich', 'Enrich company'],
-  ['enrichCompanyNow', 'Enrich company'],
-  ['enrichPerson', 'Enrich person'],
-  ['enrichPersonNow', 'Enrich person'],
-  ['backfill', 'Backfill company details'],
-  ['backfillPerson', 'Backfill people details'],
-  ['configure', 'Suggest destinations'],
-  ['setup', 'Check Exa connection'],
+  ['enrich', msg`Enrich company`],
+  ['enrichCompanyNow', msg`Enrich company`],
+  ['enrichPerson', msg`Enrich person`],
+  ['enrichPersonNow', msg`Enrich person`],
+  ['backfill', msg`Backfill company details`],
+  ['backfillPerson', msg`Backfill people details`],
+  ['configure', msg`Suggest destinations`],
+  ['setup', msg`Check Exa connection`],
 ]);
 
 const exaOutcomes = new Map([
-  ['matched_shortcut', 'Found a direct match and submitted enrichment values.'],
-  ['matched_linkedin', 'Matched by LinkedIn profile and submitted enrichment values.'],
-  ['matched_model_high', 'Found a high-confidence match and submitted enrichment values.'],
-  ['matched_model_medium', 'Found a medium-confidence match and submitted enrichment values.'],
-  ['no_match', 'No reliable Exa match was found.'],
-  ['no_match_linkedin', 'Exa found no match for the LinkedIn profile.'],
-  ['no_match_model', 'The model could not confirm a match.'],
+  ['matched_shortcut', msg`Found a direct match and submitted enrichment values.`],
+  ['matched_linkedin', msg`Matched by LinkedIn profile and submitted enrichment values.`],
+  ['matched_model_high', msg`Found a high-confidence match and submitted enrichment values.`],
+  ['matched_model_medium', msg`Found a medium-confidence match and submitted enrichment values.`],
+  ['no_match', msg`No reliable Exa match was found.`],
+  ['no_match_linkedin', msg`Exa found no match for the LinkedIn profile.`],
+  ['no_match_model', msg`The model could not confirm a match.`],
   [
     'no_match_model_unavailable',
-    'The match could not be checked because the model was unavailable.',
+    msg`The match could not be checked because the model was unavailable.`,
   ],
-  ['no_match_model_refused', 'The model declined to check the match.'],
-  ['no_match_model_output', 'The model returned an unusable match result.'],
-  ['no_domain', 'Skipped because the company has no domain.'],
-  ['no_name', 'Skipped because the person has no name.'],
-  ['no_company', 'Skipped because the person has no company information for the lookup.'],
-  ['nothing_to_fill', 'No mapped fields were eligible to fill.'],
+  ['no_match_model_refused', msg`The model declined to check the match.`],
+  ['no_match_model_output', msg`The model returned an unusable match result.`],
+  ['no_domain', msg`Skipped because the company has no domain.`],
+  ['no_name', msg`Skipped because the person has no name.`],
+  ['no_company', msg`Skipped because the person has no company information for the lookup.`],
+  ['nothing_to_fill', msg`No mapped fields were eligible to fill.`],
   [
     'no_usable_values',
-    'Exa matched the record and returned no values for its empty mapped fields.',
+    msg`Exa matched the record and returned no values for its empty mapped fields.`,
   ],
-  ['lookup_changed', 'Skipped because the record changed during enrichment.'],
-  ['record_gone', 'The record is no longer available.'],
-  ['record_deleted', 'The record was deleted before enrichment could finish.'],
-  ['record_merged', 'The record was merged before enrichment could finish.'],
-  ['backfill_page', 'Finished checking a page of records for newly mapped fields.'],
-  ['not_applicable', 'This run had no applicable records or destination.'],
-  ['suggestions_ready', 'Destination suggestions are ready to review.'],
+  ['lookup_changed', msg`Skipped because the record changed during enrichment.`],
+  ['record_gone', msg`The record is no longer available.`],
+  ['record_deleted', msg`The record was deleted before enrichment could finish.`],
+  ['record_merged', msg`The record was merged before enrichment could finish.`],
+  ['backfill_page', msg`Finished checking a page of records for newly mapped fields.`],
+  ['not_applicable', msg`This run had no applicable records or destination.`],
+  ['suggestions_ready', msg`Destination suggestions are ready to review.`],
   [
     'suggestions_ready_without_model',
-    'Destination suggestions are ready using schema field names.',
+    msg`Destination suggestions are ready using schema field names.`,
   ],
-  ['binding_unavailable', 'The enrichment destination is missing.'],
+  ['binding_unavailable', msg`The enrichment destination is missing.`],
   [
     'schema_binding_conflict',
-    'The enrichment destination needs to be updated to match the workspace schema.',
+    msg`The enrichment destination needs to be updated to match the workspace schema.`,
   ],
-  ['provider_credentials_rejected', 'Exa rejected the service credentials.'],
-  ['provider_not_configured', 'The Exa service credentials are missing.'],
-  ['provider_unavailable', 'Exa was unavailable.'],
-  ['provider_rate_limited', 'Exa rate limited the request.'],
+  ['provider_credentials_rejected', msg`Exa rejected the service credentials.`],
+  ['provider_not_configured', msg`The Exa service credentials are missing.`],
+  ['provider_unavailable', msg`Exa was unavailable.`],
+  ['provider_rate_limited', msg`Exa rate limited the request.`],
 ]);
 
-export const runTriggerLabel = (kind: string) => triggers.get(kind) ?? stateLabel(kind);
+export const runTriggerLabel = (kind: string, i18n = englishI18n()) => {
+  const label = triggers.get(kind);
+  return label ? i18n._(label) : stateLabel(kind, i18n);
+};
 
-export function runDetails(registrationId: string, run: ExtensionRun) {
+export function runDetails(registrationId: string, run: ExtensionRun, i18n = englishI18n()) {
   const isExa = registrationId === exaRegistrationId;
-  const trigger = run.triggerKind && runTriggerLabel(run.triggerKind);
+  const trigger = run.triggerKind && runTriggerLabel(run.triggerKind, i18n);
+  const name = isExa && run.functionName ? exaFunctions.get(run.functionName) : undefined;
+  const result = isExa && run.code ? exaOutcomes.get(run.code) : undefined;
   const title = run.functionName
-    ? ((isExa ? exaFunctions.get(run.functionName) : undefined) ??
+    ? ((name ? i18n._(name) : undefined) ??
       stateLabel(
         run.functionName
           .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
           .replaceAll('-', ' ')
           .toLowerCase(),
       ))
-    : trigger || 'Extension run';
+    : trigger || t(i18n)`Extension run`;
   const outcome = run.code
-    ? ((isExa ? exaOutcomes.get(run.code) : undefined) ?? stateLabel(run.code))
+    ? ((result ? i18n._(result) : undefined) ?? stateLabel(run.code, i18n))
     : isExa && run.functionName === 'setup' && run.status === 'succeeded'
-      ? 'Exa connection verified.'
+      ? t(i18n)`Exa connection verified.`
       : null;
   return { title, trigger: title === trigger ? null : trigger, outcome };
 }

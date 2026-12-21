@@ -3,11 +3,10 @@ import { RetainerApiError } from '@retainer/sdk';
 import type { Session } from '@retainer/shared';
 import { type FormEvent, useState } from 'react';
 import { api } from '../api/client.js';
-import { useUiLanguage } from '../locales/context.js';
 import { Button, Input, Label, Muted, Notice, SignInFrame, Stack } from '../ui/index.js';
 export function SignIn({ onSession }: { onSession: (session: Session) => void }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const [error, setError] = useState<Error | null>(null),
     [busy, setBusy] = useState(false);
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -37,7 +36,7 @@ export function SignIn({ onSession }: { onSession: (session: Session) => void })
             <Trans>Personal API key</Trans>
             <Input
               dir="ltr"
-              touch={preview}
+              touch={true}
               aria-invalid={unknownKey ? true : undefined}
               aria-describedby={error ? 'key-error' : undefined}
               id="key"
@@ -52,15 +51,13 @@ export function SignIn({ onSession }: { onSession: (session: Session) => void })
           {error ? (
             <div id="key-error">
               <Notice error>
-                {!preview
-                  ? error.message
-                  : unknownKey
-                    ? t`This API key is unknown or revoked. Enter a valid personal API key.`
-                    : t`Could not sign in. Check your connection and enter your key again.`}
+                {unknownKey
+                  ? t`This API key is unknown or revoked. Enter a valid personal API key.`
+                  : t`Could not sign in. Check your connection and enter your key again.`}
               </Notice>
             </div>
           ) : null}
-          <Button type="submit" variant="primary" touch={preview} disabled={busy}>
+          <Button type="submit" variant="primary" touch={true} disabled={busy}>
             {busy ? t`Signing in…` : t`Sign in`}
           </Button>
           <Muted>

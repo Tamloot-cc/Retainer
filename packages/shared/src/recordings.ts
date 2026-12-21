@@ -212,6 +212,8 @@ export type RecordingSettings = {
     contact: { id: string; label: string } | null;
     instructions: string | null;
     problems: string[];
+    /** Stored object labels requiring an optional notes field. */
+    problemTypes?: { id: string; label: string | null }[];
   };
   enabled: boolean;
   eventType: { id: string; name: string; label: string } | null;

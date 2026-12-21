@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { JobDraftReview } from '@retainer/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
@@ -5,9 +6,9 @@ import { Fragment, type ReactNode, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
-import { automationCopy } from '../automations/copy.js';
+import { useAutomationCopy } from '../automations/copy.js';
 import { decisionLink } from '../automations/decision-link.js';
-import { useSimple } from '../developer.js';
+import { OperationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
 import { DecisionCard, linkClass, StatusLine, Strip } from './decision.js';
 import { useDraftDecision } from './draft-decision.js';
@@ -25,7 +26,7 @@ import {
   versionLine,
 } from './plain.js';
 import { JobPreview } from './preview.js';
-import { JobStartWindow, jobTimingCopy } from './start-window.js';
+import { JobStartWindow, useJobTimingCopy } from './start-window.js';
 import { TriggerMatches } from './triggers.js';
 
 export function useDraft(draftId: string) {
@@ -41,10 +42,11 @@ export function useDraft(draftId: string) {
 }
 
 export function DraftError({ query }: { query: ReturnType<typeof useDraft> }) {
+  const { t } = useLingui();
   return (
     <QueryError
       error={query.error ?? new Error('Unavailable')}
-      title="Couldn’t load this draft"
+      title={t`Couldn’t load this draft`}
       retry={() => void query.refetch()}
       retrying={query.isFetching}
     />
@@ -53,17 +55,25 @@ export function DraftError({ query }: { query: ReturnType<typeof useDraft> }) {
 
 /** Everything about a draft, with its decision first. */
 export function JobDraftReviewPage() {
+  const { t } = useLingui();
   const { draftId } = useParams({ from: '/jobs/drafts/$draftId' });
   const query = useDraft(draftId);
   if (query.data && !query.error) return <DraftPage key={draftId} draft={query.data} />;
   return (
-    <Page title="Details" breadcrumbs={<AutomationBreadcrumbs current="Details" />}>
-      {query.error ? <DraftError query={query} /> : <Loading>Loading details…</Loading>}
+    <Page title={t`Details`} breadcrumbs={<AutomationBreadcrumbs current="Details" />}>
+      {query.error ? (
+        <DraftError query={query} />
+      ) : (
+        <Loading>
+          <Trans>Loading details…</Trans>
+        </Loading>
+      )}
     </Page>
   );
 }
 
 function DraftPage({ draft }: { draft: JobDraftReview }) {
+  const { i18n } = useLingui();
   const decision = useDraftDecision(draft);
   const { version } = draft;
   const { focus, rows, changes, badge } = decision;
@@ -79,7 +89,7 @@ function DraftPage({ draft }: { draft: JobDraftReview }) {
       description={
         <StatusLine>
           <Badge tone={badge.tone}>{badge.label}</Badge>
-          <span>{versionLine(version, new Date())}</span>
+          <span>{versionLine(version, new Date(), undefined, i18n)}</span>
         </StatusLine>
       }
     >
@@ -89,7 +99,7 @@ function DraftPage({ draft }: { draft: JobDraftReview }) {
             className={linkClass}
             {...decisionLink(draft.automationRequestId, { id: draft.draftId, kind: 'job' })}
           >
-            Open decision
+            <Trans>Open decision</Trans>
           </Link>
         </Strip>
       ) : (
@@ -124,26 +134,27 @@ export function DraftStarts({
   draft: JobDraftReview;
   decision: ReturnType<typeof useDraftDecision>;
 }) {
+  const { t } = useLingui();
   const { start } = draft;
-  const timing = jobTimingCopy(useSimple());
+  const timing = useJobTimingCopy();
   if (draft.kind === 'shared')
     return (
       <StartsGroup planId={draft.planId} starts={starts} objects={objects} count={pending}>
         {draft.baseVersionId && !replace && pending
-          ? 'This change keeps the current start rules.'
+          ? t`This change keeps the current start rules.`
           : null}
       </StartsGroup>
     );
   if (!start) return null;
   return (
-    <Group title="When it starts">
+    <Group title={t`When it starts`}>
       <Fact label={start.input.startAt ? timing.timing : timing.start}>
         {start.input.startAt ? <JobStartWindow startAt={start.input.startAt} /> : timing.now}
       </Fact>
       {start.input.focusRecordId ? (
-        <Fact label="Works on">
+        <Fact label={t`Works on`}>
           <Link className={linkClass} to="/r/$id" params={{ id: start.input.focusRecordId }}>
-            <bdi>{start.focusLabel ?? 'Untitled record'}</bdi>
+            <bdi>{start.focusLabel ?? t`Untitled record`}</bdi>
           </Link>
         </Fact>
       ) : null}
@@ -170,11 +181,11 @@ export function StartsGroup({
   count: boolean;
   children?: ReactNode;
 }) {
-  const simple = useSimple();
+  const { t, i18n } = useLingui();
   return (
-    <Group title="When it starts">
+    <Group title={t`When it starts`}>
       {starts.map((rule) => {
-        const { title, text } = startText(rule.source, objects, rule.mode, rule.keyMode, simple);
+        const { title, text } = startText(rule.source, objects, rule.mode, rule.keyMode, i18n);
         return (
           <Fact key={JSON.stringify([rule.source, rule.mode])} label={title}>
             <div className="flex flex-col gap-2">
@@ -199,7 +210,9 @@ export function StartsGroup({
         );
       })}
       {!starts.length ? (
-        <Fact label="By hand">Someone starts it, from a record or a chat.</Fact>
+        <Fact label={t`By hand`}>
+          <Trans>Someone starts it, from a record or a chat.</Trans>
+        </Fact>
       ) : null}
       {children ? <p className="text-sm text-muted-foreground">{children}</p> : null}
     </Group>
@@ -213,17 +226,23 @@ export function DryRun({
   version: JobDraftReview['version'] | Parameters<typeof JobPreview>[0]['version'];
   focus: FocusWords;
 }) {
+  const { t } = useLingui();
   const [open, setOpen] = useState(false);
   return (
-    <section aria-label="Dry run" className="flex flex-col gap-3">
-      <h2 className="border-b border-border pb-2 text-base font-semibold">Dry run</h2>
+    <section aria-label={t`Dry run`} className="flex flex-col gap-3">
+      <h2 className="border-b border-border pb-2 text-base font-semibold">
+        <Trans>Dry run</Trans>
+      </h2>
       {open ? (
         <JobPreview version={version} onClose={() => setOpen(false)} />
       ) : (
         <div className="flex items-center justify-between gap-6 text-sm text-muted-foreground">
-          <p>Shows what it would do for one {focus.one}, and sends nothing.</p>
+          <p>
+            <Trans>Shows what it would do for one</Trans> {focus.one}
+            <Trans>, and sends nothing.</Trans>
+          </p>
           <Button touch className="shrink-0" onClick={() => setOpen(true)}>
-            Dry run
+            <Trans>Dry run</Trans>
           </Button>
         </div>
       )}
@@ -232,7 +251,8 @@ export function DryRun({
 }
 
 export function InputFacts({ input }: { input: Record<string, unknown> | undefined }) {
-  return inputRows(input).map(({ label, value }) => (
+  const { i18n } = useLingui();
+  return inputRows(input, i18n).map(({ label, value }) => (
     <Fact key={label} label={label}>
       <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">
         {value}
@@ -247,18 +267,21 @@ function FollowUpNotices({ draft }: { draft: JobDraftReview }) {
     <>
       {followUp?.overlaps ? (
         <Notice announce={false}>
-          Another automation also starts from these events. Check that they don’t do the same work.
+          <Trans>
+            Another automation also starts from these events. Check that they don’t do the same
+            work.
+          </Trans>
         </Notice>
       ) : null}
       {followUp?.conflictingPlanId ? (
         <Notice error>
-          This line already has an after-call automation.{' '}
+          <Trans>This line already has an after-call automation.</Trans>{' '}
           <Link
             className="underline"
             to="/jobs/plans/$planId"
             params={{ planId: followUp.conflictingPlanId }}
           >
-            Open it
+            <Trans>Open it</Trans>
           </Link>
         </Notice>
       ) : null}
@@ -268,7 +291,7 @@ function FollowUpNotices({ draft }: { draft: JobDraftReview }) {
 
 /** Start rules that stayed off when the version was approved elsewhere. */
 function RemainingStarts({ draft, objects }: { draft: JobDraftReview; objects: JobObjects }) {
-  const simple = useSimple();
+  const { t, i18n } = useLingui();
   const refresh = useRefreshJobs();
   const remaining = draft.proposals.filter(({ triggerId }) => !triggerId);
   const replace = draft.routing?.kind === 'replace';
@@ -280,13 +303,19 @@ function RemainingStarts({ draft, objects }: { draft: JobDraftReview; objects: J
   return (
     <>
       <Strip
-        title="Turn on its start rules?"
+        title={t`Turn on its start rules?`}
         text={remaining.map(({ index, input }) => (
           <Fragment key={index}>
-            {triggerText(input.source, objects, input.mode, input.keyMode, simple)}{' '}
+            {triggerText(input.source, objects, input.mode, input.keyMode, i18n)}{' '}
           </Fragment>
         ))}
-        details={replace ? <p>Starts already waiting still run.</p> : null}
+        details={
+          replace ? (
+            <p>
+              <Trans>Starts already waiting still run.</Trans>
+            </p>
+          ) : null
+        }
       >
         <Button
           touch
@@ -294,10 +323,10 @@ function RemainingStarts({ draft, objects }: { draft: JobDraftReview; objects: J
           disabled={publish.isPending}
           onClick={() => publish.mutate()}
         >
-          Turn on
+          <Trans>Turn on</Trans>
         </Button>
       </Strip>
-      {publish.error ? <Notice error>{publish.error.message}</Notice> : null}
+      {publish.error ? <Notice error>{<OperationFailure error={publish.error} />}</Notice> : null}
     </>
   );
 }
@@ -306,7 +335,12 @@ function RemainingStarts({ draft, objects }: { draft: JobDraftReview; objects: J
 export function StoredJobDraftCard({ draftId, ...options }: { draftId: string } & CardOptions) {
   const query = useDraft(draftId);
   if (query.error) return <DraftError query={query} />;
-  if (!query.data) return <Loading>Loading draft…</Loading>;
+  if (!query.data)
+    return (
+      <Loading>
+        <Trans>Loading draft…</Trans>
+      </Loading>
+    );
   return <DraftDecisionCard key={draftId} draft={query.data} {...options} />;
 }
 
@@ -328,6 +362,7 @@ function DraftDecisionCard({
   onTurnedOn,
   eyebrow,
 }: { draft: JobDraftReview } & CardOptions) {
+  const { t, i18n } = useLingui();
   const decision = useDraftDecision(draft, { onTurnedOn });
   const { version, start } = draft;
   const { objects, focus, starts, pending } = decision;
@@ -339,32 +374,31 @@ function DraftDecisionCard({
   const starting = oneOff && draft.canStart && pending && !decision.jobId;
   const title = starting ? version.name : decision.title;
   const text = starting
-    ? `${start?.input.startAt ? 'Runs once.' : 'Runs once, now.'} ${version.description ?? version.goal}`
+    ? `${start?.input.startAt ? t`Runs once.` : t`Runs once, now.`} ${version.description ?? version.goal}`
     : decision.text;
   const newStarts = draft.proposals.some(({ triggerId }) => !triggerId);
   const lines = (...keys: string[]) =>
     decision.rows.filter(({ key }) => keys.includes(key)).flatMap((row) => row.lines);
   // The question already says what a new automation sends.
   const can = [
-    ...(grant.records.length ? [recordsText(grant, objects, focus)] : []),
+    ...(grant.records.length ? [recordsText(grant, objects, focus, i18n)] : []),
     ...(sendNoun(grant) && (oneOff || draft.baseVersionId) ? lines('messages') : []),
     ...lines('calendar', 'uses'),
   ];
   const acts = decision.rows.find(({ key }) => key === 'acts')?.lines[0];
-  const simple = useSimple();
-  const copy = automationCopy(simple);
-  const timing = jobTimingCopy(simple);
+  const copy = useAutomationCopy();
+  const timing = useJobTimingCopy();
   const canDry = pending && draft.canPreview && !decision.jobId;
   return (
     <DecisionCard
       eyebrow={
         oneOff ? (
           <>
-            One-off job
+            <Trans>One-off job</Trans>
             {start?.focusLabel ? (
               <>
                 {' '}
-                for <bdi>{start.focusLabel}</bdi>
+                <Trans>for</Trans> <bdi>{start.focusLabel}</bdi>
               </>
             ) : null}
           </>
@@ -403,23 +437,23 @@ function DraftDecisionCard({
               ...(!oneOff && (!draft.baseVersionId || newStarts) && starts.length
                 ? [
                     {
-                      label: 'Starts',
+                      label: t`Starts`,
                       value: starts.map((rule) => (
                         <p key={JSON.stringify(rule.source)}>
-                          {triggerText(rule.source, objects, rule.mode, rule.keyMode, simple)}
+                          {triggerText(rule.source, objects, rule.mode, rule.keyMode, i18n)}
                         </p>
                       )),
                     },
                   ]
                 : []),
-              ...(acts ? [{ label: 'Uses', value: acts }] : []),
-              ...(oneOff ? inputRows(start?.input.input) : []),
-              ...(can.length ? [{ label: 'Can do', value: can.join(' ') }] : []),
+              ...(acts ? [{ label: t`Uses`, value: acts }] : []),
+              ...(oneOff ? inputRows(start?.input.input, i18n) : []),
+              ...(can.length ? [{ label: t`Can do`, value: can.join(' ') }] : []),
               {
-                label: oneOff ? 'Limits' : line ? 'Each call' : `Each ${focus.one}`,
-                value: shortLimitsText(version.limits, sendNoun(grant)),
+                label: oneOff ? t`Limits` : line ? t`Each call` : t`Each ${focus.one}`,
+                value: shortLimitsText(version.limits, sendNoun(grant), i18n),
               },
-              ...(tried ? [{ label: 'Tried', value: tried }] : []),
+              ...(tried ? [{ label: t`Tried`, value: tried }] : []),
             ]
           : []
       }
@@ -431,7 +465,7 @@ function DraftDecisionCard({
             : decision.secondary}
           {canDry && !dryRun && !tried ? (
             <Button touch onClick={() => setDryRun(true)}>
-              Dry run
+              <Trans>Dry run</Trans>
             </Button>
           ) : null}
           <Link
@@ -440,7 +474,7 @@ function DraftDecisionCard({
             params={{ draftId: draft.draftId }}
             target={newTab ? '_blank' : undefined}
           >
-            Details
+            <Trans>Details</Trans>
           </Link>
         </>
       }

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test.use({ fileStorage: true });
 test('uploads and finalizes a real file before attachment, downloads it and keeps history', async ({
@@ -25,7 +26,9 @@ test('uploads and finalizes a real file before attachment, downloads it and keep
   ).record;
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/r/${record.id}`);
-  await page.getByRole('button', { name: 'Edit Attachments', exact: true }).click();
+  await page
+    .getByRole('button', { name: `Edit ${isolatedName('Attachments')}`, exact: true })
+    .click();
   await page.getByLabel('Upload Attachments').setInputFiles({
     name: 'meeting.txt',
     mimeType: 'text/plain',
@@ -33,7 +36,9 @@ test('uploads and finalizes a real file before attachment, downloads it and keep
   });
   await expect(page.getByText('meeting.txt · Ready to attach')).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Edit Attachments', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: `Edit ${isolatedName('Attachments')}`, exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'meeting.txt', exact: true })).toBeVisible();
   const saved = await r.request(`/records/${record.id}`, undefined, r.keys.user);
   expect(saved.fields.attachments).toHaveLength(1);
@@ -43,10 +48,14 @@ test('uploads and finalizes a real file before attachment, downloads it and keep
   const path = await download.path();
   if (!path) throw new Error('download missing');
   expect(await readFile(path, 'utf8')).toBe('fixture transcript');
-  await page.getByRole('button', { name: 'Edit Attachments', exact: true }).click();
+  await page
+    .getByRole('button', { name: `Edit ${isolatedName('Attachments')}`, exact: true })
+    .click();
   await page.getByRole('button', { name: 'Remove attachment 1' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Edit Attachments', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: `Edit ${isolatedName('Attachments')}`, exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'meeting.txt', exact: true })).toHaveCount(0);
   expect(
     (await r.request(`/records/${record.id}`, undefined, r.keys.user)).fields.attachments,

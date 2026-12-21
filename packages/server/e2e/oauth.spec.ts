@@ -60,7 +60,9 @@ test('a person connects Claude to the workspace they pick, then disconnects it',
   const consentPage = await context.request.get(page.url());
   expect(consentPage.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
   expect(consentPage.headers()['referrer-policy']).toBe('strict-origin');
-  await expect(page.getByRole('heading', { name: 'Connect Claude to Retainer' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Connect \u2068Claude\u2069 to Retainer' }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Allow' })).toBeDisabled();
   await page.getByRole('radio', { name: /Dana Support/ }).check();
   await expect(page.getByText('See everything in the workspace')).toBeVisible();
@@ -122,7 +124,7 @@ test('a person connects Claude to the workspace they pick, then disconnects it',
 
   // Your account lists it; disconnecting ends its access.
   await page.goto(`${a.url}/app/account`);
-  const row = page.getByRole('row', { name: /Claude for Dana Cohen/ });
+  const row = page.getByRole('listitem').filter({ hasText: 'Claude for Dana Cohen' });
   await expect(row).toContainText('Dana Support');
   await row.getByRole('button', { name: 'Disconnect' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();

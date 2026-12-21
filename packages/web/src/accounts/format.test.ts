@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createUiI18n } from '../locales/i18n.js';
 import {
-  APP_SCOPE_WORDS,
   localizedAppScope,
   localizedOrganizationRole,
   localizedWorkspaceRole,
   providerNames,
-  roleWords,
   signInError,
   withoutSignInError,
 } from './format.js';
@@ -64,9 +62,13 @@ describe('withoutSignInError', () => {
 describe('account role and scope descriptions', () => {
   it('resolves descriptors when the same locale instance changes language', () => {
     const i18n = createUiI18n('en');
-    expect(localizedWorkspaceRole(i18n, 'viewer')).toBe(roleWords('viewer'));
-    expect(localizedOrganizationRole(i18n, 'owner')).toBe(roleWords('owner', 'organization'));
-    expect(localizedAppScope(i18n, 'write')).toBe(APP_SCOPE_WORDS.write);
+    expect(localizedWorkspaceRole(i18n, 'viewer')).toBe(
+      'Viewer: can see everything in this workspace',
+    );
+    expect(localizedOrganizationRole(i18n, 'owner')).toBe(
+      'Owner: admin in every workspace, and manages the organization and its owners',
+    );
+    expect(localizedAppScope(i18n, 'write')).toBe('Add and change records, events and notes');
     i18n.activate('he');
     expect(localizedWorkspaceRole(i18n, 'viewer')).toMatch(/צופה/);
     expect(localizedOrganizationRole(i18n, 'owner')).toMatch(/בעלות על הארגון/);

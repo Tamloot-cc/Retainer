@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { refreshVisiblePage, signIn, signOut } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test.use({ initialView: null, workspaceTemplate: 'clinic' });
 
@@ -303,7 +304,7 @@ test('the view shortcut keeps an open record editor and its unsaved input', asyn
   );
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/r/${record.id}`);
-  await page.getByRole('button', { name: 'Edit Job title' }).click();
+  await page.getByRole('button', { name: `Edit ${isolatedName('Job title')}` }).click();
   const input = page.getByRole('textbox', { name: 'Job title', exact: true });
   await input.fill('Unfinished draft');
   for (let i = 0; i < 4; i++) {

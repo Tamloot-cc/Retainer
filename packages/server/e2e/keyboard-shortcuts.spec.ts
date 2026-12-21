@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 const reference = (page: Page) => page.getByRole('dialog', { name: 'Keyboard shortcuts' });
 const keys = (page: Page) => page.keyboard;
@@ -44,30 +45,34 @@ test('Mac help describes the active list and preserves selection, typing and foc
   await expect(search).toBeFocused();
   await expect(help.getByText('People', { exact: true })).toBeVisible();
   await expect(help.getByText('Next / previous record')).toBeVisible();
-  await expect(help.getByText('New person')).toBeVisible();
+  await expect(help.getByText(`New ${isolatedName('Person')}`)).toBeVisible();
   await expect(help.locator('kbd').filter({ hasText: '⌘' }).first()).toBeVisible();
   await screenshot(page, 'desktop-mac-list-shortcuts');
   await search.fill('workspace cmd k');
   await expect(help.getByText('Search workspace')).toBeVisible();
-  await expect(help.getByText('New person')).toHaveCount(0);
+  await expect(help.getByText(`New ${isolatedName('Person')}`)).toHaveCount(0);
   await search.fill('no such shortcut');
   await expect(help.getByText('No matching shortcuts.')).toBeVisible();
   await keys(page).press('Escape');
   await expect(first).toBeFocused();
 
   await keys(page).press('x');
-  await expect(people.getByRole('checkbox', { name: 'Select Alex Morgan' })).toBeChecked();
+  await expect(
+    people.getByRole('checkbox', { name: 'Select \u2068Alex Morgan\u2069' }),
+  ).toBeChecked();
   await keys(page).press('x');
-  await expect(people.getByRole('checkbox', { name: 'Select Alex Morgan' })).not.toBeChecked();
+  await expect(
+    people.getByRole('checkbox', { name: 'Select \u2068Alex Morgan\u2069' }),
+  ).not.toBeChecked();
   await keys(page).press('Enter');
   const sheet = page.getByRole('dialog', { name: 'Alex Morgan' });
   await expect(sheet).toBeVisible();
   await keys(page).press('c');
-  await expect(page.getByRole('dialog', { name: 'New person' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: `New ${isolatedName('Person')}` })).toHaveCount(0);
   await keys(page).press('?');
   await expect(search).toBeFocused();
   await expect(help.getByText('Save field edit')).toBeVisible();
-  await expect(help.getByText('New person')).toHaveCount(0);
+  await expect(help.getByText(`New ${isolatedName('Person')}`)).toHaveCount(0);
   await keys(page).press('Escape');
   await expect(sheet).toBeFocused();
   await keys(page).press('Escape');
@@ -80,7 +85,9 @@ test('Mac help describes the active list and preserves selection, typing and foc
   await expect(listSearch).toHaveValue('cjk?');
   await expect(help).toHaveCount(0);
   await listSearch.fill('No matching name');
-  await expect(page.getByText('No people match “No matching name”')).toBeVisible();
+  await expect(
+    page.getByText(`No ${isolatedName('People')} match “${isolatedName('No matching name')}”`),
+  ).toBeVisible();
   await listSearch.fill('Dana');
   await expect(second).toBeVisible();
   await expect(first).toHaveCount(0);
@@ -90,7 +97,7 @@ test('Mac help describes the active list and preserves selection, typing and foc
   await expect(first).toBeVisible();
 
   await keys(page).press('c');
-  const create = page.getByRole('dialog', { name: 'New person' });
+  const create = page.getByRole('dialog', { name: `New ${isolatedName('Person')}` });
   const firstName = create.getByLabel('First name');
   await expect(firstName).toBeFocused();
   await firstName.fill('Noa');
@@ -136,8 +143,8 @@ test('keeps keyboard-focused rows below the sticky column header', async ({
 test('submits a new task while its date field has focus', async ({ page, retainer: r }) => {
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/o/task`);
-  await page.getByRole('button', { name: 'New task', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'New task', exact: true });
+  await page.getByRole('button', { name: `New ${isolatedName('Task')}`, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: `New ${isolatedName('Task')}`, exact: true });
   await dialog.getByRole('textbox', { name: 'Title', exact: true }).fill('Check shifted dates');
   await dialog.getByRole('button', { name: 'Due date', exact: true }).click();
   const date = dialog.getByLabel('Due date', { exact: true }).and(dialog.locator('input'));
@@ -191,7 +198,7 @@ test('Calendar keys and its menu use the active period and yield to the date pic
   await expect(date).toBeFocused();
   await keys(page).press('?');
   await expect(reference(page).getByText('Next week')).toBeVisible();
-  await expect(reference(page).getByText('New person')).toHaveCount(0);
+  await expect(reference(page).getByText(`New ${isolatedName('Person')}`)).toHaveCount(0);
   await expect(reference(page).locator('kbd').filter({ hasText: 'Ctrl' }).first()).toBeVisible();
   await screenshot(page, 'desktop-ctrl-calendar-shortcuts');
   await keys(page).press('Escape');

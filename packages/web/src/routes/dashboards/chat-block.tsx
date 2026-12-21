@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { type BuildContext, RetainerApiError } from '@retainer/sdk';
 import type { DashboardSummary, SavedDashboard } from '@retainer/shared';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import { useId, useMemo } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
+import { OperationFailure } from '../automations/failure.js';
 import { DashboardView } from './dashboard-view.js';
 import { dashboardKey } from './keys.js';
 import { mergeDashboardBlocks, programTitle, sameDashboardProgram } from './program.js';
@@ -23,6 +25,7 @@ function KeepButtons({
   chatId: string;
   build?: BuildContext | undefined;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const targetId = useId();
   const base = dashboardKey(session.workspace.id);
@@ -83,7 +86,7 @@ function KeepButtons({
   if (savedId)
     return (
       <Link className="text-sm text-accent underline" to="/dashboards/$id" params={{ id: savedId }}>
-        Saved
+        <Trans>Saved</Trans>
       </Link>
     );
   const updateFirst = target?.name === name;
@@ -91,7 +94,7 @@ function KeepButtons({
     <div className="w-full space-y-3">
       {save.error ? (
         <Notice error>
-          {save.error.message}
+          {<OperationFailure error={save.error} />}
           {save.error instanceof RetainerApiError &&
           save.error.code === 'invalid_dashboard' &&
           Array.isArray(save.error.details?.problems) ? (
@@ -109,7 +112,8 @@ function KeepButtons({
       ) : null}
       {target ? (
         <p id={targetId} className="text-sm text-muted-foreground wrap-anywhere">
-          Existing dashboard <bdi className="font-medium text-foreground">{target.name}</bdi>
+          <Trans>Existing dashboard</Trans>{' '}
+          <bdi className="font-medium text-foreground">{target.name}</bdi>
         </p>
       ) : null}
       <ActionGroup stack className="justify-end">
@@ -121,7 +125,7 @@ function KeepButtons({
             aria-describedby={targetId}
             onClick={() => save.mutate(target)}
           >
-            Update dashboard
+            <Trans>Update dashboard</Trans>
           </Button>
         )}
         <Button
@@ -130,7 +134,7 @@ function KeepButtons({
           disabled={waiting || save.isPending}
           onClick={() => save.mutate(undefined)}
         >
-          <Pin size={14} /> {updateFirst ? 'Save as new' : 'Pin dashboard'}
+          <Pin size={14} /> {updateFirst ? t`Save as new` : t`Pin dashboard`}
         </Button>
       </ActionGroup>
     </div>
@@ -163,12 +167,18 @@ export default function DashboardChatBlock({
     }
   }, [previous, code]);
   if (!program.trim() && streaming)
-    return <p className="text-xs text-muted-foreground">Building dashboard…</p>;
+    return (
+      <p className="text-xs text-muted-foreground">
+        <Trans>Building dashboard…</Trans>
+      </p>
+    );
   return (
     <DraftCard
       notice={
         !complete && !streaming ? (
-          <p className="text-sm text-muted-foreground">This dashboard draft is incomplete.</p>
+          <p className="text-sm text-muted-foreground">
+            <Trans>This dashboard draft is incomplete.</Trans>
+          </p>
         ) : null
       }
       actions={
@@ -178,7 +188,9 @@ export default function DashboardChatBlock({
       }
     >
       {historical ? (
-        <p className="text-xs text-muted-foreground">Previous draft. Live data is paused.</p>
+        <p className="text-xs text-muted-foreground">
+          <Trans>Previous draft. Live data is paused.</Trans>
+        </p>
       ) : null}
       <DashboardView
         key={historical ? 'historical' : 'live'}

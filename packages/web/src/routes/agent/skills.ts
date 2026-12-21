@@ -1,11 +1,13 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
 import { ChartNoAxesCombined, ListFilter, type LucideIcon, Workflow } from 'lucide-react';
 import type { StarterKind } from './chats-search.js';
 
 type ChatSkill = {
   command: string;
-  label: string;
-  description: string;
-  placeholder: string;
+  label: MessageDescriptor;
+  description: MessageDescriptor;
+  placeholder: MessageDescriptor;
   /** Sent after the person's words. Without one, their words are the whole message. */
   instruction?: string;
   icon: LucideIcon;
@@ -14,25 +16,25 @@ type ChatSkill = {
 export const CHAT_SKILLS: Record<StarterKind, ChatSkill> = {
   dashboard: {
     command: '/dashboard',
-    label: 'Dashboard',
-    description: 'Build a dashboard from workspace data',
-    placeholder: 'Describe a dashboard…',
+    label: msg`Dashboard`,
+    description: msg`Build a dashboard from workspace data`,
+    placeholder: msg`Describe a dashboard…`,
     instruction: 'Help me build a dashboard using the dashboards guide.',
     icon: ChartNoAxesCombined,
   },
   view: {
     command: '/view',
-    label: 'View',
-    description: 'Filter, sort or group records',
-    placeholder: 'Describe a view…',
+    label: msg`View`,
+    description: msg`Filter, sort or group records`,
+    placeholder: msg`Describe a view…`,
     instruction: 'Help me build a saved view using the views guide.',
     icon: ListFilter,
   },
   automation: {
     command: '/automation',
-    label: 'Automation',
-    description: 'Hand off work or set up incoming calls',
-    placeholder: 'Describe what you want done…',
+    label: msg`Automation`,
+    description: msg`Hand off work or set up incoming calls`,
+    placeholder: msg`Describe what you want done…`,
     icon: Workflow,
   },
 };

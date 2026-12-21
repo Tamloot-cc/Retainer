@@ -2,7 +2,6 @@ import type { I18n, MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { ReactNode } from 'react';
-import { useUiLanguage } from '../locales/context.js';
 import { Notice } from '../ui/index.js';
 
 export const accountFailures = {
@@ -19,7 +18,6 @@ export const accountFailures = {
 export type AccountFailure = {
   error: unknown;
   message: MessageDescriptor;
-  legacy?: string;
   retryable?: boolean;
 };
 
@@ -35,9 +33,8 @@ function errorFields(error: unknown): {
   return error && typeof error === 'object' ? error : {};
 }
 
-export function accountFailureMessage(i18n: I18n, preview: boolean, failure: AccountFailure) {
-  const { code, status, message, name, cause } = errorFields(failure.error);
-  if (!preview) return failure.legacy ?? (message || i18n._(failure.message));
+export function accountFailureMessage(i18n: I18n, failure: AccountFailure) {
+  const { code, status, name, cause } = errorFields(failure.error);
   if (status === 401 || code === 'SESSION_REQUIRED' || code === 'UNAUTHORIZED') {
     return i18n._(msg`Sign in to continue.`);
   }
@@ -87,7 +84,7 @@ export function passkeyFailure(
   action: 'add' | 'remove',
   writeStarted: boolean,
 ): AccountFailure {
-  const { status, code, message } = errorFields(error);
+  const { status, code } = errorFields(error);
   const accessChanged =
     status === 401 ||
     status === 403 ||
@@ -98,25 +95,13 @@ export function passkeyFailure(
     error,
     message: writeStarted ? accountFailures[action] : accountFailures.beforePasskeyWrite,
     retryable: !writeStarted && !accessChanged,
-    legacy:
-      message ||
-      (action === 'add'
-        ? 'The passkey was not added. Try again or use another device.'
-        : 'The passkey was not removed. Try again.'),
   };
 }
 
 /** Show only a numeric HTTP status on request, never a raw provider message. */
 export function AccountFailureDetails({ failure }: { failure: AccountFailure }) {
-  const { preview } = useUiLanguage();
   const { status } = errorFields(failure.error);
-  if (
-    !preview ||
-    typeof status !== 'number' ||
-    !Number.isInteger(status) ||
-    status < 100 ||
-    status > 599
-  )
+  if (typeof status !== 'number' || !Number.isInteger(status) || status < 100 || status > 599)
     return null;
   const detail = `HTTP ${status}`;
   return (
@@ -140,10 +125,10 @@ export function AccountFailureNotice({
   children?: ReactNode;
 }) {
   const { i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   return (
     <Notice error onDismiss={onDismiss}>
-      <p>{accountFailureMessage(i18n, preview, failure)}</p>
+      <p>{accountFailureMessage(i18n, failure)}</p>
       <AccountFailureDetails failure={failure} />
       {children}
     </Notice>

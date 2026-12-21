@@ -91,7 +91,6 @@ export function RecordingList({
               {r.mine ? null : (
                 <>
                   <bdi dir="auto">{r.owner.name ?? t`Someone`}</bdi>
-                  {/* i18n-lint-ignore: separator between metadata values */}
                   {' · '}
                 </>
               )}
@@ -99,15 +98,13 @@ export function RecordingList({
               {r.durationMs ? (
                 <>
                   {' '}
-                  {/* i18n-lint-ignore: separator between metadata values */}·{' '}
-                  <bdi dir="ltr">{clock(r.durationMs)}</bdi>
+                  · <bdi dir="ltr">{clock(r.durationMs)}</bdi>
                 </>
               ) : null}
               {r.partial ? (
                 <>
                   {' '}
-                  {/* i18n-lint-ignore: separator between metadata values */}·{' '}
-                  <Trans>Part of the audio</Trans>
+                  · <Trans>Part of the audio</Trans>
                 </>
               ) : null}
             </Muted>

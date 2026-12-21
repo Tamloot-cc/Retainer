@@ -9,8 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Eye, ShieldCheck, Terminal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { type Account, account as accountApi } from '../api/account.js';
-import { staleReadInPreview } from '../api/read-errors.js';
-import { useUiLanguage } from '../locales/context.js';
+import { staleRead } from '../api/read-errors.js';
 import { BrandMark } from '../ui/brand.js';
 import { Button, Checkbox, Notice, Radio, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
@@ -22,7 +21,7 @@ import {
   useConsentSubmission,
 } from './authorization-errors.js';
 import { allWorkspaces } from './context.js';
-import { capital, localizedAppScope, roleLabel, useDisplay, withoutSignInError } from './format.js';
+import { localizedAppScope, roleLabel, useDisplay, withoutSignInError } from './format.js';
 import { NeedWorkspace } from './onboarding.js';
 import { AccountFrame } from './screens.js';
 
@@ -81,7 +80,7 @@ export function OAuthConsent({ account }: { account: Account }) {
 
 function CliConsent({ account }: { account: Account }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const query = new URLSearchParams(window.location.search);
   const encoded = query.get('state')?.split('.')[1];
   let machine = t`this computer`;
@@ -108,7 +107,6 @@ function CliConsent({ account }: { account: Account }) {
             className="inline-flex items-center gap-2.5 rounded-md text-[.9375rem] font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           >
             <BrandMark />
-            {/* i18n-lint-ignore: product brand */}
             Retainer
           </a>
         </div>
@@ -212,11 +210,7 @@ function CliConsent({ account }: { account: Account }) {
               onClick={() => void submit.answer(true)}
             >
               {pending === 'allow' ? t`Connecting…` : t`Allow connection`}
-              <ArrowRight
-                size={16}
-                aria-hidden="true"
-                className={preview ? 'rtl:rotate-180' : undefined}
-              />
+              <ArrowRight size={16} aria-hidden="true" className={'rtl:rotate-180'} />
             </Button>
           </div>
         </section>
@@ -239,7 +233,7 @@ function CliConsent({ account }: { account: Account }) {
 
 function PersonConsent({ account }: { account: Account }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const display = useDisplay();
   const query = new URLSearchParams(window.location.search);
   const clientId = query.get('client_id') ?? '';
@@ -249,7 +243,7 @@ function PersonConsent({ account }: { account: Account }) {
   const returnsTo = hostOf(query.get('redirect_uri'));
   const client = useQuery({
     queryKey: ['oauth-client', clientId],
-    queryFn: staleReadInPreview(preview, () => accountApi.oauthClient(clientId)),
+    queryFn: staleRead(() => accountApi.oauthClient(clientId)),
     retry: false,
   });
   // A setup prompt's client and an address pinned to one workspace (4.7)
@@ -276,8 +270,8 @@ function PersonConsent({ account }: { account: Account }) {
   const offerLinkedIn = Boolean(recorder && choice && choice.workspace.role !== 'viewer');
   const can = choice ? cappedScopes(asked, choice.workspace.role) : [];
   const offerClientDecisions = !recorder && can.includes('write');
-  const canAccept = !!choice && !(preview && client.error);
-  const locked = preview && (busy || !!client.error);
+  const canAccept = !!choice && !client.error;
+  const locked = busy || !!client.error;
 
   function answer(accept: boolean) {
     if (accept && !canAccept) return;
@@ -291,7 +285,7 @@ function PersonConsent({ account }: { account: Account }) {
 
   async function retryClient() {
     const result = await client.refetch();
-    if (preview && result.isSuccess)
+    if (result.isSuccess)
       window.requestAnimationFrame(() => {
         if (document.activeElement === document.body)
           focusOpener(allowButton.current, firstWorkspace.current);
@@ -306,12 +300,12 @@ function PersonConsent({ account }: { account: Account }) {
       retrying={client.isFetching}
     />
   ) : null;
-  if (client.error && (!preview || !client.data))
+  if (client.error && !client.data)
     return (
       <AccountFrame
         title={t`This link does not work`}
         account={account}
-        signOutTo={preview ? window.location.pathname + window.location.search : undefined}
+        signOutTo={window.location.pathname + window.location.search}
       >
         {clientReadError}
       </AccountFrame>
@@ -361,12 +355,12 @@ function PersonConsent({ account }: { account: Account }) {
               </Trans>
             </Notice>
           )}
-          {preview ? clientReadError : null}
+          {clientReadError}
           <ConsentError submit={submit} />
           <div>
             {/* Tells the app no, so it stops waiting. */}
-            <Button touch={preview} disabled={busy} onClick={() => void answer(false)}>
-              {preview && submit.pending === 'deny' ? t`Canceling…` : i18n._(commonMessages.cancel)}
+            <Button touch={true} disabled={busy} onClick={() => void answer(false)}>
+              {submit.pending === 'deny' ? t`Canceling…` : i18n._(commonMessages.cancel)}
             </Button>
           </div>
         </Stack>
@@ -404,15 +398,11 @@ function PersonConsent({ account }: { account: Account }) {
                 description={
                   reachable.length > 1 ? (
                     <Trans>
-                      Your role:{' '}
-                      {preview ? roleLabel(i18n, workspace.role) : capital(workspace.role)} ·{' '}
+                      Your role: {roleLabel(i18n, workspace.role)} ·{' '}
                       <bdi dir="ltr">{workspace.slug}</bdi>
                     </Trans>
                   ) : (
-                    <Trans>
-                      Your role:{' '}
-                      {preview ? roleLabel(i18n, workspace.role) : capital(workspace.role)}
-                    </Trans>
+                    <Trans>Your role: {roleLabel(i18n, workspace.role)}</Trans>
                   )
                 }
               />
@@ -450,7 +440,7 @@ function PersonConsent({ account }: { account: Account }) {
           ) : null}
           {offerLinkedIn ? (
             <Checkbox
-              variant={preview ? 'card' : 'plain'}
+              variant={'card'}
               checked={allowLinkedIn}
               onChange={(event) => setAllowLinkedIn(event.target.checked)}
               disabled={locked}
@@ -460,7 +450,7 @@ function PersonConsent({ account }: { account: Account }) {
           ) : null}
           {offerClientDecisions ? (
             <Checkbox
-              variant={preview ? 'card' : 'plain'}
+              variant={'card'}
               checked={clientDecisions}
               onChange={(event) => setClientDecisions(event.target.checked)}
               disabled={locked}
@@ -487,7 +477,7 @@ function PersonConsent({ account }: { account: Account }) {
             </span>
           </p>
           <ReturnAddress host={returnsTo} />
-          {preview ? clientReadError : null}
+          {clientReadError}
           <ConsentError submit={submit} />
           <ApprovalActions>
             <Button
@@ -496,10 +486,10 @@ function PersonConsent({ account }: { account: Account }) {
               disabled={!canAccept || busy}
               onClick={() => void answer(true)}
             >
-              {preview && submit.pending === 'allow' ? t`Connecting…` : t`Allow`}
+              {submit.pending === 'allow' ? t`Connecting…` : t`Allow`}
             </Button>
             <Button disabled={busy} onClick={() => void answer(false)}>
-              {preview && submit.pending === 'deny' ? t`Canceling…` : i18n._(commonMessages.cancel)}
+              {submit.pending === 'deny' ? t`Canceling…` : i18n._(commonMessages.cancel)}
             </Button>
           </ApprovalActions>
         </ApprovalCard>
@@ -515,7 +505,7 @@ function reloadConsent() {
 /** Workspace grants use the reviewed installation's identity, independently of the installer. */
 function InstallationConsent({ account }: { account: Account }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const display = useDisplay();
   const query = new URLSearchParams(window.location.search),
     clientId = query.get('client_id') ?? '';
@@ -533,29 +523,29 @@ function InstallationConsent({ account }: { account: Account }) {
   const { busy } = submit;
   const client = useQuery({
     queryKey: ['oauth-client', clientId],
-    queryFn: staleReadInPreview(preview, () => accountApi.oauthClient(clientId)),
+    queryFn: staleRead(() => accountApi.oauthClient(clientId)),
     retry: false,
   });
   const options = useQuery({
     queryKey: ['oauth-installations', clientId, workspace],
-    queryFn: staleReadInPreview(preview, () => accountApi.oauthInstallations(clientId, workspace)),
+    queryFn: staleRead(() => accountApi.oauthInstallations(clientId, workspace)),
     enabled: !!workspace,
     retry: false,
   });
   const selectedWorkspace = reachable.find(({ workspace: w }) => w.id === workspace)?.workspace;
-  const installations = preview && !selectedWorkspace ? [] : (options.data?.installations ?? []);
+  const installations = !selectedWorkspace ? [] : (options.data?.installations ?? []);
   const choice =
     installations.find((i) => i.id === picked) ??
     (installations.length === 1 ? installations[0] : undefined);
   const name = display(client.data?.name ?? t`This app`),
     returnsTo = hostOf(query.get('redirect_uri'));
   const installationName = display(choice?.name ?? '');
-  const selectClass = `mt-1 block w-full rounded-md border border-border bg-background p-2 ${preview ? 'pointer-coarse:min-h-11' : ''}`;
+  const selectClass = `mt-1 block w-full rounded-md border border-border bg-background p-2 ${'pointer-coarse:min-h-11'}`;
   const canAllow =
     choice &&
     asked.length > 0 &&
     asked.every((s) => choice.scopes.some((allowed) => allowed === s));
-  const canAccept = !!canAllow && !!client.data && !(preview && (client.error || options.error));
+  const canAccept = !!canAllow && !!client.data && !(client.error || options.error);
   function answer(accept: boolean) {
     if (accept && !canAccept) return;
     return submit.answer(
@@ -574,10 +564,10 @@ function InstallationConsent({ account }: { account: Account }) {
     <AccountFrame
       title={t`Connect ${name} to this workspace`}
       account={account}
-      signOutTo={preview ? window.location.pathname + window.location.search : undefined}
+      signOutTo={window.location.pathname + window.location.search}
     >
       <ApprovalCard>
-        {preview && client.isLoading ? (
+        {client.isLoading ? (
           <Notice>
             <Trans>Checking the connection request…</Trans>
           </Notice>
@@ -590,7 +580,7 @@ function InstallationConsent({ account }: { account: Account }) {
           <label className="block text-sm font-medium">
             <Trans>Workspace</Trans>
             <select
-              disabled={preview && busy}
+              disabled={busy}
               value={workspace}
               onChange={(e) => {
                 setWorkspace(e.target.value);
@@ -626,7 +616,7 @@ function InstallationConsent({ account }: { account: Account }) {
           <label className="block text-sm font-medium">
             <Trans>Installation</Trans>
             <select
-              disabled={preview && busy}
+              disabled={busy}
               value={choice?.id ?? ''}
               onChange={(e) => setPicked(e.target.value)}
               className={selectClass}
@@ -662,14 +652,14 @@ function InstallationConsent({ account }: { account: Account }) {
             </ul>
           </div>
         ) : null}
-        {preview && choice && asked.length === 0 ? (
+        {choice && asked.length === 0 ? (
           <Notice warning>
             <Trans>
               The app did not request any permissions. Start the connection again from the app.
             </Trans>
           </Notice>
         ) : null}
-        {preview && choice && asked.length > 0 && !canAllow ? (
+        {choice && asked.length > 0 && !canAllow ? (
           <Notice warning>
             <Trans>
               The requested permissions exceed this installation's approved access. Ask the app for
@@ -708,10 +698,10 @@ function InstallationConsent({ account }: { account: Account }) {
         />
         <ApprovalActions>
           <Button variant="primary" disabled={!canAccept || busy} onClick={() => void answer(true)}>
-            {preview && submit.pending === 'allow' ? t`Connecting…` : t`Allow`}
+            {submit.pending === 'allow' ? t`Connecting…` : t`Allow`}
           </Button>
           <Button disabled={busy} onClick={() => void answer(false)}>
-            {preview && submit.pending === 'deny' ? t`Canceling…` : i18n._(commonMessages.cancel)}
+            {submit.pending === 'deny' ? t`Canceling…` : i18n._(commonMessages.cancel)}
           </Button>
         </ApprovalActions>
       </ApprovalCard>

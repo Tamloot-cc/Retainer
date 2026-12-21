@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { BottomSheet } from './bottom-sheet.js';
 import { Button } from './index.js';
 

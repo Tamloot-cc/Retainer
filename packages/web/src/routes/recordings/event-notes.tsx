@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { RecordingNotesStatus } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -16,6 +17,7 @@ export function EventNotes({
   status: RecordingNotesStatus;
   canEdit: boolean;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const workspace = session.workspace.id;
@@ -49,25 +51,35 @@ export function EventNotes({
   const people = notes.data?.people ?? [];
   return (
     <Stack>
-      <h3 className="font-medium">AI notes</h3>
+      <h3 className="font-medium">
+        <Trans>AI notes</Trans>
+      </h3>
       {notes.error ? (
         <Notice error>
-          Could not load the notes.{' '}
+          <Trans>Could not load the notes. </Trans>
           <Button size="small" onClick={() => void notes.refetch()}>
-            Try again
+            <Trans>Try again</Trans>
           </Button>
         </Notice>
       ) : null}
       <div role="status" className={current === 'ready' ? 'sr-only' : undefined}>
-        {current === 'pending' ? <Muted>Writing the notes</Muted> : null}
-        {current === 'failed' ? (
-          <Notice announce={false}>Notes could not be written.</Notice>
+        {current === 'pending' ? (
+          <Muted>
+            <Trans>Writing the notes</Trans>
+          </Muted>
         ) : null}
-        {current === 'ready' ? 'Notes are ready.' : null}
+        {current === 'failed' ? (
+          <Notice announce={false}>
+            <Trans>Notes could not be written.</Trans>
+          </Notice>
+        ) : null}
+        {current === 'ready' ? t`Notes are ready.` : null}
       </div>
       {current === 'ready' && notes.data?.text ? (
         <>
-          <Muted small>Written by AI from the transcript. Check it before you rely on it.</Muted>
+          <Muted small>
+            <Trans>Written by AI from the transcript. Check it before you rely on it.</Trans>
+          </Muted>
           <div dir="auto">
             <Markdown>{notes.data.text}</Markdown>
           </div>
@@ -75,7 +87,9 @@ export function EventNotes({
       ) : null}
       {facts.length || people.length ? (
         <Stack gap="small">
-          <h4 className="font-medium">What this meeting added</h4>
+          <h4 className="font-medium">
+            <Trans>What this meeting added</Trans>
+          </h4>
           {people.map((person) => (
             <CandidateRecord key={person} id={person} />
           ))}
@@ -88,12 +102,16 @@ export function EventNotes({
                   disabled={retract.isPending}
                   onClick={() => retract.mutate(fact.id)}
                 >
-                  Retract fact
+                  <Trans>Retract fact</Trans>
                 </Button>
               ) : null}
             </Row>
           ))}
-          {retract.error ? <Notice error>{retract.error.message}</Notice> : null}
+          {retract.error ? (
+            <Notice
+              error
+            >{t`Couldn’t confirm the fact was retracted. Reload and check whether it is still visible.`}</Notice>
+          ) : null}
         </Stack>
       ) : null}
     </Stack>

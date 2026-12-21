@@ -7,6 +7,8 @@ import type {
   SchemaDescription,
 } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
+import { isolate } from '../../locales/format.js';
+import { createUiI18n } from '../../locales/i18n.js';
 import {
   actionErrorText,
   actionText,
@@ -374,6 +376,21 @@ describe('one job in words', () => {
       'Moved Sun 10:00 to Sun 11:00',
     ]);
     expect(didText([move('2026-12-20T09:00:00Z')], [])).toEqual(['Moved a calendar entry']);
+    const he = createUiI18n('he');
+    expect(didText([move('2026-12-20T09:00:00Z')], [], 'Asia/Jerusalem', he)).toEqual([
+      'הועבר מ־יום א׳ 10:00 ל־יום א׳ 11:00',
+    ]);
+    const missingFrom = action('google_calendar_update_event', {
+      tool: { registrationId: 'calendar', role: 'calendar_move' },
+      detail: {
+        kind: 'calendar_move',
+        text: 'x',
+        title: 'Visit',
+        from: null,
+        to: '2026-12-20T09:00:00Z',
+      },
+    });
+    expect(didText([missingFrom], [], 'Asia/Jerusalem', he)).toEqual(['הועבר ל־יום א׳ 11:00']);
   });
 
   it('says when, in words and with a weekday', () => {
@@ -429,7 +446,7 @@ describe('one job in words', () => {
     );
     expect(dryRunText(report({ status: 'queued', evidence: null }))).toBe('Trying it now…');
     expect(dryRunText(report({ status: 'failed', problems: ['No main.'] }))).toBe(
-      'It didn’t work: No main.',
+      'It didn’t work: Ask the agent to review the dry run and correct the draft.',
     );
   });
 });
@@ -539,6 +556,19 @@ describe('the one-automation page in words', () => {
     ).toBe(
       'Allows up to 50 messages per patient instead of 40. Changes when it is done. And 1 more change.',
     );
+    const he = createUiI18n('he');
+    const draft = {
+      ...version,
+      goal: 'New goal',
+      completionCriteria: 'New criteria',
+      limits: { ...version.limits, maxSends: 50, maxRuns: 151 },
+    };
+    expect(versionChangeText(version, draft, { ...words, live: 0 }, he)).toContain(
+      'ועוד 2 שינויים.',
+    );
+    expect(
+      versionChangeText(version, { ...draft, goal: version.goal }, { ...words, live: 0 }, he),
+    ).toContain('ועוד שינוי אחד.');
     // The order grants were stored in is no change.
     const read = { operation: 'records.get' as const, objectTypeId: PATIENT };
     const find = { operation: 'records.query' as const, objectTypeId: TASK };
@@ -668,7 +698,12 @@ describe('the one-automation page in words', () => {
       'visit (en)\nSee you soon',
       'recall (en)\nTime for a check-up',
     ]);
-    expect(versionLine(version, now, 'UTC')).toBe('Version 11, approved yesterday by Maya Chen');
+    expect(versionLine(version, now, 'UTC')).toBe(
+      `Version 11, approved yesterday by ${isolate('Maya Chen')}`,
+    );
+    expect(versionOrigin(version, now, 'UTC', createUiI18n('he'))).toBe(
+      `אושרה אתמול על ידי ${isolate('Maya Chen')}`,
+    );
     const waiting = { ...version, approvedBy: null, approvedAt: null };
     expect(versionLine(waiting, now)).toBe('Version 11, not approved yet');
     const prepared = {
@@ -757,7 +792,7 @@ describe('the one-automation page in words', () => {
         now,
         'UTC',
       ),
-    ).toEqual({ reason: 'All tasks are done', when: 'Finished today' });
+    ).toEqual({ reason: 'All tasks are done', verb: 'Finished', when: 'Finished today' });
     expect(
       endedJobText(
         {
@@ -769,7 +804,19 @@ describe('the one-automation page in words', () => {
         now,
         'UTC',
       ),
-    ).toEqual({ reason: 'Matched a rule that stops the automation', when: 'Stopped Dec 3' });
+    ).toEqual({
+      reason: 'Matched a rule that stops the automation',
+      verb: 'Stopped',
+      when: 'Stopped Dec 3',
+    });
+    expect(
+      endedJobText(
+        { state: 'expired', stateReason: null, outcome: null, endedAt: now.toISOString() },
+        now,
+        'UTC',
+        createUiI18n('he'),
+      ),
+    ).toMatchObject({ verb: 'פג תוקף', when: 'פג תוקף היום' });
   });
 });
 
@@ -782,5 +829,5 @@ it('words a raised limit with its data in English and Hebrew', () => {
     text: 'x',
   };
   expect(powerText(change)).toBe('Raises the limit from 40 to 60 sends');
-  expect(powerText(change, true)).toBe('מעלה את המגבלה מ-40 ל-60 שליחות');
+  expect(powerText(change, createUiI18n('he'))).toBe('מעלה את המגבלה מ-40 ל-60 שליחות');
 });

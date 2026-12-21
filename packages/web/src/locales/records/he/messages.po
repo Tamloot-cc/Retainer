@@ -6,3 +6,3508 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "X-Generator: @lingui/cli\n"
 "Language: he\n"
+
+#: src/routes/schema/schema.tsx
+msgid " · Agents propose changes; people approve them."
+msgstr " · סוכנים מציעים שינויים; אנשים מאשרים אותם."
+
+#: src/routes/schema/schema.tsx
+msgid " · Template: {templates}"
+msgstr " · תבנית: {templates}"
+
+#: src/routes/records/action-review.tsx
+msgid " into "
+msgstr " לתוך "
+
+#: src/routes/records/record-memory.tsx
+msgid " on "
+msgstr " ב־"
+
+#: src/routes/records/record-memory.tsx
+msgid " set to"
+msgstr " הוגדר לערך"
+
+#: src/routes/records/merge.tsx
+msgid "“Newest wins” keeps the value observed last, unless a person or integration set the other one. Lists of emails, phones and links are combined."
+msgstr "האפשרות ״הערך החדש ביותר״ שומרת את הערך שנצפה לאחרונה, אלא אם אדם או אינטגרציה קבעו ערך אחר. רשימות דוא״ל, טלפונים וקישורים משולבות."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "), and people create and edit them here."
+msgstr "), ואנשים יוצרים ועורכים אותם כאן."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "), with their participants and the records they are about."
+msgstr "), יחד עם המשתתפים והרשומות הקשורות אליהם."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "); logging the same source and ID again adds to the same event. People write notes here."
+msgstr "); רישום חוזר של אותו מקור ומזהה מוסיף לאותו אירוע. כאן ניתן לכתוב הערות."
+
+#. placeholder {0}: changes.data.total
+#: src/routes/schema/history-tab.tsx
+msgid "{0, plural, one {# change} other {# changes}}"
+msgstr "{0, plural, one {שינוי אחד} two {שני שינויים} other {# שינויים}}"
+
+#. placeholder {0}: o.fields.length
+#: src/routes/schema/diagram-model.ts
+msgid "{0, plural, one {# field} other {# fields}}"
+msgstr "{0, plural, one {שדה אחד} two {שני שדות} other {# שדות}}"
+
+#. placeholder {0}: failed.length
+#. placeholder {1}: failed[0]?.message
+#: src/routes/records/record-actions.tsx
+msgid "{0, plural, one {# record was not deleted and stays selected} other {# records were not deleted and stay selected}}: {1}"
+msgstr "{0, plural, one {רשומה אחת לא נמחקה ונשארה מסומנת} two {שתי רשומות לא נמחקו ונשארו מסומנות} other {# רשומות לא נמחקו ונשארו מסומנות}}: {1}"
+
+#. placeholder {0}: isolate(object.labelSingular)
+#: src/routes/schema/field-sheet.tsx
+msgid "{0} · field"
+msgstr "{0} · שדה"
+
+#. placeholder {0}: names[id]
+#: src/fields/files/index.tsx
+msgid "{0} · Ready to attach"
+msgstr "{0} · מוכן לצירוף"
+
+#. placeholder {0}: isolate(field.label)
+#. placeholder {1}: i18n._(fieldError)
+#: src/routes/records/create-record.tsx
+msgid "{0} {1}"
+msgstr "{0} — {1}"
+
+#. placeholder {0}: shown.join(', ')
+#: src/routes/schema/schema-model.ts
+msgid "{0} and {rest} more"
+msgstr "{0} ועוד {rest}"
+
+#. placeholder {0}: builtIn.labelPlural
+#. placeholder {0}: object.labelPlural
+#: src/routes/schema/objects-tab.tsx
+msgid "{0} fields"
+msgstr "שדות של {0}"
+
+#. placeholder {0}: field.label
+#: src/fields/common.tsx
+msgid "{0} JSON"
+msgstr "JSON של {0}"
+
+#. placeholder {0}: shown.length
+#. placeholder {1}: object.fields.length
+#: src/routes/schema/objects-tab.tsx
+msgid "{0} of {1}"
+msgstr " {0} מתוך {1}"
+
+#. placeholder {0}: action.label
+#. placeholder {1}: count(records.length, object, i18n)
+#: src/routes/records/actions.tsx
+msgid "{0} on {1}"
+msgstr "{0} עבור {1}"
+
+#. placeholder {0}: selectedOnPage.length
+#: src/routes/review/review.tsx
+msgid "{0} selected"
+msgstr "נבחרו {0}"
+
+#. placeholder {0}: title(away)
+#: src/routes/records/merge.tsx
+msgid "{0} was already merged into "
+msgstr "{0} כבר מוזגה לתוך "
+
+#. placeholder {0}: isolate(name)
+#. placeholder {1}: isolate(actor.via)
+#: src/provenance/index.tsx
+msgid "{0}, through {1}"
+msgstr "{0}, דרך {1}"
+
+#. placeholder {0}: Math.round(a.confidence * 100)
+#: src/routes/review/review.tsx
+msgid "{0}% confident"
+msgstr "רמת ביטחון {0}%"
+
+#: src/routes/records/record-history.tsx
+msgid "{label} cleared"
+msgstr "הערך בשדה {label} נוקה"
+
+#: src/routes/review/review.tsx
+msgid "{label} pagination"
+msgstr "דפדוף ב־{label}"
+
+#: src/routes/records/record-history.tsx
+msgid "{label} set to"
+msgstr "הערך בשדה {label} הוגדר"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {{formatted} event did not fit} other {{formatted} events did not fit}}"
+msgstr "{n, plural, one {אירוע אחד לא נכנס לתקציב} two {שני אירועים לא נכנסו לתקציב} other {{formatted} אירועים לא נכנסו לתקציב}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {{formatted} event} other {{formatted} events}}"
+msgstr "{n, plural, one {אירוע אחד} two {שני אירועים} other {{formatted} אירועים}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {{formatted} fact did not fit} other {{formatted} facts did not fit}}"
+msgstr "{n, plural, one {עובדה אחת לא נכנסה לתקציב} two {שתי עובדות לא נכנסו לתקציב} other {{formatted} עובדות לא נכנסו לתקציב}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {{formatted} fact} other {{formatted} facts}}"
+msgstr "{n, plural, one {עובדה אחת} two {שתי עובדות} other {{formatted} עובדות}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {{formatted} linked record did not fit} other {{formatted} linked records did not fit}}"
+msgstr "{n, plural, one {רשומה מקושרת אחת לא נכנסה לתקציב} two {שתי רשומות מקושרות לא נכנסו לתקציב} other {{formatted} רשומות מקושרות לא נכנסו לתקציב}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {{formatted} linked record} other {{formatted} linked records}}"
+msgstr "{n, plural, one {רשומה מקושרת אחת} two {שתי רשומות מקושרות} other {{formatted} רשומות מקושרות}}"
+
+#: src/routes/schema/schema-model.ts
+msgid "{n, plural, one {# option} other {# options}}"
+msgstr "{n, plural, one {אפשרות אחת} two {שתי אפשרויות} other {# אפשרויות}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{notSent, plural, one {{formattedNotSent} field has no value and is not sent.} other {{formattedNotSent} fields have no value and are not sent.}}"
+msgstr "{notSent, plural, one {לשדה אחד אין ערך והוא אינו נשלח.} two {לשני שדות אין ערך והם אינם נשלחים.} other {ל־{formattedNotSent} שדות אין ערך והם אינם נשלחים.}}"
+
+#: src/routes/schema/schema.tsx
+msgid "{pending} proposed"
+msgstr "{pending} הוצעו"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-move.ts
+msgid "{title} changed since this view loaded, so it was not moved. It now shows its latest {0}."
+msgstr "{title} השתנתה מאז טעינת התצוגה ולכן לא הועברה. הערך העדכני של {0} מוצג כעת."
+
+#. placeholder {0}: i18n._(recordWriteFailure(e))
+#: src/routes/records/record-move.ts
+msgid "{title} could not be moved. {0}"
+msgstr "לא ניתן היה להעביר את {title}. {0}"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-move.ts
+msgid "{title} stays where it is: a newer {0} from a person or integration is current."
+msgstr "{title} נשארת במקומה: ערך חדש יותר של {0}, מאדם או אינטגרציה, הוא העדכני."
+
+#: src/fields/files/index.tsx
+msgid "A field can hold up to 20 files."
+msgstr "שדה יכול להכיל עד 20 קבצים."
+
+#: src/routes/review/review.tsx
+msgid "A person or integration already set this field"
+msgstr "אדם או אינטגרציה כבר קבעו ערך לשדה זה"
+
+#: src/routes/records/create-record.tsx
+msgid "A record may already have been created from this form. Check the list before creating another."
+msgstr "ייתכן שכבר נוצרה רשומה מטופס זה. יש לבדוק את הרשימה לפני יצירת רשומה נוספת."
+
+#: src/routes/review/review.tsx
+msgid "A workspace admin can act on structure changes."
+msgstr "מנהלי סביבת העבודה יכולים לטפל בשינויי מבנה."
+
+#: src/routes/schema/diagram-model.ts
+msgid "about"
+msgstr "אודות"
+
+#: src/routes/schema/diagram-inspector.tsx
+#: src/routes/schema/diagram-model.ts
+msgid "About"
+msgstr "אודות"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "About (any entity)"
+msgstr "אודות (כל ישות)"
+
+#. placeholder {0}: pack.tokenEstimate.toLocaleString()
+#. placeholder {1}: budget.toLocaleString()
+#: src/routes/records/agent-context.tsx
+msgid "about {0} of {1} tokens"
+msgstr "כ־{0} מתוך {1} טוקנים"
+
+#. placeholder {0}: o.labelSingular
+#: src/routes/schema/schema-model.ts
+msgid "About: each {0} can be about any number of entities."
+msgstr "אודות: כל {0} יכול להיות קשור למספר בלתי מוגבל של ישויות."
+
+#: src/routes/review/review.tsx
+msgctxt "Review decision"
+msgid "Accept"
+msgstr "אישור"
+
+#: src/routes/review/review.tsx
+msgid "Accept selected"
+msgstr "אישור הנבחרים"
+
+#: src/routes/review/review.tsx
+msgid "Accept suggestion"
+msgstr "אישור ההצעה"
+
+#: src/routes/records/words.ts
+msgid "accepted"
+msgstr "התקבלה"
+
+#: src/routes/review/review.tsx
+msgid "Accepted; a newer value remains current"
+msgstr "התקבל; ערך חדש יותר נשאר נוכחי"
+
+#. placeholder {0}: count(target.records.length, target.object, i18n)
+#. placeholder {0}: recordTitle(first)
+#: src/routes/records/actions.tsx
+msgid "Actions for {0}"
+msgstr "פעולות עבור {0}"
+
+#: src/routes/records/words.ts
+msgid "active"
+msgstr "פעילה"
+
+#: src/routes/records/record.tsx
+msgid "Activity"
+msgstr "פעילות"
+
+#. placeholder {0}: group.day
+#: src/routes/records/record-activity.tsx
+msgid "Activity for {0}"
+msgstr "פעילות עבור {0}"
+
+#: src/routes/records/record-activity.tsx
+msgid "Activity type"
+msgstr "סוג פעילות"
+
+#. placeholder {0}: f.label
+#. placeholder {1}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Add {0} to {1}"
+msgstr "הוספת {0} ל־{1}"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/create-record.tsx
+msgid "Add {0}…"
+msgstr "הוספת {0}…"
+
+#: src/routes/records/comments.tsx
+msgid "Add a comment"
+msgstr "הוספת תגובה"
+
+#: src/routes/review/review.tsx
+msgid "Add a field?"
+msgstr "להוסיף שדה?"
+
+#: src/routes/review/review.tsx
+msgid "Add a list?"
+msgstr "להוסיף רשימה?"
+
+#: src/routes/records/comments.tsx
+msgid "Add a team note…"
+msgstr "הוספת הערת צוות…"
+
+#: src/fields/common.tsx
+msgid "Add email"
+msgstr "הוספת כתובת דוא״ל"
+
+#. placeholder {0}: op.field.label || op.field.name
+#. placeholder {0}: s(f.label || f.name)
+#. placeholder {1}: obj(op.object)
+#: src/routes/schema/schema-model.ts
+msgid "Add field {0} ({type}) to {1}"
+msgstr "הוספת השדה {0} ({type}) ל־{1}"
+
+#: src/fields/common.tsx
+msgid "Add link"
+msgstr "הוספת קישור"
+
+#. placeholder {0}: s(o.labelSingular || o.nameSingular)
+#: src/routes/schema/schema-model.ts
+msgid "Add object {0}"
+msgstr "הוספת האובייקט {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Add object {name}"
+msgstr "הוספת האובייקט {name}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Add object {name} with {n, plural, one {# field} other {# fields}}"
+msgstr "הוספת האובייקט {name} עם {n, plural, one {שדה אחד} two {שני שדות} other {# שדות}}"
+
+#. placeholder {0}: quote(o.label || o.value)
+#. placeholder {0}: quote(op.option.label || op.option.value)
+#. placeholder {1}: fld(op.object, op.field)
+#: src/routes/schema/schema-model.ts
+msgid "Add option {0} to {1}"
+msgstr "הוספת האפשרות {0} ל־{1}"
+
+#: src/fields/common.tsx
+msgid "Add phone"
+msgstr "הוספת טלפון"
+
+#. placeholder {0}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Add the {0} type"
+msgstr "הוספת הסוג {0}"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Added by a template or a person"
+msgstr "נוסף על ידי תבנית או אדם"
+
+#: src/fields/index.ts
+msgid "Address"
+msgstr "כתובת"
+
+#: src/provenance/index.tsx
+msgid "agent"
+msgstr "סוכן"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Agent"
+msgstr "סוכן"
+
+#: src/routes/records/record-memory.tsx
+msgid "Agent context"
+msgstr "הקשר לסוכן"
+
+#: src/routes/records/agent-context.tsx
+msgid "Agent context JSON"
+msgstr "JSON של ההקשר לסוכן"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Agents and people can write it"
+msgstr "סוכנים ואנשים יכולים לעדכן"
+
+#: src/routes/records/record-activity.tsx
+msgid "All activity"
+msgstr "כל הפעילות"
+
+#: src/routes/records/record-activity.tsx
+msgid "All day"
+msgstr "כל היום"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-history.tsx
+msgid "All fields"
+msgstr "כל השדות"
+
+#: src/routes/records/record-activity.tsx
+msgid "All sources"
+msgstr "כל המקורות"
+
+#: src/routes/schema/history-tab.tsx
+msgid "All statuses"
+msgstr "כל המצבים"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Already deleted"
+msgstr "כבר נמחק"
+
+#: src/routes/review/review.tsx
+msgid "Already in place"
+msgstr "כבר קיים"
+
+#: src/fields/common.tsx
+msgid "Amount"
+msgstr "סכום"
+
+#: src/fields/common.tsx
+msgid "Amount to compare"
+msgstr "סכום להשוואה"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "An event can be about any number of entities."
+msgstr "אירוע יכול להיות קשור למספר בלתי מוגבל של ישויות."
+
+#. placeholder {0}: blockingRecords.length - 20
+#: src/routes/review/review.tsx
+msgid "and {0} more"
+msgstr "ועוד {0}"
+
+#: src/routes/review/review.tsx
+msgid "Another record already has this value"
+msgstr "ערך זה כבר קיים ברשומה אחרת"
+
+#: src/routes/records/words.ts
+msgid "Another record already has this value. Choose a different value."
+msgstr "ערך זה כבר קיים ברשומה אחרת. יש לבחור ערך אחר."
+
+#: src/routes/review/agent-question.tsx
+msgid "Answer"
+msgstr "מענה"
+
+#: src/routes/review/agent-question.tsx
+msgid "Answer in your own words"
+msgstr "תשובה במילים שלך"
+
+#: src/routes/schema/diagram-model.ts
+msgid "Any entities"
+msgstr "כל ישות"
+
+#: src/routes/schema/diagram-inspector.tsx
+#: src/routes/schema/diagram-model.ts
+msgid "Any entity"
+msgstr "כל ישות"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "API name"
+msgstr "שם API"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Applied"
+msgstr "הוחל"
+
+#. placeholder {0}: t.label
+#: src/routes/schema/objects-tab.tsx
+msgid "Apply {0}"
+msgstr "החלת {0}"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Apply a template above, or let an agent propose objects."
+msgstr "אפשר להחיל תבנית למעלה או לתת לסוכן להציע אובייקטים."
+
+#: src/routes/records/record-activity.tsx
+msgid "Appointment"
+msgstr "פגישה"
+
+#: src/routes/records/record-activity.tsx
+msgid "Appointments"
+msgstr "פגישות"
+
+#: src/routes/review/review.tsx
+msgid "Approve"
+msgstr "אישור"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Approved"
+msgstr "אושר"
+
+#: src/routes/schema/history-tab.tsx
+msgid "approved by"
+msgstr "אושר על ידי"
+
+#. placeholder {0}: describeImpact(related, schema.objects, i18n)
+#: src/routes/review/deletion-request.tsx
+msgid "Approving also deletes {0} linked to them."
+msgstr "האישור ימחק גם {0} המקושרות אליהן."
+
+#: src/fields/files/index.tsx
+msgid "Attach a file (up to 25 MiB)"
+msgstr "צירוף קובץ (עד 25 MiB)"
+
+#: src/routes/records/words.ts
+msgid "Attach an available file."
+msgstr "יש לצרף קובץ זמין."
+
+#: src/routes/records/record-memory.tsx
+msgid "Back to timeline"
+msgstr "חזרה לציר הזמן"
+
+#: src/routes/schema/schema-model.ts
+msgid "Behavior"
+msgstr "התנהגות"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Behaviour"
+msgstr "התנהגות"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Browse records"
+msgstr "עיון ברשומות"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Built in"
+msgstr "מובנה"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Built-in"
+msgstr "מובנה"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Built-in link"
+msgstr "קישור מובנה"
+
+#: src/routes/review/today-preview.tsx
+msgid "Busy"
+msgstr "תפוס"
+
+#: src/routes/schema/history-tab.tsx
+msgid "By"
+msgstr "מאת"
+
+#: src/routes/records/record-view.tsx
+msgid "Calendar entry details"
+msgstr "פרטי פריט ביומן"
+
+#: src/routes/records/record-activity.tsx
+msgid "Calling automation"
+msgstr "אוטומציית שיחות"
+
+#. placeholder {0}: diff.affectedVoiceAgents.map((agent) => agent.name).join(', ')
+#: src/routes/schema/change-details.tsx
+msgid "Calling automations that would lose their notes destination: {0}"
+msgstr "אוטומציות שיחות שיאבדו את היעד לשמירת הערות: {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "can be empty"
+msgstr "אפשר להשאיר ריק"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Can be empty"
+msgstr "אפשר להשאיר ריק"
+
+#: src/routes/records/comments.tsx
+#: src/routes/records/create-record.tsx
+#: src/routes/records/merge.tsx
+#: src/routes/records/record-actions.tsx
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-view.tsx
+msgid "Cancel"
+msgstr "ביטול"
+
+#: src/routes/records/record-activity.tsx
+msgid "Cancelled"
+msgstr "בוטל"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Cardinality"
+msgstr "ריבוי קשרים"
+
+#: src/routes/review/review.tsx
+msgid "change"
+msgstr "שינוי"
+
+#. placeholder {0}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Change {0}"
+msgstr "שינוי {0}"
+
+#. placeholder {0}: f.label
+#. placeholder {1}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Change {0} on {1}"
+msgstr "שינוי {0} ב־{1}"
+
+#. placeholder {0}: fld(op.object, op.field)
+#. placeholder {0}: obj(op.object)
+#. placeholder {1}: parts.join(', ') || t(i18n)`no changes`
+#: src/routes/schema/schema-model.ts
+msgid "Change {0}: {1}"
+msgstr "שינוי {0}: {1}"
+
+#. placeholder {0}: i18n._(op.to ? flag[0] : flag[1])
+#. placeholder {0}: op.to ? `${what} ${quote(op.to)}` : t(i18n)`clear ${what}`
+#: src/routes/schema/schema-model.ts
+msgid "Change {where}: {0}"
+msgstr "שינוי {where}: {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Change {where}: {what}"
+msgstr "שינוי {where}: {what}"
+
+#. placeholder {0}: s(op.to)
+#: src/routes/schema/schema-model.ts
+msgid "Change {where}: {what} {0}"
+msgstr "שינוי {where}: {what} {0}"
+
+#. placeholder {0}: textFormatLabel(op.to, i18n)
+#: src/routes/schema/schema-model.ts
+msgid "Change {where}: format {0}"
+msgstr "שינוי {where}: פורמט {0}"
+
+#. placeholder {0}: op.to.join(', ')
+#: src/routes/schema/schema-model.ts
+msgid "Change {where}: record summary {0}"
+msgstr "שינוי {where}: תקציר רשומה {0}"
+
+#: src/routes/review/review.tsx
+msgid "Change a field?"
+msgstr "לשנות שדה?"
+
+#: src/routes/schema/schema.tsx
+msgid "Change history"
+msgstr "היסטוריית שינויים"
+
+#: src/routes/review/review.tsx
+msgid "Change workspace destinations"
+msgstr "שינוי יעדי סביבת העבודה"
+
+#: src/routes/review/review.tsx
+msgid "Change workspace structure?"
+msgstr "לשנות את מבנה סביבת העבודה?"
+
+#: src/routes/review/review.tsx
+msgid "changes"
+msgstr "שינויים"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Changes appear here when an agent proposes one or a template is applied."
+msgstr "שינויים מופיעים כאן כשסוכן מציע שינוי או כשתבנית מוחלת."
+
+#: src/routes/review/today-preview.tsx
+msgid "Check calendar connection"
+msgstr "בדיקת החיבור ליומן"
+
+#: src/routes/records/words.ts
+msgid "Check the text and its length."
+msgstr "יש לבדוק את הטקסט ואת אורכו."
+
+#: src/routes/records/words.ts
+msgid "Check the value and try again."
+msgstr "יש לבדוק את הערך ולנסות שוב."
+
+#: src/fields/index.ts
+msgid "Checkbox"
+msgstr "תיבת סימון"
+
+#: src/routes/records/record-actions.tsx
+msgid "Checking linked records…"
+msgstr "בדיקת רשומות מקושרות…"
+
+#. placeholder {0}: isolate(field.label)
+#: src/fields/common.tsx
+msgid "Choose {0}"
+msgstr "בחירת {0}"
+
+#. placeholder {0}: isolate(field.label)
+#: src/fields/common.tsx
+msgid "Choose a {0}"
+msgstr "בחירת {0}"
+
+#: src/fields/files/index.tsx
+msgid "Choose a file between 1 byte and 25 MiB."
+msgstr "יש לבחור קובץ בגודל שבין בייט אחד ל־25 MiB."
+
+#: src/routes/records/words.ts
+msgid "Choose an available record."
+msgstr "יש לבחור רשומה זמינה."
+
+#: src/fields/common.tsx
+msgid "Choose an option"
+msgstr "בחירת אפשרות"
+
+#: src/fields/common.tsx
+msgid "Choose at least one option"
+msgstr "יש לבחור לפחות אפשרות אחת"
+
+#: src/fields/common.tsx
+msgid "Choose at least one record"
+msgstr "יש לבחור לפחות רשומה אחת"
+
+#: src/routes/records/words.ts
+msgid "Choose one of the available options."
+msgstr "יש לבחור אחת מהאפשרויות הזמינות."
+
+#: src/fields/common.tsx
+msgid "Choose options"
+msgstr "בחירת אפשרויות"
+
+#: src/fields/common.tsx
+msgid "City"
+msgstr "עיר"
+
+#: src/routes/records/record-memory.tsx
+msgid "Claims"
+msgstr "טענות"
+
+#: src/routes/records/record-view.tsx
+msgid "Clear"
+msgstr "ניקוי"
+
+#: src/routes/schema/schema-model.ts
+msgid "clear {what}"
+msgstr "ניקוי {what}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Clear {where} record summary"
+msgstr "ניקוי תקציר הרשומה של {where}"
+
+#: src/routes/schema/schema-model.ts
+msgid "clear description"
+msgstr "ניקוי תיאור"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-history.tsx
+msgid "Clear filters"
+msgstr "ניקוי מסננים"
+
+#: src/routes/schema/schema-model.ts
+msgid "clear record summary"
+msgstr "ניקוי תקציר רשומה"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Clear this link"
+msgstr "ניקוי הקישור"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Close inspector"
+msgstr "סגירת חלונית פרטים"
+
+#: src/routes/records/merge.tsx
+msgid "Combine both"
+msgstr "שילוב שניהם"
+
+#: src/routes/records/comments.tsx
+msgid "Comment thread"
+msgstr "שרשור תגובות"
+
+#: src/routes/records/comments.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Comments"
+msgstr "תגובות"
+
+#: src/routes/records/record-activity.tsx
+msgid "Communications"
+msgstr "תקשורת"
+
+#: src/routes/records/merge.tsx
+msgid "Compare"
+msgstr "השוואה"
+
+#: src/routes/records/merge.tsx
+msgid "Compare {names}"
+msgstr "השוואת {names}"
+
+#: src/routes/records/merge.tsx
+msgid "Compare and merge"
+msgstr "השוואה ומיזוג"
+
+#: src/routes/records/merge.tsx
+msgid "Compare and merge {names}"
+msgstr "השוואה ומיזוג של {names}"
+
+#. placeholder {0}: Math.round(item.confidence * 100)
+#: src/routes/records/record-history.tsx
+msgid "Confidence {0}%"
+msgstr "רמת ביטחון {0}%"
+
+#: src/routes/records/words.ts
+msgid "conflict"
+msgstr "סתירה"
+
+#: src/routes/review/review.tsx
+msgid "Conflicts with another record"
+msgstr "סתירה עם רשומה אחרת"
+
+#. placeholder {0}: contact.object
+#. placeholder {1}: conversation.object
+#. placeholder {2}: conversation.notes
+#: src/routes/schema/change-details.tsx
+msgid "Contact: {0} ({fields}). Conversation: {1} ({2})."
+msgstr "איש קשר: {0} ({fields}). שיחה: {1} ({2})."
+
+#. placeholder {0}: bindings.conversation.object.name
+#. placeholder {1}: bindings.conversation.notes.name
+#: src/routes/schema/schema.tsx
+msgid "Conversation: {0}. Notes: {1}."
+msgstr "שיחה: {0}. הערות: {1}."
+
+#: src/routes/records/record-activity.tsx
+msgid "Conversations, appointments and updates will appear here."
+msgstr "שיחות, פגישות ועדכונים יופיעו כאן."
+
+#: src/routes/records/record-memory.tsx
+msgid "Conversations, past appointments, Job outcomes, field changes and team comments. Filter by activity or source."
+msgstr "שיחות, פגישות קודמות, תוצאות משימות, שינויי שדות ותגובות צוות. אפשר לסנן לפי סוג הפעילות או המקור."
+
+#. placeholder {0}: v.lat
+#. placeholder {1}: v.lng
+#: src/fields/common.tsx
+msgid "Coordinates: {0}, {1}"
+msgstr "קואורדינטות: {0}, {1}"
+
+#: src/routes/records/actions.tsx
+msgid "Copied."
+msgstr "הועתק."
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-view.tsx
+msgid "Copy {0}"
+msgstr "העתקת {0}"
+
+#: src/routes/records/agent-context.tsx
+msgid "Copy JSON"
+msgstr "העתקת JSON"
+
+#: src/routes/records/actions.tsx
+msgid "Copy link"
+msgstr "העתקת קישור"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Copy the objects and fields for a kind of work into this empty workspace."
+msgstr "העתקת האובייקטים והשדות של סוג פעילות אל סביבת העבודה הריקה."
+
+#: src/routes/records/actions.tsx
+msgid "Copy value"
+msgstr "העתקת ערך"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Core field"
+msgstr "שדה ליבה"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Core field: the event’s summary. It can be renamed but not deleted."
+msgstr "שדה ליבה: תקציר האירוע. ניתן לשנות את שמו אך לא למחוק אותו."
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Core field: the event’s title, which names it. It can be renamed but not deleted."
+msgstr "שדה ליבה: כותרת האירוע, המשמשת כשמו. ניתן לשנות את שמו אך לא למחוק אותו."
+
+#: src/routes/records/action-review.tsx
+msgid "Couldn’t confirm the merge"
+msgstr "לא ניתן לאמת שהמיזוג הושלם"
+
+#: src/routes/records/actions.tsx
+msgid "Couldn’t copy: the browser blocked the clipboard."
+msgstr "ההעתקה נכשלה. הדפדפן חסם גישה ללוח."
+
+#: src/routes/review/review.tsx
+msgid "Couldn't load access requests"
+msgstr "לא ניתן לטעון בקשות גישה"
+
+#: src/routes/records/record-activity.tsx
+msgid "Couldn’t load activity"
+msgstr "לא ניתן לטעון את הפעילות"
+
+#: src/routes/records/record-memory.tsx
+msgid "Couldn’t load claims"
+msgstr "לא ניתן לטעון טענות"
+
+#: src/routes/records/comments.tsx
+msgid "Couldn’t load comments"
+msgstr "לא ניתן לטעון תגובות"
+
+#: src/routes/records/record-memory.tsx
+msgid "Couldn’t load facts"
+msgstr "לא ניתן לטעון עובדות"
+
+#: src/routes/records/record-memory.tsx
+msgid "Couldn’t load linked records"
+msgstr "לא ניתן לטעון רשומות מקושרות"
+
+#: src/routes/records/merge.tsx
+msgid "Couldn’t load matching records"
+msgstr "לא ניתן לטעון רשומות תואמות"
+
+#: src/routes/review/review.tsx
+msgid "Couldn't load more items"
+msgstr "לא ניתן לטעון פריטים נוספים"
+
+#: src/routes/records/record-history.tsx
+#: src/routes/records/record-view.tsx
+msgid "Couldn’t load record history"
+msgstr "לא ניתן לטעון את היסטוריית הרשומה"
+
+#: src/routes/records/merge.tsx
+msgid "Couldn’t load records to merge"
+msgstr "לא ניתן לטעון רשומות למיזוג"
+
+#: src/routes/review/review.tsx
+msgid "Couldn’t load review items"
+msgstr "לא ניתן לטעון פריטים לבדיקה"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Couldn’t load schema history"
+msgstr "לא ניתן לטעון את היסטוריית הסכמה"
+
+#: src/routes/review/review.tsx
+msgid "Couldn’t load structure changes"
+msgstr "לא ניתן לטעון שינויי מבנה"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Couldn’t load templates"
+msgstr "לא ניתן לטעון תבניות"
+
+#: src/routes/records/agent-context.tsx
+msgid "Couldn’t load the agent context"
+msgstr "לא ניתן לטעון הקשר לסוכן"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Couldn’t load the deletion request"
+msgstr "לא ניתן לטעון בקשת מחיקה"
+
+#: src/routes/records/action-review.tsx
+msgid "Couldn’t load the merge preview"
+msgstr "לא ניתן לטעון תצוגה מקדימה של המיזוג"
+
+#: src/routes/review/question-page.tsx
+msgid "Couldn’t load the question"
+msgstr "לא ניתן לטעון את השאלה"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+msgid "Couldn’t load this record"
+msgstr "לא ניתן לטעון רשומה זו"
+
+#: src/routes/review/review.tsx
+msgid "Couldn’t load this suggestion"
+msgstr "לא ניתן לטעון הצעה זו"
+
+#: src/routes/review/today-preview.tsx
+msgid "Couldn't load today's calendar"
+msgstr "לא ניתן לטעון את היומן להיום"
+
+#: src/routes/records/record-actions.tsx
+msgid "Couldn’t load what deleting these records will affect"
+msgstr "לא ניתן לטעון את ההשפעה של מחיקת רשומות אלו"
+
+#: src/routes/review/review.tsx
+msgid "Couldn't refresh these items"
+msgstr "לא ניתן לרענן פריטים אלו"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Couldn’t update the deletion request"
+msgstr "לא ניתן לעדכן את בקשת המחיקה"
+
+#: src/fields/common.tsx
+msgid "Country"
+msgstr "מדינה"
+
+#. placeholder {0}: i + 1
+#: src/fields/common.tsx
+msgid "Country code {0}"
+msgstr "קוד מדינה {0}"
+
+#: src/routes/records/create-record.tsx
+msgid "Create {noun}"
+msgstr "יצירת {noun}"
+
+#: src/routes/records/create-record.tsx
+msgid "Creating…"
+msgstr "מתבצעת יצירה…"
+
+#: src/fields/common.tsx
+msgid "Currency"
+msgstr "מטבע"
+
+#: src/routes/records/words.ts
+msgid "current"
+msgstr "נוכחית"
+
+#: src/fields/common.tsx
+msgid "Current record"
+msgstr "רשומה נוכחית"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/review/review.tsx
+msgid "Current value"
+msgstr "ערך נוכחי"
+
+#: src/fields/index.ts
+msgid "Date"
+msgstr "תאריך"
+
+#: src/fields/index.ts
+msgid "Date and time"
+msgstr "תאריך ושעה"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Decline"
+msgstr "דחייה"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Declined"
+msgstr "נדחה"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Definition"
+msgstr "הגדרה"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/schema/field-sheet.tsx
+msgid "Definition of the {0} field"
+msgstr "הגדרת השדה {0}"
+
+#: src/routes/records/comments.tsx
+msgid "Delete"
+msgstr "מחיקה"
+
+#. placeholder {0}: records.length
+#: src/routes/review/deletion-request.tsx
+msgid "Delete {0, plural, one {# record} other {# records}}"
+msgstr "מחיקת {0, plural, one {רשומה אחת} two {שתי רשומות} other {# רשומות}}"
+
+#. placeholder {0}: f.label
+#. placeholder {1}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Delete {0} from {1}"
+msgstr "מחיקת {0} מ־{1}"
+
+#. placeholder {0}: isolate(title(record))
+#: src/routes/records/record-actions.tsx
+msgid "Delete {0}?"
+msgstr "למחוק את {0}?"
+
+#. placeholder {0}: count(records.length, object, i18n)
+#: src/routes/records/actions.tsx
+msgid "Delete {0}…"
+msgstr "מחיקת {count}"
+
+#: src/routes/records/record-actions.tsx
+msgid "Delete {count}"
+msgstr "מחיקת {count}"
+
+#: src/routes/records/record-actions.tsx
+msgid "Delete {count}?"
+msgstr "למחוק {count}?"
+
+#: src/routes/review/review.tsx
+msgid "Delete a field?"
+msgstr "למחוק שדה?"
+
+#: src/routes/review/review.tsx
+msgid "Delete a list?"
+msgstr "למחוק רשימה?"
+
+#: src/routes/records/comments.tsx
+msgid "Delete comment"
+msgstr "מחיקת תגובה"
+
+#. placeholder {0}: fld(op.object, op.field)
+#: src/routes/schema/schema-model.ts
+msgid "Delete field {0}"
+msgstr "מחיקת השדה {0}"
+
+#. placeholder {0}: obj(op.object)
+#: src/routes/schema/schema-model.ts
+msgid "Delete object {0}"
+msgstr "מחיקת האובייקט {0}"
+
+#: src/routes/records/record-actions.tsx
+msgid "Delete record"
+msgstr "מחיקת רשומה"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Delete records"
+msgstr "מחיקת רשומות"
+
+#. placeholder {0}: object.labelSingular
+#: src/routes/schema/field-sheet.tsx
+msgid "Delete the {0} too"
+msgstr "מחיקת {0} גם כן"
+
+#. placeholder {0}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Delete the {0} type"
+msgstr "מחיקת הסוג {0}"
+
+#: src/routes/records/comments.tsx
+msgid "Delete this comment?"
+msgstr "למחוק את התגובה?"
+
+#: src/routes/schema/schema-model.ts
+msgid "Delete this record too"
+msgstr "מחיקת רשומה זו גם כן"
+
+#: src/routes/records/actions.tsx
+msgid "Delete…"
+msgstr "מחיקה…"
+
+#. placeholder {0}: result.deletedRecordIds.length
+#: src/routes/review/deletion-request.tsx
+msgid "Deleted {0, plural, one {# record} other {# records}}."
+msgstr "{0, plural, one {רשומה אחת נמחקה} two {שתי רשומות נמחקו} other {# רשומות נמחקו}}."
+
+#. placeholder {0}: plural(deleted.length, noun[0], noun[1])
+#: src/routes/records/record-actions.tsx
+msgid "Deleted {0} and {cascaded, plural, one {# linked record} other {# linked records}}."
+msgstr "נמחקו {0} וגם {cascaded, plural, one {רשומה מקושרת אחת} two {שתי רשומות מקושרות} other {# רשומות מקושרות}}."
+
+#. placeholder {0}: isolate(title(record))
+#: src/routes/records/record-actions.tsx
+msgid "Deleted {0} and {others, plural, one {# linked record} other {# linked records}}."
+msgstr "הרשומה {0} נמחקה וגם {others, plural, one {רשומה מקושרת אחת} two {שתי רשומות מקושרות} other {# רשומות מקושרות}}."
+
+#. placeholder {0}: isolate(title(record))
+#. placeholder {1}: result.retractedAssertions
+#. placeholder {2}: result.recomputedRecordIds.length
+#. placeholder {3}: result.hiddenFactIds.length
+#: src/routes/records/record-actions.tsx
+msgid "Deleted {0}: {1, plural, one {# value retracted} other {# values retracted}}, {2, plural, one {# record recomputed} other {# records recomputed}}, {3, plural, one {# fact hidden} other {# facts hidden}}."
+msgstr "הרשומה {0} נמחקה: {1, plural, one {ערך אחד בוטל} two {שני ערכים בוטלו} other {# ערכים בוטלו}}, {2, plural, one {רשומה אחת חושבה מחדש} two {שתי רשומות חושבו מחדש} other {# רשומות חושבו מחדש}}, {3, plural, one {עובדה אחת הוסתרה} two {שתי עובדות הוסתרו} other {# עובדות הוסתרו}}."
+
+#. placeholder {0}: isolate(title(record))
+#. placeholder {0}: plural(deleted.length, noun[0], noun[1])
+#: src/routes/records/record-actions.tsx
+msgid "Deleted {0}."
+msgstr "{0} נמחקה."
+
+#: src/routes/review/review.tsx
+msgid "Deleted record"
+msgstr "רשומה שנמחקה"
+
+#. placeholder {0}: describeImpact(linked, schema.objects, i18n)
+#: src/routes/records/record-actions.tsx
+msgid "Deleting it also deletes {0} linked to it."
+msgstr "המחיקה תמחק גם {0} המקושרות אליה."
+
+#. placeholder {0}: describeImpact(linked, schema.objects, i18n)
+#: src/routes/records/record-actions.tsx
+msgid "Deleting them also deletes {0} linked to them."
+msgstr "המחיקה תמחק גם {0} המקושרות אליהן."
+
+#: src/routes/records/record-actions.tsx
+msgid "Deleting…"
+msgstr "במחיקה…"
+
+#. placeholder {0}: ids.length
+#: src/routes/records/record-actions.tsx
+msgid "Deleting… {progress} of {0}"
+msgstr "מחיקה… {progress} מתוך {0}"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Deletion request declined."
+msgstr "בקשת המחיקה נדחתה."
+
+#: src/routes/schema/schema-model.ts
+msgid "description"
+msgstr "תיאור"
+
+#: src/routes/schema/objects-tab.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Description"
+msgstr "תיאור"
+
+#. placeholder {0}: quote(op.description)
+#: src/routes/schema/schema-model.ts
+msgid "description {0}"
+msgstr "תיאור {0}"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Destructive"
+msgstr "פעולה הרסנית"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+msgid "Details"
+msgstr "פרטים"
+
+#: src/routes/schema/schema.tsx
+msgid "Diagram"
+msgstr "תרשים"
+
+#. placeholder {0}: preview.impact.events
+#: src/routes/records/action-review.tsx
+msgid "Direct event links · {0}"
+msgstr "קישורי אירוע ישירים · {0}"
+
+#. placeholder {0}: object.labelSingular
+#: src/routes/schema/schema-model.ts
+msgid "Each {0} has {what}"
+msgstr "לכל {0} יש {what}"
+
+#: src/routes/records/comments.tsx
+#: src/routes/records/record-view.tsx
+msgid "Edit"
+msgstr "עריכה"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-view.tsx
+msgid "Edit {0}"
+msgstr "עריכת {0}"
+
+#: src/routes/records/comments.tsx
+msgid "Edit comment"
+msgstr "עריכת תגובה"
+
+#: src/routes/records/comments.tsx
+msgid "edited"
+msgstr "נערך"
+
+#. placeholder {0}: i + 1
+#: src/fields/common.tsx
+msgid "Email {0}"
+msgstr "דוא״ל {0}"
+
+#: src/fields/index.ts
+msgid "Emails"
+msgstr "כתובות דוא״ל"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Enabled"
+msgstr "מופעל"
+
+#: src/routes/records/words.ts
+msgid "Ended"
+msgstr "הסתיים"
+
+#: src/fields/common.tsx
+msgid "Enter a decimal amount with at most six fractional digits and within range."
+msgstr "יש להזין סכום עשרוני בטווח התקין, עם עד שש ספרות אחרי הנקודה."
+
+#: src/routes/records/words.ts
+msgid "Enter a finite number."
+msgstr "יש להזין מספר סופי."
+
+#: src/routes/records/words.ts
+msgid "Enter a first or last name."
+msgstr "יש להזין שם פרטי או שם משפחה."
+
+#: src/routes/records/words.ts
+msgid "Enter a valid amount and currency."
+msgstr "יש להזין סכום ומטבע תקינים."
+
+#: src/routes/records/words.ts
+msgid "Enter a valid calendar date."
+msgstr "יש להזין תאריך תקין."
+
+#: src/routes/records/words.ts
+msgid "Enter a valid date and time."
+msgstr "יש להזין תאריך ושעה תקינים."
+
+#: src/routes/records/words.ts
+msgid "Enter valid email addresses."
+msgstr "יש להזין כתובות דוא״ל תקינות."
+
+#: src/routes/records/words.ts
+msgid "Enter valid HTTP or HTTPS addresses."
+msgstr "יש להזין כתובות HTTP או HTTPS תקינות."
+
+#: src/routes/records/words.ts
+msgid "Enter valid phone numbers and country codes."
+msgstr "יש להזין מספרי טלפון וקודי מדינה תקינים."
+
+#: src/routes/records/record-view.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Event"
+msgstr "אירוע"
+
+#. placeholder {0}: o.fields.length
+#: src/routes/schema/diagram-model.ts
+msgid "Event · {0, plural, one {# field} other {# fields}}"
+msgstr "אירוע · {0, plural, one {שדה אחד} two {שני שדות} other {# שדות}}"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Event columns"
+msgstr "עמודות אירוע"
+
+#: src/routes/records/record-memory.tsx
+msgid "Event JSON"
+msgstr "JSON של האירוע"
+
+#: src/routes/schema/diagram-inspector.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Event type"
+msgstr "סוג אירוע"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Events"
+msgstr "אירועים"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Events are what happened: conversations, notes and anything else with a time. Each has a source, participants and the records it is about, and is the evidence values and facts cite. Agents and integrations log them with "
+msgstr "אירועים הם דברים שקרו: שיחות, הערות וכל דבר שיש לו זמן. לכל אירוע מקור, משתתפים ורשומות קשורות, והוא משמש אסמכתה לערכים ולעובדות. סוכנים ואינטגרציות מתעדים אותם באמצעות "
+
+#. placeholder {0}: object.labelSingular
+#: src/routes/schema/field-sheet.tsx
+msgid "Events attached to a {0} also appear on the record it points to. Turn it on only when regrouping old events after a reassignment is right."
+msgstr "אירועים המשויכים ל־{0} מוצגים גם ברשומה שאליה הוא מקושר. מומלץ להפעיל רק אם שיוך מחדש של אירועים ישנים אכן רצוי."
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Events can be about records of any entity type in this workspace."
+msgstr "אירועים יכולים להיות קשורים לרשומות מכל סוג ישות בסביבת העבודה."
+
+#: src/routes/records/agent-context.tsx
+msgid "Events in the pack"
+msgstr "אירועים בחבילת ההקשר"
+
+#. placeholder {0}: object.labelSingular
+#: src/routes/schema/objects-tab.tsx
+msgid "Every {0} has these besides its fields. Events are created only by logging them ("
+msgstr "לכל {0} יש את אלה בנוסף לשדות שלו. אירועים נוצרים רק באמצעות רישום ("
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Every record must have a value"
+msgstr "לכל רשומה חייב להיות ערך"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Exit full screen"
+msgstr "יציאה ממסך מלא"
+
+#: src/routes/records/words.ts
+msgid "expired"
+msgstr "פג תוקף"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "External ID"
+msgstr "מזהה חיצוני"
+
+#. placeholder {0}: JSON.stringify(event.externalId)
+#: src/routes/records/record-activity.tsx
+msgid "externalId {0}"
+msgstr "externalId {0}"
+
+#: src/routes/records/record-memory.tsx
+msgid "Fact retracted"
+msgstr "העובדה בוטלה"
+
+#. placeholder {0}: preview.impact.facts
+#: src/routes/records/action-review.tsx
+msgid "Fact rows · {0}"
+msgstr "שורות עובדות · {0}"
+
+#: src/routes/records/agent-context.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Facts"
+msgstr "עובדות"
+
+#: src/routes/records/record-memory.tsx
+msgid "Facts citing this event"
+msgstr "עובדות המצטטות אירוע זה"
+
+#: src/routes/records/agent-context.tsx
+msgid "Facts in the pack"
+msgstr "עובדות בחבילת ההקשר"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Failed"
+msgstr "נכשל"
+
+#: src/routes/records/create-record.tsx
+msgid "Fewer details"
+msgstr "פחות פרטים"
+
+#: src/routes/schema/diagram-inspector.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "field"
+msgstr "שדה"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Field"
+msgstr "שדה"
+
+#: src/routes/review/review.tsx
+msgid "Field is no longer available"
+msgstr "השדה כבר אינו זמין"
+
+#: src/routes/records/record-view.tsx
+msgid "Field unavailable"
+msgstr "השדה אינו זמין"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "fields"
+msgstr "שדות"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-history.tsx
+#: src/routes/records/record-view.tsx
+msgid "Fields"
+msgstr "שדות"
+
+#. placeholder {0}: object.fields.length
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Fields ({0})"
+msgstr "שדות ({0})"
+
+#: src/fields/files/index.tsx
+msgid "File unavailable"
+msgstr "הקובץ אינו זמין"
+
+#: src/fields/files/index.tsx
+msgid "File unavailable. Reload the record before downloading again."
+msgstr "הקובץ אינו זמין. יש לטעון מחדש את הרשומה לפני ניסיון נוסף."
+
+#: src/fields/index.ts
+msgid "Files"
+msgstr "קבצים"
+
+#: src/fields/files/index.tsx
+msgid "Files cannot be filtered."
+msgstr "לא ניתן לסנן קבצים."
+
+#: src/routes/records/record-activity.tsx
+msgid "Filter by source"
+msgstr "סינון לפי מקור"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Filter fields"
+msgstr "סינון שדות"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Filter fields…"
+msgstr "סינון שדות…"
+
+#: src/fields/common.tsx
+msgid "Filter value"
+msgstr "ערך לסינון"
+
+#: src/fields/common.tsx
+msgid "Filter values as JSON array"
+msgstr "ערכי סינון כמערך JSON"
+
+#: src/routes/schema/schema-model.ts
+msgid "filterable"
+msgstr "ניתן לסינון"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Filterable"
+msgstr "ניתן לסינון"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Find an object on the diagram"
+msgstr "חיפוש אובייקט בתרשים"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Find object"
+msgstr "חיפוש אובייקט"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Find object…"
+msgstr "חיפוש אובייקט…"
+
+#. placeholder {0}: object ? isolate(object.labelSingular) : t`record`
+#: src/routes/records/merge.tsx
+msgid "Find the other {0}. You’ll compare the two before anything changes."
+msgstr "חיפוש {0} נוסף. ניתן להשוות בין השניים לפני ביצוע שינויים."
+
+#: src/fields/common.tsx
+msgid "First name"
+msgstr "שם פרטי"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/review/review.tsx
+msgid "First page"
+msgstr "עמוד ראשון"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Focus on related objects"
+msgstr "התמקדות באובייקטים קשורים"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Format"
+msgstr "פורמט"
+
+#. placeholder {0}: textFormatLabel(op.format, i18n)
+#: src/routes/schema/schema-model.ts
+msgid "format {0}"
+msgstr "פורמט {0}"
+
+#: src/routes/records/record-history.tsx
+msgid "from"
+msgstr "מאת"
+
+#: src/routes/review/review.tsx
+msgid "From "
+msgstr "מאת "
+
+#: src/fields/index.ts
+msgid "Full name"
+msgstr "שם מלא"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Full screen"
+msgstr "מסך מלא"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Go to "
+msgstr "מעבר אל "
+
+#: src/routes/review/review.tsx
+msgid "Go to the first page to see what still needs review."
+msgstr "יש לחזור לעמוד הראשון כדי לראות מה עדיין דורש בדיקה."
+
+#: src/routes/records/record-view.tsx
+msgid "Hide empty details"
+msgstr "הסתרת פרטים ריקים"
+
+#: src/routes/records/record-memory.tsx
+#: src/routes/records/record-view.tsx
+msgid "History"
+msgstr "היסטוריה"
+
+#. placeholder {0}: group.day
+#: src/routes/records/record-history.tsx
+msgid "History for {0}"
+msgstr "היסטוריה של {0}"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/actions.tsx
+#: src/routes/records/record-view.tsx
+msgid "History of {0}"
+msgstr "היסטוריה של {0}"
+
+#: src/routes/review/review.tsx
+msgid "Home"
+msgstr "בית"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "How agents use it"
+msgstr "איך סוכנים משתמשים בו"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "How records and activity work"
+msgstr "איך פועלים רשומות ופעילות"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "If target is deleted"
+msgstr "אם היעד נמחק"
+
+#: src/routes/review/agent-question.tsx
+msgid "in "
+msgstr "ב־"
+
+#: src/routes/review/review.tsx
+msgid "In an activity "
+msgstr "בפעילות "
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Included in keyword search"
+msgstr "נכלל בחיפוש מילות מפתח"
+
+#: src/routes/records/record-activity.tsx
+msgid "Incoming call"
+msgstr "שיחה נכנסת"
+
+#: src/routes/records/record-activity.tsx
+msgid "Incoming chat"
+msgstr "צ׳אט נכנס"
+
+#. placeholder {0}: preview.impact.relations
+#: src/routes/records/action-review.tsx
+msgid "Incoming record links · {0}"
+msgstr "קישורים נכנסים לרשומות · {0}"
+
+#: src/routes/records/record-memory.tsx
+msgid "Inferred"
+msgstr "הוסק"
+
+#: src/routes/review/review.tsx
+#: src/routes/schema/history-tab.tsx
+msgid "Initial workspace setup"
+msgstr "הגדרה ראשונית של סביבת העבודה"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Inspect "
+msgstr "בדיקת "
+
+#: src/provenance/index.tsx
+msgid "integration"
+msgstr "אינטגרציה"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Inverse: derived from the other side, read only"
+msgstr "קשר הפוך: נגזר מהצד השני, לקריאה בלבד"
+
+#: src/fields/common.tsx
+msgid "Is empty"
+msgstr "ריק"
+
+#: src/fields/common.tsx
+msgid "Is not empty"
+msgstr "אינו ריק"
+
+#: src/routes/records/write-model.ts
+msgid "is required"
+msgstr "הוא שדה חובה"
+
+#: src/routes/records/comments.tsx
+msgid "It disappears for everyone on the team. This can't be undone here."
+msgstr "התגובה תיעלם לכל חברי הצוות. לא ניתן לבטל את הפעולה כאן."
+
+#: src/routes/records/record-actions.tsx
+msgid "It disappears from lists, search and the records that link to it. Its history stays stored, but it can’t be restored from the app."
+msgstr "הרשומה תיעלם מרשימות, חיפוש ורשומות המקשרות אליה. ההיסטוריה נשמרת, אך לא ניתן לשחזר אותה מהאפליקציה."
+
+#: src/routes/records/record-memory.tsx
+msgid "It will disappear from current memory. Its history remains stored."
+msgstr "העובדה תיעלם מהזיכרון הנוכחי. ההיסטוריה שלה נשארת שמורה."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Its ID in that channel; logging it again adds to the same event"
+msgstr "המזהה שלו בערוץ זה; רישום חוזר מוסיף לאותו אירוע"
+
+#: src/routes/review/agent-question.tsx
+msgid "Job"
+msgstr "משימה"
+
+#: src/routes/review/review.tsx
+msgid "Job questions"
+msgstr "שאלות ממשימות"
+
+#: src/routes/records/record-activity.tsx
+msgid "Jobs"
+msgstr "משימות"
+
+#: src/fields/index.ts
+#: src/routes/records/record-memory.tsx
+msgid "JSON"
+msgstr "JSON"
+
+#: src/routes/records/record-view.tsx
+msgid "Jump to activity ↓"
+msgstr "מעבר לפעילות ↓"
+
+#: src/routes/review/review.tsx
+msgid "Keep current"
+msgstr "השארת הערך הנוכחי"
+
+#: src/routes/records/comments.tsx
+msgid "Keep it"
+msgstr "השארה"
+
+#: src/routes/records/merge.tsx
+msgid "Keeps the only value"
+msgstr "שמירת הערך היחיד"
+
+#: src/routes/schema/schema-model.ts
+msgid "Kind"
+msgstr "סוג"
+
+#: src/routes/schema/schema-model.ts
+msgid "label"
+msgstr "תווית"
+
+#: src/fields/common.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Label"
+msgstr "תווית"
+
+#. placeholder {0}: quote(op.label)
+#: src/routes/schema/schema-model.ts
+msgid "label {0}"
+msgstr "תווית {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "label field"
+msgstr "שדה תווית"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Label field"
+msgstr "שדה תווית"
+
+#. placeholder {0}: op.labelField
+#: src/routes/schema/schema-model.ts
+msgid "label field {0}"
+msgstr "שדה תווית {0}"
+
+#: src/fields/common.tsx
+msgid "Last name"
+msgstr "שם משפחה"
+
+#. placeholder {0}: format.timestamp(new Date(r.updatedAt))
+#: src/routes/records/record.tsx
+msgid "Last updated {0}"
+msgstr "עדכון אחרון {0}"
+
+#. placeholder {0}: parts.join(', ')
+#: src/routes/records/agent-context.tsx
+msgid "Left out: {0}"
+msgstr "לא נכללו: {0}"
+
+#. placeholder {0}: i + 1
+#: src/fields/common.tsx
+msgid "Link label {0}"
+msgstr "תווית קישור {0}"
+
+#: src/routes/records/record-memory.tsx
+msgid "Linked"
+msgstr "מקושרות"
+
+#: src/routes/records/agent-context.tsx
+#: src/routes/records/record-view.tsx
+msgid "Linked records"
+msgstr "רשומות מקושרות"
+
+#. placeholder {0}: bindings.contact.linkedin.name
+#: src/routes/schema/schema.tsx
+msgid "LinkedIn profile: {0}. "
+msgstr "פרופיל LinkedIn: {0}. "
+
+#: src/fields/index.ts
+msgid "Links"
+msgstr "קישורים"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Links records of any of these objects. There is no field on the other side: filter on this field to find what links to a record."
+msgstr "מקשר רשומות מכל אחד מהאובייקטים האלה. אין שדה בצד השני; יש לסנן לפי שדה זה כדי למצוא מה מקשר לרשומה."
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Links to"
+msgstr "מקשר אל"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Lists can be filtered by it"
+msgstr "אפשר לסנן רשימות לפי השדה"
+
+#: src/routes/records/comments.tsx
+msgid "Load earlier comments"
+msgstr "טעינת תגובות קודמות"
+
+#: src/routes/records/record-activity.tsx
+msgid "Loading activity…"
+msgstr "טעינת פעילות…"
+
+#: src/routes/records/agent-context.tsx
+msgid "Loading agent context…"
+msgstr "טעינת הקשר לסוכן…"
+
+#: src/routes/records/record-memory.tsx
+msgid "Loading claims…"
+msgstr "טעינת טענות…"
+
+#: src/routes/records/comments.tsx
+msgid "Loading comments…"
+msgstr "טעינת תגובות…"
+
+#: src/routes/schema/schema.tsx
+msgid "Loading diagram…"
+msgstr "טעינת תרשים…"
+
+#: src/routes/records/record-memory.tsx
+msgid "Loading facts…"
+msgstr "טעינת עובדות…"
+
+#: src/fields/files/index.tsx
+msgid "Loading file…"
+msgstr "טעינת קובץ…"
+
+#: src/routes/records/record-history.tsx
+#: src/routes/records/record-view.tsx
+#: src/routes/schema/history-tab.tsx
+msgid "Loading history…"
+msgstr "טעינת היסטוריה…"
+
+#: src/routes/records/record-memory.tsx
+msgid "Loading linked records…"
+msgstr "טעינת רשומות מקושרות…"
+
+#: src/routes/records/action-review.tsx
+msgid "Loading preview…"
+msgstr "טעינת תצוגה מקדימה…"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+msgid "Loading record…"
+msgstr "טעינת רשומה…"
+
+#: src/routes/records/merge.tsx
+msgid "Loading records…"
+msgstr "טוען רשומות…"
+
+#: src/routes/review/review.tsx
+msgid "Loading review items…"
+msgstr "טעינת פריטים לבדיקה…"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Loading the deletion request…"
+msgstr "טעינת בקשת המחיקה…"
+
+#: src/routes/review/question-page.tsx
+msgid "Loading the question…"
+msgstr "טעינת השאלה…"
+
+#: src/routes/review/today-preview.tsx
+msgid "Loading today's calendar…"
+msgstr "טעינת היומן להיום…"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "log_event"
+msgstr "log_event"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Many"
+msgstr "רבים"
+
+#: src/routes/schema/schema-model.ts
+msgid "many {label}"
+msgstr "מספר רשומות מסוג {label}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Many {targets}"
+msgstr "מספר רשומות: {targets}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Markdown"
+msgstr "Markdown"
+
+#: src/routes/records/action-review.tsx
+msgid "Merge "
+msgstr "מיזוג "
+
+#. placeholder {0}: title(record)
+#: src/routes/records/merge.tsx
+msgid "Merge a duplicate with {0}"
+msgstr "מיזוג כפילות עם {0}"
+
+#: src/routes/records/actions.tsx
+msgid "Merge a duplicate…"
+msgstr "מיזוג כפילות…"
+
+#: src/routes/records/merge.tsx
+msgid "Merge duplicate records"
+msgstr "מיזוג רשומות כפולות"
+
+#: src/routes/records/action-review.tsx
+#: src/routes/records/merge.tsx
+msgid "Merge records"
+msgstr "מיזוג רשומות"
+
+#: src/routes/records/actions.tsx
+msgid "Merge…"
+msgstr "מיזוג…"
+
+#. placeholder {0}: title(away)
+#: src/routes/records/merge.tsx
+msgid "Merged {0} into "
+msgstr "{0} מוזגה לתוך "
+
+#: src/routes/records/action-review.tsx
+msgid "Merged record impact"
+msgstr "השפעת מיזוג הרשומה"
+
+#: src/routes/records/merge.tsx
+msgid "Merging…"
+msgstr "מיזוג…"
+
+#: src/fields/index.ts
+msgid "Money"
+msgstr "כסף"
+
+#: src/routes/records/actions.tsx
+msgid "More "
+msgstr "עוד "
+
+#: src/routes/records/actions.tsx
+msgid "More actions"
+msgstr "פעולות נוספות"
+
+#: src/routes/records/create-record.tsx
+msgid "More details"
+msgstr "פרטים נוספים"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Most values"
+msgstr "מספר ערכים מרבי"
+
+#: src/routes/records/record-move.ts
+msgid "Moving {title} to {place} is waiting for review in the inbox, so it stays where it is for now."
+msgstr "העברת {title} אל {place} ממתינה לבדיקה בתיבת הבדיקות, ולכן הרשומה נשארת במקומה בינתיים."
+
+#: src/fields/index.ts
+msgid "Multi select"
+msgstr "בחירה מרובה"
+
+#: src/routes/schema/schema-model.ts
+msgid "Name"
+msgstr "שם"
+
+#. placeholder {0}: object.labelPlural
+#: src/routes/schema/field-sheet.tsx
+msgid "Names {0} wherever they are referenced"
+msgstr "משמש כשם של {0} בכל הפניה"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Names this object’s records wherever they are referenced."
+msgstr "משמש למתן שם לרשומות של אובייקט זה בכל מקום שבו הן מוזכרות."
+
+#: src/routes/review/deletion-request.tsx
+#: src/routes/review/review.tsx
+msgid "Needs approval"
+msgstr "נדרש אישור"
+
+#: src/routes/review/agent-question.tsx
+msgid "Needs review"
+msgstr "ממתין לבדיקה"
+
+#: src/routes/review/review.tsx
+msgid "Needs you"
+msgstr "דורש טיפול"
+
+#: src/routes/records/create-record.tsx
+msgid "New {noun}"
+msgstr "{noun} — יצירה חדשה"
+
+#: src/routes/schema/schema-model.ts
+msgid "New option"
+msgstr "אפשרות חדשה"
+
+#: src/routes/records/merge.tsx
+msgid "Newer record"
+msgstr "רשומה חדשה יותר"
+
+#: src/routes/records/merge.tsx
+msgid "Newer record’s"
+msgstr "של הרשומה החדשה יותר"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Newest"
+msgstr "חדש ביותר"
+
+#: src/routes/records/merge.tsx
+msgid "Newest wins"
+msgstr "הערך החדש ביותר"
+
+#: src/routes/review/review.tsx
+msgid "Next "
+msgstr "הבא "
+
+#: src/routes/records/record-view.tsx
+msgid "Next page of history"
+msgstr "לעמוד הבא בהיסטוריה"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+msgid "Next: "
+msgstr "הבא בתור: "
+
+#: src/fields/common.tsx
+#: src/routes/records/create-property.tsx
+#: src/routes/records/record-summary.tsx
+#: src/routes/schema/schema-model.ts
+msgid "No"
+msgstr "לא"
+
+#. placeholder {0}: isolate(field.label)
+#: src/fields/common.tsx
+msgid "No {0}"
+msgstr "ללא {0}"
+
+#. placeholder {0}: i18n._(STATUS[status].label).toLowerCase()
+#: src/routes/schema/history-tab.tsx
+msgid "No {0} changes"
+msgstr "אין שינויי {0}"
+
+#. placeholder {0}: r.noun
+#: src/fields/common.tsx
+msgid "No {0} found"
+msgstr "לא נמצאו {0}"
+
+#: src/routes/records/record-activity.tsx
+msgid "No activity yet"
+msgstr "אין עדיין פעילות"
+
+#: src/routes/records/record-view.tsx
+msgid "No assertions for this field."
+msgstr "אין טענות עבור שדה זה."
+
+#: src/routes/schema/schema-model.ts
+msgid "no changes"
+msgstr "אין שינויים"
+
+#: src/routes/records/record-history.tsx
+#: src/routes/schema/history-tab.tsx
+msgid "No changes yet"
+msgstr "אין שינויים עדיין"
+
+#: src/routes/records/record-memory.tsx
+msgid "No claims yet"
+msgstr "אין טענות עדיין"
+
+#: src/routes/records/comments.tsx
+msgid "No comments yet"
+msgstr "אין תגובות עדיין"
+
+#: src/routes/schema/change-details.tsx
+msgid "No destinations configured"
+msgstr "לא הוגדרו יעדים"
+
+#: src/routes/records/agent-context.tsx
+msgid "No events."
+msgstr "אין אירועים."
+
+#: src/routes/records/record-memory.tsx
+msgid "No facts yet"
+msgstr "אין עובדות עדיין"
+
+#: src/routes/records/agent-context.tsx
+msgid "No facts."
+msgstr "אין עובדות."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "No fields"
+msgstr "אין שדות"
+
+#: src/routes/review/review.tsx
+msgid "No items in this category"
+msgstr "אין פריטים בקטגוריה זו"
+
+#: src/routes/review/review.tsx
+msgid "No items on this page"
+msgstr "אין פריטים בעמוד זה"
+
+#: src/routes/records/record-memory.tsx
+msgid "No linked records"
+msgstr "אין רשומות מקושרות"
+
+#: src/routes/records/agent-context.tsx
+msgid "No linked records."
+msgstr "אין רשומות מקושרות."
+
+#: src/routes/records/record-activity.tsx
+msgid "No matching activity"
+msgstr "לא נמצאה פעילות תואמת"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "No matching fields"
+msgstr "לא נמצאו שדות תואמים"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "No objects found."
+msgstr "לא נמצאו אובייקטים."
+
+#: src/routes/schema/diagram-tab.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "No objects yet"
+msgstr "אין אובייקטים עדיין"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "No options yet."
+msgstr "אין אפשרויות עדיין."
+
+#: src/routes/records/merge.tsx
+msgid "No other matching records."
+msgstr "לא נמצאו רשומות תואמות נוספות."
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "No relationships shown."
+msgstr "אין קשרים להצגה."
+
+#: src/provenance/index.tsx
+#: src/routes/records/agent-context.tsx
+msgid "No source event"
+msgstr "אין אירוע מקור"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "No two records can share a value"
+msgstr "אין שתי רשומות שיכולות להכיל ערך זהה"
+
+#: src/routes/review/today-preview.tsx
+msgid "No upcoming calendar entries today."
+msgstr "אין פריטים נוספים ביומן להיום."
+
+#: src/routes/records/agent-context.tsx
+msgid "No values."
+msgstr "אין ערכים."
+
+#: src/routes/records/merge.tsx
+msgid "Not duplicates"
+msgstr "אינן כפולות"
+
+#: src/routes/schema/schema-model.ts
+msgid "not filterable"
+msgstr "לא ניתן לסינון"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Not offered as a filter"
+msgstr "אינו מוצע כמסנן"
+
+#: src/routes/schema/schema-model.ts
+msgid "not searchable"
+msgstr "לא ניתן לחיפוש"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Not searched"
+msgstr "אינו נכלל בחיפוש"
+
+#: src/routes/records/record-history.tsx
+msgid "Not the current value"
+msgstr "הערך כבר אינו עדכני"
+
+#: src/routes/schema/schema-model.ts
+msgid "not unique"
+msgstr "לא ייחודי"
+
+#. placeholder {0}: object.labelPlural
+#: src/routes/schema/objects-tab.tsx
+msgid "Nothing in {0} matches “{query}”."
+msgstr "אין התאמה ל־״{query}״ ב־{0}."
+
+#: src/routes/records/record-history.tsx
+msgid "Nothing matches these filters"
+msgstr "אין התאמות למסננים אלה"
+
+#: src/fields/index.ts
+msgid "Number"
+msgstr "מספר"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Object"
+msgstr "אובייקט"
+
+#: src/routes/schema/schema.tsx
+msgid "Objects"
+msgstr "אובייקטים"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Objects and their relations"
+msgstr "אובייקטים והקשרים ביניהם"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Objects appear here once a template is applied or an agent’s proposal is approved."
+msgstr "אובייקטים יופיעו כאן לאחר החלת תבנית או אישור הצעה של סוכן."
+
+#: src/routes/records/agent-context.tsx
+msgid "Observed"
+msgstr "נצפה"
+
+#: src/routes/records/agent-context.tsx
+msgid "observed "
+msgstr "נצפה "
+
+#. placeholder {0}: format.timestamp(new Date(assertion.observedAt))
+#: src/provenance/index.tsx
+msgid "Observed {0}"
+msgstr "נצפה ב־{0}"
+
+#: src/routes/records/agent-context.tsx
+msgid "Occurred"
+msgstr "התרחש"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Occurred at"
+msgstr "מועד האירוע"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Off"
+msgstr "כבוי"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Older changes"
+msgstr "שינויים קודמים"
+
+#: src/routes/records/merge.tsx
+msgid "Older record"
+msgstr "רשומה ישנה יותר"
+
+#: src/routes/records/merge.tsx
+msgid "Older record’s"
+msgstr "של הרשומה הישנה יותר"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "On"
+msgstr "פעיל"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "One"
+msgstr "אחד"
+
+#: src/routes/schema/schema-model.ts
+msgid "one {label}"
+msgstr "רשומה אחת מסוג {label}"
+
+#: src/routes/schema/schema-model.ts
+msgid "One {targets}"
+msgstr "רשומה אחת: {targets}"
+
+#: src/routes/records/actions.tsx
+msgid "Open"
+msgstr "פתיחה"
+
+#: src/routes/review/review.tsx
+msgid "Open activity"
+msgstr "פתיחת פעילות"
+
+#: src/routes/review/review.tsx
+msgid "Open activity · "
+msgstr "פתיחת פעילות · "
+
+#: src/routes/review/review.tsx
+msgid "Open activity: "
+msgstr "פתיחת פעילות: "
+
+#: src/routes/review/today-preview.tsx
+msgid "Open calendar"
+msgstr "פתיחת יומן"
+
+#: src/routes/records/record-view.tsx
+msgid "Open full page"
+msgstr "פתיחת עמוד מלא"
+
+#: src/routes/records/actions.tsx
+msgid "Open in new tab"
+msgstr "פתיחה בכרטיסייה חדשה"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Open in Objects"
+msgstr "פתיחה באובייקטים"
+
+#: src/routes/review/agent-question.tsx
+msgid "Open job"
+msgstr "פתיחת משימה"
+
+#: src/routes/records/action-review.tsx
+msgid "Open merged record"
+msgstr "פתיחת הרשומה הממוזגת"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record.tsx
+msgid "Open schedule"
+msgstr "פתיחת לוח זמנים"
+
+#: src/provenance/index.tsx
+msgid "Open the review item to see its proposal."
+msgstr "ניתן לפתוח את הפריט לבדיקה כדי לראות את ההצעה."
+
+#: src/routes/schema/schema-model.ts
+msgid "Option"
+msgstr "אפשרות"
+
+#: src/routes/schema/schema-model.ts
+msgid "Optional"
+msgstr "אופציונלי"
+
+#: src/routes/schema/schema-model.ts
+msgid "Options"
+msgstr "אפשרויות"
+
+#. placeholder {0}: s.options.length
+#: src/routes/schema/field-sheet.tsx
+msgid "Options ({0})"
+msgstr "אפשרויות ({0})"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "or"
+msgstr "או"
+
+#: src/routes/schema/schema-model.ts
+msgid "Other"
+msgstr "אחר"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Other side"
+msgstr "הצד השני"
+
+#: src/routes/records/record-activity.tsx
+msgid "Outgoing call"
+msgstr "שיחה יוצאת"
+
+#: src/routes/records/record-activity.tsx
+msgid "Outgoing chat"
+msgstr "צ׳אט יוצא"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Owner"
+msgstr "בעלים"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Owning: written here"
+msgstr "קשר ישיר: ניתן לעדכון כאן"
+
+#: src/routes/records/record-activity.tsx
+msgid "Participant"
+msgstr "משתתף"
+
+#: src/routes/review/review.tsx
+msgid "Participant without a saved name"
+msgstr "משתתף ללא שם שמור"
+
+#: src/routes/records/words.ts
+msgid "pending"
+msgstr "ממתין"
+
+#: src/routes/review/review.tsx
+msgid "Pending assertions"
+msgstr "טענות ממתינות"
+
+#: src/provenance/index.tsx
+#: src/routes/records/words.ts
+msgid "Pending review"
+msgstr "ממתין לבדיקה"
+
+#. placeholder {0}: i + 1
+#: src/fields/common.tsx
+msgid "Phone {0}"
+msgstr "טלפון {0}"
+
+#: src/fields/index.ts
+msgid "Phones"
+msgstr "טלפונים"
+
+#: src/routes/schema/schema-model.ts
+msgid "Plain text"
+msgstr "טקסט רגיל"
+
+#: src/routes/schema/schema-model.ts
+msgid "plural label"
+msgstr "תווית ברבים"
+
+#. placeholder {0}: quote(op.labelPlural)
+#: src/routes/schema/schema-model.ts
+msgid "plural label {0}"
+msgstr "תווית ברבים {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Plural name"
+msgstr "שם ברבים"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Polymorphic"
+msgstr "קשר רב־סוגי"
+
+#: src/routes/records/merge.tsx
+msgid "Possible duplicate"
+msgstr "כפילות אפשרית"
+
+#. placeholder {0}: isolate(object.labelSingular)
+#: src/routes/records/merge.tsx
+msgid "Possibly the same {0}"
+msgstr "ייתכן שמדובר באותו {0}"
+
+#: src/routes/records/merge.tsx
+msgid "Possibly the same record"
+msgstr "ייתכן שזו אותה רשומה"
+
+#: src/routes/records/comments.tsx
+msgid "Post"
+msgstr "פרסום"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "POST /v1/events"
+msgstr "POST /v1/events"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "POST /v1/objects/:object/upsert"
+msgstr "POST /v1/objects/:object/upsert"
+
+#: src/routes/records/record-view.tsx
+msgid "Post a comment in Comments"
+msgstr "הוספת הערה בתגובות"
+
+#: src/routes/records/comments.tsx
+msgid "Post comment"
+msgstr "פרסום תגובה"
+
+#: src/fields/common.tsx
+msgid "Postal code"
+msgstr "מיקוד"
+
+#: src/routes/records/comments.tsx
+msgid "Posting…"
+msgstr "פרסום…"
+
+#. placeholder {0}: destinations(diff.from, i18n)
+#: src/routes/schema/change-details.tsx
+msgid "Previous: {0}"
+msgstr "קודם: {0}"
+
+#: src/fields/common.tsx
+msgid "Primary"
+msgstr "ראשי"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Proposed"
+msgstr "הוצע"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Proposed by an agent and approved"
+msgstr "הוצע על ידי סוכן ואושר"
+
+#: src/provenance/index.tsx
+msgid "Proposed value"
+msgstr "ערך מוצע"
+
+#. placeholder {0}: destinations(diff.to, i18n)
+#: src/routes/schema/change-details.tsx
+msgid "Proposed: {0}"
+msgstr "מוצע: {0}"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Proposed: it applies once approved"
+msgstr "הוצע: ייכנס לתוקף לאחר אישור"
+
+#. placeholder {0}: fld(op.object, op.field)
+#: src/routes/schema/schema-model.ts
+msgid "Protect field {0}"
+msgstr "הגנה על השדה {0}"
+
+#. placeholder {0}: obj(op.object)
+#: src/routes/schema/schema-model.ts
+msgid "Protect object {0}"
+msgstr "הגנה על האובייקט {0}"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Protected"
+msgstr "מוגן"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Protected: Retainer depends on it. It can be renamed but not deleted."
+msgstr "מוגן: Retainer תלויה בשדה הזה. ניתן לשנות את שמו, אך לא למחוק אותו."
+
+#: src/routes/review/question-page.tsx
+msgid "Question"
+msgstr "שאלה"
+
+#. placeholder {0}: larger.toLocaleString()
+#: src/routes/records/agent-context.tsx
+msgid "Raise the budget to {0}"
+msgstr "הגדלת התקציב ל־{0}"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Read only"
+msgstr "קריאה בלבד"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Read only: written by the server, not directly."
+msgstr "לקריאה בלבד: השרת כותב את הערך, ואין לערוך אותו ישירות."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Read with"
+msgstr "קריאה באמצעות"
+
+#: src/routes/review/review.tsx
+msgid "Recent activity"
+msgstr "פעילות אחרונה"
+
+#: src/routes/records/agent-context.tsx
+msgid "Recent events"
+msgstr "אירועים אחרונים"
+
+#: src/routes/records/actions.tsx
+#: src/routes/records/merge.tsx
+#: src/routes/schema/schema-model.ts
+msgid "record"
+msgstr "רשומה"
+
+#: src/routes/records/record-actions.tsx
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+msgctxt "CRM entry"
+msgid "Record"
+msgstr "רשומה"
+
+#: src/routes/records/actions.tsx
+msgid "Record actions"
+msgstr "פעולות ברשומה"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Record activity"
+msgstr "פעילות הרשומה"
+
+#: src/routes/records/record-activity.tsx
+msgid "Record changes"
+msgstr "שינויי רשומות"
+
+#: src/routes/records/record-view.tsx
+msgid "Record details"
+msgstr "פרטי רשומה"
+
+#: src/routes/records/record-view.tsx
+msgid "Record details. Click a value to edit it."
+msgstr "פרטי רשומה. ניתן ללחוץ על ערך כדי לערוך אותו."
+
+#: src/routes/records/record-memory.tsx
+msgid "Record JSON"
+msgstr "JSON של הרשומה"
+
+#: src/routes/records/record-summary.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Record summary"
+msgstr "תקציר רשומה"
+
+#. placeholder {0}: object.summaryFields .map((name) => object.fields.find((f) => f.name === name)?.label ?? name) .join(' · ')
+#: src/routes/schema/objects-tab.tsx
+msgid "Record summary · {0}"
+msgstr "תקציר רשומה · {0}"
+
+#. placeholder {0}: op.summaryFields.join(', ')
+#: src/routes/schema/schema-model.ts
+msgid "record summary {0}"
+msgstr "תקציר רשומה {0}"
+
+#: src/routes/records/merge.tsx
+msgid "Record unavailable"
+msgstr "הרשומה אינה זמינה"
+
+#: src/provenance/index.tsx
+msgid "Recorded when the event was logged"
+msgstr "נרשם בעת תיעוד האירוע"
+
+#: src/fields/common.tsx
+#: src/routes/records/actions.tsx
+#: src/routes/records/merge.tsx
+#: src/routes/schema/schema-model.ts
+msgid "records"
+msgstr "רשומות"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Records"
+msgstr "רשומות"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Records are the things the workspace keeps track of: people, companies, deals. Each holds fields that change over time, and every value keeps who wrote it and why. Agents write them with "
+msgstr "רשומות הן הפריטים שסביבת העבודה עוקבת אחריהם, כגון אנשים, חברות ועסקאות. בכל רשומה שדות שמשתנים עם הזמן, וכל ערך שומר מי כתב אותו ומדוע. סוכנים כותבים אותם באמצעות "
+
+#: src/routes/records/record-memory.tsx
+msgid "Records connected to this one through a relation field in either direction."
+msgstr "רשומות המקושרות לרשומה זו דרך שדה קשר, בכל אחד מהכיוונים."
+
+#: src/routes/review/review.tsx
+msgid "Records in the way:"
+msgstr "רשומות חוסמות:"
+
+#. placeholder {0}: label.label
+#: src/routes/schema/objects-tab.tsx
+msgid "Records named by {0}"
+msgstr "רשומות ששמן נקבע לפי {0}"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Records to delete"
+msgstr "רשומות למחיקה"
+
+#: src/routes/review/review.tsx
+msgid "Reject"
+msgstr "דחייה"
+
+#: src/routes/review/review.tsx
+msgid "Reject selected"
+msgstr "דחיית הנבחרים"
+
+#: src/routes/records/words.ts
+msgid "rejected"
+msgstr "נדחתה"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Rejected"
+msgstr "נדחה"
+
+#: src/routes/schema/history-tab.tsx
+msgid "rejected by"
+msgstr "נדחה על ידי"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "relation"
+msgstr "קשר"
+
+#: src/fields/index.ts
+#: src/routes/schema/field-sheet.tsx
+msgid "Relation"
+msgstr "קשר"
+
+#: src/routes/records/record-memory.tsx
+msgid "relation field"
+msgstr "שדה קשר"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "relations"
+msgstr "קשרים"
+
+#: src/routes/records/record-view.tsx
+msgid "Relations"
+msgstr "קשרים"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Relationships"
+msgstr "קשרים"
+
+#: src/fields/common.tsx
+msgid "Remove"
+msgstr "הסרה"
+
+#. placeholder {0}: index + 1
+#: src/fields/files/index.tsx
+msgid "Remove attachment {0}"
+msgstr "הסרת הקובץ המצורף {0}"
+
+#: src/fields/common.tsx
+msgid "Remove email {n}"
+msgstr "הסרת כתובת דוא״ל {n}"
+
+#: src/fields/common.tsx
+msgid "Remove link {n}"
+msgstr "הסרת קישור {n}"
+
+#. placeholder {0}: op.value
+#. placeholder {0}: s(op.value)
+#. placeholder {1}: fld(op.object, op.field)
+#: src/routes/schema/schema-model.ts
+msgid "Remove option {0} from {1}"
+msgstr "הסרת האפשרות {0} מ־{1}"
+
+#: src/fields/common.tsx
+msgid "Remove phone {n}"
+msgstr "הסרת טלפון {n}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Removed option"
+msgstr "אפשרות שהוסרה"
+
+#. placeholder {0}: fld(op.object, op.field)
+#. placeholder {0}: fld(op.object, op.from)
+#. placeholder {0}: g.rename.from
+#. placeholder {1}: g.rename.to
+#. placeholder {1}: op.name
+#. placeholder {1}: s(op.to)
+#: src/routes/schema/schema-model.ts
+msgid "Rename {0} to {1}"
+msgstr "שינוי שם {0} ל־{1}"
+
+#. placeholder {0}: obj(named(op.from).nameSingular)
+#. placeholder {0}: obj(op.object)
+#. placeholder {1}: op.nameSingular
+#. placeholder {1}: s(named(op.to).nameSingular)
+#. placeholder {2}: op.namePlural
+#. placeholder {2}: s(named(op.to).namePlural)
+#: src/routes/schema/schema-model.ts
+msgid "Rename object {0} to {1} / {2}"
+msgstr "שינוי שם האובייקט {0} ל־{1} / {2}"
+
+#. placeholder {0}: op.value
+#. placeholder {0}: s(op.value)
+#. placeholder {1}: fld(op.object, op.field)
+#. placeholder {2}: quote(op.label)
+#. placeholder {2}: quote(op.to)
+#: src/routes/schema/schema-model.ts
+msgid "Rename option {0} of {1} to {2}"
+msgstr "שינוי שם האפשרות {0} של {1} ל־{2}"
+
+#: src/routes/records/record-view.tsx
+msgid "Render Markdown"
+msgstr "הצגת Markdown"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-view.tsx
+msgid "Render Markdown for {0}"
+msgstr "הצגת Markdown עבור {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "required"
+msgstr "חובה"
+
+#: src/routes/records/create-record.tsx
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Required"
+msgstr "חובה"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Reset layout"
+msgstr "איפוס פריסה"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Retainer depends on it. It can be renamed but not deleted."
+msgstr "Retainer תלוי בו. ניתן לשנות את שמו אך לא למחוק אותו."
+
+#: src/routes/records/record-memory.tsx
+msgid "Retract fact"
+msgstr "ביטול עובדה"
+
+#: src/routes/records/record-memory.tsx
+msgid "Retract this fact?"
+msgstr "לבטל עובדה זו?"
+
+#: src/routes/records/words.ts
+msgid "retracted"
+msgstr "בוטלה"
+
+#: src/routes/records/record-view.tsx
+msgid "Retry with latest version"
+msgstr "ניסיון נוסף עם הגרסה העדכנית"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Retrying…"
+msgstr "מתבצע ניסיון נוסף…"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Review deletion"
+msgstr "בדיקת מחיקה"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Review deletion request"
+msgstr "בדיקת בקשת מחיקה"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Review in inbox"
+msgstr "בדיקה בתיבת הבדיקות"
+
+#: src/routes/review/review.tsx
+msgid "Review pagination"
+msgstr "דפדוף בפריטים לבדיקה"
+
+#: src/routes/records/action-review.tsx
+msgid "Review record merge"
+msgstr "בדיקת מיזוג רשומות"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Review the proposed template in the review inbox."
+msgstr "יש לבדוק את התבנית המוצעת בתיבת הבדיקות."
+
+#: src/provenance/index.tsx
+msgid "Reviewed by"
+msgstr "נבדק על ידי"
+
+#: src/routes/schema/schema-model.ts
+msgid "roll up events"
+msgstr "הצגת אירועים גם ברשומה המקושרת"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Roll up events"
+msgstr "הצגת אירועים גם ברשומה המקושרת"
+
+#: src/routes/schema/schema-model.ts
+msgid "Rolls up events"
+msgstr "מציג אירועים גם ברשומה המקושרת"
+
+#: src/routes/records/comments.tsx
+#: src/routes/records/record-view.tsx
+msgid "Save"
+msgstr "שמירה"
+
+#: src/routes/records/record-view.tsx
+msgid "Save field edit"
+msgstr "שמירת עריכת שדה"
+
+#: src/routes/records/record-view.tsx
+msgid "Saved to history; the current value was not replaced."
+msgstr "הערך נשמר בהיסטוריה; הערך הנוכחי לא הוחלף."
+
+#: src/routes/records/comments.tsx
+#: src/routes/records/record-view.tsx
+msgid "Saving…"
+msgstr "בשמירה…"
+
+#: src/routes/records/record-activity.tsx
+msgid "Schedule"
+msgstr "תיאום"
+
+#: src/routes/records/record-memory.tsx
+msgid "Scheduled meetings linked to this record."
+msgstr "פגישות מתוכננות המקושרות לרשומה זו."
+
+#: src/routes/schema/history-tab.tsx
+msgid "Schema changes"
+msgstr "שינויי מבנה"
+
+#: src/routes/schema/schema.tsx
+msgid "Schema details"
+msgstr "פרטי סכמה"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Schema diagram full screen"
+msgstr "תרשים סכמה במסך מלא"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Schema object"
+msgstr "אובייקט בסכמה"
+
+#. placeholder {0}: isolate(field.label)
+#. placeholder {0}: object ? isolate(object.labelPlural) : t`records`
+#. placeholder {0}: r.noun
+#: src/fields/common.tsx
+#: src/routes/records/merge.tsx
+msgid "Search {0}…"
+msgstr "חיפוש {0}…"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Search by name"
+msgstr "חיפוש לפי שם"
+
+#: src/routes/records/record-activity.tsx
+msgid "Search filtered activity…"
+msgstr "חיפוש בפעילות המסוננת…"
+
+#: src/routes/records/merge.tsx
+msgid "Search records"
+msgstr "חיפוש רשומות"
+
+#: src/routes/records/record-activity.tsx
+msgid "Search timeline"
+msgstr "חיפוש בציר הזמן"
+
+#: src/routes/records/record-activity.tsx
+msgid "Search timeline…"
+msgstr "חיפוש בציר הזמן…"
+
+#: src/routes/schema/schema-model.ts
+msgid "searchable"
+msgstr "ניתן לחיפוש"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Searchable"
+msgstr "ניתן לחיפוש"
+
+#: src/fields/common.tsx
+#: src/routes/records/merge.tsx
+msgid "Searching…"
+msgstr "חיפוש…"
+
+#. placeholder {0}: a.recordLabel ?? a.recordId
+#. placeholder {1}: a.field
+#: src/routes/review/review.tsx
+msgid "Select {0} {1}"
+msgstr "בחירת {0} {1}"
+
+#: src/routes/records/record-view.tsx
+msgid "Select a value to edit it."
+msgstr "ניתן לבחור ערך כדי לערוך אותו."
+
+#: src/routes/records/create-property.tsx
+msgid "Set"
+msgstr "הוגדר"
+
+#: src/fields/common.tsx
+msgid "Set primary"
+msgstr "הגדרה כראשי"
+
+#: src/routes/records/record-activity.tsx
+msgid "Show all activity"
+msgstr "הצגת כל הפעילות"
+
+#: src/routes/records/record-view.tsx
+msgid "Show all details"
+msgstr "הצגת כל הפרטים"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Show event types"
+msgstr "הצגת סוגי אירועים"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Show event types to see the objects in this workspace."
+msgstr "יש להציג סוגי אירועים כדי לראות את האובייקטים בסביבת העבודה."
+
+#: src/routes/review/review.tsx
+msgid "Show more"
+msgstr "הצגת עוד"
+
+#: src/routes/records/record-view.tsx
+msgid "Show plain text"
+msgstr "הצגת טקסט רגיל"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-view.tsx
+msgid "Show plain text for {0}"
+msgstr "הצגת טקסט רגיל עבור {0}"
+
+#: src/routes/records/agent-context.tsx
+msgid "Show raw"
+msgstr "הצגת הנתונים הגולמיים"
+
+#: src/routes/records/agent-context.tsx
+msgid "Show sections"
+msgstr "הצגת מקטעים"
+
+#: src/routes/review/review.tsx
+msgid "Showing the last loaded access requests."
+msgstr "מוצגות בקשות הגישה שנטענו לאחרונה."
+
+#: src/routes/review/today-preview.tsx
+msgid "Showing the last loaded calendar entries."
+msgstr "מוצגים פריטי היומן שנטענו לאחרונה."
+
+#: src/routes/review/review.tsx
+msgid "Showing the last loaded items."
+msgstr "מוצגים הפריטים שנטענו לאחרונה."
+
+#: src/routes/review/review.tsx
+msgid "Showing the last loaded review items."
+msgstr "מוצגים הפריטים לבדיקה שנטענו לאחרונה."
+
+#: src/routes/review/review.tsx
+msgid "Showing the last loaded structure changes."
+msgstr "מוצגים שינויי המבנה שנטענו לאחרונה."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Side"
+msgstr "צד הקשר"
+
+#: src/routes/records/words.ts
+msgid "Sign in to continue."
+msgstr "יש להתחבר כדי להמשיך."
+
+#: src/fields/index.ts
+msgid "Single select"
+msgstr "בחירה יחידה"
+
+#: src/routes/schema/schema-model.ts
+msgid "singular label"
+msgstr "תווית ביחיד"
+
+#. placeholder {0}: quote(op.labelSingular)
+#: src/routes/schema/schema-model.ts
+msgid "singular label {0}"
+msgstr "תווית ביחיד {0}"
+
+#: src/routes/records/create-record.tsx
+msgid "Some values need a change."
+msgstr "יש ערכים הדורשים שינוי."
+
+#: src/routes/records/words.ts
+msgid "Some values need a change. Check the fields before saving."
+msgstr "יש ערכים הדורשים שינוי. יש לבדוק את השדות לפני השמירה."
+
+#. placeholder {0}: options.join(', ')
+#: src/routes/review/agent-question.tsx
+msgid "Someone who can edit this workspace can answer: {0}."
+msgstr "מי שיש לו הרשאת עריכה בסביבת העבודה יכול לענות: {0}."
+
+#: src/routes/review/review.tsx
+msgid "Someone with write access can act on proposed updates."
+msgstr "מי שיש לו הרשאת כתיבה יכול לטפל בעדכונים המוצעים."
+
+#: src/routes/review/review.tsx
+msgid "Someone with write access can act on record decisions."
+msgstr "מי שיש לו הרשאת כתיבה יכול לטפל בהחלטות על רשומות."
+
+#: src/provenance/index.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Source"
+msgstr "מקור"
+
+#: src/provenance/index.tsx
+#: src/routes/records/agent-context.tsx
+msgid "Source event"
+msgstr "אירוע מקור"
+
+#: src/provenance/index.tsx
+msgid "Source event no longer available"
+msgstr "אירוע המקור כבר אינו זמין"
+
+#. placeholder {0}: isolate(field.label)
+#: src/provenance/index.tsx
+msgid "Source for {0}"
+msgstr "מקור עבור {0}"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Standard; part of every workspace"
+msgstr "סטנדרטי; חלק מכל סביבת עבודה"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Start from a template"
+msgstr "התחלה מתבנית"
+
+#: src/routes/records/record-history.tsx
+msgid "Start from the newest"
+msgstr "חזרה לפריטים החדשים ביותר"
+
+#: src/fields/common.tsx
+msgid "State or region"
+msgstr "מדינה או אזור"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Status"
+msgstr "מצב"
+
+#: src/routes/schema/schema-model.ts
+msgid "stop rolling up events"
+msgstr "הפסקת הצגת אירועים ברשומה המקושרת"
+
+#: src/fields/common.tsx
+msgid "Street"
+msgstr "רחוב"
+
+#: src/fields/common.tsx
+msgid "Street line 2"
+msgstr "שורת כתובת נוספת"
+
+#: src/routes/review/review.tsx
+msgid "Structure change approved"
+msgstr "שינוי המבנה אושר"
+
+#: src/routes/review/review.tsx
+msgid "Structure change rejected"
+msgstr "שינוי המבנה נדחה"
+
+#: src/routes/records/merge.tsx
+msgid "Suggested "
+msgstr "הוצע "
+
+#: src/routes/records/words.ts
+msgid "superseded"
+msgstr "הוחלפה"
+
+#: src/provenance/index.tsx
+msgid "system"
+msgstr "מערכת"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "System"
+msgstr "מערכת"
+
+#: src/routes/records/record-activity.tsx
+msgid "Team comment"
+msgstr "תגובת צוות"
+
+#: src/routes/records/record-activity.tsx
+msgid "Team comments"
+msgstr "תגובות צוות"
+
+#: src/routes/records/record-memory.tsx
+msgid "Team notes. Agents can read comments but never cite them."
+msgstr "הערות צוות. סוכנים יכולים לקרוא תגובות, אך לא לצטט אותן."
+
+#: src/fields/index.ts
+msgid "Text"
+msgstr "טקסט"
+
+#: src/routes/review/agent-question.tsx
+msgid "The agent already continued with it."
+msgstr "הסוכן כבר המשיך איתה."
+
+#: src/routes/review/agent-question.tsx
+msgid "The agent asks you"
+msgstr "הסוכן שואל אותך"
+
+#: src/routes/review/agent-question.tsx
+msgid "The agent continues now."
+msgstr "הסוכן ממשיך כעת."
+
+#: src/routes/review/review.tsx
+msgid "The agent is not sure enough to apply this automatically"
+msgstr "לסוכן אין מספיק ביטחון כדי להחיל זאת אוטומטית"
+
+#: src/routes/records/words.ts
+msgid "The change could not be confirmed. Check the latest record before trying again."
+msgstr "לא ניתן לאמת שהשינוי בוצע. יש לבדוק את הרשומה המעודכנת לפני ניסיון נוסף."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "The change failed. Review the current schema before trying again."
+msgstr "השינוי נכשל. יש לבדוק את הסכמה הנוכחית לפני ניסיון נוסף."
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "The diagram appears once the workspace has objects."
+msgstr "התרשים יופיע כשיהיו אובייקטים בסביבת העבודה."
+
+#: src/routes/records/record-history.tsx
+msgid "The history changed since this page was loaded."
+msgstr "ההיסטוריה השתנתה מאז שהעמוד נטען."
+
+#. placeholder {0}: target.labelSingular
+#. placeholder {1}: inverse.label
+#: src/routes/schema/field-sheet.tsx
+msgid "The inverse side; write {0} → {1} instead"
+msgstr "הצד ההפוך; יש לעדכן את {0} ← {1} במקום זאת"
+
+#: src/routes/records/record-memory.tsx
+msgid "the linked record"
+msgstr "הרשומה המקושרת"
+
+#: src/routes/records/merge.tsx
+msgid "The older record is kept, combining values, facts, events, history and links from both records. Choose which values to keep below. Existing links still work. A merge cannot be undone."
+msgstr "הרשומה הישנה יותר נשמרת עם שילוב הערכים, העובדות, האירועים, ההיסטוריה והקישורים משתי הרשומות. ניתן לבחור למטה אילו ערכים לשמור. קישורים קיימים ימשיכו לעבוד. לא ניתן לבטל מיזוג."
+
+#: src/routes/records/words.ts
+msgid "The record has changed. Check the latest values before trying again."
+msgstr "הרשומה השתנתה. יש לבדוק את הערכים העדכניים לפני ניסיון נוסף."
+
+#: src/routes/records/words.ts
+msgid "The record is no longer available. Return to the list."
+msgstr "הרשומה כבר אינה זמינה. יש לחזור לרשימה."
+
+#: src/routes/review/deletion-request.tsx
+msgid "The records changed since you opened this request. Look at them again before approving."
+msgstr "הרשומות השתנו מאז שפתחת את הבקשה. יש לבדוק אותן שוב לפני האישור."
+
+#: src/routes/review/review.tsx
+msgid "The schema already matches this proposal. Approving it changes nothing; rejecting it closes it."
+msgstr "הסכמה כבר תואמת להצעה. אישור לא ישנה דבר; דחייה תסגור אותה."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "The source system or account, e.g. gmail or zoom; part of its identity"
+msgstr "מערכת או חשבון המקור, כגון gmail או zoom; חלק מזהותו"
+
+#: src/routes/review/review.tsx
+#: src/routes/schema/history-tab.tsx
+msgid "The structure change could not be applied. Check the affected records or proposal before trying again."
+msgstr "לא ניתן להחיל את שינוי המבנה. יש לבדוק את הרשומות המושפעות או ההצעה לפני ניסיון נוסף."
+
+#: src/routes/records/action-review.tsx
+msgid "The surviving record keeps the combined history and values under Retainer’s merge rules."
+msgstr "הרשומה שנשארת שומרת את ההיסטוריה והערכים המשולבים לפי כללי המיזוג של Retainer."
+
+#: src/routes/records/merge.tsx
+msgid "The two records hold the same values."
+msgstr "שתי הרשומות מכילות ערכים זהים."
+
+#: src/routes/records/record-actions.tsx
+msgid "The values it recorded are retracted and affected records recomputed. Facts with no other live sources are hidden. It can’t be restored from the app."
+msgstr "הערכים שנרשמו בה מבוטלים והרשומות שהושפעו מחושבות מחדש. עובדות שאין להן מקור פעיל אחר מוסתרות. לא ניתן לשחזר מהאפליקציה."
+
+#: src/routes/records/merge.tsx
+msgid "These are already one record."
+msgstr "זוהי כבר רשומה אחת."
+
+#: src/routes/review/deletion-request.tsx
+msgid "These records, or the ones deleted with them, changed since this was requested. Check them again before you approve."
+msgstr "רשומות אלו, או אלו שיימחקו יחד איתן, השתנו מאז הגשת הבקשה. יש לבדוק אותן שוב לפני האישור."
+
+#: src/routes/records/record-actions.tsx
+msgid "They disappear from lists, search and the records that link to them. Their history stays stored, but they can’t be restored from the app."
+msgstr "הרשומות ייעלמו מרשימות, חיפוש ורשומות המקשרות אליהן. ההיסטוריה שלהן תישמר, אך לא ניתן לשחזר אותן מהאפליקציה."
+
+#: src/routes/review/review.tsx
+msgid "This changes parts of the workspace that already hold data. Renames, deletions and new rules can affect existing records and the agents that use them."
+msgstr "השינוי נוגע לחלקים בסביבת העבודה שכבר מכילים נתונים. שינויי שמות, מחיקות וכללים חדשים יכולים להשפיע על רשומות קיימות ועל סוכנים המשתמשים בהן."
+
+#: src/routes/review/deletion-request.tsx
+msgid "This deletion request is unavailable in the current workspace."
+msgstr "בקשת המחיקה אינה זמינה בסביבת העבודה הנוכחית."
+
+#: src/routes/records/record-actions.tsx
+msgid "This is part of a LinkedIn conversation synced from Companion. Deleting it deletes every message of the conversation and stops it from syncing again."
+msgstr "זהו חלק משיחת LinkedIn המסונכרנת מ־Companion. המחיקה תמחק את כל הודעות השיחה ותפסיק את הסנכרון שלה."
+
+#: src/routes/review/review.tsx
+msgid "This item is no longer pending"
+msgstr "הפריט כבר אינו ממתין"
+
+#: src/routes/records/record-memory.tsx
+msgid "this record"
+msgstr "רשומה זו"
+
+#: src/routes/records/action-review.tsx
+msgid "This record action is unavailable in the current workspace."
+msgstr "פעולה זו ברשומה אינה זמינה בסביבת העבודה הנוכחית."
+
+#: src/routes/records/record-view.tsx
+msgid "This record changed. Your draft is preserved below. Compare it with the current value before retrying."
+msgstr "הרשומה השתנתה. הטיוטה נשמרה למטה. יש להשוות אותה לערך הנוכחי לפני ניסיון נוסף."
+
+#: src/routes/records/record-view.tsx
+msgid "This record was merged. You’re viewing the surviving record."
+msgstr "הרשומה מוזגה. מוצגת הרשומה שנשארה."
+
+#: src/routes/records/record-memory.tsx
+msgid "This record’s raw data, as the API returns it."
+msgstr "הנתונים הגולמיים של הרשומה, כפי שה־API מחזיר אותם."
+
+#: src/routes/review/review.tsx
+msgid "This suggestion is no longer waiting for review."
+msgstr "ההצעה אינה ממתינה עוד לבדיקה."
+
+#: src/routes/records/create-record.tsx
+msgid "This value is already in use."
+msgstr "ערך זה כבר נמצא בשימוש."
+
+#: src/routes/records/record-memory.tsx
+msgid "Timeline"
+msgstr "ציר הזמן"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/review/today-preview.tsx
+msgid "Today"
+msgstr "היום"
+
+#: src/routes/review/today-preview.tsx
+msgid "Today's schedule may be incomplete or out of date. Open Calendar to check sync status."
+msgstr "ייתכן שלוח הזמנים להיום חלקי או לא מעודכן. ניתן לפתוח את היומן כדי לבדוק את מצב הסנכרון."
+
+#: src/routes/records/agent-context.tsx
+msgid "Token budget"
+msgstr "תקציב טוקנים"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Try again"
+msgstr "ניסיון נוסף"
+
+#: src/routes/records/record-activity.tsx
+msgid "Try another search or change the filters."
+msgstr "אפשר לנסות חיפוש אחר או לשנות את המסננים."
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Type"
+msgstr "סוג"
+
+#. placeholder {0}: typeLabel(op.type, i18n)
+#: src/routes/schema/schema-model.ts
+msgid "type {0}"
+msgstr "סוג {0}"
+
+#: src/routes/records/merge.tsx
+msgid "unavailable record"
+msgstr "רשומה לא זמינה"
+
+#: src/routes/records/record-actions.tsx
+msgid "Unavailable record"
+msgstr "רשומה לא זמינה"
+
+#: src/fields/common.tsx
+msgid "Unavailable reference"
+msgstr "הפניה לא זמינה"
+
+#: src/routes/schema/schema-model.ts
+msgid "unique"
+msgstr "ייחודי"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Unique"
+msgstr "ייחודי"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Universal ID"
+msgstr "מזהה אוניברסלי"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "unknown"
+msgstr "לא ידוע"
+
+#: src/routes/records/record-activity.tsx
+msgid "Unknown"
+msgstr "לא ידוע"
+
+#: src/routes/schema/schema-model.ts
+msgid "Unknown change"
+msgstr "שינוי לא ידוע"
+
+#: src/routes/schema/schema-model.ts
+msgid "unknown object"
+msgstr "אובייקט לא ידוע"
+
+#: src/routes/records/record-move.ts
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+#: src/routes/review/agent-question.tsx
+msgid "Untitled record"
+msgstr "רשומה ללא שם"
+
+#. placeholder {0}: s.maxValues
+#: src/routes/schema/schema-model.ts
+msgid "Up to {0}"
+msgstr "עד {0}"
+
+#: src/routes/review/today-preview.tsx
+msgid "Upcoming calendar entries"
+msgstr "פריטים קרובים ביומן"
+
+#: src/routes/review/review.tsx
+msgid "Update number"
+msgstr "עדכון המספר"
+
+#: src/routes/review/review.tsx
+msgid "Update phone number?"
+msgstr "לעדכן מספר טלפון?"
+
+#: src/routes/review/review.tsx
+msgid "Update this value?"
+msgstr "לעדכן ערך זה?"
+
+#. placeholder {0}: format.timestamp(new Date(r.updatedAt))
+#: src/routes/records/record-view.tsx
+msgid "Updated {0}"
+msgstr "עודכן {0}"
+
+#. placeholder {0}: field.label
+#: src/fields/files/index.tsx
+msgid "Upload {0}"
+msgstr "העלאת {0}"
+
+#: src/fields/files/index.tsx
+msgid "Upload failed. Choose the file again."
+msgstr "ההעלאה נכשלה. יש לבחור את הקובץ שוב."
+
+#: src/fields/files/index.tsx
+msgid "Uploading…"
+msgstr "העלאה…"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "upsert_record"
+msgstr "upsert_record"
+
+#. placeholder {0}: i + 1
+#: src/fields/common.tsx
+msgid "URL {0}"
+msgstr "כתובת URL {0}"
+
+#: src/fields/common.tsx
+msgid "Use a nonempty JSON array"
+msgstr "יש להזין מערך JSON שאינו ריק"
+
+#: src/provenance/index.tsx
+msgid "user"
+msgstr "משתמש"
+
+#. placeholder {0}: change.appliedVersion
+#: src/routes/schema/history-tab.tsx
+msgid "v{0}"
+msgstr "v{0}"
+
+#: src/routes/records/agent-context.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Valid from"
+msgstr "בתוקף מ־"
+
+#: src/routes/review/review.tsx
+msgid "Value accepted"
+msgstr "הערך התקבל"
+
+#. placeholder {0}: row.field.label
+#: src/routes/records/merge.tsx
+msgid "Value for {0}"
+msgstr "ערך עבור {0}"
+
+#: src/routes/review/review.tsx
+msgid "Value rejected"
+msgstr "הערך נדחה"
+
+#: src/routes/records/agent-context.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Values"
+msgstr "ערכים"
+
+#: src/routes/records/record-memory.tsx
+msgid "Values and facts on other records that cite this event appear here."
+msgstr "ערכים ועובדות ברשומות אחרות שמצטטים אירוע זה מופיעים כאן."
+
+#: src/routes/records/create-record.tsx
+msgid "Values are recorded as yours."
+msgstr "הערכים נרשמים על שמך."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Values can repeat"
+msgstr "ערכים יכולים לחזור"
+
+#: src/routes/records/record-memory.tsx
+msgid "Values citing this event"
+msgstr "ערכים המצטטים אירוע זה"
+
+#: src/routes/records/record-history.tsx
+msgid "Values set on these fields appear here, newest first."
+msgstr "ערכים שהוגדרו בשדות אלו מופיעים כאן, מהחדש לישן."
+
+#: src/routes/records/record-memory.tsx
+msgid "Values set on these fields over time, and who set them."
+msgstr "ערכים שהוגדרו בשדות אלו לאורך זמן, ומי הגדיר אותם."
+
+#. placeholder {0}: schema.workspace.schemaVersion
+#: src/routes/schema/schema.tsx
+msgid "Version {0}"
+msgstr "גרסה {0}"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Via "
+msgstr "דרך "
+
+#. placeholder {0}: JSON.stringify(e.via)
+#: src/routes/records/record-activity.tsx
+msgid "via {0}"
+msgstr "via {0}"
+
+#. placeholder {0}: o.labelPlural
+#: src/routes/records/record-view.tsx
+msgid "View <0>{0}</0> linking here"
+msgstr "הצגת <0>{0}</0> שמקשרות לכאן"
+
+#. placeholder {0}: label?.toLowerCase()
+#: src/routes/review/review.tsx
+msgid "View all {0}"
+msgstr "הצגת כל {0}"
+
+#. placeholder {0}: f.label
+#: src/routes/records/record-view.tsx
+msgid "View all <0>{0}</0>"
+msgstr "הצגת כל <0>{0}</0>"
+
+#: src/routes/review/review.tsx
+msgid "View conflicting record"
+msgstr "הצגת הרשומה עם הערך המתנגש"
+
+#: src/routes/records/record-memory.tsx
+msgid "View record"
+msgstr "צפייה ברשומה"
+
+#: src/routes/records/create-record.tsx
+msgid "View that record"
+msgstr "הצגת הרשומה"
+
+#: src/routes/review/review.tsx
+msgid "We couldn’t link this participant to an active record."
+msgstr "לא ניתן היה לקשר את המשתתף לרשומה פעילה."
+
+#: src/routes/records/record-memory.tsx
+msgid "What agents learn about this record appears here, with where they read it."
+msgstr "מה שסוכנים לומדים על רשומה זו מופיע כאן, כולל המקורות שקראו."
+
+#: src/routes/records/agent-context.tsx
+msgid "What an agent gets when it reads this record"
+msgstr "מה סוכן מקבל כשהוא קורא רשומה זו"
+
+#: src/routes/records/record-memory.tsx
+msgid "What came out of this event: field values and facts saved on other records because of it. A value that is no longer current is marked."
+msgstr "מה נוצר בעקבות האירוע: ערכי שדות ועובדות שנשמרו ברשומות אחרות. ערך שאינו נוכחי עוד מסומן."
+
+#: src/routes/schema/change-details.tsx
+msgid "What changes"
+msgstr "מה משתנה"
+
+#: src/routes/records/record-memory.tsx
+msgid "What is known about this record, in plain words. Each fact shows where it came from."
+msgstr "מה ידוע על רשומה זו, במילים פשוטות. כל עובדה כוללת את המקור שלה."
+
+#: src/routes/records/record-memory.tsx
+msgid "What Retainer sends an agent that reads this record with get_context: its values, linked records, facts and recent events, fitted to a size budget."
+msgstr "מה Retainer שולח לסוכן הקורא רשומה זו באמצעות get_context: ערכים, רשומות מקושרות, עובדות ואירועים אחרונים, במסגרת תקציב גודל."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "When it happened"
+msgstr "מתי זה קרה"
+
+#: src/routes/review/review.tsx
+msgid "Who joined this activity?"
+msgstr "מי השתתף בפעילות זו?"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Workspace"
+msgstr "סביבת עבודה"
+
+#. placeholder {0}: bindings.contact.object.name
+#: src/routes/schema/schema.tsx
+msgid "Workspace contact: {0}. "
+msgstr "איש קשר בסביבת העבודה: {0}. "
+
+#: src/routes/schema/change-details.tsx
+msgid "Workspace destinations"
+msgstr "יעדי סביבת העבודה"
+
+#: src/routes/records/action-review.tsx
+msgid "Write access is required to confirm this action."
+msgstr "נדרשת הרשאת כתיבה כדי לאשר פעולה זו."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Written by the server, not directly"
+msgstr "נכתב על ידי השרת באופן אוטומטי"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Written with"
+msgstr "נכתב באמצעות"
+
+#: src/fields/common.tsx
+#: src/routes/records/create-property.tsx
+#: src/routes/records/record-summary.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Yes"
+msgstr "כן"
+
+#: src/routes/records/record-activity.tsx
+msgid "Yesterday"
+msgstr "אתמול"
+
+#: src/routes/records/comments.tsx
+msgid "You"
+msgstr "פרטי החשבון"
+
+#: src/routes/review/agent-question.tsx
+msgid "You answered: "
+msgstr "התשובה שלך: "
+
+#: src/routes/records/words.ts
+msgid "You don’t have access to make this change."
+msgstr "אין לך הרשאה לבצע שינוי זה."
+
+#: src/routes/review/review.tsx
+msgid "You're all caught up"
+msgstr "אין עוד פריטים לטיפול"
+
+#: src/routes/review/agent-question.tsx
+msgid "Your answer"
+msgstr "התשובה שלך"
+
+#: src/routes/review/today-preview.tsx
+msgid "Your calendar is not connected. Open Calendar to connect it."
+msgstr "היומן שלך אינו מחובר. ניתן לפתוח את היומן כדי לחבר אותו."
+
+#: src/routes/review/today-preview.tsx
+msgid "Your calendar stopped syncing. Reconnect it to see upcoming meetings."
+msgstr "היומן הפסיק להסתנכרן. יש לחבר אותו מחדש כדי לראות פגישות מתוכננות."
+
+#: src/routes/records/comments.tsx
+msgid "Your comment could not be confirmed. Try again; it posts once."
+msgstr "לא ניתן לאמת פרסום התגובה. אפשר לנסות שוב; היא תפורסם פעם אחת בלבד."

@@ -1,9 +1,12 @@
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { JobDraftCard, JobPlanDetail } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
+import { OperationFailure } from '../automations/failure.js';
 import { Decide, DecisionCard, JobStarted, linkClass, ProblemList } from './decision.js';
 import { inputRows } from './input-fields.js';
 import { jobsKey, useVersionWords } from './model.js';
@@ -19,14 +22,15 @@ function waitingMessage({
   validation: JobPlanDetail['versions'][number]['validation']['status'] | undefined;
   writable: boolean;
 }) {
-  if (unavailable) return 'This job is no longer available. Ask the agent to prepare it again.';
-  if (validation === 'invalid') return 'The check found a problem. Ask the agent to fix it.';
-  if (!writable) return 'A workspace member with write access can start the job.';
-  if (validation === 'pending') return 'Checking it…';
-  return 'Preparing it…';
+  if (unavailable) return msg`This job is no longer available. Ask the agent to prepare it again.`;
+  if (validation === 'invalid') return msg`The check found a problem. Ask the agent to fix it.`;
+  if (!writable) return msg`A workspace member with write access can start the job.`;
+  if (validation === 'pending') return msg`Checking it…`;
+  return msg`Preparing it…`;
 }
 
 export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_start' }> }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const key = jobsKey(session.workspace.id);
@@ -91,30 +95,30 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
     <DecisionCard
       eyebrow={
         <>
-          {oneOff ? 'One-off job' : 'Job'}
+          {oneOff ? t`One-off job` : t`Job`}
           {prepared?.focus ? (
             <>
-              {' for '}
-              <bdi>{prepared.focus.label ?? 'Untitled record'}</bdi>
+              {t` for `}
+              <bdi>{prepared.focus.label ?? t`Untitled record`}</bdi>
             </>
           ) : null}
         </>
       }
-      title={version?.name ?? 'Job'}
+      title={version?.name ?? t`Job`}
       text={
         prepared
-          ? `Runs once, now. ${prepared.description ?? prepared.goal}`
+          ? `${t`Runs once, now.`} ${prepared.description ?? prepared.goal}`
           : error
             ? null
-            : waitingMessage({ unavailable: !!unavailable, validation, writable })
+            : i18n._(waitingMessage({ unavailable: !!unavailable, validation, writable }))
       }
       rows={
         prepared
           ? [
-              ...inputRows(prepared.input),
-              ...(acts ? [{ label: 'Uses', value: acts }] : []),
-              { label: 'Can do', value: words.abilities.join(' ') },
-              { label: 'Limits', value: shortLimitsText(prepared.limits, words.send) },
+              ...inputRows(prepared.input, i18n),
+              ...(acts ? [{ label: t`Uses`, value: acts }] : []),
+              { label: t`Can do`, value: words.abilities.join(' ') },
+              { label: t`Limits`, value: shortLimitsText(prepared.limits, words.send, i18n) },
             ]
           : []
       }
@@ -125,12 +129,12 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
               disabled={!writable || start.isPending || review.isFetching}
               onClick={() => start.mutate(prepared.approvalProof)}
             >
-              Start job
+              <Trans>Start job</Trans>
             </Decide>
           ) : null}
           {prepared && version && !dryRun && (!oneOff || plan.data?.canEdit) ? (
             <Button touch onClick={() => setDryRun(true)}>
-              Dry run
+              <Trans>Dry run</Trans>
             </Button>
           ) : null}
           {version ? (
@@ -140,13 +144,13 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
               params={{ planId: draft.planId }}
               search={{ version: versionId }}
             >
-              Details
+              <Trans>Details</Trans>
             </Link>
           ) : null}
         </>
       }
     >
-      {error ? <Notice error>{error.message}</Notice> : null}
+      {error ? <Notice error>{<OperationFailure error={error} />}</Notice> : null}
       <ProblemList problems={problems} />
       {dryRun && version ? <JobPreview version={version} onClose={() => setDryRun(false)} /> : null}
     </DecisionCard>

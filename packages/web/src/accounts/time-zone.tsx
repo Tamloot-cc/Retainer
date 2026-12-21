@@ -2,8 +2,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../api/client.js';
-import { useUiLanguage } from '../locales/context.js';
-import { failedToLoad, LocalizedQueryError } from '../routes/state.js';
+import { failedToLoad, QueryError } from '../routes/state.js';
 import { ActionGroup, Button, Muted, Notice, SelectMenu, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import { SettingsDialog } from './settings-dialog.js';
@@ -42,7 +41,7 @@ function zones() {
  */
 export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const { session } = useWorkspace();
   const client = useQueryClient();
   const current = useTimeZone();
@@ -60,10 +59,9 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
     },
   });
   const failure = save.error ? { error: save.error, action: 'timeZone' as const } : null;
-  const blocked =
-    save.isPending || (preview && (settingsFailureBlocked(failure) || current.isError));
+  const blocked = save.isPending || settingsFailureBlocked(failure) || current.isError;
   const loadError = current.error && (
-    <LocalizedQueryError
+    <QueryError
       error={current.error}
       title={t`Couldn’t load your time zone`}
       retry={() => void current.refetch()}
@@ -87,7 +85,6 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
         <>
           <ActionGroup>
             <SelectMenu
-              localized
               disabled={blocked}
               label={t`Time zone`}
               className="h-9 min-w-36 max-w-full flex-[0_1_15rem] pointer-coarse:min-h-11"
@@ -99,7 +96,7 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
               }}
             />
             <Button
-              touch={preview}
+              touch={true}
               variant="primary"
               disabled={blocked || value === current.data}
               onClick={() => save.mutate(value)}
@@ -108,7 +105,7 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
             </Button>
           </ActionGroup>
           <SettingsWriteError failure={failure} />
-          {preview ? loadError : null}
+          {loadError}
           {saved ? (
             <Notice onDismiss={() => setSaved(false)} dismissLabel={i18n._(commonMessages.dismiss)}>
               <Trans>Time zone saved.</Trans>
@@ -129,7 +126,7 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
 /** One line naming the time zone, with a way for admins to change it. */
 export function TimeZoneLine() {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const { session } = useWorkspace();
   const current = useTimeZone();
   const [open, setOpen] = useState(false);
@@ -143,7 +140,7 @@ export function TimeZoneLine() {
       </Muted>
       {canMutate(session, 'admin') ? (
         <ActionGroup>
-          <Button touch={preview} size="small" variant="outline" onClick={() => setOpen(true)}>
+          <Button touch={true} size="small" variant="outline" onClick={() => setOpen(true)}>
             <Trans>Change time zone</Trans>
           </Button>
         </ActionGroup>

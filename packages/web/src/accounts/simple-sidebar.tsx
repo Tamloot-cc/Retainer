@@ -4,9 +4,8 @@ import { SIMPLE_SIDEBAR_TOOLS, type SimpleSidebarSelection } from '@retainer/sha
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useWorkspace } from '../api/client.js';
-import { useUiLanguage } from '../locales/context.js';
 import { useRecordingConfig } from '../routes/recordings/panel.js';
-import { failedToLoad, LocalizedQueryError } from '../routes/state.js';
+import { failedToLoad, QueryError } from '../routes/state.js';
 import { Button, Checkbox, Muted, Notice, Stack } from '../ui/index.js';
 import { SettingsSection } from '../ui/settings-section.js';
 import { SettingsWriteError, settingsFailureBlocked } from './settings-errors.js';
@@ -32,7 +31,7 @@ function toggled<T>(items: T[], item: T, checked: boolean) {
 
 export function SimpleSidebarSetting() {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const { session, schema } = useWorkspace();
   const client = useQueryClient();
   const options = simpleSidebarQuery(session.workspace.id, schema.workspace.schemaVersion);
@@ -53,14 +52,14 @@ export function SimpleSidebarSetting() {
     },
   });
   const failure = save.error ? { error: save.error, action: 'sidebar' as const } : null;
-  const blocked = save.isPending || (preview && (settingsFailureBlocked(failure) || query.isError));
+  const blocked = save.isPending || settingsFailureBlocked(failure) || query.isError;
   const current = query.data;
   const selection = draft ?? {
     tools: current?.tools ?? [],
     objectIds: current?.objects.filter((object) => object.visible).map((object) => object.id) ?? [],
   };
   const loadError = query.error && (
-    <LocalizedQueryError
+    <QueryError
       error={query.error}
       title={t`Couldn’t load the sidebar settings`}
       retry={() => void query.refetch()}
@@ -133,12 +132,12 @@ export function SimpleSidebarSetting() {
               ))}
             </fieldset>
             <div>
-              <Button touch={preview} variant="primary" type="submit" disabled={!draft || blocked}>
+              <Button touch={true} variant="primary" type="submit" disabled={!draft || blocked}>
                 {save.isPending ? t`Saving…` : t`Save sidebar`}
               </Button>
             </div>
             <SettingsWriteError failure={failure} />
-            {preview ? loadError : null}
+            {loadError}
             {save.isSuccess && !draft ? (
               <Notice>
                 <Trans>Sidebar saved.</Trans>

@@ -356,6 +356,7 @@ export const cliNotices = pgTable(
     kind: text('kind').notNull(),
     detail: text('detail').notNull(),
     undo: text('undo').notNull(),
+    presentation: jsonb('presentation').$type<import('@retainer/shared').CliNoticePresentation>(),
     workspacePath: text('workspace_path'),
     urgent: boolean('urgent').notNull(),
     queued: boolean('queued').notNull().default(false),

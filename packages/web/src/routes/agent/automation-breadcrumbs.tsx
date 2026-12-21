@@ -1,8 +1,8 @@
+import { useLingui } from '@lingui/react/macro';
 import { Link, useLocation } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { automationCopy } from '../automations/copy.js';
-import { useSimple } from '../developer.js';
+import { useAutomationCopy } from '../automations/copy.js';
 
 export function AutomationBreadcrumbs({
   planId,
@@ -13,11 +13,12 @@ export function AutomationBreadcrumbs({
   planName?: string | null;
   current: string;
 }) {
-  const copy = automationCopy(useSimple());
+  const { t } = useLingui();
+  const copy = useAutomationCopy();
   const state = useLocation({ select: (location) => location.state });
   const search = state?.automationsSearch;
   return (
-    <nav aria-label="Breadcrumb" className="min-w-0 text-muted-foreground">
+    <nav aria-label={t`Breadcrumb`} className="min-w-0 text-muted-foreground">
       <ol className="flex items-center gap-1">
         <li className="shrink-0">
           <Link
@@ -38,7 +39,7 @@ export function AutomationBreadcrumbs({
               state={{ automationsSearch: search, automationItem: state?.automationItem }}
               className="max-w-48 truncate hover:underline"
             >
-              <bdi>{planName ?? 'Plan'}</bdi>
+              <bdi>{planName ?? t`Plan`}</bdi>
             </Link>
           </Crumb>
         ) : null}

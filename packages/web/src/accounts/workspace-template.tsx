@@ -1,14 +1,13 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { account } from '../api/account.js';
-import { useUiLanguage } from '../locales/context.js';
-import { LocalizedQueryError } from '../routes/state.js';
+import { QueryError } from '../routes/state.js';
 import { cn } from '../ui/core.js';
 import { Label } from '../ui/index.js';
 
 export function WorkspaceTemplateField() {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const templates = useQuery({
     queryKey: ['workspace-templates'],
     queryFn: account.templates,
@@ -19,10 +18,7 @@ export function WorkspaceTemplateField() {
       <Label>
         <Trans>Template</Trans>
         <select
-          className={cn(
-            'h-9 rounded-md border bg-background px-2',
-            preview && 'pointer-coarse:min-h-11',
-          )}
+          className={cn('h-9 rounded-md border bg-background px-2', 'pointer-coarse:min-h-11')}
           name="template"
         >
           <option value="">
@@ -35,8 +31,8 @@ export function WorkspaceTemplateField() {
           ))}
         </select>
       </Label>
-      {preview && templates.error ? (
-        <LocalizedQueryError
+      {templates.error ? (
+        <QueryError
           error={templates.error}
           title={t`Could not load workspace templates`}
           retry={() => void templates.refetch()}

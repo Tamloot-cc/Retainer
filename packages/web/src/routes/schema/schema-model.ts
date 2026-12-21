@@ -1,3 +1,5 @@
+import type { I18n, MessageDescriptor } from '@lingui/core';
+import { msg, plural, t } from '@lingui/core/macro';
 import {
   type DiffFieldRef,
   type DiffObjectRef,
@@ -15,8 +17,9 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useWorkspace } from '../../api/client.js';
 import { joinOr, joinWords } from '../../fields/common.js';
-import { fields } from '../../fields/index.js';
+import { fields, fieldTypeLabel } from '../../fields/index.js';
 import type { DiagramEdge } from '../../ui/index.js';
+import { englishI18n } from '../records/words.js';
 import { schemaChangesQuery } from '../review/queries.js';
 import { objectByName } from '../state.js';
 
@@ -31,30 +34,35 @@ export function useSchemaChanges(status?: SchemaChangeStatus, cursor?: string, l
 }
 
 /** A second line under the type: what the settings add to it. */
-export function typeDetail(field: FieldView, objects: ObjectView[]) {
+export function typeDetail(field: FieldView, objects: ObjectView[], i18n: I18n = englishI18n()) {
   const s = field.settings;
   if (field.type === 'select' || field.type === 'multi_select') {
     const n = s.options?.length ?? 0;
-    return `${n} ${n === 1 ? 'option' : 'options'}`;
+    return t(i18n)`${plural(n, { one: '# option', other: '# options' })}`;
   }
   if (field.type === 'relation') {
     const many = isManyRelation(field);
     const names = relationEnds(field, objects).targets.map(({ name, object }) =>
       object ? (many ? object.labelPlural : object.labelSingular) : name,
     );
-    return `${many ? 'Many' : 'One'} ${joinOr(names) || 'unknown object'}`;
+    const targets = joinOr(names, i18n.locale) || t(i18n)`unknown object`;
+    return many ? t(i18n)`Many ${targets}` : t(i18n)`One ${targets}`;
   }
-  if (s.maxValues) return `Up to ${s.maxValues}`;
+  if (s.maxValues) return t(i18n)`Up to ${s.maxValues}`;
   return null;
 }
 
 /** Whether a field matches the field filter: label, API name or type. */
-export function matchesField(field: FieldView, query: string) {
+export function matchesField(field: FieldView, query: string, i18n = englishI18n()) {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [field.label, field.name, fields[field.type].label, field.type].some((v) =>
-    v.toLowerCase().includes(q),
-  );
+  return [
+    field.label,
+    field.name,
+    fields[field.type].label,
+    fieldTypeLabel(field.type, i18n),
+    field.type,
+  ].some((v) => v.toLowerCase().includes(q));
 }
 
 /**
@@ -80,11 +88,13 @@ export function cardinality(
   object: ObjectView,
   target: ObjectView | readonly ObjectView[] | null,
   many: boolean,
+  i18n: I18n = englishI18n(),
 ) {
   const targets = target === null ? [] : 'nameSingular' in target ? [target] : target;
-  const names = targets.map((t) => (many ? t.labelPlural : t.labelSingular).toLowerCase());
-  const what = `${many ? 'many' : 'one'} ${joinOr(names) || (many ? 'records' : 'record')}`;
-  return `Each ${object.labelSingular.toLowerCase()} has ${what}`;
+  const names = targets.map((t) => (many ? t.labelPlural : t.labelSingular));
+  const label = joinOr(names, i18n.locale) || (many ? t(i18n)`records` : t(i18n)`record`);
+  const what = many ? t(i18n)`many ${label}` : t(i18n)`one ${label}`;
+  return t(i18n)`Each ${object.labelSingular} has ${what}`;
 }
 
 /**
@@ -110,7 +120,7 @@ const isOwning = (f: FieldView) => !isInverseRelation(f);
  * A polymorphic relation (Deal → Customer, a company or a person) has a line
  * to each object it allows. Objects that no longer exist are left out.
  */
-export function relationEdges(objects: ObjectView[]): DiagramEdge[] {
+export function relationEdges(objects: ObjectView[], i18n: I18n = englishI18n()): DiagramEdge[] {
   return objects.flatMap((object) =>
     object.fields.flatMap((field): DiagramEdge[] => {
       if (field.type !== 'relation') return [];
@@ -119,13 +129,13 @@ export function relationEdges(objects: ObjectView[]): DiagramEdge[] {
       if (targets.length > 1) {
         // Polymorphic: a line to each allowed object, which has no field back.
         const allowed = targets.flatMap((t) => (t.object ? [t.object] : []));
-        const sentence = `${field.label}: ${cardinality(object, allowed, bothMany)}.`;
+        const sentence = `${field.label}: ${cardinality(object, allowed, bothMany, i18n)}.`;
         return allowed.map((dest) => ({
           id: `${object.nameSingular}.${field.name}:${dest.nameSingular}`,
           from: { node: object.nameSingular, row: field.name },
           to: { node: dest.nameSingular },
           ...(bothMany ? { toEnd: 'many' as const } : {}),
-          description: `${sentence} ${cardinality(dest, object, true)}.`,
+          description: `${sentence} ${cardinality(dest, object, true, i18n)}.`,
         }));
       }
       if (!target || (!isOwning(field) && inverse && isOwning(inverse))) return [];
@@ -137,7 +147,7 @@ export function relationEdges(objects: ObjectView[]): DiagramEdge[] {
           id: `${object.nameSingular}.${field.name}`,
           ...(isOwning(field) ? { from: own, to: other } : { from: other, to: own }),
           ...(bothMany ? { toEnd: 'many' as const } : {}),
-          description: `${field.label}: ${cardinality(source, dest, bothMany)}. ${cardinality(dest, source, true)}.`,
+          description: `${field.label}: ${cardinality(source, dest, bothMany, i18n)}. ${cardinality(dest, source, true, i18n)}.`,
         },
       ];
     }),
@@ -153,7 +163,7 @@ export const ABOUT_ROW = 'about';
  * Each event type's `about` link: one dashed line from its About row to "any
  * entity". It is built in, not a relation field, so it never names an object.
  */
-export function aboutEdges(objects: ObjectView[]): DiagramEdge[] {
+export function aboutEdges(objects: ObjectView[], i18n: I18n = englishI18n()): DiagramEdge[] {
   return objects
     .filter((o) => o.class === 'event')
     .map((o) => ({
@@ -162,7 +172,7 @@ export function aboutEdges(objects: ObjectView[]): DiagramEdge[] {
       to: { node: ANY_RECORD_NODE },
       toEnd: 'many' as const,
       dashed: true,
-      description: `About: each ${o.labelSingular.toLowerCase()} can be about any number of entities.`,
+      description: t(i18n)`About: each ${o.labelSingular} can be about any number of entities.`,
     }));
 }
 
@@ -176,24 +186,34 @@ export { relativeTime } from '../../ui/entry.js';
  * Each field flag: its name as a property, and the words for turning it on
  * and off. "Required" reads the opposite way to `isNullable`.
  */
-const FLAGS: Record<string, { name: string; words: [string, string]; inverted?: boolean }> = {
-  isNullable: { name: 'Required', words: ['can be empty', 'required'], inverted: true },
-  isUnique: { name: 'Unique', words: ['unique', 'not unique'] },
-  isFilterable: { name: 'Filterable', words: ['filterable', 'not filterable'] },
-  isSearchable: { name: 'Searchable', words: ['searchable', 'not searchable'] },
-  rollUpEvents: { name: 'Rolls up events', words: ['roll up events', 'stop rolling up events'] },
+const FLAGS: Record<
+  string,
+  { name: MessageDescriptor; words: [MessageDescriptor, MessageDescriptor]; inverted?: boolean }
+> = {
+  isNullable: { name: msg`Required`, words: [msg`can be empty`, msg`required`], inverted: true },
+  isUnique: { name: msg`Unique`, words: [msg`unique`, msg`not unique`] },
+  isFilterable: { name: msg`Filterable`, words: [msg`filterable`, msg`not filterable`] },
+  isSearchable: { name: msg`Searchable`, words: [msg`searchable`, msg`not searchable`] },
+  rollUpEvents: {
+    name: msg`Rolls up events`,
+    words: [msg`roll up events`, msg`stop rolling up events`],
+  },
 };
 const FLAG_WORDS = Object.fromEntries(Object.entries(FLAGS).map(([k, f]) => [k, f.words]));
 /** A field type's name in words, or the raw type when this app doesn't know it. */
-const typeLabel = (type: string) => fields[type as keyof typeof fields]?.label ?? type;
-export const textFormatLabel = (format: unknown) =>
-  format === 'markdown' ? 'Markdown' : 'Plain text';
+const typeLabel = (type: string, i18n: I18n) => fieldTypeLabel(type, i18n);
+export const textFormatLabel = (format: unknown, i18n = englishI18n()) =>
+  format === 'markdown' ? t(i18n)`Markdown` : t(i18n)`Plain text`;
 /**
  * One schema operation in words, with labels from the current schema where
  * the object or field still exists ("Add option “Collaborator” to Person →
  * Relationship"). Unknown shapes fall back to the operation name.
  */
-export function describeOperation(op: SchemaOperation, objects: ObjectView[]) {
+export function describeOperation(
+  op: SchemaOperation,
+  objects: ObjectView[],
+  i18n: I18n = englishI18n(),
+) {
   const obj = (name: string) => objectByName({ objects }, name)?.labelSingular ?? name;
   const fld = (object: string, field: string) =>
     `${obj(object)} → ${objectByName({ objects }, object)?.fields.find((f) => f.name === field)?.label ?? field}`;
@@ -201,65 +221,78 @@ export function describeOperation(op: SchemaOperation, objects: ObjectView[]) {
   switch (op.op) {
     case 'create_object': {
       const n = op.object.fields?.length ?? 0;
-      return `Add object ${op.object.labelSingular || op.object.nameSingular}${n ? ` with ${n} ${n === 1 ? 'field' : 'fields'}` : ''}`;
+      const name = op.object.labelSingular || op.object.nameSingular;
+      return n
+        ? t(i18n)`Add object ${name} with ${plural(n, { one: '# field', other: '# fields' })}`
+        : t(i18n)`Add object ${name}`;
     }
     case 'update_object': {
       const parts = [
-        op.labelSingular !== undefined && `singular label ${quote(op.labelSingular)}`,
-        op.labelPlural !== undefined && `plural label ${quote(op.labelPlural)}`,
+        op.labelSingular !== undefined && t(i18n)`singular label ${quote(op.labelSingular)}`,
+        op.labelPlural !== undefined && t(i18n)`plural label ${quote(op.labelPlural)}`,
         op.summaryFields &&
           (op.summaryFields.length
-            ? `record summary ${op.summaryFields.join(', ')}`
-            : 'clear record summary'),
-        op.labelField !== undefined && `label field ${op.labelField}`,
+            ? t(i18n)`record summary ${op.summaryFields.join(', ')}`
+            : t(i18n)`clear record summary`),
+        op.labelField !== undefined && t(i18n)`label field ${op.labelField}`,
         op.description !== undefined &&
-          (op.description ? `description ${quote(op.description)}` : 'clear description'),
+          (op.description
+            ? t(i18n)`description ${quote(op.description)}`
+            : t(i18n)`clear description`),
       ].filter(Boolean);
-      return `Change ${obj(op.object)}: ${parts.join(', ') || 'no changes'}`;
+      return t(i18n)`Change ${obj(op.object)}: ${parts.join(', ') || t(i18n)`no changes`}`;
     }
     case 'rename_object':
-      return `Rename object ${obj(op.object)} to ${op.nameSingular} / ${op.namePlural}`;
+      return t(i18n)`Rename object ${obj(op.object)} to ${op.nameSingular} / ${op.namePlural}`;
     case 'delete_object':
-      return `Delete object ${obj(op.object)}`;
+      return t(i18n)`Delete object ${obj(op.object)}`;
     case 'create_field': {
-      const type = typeLabel(op.field.type);
-      return `Add field ${op.field.label || op.field.name} (${type}) to ${obj(op.object)}`;
+      const type = typeLabel(op.field.type, i18n);
+      return t(i18n)`Add field ${op.field.label || op.field.name} (${type}) to ${obj(op.object)}`;
     }
     case 'update_field': {
       const parts = [
-        op.label !== undefined && `label ${quote(op.label)}`,
-        op.type !== undefined && `type ${typeLabel(op.type)}`,
-        op.format !== undefined && `format ${textFormatLabel(op.format)}`,
+        op.label !== undefined && t(i18n)`label ${quote(op.label)}`,
+        op.type !== undefined && t(i18n)`type ${typeLabel(op.type, i18n)}`,
+        op.format !== undefined && t(i18n)`format ${textFormatLabel(op.format, i18n)}`,
         op.description !== undefined &&
-          (op.description ? `description ${quote(op.description)}` : 'clear description'),
+          (op.description
+            ? t(i18n)`description ${quote(op.description)}`
+            : t(i18n)`clear description`),
         ...Object.entries(FLAG_WORDS)
           .filter(([k]) => typeof (op as Record<string, unknown>)[k] === 'boolean')
-          .map(([k, [yes, no]]) => ((op as Record<string, unknown>)[k] ? yes : no)),
+          .map(([k, [yes, no]]) => ((op as Record<string, unknown>)[k] ? i18n._(yes) : i18n._(no))),
       ].filter(Boolean);
-      return `Change ${fld(op.object, op.field)}: ${parts.join(', ') || 'no changes'}`;
+      return t(
+        i18n,
+      )`Change ${fld(op.object, op.field)}: ${parts.join(', ') || t(i18n)`no changes`}`;
     }
     case 'rename_field':
-      return `Rename ${fld(op.object, op.field)} to ${op.name}`;
+      return t(i18n)`Rename ${fld(op.object, op.field)} to ${op.name}`;
     case 'delete_field':
-      return `Delete field ${fld(op.object, op.field)}`;
+      return t(i18n)`Delete field ${fld(op.object, op.field)}`;
     case 'add_option':
-      return `Add option ${quote(op.option.label || op.option.value)} to ${fld(op.object, op.field)}`;
+      return t(
+        i18n,
+      )`Add option ${quote(op.option.label || op.option.value)} to ${fld(op.object, op.field)}`;
     case 'update_option':
-      return `Rename option ${op.value} of ${fld(op.object, op.field)} to ${quote(op.label)}`;
+      return t(
+        i18n,
+      )`Rename option ${op.value} of ${fld(op.object, op.field)} to ${quote(op.label)}`;
     case 'remove_option':
-      return `Remove option ${op.value} from ${fld(op.object, op.field)}`;
+      return t(i18n)`Remove option ${op.value} from ${fld(op.object, op.field)}`;
     default:
-      return String((op as { op?: unknown }).op ?? 'Unknown change').replaceAll('_', ' ');
+      return String((op as { op?: unknown }).op ?? t(i18n)`Unknown change`).replaceAll('_', ' ');
   }
 }
 
-const DIFF_PROPERTY_WORDS: Record<string, string> = {
-  labelSingular: 'singular label',
-  labelPlural: 'plural label',
-  labelFieldId: 'label field',
-  labelField: 'label field',
-  label: 'label',
-  description: 'description',
+const DIFF_PROPERTY_WORDS: Record<string, MessageDescriptor> = {
+  labelSingular: msg`singular label`,
+  labelPlural: msg`plural label`,
+  labelFieldId: msg`label field`,
+  labelField: msg`label field`,
+  label: msg`label`,
+  description: msg`description`,
 };
 /**
  * One schema-engine diff operation (the `kind`-keyed form an extension preview
@@ -269,6 +302,7 @@ const DIFF_PROPERTY_WORDS: Record<string, string> = {
 export function describeDiffOp(
   op: { kind: string; [key: string]: unknown },
   objects: ObjectView[],
+  i18n: I18n = englishI18n(),
 ) {
   const s = (v: unknown) => String(v ?? '');
   const obj = (name: unknown) => objectByName({ objects }, s(name))?.labelSingular ?? s(name);
@@ -279,50 +313,58 @@ export function describeDiffOp(
   switch (op.kind) {
     case 'create_object': {
       const o = named(op.object);
-      return `Add object ${s(o.labelSingular || o.nameSingular)}`;
+      return t(i18n)`Add object ${s(o.labelSingular || o.nameSingular)}`;
     }
     case 'update_object':
     case 'update_field': {
       const where = op.kind === 'update_object' ? obj(op.object) : fld(op.object, op.field);
       const flag = FLAG_WORDS[s(op.property)];
-      if (flag) return `Change ${where}: ${op.to ? flag[0] : flag[1]}`;
-      const what = DIFF_PROPERTY_WORDS[s(op.property)] ?? s(op.property);
+      if (flag) return t(i18n)`Change ${where}: ${i18n._(op.to ? flag[0] : flag[1])}`;
+      const descriptor = DIFF_PROPERTY_WORDS[s(op.property)];
+      const what = descriptor ? i18n._(descriptor) : s(op.property);
       if (op.property === 'summaryFields' && Array.isArray(op.to))
         return op.to.length
-          ? `Change ${where}: record summary ${op.to.join(', ')}`
-          : `Clear ${where} record summary`;
-      if (op.property === 'labelFieldId') return `Change ${where}: ${what}`;
-      if (op.property === 'labelField') return `Change ${where}: ${what} ${s(op.to)}`;
-      if (op.property === 'format') return `Change ${where}: format ${textFormatLabel(op.to)}`;
-      return `Change ${where}: ${op.to ? `${what} ${quote(op.to)}` : `clear ${what}`}`;
+          ? t(i18n)`Change ${where}: record summary ${op.to.join(', ')}`
+          : t(i18n)`Clear ${where} record summary`;
+      if (op.property === 'labelFieldId') return t(i18n)`Change ${where}: ${what}`;
+      if (op.property === 'labelField') return t(i18n)`Change ${where}: ${what} ${s(op.to)}`;
+      if (op.property === 'format')
+        return t(i18n)`Change ${where}: format ${textFormatLabel(op.to, i18n)}`;
+      return t(
+        i18n,
+      )`Change ${where}: ${op.to ? `${what} ${quote(op.to)}` : t(i18n)`clear ${what}`}`;
     }
     case 'rename_object':
-      return `Rename object ${obj(named(op.from).nameSingular)} to ${s(named(op.to).nameSingular)} / ${s(named(op.to).namePlural)}`;
+      return t(
+        i18n,
+      )`Rename object ${obj(named(op.from).nameSingular)} to ${s(named(op.to).nameSingular)} / ${s(named(op.to).namePlural)}`;
     case 'deprecate_object':
-      return `Delete object ${obj(op.object)}`;
+      return t(i18n)`Delete object ${obj(op.object)}`;
     case 'protect_object':
-      return `Protect object ${obj(op.object)}`;
+      return t(i18n)`Protect object ${obj(op.object)}`;
     case 'create_field': {
       const f = named(op.field);
-      const type = typeLabel(s(f.type));
-      return `Add field ${s(f.label || f.name)} (${type}) to ${obj(op.object)}`;
+      const type = typeLabel(s(f.type), i18n);
+      return t(i18n)`Add field ${s(f.label || f.name)} (${type}) to ${obj(op.object)}`;
     }
     case 'rename_field':
-      return `Rename ${fld(op.object, op.from)} to ${s(op.to)}`;
+      return t(i18n)`Rename ${fld(op.object, op.from)} to ${s(op.to)}`;
     case 'deprecate_field':
-      return `Delete field ${fld(op.object, op.field)}`;
+      return t(i18n)`Delete field ${fld(op.object, op.field)}`;
     case 'protect_field':
-      return `Protect field ${fld(op.object, op.field)}`;
+      return t(i18n)`Protect field ${fld(op.object, op.field)}`;
     case 'add_option': {
       const o = named(op.option);
-      return `Add option ${quote(o.label || o.value)} to ${fld(op.object, op.field)}`;
+      return t(i18n)`Add option ${quote(o.label || o.value)} to ${fld(op.object, op.field)}`;
     }
     case 'update_option':
-      return `Rename option ${s(op.value)} of ${fld(op.object, op.field)} to ${quote(op.to)}`;
+      return t(
+        i18n,
+      )`Rename option ${s(op.value)} of ${fld(op.object, op.field)} to ${quote(op.to)}`;
     case 'remove_option':
-      return `Remove option ${s(op.value)} from ${fld(op.object, op.field)}`;
+      return t(i18n)`Remove option ${s(op.value)} from ${fld(op.object, op.field)}`;
     default:
-      return s(op.kind || 'Unknown change').replaceAll('_', ' ');
+      return s(op.kind || t(i18n)`Unknown change`).replaceAll('_', ' ');
   }
 }
 
@@ -354,7 +396,7 @@ export type ObjectChange = {
   fields: FieldChange[];
 };
 
-const yesNo = (v: boolean) => (v ? 'Yes' : 'No');
+const yesNo = (v: boolean, i18n: I18n) => (v ? t(i18n)`Yes` : t(i18n)`No`);
 
 /**
  * A label with the identifier agents write, when they differ: "In progress
@@ -364,12 +406,12 @@ const named = (label: string | undefined, id: string) =>
   label && label !== id ? `${label} (${id})` : id;
 
 /** A new field's flags in words: "Required · Unique · Searchable". */
-function behavior(f: SchemaDiffField) {
+function behavior(f: SchemaDiffField, i18n: I18n = englishI18n()) {
   return [
-    f.isNullable ? 'Optional' : 'Required',
-    f.isUnique && 'Unique',
-    f.isFilterable && 'Filterable',
-    f.isSearchable && 'Searchable',
+    f.isNullable ? t(i18n)`Optional` : t(i18n)`Required`,
+    f.isUnique && t(i18n)`Unique`,
+    f.isFilterable && t(i18n)`Filterable`,
+    f.isSearchable && t(i18n)`Searchable`,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -384,7 +426,7 @@ function behavior(f: SchemaDiffField) {
  * gives each step the labels to show, found by universal ID, so nothing here
  * matches names against the workspace's schema.
  */
-export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
+export function groupSchemaDiff(ops: SchemaDiffOperation[], i18n: I18n = englishI18n()) {
   const groups: ObjectChange[] = [];
   const byId = new Map<string, ObjectChange>();
 
@@ -410,7 +452,7 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
     let f = g.fields.find((x) => x.id === op.fieldId);
     if (!f) {
       f = { id: op.fieldId, label: op.fieldLabel, kind: 'changed', details: [] };
-      if (op.fieldType) f.type = typeLabel(op.fieldType);
+      if (op.fieldType) f.type = typeLabel(op.fieldType, i18n);
       g.fields.push(f);
     }
     return f;
@@ -421,25 +463,30 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
     const details: ChangeDetail[] = [];
     if (s.options?.length)
       details.push({
-        label: 'Options',
+        label: t(i18n)`Options`,
         after: s.options.map((o) => named(o.label, o.value)).join(', '),
       });
     if (field.type === 'relation' && targets.length) {
       const many =
         s.relationCardinality === 'one_to_many' || s.relationCardinality === 'many_to_many';
+      const names = joinOr(
+        targets.map((t) => (many ? t.plural : t.singular)),
+        i18n.locale,
+      );
       details.push({
-        label: 'Links to',
-        after: `${many ? 'Many' : 'One'} ${joinOr(targets.map((t) => (many ? t.plural : t.singular)))}`,
+        label: t(i18n)`Links to`,
+        after: many ? t(i18n)`Many ${{ targets: names }}` : t(i18n)`One ${{ targets: names }}`,
       });
     }
     if (s.onDelete)
       details.push({
-        label: 'If target is deleted',
-        after: s.onDelete === 'cascade' ? 'Delete this record too' : 'Clear this link',
+        label: t(i18n)`If target is deleted`,
+        after:
+          s.onDelete === 'cascade' ? t(i18n)`Delete this record too` : t(i18n)`Clear this link`,
       });
-    if (s.rollUpEvents) details.push({ label: 'Rolls up events', after: 'Yes' });
-    if (s.format) details.push({ label: 'Format', after: textFormatLabel(s.format) });
-    if (s.maxValues) details.push({ label: 'Most values', after: String(s.maxValues) });
+    if (s.rollUpEvents) details.push({ label: t(i18n)`Rolls up events`, after: t(i18n)`Yes` });
+    if (s.format) details.push({ label: t(i18n)`Format`, after: textFormatLabel(s.format, i18n) });
+    if (s.maxValues) details.push({ label: t(i18n)`Most values`, after: String(s.maxValues) });
     return details;
   };
   const fieldName = (label: string | null, name: string | null) =>
@@ -457,17 +504,18 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
         });
         g.kind = 'added';
         g.details.push(
-          { label: 'Name', after: o.labelSingular },
-          { label: 'Plural name', after: o.labelPlural },
-          { label: 'API name', after: `${o.nameSingular} / ${o.namePlural}`, code: true },
+          { label: t(i18n)`Name`, after: o.labelSingular },
+          { label: t(i18n)`Plural name`, after: o.labelPlural },
+          { label: t(i18n)`API name`, after: `${o.nameSingular} / ${o.namePlural}`, code: true },
         );
-        if (o.class === 'event') g.details.push({ label: 'Kind', after: 'Event type' });
-        if (o.description) g.details.push({ label: 'Description', after: o.description });
+        if (o.class === 'event')
+          g.details.push({ label: t(i18n)`Kind`, after: t(i18n)`Event type` });
+        if (o.description) g.details.push({ label: t(i18n)`Description`, after: o.description });
         if (o.summaryFields?.length)
-          g.details.push({ label: 'Record summary', after: o.summaryFields.join(', ') });
+          g.details.push({ label: t(i18n)`Record summary`, after: o.summaryFields.join(', ') });
         if (o.labelField)
           g.details.push({
-            label: 'Label field',
+            label: t(i18n)`Label field`,
             after: fieldName(o.labelFieldLabel, o.labelField),
           });
         break;
@@ -476,7 +524,7 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
         const g = group(op);
         if (op.property === 'summaryFields') {
           g.details.push({
-            label: 'Record summary',
+            label: t(i18n)`Record summary`,
             before: op.from.join(', ') || undefined,
             after: op.to.join(', ') || undefined,
           });
@@ -484,16 +532,16 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
         }
         if (op.property === 'labelField') {
           g.details.push({
-            label: 'Label field',
+            label: t(i18n)`Label field`,
             before: fieldName(op.fromLabel, op.from),
             after: fieldName(op.toLabel, op.to),
           });
           break;
         }
         const label = {
-          labelSingular: 'Name',
-          labelPlural: 'Plural name',
-          description: 'Description',
+          labelSingular: t(i18n)`Name`,
+          labelPlural: t(i18n)`Plural name`,
+          description: t(i18n)`Description`,
         }[op.property];
         g.details.push({ label, before: op.from || undefined, after: op.to || undefined });
         if (op.property === 'labelSingular' && op.from && op.to)
@@ -502,7 +550,7 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
       }
       case 'rename_object':
         group(op).details.push({
-          label: 'API name',
+          label: t(i18n)`API name`,
           before: `${op.from.nameSingular} / ${op.from.namePlural}`,
           after: `${op.to.nameSingular} / ${op.to.namePlural}`,
           code: true,
@@ -512,20 +560,21 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
         group(op).kind = 'removed';
         break;
       case 'protect_object':
-        group(op).details.push({ label: 'Protected', after: 'Yes' });
+        group(op).details.push({ label: t(i18n)`Protected`, after: t(i18n)`Yes` });
         break;
       case 'create_field': {
         const field = op.field;
         const f: FieldChange = {
           id: field.universalId,
           label: field.label,
-          type: typeLabel(field.type),
+          type: typeLabel(field.type, i18n),
           kind: 'added',
-          details: [{ label: 'API name', after: field.name, code: true }],
+          details: [{ label: t(i18n)`API name`, after: field.name, code: true }],
         };
-        if (field.description) f.details.push({ label: 'Description', after: field.description });
+        if (field.description)
+          f.details.push({ label: t(i18n)`Description`, after: field.description });
         f.details.push(
-          { label: 'Behavior', after: behavior(field) },
+          { label: t(i18n)`Behavior`, after: behavior(field, i18n) },
           ...settingDetails(field, op.targetLabels ?? []),
         );
         group(op).fields.push(f);
@@ -536,47 +585,52 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
         const flag = FLAGS[op.property];
         if (op.property === 'format') {
           f.details.push({
-            label: 'Format',
-            before: textFormatLabel(op.from),
-            after: textFormatLabel(op.to),
+            label: t(i18n)`Format`,
+            before: textFormatLabel(op.from, i18n),
+            after: textFormatLabel(op.to, i18n),
           });
         } else if (flag) {
           const word = (v: unknown) =>
-            typeof v === 'boolean' ? yesNo(v !== !!flag.inverted) : undefined;
-          f.details.push({ label: flag.name, before: word(op.from), after: word(op.to) });
+            typeof v === 'boolean' ? yesNo(v !== !!flag.inverted, i18n) : undefined;
+          f.details.push({ label: i18n._(flag.name), before: word(op.from), after: word(op.to) });
         } else
           f.details.push({
-            label: op.property === 'label' ? 'Label' : 'Description',
+            label: op.property === 'label' ? t(i18n)`Label` : t(i18n)`Description`,
             before: typeof op.from === 'string' && op.from ? op.from : undefined,
             after: typeof op.to === 'string' && op.to ? op.to : undefined,
           });
         break;
       }
       case 'rename_field':
-        entry(op).details.push({ label: 'API name', before: op.from, after: op.to, code: true });
+        entry(op).details.push({
+          label: t(i18n)`API name`,
+          before: op.from,
+          after: op.to,
+          code: true,
+        });
         break;
       case 'deprecate_field':
         entry(op).kind = 'removed';
         break;
       case 'protect_field':
-        entry(op).details.push({ label: 'Protected', after: 'Yes' });
+        entry(op).details.push({ label: t(i18n)`Protected`, after: t(i18n)`Yes` });
         break;
       case 'add_option':
         entry(op).details.push({
-          label: 'New option',
+          label: t(i18n)`New option`,
           after: named(op.option.label, op.option.value),
         });
         break;
       case 'update_option':
         entry(op).details.push({
-          label: 'Option',
+          label: t(i18n)`Option`,
           before: named(op.from, op.value),
           after: named(op.to, op.value),
         });
         break;
       case 'remove_option':
         entry(op).details.push({
-          label: 'Removed option',
+          label: t(i18n)`Removed option`,
           before: named(op.optionLabel, op.value),
         });
         break;
@@ -586,7 +640,7 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
         group({
           objectId: `unknown:${unknown.kind}`,
           object: '',
-          objectLabel: 'Other',
+          objectLabel: t(i18n)`Other`,
           objectClass: 'entity',
         }).details.push({ label: unknown.kind.replaceAll('_', ' ') });
       }
@@ -606,25 +660,27 @@ const lowerFirst = (s: string) => (s ? s[0]?.toLowerCase() + s.slice(1) : s);
  * object-level moves first ("Rename Engagement to Project"), else each
  * field it touches ("Change Job title on Person"), two at most and a count.
  */
-export function summarizeSchemaChange(groups: ObjectChange[]) {
+export function summarizeSchemaChange(groups: ObjectChange[], i18n: I18n = englishI18n()) {
   const phrases = groups.flatMap((g) => {
-    if (g.kind === 'added') return [`Add the ${g.label} type`];
-    if (g.kind === 'removed') return [`Delete the ${g.label} type`];
-    return g.rename ? [`Rename ${g.rename.from} to ${g.rename.to}`] : [];
+    if (g.kind === 'added') return [t(i18n)`Add the ${g.label} type`];
+    if (g.kind === 'removed') return [t(i18n)`Delete the ${g.label} type`];
+    return g.rename ? [t(i18n)`Rename ${g.rename.from} to ${g.rename.to}`] : [];
   });
   if (!phrases.length)
     for (const g of groups) {
       for (const f of g.fields)
         phrases.push(
           f.kind === 'added'
-            ? `Add ${f.label} to ${g.label}`
+            ? t(i18n)`Add ${f.label} to ${g.label}`
             : f.kind === 'removed'
-              ? `Delete ${f.label} from ${g.label}`
-              : `Change ${f.label} on ${g.label}`,
+              ? t(i18n)`Delete ${f.label} from ${g.label}`
+              : t(i18n)`Change ${f.label} on ${g.label}`,
         );
-      if (!g.fields.length) phrases.push(`Change ${g.label}`);
+      if (!g.fields.length) phrases.push(t(i18n)`Change ${g.label}`);
     }
-  const shown = phrases.slice(0, 2).map((p, i) => (i ? lowerFirst(p) : p));
+  const shown = phrases.slice(0, 2).map((p, i) => (i && i18n.locale === 'en' ? lowerFirst(p) : p));
   const rest = phrases.length - shown.length;
-  return rest > 0 ? `${shown.join(', ')} and ${rest} more` : joinWords(shown, 'and');
+  return rest > 0
+    ? t(i18n)`${shown.join(', ')} and ${rest} more`
+    : joinWords(shown, 'and', i18n.locale);
 }

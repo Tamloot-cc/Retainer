@@ -16,7 +16,6 @@ import {
   signOutOfAccount,
   workspaceHref,
 } from '../api/account.js';
-import { useUiLanguage } from '../locales/context.js';
 import { isolate } from '../locales/format.js';
 import { BrandMark } from '../ui/brand.js';
 import {
@@ -45,7 +44,7 @@ const lastSignIn = () =>
 
 export function AccountSignIn({ returnTo }: { returnTo?: string } = {}) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const [callbackError, setCallbackError] = useState(() =>
     new URLSearchParams(window.location.search).get('error'),
   );
@@ -109,7 +108,7 @@ export function AccountSignIn({ returnTo }: { returnTo?: string } = {}) {
         {(providers ?? []).map((provider) => (
           <BadgedButton
             key={provider}
-            touch={preview}
+            touch={true}
             badge={last === provider ? t`Last used` : undefined}
             variant="primary"
             disabled={busy !== null}
@@ -121,7 +120,7 @@ export function AccountSignIn({ returnTo }: { returnTo?: string } = {}) {
           </BadgedButton>
         ))}
         <BadgedButton
-          touch={preview}
+          touch={true}
           badge={last === 'passkey' ? t`Last used` : undefined}
           disabled={busy !== null}
           onClick={() => void passkey()}
@@ -170,7 +169,7 @@ export function AccountFrame({
   children: ReactNode;
 }) {
   const { i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const [signOutError, setSignOutError] = useState<EntryFailure | null>(null);
   const signOut = () =>
     void signOutOfAccount(signOutTo).catch((error: Error) =>
@@ -181,7 +180,6 @@ export function AccountFrame({
       <header className="flex h-12 items-center gap-2 border-b border-border bg-background px-4">
         <a href="/app/" className="flex items-center gap-2 text-sm font-semibold">
           <BrandMark className="h-6 w-6" />
-          {/* i18n-lint-ignore: product brand */}
           Retainer
         </a>
         {account && currentWorkspace ? (
@@ -245,7 +243,7 @@ export function AccountFrame({
             <p className="mt-1 wrap-anywhere text-sm text-muted-foreground">{description}</p>
           ) : null}
         </div>
-        {signOutError ? <Notice error>{entryFailure(i18n, preview, signOutError)}</Notice> : null}
+        {signOutError ? <Notice error>{entryFailure(i18n, signOutError)}</Notice> : null}
         {children}
       </section>
     </main>
@@ -258,7 +256,7 @@ export function AccountFrame({
  */
 export function FirstRun({ account }: { account: Account }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const [error, setError] = useState<EntryFailure | null>(null),
     [busy, setBusy] = useState(false);
   // A plain member of an organization cannot create one; their admins can.
@@ -270,7 +268,7 @@ export function FirstRun({ account }: { account: Account }) {
     const name = String(values.get('name') ?? '').trim();
     const template = String(values.get('template') ?? '') || undefined;
     if (!name) {
-      if (preview) setError({ error: new Error(''), message: entryMessages.workspaceNameRequired });
+      setError({ error: new Error(''), message: entryMessages.workspaceNameRequired });
       return;
     }
     setBusy(true);
@@ -289,7 +287,7 @@ export function FirstRun({ account }: { account: Account }) {
   }
   return (
     <AccountFrame
-      title={welcomeTitle(account, i18n, preview)}
+      title={welcomeTitle(account, i18n)}
       description={t`A workspace holds the records your agents and your team keep.`}
       account={account}
     >
@@ -321,13 +319,13 @@ export function FirstRun({ account }: { account: Account }) {
                 autoFocus={!account.invitations.length}
                 placeholder={t`Acme sales`}
                 dir="auto"
-                touch={preview}
+                touch={true}
                 disabled={busy}
               />
             </Label>
             <WorkspaceTemplateField />
-            {error ? <Notice error>{entryFailure(i18n, preview, error)}</Notice> : null}
-            <Button type="submit" variant="primary" touch={preview} disabled={busy}>
+            {error ? <Notice error>{entryFailure(i18n, error)}</Notice> : null}
+            <Button type="submit" variant="primary" touch={true} disabled={busy}>
               {busy ? t`Creating…` : t`Create workspace`}
             </Button>
             <Muted>
@@ -341,11 +339,9 @@ export function FirstRun({ account }: { account: Account }) {
         <Notice>
           <Trans>
             You're not in any workspace yet. Ask an owner or admin of{' '}
-            {preview
-              ? new Intl.ListFormat(i18n.locale).format(
-                  account.organizations.map((o) => isolate(o.name)),
-                )
-              : account.organizations.map((o) => o.name).join(', ')}{' '}
+            {new Intl.ListFormat(i18n.locale).format(
+              account.organizations.map((o) => isolate(o.name)),
+            )}{' '}
             to add you to one.
           </Trans>
         </Notice>
@@ -364,7 +360,7 @@ export function InvitationRow({
   children: ReactNode;
 }) {
   const { i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const [error, setError] = useState<EntryFailure | null>(null),
     [busy, setBusy] = useState(false);
   async function accept() {
@@ -383,7 +379,7 @@ export function InvitationRow({
       <Button
         variant="primary"
         size="small"
-        touch={preview}
+        touch={true}
         disabled={busy}
         onClick={() => void accept()}
       >
@@ -391,7 +387,7 @@ export function InvitationRow({
       </Button>
       {error ? (
         <div className="w-full">
-          <Notice error>{entryFailure(i18n, preview, error)}</Notice>
+          <Notice error>{entryFailure(i18n, error)}</Notice>
         </div>
       ) : null}
     </div>
@@ -401,8 +397,8 @@ export function InvitationRow({
 /** `/app/invite/<token>`: what the invitation gives, and accepting it. */
 export function InvitePage({ token, account }: { token: string; account: Account }) {
   const { t, i18n } = useLingui();
-  const { preview: languagePreview } = useUiLanguage();
-  const displayValue = (text: string) => (languagePreview ? isolate(text) : text);
+
+  const displayValue = (text: string) => isolate(text);
   const [preview, setPreview] = useState<InvitationPreview | null>(null),
     [error, setError] = useState<EntryFailure | null>(null);
   useEffect(() => {
@@ -414,7 +410,7 @@ export function InvitePage({ token, account }: { token: string; account: Account
   if (error)
     return (
       <AccountFrame title={t`Invitation`} account={account}>
-        <Notice error>{entryFailure(i18n, languagePreview, error)}</Notice>
+        <Notice error>{entryFailure(i18n, error)}</Notice>
         <a className="text-sm underline" href="/app/">
           <Trans>Go to your workspaces</Trans>
         </a>
@@ -504,10 +500,10 @@ export function NoAccess({ account }: { account: Account }) {
 }
 
 /** Keep the stored person's name verbatim. */
-export function welcomeTitle(account: Account, i18n: I18n, preview: boolean) {
+export function welcomeTitle(account: Account, i18n: I18n) {
   const first = account.user.name.split(' ')[0];
   if (!first) return i18n._(msg`Welcome, there`);
-  const name = preview ? isolate(first) : first;
+  const name = isolate(first);
   return i18n._(msg`Welcome, ${name}`);
 }
 

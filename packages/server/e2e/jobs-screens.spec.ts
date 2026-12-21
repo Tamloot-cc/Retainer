@@ -15,6 +15,7 @@ import { createOrganization, setOrganizationMember } from '../src/workspaces/org
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
 import { selectViewLevel } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 import { independentOfStructuredText } from './structured-text.js';
 
 // The clinic plan of jobs-upgrade §15 with patients in every state the screens show.
@@ -277,7 +278,9 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
 
   // The review card: the sweep in words with what it matches now, and the rules.
   await page.goto(new URL(draft.reviewPath, accounts.url).href);
-  const decision = page.getByRole('region', { name: 'Turn on Pre-treatment follow-up?' });
+  const decision = page.getByRole('region', {
+    name: `Turn on ${isolatedName('Pre-treatment follow-up')}?`,
+  });
   await expect(decision.getByRole('link', { name: 'Open decision' })).toBeVisible();
   await expect(decision.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
   const startRules = page.getByRole('region', { name: 'When it starts' });
@@ -595,7 +598,9 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(
     can.getByText('Per patient: up to 40 runs and 45 days. Each run up to 5 minutes.'),
   ).toBeVisible();
-  await expect(page.getByText(/^Version 1, approved today by Ada Front$/)).toBeVisible();
+  await expect(
+    page.getByText(`Version 1, approved today by ${isolatedName('Ada Front')}`),
+  ).toBeVisible();
   await independentOfStructuredText(page, '**/v1/job-plans/*', can);
   await capture(page, '3-plan-how');
   await does.getByText('Recent checks', { exact: true }).click();
@@ -743,7 +748,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   });
   await page.goto(new URL(bulk.path, accounts.url).href);
   const several = page.getByRole('region', {
-    name: 'Start Pre-treatment follow-up for 2 patients?',
+    name: `Start ${isolatedName('Pre-treatment follow-up')} for 2 patients?`,
   });
   await expect(several.getByRole('button', { name: 'Start 2 jobs' })).toBeVisible();
   await expect(page.getByText('Maya Shapiro')).toBeVisible();
@@ -781,7 +786,9 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page.getByText('Changed', { exact: true })).toHaveCount(1);
   await expect(page.getByText('Version 1 is live')).toBeVisible();
   const versions = page.getByRole('region', { name: 'Versions' });
-  await expect(versions.getByText(/^Version 1 · approved today by Ada Front$/)).toBeVisible();
+  await expect(
+    versions.getByText(`Version 1 · approved today by ${isolatedName('Ada Front')}`),
+  ).toBeVisible();
   await capture(page, '3-version-proposed');
   await proposed.getByRole('link', { name: 'Review changes' }).click();
   await expect(edit.getByRole('button', { name: 'Decline' })).toBeVisible();
@@ -883,7 +890,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       path: join(shots, '6-record-action-phone-rtl.png'),
       animations: 'disabled',
     });
-  await modal.getByRole('button', { name: 'About Guidance' }).click();
+  await modal.getByRole('button', { name: `About ${isolatedName('Guidance')}` }).click();
   await expect(page.getByRole('tooltip')).toContainText('tone, pace');
   await page.keyboard.press('Escape');
   await expect(guidance).toBeVisible();

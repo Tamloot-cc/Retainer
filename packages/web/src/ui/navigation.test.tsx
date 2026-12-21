@@ -6,7 +6,7 @@ import { Tabs } from './index.js';
 
 it('keeps the current tab visible after its reading direction changes', () => {
   const { i18n } = renderLocalized(
-    <UiLanguageContext.Provider value={{ preview: true, locale: 'en', apply: () => {} }}>
+    <UiLanguageContext.Provider value={{ locale: 'en', apply: () => {} }}>
       <Tabs
         items={[
           { value: 'activity', label: 'Activity' },

@@ -369,18 +369,26 @@ async function eligibility(tx: Tx, workspace: string, thread: Thread, extensions
       and thread=${thread.id}`
     : [];
   const open = replyWindow(window?.inbound ?? null, window?.cutoff ?? null, new Date());
-  const reason = !current
-    ? 'The recipient is no longer uniquely associated with this Person.'
+  const reasonCode = !current
+    ? 'recipient_unlinked'
     : !installed || connection?.state !== 'active' || connection.business !== thread.business
-      ? 'The business number is disconnected.'
+      ? 'business_disconnected'
       : !connection.replies
-        ? 'Workspace replies are disabled.'
+        ? 'replies_disabled'
         : !open
-          ? 'The customer service window is closed.'
+          ? 'window_closed'
           : consent !== 'opted_in'
-            ? 'Current customer consent is required.'
+            ? 'consent_required'
             : null;
-  return { connection, installation, consent, open, reason };
+  const reasons = {
+    recipient_unlinked: 'The recipient is no longer uniquely associated with this Person.',
+    business_disconnected: 'The business number is disconnected.',
+    replies_disabled: 'Workspace replies are disabled.',
+    window_closed: 'The customer service window is closed.',
+    consent_required: 'Current customer consent is required.',
+  };
+  const reason = reasonCode ? reasons[reasonCode] : null;
+  return { connection, installation, consent, open, reason, reasonCode };
 }
 
 async function unresolvedSend(tx: Tx, workspace: string, thread: string) {
@@ -531,7 +539,7 @@ export function whatsappRoutes(
     return c.json(
       await withRead(sql, caller, async (tx, schema) => {
         const thread = await threadOf(tx, caller.workspaceId, schema, id);
-        const { consent, open, reason } = await eligibility(
+        const { consent, open, reason, reasonCode } = await eligibility(
           tx,
           caller.workspaceId,
           thread,
@@ -548,6 +556,7 @@ export function whatsappRoutes(
           consent,
           open,
           reason,
+          reasonCode,
           attempts,
           unresolved: !!unresolved,
           acknowledgeableSendId:

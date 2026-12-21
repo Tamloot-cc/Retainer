@@ -3,15 +3,15 @@ import { expect, it } from 'vitest';
 import { useUiLanguage } from './context.js';
 import { UiLanguageProvider } from './provider.js';
 
-it('preserves legacy document language and ignores saved choices while preview is off', () => {
+it('applies explicit English to the document language and direction', () => {
   document.documentElement.lang = 'he';
   document.documentElement.dir = 'rtl';
   try {
     const { result } = renderHook(useUiLanguage, { wrapper: UiLanguageProvider });
     act(() => result.current.apply('en'));
     expect(result.current.locale).toBe('en');
-    expect(document.documentElement.lang).toBe('he');
-    expect(document.documentElement.dir).toBe('rtl');
+    expect(document.documentElement.lang).toBe('en');
+    expect(document.documentElement.dir).toBe('ltr');
   } finally {
     document.documentElement.lang = 'en';
     document.documentElement.dir = 'ltr';
@@ -19,7 +19,6 @@ it('preserves legacy document language and ignores saved choices while preview i
 });
 
 it('does not let a stale account read undo a newer saved choice', () => {
-  sessionStorage.setItem('retainer:preview:he', '1');
   try {
     const { result } = renderHook(useUiLanguage, { wrapper: UiLanguageProvider });
     const oldRequest = performance.now();
@@ -30,7 +29,6 @@ it('does not let a stale account read undo a newer saved choice', () => {
     act(() => result.current.apply('en', performance.now()));
     expect(result.current.locale).toBe('en');
   } finally {
-    sessionStorage.removeItem('retainer:preview:he');
     document.documentElement.lang = 'en';
     document.documentElement.dir = 'ltr';
   }

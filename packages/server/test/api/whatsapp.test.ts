@@ -678,7 +678,10 @@ it('deduplicates signed callbacks and a live recovery scan, then fences reassign
   ).toBe(409);
   expect(await (await consent(true)).json()).toEqual({ consent: 'opted_in' });
   const paused = await t.requestSuspended(conversation);
-  expect(await paused.json()).toMatchObject({ reason: 'The business number is disconnected.' });
+  expect(await paused.json()).toMatchObject({
+    reason: 'The business number is disconnected.',
+    reasonCode: 'business_disconnected',
+  });
   expect(
     (await t.requestSuspended(`${conversation}/send`, { ...request, requestId: randomUUID() }))
       .status,

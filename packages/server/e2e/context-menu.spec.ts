@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.js';
 import { openRecordType, signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 // The right-click menu for records (docs/specs/context-menu.md).
 
@@ -19,9 +20,9 @@ test('right-clicks a row to delete it', async ({ page, retainer: r }) => {
   await grid.getByRole('link', { name: 'Dana Levi' }).click({ button: 'right' });
   await expect(menu(page)).toHaveAccessibleName('Actions for Dana Levi');
   await menu(page).getByRole('menuitem', { name: 'Delete…' }).click();
-  const confirm = page.getByRole('dialog', { name: 'Delete Dana Levi?' });
+  const confirm = page.getByRole('dialog', { name: `Delete ${isolatedName('Dana Levi')}?` });
   await confirm.getByRole('button', { name: 'Delete record' }).click();
-  await expect(page.getByText('Deleted Dana Levi.')).toBeVisible();
+  await expect(page.getByText(`Deleted ${isolatedName('Dana Levi')}.`)).toBeVisible();
   await expect(grid.getByRole('link', { name: 'Dana Levi' })).toHaveCount(0);
   await expect(grid.getByRole('link', { name: 'Avi Katz' })).toBeVisible();
 });
@@ -35,29 +36,35 @@ test('right-clicking a selected row acts on all of them; another row is selected
   const grid = await people(page, r.url, r.keys.user);
 
   // An unselected row: it alone becomes the selection.
-  await grid.getByRole('checkbox', { name: 'Select Dana Levi' }).check();
-  await grid.getByRole('checkbox', { name: 'Select Avi Katz' }).check();
+  await grid.getByRole('checkbox', { name: 'Select \u2068Dana Levi\u2069' }).check();
+  await grid.getByRole('checkbox', { name: 'Select \u2068Avi Katz\u2069' }).check();
   await expect(page.getByText('2 selected')).toBeVisible();
   await grid.getByRole('link', { name: 'Yael Mizrahi' }).click({ button: 'right' });
   await expect(menu(page)).toHaveAccessibleName('Actions for Yael Mizrahi');
   await expect(page.getByText('1 selected')).toBeVisible();
-  await expect(grid.getByRole('checkbox', { name: 'Select Yael Mizrahi' })).toBeChecked();
-  await expect(grid.getByRole('checkbox', { name: 'Select Dana Levi' })).not.toBeChecked();
+  await expect(
+    grid.getByRole('checkbox', { name: 'Select \u2068Yael Mizrahi\u2069' }),
+  ).toBeChecked();
+  await expect(
+    grid.getByRole('checkbox', { name: 'Select \u2068Dana Levi\u2069' }),
+  ).not.toBeChecked();
   await page.keyboard.press('Escape');
   await expect(menu(page)).toHaveCount(0);
 
   // A selected row: the menu acts on every selected row.
-  await grid.getByRole('checkbox', { name: 'Select Dana Levi' }).check();
-  await grid.getByRole('checkbox', { name: 'Select Avi Katz' }).check();
+  await grid.getByRole('checkbox', { name: 'Select \u2068Dana Levi\u2069' }).check();
+  await grid.getByRole('checkbox', { name: 'Select \u2068Avi Katz\u2069' }).check();
   await expect(page.getByText('3 selected')).toBeVisible();
   await grid.getByRole('link', { name: 'Avi Katz' }).click({ button: 'right' });
-  await expect(menu(page)).toHaveAccessibleName('Actions for 3 people');
-  await menu(page).getByRole('menuitem', { name: 'Delete 3 people…' }).click();
-  await page
-    .getByRole('dialog', { name: 'Delete 3 people?' })
-    .getByRole('button', { name: 'Delete 3 people', exact: true })
+  await expect(menu(page)).toHaveAccessibleName(`Actions for 3 ${isolatedName('People')}`);
+  await menu(page)
+    .getByRole('menuitem', { name: `Delete 3 ${isolatedName('People')}…` })
     .click();
-  await expect(page.getByText('Deleted 3 people.')).toBeVisible();
+  await page
+    .getByRole('dialog', { name: `Delete 3 ${isolatedName('People')}?` })
+    .getByRole('button', { name: `Delete 3 ${isolatedName('People')}`, exact: true })
+    .click();
+  await expect(page.getByText(`Deleted 3 ${isolatedName('People')}.`)).toBeVisible();
   await expect(grid.getByRole('link', { name: 'Noa Cohen' })).toBeVisible();
   await expect(grid.getByRole('link')).toHaveCount(1);
   await expect(page.getByText(/selected$/)).toHaveCount(0);
@@ -67,8 +74,10 @@ test('right-clicks a cell to see where its value came from', async ({ page, reta
   await r.request('/objects/person/records', { values: { name: 'Dana Levi', jobTitle: 'CTO' } });
   const grid = await people(page, r.url, r.keys.user);
   await grid.getByRole('cell', { name: 'CTO' }).click({ button: 'right' });
-  await menu(page).getByRole('menuitem', { name: 'History of Job title' }).click();
-  const history = page.getByRole('dialog', { name: 'History of Job title' });
+  await menu(page)
+    .getByRole('menuitem', { name: `History of ${isolatedName('Job title')}` })
+    .click();
+  const history = page.getByRole('dialog', { name: `History of ${isolatedName('Job title')}` });
   await expect(history.getByText('CTO')).toBeVisible();
 });
 

@@ -1,12 +1,12 @@
 import type { ObjectView, PresentedRecord, SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../api/client.js';
 import { UiLanguageContext } from '../locales/context.js';
-import { renderLocalized } from '../test-render.js';
+import { renderLocalized as render } from '../test-render.js';
 import {
   DeveloperContext,
   DeveloperFacts,
@@ -147,8 +147,8 @@ describe('a record in developer view', () => {
   }
 
   it('localizes developer facts while copying the original record ID', async () => {
-    renderLocalized(
-      <UiLanguageContext.Provider value={{ preview: true, locale: 'he', apply: () => {} }}>
+    render(
+      <UiLanguageContext.Provider value={{ locale: 'he', apply: () => {} }}>
         <DeveloperContext.Provider value={{ level: 'developer', set: vi.fn() }}>
           <DeveloperFacts record={acme} object={company} />
         </DeveloperContext.Provider>

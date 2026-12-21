@@ -1,3 +1,5 @@
+import type { I18n } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
 import type { FieldType } from '@retainer/shared';
 import * as address from './address/index.js';
 import * as boolean from './boolean/index.js';
@@ -34,3 +36,26 @@ export const fields = {
   json,
   files,
 } satisfies Record<FieldType, FieldModule>;
+
+const typeMessages = {
+  relation: msg`Relation`,
+  emails: msg`Emails`,
+  date: msg`Date`,
+  phones: msg`Phones`,
+  date_time: msg`Date and time`,
+  number: msg`Number`,
+  json: msg`JSON`,
+  links: msg`Links`,
+  money: msg`Money`,
+  boolean: msg`Checkbox`,
+  address: msg`Address`,
+  full_name: msg`Full name`,
+  files: msg`Files`,
+  text: msg`Text`,
+  select: msg`Single select`,
+  multi_select: msg`Multi select`,
+};
+export function fieldTypeLabel(type: string, i18n: I18n) {
+  const descriptor = typeMessages[type as keyof typeof typeMessages];
+  return descriptor ? i18n._(descriptor) : type;
+}

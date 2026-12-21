@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import type { DashboardFormat } from '@retainer/shared';
 import {
   Bar,
@@ -48,6 +49,7 @@ export default function DashboardChart({
   format?: DashboardFormat;
   currency?: string;
 }) {
+  const { i18n } = useLingui();
   const data = rows.map(({ label, amounts }) => ({
     label,
     ...Object.fromEntries(amounts.map((value, index) => [`v${index}`, value])),
@@ -64,7 +66,7 @@ export default function DashboardChart({
   const horizontal =
     (kind === 'bar' || kind === 'stacked') && rows.some(({ label }) => label.length > 14);
   const formatNumber = (amount: number) =>
-    formatValue(currency ? { amount, currency } : amount, format);
+    formatValue(currency ? { amount, currency } : amount, format, i18n);
   const tooltip = (
     <Tooltip
       contentStyle={tooltipStyle}

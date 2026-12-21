@@ -29,6 +29,7 @@ import {
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
 import { selectViewLevel } from './helpers.js';
+import { chooseAccountLanguage, isolatedName } from './localization-helpers.js';
 import { captureState } from './state-audit-capture.js';
 
 test.use({ withMicrosoft: false, jobsAuthoring: true });
@@ -85,14 +86,6 @@ function workspaceRequest(context: BrowserContext, url: string, workspaceId: str
 }
 
 /** An init script that runs `statements` as soon as the page has its root element. */
-const onRootElement = (statements: string) => `{
-  const apply = () => { ${statements} };
-  if (document.documentElement) apply();
-  else new MutationObserver((_records, observer) => {
-    if (document.documentElement) { apply(); observer.disconnect(); }
-  }).observe(document, { childList: true });
-}`;
-
 const tool = (name: string, input: unknown) => ({
   blocks: [
     { type: 'tool_use' as const, id: `toolu_${randomUUID().replaceAll('-', '')}`, name, input },
@@ -507,9 +500,8 @@ test.describe('Calls and follow-up', () => {
     await page.goto(`${app}/voice-agents/${agent.id}?tab=how`);
     await expect(page.getByRole('heading', { name: 'After each call' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Pause answering' })).toHaveCount(0);
-    await page.addInitScript(
-      onRootElement("document.documentElement.lang='he'; document.documentElement.dir='rtl';"),
-    );
+    await page.goto(`${accounts.url}/app/account`);
+    await chooseAccountLanguage(page, 'he');
     await page.goto(`${app}/automations`);
     await expect(page.getByRole('list', { name: 'אוטומציות' })).toContainText(
       /אחרי השיחה:\s*Check the booking/,
@@ -531,7 +523,7 @@ test.describe('Calls and follow-up', () => {
     );
     await page.goto(`${app}/chat?new=automation`);
     await send(page, 'Remove the follow-up. Keep answering.');
-    await expect(page.getByRole('heading', { name: 'הסרת מעקב' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Remove follow-up' })).toBeVisible();
     const review = await request<AutomationStatus>('/v1/automations/changes', remove);
     const desktop = await browser.newContext({
       locale: 'en-US',
@@ -548,9 +540,6 @@ test.describe('Calls and follow-up', () => {
     try {
       const desktopPage = await desktop.newPage();
       const phonePage = await phone.newPage();
-      await phonePage.addInitScript(
-        onRootElement("document.documentElement.lang='he'; document.documentElement.dir='rtl';"),
-      );
       await Promise.all(
         [desktopPage, phonePage].map((p) => p.goto(`${accounts.url}${review.statusPath}`)),
       );
@@ -678,27 +667,26 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   try {
     await accounts.signIn(rtl, profile);
     const hebrew = await rtl.newPage();
-    await hebrew.addInitScript(onRootElement("document.documentElement.dir = 'rtl';"));
     await hebrew.goto(new URL(missed.reviewPath, accounts.url).href);
-    await hebrew.getByRole('link', { name: 'Open decision' }).click();
+    await hebrew.getByRole('link', { name: 'פתיחת החלטה' }).click();
     await expect(hebrew.getByText(/התחלה לפני/)).toBeVisible();
     await assertLayout(hebrew);
     await captureState(hebrew, 'schedule-once-review-rtl');
     await hebrew.getByRole('button', { name: 'תזמון משימה', exact: true }).click();
-    await hebrew.getByRole('link', { name: 'Open job' }).click();
+    await hebrew.getByRole('link', { name: 'פתיחת משימה' }).click();
     const id = new URL(hebrew.url()).pathname.split('/').at(-1);
-    await hebrew.getByRole('button', { name: 'More job actions' }).click();
+    await hebrew.getByRole('button', { name: 'פעולות משימה נוספות' }).click();
     await expect(hebrew.getByRole('menuitem', { name: 'ביטול משימה מתוזמנת…' })).toBeVisible();
     await accounts.owner`update jobs set started_at=clock_timestamp()-interval '2 hours',
       start_at=clock_timestamp()-interval '60 minutes', expires_at=clock_timestamp()+interval '23 hours'
       where id=${id ?? ''}`;
     await hebrew.goto(`${app}/automations`);
     const missedRow = hebrew
-      .getByRole('list', { name: 'דורש טיפול' })
+      .getByRole('list', { name: 'דרוש טיפול' })
       .getByRole('heading', { name: 'Check the second handoff' })
       .getByRole('link');
     await expect(missedRow).toBeVisible();
-    await expect(hebrew.getByRole('list', { name: 'דורש טיפול' })).toContainText(
+    await expect(hebrew.getByRole('list', { name: 'דרוש טיפול' })).toContainText(
       'החמיץ את מועד ההתחלה',
     );
     await assertLayout(hebrew);
@@ -856,18 +844,15 @@ test('Automations keeps filters across details and recovers from a failed read o
         );
       }
     }
-    await page.addInitScript(
-      `if (sessionStorage.getItem('automation-test-language') === 'he') ${onRootElement(
-        "document.documentElement.lang = 'he'; document.documentElement.dir = 'rtl';",
-      )}`,
-    );
-    await page.evaluate("sessionStorage.setItem('automation-test-language', 'he')");
-    await page.reload();
+    await page.goto(`${accounts.url}/app/account`);
+    await chooseAccountLanguage(page, 'he');
+    await page.goto(`${app}/automations`);
     await expect(page.getByRole('heading', { name: 'אוטומציות' })).toBeVisible();
     await expect(page.getByRole('searchbox', { name: 'חיפוש אוטומציות' })).toBeVisible();
     await captureState(page, 'automations-workspace-hebrew');
-    await page.evaluate("sessionStorage.removeItem('automation-test-language')");
-    await page.reload();
+    await page.goto(`${accounts.url}/app/account`);
+    await chooseAccountLanguage(page, 'en');
+    await page.goto(`${app}/automations`);
     await expect(page.getByRole('link', { name: /Visible one-off job/ })).toBeVisible();
     await page.setViewportSize({ width: 320, height: 568 });
     const heading = page.getByRole('heading', { name: 'Automations' });
@@ -1239,8 +1224,12 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     await expect(page.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
     const reviewShots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
     if (reviewShots) await page.screenshot({ path: join(reviewShots, 'decision-phone.png') });
-    await page.getByRole('button', { name: 'Ask Riley Chen for access', exact: true }).click();
-    await expect(page.getByText('Waiting for Riley Chen', { exact: true })).toBeVisible();
+    await page
+      .getByRole('button', { name: `Ask ${isolatedName('Riley Chen')} for access`, exact: true })
+      .click();
+    await expect(
+      page.getByText(`Waiting for ${isolatedName('Riley Chen')}`, { exact: true }),
+    ).toBeVisible();
 
     const consent = await member.newPage();
     await consent.goto(`${accounts.url}/app/w/browser-jobs/`);

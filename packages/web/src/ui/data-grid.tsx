@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { ArrowDown, ArrowUp, Pencil, X } from 'lucide-react';
 import {
@@ -11,6 +12,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useDisplay } from '../locales/format.js';
 import { Checkbox } from './choice.js';
 import { cn, isPlainClick, PLACEMENT, ROW_STATE } from './core.js';
 import { composing } from './keyboard.js';
@@ -86,6 +88,8 @@ export function DataGrid({
   onReorder?: (column: string, target: string) => void;
   onOpenRow?: (row: string) => void;
 }) {
+  const { t } = useLingui();
+  const display = useDisplay();
   const [draft, setDraft] = useState<{ id: string; width: number } | null>(null),
     [dragging, setDragging] = useState<string | null>(null),
     [over, setOver] = useState<string | null>(null);
@@ -107,9 +111,10 @@ export function DataGrid({
     resizing.current = true;
     const startX = e.clientX,
       startWidth = column.width;
+    const direction = getComputedStyle(e.currentTarget).direction === 'rtl' ? -1 : 1;
     let latest = startWidth;
     const move = (ev: PointerEvent) => {
-      latest = clampWidth(startWidth + ev.clientX - startX);
+      latest = clampWidth(startWidth + (ev.clientX - startX) * direction);
       setDraft({ id: column.id, width: latest });
     };
     const up = () => {
@@ -130,7 +135,12 @@ export function DataGrid({
     const by = e.key === 'ArrowLeft' ? -STEP : e.key === 'ArrowRight' ? STEP : 0;
     if (!by) return;
     e.preventDefault();
-    setDraft({ id: column.id, width: clampWidth(widthOf(column) + by) });
+    setDraft({
+      id: column.id,
+      width: clampWidth(
+        widthOf(column) + by * (getComputedStyle(e.currentTarget).direction === 'rtl' ? -1 : 1),
+      ),
+    });
   }
   function endKeyResize(column: GridColumn) {
     if (resizing.current || draft?.id !== column.id) return;
@@ -162,11 +172,11 @@ export function DataGrid({
             {selection ? (
               <th
                 scope="col"
-                className="sticky left-0 top-0 z-20 h-9 border-b border-border bg-sidebar p-0"
+                className="sticky start-0 top-0 z-20 h-9 border-b border-border bg-sidebar p-0"
               >
                 <div className="flex h-9 items-center justify-center pointer-coarse:h-11">
                   <Checkbox
-                    aria-label="Select all rows on this page"
+                    aria-label={t`Select all rows on this page`}
                     checked={all}
                     ref={(el) => {
                       if (el) el.indeterminate = some;
@@ -187,7 +197,7 @@ export function DataGrid({
                     sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined
                   }
                   draggable={canDrag}
-                  style={c.pinned ? { left: pinLeft } : undefined}
+                  style={c.pinned ? { insetInlineStart: pinLeft } : undefined}
                   onDragStart={(e) => {
                     if (resizing.current) return e.preventDefault();
                     e.dataTransfer.effectAllowed = 'move';
@@ -212,7 +222,7 @@ export function DataGrid({
                     setOver(null);
                   }}
                   className={cn(
-                    'group/th sticky top-0 z-10 h-9 border-b border-border border-r border-r-border/40 bg-sidebar p-0 text-left text-xs font-medium text-muted-foreground',
+                    'group/th sticky top-0 z-10 h-9 border-b border-border border-e border-e-border/40 bg-sidebar p-0 text-start text-xs font-medium text-muted-foreground',
                     c.pinned && 'z-20',
                     canDrag && 'cursor-grab active:cursor-grabbing',
                     dragging === c.id && 'opacity-50',
@@ -225,8 +235,8 @@ export function DataGrid({
                         <button
                           type="button"
                           onClick={() => onSort(c.id)}
-                          title={c.description?.trim() ? undefined : `Sort by ${c.label}`}
-                          className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                          title={c.description?.trim() ? undefined : t`Sort by ${display(c.label)}`}
+                          className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-start hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                         >
                           <span className="truncate">
                             {c.label}
@@ -259,7 +269,7 @@ export function DataGrid({
                       <div
                         role="separator"
                         aria-orientation="vertical"
-                        aria-label={`Resize ${c.label}`}
+                        aria-label={t`Resize ${display(c.label)}`}
                         aria-valuenow={widthOf(c)}
                         aria-valuemin={MIN_COLUMN_WIDTH}
                         aria-valuemax={MAX_COLUMN_WIDTH}
@@ -271,7 +281,7 @@ export function DataGrid({
                         onBlur={() => endKeyResize(c)}
                         onDragStart={(e) => e.preventDefault()}
                         className={cn(
-                          'absolute -right-px top-0 z-10 h-full w-1.5 cursor-col-resize touch-none hover:bg-accent focus-visible:bg-accent focus-visible:outline-none',
+                          'absolute -end-px top-0 z-10 h-full w-1.5 cursor-col-resize touch-none hover:bg-accent focus-visible:bg-accent focus-visible:outline-none',
                           draft?.id === c.id && 'bg-accent',
                         )}
                       />
@@ -299,7 +309,7 @@ export function DataGrid({
 }
 
 const ROW_BG = `bg-background ${ROW_STATE}`;
-const CELL = `border-b border-border border-r border-r-border/40 p-0 ${ROW_BG}`;
+const CELL = `border-b border-border border-e border-e-border/40 p-0 ${ROW_BG}`;
 const PINNED_CELL = `${CELL} sticky z-[5]`;
 
 /** Rows re-render only when their data changes, not while a column is resized or dragged. */
@@ -322,6 +332,8 @@ const GridBody = memo(function GridBody({
   expanded: boolean;
   keyboardRows: boolean;
 }) {
+  const { t } = useLingui();
+  const display = useDisplay();
   function openRow(e: ReactMouseEvent, id: string) {
     if (onOpenRow && isPlainClick(e)) onOpenRow(id);
   }
@@ -341,10 +353,10 @@ const GridBody = memo(function GridBody({
           )}
         >
           {selection ? (
-            <td className={`${CELL} sticky left-0 z-[5]`}>
+            <td className={`${CELL} sticky start-0 z-[5]`}>
               <div className="flex h-9 items-center justify-center pointer-coarse:h-11">
                 <Checkbox
-                  aria-label={`Select ${r.label ?? 'row'}`}
+                  aria-label={r.label ? t`Select ${display(r.label)}` : t`Select row`}
                   checked={selection.selected.has(r.id)}
                   onChange={() => selection.onToggle(r.id)}
                 />
@@ -359,8 +371,8 @@ const GridBody = memo(function GridBody({
                 key={column?.id ?? i}
                 scope={column?.pinned ? 'row' : undefined}
                 data-column={column?.id}
-                className={column?.pinned ? `${PINNED_CELL} text-left font-normal` : CELL}
-                style={column?.pinned ? { left: pinLeft } : undefined}
+                className={column?.pinned ? `${PINNED_CELL} text-start font-normal` : CELL}
+                style={column?.pinned ? { insetInlineStart: pinLeft } : undefined}
               >
                 <div
                   className={cn(
@@ -403,6 +415,8 @@ export function EditableCell({
   const [open, setOpen] = useState(false);
   // The editor inside decides what a click outside (save) and Escape (drop
   // the draft) mean, and closes itself when it's done.
+  const { t } = useLingui();
+  const display = useDisplay();
   const handlers = useRef<EditorHandlers | null>(null);
   const content = useRef<HTMLDivElement>(null);
   return (
@@ -428,14 +442,14 @@ export function EditableCell({
             {children}
           </span>
           {copyValue ? <CellCopyButton label={label} value={copyValue} besideAction /> : null}
-          <ActionTooltip label={`Edit ${label}`}>
+          <ActionTooltip label={t`Edit ${display(label)}`}>
             <PopoverPrimitive.Trigger asChild>
               <button
                 type="button"
-                aria-label={`Edit ${label}`}
+                aria-label={t`Edit ${display(label)}`}
                 className={cn(
                   CELL_ACTION,
-                  'flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-fine:right-0 data-[state=open]:opacity-100',
+                  'flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-fine:end-0 data-[state=open]:opacity-100',
                 )}
               >
                 <Pencil size={12} />
@@ -495,12 +509,14 @@ function CellCopyButton({
   value: string;
   besideAction?: boolean;
 }) {
+  const { t } = useLingui();
+  const display = useDisplay();
   return (
     <CopyButton
-      label={`Copy ${label}`}
+      label={t`Copy ${display(label)}`}
       value={value}
       iconOnly
-      className={cn(CELL_ACTION, besideAction ? 'pointer-fine:right-6' : 'pointer-fine:right-0')}
+      className={cn(CELL_ACTION, besideAction ? 'pointer-fine:end-6' : 'pointer-fine:end-0')}
     />
   );
 }
@@ -536,7 +552,9 @@ export function FilterChip({
   value?: string;
   onRemove: () => void;
 }) {
-  const removeLabel = `Remove filter ${field}`;
+  const { t } = useLingui();
+  const display = useDisplay();
+  const removeLabel = t`Remove filter ${display(field)}`;
   return (
     <span className="inline-flex h-7 max-w-full items-center gap-1 rounded-md border border-border bg-muted/50 ps-2 text-xs">
       <span className="shrink-0 font-medium">{field}</span>

@@ -9,6 +9,12 @@ for (const jsx of [
   '<button title="Retry" />',
   '<input placeholder="Search" />',
   '<img alt="A cat" />',
+  '<Panel failure="Loading failed" />',
+  '<Td mobileLabel="Name" />',
+  '<Sheet eyebrow="Field" />',
+  '<Tooltip content="Read only" />',
+  '<RunSection label="Output" />',
+  '<RunSection preview="No results" />',
   '<button aria-label={failed && "Retry"} />',
   '<button aria-description={label ?? "Retry"} />',
   `<button aria-valuetext={\`Retry \${count}\`} />`,
@@ -24,7 +30,7 @@ test('accepts macros and aliases, technical props, dynamic text and nested trans
     import { Trans as Tx, useLingui as useTranslation } from '@lingui/react/macro';
     function Example() {
       const { t: tr } = useTranslation();
-      return <Tx>Retry <button id="retry" aria-controls="panel" className="button" aria-label={tr\`Retry\`}>now</button></Tx>;
+      return <Tx>Retry <button id="retry" name="retry" aria-controls="panel" className="button" aria-label={tr\`Retry\`}>now</button></Tx>;
     }
   `,
       'fixture.tsx',
@@ -50,4 +56,19 @@ test('requires a reason for a suppression', () => {
     lintSource('// i18n-lint-ignore: technical term\n<p>Retry</p>', 'fixture.tsx'),
     [],
   );
+});
+
+test('rejects a suppression that hides nothing', () => {
+  assert.equal(
+    lintSource('// i18n-lint-ignore: technical term\n<p>{label}</p>', 'fixture.tsx').length,
+    1,
+  );
+});
+
+test('accepts the product name without a suppression', () => {
+  assert.deepEqual(lintSource('<span>Retainer</span>', 'fixture.tsx'), []);
+});
+
+test('allows punctuation and nonlinguistic separators in visible text', () => {
+  assert.deepEqual(lintSource('<span>— · →</span>', 'fixture.tsx'), []);
 });

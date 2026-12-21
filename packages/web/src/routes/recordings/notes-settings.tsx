@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { RecordingNotesSettingsInput, RecordingSettings } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
@@ -21,6 +22,7 @@ export function NotesSettings({
   saving: boolean;
   error?: string | undefined;
 }) {
+  const { t } = useLingui();
   const id = useId();
   const [enabled, setEnabled] = useState(notes.enabled);
   const [fields, setFields] = useState<Record<string, string | null>>({});
@@ -34,9 +36,9 @@ export function NotesSettings({
   });
 
   return (
-    <SettingsSection title="AI notes">
+    <SettingsSection title={t`AI notes`}>
       <form
-        aria-label="AI notes"
+        aria-label={t`AI notes`}
         method="post"
         onSubmit={(event) => {
           event.preventDefault();
@@ -45,32 +47,56 @@ export function NotesSettings({
       >
         <Stack>
           <Switch
-            label="Write notes from recordings"
+            label={t`Write notes from recordings`}
             checked={enabled}
             disabled={saving}
             onChange={(event) => setEnabled(event.currentTarget.checked)}
           />
-          {notes.problems.map((problem) => (
-            <Notice key={problem} warning>
-              {problem}
-            </Notice>
-          ))}
-          {plan.isPending ? <Muted>Loading notes destinations…</Muted> : null}
+          {notes.problemTypes?.length
+            ? notes.problemTypes.map(({ id, label }) => (
+                <Notice key={id} warning>
+                  {label ? (
+                    <Trans>
+                      <bdi>{label}</bdi> needs an optional text field for AI notes.
+                    </Trans>
+                  ) : (
+                    <Trans>
+                      An optional text field is needed for AI notes. Ask your agent to check the
+                      recording schema.
+                    </Trans>
+                  )}
+                </Notice>
+              ))
+            : notes.problems.length > 0 && (
+                <Notice warning>
+                  <Trans>
+                    An optional text field is needed for AI notes. Ask your agent to check the
+                    recording schema.
+                  </Trans>
+                </Notice>
+              )}
+          {plan.isPending ? (
+            <Muted>
+              <Trans>Loading notes destinations…</Trans>
+            </Muted>
+          ) : null}
           {plan.error ? (
             <QueryError
               error={plan.error}
-              title="Couldn’t load the notes plan"
+              title={t`Couldn’t load the notes plan`}
               retry={() => void plan.refetch()}
               retrying={plan.isFetching}
             />
           ) : null}
           {plan.data?.fields.map((entry) => (
             <div key={entry.typeId}>
-              <p className="text-sm font-medium">Notes for {entry.label}</p>
-              <Muted>{entry.fieldLabel ?? 'No notes destination'}</Muted>
+              <p className="text-sm font-medium">
+                <Trans>Notes for {entry.label}</Trans>
+              </p>
+              <Muted>{entry.fieldLabel ?? t`No notes destination`}</Muted>
               {!entry.workspaceBinding && (
                 <SettingsSelect
-                  label={`Override for ${entry.label}`}
+                  label={t`Override for ${entry.label}`}
                   name={`notes-${entry.typeId}`}
                   value={
                     (Object.hasOwn(fields, entry.typeId) ? fields[entry.typeId] : entry.field) ?? ''
@@ -80,7 +106,9 @@ export function NotesSettings({
                     setFields({ ...fields, [entry.typeId]: event.currentTarget.value || null })
                   }
                 >
-                  <option value="">No notes</option>
+                  <option value="">
+                    <Trans>No notes</Trans>
+                  </option>
                   {entry.options.map((option) => (
                     <option key={option.id} value={option.id}>
                       {option.label}
@@ -92,8 +120,8 @@ export function NotesSettings({
           ))}
           {notes.contact && (
             <Switch
-              label="Create contacts for eligible guests"
-              description={`New contacts are saved as ${notes.contact.label} records.`}
+              label={t`Create contacts for eligible guests`}
+              description={t`New contacts are saved as ${notes.contact.label} records.`}
               checked={createGuests}
               disabled={saving}
               onChange={(event) => setCreateGuests(event.currentTarget.checked)}
@@ -101,13 +129,15 @@ export function NotesSettings({
           )}
           {createGuests && !!plan.data?.contact?.companies.length && (
             <SettingsSelect
-              label="Company field"
+              label={t`Company field`}
               name="guest-company"
               value={guestCompany ?? ''}
               disabled={saving}
               onChange={(event) => setGuestCompany(event.currentTarget.value || null)}
             >
-              <option value="">Skip company</option>
+              <option value="">
+                <Trans>Skip company</Trans>
+              </option>
               {plan.data.contact.companies.map((field) => (
                 <option key={field.id} value={field.id}>
                   {field.label}
@@ -117,7 +147,7 @@ export function NotesSettings({
           )}
           <div className="max-w-lg">
             <Label htmlFor={`${id}-instructions`}>
-              Instructions for notes
+              <Trans>Instructions for notes</Trans>
               <Textarea
                 prose
                 id={`${id}-instructions`}
@@ -133,7 +163,7 @@ export function NotesSettings({
           {error ? <Notice error>{error}</Notice> : null}
           <div>
             <Button variant="primary" type="submit" disabled={saving}>
-              Save AI notes
+              <Trans>Save AI notes</Trans>
             </Button>
           </div>
         </Stack>

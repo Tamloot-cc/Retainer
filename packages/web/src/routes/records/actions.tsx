@@ -1,3 +1,6 @@
+import type { I18n } from '@lingui/core';
+import { t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { ExtensionRecordButton } from '@retainer/extension';
 import type { FieldView, JobRecordAction, ObjectView, PresentedRecord } from '@retainer/shared';
 import { isInverseRelation, primaryCopyValue } from '@retainer/shared';
@@ -19,6 +22,7 @@ import {
 } from 'lucide-react';
 import { Fragment, type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { canMutate, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import {
   Button,
   copyText,
@@ -42,6 +46,7 @@ import { objectByName, recordTitle, useReport } from '../state.js';
 import { MergeDialog, MergePicker } from './merge.js';
 import { BulkDeleteDialog, DeleteDialog, dropRecords, plural } from './record-actions.js';
 import { FieldHistoryDialog } from './record-view.js';
+import { englishI18n } from './words.js';
 
 // One list of the actions on records (context-menu spec §2): the record's
 // "…" menu, the bar for selected rows and the right-click menu all read it.
@@ -102,11 +107,12 @@ export type ActionContext = {
 };
 
 /** What records of `object` are called, singular and plural: ['company', 'companies']. */
-const nouns = (object: ObjectView | undefined): [string, string] => [
-  (object?.labelSingular ?? 'record').toLowerCase(),
-  (object?.labelPlural ?? 'records').toLowerCase(),
-];
-const count = (n: number, object: ObjectView | undefined) => plural(n, ...nouns(object));
+const nouns = (object: ObjectView | undefined, i18n: I18n): [string, string] =>
+  object
+    ? [isolate(object.labelSingular), isolate(object.labelPlural)]
+    : [translate(i18n)`record`, translate(i18n)`records`];
+const count = (n: number, object: ObjectView | undefined, i18n: I18n) =>
+  plural(n, ...nouns(object, i18n));
 
 /** A field with claims of its own: not an event's built-in column, nor the other side of a relation. */
 const hasHistory = (field: FieldView) =>
@@ -117,6 +123,7 @@ export function recordActions(
   target: ActionTarget,
   host: ActionHost,
   context: ActionContext,
+  i18n: I18n = englishI18n(),
 ): RecordAction[] {
   const { records, object, field } = target;
   const [first] = records;
@@ -131,7 +138,7 @@ export function recordActions(
     if (value)
       actions.push({
         id: 'copy-value',
-        label: 'Copy value',
+        label: translate(i18n)`Copy value`,
         icon: Copy,
         group: 'cell',
         run: () => context.copy(value),
@@ -139,7 +146,7 @@ export function recordActions(
     if (hasHistory(field))
       actions.push({
         id: 'field-history',
-        label: `History of ${field.label}`,
+        label: translate(i18n)`History of ${isolate(field.label)}`,
         icon: History,
         group: 'cell',
         run: () => host.open({ kind: 'history', recordId: one.id, field }),
@@ -151,7 +158,7 @@ export function recordActions(
       const openRecord = host.openRecord;
       actions.push({
         id: 'open',
-        label: 'Open',
+        label: translate(i18n)`Open`,
         icon: PanelRightOpen,
         group: 'open',
         run: () => openRecord(one.id),
@@ -160,14 +167,14 @@ export function recordActions(
     actions.push(
       {
         id: 'open-tab',
-        label: 'Open in new tab',
+        label: translate(i18n)`Open in new tab`,
         icon: ExternalLink,
         group: 'open',
         run: () => context.openTab(context.pageAddress(one, isEvent)),
       },
       {
         id: 'copy-link',
-        label: 'Copy link',
+        label: translate(i18n)`Copy link`,
         icon: Link2,
         group: 'open',
         run: () => context.copy(context.pageAddress(one, isEvent)),
@@ -180,7 +187,9 @@ export function recordActions(
   for (const action of context.jobButtons)
     actions.push({
       id: `job:${action.planId}`,
-      label: one ? action.label : `${action.label} on ${count(records.length, object)}`,
+      label: one
+        ? action.label
+        : translate(i18n)`${action.label} on ${count(records.length, object, i18n)}`,
       icon: Play,
       group: 'run',
       run: () => host.open({ kind: 'jobStart', action, recordIds: ids }),
@@ -202,7 +211,7 @@ export function recordActions(
     if (one)
       actions.push({
         id: 'merge',
-        label: 'Merge a duplicate…',
+        label: translate(i18n)`Merge a duplicate…`,
         icon: Combine,
         group: 'change',
         run: () => host.open({ kind: 'mergeInto', record: one }),
@@ -210,7 +219,7 @@ export function recordActions(
     else if (records.length === 2)
       actions.push({
         id: 'merge',
-        label: 'Merge…',
+        label: translate(i18n)`Merge…`,
         icon: Combine,
         group: 'change',
         run: () => host.open({ kind: 'merge', ids: ids as [string, string] }),
@@ -219,20 +228,23 @@ export function recordActions(
 
   actions.push({
     id: 'delete',
-    label: one ? 'Delete…' : `Delete ${count(records.length, object)}…`,
+    label: one
+      ? translate(i18n)`Delete…`
+      : translate(i18n)`Delete ${count(records.length, object, i18n)}…`,
     icon: Trash2,
     group: 'danger',
     destructive: true,
     run: () =>
       one
         ? host.open({ kind: 'delete', record: one, isEvent })
-        : host.open({ kind: 'bulkDelete', ids, noun: nouns(object) }),
+        : host.open({ kind: 'bulkDelete', ids, noun: nouns(object, i18n) }),
   });
   return actions;
 }
 
 /** `recordActions` for this person, with the object's job and extension buttons. */
 export function useRecordActions(target: ActionTarget | null, host: ActionHost): RecordAction[] {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const simple = useSimple();
   const router = useRouter();
@@ -242,25 +254,42 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
   const extensionButtons = useExtensionButtons(objectName, !!target);
   return useMemo(() => {
     if (!target) return [];
-    const actions = recordActions(target, host, {
-      canWrite: canMutate(session),
-      jobButtons: jobButtons ?? [],
-      extensionButtons,
-      pageAddress: (record, isEvent) => {
-        const location = router.buildLocation({
-          to: isEvent ? '/e/$id' : '/r/$id',
-          params: { id: record.id },
-        });
-        return new URL(location.publicHref, window.location.origin).href;
+    const actions = recordActions(
+      target,
+      host,
+      {
+        canWrite: canMutate(session),
+        jobButtons: jobButtons ?? [],
+        extensionButtons,
+        pageAddress: (record, isEvent) => {
+          const location = router.buildLocation({
+            to: isEvent ? '/e/$id' : '/r/$id',
+            params: { id: record.id },
+          });
+          return new URL(location.publicHref, window.location.origin).href;
+        },
+        copy: (text) =>
+          void copyText(text).then((copied) =>
+            report(copied ? t`Copied.` : t`Couldn’t copy: the browser blocked the clipboard.`),
+          ),
+        openTab: (address) => window.open(address, '_blank', 'noopener'),
       },
-      copy: (text) =>
-        void copyText(text).then((copied) =>
-          report(copied ? 'Copied.' : 'Couldn’t copy: the browser blocked the clipboard.'),
-        ),
-      openTab: (address) => window.open(address, '_blank', 'noopener'),
-    });
+      i18n,
+    );
     return simple ? actions.filter((action) => action.id !== 'field-history') : actions;
-  }, [target, host, session, jobButtons, extensionButtons, router, report, simple]);
+  }, [
+    target,
+    host,
+    session,
+    jobButtons,
+    extensionButtons,
+    router,
+    report,
+    simple,
+    i18n.locale,
+    t,
+    i18n,
+  ]);
 }
 
 /** Actions as menu items, a line between groups; an empty group leaves no line. */
@@ -390,6 +419,7 @@ function RecordContextMenu({
   targetFor: (spot: MenuSpot) => ActionTarget | null;
   host: ActionHost;
 }) {
+  const { t, i18n } = useLingui();
   const opening = usePointMenuOpening(store);
   const spot = opening?.value;
   const target = useMemo(() => (spot ? targetFor(spot) : null), [spot, targetFor]);
@@ -397,8 +427,8 @@ function RecordContextMenu({
   const [first] = target.records;
   const label =
     target.records.length === 1 && first
-      ? `Actions for ${recordTitle(first)}`
-      : `Actions for ${count(target.records.length, target.object)}`;
+      ? t`Actions for ${recordTitle(first)}`
+      : t`Actions for ${count(target.records.length, target.object, i18n)}`;
   return (
     <PointMenu opening={opening} label={label} onClose={() => store.set(null)}>
       <ContextMenuItems target={target} host={host} />
@@ -414,6 +444,7 @@ function ContextMenuItems({ target, host }: { target: ActionTarget; host: Action
  * set of plans cannot crowd the timeline out of the record header.
  */
 export function RecordRunButtons({ record }: { record: PresentedRecord }) {
+  const { t } = useLingui();
   const { schema } = useWorkspace();
   const { host, element } = useActionHost({});
   const actions = useRecordActions(
@@ -443,11 +474,12 @@ export function RecordRunButtons({ record }: { record: PresentedRecord }) {
           ))}
           {more.length ? (
             <Menu
-              label="More actions"
+              label={t`More actions`}
               align="end"
               trigger={
                 <Button size="small" touch className="shrink-0">
-                  More <ChevronDown size={14} aria-hidden />
+                  <Trans>More </Trans>
+                  <ChevronDown size={14} aria-hidden />
                 </Button>
               }
             >
@@ -477,6 +509,7 @@ export function RecordActions({
   requestedId: string;
   onGone: () => void;
 }) {
+  const { t } = useLingui();
   const { session, schema } = useWorkspace(),
     client = useQueryClient();
   // Leave first, then the host drops the record's queries and refreshes the rest.
@@ -498,10 +531,10 @@ export function RecordActions({
     <>
       {actions.length ? (
         <Menu
-          label="Record actions"
+          label={t`Record actions`}
           align="end"
           trigger={
-            <Button variant="ghost" size="icon" aria-label="Record actions" touch>
+            <Button variant="ghost" size="icon" aria-label={t`Record actions`} touch>
               <MoreHorizontal size={16} />
             </Button>
           }

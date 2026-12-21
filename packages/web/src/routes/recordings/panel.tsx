@@ -5,7 +5,6 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, canMutate } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
-import { useUiLanguage } from '../../locales/context.js';
 import { isolate, useUiFormat } from '../../locales/format.js';
 import {
   ActionGroup,
@@ -21,7 +20,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import type { ShellRecorder } from '../../ui/shell.js';
-import { LocalizedQueryError } from '../state.js';
+import { QueryError } from '../state.js';
 import { RecordingList } from './list.js';
 import {
   clock,
@@ -33,6 +32,7 @@ import {
   uploadMediaType,
 } from './parts.js';
 import type { Session } from './queue.js';
+import type { RecorderNotice } from './recorder.js';
 import { existingRecorder, type Recorder, recorderFor } from './recorder.js';
 
 /**
@@ -145,7 +145,7 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
         }
         listStatus={
           !allowed ? null : list.error ? (
-            <LocalizedQueryError
+            <QueryError
               error={list.error}
               title={
                 list.isFetchNextPageError
@@ -181,6 +181,34 @@ const idle = () => IDLE;
 const NONE: never[] = [];
 const none = () => NONE;
 
+function RecorderNoticeText({ notice }: { notice: RecorderNotice }) {
+  const { t } = useLingui();
+  if (notice.kind === 'local_save_failed')
+    return (
+      <>{t`Saving the audio on this device failed. The first ${clock(notice.savedMs)} was saved. Finish or discard it below.`}</>
+    );
+  if (notice.kind === 'remote_limit')
+    return notice.code === 'storage_quota_exceeded' ? (
+      <Trans>
+        The workspace audio storage limit was reached. The recording stopped and the audio already
+        sent is kept.
+      </Trans>
+    ) : (
+      <Trans>
+        The recording reached the server’s size limit. The recording stopped and the audio already
+        sent is kept.
+      </Trans>
+    );
+  switch (notice.limit) {
+    case 'duration':
+      return <>{t`The recording stopped at the ${clock(notice.durationMs)} duration limit.`}</>;
+    case 'size':
+      return <Trans>The recording stopped at the size limit for one recording.</Trans>;
+    case 'parts':
+      return <Trans>The recording stopped at the limit on audio parts for one recording.</Trans>;
+  }
+}
+
 function RecorderPanel({
   recorder,
   config,
@@ -201,8 +229,7 @@ function RecorderPanel({
   listStale: boolean;
   listIncomplete: boolean;
 }) {
-  const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+  const { i18n } = useLingui();
   const client = useQueryClient();
   const live = useSyncExternalStore(recorder.subscribe, recorder.snapshot);
   const waiting = useSyncExternalStore(recorder.subscribe, recorder.sessions);
@@ -237,16 +264,10 @@ function RecorderPanel({
       <div className="min-h-0 overflow-y-auto">
         <PanelBody>
           <Stack>
-            {error ? (
-              <Notice error>
-                {preview ? i18n._(recordingActionMessage(error)) : friendly(error)}
-              </Notice>
-            ) : null}
+            {error ? <Notice error>{i18n._(recordingActionMessage(error))}</Notice> : null}
             {recorder.notice ? (
               <Notice warning>
-                {preview
-                  ? t`The recording stopped. Check the recordings below for saved audio and available actions.`
-                  : recorder.notice}
+                <RecorderNoticeText notice={recorder.notice} />
               </Notice>
             ) : null}
             {live.phase === 'recording' || live.phase === 'stopping' ? (
@@ -280,9 +301,14 @@ function RecorderPanel({
                 ))}
                 {recorder.error ? (
                   <Muted small>
-                    {preview
-                      ? t`Retainer is trying to send the saved recording again.`
-                      : t`Trying again: ${recorder.error}`}
+                    {recorder.error === 'save_local' ? (
+                      <Trans>
+                        Couldn’t save the recording status on this device. Check the recordings
+                        below before finishing or discarding.
+                      </Trans>
+                    ) : (
+                      <Trans>Retainer is trying to send the saved recording again.</Trans>
+                    )}
                   </Muted>
                 ) : null}
               </Stack>
@@ -293,7 +319,6 @@ function RecorderPanel({
               more={more}
               stale={listStale}
               partial={listIncomplete || waiting.length > 0}
-              showCount={preview}
               busy={busy}
               act={act}
             />
@@ -302,13 +327,6 @@ function RecorderPanel({
       </div>
     </>
   );
-}
-
-function friendly(error: Error) {
-  if (error.name === 'NotAllowedError')
-    return 'The browser was not allowed to use the microphone. Allow it in the address bar, then try again.';
-  if (error.name === 'NotFoundError') return 'No microphone was found.';
-  return error.message;
 }
 
 function StartRecording({
@@ -397,7 +415,6 @@ function StartRecording({
               description={
                 <bdi dir="auto">
                   {format.time(new Date(e.startsAt), timeOptions)}
-                  {/* i18n-lint-ignore: separator within a clock range */}
                   {' – '}
                   {format.time(new Date(e.endsAt), timeOptions)}
                 </bdi>

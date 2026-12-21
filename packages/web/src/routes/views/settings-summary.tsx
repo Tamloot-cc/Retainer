@@ -1,3 +1,5 @@
+import { msg, t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type ObjectView,
   relationTargets,
@@ -8,42 +10,80 @@ import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
 import { joinOr } from '../../fields/common.js';
+import { formatFor } from '../../locales/format.js';
 import { Button } from '../../ui/index.js';
 import { ActionTooltip } from '../../ui/tooltip.js';
+import { englishI18n } from '../records/words.js';
 import { recordTitle } from '../state.js';
 import { aggregateLabel, isPlainObject, operatorLabel } from './list-state.js';
 
 /** The built-in date columns every record or event has. */
 const BUILT_IN_LABELS = new Map([
-  ['createdAt', 'Created at'],
-  ['updatedAt', 'Updated at'],
-  ['occurredAt', 'Occurred at'],
+  ['createdAt', msg`Created at`],
+  ['updatedAt', msg`Updated at`],
+  ['occurredAt', msg`Occurred at`],
 ]);
 
-export function fieldLabel(object: ObjectView, key: string) {
+export function fieldLabel(object: ObjectView, key: string, i18n = englishI18n()) {
+  const builtIn = BUILT_IN_LABELS.get(key);
   return (
-    object.fields.find((field) => field.name === key)?.label ?? BUILT_IN_LABELS.get(key) ?? key
+    object.fields.find((field) => field.name === key)?.label ?? (builtIn ? i18n._(builtIn) : key)
   );
 }
 
-function valueLabel(value: unknown, options: Map<string, string>, relative: boolean): string {
-  if (Array.isArray(value)) return joinOr(value.map((item) => valueLabel(item, options, relative)));
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (typeof value === 'string')
-    return options.get(value) ?? (relative ? value.replaceAll('_', ' ') : value);
+const relativeNames = new Map([
+  ['yesterday', msg`yesterday`],
+  ['today', msg`today`],
+  ['tomorrow', msg`tomorrow`],
+  ['this_week', msg`this week`],
+  ['this_month', msg`this month`],
+  ['this_quarter', msg`this quarter`],
+  ['this_year', msg`this year`],
+  ['last_week', msg`last week`],
+  ['last_month', msg`last month`],
+  ['last_quarter', msg`last quarter`],
+  ['last_year', msg`last year`],
+  ['next_week', msg`next week`],
+  ['next_month', msg`next month`],
+  ['next_quarter', msg`next quarter`],
+  ['next_year', msg`next year`],
+]);
+
+function valueLabel(
+  value: unknown,
+  options: Map<string, string>,
+  relative: boolean,
+  i18n = englishI18n(),
+): string {
+  if (Array.isArray(value))
+    return joinOr(
+      value.map((item) => valueLabel(item, options, relative, i18n)),
+      i18n.locale === 'en' ? undefined : i18n.locale,
+    );
+  if (typeof value === 'boolean') return value ? translate(i18n)`Yes` : translate(i18n)`No`;
+  if (typeof value === 'string') {
+    const named = relative ? relativeNames.get(value) : undefined;
+    return options.get(value) ?? (named ? i18n._(named) : value);
+  }
   if (isPlainObject(value)) {
     for (const [direction, count] of Object.entries(value)) {
-      if (typeof count !== 'number' || typeof value.unit !== 'string') continue;
-      const amount = `${count} ${value.unit}${count === 1 ? '' : 's'}`;
-      if (direction === 'ago') return `${amount} ago`;
-      if (direction === 'ahead') return `${amount} from today`;
-      if (direction === 'last' || direction === 'next') return `the ${direction} ${amount}`;
+      if (typeof count !== 'number' || !['day', 'week', 'month'].includes(String(value.unit)))
+        continue;
+      const amount = formatFor(i18n).number(count, {
+        style: 'unit',
+        unit: String(value.unit),
+        unitDisplay: 'long',
+      });
+      if (direction === 'ago') return translate(i18n)`${amount} ago`;
+      if (direction === 'ahead') return translate(i18n)`${amount} from today`;
+      if (direction === 'last') return translate(i18n)`the last ${amount}`;
+      if (direction === 'next') return translate(i18n)`the next ${amount}`;
     }
     const label = [value.first, value.last, value.city, value.country].filter(Boolean).join(' ');
     return (
       label ||
       Object.values(value)
-        .map((item) => valueLabel(item, options, false))
+        .map((item) => valueLabel(item, options, false, i18n))
         .join(' ')
     );
   }
@@ -55,6 +95,7 @@ export function describeFilter(
   object: ObjectView,
   /** Names the records a relation condition points at; without it, they read as IDs do. */
   recordName?: (id: string) => string,
+  i18n = englishI18n(),
 ): string {
   return (
     Object.entries(filter)
@@ -62,48 +103,55 @@ export function describeFilter(
         if ((field === 'and' || field === 'or') && Array.isArray(condition)) {
           const children = condition
             .filter(isPlainObject)
-            .map((part) => describeFilter(part, object, recordName));
+            .map((part) => describeFilter(part, object, recordName, i18n));
           return children.length > 1
-            ? `(${children.join(` ${field} `)})`
-            : (children[0] ?? (field === 'and' ? 'All records' : 'No records'));
+            ? `(${children.join(field === 'and' ? translate(i18n)` and ` : translate(i18n)` or `)})`
+            : (children[0] ??
+                (field === 'and' ? translate(i18n)`All records` : translate(i18n)`No records`));
         }
         if (field === 'not' && isPlainObject(condition))
-          return `Not (${describeFilter(condition, object, recordName)})`;
-        const label = fieldLabel(object, field);
+          return translate(i18n)`Not (${describeFilter(condition, object, recordName, i18n)})`;
+        const label = fieldLabel(object, field, i18n);
         const definition = object.fields.find((item) => item.name === field);
         const options = new Map(
           definition?.settings.options?.map((option) => [option.value, option.label]),
         );
         function describeValue(value: unknown, relative: boolean): string {
           if (recordName && definition?.type === 'relation') {
-            if (Array.isArray(value)) return joinOr(value.map((id) => describeValue(id, relative)));
+            if (Array.isArray(value))
+              return joinOr(
+                value.map((id) => describeValue(id, relative)),
+                i18n.locale === 'en' ? undefined : i18n.locale,
+              );
             if (typeof value === 'string') return recordName(value);
           }
-          return valueLabel(value, options, relative);
+          return valueLabel(value, options, relative, i18n);
         }
         return Object.entries(isPlainObject(condition) ? condition : { eq: condition })
           .map(([op, value]) => {
             if (op === 'isNull' || op === 'isEmpty')
-              return `${label} is ${value ? '' : 'not '}empty`;
+              return value
+                ? translate(i18n)`${label} is empty`
+                : translate(i18n)`${label} is not empty`;
             const relative = op === 'within' || ['gt', 'gte', 'lt', 'lte'].includes(op);
             const operator = (
               {
-                gt: 'is after',
-                gte: 'is on or after',
-                lt: 'is before',
-                lte: 'is on or before',
+                gt: translate(i18n)`is after`,
+                gte: translate(i18n)`is on or after`,
+                lt: translate(i18n)`is before`,
+                lte: translate(i18n)`is on or before`,
               } as Record<string, string>
             )[op];
             const date =
               object.fields.some(
                 (f) => f.name === field && (f.type === 'date' || f.type === 'date_time'),
               ) || BUILT_IN_LABELS.has(field);
-            return `${label} ${(date && operator) || operatorLabel(op)} ${describeValue(value, relative)}`;
+            return `${label} ${(date && operator) || operatorLabel(op, i18n)} ${describeValue(value, relative)}`;
           })
-          .join(' and ');
+          .join(translate(i18n)` and `);
       })
       .filter(Boolean)
-      .join(' and ') || 'All records'
+      .join(translate(i18n)` and `) || translate(i18n)`All records`
   );
 }
 
@@ -150,6 +198,7 @@ export function SimpleFilterSummary({
   object: ObjectView;
   search: string;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const reads = relationFilterReads(filter ?? {}, object);
   const labels = useQuery({
@@ -175,27 +224,27 @@ export function SimpleFilterSummary({
   });
   const incomplete = !!(labels.error || labels.data?.incomplete);
   const recordName = (id: string) =>
-    labels.data?.names[id] ?? (incomplete ? "Couldn't load record name" : 'Unavailable record');
+    labels.data?.names[id] ?? (incomplete ? t`Couldn't load record name` : t`Unavailable record`);
   return (
     <section
-      aria-label="Active filters"
+      aria-label={t`Active filters`}
       className="flex flex-wrap items-center gap-2 px-2 pb-2 text-xs text-muted-foreground"
     >
       {search.trim() && (
         <span>
-          Search: <bdi>{search.trim()}</bdi>
+          <Trans>Search:</Trans> <bdi>{search.trim()}</bdi>
         </span>
       )}
       {filter && Object.keys(filter).length > 0 && (
         <bdi className="rounded border border-border px-2 py-1">
           {reads.length && labels.isPending
-            ? 'Loading filter labels…'
-            : describeFilter(filter, object, recordName)}
+            ? t`Loading filter labels…`
+            : describeFilter(filter, object, recordName, i18n)}
         </bdi>
       )}
       {incomplete && (
         <Button variant="ghost" size="small" touch onClick={() => void labels.refetch()}>
-          Retry filter labels
+          <Trans>Retry filter labels</Trans>
         </Button>
       )}
     </section>
@@ -213,6 +262,7 @@ export function SettingsSummary({
   filters: { text: string; remove?: () => void }[];
   change?: (patch: UpdateViewInput) => void;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const field = object.fields.find((item) => item.name === view.groupBy);
   const targets = field?.type === 'relation' ? relationTargets(field) : [];
@@ -235,14 +285,14 @@ export function SettingsSummary({
   function add(text: string, patch: UpdateViewInput) {
     parts.push({ text, remove: change ? () => change(patch) : undefined });
   }
-  const label = (name: string) => fieldLabel(object, name);
+  const label = (name: string) => fieldLabel(object, name, i18n);
   if (view.kind !== 'table')
-    add(view.kind === 'board' ? 'Board layout' : 'Calendar layout', {
+    add(view.kind === 'board' ? t`Board layout` : t`Calendar layout`, {
       kind: 'table',
       dateField: null,
     });
   if (view.groupBy) {
-    add(`Grouped by ${label(view.groupBy)}`, {
+    add(t`Grouped by ${label(view.groupBy)}`, {
       groupBy: null,
       granularity: null,
       groupOrder: null,
@@ -251,51 +301,54 @@ export function SettingsSummary({
       groupAggregate: null,
       ...(view.kind === 'board' ? { kind: 'table' } : {}),
     });
-    if (view.granularity) add(`By ${view.granularity}`, { granularity: null });
+    if (view.granularity) add(t`By ${view.granularity}`, { granularity: null });
     if (view.groupOrder && view.groupOrder !== 'default')
-      add(view.groupOrder === 'asc' ? 'Groups ascending' : 'Groups descending', {
+      add(view.groupOrder === 'asc' ? t`Groups ascending` : t`Groups descending`, {
         groupOrder: null,
       });
-    else if (field?.type === 'relation') parts.push({ text: 'Most records first' });
-    if (view.hideEmptyGroups) add('Empty groups hidden', { hideEmptyGroups: null });
+    else if (field?.type === 'relation') parts.push({ text: t`Most records first` });
+    if (view.hideEmptyGroups) add(t`Empty groups hidden`, { hideEmptyGroups: null });
     if (view.hiddenGroups.length) {
       const options = new Map(
         field?.settings.options?.map((option) => [option.value, option.label]),
       );
       const values = view.hiddenGroups.map((value) =>
-        value === null ? 'No value' : (options.get(value) ?? labels.data?.[value] ?? value),
+        value === null ? t`No value` : (options.get(value) ?? labels.data?.[value] ?? value),
       );
-      add(`Hidden groups: ${values.join(', ')}`, { hiddenGroups: null });
+      add(t`Hidden groups: ${values.join(', ')}`, { hiddenGroups: null });
     }
     if (view.groupAggregate) {
       const { field, op } = view.groupAggregate;
       const schemaField = object.fields.find((item) => item.name === field);
-      add(`${schemaField ? aggregateLabel(schemaField, op) : op} of ${label(field)} per group`, {
-        groupAggregate: null,
-      });
+      add(
+        t`${schemaField ? aggregateLabel(schemaField, op, i18n) : op} of ${label(field)} per group`,
+        {
+          groupAggregate: null,
+        },
+      );
     }
   }
   if (view.kind === 'calendar' && view.dateField)
-    add(`Placed by ${label(view.dateField)}`, { dateField: null, kind: 'table' });
+    add(t`Placed by ${label(view.dateField)}`, { dateField: null, kind: 'table' });
   if (view.sort?.length)
     view.sort.forEach(({ field, direction }, index) => {
       const type = object.fields.find((item) => item.name === field)?.type;
       const order =
         type === 'number' || type === 'money'
           ? direction === 'desc'
-            ? 'largest first'
-            : 'smallest first'
+            ? t`largest first`
+            : t`smallest first`
           : direction === 'desc'
-            ? 'descending'
-            : 'ascending';
-      add(`Sorted by ${label(field)}, ${order}`, {
+            ? t`descending`
+            : t`ascending`;
+      add(t`Sorted by ${label(field)}, ${order}`, {
         sort: view.sort?.filter((_, i) => i !== index) ?? null,
       });
     });
   if (view.columns) {
     const columns = view.columns;
     add(
-      `Columns: ${[object.labelField, ...view.columns.order]
+      t`Columns: ${[object.labelField, ...view.columns.order]
         .filter((name): name is string => !!name)
         .map(label)
         .join(', ')}`,
@@ -304,7 +357,7 @@ export function SettingsSummary({
     if (columns.widths && Object.keys(columns.widths).length > 0) {
       const { widths, ...defaults } = columns;
       add(
-        `Column widths · ${Object.entries(widths)
+        t`Column widths · ${Object.entries(widths)
           .map(([name, width]) => `${label(name)} ${width} px`)
           .join(', ')}`,
         { columns: defaults },
@@ -315,17 +368,17 @@ export function SettingsSummary({
       if (!field) continue;
       const aggregates = { ...columns.aggregates };
       delete aggregates[name];
-      add(`${aggregateLabel(field, op)} of ${label(name)} in the footer`, {
+      add(t`${aggregateLabel(field, op, i18n)} of ${label(name)} in the footer`, {
         columns: { ...columns, aggregates },
       });
     }
   }
   parts.push(...filters);
-  if (view.search) add(`Matching “${view.search}”`, { search: null });
+  if (view.search) add(t`Matching “${view.search}”`, { search: null });
   if (!parts.length) return null;
   return (
     <ul
-      aria-label="View settings"
+      aria-label={t`View settings`}
       title={view.description ?? undefined}
       className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
     >
@@ -333,11 +386,11 @@ export function SettingsSummary({
         <li key={text} className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
           {text}
           {remove && (
-            <ActionTooltip label={`Remove ${text}`}>
+            <ActionTooltip label={t`Remove ${text}`}>
               <button
                 type="button"
                 onClick={remove}
-                aria-label={`Remove ${text}`}
+                aria-label={t`Remove ${text}`}
                 className="flex shrink-0 items-center justify-center rounded p-1.5 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-8"
               >
                 <X size={12} />

@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { voiceAgentDefinition } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -14,17 +15,27 @@ export default function VoiceAgentChatBlock({
   complete: boolean;
   streaming: boolean;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const prepare = useMutation({
     mutationFn: (definition: ReturnType<typeof voiceAgentDefinition.parse>) =>
       api.prepareBuild({ feature: 'voice_agent', definition }),
   });
-  if (!complete || streaming) return <Notice>Drafting voice settings…</Notice>;
+  if (!complete || streaming)
+    return (
+      <Notice>
+        <Trans>Drafting voice settings…</Trans>
+      </Notice>
+    );
   let json: unknown;
   try {
     json = JSON.parse(code);
   } catch {
-    return <Notice error>The voice draft is not valid JSON.</Notice>;
+    return (
+      <Notice error>
+        <Trans>The voice draft is not valid JSON.</Trans>
+      </Notice>
+    );
   }
   const parsed = voiceAgentDefinition.safeParse(json);
   if (!parsed.success)
@@ -50,10 +61,17 @@ export default function VoiceAgentChatBlock({
           disabled={prepare.isPending}
           onClick={() => prepare.mutate(parsed.data)}
         >
-          {prepare.isPending ? 'Preparing preview…' : 'Prepare preview'}
+          {prepare.isPending ? t`Preparing preview…` : t`Prepare preview`}
         </Button>
       )}
-      {prepare.error && <Notice error>{prepare.error.message}</Notice>}
+      {prepare.error && (
+        <Notice error>
+          <Trans>
+            Couldn’t confirm the voice preview was prepared. Check the chat for a saved preview
+            before trying again.
+          </Trans>
+        </Notice>
+      )}
       {prepare.data && !prepare.data.ok && <BuildProblems problems={prepare.data.problems} />}
     </DraftCard>
   );

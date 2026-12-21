@@ -12,7 +12,6 @@ import {
 import {
   baseMediaType,
   CHUNK_MS,
-  clock,
   liveMediaType,
   PART_SECONDS,
   RecordingLocalError,
@@ -44,16 +43,21 @@ export type RecorderLimits = RecordingConfig['limits'];
 
 const RETRY_MS = 5000;
 
+export type CaptureLimit = 'duration' | 'size' | 'parts';
+export type RecorderNotice =
+  | { kind: 'capture_limit'; limit: CaptureLimit; durationMs: number }
+  | { kind: 'remote_limit'; code: 'recording_too_large' | 'storage_quota_exceeded' }
+  | { kind: 'local_save_failed'; savedMs: number };
+export type RecorderError = 'send_waiting' | 'save_local';
+
 /** Why capture must stop now (§5.1), or null: checked after each saved second. */
 export function captureLimit(
   progress: { elapsedMs: number; bytes: number; chunks: number },
   limits: RecorderLimits,
-): string | null {
-  if (progress.elapsedMs >= limits.durationMs - CHUNK_MS)
-    return `the ${clock(limits.durationMs)} limit for one recording`;
-  if (progress.bytes >= limits.bytes - limits.partBytes) return 'the size limit for one recording';
-  if (Math.ceil(progress.chunks / PART_SECONDS) >= limits.parts - 1)
-    return 'the limit on parts for one recording';
+): CaptureLimit | null {
+  if (progress.elapsedMs >= limits.durationMs - CHUNK_MS) return 'duration';
+  if (progress.bytes >= limits.bytes - limits.partBytes) return 'size';
+  if (Math.ceil(progress.chunks / PART_SECONDS) >= limits.parts - 1) return 'parts';
   return null;
 }
 
@@ -77,9 +81,9 @@ export class Recorder {
   readonly store: PartStore;
   readonly queue: RecordingQueue;
   /** The last error a background step met; cleared when one succeeds. */
-  error: string | null = null;
+  error: RecorderError | null = null;
   /** Why the last recording stopped on its own, for the member. */
-  notice: string | null = null;
+  notice: RecorderNotice | null = null;
 
   constructor(
     readonly workspace: string,
@@ -165,11 +169,11 @@ export class Recorder {
         this.error = null;
       } catch (e) {
         if (isLimitError(e) && session.id === live) {
-          this.notice = `Retainer took no more of this recording (${(e as Error).message}). It stopped, and what was sent is kept.`;
+          this.notice = { kind: 'remote_limit', code: e.code };
           this.stop();
           continue;
         }
-        this.error = (e as Error).message;
+        this.error = 'send_waiting';
       }
     }
     await this.refresh();
@@ -233,10 +237,10 @@ export class Recorder {
       // A save that fails, even after Stop, keeps the recording on this
       // device unsealed: the member is told, and chooses Finish or Discard.
       let saveFailed = false;
-      const fail = (e: unknown) => {
+      const fail = () => {
         if (saveFailed) return;
         saveFailed = true;
-        this.notice = `Saving the audio on this device failed (${(e as Error).message ?? e}). The first ${clock(savedMs)} was saved; finish or discard it below.`;
+        this.notice = { kind: 'local_save_failed', savedMs };
         this.stop();
       };
       recorder.ondataavailable = (event) => {
@@ -251,7 +255,7 @@ export class Recorder {
           await this.store.saveSession({ ...base, durationMs: elapsedMs });
           const limit = captureLimit({ elapsedMs, bytes, chunks: seq }, this.limits);
           if (limit && this.state.phase === 'recording') {
-            this.notice = `The recording stopped at ${limit}.`;
+            this.notice = { kind: 'capture_limit', limit, durationMs: this.limits.durationMs };
             this.stop();
           }
         })().catch(fail);
@@ -264,7 +268,7 @@ export class Recorder {
           this.finishLive(id, durationMs, { seal: !saveFailed }),
         );
       };
-      recorder.onerror = () => fail(new Error('the browser stopped recording'));
+      recorder.onerror = fail;
       this.recorder = recorder;
       recorder.start(CHUNK_MS);
       this.set({ phase: 'recording', id, startedAt, alsoRecording: started.alsoRecording });
@@ -291,8 +295,8 @@ export class Recorder {
     this.release();
     try {
       await this.queue.update(id, { durationMs, state: 'stopped' });
-    } catch (e) {
-      this.error = (e as Error).message;
+    } catch {
+      this.error = 'save_local';
     } finally {
       this.releaseCapture?.();
       this.releaseCapture = undefined;
@@ -301,9 +305,9 @@ export class Recorder {
     if (!seal) return this.refresh();
     try {
       await withLock(this.locks, sendLock(id), () => this.queue.finish(id));
-    } catch (e) {
+    } catch {
       // It waits on this device; the panel offers Finish again.
-      this.error = (e as Error).message;
+      this.error = 'send_waiting';
     }
     await this.refresh();
   }

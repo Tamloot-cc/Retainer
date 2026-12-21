@@ -6,11 +6,12 @@ import type {
   Session,
 } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { isolatedName, renderLocalized as render } from '../../test-render.js';
 import { DeveloperContext } from '../developer.js';
 import { defaultMemoryTab, MemoryTabs, memoryTabs } from './record-memory.js';
 
@@ -173,8 +174,8 @@ describe('MemoryTabs', () => {
       nextCursors: { assertions: null, facts: null },
     } as never);
     show(record({ object: 'conversation', event: {} as never }), 'claims');
-    expect(screen.queryByRole('button', { name: 'About Comments' })).toBeNull();
-    await userEvent.hover(screen.getByRole('button', { name: 'About Claims' }));
+    expect(screen.queryByRole('button', { name: `About ${isolatedName('Comments')}` })).toBeNull();
+    await userEvent.hover(screen.getByRole('button', { name: `About ${isolatedName('Claims')}` }));
     expect((await screen.findByRole('tooltip')).textContent).toContain(
       'What came out of this event',
     );

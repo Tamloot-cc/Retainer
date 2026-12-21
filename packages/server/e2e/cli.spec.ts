@@ -8,6 +8,7 @@ import { ensureCliClient } from '../src/accounts/cli-logins.js';
 import { createApiKey } from '../src/auth/keys.js';
 import { deliverMail, formatMail } from '../src/worker/mail.js';
 import { expect, test } from './accounts-fixtures.js';
+import { isolatedName } from './localization-helpers.js';
 
 const invocation = promisify(execFile);
 const bin = fileURLToPath(new URL('../../cli/dist/index.js', import.meta.url));
@@ -196,7 +197,9 @@ test('the CLI logs in through loopback, elevates and records schema approval in 
 
     await page.goto(`${workspaceUrl}schema`);
     await page.getByRole('button', { name: 'History' }).click();
-    await expect(page.getByText('Dana Cohen, through Retainer CLI')).toBeVisible();
+    await expect(
+      page.getByText(`${isolatedName('Dana Cohen')}, through ${isolatedName('Retainer CLI')}`),
+    ).toBeVisible();
     await run(['elevate', '--end', ...sequence]);
     const unattended = await run<{ id: string; url: string }>(
       [
@@ -275,8 +278,10 @@ test('a passkey verifies the exact approval and step-up protects passkey changes
   await page.goto(`${accounts.url}/app/account`);
   await page.getByRole('button', { name: 'Add a passkey' }).click();
   await expect(page.getByText(/added/)).toHaveCount(1);
-  const [enrolled] = await accounts.owner<{ id: string }[]>`select id from passkeys`;
-  if (!enrolled) throw new Error('missing enrolled passkey');
+  const [enrolled] = await accounts.owner<
+    { id: string; name: string | null }[]
+  >`select id, name from passkeys`;
+  if (!enrolled?.name) throw new Error('missing enrolled passkey name');
   const passkey = enrolled.id;
   const rawDelete = await page.request.post(`${accounts.url}/account/auth/passkey/delete-passkey`, {
     data: { id: passkey },
@@ -370,9 +375,14 @@ test('a passkey verifies the exact approval and step-up protects passkey changes
   expect(await accounts.owner`select id from sessions`).toHaveLength(sessions);
 
   await page.goto(`${accounts.url}/app/account`);
-  await page.getByRole('button', { name: 'Remove', exact: true }).first().click();
+  const removePasskey = page.getByRole('button', {
+    name: `Remove ${isolatedName(enrolled.name)}`,
+    exact: true,
+  });
+  await expect(removePasskey).toHaveCount(2);
+  await removePasskey.first().click();
   await expect(page.getByText(/added/)).toHaveCount(1);
-  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await removePasskey.click();
   await expect(page.getByText('You have no passkeys yet.')).toBeVisible();
 });
 
@@ -450,7 +460,7 @@ test('reviews an emailed archive request at phone width before deciding', async 
       clip: { x: 0, y: 0, width: 720, height: 220 },
     });
   await page.getByRole('link', { name: 'Open Retainer' }).click();
-  const message = page.getByText(/Archive job plan “Renewal reminders”/);
+  const message = page.getByText(/Archive job plan “\u2068Renewal reminders\u2069”/);
   await expect(message).toBeVisible();
   if (process.env.RETAINER_CLI_SCREENSHOTS)
     await page.screenshot({ path: `${process.env.RETAINER_CLI_SCREENSHOTS}/archive.png` });

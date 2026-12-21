@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { cn } from './core.js';
@@ -16,6 +17,7 @@ export function Markdown({
   className?: string;
   allowImages?: boolean;
 }) {
+  const { t } = useLingui();
   return (
     <div
       dir="auto"
@@ -39,7 +41,7 @@ export function Markdown({
           blockquote: ({ node: _, ...props }) => <blockquote {...props} dir="auto" />,
           table: ({ node: _, ...props }) => (
             <section
-              aria-label="Markdown table"
+              aria-label={t`Markdown table`}
               // biome-ignore lint/a11y/noNoninteractiveTabindex: lets keyboard users scroll a wide table.
               tabIndex={0}
               className="my-3 max-w-full overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring"

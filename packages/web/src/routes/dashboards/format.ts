@@ -1,4 +1,7 @@
+import { t } from '@lingui/core/macro';
 import type { DashboardFormat } from '@retainer/shared';
+import { formatFor } from '../../locales/format.js';
+import { englishI18n } from '../records/words.js';
 
 type DashboardMoney = { amount: number; currency: string };
 
@@ -16,9 +19,13 @@ export const isMixed = (value: unknown) =>
   'mixedCurrencies' in value &&
   value.mixedCurrencies === true;
 
-export function formatValue(value: unknown, format?: DashboardFormat): string {
+export function formatValue(
+  value: unknown,
+  format?: DashboardFormat,
+  i18n = englishI18n(),
+): string {
   if (value === null || value === undefined) return '—';
-  if (isMixed(value)) return 'Mixed currencies';
+  if (isMixed(value)) return t(i18n)`Mixed currencies`;
   if (isMoney(value)) {
     try {
       return new Intl.NumberFormat(undefined, {
@@ -40,10 +47,10 @@ export function formatValue(value: unknown, format?: DashboardFormat): string {
   if (typeof value === 'string' && format === 'date') {
     const date = new Date(value);
     if (Number.isFinite(date.getTime()))
-      return new Intl.DateTimeFormat(undefined, {
+      return formatFor(i18n).date(date, {
         dateStyle: 'medium',
         ...(/^\d{4}-\d{2}-\d{2}$/.test(value) ? { timeZone: 'UTC' } : {}),
-      }).format(date);
+      });
   }
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);

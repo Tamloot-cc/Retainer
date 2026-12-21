@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
@@ -14,6 +15,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useAccount } from '../../accounts/context.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { formatFor } from '../../locales/format.js';
 import { ActorBadge } from '../../provenance/index.js';
 import {
   Badge,
@@ -43,6 +45,7 @@ import {
   ReviewIcon,
 } from '../../ui/review.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
+import { OperationFailure } from '../automations/failure.js';
 import { failedToLoad, QueryError, useView } from '../state.js';
 import { BindingSummary } from './bindings.js';
 import { ExtensionIcon, extensionName } from './branding.js';
@@ -78,17 +81,18 @@ type Tab = 'overview' | 'connections' | 'bindings' | 'settings' | 'runs' | 'cred
 
 /** `/extensions/:id`: one installed extension, its state up top and the rest in tabs. */
 /** Every extension page's breadcrumb leads back to the list. */
-const CRUMB = { eyebrow: 'Extensions', eyebrowLink: { to: '/extensions' } } as const;
+const crumbLink = { to: '/extensions' } as const;
 
 export function ExtensionPage() {
+  const { t, i18n } = useLingui();
   const { id } = useParams({ strict: false }) as { id: string };
   const { data, error, retry, fetching } = useExtensions();
   if (error)
     return (
-      <Page {...CRUMB} title="Extension">
+      <Page eyebrow={t`Extensions`} eyebrowLink={crumbLink} title={t`Extension`}>
         <QueryError
           error={error}
-          title="Couldn’t load this extension"
+          title={t`Couldn’t load this extension`}
           retry={retry}
           retrying={fetching}
         />
@@ -96,20 +100,22 @@ export function ExtensionPage() {
     );
   if (!data)
     return (
-      <Page {...CRUMB} title="Extension">
-        <Loading>Loading extension…</Loading>
+      <Page eyebrow={t`Extensions`} eyebrowLink={crumbLink} title={t`Extension`}>
+        <Loading>
+          <Trans>Loading extension…</Trans>
+        </Loading>
       </Page>
     );
   const installation = data.installed.find((i) => i.id === id);
   if (!installation)
     return (
-      <Page {...CRUMB} title="Extension">
+      <Page eyebrow={t`Extensions`} eyebrowLink={crumbLink} title={t`Extension`}>
         <Empty
-          title="Extension not found"
-          description="It is not installed in this workspace, or the address is wrong."
+          title={t`Extension not found`}
+          description={t`It is not installed in this workspace, or the address is wrong.`}
         />
         <Link to="/extensions" className="text-sm underline">
-          All extensions
+          <Trans>All extensions</Trans>
         </Link>
       </Page>
     );
@@ -128,6 +134,7 @@ function InstalledExtension({
   installation: Installation;
   release: Release | undefined;
 }) {
+  const { t, i18n } = useLingui();
   const upgrade = installation.availableUpgrade;
   const { session } = useWorkspace();
   const accountState = useAccount();
@@ -159,17 +166,17 @@ function InstalledExtension({
   const manifest = release?.manifest;
   const name = extensionName(
     installation.registrationId,
-    manifest?.name ?? 'Unavailable extension',
+    manifest?.name ?? t`Unavailable extension`,
   );
   const gone = isGone(installation);
   const tabs: { value: Tab; label: string; hint?: string }[] = [
-    { value: 'overview', label: 'Overview' },
+    { value: 'overview', label: t`Overview` },
     ...(manifest?.connection === 'member'
       ? [
           {
             value: 'connections' as const,
-            label: 'Connections',
-            hint: 'Each person connects their own account. What it brings in is shared with the workspace.',
+            label: t`Connections`,
+            hint: t`Each person connects their own account. What it brings in is shared with the workspace.`,
           },
         ]
       : []),
@@ -177,23 +184,23 @@ function InstalledExtension({
       ? [
           {
             value: 'bindings' as const,
-            label: 'Destinations',
-            hint: 'Which field each value this extension finds is written to.',
+            label: t`Destinations`,
+            hint: t`Which field each value this extension finds is written to.`,
           },
         ]
       : []),
-    ...(admin && manifest && !gone ? [{ value: 'settings' as const, label: 'Settings' }] : []),
+    ...(admin && manifest && !gone ? [{ value: 'settings' as const, label: t`Settings` }] : []),
     {
       value: 'runs',
-      label: 'Runs',
-      hint: 'Each time the extension did work for this workspace, and how it ended.',
+      label: t`Runs`,
+      hint: t`Each time the extension did work for this workspace, and how it ended.`,
     },
     ...(admin && manifest?.execution === 'standalone'
       ? [
           {
             value: 'credentials' as const,
-            label: 'App credentials',
-            hint: 'Keys and connections the app uses to reach this workspace.',
+            label: t`App credentials`,
+            hint: t`Keys and connections the app uses to reach this workspace.`,
           },
         ]
       : []),
@@ -201,7 +208,7 @@ function InstalledExtension({
   // With a connection per person, connecting your own account is what you came for.
   const opening: Tab = manifest?.connection === 'member' ? 'connections' : 'overview';
   const tab: Tab = tabs.some((t) => t.value === search.tab) ? (search.tab as Tab) : opening;
-  const { label, tone } = status(installation);
+  const { label, tone } = status(installation, i18n);
   const reconnect = admin && release && canReconnect(release, installation);
   const canEnable = admin && ['disabled', 'setup_failed'].includes(installation.state);
   const canDisable =
@@ -209,7 +216,8 @@ function InstalledExtension({
   const showMenu = reconnect || canEnable || canDisable || (admin && !gone);
   return (
     <Page
-      {...CRUMB}
+      eyebrow={t`Extensions`}
+      eyebrowLink={crumbLink}
       title={name}
       avatar={<ExtensionIcon registrationId={installation.registrationId} />}
       {...(manifest ? { description: manifest.description } : {})}
@@ -221,16 +229,20 @@ function InstalledExtension({
             upgrade?.reason === 'ai_review_required') ? (
             <Button size="small" variant="primary" asChild>
               <Link to="/extensions/$id/upgrade" params={{ id: installation.id }}>
-                Upgrade to {upgrade.version}
+                <Trans>Upgrade to</Trans> {upgrade.version}
               </Link>
             </Button>
           ) : null}
           {showMenu ? (
             <Menu
-              label="Extension actions"
+              label={t`Extension actions`}
               align="end"
               trigger={
-                <Button size="iconSmall" aria-label="Extension actions" disabled={action.isPending}>
+                <Button
+                  size="iconSmall"
+                  aria-label={t`Extension actions`}
+                  disabled={action.isPending}
+                >
                   <Ellipsis size={16} />
                 </Button>
               }
@@ -244,20 +256,24 @@ function InstalledExtension({
                     })
                   }
                 >
-                  Reconnect
+                  <Trans>Reconnect</Trans>
                 </MenuAction>
               ) : null}
               {canEnable ? (
-                <MenuAction onSelect={() => action.mutate('enable')}>Enable</MenuAction>
+                <MenuAction onSelect={() => action.mutate('enable')}>
+                  <Trans>Enable</Trans>
+                </MenuAction>
               ) : null}
               {canDisable ? (
-                <MenuAction onSelect={() => action.mutate('disable')}>Disable</MenuAction>
+                <MenuAction onSelect={() => action.mutate('disable')}>
+                  <Trans>Disable</Trans>
+                </MenuAction>
               ) : null}
               {admin && !gone ? (
                 <>
                   <MenuSeparator />
                   <MenuAction destructive onSelect={() => setConfirmUninstall(true)}>
-                    Uninstall
+                    <Trans>Uninstall</Trans>
                   </MenuAction>
                 </>
               ) : null}
@@ -268,23 +284,28 @@ function InstalledExtension({
     >
       <Row>
         <Badge tone={tone}>{label}</Badge>
-        <Muted>Version {installation.version}</Muted>
+        <Muted>
+          <Trans>Version</Trans> {installation.version}
+        </Muted>
       </Row>
       {release?.manifest.execution === 'standalone' && installation.state === 'active' ? (
         <Muted>
-          To use additional scopes, issue a new installation key or reconnect the app with OAuth.
+          <Trans>
+            To use additional scopes, issue a new installation key or reconnect the app with OAuth.
+          </Trans>
         </Muted>
       ) : null}
-      {action.error ? <Notice error>{action.error.message}</Notice> : null}
+      {action.error ? <Notice error>{<OperationFailure error={action.error} />}</Notice> : null}
       {upgrade ? (
         <Notice announce={false}>
-          Version {upgrade.version} is waiting. {holdText(upgrade.reason)}{' '}
-          {upgrade.inputKeys?.join(', ')}
+          <Trans>Version</Trans> {upgrade.version} <Trans>is waiting.</Trans>{' '}
+          {holdText(upgrade.reason, i18n)} {upgrade.inputKeys?.join(', ')}
         </Notice>
       ) : null}
       {installation.waiting?.length ? (
         <Notice announce={false}>
-          Waiting for destinations: {installation.waiting.map((item) => item.label).join(', ')}.
+          <Trans>Waiting for destinations:</Trans>{' '}
+          {installation.waiting.map((item) => item.label).join(', ')}.
         </Notice>
       ) : null}
       {release && admin && installation.state === 'active' && installation.waiting?.length ? (
@@ -292,11 +313,15 @@ function InstalledExtension({
       ) : null}
       {runtimeMissing(installation) ? (
         <Notice>
-          Your server cannot run this extension right now. Pending work is saved. Contact your
-          server operator to restore it.
+          <Trans>
+            Your server cannot run this extension right now. Pending work is saved. Contact your
+            server operator to restore it.
+          </Trans>
         </Notice>
       ) : null}
-      {installation.lastError ? <Notice error>{errorText(installation.lastError)}</Notice> : null}
+      {installation.lastError ? (
+        <Notice error>{errorText(installation.lastError, i18n)}</Notice>
+      ) : null}
       <Tabs
         sticky
         wrapLabels
@@ -354,17 +379,21 @@ function InstalledExtension({
           onOpenChange={(open) => {
             if (!open && !action.isPending) setConfirmUninstall(false);
           }}
-          title={`Uninstall ${name}?`}
+          title={t`Uninstall ${name}?`}
         >
           <Stack>
             <p className="text-sm">
-              It loses its access to this workspace and stops running. The data it brought in, the
-              fields it added and its saved views stay.
+              <Trans>
+                It loses its access to this workspace and stops running. The data it brought in, the
+                fields it added and its saved views stay.
+              </Trans>
             </p>
             {manifest?.oauth && installation.connectionMethods?.includes('oauth') ? (
               <p className="text-sm">
-                Retainer will try for up to a day to give up each member's access in{' '}
-                {stateLabel(name)}. Members can check {stateLabel(name)}'s Connected apps.
+                <Trans>Retainer will try for up to a day to give up each member's access in</Trans>{' '}
+                {stateLabel(name)}
+                <Trans>. Members can check</Trans> {stateLabel(name)}
+                <Trans>'s Connected apps.</Trans>
               </p>
             ) : null}
             <Row>
@@ -373,10 +402,10 @@ function InstalledExtension({
                 disabled={action.isPending}
                 onClick={() => action.mutate('uninstall')}
               >
-                {action.isPending ? 'Uninstalling…' : 'Uninstall'}
+                {action.isPending ? t`Uninstalling…` : t`Uninstall`}
               </Button>
               <Button disabled={action.isPending} onClick={() => setConfirmUninstall(false)}>
-                Cancel
+                <Trans>Cancel</Trans>
               </Button>
             </Row>
           </Stack>
@@ -393,9 +422,10 @@ function Overview({
   installation: Installation;
   release: Release | undefined;
 }) {
+  const { t, i18n } = useLingui();
   return (
     <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-      <ExtensionCard title="Access" icon={ShieldCheck}>
+      <ExtensionCard title={t`Access`} icon={ShieldCheck}>
         <p className="text-sm">
           {accessText(
             installation.grantedScopes,
@@ -405,24 +435,26 @@ function Overview({
         </p>
       </ExtensionCard>
       {installation.grantedUses.includes('model') ? (
-        <ExtensionCard title="Model use this month" icon={Cpu}>
+        <ExtensionCard title={t`Model use this month`} icon={Cpu}>
           <ModelUsage installationId={installation.id} />
         </ExtensionCard>
       ) : null}
       {release?.manifest.source && release.manifest.connection === 'workspace' ? (
-        <ExtensionCard title="Sync" icon={Activity}>
+        <ExtensionCard title={t`Sync`} icon={Activity}>
           <SourceSyncStatus installationId={installation.id} />
         </ExtensionCard>
       ) : null}
-      <ExtensionCard title="Where it runs" icon={Server}>
+      <ExtensionCard title={t`Where it runs`} icon={Server}>
         {release ? (
           <p className="text-sm">
             {release.manifest.execution === 'standalone'
-              ? 'As its own app, which reaches this workspace with its app credentials.'
-              : 'On this server.'}
+              ? t`As its own app, which reaches this workspace with its app credentials.`
+              : t`On this server.`}
           </p>
         ) : (
-          <Muted>This server no longer offers the installed version of this extension.</Muted>
+          <Muted>
+            <Trans>This server no longer offers the installed version of this extension.</Trans>
+          </Muted>
         )}
       </ExtensionCard>
     </div>
@@ -431,6 +463,7 @@ function Overview({
 
 /** Tokens the extension's model calls used this calendar month. */
 function ModelUsage({ installationId }: { installationId: string }) {
+  const { t, i18n } = useLingui();
   const usage = useQuery({
     queryKey: [...queryKey, 'usage', installationId],
     queryFn: ({ signal }) => api.extensionUsage(installationId, signal),
@@ -439,24 +472,34 @@ function ModelUsage({ installationId }: { installationId: string }) {
     return (
       <QueryError
         error={usage.error}
-        title="Couldn’t load extension usage"
+        title={t`Couldn’t load extension usage`}
         retry={() => void usage.refetch()}
         retrying={usage.isFetching}
       />
     );
-  if (!usage.data) return <Muted>Loading model use…</Muted>;
+  if (!usage.data)
+    return (
+      <Muted>
+        <Trans>Loading model use…</Trans>
+      </Muted>
+    );
   const model = usage.data.model;
-  if (!model.requests) return <Muted>No model calls yet this month.</Muted>;
-  const number = new Intl.NumberFormat();
+  if (!model.requests)
+    return (
+      <Muted>
+        <Trans>No model calls yet this month.</Trans>
+      </Muted>
+    );
+  const number = formatFor(i18n);
   return (
     <ExtensionFacts
       items={[
-        ['Calls', number.format(model.requests)],
+        [t`Calls`, number.number(model.requests)],
         [
-          'Input tokens',
-          number.format(model.inputTokens + model.cacheReadTokens + model.cacheWriteTokens),
+          t`Input tokens`,
+          number.number(model.inputTokens + model.cacheReadTokens + model.cacheWriteTokens),
         ],
-        ['Output tokens', number.format(model.outputTokens)],
+        [t`Output tokens`, number.number(model.outputTokens)],
       ]}
     />
   );
@@ -479,6 +522,7 @@ function SettingsForm({
   onSaved: (revision: number) => Promise<unknown>;
   onDismiss: () => void;
 }) {
+  const { t, i18n } = useLingui();
   const [values, setValues] = useState<Settings>(() => initialSettings(release, installation));
   const save = useMutation({
     mutationFn: () =>
@@ -491,10 +535,10 @@ function SettingsForm({
   const hasSettings = hasInstallationSettings(release, 'createPeople');
   usePageShortcuts(
     hasSettings && !save.isPending
-      ? { label: 'Extension settings', entries: [['Save extension settings', SAVE_SHORTCUT]] }
+      ? { label: t`Extension settings`, entries: [[t`Save extension settings`, SAVE_SHORTCUT]] }
       : undefined,
   );
-  if (!hasSettings) return <Empty quiet title="This extension has no settings" />;
+  if (!hasSettings) return <Empty quiet title={t`This extension has no settings`} />;
   return (
     <form
       className="flex max-w-2xl flex-col gap-4"
@@ -505,7 +549,7 @@ function SettingsForm({
       }}
     >
       <ExtensionCard
-        title="Workspace settings"
+        title={t`Workspace settings`}
         icon={Settings2}
         actions={
           <>
@@ -515,20 +559,24 @@ function SettingsForm({
               shortcut={SAVE_SHORTCUT}
               disabled={save.isPending}
             >
-              {save.isPending ? 'Saving…' : 'Save settings'}
+              {save.isPending ? t`Saving…` : t`Save settings`}
             </Button>
             {reconnect ? (
               <Button asChild>
                 <Link to="/extensions/$id/reconnect" params={{ id: installation.id }}>
-                  Change credentials
+                  <Trans>Change credentials</Trans>
                 </Link>
               </Button>
             ) : null}
           </>
         }
       >
-        {save.error ? <Notice error>{save.error.message}</Notice> : null}
-        {saved ? <Notice onDismiss={onDismiss}>Settings saved.</Notice> : null}
+        {save.error ? <Notice error>{<OperationFailure error={save.error} />}</Notice> : null}
+        {saved ? (
+          <Notice onDismiss={onDismiss}>
+            <Trans>Settings saved.</Trans>
+          </Notice>
+        ) : null}
         <fieldset disabled={save.isPending} className="flex flex-col gap-4">
           <SettingFields
             release={release}
@@ -545,8 +593,10 @@ function SettingsForm({
           />
         </fieldset>
         <Muted>
-          Saving stops pending runs and starts again with the new values. The connection stays on
-          and its app keys keep working.
+          <Trans>
+            Saving stops pending runs and starts again with the new values. The connection stays on
+            and its app keys keep working.
+          </Trans>
         </Muted>
       </ExtensionCard>
     </form>
@@ -563,6 +613,7 @@ function MappingSummary({
   installation: Installation;
   admin: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
   const navigate = useNavigate();
   const suggest = useMutation({
@@ -579,19 +630,23 @@ function MappingSummary({
     return (
       <QueryError
         error={detail.error}
-        title="Couldn’t load extension details"
+        title={t`Couldn’t load extension details`}
         retry={() => void detail.refetch()}
         retrying={detail.isFetching}
       />
     );
   if (!release.manifest.bindings || !detail.data?.bindingChoices)
-    return <Muted>Loading destinations…</Muted>;
+    return (
+      <Muted>
+        <Trans>Loading destinations…</Trans>
+      </Muted>
+    );
   const name = extensionName(release.manifest.universalId, release.manifest.name);
   return (
     <ReviewCard>
       <ReviewCardHeader
         leading={<ReviewIcon icon={LayoutList} />}
-        title={`Where ${name} saves data`}
+        title={t`Where ${name} saves data`}
       />
       <ReviewCardBody>
         <BindingSummary
@@ -600,18 +655,18 @@ function MappingSummary({
           choices={detail.data.bindingChoices}
           objects={schema.objects}
         />
-        {suggest.error ? <Notice error>{suggest.error.message}</Notice> : null}
+        {suggest.error ? <Notice error>{<OperationFailure error={suggest.error} />}</Notice> : null}
       </ReviewCardBody>
       {admin ? (
         <ReviewCardFooter>
           {canSuggest(release, installation) ? (
             <Button disabled={suggest.isPending} onClick={() => suggest.mutate()}>
-              {suggest.isPending ? 'Requesting suggestions…' : 'Get suggestions'}
+              {suggest.isPending ? t`Requesting suggestions…` : t`Get suggestions`}
             </Button>
           ) : null}
           <Button asChild>
             <Link to="/extensions/$id/bindings" params={{ id: installation.id }}>
-              Change destinations
+              <Trans>Change destinations</Trans>
             </Link>
           </Button>
         </ReviewCardFooter>
@@ -621,6 +676,7 @@ function MappingSummary({
 }
 
 export function SourceSyncStatus({ installationId }: { installationId: string }) {
+  const { t, i18n } = useLingui();
   const status = useQuery({
     queryKey: [...queryKey, 'source-sync', installationId],
     queryFn: ({ signal }) => api.sourceSyncStatus(installationId, signal),
@@ -630,25 +686,37 @@ export function SourceSyncStatus({ installationId }: { installationId: string })
     return (
       <QueryError
         error={status.error}
-        title="Couldn’t load connection status"
+        title={t`Couldn’t load connection status`}
         retry={() => void status.refetch()}
         retrying={status.isFetching}
       />
     );
-  if (!status.data) return <Muted>Loading source progress…</Muted>;
+  if (!status.data)
+    return (
+      <Muted>
+        <Trans>Loading source progress…</Trans>
+      </Muted>
+    );
   return (
-    <section aria-label="Source sync progress" className="flex flex-col gap-1 text-sm">
+    <section aria-label={t`Source sync progress`} className="flex flex-col gap-1 text-sm">
       <p>
         {status.data.lastSuccessfulScanAt
-          ? `Last successful scan: ${new Date(status.data.lastSuccessfulScanAt).toLocaleString()}`
-          : 'No successful source scan yet.'}
+          ? t`Last successful scan: ${new Date(status.data.lastSuccessfulScanAt).toLocaleString()}`
+          : t`No successful source scan yet.`}
       </p>
-      {status.data.activeScan ? <p>Source scan in progress.</p> : null}
+      {status.data.activeScan ? (
+        <p>
+          <Trans>Source scan in progress.</Trans>
+        </p>
+      ) : null}
       <p>
-        {status.data.pendingItems} pending imports · {status.data.failedItems} failed imports
+        {status.data.pendingItems} <Trans>pending imports ·</Trans> {status.data.failedItems}{' '}
+        <Trans>failed imports</Trans>
       </p>
       <Muted small>
-        A completed scan can still have pending or failed imports. See Runs for details.
+        <Trans>
+          A completed scan can still have pending or failed imports. See Runs for details.
+        </Trans>
       </Muted>
     </section>
   );
@@ -661,6 +729,7 @@ export function InstallationCredentials({
   installation: Installation;
   keyMode?: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const client = useQueryClient();
   const [scopes, setScopes] = useState<('read' | 'write')[]>(installation.grantedScopes);
   const [issued, setIssued] = useState<Awaited<ReturnType<typeof api.createExtensionKey>> | null>(
@@ -692,32 +761,42 @@ export function InstallationCredentials({
   return (
     <div className="flex max-w-2xl flex-col gap-5">
       <Muted>
-        These credentials work for this app in this workspace. They have no access to personal
-        memory.
+        <Trans>
+          These credentials work for this app in this workspace. They have no access to personal
+          memory.
+        </Trans>
       </Muted>
       {!keyMode ? (
         <Muted>
-          Start a connection from the app to approve access. Revoke its connection here to
-          disconnect it.
+          <Trans>
+            Start a connection from the app to approve access. Revoke its connection here to
+            disconnect it.
+          </Trans>
         </Muted>
       ) : null}
       {credentials.error ? (
         <QueryError
           error={credentials.error}
-          title="Couldn’t load credentials"
+          title={t`Couldn’t load credentials`}
           retry={() => void credentials.refetch()}
           retrying={credentials.isFetching}
         />
       ) : null}
-      {issue.error ? <Notice error>{issue.error.message}</Notice> : null}
-      {revoke.error ? <Notice error>{revoke.error.message}</Notice> : null}
+      {issue.error ? (
+        <Notice error>
+          <OperationFailure error={issue.error} />
+        </Notice>
+      ) : null}
+      {revoke.error ? <Notice error>{<OperationFailure error={revoke.error} />}</Notice> : null}
       {!keyMode ? null : issued ? (
-        <ExtensionCard title="New key" icon={KeyRound}>
+        <ExtensionCard title={t`New key`} icon={KeyRound}>
           <Stack>
-            <Notice>Copy this key now. It is shown only once.</Notice>
+            <Notice>
+              <Trans>Copy this key now. It is shown only once.</Trans>
+            </Notice>
             <Row nowrap>
-              <Input aria-label="Installation key" readOnly value={issued.key} />
-              <CopyButton value={issued.key} label="Copy installation key" />
+              <Input aria-label={t`Installation key`} readOnly value={issued.key} />
+              <CopyButton value={issued.key} label={t`Copy installation key`} />
             </Row>
             <Row>
               <Button
@@ -727,13 +806,13 @@ export function InstallationCredentials({
                   setScopes(installation.grantedScopes);
                 }}
               >
-                Done
+                <Trans>Done</Trans>
               </Button>
             </Row>
           </Stack>
         </ExtensionCard>
       ) : (
-        <ExtensionCard title="Create a key" icon={KeyRound}>
+        <ExtensionCard title={t`Create a key`} icon={KeyRound}>
           <Stack>
             {installation.grantedScopes.map((scope) => (
               <Checkbox
@@ -747,7 +826,7 @@ export function InstallationCredentials({
                       : selected.filter((s) => s !== scope),
                   )
                 }
-                label={scope === 'read' ? 'Read workspace data' : 'Write workspace data'}
+                label={scope === 'read' ? t`Read workspace data` : t`Write workspace data`}
               />
             ))}
             <Row>
@@ -755,19 +834,21 @@ export function InstallationCredentials({
                 disabled={installation.state !== 'active' || !selected.length || issue.isPending}
                 onClick={() => issue.mutate()}
               >
-                {issue.isPending ? 'Creating key…' : 'Create installation key'}
+                {issue.isPending ? t`Creating key…` : t`Create installation key`}
               </Button>
             </Row>
             {installation.state !== 'active' ? (
-              <Muted>Enable this app before creating a new key.</Muted>
+              <Muted>
+                <Trans>Enable this app before creating a new key.</Trans>
+              </Muted>
             ) : null}
           </Stack>
         </ExtensionCard>
       )}
       {credentials.data?.credentials.length ? (
-        <ExtensionCard title="Keys and connections" icon={KeyRound}>
+        <ExtensionCard title={t`Keys and connections`} icon={KeyRound}>
           <ul
-            aria-label="App credentials"
+            aria-label={t`App credentials`}
             className="flex flex-col divide-y divide-border rounded-lg border border-border"
           >
             {credentials.data.credentials.map((credential) => (
@@ -776,8 +857,8 @@ export function InstallationCredentials({
                 className="flex flex-wrap items-center gap-3 bg-muted/30 px-3 py-2.5 text-sm"
               >
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                  {credential.prefix ?? 'OAuth connection'} ·{' '}
-                  {credential.active ? 'Active' : 'Inactive'}
+                  {credential.prefix ?? t`OAuth connection`} ·{' '}
+                  {credential.active ? t`Active` : t`Inactive`}
                 </span>
                 {credential.active ? (
                   <Button
@@ -785,7 +866,7 @@ export function InstallationCredentials({
                     disabled={revoke.isPending}
                     onClick={() => revoke.mutate(credential.id)}
                   >
-                    Revoke {credential.prefix ?? 'connection'}
+                    <Trans>Revoke</Trans> {credential.prefix ?? t`connection`}
                   </Button>
                 ) : null}
               </li>

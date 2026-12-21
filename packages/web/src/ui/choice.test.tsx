@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { Checkbox, Radio, Switch } from './choice.js';
 
 const src = join(dirname(fileURLToPath(import.meta.url)), '..');

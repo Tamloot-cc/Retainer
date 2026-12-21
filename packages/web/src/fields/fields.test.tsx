@@ -1,14 +1,17 @@
 import { FIELD_TYPES, type FieldView, validateFieldValue } from '@retainer/shared';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createUiI18n } from '../locales/i18n.js';
+import { isolatedName, renderLocalized as render } from '../test-render.js';
 import {
   decimalToMicros,
   FieldDisplay,
   FieldInput,
   FieldPicker,
   filterValue,
+  filterValueErrorMessage,
   microsToDecimal,
   PICKERS,
   pickerFor,
@@ -45,7 +48,7 @@ describe('pickers', () => {
     expect(screen.getByRole('option', { name: 'New' }).getAttribute('aria-selected')).toBe('true');
     await userEvent.click(screen.getByRole('option', { name: 'Ready' }));
     expect(onChange).toHaveBeenLastCalledWith('ready');
-    await userEvent.click(screen.getByRole('option', { name: 'No stage' }));
+    await userEvent.click(screen.getByRole('option', { name: `No ${isolatedName('Stage')}` }));
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
   it('picks the typed match with Enter, not the clearing choice', async () => {
@@ -270,7 +273,7 @@ describe('text', () => {
     render(<FieldDisplay field={f('text')} value="שלום Retainer" compact textLines={2} />);
     const text = screen.getByText('שלום Retainer');
     expect(text.getAttribute('dir')).toBe('auto');
-    expect(text.style.textAlign).toBe('left');
+    expect(text.style.textAlign).toBe('start');
   });
   it('keeps compact previews bounded outside the grid, including merge comparisons', () => {
     const value = 'x'.repeat(100);
@@ -284,4 +287,15 @@ describe('text', () => {
     expect(screen.getByText(value).textContent).toBe(value);
     expect(screen.queryByText(`${value.slice(0, 60)}…`)).toBeNull();
   });
+});
+
+it('localizes filter validation by structured operator and type rather than exception prose', () => {
+  const i18n = createUiI18n('he');
+  const error = new Error('irrelevant service detail');
+  expect(i18n._(filterValueErrorMessage(error, f('text'), 'in'))).toBe(
+    'יש להזין מערך JSON שאינו ריק',
+  );
+  expect(i18n._(filterValueErrorMessage(error, f('select'), 'in'))).toBe(
+    'יש לבחור לפחות אפשרות אחת',
+  );
 });

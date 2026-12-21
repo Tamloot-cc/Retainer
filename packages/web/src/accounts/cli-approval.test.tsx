@@ -13,7 +13,7 @@ const account: Account = {
   invitations: [],
   providers: ['google'],
 };
-function mount(status: CliBrowserApproval['status'], preview = false) {
+function mount(status: CliBrowserApproval['status']) {
   const approval: CliBrowserApproval = {
     id: 'request',
     loginId: 'login',
@@ -30,7 +30,7 @@ function mount(status: CliBrowserApproval['status'], preview = false) {
   };
   const read = vi.spyOn(api, 'cliApproval').mockResolvedValue(approval);
   const result = render(
-    <UiLanguageContext.Provider value={{ preview, locale: 'en', apply: () => {} }}>
+    <UiLanguageContext.Provider value={{ locale: 'en', apply: () => {} }}>
       <QueryClientProvider client={new QueryClient()}>
         <CliApprovalPage id="request" account={account} />
       </QueryClientProvider>
@@ -64,7 +64,7 @@ it('rechecks a lost decision response before another decision and translates the
   const decide = vi
     .spyOn(api, 'decideCliApproval')
     .mockRejectedValue(new Error('internal server diagnostic'));
-  const { i18n, read, approval } = mount('pending', true);
+  const { i18n, read, approval } = mount('pending');
   const deny = await screen.findByRole('button', { name: 'Deny' });
   await userEvent.click(deny);
   expect(

@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { useLingui } from '@lingui/react/macro';
 import type {
   AutomationChangeDecision,
   AutomationChangeReview,
@@ -9,20 +12,19 @@ import { Link } from '@tanstack/react-router';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Checkbox, Notice, Radio } from '../../ui/index.js';
-import { useSimple } from '../developer.js';
 import { useJobWords } from '../jobs/model.js';
 import { startText } from '../jobs/plain.js';
-import { automationLanguage } from './copy.js';
+import { OperationFailure } from './failure.js';
 
-export const changeLabels: Record<AutomationControlAction, [string, string]> = {
-  pause: ['Pause', 'השהיה'],
-  resume: ['Resume', 'חידוש'],
-  stop: ['Stop job', 'עצירת משימה'],
-  disable: ['Disable rule', 'כיבוי כלל'],
-  remove_follow_up: ['Remove follow-up', 'הסרת מעקב'],
-  archive: ['Archive', 'העברה לארכיון'],
-  restore_archive: ['Restore', 'שחזור'],
-  delete: ['Delete permanently', 'מחיקה לצמיתות'],
+export const changeLabels: Record<AutomationControlAction, MessageDescriptor> = {
+  pause: msg`Pause`,
+  resume: msg`Resume`,
+  stop: msg`Stop job`,
+  disable: msg`Disable rule`,
+  remove_follow_up: msg`Remove follow-up`,
+  archive: msg`Archive`,
+  restore_archive: msg`Restore`,
+  delete: msg`Delete permanently`,
 };
 
 export function AutomationChangeCard({
@@ -32,12 +34,12 @@ export function AutomationChangeCard({
   setup: AutomationStatus;
   review: AutomationChangeReview;
 }) {
-  const simple = useSimple();
-  const lang = automationLanguage(simple) === 'he' ? 1 : 0;
+  const { t, i18n } = useLingui();
+
   const label =
     review.action === 'stop' && review.component.kind === 'plan'
-      ? (['Stop all jobs', 'עצירת כל המשימות'] as const)[lang]
-      : changeLabels[review.action][lang];
+      ? t`Stop all jobs`
+      : i18n._(changeLabels[review.action]);
   const { session } = useWorkspace();
   const client = useQueryClient();
   const heading = useId();
@@ -88,24 +90,19 @@ export function AutomationChangeCard({
   };
   const outcome =
     effectiveReceipt?.decision === 'decline' || state === 'cancelled'
-      ? ['Review closed.', 'הבדיקה נסגרה.'][lang]
+      ? t`Review closed.`
       : state === 'stale'
-        ? [
-            'The automation changed. Prepare a fresh review.',
-            'האוטומציה השתנתה. יש להכין בדיקה חדשה.',
-          ][lang]
+        ? t`The automation changed. Prepare a fresh review.`
         : cleanup?.remaining
-          ? ['Change applied. Existing jobs are stopping.', 'השינוי הוחל. המשימות הקיימות נעצרות.'][
-              lang
-            ]
-          : effectiveReceipt && ['Change applied.', 'השינוי הוחל.'][lang];
+          ? t`Change applied. Existing jobs are stopping.`
+          : effectiveReceipt && t`Change applied.`;
   const liveChoices = [
-    ['finish', ['Let them finish', 'לאפשר למשימות להסתיים']],
-    ['stop', ['Stop them too', 'לעצור גם את המשימות']],
+    ['finish', t`Let them finish`],
+    ['stop', t`Stop them too`],
   ] as const;
   const heldChoices = [
-    ['run', ['Run held work', 'להריץ עבודה ממתינה']],
-    ['discard', ['Discard held work', 'לבטל עבודה ממתינה']],
+    ['run', t`Run held work`],
+    ['discard', t`Discard held work`],
   ] as const;
 
   return (
@@ -129,43 +126,35 @@ export function AutomationChangeCard({
         {cleanup && (
           <>
             {' '}
-            · <bdi>{cleanup.stopped}</bdi> {['jobs stopped', 'משימות נעצרו'][lang]}
+            · <bdi>{cleanup.stopped}</bdi> {t`jobs stopped`}
           </>
         )}
       </div>
       {impact.keepsAnswering && (
         <p className="text-sm">
           {action === 'remove_follow_up'
-            ? [
-                'Reception keeps answering. New calls will no longer start this follow-up.',
-                'המענה לשיחות ימשיך. שיחות חדשות לא יפעילו את המעקב הזה.',
-              ][lang]
-            : ['Reception keeps answering.', 'המענה לשיחות ימשיך.'][lang]}
+            ? t`Reception keeps answering. New calls will no longer start this follow-up.`
+            : t`Reception keeps answering.`}
         </p>
       )}
       {action === 'archive' && (
         <p className="text-sm">
-          {
-            [
-              'This automation will be closed to new work. Its history stays available.',
-              'האוטומציה תיסגר לעבודה חדשה. ההיסטוריה תישאר זמינה.',
-            ][lang]
-          }
+          {t`This automation will be closed to new work. Its history stays available.`}
         </p>
       )}
       {!!impact.channels.length && (
         <p className="text-sm">
-          {['Affected channels', 'ערוצים שיושפעו'][lang]}
+          {t`Affected channels`}
           {' · '}
           {impact.channels
             .map(
               (channel) =>
                 ({
-                  phone: ['Phone', 'טלפון'],
-                  web: ['Web', 'אינטרנט'],
-                  text: ['Messaging', 'הודעות'],
-                  outbound: ['Outbound Jobs', 'משימות עם שיחות יוצאות'],
-                })[channel][lang],
+                  phone: t`Phone`,
+                  web: t`Web`,
+                  text: t`Messaging`,
+                  outbound: t`Outbound Jobs`,
+                })[channel],
             )
             .join(' · ')}
         </p>
@@ -175,54 +164,38 @@ export function AutomationChangeCard({
           <li>
             {counts.live}{' '}
             {review.component.kind === 'voice_agent'
-              ? [
-                  counts.live === 1 ? 'open conversation' : 'open conversations',
-                  counts.live === 1 ? 'שיחה פתוחה' : 'שיחות פתוחות',
-                ][lang]
-              : [
-                  counts.live === 1 ? 'live job' : 'live jobs',
-                  counts.live === 1 ? 'משימה פעילה' : 'משימות פעילות',
-                ][lang]}
+              ? counts.live === 1
+                ? t`open conversation`
+                : t`open conversations`
+              : counts.live === 1
+                ? t`live job`
+                : t`live jobs`}
           </li>
         )}
         {counts.scheduled > 0 && (
           <li>
-            {counts.scheduled} {['scheduled starts', 'התחלות מתוזמנות'][lang]}
+            {counts.scheduled} {t`scheduled starts`}
           </li>
         )}
         {counts.held > 0 && (
           <li>
-            {counts.held} {['queued items', 'פריטים ממתינים'][lang]}
-            {['archive', 'remove_follow_up', 'disable'].includes(action) &&
-              [' will be discarded', ' יבוטלו'][lang]}
+            {counts.held} {t`queued items`}
+            {['archive', 'remove_follow_up', 'disable'].includes(action) && t` will be discarded`}
           </li>
         )}
         {(counts.unread || counts.lateCalls > 0) && (
-          <li>
-            {
-              [
-                'More work may arrive from events not yet processed.',
-                'עבודה נוספת עשויה להגיע מאירועים שעדיין לא עובדו.',
-              ][lang]
-            }
-          </li>
+          <li>{t`More work may arrive from events not yet processed.`}</li>
         )}
         {counts.admitted > 0 && (
           <li>
-            {counts.admitted}{' '}
-            {
-              [
-                'actions already admitted may still finish.',
-                'פעולות שכבר אושרו עדיין עשויות להסתיים.',
-              ][lang]
-            }
+            {counts.admitted} {t`actions already admitted may still finish.`}
           </li>
         )}
       </ul>
       {impact.inventory && (
         <details open className="text-sm">
           <summary className="min-h-11 content-center cursor-pointer">
-            {['Data that will be deleted', 'נתונים שיימחקו'][lang]}
+            {t`Data that will be deleted`}
           </summary>
           <ul>
             {Object.entries(impact.inventory)
@@ -246,7 +219,7 @@ export function AutomationChangeCard({
           </ul>
         </Notice>
       )}
-      {mutation.error && <Notice error>{mutation.error.message}</Notice>}
+      {mutation.error && <Notice error>{<OperationFailure error={mutation.error} />}</Notice>}
       {dismissible && (
         <Button
           touch
@@ -255,18 +228,14 @@ export function AutomationChangeCard({
           disabled={mutation.isPending}
           onClick={() => choose('decline')}
         >
-          {mutation.isPending
-            ? ['Saving…', 'שומר…'][lang]
-            : ['Dismiss review', 'סגירת הסקירה'][lang]}
+          {mutation.isPending ? t`Saving…` : t`Dismiss review`}
         </Button>
       )}
       {ready && (
         <form onSubmit={approve} className="space-y-3">
           {impact.liveChoice && (
             <fieldset disabled={mutation.isPending}>
-              <legend className="text-sm font-medium">
-                {['Existing jobs', 'משימות קיימות'][lang]}
-              </legend>
+              <legend className="text-sm font-medium">{t`Existing jobs`}</legend>
               <div className="space-y-2">
                 {liveChoices.map(([value, name]) => (
                   <Radio
@@ -274,7 +243,7 @@ export function AutomationChangeCard({
                     variant="option"
                     name="live"
                     value={value}
-                    label={name[lang]}
+                    label={name}
                     required
                     checked={live === value}
                     onChange={() => setLive(value)}
@@ -289,17 +258,12 @@ export function AutomationChangeCard({
               name="resumeLive"
               required
               disabled={mutation.isPending}
-              label={
-                [
-                  'Resume the existing jobs so they can finish.',
-                  'לחדש את המשימות הקיימות כדי שיוכלו להסתיים.',
-                ][lang]
-              }
+              label={t`Resume the existing jobs so they can finish.`}
             />
           )}
           {impact.heldChoice && (
             <fieldset disabled={mutation.isPending}>
-              <legend className="text-sm font-medium">{['Held work', 'עבודה ממתינה'][lang]}</legend>
+              <legend className="text-sm font-medium">{t`Held work`}</legend>
               <div className="space-y-2">
                 {heldChoices.map(([value, name]) => (
                   <Radio
@@ -307,7 +271,7 @@ export function AutomationChangeCard({
                     variant="option"
                     name="held"
                     value={value}
-                    label={name[lang]}
+                    label={name}
                     required
                   />
                 ))}
@@ -316,19 +280,11 @@ export function AutomationChangeCard({
           )}
           {impact.rules && (
             <fieldset disabled={mutation.isPending} className="space-y-2">
-              <legend className="text-sm font-medium">
-                {['Start rules to turn on', 'כללי התחלה להפעלה'][lang]}
-              </legend>
+              <legend className="text-sm font-medium">{t`Start rules to turn on`}</legend>
               <p className="text-sm text-muted-foreground">
                 {impact.rules.length
-                  ? [
-                      'We don’t know which rules were on when this was archived. Any you leave unchecked stay off.',
-                      'לא ידוע אילו כללים היו פעילים בעת ההעברה לארכיון. כללים שלא יסומנו יישארו כבויים.',
-                    ][lang]
-                  : [
-                      'Its earlier rules can’t be turned back on. After restoring, add a start rule or start it by hand.',
-                      'אי אפשר להפעיל מחדש את הכללים הקודמים. לאחר השחזור יש להוסיף כלל התחלה או להתחיל ידנית.',
-                    ][lang]}
+                  ? t`We don’t know which rules were on when this was archived. Any you leave unchecked stay off.`
+                  : t`Its earlier rules can’t be turned back on. After restoring, add a start rule or start it by hand.`}
               </p>
               {impact.rules.map((rule) => {
                 const { title, text } = startText(
@@ -336,7 +292,7 @@ export function AutomationChangeCard({
                   objects,
                   rule.mode,
                   rule.keyMode ?? undefined,
-                  simple,
+                  i18n,
                 );
                 return (
                   <Checkbox
@@ -357,9 +313,7 @@ export function AutomationChangeCard({
               name="irreversible"
               required
               disabled={mutation.isPending}
-              label={
-                ['I understand this deletion is permanent.', 'ברור לי שהמחיקה היא לצמיתות.'][lang]
-              }
+              label={t`I understand this deletion is permanent.`}
             />
           )}
           <div className="flex flex-wrap gap-2">
@@ -370,7 +324,7 @@ export function AutomationChangeCard({
               disabled={mutation.isPending}
               onClick={() => choose('decline')}
             >
-              {['Cancel', 'ביטול'][lang]}
+              {t`Cancel`}
             </Button>
             <Button
               touch
@@ -380,7 +334,7 @@ export function AutomationChangeCard({
               }
               disabled={mutation.isPending}
             >
-              {mutation.isPending ? ['Saving…', 'שומר…'][lang] : label}
+              {mutation.isPending ? t`Saving…` : label}
             </Button>
           </div>
         </form>
@@ -391,7 +345,7 @@ export function AutomationChangeCard({
           params={{ planId: review.planId }}
           className="inline-flex min-h-11 items-center text-sm underline"
         >
-          {['Follow-up history', 'היסטוריית מעקב'][lang]}
+          {t`Follow-up history`}
         </Link>
       )}
     </section>

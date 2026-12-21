@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useRef, useState } from 'react';
@@ -32,6 +33,7 @@ export function BottomSheet({
   onCloseAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onCloseAutoFocus'];
   children: ReactNode;
 }) {
+  const { t } = useLingui();
   const panel = useRef<HTMLDivElement>(null);
   // Rendered to open, so Radix has no trigger to return focus to: keep the opener.
   const [opener] = useState(() =>
@@ -76,7 +78,7 @@ export function BottomSheet({
               {heading ?? title}
             </DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Close" className="size-11">
+              <Button variant="ghost" size="icon" aria-label={t`Close`} className="size-11">
                 <X size={18} />
               </Button>
             </DialogPrimitive.Close>

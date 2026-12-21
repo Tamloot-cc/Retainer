@@ -1,3 +1,5 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg, t } from '@lingui/core/macro';
 import {
   type ExtensionManifest,
   MODEL_USE_NOTICE,
@@ -9,6 +11,7 @@ import { useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import type { Tone } from '../../ui/index.js';
+import { englishI18n } from '../records/words.js';
 
 export type Release = Awaited<ReturnType<typeof api.extensionCatalog>>['releases'][number];
 export type Installation = Awaited<ReturnType<typeof api.extensions>>['installations'][number];
@@ -19,12 +22,48 @@ export const queryKey = ['extensions'];
  * after installing, disabling or uninstalling an app updates the sidebar.
  */
 export const appLinksKey = (workspaceId: string) => [...queryKey, 'links', workspaceId];
-export const stateLabel = (state: string) =>
-  state.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase());
+const stateLabels: Record<string, MessageDescriptor> = {
+  active: msg`Active`,
+  installing: msg`Installing`,
+  upgrading: msg`Upgrading`,
+  uninstalling: msg`Uninstalling…`,
+  uninstalled: msg`Uninstalled`,
+  disabled: msg`Disabled`,
+  queued: msg`Queued`,
+  running: msg`Running`,
+  succeeded: msg`Succeeded`,
+  failed: msg`Failed`,
+  cancelled: msg`Cancelled`,
+  setup_failed: msg`Setup failed`,
+  needs_attention: msg`Needs attention`,
+  connected: msg`Connected`,
+  disconnected: msg`Disconnected`,
+  pending: msg`Pending`,
+};
+export const stateLabel = (state: string, i18n = englishI18n()) => {
+  const label = stateLabels[state];
+  return label ? i18n._(label) : state.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase());
+};
 
 /** Plain words for a setting's option: the platform's for its own policies. */
-export const optionLabel = (setting: string, value: string) =>
-  POLICY_OPTION_LABELS[setting]?.[value] ?? stateLabel(value);
+export const optionLabel = (setting: string, value: string, i18n = englishI18n()) => {
+  const label = POLICY_OPTION_LABELS[setting]?.[value];
+  if (label) {
+    switch (value) {
+      case 'never':
+        return t(i18n)`Never`;
+      case 'contacted_first':
+        return t(i18n)`Only people you contacted first`;
+      case 'everyone':
+        return t(i18n)`Everyone`;
+      case 'retract':
+        return t(i18n)`Remove what was imported`;
+      case 'keep':
+        return t(i18n)`Keep what was imported`;
+    }
+  }
+  return stateLabel(value, i18n);
+};
 
 /**
  * Said before setup: what a source extension imports is visible to the whole
@@ -33,11 +72,14 @@ export const optionLabel = (setting: string, value: string) =>
 export const sharingNote = (
   manifest: Pick<ExtensionManifest, 'source' | 'connection'>,
   name: string,
+  i18n = englishI18n(),
 ) =>
   manifest.source
     ? manifest.connection === 'member'
-      ? `Each member connects their own ${name} account. What it imports from them is visible to everyone in this workspace.`
-      : `What it imports from ${name} is visible to everyone in this workspace.`
+      ? t(
+          i18n,
+        )`Each member connects their own ${name} account. What it imports from them is visible to everyone in this workspace.`
+      : t(i18n)`What it imports from ${name} is visible to everyone in this workspace.`
     : undefined;
 
 const BUSY = ['installing', 'upgrading', 'uninstalling'];
@@ -128,15 +170,21 @@ export const upgradeRelease = (releases: Release[], installation: Installation) 
       r.digest === installation.availableUpgrade?.digest,
   );
 
-const HOLD_TEXT: Record<string, string> = {
-  input_required: 'Supply the required settings to finish this update.',
-  ai_review_required: 'Review the new AI access before applying this update.',
-  upgrade_conflict: 'The release conflicts with the workspace schema.',
-  downgraded: 'An admin chose an earlier release.',
+const HOLD_TEXT: Record<string, MessageDescriptor> = {
+  input_required: msg`Supply the required settings to finish this update.`,
+  ai_review_required: msg`Review the new AI access before applying this update.`,
+  upgrade_conflict: msg`The release conflicts with the workspace schema.`,
+  downgraded: msg`An admin chose an earlier release.`,
 };
 /** Plain words for why an upgrade waits for an admin; other reasons are error codes. */
-export const holdText = (reason: string | undefined) =>
-  reason ? (HOLD_TEXT[reason] ?? `It stopped with ${reason.replaceAll('_', ' ')}.`) : undefined;
+export const holdText = (reason: string | undefined, i18n = englishI18n()) => {
+  const label = reason && HOLD_TEXT[reason];
+  return reason
+    ? label
+      ? i18n._(label)
+      : t(i18n)`Update paused. Check extension settings.`
+    : undefined;
+};
 
 /** Whether the runtime that runs this extension is missing while it should be running. */
 export const runtimeMissing = (installation: Installation) =>
@@ -144,21 +192,26 @@ export const runtimeMissing = (installation: Installation) =>
   ['active', ...BUSY].includes(installation.state);
 
 /** The one status people see first: the state, or what needs them. */
-export function status(installation: Installation): { label: string; tone: Tone } {
-  if (installation.state === 'setup_failed') return { label: 'Setup failed', tone: 'error' };
+export function status(
+  installation: Installation,
+  i18n = englishI18n(),
+): { label: string; tone: Tone } {
+  if (installation.state === 'setup_failed') return { label: t(i18n)`Setup failed`, tone: 'error' };
   if (installation.state === 'active' && (installation.lastError || runtimeMissing(installation)))
-    return { label: 'Needs attention', tone: 'error' };
-  if (installation.state === 'active') return { label: 'Active', tone: 'success' };
+    return { label: t(i18n)`Needs attention`, tone: 'error' };
+  if (installation.state === 'active') return { label: t(i18n)`Active`, tone: 'success' };
   if (BUSY.includes(installation.state))
-    return { label: stateLabel(installation.state), tone: 'pending' };
-  return { label: stateLabel(installation.state), tone: 'neutral' };
+    return { label: stateLabel(installation.state, i18n), tone: 'pending' };
+  return { label: stateLabel(installation.state, i18n), tone: 'neutral' };
 }
 
 /** Plain words for an installation's last error. */
-export const errorText = (code: string) =>
+export const errorText = (code: string, i18n = englishI18n()) =>
   code === 'cursor_expired'
-    ? 'Change history expired. This extension needs a catch-up scan before triggers can resume.'
-    : `Needs attention: ${code.replaceAll('_', ' ')}`;
+    ? t(
+        i18n,
+      )`Change history expired. This extension needs a catch-up scan before triggers can resume.`
+    : t(i18n)`Needs attention: check the extension’s runs and settings.`;
 
 /** One installation's detail read, which carries its approved mapping. */
 export const detailKey = (id: string) => [...queryKey, 'detail', id];

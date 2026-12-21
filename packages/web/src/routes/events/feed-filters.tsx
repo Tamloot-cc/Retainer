@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { FieldView } from '@retainer/shared';
 import { ChevronDown, Layers, Lightbulb, ListFilter, MessagesSquare, Shapes } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -25,10 +28,10 @@ import {
 } from './activity-state.js';
 
 type Step = 'channel' | 'date' | 'linked';
-const STEPS: { value: Step; label: string }[] = [
-  { value: 'channel', label: 'Source' },
-  { value: 'date', label: 'Date added' },
-  { value: 'linked', label: 'Linked record' },
+const STEPS: { value: Step; label: MessageDescriptor }[] = [
+  { value: 'channel', label: msg`Source` },
+  { value: 'date', label: msg`Date added` },
+  { value: 'linked', label: msg`Linked record` },
 ];
 
 /** Adds a filter: first what to filter by, then its value. */
@@ -41,6 +44,7 @@ export function FeedFilterMenu({
   anyEntity: FieldView;
   onChange: (next: FeedFilters) => void;
 }) {
+  const { t, i18n } = useLingui();
   const apiName = useApiName();
   const [open, setOpen] = useState(false),
     [step, setStep] = useState<Step | null>(null),
@@ -51,10 +55,10 @@ export function FeedFilterMenu({
     () => ({
       ...anyEntity,
       name: 'linked',
-      label: 'Linked record',
+      label: t`Linked record`,
       settings: { ...anyEntity.settings, relationCardinality: 'many_to_one' },
     }),
-    [anyEntity],
+    [anyEntity, t],
   );
   function choose(next: Step) {
     setStep(next);
@@ -69,12 +73,12 @@ export function FeedFilterMenu({
   const header = (title: string) => (
     <PanelHeader
       title={title}
-      back={{ label: 'Choose another filter', onClick: () => setStep(null) }}
+      back={{ label: t`Choose another filter`, onClick: () => setStep(null) }}
     />
   );
   return (
     <Popover
-      label="Filter activity"
+      label={t`Filter activity`}
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
@@ -84,18 +88,20 @@ export function FeedFilterMenu({
         <Button
           variant="ghost"
           size="small"
-          aria-label="Filter"
+          aria-label={t`Filter`}
           className="shrink-0 pointer-coarse:min-h-11"
         >
           <ListFilter size={14} aria-hidden />
           {/* An icon alone on a phone, so the bar keeps to one line. */}
-          <span className="max-sm:hidden">Filter</span>
+          <span className="max-sm:hidden">
+            <Trans>Filter</Trans>
+          </span>
         </Button>
       }
     >
       {step === 'channel' ? (
         <>
-          {header('Source')}
+          {header(t`Source`)}
           <PanelBody>
             <Form
               autoFocus
@@ -104,23 +110,23 @@ export function FeedFilterMenu({
                 close();
               }}
             >
-              <FormField label="Source is" apiName={apiName('channel')}>
+              <FormField label={t`Source is`} apiName={apiName('channel')}>
                 <Input
-                  aria-label="Source"
-                  placeholder="gmail, zoom, web…"
+                  aria-label={t`Source`}
+                  placeholder={t`gmail, zoom, web…`}
                   value={channel}
                   onChange={(e) => setChannel(e.target.value)}
                 />
               </FormField>
               <Button type="submit" variant="primary">
-                Apply filter
+                <Trans>Apply filter</Trans>
               </Button>
             </Form>
           </PanelBody>
         </>
       ) : step === 'date' ? (
         <>
-          {header('Date added')}
+          {header(t`Date added`)}
           <PanelBody>
             <Form
               autoFocus
@@ -129,31 +135,31 @@ export function FeedFilterMenu({
                 close();
               }}
             >
-              <FormField label="From" apiName={apiName('occurredAt')}>
+              <FormField label={t`From`} apiName={apiName('occurredAt')}>
                 <Input
-                  aria-label="From"
+                  aria-label={t`From`}
                   type="date"
                   value={from}
                   onChange={(e) => setFrom(e.target.value)}
                 />
               </FormField>
-              <FormField label="To">
+              <FormField label={t`To`}>
                 <Input
-                  aria-label="To"
+                  aria-label={t`To`}
                   type="date"
                   value={to}
                   onChange={(e) => setTo(e.target.value)}
                 />
               </FormField>
               <Button type="submit" variant="primary" disabled={!from && !to}>
-                Apply filter
+                <Trans>Apply filter</Trans>
               </Button>
             </Form>
           </PanelBody>
         </>
       ) : step === 'linked' ? (
         <>
-          {header('Linked record')}
+          {header(t`Linked record`)}
           <FieldPicker
             field={linkedField}
             value={filters.linked ?? null}
@@ -165,9 +171,9 @@ export function FeedFilterMenu({
         </>
       ) : (
         <OptionList
-          label="Filter by"
+          label={t`Filter by`}
           searchable={false}
-          options={STEPS}
+          options={STEPS.map((step) => ({ ...step, label: i18n._(step.label) }))}
           onPick={(s) => choose(s as Step)}
         />
       )}
@@ -186,6 +192,7 @@ export function FeedScopeMenu({
   filters: FeedFilters;
   onPick: (value: string) => void;
 }) {
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace(),
     apiName = useApiName();
   const types = sortObjects(schema.objects);
@@ -208,28 +215,29 @@ export function FeedScopeMenu({
         : {}),
     };
   };
-  const { events, records } = MODE_LABEL;
+  const events = i18n._(MODE_LABEL.events);
+  const records = i18n._(MODE_LABEL.records);
   const options = [
-    { value: modeOption('all'), label: MODE_LABEL.all },
-    { value: modeOption('facts'), label: MODE_LABEL.facts },
-    { value: modeOption('events'), label: `All ${events.toLowerCase()}`, group: events },
+    { value: modeOption('all'), label: i18n._(MODE_LABEL.all) },
+    { value: modeOption('facts'), label: i18n._(MODE_LABEL.facts) },
+    { value: modeOption('events'), label: t`All events`, group: events },
     ...types.filter((t) => t.class === 'event').map((t) => option(t, events)),
-    { value: modeOption('records'), label: `All ${records.toLowerCase()}`, group: records },
+    { value: modeOption('records'), label: t`All record changes`, group: records },
     ...types.filter((t) => t.class !== 'event').map((t) => option(t, records)),
   ];
   const Icon = filters.types.length
     ? Shapes
     : { all: Layers, events: MessagesSquare, records: Layers, facts: Lightbulb }[filters.mode];
-  const text = scopeText(filters, (t) => objectByName(schema, t)?.labelPlural ?? t);
+  const text = scopeText(filters, (t) => objectByName(schema, t)?.labelPlural ?? t, i18n);
   return (
     <Popover
-      label="Show"
+      label={t`Show`}
       className="w-[min(92vw,20rem)]"
       trigger={
         <Button
           variant="ghost"
           size="small"
-          aria-label={`Show: ${text}`}
+          aria-label={t`Show: ${text}`}
           className="max-w-[60%] shrink-0 bg-muted pointer-coarse:min-h-11"
         >
           <Icon size={14} aria-hidden />
@@ -239,7 +247,7 @@ export function FeedScopeMenu({
       }
     >
       <OptionList
-        label="Show"
+        label={t`Show`}
         multiple
         searchable={types.length > 7}
         options={options}

@@ -10,11 +10,7 @@ import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { CLAUDE_CLIENT_ID, CLAUDE_REDIRECT } from '../test/helpers/oauth.js';
 import { expect, test } from './accounts-fixtures.js';
 import { refreshVisiblePage } from './helpers.js';
-import {
-  chooseAccountLanguage,
-  enableHebrewPreview,
-  isolatedName,
-} from './localization-helpers.js';
+import { chooseAccountLanguage, isolatedName } from './localization-helpers.js';
 
 const owner = {
   sub: 'localization-approval-owner',
@@ -80,7 +76,6 @@ for (const width of [1440, 320]) {
       context,
       accounts: a,
     }, info) => {
-      await enableHebrewPreview(context);
       await a.signIn(context, owner);
       const org = await createOrganization(a.owner, { name: 'Localization' });
       await setOrganizationMember(a.owner, {
@@ -255,7 +250,7 @@ for (const width of [1440, 320]) {
     }, info) => {
       const app = a.standalone;
       if (!app) throw new Error('Missing standalone fixture');
-      await enableHebrewPreview(context);
+
       await a.signIn(context, owner);
       const org = await createOrganization(a.owner, { name: 'Extensions test' });
       await setOrganizationMember(a.owner, {
@@ -327,7 +322,6 @@ for (const width of [1440, 320]) {
       ).toEqual([{ installation_id: installation.id }]);
       const reader = await browser.newContext({ locale: 'he-IL' });
       try {
-        await enableHebrewPreview(reader);
         await a.signIn(reader, {
           name: 'Viewer',
           email: 'localization-approval-viewer@example.test',
@@ -360,7 +354,6 @@ for (const width of [1440, 320]) {
       context,
       accounts: a,
     }, info) => {
-      await enableHebrewPreview(context);
       await a.signIn(context, owner);
       const org = await createOrganization(a.owner, { name: 'CLI localization' });
       await setOrganizationMember(a.owner, {
@@ -535,12 +528,37 @@ for (const width of [1440, 320]) {
           await a.owner`select approval_id from cli_windows where approval_id=${elevation.id}`,
         ).toEqual([{ approval_id: elevation.id }]);
         await a.owner`insert into cli_notices(window_id,kind,detail,undo,urgent) values(${elevation.id},'Archived job plan','Archived synthetic Renewals plan.','This can''t be undone.',true)`;
-        await page.reload();
-        await expect(page.getByRole('heading', { name: 'היסטוריה', exact: true })).toBeVisible();
-        await expect(
-          page.getByText('Archived synthetic Renewals plan.', { exact: true }),
-        ).toBeVisible();
-        await evidence(page, info, `cli-history-he-${width}`);
+        const command = `retainer workspace rename "Studio Jerusalem" --workspace ${workspace.id}`;
+        const before = 'Studio Jerusalem';
+        await a.owner`insert into cli_notices(window_id,kind,detail,undo,urgent,presentation)
+          values(${elevation.id},'Renamed workspace','Renamed synthetic workspace',${command},false,
+            ${a.owner.json({
+              event: { type: 'renamed_workspace', before, after: mixed },
+              undo: { kind: 'command', command },
+            })})`;
+        for (const locale of ['he', 'en'] as const) {
+          if (locale === 'en') await language(page, a.url, locale);
+          await page.goto(`${a.url}/app/cli/approve/${elevation.id}`);
+          await expect(
+            page.getByRole('heading', {
+              name: locale === 'he' ? 'היסטוריה' : 'History',
+              exact: true,
+            }),
+          ).toBeVisible();
+          await expect(
+            page.getByText('Archived synthetic Renewals plan.', { exact: true }),
+          ).toBeVisible();
+          await expect(
+            page.getByText(locale === 'he' ? 'שם סביבת העבודה שונה' : 'Renamed workspace', {
+              exact: true,
+            }),
+          ).toBeVisible();
+          await expect(
+            page.getByText(locale === 'he' ? /השם שונה מ־/ : /Renamed.*Studio Jerusalem/),
+          ).toContainText(mixed);
+          await expect(page.getByText(command, { exact: true })).toHaveAttribute('dir', 'ltr');
+          await evidence(page, info, `cli-history-${locale}-${width}`);
+        }
       } finally {
         await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
       }

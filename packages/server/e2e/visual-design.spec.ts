@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test.use({ extensionFixture: true });
 
@@ -54,7 +55,7 @@ for (const mode of [
     const avatar = row.locator('[data-initials="AM"]').locator('..');
     const color = await avatar.getAttribute('data-color');
     expect(color).toBeTruthy();
-    await page.getByRole('checkbox', { name: 'Select Alex Morgan' }).check();
+    await page.getByRole('checkbox', { name: 'Select \u2068Alex Morgan\u2069' }).check();
     await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Clear selection' }).click();
     if (mode.name !== 'mobile') {
@@ -81,7 +82,9 @@ for (const mode of [
     }
     await noHorizontalOverflow(page);
     await capture(page, `${mode.name}-record-sheet`);
-    await sheet.getByRole('button', { name: 'Edit Job title', exact: true }).click();
+    await sheet
+      .getByRole('button', { name: `Edit ${isolatedName('Job title')}`, exact: true })
+      .click();
     await sheet.getByRole('textbox', { name: 'Job title', exact: true }).fill('Co-founder');
     await sheet.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(sheet.getByRole('button', { name: 'Co-founder', exact: true })).toBeVisible();
@@ -232,7 +235,9 @@ test('long record names, empty lists and retryable failures fit a narrow screen'
   await page.goto(
     `${r.url}/app/o/person?filter=${encodeURIComponent(JSON.stringify(JSON.stringify({ jobTitle: { eq: 'Nobody' } })))}`,
   );
-  await expect(page.getByRole('heading', { name: 'No people match this view' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: `No ${isolatedName('People')} match this view` }),
+  ).toBeVisible();
   await noHorizontalOverflow(page);
   await expect(page.getByText('Nobody', { exact: true })).toBeVisible();
   await capture(page, 'mobile-empty-list');

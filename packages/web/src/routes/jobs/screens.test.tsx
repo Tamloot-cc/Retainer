@@ -18,6 +18,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { renderLocalized as render } from '../../test-render.js';
 import { DeveloperContext } from '../../ui/view-level.js';
 import { AutomationsPage } from '../automations/page.js';
@@ -839,9 +840,13 @@ it('asks to start several jobs by name, and closes the question on Decline', asy
   const decline = vi.spyOn(api, 'declineJobBulkReview').mockResolvedValue(undefined);
   show(<JobPlanPage />);
   const strip = within(
-    await screen.findByRole('region', { name: 'Start Pre-treatment follow-up for 2 records?' }),
+    await screen.findByRole('region', {
+      name: `Start ${isolate('Pre-treatment follow-up')} for 2 records?`,
+    }),
   );
-  expect(strip.getByText('Emails each patient until they book. From Ada’s account.')).toBeTruthy();
+  expect(
+    strip.getByText(`Emails each patient until they book. From ${isolate('Ada')}’s account.`),
+  ).toBeTruthy();
   expect(strip.getByRole('button', { name: 'Start 2 jobs' })).toBeTruthy();
   expect(
     within(screen.getByRole('list', { name: 'Records' }))
@@ -966,7 +971,11 @@ it('runs an approved schedule with no inputs in one click, retaining its key acr
   const button = screen.getByRole('button', { name: 'Run now' });
   fireEvent.click(button);
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(await screen.findByText('Connection interrupted')).toBeTruthy();
+  expect(
+    await screen.findByText(
+      'The change could not be confirmed. Check its current state before trying again.',
+    ),
+  ).toBeTruthy();
   fireEvent.click(button);
   expect((await screen.findByRole('link', { name: 'Open job' })).getAttribute('href')).toBe(
     '/jobs/job',
@@ -1027,7 +1036,9 @@ it('replays the same schedule inputs and key after closing an uncertain run', as
     target: { value: 'Evenings' },
   });
   fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
-  await dialog.findByText('Connection interrupted');
+  await dialog.findByText(
+    'The change could not be confirmed. Check its current state before trying again.',
+  );
   fireEvent.click(dialog.getByRole('button', { name: 'Close for now' }));
   fireEvent.click(actions.getByRole('button', { name: 'Check previous run' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' }));

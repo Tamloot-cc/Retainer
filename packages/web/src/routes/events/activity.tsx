@@ -1,3 +1,4 @@
+import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import type {
   FeedFact,
   RecordReference,
@@ -6,10 +7,11 @@ import type {
 } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { lazy, type MouseEvent, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, type MouseEvent, Suspense, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
+import { useUiFormat } from '../../locales/format.js';
 import { ActorBadge } from '../../provenance/index.js';
 import { EntryQuote } from '../../ui/entry.js';
 import {
@@ -56,7 +58,6 @@ import {
   useView,
 } from '../state.js';
 import {
-  dayHeading,
   feedQuery,
   feedSearch,
   groupByDay,
@@ -75,6 +76,7 @@ const RecordSheet = lazy(() =>
 );
 
 export function ActivityPage() {
+  const { t, i18n } = useLingui();
   const accessRequests = useAccessRequests();
   const { session, schema } = useWorkspace();
   const { search, setSearch: updateSearch } = useView();
@@ -129,10 +131,7 @@ export function ActivityPage() {
       readWithStaleData(context, () => api.workspaceFeed({ ...input, limit: 1 }, context.signal)),
     refetchInterval: 30_000,
   });
-  const days = useMemo(
-    () => groupByDay(feed.data?.pages.flatMap((page) => page.items) ?? []),
-    [feed.data],
-  );
+  const days = groupByDay(feed.data?.pages.flatMap((page) => page.items) ?? [], new Date(), i18n);
   const references = Object.assign(
     {},
     ...(feed.data?.pages.map((p) => p.references) ?? []),
@@ -145,13 +144,13 @@ export function ActivityPage() {
     newer &&
     newer.id !== first?.id &&
     (!first || newer.at >= first.at);
-  const anyEntity = eventColumnField(schema, 'about');
+  const anyEntity = eventColumnField(schema, 'about', i18n);
   const searchField = useRef<HTMLInputElement>(null);
   const activityRows = useRef<HTMLDivElement>(null);
-  const entries: ShortcutEntry[] = [['Search activity', '/']];
+  const entries: ShortcutEntry[] = [[t`Search activity`, '/']];
   if (days.length)
-    entries.push(['Next / previous activity', 'J / K'], ['Open focused activity', 'Enter']);
-  usePageShortcuts({ label: 'Activity', entries });
+    entries.push([t`Next / previous activity`, 'J / K'], [t`Open focused activity`, 'Enter']);
+  usePageShortcuts({ label: t`Activity`, entries });
   usePageKeys((event) => {
     if (recordId) return;
     if (event.key === '/' && !event.repeat) {
@@ -171,7 +170,7 @@ export function ActivityPage() {
   });
 
   return (
-    <Page layout="fill" title="Home">
+    <Page layout="fill" title={t`Home`}>
       <HomeNavigation current="activity" />
       <HomeScroll>
         <AccountAccessRequests items={accessRequests.data?.items} />
@@ -184,15 +183,15 @@ export function ActivityPage() {
           />
           {filters.channel ? (
             <FilterChip
-              field="Source"
+              field={t`Source`}
               value={eventChannelLabel(filters.channel)}
               onRemove={() => void setSearch({ channel: undefined })}
             />
           ) : null}
           {filters.from || filters.to ? (
             <FilterChip
-              field="Added"
-              value={rangeText(filters.from, filters.to)}
+              field={t`Added`}
+              value={rangeText(filters.from, filters.to, i18n)}
               onRemove={() => void setSearch({ from: undefined, to: undefined })}
             />
           ) : null}
@@ -205,8 +204,8 @@ export function ActivityPage() {
           <HomeSearch
             ref={searchField}
             shortcut="/"
-            aria-label="Search activity"
-            placeholder="Search activity…"
+            aria-label={t`Search activity`}
+            placeholder={t`Search activity…`}
             value={search.q ?? ''}
             onChange={(e) => void setSearch({ q: e.target.value || undefined }, { replace: true })}
             after={
@@ -227,12 +226,12 @@ export function ActivityPage() {
               })
             }
           >
-            Show new updates
+            <Trans>Show new updates</Trans>
           </Button>
         ) : null}
         {latest.error && feed.data && (!feed.error || feed.isFetchNextPageError) ? (
           <Notice error>
-            Couldn’t check for new activity.{' '}
+            <Trans>Couldn’t check for new activity. </Trans>
             <Button
               variant="ghost"
               size="small"
@@ -240,15 +239,15 @@ export function ActivityPage() {
               disabled={latest.isFetching}
               onClick={() => void latest.refetch()}
             >
-              {latest.isFetching ? 'Retrying…' : 'Try again'}
+              {latest.isFetching ? t`Retrying…` : t`Try again`}
             </Button>
           </Notice>
         ) : null}
         {feed.error && !feed.isFetchNextPageError ? (
           <QueryError
             error={feed.error}
-            title={feed.data ? 'Couldn’t refresh activity' : 'Couldn’t load activity'}
-            stale={feed.data ? 'Showing the last loaded activity.' : undefined}
+            title={feed.data ? t`Couldn’t refresh activity` : t`Couldn’t load activity`}
+            stale={feed.data ? t`Showing the last loaded activity.` : undefined}
             retry={() => {
               void feed.refetch();
               if (latest.error && !latest.isFetching) void latest.refetch();
@@ -258,27 +257,33 @@ export function ActivityPage() {
         ) : null}
         {reverted ? (
           <div ref={revertFeedback} tabIndex={-1}>
-            <Notice onDismiss={() => setReverted(false)}>Update reverted.</Notice>
+            <Notice onDismiss={() => setReverted(false)}>
+              <Trans>Update reverted.</Trans>
+            </Notice>
           </div>
         ) : null}
-        {feed.isPending ? <Loading>Loading activity…</Loading> : null}
+        {feed.isPending ? (
+          <Loading>
+            <Trans>Loading activity…</Trans>
+          </Loading>
+        ) : null}
         {feed.data && !feed.error && !days.length ? (
           <Empty
             title={
               narrowed(filters) || search.q
-                ? 'No activity matches your search'
-                : 'Your workspace story starts here'
+                ? t`No activity matches your search`
+                : t`Your workspace story starts here`
             }
             description={
               narrowed(filters) || search.q
-                ? 'Try another search or remove a filter.'
-                : 'New records, conversations, and updates from your agents will appear here.'
+                ? t`Try another search or remove a filter.`
+                : t`New records, conversations, and updates from your agents will appear here.`
             }
           />
         ) : null}
         <div ref={activityRows} className="contents">
-          {days.map(({ day, items }) => (
-            <HomeDay key={day} heading={dayHeading(day)}>
+          {days.map(({ day, heading, items }) => (
+            <HomeDay key={day} heading={heading}>
               {items.map((item) =>
                 item.fact ? (
                   <FactCard
@@ -291,6 +296,7 @@ export function ActivityPage() {
                   <ActivityCard
                     key={item.id}
                     item={item}
+                    anyEntity={anyEntity}
                     references={references}
                     onOpen={() => void setSearch({ record: item.record.id })}
                     onRevert={
@@ -310,9 +316,11 @@ export function ActivityPage() {
           ))}
         </div>
         {feed.hasNextPage || feed.isFetchNextPageError ? (
-          <ReadMore query={feed} label="Load more" failure="Couldn’t load more activity" />
+          <ReadMore query={feed} label={t`Load more`} failure={t`Couldn’t load more activity`} />
         ) : days.length && !feed.error ? (
-          <Muted small>You’re all caught up.</Muted>
+          <Muted small>
+            <Trans>You’re all caught up.</Trans>
+          </Muted>
         ) : null}
       </HomeScroll>
       <Dialog
@@ -328,18 +336,22 @@ export function ActivityPage() {
           event.preventDefault();
           (revertFeedback.current ?? revertTrigger.current)?.focus();
         }}
-        title="Revert this update?"
-        description="Revert the field changes on this card. Retainer will restore earlier values where possible and keep newer edits."
+        title={t`Revert this update?`}
+        description={t`Revert the field changes on this card. Retainer will restore earlier values where possible and keep newer edits.`}
         closeDisabled={revert.isPending}
       >
-        {revert.error ? <Notice error>{revert.error.message}</Notice> : null}
+        {revert.error ? (
+          <Notice
+            error
+          >{t`Couldn’t confirm the update was reverted. Check the activity before trying again.`}</Notice>
+        ) : null}
         <div className="flex justify-end gap-2">
           <Button
             ref={revertCancel}
             disabled={revert.isPending}
             onClick={() => setRevertTarget(null)}
           >
-            Cancel
+            <Trans>Cancel</Trans>
           </Button>
           <Button
             variant="destructive"
@@ -348,7 +360,7 @@ export function ActivityPage() {
               if (revertTarget) revert.mutate(revertTarget);
             }}
           >
-            {revert.isPending ? 'Reverting…' : 'Revert update'}
+            {revert.isPending ? t`Reverting…` : t`Revert update`}
           </Button>
         </div>
       </Dialog>
@@ -356,12 +368,14 @@ export function ActivityPage() {
         <Suspense
           fallback={
             <Sheet
-              title="Record"
-              description="Record details"
+              title={t({ message: 'Record', context: 'CRM entry' })}
+              description={t`Record details`}
               onClose={closeRecord}
               getReturnFocus={(opener) => recordSheetReturnFocus(recordId, opener)}
             >
-              <Loading>Loading record…</Loading>
+              <Loading>
+                <Trans>Loading record…</Trans>
+              </Loading>
             </Sheet>
           }
         >
@@ -373,11 +387,12 @@ export function ActivityPage() {
 }
 
 function LinkedChip({ id, onRemove }: { id: string; onRemove: () => void }) {
+  const { t } = useLingui();
   const record = useRecordLabel(id);
   return (
     <FilterChip
-      field="Linked to"
-      value={record.data ? recordTitle(record.data) : 'Selected record'}
+      field={t`Linked to`}
+      value={record.data ? recordTitle(record.data, t`Untitled record`) : t`Selected record`}
       onRemove={onRemove}
     />
   );
@@ -393,15 +408,19 @@ function FactCard({
   fact: FeedFact;
   onOpen: () => void;
 }) {
+  const { t } = useLingui();
+  const format = useUiFormat();
   const { schema } = useWorkspace();
   const record = item.record;
   const object = objectByName(schema, record.object);
-  const label = record.event ? eventTitle(record.event) : recordTitle(record);
+  const label = record.event
+    ? eventTitle(record.event, t`Untitled event`)
+    : recordTitle(record, t`Untitled record`);
   return (
     <HomeCard
       record={record}
       label={label}
-      type={`${object?.labelSingular ?? 'Record'} · Fact`}
+      type={`${object?.labelSingular ?? t({ message: 'Record', context: 'CRM entry' })} · ${t`Fact`}`}
       time={<FeedTime at={item.at} />}
       title={
         <HomeTitle onClick={onOpen} recordId={record.id}>
@@ -412,7 +431,7 @@ function FactCard({
         <>
           <ActorBadge actor={item.actor} />
           <Link to="/r/$id" params={{ id: record.id }}>
-            Open {record.event ? 'conversation' : 'record'}
+            {record.event ? t`Open conversation` : t`Open record`}
           </Link>
         </>
       }
@@ -421,13 +440,17 @@ function FactCard({
       {fact.sources.map((source) => (
         <Stack key={source.id} gap="small">
           <Row>
-            <Muted small>From</Muted>
+            <Muted small>
+              <Trans>From</Trans>
+            </Muted>
             <EventLink id={source.id}>
-              {eventTitle(source)} ·{' '}
-              {new Date(source.occurredAt).toLocaleDateString(undefined, {
-                month: 'short',
-                day: 'numeric',
-              })}
+              <Trans>
+                {eventTitle(source, t`Untitled event`)} ·{' '}
+                {format.date(new Date(source.occurredAt), {
+                  month: 'short',
+                  day: 'numeric',
+                })}
+              </Trans>
             </EventLink>
           </Row>
           {source.quote ? <EntryQuote>{source.quote}</EntryQuote> : null}
@@ -438,35 +461,42 @@ function FactCard({
 }
 
 function FeedTime({ at }: { at: string }) {
+  const format = useUiFormat();
   return (
-    <time dateTime={at} title={new Date(at).toLocaleString()}>
-      {new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+    <time dateTime={at} title={format.timestamp(new Date(at))}>
+      {format.time(new Date(at), { hour: 'numeric', minute: '2-digit' })}
     </time>
   );
 }
 
 function ActivityCard({
   item,
+  anyEntity,
   references,
   onOpen,
   onRevert,
 }: {
   item: WorkspaceFeedItem;
+  /** The events' "about" column, built once for the whole feed. */
+  anyEntity: ReturnType<typeof eventColumnField>;
   references: Record<string, RecordReference>;
   onOpen: () => void;
   onRevert?: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
+  const { t, i18n } = useLingui();
+  const format = useUiFormat();
   const { schema } = useWorkspace();
   const [expanded, setExpanded] = useState(false);
   const record = item.record;
   const object = objectByName(schema, record.object);
   const event = record.event;
-  const label = event ? eventTitle(event) : recordTitle(record);
+  const label = event
+    ? eventTitle(event, t`Untitled event`)
+    : recordTitle(record, t`Untitled record`);
   const changes = expanded ? item.changes : item.changes.slice(0, 2);
   const summary = event?.summary;
   const about = event?.about ?? [];
   const source = item.changes.find((change) => change.source)?.source;
-  const anyEntity = eventColumnField(schema, 'about');
   const Display = fields.relation.Display;
   const contextFields =
     object?.fields
@@ -483,8 +513,8 @@ function ActivityCard({
       label={label}
       type={
         event
-          ? (object?.labelSingular ?? 'Event')
-          : `${object?.labelSingular ?? 'Record'} · ${item.kind === 'record_created' ? 'Added' : 'Updated'}`
+          ? (object?.labelSingular ?? t`Event`)
+          : `${object?.labelSingular ?? t({ message: 'Record', context: 'CRM entry' })} · ${item.kind === 'record_created' ? t`Added` : t`Updated`}`
       }
       time={<FeedTime at={item.at} />}
       title={
@@ -496,18 +526,20 @@ function ActivityCard({
         <>
           <ActorBadge actor={item.actor} />
           {event?.channel ? <span>{eventChannelLabel(event.channel)}</span> : null}
-          {source ? <EventLink id={source.id}>{eventTitle(source)}</EventLink> : null}
+          {source ? (
+            <EventLink id={source.id}>{eventTitle(source, t`Untitled event`)}</EventLink>
+          ) : null}
           <Link to="/r/$id" params={{ id: record.id }}>
-            Open {event ? 'conversation' : 'record'}
+            {event ? t`Open conversation` : t`Open record`}
           </Link>
           {onRevert ? (
             <Button
               variant="ghost"
               size="small"
-              className="ml-auto pointer-coarse:min-h-11"
+              className="ms-auto pointer-coarse:min-h-11"
               onClick={onRevert}
             >
-              Revert update
+              <Trans>Revert update</Trans>
             </Button>
           ) : null}
         </>
@@ -515,24 +547,27 @@ function ActivityCard({
     >
       {summary ? (
         <HomeSummary>
-          {expanded || summary.length < 220 ? summary : `${summary.slice(0, 220)}…`}
+          {expanded || summary.length < 220 ? summary : t`${summary.slice(0, 220)}…`}
         </HomeSummary>
       ) : null}
       {event && new Date(event.occurredAt).toDateString() !== new Date(item.at).toDateString() ? (
         <Muted small>
-          Occurred{' '}
-          {new Date(event.occurredAt).toLocaleDateString(undefined, {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-          })}{' '}
-          · Added{' '}
-          {new Date(item.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+          <Trans>
+            Occurred{' '}
+            {format.date(new Date(event.occurredAt), {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+            })}{' '}
+            · Added {format.date(new Date(item.at), { month: 'short', day: 'numeric' })}
+          </Trans>
         </Muted>
       ) : null}
       {event && (event.participants.matched.length || event.participants.unmatched.length) ? (
         <Row>
-          <Muted small>With</Muted>
+          <Muted small>
+            <Trans>With</Trans>
+          </Muted>
           <ParticipantsCell
             record={record}
             field={anyEntity}
@@ -543,7 +578,9 @@ function ActivityCard({
       ) : null}
       {about.length ? (
         <Row>
-          <Muted small>About</Muted>
+          <Muted small>
+            <Trans>About</Trans>
+          </Muted>
           <Display field={anyEntity} value={about} references={references} />
         </Row>
       ) : null}
@@ -568,7 +605,7 @@ function ActivityCard({
         return (
           <HomeChange
             key={change.id}
-            label={`${field.label} ${module.isEmpty(change.value) ? 'cleared' : 'recorded as'}`}
+            label={`${field.label} ${module.isEmpty(change.value) ? t`cleared` : t`recorded as`}`}
           >
             {!module.isEmpty(change.value) ? (
               <module.Display
@@ -577,17 +614,27 @@ function ActivityCard({
                 references={change.relationReferences}
               />
             ) : null}
-            {!change.current ? <Badge>Not the current value</Badge> : null}
+            {!change.current ? (
+              <Badge>
+                <Trans>Not the current value</Trans>
+              </Badge>
+            ) : null}
           </HomeChange>
         );
       })}
       {item.changes.length > 2 || (summary?.length ?? 0) >= 220 ? (
         <Button variant="ghost" size="small" onClick={() => setExpanded(!expanded)}>
-          {expanded
-            ? 'Show less'
-            : item.changes.length > 2
-              ? `Show ${item.changes.length - 2} more ${item.changes.length === 3 ? 'update' : 'updates'}`
-              : 'Read more'}
+          {expanded ? (
+            t`Show less`
+          ) : item.changes.length > 2 ? (
+            <Plural
+              value={item.changes.length - 2}
+              one="Show # more update"
+              other="Show # more updates"
+            />
+          ) : (
+            t`Read more`
+          )}
         </Button>
       ) : null}
     </HomeCard>

@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import { type MouseEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { dateLabel, MINUTE, meetingTime, type Slot, slotDefaults } from './calendar-model.js';
 import { dragRange, dragSlot, isDrag, minuteAt } from './drag-select.js';
@@ -35,6 +36,7 @@ export function FreeTimeSelect({
   /** Opens "Ask agent to schedule" with these times. */
   schedule: (slot: Slot) => void;
 }) {
+  const { t, i18n } = useLingui();
   const [range, setRange] = useState<Range>();
   const press = useRef<Press | null>(null);
   const skipClick = useRef(false);
@@ -60,13 +62,13 @@ export function FreeTimeSelect({
       event.currentTarget.releasePointerCapture(event.pointerId);
     setRange(undefined);
   };
-  const label = dateLabel(date, { dateStyle: 'full' });
+  const label = dateLabel(date, { dateStyle: 'full' }, i18n);
   return (
     <>
       <button
         type="button"
         tabIndex={-1}
-        aria-label={`Choose a time on ${label}`}
+        aria-label={t`Choose a time on ${label}`}
         className="absolute inset-0 w-full cursor-crosshair select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         onPointerDown={(event) => {
           // Only a mouse drags: browsers pan for touch and pen before a handler runs
@@ -129,6 +131,7 @@ export function FreeTimeSelect({
             new Date(start + range.start * MINUTE).toISOString(),
             new Date(start + range.end * MINUTE).toISOString(),
             zone,
+            i18n,
           )}
         </div>
       ) : null}

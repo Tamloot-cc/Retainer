@@ -64,7 +64,9 @@ export function mergeSession(stored: Session | undefined, next: Session): Sessio
 }
 
 /** A per-recording limit or the workspace quota: more audio will never be taken (§5.1, §13). */
-export function isLimitError(error: unknown): error is Error & { status: number; code: string } {
+export function isLimitError(
+  error: unknown,
+): error is Error & { status: number; code: 'recording_too_large' | 'storage_quota_exceeded' } {
   const e = error as { status?: unknown; code?: unknown };
   return (
     (e?.status === 413 && e.code === 'recording_too_large') ||
@@ -189,8 +191,7 @@ export class RecordingQueue {
           await this.send(id, input, part.data);
         } catch (e) {
           // No more of this recording will be taken: keep what was sent (§5.1).
-          if (isLimitError(e))
-            await this.store.saveSession({ ...session, limited: (e as Error).message });
+          if (isLimitError(e)) await this.store.saveSession({ ...session, limited: e.code });
           throw e;
         }
         session.sent = [...session.sent.filter((p) => p.index !== part.index), input];

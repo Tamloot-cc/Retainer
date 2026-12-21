@@ -1,9 +1,10 @@
 import type { FieldView, ObjectView, SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { RollUpEventsSwitch } from './field-sheet.js';
 
 const employer: FieldView = {
@@ -51,7 +52,7 @@ describe('RollUpEventsSwitch', () => {
     renderSwitch(employer);
     const toggle = screen.getByRole('switch', { name: 'Roll up events' }) as HTMLInputElement;
     expect(toggle.checked).toBe(false);
-    expect(screen.getByText(/Events attached to a person also appear on the record/)).toBeTruthy();
+    expect(screen.getByText(/Events attached to a Person also appear on the record/)).toBeTruthy();
     await userEvent.click(toggle);
     expect(propose).toHaveBeenCalledWith([
       { op: 'update_field', object: 'person', field: 'company', rollUpEvents: true },
@@ -70,7 +71,9 @@ describe('RollUpEventsSwitch', () => {
     expect(propose.mock.calls[0]?.[0]).toEqual([
       { op: 'update_field', object: 'person', field: 'company', rollUpEvents: false },
     ]);
-    expect(await screen.findByText('Not allowed here')).toBeTruthy();
+    expect(
+      await screen.findByText('The change failed. Review the current schema before trying again.'),
+    ).toBeTruthy();
   });
 
   it('only shows the setting without schema:write', () => {

@@ -3,8 +3,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import { useEffect, useRef, useState } from 'react';
 import { account as accountApi, signOutOfAccount } from '../api/account.js';
-import { useUiLanguage } from '../locales/context.js';
-import { LocalizedQueryError } from '../routes/state.js';
+import { QueryError } from '../routes/state.js';
 import { Notice } from '../ui/index.js';
 import { AccountFailureDetails } from './account-errors.js';
 
@@ -48,13 +47,12 @@ function consentMessage(kind: ConsentKind, failure: ConsentFailure) {
 
 /** A consent response lost after a write must not cause a second submission. */
 export function useConsentSubmission(kind: ConsentKind) {
-  const { preview } = useUiLanguage();
   const running = useRef(false);
   const consentLocked = useRef(false);
   const [pending, setPending] = useState<ConsentAction | null>(null);
   const [failure, setFailure] = useState<ConsentFailure | null>(null);
   const [signOutFailure, setSignOutFailure] = useState<ConsentFailure | null>(null);
-  const blocked = preview && failure !== null;
+  const blocked = failure !== null;
   async function run(action: ConsentAction, write: () => Promise<void>) {
     if (running.current || (action !== 'sign-out' && consentLocked.current)) return;
     running.current = true;
@@ -62,14 +60,14 @@ export function useConsentSubmission(kind: ConsentKind) {
     setSignOutFailure(null);
     // Signing out can recover access, but its failure must not unlock an
     // earlier consent with an uncertain outcome.
-    if (action !== 'sign-out' || !preview) setFailure(null);
+    if (action !== 'sign-out') setFailure(null);
     try {
       await write();
       // Successful consent/sign-out navigates away; keep the lock until it does.
     } catch (error) {
       if (action === 'sign-out') setSignOutFailure({ error, action });
       else {
-        consentLocked.current = preview;
+        consentLocked.current = true;
         setFailure({ error, action });
       }
       setPending(null);
@@ -110,14 +108,14 @@ export function ConsentError({
   extensionsHref?: string;
 }) {
   const { i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (preview && (submit.failure || submit.signOutFailure)) errorRef.current?.focus();
-  }, [preview, submit.failure, submit.signOutFailure]);
+    if (submit.failure || submit.signOutFailure) errorRef.current?.focus();
+  }, [submit.failure, submit.signOutFailure]);
   const latest = submit.signOutFailure ?? submit.failure;
   if (!latest) return null;
-  if (!preview) return <Notice error>{(latest.error as Error).message}</Notice>;
+
   const failures = [submit.failure, submit.signOutFailure].filter((failure) => failure !== null);
   const toExtensions = submit.kind === 'installation' && extensionsHref;
   return (
@@ -157,8 +155,7 @@ export function AuthorizationReadError({
   retrying: boolean;
 }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
-  if (!preview) return <Notice error>{error.message}</Notice>;
+
   const status = error instanceof RetainerApiError ? error.status : undefined;
   if (status === 404)
     return (
@@ -197,5 +194,5 @@ export function AuthorizationReadError({
       : kind === 'installations'
         ? t`Couldn’t load approved installations`
         : t`Couldn’t check the connection request`;
-  return <LocalizedQueryError error={error} title={title} retry={retry} retrying={retrying} />;
+  return <QueryError error={error} title={title} retry={retry} retrying={retrying} />;
 }

@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   EventDetails,
   ObjectView,
@@ -13,6 +16,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { CornerDownRight, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { useDisplay, useUiFormat } from '../../locales/format.js';
 import {
   Badge,
   Button,
@@ -49,11 +53,11 @@ import { ConversationTrace } from '../voice-agents/conversation-trace.js';
 import { WhatsAppDelivery } from './whatsapp-delivery.js';
 import { WhatsAppReply } from './whatsapp-reply.js';
 
-export const REASONS: Record<UnmatchedReason, string> = {
-  no_match: 'No matching record',
-  phone_only: 'Phone only',
-  deleted_record: 'Deleted record',
-  ambiguous: 'Several possible records',
+export const REASONS: Record<UnmatchedReason, MessageDescriptor> = {
+  no_match: msg`No matching record`,
+  phone_only: msg`Phone only`,
+  deleted_record: msg`Deleted record`,
+  ambiguous: msg`Several possible records`,
 };
 
 /**
@@ -79,13 +83,26 @@ export function ViaLabel({
    */
   references?: Record<string, RecordReference>;
 }): ReactNode {
+  const display = useDisplay();
   switch (via.kind) {
     case 'participant':
-      return <Badge>Participant</Badge>;
+      return (
+        <Badge>
+          <Trans>Participant</Trans>
+        </Badge>
+      );
     case 'about':
-      return <Badge>About</Badge>;
+      return (
+        <Badge>
+          <Trans>About</Trans>
+        </Badge>
+      );
     case 'field':
-      return <Badge>Via field {fieldLabel(eventObject, via.field)}</Badge>;
+      return (
+        <Badge>
+          <Trans>Via field {display(fieldLabel(eventObject, via.field))}</Trans>
+        </Badge>
+      );
     case 'rollup':
       return references ? (
         <RollupVia via={via} recordObject={recordObject} references={references} />
@@ -161,18 +178,23 @@ function guessRollupField(schema: SchemaDescription, name: string, recordObject?
 }
 
 function RollupSentence({ label, children }: { label: string; children: ReactNode }) {
+  const display = useDisplay();
   return (
     <span className="inline-flex min-w-0 items-center gap-1 text-sm italic text-muted-foreground">
       <CornerDownRight size={13} aria-hidden className="shrink-0" />
-      <span>Rolled up via {label} of</span> {children}
+      <span>
+        <Trans>Rolled up via {display(label)} of</Trans>
+      </span>{' '}
+      {children}
     </span>
   );
 }
 
 export function EventTime({ at }: { at: string }) {
+  const format = useUiFormat();
   return (
     <bdi>
-      <time dateTime={at}>{new Date(at).toLocaleString()}</time>
+      <time dateTime={at}>{format.timestamp(new Date(at))}</time>
     </bdi>
   );
 }
@@ -190,22 +212,26 @@ export function EventDetailsView({
   event: EventDetails;
   editable: boolean;
 }) {
+  const { t, i18n } = useLingui();
+  const display = useDisplay();
   const { session, staff } = useWorkspace(),
     client = useQueryClient(),
     apiName = useApiName();
   const editable = allowEditing && !event.source && !event.content;
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<MessageDescriptor>();
   /** Runs one link change and refreshes; true when it succeeded. */
   async function change(run: () => Promise<unknown>) {
     setBusy(true);
-    setError('');
+    setError(undefined);
     try {
       await run();
       await client.invalidateQueries({ queryKey: [session.workspace.id] });
       return true;
-    } catch (e) {
-      setError((e as Error).message);
+    } catch {
+      setError(
+        msg`Couldn’t confirm the event update. Check the event’s current details before trying again.`,
+      );
       return false;
     } finally {
       setBusy(false);
@@ -219,8 +245,8 @@ export function EventDetailsView({
         size="iconSmall"
         touch
         disabled={busy}
-        aria-label={`Remove ${label}`}
-        title="Remove"
+        aria-label={t`Remove ${display(label)}`}
+        title={t`Remove`}
         onClick={() => void change(run)}
       >
         <X size={13} />
@@ -231,12 +257,13 @@ export function EventDetailsView({
       {event.source ? (
         <Notice>
           {event.source.current
-            ? 'This is the current provider revision. Edits are imported as new evidence.'
-            : 'This provider revision was superseded. Existing citations remain available in history.'}
+            ? t`This is the current provider revision. Edits are imported as new evidence.`
+            : t`This provider revision was superseded. Existing citations remain available in history.`}
           {event.source.previousEventId ? (
             <>
-              {' '}
-              Previous evidence: <CandidateRecord id={event.source.previousEventId} />.
+              <Trans> Previous evidence:</Trans>{' '}
+              <CandidateRecord id={event.source.previousEventId} />
+              <Trans>.</Trans>
             </>
           ) : null}
         </Notice>
@@ -251,7 +278,7 @@ export function EventDetailsView({
           />
         </div>
       ) : null}
-      {error ? <Notice error>{error}</Notice> : null}
+      {error ? <Notice error>{i18n._(error)}</Notice> : null}
       {event.recording ? (
         <>
           {event.recording.notesStatus ? (
@@ -283,20 +310,30 @@ export function EventDetailsView({
       )}
       <PropertyList>
         {event.whatsappDelivery && (
-          <Property label="Delivery">
+          <Property label={t`Delivery`}>
             <WhatsAppDelivery delivery={event.whatsappDelivery} />
           </Property>
         )}
-        <Property label="Occurred" apiName={apiName('occurredAt')}>
+        <Property label={t`Occurred`} apiName={apiName('occurredAt')}>
           <EventTime at={event.occurredAt} />
         </Property>
-        <Property label="Source" apiName={apiName('channel')}>
-          {event.channel ? <bdi>{eventChannelLabel(event.channel)}</bdi> : <Muted>None</Muted>}
+        <Property label={t`Source`} apiName={apiName('channel')}>
+          {event.channel ? (
+            <bdi>{eventChannelLabel(event.channel)}</bdi>
+          ) : (
+            <Muted>
+              <Trans>None</Trans>
+            </Muted>
+          )}
         </Property>
-        <Property label="External ID" apiName={apiName('externalId')}>
-          {event.externalId ?? <Muted>None</Muted>}
+        <Property label={t`External ID`} apiName={apiName('externalId')}>
+          {event.externalId ?? (
+            <Muted>
+              <Trans>None</Trans>
+            </Muted>
+          )}
         </Property>
-        <Property label="Participants" apiName={apiName('participants')}>
+        <Property label={t`Participants`} apiName={apiName('participants')}>
           <Stack>
             {matched.map((p) => (
               <Row key={p.id}>
@@ -308,8 +345,8 @@ export function EventDetailsView({
             ))}
             {unmatched.map((p) => (
               <Row key={p.id}>
-                <span>{p.handle || 'Unknown participant'}</span>
-                <Badge tone="pending">{REASONS[p.reason] ?? p.reason}</Badge>
+                <span>{p.handle || t`Unknown participant`}</span>
+                <Badge tone="pending">{i18n._(REASONS[p.reason]) ?? p.reason}</Badge>
                 {p.role ? <Badge>{p.role}</Badge> : null}
                 {p.candidates?.map((candidate) => (
                   <CandidateRecord key={candidate} id={candidate} />
@@ -317,7 +354,11 @@ export function EventDetailsView({
                 {remove(p.handle || 'participant', () => api.removeParticipant(id, p.id))}
               </Row>
             ))}
-            {!matched.length && !unmatched.length ? <Muted>No participants</Muted> : null}
+            {!matched.length && !unmatched.length ? (
+              <Muted>
+                <Trans>No participants</Trans>
+              </Muted>
+            ) : null}
             {editable ? (
               <AddParticipant
                 busy={busy}
@@ -332,7 +373,7 @@ export function EventDetailsView({
             ) : null}
           </Stack>
         </Property>
-        <Property label="About" apiName={apiName('about')}>
+        <Property label={t`About`} apiName={apiName('about')}>
           <Stack>
             {event.about.map((record) => (
               <Row key={record}>
@@ -340,7 +381,11 @@ export function EventDetailsView({
                 {remove('about record', () => api.removeAbout(id, record))}
               </Row>
             ))}
-            {!event.about.length ? <Muted>Not about any record</Muted> : null}
+            {!event.about.length ? (
+              <Muted>
+                <Trans>Not about any record</Trans>
+              </Muted>
+            ) : null}
             {editable ? (
               <AddAbout
                 busy={busy}
@@ -362,6 +407,7 @@ function AddParticipant({
   busy: boolean;
   onAdd: (handle: string, role: string) => Promise<boolean>;
 }) {
+  const { t } = useLingui();
   const [open, setOpen] = useState(false),
     [handle, setHandle] = useState(''),
     [role, setRole] = useState('');
@@ -369,7 +415,7 @@ function AddParticipant({
     return (
       <Row>
         <Button size="small" variant="ghost" onClick={() => setOpen(true)}>
-          Add participant…
+          <Trans>Add participant…</Trans>
         </Button>
       </Row>
     );
@@ -386,26 +432,26 @@ function AddParticipant({
         });
       }}
     >
-      <FormField label="Email or phone">
+      <FormField label={t`Email or phone`}>
         <Input
-          aria-label="Participant email or phone"
+          aria-label={t`Participant email or phone`}
           value={handle}
           onChange={(e) => setHandle(e.target.value)}
         />
       </FormField>
-      <FormField label="Role" hint="Optional">
+      <FormField label={t`Role`} hint={t`Optional`}>
         <Input
-          aria-label="Participant role"
+          aria-label={t`Participant role`}
           value={role}
           onChange={(e) => setRole(e.target.value)}
         />
       </FormField>
       <Row>
         <Button type="submit" variant="primary" size="small" disabled={busy || !handle.trim()}>
-          Add participant
+          <Trans>Add participant</Trans>
         </Button>
         <Button size="small" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
-          Cancel
+          <Trans>Cancel</Trans>
         </Button>
       </Row>
     </Form>
@@ -422,6 +468,7 @@ export function AddAbout({
   exclude: string[];
   onAdd: (record: string) => Promise<boolean>;
 }) {
+  const { t } = useLingui();
   const { session, schema } = useWorkspace();
   const [open, setOpen] = useState(false),
     [text, setText] = useState('');
@@ -435,22 +482,26 @@ export function AddAbout({
     return (
       <Row>
         <Button size="small" variant="ghost" onClick={() => setOpen(true)}>
-          Add record…
+          <Trans>Add record…</Trans>
         </Button>
       </Row>
     );
   // `about` names entities only (C4), so events are not offered.
   const hits = (
     query && results.data
-      ? results.data.records.map((h) => ({ id: h.id, title: recordTitle(h), object: h.object }))
+      ? results.data.records.map((h) => ({
+          id: h.id,
+          title: recordTitle(h, t`Untitled record`),
+          object: h.object,
+        }))
       : []
   ).filter((h) => !exclude.includes(h.id));
   return (
     <Stack>
       <Input
         autoFocus
-        aria-label="Find a record"
-        placeholder="Find a record…"
+        aria-label={t`Find a record`}
+        placeholder={t`Find a record…`}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
@@ -471,10 +522,14 @@ export function AddAbout({
           <Muted>{objectLabel(schema, hit.object)}</Muted>
         </Button>
       ))}
-      {query && results.data && !hits.length ? <Muted>No records match.</Muted> : null}
+      {query && results.data && !hits.length ? (
+        <Muted>
+          <Trans>No records match.</Trans>
+        </Muted>
+      ) : null}
       <Row>
         <Button size="small" variant="ghost" onClick={() => setOpen(false)}>
-          Cancel
+          <Trans>Cancel</Trans>
         </Button>
       </Row>
     </Stack>
@@ -486,6 +541,7 @@ function SyncedEventCorrection({
   title,
   summary,
 }: Pick<EventDetails, 'title' | 'summary'> & { eventId: string }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const labelId = useId();
@@ -503,8 +559,8 @@ function SyncedEventCorrection({
     save.isPending
       ? undefined
       : {
-          label: 'Event',
-          entries: [['Save an event correction', SAVE_OR_SUBMIT_SHORTCUT]],
+          label: t`Event`,
+          entries: [[t`Save an event correction`, SAVE_OR_SUBMIT_SHORTCUT]],
         },
   );
 
@@ -532,12 +588,12 @@ function SyncedEventCorrection({
           setOriginal({ title: title ?? '', summary: summary?.replace(/\r\n?/g, '\n') ?? '' });
         }}
       >
-        Correct synced event
+        <Trans>Correct synced event</Trans>
       </Button>
       <Dialog
         open={original !== null}
-        title="Correct synced event"
-        description="Corrections stay in place after syncing. Empty a field to restore its source value."
+        title={t`Correct synced event`}
+        description={t`Corrections stay in place after syncing. Empty a field to restore its source value.`}
         closeDisabled={save.isPending}
         onOpenChange={(open) => {
           if (!open && !save.isPending) setOriginal(null);
@@ -558,7 +614,7 @@ function SyncedEventCorrection({
                 htmlFor={`${labelId}-title`}
                 className="flex flex-col gap-1.5 text-sm font-medium"
               >
-                Title
+                <Trans>Title</Trans>
                 <Input
                   id={`${labelId}-title`}
                   name="title"
@@ -571,7 +627,7 @@ function SyncedEventCorrection({
                 htmlFor={`${labelId}-summary`}
                 className="flex flex-col gap-1.5 text-sm font-medium"
               >
-                Summary
+                <Trans>Summary</Trans>
                 <Textarea
                   id={`${labelId}-summary`}
                   name="summary"
@@ -581,10 +637,14 @@ function SyncedEventCorrection({
                   prose
                 />
               </label>
-              {save.error ? <Notice error>{save.error.message}</Notice> : null}
+              {save.error ? (
+                <Notice
+                  error
+                >{t`Couldn’t confirm the correction. Check the event’s current details before trying again.`}</Notice>
+              ) : null}
               <div className="flex justify-end">
                 <Button type="submit" shortcut={SAVE_OR_SUBMIT_SHORTCUT} disabled={save.isPending}>
-                  {save.isPending ? 'Saving…' : 'Save correction'}
+                  {save.isPending ? t`Saving…` : t`Save correction`}
                 </Button>
               </div>
             </Stack>
@@ -596,6 +656,7 @@ function SyncedEventCorrection({
 }
 
 function CustomerEventActions({ id, event }: { id: string; event: EventDetails }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const navigate = useNavigate();
   const edit = useMutation({
@@ -621,13 +682,19 @@ function CustomerEventActions({ id, event }: { id: string; event: EventDetails }
       {session.agentAvailable && canMutate(session) && (
         <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} />
       )}
-      {edit.error && <Notice error>{edit.error.message}</Notice>}
+      {edit.error && (
+        <Notice
+          error
+        >{t`Couldn’t open the edit chat. Check your connection and try again.`}</Notice>
+      )}
     </Row>
   );
 }
 
 /** The full text behind an event: an email thread's messages, or a meeting's transcript. */
 function EventContent({ eventId }: { eventId: string }) {
+  const format = useUiFormat();
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const content = useInfiniteQuery({
     queryKey: [session.workspace.id, 'event-content', eventId],
@@ -635,24 +702,31 @@ function EventContent({ eventId }: { eventId: string }) {
     queryFn: ({ pageParam, signal }) => api.eventContent(eventId, pageParam ?? undefined, signal),
     getNextPageParam: (page) => page.nextAfter ?? undefined,
   });
-  if (content.error) return <Notice error>{content.error.message}</Notice>;
-  if (!content.data) return <Muted>Loading the full text…</Muted>;
+  if (content.error) return <Notice error>{t`Couldn’t load the full text. Try again.`}</Notice>;
+  if (!content.data)
+    return (
+      <Muted>
+        <Trans>Loading the full text…</Trans>
+      </Muted>
+    );
   return (
     <Stack>
-      <h3 className="font-medium">Full text</h3>
+      <h3 className="font-medium">
+        <Trans>Full text</Trans>
+      </h3>
       <ol className="space-y-4">
         {content.data.pages
           .flatMap((page) => page.parts)
           .map((part) => (
             <li key={part.id} className="rounded-md border p-3">
               <time dateTime={part.originalDate ?? part.occurredAt} className="text-sm">
-                {new Date(part.originalDate ?? part.occurredAt).toLocaleString()}
+                {format.timestamp(new Date(part.originalDate ?? part.occurredAt))}
               </time>
               {part.whatsapp ? (
                 <p className="text-sm text-muted-foreground">
-                  {part.whatsapp.direction === 'inbound' ? 'Received' : 'Sent'} ·{' '}
-                  {part.whatsapp.sender}
-                  {part.whatsapp.failed ? ' · Failed' : ''}
+                  {part.whatsapp.direction === 'inbound' ? t`Received` : t`Sent`}{' '}
+                  <Trans>· {part.whatsapp.sender}</Trans>
+                  {part.whatsapp.failed ? t` · Failed` : ''}
                 </p>
               ) : null}
               <p className="mt-2 whitespace-pre-wrap break-words text-sm">{part.text}</p>
@@ -665,7 +739,7 @@ function EventContent({ eventId }: { eventId: string }) {
           disabled={content.isFetchingNextPage}
           onClick={() => void content.fetchNextPage()}
         >
-          Load more
+          <Trans>Load more</Trans>
         </Button>
       ) : null}
     </Stack>

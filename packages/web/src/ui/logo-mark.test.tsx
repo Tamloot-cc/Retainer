@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { Loading, Splash } from './index.js';
 import { CYCLE, LogoMark, type MoodState, moodReducer } from './logo-mark.js';
 

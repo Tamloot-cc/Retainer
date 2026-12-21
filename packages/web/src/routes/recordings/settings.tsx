@@ -1,3 +1,5 @@
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { RecordingSettingsInput } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -15,13 +17,14 @@ import { useRecordingConfig } from './panel.js';
  */
 
 const KEEP = [
-  { value: 'forever', label: 'Forever' },
-  { value: '30', label: '30 days' },
-  { value: '90', label: '90 days' },
+  { value: 'forever', label: msg`Forever` },
+  { value: '30', label: msg`30 days` },
+  { value: '90', label: msg`90 days` },
 ] as const;
 type Keep = (typeof KEEP)[number]['value'];
 
 export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const workspace = session.workspace.id;
   const client = useQueryClient();
@@ -41,7 +44,7 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
     return (
       <QueryError
         error={config.error}
-        title="Couldn’t load recording availability"
+        title={t`Couldn’t load recording availability`}
         retry={() => void config.refetch()}
         retrying={config.isFetching}
       />
@@ -50,12 +53,17 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
     return (
       <QueryError
         error={settings.error}
-        title="Couldn’t load recording settings"
+        title={t`Couldn’t load recording settings`}
         retry={() => void settings.refetch()}
         retrying={settings.isFetching}
       />
     );
-  if (!config.data || !settings.data) return <Muted>Loading…</Muted>;
+  if (!config.data || !settings.data)
+    return (
+      <Muted>
+        <Trans>Loading…</Trans>
+      </Muted>
+    );
   const current = settings.data;
   const keep: Keep =
     current.keepAudioDays === null ? 'forever' : current.keepAudioDays === 30 ? '30' : '90';
@@ -68,26 +76,29 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
       ...input,
     });
   };
-  const notesError = save.variables?.notes ? save.error?.message : undefined;
+  const saveError = save.error
+    ? t`Couldn’t confirm the recording settings update. Reload and check the current settings before trying again.`
+    : undefined;
+  const notesError = save.variables?.notes ? saveError : undefined;
   return (
     <Stack>
-      <SettingsSection title="Recording">
+      <SettingsSection title={t`Recording`}>
         {!config.data.available ? (
           <Notice announce={false}>
-            Set up file storage with RETAINER_FILE_STORAGE to enable recording.
+            <Trans>Set up file storage with RETAINER_FILE_STORAGE to enable recording.</Trans>
           </Notice>
         ) : null}
         <Switch
           checked={current.enabled}
           disabled={unavailable || save.isPending || (!current.eventType && !current.enabled)}
           onChange={(event) => change({ enabled: event.currentTarget.checked })}
-          label="Record meetings"
+          label={t`Record meetings`}
           description={
             current.eventType
               ? current.transcription
-                ? `Audio is sent to ${current.provider ?? 'the speech service'} to turn it into text your workspace can read.`
-                : 'Recordings are stored as audio only.'
-              : 'New recordings require approved workspace destinations.'
+                ? t`Audio is sent to ${current.provider ?? t`speech service`} to turn it into text your workspace can read.`
+                : t`Recordings are stored as audio only.`
+              : t`New recordings require approved workspace destinations.`
           }
         />
         <fieldset
@@ -96,33 +107,37 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
           className="m-0 flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4 border-0 p-0 disabled:opacity-50"
         >
           <div className="flex flex-col gap-1.5">
-            <p className="text-sm font-medium">Recordings become</p>
+            <p className="text-sm font-medium">
+              <Trans>Recordings become</Trans>
+            </p>
             <Muted>
               {current.eventType?.label ??
-                'Ask your agent to propose contact and conversation destinations for an admin to approve.'}
+                t`Ask your agent to propose contact and conversation destinations for an admin to approve.`}
             </Muted>
           </div>
           <div className="flex flex-col gap-1.5">
-            <p className="text-sm font-medium">Keep audio</p>
+            <p className="text-sm font-medium">
+              <Trans>Keep audio</Trans>
+            </p>
             {canEdit ? (
               <Segmented
-                label="Keep audio"
+                label={t`Keep audio`}
                 value={keep}
-                options={[...KEEP]}
+                options={KEEP.map((option) => ({ ...option, label: i18n._(option.label) }))}
                 onChange={(value) =>
                   change({ keepAudioDays: value === 'forever' ? null : value === '30' ? 30 : 90 })
                 }
               />
             ) : (
-              <Muted>{KEEP.find((k) => k.value === keep)?.label}</Muted>
+              <Muted>{i18n._((KEEP.find((k) => k.value === keep) ?? KEEP[0]).label)}</Muted>
             )}
             <p className="max-w-64 text-sm text-muted-foreground">
-              {keep !== 'forever' ? 'Meeting history stays after audio expires. ' : null}
-              Deleting a recording's event also deletes its audio.
+              {keep !== 'forever' ? t`Meeting history stays after audio expires. ` : null}
+              <Trans>Deleting a recording's event also deletes its audio.</Trans>
             </p>
           </div>
         </fieldset>
-        {save.error && !save.variables?.notes ? <Notice error>{save.error.message}</Notice> : null}
+        {save.error && !save.variables?.notes ? <Notice error>{saveError}</Notice> : null}
       </SettingsSection>
       {current.eventType && current.notes && canEdit ? (
         <NotesSettings

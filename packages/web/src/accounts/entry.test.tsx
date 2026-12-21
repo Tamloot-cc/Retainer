@@ -52,7 +52,7 @@ describe('shell entry translations', () => {
     ).toBeTruthy();
     expect(screen.getByRole('link', { name: 'דנה Levi · Acme Q4' })).toBe(link);
     expect(link.getAttribute('href')).toBe('/app/w/workspace-slug/');
-    expect(welcomeTitle(account, i18n, true)).toBe(`איזה כיף שהגעת, ${isolatedName('דנה')}`);
+    expect(welcomeTitle(account, i18n)).toBe(`איזה כיף שהגעת, ${isolatedName('דנה')}`);
     expect(localizedWorkspaceRole(i18n, 'viewer')).toBe(
       'צופה: ניתן לראות את כל המידע בסביבת העבודה',
     );
@@ -65,12 +65,11 @@ describe('shell entry translations', () => {
       error: new Error('internal diagnostic'),
       message: entryMessages.createWorkspace,
     };
-    expect(entryFailure(i18n, true, failure)).toBe(
+    expect(entryFailure(i18n, failure)).toBe(
       'לא ניתן לוודא שסביבת העבודה נוצרה. יש לרענן את הדף ולבדוק זאת לפני יצירת סביבה נוספת.',
     );
-    expect(entryFailure(i18n, false, failure)).toBe('internal diagnostic');
     expect(
-      entryFailure(i18n, true, {
+      entryFailure(i18n, {
         ...failure,
         error: new RetainerApiError(401, 'unauthorized', 'raw'),
       }),
@@ -85,7 +84,7 @@ describe('shell entry translations', () => {
       code: string,
       details?: Record<string, unknown>,
     ) =>
-      entryFailure(i18n, true, {
+      entryFailure(i18n, {
         message,
         error: new RetainerApiError(status, code, 'raw', details),
       });
@@ -135,7 +134,7 @@ describe('shell entry translations', () => {
       const workspace = { ...org.workspaces[0], role: 'admin' as const };
       renderLocalized(
         <QueryClientProvider client={new QueryClient()}>
-          <UiLanguageContext.Provider value={{ preview: true, locale: 'he', apply: () => {} }}>
+          <UiLanguageContext.Provider value={{ locale: 'he', apply: () => {} }}>
             <WorkspaceSetup
               state={{ account, organization: org, workspace }}
               onApplied={() => {}}

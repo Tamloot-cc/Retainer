@@ -1,3 +1,4 @@
+import { Trans } from '@lingui/react/macro';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 import { Children, createContext, type ReactNode, useContext, useId } from 'react';
 import { cn } from './core.js';
@@ -82,17 +83,23 @@ export function MappingCard({
             plain ? 'max-w-[55%] sm:max-w-none' : 'w-full sm:w-auto',
           )}
         >
-          <ArrowRight size={16} aria-hidden className="shrink-0 text-muted-foreground" />
-          <span className="sr-only"> to </span>
+          <ArrowRight
+            size={16}
+            aria-hidden
+            className="shrink-0 text-muted-foreground rtl:rotate-180"
+          />
+          <span className="sr-only">
+            <Trans> to </Trans>
+          </span>
           <div className="min-w-0 flex-1 sm:w-56 sm:flex-none">{destination}</div>
         </div>
       </div>
       {note ? (
-        <div className={cn('space-y-2', plain ? 'pt-2 sm:pl-12' : '-mt-1 px-4 pb-3')}>{note}</div>
+        <div className={cn('space-y-2', plain ? 'pt-2 sm:ps-12' : '-mt-1 px-4 pb-3')}>{note}</div>
       ) : null}
       {Children.toArray(children).length ? (
         <div
-          className={cn('space-y-3', plain ? 'pt-3 sm:pl-12' : 'border-t border-border px-4 py-3')}
+          className={cn('space-y-3', plain ? 'pt-3 sm:ps-12' : 'border-t border-border px-4 py-3')}
         >
           {children}
         </div>
@@ -163,7 +170,7 @@ export function FieldMap({
   return (
     <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-sm">
       <span className="text-xs font-medium text-muted-foreground">{from}</span>
-      <span className="pl-6 text-xs font-medium text-muted-foreground">{to}</span>
+      <span className="ps-6 text-xs font-medium text-muted-foreground">{to}</span>
       {children}
     </div>
   );
@@ -190,14 +197,20 @@ export function FieldMapRow({
       <span
         className={cn(
           'min-w-0 [overflow-wrap:anywhere]',
-          nested ? 'pl-4 text-muted-foreground' : 'font-medium text-foreground',
+          nested ? 'ps-4 text-muted-foreground' : 'font-medium text-foreground',
         )}
       >
         {label}
       </span>
       <span className="flex min-w-0 items-center gap-2">
-        <ArrowRight size={14} aria-hidden className="shrink-0 text-muted-foreground" />
-        <span className="sr-only"> to </span>
+        <ArrowRight
+          size={14}
+          aria-hidden
+          className="shrink-0 text-muted-foreground rtl:rotate-180"
+        />
+        <span className="sr-only">
+          <Trans> to </Trans>
+        </span>
         <span className="min-w-0 flex-1">{children}</span>
       </span>
       {error ? <div className="col-span-2">{error}</div> : null}

@@ -1,16 +1,21 @@
+import { t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { JobDraftReview, JobPlanDetail, JobPlanVersion } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { useUiFormat } from '../../locales/format.js';
 import { Badge, Button, Loading, Notice, Page, SelectMenu } from '../../ui/index.js';
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { ChatThread } from '../agent/chat.js';
 import { decisionLink } from '../automations/decision-link.js';
+import { OperationFailure } from '../automations/failure.js';
 import { AutomationManagement } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { AutomationSetup } from '../automations/setup.js';
+import { englishI18n } from '../records/words.js';
 import { linkClass, ProblemList, StatusLine, Strip } from './decision.js';
 import { useDraftDecision } from './draft-decision.js';
 import { DraftError, DraftStarts, DryRun, useDraft } from './draft-review.js';
@@ -23,15 +28,18 @@ import { JobTriggers } from './triggers.js';
 
 type Status = { label: string; badge: string; tone: 'neutral' | 'pending' | 'success' | 'error' };
 
-function versionStatus(version: JobPlanVersion, plan: JobPlanDetail): Status {
-  if (version.id === plan.activeVersionId) return { label: 'Live', badge: 'Live', tone: 'success' };
-  if (version.withdrawnAt) return { label: 'Declined', badge: 'Declined', tone: 'neutral' };
-  if (version.approvedAt) return { label: 'Past', badge: 'Past version', tone: 'neutral' };
+function versionStatus(version: JobPlanVersion, plan: JobPlanDetail, i18n = englishI18n()): Status {
+  if (version.id === plan.activeVersionId)
+    return { label: translate(i18n)`Live`, badge: translate(i18n)`Live`, tone: 'success' };
+  if (version.withdrawnAt)
+    return { label: translate(i18n)`Declined`, badge: translate(i18n)`Declined`, tone: 'neutral' };
+  if (version.approvedAt)
+    return { label: translate(i18n)`Past`, badge: translate(i18n)`Past version`, tone: 'neutral' };
   if (version.validation.status === 'pending')
-    return { label: 'Checking', badge: 'Checking', tone: 'neutral' };
+    return { label: translate(i18n)`Checking`, badge: translate(i18n)`Checking`, tone: 'neutral' };
   if (version.validation.status === 'invalid')
-    return { label: 'Can’t run', badge: 'Can’t run', tone: 'error' };
-  return { label: 'Proposed', badge: 'Proposed', tone: 'neutral' };
+    return { label: translate(i18n)`Can’t run`, badge: translate(i18n)`Can’t run`, tone: 'error' };
+  return { label: translate(i18n)`Proposed`, badge: translate(i18n)`Proposed`, tone: 'neutral' };
 }
 
 type Shared = {
@@ -61,11 +69,21 @@ function ProposedVersion({ draftId, ...props }: Shared & { draftId: string }) {
   const query = useDraft(draftId);
   if (query.error) return <VersionLayout {...props} decision={<DraftError query={query} />} />;
   if (!query.data)
-    return <VersionLayout {...props} decision={<Loading>Loading the decision…</Loading>} />;
+    return (
+      <VersionLayout
+        {...props}
+        decision={
+          <Loading>
+            <Trans>Loading the decision…</Trans>
+          </Loading>
+        }
+      />
+    );
   return <DecidableVersion {...props} draft={query.data} />;
 }
 
 function DecidableVersion({ draft, ...props }: Shared & { draft: JobDraftReview }) {
+  const { t } = useLingui();
   const decision = useDraftDecision(draft);
   return (
     <VersionLayout
@@ -73,12 +91,12 @@ function DecidableVersion({ draft, ...props }: Shared & { draft: JobDraftReview 
       badge={decision.pending ? decision.badge : undefined}
       changes={decision.changes}
       decision={
-        <Strip title="Changes to approve" text={decision.text} details={decision.details}>
+        <Strip title={t`Changes to approve`} text={decision.text} details={decision.details}>
           <Link
             className={linkClass}
             {...decisionLink(draft.automationRequestId, { id: draft.draftId, kind: 'job' })}
           >
-            Review changes
+            <Trans>Review changes</Trans>
           </Link>
         </Strip>
       }
@@ -103,15 +121,17 @@ function VersionLayout({
   /** When it would start, while that is still to be decided. */
   starts?: ReactNode;
 }) {
+  const format = useUiFormat();
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const navigate = useNavigate();
   const { objects, tools } = useJobWords();
   const now = new Date();
   const versions = [...plan.versions].sort((a, b) => b.number - a.number);
   const active = versions.find(({ id }) => id === plan.activeVersionId);
-  const status = versionStatus(version, plan);
-  const focus = focusWords(objects, planFocus(version, plan.triggers, objects));
-  const origin = versionOrigin(version, now);
+  const status = versionStatus(version, plan, i18n);
+  const focus = focusWords(objects, planFocus(version, plan.triggers, objects), i18n);
+  const origin = versionOrigin(version, now, undefined, i18n);
   const { controls, feedback } = usePlanControls({ plan, live: 0, focus });
   const [chatId, setChatId] = useState<string>();
   const edit = useMutation({
@@ -173,7 +193,11 @@ function VersionLayout({
             <PlanStatusBadge plan={plan} />
           )}
           <span>{origin.charAt(0).toUpperCase() + origin.slice(1)}</span>
-          {active && active.id !== version.id ? <span>Version {active.number} is live</span> : null}
+          {active && active.id !== version.id ? (
+            <span>
+              <Trans>Version</Trans> {active.number} <Trans>is live</Trans>
+            </span>
+          ) : null}
         </StatusLine>
       }
       titleActions={
@@ -181,12 +205,12 @@ function VersionLayout({
           controls
         ) : (
           <SelectMenu
-            label="Version"
+            label={t`Version`}
             className="pointer-coarse:min-h-11"
             value={version.id}
             options={versions.map((v) => ({
               value: v.id,
-              label: `Version ${v.number} · ${versionStatus(v, plan).label}`,
+              label: t`Version ${v.number} · ${versionStatus(v, plan, i18n).label}`,
             }))}
             onChange={(id) =>
               void navigate({
@@ -204,12 +228,12 @@ function VersionLayout({
     >
       {chatId && (
         <aside
-          aria-label={`${version.name} chat`}
+          aria-label={t`${version.name} chat`}
           className="fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background md:w-[420px]"
         >
           <div className="flex justify-end border-b border-border p-2">
             <Button touch onClick={() => setChatId(undefined)}>
-              Close chat
+              <Trans>Close chat</Trans>
             </Button>
           </div>
           <div className="min-h-0 flex-1 overflow-hidden [--page-height:100%]">
@@ -219,25 +243,26 @@ function VersionLayout({
       )}
       {readError}
       {overview ? feedback : null}
-      {edit.error ? <Notice error>{edit.error.message}</Notice> : null}
+      {edit.error ? <Notice error>{<OperationFailure error={edit.error} />}</Notice> : null}
       {plan.operatorPauses?.map((pause) => (
         <Notice key={pause.at} announce={false}>
-          Operator paused this automation on {new Date(pause.at).toLocaleString()}. {pause.reason}
+          <Trans>Operator paused this automation on</Trans> {format.timestamp(new Date(pause.at))}.{' '}
+          {pause.reason}
         </Notice>
       ))}
       {restore.data ? (
         <AutomationSetup requestId={restore.data.requestId} redirectDecision />
       ) : canRestore ? (
         <Strip
-          title="Restore this version?"
+          title={t`Restore this version?`}
           text={`It becomes a new version and replaces version ${active.number}. You can undo it.`}
         >
           <Button touch disabled={restore.isPending} onClick={() => restore.mutate()}>
-            Restore version
+            <Trans>Restore version</Trans>
           </Button>
         </Strip>
       ) : null}
-      {restore.error ? <Notice error>{restore.error.message}</Notice> : null}
+      {restore.error ? <Notice error>{<OperationFailure error={restore.error} />}</Notice> : null}
       {decision ?? <ProblemList problems={problems} />}
       <div className="flex max-w-[860px] flex-col gap-8">
         {version.note ? (
@@ -255,7 +280,7 @@ function VersionLayout({
             <JobTriggers planId={plan.id} triggers={plan.triggers} />
           ) : null)}
         <VersionGroups
-          rows={versionRows(version, { objects, tools, focus })}
+          rows={versionRows(version, { objects, tools, focus }, i18n)}
           changes={changes}
           extra={
             voice
@@ -265,7 +290,7 @@ function VersionLayout({
                       target={{ kind: 'voice_agent', id: voice.agentId }}
                       className={linkClass}
                     >
-                      Voice settings
+                      <Trans>Voice settings</Trans>
                     </AutomationLink>
                   ),
                 }
@@ -296,13 +321,16 @@ function VersionList({
   plan: JobPlanDetail;
   now: Date;
 }) {
+  const { t, i18n } = useLingui();
   return (
-    <section aria-label="Versions" className="flex flex-col gap-3">
-      <h2 className="border-b border-border pb-2 text-base font-semibold">Versions</h2>
+    <section aria-label={t`Versions`} className="flex flex-col gap-3">
+      <h2 className="border-b border-border pb-2 text-base font-semibold">
+        <Trans>Versions</Trans>
+      </h2>
       <ul className="flex flex-col gap-2 text-sm">
         {versions.map((version) => {
           const live = version.id === plan.activeVersionId;
-          const name = `Version ${version.number}`;
+          const name = t`Version ${version.number}`;
           return (
             <li key={version.id} className="flex items-center justify-between gap-4">
               <span className="min-w-0 wrap-anywhere">
@@ -320,12 +348,16 @@ function VersionList({
                     {name}
                   </Link>
                 )}{' '}
-                · {version.withdrawnAt ? 'declined, ' : ''}
-                {versionOrigin(version, now)}
+                · {version.withdrawnAt ? t`declined, ` : ''}
+                {versionOrigin(version, now, undefined, i18n)}
               </span>
               <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
-                {version.id === current.id ? 'This one' : null}
-                {live ? <Badge tone="success">Live</Badge> : null}
+                {version.id === current.id ? t`This one` : null}
+                {live ? (
+                  <Badge tone="success">
+                    <Trans>Live</Trans>
+                  </Badge>
+                ) : null}
               </span>
             </li>
           );

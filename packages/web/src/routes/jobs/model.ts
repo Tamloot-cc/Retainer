@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { AutomationChangeInput, JobPlanVersion } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -78,9 +79,10 @@ export function useVersionWords(
   version: JobPlanVersion | undefined,
   who?: { member: string; accounts: readonly string[] },
 ) {
+  const { i18n } = useLingui();
   const { objects, tools } = useJobWords();
-  const focus = focusWords(objects, planFocus(version, [], objects));
-  const rows = version ? versionRows(version, { objects, tools, focus, ...who }) : [];
+  const focus = focusWords(objects, planFocus(version, [], objects), i18n);
+  const rows = version ? versionRows(version, { objects, tools, focus, ...who }, i18n) : [];
   const lines = (...keys: VersionRow['key'][]) =>
     rows.filter(({ key }) => keys.includes(key)).flatMap((row) => row.lines);
   const grant = version?.grantCeiling;

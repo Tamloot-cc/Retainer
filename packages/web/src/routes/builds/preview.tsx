@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   FeatureBuildAction,
   FeatureBuildKind,
@@ -15,6 +18,7 @@ import { Button, Muted, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { decisionLink } from '../automations/decision-link.js';
+import { OperationFailure } from '../automations/failure.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
 import { linkClass } from '../jobs/decision.js';
@@ -32,14 +36,14 @@ import {
   voiceBlockerText,
 } from '../voice-agents/preview.js';
 
-const labels: Record<FeatureBuildAction, string> = {
-  pin: 'Pin',
-  save_view: 'Save view',
-  update: 'Update',
-  save_as_new: 'Save as new',
-  propose: 'Propose',
-  publish: 'Publish',
-  request_access: 'Request access',
+const labels: Record<FeatureBuildAction, MessageDescriptor> = {
+  pin: msg`Pin`,
+  save_view: msg`Save view`,
+  update: msg`Update`,
+  save_as_new: msg`Save as new`,
+  propose: msg`Propose`,
+  publish: msg`Publish`,
+  request_access: msg`Request access`,
 };
 
 export function BuildProblems({
@@ -86,6 +90,7 @@ function KeptBuild({
   reviewing?: boolean;
   detailsOnly?: boolean;
 }) {
+  const { t } = useLingui();
   const { savedId } = receipt;
   const { session } = useWorkspace();
   const client = useQueryClient();
@@ -111,13 +116,13 @@ function KeptBuild({
     enabled: feature === 'view' && !!savedId,
   });
   function statusText() {
-    if (currentDraft !== receipt.draftId) return 'Another revision was kept.';
-    if (receipt.action === 'pin') return 'Pinned';
-    if (feature !== 'voice_agent') return 'Saved';
-    if (publication?.state === 'changed') return 'Voice review changed';
-    if (publication?.state === 'published') return 'Voice published';
-    if (receipt.action === 'request_access') return 'Access requested';
-    return 'Ready for review';
+    if (currentDraft !== receipt.draftId) return t`Another revision was kept.`;
+    if (receipt.action === 'pin') return t`Pinned`;
+    if (feature !== 'voice_agent') return t`Saved`;
+    if (publication?.state === 'changed') return t`Voice review changed`;
+    if (publication?.state === 'published') return t`Voice published`;
+    if (receipt.action === 'request_access') return t`Access requested`;
+    return t`Ready for review`;
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -134,7 +139,7 @@ function KeptBuild({
               proposal: receipt.revision,
             })}
           >
-            Open decision
+            <Trans>Open decision</Trans>
           </Link>
         ) : (
           <VoiceDecisionButtons
@@ -146,10 +151,10 @@ function KeptBuild({
             onAction={(action) => decision.mutate(action)}
           />
         ))}
-      {decision.error && <Notice error>{decision.error.message}</Notice>}
+      {decision.error && <Notice error>{<OperationFailure error={decision.error} />}</Notice>}
       {savedId && feature === 'dashboard' && (
         <Link to="/dashboards/$id" params={{ id: savedId }}>
-          Open dashboard
+          <Trans>Open dashboard</Trans>
         </Link>
       )}
       {savedId && feature === 'voice_agent' && (
@@ -161,12 +166,12 @@ function KeptBuild({
             publication?.state === 'awaiting_publication' ? { proposal: receipt.revision } : {}
           }
         >
-          {publication?.state === 'awaiting_publication' ? 'Details' : 'Open voice settings'}
+          {publication?.state === 'awaiting_publication' ? t`Details` : t`Open voice settings`}
         </Link>
       )}
       {savedId && view.data && (
         <Link to="/o/$object" params={{ object: view.data.object }} search={{ view: savedId }}>
-          Open saved view
+          <Trans>Open saved view</Trans>
         </Link>
       )}
     </div>
@@ -192,6 +197,7 @@ export function BuildPreview({
   journey?: boolean;
   onPublished?: (id: string) => void;
 }) {
+  const { t, i18n } = useLingui();
   const { session, staff } = useWorkspace();
   const client = useQueryClient();
   const heading = useId();
@@ -269,7 +275,7 @@ export function BuildPreview({
         edit={!!data.target}
         access={review?.requested ? 'waiting' : others ? 'ask' : null}
         others={others}
-        uses={ownAccess ? 'Your connected account' : undefined}
+        uses={ownAccess ? t`Your connected account` : undefined}
         error={keep.error ?? query.error}
         primary={voiceButtons}
         details={
@@ -278,58 +284,73 @@ export function BuildPreview({
             to="/builds/$workspaceId/$draftId"
             params={{ workspaceId: session.workspace.id, draftId }}
           >
-            Details
+            <Trans>Details</Trans>
           </Link>
         }
       >
         {data.status === 'expired' && (
-          <Notice>This has expired. Ask the agent to prepare it again.</Notice>
+          <Notice>
+            <Trans>This has expired. Ask the agent to prepare it again.</Trans>
+          </Notice>
         )}
         {data.status === 'pending' && !canMutate(session) && (
-          <Notice>Someone who can edit this workspace can turn it on.</Notice>
+          <Notice>
+            <Trans>Someone who can edit this workspace can turn it on.</Trans>
+          </Notice>
         )}
         {data.target?.stale && (
-          <Notice>The phone agent changed. Ask the agent to prepare this again.</Notice>
+          <Notice>
+            <Trans>The phone agent changed. Ask the agent to prepare this again.</Trans>
+          </Notice>
         )}
         <BuildProblems problems={data.problems ?? []} />
       </VoiceDecisionCard>
     );
   const card = (
     <DraftCard
-      notice={keep.error && <Notice error>{keep.error.message}</Notice>}
+      notice={keep.error && <Notice error>{<OperationFailure error={keep.error} />}</Notice>}
       actionDetails={
         <>
           {data?.feature === 'voice_agent' && data.status === 'pending' && review && (
             <>
               {review.blocker && <Notice error>{voiceBlockerText(review.blocker)}</Notice>}
-              {ownAccess && <Muted small>Uses your connected account.</Muted>}
+              {ownAccess && (
+                <Muted small>
+                  <Trans>Uses your connected account.</Trans>
+                </Muted>
+              )}
               {otherOwners.length > 0 && (
                 <Muted small>
-                  Request access from {otherOwners.map(({ name }) => name).join(', ')}.
+                  <Trans>Request access from</Trans>{' '}
+                  {otherOwners.map(({ name }) => name).join(', ')}.
                 </Muted>
               )}
               {data.target && (
                 <Muted small>
                   {review.lines.length ? (
                     <>
-                      Affected phone lines · <bdi>{review.lines.join(', ')}</bdi>.{' '}
+                      <Trans>Affected phone lines ·</Trans> <bdi>{review.lines.join(', ')}</bdi>.{' '}
                     </>
                   ) : (
-                    'No phone line assigned. '
+                    t`No phone line assigned. `
                   )}
-                  {review.followUps} linked follow-ups · {review.outbound} outbound plans.
+                  {review.followUps} <Trans>linked follow-ups ·</Trans> {review.outbound}{' '}
+                  <Trans>outbound plans.</Trans>
                 </Muted>
               )}
             </>
           )}
           {sharesWithWorkspace && (
             <p id={audience}>
-              <Muted>New items are visible to this workspace.</Muted>
+              <Muted>
+                <Trans>New items are visible to this workspace.</Trans>
+              </Muted>
             </p>
           )}
           {targetName && (
             <p id={target} className="text-sm text-muted-foreground wrap-anywhere">
-              Updating <bdi className="font-medium text-foreground">{targetName}</bdi>
+              <Trans>Updating</Trans>{' '}
+              <bdi className="font-medium text-foreground">{targetName}</bdi>
             </p>
           )}
         </>
@@ -346,7 +367,7 @@ export function BuildPreview({
                 params={{ object: view.preview.object }}
                 search={{ build: draftId }}
               >
-                Open
+                <Trans>Open</Trans>
               </Link>
             )}
             {data?.feature === 'voice_agent' ? (
@@ -355,7 +376,7 @@ export function BuildPreview({
                   className={linkClass}
                   {...decisionLink(review?.requestId, { id: draftId, kind: 'build' })}
                 >
-                  Open decision
+                  <Trans>Open decision</Trans>
                 </Link>
               ) : (
                 voiceButtons
@@ -378,11 +399,11 @@ export function BuildPreview({
                 >
                   {action === 'update' && targetName
                     ? data?.feature === 'dashboard'
-                      ? 'Update dashboard'
-                      : 'Update view'
+                      ? t`Update dashboard`
+                      : t`Update view`
                     : action === 'propose' && data?.target
-                      ? 'Propose new version'
-                      : labels[action]}
+                      ? t`Propose new version`
+                      : i18n._(labels[action])}
                 </Button>
               ))
             )}
@@ -399,16 +420,18 @@ export function BuildPreview({
             : 'text-sm font-medium wrap-anywhere'
         }
       >
-        {data?.title ?? title ?? 'Draft preview'}
+        {data?.title ?? title ?? t`Draft preview`}
       </h2>
       {!enabled ? (
         <Button size="small" onClick={() => setOpened(true)} aria-describedby={heading}>
-          Open preview
+          <Trans>Open preview</Trans>
         </Button>
       ) : query.error ? (
-        <Notice error>{query.error.message}</Notice>
+        <Notice error>{<OperationFailure error={query.error} read />}</Notice>
       ) : !data ? (
-        <p className="text-sm text-muted-foreground">Loading preview…</p>
+        <p className="text-sm text-muted-foreground">
+          <Trans>Loading preview…</Trans>
+        </p>
       ) : data.receipt ? (
         <KeptBuild
           feature={data.feature}
@@ -422,28 +445,34 @@ export function BuildPreview({
       ) : (
         <>
           {data.status === 'expired' && (
-            <Notice>This draft has expired. Ask the agent to prepare it again.</Notice>
+            <Notice>
+              <Trans>This draft has expired. Ask the agent to prepare it again.</Trans>
+            </Notice>
           )}
           {data.status === 'pending' && !canMutate(session) && (
-            <Notice>Write access is required to keep this draft.</Notice>
+            <Notice>
+              <Trans>Write access is required to keep this draft.</Trans>
+            </Notice>
           )}
           {data.target?.name &&
             data.feature === 'voice_agent' &&
             data.target.name !== data.title && (
               <Muted small>
-                New version of <bdi>{data.target.name}</bdi>
+                <Trans>New version of</Trans> <bdi>{data.target.name}</bdi>
               </Muted>
             )}
           {data.target?.name && data.feature !== 'voice_agent' && (
             <p className="text-xs text-muted-foreground">
               {data.target.name} ·{' '}
               {data.target.visibility &&
-                (data.target.visibility === 'private' ? 'Private' : 'Shared with workspace')}
+                (data.target.visibility === 'private' ? t`Private` : t`Shared with workspace`)}
             </p>
           )}
           {data.target?.stale && (
             <Notice>
-              The target changed or is unavailable. Ask the agent to prepare the update again.
+              <Trans>
+                The target changed or is unavailable. Ask the agent to prepare the update again.
+              </Trans>
             </Notice>
           )}
           <BuildProblems problems={data.problems ?? []} />
@@ -468,10 +497,10 @@ export function BuildPreview({
   );
   return standalone ? (
     <Page
-      title={data?.automationRequestId ? 'Details' : 'Review draft'}
+      title={data?.automationRequestId ? t`Details` : t`Review draft`}
       breadcrumbs={
         data?.feature === 'voice_agent' ? (
-          <AutomationBreadcrumbs current={data.title ?? 'Review draft'} />
+          <AutomationBreadcrumbs current={data.title ?? t`Review draft`} />
         ) : undefined
       }
     >
@@ -483,6 +512,7 @@ export function BuildPreview({
 }
 
 export function BuildReviewPage() {
+  const { t } = useLingui();
   const { workspaceId, draftId } = useParams({ strict: false }) as {
     workspaceId: string;
     draftId: string;
@@ -490,8 +520,10 @@ export function BuildReviewPage() {
   const { session } = useWorkspace();
   if (workspaceId === session.workspace.id) return <BuildPreview draftId={draftId} standalone />;
   return (
-    <Page title="Review draft">
-      <Notice error>This draft is unavailable in the current workspace.</Notice>
+    <Page title={t`Review draft`}>
+      <Notice error>
+        <Trans>This draft is unavailable in the current workspace.</Trans>
+      </Notice>
     </Page>
   );
 }

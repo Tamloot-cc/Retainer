@@ -1,3 +1,4 @@
+import { msg, t } from '@lingui/core/macro';
 import {
   type CalendarQuery,
   type CalendarResponse,
@@ -7,8 +8,10 @@ import {
 import { queryOptions } from '@tanstack/react-query';
 import { api } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
+import { formatFor, uiLocaleOf, wordsLocale } from '../../locales/format.js';
 import { calendarEntryLabel } from '../../ui/calendar.js';
 import { CALENDAR_COLORS, type CalendarColor, identityHash } from '../../ui/colors.js';
+import { englishI18n } from '../records/words.js';
 
 export type CalendarPeriod = 'month' | 'week' | 'day' | 'agenda';
 export type Calendar = CalendarResult['calendars'][number];
@@ -35,21 +38,27 @@ export const utcDate = (date: string) => new Date(`${date}T00:00:00Z`);
 export const stepDay = (date: string, days: number) =>
   new Date(+utcDate(date) + days * 86_400_000).toISOString().slice(0, 10);
 const labelFormatters = new Map<string, Intl.DateTimeFormat>();
-function labelFormatter(options: Intl.DateTimeFormatOptions) {
-  const key = JSON.stringify(options);
+function labelFormatter(options: Intl.DateTimeFormatOptions, i18n = englishI18n()) {
+  const locale = wordsLocale(uiLocaleOf(i18n), navigator.language);
+  const key = JSON.stringify([locale, options]);
   let formatter = labelFormatters.get(key);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat(undefined, { ...options, timeZone: 'UTC' });
+    formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
     labelFormatters.set(key, formatter);
   }
   return formatter;
 }
-export function dateLabel(date: string, options: Intl.DateTimeFormatOptions) {
-  return labelFormatter(options).format(utcDate(date));
+export function dateLabel(date: string, options: Intl.DateTimeFormatOptions, i18n = englishI18n()) {
+  return labelFormatter(options, i18n).format(utcDate(date));
 }
 /** A range of civil dates, such as "Dec 6 – 12, 2026". */
-export function dateRangeLabel(first: string, last: string, options: Intl.DateTimeFormatOptions) {
-  return labelFormatter(options).formatRange(utcDate(first), utcDate(last));
+export function dateRangeLabel(
+  first: string,
+  last: string,
+  options: Intl.DateTimeFormatOptions,
+  i18n = englishI18n(),
+) {
+  return labelFormatter(options, i18n).formatRange(utcDate(first), utcDate(last));
 }
 /** Whole days from one civil date to another. */
 export const daysBetween = (from: string, to: string) =>
@@ -142,7 +151,11 @@ export function calendarQuery(workspace: string, days: string[], zone: string, m
 }
 
 /** The member's own calendar comes first, so a shared meeting takes its colour. */
-export function calendarItems(calendars: Calendar[], member?: string): Meeting[] {
+export function calendarItems(
+  calendars: Calendar[],
+  member?: string,
+  i18n = englishI18n(),
+): Meeting[] {
   const meetings = new Map<string, Meeting>();
   const busy: Meeting[] = [];
   const colors = calendarColors(calendars, member);
@@ -179,7 +192,7 @@ export function calendarItems(calendars: Calendar[], member?: string): Meeting[]
     for (const block of calendar.busyBlocks ?? []) {
       busy.push({
         key: `${calendar.id}:busy:${block.start}`,
-        label: 'Busy',
+        label: t(i18n)`Busy`,
         calendars: [calendar],
         from: block.start,
         to: block.end,
@@ -261,7 +274,7 @@ export function meetingStart(from: string, zone: string) {
   return clockFormat(zone).format(new Date(from));
 }
 
-export function meetingTime(from: string, to: string, zone: string) {
+export function meetingTime(from: string, to: string, zone: string, i18n = englishI18n()) {
   const format = clockFormat(zone);
   const start = new Date(from);
   const end = new Date(to);
@@ -272,39 +285,43 @@ export function meetingTime(from: string, to: string, zone: string) {
   const wallMinutes = (Date.parse(`${localEnd}Z`) - Date.parse(`${localStart}Z`)) / MINUTE;
   if (localStart.slice(0, 10) === localEnd.slice(0, 10) && elapsedMinutes === wallMinutes)
     return format.formatRange(start, end);
-  const full = new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-    timeZone: zone,
-  });
-  return `${full.format(start)} – ${full.format(end)}`;
+  const full = formatFor(i18n);
+  const stamp = (date: Date) =>
+    full.timestamp(
+      date,
+      { month: 'short', day: 'numeric', timeZone: zone },
+      { hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: zone },
+    );
+  return `${stamp(start)} – ${stamp(end)}`;
 }
 
-export function meetingTimeLabel(item: Meeting, zone: string) {
-  if (!item.allDay) return meetingTime(item.from, item.to, zone);
+export function meetingTimeLabel(item: Meeting, zone: string, i18n = englishI18n()) {
+  if (!item.allDay) return meetingTime(item.from, item.to, zone, i18n);
   const { first, last } = daySpan(item, zone);
-  if (first === last) return 'All day';
-  return `All day, ${dateRangeLabel(first, last, { month: 'short', day: 'numeric' })}`;
+  if (first === last) return t(i18n)`All day`;
+  return t(i18n)`All day, ${dateRangeLabel(first, last, { month: 'short', day: 'numeric' }, i18n)}`;
 }
 
 /** How a response is named, where it changes how a meeting is drawn (§8). */
-export const responseLabels = { tentative: 'Tentative', needs_action: 'No response' } as const;
+export const responseLabels = {
+  tentative: msg`Tentative`,
+  needs_action: msg`No response`,
+} as const;
 
-export function meetingTitle(item: Meeting, time: string) {
+export function meetingTitle(item: Meeting, time: string, i18n = englishI18n()) {
   const label = calendarEntryLabel(
     item.label,
     time,
     item.calendars.map(({ name }) => name).join(', '),
   );
-  return item.response ? `${label}, ${responseLabels[item.response]}` : label;
+  return item.response ? `${label}, ${i18n._(responseLabels[item.response])}` : label;
 }
 
 /** A Busy block's accessible name: its time and calendar, never its details. */
-export function busyTitle(item: Meeting, time: string) {
-  return `Busy, ${time}, from ${item.calendars.map(({ name }) => name).join(', ')}. Only the time is shared.`;
+export function busyTitle(item: Meeting, time: string, i18n = englishI18n()) {
+  return t(
+    i18n,
+  )`Busy, ${time}, from ${item.calendars.map(({ name }) => name).join(', ')}. Only the time is shared.`;
 }
 
 /** Other calendars start on one of these (coral, teal, violet, amber), never a green. */
@@ -364,21 +381,27 @@ function matchingInstants(local: string, zone: string) {
     );
 }
 
-export function scheduleDraft(start: string, end: string, zone: string) {
+export function scheduleDraft(start: string, end: string, zone: string, i18n = englishI18n()) {
   if (!start || !end)
     return {
-      error: 'Choose a start and end time.',
+      error: t(i18n)`Choose a start and end time.`,
+      errorCode: 'missing_time' as const,
       field: start ? ('end' as const) : ('start' as const),
     };
   const from = matchingInstants(start, zone);
   const to = matchingInstants(end, zone);
   if (from.length !== 1 || to.length !== 1)
     return {
-      error: 'This time is skipped or repeated in this time zone. Choose another time.',
+      error: t(i18n)`This time is skipped or repeated in this time zone. Choose another time.`,
+      errorCode: 'invalid_local_time' as const,
       field: from.length !== 1 ? ('start' as const) : ('end' as const),
     };
   if (Number(to[0]) <= Number(from[0]))
-    return { error: 'Choose an end time after the start.', field: 'end' as const };
+    return {
+      error: t(i18n)`Choose an end time after the start.`,
+      errorCode: 'end_before_start' as const,
+      field: 'end' as const,
+    };
   return {
     text: `Help me schedule a meeting from ${start.replace('T', ' ')} to ${end.replace('T', ' ')} (${zone}).`,
   };

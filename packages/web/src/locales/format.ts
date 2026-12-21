@@ -1,5 +1,5 @@
+import type { I18n } from '@lingui/core';
 import { useLingui } from '@lingui/react';
-import { useUiLanguage } from './context.js';
 import type { UiLocale } from './preference.js';
 import { weekStartsOn } from './region.js';
 
@@ -7,10 +7,9 @@ export function isolate(text: string) {
   return `\u2068${text}\u2069`;
 }
 
-/** Isolates a stored name or value inside translated text, only in the language preview. */
+/** Isolates a stored name or value inside translated text. */
 export function useDisplay() {
-  const { preview } = useUiLanguage();
-  return (value: string) => (preview ? isolate(value) : value);
+  return isolate;
 }
 
 export function wordsLocale(language: UiLocale, regionLocale: string): string {
@@ -74,10 +73,19 @@ export function uiFormat(language: UiLocale, regional?: string) {
       options?: Intl.RelativeTimeFormatOptions,
     ) => new Intl.RelativeTimeFormat(words(), options).format(value, unit),
     weekStartsOn: () => weekStartsOn(regional),
+    /** The locale for month and weekday names, currency names and other words. */
+    wordsLocale: words,
   };
 }
 
+export type UiFormat = ReturnType<typeof uiFormat>;
+
+/** The supported interface language of a Lingui instance. */
+export const uiLocaleOf = (i18n: I18n): UiLocale => (i18n.locale === 'he' ? 'he' : 'en');
+
+/** Formatting for the interface language of a Lingui instance, outside React. */
+export const formatFor = (i18n: I18n) => uiFormat(uiLocaleOf(i18n));
+
 export function useUiFormat() {
-  const { i18n } = useLingui();
-  return uiFormat(i18n.locale === 'he' ? 'he' : 'en');
+  return formatFor(useLingui().i18n);
 }

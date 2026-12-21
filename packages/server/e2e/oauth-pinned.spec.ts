@@ -51,7 +51,9 @@ test('a person connects Claude through a pinned address, to that workspace only'
 
   // Consent offers Dana Support alone: no picker, and Allow is ready.
   await expect(page).toHaveURL(/\/app\/oauth\/consent\?/);
-  await expect(page.getByRole('heading', { name: 'Connect Claude to Retainer' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Connect \u2068Claude\u2069 to Retainer' }),
+  ).toBeVisible();
   await expect(page.getByText('Dana Support')).toBeVisible();
   await expect(page.getByText('Dana Sales')).not.toBeVisible();
   await page.getByRole('button', { name: 'Allow' }).click();

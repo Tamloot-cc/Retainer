@@ -1,3 +1,6 @@
+import type { I18n } from '@lingui/core';
+import { t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { isElementNode } from '@openuidev/lang-core';
 import {
   type ComponentRenderer,
@@ -40,6 +43,7 @@ export function Details({ label, messages }: { label: string; messages: string[]
 }
 
 function Tile({ id, label, children }: { id?: string; label: string; children: ReactNode }) {
+  const { t } = useLingui();
   const sources = useDataSources();
   const { errors } = useRendererQuery();
   const issues = useContext(DashboardIssues);
@@ -76,21 +80,21 @@ function Tile({ id, label, children }: { id?: string; label: string; children: R
       ) : null}
       {unavailable.length ? (
         <Details
-          label="This part uses data that was removed or is unavailable"
+          label={t`This part uses data that was removed or is unavailable`}
           messages={[...new Set(unavailable.map((item) => item.message))]}
         />
       ) : failures.length ? (
         <Details
-          label="This part couldn’t load"
+          label={t`This part couldn’t load`}
           messages={[...new Set(failures.map((item) => item.message))]}
         />
       ) : waiting ? (
         <span
           className="text-sm text-muted-foreground"
           role="progressbar"
-          aria-label="Loading data"
+          aria-label={t`Loading data`}
         >
-          Loading data…
+          <Trans>Loading data…</Trans>
         </span>
       ) : (
         <>
@@ -99,15 +103,17 @@ function Tile({ id, label, children }: { id?: string; label: string; children: R
             <span
               className="text-xs text-muted-foreground"
               role="progressbar"
-              aria-label="Refreshing"
+              aria-label={t`Refreshing`}
             >
-              Refreshing…
+              <Trans>Refreshing…</Trans>
             </span>
           ) : null}
         </>
       )}
       {trimmed.length ? (
-        <p className="text-xs text-muted-foreground">Showing {Math.min(...trimmed)} groups</p>
+        <p className="text-xs text-muted-foreground">
+          <Trans>Showing</Trans> {Math.min(...trimmed)} <Trans>groups</Trans>
+        </p>
       ) : null}
     </section>
   );
@@ -132,11 +138,16 @@ function chartRows(
   labels: unknown[],
   series: unknown[][],
   pie: boolean,
-  currency?: string,
+  currency: string | undefined,
+  i18n: I18n,
 ): ChartDatum[] {
   const rows = labels.map((label, index) => {
     const values = series.map((values) => values[index] ?? null);
-    return { label: text(label) || 'No value', values, amounts: values.map(numberOf) };
+    return {
+      label: text(label) || translate(i18n)`No value`,
+      values,
+      amounts: values.map(numberOf),
+    };
   });
   if (!pie || rows.length <= 7) return rows;
   const sorted = [...rows].sort((a, b) => (b.amounts[0] ?? 0) - (a.amounts[0] ?? 0));
@@ -145,7 +156,7 @@ function chartRows(
   return [
     ...sorted.slice(0, 6),
     {
-      label: 'Other',
+      label: translate(i18n)`Other`,
       values: [currency ? { amount, currency } : amount],
       amounts: [amount],
     },
@@ -161,11 +172,12 @@ function ChartTile({
   id?: string;
   props: Record<string, unknown>;
 }) {
+  const { t, i18n } = useLingui();
   const title = text(props.title);
   const format = formatOf(props.format);
   const series =
     kind === 'bar' || kind === 'pie'
-      ? [{ name: 'Value', values: list(props.values) }]
+      ? [{ name: t`Value`, values: list(props.values) }]
       : list(props.series).flatMap((value) => {
           const entry = piece(value, 'Series');
           return entry ? [{ name: text(entry.name), values: list(entry.values) }] : [];
@@ -179,6 +191,7 @@ function ChartTile({
     series.map((entry) => entry.values),
     kind === 'pie' && !mixed,
     currency,
+    i18n,
   );
   const names = series.map(({ name }) => name);
   const validPie =
@@ -189,25 +202,33 @@ function ChartTile({
   return (
     <Tile id={id} label={title}>
       <h3 className="text-sm font-semibold">{title}</h3>
-      {mixed ? <p className="text-sm text-muted-foreground">Mixed currencies</p> : null}
+      {mixed ? (
+        <p className="text-sm text-muted-foreground">
+          <Trans>Mixed currencies</Trans>
+        </p>
+      ) : null}
       {!mixed && validPie && hasValues ? (
         <Suspense fallback={<ChartFallback rows={rows} />}>
           <Chart kind={kind} names={names} rows={rows} format={format} currency={currency} />
         </Suspense>
       ) : null}
-      {!mixed && !hasValues ? <p className="text-sm text-muted-foreground">No data</p> : null}
+      {!mixed && !hasValues ? (
+        <p className="text-sm text-muted-foreground">
+          <Trans>No data</Trans>
+        </p>
+      ) : null}
       {rows.length ? (
         <details>
           <summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground">
-            View data table
+            <Trans>View data table</Trans>
           </summary>
           <div className="mt-2">
             <DashboardTable
               title={title}
-              columns={['Category', ...names]}
+              columns={[t`Category`, ...names]}
               rows={rows.map((row, index) => ({
                 id: String(index),
-                cells: [row.label, ...row.values.map((value) => formatValue(value, format))],
+                cells: [row.label, ...row.values.map((value) => formatValue(value, format, i18n))],
               }))}
             />
           </div>
@@ -242,6 +263,7 @@ function tileId({ statementId, bindSource }: ComponentRenderProps) {
 }
 
 function Table(component: ComponentRenderProps) {
+  const { i18n } = useLingui();
   const { props } = component;
   const title = text(props.title);
   const columns = list(props.columns).flatMap((column) => {
@@ -260,6 +282,7 @@ function Table(component: ComponentRenderProps) {
             formatValue(
               Object.hasOwn(row, text(column.key)) ? row[text(column.key)] : null,
               formatOf(column.format),
+              i18n,
             ),
           ),
         },
@@ -281,6 +304,19 @@ const chart = (kind: ChartKind) => (component: ComponentRenderProps) => (
   <ChartTile kind={kind} id={tileId(component)} props={component.props} />
 );
 
+function Metric(component: ComponentRenderProps) {
+  const { i18n } = useLingui();
+  const { props } = component;
+  return (
+    <Tile id={tileId(component)} label={text(props.label)}>
+      <h3 className="text-sm font-medium text-muted-foreground">{text(props.label)}</h3>
+      <p className="text-2xl font-semibold tabular-nums">
+        {formatValue(props.value, formatOf(props.format), i18n)}
+      </p>
+    </Tile>
+  );
+}
+
 const renderers: Record<DashboardComponentName, ComponentRenderer> = {
   Dashboard: ({ props, renderNode }) => (
     <div className="flex min-w-0 flex-col gap-3">
@@ -295,18 +331,8 @@ const renderers: Record<DashboardComponentName, ComponentRenderer> = {
       {renderNode(props.children)}
     </div>
   ),
-  Metric: (component) => {
-    const { props } = component;
-    return (
-      <Tile id={tileId(component)} label={text(props.label)}>
-        <h3 className="text-sm font-medium text-muted-foreground">{text(props.label)}</h3>
-        <p className="text-2xl font-semibold tabular-nums">
-          {formatValue(props.value, formatOf(props.format))}
-        </p>
-      </Tile>
-    );
-  },
-  Table,
+  Metric: (component) => <Metric {...component} />,
+  Table: (component) => <Table {...component} />,
   TableColumn: () => null,
   Series: () => null,
   BarChart: chart('bar'),

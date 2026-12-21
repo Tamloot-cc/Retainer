@@ -1,6 +1,7 @@
-import { createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { createEvent, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { Tooltip } from './tooltip.js';
 
 const tap = (target: Element) => userEvent.pointer({ keys: '[TouchA]', target });

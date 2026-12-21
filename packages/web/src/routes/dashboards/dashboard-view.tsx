@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import { type OpenUIError, Renderer } from '@openuidev/react-lang';
 import type { BuildContext } from '@retainer/sdk';
 import type { DashboardIssue } from '@retainer/shared';
@@ -25,6 +26,7 @@ export function DashboardView({
   live?: boolean;
   build?: BuildContext | undefined;
 }) {
+  const { t } = useLingui();
   const { schema } = useWorkspace();
   const [errors, setErrors] = useState<OpenUIError[]>([]);
   const providers = useMemo(() => dashboardTools(api, schema), [schema]);
@@ -63,7 +65,7 @@ export function DashboardView({
       )}
       {!streaming && messages.length > 0 && (
         <div className="mt-2">
-          <Details label="Some dashboard data is unavailable" messages={messages} />
+          <Details label={t`Some dashboard data is unavailable`} messages={messages} />
         </div>
       )}
     </DashboardIssues.Provider>

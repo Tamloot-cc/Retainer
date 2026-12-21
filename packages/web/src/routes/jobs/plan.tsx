@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearch } from '@tanstack/react-router';
 import { api, useWorkspace } from '../../api/client.js';
@@ -20,6 +21,7 @@ export function JobPlanPage() {
 }
 
 function PlanPage({ planId }: { planId: string }) {
+  const { t } = useLingui();
   const { version: selected, tab, show } = useSearch({ from: '/jobs/plans/$planId' });
   const { session } = useWorkspace();
   const query = useQuery({
@@ -39,7 +41,7 @@ function PlanPage({ planId }: { planId: string }) {
   const readError = query.error ? (
     <QueryError
       error={query.error}
-      title="Couldn’t load this automation"
+      title={t`Couldn’t load this automation`}
       retry={() => void query.refetch()}
       retrying={query.isFetching}
     />
@@ -59,14 +61,18 @@ function PlanPage({ planId }: { planId: string }) {
     return (
       <PlanVersionPage plan={plan} version={version} overview={!selected} readError={readError} />
     );
-  const title = plan?.name ?? 'Automation';
+  const title = plan?.name ?? t`Automation`;
   return (
     <Page title={title} breadcrumbs={<AutomationBreadcrumbs current={title} />}>
       {readError ??
         (plan ? (
-          <Notice error>This version is no longer available.</Notice>
+          <Notice error>
+            <Trans>This version is no longer available.</Trans>
+          </Notice>
         ) : (
-          <Loading>Loading automation…</Loading>
+          <Loading>
+            <Trans>Loading automation…</Trans>
+          </Loading>
         ))}
     </Page>
   );

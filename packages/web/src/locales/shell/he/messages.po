@@ -60,7 +60,7 @@ msgid "{0} · {1}"
 msgstr "{0} · {1}"
 
 #. placeholder {0}: display(link.masked)
-#. placeholder {1}: preview ? format.date(new Date(link.lastUsedAt)) : new Date(link.lastUsedAt).toLocaleDateString()
+#. placeholder {1}: format.date(new Date(link.lastUsedAt))
 #: src/accounts/whatsapp.tsx
 msgid "{0} · Last used {1}"
 msgstr "{0} · שימוש אחרון ב־{1}"
@@ -97,7 +97,11 @@ msgstr "{installationName} יפעל כאינטגרציה עם ההרשאות ה�
 msgid "{name} sign-in could not start. Try again."
 msgstr "לא ניתן להתחיל את הכניסה דרך {name}. כדאי לנסות שוב."
 
-#. placeholder {0}: item.kind
+#: src/accounts/cli-history.ts
+msgid "{name}, version {version} ({id})."
+msgstr "{name}, גרסה {version} ({id})."
+
+#. placeholder {0}: words.kind
 #. placeholder {0}: workspace.name
 #. placeholder {1}: organization.name
 #. placeholder {1}: timestamp(item.at)
@@ -185,6 +189,10 @@ msgstr "קבלת ההזמנה"
 msgid "Accept to join <0>{0}</0> and open its workspaces."
 msgstr "קבלת ההזמנה תאפשר להצטרף ל־<0>{0}</0> ולפתוח את סביבות העבודה."
 
+#: src/accounts/cli-history.ts
+msgid "Accepted pending values"
+msgstr "ערכים ממתינים אושרו"
+
 #: src/accounts/oauth.tsx
 msgid "Access is limited to your role and excludes managing people or keys. Disconnect in <0>Your account</0>."
 msgstr "הגישה מוגבלת להרשאות התפקיד שלך ואינה כוללת ניהול אנשים או מפתחות. ניתן לנתק ב<0>חשבון שלך</0>."
@@ -259,6 +267,11 @@ msgstr "הוספת אדם מהארגון"
 msgid "added {date}"
 msgstr "נוסף ב־{date}"
 
+#: src/accounts/cli-history.ts
+msgid "Added job notes"
+msgstr "נוספו הערות למשימות"
+
+#: src/accounts/cli-history.ts
 #: src/accounts/format.ts
 #: src/main.tsx
 msgid "Admin"
@@ -385,6 +398,14 @@ msgstr "שם API"
 msgid "App"
 msgstr "אפליקציה"
 
+#: src/accounts/cli-history.ts
+msgid "Applied automation change"
+msgstr "שינוי באוטומציה הוחל"
+
+#: src/accounts/cli-history.ts
+msgid "Applied schema changes"
+msgstr "שינויי מבנה הוחלו"
+
 #: src/accounts/onboarding.tsx
 msgid "Apply a template or review a proposed schema."
 msgstr "אפשר להחיל תבנית או לבדוק הצעה למבנה הנתונים."
@@ -393,9 +414,21 @@ msgstr "אפשר להחיל תבנית או לבדוק הצעה למבנה הנ�
 msgid "Approve"
 msgstr "אישור"
 
+#: src/accounts/cli-history.ts
+msgid "Approved job plan version"
+msgstr "גרסה של תוכנית משימה אושרה"
+
+#: src/accounts/cli-history.ts
+msgid "Approved schema changes"
+msgstr "שינויי מבנה אושרו"
+
 #: src/accounts/cli-approval.tsx
 msgid "Archive job plan “{name}” ({id}) in {targetName}. This cannot be undone. If paused, its unfinished jobs stop and held work is discarded."
 msgstr "להעביר את תוכנית המשימות ״{name}״ ({id}) לארכיון ב־{targetName}. לא ניתן לבטל את הפעולה. אם התוכנית מושהית, המשימות שטרם הושלמו ייעצרו ועבודה שהושהתה תימחק."
+
+#: src/accounts/cli-history.ts
+msgid "Archived job plan"
+msgstr "תוכנית משימה הועברה לארכיון"
 
 #: src/accounts/onboarding.tsx
 msgid "Ask an owner or admin of your organization to add you to a workspace."
@@ -404,6 +437,14 @@ msgstr "אפשר לפנות לבעלי הארגון או למנהלי המערכ
 #: src/accounts/entry-errors.ts
 msgid "Ask an owner or admin of your organization to create workspaces."
 msgstr "כדי ליצור סביבות עבודה יש לפנות לבעלי הארגון או למנהל הארגון."
+
+#: src/accounts/cli-history.ts
+msgid "Automation applied"
+msgstr "אוטומציה הוחלה"
+
+#: src/accounts/cli-history.ts
+msgid "Automation undone"
+msgstr "שינוי באוטומציה בוטל"
 
 #: src/accounts/simple-sidebar.tsx
 #: src/routes/command.tsx
@@ -472,6 +513,22 @@ msgstr "שינוי מספר"
 #: src/accounts/time-zone.tsx
 msgid "Change time zone"
 msgstr "שינוי אזור זמן"
+
+#: src/accounts/cli-history.ts
+msgid "Changed {member} to {role}"
+msgstr "התפקיד של {member} שונה ל־{role}"
+
+#: src/accounts/cli-history.ts
+msgid "Changed job plans"
+msgstr "תוכניות משימות שונו"
+
+#: src/accounts/cli-history.ts
+msgid "Changed jobs"
+msgstr "משימות שונו"
+
+#: src/accounts/cli-history.ts
+msgid "Changed workspace roles"
+msgstr "תפקידים בסביבת העבודה שונו"
 
 #: src/accounts/simple-sidebar.tsx
 #: src/routes/command.tsx
@@ -575,7 +632,7 @@ msgid "Connected"
 msgstr "מועד החיבור"
 
 #. placeholder {0}: connectedDate(c)
-#. placeholder {0}: preview ? format.date(new Date(approval.connectedAt)) : new Date(approval.connectedAt).toLocaleDateString()
+#. placeholder {0}: format.date(new Date(approval.connectedAt))
 #: src/accounts/cli-approval.tsx
 #: src/accounts/connections.tsx
 msgid "Connected {0}"
@@ -765,6 +822,10 @@ msgstr "לא ניתן לוודא שהחיבור ל־WhatsApp השתנה. יש ל
 msgid "Could not load schema proposals"
 msgstr "לא ניתן לטעון את ההצעות לשינוי מבנה הנתונים"
 
+#: src/main.tsx
+msgid "Could not load the interface language. Reload the page to try again."
+msgstr "לא ניתן לטעון את שפת הממשק. יש לטעון מחדש את הדף ולנסות שוב."
+
 #: src/accounts/entry-errors.ts
 msgid "Could not load the invitation. Check the link or ask for a new invitation."
 msgstr "לא ניתן לטעון את ההזמנה. כדאי לבדוק את הקישור או לבקש הזמנה חדשה."
@@ -863,7 +924,7 @@ msgstr "לא ניתן לבצע חיפוש בסביבת העבודה"
 msgid "Create"
 msgstr "יצירה"
 
-#. placeholder {0}: preview ? o.labelSingular : o.labelSingular.toLowerCase()
+#. placeholder {0}: o.labelSingular
 #: src/routes/command.tsx
 msgid "Create {0}"
 msgstr "יצירת {0}"
@@ -910,6 +971,14 @@ msgstr "יצירת סביבת עבודה"
 msgid "Created"
 msgstr "תאריך יצירה"
 
+#: src/accounts/cli-history.ts
+msgid "Created events"
+msgstr "אירועים נוצרו"
+
+#: src/accounts/cli-history.ts
+msgid "Created records"
+msgstr "רשומות נוצרו"
+
 #: src/accounts/onboarding.tsx
 msgid "Creating workspace…"
 msgstr "סביבת העבודה נוצרת…"
@@ -928,6 +997,10 @@ msgstr "לוחות מחוונים"
 msgid "Dashboards are unavailable"
 msgstr "לוחות המחוונים אינם זמינים"
 
+#: src/accounts/cli-history.ts
+msgid "Decided held work"
+msgstr "התקבלה החלטה לגבי עבודה מושהית"
+
 #. placeholder {0}: display(name)
 #: src/accounts/settings.tsx
 msgid "Delete {0}?"
@@ -940,6 +1013,14 @@ msgstr "למחוק את סביבת העבודה {targetName} ואת כל מה ש
 #: src/accounts/settings.tsx
 msgid "Delete workspace"
 msgstr "מחיקת סביבת עבודה"
+
+#: src/accounts/cli-history.ts
+msgid "Deleted workspace"
+msgstr "סביבת עבודה נמחקה"
+
+#: src/accounts/cli-history.ts
+msgid "Deleted workspace {name}"
+msgstr "סביבת העבודה {name} נמחקה"
 
 #: src/accounts/cli-approval.tsx
 msgid "Denied. Return to the terminal."
@@ -991,6 +1072,14 @@ msgstr "השבתת WhatsApp עבור {0}"
 msgid "Disabled"
 msgstr "מושבת"
 
+#: src/accounts/cli-history.ts
+msgid "Disabled extensions"
+msgstr "תוספים הושבתו"
+
+#: src/accounts/cli-history.ts
+msgid "Discard held jobs in plan {id}"
+msgstr "ביטול משימות מושהות בתוכנית {id}"
+
 #: src/accounts/connections.tsx
 #: src/accounts/whatsapp.tsx
 msgid "Disconnect"
@@ -1009,6 +1098,14 @@ msgstr "ניתוק {name}"
 msgid "Disconnect {name} for {person} in {workspace}"
 msgstr "ניתוק {name} של {person} בסביבת העבודה {workspace}"
 
+#: src/accounts/cli-history.ts
+msgid "Disconnected workspace apps"
+msgstr "אפליקציות נותקו מסביבת העבודה"
+
+#: src/accounts/cli-history.ts
+msgid "Dismissed duplicate suggestions"
+msgstr "הצעות לכפילויות נדחו"
+
 #: src/accounts/settings.tsx
 msgid "Done"
 msgstr "סיום"
@@ -1017,6 +1114,7 @@ msgstr "סיום"
 msgid "Duration"
 msgstr "משך זמן"
 
+#: src/accounts/cli-history.ts
 #: src/accounts/format.ts
 #: src/main.tsx
 msgid "Editor"
@@ -1046,6 +1144,10 @@ msgstr "להפעיל את ההרחבה ״{name}״ ({id}) ב־{targetName} ולה
 #: src/accounts/whatsapp.tsx
 msgid "Enable WhatsApp for {0}"
 msgstr "הפעלת WhatsApp עבור {0}"
+
+#: src/accounts/cli-history.ts
+msgid "Enabled extension"
+msgstr "תוסף הופעל"
 
 #: src/accounts/cli-approval.tsx
 msgid "End access in <0>Your account</0> or run <1>retainer elevate --end</1>."
@@ -1080,6 +1182,10 @@ msgstr "יש להזין מספר WhatsApp הכולל קידומת מדינה."
 #: src/accounts/entry-errors.ts
 msgid "Enter a workspace name."
 msgstr "יש להזין שם לסביבת העבודה."
+
+#: src/routes/state.tsx
+msgid "Event"
+msgstr "אירוע"
 
 #: src/routes/command.tsx
 msgid "Events"
@@ -1118,6 +1224,10 @@ msgstr "עובדות"
 msgid "Facts are removed in <0>Settings → Memory</0>."
 msgstr "אפשר להסיר עובדות דרך <0>הגדרות ← זיכרון</0>."
 
+#: src/accounts/cli-history.ts
+msgid "Failed schema changes"
+msgstr "שינויי מבנה נכשלו"
+
 #. placeholder {0}: display(object.nameSingular)
 #: src/routes/briefing/briefing.tsx
 msgid "Fields of {0}"
@@ -1154,6 +1264,10 @@ msgstr "בית"
 #: src/routes/developer.tsx
 msgid "ID"
 msgstr "מזהה"
+
+#: src/accounts/cli-history.ts
+msgid "If applied after checking, run:"
+msgstr "אם השינוי יוחל לאחר הבדיקה, יש להריץ:"
 
 #. placeholder {0}: display(workspace.name)
 #: src/accounts/whatsapp.tsx
@@ -1261,6 +1375,10 @@ msgstr "שימוש אחרון"
 msgid "Let this app ask you to approve automations"
 msgstr "לאפשר לאפליקציה לבקש ממך אישור לאוטומציות"
 
+#: src/accounts/cli-history.ts
+msgid "Linked events"
+msgstr "אירועים קושרו"
+
 #: src/accounts/oauth.tsx
 msgid "Loading approved installations…"
 msgstr "ההתקנות המאושרות נטענות…"
@@ -1323,6 +1441,7 @@ msgstr "סביבות העבודה בטעינה…"
 
 #: src/main.tsx
 #: src/routes/briefing/briefing.tsx
+#: src/routes/state.tsx
 msgid "Loading…"
 msgstr "בטעינה…"
 
@@ -1370,6 +1489,14 @@ msgstr "זיכרון"
 #: src/routes/briefing/briefing.tsx
 msgid "Memory read at the start"
 msgstr "זיכרון הנקרא בתחילת העבודה"
+
+#: src/accounts/cli-history.ts
+msgid "Merged {from} into {into}"
+msgstr "{from} מוזגה לתוך {into}"
+
+#: src/accounts/cli-history.ts
+msgid "Merged records"
+msgstr "רשומות מוזגו"
 
 #: src/routes/briefing/briefing.tsx
 msgid "Missing descriptions"
@@ -1507,7 +1634,7 @@ msgid "Open workspace list"
 msgstr "פתיחת רשימת סביבות העבודה"
 
 #. placeholder {0}: SIGN_IN_PROVIDER_NAMES[provider]
-#. placeholder {0}: preview ? isolate(state.workspace.name) : state.workspace.name
+#. placeholder {0}: isolate(state.workspace.name)
 #: src/accounts/screens.tsx
 #: src/main.tsx
 msgid "Opening {0}…"
@@ -1563,7 +1690,7 @@ msgstr "בעלים"
 msgid "Owner: admin in every workspace, and manages the organization and its owners"
 msgstr "בעלות על הארגון – ניהול כל סביבות העבודה, הארגון ובעלי הארגון"
 
-#. placeholder {0}: preview ? format.number(search.page) : search.page
+#. placeholder {0}: format.number(search.page)
 #: src/accounts/platform-admin.tsx
 msgid "Page {0}"
 msgstr "עמוד {0}"
@@ -1580,9 +1707,17 @@ msgstr "מפתח גישה"
 msgid "Passkeys"
 msgstr "מפתחות גישה"
 
+#: src/accounts/cli-history.ts
+msgid "Paused job plans"
+msgstr "תוכניות משימות הושהו"
+
 #: src/accounts/settings.tsx
 msgid "People"
 msgstr "אנשים"
+
+#: src/accounts/cli-history.ts
+msgid "Permitted sends: {tools}. Up to {max} per job. Recipients are selected by the plan at run time."
+msgstr "פעולות שליחה מותרות: {tools}. עד {max} בכל משימה. הנמענים נבחרים על ידי התוכנית בזמן ההרצה."
 
 #: src/accounts/settings.tsx
 msgid "Person"
@@ -1597,9 +1732,33 @@ msgstr "מפתח API אישי"
 msgid "Personal memory"
 msgstr "זיכרון אישי"
 
+#: src/accounts/cli-history.ts
+msgid "phone calls"
+msgstr "שיחות טלפון"
+
 #: src/main.tsx
 msgid "Platform admin"
 msgstr "מנהל מערכת בפלטפורמה"
+
+#: src/accounts/cli-history.ts
+msgid "Prepared automation"
+msgstr "אוטומציה הוכנה"
+
+#: src/accounts/cli-history.ts
+msgid "Prepared automation work"
+msgstr "פעולות אוטומציה הוכנו"
+
+#: src/accounts/cli-history.ts
+msgid "Prepared job plans"
+msgstr "תוכניות משימות הוכנו"
+
+#: src/accounts/cli-history.ts
+msgid "Previewed automation"
+msgstr "נוצרה תצוגה מקדימה של אוטומציה"
+
+#: src/accounts/cli-history.ts
+msgid "Previewed job plans"
+msgstr "נוצרה תצוגה מקדימה של תוכניות משימה"
 
 #: src/accounts/platform-admin.tsx
 msgid "Previous"
@@ -1612,6 +1771,18 @@ msgstr "ההחלטה מעובדת…"
 #: src/accounts/onboarding.tsx
 msgid "Propose template"
 msgstr "הצעת תבנית"
+
+#: src/accounts/cli-history.ts
+msgid "Proposed schema changes"
+msgstr "הוצעו שינויי מבנה"
+
+#: src/accounts/cli-history.ts
+msgid "Queued {tool} through the workspace agent."
+msgstr "{tool} הוכנס לתור דרך סוכן סביבת העבודה."
+
+#: src/accounts/cli-history.ts
+msgid "Queued a preview for plan {id}, version {version}"
+msgstr "תצוגה מקדימה לתוכנית {id}, גרסה {version}, הוכנסה לתור"
 
 #: src/accounts/cli-approval.tsx
 msgid "read"
@@ -1658,6 +1829,7 @@ msgid "Recent"
 msgstr "אחרונים"
 
 #: src/accounts/simple-sidebar.tsx
+#: src/routes/state.tsx
 msgid "Record"
 msgstr "הקלטה"
 
@@ -1685,6 +1857,14 @@ msgstr "רשומות"
 msgid "Reject"
 msgstr "דחייה"
 
+#: src/accounts/cli-history.ts
+msgid "Rejected pending values"
+msgstr "ערכים ממתינים נדחו"
+
+#: src/accounts/cli-history.ts
+msgid "Rejected schema changes"
+msgstr "שינויי מבנה נדחו"
+
 #: src/accounts/connections.tsx
 msgid "Reload list"
 msgstr "טעינת הרשימה מחדש"
@@ -1693,6 +1873,10 @@ msgstr "טעינת הרשימה מחדש"
 #: src/accounts/your-account.tsx
 msgid "Reload page"
 msgstr "טעינת הדף מחדש"
+
+#: src/accounts/cli-history.ts
+msgid "Remembered facts"
+msgstr "עובדות נשמרו בזיכרון"
 
 #: src/accounts/memory.tsx
 #: src/accounts/settings.tsx
@@ -1728,6 +1912,18 @@ msgstr "ביטול הגישה לכולם. מפעיל המערכת יכול לש�
 msgid "Remove this?"
 msgstr "להסיר את המידע הזה?"
 
+#: src/accounts/cli-history.ts
+msgid "Removed {member}"
+msgstr "{member} הוסר מסביבת העבודה"
+
+#: src/accounts/cli-history.ts
+msgid "Removed extensions"
+msgstr "תוספים הוסרו"
+
+#: src/accounts/cli-history.ts
+msgid "Removed workspace members"
+msgstr "חברים הוסרו מסביבת העבודה"
+
 #: src/accounts/memory.tsx
 msgid "Removed."
 msgstr "המידע הוסר."
@@ -1748,9 +1944,25 @@ msgstr "שינוי שם מפתח הגישה"
 msgid "Rename workspace"
 msgstr "שינוי שם סביבת העבודה"
 
+#: src/accounts/cli-history.ts
+msgid "Renamed {before} to {after}"
+msgstr "השם שונה מ־{before} ל־{after}"
+
+#: src/accounts/cli-history.ts
+msgid "Renamed workspace"
+msgstr "שם סביבת העבודה שונה"
+
 #: src/accounts/settings.tsx
 msgid "Renaming keeps the workspace address, so links and agents keep working."
 msgstr "שינוי השם שומר על כתובת סביבת העבודה, כך שהקישורים והסוכנים ימשיכו לפעול."
+
+#: src/accounts/cli-history.ts
+msgid "Request: {request}"
+msgstr "בקשה: {request}"
+
+#: src/accounts/cli-history.ts
+msgid "Requested automation access"
+msgstr "התבקשה הרשאת גישה לאוטומציה"
 
 #: src/accounts/cli-approval.tsx
 msgid "Requested operation: {operation}"
@@ -1763,6 +1975,10 @@ msgstr "חובה"
 #: src/accounts/whatsapp.tsx
 msgid "Resend code"
 msgstr "שליחה חוזרת של הקוד"
+
+#: src/accounts/cli-history.ts
+msgid "Resumed job plans"
+msgstr "תוכניות משימות חודשו"
 
 #: src/accounts/cli-approval.tsx
 msgid "Retainer CLI decisions"
@@ -1789,11 +2005,6 @@ msgstr "Retainer CLI במכשיר <0>{0}</0> עד <1>{time}</1>"
 msgid "Retainer CLI request"
 msgstr "בקשה מ־Retainer CLI"
 
-#. placeholder {0}: boot.message
-#: src/main.tsx
-msgid "Retainer could not be reached: {0}"
-msgstr "לא ניתן להתחבר ל־Retainer: {0}"
-
 #: src/main.tsx
 msgid "Retainer could not be reached. Reload the page to try again."
 msgstr "לא ניתן להתחבר ל־Retainer. יש לרענן את הדף ולנסות שוב."
@@ -1805,6 +2016,14 @@ msgstr "Retainer יוצר קישור לשליחה. כדי לקבל את ההזמ
 #: src/accounts/onboarding.tsx
 msgid "Retainer gives your agents a place to remember your work."
 msgstr "Retainer מאפשרת לסוכנים שלך לשמור את המידע על העבודה שלך."
+
+#: src/accounts/cli-history.ts
+msgid "Retried jobs"
+msgstr "משימות הופעלו מחדש"
+
+#: src/accounts/cli-history.ts
+msgid "Retried plan jobs"
+msgstr "משימות בתוכנית הופעלו מחדש"
 
 #: src/routes/state.tsx
 msgid "Retrying…"
@@ -1838,6 +2057,10 @@ msgstr "לבטל את הגישה של {0}?"
 msgid "Revoke invitation for {0}"
 msgstr "ביטול ההזמנה עבור {0}"
 
+#: src/accounts/cli-history.ts
+msgid "Revoked API keys"
+msgstr "מפתחות API בוטלו"
+
 #: src/accounts/settings.tsx
 msgid "Role"
 msgstr "תפקיד"
@@ -1846,6 +2069,10 @@ msgstr "תפקיד"
 #: src/accounts/settings.tsx
 msgid "Role for {0}"
 msgstr "התפקיד של {0}"
+
+#: src/accounts/cli-history.ts
+msgid "Run held jobs in plan {id}"
+msgstr "הרצת משימות מושהות בתוכנית {id}"
 
 #: src/accounts/settings.tsx
 msgid "Sales agent"
@@ -1899,9 +2126,25 @@ msgstr "מבנה נתונים"
 msgid "Schema as the agent reads it"
 msgstr "מבנה הנתונים כפי שהסוכן קורא אותו"
 
+#: src/accounts/cli-history.ts
+msgid "Schema change {id}"
+msgstr "שינוי מבנה {id}"
+
+#: src/accounts/cli-history.ts
+msgid "Schema change {id} (template {template})"
+msgstr "שינוי מבנה {id} (תבנית {template})"
+
+#: src/accounts/cli-history.ts
+msgid "Schema change {id} failed. Open the schema to see the result."
+msgstr "שינוי המבנה {id} נכשל. אפשר לפתוח את המבנה כדי לראות את התוצאה."
+
 #: src/accounts/onboarding.tsx
 msgid "Schema change needs approval"
 msgstr "נדרש אישור לשינוי מבנה הנתונים"
+
+#: src/accounts/cli-history.ts
+msgid "Schema changes"
+msgstr "שינויי מבנה"
 
 #: src/accounts/platform-admin.tsx
 msgid "Search"
@@ -2059,6 +2302,26 @@ msgstr "משהו השתבש"
 msgid "Staff workspace access is unavailable"
 msgstr "גישת הצוות לסביבת העבודה אינה זמינה"
 
+#: src/accounts/cli-history.ts
+msgid "Started jobs"
+msgstr "משימות החלו"
+
+#: src/accounts/cli-history.ts
+msgid "Started scheduled jobs"
+msgstr "משימות מתוזמנות החלו"
+
+#: src/accounts/cli-history.ts
+msgid "Starting on {count} records: {records}."
+msgstr "התחלת משימות עבור {count} רשומות: {records}."
+
+#: src/accounts/cli-history.ts
+msgid "Stopped jobs"
+msgstr "משימות הופסקו"
+
+#: src/accounts/cli-history.ts
+msgid "Stopped plan jobs"
+msgstr "משימות בתוכנית הופסקו"
+
 #: src/routes/command.tsx
 msgid "Switch to Agent view"
 msgstr "מעבר לתצוגת סוכן"
@@ -2212,9 +2475,17 @@ msgstr "האפליקציה הזאת זקוקה להתקנה מאושרת בסב�
 msgid "This app or installation is no longer available. Start the connection again from the requesting app."
 msgstr "האפליקציה או ההתקנה אינן זמינות עוד. יש להתחיל את החיבור מחדש מהאפליקציה ששלחה את הבקשה."
 
+#: src/accounts/cli-history.ts
+msgid "This approval starts no records. Future triggers may start jobs."
+msgstr "האישור הזה לא מתחיל משימות עבור רשומות. טריגרים עתידיים עשויים להתחיל משימות."
+
 #: src/accounts/authorization-errors.tsx
 msgid "This authorization link expired. Start the connection again from the requesting app."
 msgstr "תוקף קישור ההרשאה פג. יש להתחיל את החיבור מחדש מהאפליקציה ששלחה את הבקשה."
+
+#: src/accounts/cli-history.ts
+msgid "This can't be undone."
+msgstr "אי אפשר לבטל את הפעולה הזאת."
 
 #: src/accounts/authorization-errors.tsx
 msgid "This CLI request is no longer available. Ask the terminal to start a new request."
@@ -2263,11 +2534,6 @@ msgstr "זה המידע ש־Retainer מספק לסוכן שמתחבר לסביב
 #: src/accounts/settings-errors.tsx
 msgid "This item may have been removed. Reload the list to check."
 msgstr "ייתכן שהפריט כבר הוסר. יש לטעון את הרשימה מחדש כדי לבדוק זאת."
-
-#. placeholder {0}: session.actor.type
-#: src/main.tsx
-msgid "This key represents a {0}. Sign in with a personal user key to make changes."
-msgstr "המפתח הזה מייצג גורם מסוג {0}. כדי לבצע שינויים יש להתחבר עם מפתח אישי של משתמש."
 
 #: src/main.tsx
 msgid "This key represents an agent. Sign in with a personal user key to make changes."
@@ -2355,6 +2621,10 @@ msgstr "כבר התקבלה החלטה לגבי הבקשה או שתוקפה פ�
 msgid "This server doesn’t run the workspace agent."
 msgstr "שרת זה אינו מפעיל את הסוכן של סביבת העבודה."
 
+#: src/accounts/cli-history.ts
+msgid "This version has no permission to send."
+msgstr "לגרסה הזאת אין הרשאת שליחה."
+
 #: src/accounts/settings.tsx
 #: src/accounts/time-zone.tsx
 msgid "Time zone"
@@ -2364,7 +2634,7 @@ msgstr "אזור זמן"
 msgid "Time zone saved."
 msgstr "אזור הזמן נשמר."
 
-#. placeholder {0}: preview ? new Intl.ListFormat(i18n.locale, { type: 'disjunction' }).format(askable.map((m) => isolate(m.name))) : askable.map((m) => m.name).join(' or ')
+#. placeholder {0}: new Intl.ListFormat(i18n.locale, { type: 'disjunction' }).format(askable.map((m) => isolate(m.name)))
 #: src/accounts/settings.tsx
 msgid "To invite someone new, ask {0}."
 msgstr "כדי להזמין אדם חדש, ניתן לפנות אל {0}."
@@ -2372,6 +2642,14 @@ msgstr "כדי להזמין אדם חדש, ניתן לפנות אל {0}."
 #: src/accounts/settings.tsx
 msgid "To invite someone new, ask an organization admin."
 msgstr "כדי להזמין אדם חדש, ניתן לפנות למנהל מערכת של הארגון."
+
+#: src/accounts/cli-history.ts
+msgid "To pause, run:"
+msgstr "כדי להשהות, יש להריץ:"
+
+#: src/accounts/cli-history.ts
+msgid "To undo, run:"
+msgstr "כדי לבטל, יש להריץ:"
 
 #: src/accounts/authorization-errors.tsx
 msgid "Too many app connections are waiting for consent. Wait a moment and start the connection again."
@@ -2396,6 +2674,10 @@ msgstr "האפליקציה תציג לך טופס אישור ותשלח את ת�
 #: src/routes/command.tsx
 msgid "Try a name, email, keyword, or page name."
 msgstr "אפשר לחפש שם, כתובת דוא״ל, מילת מפתח או שם של עמוד."
+
+#: src/routes/state.tsx
+msgid "Try again"
+msgstr "ניסיון נוסף"
 
 #: src/routes/briefing/briefing.tsx
 msgid "Type"
@@ -2428,6 +2710,14 @@ msgstr "רשומה ללא שם"
 #: src/routes/command.tsx
 msgid "Up to 50 per category"
 msgstr "עד 50 בכל קטגוריה"
+
+#: src/accounts/cli-history.ts
+msgid "Updated records"
+msgstr "רשומות עודכנו"
+
+#: src/accounts/cli-history.ts
+msgid "Upserted records"
+msgstr "רשומות נוצרו או עודכנו"
 
 #: src/accounts/cli-approval.tsx
 msgid "Urgent alerts arrive immediately, with a digest every 15 minutes."
@@ -2481,6 +2771,7 @@ msgstr "אימות מספר ה־WhatsApp שלך"
 msgid "View · {viewShortcut} steps through them"
 msgstr "תצוגה · {viewShortcut} למעבר בין התצוגות"
 
+#: src/accounts/cli-history.ts
 #: src/accounts/format.ts
 #: src/main.tsx
 msgid "Viewer"
@@ -2558,6 +2849,10 @@ msgstr "WhatsApp לא אישר את שליחת הקוד. יש לבקש קוד ח
 msgid "WhatsApp number"
 msgstr "מספר WhatsApp"
 
+#: src/accounts/cli-history.ts
+msgid "WhatsApp templates"
+msgstr "תבניות WhatsApp"
+
 #: src/accounts/settings-navigation.tsx
 msgid "WhatsApp, API keys and connected apps"
 msgstr "WhatsApp, מפתחות API ואפליקציות מחוברות"
@@ -2569,6 +2864,14 @@ msgstr "הרשאות הגישה שלך"
 #: src/accounts/settings-navigation.tsx
 msgid "Who has access to this workspace, and their roles"
 msgstr "למי יש גישה לסביבת העבודה ומה התפקידים שלהם"
+
+#: src/accounts/cli-history.ts
+msgid "Withdrew a job note"
+msgstr "הערה למשימה בוטלה"
+
+#: src/accounts/cli-history.ts
+msgid "Within 7 days, ask an operator to run:"
+msgstr "בתוך 7 ימים, יש לבקש ממפעיל השירות להריץ:"
 
 #: src/routes/briefing/briefing.tsx
 msgid "Without a description, an agent has only the field’s name to decide what belongs in it."
@@ -2594,6 +2897,14 @@ msgstr "גישה לסביבות עבודה"
 msgid "Workspace agent on WhatsApp"
 msgstr "הסוכן של סביבת העבודה ב־WhatsApp"
 
+#: src/accounts/cli-history.ts
+msgid "Workspace agent sends"
+msgstr "פעולות שליחה של סוכן סביבת העבודה"
+
+#: src/accounts/cli-history.ts
+msgid "Workspace agent writes"
+msgstr "פעולות כתיבה של סוכן סביבת העבודה"
+
 #: src/routes/command.tsx
 msgid "Workspace and personal settings"
 msgstr "הגדרות סביבת העבודה והגדרות אישיות"
@@ -2601,6 +2912,10 @@ msgstr "הגדרות סביבת העבודה והגדרות אישיות"
 #: src/accounts/simple-sidebar.tsx
 msgid "Workspace contact list"
 msgstr "רשימת אנשי הקשר של סביבת העבודה"
+
+#: src/accounts/cli-history.ts
+msgid "Workspace decisions"
+msgstr "החלטות בסביבת העבודה"
 
 #: src/accounts/settings.tsx
 msgid "Workspace MCP URL"
@@ -2716,7 +3031,7 @@ msgstr "יהיה צורך להתחבר מחדש בכל מכשיר. מפתחות 
 msgid "You're not in any workspace yet."
 msgstr "אין לך עדיין גישה לשום סביבת עבודה."
 
-#. placeholder {0}: preview ? new Intl.ListFormat(i18n.locale).format( account.organizations.map((o) => isolate(o.name)), ) : account.organizations.map((o) => o.name).join(', ')
+#. placeholder {0}: new Intl.ListFormat(i18n.locale).format( account.organizations.map((o) => isolate(o.name)), )
 #: src/accounts/screens.tsx
 msgid "You're not in any workspace yet. Ask an owner or admin of {0} to add you to one."
 msgstr "עדיין אין לך גישה לסביבת עבודה. אפשר לפנות לבעלי הארגון או למנהלי המערכת של {0} כדי להצטרף."
@@ -2756,6 +3071,10 @@ msgstr "מפעילי המערכת יכולים להנפיק עבורך מפתח 
 msgid "Your operator manages workspace members and API keys from the command line."
 msgstr "מפעיל המערכת מנהל חברים ומפתחות API של סביבת העבודה משורת הפקודה."
 
+#: src/accounts/your-account.tsx
+msgid "Your other sessions ended. Reload the page to check this session."
+msgstr "החיבורים האחרים לחשבון הסתיימו. יש לטעון מחדש את הדף כדי לבדוק את החיבור הנוכחי."
+
 #: src/accounts/account-errors.tsx
 msgid "Your passkeys could not be loaded."
 msgstr "לא ניתן לטעון את מפתחות הגישה שלך."
@@ -2764,12 +3083,12 @@ msgstr "לא ניתן לטעון את מפתחות הגישה שלך."
 msgid "Your records will appear here once your first schema is applied."
 msgstr "הרשומות שלך יופיעו כאן לאחר החלת מבנה הנתונים הראשון."
 
-#. placeholder {0}: preview ? roleLabel(i18n, workspace.role) : capital(workspace.role)
+#. placeholder {0}: roleLabel(i18n, workspace.role)
 #: src/accounts/oauth.tsx
 msgid "Your role: {0}"
 msgstr "התפקיד שלך: {0}"
 
-#. placeholder {0}: preview ? roleLabel(i18n, workspace.role) : capital(workspace.role)
+#. placeholder {0}: roleLabel(i18n, workspace.role)
 #. placeholder {1}: workspace.slug
 #: src/accounts/oauth.tsx
 msgid "Your role: {0} · <0>{1}</0>"

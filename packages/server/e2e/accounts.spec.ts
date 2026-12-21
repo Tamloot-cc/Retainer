@@ -30,7 +30,7 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
   );
   await page.goto(`${a.url}/app/`);
   await refresh;
-  await expect(page.getByRole('heading', { name: 'Welcome, Ana' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome, \u2068Ana\u2069' })).toBeVisible();
   await expect(page.getByText('organization', { exact: false })).not.toBeVisible();
   await page.getByLabel('Name your workspace').fill('Ana Sales');
   await page.getByLabel('Template').selectOption('starter');
@@ -50,11 +50,13 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
 
   await expect(page).toHaveURL(new RegExp(`${a.url}/app/w/ana-sales-[a-z2-9]{4}/$`));
   await expect(page.getByText('Ana Sales').first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Account: Ana Silva' })).toContainText('Admin');
+  await expect(page.getByRole('button', { name: 'Account: \u2068Ana Silva\u2069' })).toContainText(
+    'Admin',
+  );
 
   // Settings shows only what the person can do; one person, one workspace
   // keeps the Organization tab hidden.
-  const accountButton = page.getByRole('button', { name: 'Account: Ana Silva' });
+  const accountButton = page.getByRole('button', { name: 'Account: \u2068Ana Silva\u2069' });
   await accountButton.click();
   const menu = page.getByRole('menu', { name: 'Account' });
   await expect(menu.getByRole('menuitem', { name: /Your account/ })).toContainText(
@@ -171,11 +173,15 @@ test('an invited person accepts with the link and gets the role they were given'
   await expect(ben.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
   await a.signIn(benContext, { email: 'ben@example.test', name: 'Ben Editor' });
   await ben.goto(link);
-  await expect(ben.getByRole('heading', { name: "Join Olga Owner's organization" })).toBeVisible();
+  await expect(
+    ben.getByRole('heading', { name: "Join \u2068Olga Owner's organization\u2069" }),
+  ).toBeVisible();
   await expect(ben.getByText('Editor: can also add and change records')).toBeVisible();
   await ben.getByRole('button', { name: 'Accept' }).click();
   await expect(ben).toHaveURL(workspaceUrl);
-  await expect(ben.getByRole('button', { name: 'Account: Ben Editor' })).toContainText('Editor');
+  await expect(ben.getByRole('button', { name: 'Account: \u2068Ben Editor\u2069' })).toContainText(
+    'Editor',
+  );
 
   // The old Members link still opens the member list for editors.
   await ben.goto(`${workspaceUrl}settings?tab=members`);
@@ -186,7 +192,7 @@ test('an invited person accepts with the link and gets the role they were given'
   );
   await expect(settingsSections.getByRole('button', { name: 'Connections' })).not.toBeVisible();
   await expect(ben.getByLabel('Workspace name')).not.toBeVisible();
-  await expect(ben.getByText('To invite someone new, ask Olga Owner.')).toBeVisible();
+  await expect(ben.getByText('To invite someone new, ask \u2068Olga Owner\u2069.')).toBeVisible();
 
   // The owner downgrades Ben; it applies at his next request.
   await page.reload();
@@ -211,12 +217,16 @@ test('an invited person accepts with the link and gets the role they were given'
     ratio: 1,
   });
   if (desktop) await page.setViewportSize(desktop);
-  await page.getByRole('button', { name: 'Role for Ben Editor' }).click();
+  await page.getByRole('button', { name: 'Role for \u2068Ben Editor\u2069' }).click();
   await page.getByRole('option', { name: /^Viewer/ }).click();
   // The picker shows the saved role, so this waits for the change to land.
-  await expect(page.getByRole('button', { name: 'Role for Ben Editor' })).toContainText('Viewer');
+  await expect(page.getByRole('button', { name: 'Role for \u2068Ben Editor\u2069' })).toContainText(
+    'Viewer',
+  );
   await ben.goto(workspaceUrl);
-  await expect(ben.getByRole('button', { name: 'Account: Ben Editor' })).toContainText('Viewer');
+  await expect(ben.getByRole('button', { name: 'Account: \u2068Ben Editor\u2069' })).toContainText(
+    'Viewer',
+  );
   await ben.goto(`${workspaceUrl}settings`);
   await expect(ben.getByRole('row', { name: /Ben Editor/ })).toContainText('Viewer');
   const workspaceRoles = ben.getByText('What workspace roles can do', { exact: true });
@@ -262,14 +272,14 @@ test('an admin creates an agent key, sees it once, and revokes it', async ({
   });
 
   await page.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByRole('cell', { name: /Sales agent/ })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /^Sales agent rtn_/ })).toBeVisible();
   await expect(page.getByText('Read only')).toBeVisible();
   await expect(page.getByText(key)).not.toBeVisible();
   await page.getByRole('button', { name: 'Create key' }).click();
   await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Name' })).toBeVisible();
   await expect(page.getByText(key)).not.toBeVisible();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Revoke' }).click();
+  await page.getByRole('button', { name: 'Revoke \u2068Sales agent\u2069' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
   await expect(page.getByText('No API keys yet')).toBeVisible();
   const after = await fetch(`${a.url}/v1/me`, { headers: { authorization: `Bearer ${key}` } });
@@ -287,22 +297,22 @@ test('switching workspaces is a page load to the other address', async ({
   await page.getByLabel('Template').selectOption('starter');
   await page.getByRole('button', { name: 'Create workspace' }).click();
   await expect(page).toHaveURL(/\/app\/w\/first-/);
-  await page.getByRole('button', { name: 'Workspace: First' }).click();
+  await page.getByRole('button', { name: 'Workspace: \u2068First\u2069' }).click();
   await page.getByRole('menuitem', { name: 'New workspace' }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Second');
   await page.getByLabel('Template').selectOption('starter');
   await page.getByRole('button', { name: 'Create workspace' }).click();
   await expect(page).toHaveURL(/\/app\/w\/second-/);
 
-  await page.getByRole('button', { name: 'Workspace: Second' }).click();
+  await page.getByRole('button', { name: 'Workspace: \u2068Second\u2069' }).click();
   await page.getByRole('menuitemradio', { name: 'First' }).click();
   await expect(page).toHaveURL(/\/app\/w\/first-/);
-  await expect(page.getByRole('button', { name: 'Workspace: First' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Workspace: \u2068First\u2069' })).toBeVisible();
 
   // Open the account in this document, keeping the workspace in browser history.
   const workspaceUrl = page.url();
   const documentStart = await page.evaluate(() => performance.timeOrigin);
-  await page.getByRole('button', { name: 'Account: Sam' }).click();
+  await page.getByRole('button', { name: 'Account: \u2068Sam\u2069' }).click();
   const accountLink = page.getByRole('menuitem', { name: 'Your account' });
   await expect(accountLink).toHaveAttribute('href', '/app/account');
   await accountLink.click();
@@ -311,7 +321,7 @@ test('switching workspaces is a page load to the other address', async ({
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
   await page.goBack();
   await expect(page).toHaveURL(workspaceUrl);
-  await expect(page.getByRole('button', { name: 'Workspace: First' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Workspace: \u2068First\u2069' })).toBeVisible();
   await page.goForward();
   await expect(page.getByRole('link', { name: 'Second' })).toBeVisible();
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
@@ -389,7 +399,7 @@ test('a person adds a passkey and signs in with it', async ({
   await page.goto(workspaceUrl);
   await page.getByRole('button', { name: 'Use a passkey' }).click();
   await expect(page).toHaveURL(workspaceUrl);
-  await expect(page.getByRole('button', { name: 'Account: Pat' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Account: \u2068Pat\u2069' })).toBeVisible();
 
   await page.goto(`${a.url}/app/account`);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -412,7 +422,11 @@ test('a sign-out the server refuses says so, and the person stays where they are
     route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"down"}' }),
   );
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByText('You are still signed in: signing out failed.')).toBeVisible();
+  await expect(
+    page.getByText(
+      'Could not sign out. Check whether you are still signed in before trying again.',
+    ),
+  ).toBeVisible();
   await expect(page).toHaveURL(`${a.url}/app/account`);
 
   await page.unroute('**/account/auth/sign-out');
@@ -508,9 +522,9 @@ test('an MCP draft selects its own workspace and opens the filtered view after s
     });
     expect(result.body).toMatchObject({ ok: true, summary: { count: 1 } });
     await page.goto(`${a.url}/app/w/${first.slug}/`);
-    await expect(page.getByRole('button', { name: 'Workspace: First' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Workspace: \u2068First\u2069' })).toBeVisible();
     await page.goto(result.body.previewUrl, { waitUntil: 'commit' });
-    await expect(page.getByRole('button', { name: 'Workspace: Second' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Workspace: \u2068Second\u2069' })).toBeVisible();
     await guest.goto(result.body.previewUrl);
     await expect(guest.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
     await a.signIn(guest.context(), profile);

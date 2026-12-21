@@ -1,6 +1,7 @@
 import type { ExtensionRecordButton } from '@retainer/extension';
 import type { FieldView, ObjectView, PresentedRecord } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { isolatedName } from '../../test-render.js';
 import { type ActionContext, type ActionHost, recordActions } from './actions.js';
 
 const person = {
@@ -60,7 +61,7 @@ describe('recordActions', () => {
     const { host, ctx } = setup({ jobButtons: [action] });
     const target = { records: [record('a'), record('b')], object: person };
     const button = recordActions(target, host, ctx).find(({ id }) => id === 'job:plan');
-    expect(button?.label).toBe('Send quote on 2 people');
+    expect(button?.label).toBe(`Send quote on 2 ${isolatedName('People')}`);
     button?.run();
     expect(host.open).toHaveBeenCalledWith({ kind: 'jobStart', action, recordIds: ['a', 'b'] });
     expect(recordActions(target, host, { ...ctx, canWrite: false })).not.toContainEqual(
@@ -109,14 +110,14 @@ describe('recordActions', () => {
       ctx,
     );
     // No open actions and no extension buttons, which take one record.
-    expect(actions.map((a) => a.label)).toEqual(['Merge…', 'Delete 2 people…']);
+    expect(actions.map((a) => a.label)).toEqual(['Merge…', `Delete 2 ${isolatedName('People')}…`]);
     actions[0]?.run();
     expect(host.open).toHaveBeenCalledWith({ kind: 'merge', ids: ['a', 'b'] });
     actions[1]?.run();
     expect(host.open).toHaveBeenCalledWith({
       kind: 'bulkDelete',
       ids: ['a', 'b'],
-      noun: ['person', 'people'],
+      noun: [isolatedName('Person'), isolatedName('People')],
     });
   });
 
@@ -128,7 +129,7 @@ describe('recordActions', () => {
       ctx,
     );
     expect(ids(actions)).toEqual(['delete']);
-    expect(actions[0]?.label).toBe('Delete 3 people…');
+    expect(actions[0]?.label).toBe(`Delete 3 ${isolatedName('People')}…`);
   });
 
   it('leaves a read-only person the open and cell actions', () => {
@@ -151,7 +152,10 @@ describe('recordActions', () => {
       host,
       ctx,
     );
-    expect(actions.slice(0, 2).map((a) => a.label)).toEqual(['Copy value', 'History of email']);
+    expect(actions.slice(0, 2).map((a) => a.label)).toEqual([
+      'Copy value',
+      `History of ${isolatedName('email')}`,
+    ]);
     actions[0]?.run();
     expect(ctx.copy).toHaveBeenCalledWith('a@x.co');
     actions[1]?.run();

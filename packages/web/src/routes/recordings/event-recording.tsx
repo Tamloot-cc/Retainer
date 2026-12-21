@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { EventDetails, RecordingSpeaker, RecordingTurn } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -27,6 +28,7 @@ export const addressExpired = (expiresAt: string, now = Date.now()) =>
   Date.parse(expiresAt) - now < 30_000;
 
 export function EventRecording({ recording, canEdit }: { recording: Recording; canEdit: boolean }) {
+  const { t } = useLingui();
   const audio = useRef<HTMLAudioElement>(null);
   const [now, setNow] = useState(0);
   function seek(ms: number) {
@@ -37,10 +39,12 @@ export function EventRecording({ recording, canEdit }: { recording: Recording; c
   }
   return (
     <Stack>
-      <h3 className="font-medium">Recording</h3>
+      <h3 className="font-medium">
+        <Trans>Recording</Trans>
+      </h3>
       {recording.partial ? (
         <Notice announce={false}>
-          The recording stopped early: this is the audio that arrived.
+          <Trans>The recording stopped early: this is the audio that arrived.</Trans>
         </Notice>
       ) : null}
       {recording.audio ? (
@@ -52,8 +56,9 @@ export function EventRecording({ recording, canEdit }: { recording: Recording; c
         />
       ) : (
         <Muted>
-          The audio was erased{recording.durationMs ? ` (${clock(recording.durationMs)})` : ''}. The
-          text stays.
+          <Trans>The audio was erased</Trans>
+          {recording.durationMs ? t` (${clock(recording.durationMs)})` : ''}
+          <Trans>. The text stays.</Trans>
         </Muted>
       )}
       <Transcript
@@ -77,6 +82,7 @@ function Player({
   audio: React.RefObject<HTMLAudioElement | null>;
   onTime: (ms: number) => void;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const playback = useQuery({
     queryKey: [session.workspace.id, 'recordings', id, 'playback'],
@@ -109,12 +115,17 @@ function Player({
     return (
       <QueryError
         error={playback.error}
-        title="Couldn’t load recording audio"
+        title={t`Couldn’t load recording audio`}
         retry={() => void playback.refetch()}
         retrying={playback.isFetching}
       />
     );
-  if (!playback.data) return <Muted>Loading the audio…</Muted>;
+  if (!playback.data)
+    return (
+      <Muted>
+        <Trans>Loading the audio…</Trans>
+      </Muted>
+    );
   const length = durationMs ?? playback.data.durationMs;
   // An uploaded file in a format this browser does not play is offered as a download.
   const playable =
@@ -128,21 +139,27 @@ function Player({
           ref={audio}
           controls
           preload="metadata"
-          aria-label="Meeting audio"
+          aria-label={t`Meeting audio`}
           className="w-full"
           onTimeUpdate={(e) => onTime(e.currentTarget.currentTime * 1000)}
           onPlay={renewIfDue}
           onSeeking={renewIfDue}
         />
       ) : (
-        <Muted>This browser cannot play this audio file.</Muted>
+        <Muted>
+          <Trans>This browser cannot play this audio file.</Trans>
+        </Muted>
       )}
       <Row>
-        {length ? <Muted small>Length {clock(length)}</Muted> : null}
+        {length ? (
+          <Muted small>
+            <Trans>Length {clock(length)}</Trans>
+          </Muted>
+        ) : null}
         <Button size="small" variant="ghost" asChild>
           {/* Its address is on another origin, where `download` is ignored. */}
           <a href={playback.data.url} target="_blank" rel="noopener noreferrer">
-            Open audio
+            <Trans>Open audio</Trans>
           </a>
         </Button>
       </Row>
@@ -161,6 +178,7 @@ function Transcript({
   playing: number | null;
   onSeek: ((ms: number) => void) | undefined;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const ready = recording.transcript === 'ready';
@@ -195,10 +213,10 @@ function Transcript({
       <Stack>
         <Muted>
           {recording.transcript === 'pending'
-            ? 'Writing out the text… This page shows it once it is ready.'
+            ? t`Writing out the text… This page shows it once it is ready.`
             : recording.transcript === 'failed'
-              ? 'The text could not be written out.'
-              : 'No text was written out for this recording.'}
+              ? t`The text could not be written out.`
+              : t`No text was written out for this recording.`}
         </Muted>
         {canEdit && !pending && recording.audio && config.data?.transcription ? (
           <ActionGroup>
@@ -207,11 +225,15 @@ function Transcript({
               disabled={transcribe.isPending}
               onClick={() => transcribe.mutate()}
             >
-              Transcribe
+              <Trans>Transcribe</Trans>
             </Button>
           </ActionGroup>
         ) : null}
-        {transcribe.error ? <Notice error>{transcribe.error.message}</Notice> : null}
+        {transcribe.error ? (
+          <Notice
+            error
+          >{t`Couldn’t confirm the transcription request. Reload and check the transcript status.`}</Notice>
+        ) : null}
       </Stack>
     );
   const failure = pages.error ? (
@@ -219,14 +241,21 @@ function Transcript({
       error={pages.error}
       title={
         pages.isFetchNextPageError
-          ? 'Couldn’t load more of the transcript'
-          : 'Couldn’t load the transcript'
+          ? t`Couldn’t load more of the transcript`
+          : t`Couldn’t load the transcript`
       }
       retry={pages.isFetchNextPageError ? undefined : () => void pages.refetch()}
       retrying={pages.isFetching}
     />
   ) : null;
-  if (!pages.data) return failure ?? <Muted>Loading the text…</Muted>;
+  if (!pages.data)
+    return (
+      failure ?? (
+        <Muted>
+          <Trans>Loading the text…</Trans>
+        </Muted>
+      )
+    );
   const turns = pages.data.pages.flatMap((page) => page.turns);
   const speakers = pages.data.pages.at(-1)?.speakers ?? {};
   // The line playing now: the last one that started before the player's time.
@@ -236,7 +265,7 @@ function Transcript({
     <Stack>
       {failure}
       <Speakers id={recording.id} turns={turns} speakers={speakers} canEdit={canEdit} />
-      <ol aria-label="Transcript" className="flex flex-col gap-1">
+      <ol aria-label={t`Transcript`} className="flex flex-col gap-1">
         {turns.map((turn, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a transcript's turns never move; two may start together.
           <li key={`${turn.startMs}-${i}`}>
@@ -246,7 +275,7 @@ function Transcript({
       </ol>
       {pages.hasNextPage ? (
         <Button disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
-          Load more
+          <Trans>Load more</Trans>
         </Button>
       ) : null}
     </Stack>
@@ -264,6 +293,7 @@ function Line({
   current: boolean;
   onSeek: ((ms: number) => void) | undefined;
 }) {
+  const { t } = useLingui();
   const body = (
     <>
       <span className="w-14 shrink-0 tabular-nums text-xs text-muted-foreground">
@@ -281,9 +311,9 @@ function Line({
     <button
       type="button"
       aria-current={current ? 'true' : undefined}
-      title={`Play from ${clock(turn.startMs)}`}
+      title={t`Play from ${clock(turn.startMs)}`}
       onClick={() => onSeek(turn.startMs)}
-      className="flex w-full gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-selection"
+      className="flex w-full gap-2 rounded-md px-2 py-1.5 text-start hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-selection"
     >
       {body}
     </button>
@@ -299,9 +329,10 @@ function SpeakerName({
   speaker: string;
   speakers: Record<string, RecordingSpeaker>;
 }) {
+  const { i18n } = useLingui();
   const named = speakers[speaker];
   if (named && 'recordId' in named) return <CandidateRecord id={named.recordId} />;
-  return <>{speakerName(speaker, speakers) ?? speakerLabel(speaker)}</>;
+  return <>{speakerName(speaker, speakers) ?? speakerLabel(speaker, i18n)}</>;
 }
 
 function Speakers({
@@ -315,6 +346,7 @@ function Speakers({
   speakers: Record<string, RecordingSpeaker>;
   canEdit: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const labels = [...new Set(turns.map((t) => t.speaker))];
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -335,8 +367,10 @@ function Speakers({
   if (!labels.length) return null;
   return (
     <Stack gap="small">
-      <span className="text-sm font-medium">Speakers</span>
-      <ul aria-label="Speakers" className="flex flex-col gap-1">
+      <span className="text-sm font-medium">
+        <Trans>Speakers</Trans>
+      </span>
+      <ul aria-label={t`Speakers`} className="flex flex-col gap-1">
         {labels.map((label) => (
           <li key={label}>
             {editing === label ? (
@@ -348,40 +382,42 @@ function Speakers({
                 }}
               >
                 <Input
-                  aria-label={`Name for ${speakerLabel(label)}`}
+                  aria-label={t`Name for ${speakerLabel(label, i18n)}`}
                   value={draft}
-                  placeholder={speakerLabel(label)}
+                  placeholder={speakerLabel(label, i18n)}
                   onChange={(e) => setDraft(e.currentTarget.value)}
                   autoFocus
                 />
                 <Button type="submit" size="small" disabled={name.isPending}>
-                  Save
+                  <Trans>Save</Trans>
                 </Button>
                 <Button size="small" variant="ghost" onClick={() => setEditing(null)}>
-                  Cancel
+                  <Trans>Cancel</Trans>
                 </Button>
               </form>
             ) : (
               <Row>
-                <Muted small>{speakerLabel(label)}</Muted>
+                <Muted small>{speakerLabel(label, i18n)}</Muted>
                 <span className="text-sm">
                   {speakers[label] ? (
                     <SpeakerName speaker={label} speakers={speakers} />
                   ) : (
-                    <Muted>Not named</Muted>
+                    <Muted>
+                      <Trans>Not named</Trans>
+                    </Muted>
                   )}
                 </span>
                 {canEdit ? (
                   <Button
                     size="small"
                     variant="ghost"
-                    aria-label={`Name ${speakerLabel(label)}`}
+                    aria-label={t`Name ${speakerLabel(label, i18n)}`}
                     onClick={() => {
                       setDraft(speakerName(label, speakers) ?? '');
                       setEditing(label);
                     }}
                   >
-                    Name
+                    <Trans>Name</Trans>
                   </Button>
                 ) : null}
               </Row>
@@ -389,7 +425,11 @@ function Speakers({
           </li>
         ))}
       </ul>
-      {name.error ? <Notice error>{name.error.message}</Notice> : null}
+      {name.error ? (
+        <Notice
+          error
+        >{t`Couldn’t confirm the speaker name update. Reload and check the current name.`}</Notice>
+      ) : null}
     </Stack>
   );
 }

@@ -1,3 +1,6 @@
+import type { I18n } from '@lingui/core';
+import { t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   CustomerDisclosure,
   CustomerPreviewReply,
@@ -9,12 +12,13 @@ import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
 import { MessageSquare, Phone, PhoneOff } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { englishI18n } from '../../locales/i18n.js';
 import { Button, Checkbox, Muted, Notice } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { useDraft } from '../draft.js';
 import { Clamped, Fact, Group } from '../jobs/how.js';
-import { browserCustomerCall } from './audio.js';
+import { type BrowserCallState, browserCustomerCall, CALL_STATUS } from './audio.js';
 import { actionSentences, callsText, languageText } from './words.js';
 
 export const voiceAgentsKey = (workspace: string) => [workspace, 'voice-agents'] as const;
@@ -29,60 +33,72 @@ export function missingVoiceOwners(
   };
 }
 
-export function voiceBlockerText(blocker: Blocker) {
+export function voiceBlockerText(blocker: Blocker, i18n: I18n = englishI18n()) {
   switch (blocker.code) {
     case 'account_owner_unavailable':
-      return 'The calendar account owner must connect their account.';
+      return translate(i18n)`The calendar account owner must connect their account.`;
     case 'workspace_setup_required':
-      return 'Complete workspace schema setup before publishing a voice agent.';
+      return translate(i18n)`Complete workspace schema setup before publishing a voice agent.`;
     case 'invalid_voice_agent':
-      return 'The phone agent needs changes before it can be published.';
+      return translate(i18n)`The phone agent needs changes before it can be published.`;
     default:
-      return 'The phone agent cannot be published yet.';
+      return translate(i18n)`The phone agent cannot be published yet.`;
   }
 }
 
 const fieldText = ({ object, label }: { object: string; label: string }) =>
   object ? `${object} · ${label}` : label;
-function hearText(item: CustomerDisclosure['hear'][number]) {
+function hearText(item: CustomerDisclosure['hear'][number], i18n: I18n) {
   switch (item.kind) {
     case 'field':
       return fieldText(item);
     case 'record_history':
-      return `Dates and summaries of recent events on matching${item.linked ? ' and linked' : ''} records`;
+      return item.linked
+        ? translate(i18n)`Dates and summaries of recent events on matching and linked records`
+        : translate(i18n)`Dates and summaries of recent events on matching records`;
     case 'family_history':
-      return 'The same for people linked to a matching record, such as their children, and the records linked to them';
+      return translate(
+        i18n,
+      )`The same for people linked to a matching record, such as their children, and the records linked to them`;
     case 'conversation_history':
-      return 'Dates and summaries of recent conversations with this agent from the same number';
+      return translate(
+        i18n,
+      )`Dates and summaries of recent conversations with this agent from the same number`;
     case 'text_history':
-      return 'Up to 12 turns of a previous text conversation from the same number within 48 hours';
+      return translate(
+        i18n,
+      )`Up to 12 turns of a previous text conversation from the same number within 48 hours`;
     case 'calendar_times':
-      return 'Available calendar times';
+      return translate(i18n)`Available calendar times`;
     case 'tool_output':
       return `${item.operation} · ${item.output}`;
   }
 }
 
-function changeText(item: CustomerDisclosure['change'][number]) {
+function changeText(item: CustomerDisclosure['change'][number], i18n: I18n) {
   switch (item.kind) {
     case 'create':
-    case 'update':
-      return `${item.kind === 'create' ? 'Adds' : 'Updates'} ${item.fields.map((field) => `${item.object} · ${field.label}`).join(', ')}`;
+    case 'update': {
+      const fields = item.fields.map((field) => `${item.object} · ${field.label}`).join(', ');
+      return item.kind === 'create'
+        ? translate(i18n)`Adds ${fields}`
+        : translate(i18n)`Updates ${fields}`;
+    }
     case 'tool':
       switch (item.role) {
         case 'calendar_book':
-          return 'Books calendar events';
+          return translate(i18n)`Books calendar events`;
         case 'calendar_move':
-          return 'Moves calendar events';
+          return translate(i18n)`Moves calendar events`;
         case 'calendar_cancel':
-          return 'Cancels calendar events';
+          return translate(i18n)`Cancels calendar events`;
         case 'email_send':
-          return 'Sends email';
+          return translate(i18n)`Sends email`;
         default:
           return item.label;
       }
     case 'whatsapp_confirmation':
-      return `Send WhatsApp booking confirmation · ${item.name}`;
+      return translate(i18n)`Send WhatsApp booking confirmation · ${item.name}`;
   }
 }
 
@@ -95,19 +111,20 @@ export function VoiceDefinition({
   disclosure?: CustomerDisclosure;
   warnings?: FeatureBuildProblem[];
 }) {
+  const { t, i18n } = useLingui();
   const access =
     disclosure &&
     ([
-      ['Finds people by', disclosure.match.map(fieldText)],
-      ['Can hear', disclosure.hear.map(hearText)],
-      ['Can change', disclosure.change.map(changeText)],
-      ['Uses accounts of', disclosure.accounts],
+      [t`Finds people by`, disclosure.match.map(fieldText)],
+      [t`Can hear`, disclosure.hear.map((item) => hearText(item, i18n))],
+      [t`Can change`, disclosure.change.map((item) => changeText(item, i18n))],
+      [t`Uses accounts of`, disclosure.accounts],
     ] as const);
   return (
     <>
       <VoiceSays definition={definition} />
       {access && (
-        <Group title="What a caller can reach">
+        <Group title={t`What a caller can reach`}>
           {access.map(([label, entries]) =>
             entries.length ? (
               <Fact key={label} label={label}>
@@ -122,8 +139,11 @@ export function VoiceDefinition({
             ) : null,
           )}
           {disclosure.calls && (
-            <Fact label="Calls it places">
-              Automations can call people through this agent. Anyone who answers can reach the same.
+            <Fact label={t`Calls it places`}>
+              <Trans>
+                Automations can call people through this agent. Anyone who answers can reach the
+                same.
+              </Trans>
             </Fact>
           )}
         </Group>
@@ -131,12 +151,16 @@ export function VoiceDefinition({
       {warnings.length > 0 && (
         <details className="text-sm">
           <summary className="cursor-pointer font-medium pointer-coarse:min-h-11">
-            Suggestions ({warnings.length})
+            <Trans>Suggestions ({warnings.length})</Trans>
           </summary>
           <ul className="space-y-1 pt-2 wrap-anywhere">
             {warnings.map(({ path, message }) => (
               <li key={path + message}>
-                {path && <bdi>{path} · </bdi>}
+                {path && (
+                  <bdi>
+                    <Trans>{path} ·</Trans>{' '}
+                  </bdi>
+                )}
                 {message}
               </li>
             ))}
@@ -149,29 +173,30 @@ export function VoiceDefinition({
 
 /** What an agent says and how, each in a plain row. */
 export function VoiceSays({ definition }: { definition: VoiceAgentDefinition }) {
+  const { t, i18n } = useLingui();
   const { voice, language, instructions, knowledge, text, actions } = definition;
   const optional = [
-    ['When it calls', voice.outboundGreeting && `“${voice.outboundGreeting}”`],
-    ['Voice', voice.voice],
-    ['Speaking style', voice.style],
-    ['Writing style', text.style],
+    [t`When it calls`, voice.outboundGreeting && `“${voice.outboundGreeting}”`],
+    [t`Voice`, voice.voice],
+    [t`Speaking style`, voice.style],
+    [t`Writing style`, text.style],
   ] as const;
   return (
-    <Group title="What it says">
-      <Fact label="Greeting">
+    <Group title={t`What it says`}>
+      <Fact label={t`Greeting`}>
         <p dir="auto" className="wrap-anywhere">
-          “{voice.greeting}”
+          <Trans>“{voice.greeting}”</Trans>
         </p>
       </Fact>
-      <Fact label="Instructions">
+      <Fact label={t`Instructions`}>
         <Clamped text={instructions} />
       </Fact>
       {knowledge ? (
-        <Fact label="Knows">
+        <Fact label={t`Knows`}>
           <Clamped text={knowledge} />
         </Fact>
       ) : null}
-      <Fact label="Language">{languageText(language)}</Fact>
+      <Fact label={t`Language`}>{languageText(language, i18n)}</Fact>
       {optional.map(([label, value]) =>
         value ? (
           <Fact key={label} label={label}>
@@ -182,7 +207,7 @@ export function VoiceSays({ definition }: { definition: VoiceAgentDefinition }) 
         ) : null,
       )}
       {actions.length ? (
-        <Fact label="Can do">
+        <Fact label={t`Can do`}>
           <ul className="flex flex-col gap-1">
             {actionSentences(actions).map((sentence) => (
               <li key={sentence} dir="auto" className="wrap-anywhere">
@@ -192,7 +217,7 @@ export function VoiceSays({ definition }: { definition: VoiceAgentDefinition }) 
           </ul>
         </Fact>
       ) : null}
-      <Fact label="Calls">{callsText(voice)}</Fact>
+      <Fact label={t`Calls`}>{callsText(voice, i18n)}</Fact>
     </Group>
   );
 }
@@ -206,6 +231,7 @@ export function CustomerPreview({
   definition: VoiceAgentDefinition;
   proposalId?: string;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const agents = useQuery({
     queryKey: voiceAgentsKey(session.workspace.id),
@@ -230,7 +256,7 @@ export function CustomerPreview({
     Array<CustomerPreviewReply['actions'][number] & { key: string }>
   >([]);
   const [mode, setMode] = useState<'voice' | 'text' | null>(() => (text ? 'text' : null));
-  const [connected, setConnected] = useState<string | null>(null);
+  const [connected, setConnected] = useState<BrowserCallState>(null);
   const [callOpen, setCallOpen] = useState(false);
   const endCall = useRef<(() => void) | undefined>(undefined);
   const mounted = useRef(false);
@@ -250,7 +276,7 @@ export function CustomerPreview({
         (message) => {
           if (!mounted.current) return;
           setConnected(message);
-          if (message !== 'Call connected') setCallOpen(false);
+          if (message !== 'connected') setCallOpen(false);
         },
       ),
     onSuccess: (close) => {
@@ -307,46 +333,54 @@ export function CustomerPreview({
 
   usePageShortcuts(
     typed && mode === 'text' && identityReady && !sending
-      ? { label: 'Voice test', entries: [['Send test message', SUBMIT_SHORTCUT]] }
+      ? { label: t`Voice test`, entries: [[t`Send test message`, SUBMIT_SHORTCUT]] }
       : undefined,
   );
   return (
     <section aria-labelledby={heading} className="space-y-3 border-t border-border pt-3">
       <h3 id={heading} className="sr-only">
-        Test agent
+        <Trans>Test agent</Trans>
       </h3>
       {!voice && !typed ? (
-        <Muted small>Voice and chat tests are unavailable in this workspace.</Muted>
+        <Muted small>
+          <Trans>Voice and chat tests are unavailable in this workspace.</Trans>
+        </Muted>
       ) : (
         <>
           <Muted small>
-            Tests can read records but won’t make changes or send messages.
-            {voice && ' Test calls aren’t recorded.'}
+            <Trans>Tests can read records but won’t make changes or send messages.</Trans>
+            {voice && t` Test calls aren’t recorded.`}
           </Muted>
           <fieldset
             disabled={callOpen || call.isPending || sending}
             className="min-w-0 space-y-2 text-sm"
           >
-            <legend className="sr-only">Test customer</legend>
+            <legend className="sr-only">
+              <Trans>Test customer</Trans>
+            </legend>
             <Checkbox
-              label="Use a number on a record"
+              label={t`Use a number on a record`}
               checked={identify}
               onChange={(event) => changeCustomer({ identify: event.target.checked, number })}
             />
             {identify && (
               <label htmlFor={phoneId} className="block space-y-1">
-                Phone number with country code
+                <Trans>Phone number with country code</Trans>
                 <input
                   id={phoneId}
                   name="number"
                   className="block w-full max-w-xs rounded border border-border bg-background px-2 py-1 pointer-coarse:min-h-11"
                   type="tel"
                   dir="ltr"
-                  placeholder="+12025550123"
+                  placeholder={t`+12025550123`}
                   value={number}
                   onChange={(event) => changeCustomer({ identify, number: event.target.value })}
                 />
-                {!identityReady && number && <span>Use + followed by 8 to 15 digits.</span>}
+                {!identityReady && number && (
+                  <span>
+                    <Trans>Use + followed by 8 to 15 digits.</Trans>
+                  </span>
+                )}
               </label>
             )}
           </fieldset>
@@ -365,7 +399,7 @@ export function CustomerPreview({
                 }}
               >
                 {callOpen ? <PhoneOff size={15} aria-hidden /> : <Phone size={15} aria-hidden />}
-                {callOpen ? 'End test call' : call.isPending ? 'Connecting…' : 'Start test call'}
+                {callOpen ? t`End test call` : call.isPending ? t`Connecting…` : t`Start test call`}
               </Button>
             )}
             {typed && (
@@ -376,16 +410,17 @@ export function CustomerPreview({
                 onClick={() => setMode(mode === 'text' ? null : 'text')}
               >
                 <MessageSquare size={15} aria-hidden />
-                Chat with it
+                <Trans>Chat with it</Trans>
               </Button>
             )}
             <span role="status" className="text-sm">
-              {connected}
+              {connected ? i18n._(CALL_STATUS[connected]) : null}
             </span>
           </div>
           {(!voice || !typed) && (
             <Muted small>
-              {voice ? 'Chat tests' : 'Test calls'} are unavailable in this workspace.
+              {voice ? t`Chat tests` : t`Test calls`}{' '}
+              <Trans>are unavailable in this workspace.</Trans>
             </Muted>
           )}
         </>
@@ -398,19 +433,19 @@ export function CustomerPreview({
                 key={turn.key}
                 className="whitespace-pre-wrap wrap-anywhere rounded bg-muted/50 p-2"
               >
-                <strong>{turn.role === 'agent' ? definition.name : 'You'}</strong> {turn.text}
+                <strong>{turn.role === 'agent' ? definition.name : t`You`}</strong> {turn.text}
               </li>
             ))}
           </ol>
           {trace.length > 0 && (
             <details className="text-sm">
               <summary className="cursor-pointer pointer-coarse:min-h-11">
-                Actions ({trace.length})
+                <Trans>Actions ({trace.length})</Trans>
               </summary>
               <ul className="space-y-2 pt-2">
                 {trace.map(({ name, result, key }) => (
                   <li key={key}>
-                    {name} · {result.example ? 'Example · ' : ''}
+                    <Trans>{name} ·</Trans> {result.example ? t`Example · ` : ''}
                     {result.outcome.replaceAll('_', ' ')}
                     {result.reason && <div>{result.reason}</div>}
                     {result.output && (
@@ -434,7 +469,7 @@ export function CustomerPreview({
             }}
           >
             <label htmlFor={messageId} className="block text-sm font-medium">
-              Message
+              <Trans>Message</Trans>
             </label>
             <textarea
               id={messageId}
@@ -453,12 +488,18 @@ export function CustomerPreview({
               disabled={!identityReady || sending || !text.trim()}
               shortcut={identityReady && !sending ? SUBMIT_SHORTCUT : null}
             >
-              {sending ? 'Awaiting reply…' : 'Send'}
+              {sending ? t`Awaiting reply…` : t`Send`}
             </Button>
           </form>
         </div>
       )}
-      {mode && error && <Notice error>{error.message}</Notice>}
+      {mode && error && (
+        <Notice error>
+          {mode === 'voice'
+            ? t`The test call could not continue. Check the connection and microphone before starting another.`
+            : t`The test reply could not be confirmed. Check the conversation before trying again.`}
+        </Notice>
+      )}
     </section>
   );
 }

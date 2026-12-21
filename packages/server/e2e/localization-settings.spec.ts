@@ -8,11 +8,7 @@ import {
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
 import { refreshVisiblePage } from './helpers.js';
-import {
-  chooseAccountLanguage,
-  enableHebrewPreview,
-  isolatedName,
-} from './localization-helpers.js';
+import { chooseAccountLanguage, isolatedName } from './localization-helpers.js';
 
 const mixed = 'דנה Levi · Acme Q4';
 const workspaceName = 'Studio ירושלים · Q4';
@@ -54,14 +50,12 @@ for (const width of [1440, 320]) {
       browser,
       accounts: a,
     }, info) => {
-      await enableHebrewPreview(context);
       await a.signIn(context, owner);
       const reader = await browser.newContext({ locale: 'he-IL' });
       const other = await browser.newContext({ locale: 'he-IL' });
       try {
-        await enableHebrewPreview(reader);
         await a.signIn(reader, member);
-        await enableHebrewPreview(other);
+
         await a.signIn(other, candidate);
         const org = await createOrganization(a.owner, { name: orgName });
         const workspace = await createWorkspace(a.owner, {
@@ -136,7 +130,9 @@ for (const width of [1440, 320]) {
         await evidence(page, info, `workspace-he-${width}`);
         const zone = page.getByRole('button', { name: 'אזור זמן UTC', exact: true });
         await activate(zone);
-        await page.getByRole('combobox', { name: 'חיפוש: אזור זמן' }).fill('Asia/Jerusalem');
+        await page
+          .getByRole('combobox', { name: 'חיפוש \u2068אזור זמן\u2069' })
+          .fill('Asia/Jerusalem');
         await activate(page.getByRole('option', { name: 'Asia/Jerusalem', exact: true }));
         const zoneRequest = page.waitForRequest(
           (r) => r.url().endsWith('/v1/workspace/time-zone') && r.method() === 'PUT',
@@ -410,7 +406,6 @@ test('creates, renames and deletes a workspace from the organization Settings jo
   context,
   accounts: a,
 }, info) => {
-  await enableHebrewPreview(context);
   await a.signIn(context, owner);
   const org = await createOrganization(a.owner, { name: orgName });
   await setOrganizationMember(a.owner, { organization: org.id, email: owner.email, role: 'owner' });

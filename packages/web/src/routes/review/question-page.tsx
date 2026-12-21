@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -9,6 +10,7 @@ import { QueryError } from '../state.js';
 import { AgentQuestionCard } from './agent-question.js';
 
 export function QuestionPage() {
+  const { t } = useLingui();
   const { id } = useParams({ from: '/review/questions/$id' });
   const { session } = useWorkspace();
   const [answered, setAnswered] = useState<string>();
@@ -19,11 +21,11 @@ export function QuestionPage() {
     enabled: answered !== id,
   });
   return (
-    <Page title="Question" breadcrumbs={<AutomationBreadcrumbs current="Question" />}>
+    <Page title={t`Question`} breadcrumbs={<AutomationBreadcrumbs current="Question" />}>
       {query.error && answered !== id ? (
         <QueryError
           error={query.error}
-          title="Couldn’t load the question"
+          title={t`Couldn’t load the question`}
           retry={() => void query.refetch()}
           retrying={query.isFetching}
         />
@@ -37,7 +39,9 @@ export function QuestionPage() {
           onWithdrawn={() => setAnswered(undefined)}
         />
       ) : (
-        <Loading>Loading the question…</Loading>
+        <Loading>
+          <Trans>Loading the question…</Trans>
+        </Loading>
       )}
     </Page>
   );

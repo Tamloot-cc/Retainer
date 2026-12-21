@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import * as Popover from '@radix-ui/react-popover';
 import { ReactFlowProvider, useReactFlow, type Viewport } from '@xyflow/react';
 import { Command as CommandPrimitive } from 'cmdk';
@@ -32,6 +33,7 @@ function FindObject({
   entries: { node: DiagramNode; names: string[] }[];
   onPick: (id: string) => void;
 }) {
+  const { t, i18n } = useLingui();
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const picked = useRef(false);
@@ -40,14 +42,14 @@ function FindObject({
       <Popover.Trigger asChild>
         <Button className="pointer-coarse:min-h-11" size="default">
           <Search size={15} aria-hidden />
-          Find object…
+          <Trans>Find object…</Trans>
         </Button>
       </Popover.Trigger>
       <Popover.Content
         align="start"
         sideOffset={6}
         collisionPadding={8}
-        aria-label="Find an object on the diagram"
+        aria-label={t`Find an object on the diagram`}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           picked.current = false;
@@ -59,7 +61,7 @@ function FindObject({
         className="z-30 w-[min(22rem,calc(100dvw-2rem))] rounded-lg border border-border bg-background shadow-lg"
       >
         <Command
-          label="Find object"
+          label={t`Find object`}
           filter={(value, search, keywords) =>
             [value, ...(keywords ?? [])].some((text) =>
               text.toLowerCase().includes(search.trim().toLowerCase()),
@@ -72,14 +74,14 @@ function FindObject({
             <Search size={15} aria-hidden className="shrink-0 text-muted-foreground" />
             <CommandInput
               ref={input}
-              aria-label="Find object"
-              placeholder="Search by name"
+              aria-label={t`Find object`}
+              placeholder={t`Search by name`}
               className="h-11 min-w-0 flex-1 text-sm outline-none placeholder:text-muted-foreground"
             />
           </div>
           <CommandPrimitive.List className="max-h-[min(18rem,var(--radix-popover-content-available-height)-3rem)] overflow-y-auto overscroll-contain p-1.5">
             <CommandPrimitive.Empty className="px-2 py-3 text-sm text-muted-foreground">
-              No objects found.
+              <Trans>No objects found.</Trans>
             </CommandPrimitive.Empty>
             {entries.map(({ node, names }) => (
               <CommandItem
@@ -105,12 +107,13 @@ function FindObject({
 }
 
 export function DiagramTab() {
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
   if (!schema.objects.length) {
     return (
       <Empty
-        title="No objects yet"
-        description="The diagram appears once the workspace has objects."
+        title={t`No objects yet`}
+        description={t`The diagram appears once the workspace has objects.`}
       />
     );
   }
@@ -122,10 +125,14 @@ export function DiagramTab() {
 }
 
 function DiagramWorkspace() {
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
   const { setSearch } = useView();
   const flow = useReactFlow();
-  const { nodes, edges, events } = useMemo(() => buildDiagram(schema.objects), [schema.objects]);
+  const { nodes, edges, events } = useMemo(
+    () => buildDiagram(schema.objects, i18n),
+    [schema.objects, i18n.locale, i18n],
+  );
   const objects = useMemo(
     () => new Map(schema.objects.map((o) => [o.nameSingular, o])),
     [schema.objects],
@@ -297,12 +304,12 @@ function DiagramWorkspace() {
       <dialog
         ref={dialog}
         className="diagram-fullscreen"
-        aria-label="Schema diagram full screen"
+        aria-label={t`Schema diagram full screen`}
         onClose={restorePageView}
       />
       {createPortal(
         <figure
-          aria-label="Objects and their relations"
+          aria-label={t`Objects and their relations`}
           className="diagram-workspace"
           onKeyDown={(event) => {
             if (event.key === 'Escape' && !event.defaultPrevented && !fullScreen && selected) {
@@ -320,12 +327,12 @@ function DiagramWorkspace() {
               onClick={toggleFullScreen}
             >
               {fullScreen ? <Minimize size={15} aria-hidden /> : <Maximize size={15} aria-hidden />}
-              {fullScreen ? 'Exit full screen' : 'Full screen'}
+              {fullScreen ? t`Exit full screen` : t`Full screen`}
             </Button>
             {events ? (
               <div className="diagram-events">
                 <Checkbox
-                  label="Show event types"
+                  label={t`Show event types`}
                   checked={showEvents}
                   onChange={(event) => toggleEvents(event.target.checked)}
                 />
@@ -336,7 +343,7 @@ function DiagramWorkspace() {
               onClick={() => setLayoutReset((count) => count + 1)}
             >
               <RotateCcw size={15} aria-hidden />
-              Reset layout
+              <Trans>Reset layout</Trans>
             </Button>
           </div>
           <div className="diagram-body" data-inspector={selected ? '' : undefined}>
@@ -356,7 +363,7 @@ function DiagramWorkspace() {
             />
             {visibleNodes.size === 0 ? (
               <div className="pointer-events-none absolute inset-0 grid place-items-center p-4 text-center text-sm text-muted-foreground">
-                Show event types to see the objects in this workspace.
+                <Trans>Show event types to see the objects in this workspace.</Trans>
               </div>
             ) : null}
             {selected ? (
@@ -376,11 +383,19 @@ function DiagramWorkspace() {
             ) : null}
           </div>
           <figcaption className="diagram-legend">
-            <DiagramKey end="many">Many</DiagramKey>
-            <DiagramKey end="one">One</DiagramKey>
-            {events && showEvents ? <DiagramDashedKey>About (any entity)</DiagramDashedKey> : null}
-            <span className="ml-auto tabular-nums">
-              {relationCount} {relationCount === 1 ? 'relation' : 'relations'}
+            <DiagramKey end="many">
+              <Trans>Many</Trans>
+            </DiagramKey>
+            <DiagramKey end="one">
+              <Trans>One</Trans>
+            </DiagramKey>
+            {events && showEvents ? (
+              <DiagramDashedKey>
+                <Trans>About (any entity)</Trans>
+              </DiagramDashedKey>
+            ) : null}
+            <span className="ms-auto tabular-nums">
+              {relationCount} {relationCount === 1 ? t`relation` : t`relations`}
             </span>
           </figcaption>
         </figure>,
