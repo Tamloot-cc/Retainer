@@ -4,7 +4,17 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Slot } from '@radix-ui/react-slot';
 import { Link, type LinkProps } from '@tanstack/react-router';
 import { cva } from 'class-variance-authority';
-import { ArrowUpRight, ChevronRight, Inbox, Menu, TriangleAlert, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Inbox,
+  Maximize2,
+  Menu,
+  PanelRightOpen,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 import {
   type ComponentProps,
   type CSSProperties,
@@ -22,6 +32,15 @@ import { composing, DISMISS_SHORTCUT, useEditorViewShortcut } from './keyboard.j
 import { ApiName, DescriptionLine } from './layout.js';
 import { CYCLE, LogoMark } from './logo-mark.js';
 import { commonMessages } from './messages.js';
+import { usePhoneLayout } from './phone-layout.js';
+
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    /** Set when a list row opened this record's page, so its crumb can go back to the list. */
+    fromList?: boolean;
+  }
+}
+
 import { ActionTooltip, InfoHint, Tooltip } from './tooltip.js';
 import { DeveloperContext, isDeveloper, VIEW_NAMES } from './view-level.js';
 
@@ -438,6 +457,7 @@ export function Page({
   lang,
   eyebrow,
   eyebrowLink,
+  onEyebrow,
   title,
   titleInHeader = false,
   icon,
@@ -457,6 +477,8 @@ export function Page({
   eyebrow?: string;
   /** Where the eyebrow crumb leads; without it the crumb is plain text. */
   eyebrowLink?: LinkProps;
+  /** Follows the eyebrow crumb instead of its link, such as going back to the list. */
+  onEyebrow?: () => void;
   title: ReactNode;
   titleInHeader?: boolean;
   icon?: ReactNode;
@@ -526,8 +548,21 @@ export function Page({
                   {eyebrowLink ? (
                     <Link
                       {...eyebrowLink}
-                      className="hidden text-xs text-muted-foreground hover:text-foreground hover:underline @[46rem]/record:inline"
+                      onClick={(event) => {
+                        // ⌘, Ctrl, Shift or a middle click still open the list's link.
+                        const modified =
+                          event.button !== 0 ||
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.shiftKey ||
+                          event.altKey;
+                        if (!onEyebrow || modified) return;
+                        event.preventDefault();
+                        onEyebrow();
+                      }}
+                      className="inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground hover:underline pointer-coarse:min-h-8"
                     >
+                      <ChevronLeft size={12} aria-hidden className="shrink-0 rtl:rotate-180" />
                       <bdi>{eyebrow}</bdi>
                     </Link>
                   ) : null}
@@ -745,59 +780,95 @@ export function Tabs({
 }
 /**
  * Links to the record page, or with `inSheet` opens it in the current list's sheet
- * (`?record=`).
+ * (`?record=`). `openIcons` adds hover buttons for the sheet and the full page;
+ * on a phone the record only opens as a full page.
  */
 export function RecordLink({
   id,
   inSheet = false,
+  event = false,
   avatar,
   wrap = false,
-  showOpenIcon = false,
+  openIcons = false,
   children,
 }: {
   id: string;
   inSheet?: boolean;
+  /** An event: its page is `/e/$id`. */
+  event?: boolean;
   avatar?: ReactNode;
-  showOpenIcon?: boolean;
+  openIcons?: boolean;
   /** Show the full name over multiple lines instead of truncating. */
   wrap?: boolean;
   children: ReactNode;
 }) {
+  const { t } = useLingui();
+  const phone = usePhoneLayout();
+  const sheet = inSheet && !phone;
   const textClassName = wrap ? 'whitespace-normal [overflow-wrap:anywhere]' : 'truncate';
   const className = cn(
     'inline-flex min-w-0 max-w-full items-center gap-1.5 font-medium',
     avatar ? 'group/record' : textClassName,
     !avatar && 'hover:underline',
-    showOpenIcon && 'w-full',
   );
   const content = avatar ? (
     <>
       {avatar}
-      {showOpenIcon ? (
-        <ArrowUpRight
-          aria-hidden
-          size={13}
-          className="order-last ms-auto shrink-0 text-muted-foreground pointer-fine:opacity-0 group-hover/record:opacity-100 group-focus-visible/record:opacity-100"
-        />
-      ) : null}
       <span className={cn('min-w-0 group-hover/record:underline', textClassName)}>{children}</span>
     </>
   ) : (
     children
   );
-  return inSheet ? (
+  const page = event
+    ? ({ to: '/e/$id', params: { id } } as const)
+    : ({ to: '/r/$id', params: { id } } as const);
+  const sheetLink = {
+    to: '.',
+    search: (prev: Record<string, unknown>) => ({ ...prev, record: id }),
+  } as const;
+  const link = sheet ? (
+    <Link {...sheetLink} data-record-sheet-trigger={id} className={className}>
+      {content}
+    </Link>
+  ) : (
+    // A list row keeps the marker that returns focus to it, even when it opens the page.
     <Link
-      to="."
-      search={(prev: Record<string, unknown>) => ({ ...prev, record: id })}
-      data-record-sheet-trigger={id}
+      {...page}
+      state={inSheet ? { fromList: true } : undefined}
+      data-record-sheet-trigger={inSheet ? id : undefined}
       className={className}
     >
       {content}
     </Link>
-  ) : (
-    <Link to="/r/$id" params={{ id }} className={className}>
-      {content}
-    </Link>
+  );
+  if (!openIcons) return link;
+  // Pointer shortcuts only: the row keeps one tab stop, and its menu opens the page in a new tab.
+  const icon =
+    'flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-9';
+  return (
+    <span className="group/open flex w-full min-w-0 items-center gap-1">
+      {link}
+      <span className="ms-auto flex shrink-0 items-center pointer-fine:opacity-0 group-hover/open:opacity-100 group-focus-within/open:opacity-100">
+        {sheet && (
+          <ActionTooltip label={t`Open in side panel`}>
+            <Link {...sheetLink} tabIndex={-1} aria-label={t`Open in side panel`} className={icon}>
+              <PanelRightOpen size={14} aria-hidden className="rtl:-scale-x-100" />
+            </Link>
+          </ActionTooltip>
+        )}
+        <ActionTooltip label={t`Open full page`}>
+          <Link
+            {...page}
+            state={{ fromList: true }}
+            tabIndex={-1}
+            aria-label={t`Open full page`}
+            className={icon}
+          >
+            <Maximize2 size={13} aria-hidden />
+          </Link>
+        </ActionTooltip>
+      </span>
+    </span>
   );
 }
 /** Links to the event page. `title` for a row's own name, styled as a record's link is. */

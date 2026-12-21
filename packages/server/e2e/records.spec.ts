@@ -239,7 +239,7 @@ test('opens records from the list in a side sheet and edits fields inline', asyn
   await expect(noaSheet).toBeVisible();
 
   // The full page is one click away and edits the same way.
-  await page.getByRole('link', { name: 'Open full page' }).click();
+  await noaSheet.getByRole('link', { name: 'Open full page' }).click();
   await expect(page.getByRole('heading', { name: 'Noa Cohen', level: 1 })).toBeVisible();
   await expect(page.getByRole('dialog')).not.toBeVisible();
   await page.screenshot({ path: '/tmp/retainer-web-sheet.png', fullPage: true });

@@ -362,6 +362,14 @@ msgid "Open {label}"
 msgstr "Open {label}"
 
 #: src/ui/index.tsx
+msgid "Open full page"
+msgstr "Open full page"
+
+#: src/ui/index.tsx
+msgid "Open in side panel"
+msgstr "Open in side panel"
+
+#: src/ui/index.tsx
 msgid "Open navigation"
 msgstr "Open navigation"
 

@@ -66,7 +66,7 @@ test('right-clicking a selected row acts on all of them; another row is selected
     .click();
   await expect(page.getByText(`Deleted 3 ${isolatedName('People')}.`)).toBeVisible();
   await expect(grid.getByRole('link', { name: 'Noa Cohen' })).toBeVisible();
-  await expect(grid.getByRole('link')).toHaveCount(1);
+  await expect(grid.getByRole('rowheader')).toHaveCount(1);
   await expect(page.getByText(/selected$/)).toHaveCount(0);
 });
 

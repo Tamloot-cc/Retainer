@@ -437,7 +437,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   key={f.name}
                   id={r.id}
                   inSheet
-                  showOpenIcon
+                  event={isEvent}
+                  openIcons
                   avatar={
                     <RecordAvatar
                       id={r.id}
@@ -487,7 +488,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           }),
         };
       }),
-    [columns, writable, object.class, density, t],
+    [columns, writable, object.class, density, t, isEvent],
   );
 
   const rows = useMemo(
@@ -604,7 +605,17 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     };
   }, [writable, simple, selectedIds, shownIds, selectRows]);
 
-  const openRow = useCallback((id: string) => void setSearch({ record: id }), [setSearch]);
+  // A phone has no room for the sheet: records open as a full page there.
+  const openRow = useCallback(
+    (id: string) =>
+      void (phone
+        ? navigate({
+            ...(isEvent ? { to: '/e/$id', params: { id } } : { to: '/r/$id', params: { id } }),
+            state: { fromList: true },
+          })
+        : setSearch({ record: id })),
+    [phone, isEvent, navigate, setSearch],
+  );
   // Deleted from a menu or the bar: unselect them, and close the sheet on one.
   const onGone = useCallback(
     (ids: string[]) => {

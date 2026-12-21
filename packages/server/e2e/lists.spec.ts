@@ -98,9 +98,13 @@ test('a narrow records table keeps the name and data visible and preserves its p
     expect(
       gridBox && headerBox && gridBox.x + gridBox.width - headerBox.x - headerBox.width,
     ).toBeGreaterThanOrEqual(125);
+    // A phone opens the record as a full page; its crumb goes back to the same place.
     await record.click();
-    const sheet = page.getByRole('dialog', { name: 'Dana Levi' });
-    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    const heading = page.getByRole('heading', { name: 'Dana Levi', exact: true });
+    await expect(heading).toBeVisible();
+    await heading.locator('..').getByRole('link').click();
+    await expect(record).toBeVisible();
+    await expect(grid.getByRole('link', { name: 'Other person' })).toHaveCount(0);
     await expect(record).toBeFocused();
     expect(await grid.evaluate((el) => el.scrollLeft)).toBe(left);
     await expect(

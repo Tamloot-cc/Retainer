@@ -64,6 +64,11 @@ for (const mode of [
       await page.getByRole('button', { name: 'Expand sidebar' }).click();
     }
     await row.click();
+    if (mode.name === 'mobile') {
+      // A phone opens records as a full page; the sheet still opens from a link.
+      await expect(page.getByRole('heading', { name: 'Alex Morgan', exact: true })).toBeVisible();
+      await page.goto(`${r.url}/app/o/person?record=${record.id}`);
+    }
     const sheet = page.getByRole('dialog', { name: 'Alex Morgan' });
     await expect(sheet).toBeVisible();
     await expect(sheet.locator('[data-initials="AM"]').locator('..')).toHaveAttribute(

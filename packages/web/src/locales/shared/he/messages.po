@@ -362,6 +362,14 @@ msgid "Open {label}"
 msgstr "פתיחת {label}"
 
 #: src/ui/index.tsx
+msgid "Open full page"
+msgstr "פתיחת עמוד מלא"
+
+#: src/ui/index.tsx
+msgid "Open in side panel"
+msgstr "פתיחה בחלונית צד"
+
+#: src/ui/index.tsx
 msgid "Open navigation"
 msgstr "פתיחת הניווט"
 
