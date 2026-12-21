@@ -95,5 +95,5 @@ Follow [the web localization spec](docs/specs/web-localization.md), especially t
 [source-file groups and screen recipe](docs/specs/web-localization.md#3-recipe-for-every-screen).
 Mark product copy using Lingui macros, preserve stored values, translate Hebrew
 and run `pnpm --filter @retainer/web i18n:extract`, `i18n:check` and `i18n:lint`
-with the web filter. Add each migrated file to lint coverage and verify both
-reading directions with the preview switch.
+with the web filter. The lint covers production TSX. Verify both reading directions using the
+account or key-mode language selector.
