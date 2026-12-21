@@ -880,11 +880,11 @@ function ListRecordLink(props: RecordLinkProps) {
     </Link>
   );
   if (!openIcons) return link;
-  // Pointer shortcuts only: the row keeps one tab stop, and its menu opens the page in a new tab.
+  // Shown on row hover. Pointer shortcuts only: the row keeps one tab stop, and its menu opens the page in a new tab.
   return (
     <span className="group/open flex w-full min-w-0 items-center gap-1">
       {link}
-      <span className="ms-auto flex shrink-0 items-center pointer-fine:opacity-0 group-hover/open:opacity-100 group-focus-within/open:opacity-100">
+      <span className="ms-auto flex shrink-0 items-center pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within/open:opacity-100">
         {sheet && (
           <Button
             asChild
