@@ -231,10 +231,11 @@ const sourceSchema = z.strictObject({
   rules: jobPlanRules.optional(),
 });
 function jobNotice(version: JobVersion, records: string[] = []) {
+  const tools = version.grant_ceiling.tools
+    .filter((tool) => tool.effectClass === 'send')
+    .map((tool) => tool.operation);
   const sends = [
-    ...version.grant_ceiling.tools
-      .filter((tool) => tool.effectClass === 'send')
-      .map((tool) => tool.operation),
+    ...tools,
     ...(version.grant_ceiling.calls ? ['phone calls'] : []),
     ...(version.grant_ceiling.messages ? ['WhatsApp templates'] : []),
   ];
@@ -255,9 +256,7 @@ function jobNotice(version: JobVersion, records: string[] = []) {
       version: version.number,
       id: version.id,
       goal: version.goal,
-      tools: version.grant_ceiling.tools
-        .filter((tool) => tool.effectClass === 'send')
-        .map((tool) => tool.operation),
+      tools,
       calls: !!version.grant_ceiling.calls,
       messages: !!version.grant_ceiling.messages,
       maxSends: version.limits.maxSends,
@@ -270,7 +269,6 @@ function jobNotice(version: JobVersion, records: string[] = []) {
     workspacePath: `jobs/plans/${version.plan_id}`,
     detail,
     urgent: true,
-    undo: `To pause: retainer job-plan pause ${version.plan_id} --expected-version ${version.id}`,
   };
 }
 

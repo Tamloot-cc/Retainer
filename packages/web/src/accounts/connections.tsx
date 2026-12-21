@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { account as accountApi, type Connection } from '../api/account.js';
 import { readWithStaleData } from '../api/read-errors.js';
 import { isolate } from '../locales/format.js';
-import { failedToLoad, LocalizedQueryError } from '../routes/state.js';
+import { failedToLoad, QueryError } from '../routes/state.js';
 import { Button, Dialog, Empty, Muted, Notice, Table, Td, Tr } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import {
@@ -95,7 +95,7 @@ export function ConnectedApps({
   });
   const blocked = disconnect.isPending || error !== null || list.isError;
   const loadFailure = (error: Error) => (
-    <LocalizedQueryError
+    <QueryError
       error={error}
       title={t`Couldn’t load connected accounts`}
       retry={() => void list.refetch()}
@@ -186,7 +186,7 @@ export function ConnectedApps({
                 </p>
                 <p className="text-muted-foreground">
                   <Trans>Workspace</Trans>{' '}
-                  {/* i18n-lint-ignore: visual separator before the workspace name */}·{' '}
+                  ·{' '}
                   {workspaceName(c)}
                 </p>
                 <p>

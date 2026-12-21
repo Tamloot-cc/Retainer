@@ -1,3 +1,4 @@
+import type { I18n } from '@lingui/core';
 import { useLingui } from '@lingui/react';
 import type { UiLocale } from './preference.js';
 import { weekStartsOn } from './region.js';
@@ -72,10 +73,19 @@ export function uiFormat(language: UiLocale, regional?: string) {
       options?: Intl.RelativeTimeFormatOptions,
     ) => new Intl.RelativeTimeFormat(words(), options).format(value, unit),
     weekStartsOn: () => weekStartsOn(regional),
+    /** The locale for month and weekday names, currency names and other words. */
+    wordsLocale: words,
   };
 }
 
+export type UiFormat = ReturnType<typeof uiFormat>;
+
+/** The supported interface language of a Lingui instance. */
+export const uiLocaleOf = (i18n: I18n): UiLocale => (i18n.locale === 'he' ? 'he' : 'en');
+
+/** Formatting for the interface language of a Lingui instance, outside React. */
+export const formatFor = (i18n: I18n) => uiFormat(uiLocaleOf(i18n));
+
 export function useUiFormat() {
-  const { i18n } = useLingui();
-  return uiFormat(i18n.locale === 'he' ? 'he' : 'en');
+  return formatFor(useLingui().i18n);
 }

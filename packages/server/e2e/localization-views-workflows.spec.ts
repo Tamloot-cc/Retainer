@@ -4,13 +4,16 @@ import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
 import { chooseKeyLanguage } from './localization-helpers.js';
 
+test.use({
+  workspaceTemplate: 'sales',
+  agentFixture: true,
+  recordButtonFixture: true,
+  initialView: 'off',
+});
+
 for (const width of [1440, 320]) {
   test.describe(`views and automation navigation at ${width}px`, () => {
     test.use({
-      workspaceTemplate: 'sales',
-      agentFixture: true,
-      recordButtonFixture: true,
-      initialView: 'off',
       locale: 'en-GB',
       viewport: { width, height: 850 },
       isMobile: width === 320,

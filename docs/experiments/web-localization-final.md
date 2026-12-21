@@ -12,6 +12,22 @@ This completes the remaining source groups in the [web localization spec](../spe
 
 The Playwright cases `localization-records.spec.ts`, `localization-conversations.spec.ts`, `localization-views-workflows.spec.ts`, `localization-job-draft.spec.ts` and earlier `localization-*.spec.ts` use normal test fixtures and synthetic records. They exercise the real language selector, mixed stored names such as **דנה Levi · Acme Q4**, application routes, forms and accessible names on desktop and at 320 CSS pixels. The captures are attached to the final PR, outside Git history.
 
+## Release inventory
+
+Every production source file belongs to a catalog group. The inventory below comes from `productionFiles()` and `groupFor()` in `packages/web/scripts/catalog-groups.mjs`. The JSX lint checks every production TSX file in those groups. The extractor inspects the TS and TSX sources, including message descriptors in helpers.
+
+| Catalog owner | Production sources | TSX lint coverage |
+| --- | ---: | ---: |
+| Shell | 33 | 27 |
+| Records | 53 | 45 |
+| Views | 39 | 25 |
+| Workflows | 50 | 41 |
+| Conversations | 43 | 27 |
+| Shared | 61 | 41 |
+| Total | 279 | 206 |
+
+Product-owned labels, actions, controls, errors and recovery guidance are translated in their respective groups. Entries deliberately retained in their original language include stored record, object, field and view labels, prompts, generated dashboards and agent output, transcripts, technical identifiers, provider diagnostics and historical notice text. These remain data. The corresponding owner is responsible for any new product message introduced in that area and the same extraction, lint and browser recipe applies. No route has a temporary localization owner or a preview dependency.
+
 ## Structured data and compatibility
 
 `GET /account/cli/approvals/:id` returns nullable `presentation` for unattended CLI history entries. New events record stable types, original arguments and an undo kind (including the exact executable command when applicable) in the same transaction as the action. The original `kind`, `detail`, and `undo` text is still used by the email digest. Existing history and unknown future event types remain readable using that stored original text. No text is parsed to reconstruct identifiers or event types. Schema-failure history directs the reader to the schema result. The additive database migration keeps the old authorized notice function available during a rolling deployment alongside the new structured writer.

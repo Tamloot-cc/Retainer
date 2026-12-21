@@ -6,7 +6,7 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { Loading, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
-import { LocalizedQueryError } from '../state.js';
+import { QueryError } from '../state.js';
 import { AgentQuestionCard } from './agent-question.js';
 
 export function QuestionPage() {
@@ -23,7 +23,7 @@ export function QuestionPage() {
   return (
     <Page title={t`Question`} breadcrumbs={<AutomationBreadcrumbs current="Question" />}>
       {query.error && answered !== id ? (
-        <LocalizedQueryError
+        <QueryError
           error={query.error}
           title={t`Couldn’t load the question`}
           retry={() => void query.refetch()}

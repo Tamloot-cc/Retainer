@@ -3,7 +3,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import { useEffect, useRef, useState } from 'react';
 import { account as accountApi, signOutOfAccount } from '../api/account.js';
-import { LocalizedQueryError } from '../routes/state.js';
+import { QueryError } from '../routes/state.js';
 import { Notice } from '../ui/index.js';
 import { AccountFailureDetails } from './account-errors.js';
 
@@ -194,5 +194,5 @@ export function AuthorizationReadError({
       : kind === 'installations'
         ? t`Couldn’t load approved installations`
         : t`Couldn’t check the connection request`;
-  return <LocalizedQueryError error={error} title={title} retry={retry} retrying={retrying} />;
+  return <QueryError error={error} title={title} retry={retry} retrying={retrying} />;
 }

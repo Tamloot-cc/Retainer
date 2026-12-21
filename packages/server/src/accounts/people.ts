@@ -379,7 +379,6 @@ export async function deleteWorkspace(
         },
         detail: `Deleted workspace ${confirmName}`,
         urgent: true,
-        undo: `Within 7 days, ask an operator to run: retainer-ops workspace restore ${workspaceId}`,
       },
     );
     const [row] = await tx<{ deletion_scheduled_at: Date }[]>`

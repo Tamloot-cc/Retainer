@@ -43,7 +43,7 @@ import { useSimple } from '../developer.js';
 import { buttonLinkClass, DoneStrip, linkClass, StatusLine, Strip } from '../jobs/decision.js';
 import { Fact, Group } from '../jobs/how.js';
 import { dayText, whenText } from '../jobs/plain.js';
-import { byCursor, LocalizedQueryError, ReadMore } from '../state.js';
+import { byCursor, QueryError, ReadMore } from '../state.js';
 import { LoadedTrace } from './conversation-trace.js';
 import {
   CustomerPreview,
@@ -120,7 +120,7 @@ export function VoiceAgentPage() {
   });
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const failure = query.error ? (
-    <LocalizedQueryError
+    <QueryError
       error={query.error}
       title={data ? t`Couldn’t refresh this phone agent` : t`Couldn’t load this phone agent`}
       stale={data ? t`Showing what was last loaded.` : undefined}
@@ -482,7 +482,8 @@ function HowItWorks({
   changes: ReturnType<typeof useAutomationChanges>;
   refresh: () => Promise<unknown>;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
+  const display = useDisplay();
   const { agent, phoneNumbers, whatsappNumbers, webLinks, versions, proposals } = data;
   const navigate = useNavigate();
   const [past, setPast] = useState(false);
@@ -498,8 +499,15 @@ function HowItWorks({
   const ordered = [...versions].sort(
     (a, b) => Date.parse(b.created_at ?? '') - Date.parse(a.created_at ?? ''),
   );
-  const versionText = (version: VoiceAgentDetail['versions'][number]) =>
-    `Version ${ordered.length - ordered.indexOf(version)}${version.created_at ? `, published ${dayText(version.created_at, now)}` : ''}${version.published_by?.name ? ` by ${version.published_by.name}` : ''}`;
+  const versionText = (version: VoiceAgentDetail['versions'][number]) => {
+    const number = ordered.length - ordered.indexOf(version);
+    const date = version.created_at && dayText(version.created_at, now, undefined, i18n);
+    const name = version.published_by?.name && display(version.published_by.name);
+    if (date && name) return t`Version ${number}, published ${date} by ${name}`;
+    if (date) return t`Version ${number}, published ${date}`;
+    if (name) return t`Version ${number} by ${name}`;
+    return t`Version ${number}`;
+  };
   const outdated = proposals.filter(
     (p) => p.base_version_id !== undefined && p.base_version_id !== agent.active_version_id,
   );
@@ -702,7 +710,7 @@ function Conversations({ id }: { id: string }) {
   return (
     <section aria-label={t`Conversations`} className="flex min-w-0 flex-col gap-3">
       {query.error && !query.isFetchNextPageError ? (
-        <LocalizedQueryError
+        <QueryError
           error={query.error}
           title={data ? t`Couldn’t refresh the calls` : t`Couldn’t load the calls`}
           stale={data ? t`Showing the last loaded calls.` : undefined}
@@ -739,9 +747,13 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
   const { uncertain = 0, failed = 0 } = conversation.messages ?? {};
   const { unknown = 0, pending_review: review = 0 } = conversation.actions ?? {};
   const badges = [
-    uncertain ? `${uncertain} ${uncertain === 1 ? 'reply' : 'replies'} may not have arrived` : null,
-    review ? `${review} awaiting review` : null,
-    unknown ? `${unknown} to check` : null,
+    uncertain
+      ? uncertain === 1
+        ? t`1 reply may not have arrived`
+        : t`${uncertain} replies may not have arrived`
+      : null,
+    review ? t`${review} awaiting review` : null,
+    unknown ? t`${unknown} to check` : null,
   ].filter((text): text is string => !!text);
   const at = conversation.started_at ?? conversation.created_at;
   return (
@@ -767,7 +779,7 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 sm:flex-col sm:items-end">
           <time dateTime={at} className="text-muted-foreground">
-            {whenText(at, new Date())}
+            {whenText(at, new Date(), undefined, i18n)}
           </time>
           <span className="flex flex-wrap items-center gap-x-4">
             {conversation.event_id ? (
@@ -852,7 +864,7 @@ function AfterCalls({
           <Trans>After each call</Trans>
         </h2>
         {query.error && !query.isFetchNextPageError && (
-          <LocalizedQueryError
+          <QueryError
             error={query.error}
             title={t`Couldn’t load what happens after calls`}
             retry={() => void query.refetch()}

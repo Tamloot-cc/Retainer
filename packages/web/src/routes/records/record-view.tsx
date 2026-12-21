@@ -53,8 +53,8 @@ import { JobRecordButtons, RecordJobs } from '../jobs/record-start.js';
 import {
   classLabel,
   failedToLoad,
-  LocalizedQueryError,
   objectByName,
+  QueryError,
   recordSheetReturnFocus,
   recordTitle,
   relationsTo,
@@ -215,7 +215,7 @@ export function RecordSheet({
           nav={{ ...nav, set: (change) => setMemory({ ...nav, ...change }) }}
         />
       ) : failedToLoad(record) ? (
-        <LocalizedQueryError
+        <QueryError
           error={record.error}
           title={t`Couldn’t load this record`}
           retry={() => void record.refetch()}
@@ -459,7 +459,7 @@ export function FieldHistoryDialog({
     >
       <Stack>
         {hist.error ? (
-          <LocalizedQueryError error={hist.error} title={t`Couldn’t load record history`} />
+          <QueryError error={hist.error} title={t`Couldn’t load record history`} />
         ) : null}
         {hist.isPending ? (
           <Notice>

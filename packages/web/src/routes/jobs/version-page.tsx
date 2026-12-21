@@ -5,6 +5,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { useUiFormat } from '../../locales/format.js';
 import { Badge, Button, Loading, Notice, Page, SelectMenu } from '../../ui/index.js';
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
@@ -120,6 +121,7 @@ function VersionLayout({
   /** When it would start, while that is still to be decided. */
   starts?: ReactNode;
 }) {
+  const format = useUiFormat();
   const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const navigate = useNavigate();
@@ -244,7 +246,7 @@ function VersionLayout({
       {edit.error ? <Notice error>{<OperationFailure error={edit.error} />}</Notice> : null}
       {plan.operatorPauses?.map((pause) => (
         <Notice key={pause.at} announce={false}>
-          <Trans>Operator paused this automation on</Trans> {new Date(pause.at).toLocaleString()}.{' '}
+          <Trans>Operator paused this automation on</Trans> {format.timestamp(new Date(pause.at))}.{' '}
           {pause.reason}
         </Notice>
       ))}

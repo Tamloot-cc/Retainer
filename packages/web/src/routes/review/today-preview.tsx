@@ -16,7 +16,7 @@ import {
   meetingTimeLabel,
 } from '../calendars/calendar-model.js';
 import { MeetingRow } from '../calendars/meeting-row.js';
-import { LocalizedQueryError } from '../state.js';
+import { QueryError } from '../state.js';
 
 /** Entries visible on today's calendar that have not ended, including all-day entries. */
 export function upcomingToday(items: Meeting[], date: string, now: Date, zone: string) {
@@ -31,7 +31,7 @@ export function upcomingToday(items: Meeting[], date: string, now: Date, zone: s
 }
 
 export function TodayPreview() {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const [now, setNow] = useState(() => new Date());
   const zone = browserZone;
@@ -68,7 +68,9 @@ export function TodayPreview() {
           <h2 id="today-heading" className="text-lg font-semibold">
             <Trans>Today</Trans>
           </h2>
-          <Muted>{dateLabel(date, { weekday: 'long', month: 'short', day: 'numeric' })}</Muted>
+          <Muted>
+            {dateLabel(date, { weekday: 'long', month: 'short', day: 'numeric' }, i18n)}
+          </Muted>
         </div>
         <Button asChild touch>
           <Link to="/calendar" search={{ period: 'day', date }}>
@@ -77,7 +79,7 @@ export function TodayPreview() {
         </Button>
       </div>
       {calendar.error && (
-        <LocalizedQueryError
+        <QueryError
           error={calendar.error}
           title={t`Couldn't load today's calendar`}
           stale={calendar.data ? t`Showing the last loaded calendar entries.` : undefined}

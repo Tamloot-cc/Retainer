@@ -83,6 +83,7 @@ export function ViaLabel({
    */
   references?: Record<string, RecordReference>;
 }): ReactNode {
+  const display = useDisplay();
   switch (via.kind) {
     case 'participant':
       return (
@@ -99,7 +100,7 @@ export function ViaLabel({
     case 'field':
       return (
         <Badge>
-          <Trans>Via field {fieldLabel(eventObject, via.field)}</Trans>
+          <Trans>Via field {display(fieldLabel(eventObject, via.field))}</Trans>
         </Badge>
       );
     case 'rollup':
@@ -177,11 +178,12 @@ function guessRollupField(schema: SchemaDescription, name: string, recordObject?
 }
 
 function RollupSentence({ label, children }: { label: string; children: ReactNode }) {
+  const display = useDisplay();
   return (
     <span className="inline-flex min-w-0 items-center gap-1 text-sm italic text-muted-foreground">
       <CornerDownRight size={13} aria-hidden className="shrink-0" />
       <span>
-        <Trans>Rolled up via {label} of</Trans>
+        <Trans>Rolled up via {display(label)} of</Trans>
       </span>{' '}
       {children}
     </span>

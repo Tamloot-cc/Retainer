@@ -1,7 +1,7 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { account } from '../api/account.js';
-import { LocalizedQueryError } from '../routes/state.js';
+import { QueryError } from '../routes/state.js';
 import { cn } from '../ui/core.js';
 import { Label } from '../ui/index.js';
 
@@ -32,7 +32,7 @@ export function WorkspaceTemplateField() {
         </select>
       </Label>
       {templates.error ? (
-        <LocalizedQueryError
+        <QueryError
           error={templates.error}
           title={t`Could not load workspace templates`}
           retry={() => void templates.refetch()}

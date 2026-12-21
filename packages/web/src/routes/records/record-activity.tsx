@@ -58,10 +58,10 @@ import {
   byCursor,
   eventTitle,
   joined,
-  LocalizedQueryError,
   list,
   objectByName,
   objectLabel,
+  QueryError,
   useDebounced,
 } from '../state.js';
 import { clockTime } from '../views/views-state.js';
@@ -104,7 +104,6 @@ function Communication({
   references: Record<string, RecordReference>;
 }) {
   const { t, i18n } = useLingui();
-  const _format = useUiFormat();
   const { schema } = useWorkspace(),
     developer = useDeveloper();
   const object = objectByName(schema, record.object);
@@ -268,7 +267,6 @@ function ActivityRow({
   nav: MemoryNav;
 }) {
   const { t, i18n } = useLingui();
-  const _format = useUiFormat();
   const { schema } = useWorkspace();
   const time = <time dateTime={item.at}>{clockTime(item.at)}</time>;
   switch (item.kind) {
@@ -530,7 +528,7 @@ export function RecordActivity({
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:thin] focus-visible:outline-ring"
       >
         {activity.error ? (
-          <LocalizedQueryError
+          <QueryError
             error={activity.error}
             title={t`Couldn’t load activity`}
             retry={() => void activity.refetch()}

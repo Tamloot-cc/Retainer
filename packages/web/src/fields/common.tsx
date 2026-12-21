@@ -32,7 +32,7 @@ import {
 } from 'react';
 import { api, useWorkspace, WorkspaceContext } from '../api/client.js';
 import { readErrorMessage } from '../api/read-errors.js';
-import { isolate, wordsLocale } from '../locales/format.js';
+import { formatFor, isolate } from '../locales/format.js';
 import { fieldValueHint } from '../routes/records/words.js';
 import { objectByName, objectLabel, recordTitle, useDebounced } from '../routes/state.js';
 import { objectColor } from '../ui/colors.js';
@@ -512,10 +512,7 @@ const booleanOptions = (i18n: I18n): PickerOption[] => [
 const currenciesByLocale = new Map<string, PickerOption[]>();
 /** Every ISO currency, searchable by code or name. */
 function currencyOptions(current: string, i18n: I18n): PickerOption[] {
-  const locale = wordsLocale(
-    i18n.locale === 'he' ? 'he' : 'en',
-    new Intl.DateTimeFormat().resolvedOptions().locale,
-  );
+  const locale = formatFor(i18n).wordsLocale();
   let currencies = currenciesByLocale.get(locale);
   if (!currencies) {
     const names = new Intl.DisplayNames(locale, { type: 'currency' });

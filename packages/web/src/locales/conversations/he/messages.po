@@ -221,9 +221,21 @@ msgstr "{pending} עדיין בביצוע"
 msgid "{refused} refused"
 msgstr "{refused} נדחו"
 
+#: src/routes/voice-agents/page.tsx
+msgid "{review} awaiting review"
+msgstr "{review} בהמתנה לבדיקה"
+
 #: src/routes/voice-agents/words.ts
 msgid "{seconds, plural, one {# second} other {# seconds}}"
 msgstr "{seconds, plural, one {שנייה אחת} two {שתי שניות} other {# שניות}}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "{uncertain} replies may not have arrived"
+msgstr "ייתכן ש־{uncertain} תשובות לא הגיעו ליעדן"
+
+#: src/routes/voice-agents/page.tsx
+msgid "{unknown} to check"
+msgstr "{unknown} לבדיקה"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "+12025550123"
@@ -236,6 +248,10 @@ msgstr "נדרש שדה טקסט אופציונלי לסיכום AI עבור <0>
 #: src/routes/agent/model.ts
 msgid "1 record"
 msgstr "רשומה אחת"
+
+#: src/routes/voice-agents/page.tsx
+msgid "1 reply may not have arrived"
+msgstr "ייתכן שתשובה אחת לא הגיעה ליעדה"
 
 #: src/routes/recordings/settings.tsx
 msgid "30 days"
@@ -2109,9 +2125,10 @@ msgstr "יש לבדוק את השינויים המוצעים בכרטיס ההח
 msgid "Role"
 msgstr "תפקיד"
 
+#. placeholder {0}: display(label)
 #: src/routes/events/event-details.tsx
-msgid "Rolled up via {label} of"
-msgstr "קישור עקיף דרך {label} של"
+msgid "Rolled up via {0} of"
+msgstr "קישור עקיף דרך {0} של"
 
 #: src/routes/recordings/event-recording.tsx
 msgid "Save"
@@ -2997,7 +3014,23 @@ msgstr "שימוש ב־{name}"
 msgid "Value"
 msgstr "ערך"
 
-#. placeholder {0}: fieldLabel(eventObject, via.field)
+#: src/routes/voice-agents/page.tsx
+msgid "Version {number}"
+msgstr "גרסה {number}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Version {number} by {name}"
+msgstr "גרסה {number} מאת {name}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Version {number}, published {date}"
+msgstr "גרסה {number}, פורסמה {date}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Version {number}, published {date} by {name}"
+msgstr "גרסה {number}, פורסמה {date} על ידי {name}"
+
+#. placeholder {0}: display(fieldLabel(eventObject, via.field))
 #: src/routes/events/event-details.tsx
 msgid "Via field {0}"
 msgstr "דרך השדה {0}"

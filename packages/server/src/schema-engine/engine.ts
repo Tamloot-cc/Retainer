@@ -74,26 +74,14 @@ export type SchemaChangeResult = {
 };
 
 function schemaNotice(
-  outcome: 'Proposed' | 'Applied' | 'Approved' | 'Rejected' | 'Failed',
+  outcome: 'proposed' | 'applied' | 'approved' | 'rejected' | 'failed',
   change: { id: string; template?: string; error?: string | null },
 ): ActionNotice {
+  const outcomeLabel = outcome.charAt(0).toUpperCase() + outcome.slice(1);
   return {
-    kind: `${outcome} schema changes`,
-    event: {
-      type: 'schema_change',
-      outcome: (
-        {
-          Proposed: 'proposed',
-          Applied: 'applied',
-          Approved: 'approved',
-          Rejected: 'rejected',
-          Failed: 'failed',
-        } as const
-      )[outcome],
-      id: change.id,
-      template: change.template,
-    },
-    detail: `${outcome} schema change ${change.id}${change.template ? ` (template ${change.template})` : ''}${change.error ? `: ${change.error}` : ''}`,
+    kind: `${outcomeLabel} schema changes`,
+    event: { type: 'schema_change', outcome, id: change.id, template: change.template },
+    detail: `${outcomeLabel} schema change ${change.id}${change.template ? ` (template ${change.template})` : ''}${change.error ? `: ${change.error}` : ''}`,
     workspacePath: 'schema',
   };
 }
@@ -102,15 +90,7 @@ function schemaNotice(
 function schemaRequestNotice(result: SchemaChangeResult): ActionNotice | false {
   const { change } = result;
   if (!change) return false;
-  const action = (
-    {
-      proposed: 'Proposed',
-      applied: 'Applied',
-      failed: 'Failed',
-      rejected: 'Rejected',
-    } as const
-  )[change.status];
-  return schemaNotice(action, change);
+  return schemaNotice(change.status, change);
 }
 
 /** After a credential's schema request: rechecks its CLI login and role, if it has one. */
@@ -671,9 +651,7 @@ async function updateChange(
   cli?: CliDecision,
 ): Promise<SchemaChangeView> {
   if (cli?.windowId) {
-    const outcome = ({ applied: 'Approved', rejected: 'Rejected', failed: 'Failed' } as const)[
-      update.status
-    ];
+    const outcome = update.status === 'applied' ? 'approved' : update.status;
     await recheckElevation(tx, cli, 'admin', schemaNotice(outcome, { id, error: update.error }));
   }
   const [row] = await tx<ChangeRow[]>`

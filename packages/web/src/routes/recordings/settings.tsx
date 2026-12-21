@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, useWorkspace } from '../../api/client.js';
 import { Muted, Notice, Segmented, Stack, Switch } from '../../ui/index.js';
 import { SettingsSection } from '../../ui/settings-section.js';
-import { LocalizedQueryError } from '../state.js';
+import { QueryError } from '../state.js';
 import { NotesSettings } from './notes-settings.js';
 import { useRecordingConfig } from './panel.js';
 
@@ -42,7 +42,7 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
   });
   if (config.error)
     return (
-      <LocalizedQueryError
+      <QueryError
         error={config.error}
         title={t`Couldn’t load recording availability`}
         retry={() => void config.refetch()}
@@ -51,7 +51,7 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
     );
   if (settings.error)
     return (
-      <LocalizedQueryError
+      <QueryError
         error={settings.error}
         title={t`Couldn’t load recording settings`}
         retry={() => void settings.refetch()}

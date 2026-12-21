@@ -63,8 +63,8 @@ import {
 } from './command-recents.js';
 import {
   eventTitle,
-  LocalizedQueryError,
   objectLabel,
+  QueryError,
   recordTitle,
   sortObjects,
   useDebounced,
@@ -542,7 +542,7 @@ function PaletteContents({
         )}
         {typed === query && results.error ? (
           <div className="px-3 py-4">
-            <LocalizedQueryError
+            <QueryError
               error={results.error}
               title={t`Couldn’t search the workspace`}
               retry={() => void results.refetch()}

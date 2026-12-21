@@ -2,8 +2,8 @@ import type { I18n, MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import { isRecordId, type WorkspaceFeedInput } from '@retainer/shared';
 import { addDays, format, isValid, parse } from 'date-fns';
-import { uiFormat } from '../../locales/format.js';
-import { createUiI18n } from '../../locales/i18n.js';
+import { formatFor } from '../../locales/format.js';
+import { englishI18n } from '../../locales/i18n.js';
 import { toggleValue } from '../../ui/picker.js';
 import { joined, list, type ViewSearch } from '../state.js';
 import { DAY } from '../views/views-state.js';
@@ -133,7 +133,7 @@ export const scopeSelected = (f: FeedFilters) => (f.types.length ? f.types : [mo
 export function scopeText(
   f: FeedFilters,
   typeLabel: (type: string) => string,
-  i18n: I18n = createUiI18n(),
+  i18n: I18n = englishI18n(),
 ): string {
   if (f.types.length === 1) return typeLabel(f.types[0] as string);
   if (f.types.length) return t(i18n)`${f.types.length} types`;
@@ -144,10 +144,10 @@ export function scopeText(
 export function rangeText(
   from: string | undefined,
   to: string | undefined,
-  i18n: I18n = createUiI18n(),
+  i18n: I18n = englishI18n(),
 ): string {
   const day = (d: string) =>
-    uiFormat(i18n.locale === 'he' ? 'he' : 'en').date(startOf(d), {
+    formatFor(i18n).date(startOf(d), {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -165,13 +165,13 @@ export const localDay = (iso: string) => format(new Date(iso), DAY);
 export function dayHeading(
   day: string,
   now: Date = new Date(),
-  i18n: I18n = createUiI18n(),
+  i18n: I18n = englishI18n(),
 ): string {
   const today = format(now, DAY);
   if (day === today) return t(i18n)`Today`;
   if (day === format(addDays(now, -1), DAY)) return t(i18n)`Yesterday`;
   const date = startOf(day);
-  return uiFormat(i18n.locale === 'he' ? 'he' : 'en').date(date, {
+  return formatFor(i18n).date(date, {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
@@ -186,7 +186,7 @@ export function dayHeading(
 export function groupByDay<T extends { at: string }>(
   items: T[],
   now: Date = new Date(),
-  i18n: I18n = createUiI18n(),
+  i18n: I18n = englishI18n(),
 ): { day: string; heading: string; items: T[] }[] {
   const groups: { day: string; heading: string; items: T[] }[] = [];
   for (const e of items) {

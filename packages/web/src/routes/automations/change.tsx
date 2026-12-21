@@ -12,7 +12,6 @@ import { Link } from '@tanstack/react-router';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Checkbox, Notice, Radio } from '../../ui/index.js';
-import { useSimple } from '../developer.js';
 import { useJobWords } from '../jobs/model.js';
 import { startText } from '../jobs/plain.js';
 import { OperationFailure } from './failure.js';
@@ -36,7 +35,6 @@ export function AutomationChangeCard({
   review: AutomationChangeReview;
 }) {
   const { t, i18n } = useLingui();
-  const simple = useSimple();
 
   const label =
     review.action === 'stop' && review.component.kind === 'plan'
@@ -294,8 +292,6 @@ export function AutomationChangeCard({
                   objects,
                   rule.mode,
                   rule.keyMode ?? undefined,
-                  simple,
-                  undefined,
                   i18n,
                 );
                 return (

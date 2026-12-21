@@ -9,7 +9,6 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { useAutomationCopy } from '../automations/copy.js';
 import { decisionLink } from '../automations/decision-link.js';
 import { OperationFailure } from '../automations/failure.js';
-import { useSimple } from '../developer.js';
 import { QueryError } from '../state.js';
 import { DecisionCard, linkClass, StatusLine, Strip } from './decision.js';
 import { useDraftDecision } from './draft-decision.js';
@@ -183,19 +182,10 @@ export function StartsGroup({
   children?: ReactNode;
 }) {
   const { t, i18n } = useLingui();
-  const simple = useSimple();
   return (
     <Group title={t`When it starts`}>
       {starts.map((rule) => {
-        const { title, text } = startText(
-          rule.source,
-          objects,
-          rule.mode,
-          rule.keyMode,
-          simple,
-          undefined,
-          i18n,
-        );
+        const { title, text } = startText(rule.source, objects, rule.mode, rule.keyMode, i18n);
         return (
           <Fact key={JSON.stringify([rule.source, rule.mode])} label={title}>
             <div className="flex flex-col gap-2">
@@ -302,7 +292,6 @@ function FollowUpNotices({ draft }: { draft: JobDraftReview }) {
 /** Start rules that stayed off when the version was approved elsewhere. */
 function RemainingStarts({ draft, objects }: { draft: JobDraftReview; objects: JobObjects }) {
   const { t, i18n } = useLingui();
-  const simple = useSimple();
   const refresh = useRefreshJobs();
   const remaining = draft.proposals.filter(({ triggerId }) => !triggerId);
   const replace = draft.routing?.kind === 'replace';
@@ -317,15 +306,7 @@ function RemainingStarts({ draft, objects }: { draft: JobDraftReview; objects: J
         title={t`Turn on its start rules?`}
         text={remaining.map(({ index, input }) => (
           <Fragment key={index}>
-            {triggerText(
-              input.source,
-              objects,
-              input.mode,
-              input.keyMode,
-              simple,
-              undefined,
-              i18n,
-            )}{' '}
+            {triggerText(input.source, objects, input.mode, input.keyMode, i18n)}{' '}
           </Fragment>
         ))}
         details={
@@ -405,7 +386,6 @@ function DraftDecisionCard({
     ...lines('calendar', 'uses'),
   ];
   const acts = decision.rows.find(({ key }) => key === 'acts')?.lines[0];
-  const simple = useSimple();
   const copy = useAutomationCopy();
   const timing = useJobTimingCopy();
   const canDry = pending && draft.canPreview && !decision.jobId;
@@ -460,15 +440,7 @@ function DraftDecisionCard({
                       label: t`Starts`,
                       value: starts.map((rule) => (
                         <p key={JSON.stringify(rule.source)}>
-                          {triggerText(
-                            rule.source,
-                            objects,
-                            rule.mode,
-                            rule.keyMode,
-                            simple,
-                            undefined,
-                            i18n,
-                          )}
+                          {triggerText(rule.source, objects, rule.mode, rule.keyMode, i18n)}
                         </p>
                       )),
                     },

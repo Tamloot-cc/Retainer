@@ -5,7 +5,7 @@ import {
 } from '@tanstack/react-router';
 import { Component, type ReactNode, useEffect } from 'react';
 import { Page } from '../ui/index.js';
-import { LocalizedQueryError } from './state.js';
+import { QueryError } from './state.js';
 
 const moduleImportFailure =
   /^(Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module)/;
@@ -68,7 +68,7 @@ export function RouteError({ error, reset }: Pick<ErrorComponentProps, 'error' |
 
   return (
     <Page title={t`Something went wrong`}>
-      <LocalizedQueryError
+      <QueryError
         title={t`Couldn’t open this page`}
         error={error instanceof Error ? error : new Error(String(error))}
         retry={retryKey ? reload : reset}

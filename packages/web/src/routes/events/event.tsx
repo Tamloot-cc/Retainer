@@ -35,8 +35,8 @@ import {
   eventChannelLabel,
   eventTitle,
   failedToLoad,
-  LocalizedQueryError,
   objectByName,
+  QueryError,
 } from '../state.js';
 import { EventDetailsView, EventTime } from './event-details.js';
 
@@ -155,7 +155,7 @@ function EventView({ id }: { id: string }) {
     return (
       <Page title={t`Event`}>
         {failedToLoad(query) ? (
-          <LocalizedQueryError
+          <QueryError
             error={query.error}
             title={t`Couldn’t load this event`}
             retry={() => void query.refetch()}

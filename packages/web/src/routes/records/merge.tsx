@@ -30,8 +30,8 @@ import {
 } from '../../ui/review.js';
 import { useSimple } from '../developer.js';
 import {
-  LocalizedQueryError,
   objectByName,
+  QueryError,
   recordTitle as title,
   useDebounced,
   useReport,
@@ -133,7 +133,7 @@ export function MergeDialog({
       <Stack>
         {error ? <Notice error>{error}</Notice> : null}
         {loadError ? (
-          <LocalizedQueryError error={loadError} title={t`Couldn’t load records to merge`} />
+          <QueryError error={loadError} title={t`Couldn’t load records to merge`} />
         ) : null}
         {!loadError && (!a || !b) ? (
           <Notice>
@@ -358,7 +358,7 @@ export function MergePicker({ record, onClose }: { record: PresentedRecord; onCl
           placeholder={t`Search ${object ? isolate(object.labelPlural) : t`records`}…`}
         />
         {candidates.error ? (
-          <LocalizedQueryError error={candidates.error} title={t`Couldn’t load matching records`} />
+          <QueryError error={candidates.error} title={t`Couldn’t load matching records`} />
         ) : null}
         {candidates.isFetching ? (
           <Notice>

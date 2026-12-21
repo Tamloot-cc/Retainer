@@ -2,9 +2,7 @@ import type { I18n, MessageDescriptor } from '@lingui/core';
 import { msg, plural, t } from '@lingui/core/macro';
 import type { CustomerConversationItem } from '@retainer/sdk';
 import type { CustomerAction, VoiceAgentDefinition } from '@retainer/shared';
-import { createUiI18n } from '../../locales/i18n.js';
-
-const english = createUiI18n();
+import { englishI18n } from '../../locales/i18n.js';
 
 const secondsText = (seconds: number, i18n: I18n) =>
   i18n._(msg`${plural(seconds, { one: '# second', other: '# seconds' })}`);
@@ -12,7 +10,7 @@ const minutesText = (minutes: number, i18n: I18n) =>
   i18n._(msg`${plural(minutes, { one: '# minute', other: '# minutes' })}`);
 
 /** "Up to 10 minutes" from a limit in seconds. */
-export const callLengthText = (seconds: number, i18n: I18n = english) => {
+export const callLengthText = (seconds: number, i18n: I18n = englishI18n()) => {
   const length = seconds % 60 === 0 ? minutesText(seconds / 60, i18n) : secondsText(seconds, i18n);
   return t(i18n)`Up to ${length}`;
 };
@@ -20,7 +18,7 @@ export const callLengthText = (seconds: number, i18n: I18n = english) => {
 /** "Up to 10 minutes each. Recorded when the line allows it." */
 export const callsText = (
   { maxSeconds, record }: VoiceAgentDefinition['voice'],
-  i18n: I18n = english,
+  i18n: I18n = englishI18n(),
 ) => {
   const length = callLengthText(maxSeconds, i18n);
   return record
@@ -29,7 +27,7 @@ export const callsText = (
 };
 
 /** A language's name in the active interface, from a code such as "he" or a name already. */
-export function languageText(language: string, i18n: I18n = english) {
+export function languageText(language: string, i18n: I18n = englishI18n()) {
   if (!/^[a-z]{2,3}(-[a-z0-9]+)*$/i.test(language)) return language;
   try {
     return new Intl.DisplayNames([i18n.locale], { type: 'language' }).of(language) ?? language;
@@ -70,7 +68,7 @@ export function conversationText(
     | 'actions'
     | 'messages'
   >,
-  i18n: I18n = english,
+  i18n: I18n = englishI18n(),
 ) {
   const { channel, direction, line, outcome, started_at, ended_at, actions = {}, messages } = item;
   const sent = messages?.sent ?? 0;
@@ -103,7 +101,7 @@ export function conversationText(
 }
 
 /** "1 call in the last 30 days", or conversations where messages are answered too. */
-export const recentText = (n: number, messages: boolean, i18n: I18n = english) => {
+export const recentText = (n: number, messages: boolean, i18n: I18n = englishI18n()) => {
   if (!n)
     return messages
       ? t(i18n)`No conversations in the last 30 days`

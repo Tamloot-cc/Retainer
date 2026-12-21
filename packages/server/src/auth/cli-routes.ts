@@ -46,53 +46,47 @@ function agentChatRoute(method: string, path: string): boolean {
   return method === 'GET' || method === 'DELETE';
 }
 
-// These routes make ordinary writes as the CLI. Their notices share the same transaction.
-function writeNotice(method: string, path: string) {
-  const [, , area, target, action] = path.split('/');
-  let kind: string;
-  let type: Extract<import('@retainer/shared').CliNoticeEvent, { target?: string }>['type'];
+type WriteNoticeType = Extract<import('@retainer/shared').CliNoticeEvent, { target?: string }>['type'];
+const writeKinds: Record<WriteNoticeType, string> = {
+  created_records: 'Created records',
+  upserted_records: 'Upserted records',
+  updated_records: 'Updated records',
+  remembered_facts: 'Remembered facts',
+  linked_events: 'Linked events',
+  created_events: 'Created events',
+  prepared_automation_work: 'Prepared automation work',
+  changed_job_plans: 'Changed job plans',
+  changed_jobs: 'Changed jobs',
+  prepared_job_plans: 'Prepared job plans',
+};
+
+function writeNoticeType(method: string, area: string | undefined, action: string | undefined) {
   switch (area) {
     case 'objects':
-      kind = action === 'upsert' ? 'Upserted records' : 'Created records';
-      type = action === 'upsert' ? 'upserted_records' : 'created_records';
-      break;
+      return action === 'upsert' ? 'upserted_records' : 'created_records';
     case 'records':
-      kind =
-        method === 'PATCH'
-          ? 'Updated records'
-          : action === 'facts'
-            ? 'Remembered facts'
-            : 'Upserted records';
-      type =
-        method === 'PATCH'
-          ? 'updated_records'
-          : action === 'facts'
-            ? 'remembered_facts'
-            : 'upserted_records';
-      break;
+      if (method === 'PATCH') return 'updated_records';
+      return action === 'facts' ? 'remembered_facts' : 'upserted_records';
     case 'events':
-      kind = action === 'links' ? 'Linked events' : 'Created events';
-      type = action === 'links' ? 'linked_events' : 'created_events';
-      break;
+      return action === 'links' ? 'linked_events' : 'created_events';
     case 'automations':
-      kind = 'Prepared automation work';
-      type = 'prepared_automation_work';
-      break;
+      return 'prepared_automation_work';
     case 'job-plans':
-      kind = 'Changed job plans';
-      type = 'changed_job_plans';
-      break;
+      return 'changed_job_plans';
     case 'jobs':
-      kind = 'Changed jobs';
-      type = 'changed_jobs';
-      break;
+      return 'changed_jobs';
     case 'job-drafts':
-      kind = 'Prepared job plans';
-      type = 'prepared_job_plans';
-      break;
+      return 'prepared_job_plans';
     default:
       throw new Error('The CLI write route needs an unattended notice.');
   }
+}
+
+// These routes make ordinary writes as the CLI. Their notices share the same transaction.
+function writeNotice(method: string, path: string) {
+  const [, , area, target, action] = path.split('/');
+  const type: WriteNoticeType = writeNoticeType(method, area, action);
+  const kind = writeKinds[type];
   return {
     kind,
     event: { type, target },

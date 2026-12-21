@@ -33,7 +33,7 @@ import {
   Tr,
 } from '../../ui/index.js';
 import { CONTEXT_BUDGETS } from '../records/agent-context.js';
-import { LocalizedQueryError } from '../state.js';
+import { QueryError } from '../state.js';
 
 /** The page's sections, in order: each heading, and its entry in the list at the side. */
 const SECTION_TITLES = {
@@ -315,7 +315,6 @@ function BriefingSection({
     >
       <h2 id={headingId(id)} className="m-0 text-base font-semibold">
         {i18n._(SECTION_TITLES[id])}
-        {/* i18n-lint-ignore: punctuation around a regional number */}
         {count === undefined ? '' : ` (${format.number(count)})`}
       </h2>
       {children}
@@ -326,7 +325,7 @@ function BriefingSection({
 function BriefingState({ query }: { query: { error: Error | null; refetch: () => unknown } }) {
   const { t } = useLingui();
   return query.error ? (
-    <LocalizedQueryError
+    <QueryError
       error={query.error}
       title={t`Couldn’t load the briefing`}
       retry={() => void query.refetch()}
@@ -488,7 +487,7 @@ function SchemaAsRead({ schema }: { schema: SchemaDescription }) {
                   <Td>{options ? <Code>{options}</Code> : null}</Td>
                   <Td>
                     {blank(f.description) ? (
-                      <Muted>{/* i18n-lint-ignore: empty value glyph */}—</Muted>
+                      <Muted>—</Muted>
                     ) : (
                       f.description?.trim()
                     )}

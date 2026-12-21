@@ -26,7 +26,7 @@ import {
   SelectMenu,
   Stack,
 } from '../../ui/index.js';
-import { byCursor, eventTitle, joined, LocalizedQueryError, list, objectLabel } from '../state.js';
+import { byCursor, eventTitle, joined, list, objectLabel, QueryError } from '../state.js';
 import { clockTime } from '../views/views-state.js';
 
 export type FieldChangeItem = Extract<TimelineItem, { kind: 'field_change' }>;
@@ -115,7 +115,7 @@ export function RecordHistory({
           </Row>
         </Notice>
       ) : history.error ? (
-        <LocalizedQueryError
+        <QueryError
           error={history.error}
           title={t`Couldn’t load record history`}
           retry={() => void history.refetch()}

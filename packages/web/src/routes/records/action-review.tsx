@@ -5,7 +5,7 @@ import { Link, useParams } from '@tanstack/react-router';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice, Page } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
-import { LocalizedQueryError } from '../state.js';
+import { QueryError } from '../state.js';
 
 function RecordActionCard({ input }: { input: RecordActionInput }) {
   const { t } = useLingui();
@@ -34,7 +34,7 @@ function RecordActionCard({ input }: { input: RecordActionInput }) {
     );
   if (review.isError)
     return (
-      <LocalizedQueryError
+      <QueryError
         error={review.error}
         title={t`Couldn’t load the merge preview`}
         retry={() => void review.refetch()}
@@ -47,7 +47,7 @@ function RecordActionCard({ input }: { input: RecordActionInput }) {
     <DraftCard
       notice={
         confirm.error && (
-          <LocalizedQueryError
+          <QueryError
             error={confirm.error}
             title={t`Couldn’t confirm the merge`}
             retry={() => {

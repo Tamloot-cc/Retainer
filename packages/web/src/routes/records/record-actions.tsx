@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isolate } from '../../locales/format.js';
 import { ActionGroup, Button, Dialog, Muted, Notice, RecordLink, Stack } from '../../ui/index.js';
-import { LocalizedQueryError, recordTitle as title, useRecordLabel, useReport } from '../state.js';
+import { QueryError, recordTitle as title, useRecordLabel, useReport } from '../state.js';
 import { recordWriteFailure } from './words.js';
 import { describeImpact } from './write-model.js';
 
@@ -86,7 +86,7 @@ export function DeleteDialog({
           </Notice>
         ) : null}
         {impact.error ? (
-          <LocalizedQueryError
+          <QueryError
             error={impact.error}
             title={t`Couldn’t load what deleting these records will affect`}
             retry={() => void impact.refetch()}
@@ -204,7 +204,7 @@ export function BulkDeleteDialog({
     >
       <Stack>
         {impact.error ? (
-          <LocalizedQueryError
+          <QueryError
             error={impact.error}
             title={t`Couldn’t load what deleting these records will affect`}
             retry={() => void impact.refetch()}

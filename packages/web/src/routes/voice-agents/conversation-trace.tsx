@@ -24,7 +24,7 @@ import {
 import { ReviewFields } from '../agent/automation.js';
 import { clock } from '../recordings/parts.js';
 import { CandidateRecord } from '../records/record-actions.js';
-import { LocalizedQueryError, objectByName, objectLabel } from '../state.js';
+import { objectByName, objectLabel, QueryError } from '../state.js';
 import { clockTime } from '../views/views-state.js';
 import {
   type ConversationStep,
@@ -85,7 +85,7 @@ export function LoadedTrace({
   return (
     <div className="flex flex-col gap-3 text-sm">
       {query.error ? (
-        <LocalizedQueryError
+        <QueryError
           error={query.error}
           title={
             data ? t`Couldn’t refresh what the agent did` : t`Couldn’t load what the agent did`

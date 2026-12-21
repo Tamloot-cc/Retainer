@@ -2,7 +2,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../api/client.js';
-import { failedToLoad, LocalizedQueryError } from '../routes/state.js';
+import { failedToLoad, QueryError } from '../routes/state.js';
 import { ActionGroup, Button, Muted, Notice, SelectMenu, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import { SettingsDialog } from './settings-dialog.js';
@@ -61,7 +61,7 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
   const failure = save.error ? { error: save.error, action: 'timeZone' as const } : null;
   const blocked = save.isPending || settingsFailureBlocked(failure) || current.isError;
   const loadError = current.error && (
-    <LocalizedQueryError
+    <QueryError
       error={current.error}
       title={t`Couldn’t load your time zone`}
       retry={() => void current.refetch()}

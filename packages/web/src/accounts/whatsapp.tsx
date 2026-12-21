@@ -5,7 +5,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { account } from '../api/account.js';
 import { type AgentWhatsAppStatus, api } from '../api/client.js';
 import { useUiFormat } from '../locales/format.js';
-import { LocalizedQueryError } from '../routes/state.js';
+import { QueryError } from '../routes/state.js';
 import { ActionGroup, Button, Input, Label, Muted, Notice, Row, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import type { AccountState } from './context.js';
@@ -112,7 +112,7 @@ export function AgentWhatsAppSettings({
               </span>
               {status.masked ? (
                 <Muted>
-                  {/* i18n-lint-ignore: visual separator before the masked phone */}·{' '}
+                  ·{' '}
                   <bdi dir="ltr">{status.masked}</bdi>
                 </Muted>
               ) : null}
@@ -332,7 +332,7 @@ function WhatsAppMembers({
         <Trans>Member connections</Trans>
       </h3>
       {readError ? (
-        <LocalizedQueryError
+        <QueryError
           error={readError}
           title={t`Couldn’t load member connections`}
           retry={() => {

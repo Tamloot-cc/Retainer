@@ -101,7 +101,7 @@ import {
   RouteError,
 } from './routes/route-loading.js';
 import type { ReportFn, ViewSearch } from './routes/state.js';
-import { LocalizedQueryError, ReportContext, sortObjects } from './routes/state.js';
+import { QueryError, ReportContext, sortObjects } from './routes/state.js';
 import { HomeReviewContext } from './ui/home-navigation.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
 import { KeyLanguageMenu } from './ui/key-language.js';
@@ -345,8 +345,8 @@ function Layout() {
   if (!schema.data && !schema.error) return <Splash label={t`Loading workspace…`} />;
   if (!schema.data)
     return (
-      <Page title={'Retainer' /* i18n-lint-ignore: product brand */}>
-        <LocalizedQueryError
+      <Page title="Retainer">
+        <QueryError
           error={schema.error}
           title={t`Couldn’t load the workspace schema`}
           retry={() => void schema.refetch()}
@@ -1123,7 +1123,7 @@ function AccountWorkspaceApp({ state }: { state: AccountState }) {
   if (!session && !error) return <Splash label={t`Opening ${isolate(state.workspace.name)}…`} />;
   if (!session)
     return (
-      <Page title={'Retainer' /* i18n-lint-ignore: product brand */}>
+      <Page title="Retainer">
         <Notice error>{error ? entryFailure(i18n, error) : null}</Notice>
       </Page>
     );
@@ -1364,7 +1364,7 @@ function App() {
     );
   if (boot.mode === 'error')
     return (
-      <Page title={'Retainer' /* i18n-lint-ignore: product brand */}>
+      <Page title="Retainer">
         <Notice error>{t`Retainer could not be reached. Reload the page to try again.`}</Notice>
       </Page>
     );

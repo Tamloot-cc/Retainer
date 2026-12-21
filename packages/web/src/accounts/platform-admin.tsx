@@ -4,7 +4,7 @@ import { useId, useState } from 'react';
 import { type Account, account as accountApi, staffWorkspaceHref } from '../api/account.js';
 import { staleRead } from '../api/read-errors.js';
 import { useUiFormat } from '../locales/format.js';
-import { LocalizedQueryError } from '../routes/state.js';
+import { QueryError } from '../routes/state.js';
 import { Button, Input, Label, Muted, Panel, Stack } from '../ui/index.js';
 import { AccountFrame } from './screens.js';
 
@@ -44,7 +44,7 @@ export function StaffDirectory({ account }: { account: Account }) {
         </form>
       </search>
       {results.error ? (
-        <LocalizedQueryError
+        <QueryError
           error={results.error}
           title={t`Couldn’t load workspaces.`}
           retry={() => void results.refetch()}
@@ -73,7 +73,6 @@ export function StaffDirectory({ account }: { account: Account }) {
               >
                 <span className="font-medium">
                   <bdi>{workspace.organizationName}</bdi>
-                  {/* i18n-lint-ignore: separator between two stored names */}
                   {' / '}
                   <bdi>{workspace.name}</bdi>
                 </span>

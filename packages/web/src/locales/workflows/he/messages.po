@@ -182,7 +182,7 @@ msgstr "{0} {1} הופך ל־{2}"
 msgid "{0} appointments in {whose}"
 msgstr "{0} פגישות ב־{whose}"
 
-#. placeholder {0}: asTitle && fields.weekdays.length !== 7 && dayText === '*' ? t(i18n)`Every ${when}` : when
+#. placeholder {0}: style === 'title' && fields.weekdays.length !== 7 && dayText === '*' ? t(i18n)`Every ${when}` : when
 #. placeholder {1}: joinWords( hours.map((hour) => `${hour}:${pad(minute)}`), 'and', i18n.locale === 'en' ? undefined : i18n.locale, )
 #: src/routes/jobs/plain.ts
 msgid "{0} at {1}"
@@ -266,6 +266,24 @@ msgstr "{0}, ללא ערך"
 #: src/routes/jobs/plain.ts
 msgid "{0}{then} Nothing was sent."
 msgstr "{0}{then} דבר לא נשלח."
+
+#. placeholder {0}: focus.many
+#: src/routes/jobs/plain.ts
+msgid "{begins} and {acts} {0} from {member}’s account."
+msgstr "{begins} ו{acts} {0} מחשבון {member}."
+
+#. placeholder {0}: focus.many
+#: src/routes/jobs/plain.ts
+msgid "{begins} and {acts} {0}."
+msgstr "{begins} ו{acts} {0}."
+
+#: src/routes/jobs/plain.ts
+msgid "{begins} and acts for {member}."
+msgstr "{begins} ופועלת מטעם {member}."
+
+#: src/routes/jobs/plain.ts
+msgid "{begins}."
+msgstr "{begins}."
 
 #: src/routes/jobs/plain.ts
 msgid "{member}’s calendar"
@@ -1802,6 +1820,10 @@ msgid "Event types {extension} reads"
 msgstr "סוגי האירועים ש־{extension} קוראת"
 
 #: src/routes/jobs/plain.ts
+msgid "every {step} minutes"
+msgstr "כל {step} דקות"
+
+#: src/routes/jobs/plain.ts
 msgid "Every {step} minutes"
 msgstr "כל {step} דקות"
 
@@ -1810,12 +1832,25 @@ msgid "Every {when}"
 msgstr "כל {when}"
 
 #: src/routes/jobs/plain.ts
+msgid "every day"
+msgstr "כל יום"
+
+#: src/routes/jobs/plain.ts
 msgid "Every day"
 msgstr "כל יום"
 
 #: src/routes/jobs/plain.ts
+msgid "every hour"
+msgstr "כל שעה"
+
+#: src/routes/jobs/plain.ts
 msgid "Every hour"
 msgstr "כל שעה"
+
+#. placeholder {0}: pad(minute)
+#: src/routes/jobs/plain.ts
+msgid "every hour at :{0}"
+msgstr "כל שעה בדקה {0}"
 
 #. placeholder {0}: pad(minute)
 #: src/routes/jobs/plain.ts
@@ -2214,7 +2249,7 @@ msgstr "הגיע למגבלת הזמן"
 msgid "It reached its time limit."
 msgstr "הגיע למגבלת הזמן."
 
-#. placeholder {0}: scheduleText(first.source.cron, i18n).replace(/^(Every|On)/, (word) => word.toLowerCase())
+#. placeholder {0}: scheduleText(first.source.cron, i18n, 'inline')
 #: src/routes/jobs/plain.ts
 msgid "It starts {0}"
 msgstr "מתחיל {0}"
@@ -3066,6 +3101,10 @@ msgid "On"
 msgstr "פעיל"
 
 #: src/routes/jobs/plain.ts
+msgid "on a custom schedule"
+msgstr "לפי לוח זמנים מותאם אישית"
+
+#: src/routes/jobs/plain.ts
 msgid "On a custom schedule"
 msgstr "לפי לוח זמנים מותאם אישית"
 
@@ -3075,13 +3114,21 @@ msgstr "לפי לוח זמנים"
 
 #. placeholder {0}: days[0]
 #: src/routes/jobs/plain.ts
+msgid "on day {0} of each month"
+msgstr "ביום {0} בכל חודש"
+
+#. placeholder {0}: days[0]
+#: src/routes/jobs/plain.ts
 msgid "On day {0} of each month"
 msgstr "ביום {0} בכל חודש"
 
-#. placeholder {0}: joinWords(days.map(String), 'and', i18n.locale === 'en' ? undefined : i18n.locale)
 #: src/routes/jobs/plain.ts
-msgid "On days {0} of each month"
-msgstr "בימים {0} בכל חודש"
+msgid "on days {dates} of each month"
+msgstr "בימים {dates} בכל חודש"
+
+#: src/routes/jobs/plain.ts
+msgid "On days {dates} of each month"
+msgstr "בימים {dates} בכל חודש"
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "On since just now."
@@ -3209,9 +3256,10 @@ msgstr "פתיחת תצוגה שמורה"
 msgid "Open the newer draft"
 msgstr "פתיחת הטיוטה החדשה יותר"
 
+#. placeholder {0}: whenText(review.expiresAt, new Date(), undefined, i18n, false)
 #: src/routes/jobs/bulk-review.tsx
-msgid "Open until"
-msgstr "פתוח עד"
+msgid "Open until {0}"
+msgstr "פתוח עד {0}"
 
 #: src/routes/builds/preview.tsx
 msgid "Open voice settings"

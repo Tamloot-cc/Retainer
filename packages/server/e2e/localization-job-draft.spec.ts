@@ -19,12 +19,11 @@ const version = {
   intentSteps: {},
 } satisfies JobPlanVersionInput;
 
+test.use({ jobsAuthoring: true, withMicrosoft: false, initialView: 'off' });
+
 for (const width of [1440, 320]) {
   test.describe(`job draft language at ${width}px`, () => {
     test.use({
-      jobsAuthoring: true,
-      withMicrosoft: false,
-      initialView: 'off',
       viewport: { width, height: 850 },
       locale: 'en-GB',
       hasTouch: width === 320,

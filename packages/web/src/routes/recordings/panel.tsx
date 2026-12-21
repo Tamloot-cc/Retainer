@@ -20,7 +20,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import type { ShellRecorder } from '../../ui/shell.js';
-import { LocalizedQueryError } from '../state.js';
+import { QueryError } from '../state.js';
 import { RecordingList } from './list.js';
 import {
   clock,
@@ -145,7 +145,7 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
         }
         listStatus={
           !allowed ? null : list.error ? (
-            <LocalizedQueryError
+            <QueryError
               error={list.error}
               title={
                 list.isFetchNextPageError
@@ -415,7 +415,6 @@ function StartRecording({
               description={
                 <bdi dir="auto">
                   {format.time(new Date(e.startsAt), timeOptions)}
-                  {/* i18n-lint-ignore: separator within a clock range */}
                   {' – '}
                   {format.time(new Date(e.endsAt), timeOptions)}
                 </bdi>

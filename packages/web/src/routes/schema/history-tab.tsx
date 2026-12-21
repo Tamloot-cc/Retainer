@@ -25,7 +25,7 @@ import {
   TimelineItem,
   type Tone,
 } from '../../ui/index.js';
-import { LocalizedQueryError, useView } from '../state.js';
+import { QueryError, useView } from '../state.js';
 import {
   isInitialWorkspaceSetup,
   SchemaChangeDetails,
@@ -78,7 +78,7 @@ export function HistoryTab() {
         ) : null}
       </Row>
       {changes.error ? (
-        <LocalizedQueryError
+        <QueryError
           error={changes.error}
           title={t`Couldn’t load schema history`}
           retry={() => void changes.refetch()}

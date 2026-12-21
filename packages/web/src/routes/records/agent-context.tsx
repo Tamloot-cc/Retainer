@@ -31,9 +31,9 @@ import { ViaLabel } from '../events/event-details.js';
 import {
   eventTitle,
   failedToLoad,
-  LocalizedQueryError,
   objectByName,
   objectLabel,
+  QueryError,
   useRecordLabel,
 } from '../state.js';
 import { englishI18n } from './words.js';
@@ -127,7 +127,7 @@ export function AgentContextPanel({ record }: { record: PresentedRecord }) {
   });
   if (failedToLoad(query))
     return (
-      <LocalizedQueryError
+      <QueryError
         error={query.error}
         title={t`Couldn’t load the agent context`}
         retry={() => void query.refetch()}

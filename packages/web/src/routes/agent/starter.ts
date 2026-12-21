@@ -1,7 +1,7 @@
 import type { I18n } from '@lingui/core';
 import { t } from '@lingui/core/macro';
 import type { SchemaDescription, Session } from '@retainer/shared';
-import { createUiI18n } from '../../locales/i18n.js';
+import { englishI18n } from '../../locales/i18n.js';
 import { objectByName } from '../state.js';
 import { type ChatsSearch, canStart } from './chats-search.js';
 import type { SkillSelection } from './skills.js';
@@ -22,7 +22,7 @@ export function chatStarter(
   session: Session,
   schema: Pick<SchemaDescription, 'objects'>,
   staff = false,
-  i18n: I18n = createUiI18n(),
+  i18n: I18n = englishI18n(),
 ): Starter | null {
   const kind = search.new;
   if (!kind || !canStart(kind, session)) return null;

@@ -16,7 +16,6 @@ export function SignInFrame({ subtitle, children }: { subtitle?: string; childre
       >
         <div className="mb-8 flex items-center gap-2 text-lg font-semibold">
           <BrandMark className="h-8 w-8" />
-          {/* i18n-lint-ignore: product brand */}
           Retainer
         </div>
         <h1 className="mb-2 text-2xl font-semibold tracking-tight">

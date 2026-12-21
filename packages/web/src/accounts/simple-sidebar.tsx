@@ -5,7 +5,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { useState } from 'react';
 import { api, useWorkspace } from '../api/client.js';
 import { useRecordingConfig } from '../routes/recordings/panel.js';
-import { failedToLoad, LocalizedQueryError } from '../routes/state.js';
+import { failedToLoad, QueryError } from '../routes/state.js';
 import { Button, Checkbox, Muted, Notice, Stack } from '../ui/index.js';
 import { SettingsSection } from '../ui/settings-section.js';
 import { SettingsWriteError, settingsFailureBlocked } from './settings-errors.js';
@@ -59,7 +59,7 @@ export function SimpleSidebarSetting() {
     objectIds: current?.objects.filter((object) => object.visible).map((object) => object.id) ?? [],
   };
   const loadError = query.error && (
-    <LocalizedQueryError
+    <QueryError
       error={query.error}
       title={t`Couldn’t load the sidebar settings`}
       retry={() => void query.refetch()}

@@ -54,6 +54,17 @@ test('requires a reason for a suppression', () => {
   );
 });
 
+test('rejects a suppression that hides nothing', () => {
+  assert.equal(
+    lintSource('// i18n-lint-ignore: technical term\n<p>{label}</p>', 'fixture.tsx').length,
+    1,
+  );
+});
+
+test('accepts the product name without a suppression', () => {
+  assert.deepEqual(lintSource('<span>Retainer</span>', 'fixture.tsx'), []);
+});
+
 test('allows punctuation and nonlinguistic separators in visible text', () => {
   assert.deepEqual(lintSource('<span>— · →</span>', 'fixture.tsx'), []);
 });

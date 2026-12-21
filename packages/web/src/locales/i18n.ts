@@ -33,3 +33,10 @@ export function createUiI18n(locale: UiLocale = 'en'): I18n {
   if (!messages[locale]) throw new Error(`UI catalog not loaded: ${locale}`);
   return setupI18n({ locale, messages });
 }
+
+/** Pure display helpers retain an English default for callers outside the UI. */
+let english: I18n | undefined;
+export function englishI18n() {
+  english ??= createUiI18n('en');
+  return english;
+}

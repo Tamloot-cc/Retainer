@@ -10,7 +10,6 @@ import { Badge, Button, Notice } from '../../ui/index.js';
 import { useAutomationCopy } from '../automations/copy.js';
 import { OperationFailure } from '../automations/failure.js';
 import { AutomationSetup } from '../automations/setup.js';
-import { useSimple } from '../developer.js';
 import { linkClass } from './decision.js';
 import { jobsKey, requestPlanChange, useJobWords } from './model.js';
 import { blockedText, countOf, type JobObjects, startText } from './plain.js';
@@ -165,7 +164,6 @@ const skippedCallText: Record<string, MessageDescriptor> = {
 export function JobTriggers({ planId, triggers }: { planId: string; triggers: JobTrigger[] }) {
   const copy = useAutomationCopy();
   const { t, i18n } = useLingui();
-  const simple = useSimple();
   const { session } = useWorkspace();
   const { objects } = useJobWords();
   const { disable, reviewId } = useDisableTrigger(planId);
@@ -184,8 +182,6 @@ export function JobTriggers({ planId, triggers }: { planId: string; triggers: Jo
             objects,
             trigger.mode,
             trigger.keyMode,
-            simple,
-            undefined,
             i18n,
           );
           return (

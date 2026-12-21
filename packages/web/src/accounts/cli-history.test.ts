@@ -30,12 +30,22 @@ it('renders new history in either language and preserves legacy entries and undo
   expect(cliHistoryWords(i18n, legacy)).toEqual({ ...legacy, command: null });
 });
 
-it('keeps the stored description when a newer server returns an unknown notice type', () => {
-  const i18n = createUiI18n('he');
-  const legacy = { kind: 'New event', detail: 'Original detail', undo: 'Original undo' };
-  const item = {
-    ...legacy,
-    presentation: { event: { type: 'future_event' }, undo: { kind: 'irreversible' } },
-  } as unknown as Parameters<typeof cliHistoryWords>[1];
-  expect(cliHistoryWords(i18n, item)).toMatchObject({ ...legacy, command: null });
-});
+it.each([
+  { event: { type: 'future_event' }, undo: { kind: 'irreversible' } },
+  {
+    event: { type: 'schema_change', outcome: 'future_outcome', id: 'abc' },
+    undo: { kind: 'irreversible' },
+  },
+  { event: { type: 'workspace_agent_write' }, undo: { kind: 'future_undo' } },
+])(
+  'keeps the stored description when a newer server returns unknown notice data',
+  (presentation) => {
+    const i18n = createUiI18n('he');
+    const legacy = { kind: 'New event', detail: 'Original detail', undo: 'Original undo' };
+    const item = {
+      ...legacy,
+      presentation,
+    } as unknown as Parameters<typeof cliHistoryWords>[1];
+    expect(cliHistoryWords(i18n, item)).toMatchObject({ ...legacy, command: null });
+  },
+);

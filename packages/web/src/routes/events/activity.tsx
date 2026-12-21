@@ -48,8 +48,8 @@ import {
   byCursor,
   eventChannelLabel,
   eventTitle,
-  LocalizedQueryError,
   objectByName,
+  QueryError,
   ReadMore,
   recordSheetReturnFocus,
   recordTitle,
@@ -244,7 +244,7 @@ export function ActivityPage() {
           </Notice>
         ) : null}
         {feed.error && !feed.isFetchNextPageError ? (
-          <LocalizedQueryError
+          <QueryError
             error={feed.error}
             title={feed.data ? t`Couldn’t refresh activity` : t`Couldn’t load activity`}
             stale={feed.data ? t`Showing the last loaded activity.` : undefined}
@@ -296,6 +296,7 @@ export function ActivityPage() {
                   <ActivityCard
                     key={item.id}
                     item={item}
+                    anyEntity={anyEntity}
                     references={references}
                     onOpen={() => void setSearch({ record: item.record.id })}
                     onRevert={
@@ -470,11 +471,14 @@ function FeedTime({ at }: { at: string }) {
 
 function ActivityCard({
   item,
+  anyEntity,
   references,
   onOpen,
   onRevert,
 }: {
   item: WorkspaceFeedItem;
+  /** The events' "about" column, built once for the whole feed. */
+  anyEntity: ReturnType<typeof eventColumnField>;
   references: Record<string, RecordReference>;
   onOpen: () => void;
   onRevert?: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -493,7 +497,6 @@ function ActivityCard({
   const summary = event?.summary;
   const about = event?.about ?? [];
   const source = item.changes.find((change) => change.source)?.source;
-  const anyEntity = eventColumnField(schema, 'about', i18n);
   const Display = fields.relation.Display;
   const contextFields =
     object?.fields

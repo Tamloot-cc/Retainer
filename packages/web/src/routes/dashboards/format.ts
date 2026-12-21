@@ -1,6 +1,6 @@
 import { t } from '@lingui/core/macro';
 import type { DashboardFormat } from '@retainer/shared';
-import { uiFormat } from '../../locales/format.js';
+import { formatFor } from '../../locales/format.js';
 import { englishI18n } from '../records/words.js';
 
 type DashboardMoney = { amount: number; currency: string };
@@ -47,7 +47,7 @@ export function formatValue(
   if (typeof value === 'string' && format === 'date') {
     const date = new Date(value);
     if (Number.isFinite(date.getTime()))
-      return uiFormat(i18n.locale === 'he' ? 'he' : 'en').date(date, {
+      return formatFor(i18n).date(date, {
         dateStyle: 'medium',
         ...(/^\d{4}-\d{2}-\d{2}$/.test(value) ? { timeZone: 'UTC' } : {}),
       });

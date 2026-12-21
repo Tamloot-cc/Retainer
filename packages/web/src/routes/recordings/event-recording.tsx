@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Input, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { CandidateRecord } from '../records/record-actions.js';
-import { LocalizedQueryError } from '../state.js';
+import { QueryError } from '../state.js';
 import { useRecordingConfig } from './panel.js';
 import { clock, speakerLabel, speakerName } from './parts.js';
 
@@ -113,7 +113,7 @@ function Player({
   };
   if (playback.error)
     return (
-      <LocalizedQueryError
+      <QueryError
         error={playback.error}
         title={t`Couldn’t load recording audio`}
         retry={() => void playback.refetch()}
@@ -237,7 +237,7 @@ function Transcript({
       </Stack>
     );
   const failure = pages.error ? (
-    <LocalizedQueryError
+    <QueryError
       error={pages.error}
       title={
         pages.isFetchNextPageError

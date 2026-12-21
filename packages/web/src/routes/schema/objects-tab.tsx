@@ -46,7 +46,7 @@ import {
   Tr,
 } from '../../ui/index.js';
 import { recordWriteFailure } from '../records/words.js';
-import { LocalizedQueryError, objectByName, sortObjects, useView } from '../state.js';
+import { objectByName, QueryError, sortObjects, useView } from '../state.js';
 import { FieldSheet, FLAGS } from './field-sheet.js';
 import { CORE_ROLE_TEXT, FieldTypeLabel, OwnerBadge } from './schema-labels.js';
 import { matchesField, typeDetail } from './schema-model.js';
@@ -617,7 +617,7 @@ function TemplatePicker() {
       ) : null}
       {error ? <Notice error>{error}</Notice> : null}
       {templates.error ? (
-        <LocalizedQueryError error={templates.error} title={t`Couldn’t load templates`} />
+        <QueryError error={templates.error} title={t`Couldn’t load templates`} />
       ) : null}
       <CardGrid>
         {templates.data?.templates.map((t) => (

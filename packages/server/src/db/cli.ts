@@ -10,9 +10,11 @@ export const CLI_REDIRECT = 'http://127.0.0.1/callback';
 export const CLI_UNATTENDED_VIA = 'Retainer CLI, unattended';
 export type ActionNotice = {
   event: CliNoticeEvent;
+  /** How to undo it. The stored English undo text is derived from this when set. */
   undoPresentation?: CliNoticePresentation['undo'];
   kind: string;
   detail?: string;
+  /** A plain command that undoes it, when `undoPresentation` is not set. */
   undo?: string;
   workspacePath?: string;
   urgent?: boolean;
@@ -26,18 +28,23 @@ export type CliIdentity = {
 
 export const cliVia = (cli: CliIdentity) => (cli.windowId ? CLI_UNATTENDED_VIA : CLI_VIA);
 
+const undoPrefixes = {
+  command: '',
+  pause: 'To pause: ',
+  restore_workspace: 'Within 7 days, ask an operator to run: ',
+  if_applied: 'If applied after checking: ',
+} as const;
+
 /** The stored form of a notice, shared by the workspace and account notice writers. */
 export function noticeValues(notice: ActionNotice) {
+  const undo: CliNoticePresentation['undo'] =
+    notice.undoPresentation ??
+    (notice.undo ? { kind: 'command', command: notice.undo } : { kind: 'irreversible' });
   return {
-    presentation: {
-      event: notice.event,
-      undo:
-        notice.undoPresentation ??
-        (notice.undo ? { kind: 'command', command: notice.undo } : { kind: 'irreversible' }),
-    } satisfies CliNoticePresentation,
+    presentation: { event: notice.event, undo } satisfies CliNoticePresentation,
     kind: notice.kind,
     detail: notice.detail ?? notice.kind,
-    undo: notice.undo ?? "This can't be undone.",
+    undo: undo.kind === 'irreversible' ? "This can't be undone." : undoPrefixes[undo.kind] + undo.command,
     urgent: notice.urgent ?? false,
     workspacePath: notice.workspacePath ?? null,
   };

@@ -80,14 +80,7 @@ import {
   WorkspaceBindingChanges,
 } from '../schema/change-details.js';
 import { summarizeSchemaChange, useSchemaChanges } from '../schema/schema-model.js';
-import {
-  eventTitle,
-  LocalizedQueryError,
-  objectByName,
-  ReadMore,
-  recordTitle,
-  useView,
-} from '../state.js';
+import { eventTitle, objectByName, QueryError, ReadMore, recordTitle, useView } from '../state.js';
 import { AgentQuestionCard } from './agent-question.js';
 import { DeletionRequestCard } from './deletion-request.js';
 import { PREVIEW_LIMIT, reviewPreviewQuery, schemaChangesQuery } from './queries.js';
@@ -688,7 +681,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
       return (
         <>
           {source.error && !source.isFetchNextPageError && !base.error && (
-            <LocalizedQueryError
+            <QueryError
               error={source.error}
               title={t`Couldn't refresh these items`}
               stale={source.data ? t`Showing the last loaded items.` : undefined}
@@ -780,7 +773,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
           <AccountAccessRequests items={accessRequests.data?.items} />
         )}
         {review.error ? (
-          <LocalizedQueryError
+          <QueryError
             error={review.error}
             title={t`Couldn’t load review items`}
             stale={review.data ? t`Showing the last loaded review items.` : undefined}
@@ -793,7 +786,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
           />
         ) : null}
         {changes.error ? (
-          <LocalizedQueryError
+          <QueryError
             error={changes.error}
             title={t`Couldn’t load structure changes`}
             stale={changes.data ? t`Showing the last loaded structure changes.` : undefined}
@@ -806,7 +799,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
           />
         ) : null}
         {deep.error ? (
-          <LocalizedQueryError
+          <QueryError
             error={deep.error}
             title={t`Couldn’t load this suggestion`}
             retry={() => void deep.refetch()}
@@ -1201,7 +1194,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         ) : null}
         {simple && filter === 'all' && <AccountAccessRequests items={accessRequests.data?.items} />}
         {filter === 'all' && accessRequests.error && (
-          <LocalizedQueryError
+          <QueryError
             error={accessRequests.error}
             title={t`Couldn't load access requests`}
             stale={accessRequests.data ? t`Showing the last loaded access requests.` : undefined}

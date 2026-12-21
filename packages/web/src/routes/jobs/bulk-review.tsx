@@ -231,8 +231,7 @@ function BulkPage({
           </Badge>
           {review.expiresAt ? (
             <span>
-              <Trans>Open until</Trans>{' '}
-              {whenText(review.expiresAt, new Date(), undefined, i18n).replace(/^To/, 'to')}
+              {t`Open until ${whenText(review.expiresAt, new Date(), undefined, i18n, false)}`}
             </span>
           ) : null}
         </StatusLine>

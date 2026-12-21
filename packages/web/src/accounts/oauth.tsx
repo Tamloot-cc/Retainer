@@ -107,7 +107,6 @@ function CliConsent({ account }: { account: Account }) {
             className="inline-flex items-center gap-2.5 rounded-md text-[.9375rem] font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           >
             <BrandMark />
-            {/* i18n-lint-ignore: product brand */}
             Retainer
           </a>
         </div>

@@ -1,14 +1,8 @@
 import type { I18n } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { RetainerApiError } from '@retainer/sdk';
-import { createUiI18n } from '../../locales/i18n.js';
 
-/** Pure display helpers retain an English default for callers outside the UI. */
-let english: I18n | undefined;
-export function englishI18n() {
-  english ??= createUiI18n('en');
-  return english;
-}
+export { englishI18n } from '../../locales/i18n.js';
 
 export function recordWriteFailure(error: unknown) {
   if (error instanceof RetainerApiError) {

@@ -1,7 +1,7 @@
 import type { I18n } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import type { CliNoticePresentation } from '@retainer/shared';
-import { isolate, uiFormat } from '../locales/format.js';
+import { formatFor, isolate } from '../locales/format.js';
 
 const eventLabels = {
   created_records: msg`Created records`,
@@ -58,6 +58,13 @@ const schemaOutcomes = {
   rejected: msg`Rejected schema changes`,
   failed: msg`Failed schema changes`,
 };
+const undoLabels = {
+  irreversible: msg`This can't be undone.`,
+  pause: msg`To pause, run:`,
+  restore_workspace: msg`Within 7 days, ask an operator to run:`,
+  if_applied: msg`If applied after checking, run:`,
+  command: msg`To undo, run:`,
+};
 const roles = {
   admin: msg`Admin`,
   editor: msg`Editor`,
@@ -71,8 +78,13 @@ export function cliHistoryWords(
 ) {
   if (!item.presentation) return { ...item, command: null };
   const { event, undo } = item.presentation;
-  if (!Object.hasOwn(eventLabels, event.type)) return { ...item, command: null };
-  const format = uiFormat(i18n.locale === 'he' ? 'he' : 'en');
+  if (
+    !Object.hasOwn(eventLabels, event.type) ||
+    !Object.hasOwn(undoLabels, undo.kind) ||
+    (event.type === 'schema_change' && !Object.hasOwn(schemaOutcomes, event.outcome))
+  )
+    return { ...item, command: null };
+  const format = formatFor(i18n);
   let kind = i18n._(eventLabels[event.type]);
   let detail = '';
   switch (event.type) {
@@ -80,11 +92,12 @@ export function cliHistoryWords(
       kind = i18n._(schemaOutcomes[event.outcome]);
       const id = isolate(event.id);
       const template = event.template && isolate(event.template);
-      detail = template
-        ? i18n._(msg`Schema change ${id} (template ${template})`)
-        : i18n._(msg`Schema change ${id}`);
-      if (event.outcome === 'failed')
-        detail = i18n._(msg`Schema change ${id} failed. Open the schema to see the result.`);
+      detail =
+        event.outcome === 'failed'
+          ? i18n._(msg`Schema change ${id} failed. Open the schema to see the result.`)
+          : template
+            ? i18n._(msg`Schema change ${id} (template ${template})`)
+            : i18n._(msg`Schema change ${id}`);
       break;
     }
     case 'workspace_decision': {
@@ -110,8 +123,9 @@ export function cliHistoryWords(
     }
     case 'changed_workspace_role': {
       const member = isolate(event.member);
-      const role =
-        event.role in roles ? i18n._(roles[event.role as keyof typeof roles]) : isolate(event.role);
+      const role = Object.hasOwn(roles, event.role)
+        ? i18n._(roles[event.role as keyof typeof roles])
+        : isolate(event.role);
       detail = i18n._(msg`Changed ${member} to ${role}`);
       break;
     }
@@ -175,16 +189,7 @@ export function cliHistoryWords(
   return {
     kind,
     detail,
-    undo:
-      undo.kind === 'irreversible'
-        ? i18n._(msg`This can't be undone.`)
-        : undo.kind === 'pause'
-          ? i18n._(msg`To pause, run:`)
-          : undo.kind === 'restore_workspace'
-            ? i18n._(msg`Within 7 days, ask an operator to run:`)
-            : undo.kind === 'if_applied'
-              ? i18n._(msg`If applied after checking, run:`)
-              : i18n._(msg`To undo, run:`),
+    undo: i18n._(undoLabels[undo.kind]),
     command: undo.kind === 'irreversible' ? null : undo.command,
   };
 }

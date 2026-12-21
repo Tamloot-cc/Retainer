@@ -16,7 +16,7 @@ import {
   WorkspaceBindingChanges,
 } from '../routes/schema/change-details.js';
 import { describeOperation } from '../routes/schema/schema-model.js';
-import { LocalizedQueryError } from '../routes/state.js';
+import { QueryError } from '../routes/state.js';
 import { Button, copyText, Input, Label, Muted, Notice, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import { type AccountState, managed } from './context.js';
@@ -222,7 +222,7 @@ function StaffTemplateSetup({
         </Stack>
       </form>
       {templates.error ? (
-        <LocalizedQueryError
+        <QueryError
           error={templates.error}
           title={t`Could not load workspace templates`}
           retry={() => void templates.refetch()}
@@ -406,7 +406,7 @@ export function WorkspaceSetup({
         </section>
       )}
       {proposals.error ? (
-        <LocalizedQueryError
+        <QueryError
           error={proposals.error}
           title={t`Could not load schema proposals`}
           retry={() => void proposals.refetch()}

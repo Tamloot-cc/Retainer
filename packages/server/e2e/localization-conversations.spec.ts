@@ -26,7 +26,8 @@ for (const width of [1440, 320]) {
         {
           type: 'conversation',
           channel: 'zoom',
-          occurredAt: '2026-12-20T10:00:00Z',
+          // Keep a named occurrence date distinct from the arrival day used by Activity.
+          occurredAt: new Date(Date.now() - 86_400_000).toISOString(),
           title,
           summary: 'Discussed next steps · תיאום המשך',
           participants: [{ recordId: person.id }],

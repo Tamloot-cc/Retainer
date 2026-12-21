@@ -25,8 +25,7 @@ import {
   type ToolRole,
 } from '@retainer/shared';
 import { joinWords } from '../../fields/common.js';
-import { uiFormat } from '../../locales/format.js';
-import type { useAutomationCopy } from '../automations/copy.js';
+import { formatFor } from '../../locales/format.js';
 import { englishI18n } from '../records/words.js';
 import { describeFilter } from '../views/settings-summary.js';
 
@@ -34,7 +33,7 @@ const display = (i18n: I18n, descriptor: MessageDescriptor | undefined) =>
   descriptor ? i18n._(descriptor) : undefined;
 
 const weekdayName = (day: number, i18n: I18n) =>
-  uiFormat(i18n.locale === 'he' ? 'he' : 'en').date(new Date(Date.UTC(2026, 0, 4 + day)), {
+  formatFor(i18n).date(new Date(Date.UTC(2026, 0, 4 + day)), {
     weekday: 'short',
     timeZone: 'UTC',
   });
@@ -61,8 +60,13 @@ function weekdays(days: number[], i18n = englishI18n()) {
  * A five-field cron in plain words, such as "Sun–Thu at 9:00". Shapes it
  * cannot say plainly come back as "On a custom schedule", so it never shows code.
  */
-export function scheduleText(cron: string, i18n = englishI18n(), asTitle = false) {
-  const fallback = t(i18n)`On a custom schedule`;
+export function scheduleText(
+  cron: string,
+  i18n = englishI18n(),
+  style: 'standalone' | 'title' | 'inline' = 'standalone',
+) {
+  const inline = style === 'inline';
+  const fallback = inline ? t(i18n)`on a custom schedule` : t(i18n)`On a custom schedule`;
   const [minuteText = '', hourText = '', dayText = '', monthText = '', weekdayText = ''] = cron
     .trim()
     .split(/\s+/);
@@ -74,25 +78,38 @@ export function scheduleText(cron: string, i18n = englishI18n(), asTitle = false
   }
   if (monthText !== '*') return fallback;
   const { minutes, hours, days } = fields;
+  const inlineWhen = inline && hourText !== '*';
 
   let when: string;
   if (dayText === '*')
-    when = fields.weekdays.length === 7 ? t(i18n)`Every day` : weekdays(fields.weekdays, i18n);
+    when =
+      fields.weekdays.length === 7
+        ? inlineWhen
+          ? t(i18n)`every day`
+          : t(i18n)`Every day`
+        : weekdays(fields.weekdays, i18n);
   // Only days every month has: the 31st skips five months, the 29th one most years.
-  else if (weekdayText === '*' && days.every((day) => day <= 28))
+  else if (weekdayText === '*' && days.every((day) => day <= 28)) {
+    const dates = joinWords(
+      days.map(String),
+      'and',
+      i18n.locale === 'en' ? undefined : i18n.locale,
+    );
     when =
       days.length > 1
-        ? t(
-            i18n,
-          )`On days ${joinWords(days.map(String), 'and', i18n.locale === 'en' ? undefined : i18n.locale)} of each month`
-        : t(i18n)`On day ${days[0]} of each month`;
-  else return fallback;
+        ? inlineWhen
+          ? t(i18n)`on days ${dates} of each month`
+          : t(i18n)`On days ${dates} of each month`
+        : inlineWhen
+          ? t(i18n)`on day ${days[0]} of each month`
+          : t(i18n)`On day ${days[0]} of each month`;
+  } else return fallback;
 
   const [minute = 0] = minutes;
   if (minutes.length === 1 && hourText !== '*' && hours.length <= 4)
     return t(
       i18n,
-    )`${asTitle && fields.weekdays.length !== 7 && dayText === '*' ? t(i18n)`Every ${when}` : when} at ${joinWords(
+    )`${style === 'title' && fields.weekdays.length !== 7 && dayText === '*' ? t(i18n)`Every ${when}` : when} at ${joinWords(
       hours.map((hour) => `${hour}:${pad(minute)}`),
       'and',
       i18n.locale === 'en' ? undefined : i18n.locale,
@@ -103,11 +120,17 @@ export function scheduleText(cron: string, i18n = englishI18n(), asTitle = false
       ? undefined
       : minutes.length === 1
         ? minute === 0
-          ? t(i18n)`Every hour`
-          : t(i18n)`Every hour at :${pad(minute)}`
+          ? inline
+            ? t(i18n)`every hour`
+            : t(i18n)`Every hour`
+          : inline
+            ? t(i18n)`every hour at :${pad(minute)}`
+            : t(i18n)`Every hour at :${pad(minute)}`
         : // A step that does not divide the hour leaves an uneven gap, so it stays raw.
           step && 60 % Number(step) === 0
-          ? t(i18n)`Every ${step} minutes`
+          ? inline
+            ? t(i18n)`every ${step} minutes`
+            : t(i18n)`Every ${step} minutes`
           : undefined;
   if (!often) return fallback;
   return dayText === '*' && fields.weekdays.length === 7 ? often : `${often}, ${when}`;
@@ -259,7 +282,8 @@ const withArticle = (text: string, i18n = englishI18n()) =>
   /^[aeiou]/i.test(text) ? t(i18n)`an ${text}` : t(i18n)`a ${text}`;
 
 /** A cron as a title: "Every Sun–Thu at 9:00". */
-export const scheduleTitle = (cron: string, i18n = englishI18n()) => scheduleText(cron, i18n, true);
+export const scheduleTitle = (cron: string, i18n = englishI18n()) =>
+  scheduleText(cron, i18n, 'title');
 
 /**
  * What starts or wakes a job, as a short title and a plain sentence: "Every
@@ -270,14 +294,12 @@ export function startText(
   objects: JobObjects,
   mode = 'start',
   keyMode?: 'occurrence' | 'record',
-  _simple = false,
-  copy?: ReturnType<typeof useAutomationCopy>,
   i18n = englishI18n(),
 ): { title: string; text: string } {
   if (source.kind === 'inbound_call')
     return {
-      title: copy?.afterCallTitle ?? t(i18n)`After an answered call`,
-      text: copy?.afterAnsweredCall ?? t(i18n)`On this line, when the caller matches one record.`,
+      title: t(i18n)`After an answered call`,
+      text: t(i18n)`On this line, when the caller matches one record.`,
     };
   if (source.kind === 'schedule') {
     const title = scheduleTitle(source.cron, i18n);
@@ -729,7 +751,7 @@ export function dayText(at: Date | string, now: Date, timeZone?: string, i18n = 
   if (diff === 1) return t(i18n)`tomorrow`;
   if (diff === -1) return t(i18n)`yesterday`;
   const sameYear = dayKey(when, timeZone).slice(0, 4) === dayKey(now, timeZone).slice(0, 4);
-  return uiFormat(i18n.locale === 'he' ? 'he' : 'en').date(when, {
+  return formatFor(i18n).date(when, {
     month: 'short',
     day: 'numeric',
     ...(sameYear ? {} : { year: 'numeric' }),
@@ -745,12 +767,24 @@ const timeText = (at: Date | string, timeZone?: string) =>
   }).format(new Date(at));
 
 /** "Today, 5:31 PM" or "Wed, Dec 16, 5:31 PM". */
-export function whenText(at: Date | string, now: Date, timeZone?: string, i18n = englishI18n()) {
-  return `${weekdayText(at, now, timeZone, i18n)}, ${timeText(at, timeZone)}`;
+export function whenText(
+  at: Date | string,
+  now: Date,
+  timeZone?: string,
+  i18n = englishI18n(),
+  sentenceStart = true,
+) {
+  return `${weekdayText(at, now, timeZone, i18n, sentenceStart)}, ${timeText(at, timeZone)}`;
 }
 
 /** "Today", "Tomorrow", "Yesterday" or "Mon, Dec 21". */
-export function weekdayText(at: Date | string, now: Date, timeZone?: string, i18n = englishI18n()) {
+export function weekdayText(
+  at: Date | string,
+  now: Date,
+  timeZone?: string,
+  i18n = englishI18n(),
+  sentenceStart = true,
+) {
   const day = dayText(at, now, timeZone, i18n);
   if (
     [0, 1, -1].some(
@@ -759,8 +793,8 @@ export function weekdayText(at: Date | string, now: Date, timeZone?: string, i18
         dayKey(new Date(at), timeZone),
     )
   )
-    return capital(day);
-  const weekday = uiFormat(i18n.locale === 'he' ? 'he' : 'en').date(new Date(at), {
+    return sentenceStart ? capital(day) : day;
+  const weekday = formatFor(i18n).date(new Date(at), {
     weekday: 'short',
     ...(timeZone ? { timeZone } : {}),
   });
@@ -798,9 +832,7 @@ export function turnOnText(
   const begins = !first
     ? t(i18n)`It starts by hand`
     : first.source.kind === 'schedule'
-      ? t(
-          i18n,
-        )`It starts ${scheduleText(first.source.cron, i18n).replace(/^(Every|On)/, (word) => word.toLowerCase())}`
+      ? t(i18n)`It starts ${scheduleText(first.source.cron, i18n, 'inline')}`
       : first.source.kind === 'inbound_call'
         ? t(i18n)`It starts after each answered call`
         : first.source.kind === 'record_event'
@@ -809,7 +841,12 @@ export function turnOnText(
               i18n,
             )`It starts when a record ${first.source.operation === 'create' ? t(i18n)`is created` : t(i18n)`changes`}`;
   const acts = actsWords(grant, i18n);
-  return `${begins}${acts ? ` and ${acts} ${focus.many}` : ''}${member ? (acts ? ` from ${member}’s account` : ` and acts for ${member}`) : ''}.`;
+  if (acts) {
+    return member
+      ? t(i18n)`${begins} and ${acts} ${focus.many} from ${member}’s account.`
+      : t(i18n)`${begins} and ${acts} ${focus.many}.`;
+  }
+  return member ? t(i18n)`${begins} and acts for ${member}.` : t(i18n)`${begins}.`;
 }
 
 /** "Up to 10 emails over 45 days." */

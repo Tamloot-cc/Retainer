@@ -1,5 +1,6 @@
 import type { FieldType, FieldView, ObjectView, SchemaDiffField } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
+import { uiFormat } from '../../locales/format.js';
 import { sortObjects } from '../state.js';
 import { buildDiagram, diagramEdgeSelection, diagramView } from './diagram-model.js';
 import {
@@ -345,8 +346,9 @@ describe('schema page model', () => {
 
   it('formats relative times', () => {
     const now = Date.parse('2026-11-03T12:00:00Z');
-    expect(relativeTime('2026-11-03T11:59:30Z', now)).toBe('just now');
-    expect(relativeTime('2026-11-03T09:00:00Z', now)).toMatch(/3 hours ago/);
+    const format = uiFormat('en');
+    expect(relativeTime('2026-11-03T11:59:30Z', now, format, 'just now')).toBe('just now');
+    expect(relativeTime('2026-11-03T09:00:00Z', now, format, 'just now')).toMatch(/3 hours ago/);
   });
 
   it('describes every operation in words, with labels from the schema', () => {

@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import { api } from '../../api/client.js';
 import { Button, Label, Muted, Notice, Stack, Switch, Textarea } from '../../ui/index.js';
 import { SettingsSection, SettingsSelect } from '../../ui/settings-section.js';
-import { LocalizedQueryError } from '../state.js';
+import { QueryError } from '../state.js';
 
 type Notes = NonNullable<RecordingSettings['notes']>;
 
@@ -81,7 +81,7 @@ export function NotesSettings({
             </Muted>
           ) : null}
           {plan.error ? (
-            <LocalizedQueryError
+            <QueryError
               error={plan.error}
               title={t`Couldn’t load the notes plan`}
               retry={() => void plan.refetch()}

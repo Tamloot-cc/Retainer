@@ -8,7 +8,7 @@ import {
 import { queryOptions } from '@tanstack/react-query';
 import { api } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
-import { uiFormat, wordsLocale } from '../../locales/format.js';
+import { formatFor, uiLocaleOf, wordsLocale } from '../../locales/format.js';
 import { calendarEntryLabel } from '../../ui/calendar.js';
 import { CALENDAR_COLORS, type CalendarColor, identityHash } from '../../ui/colors.js';
 import { englishI18n } from '../records/words.js';
@@ -39,7 +39,7 @@ export const stepDay = (date: string, days: number) =>
   new Date(+utcDate(date) + days * 86_400_000).toISOString().slice(0, 10);
 const labelFormatters = new Map<string, Intl.DateTimeFormat>();
 function labelFormatter(options: Intl.DateTimeFormatOptions, i18n = englishI18n()) {
-  const locale = wordsLocale(i18n.locale === 'he' ? 'he' : 'en', navigator.language);
+  const locale = wordsLocale(uiLocaleOf(i18n), navigator.language);
   const key = JSON.stringify([locale, options]);
   let formatter = labelFormatters.get(key);
   if (!formatter) {
@@ -285,7 +285,7 @@ export function meetingTime(from: string, to: string, zone: string, i18n = engli
   const wallMinutes = (Date.parse(`${localEnd}Z`) - Date.parse(`${localStart}Z`)) / MINUTE;
   if (localStart.slice(0, 10) === localEnd.slice(0, 10) && elapsedMinutes === wallMinutes)
     return format.formatRange(start, end);
-  const full = uiFormat(i18n.locale === 'he' ? 'he' : 'en');
+  const full = formatFor(i18n);
   const stamp = (date: Date) =>
     full.timestamp(
       date,

@@ -1,7 +1,7 @@
 import type { I18n, MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import type { UIMessage } from 'ai';
-import { createUiI18n } from '../../locales/i18n.js';
+import { englishI18n } from '../../locales/i18n.js';
 import type { LogoMood } from '../../ui/index.js';
 
 /** A message as the chat shows it: the AI SDK's UI message (agent spec §6.1). */
@@ -114,7 +114,6 @@ function upsertCounts(part: ToolPart) {
   return { saved: results.length - failed, failed };
 }
 
-const english = createUiI18n();
 const records = (count: number, i18n: I18n) =>
   count === 1 ? t(i18n)`1 record` : t(i18n)`${count} records`;
 
@@ -172,7 +171,7 @@ export function groupTraceParts(parts: ChatPart[]): TracePart[] {
   return trace;
 }
 
-export function toolGroupLine(calls: ToolRun, i18n: I18n = english) {
+export function toolGroupLine(calls: ToolRun, i18n: I18n = englishI18n()) {
   const [first] = calls;
   const name = toolName(first);
   const count = calls.length;
@@ -206,7 +205,7 @@ export function toolHasFailures(part: ToolPart) {
 }
 
 /** One short line saying what a tool call does, in plain words. */
-export function toolLine(part: ToolPart, i18n: I18n = english): string {
+export function toolLine(part: ToolPart, i18n: I18n = englishI18n()): string {
   const name = toolName(part);
   const input = inputOf(part);
   const done = toolFinished(part);
@@ -358,7 +357,7 @@ export function segmentParts(parts: ChatPart[]): Segment[] {
  * words. Only calls that finished and worked count; the steps inside show
  * the rest. Thinking alone is "Thought it through".
  */
-export function stepsSummary(parts: ChatPart[], i18n: I18n = english): string {
+export function stepsSummary(parts: ChatPart[], i18n: I18n = englishI18n()): string {
   const tools = parts.filter(isToolPart);
   if (tools.length === 0) return t(i18n)`Thought it through`;
   let read = false;
@@ -406,7 +405,7 @@ export function stepsSummary(parts: ChatPart[], i18n: I18n = english): string {
 }
 
 /** Why a tool call failed, in plain words. */
-export function toolErrorText(code: string, i18n: I18n = english) {
+export function toolErrorText(code: string, i18n: I18n = englishI18n()) {
   switch (code) {
     case 'elevation_required':
       return t(i18n)`this needs a CLI elevation`;
@@ -470,7 +469,7 @@ export function errorCode(error: unknown): string | undefined {
 }
 
 /** Why a message couldn't be sent, in plain words. */
-export function sendErrorText(error: unknown, i18n: I18n = english) {
+export function sendErrorText(error: unknown, i18n: I18n = englishI18n()) {
   // The server's forward lost the agent mid-turn; the turn itself may still finish.
   if (error instanceof Error && error.message === 'connection to the agent was lost')
     return t(

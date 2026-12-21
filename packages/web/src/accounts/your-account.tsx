@@ -123,7 +123,7 @@ export function YourAccount({ account }: { account: Account }) {
                       </strong>
                       <span className="text-muted-foreground">
                         {' '}
-                        {/* i18n-lint-ignore: visual separator between the name and role */}·{' '}
+                        ·{' '}
                         {localizedOrganizationRole(i18n, organization.role)}
                       </span>
                     </p>
@@ -136,7 +136,7 @@ export function YourAccount({ account }: { account: Account }) {
                         </a>
                         <span className="text-muted-foreground">
                           {' '}
-                          {/* i18n-lint-ignore: visual separator between the workspace and role */}—{' '}
+                          —{' '}
                           {localizedWorkspaceRole(i18n, workspace.role)}
                         </span>
                       </li>
@@ -450,7 +450,7 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
                     <bdi dir="auto">{name}</bdi>
                     <span className="text-muted-foreground">
                       {' '}
-                      {/* i18n-lint-ignore: visual separator before the date */}·{' '}
+                      ·{' '}
                       <Trans>added {date}</Trans>
                     </span>
                   </span>

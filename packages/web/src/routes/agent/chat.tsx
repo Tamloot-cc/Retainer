@@ -13,7 +13,7 @@ import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
 import { useSimple } from '../developer.js';
 import { useDraft } from '../draft.js';
 import { jobsKey } from '../jobs/model.js';
-import { failedToLoad, LocalizedQueryError } from '../state.js';
+import { failedToLoad, QueryError } from '../state.js';
 import { AutomationBreadcrumbs } from './automation-breadcrumbs.js';
 import type { ChatsSearch } from './chats-search.js';
 import { type ChatDraft, Composer } from './composer.js';
@@ -180,7 +180,7 @@ export function ChatsPage() {
       </div>
       {start.error ? <Notice error>{sendErrorText(start.error, i18n)}</Notice> : null}
       {creating ? null : failedToLoad(chats) ? (
-        <LocalizedQueryError
+        <QueryError
           error={chats.error}
           title={t`Couldn’t load chats`}
           retry={() => void chats.refetch()}
@@ -255,7 +255,7 @@ export function ChatThread({ id, panelTitle }: { id: string; panelTitle?: string
   if (failedToLoad(detail))
     return (
       <Page title={t`Chat`} eyebrow={t`Chat`} eyebrowLink={{ to: '/chat' }}>
-        <LocalizedQueryError
+        <QueryError
           error={detail.error}
           title={t`Couldn’t load this chat`}
           retry={() => void detail.refetch()}

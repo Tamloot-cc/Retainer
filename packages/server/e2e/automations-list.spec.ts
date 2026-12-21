@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { BrowserContext, Locator, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page, TestInfo } from '@playwright/test';
 import type {
   AutomationDetail,
   AutomationStatus,
@@ -41,7 +41,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   context,
   browser,
   page,
-}) => {
+}, info) => {
   await accounts.signIn(context, profile);
   const db = accounts.owner;
   const organization = await createOrganization(db, { name: 'Cedar Clinic' });
@@ -280,6 +280,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
       .filter({ has: screen.getByRole('heading', { name: 'Insurance details · בדיקת ביטוח' }) });
     await expect(simpleInsurance.getByText('Paused after five failed runs')).toBeVisible();
     await captureSimple(screen, 'simple-automations', size);
+    if (!phone) await captureLocalization(screen, 'simple-en', info);
     await activate(simpleInsurance.getByRole('link', { name: 'See what failed' }));
     await expect(screen.getByText('Five runs failed, so it paused itself')).toBeVisible();
     await expect(
@@ -361,6 +362,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     .filter({ hasText: 'Review next week’s appointments' });
   await expect(manualRow).not.toContainText(/Phone|Agent|LLM/);
   await captureState(page, 'list-active');
+  await captureLocalization(page, 'standard-en', info);
   await captureMobileList(page, 'list-active-mobile', 'Automations');
 
   const insurance = group('Insurance details · בדיקת ביטוח');
@@ -437,7 +439,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   });
   try {
     await accounts.signIn(rtl, profile);
-    await checkHebrew(rtl, app);
+    await checkHebrew(rtl, app, info);
   } finally {
     await rtl.close();
   }
@@ -753,7 +755,22 @@ async function captureMobileList(page: Page, state: string, label: string) {
   await page.setViewportSize(viewport);
 }
 
-async function checkHebrew(context: BrowserContext, app: string) {
+async function captureLocalization(page: Page, state: string, info: TestInfo) {
+  const original = page.viewportSize();
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 850 });
+    await expect
+      .poll(() => page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+      .toBe(true);
+    await page.screenshot({
+      path: info.outputPath(`automation-${state}-${width}.png`),
+      animations: 'disabled',
+    });
+  }
+  if (original) await page.setViewportSize(original);
+}
+
+async function checkHebrew(context: BrowserContext, app: string, info: TestInfo) {
   const page = await context.newPage();
   await page.goto(`${app}/automations`);
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
@@ -780,4 +797,26 @@ async function checkHebrew(context: BrowserContext, app: string) {
   await expect(page.getByText('סקירת התחלה', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Review next week’s appointments/ })).toBeVisible();
   await captureState(page, 'list-attention-hebrew');
+  await captureLocalization(page, 'standard-he', info);
+  await page.getByRole('button', { name: 'פתיחת הניווט' }).click();
+  await page.getByRole('button', { name: /^חשבון: / }).click();
+  await page.getByRole('menuitemradio', { name: 'פשוטה', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const close = page.getByRole('button', { name: 'סגירת הניווט' });
+  if (await close.isVisible()) await close.click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'he');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.getByRole('link', { name: 'אוטומציה חדשה', exact: true })).toBeVisible();
+  await expect(reminder.getByText('פעיל', { exact: true })).toBeVisible();
+  await expect(reminder.getByText('אין עדיין פעילות')).toBeVisible();
+  await expect(reminder.getByRole('link', { name: 'צפייה בפעילות' })).toBeVisible();
+  await expect(reminder.getByText('טלפון', { exact: true })).toHaveCount(0);
+  await captureLocalization(page, 'simple-he', info);
+  await page.getByRole('button', { name: 'פתיחת הניווט' }).click();
+  await page.getByRole('button', { name: /^חשבון: / }).click();
+  await page.getByRole('menuitemradio', { name: 'רגילה', exact: true }).click();
+  await page.keyboard.press('Escape');
+  if (await close.isVisible()) await close.click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'he');
+  await expect(reminder.getByText('טלפון', { exact: true })).toBeVisible();
 }

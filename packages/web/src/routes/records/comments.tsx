@@ -30,7 +30,7 @@ import {
 } from '../../ui/keyboard.js';
 import { useDeveloper } from '../developer.js';
 import { useDraft } from '../draft.js';
-import { byCursor, LocalizedQueryError } from '../state.js';
+import { byCursor, QueryError } from '../state.js';
 import { recordWriteFailure } from './words.js';
 
 /** Near the limit, the box says how much is left. */
@@ -119,7 +119,7 @@ export function CommentsPanel({ recordId }: { recordId: string }) {
           </Row>
         ) : null}
         {comments.error ? (
-          <LocalizedQueryError
+          <QueryError
             error={comments.error}
             title={t`Couldn’t load comments`}
             retry={() => void comments.refetch()}

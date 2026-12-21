@@ -574,7 +574,6 @@ export class Automations {
         ...(operation === 'prepare' &&
           'steps' in result &&
           result.steps.some(({ state }) => state === 'checking') && {
-            undo: `If applied after checking: retainer automation undo ${row.id}`,
             undoPresentation: { kind: 'if_applied', command: `retainer automation undo ${row.id}` },
           }),
       });

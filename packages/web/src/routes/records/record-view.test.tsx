@@ -318,7 +318,7 @@ describe('RecordView events tab', () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText('Renewal call')).toBeTruthy();
-    expect(screen.getByText('Rolled up via Employer of')).toBeTruthy();
+    expect(screen.getByText(`Rolled up via ${isolatedName('Employer')} of`)).toBeTruthy();
     // The rollup source and the participant: both named from the map.
     expect(screen.getAllByRole('link', { name: 'Dana Levi' })).toHaveLength(2);
     // A participant the map leaves out is unavailable, not fetched.

@@ -10,7 +10,7 @@ import {
   primaryCopyValue,
 } from '@retainer/shared';
 import { moneyText } from '../../fields/common.js';
-import { uiFormat } from '../../locales/format.js';
+import { formatFor } from '../../locales/format.js';
 import { CategoryTag } from '../../ui/index.js';
 import { englishI18n } from './words.js';
 
@@ -30,7 +30,7 @@ function summaryValue(field: FieldView, record: PresentedRecord, i18n: I18n) {
       // A date without a time is a local calendar day, even west of UTC.
       const date = new Date(time ? String(value) : `${value}T12:00:00`);
       if (Number.isNaN(date.getTime())) return;
-      const format = uiFormat(i18n.locale === 'he' ? 'he' : 'en');
+      const format = formatFor(i18n);
       const dateOptions: Intl.DateTimeFormatOptions = {
         month: 'short',
         day: 'numeric',

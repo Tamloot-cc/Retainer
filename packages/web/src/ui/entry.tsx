@@ -1,7 +1,7 @@
 import { useLingui } from '@lingui/react/macro';
 import type { LucideIcon } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
-import { uiFormat, useUiFormat } from '../locales/format.js';
+import { type UiFormat, useUiFormat } from '../locales/format.js';
 import { cn } from './core.js';
 import { Button } from './index.js';
 
@@ -156,8 +156,7 @@ export function EntryTime({
   label?: string;
   localizedTitle?: (date: string) => string;
 }) {
-  const { i18n } = useLingui();
-  const format = uiFormat(i18n.locale === 'he' ? 'he' : 'en');
+  const format = useUiFormat();
   const date = new Date(at);
   const dateOptions: Intl.DateTimeFormatOptions = {
     month: 'short',
@@ -185,23 +184,19 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['hour', 3_600],
   ['minute', 60],
 ];
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-/** "3 minutes ago", "yesterday", "last month". */
-export function relativeTime(iso: string, now = Date.now()) {
+/** "3 minutes ago", "yesterday", "last month", or `justNow` under a minute. */
+export function relativeTime(iso: string, now: number, format: UiFormat, justNow: string) {
   const seconds = Math.round((new Date(iso).getTime() - now) / 1000);
-  for (const [unit, size] of UNITS)
-    if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
-  return 'just now';
+  const unit = UNITS.find(([, size]) => Math.abs(seconds) >= size);
+  return unit
+    ? format.relative(Math.round(seconds / unit[1]), unit[0], { numeric: 'auto' })
+    : justNow;
 }
 /** A moment as relative time ("2 hours ago"), with the full date and time on hover. */
 export function RelativeTime({ at }: { at: string }) {
   const format = useUiFormat();
   const { t } = useLingui();
-  const seconds = Math.round((new Date(at).getTime() - Date.now()) / 1000);
-  const unit = UNITS.find(([, size]) => Math.abs(seconds) >= size);
-  const label = unit
-    ? format.relative(Math.round(seconds / unit[1]), unit[0], { numeric: 'auto' })
-    : t`just now`;
+  const label = relativeTime(at, Date.now(), format, t`just now`);
   return (
     <time dateTime={at} title={format.timestamp(new Date(at))}>
       {label}

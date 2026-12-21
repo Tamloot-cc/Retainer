@@ -42,7 +42,7 @@ import {
 } from '../../ui/index.js';
 import { RecordCalendar } from '../calendars/record-calendar.js';
 import { ApiLabel, useAgentView, useDeveloper, useSimple } from '../developer.js';
-import { byCursor, LocalizedQueryError, objectByName, recordTitle, useView } from '../state.js';
+import { byCursor, objectByName, QueryError, recordTitle, useView } from '../state.js';
 import { AgentContextPanel } from './agent-context.js';
 import { CommentsPanel } from './comments.js';
 import { RecordActivity } from './record-activity.js';
@@ -427,7 +427,7 @@ export function FactsPanel({
     <>
       {message ? <Notice>{message === 'done' ? words.done : i18n._(message)}</Notice> : null}
       {facts.error ? (
-        <LocalizedQueryError
+        <QueryError
           error={facts.error}
           title={t`Couldn’t load facts`}
           retry={() => void facts.refetch()}
@@ -497,7 +497,7 @@ function LinkedPanel({ recordId, anchorObject }: { recordId: string; anchorObjec
   return (
     <Stack>
       {linked.error ? (
-        <LocalizedQueryError
+        <QueryError
           error={linked.error}
           title={t`Couldn’t load linked records`}
           retry={() => void linked.refetch()}
@@ -623,7 +623,7 @@ function ClaimsPanel({ eventId }: { eventId: string }) {
   return (
     <>
       {error ? (
-        <LocalizedQueryError
+        <QueryError
           error={error}
           title={t`Couldn’t load claims`}
           retry={() => {

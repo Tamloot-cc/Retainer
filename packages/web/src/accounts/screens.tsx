@@ -180,7 +180,6 @@ export function AccountFrame({
       <header className="flex h-12 items-center gap-2 border-b border-border bg-background px-4">
         <a href="/app/" className="flex items-center gap-2 text-sm font-semibold">
           <BrandMark className="h-6 w-6" />
-          {/* i18n-lint-ignore: product brand */}
           Retainer
         </a>
         {account && currentWorkspace ? (

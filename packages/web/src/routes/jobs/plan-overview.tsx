@@ -12,6 +12,7 @@ import { ListChecks } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { formatFor } from '../../locales/format.js';
 import { Entry, EntryList, EntryText, RelativeTime } from '../../ui/entry.js';
 import { Badge, Button, Notice, Page, Tabs } from '../../ui/index.js';
 import { EditWithAgent } from '../agent/automation.js';
@@ -220,8 +221,8 @@ export function PlanOverview({
           {feedback}
           {plan.operatorPauses?.map((pause) => (
             <Notice key={pause.at} announce={false}>
-              <Trans>Operator paused this plan on</Trans> {new Date(pause.at).toLocaleString()}.{' '}
-              {pause.reason}
+              <Trans>Operator paused this plan on</Trans>{' '}
+              {formatFor(i18n).timestamp(new Date(pause.at))}. {pause.reason}
             </Notice>
           ))}
           {plan.status === 'paused' && plan.heldInboundCalls ? (
@@ -597,7 +598,6 @@ function PlanHow({
 }) {
   const copy = useAutomationCopy();
   const { t, i18n } = useLingui();
-  const simple = useSimple();
   const { session } = useWorkspace();
   const { disable, reviewId } = useDisableTrigger(plan.id);
   const grant = version.grantCeiling;
@@ -638,8 +638,6 @@ function PlanHow({
                     objects,
                     trigger.mode,
                     trigger.keyMode,
-                    simple,
-                    undefined,
                     i18n,
                   );
                   return (

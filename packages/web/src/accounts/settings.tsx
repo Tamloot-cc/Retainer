@@ -20,7 +20,7 @@ import { staleRead } from '../api/read-errors.js';
 import { isolate } from '../locales/format.js';
 import { useSimple } from '../routes/developer.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
-import { failedToLoad, LocalizedQueryError, useView } from '../routes/state.js';
+import { failedToLoad, QueryError, useView } from '../routes/state.js';
 import {
   ActionGroup,
   Button,
@@ -137,7 +137,7 @@ export function SettingsPage() {
             </Notice>
           ) : null}
           {whatsapp.error ? (
-            <LocalizedQueryError
+            <QueryError
               error={whatsapp.error}
               title={t`Couldn’t load WhatsApp settings`}
               retry={() => void whatsapp.refetch()}
@@ -233,7 +233,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
     });
   const blocked = change.busy || change.blocked || members.isError;
   const loadError = members.error && (
-    <LocalizedQueryError
+    <QueryError
       error={members.error}
       title={t`Couldn’t load workspace members`}
       retry={() => void members.refetch()}
@@ -630,7 +630,6 @@ function Invitations({
             </Td>
             <Td mobileLabel={t`Invited by`}>
               <bdi dir="auto">
-                {/* i18n-lint-ignore: empty-value dash */}
                 {i.invitedBy ?? '—'}
               </bdi>
             </Td>
@@ -683,7 +682,7 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const active = keys.data?.keys.filter((k) => !k.revokedAt) ?? [];
   const loadError = keys.error && (
-    <LocalizedQueryError
+    <QueryError
       error={keys.error}
       title={t`Couldn’t load API keys`}
       retry={() => void keys.refetch()}
@@ -732,7 +731,6 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
                 </bdi>
                 <span className="block font-mono text-xs font-normal text-muted-foreground">
                   <bdi dir="ltr">
-                    {/* i18n-lint-ignore: API key redaction marker */}
                     {k.prefix}…
                   </bdi>
                 </span>
@@ -1147,7 +1145,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
       : undefined,
   );
   const loadError = details.error && (
-    <LocalizedQueryError
+    <QueryError
       error={details.error}
       title={t`Couldn’t load organization settings`}
       retry={() => void details.refetch()}

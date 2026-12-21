@@ -808,7 +808,6 @@ function Sidebar({
                         </span>
                         <span className="block truncate text-xs text-muted-foreground">
                           {user.detail}
-                          {/* i18n-lint-ignore: middot separates the role and view name */}
                           {viewLevel === 'off' ? '' : ` · ${i18n._(VIEW_NAMES[viewLevel])}`}
                         </span>
                       </span>

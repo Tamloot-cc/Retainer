@@ -16,7 +16,7 @@ import { useContext } from 'react';
 import { WorkspaceContext } from '../../api/client.js';
 import { relationItems } from '../../fields/common.js';
 import { fields } from '../../fields/index.js';
-import { createUiI18n } from '../../locales/i18n.js';
+import { englishI18n } from '../../locales/i18n.js';
 import { Code, FitList, Muted, PanelBody, Popover, Stack } from '../../ui/index.js';
 
 // Event type lists (5.3): the grid of an object list, with an event's
@@ -69,7 +69,7 @@ const builtIn = (
  */
 export function eventColumnFields(
   schema: Pick<SchemaDescription, 'objects'>,
-  i18n: I18n = createUiI18n(),
+  i18n: I18n = englishI18n(),
 ): FieldView[] {
   // Links to events from before C4 still read, since a relation displays what
   // its references name; pickers offer entities only.
@@ -120,14 +120,14 @@ export function eventColumnFields(
 export const eventColumnField = (
   schema: Pick<SchemaDescription, 'objects'>,
   name: EventListColumn,
-  i18n: I18n = createUiI18n(),
+  i18n: I18n = englishI18n(),
 ): FieldView => eventColumnFields(schema, i18n).find((f) => f.name === name) as FieldView;
 
 /** An event type as its list shows it: its fields, then the built-in columns. */
 export function eventListObject(
   object: ObjectView,
   schema: Pick<SchemaDescription, 'objects'>,
-  i18n: I18n = createUiI18n(),
+  i18n: I18n = englishI18n(),
 ): ObjectView {
   if (object.class !== 'event') return object;
   const taken = new Set(object.fields.map((f) => f.name));
@@ -191,7 +191,7 @@ export function listFilterOperators(field: FieldView): readonly string[] {
  * The calendar an event list offers without a saved view (`?layout=calendar`):
  * every event on the day it happened. Not stored; the grid's filter applies.
  */
-export function occurredCalendar(object: ObjectView, i18n: I18n = createUiI18n()): SavedView {
+export function occurredCalendar(object: ObjectView, i18n: I18n = englishI18n()): SavedView {
   const nobody = { type: 'system' as const, id: 'retainer' };
   return {
     id: '',

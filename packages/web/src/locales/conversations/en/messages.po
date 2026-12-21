@@ -221,9 +221,21 @@ msgstr "{pending} still running"
 msgid "{refused} refused"
 msgstr "{refused} refused"
 
+#: src/routes/voice-agents/page.tsx
+msgid "{review} awaiting review"
+msgstr "{review} awaiting review"
+
 #: src/routes/voice-agents/words.ts
 msgid "{seconds, plural, one {# second} other {# seconds}}"
 msgstr "{seconds, plural, one {# second} other {# seconds}}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "{uncertain} replies may not have arrived"
+msgstr "{uncertain} replies may not have arrived"
+
+#: src/routes/voice-agents/page.tsx
+msgid "{unknown} to check"
+msgstr "{unknown} to check"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "+12025550123"
@@ -236,6 +248,10 @@ msgstr "<0>{label}</0> needs an optional text field for AI notes."
 #: src/routes/agent/model.ts
 msgid "1 record"
 msgstr "1 record"
+
+#: src/routes/voice-agents/page.tsx
+msgid "1 reply may not have arrived"
+msgstr "1 reply may not have arrived"
 
 #: src/routes/recordings/settings.tsx
 msgid "30 days"
@@ -2109,9 +2125,10 @@ msgstr "Review the exact proposed changes on the decision card."
 msgid "Role"
 msgstr "Role"
 
+#. placeholder {0}: display(label)
 #: src/routes/events/event-details.tsx
-msgid "Rolled up via {label} of"
-msgstr "Rolled up via {label} of"
+msgid "Rolled up via {0} of"
+msgstr "Rolled up via {0} of"
 
 #: src/routes/recordings/event-recording.tsx
 msgid "Save"
@@ -2997,7 +3014,23 @@ msgstr "Using {name}"
 msgid "Value"
 msgstr "Value"
 
-#. placeholder {0}: fieldLabel(eventObject, via.field)
+#: src/routes/voice-agents/page.tsx
+msgid "Version {number}"
+msgstr "Version {number}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Version {number} by {name}"
+msgstr "Version {number} by {name}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Version {number}, published {date}"
+msgstr "Version {number}, published {date}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Version {number}, published {date} by {name}"
+msgstr "Version {number}, published {date} by {name}"
+
+#. placeholder {0}: display(fieldLabel(eventObject, via.field))
 #: src/routes/events/event-details.tsx
 msgid "Via field {0}"
 msgstr "Via field {0}"

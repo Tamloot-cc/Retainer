@@ -26,7 +26,7 @@ import {
 } from '../../ui/review.js';
 import { dropRecords } from '../records/record-actions.js';
 import { describeImpact } from '../records/write-model.js';
-import { LocalizedQueryError, recordTitle } from '../state.js';
+import { QueryError, recordTitle } from '../state.js';
 
 /** Why a request takes no decision. One still pending has no records left. */
 const closedLabel = {
@@ -72,7 +72,7 @@ export function DeletionRequestCard({
     );
   if (request.isError)
     return (
-      <LocalizedQueryError
+      <QueryError
         error={request.error}
         title={t`Couldn’t load the deletion request`}
         retry={() => void request.refetch()}
@@ -106,7 +106,7 @@ export function DeletionRequestCard({
       <ReviewCardBody>
         <ReviewReason>{reason}</ReviewReason>
         {decide.error ? (
-          <LocalizedQueryError
+          <QueryError
             error={decide.error}
             title={t`Couldn’t update the deletion request`}
             copy={

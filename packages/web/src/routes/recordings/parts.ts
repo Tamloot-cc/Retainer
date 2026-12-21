@@ -2,7 +2,7 @@ import type { I18n, MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import { isOutstanding, type RecordingSpeaker, type RecordingView } from '@retainer/shared';
-import { createUiI18n } from '../../locales/i18n.js';
+import { englishI18n } from '../../locales/i18n.js';
 
 /**
  * The pure pieces of recording in the browser (recording spec §5.1, §12):
@@ -230,7 +230,7 @@ export function clock(ms: number) {
 }
 
 /** `speaker_0` → "Speaker 1", the label the stored text uses (§8.2). */
-export function speakerLabel(speaker: string, i18n: I18n = createUiI18n()) {
+export function speakerLabel(speaker: string, i18n: I18n = englishI18n()) {
   const n = /^speaker_(\d+)$/.exec(speaker)?.[1];
   return n === undefined ? speaker : t(i18n)`Speaker ${Number(n) + 1}`;
 }

@@ -208,9 +208,6 @@ export function QueryError({
   );
 }
 
-/** Alias retained for existing callers of the formerly opt-in localized error. */
-export const LocalizedQueryError = QueryError;
-
 /** Keep pagination recovery by the results it extends and preserve the button's focus. */
 export function ReadMore({
   query,

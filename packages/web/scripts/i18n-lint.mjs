@@ -4,6 +4,9 @@ import { pathToFileURL } from 'node:url';
 import { parse } from '@babel/parser';
 import { productionFiles, webRoot } from './catalog-groups.mjs';
 
+// Product names read the same in every language.
+const untranslatable = new Set(['Retainer']);
+
 const visibleProps = new Set([
   'title',
   'placeholder',
@@ -36,7 +39,8 @@ export function lintSource(source, file) {
   const translatedElements = new Set();
   const translationTags = new Set();
   const hooks = new Set();
-  const suppressions = new Set();
+  const suppressions = new Map();
+  const usedSuppressions = new Set();
 
   for (const comment of ast.comments ?? []) {
     if (!comment.value.includes('i18n-lint-ignore')) continue;
@@ -51,7 +55,7 @@ export function lintSource(source, file) {
       const suffix = line.slice(comment.loc.end.column);
       const standalone =
         !prefix.trim().replace(/\{$/, '').trim() && !suffix.trim().replace(/^\}/, '').trim();
-      suppressions.add(comment.loc.end.line + (standalone ? 1 : 0));
+      suppressions.set(comment.loc.end.line + (standalone ? 1 : 0), comment.loc.start.line);
     }
   }
 
@@ -110,7 +114,11 @@ export function lintSource(source, file) {
     const line =
       node.loc.start.line +
       (node.type === 'JSXText' ? (literal.match(/^\s*/)?.[0].match(/\n/g)?.length ?? 0) : 0);
-    if (!/[\p{L}\p{N}]/u.test(literal) || suppressions.has(line)) return;
+    if (!/[\p{L}\p{N}]/u.test(literal) || untranslatable.has(literal.trim())) return;
+    if (suppressions.has(line)) {
+      usedSuppressions.add(line);
+      return;
+    }
     failures.push(`${file}:${line}: unmarked visible literal ${JSON.stringify(literal.trim())}`);
   }
 
@@ -182,6 +190,10 @@ export function lintSource(source, file) {
   visit(ast.program, (node) => {
     if (node.type === 'JSXElement' || node.type === 'JSXFragment') jsx(node);
   });
+  // A suppression that hides nothing would silently cover the next literal added there.
+  for (const [line, commentLine] of suppressions)
+    if (!usedSuppressions.has(line))
+      failures.push(`${file}:${commentLine}: i18n-lint-ignore suppresses nothing; remove it`);
   return failures;
 }
 

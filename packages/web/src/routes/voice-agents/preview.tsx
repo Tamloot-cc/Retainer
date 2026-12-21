@@ -12,7 +12,7 @@ import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
 import { MessageSquare, Phone, PhoneOff } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { createUiI18n } from '../../locales/i18n.js';
+import { englishI18n } from '../../locales/i18n.js';
 import { Button, Checkbox, Muted, Notice } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
@@ -33,7 +33,7 @@ export function missingVoiceOwners(
   };
 }
 
-export function voiceBlockerText(blocker: Blocker, i18n: I18n = createUiI18n()) {
+export function voiceBlockerText(blocker: Blocker, i18n: I18n = englishI18n()) {
   switch (blocker.code) {
     case 'account_owner_unavailable':
       return translate(i18n)`The calendar account owner must connect their account.`;
