@@ -1,3 +1,5 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { FieldView, ObjectView } from '@retainer/shared';
 import {
   ArrowDown,
@@ -10,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import { filterValue } from '../../fields/common.js';
+import { filterValue, filterValueErrorMessage } from '../../fields/common.js';
 import { fields } from '../../fields/index.js';
 import { cn } from '../../ui/core.js';
 import {
@@ -88,6 +90,7 @@ export function SortMenu({
   sort: SortState | undefined;
   onChange: (sort: SortState | undefined) => void;
 }) {
+  const { t } = useLingui();
   const [open, setOpen] = useState(false);
   const [direction, setDirection] = useState<'asc' | 'desc'>('asc');
   const options = [
@@ -98,7 +101,7 @@ export function SortMenu({
   const shownDirection = sort?.direction ?? direction;
   return (
     <Popover
-      label="Sort records"
+      label={t`Sort records`}
       align="end"
       open={open}
       onOpenChange={setOpen}
@@ -108,11 +111,11 @@ export function SortMenu({
           size="icon"
           touch
           className={cn('shrink-0', sort && 'bg-selection text-foreground')}
-          aria-label="Sort"
+          aria-label={t`Sort`}
           tooltip={
             sort
-              ? `Sort by ${current} (${sort.direction === 'asc' ? 'ascending' : 'descending'})`
-              : 'Choose how to sort'
+              ? t`Sort by ${current} (${sort.direction === 'asc' ? t`ascending` : t`descending`})`
+              : t`Choose how to sort`
           }
         >
           <ArrowUpDown size={16} aria-hidden />
@@ -121,8 +124,8 @@ export function SortMenu({
       {...mobile}
     >
       <OptionList
-        label="Sort by"
-        placeholder="Search fields…"
+        label={t`Sort by`}
+        placeholder={t`Search fields…`}
         searchable={options.length > 7}
         options={options}
         selected={sort ? [sort.field] : []}
@@ -134,12 +137,12 @@ export function SortMenu({
       />
       <PanelFooter>
         <Segmented
-          label="Sort direction"
+          label={t`Sort direction`}
           className="pointer-coarse:[&>button]:min-h-11"
           value={shownDirection}
           options={[
-            { value: 'asc', label: 'Ascending', icon: <ArrowUp size={12} /> },
-            { value: 'desc', label: 'Descending', icon: <ArrowDown size={12} /> },
+            { value: 'asc', label: t`Ascending`, icon: <ArrowUp size={12} /> },
+            { value: 'desc', label: t`Descending`, icon: <ArrowDown size={12} /> },
           ]}
           onChange={(next) => {
             setDirection(next);
@@ -149,7 +152,7 @@ export function SortMenu({
         {sort ? (
           <Button variant="ghost" size="small" touch onClick={() => onChange(undefined)}>
             <X size={14} />
-            Clear
+            <Trans>Clear</Trans>
           </Button>
         ) : null}
       </PanelFooter>
@@ -175,8 +178,9 @@ export function FilterMenu({
   custom: boolean;
   onEditAgent?: () => void;
   onApply: (clause: FilterClause) => void;
-  onError: (message: string) => void;
+  onError: (message: MessageDescriptor) => void;
 }) {
+  const { t, i18n } = useLingui();
   const apiName = useApiName();
   const [open, setOpen] = useState(false),
     [field, setField] = useState(''),
@@ -199,12 +203,12 @@ export function FilterMenu({
       else setOpen(false);
       setField('');
     } catch (e) {
-      onError((e as Error).message);
+      onError(filterValueErrorMessage(e, selected, operator));
     }
   }
   return (
     <Popover
-      label="Add a filter"
+      label={t`Add a filter`}
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
@@ -216,8 +220,8 @@ export function FilterMenu({
           size="icon"
           touch
           className={cn('shrink-0', count > 0 && 'bg-selection text-foreground')}
-          aria-label="Filter"
-          tooltip={count ? `Add a filter · ${count} active` : 'Add a filter'}
+          aria-label={t`Filter`}
+          tooltip={count ? t`Add a filter · ${count} active` : t`Add a filter`}
         >
           <ListFilter size={16} aria-hidden />
         </Button>
@@ -227,10 +231,10 @@ export function FilterMenu({
       {!selected && count > 0 && (
         <div className="max-h-[30dvh] overflow-auto border-b border-border p-2 text-sm">
           <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
-            Active filters
+            <Trans>Active filters</Trans>
             {count > 1 && (
               <Button variant="ghost" size="small" onClick={clear}>
-                Clear all
+                <Trans>Clear all</Trans>
               </Button>
             )}
           </div>
@@ -241,8 +245,8 @@ export function FilterMenu({
                 variant="ghost"
                 size="iconSmall"
                 touch
-                aria-label={`Remove filter: ${text}`}
-                tooltip="Remove filter"
+                aria-label={t`Remove filter: ${text}`}
+                tooltip={t`Remove filter`}
                 onClick={remove}
               >
                 <X size={14} />
@@ -254,11 +258,11 @@ export function FilterMenu({
       {!selected && custom && (
         <PanelBody>
           <p className="text-sm text-muted-foreground">
-            This view has a filter the menu can’t edit.
+            <Trans>This view has a filter the menu can’t edit.</Trans>
           </p>
           {onEditAgent && (
             <Button size="small" onClick={onEditAgent}>
-              Edit with agent
+              <Trans>Edit with agent</Trans>
             </Button>
           )}
         </PanelBody>
@@ -267,17 +271,17 @@ export function FilterMenu({
         <>
           <PanelHeader
             title={<FieldLabel field={selected} />}
-            back={{ label: 'Choose another field', onClick: () => setField('') }}
+            back={{ label: t`Choose another field`, onClick: () => setField('') }}
           />
           <PanelBody>
             <Form onSubmit={apply} autoFocus>
               <SelectMenu
-                label="Filter operator"
+                label={t`Filter operator`}
                 fill
                 value={operator}
                 options={listFilterOperators(selected).map((o) => ({
                   value: o,
-                  label: operatorLabel(o),
+                  label: operatorLabel(o, i18n),
                 }))}
                 onChange={(next) => {
                   setOperator(next);
@@ -291,19 +295,19 @@ export function FilterMenu({
                 onChange={setValue}
               />
               <Button type="submit" variant="primary" className="pointer-coarse:min-h-11">
-                Apply filter
+                <Trans>Apply filter</Trans>
               </Button>
             </Form>
           </PanelBody>
         </>
       ) : (
         <OptionList
-          label="Filter by"
-          placeholder="Search fields…"
+          label={t`Filter by`}
+          placeholder={t`Search fields…`}
           options={object.fields
             .filter((f) => f.isFilterable)
             .map((f) => fieldOption(f, apiName(f.name)))}
-          empty="No fields match"
+          empty={t`No fields match`}
           onPick={choose}
         />
       )}
@@ -332,6 +336,7 @@ export function ColumnsMenu({
   onReset: () => void;
   rowHeight?: { value: RowDensity; onChange: (value: RowDensity) => void };
 }) {
+  const { t } = useLingui();
   const label = columns.find((f) => f.name === object.labelField);
   const shown = columns.filter((f) => f !== label);
   const hidden = object.fields.filter(
@@ -339,13 +344,13 @@ export function ColumnsMenu({
   );
   return (
     <Popover
-      label={title === 'Columns' ? 'Visible columns' : title}
+      label={title === 'Columns' ? t`Visible columns` : title}
       align="end"
       trigger={
         <Button
           variant="ghost"
           size="icon"
-          aria-label={rowHeight ? 'Columns and row height' : title}
+          aria-label={rowHeight ? t`Columns and row height` : title}
           touch
         >
           <Columns3 size={16} aria-hidden />
@@ -357,12 +362,14 @@ export function ColumnsMenu({
         title={title}
         action={
           <Button variant="ghost" size="small" onClick={onReset}>
-            Reset
+            <Trans>Reset</Trans>
           </Button>
         }
       />
       <MenuList>
-        <MenuLabel>Shown</MenuLabel>
+        <MenuLabel>
+          <Trans>Shown</Trans>
+        </MenuLabel>
         {label ? (
           <MenuItem>
             <Checkbox checked disabled label={<FieldLabel field={label} />} truncate />
@@ -376,8 +383,8 @@ export function ColumnsMenu({
                 <Button
                   variant="ghost"
                   size="iconSmall"
-                  aria-label={`Move ${f.label} left`}
-                  title="Move left"
+                  aria-label={t`Move ${f.label} left`}
+                  title={t`Move left`}
                   disabled={i === 0}
                   onClick={() => onChange(shiftColumn(order, f.name, -1))}
                 >
@@ -386,8 +393,8 @@ export function ColumnsMenu({
                 <Button
                   variant="ghost"
                   size="iconSmall"
-                  aria-label={`Move ${f.label} right`}
-                  title="Move right"
+                  aria-label={t`Move ${f.label} right`}
+                  title={t`Move right`}
                   disabled={i === shown.length - 1}
                   onClick={() => onChange(shiftColumn(order, f.name, 1))}
                 >
@@ -404,7 +411,11 @@ export function ColumnsMenu({
             />
           </MenuItem>
         ))}
-        {hidden.length ? <MenuLabel>Hidden</MenuLabel> : null}
+        {hidden.length ? (
+          <MenuLabel>
+            <Trans>Hidden</Trans>
+          </MenuLabel>
+        ) : null}
         {hidden.map((f) => (
           <MenuItem key={f.name} muted>
             <Checkbox
@@ -418,14 +429,16 @@ export function ColumnsMenu({
       </MenuList>
       {rowHeight ? (
         <PanelFooter>
-          <span className="text-xs font-medium">Row height</span>
+          <span className="text-xs font-medium">
+            <Trans>Row height</Trans>
+          </span>
           <Segmented
-            label="Row height"
+            label={t`Row height`}
             className="pointer-coarse:[&>button]:min-h-11"
             value={rowHeight.value}
             options={[
-              { value: 'compact', label: 'Compact' },
-              { value: 'expanded', label: 'Expanded' },
+              { value: 'compact', label: t`Compact` },
+              { value: 'expanded', label: t`Expanded` },
             ]}
             onChange={rowHeight.onChange}
           />

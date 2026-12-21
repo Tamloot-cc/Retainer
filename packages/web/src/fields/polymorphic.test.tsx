@@ -1,11 +1,12 @@
 import type { FieldView, ObjectView, SchemaDescription, Session } from '@retainer/shared';
 import { isPolymorphic, relationTargets } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../api/client.js';
+import { isolatedName, renderLocalized as render } from '../test-render.js';
 import {
   FieldDisplay,
   FieldFilter,
@@ -107,7 +108,7 @@ describe('polymorphic relations', () => {
     // Interleaved: each object's first match, then the rest.
     await screen.findByRole('option', { name: 'Acme (Company)' });
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'No customer',
+      `No ${isolatedName('Customer')}`,
       'Acme (Company)',
       'Acme (Person)',
       'Bea (Person)',
@@ -118,7 +119,7 @@ describe('polymorphic relations', () => {
       ['person', { search: undefined, limit: 25 }],
     ]);
     expect(screen.getByRole('combobox', { name: 'Customer' }).getAttribute('placeholder')).toBe(
-      'Search companies or people…',
+      `Search ${isolatedName('Companies')} or ${isolatedName('People')}…`,
     );
     await userEvent.click(screen.getByRole('option', { name: 'Acme (Person)' }));
     expect(onChange).toHaveBeenLastCalledWith(B);
@@ -168,6 +169,6 @@ describe('polymorphic relations', () => {
     expect(() => filterValue(customer, 'in', '')).toThrow('Choose at least one record');
     renderIn(<FieldFilter field={customer} operator="in" value="" onChange={vi.fn()} />);
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.getByRole('button').textContent).toBe('Choose customer');
+    expect(screen.getByRole('button').textContent).toBe(`Choose ${isolatedName('Customer')}`);
   });
 });

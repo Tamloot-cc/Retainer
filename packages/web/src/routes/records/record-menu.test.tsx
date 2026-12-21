@@ -1,10 +1,11 @@
 import type { ObjectView, PresentedRecord, SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { isolatedName, renderLocalized as render } from '../../test-render.js';
 import { DeveloperContext } from '../../ui/view-level.js';
 import { ReportContext } from '../state.js';
 import { RecordRunButtons, useActionHost, useRecordMenu } from './actions.js';
@@ -108,7 +109,7 @@ describe('record right-click menu', () => {
     expect(await screen.findByRole('menu', { name: 'Actions for Person a' })).toBeTruthy();
     // The link is in a cell, so the cell's own actions come first.
     expect(items()).toEqual([
-      'History of Name',
+      `History of ${isolatedName('Name')}`,
       'Open',
       'Open in new tab',
       'Copy link',
@@ -123,8 +124,10 @@ describe('record right-click menu', () => {
     vi.spyOn(api, 'extensionRecordButtons').mockResolvedValue({ buttons: [] });
     mount(<List initial={['a', 'b', 'c']} />);
     fireEvent.contextMenu(link('b'), { clientX: 40, clientY: 60 });
-    expect(await screen.findByRole('menu', { name: 'Actions for 3 people' })).toBeTruthy();
-    expect(items()).toEqual(['Delete 3 people…']);
+    expect(
+      await screen.findByRole('menu', { name: `Actions for 3 ${isolatedName('People')}` }),
+    ).toBeTruthy();
+    expect(items()).toEqual([`Delete 3 ${isolatedName('People')}…`]);
     expect(screen.getByRole('status').textContent).toBe('a,b,c');
   });
 
@@ -167,7 +170,12 @@ describe('record right-click menu', () => {
     });
     expect(await screen.findByRole('menu')).toBeTruthy();
     // The cell's history, then the open actions; nothing that changes records.
-    expect(items()).toEqual(['History of Name', 'Open', 'Open in new tab', 'Copy link']);
+    expect(items()).toEqual([
+      `History of ${isolatedName('Name')}`,
+      'Open',
+      'Open in new tab',
+      'Copy link',
+    ]);
     expect(screen.getAllByRole('separator')).toHaveLength(1);
   });
 
@@ -184,8 +192,20 @@ describe('record right-click menu', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Enrich now' }));
     expect(screen.queryByRole('menu')).toBeNull();
     expect(start).toHaveBeenCalledWith(button, 'a');
-    await vi.waitFor(() => expect(report).toHaveBeenCalledWith('“Enrich now” finished.'));
-    expect(report).toHaveBeenCalledWith('Started “Enrich now” on this record.');
+    await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+    const notices = render(
+      <>
+        {report.mock.calls.map(([message], index) => (
+          <p key={String(index)}>{message}</p>
+        ))}
+      </>,
+    );
+    expect(Array.from(notices.container.querySelectorAll('p'), (p) => p.textContent)).toContain(
+      'Started “Enrich now” on this record.',
+    );
+    expect(Array.from(notices.container.querySelectorAll('p'), (p) => p.textContent)).toContain(
+      '“Enrich now” finished.',
+    );
   });
 
   it('opens field history for a right-clicked cell', async () => {
@@ -199,8 +219,12 @@ describe('record right-click menu', () => {
       clientX: 10,
       clientY: 10,
     });
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'History of Name' }));
-    expect(await screen.findByRole('dialog', { name: 'History of Name' })).toBeTruthy();
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: `History of ${isolatedName('Name')}` }),
+    );
+    expect(
+      await screen.findByRole('dialog', { name: `History of ${isolatedName('Name')}` }),
+    ).toBeTruthy();
     expect(history).toHaveBeenCalledWith('a', expect.objectContaining({ field: 'name' }));
   });
 
@@ -252,7 +276,17 @@ it('keeps the first record button visible and offers remaining actions without r
   expect(start).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('menuitem', { name: 'בדיקת פרטים' }));
   expect(start).toHaveBeenCalledWith(buttons[2], 'a');
-  await vi.waitFor(() => expect(report).toHaveBeenCalledWith('“בדיקת פרטים” finished.'));
+  await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+  const notices = render(
+    <>
+      {report.mock.calls.map(([message], index) => (
+        <p key={String(index)}>{message}</p>
+      ))}
+    </>,
+  );
+  expect(Array.from(notices.container.querySelectorAll('p'), (p) => p.textContent)).toContain(
+    '“בדיקת פרטים” finished.',
+  );
 });
 
 it('keeps watching an extension run when a late Job moves its button into More', async () => {
@@ -297,5 +331,15 @@ it('keeps watching an extension run when a late Job moves its button into More',
   expect(start).toHaveBeenCalledTimes(1);
 
   finishRun({ id: 'run', status: 'succeeded', code: null });
-  await vi.waitFor(() => expect(report).toHaveBeenCalledWith('“Enrich” finished.'));
+  await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+  const notices = render(
+    <>
+      {report.mock.calls.map(([message], index) => (
+        <p key={String(index)}>{message}</p>
+      ))}
+    </>,
+  );
+  expect(Array.from(notices.container.querySelectorAll('p'), (p) => p.textContent)).toContain(
+    '“Enrich” finished.',
+  );
 });

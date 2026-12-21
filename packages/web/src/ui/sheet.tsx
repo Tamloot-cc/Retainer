@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { type ReactNode, useRef } from 'react';
@@ -35,6 +36,7 @@ export function Sheet({
   getReturnFocus?: (opener: Element | null) => HTMLElement | null;
   children: ReactNode;
 }) {
+  const { t } = useLingui();
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
   return (
@@ -85,7 +87,7 @@ export function Sheet({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Close"
+                aria-label={t`Close`}
                 shortcut={DISMISS_SHORTCUT}
                 className="pointer-coarse:size-11"
               >

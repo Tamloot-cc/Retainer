@@ -15,6 +15,7 @@ import { createOrganization, setOrganizationMember } from '../src/workspaces/org
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
 import { selectViewLevel } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 import { independentOfStructuredText } from './structured-text.js';
 
 // The clinic plan of jobs-upgrade §15 with patients in every state the screens show.
@@ -883,7 +884,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       path: join(shots, '6-record-action-phone-rtl.png'),
       animations: 'disabled',
     });
-  await modal.getByRole('button', { name: 'About Guidance' }).click();
+  await modal.getByRole('button', { name: `About ${isolatedName('Guidance')}` }).click();
   await expect(page.getByRole('tooltip')).toContainText('tone, pace');
   await page.keyboard.press('Escape');
   await expect(guidance).toBeVisible();

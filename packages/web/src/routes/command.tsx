@@ -34,7 +34,6 @@ import {
 } from 'react';
 import { useAccount } from '../accounts/context.js';
 import { api, canMutate, useWorkspace } from '../api/client.js';
-import { useUiLanguage } from '../locales/context.js';
 import { useDisplay, useUiFormat } from '../locales/format.js';
 import {
   Command,
@@ -177,7 +176,7 @@ function PaletteContents({
   onHomeNavigate: () => void;
 }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const display = useDisplay();
   const format = useUiFormat();
   const { session, schema } = useWorkspace();
@@ -300,9 +299,7 @@ function PaletteContents({
         .filter((o) => o.class === 'entity')
         .map((o) => ({
           id: `create:${o.nameSingular}`,
-          title: simple
-            ? t`Add ${o.labelSingular}`
-            : t`Create ${preview ? o.labelSingular : o.labelSingular.toLowerCase()}`,
+          title: simple ? t`Add ${o.labelSingular}` : t`Create ${o.labelSingular}`,
           detail: t`Add a record`,
           icon: <Plus size={17} />,
           create: o,
@@ -514,7 +511,7 @@ function PaletteContents({
                             <Highlight text={item.create.labelSingular} query={typed} />
                           </bdi>
                         </Trans>
-                      ) : item.create && preview ? (
+                      ) : item.create ? (
                         <Trans>
                           Create{' '}
                           <bdi>

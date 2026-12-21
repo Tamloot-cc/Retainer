@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { type SavedDashboard, sameActor, type UpdateDashboard } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
@@ -27,6 +28,7 @@ import {
 import { Menu, MenuAction, MenuLink, MenuSeparator } from '../../ui/menu.js';
 import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
+import { OperationFailure } from '../automations/failure.js';
 import { DeveloperContext, useSimple } from '../developer.js';
 import { QueryError } from '../state.js';
 import { dashboardKey } from './keys.js';
@@ -36,6 +38,7 @@ const DashboardView = lazy(() =>
 );
 
 export function DashboardsPage() {
+  const { t } = useLingui();
   const simple = useSimple();
   const { session } = useWorkspace();
   const list = useQuery({
@@ -47,13 +50,13 @@ export function DashboardsPage() {
   const data = !list.error || isTransientReadError(list.error) ? list.data : undefined;
   return (
     <Page
-      title="Dashboards"
+      title={t`Dashboards`}
       icon={<LayoutDashboard size={16} />}
       actions={
         canBuild ? (
           <Button asChild touch>
             <Link to="/chat" search={{ new: 'dashboard' }}>
-              <MessageSquarePlus size={14} /> New dashboard
+              <MessageSquarePlus size={14} /> <Trans>New dashboard</Trans>
             </Link>
           </Button>
         ) : undefined
@@ -63,14 +66,16 @@ export function DashboardsPage() {
         {list.error ? (
           <QueryError
             error={list.error}
-            title={data ? 'Couldn’t refresh dashboards' : 'Couldn’t load dashboards'}
+            title={data ? t`Couldn’t refresh dashboards` : t`Couldn’t load dashboards`}
             stale={data ? 'Showing the last loaded dashboards.' : undefined}
             retry={() => void list.refetch()}
             retrying={list.isFetching}
           />
         ) : null}
         {list.isPending ? (
-          <Loading>Loading dashboards…</Loading>
+          <Loading>
+            <Trans>Loading dashboards…</Trans>
+          </Loading>
         ) : data?.dashboards.length ? (
           <ul className="divide-y divide-border rounded-lg border border-border">
             {data.dashboards.map((dashboard) => (
@@ -89,7 +94,7 @@ export function DashboardsPage() {
                     {dashboard.name}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {dashboard.visibility === 'workspace' ? 'Shared' : 'Private'}
+                    {dashboard.visibility === 'workspace' ? t`Shared` : t`Private`}
                   </span>
                   <span className="hidden text-xs text-muted-foreground sm:inline">
                     <RelativeTime at={dashboard.updatedAt} />
@@ -100,16 +105,18 @@ export function DashboardsPage() {
           </ul>
         ) : list.isSuccess ? (
           <Empty
-            title="No dashboards yet"
+            title={t`No dashboards yet`}
             description={
               canBuild
-                ? 'Ask the agent for a dashboard, such as “deals by stage this quarter”, then pin it.'
-                : 'Dashboards shared with you will appear here.'
+                ? t`Ask the agent for a dashboard, such as “deals by stage this quarter”, then pin it.`
+                : t`Dashboards shared with you will appear here.`
             }
             action={
               canBuild || (simple && !session.agentAvailable) ? undefined : (
                 <Button asChild touch>
-                  <Link to="/chat">Open chat</Link>
+                  <Link to="/chat">
+                    <Trans>Open chat</Trans>
+                  </Link>
                 </Button>
               )
             }
@@ -142,6 +149,7 @@ function DashboardDetail({
   dashboard: SavedDashboard;
   refreshFailure: React.ReactNode;
 }) {
+  const { t } = useLingui();
   useSavedFeatureOpen('dashboard', dashboard.id, dashboard.issues.length > 0);
   const { session } = useWorkspace();
   const simple = useSimple();
@@ -202,7 +210,7 @@ function DashboardDetail({
   return (
     <Page
       title={dashboard.name}
-      eyebrow="Dashboards"
+      eyebrow={t`Dashboards`}
       eyebrowLink={{ to: '/dashboards' }}
       actions={
         <>
@@ -215,18 +223,18 @@ function DashboardDetail({
               onClick={() => openChat.mutate()}
             >
               <Sparkles size={14} aria-hidden />
-              {dashboard.issues.length ? 'Fix with agent' : 'Edit with agent'}
+              {dashboard.issues.length ? t`Fix with agent` : t`Edit with agent`}
             </Button>
           )}
           {canManage || (dashboard.chatId && (!simple || session.agentAvailable)) ? (
             <Menu
-              label="Dashboard actions"
+              label={t`Dashboard actions`}
               align="end"
               trigger={
                 <Button
                   variant="ghost"
                   size="iconSmall"
-                  aria-label="Dashboard actions"
+                  aria-label={t`Dashboard actions`}
                   disabled={busy}
                   touch
                 >
@@ -242,7 +250,7 @@ function DashboardDetail({
                     search={{ dashboard: dashboard.id, dashboardRevision: dashboard.updatedAt }}
                   >
                     <MessageSquare size={15} aria-hidden />
-                    Open source chat
+                    <Trans>Open source chat</Trans>
                   </Link>
                 </MenuLink>
               ) : null}
@@ -258,7 +266,9 @@ function DashboardDetail({
                         })
                       }
                     >
-                      {dashboard.visibility === 'private' ? 'Share with workspace' : 'Make private'}
+                      {dashboard.visibility === 'private'
+                        ? t`Share with workspace`
+                        : t`Make private`}
                     </MenuAction>
                   ) : null}
                   <MenuAction
@@ -269,7 +279,7 @@ function DashboardDetail({
                       setDialog('rename');
                     }}
                   >
-                    Rename
+                    <Trans>Rename</Trans>
                   </MenuAction>
                   <MenuAction
                     destructive
@@ -278,7 +288,7 @@ function DashboardDetail({
                       setDialog('delete');
                     }}
                   >
-                    Delete
+                    <Trans>Delete</Trans>
                   </MenuAction>
                 </>
               ) : null}
@@ -290,25 +300,31 @@ function DashboardDetail({
       <div className="flex flex-col gap-4">
         {refreshFailure}
         <p className="text-sm text-muted-foreground">
-          Created by {actorLabel(dashboard.createdBy)} ·{' '}
-          {dashboard.visibility === 'workspace' ? 'Shared with workspace' : 'Private'}
+          <Trans>Created by</Trans> {actorLabel(dashboard.createdBy)} ·{' '}
+          {dashboard.visibility === 'workspace' ? t`Shared with workspace` : t`Private`}
         </p>
         {simple && dashboard.issues.length > 0 && !canAsk && (
           <Notice>
             {editable ? (
               <>
-                Chat is unavailable.{' '}
+                <Trans>Chat is unavailable.</Trans>{' '}
                 <Button size="small" touch onClick={() => setView('off')}>
-                  Open in Standard
+                  <Trans>Open in Standard</Trans>
                 </Button>
               </>
             ) : (
-              'Ask a workspace admin to help fix this dashboard.'
+              t`Ask a workspace admin to help fix this dashboard.`
             )}
           </Notice>
         )}
-        {error && !dialog ? <Notice error>{error.message}</Notice> : null}
-        <Suspense fallback={<Loading>Loading dashboard…</Loading>}>
+        {error && !dialog ? <Notice error>{<OperationFailure error={error} />}</Notice> : null}
+        <Suspense
+          fallback={
+            <Loading>
+              <Trans>Loading dashboard…</Trans>
+            </Loading>
+          }
+        >
           <DashboardView saved program={dashboard.program} issues={dashboard.issues} />
         </Suspense>
       </div>
@@ -317,13 +333,13 @@ function DashboardDetail({
         onOpenChange={(open) => {
           if (!open) close();
         }}
-        title={dialog === 'delete' ? 'Delete dashboard?' : 'Rename dashboard'}
+        title={dialog === 'delete' ? t`Delete dashboard?` : t`Rename dashboard`}
         closeDisabled={busy}
         description={
-          dialog === 'delete' ? `“${dashboard.name}” will be removed from Dashboards.` : undefined
+          dialog === 'delete' ? t`“${dashboard.name}” will be removed from Dashboards.` : undefined
         }
       >
-        {error ? <Notice error>{error.message}</Notice> : null}
+        {error ? <Notice error>{<OperationFailure error={error} />}</Notice> : null}
         {dialog === 'rename' ? (
           <form
             className="flex flex-col gap-3"
@@ -334,7 +350,9 @@ function DashboardDetail({
             }}
           >
             <div className="flex flex-col gap-1 text-sm">
-              <label htmlFor={nameField}>Name</label>
+              <label htmlFor={nameField}>
+                <Trans>Name</Trans>
+              </label>
               <Input
                 id={nameField}
                 value={draft}
@@ -344,20 +362,20 @@ function DashboardDetail({
             </div>
             <ActionGroup className="justify-end">
               <Button type="button" onClick={close} disabled={busy}>
-                Cancel
+                <Trans>Cancel</Trans>
               </Button>
               <Button type="submit" variant="primary" disabled={busy || !draft.trim()}>
-                Rename
+                <Trans>Rename</Trans>
               </Button>
             </ActionGroup>
           </form>
         ) : (
           <ActionGroup className="justify-end">
             <Button onClick={close} disabled={busy}>
-              Cancel
+              <Trans>Cancel</Trans>
             </Button>
             <Button variant="destructive" onClick={() => remove.mutate()} disabled={busy}>
-              Delete dashboard
+              <Trans>Delete dashboard</Trans>
             </Button>
           </ActionGroup>
         )}
@@ -367,6 +385,7 @@ function DashboardDetail({
 }
 
 export function DashboardPage() {
+  const { t } = useLingui();
   const { id } = useParams({ strict: false }) as { id: string };
   const { session } = useWorkspace();
   const dashboard = useQuery({
@@ -378,7 +397,7 @@ export function DashboardPage() {
   const failure = dashboard.error ? (
     <QueryError
       error={dashboard.error}
-      title={data ? 'Couldn’t refresh this dashboard' : 'Couldn’t load this dashboard'}
+      title={data ? t`Couldn’t refresh this dashboard` : t`Couldn’t load this dashboard`}
       stale={data ? 'Showing the last loaded dashboard.' : undefined}
       retry={() => void dashboard.refetch()}
       retrying={dashboard.isFetching}
@@ -386,8 +405,12 @@ export function DashboardPage() {
   ) : null;
   if (!data)
     return (
-      <Page title="Dashboard" eyebrow="Dashboards" eyebrowLink={{ to: '/dashboards' }}>
-        {failure ?? <Loading>Loading dashboard…</Loading>}
+      <Page title={t`Dashboard`} eyebrow={t`Dashboards`} eyebrowLink={{ to: '/dashboards' }}>
+        {failure ?? (
+          <Loading>
+            <Trans>Loading dashboard…</Trans>
+          </Loading>
+        )}
       </Page>
     );
   return <DashboardDetail key={id} dashboard={data} refreshFailure={failure} />;

@@ -5,8 +5,7 @@ import { useLocation, useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { account as accountApi } from '../api/account.js';
 import { api, useWorkspace } from '../api/client.js';
-import { staleReadInPreview } from '../api/read-errors.js';
-import { useUiLanguage } from '../locales/context.js';
+import { staleRead } from '../api/read-errors.js';
 import { useSimple } from '../routes/developer.js';
 import { useView } from '../routes/state.js';
 import { Page, Tabs } from '../ui/index.js';
@@ -14,7 +13,7 @@ import { useAccount } from './context.js';
 
 export function useSettingsNavigation() {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const state = useAccount();
   const requested = useView().search.tab;
   const simpleLevel = useSimple();
@@ -25,14 +24,12 @@ export function useSettingsNavigation() {
     !!state?.organization.role && isOrganizationManager(state.organization.role);
   const organization = useQuery({
     queryKey: ['account', 'organization', state?.organization.id],
-    queryFn: staleReadInPreview(preview, () =>
-      accountApi.organization(state?.organization.id ?? ''),
-    ),
+    queryFn: staleRead(() => accountApi.organization(state?.organization.id ?? '')),
     enabled: managesOrganization,
   });
   const whatsapp = useQuery({
     queryKey: ['agent-whatsapp', state?.workspace.id],
-    queryFn: staleReadInPreview(preview, (context) => api.agentWhatsApp(context.signal)),
+    queryFn: staleRead((context) => api.agentWhatsApp(context.signal)),
     enabled: !!state && !state.staff,
   });
   const whatsappStatus = whatsapp.data?.available ? whatsapp.data : undefined;
@@ -52,7 +49,7 @@ export function useSettingsNavigation() {
       label: t`Memory`,
       hint: t`What agents remember about this workspace and about you`,
     });
-    if (admin || whatsappStatus || (preview && whatsapp.isError))
+    if (admin || whatsappStatus || whatsapp.isError)
       tabs.push({
         value: 'connections',
         label: t`Connections`,
@@ -86,8 +83,8 @@ export function useSettingsNavigation() {
     managesOrganization &&
     ((organization.data &&
       (organization.data.members.length > 1 || organization.data.workspaces.length > 1)) ||
-      (preview &&
-        (organization.isError || (requested === 'organization' && organization.isPending))))
+      organization.isError ||
+      (requested === 'organization' && organization.isPending))
   ) {
     tabs.push({
       value: 'organization',
@@ -113,7 +110,7 @@ export function SettingsFrame({
   children: ReactNode;
 }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const navigate = useNavigate();
   const focus = useLocation({ select: (location) => location.state.focusNavigation });
   const { session } = useWorkspace();
@@ -149,9 +146,7 @@ export function SettingsFrame({
             });
         }}
         label={t`Settings sections`}
-        hintLabel={
-          preview ? t`About ${tabs.find((tab) => tab.value === current)?.label ?? ''}` : undefined
-        }
+        hintLabel={t`About ${tabs.find((tab) => tab.value === current)?.label ?? ''}`}
         focusCurrent={focus === current}
         sticky
         wrap

@@ -1350,6 +1350,48 @@ it('reports unattended schema request outcomes and skips no-op notices', async (
   ]);
 });
 
+it('returns structured notice arguments while preserving legacy history and email text', async () => {
+  const t = await unattendedFixture();
+  const created = await t.request('/v1/objects/company/records', 'POST', {
+    values: { name: 'דנה Levi' },
+  });
+  expect(created.status).toBe(201);
+  await db.owner`insert into cli_notices(window_id, kind, detail, undo, urgent) values(${t.window}, 'Old historical kind', 'Old historical detail', 'Old historical undo', false)`;
+  const changed = await t.request(`/account/workspaces/${t.workspace.id}`, 'PATCH', {
+    name: 'דנה Acme Q4',
+  });
+  expect(changed.status).toBe(200);
+  const browser = await t.request(t.path, 'GET', undefined, t.userHeaders);
+  expect(browser.status).toBe(200);
+  expect(await browser.json()).toMatchObject({
+    history: [
+      {
+        kind: 'Renamed workspace',
+        presentation: {
+          event: { type: 'renamed_workspace', after: 'דנה Acme Q4' },
+          undo: {
+            kind: 'command',
+            command: expect.stringContaining(`--workspace ${t.workspace.id}`),
+          },
+        },
+      },
+      {
+        kind: 'Old historical kind',
+        detail: 'Old historical detail',
+        undo: 'Old historical undo',
+        presentation: null,
+      },
+      {
+        kind: 'Created records',
+        presentation: {
+          event: { type: 'created_records', target: 'company' },
+          undo: { kind: 'irreversible' },
+        },
+      },
+    ],
+  });
+});
+
 it('reports an unattended template request as a proposal', async () => {
   const t = await unattendedFixture(true);
   const response = await t.request('/v1/templates/sales/apply', 'POST');

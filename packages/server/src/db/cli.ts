@@ -1,4 +1,4 @@
-import type { WorkspaceRole } from '@retainer/shared';
+import type { CliNoticeEvent, CliNoticePresentation, WorkspaceRole } from '@retainer/shared';
 import { AppError, forbidden } from '../errors.js';
 import { lockMemberShared, lockWhatsAppAuthorization, type Tx, validateAtCommit } from './tx.js';
 
@@ -9,6 +9,8 @@ export const CLI_REDIRECT = 'http://127.0.0.1/callback';
 
 export const CLI_UNATTENDED_VIA = 'Retainer CLI, unattended';
 export type ActionNotice = {
+  event: CliNoticeEvent;
+  undoPresentation?: CliNoticePresentation['undo'];
   kind: string;
   detail?: string;
   undo?: string;
@@ -27,6 +29,12 @@ export const cliVia = (cli: CliIdentity) => (cli.windowId ? CLI_UNATTENDED_VIA :
 /** The stored form of a notice, shared by the workspace and account notice writers. */
 export function noticeValues(notice: ActionNotice) {
   return {
+    presentation: {
+      event: notice.event,
+      undo:
+        notice.undoPresentation ??
+        (notice.undo ? { kind: 'command', command: notice.undo } : { kind: 'irreversible' }),
+    } satisfies CliNoticePresentation,
     kind: notice.kind,
     detail: notice.detail ?? notice.kind,
     undo: notice.undo ?? "This can't be undone.",
@@ -47,7 +55,7 @@ async function recordUnattended(
   const n = noticeValues(content);
   const [row] = await tx<
     { allowed: boolean }[]
-  >`select retainer_cli_notice(${cli.userId},${cli.loginId},${cli.windowId},${role},${n.kind},${n.detail},${n.undo},${n.urgent},${n.workspacePath}) as allowed`;
+  >`select retainer_cli_notice_with_presentation(${cli.userId},${cli.loginId},${cli.windowId},${role},${n.kind},${n.detail},${n.undo},${n.urgent},${n.workspacePath},${tx.json(n.presentation)}) as allowed`;
   if (!row?.allowed) throw elevationRequired();
 }
 

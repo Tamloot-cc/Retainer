@@ -315,7 +315,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   }
   await operateSimple(page);
   const mobile = await browser.newContext({
-    locale: 'he-IL',
+    locale: 'en-US',
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
@@ -755,19 +755,12 @@ async function captureMobileList(page: Page, state: string, label: string) {
 
 async function checkHebrew(context: BrowserContext, app: string) {
   const page = await context.newPage();
-  await page.addInitScript(`{
-    new MutationObserver((_records, observer) => {
-      if (!document.documentElement) return;
-      document.documentElement.lang = 'he';
-      document.documentElement.dir = 'rtl';
-      observer.disconnect();
-    }).observe(document, { childList: true });
-  }`);
   await page.goto(`${app}/automations`);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   const title = page.getByRole('heading', { name: 'אוטומציות' });
   await expect(title).toBeVisible();
   await expect(page.getByRole('link', { name: /Appointment reminder/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /דורש טיפול\s*2/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /דרוש טיפול\s*2/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^מצב / })).toHaveText(/מצב:\s*פעילות/);
   const reminder = page
     .getByRole('list', { name: 'אוטומציות' })

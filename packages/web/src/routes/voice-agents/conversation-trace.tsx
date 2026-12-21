@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { CustomerConversationDetail, FieldView } from '@retainer/shared';
 import { validateFieldValue } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
@@ -6,6 +9,7 @@ import { Fragment, type ReactNode } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { fields as fieldTypes } from '../../fields/index.js';
+import { useUiFormat } from '../../locales/format.js';
 import { Badge, EntryDay, JsonBlock, Loading, Muted, type Tone } from '../../ui/index.js';
 import {
   Trace,
@@ -20,7 +24,7 @@ import {
 import { ReviewFields } from '../agent/automation.js';
 import { clock } from '../recordings/parts.js';
 import { CandidateRecord } from '../records/record-actions.js';
-import { objectByName, objectLabel, QueryError } from '../state.js';
+import { LocalizedQueryError, objectByName, objectLabel } from '../state.js';
 import { clockTime } from '../views/views-state.js';
 import {
   type ConversationStep,
@@ -51,7 +55,9 @@ export function ConversationTrace({
           <TraceIcon>
             <ListTree />
           </TraceIcon>
-          <TraceTitle>What the agent did</TraceTitle>
+          <TraceTitle>
+            <Trans>What the agent did</Trans>
+          </TraceTitle>
         </TraceLine>
       }
     >
@@ -68,6 +74,7 @@ export function LoadedTrace({
   id: string;
   transcriptShown?: boolean;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const query = useQuery({
     queryKey: [session.workspace.id, 'voice-agents', 'conversation', id],
@@ -78,10 +85,12 @@ export function LoadedTrace({
   return (
     <div className="flex flex-col gap-3 text-sm">
       {query.error ? (
-        <QueryError
+        <LocalizedQueryError
           error={query.error}
-          title={data ? 'Couldn’t refresh what the agent did' : 'Couldn’t load what the agent did'}
-          stale={data ? 'Showing what was last loaded.' : undefined}
+          title={
+            data ? t`Couldn’t refresh what the agent did` : t`Couldn’t load what the agent did`
+          }
+          stale={data ? t`Showing what was last loaded.` : undefined}
           retry={() => void query.refetch()}
           retrying={query.isFetching}
         />
@@ -89,7 +98,9 @@ export function LoadedTrace({
       {data ? (
         <Timeline conversation={data} transcriptShown={transcriptShown} />
       ) : query.isPending ? (
-        <Loading>Loading what the agent did…</Loading>
+        <Loading>
+          <Trans>Loading what the agent did…</Trans>
+        </Loading>
       ) : null}
     </div>
   );
@@ -102,6 +113,8 @@ function Timeline({
   conversation: CustomerConversationDetail;
   transcriptShown: boolean;
 }) {
+  const { t } = useLingui();
+  const format = useUiFormat();
   const { channel, trace, summary, eventId, endedAt } = conversation;
   const call = channel === 'voice';
   const start = conversation.startedAt ?? conversation.createdAt;
@@ -113,7 +126,7 @@ function Timeline({
       {!eventId && summary ? <Text className="text-foreground">{summary}</Text> : null}
       <Brief conversation={conversation} />
       {steps.length ? (
-        <ol aria-label="What happened, in order" className="flex flex-col gap-2">
+        <ol aria-label={t`What happened, in order`} className="flex flex-col gap-2">
           {steps.map((step) => {
             const date = new Date(step.at);
             const newDay = !call && date.toDateString() !== day;
@@ -122,15 +135,13 @@ function Timeline({
               <Fragment key={step.key}>
                 {newDay ? (
                   <li>
-                    <EntryDay>
-                      {date.toLocaleDateString(undefined, { dateStyle: 'medium' })}
-                    </EntryDay>
+                    <EntryDay>{format.date(date, { dateStyle: 'medium' })}</EntryDay>
                   </li>
                 ) : null}
                 <li className="flex min-w-0 gap-2">
                   <time
                     dateTime={step.at}
-                    title={date.toLocaleString()}
+                    title={format.timestamp(date)}
                     className={`${call ? 'w-10' : 'w-16'} shrink-0 text-xs leading-5 tabular-nums`}
                   >
                     {call ? clock(date.getTime() - Date.parse(start)) : clockTime(date)}
@@ -146,23 +157,26 @@ function Timeline({
       ) : (
         <Muted small>
           {endedAt
-            ? 'No words or actions were kept for this conversation.'
-            : 'Nothing to show yet. A call shows here once it ends.'}
+            ? t`No words or actions were kept for this conversation.`
+            : t`Nothing to show yet. A call shows here once it ends.`}
         </Muted>
       )}
       {call && !trace && endedAt && steps.length > 0 ? (
-        <Muted small>Hand-offs and reply times were not kept for this call.</Muted>
+        <Muted small>
+          <Trans>Hand-offs and reply times were not kept for this call.</Trans>
+        </Muted>
       ) : null}
     </>
   );
 }
 
 function Step({ step, oneRow }: { step: ConversationStep; oneRow: boolean }) {
+  const { t } = useLingui();
   switch (step.type) {
     case 'said':
       return (
         <div className="flex min-w-0 flex-col sm:flex-row sm:gap-2">
-          <span className="w-16 shrink-0">{step.role === 'agent' ? 'Agent' : 'Customer'}</span>
+          <span className="w-16 shrink-0">{step.role === 'agent' ? t`Agent` : t`Customer`}</span>
           <p
             dir="auto"
             className={`w-fit min-w-0 max-w-full text-foreground ${oneRow ? 'truncate' : 'whitespace-pre-wrap wrap-anywhere'}`}
@@ -177,7 +191,9 @@ function Step({ step, oneRow }: { step: ConversationStep; oneRow: boolean }) {
           <TraceIcon>
             <Hourglass />
           </TraceIcon>
-          <TraceTitle>{secondsText(step.ms)} wait for a reply</TraceTitle>
+          <TraceTitle>
+            <Trans>{secondsText(step.ms)} wait for a reply</Trans>
+          </TraceTitle>
         </TraceLine>
       );
     case 'handoff':
@@ -210,15 +226,16 @@ function Text({ className = '', children }: { className?: string; children: Reac
 }
 
 function HandoffStep({ step: { state, text, ms, ran } }: { step: StepOf<'handoff'> }) {
+  const { t } = useLingui();
   // Work that came to nothing stands out from a hand-off that ran something.
   const plain = state === 'completed' && ran;
   const title = plain
-    ? 'Handed off to the backend'
+    ? t`Handed off to the backend`
     : state === 'failed'
-      ? 'The hand-off failed'
+      ? t`The hand-off failed`
       : state === 'open'
-        ? 'Handed off, but the call ended first'
-        : 'Handed off, no action ran';
+        ? t`Handed off, but the call ended first`
+        : t`Handed off, no action ran`;
   return (
     <Opens
       line={
@@ -233,7 +250,7 @@ function HandoffStep({ step: { state, text, ms, ran } }: { step: StepOf<'handoff
       }
     >
       {text.trim() ? (
-        <Part title="What came back">
+        <Part title={t`What came back`}>
           <Text>{text}</Text>
         </Part>
       ) : null}
@@ -241,18 +258,22 @@ function HandoffStep({ step: { state, text, ms, ran } }: { step: StepOf<'handoff
   );
 }
 
-const OUTCOMES: Record<NonNullable<StepOf<'action'>['outcome']>, { label: string; tone: Tone }> = {
-  done: { label: 'Done', tone: 'success' },
-  pending_review: { label: 'Awaiting review', tone: 'pending' },
-  refused: { label: 'Refused', tone: 'error' },
-  unknown: { label: 'Outcome unknown', tone: 'pending' },
+const OUTCOMES: Record<
+  NonNullable<StepOf<'action'>['outcome']>,
+  { label: MessageDescriptor; tone: Tone }
+> = {
+  done: { label: msg`Done`, tone: 'success' },
+  pending_review: { label: msg`Awaiting review`, tone: 'pending' },
+  refused: { label: msg`Refused`, tone: 'error' },
+  unknown: { label: msg`Outcome unknown`, tone: 'pending' },
 };
 
 function ActionStep({ step }: { step: StepOf<'action'> }) {
+  const { t, i18n } = useLingui();
   const { name, outcome, reason, input, output, ms, afterCall } = step;
   const { label, tone } = outcome
     ? OUTCOMES[outcome]
-    : { label: 'No result came back', tone: 'pending' as const };
+    : { label: msg`No result came back`, tone: 'pending' as const };
   const sent = Object.keys(input).length > 0;
   const returned = Object.keys(output).length > 0;
   return (
@@ -265,8 +286,12 @@ function ActionStep({ step }: { step: StepOf<'action'> }) {
           <TraceTitle className={`${WRAP} font-medium text-foreground`}>
             {plainName(name)}
           </TraceTitle>
-          <Badge tone={tone}>{label}</Badge>
-          {afterCall ? <Badge tone="pending">After the call</Badge> : null}
+          <Badge tone={tone}>{i18n._(label)}</Badge>
+          {afterCall ? (
+            <Badge tone="pending">
+              <Trans>After the call</Trans>
+            </Badge>
+          ) : null}
           {ms === undefined ? null : <TraceDescription>{secondsText(ms)}</TraceDescription>}
         </TraceLine>
       }
@@ -275,18 +300,19 @@ function ActionStep({ step }: { step: StepOf<'action'> }) {
         <>
           {afterCall ? (
             <p>
-              The agent promised this on the call but did not save it, so it was{' '}
-              {outcome === 'done' ? 'saved' : 'tried'} after the call ended.
+              {outcome === 'done'
+                ? t`The agent promised this on the call but did not save it, so it was saved after the call ended.`
+                : t`The agent promised this on the call but did not save it, so it was tried after the call ended.`}
             </p>
           ) : null}
           {reason ? <Text>{reason}</Text> : null}
           {sent ? (
-            <Part title="Sent">
+            <Part title={t`Sent`}>
               <Values values={input} />
             </Part>
           ) : null}
           {returned ? (
-            <Part title="Result">
+            <Part title={t`Result`}>
               <Values values={output} />
             </Part>
           ) : null}
@@ -336,7 +362,13 @@ function fieldValue(field: FieldView, value: unknown) {
 }
 
 function Value({ field, value }: { field: FieldView | undefined; value: unknown }) {
-  if (value === null || value === '') return <Muted>None</Muted>;
+  const { t } = useLingui();
+  if (value === null || value === '')
+    return (
+      <Muted>
+        <Trans>None</Trans>
+      </Muted>
+    );
   const kept = field && fieldValue(field, value);
   if (field && kept !== undefined) {
     if (field.type === 'relation')
@@ -345,7 +377,7 @@ function Value({ field, value }: { field: FieldView | undefined; value: unknown 
     return <Display field={field} value={kept} />;
   }
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (typeof value === 'object') return <JsonBlock label="Value" value={value} />;
+  if (typeof value === 'object') return <JsonBlock label={t`Value`} value={value} />;
   return <Text>{String(value)}</Text>;
 }
 
@@ -355,6 +387,7 @@ function Brief({
 }: {
   conversation: CustomerConversationDetail;
 }) {
+  const { t } = useLingui();
   const { schema } = useWorkspace();
   const when = channel === 'voice' ? 'at the start' : 'before its last message';
   const { records, past, other } = readBrief(brief ?? []);
@@ -374,12 +407,14 @@ function Brief({
             <TraceIcon>
               <BookOpen />
             </TraceIcon>
-            <TraceTitle className={WRAP}>What it knew {when}</TraceTitle>
+            <TraceTitle className={WRAP}>
+              <Trans>What it knew {when}</Trans>
+            </TraceTitle>
           </TraceLine>
         }
       >
         {goal ? (
-          <Part title="Why it called">
+          <Part title={t`Why it called`}>
             <Text>{goal}</Text>
           </Part>
         ) : null}
@@ -389,11 +424,15 @@ function Brief({
             key={handle}
             title={
               <>
-                <bdi>{type ? objectLabel(schema, type) : 'Record'}</bdi>{' '}
+                <bdi>
+                  {type
+                    ? objectLabel(schema, type)
+                    : t({ message: 'Record', context: 'CRM entry' })}
+                </bdi>{' '}
                 <Muted small>
                   {handle}
-                  {linkedTo.length ? ` · linked to ${linkedTo.join(', ')}` : ''}
-                  {created ? ' · created in this conversation' : ''}
+                  {linkedTo.length ? t` · linked to ${linkedTo.join(', ')}` : ''}
+                  {created ? t` · created in this conversation` : ''}
                 </Muted>
               </>
             }
@@ -401,12 +440,14 @@ function Brief({
             {Object.keys(fields).length ? (
               <Values values={fields} fields={type ? objectByName(schema, type)?.fields : []} />
             ) : (
-              <Muted small>It was given no details of this record.</Muted>
+              <Muted small>
+                <Trans>It was given no details of this record.</Trans>
+              </Muted>
             )}
           </Part>
         ))}
         {past.length ? (
-          <Part title="Past conversations">
+          <Part title={t`Past conversations`}>
             <ul className="flex flex-col gap-2">
               {past.map(({ date, summary }, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: a kept brief never changes; two can share a time.
@@ -421,8 +462,8 @@ function Brief({
           </Part>
         ) : null}
         {other.length ? (
-          <Part title="Other">
-            <JsonBlock label="Other" value={other} />
+          <Part title={t`Other`}>
+            <JsonBlock label={t`Other`} value={other} />
           </Part>
         ) : null}
       </Opens>

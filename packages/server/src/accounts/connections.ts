@@ -202,6 +202,7 @@ export async function disconnect(
         inWorkspace
           ? {
               kind: 'Disconnected workspace apps',
+              event: { type: 'disconnected_workspace_app', id: connectionId },
               detail: `Disconnected app ${connectionId}`,
               urgent: true,
             }

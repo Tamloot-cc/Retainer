@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 async function capture(page: Page, name: string) {
   const dir = process.env.ACTION_SHOTS;
@@ -28,7 +29,7 @@ test.describe('touch toolbar', () => {
       const group = page.getByRole('group', { name: 'View controls' });
       const tools = group.getByRole('button', { name: 'View tools' });
       const add = group.getByRole('button', { name: 'Add view' });
-      const view = group.getByRole('button', { name: 'View: All people' });
+      const view = group.getByRole('button', { name: `View: All ${isolatedName('People')}` });
       const controls = [view, add, tools];
       await expect(group.getByRole('button')).toHaveCount(3);
       const positions = () => Promise.all(controls.map((control) => control.boundingBox()));
@@ -159,7 +160,7 @@ test.describe('calendar on touch', () => {
 
 test('selection keeps rows and bulk actions anchored', async ({ page, retainer: r }) => {
   await page.goto(`${r.url}/app/o/person`);
-  const first = page.getByRole('checkbox', { name: 'Select Alex Morgan' });
+  const first = page.getByRole('checkbox', { name: 'Select \u2068Alex Morgan\u2069' });
   await expect(first).toBeVisible();
   const position = await first.boundingBox();
   await first.check();
@@ -167,10 +168,10 @@ test('selection keeps rows and bulk actions anchored', async ({ page, retainer: 
   await expect(remove).toBeVisible();
   const hitArea = await remove.boundingBox();
   expect(await first.boundingBox()).toEqual(position);
-  await page.getByRole('checkbox', { name: 'Select Dana Levi' }).check();
-  expect(await page.getByRole('button', { name: 'Delete 2 people…' }).boundingBox()).toEqual(
-    hitArea,
-  );
+  await page.getByRole('checkbox', { name: 'Select \u2068Dana Levi\u2069' }).check();
+  expect(
+    await page.getByRole('button', { name: `Delete 2 ${isolatedName('People')}…` }).boundingBox(),
+  ).toEqual(hitArea);
   await page.getByRole('button', { name: 'Clear selection' }).click();
   expect(await first.boundingBox()).toEqual(position);
 });

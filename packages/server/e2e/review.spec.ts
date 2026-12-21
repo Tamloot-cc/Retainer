@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { openRecordType, signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test('sign in, accept and reject values, browse records, and inspect provenance', async ({
   page,
@@ -32,8 +33,8 @@ test('sign in, accept and reject values, browse records, and inspect provenance'
   const sheet = page.getByRole('dialog', { name: 'Dana Levi' });
   await expect(sheet.getByRole('heading', { name: 'Dana Levi' })).toBeVisible();
   await expect(sheet.getByText('CEO', { exact: true })).toBeVisible();
-  await sheet.getByRole('button', { name: 'History of Job title' }).click();
-  const history = page.getByRole('dialog', { name: 'History of Job title' });
+  await sheet.getByRole('button', { name: `History of ${isolatedName('Job title')}` }).click();
+  const history = page.getByRole('dialog', { name: `History of ${isolatedName('Job title')}` });
   await expect(history.getByText('rejected', { exact: true })).toBeVisible();
   await history.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(history).not.toBeVisible();
@@ -58,7 +59,9 @@ test('preserves a draft after a stale edit and retries only with explicit action
   await signIn(page, r.url, r.keys.user);
   await page.getByRole('link', { name: /^Needs review/ }).click();
   await page.goto(`${r.url}/app/r/${record.id}`);
-  await page.getByRole('button', { name: 'Edit Job title', exact: true }).click();
+  await page
+    .getByRole('button', { name: `Edit ${isolatedName('Job title')}`, exact: true })
+    .click();
   await page.getByRole('textbox', { name: 'Job title', exact: true }).fill('My draft');
   await r.request(
     `/records/${record.id}`,
@@ -78,7 +81,9 @@ test('preserves a draft after a stale edit and retries only with explicit action
   expect((await r.request(`/records/${record.id}`)).fields.jobTitle).toBe('My draft');
 
   // Clicking away from a stale draft leaves it, rather than retrying unasked.
-  await page.getByRole('button', { name: 'Edit Job title', exact: true }).click();
+  await page
+    .getByRole('button', { name: `Edit ${isolatedName('Job title')}`, exact: true })
+    .click();
   await page.getByRole('textbox', { name: 'Job title', exact: true }).fill('Second draft');
   await r.request(
     `/records/${record.id}`,

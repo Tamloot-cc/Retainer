@@ -17,8 +17,7 @@ export const entryMessages = {
   loadInvitation: msg`Could not load the invitation. Check the link or ask for a new invitation.`,
 };
 
-export function entryFailure(i18n: I18n, preview: boolean, failure: EntryFailure): string {
-  if (!preview) return failure.error.message;
+export function entryFailure(i18n: I18n, failure: EntryFailure): string {
   if (failure.error instanceof RetainerApiError) {
     if (failure.error.status === 401) return i18n._(msg`Sign in to continue.`);
     if (failure.error.code === 'limit_reached') {

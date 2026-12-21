@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { ObjectView, TimelineItem } from '@retainer/shared';
 import { isInverseRelation } from '@retainer/shared';
@@ -6,6 +7,7 @@ import { format } from 'date-fns';
 import { PencilLine } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
 import { fields as fieldModules } from '../../fields/index.js';
+import { useUiFormat } from '../../locales/format.js';
 import { ActorBadge, SourceBadge } from '../../provenance/index.js';
 import {
   Badge,
@@ -24,7 +26,7 @@ import {
   SelectMenu,
   Stack,
 } from '../../ui/index.js';
-import { byCursor, eventTitle, joined, list, objectLabel, QueryError } from '../state.js';
+import { byCursor, eventTitle, joined, LocalizedQueryError, list, objectLabel } from '../state.js';
 import { clockTime } from '../views/views-state.js';
 
 export type FieldChangeItem = Extract<TimelineItem, { kind: 'field_change' }>;
@@ -60,6 +62,8 @@ export function RecordHistory({
   fields?: string;
   onFieldsChange: (fields: string | undefined) => void;
 }) {
+  const { t } = useLingui();
+  const format = useUiFormat();
   const { session } = useWorkspace(),
     client = useQueryClient();
   const chosen = list(fields);
@@ -87,56 +91,56 @@ export function RecordHistory({
     <Stack>
       <Row>
         <SelectMenu
-          label="Fields"
+          label={t`Fields`}
           size="small"
           multiple
-          placeholder="All fields"
+          placeholder={t`All fields`}
           value={chosen}
           options={fieldOptions}
           onChange={(next) => onFieldsChange(joined(next))}
         />
         {chosen.length ? (
           <Button size="small" variant="ghost" onClick={() => onFieldsChange(undefined)}>
-            Clear filters
+            <Trans>Clear filters</Trans>
           </Button>
         ) : null}
       </Row>
       {staleCursor ? (
         <Notice error>
           <Row>
-            The history changed since this page was loaded.
+            <Trans>The history changed since this page was loaded.</Trans>
             <Button onClick={() => void client.resetQueries({ queryKey })}>
-              Start from the newest
+              <Trans>Start from the newest</Trans>
             </Button>
           </Row>
         </Notice>
       ) : history.error ? (
-        <QueryError
+        <LocalizedQueryError
           error={history.error}
-          title="Couldn’t load record history"
+          title={t`Couldn’t load record history`}
           retry={() => void history.refetch()}
           retrying={history.isFetching}
         />
       ) : null}
-      {history.isPending ? <EntryLoading label="Loading history…" /> : null}
+      {history.isPending ? <EntryLoading label={t`Loading history…`} /> : null}
       {history.data && !items.length ? (
         <Empty
           quiet
-          title={chosen.length ? 'Nothing matches these filters' : 'No changes yet'}
-          description="Values set on these fields appear here, newest first."
+          title={chosen.length ? t`Nothing matches these filters` : t`No changes yet`}
+          description={t`Values set on these fields appear here, newest first.`}
         />
       ) : null}
       {groupByDay(items).map((group) => (
         <section key={group.day}>
           <EntryDay>
-            {group.date.toLocaleDateString(undefined, {
+            {format.date(group.date, {
               weekday: 'long',
               year: 'numeric',
               month: 'long',
               day: 'numeric',
             })}
           </EntryDay>
-          <EntryList label={`History for ${group.day}`}>
+          <EntryList label={t`History for ${group.day}`}>
             {group.items.map((item) => (
               <FieldChange key={item.id} item={item} object={object} recordId={recordId} />
             ))}
@@ -181,10 +185,14 @@ export function FieldChange({
         <>
           {field && module ? (
             module.isEmpty(item.value) ? (
-              <span>{label} cleared</span>
+              <span>
+                <Trans>{label} cleared</Trans>
+              </span>
             ) : (
               <>
-                <span>{label} set to</span>
+                <span>
+                  <Trans>{label} set to</Trans>
+                </span>
                 <module.Display
                   field={field}
                   value={item.value}
@@ -194,11 +202,17 @@ export function FieldChange({
             )
           ) : (
             <>
-              <span>{label} set to</span>
+              <span>
+                <Trans>{label} set to</Trans>
+              </span>
               <Code>{JSON.stringify(item.value)}</Code>
             </>
           )}
-          {item.current ? null : <Badge>Not the current value</Badge>}
+          {item.current ? null : (
+            <Badge>
+              <Trans>Not the current value</Trans>
+            </Badge>
+          )}
         </>
       }
       time={<time dateTime={item.at}>{clockTime(item.at)}</time>}
@@ -206,11 +220,15 @@ export function FieldChange({
         <>
           <ActorBadge actor={item.actor} />
           {item.confidence < 1 ? (
-            <Muted small>Confidence {Math.round(item.confidence * 100)}%</Muted>
+            <Muted small>
+              <Trans>Confidence {Math.round(item.confidence * 100)}%</Trans>
+            </Muted>
           ) : null}
           {source ? (
             <>
-              <Muted small>from</Muted>
+              <Muted small>
+                <Trans>from</Trans>
+              </Muted>
               <SourceBadge type={source.type} label={objectLabel(schema, source.type)} />
               <EventLink id={source.id}>
                 {eventTitle(source)} · {new Date(source.occurredAt).toLocaleDateString()}

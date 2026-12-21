@@ -1,5 +1,9 @@
+import type { I18n, MessageDescriptor } from '@lingui/core';
+import { msg, t } from '@lingui/core/macro';
 import { isRecordId, type WorkspaceFeedInput } from '@retainer/shared';
 import { addDays, format, isValid, parse } from 'date-fns';
+import { uiFormat } from '../../locales/format.js';
+import { createUiI18n } from '../../locales/i18n.js';
 import { toggleValue } from '../../ui/picker.js';
 import { joined, list, type ViewSearch } from '../state.js';
 import { DAY } from '../views/views-state.js';
@@ -11,11 +15,11 @@ import { DAY } from '../views/views-state.js';
 export type FeedMode = 'all' | 'events' | 'records' | 'facts';
 
 /** The words for each half, on the Show button and as the menu's headings. */
-export const MODE_LABEL: Record<FeedMode, string> = {
-  all: 'Everything',
-  events: 'Events',
-  records: 'Record changes',
-  facts: 'Facts',
+export const MODE_LABEL: Record<FeedMode, MessageDescriptor> = {
+  all: msg`Everything`,
+  events: msg`Events`,
+  records: msg`Record changes`,
+  facts: msg`Facts`,
 };
 const MODES = Object.keys(MODE_LABEL) as FeedMode[];
 
@@ -126,19 +130,31 @@ export function pickScope(filters: FeedFilters, value: string): FeedFilters {
 export const scopeSelected = (f: FeedFilters) => (f.types.length ? f.types : [modeOption(f.mode)]);
 
 /** The scope in words, for the Show button. */
-export function scopeText(f: FeedFilters, typeLabel: (type: string) => string): string {
+export function scopeText(
+  f: FeedFilters,
+  typeLabel: (type: string) => string,
+  i18n: I18n = createUiI18n(),
+): string {
   if (f.types.length === 1) return typeLabel(f.types[0] as string);
-  if (f.types.length) return `${f.types.length} types`;
-  return MODE_LABEL[f.mode];
+  if (f.types.length) return t(i18n)`${f.types.length} types`;
+  return i18n._(MODE_LABEL[f.mode]);
 }
 
 /** "Nov 1 – Nov 5", "From Nov 1", "Until Nov 5": a date range in words. */
-export function rangeText(from: string | undefined, to: string | undefined): string {
+export function rangeText(
+  from: string | undefined,
+  to: string | undefined,
+  i18n: I18n = createUiI18n(),
+): string {
   const day = (d: string) =>
-    startOf(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    uiFormat(i18n.locale === 'he' ? 'he' : 'en').date(startOf(d), {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
   if (from && to) return from === to ? day(from) : `${day(from)} – ${day(to)}`;
-  if (from) return `from ${day(from)}`;
-  if (to) return `until ${day(to)}`;
+  if (from) return t(i18n)`from ${day(from)}`;
+  if (to) return t(i18n)`until ${day(to)}`;
   return '';
 }
 
@@ -146,12 +162,16 @@ export function rangeText(from: string | undefined, to: string | undefined): str
 export const localDay = (iso: string) => format(new Date(iso), DAY);
 
 /** "Today", "Yesterday", or the date ("Monday, November 3", with the year when not this one). */
-export function dayHeading(day: string, now: Date = new Date()): string {
+export function dayHeading(
+  day: string,
+  now: Date = new Date(),
+  i18n: I18n = createUiI18n(),
+): string {
   const today = format(now, DAY);
-  if (day === today) return 'Today';
-  if (day === format(addDays(now, -1), DAY)) return 'Yesterday';
+  if (day === today) return t(i18n)`Today`;
+  if (day === format(addDays(now, -1), DAY)) return t(i18n)`Yesterday`;
   const date = startOf(day);
-  return date.toLocaleDateString(undefined, {
+  return uiFormat(i18n.locale === 'he' ? 'he' : 'en').date(date, {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
@@ -166,6 +186,7 @@ export function dayHeading(day: string, now: Date = new Date()): string {
 export function groupByDay<T extends { at: string }>(
   items: T[],
   now: Date = new Date(),
+  i18n: I18n = createUiI18n(),
 ): { day: string; heading: string; items: T[] }[] {
   const groups: { day: string; heading: string; items: T[] }[] = [];
   for (const e of items) {
@@ -175,7 +196,7 @@ export function groupByDay<T extends { at: string }>(
     else {
       const earlier = groups.find((g) => g.day === day);
       if (earlier) earlier.items.push(e);
-      else groups.push({ day, heading: dayHeading(day, now), items: [e] });
+      else groups.push({ day, heading: dayHeading(day, now, i18n), items: [e] });
     }
   }
   return groups;

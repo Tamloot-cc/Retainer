@@ -1,9 +1,10 @@
 import type { AutomationStatus, SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { AutomationChangeCard } from './change.js';
 
 const session = { workspace: { id: 'workspace' }, scopes: ['read', 'write', 'admin'] } as Session;

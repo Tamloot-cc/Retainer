@@ -1,9 +1,11 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { MergeSuggestion, PresentedRecord, RecordReference } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
+import { isolate } from '../../locales/format.js';
 import {
   Badge,
   Button,
@@ -28,13 +30,14 @@ import {
 } from '../../ui/review.js';
 import { useSimple } from '../developer.js';
 import {
+  LocalizedQueryError,
   objectByName,
-  QueryError,
   recordTitle as title,
   useDebounced,
   useReport,
 } from '../state.js';
 import { useRecord } from './record-view.js';
+import { recordWriteFailure } from './words.js';
 import { defaultSurvivor, type MergeChoice, mergeRows, mergeValues } from './write-model.js';
 
 /**
@@ -53,6 +56,7 @@ export function MergeDialog({
   suggestion?: string;
   onClose: () => void;
 }) {
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace(),
     client = useQueryClient(),
     report = useReport();
@@ -89,18 +93,18 @@ export function MergeDialog({
       await finish(
         result.merged ? (
           <>
-            Merged {title(away)} into <RecordLink id={result.id}>{title(result.record)}</RecordLink>
-            .
+            <Trans>Merged {title(away)} into </Trans>
+            <RecordLink id={result.id}>{title(result.record)}</RecordLink>.
           </>
         ) : (
           <>
-            {title(away)} was already merged into{' '}
+            <Trans>{title(away)} was already merged into </Trans>
             <RecordLink id={result.id}>{title(result.record)}</RecordLink>.
           </>
         ),
       );
     } catch (e) {
-      setError((e as Error).message);
+      setError(i18n._(recordWriteFailure(e)));
     } finally {
       setBusy(false);
     }
@@ -112,7 +116,7 @@ export function MergeDialog({
       await api.dismissMergeSuggestion(suggestion);
       await finish('Suggestion dismissed. These records won’t be suggested again.');
     } catch (e) {
-      setError((e as Error).message);
+      setError(i18n._(recordWriteFailure(e)));
     } finally {
       setBusy(false);
     }
@@ -123,14 +127,24 @@ export function MergeDialog({
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
       }}
-      title="Merge duplicate records"
-      description="The older record is kept, combining values, facts, events, history and links from both records. Choose which values to keep below. Existing links still work. A merge cannot be undone."
+      title={t`Merge duplicate records`}
+      description={t`The older record is kept, combining values, facts, events, history and links from both records. Choose which values to keep below. Existing links still work. A merge cannot be undone.`}
     >
       <Stack>
         {error ? <Notice error>{error}</Notice> : null}
-        {loadError ? <QueryError error={loadError} title="Couldn’t load records to merge" /> : null}
-        {!loadError && (!a || !b) ? <Notice>Loading records…</Notice> : null}
-        {same ? <Notice>These are already one record.</Notice> : null}
+        {loadError ? (
+          <LocalizedQueryError error={loadError} title={t`Couldn’t load records to merge`} />
+        ) : null}
+        {!loadError && (!a || !b) ? (
+          <Notice>
+            <Trans>Loading records…</Trans>
+          </Notice>
+        ) : null}
+        {same ? (
+          <Notice>
+            <Trans>These are already one record.</Trans>
+          </Notice>
+        ) : null}
         {keep && away && !same ? (
           <>
             {rows.length ? (
@@ -149,16 +163,16 @@ export function MergeDialog({
                         </h3>
                         {row.conflict ? (
                           <SelectMenu
-                            label={`Value for ${row.field.label}`}
+                            label={t`Value for ${row.field.label}`}
                             size="small"
                             value={choices[row.field.name] ?? 'auto'}
                             options={[
                               {
                                 value: 'auto',
-                                label: row.combined ? 'Combine both' : 'Newest wins',
+                                label: row.combined ? t`Combine both` : t`Newest wins`,
                               },
-                              { value: 'keep', label: 'Older record’s' },
-                              { value: 'merge', label: 'Newer record’s' },
+                              { value: 'keep', label: t`Older record’s` },
+                              { value: 'merge', label: t`Newer record’s` },
                             ]}
                             onChange={(next) =>
                               setChoices((c) => ({
@@ -168,20 +182,26 @@ export function MergeDialog({
                             }
                           />
                         ) : (
-                          <Muted>Keeps the only value</Muted>
+                          <Muted>
+                            <Trans>Keeps the only value</Trans>
+                          </Muted>
                         )}
                       </div>
                       <div className="grid min-w-0 sm:grid-cols-2">
                         <div className="min-w-0 space-y-2 p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] [&_a]:whitespace-normal [&_a]:[overflow-wrap:anywhere]">
-                          <p className="text-xs text-muted-foreground">Older record</p>
+                          <p className="text-xs text-muted-foreground">
+                            <Trans>Older record</Trans>
+                          </p>
                           <Display
                             field={row.field}
                             value={row.keep}
                             references={keep.relationReferences}
                           />
                         </div>
-                        <div className="min-w-0 space-y-2 border-t border-border p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] sm:border-l sm:border-t-0 [&_a]:whitespace-normal [&_a]:[overflow-wrap:anywhere]">
-                          <p className="text-xs text-muted-foreground">Newer record</p>
+                        <div className="min-w-0 space-y-2 border-t border-border p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] sm:border-s sm:border-t-0 [&_a]:whitespace-normal [&_a]:[overflow-wrap:anywhere]">
+                          <p className="text-xs text-muted-foreground">
+                            <Trans>Newer record</Trans>
+                          </p>
                           <Display
                             field={row.field}
                             value={row.merge}
@@ -194,12 +214,16 @@ export function MergeDialog({
                 })}
               </div>
             ) : (
-              <Muted>The two records hold the same values.</Muted>
+              <Muted>
+                <Trans>The two records hold the same values.</Trans>
+              </Muted>
             )}
             {rows.some((r) => r.conflict) ? (
               <Muted>
-                “Newest wins” keeps the value observed last, unless a person or integration set the
-                other one. Lists of emails, phones and links are combined.
+                <Trans>
+                  “Newest wins” keeps the value observed last, unless a person or integration set
+                  the other one. Lists of emails, phones and links are combined.
+                </Trans>
               </Muted>
             ) : null}
           </>
@@ -210,15 +234,15 @@ export function MergeDialog({
             disabled={busy || !keep || !away || !!same}
             onClick={() => void merge()}
           >
-            {busy ? 'Merging…' : 'Merge records'}
+            {busy ? t`Merging…` : t`Merge records`}
           </Button>
           {suggestion ? (
             <Button disabled={busy} onClick={() => void dismiss()}>
-              Not duplicates
+              <Trans>Not duplicates</Trans>
             </Button>
           ) : null}
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Cancel
+            <Trans>Cancel</Trans>
           </Button>
         </Row>
       </Stack>
@@ -236,22 +260,28 @@ function SuggestedRecord({ record }: { record: RecordReference | undefined }) {
       {title(record)}
     </RecordLink>
   ) : (
-    <Muted>Record unavailable</Muted>
+    <Muted>
+      <Trans>Record unavailable</Trans>
+    </Muted>
   );
 }
 
 /** One suggested pair in the review inbox. */
 export function MergeSuggestionCard({ suggestion }: { suggestion: MergeSuggestion }) {
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace();
   const [open, setOpen] = useState(false);
   const records = suggestion.recordIds.map((id) => suggestion.records.find((r) => r.id === id));
   const object = objectByName(schema, records[0]?.object);
   const simple = useSimple();
+  const names = new Intl.ListFormat(i18n.locale).format(
+    records.map((r) => (r ? isolate(title(r)) : t`unavailable record`)),
+  );
   const heading = simple
-    ? 'Possible duplicate'
+    ? t`Possible duplicate`
     : object
-      ? `Possibly the same ${object.labelSingular.toLowerCase()}`
-      : 'Possibly the same record';
+      ? t`Possibly the same ${isolate(object.labelSingular)}`
+      : t`Possibly the same record`;
   return (
     <ReviewCard>
       <ReviewCardHeader
@@ -259,7 +289,8 @@ export function MergeSuggestionCard({ suggestion }: { suggestion: MergeSuggestio
         title={heading}
         meta={
           <span>
-            Suggested <RelativeTime at={suggestion.createdAt} />
+            <Trans>Suggested </Trans>
+            <RelativeTime at={suggestion.createdAt} />
           </span>
         }
         status={<Badge tone="pending">{suggestion.reason}</Badge>}
@@ -274,10 +305,10 @@ export function MergeSuggestionCard({ suggestion }: { suggestion: MergeSuggestio
         <ReviewCardFooter>
           <Button
             variant="primary"
-            aria-label={`${simple ? 'Compare' : 'Compare and merge'} ${records.map((r) => (r ? title(r) : 'unavailable record')).join(' and ')}`}
+            aria-label={simple ? t`Compare ${names}` : t`Compare and merge ${names}`}
             onClick={() => setOpen(true)}
           >
-            {simple ? 'Compare' : 'Compare and merge'}
+            {simple ? t`Compare` : t`Compare and merge`}
           </Button>
         </ReviewCardFooter>
       ) : null}
@@ -294,6 +325,7 @@ export function MergeSuggestionCard({ suggestion }: { suggestion: MergeSuggestio
 
 /** Finds another record of the same object to merge with `record`. */
 export function MergePicker({ record, onClose }: { record: PresentedRecord; onClose: () => void }) {
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace();
   const object = objectByName(schema, record.object);
   const [search, setSearch] = useState(record.label ?? ''),
@@ -314,27 +346,35 @@ export function MergePicker({ record, onClose }: { record: PresentedRecord; onCl
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={`Merge a duplicate with ${title(record)}`}
-      description={`Find the other ${object?.labelSingular.toLowerCase() ?? 'record'}. You’ll compare the two before anything changes.`}
+      title={t`Merge a duplicate with ${title(record)}`}
+      description={t`Find the other ${object ? isolate(object.labelSingular) : t`record`}. You’ll compare the two before anything changes.`}
     >
       <Stack>
         <Input
-          aria-label="Search records"
+          aria-label={t`Search records`}
           autoFocus
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={`Search ${object?.labelPlural.toLowerCase() ?? 'records'}…`}
+          placeholder={t`Search ${object ? isolate(object.labelPlural) : t`records`}…`}
         />
         {candidates.error ? (
-          <QueryError error={candidates.error} title="Couldn’t load matching records" />
+          <LocalizedQueryError error={candidates.error} title={t`Couldn’t load matching records`} />
         ) : null}
-        {candidates.isFetching ? <Notice>Searching…</Notice> : null}
+        {candidates.isFetching ? (
+          <Notice>
+            <Trans>Searching…</Trans>
+          </Notice>
+        ) : null}
         {list.map((r) => (
           <Button key={r.id} onClick={() => setOther(r.id)}>
             {title(r)}
           </Button>
         ))}
-        {candidates.data && !list.length ? <Muted>No other matching records.</Muted> : null}
+        {candidates.data && !list.length ? (
+          <Muted>
+            <Trans>No other matching records.</Trans>
+          </Muted>
+        ) : null}
       </Stack>
     </Dialog>
   );

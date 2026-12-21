@@ -1,3 +1,6 @@
+import type { I18n } from '@lingui/core';
+import { msg, t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { RetainerApiError } from '@retainer/sdk';
 import type {
   AssertionView,
@@ -69,6 +72,7 @@ import { AccountAccessRequests, useAccessRequests } from '../automations/access-
 import { useSimple } from '../developer.js';
 import { MergeSuggestionCard } from '../records/merge.js';
 import { CandidateRecord } from '../records/record-actions.js';
+import { recordWriteFailure } from '../records/words.js';
 import {
   isInitialWorkspaceSetup,
   SchemaChangeDetails,
@@ -76,16 +80,23 @@ import {
   WorkspaceBindingChanges,
 } from '../schema/change-details.js';
 import { summarizeSchemaChange, useSchemaChanges } from '../schema/schema-model.js';
-import { eventTitle, objectByName, QueryError, ReadMore, recordTitle, useView } from '../state.js';
+import {
+  eventTitle,
+  LocalizedQueryError,
+  objectByName,
+  ReadMore,
+  recordTitle,
+  useView,
+} from '../state.js';
 import { AgentQuestionCard } from './agent-question.js';
 import { DeletionRequestCard } from './deletion-request.js';
 import { PREVIEW_LIMIT, reviewPreviewQuery, schemaChangesQuery } from './queries.js';
 import { TodayPreview } from './today-preview.js';
 
 const reasonText = {
-  outranked: 'A person or integration already set this field',
-  low_confidence: 'The agent is not sure enough to apply this automatically',
-  unique_conflict: 'Another record already has this value',
+  outranked: msg`A person or integration already set this field`,
+  low_confidence: msg`The agent is not sure enough to apply this automatically`,
+  unique_conflict: msg`Another record already has this value`,
 };
 type SchemaChangeGroups = ReturnType<typeof useSchemaChangeGroups>;
 
@@ -100,16 +111,17 @@ function SchemaChangeTitle({
   done: boolean;
   simple: boolean;
 }) {
-  if (done) return 'Already in place';
+  const { t, i18n } = useLingui();
+  if (done) return t`Already in place`;
   if (!simple) {
-    if (isInitialWorkspaceSetup(change)) return 'Initial workspace setup';
-    return groups.length ? summarizeSchemaChange(groups) : 'Change workspace destinations';
+    if (isInitialWorkspaceSetup(change)) return t`Initial workspace setup`;
+    return groups.length ? summarizeSchemaChange(groups, i18n) : t`Change workspace destinations`;
   }
   const object = groups.length === 1 ? groups[0] : undefined;
   const field = object?.fields.length === 1 ? object.fields[0] : undefined;
   return (
     <>
-      {structureQuestion(object?.kind, field?.kind)}
+      {structureQuestion(object?.kind, field?.kind, i18n)}
       {[field, object].map(
         (target) =>
           target && (
@@ -123,21 +135,33 @@ function SchemaChangeTitle({
   );
 }
 
-function structureQuestion(object?: string, field?: string) {
-  if (field === 'added') return 'Add a field?';
-  if (field === 'removed') return 'Delete a field?';
-  if (field) return 'Change a field?';
-  if (object === 'added') return 'Add a list?';
-  if (object === 'removed') return 'Delete a list?';
-  return 'Change workspace structure?';
+function structureQuestion(object: string | undefined, field: string | undefined, i18n: I18n) {
+  if (field === 'added') return translate(i18n)`Add a field?`;
+  if (field === 'removed') return translate(i18n)`Delete a field?`;
+  if (field) return translate(i18n)`Change a field?`;
+  if (object === 'added') return translate(i18n)`Add a list?`;
+  if (object === 'removed') return translate(i18n)`Delete a list?`;
+  return translate(i18n)`Change workspace structure?`;
 }
 
 /** How a suggested value reads: a question in Simple, with a specific verb where the effect is known. */
-function updateCopy(simple: boolean, type?: string) {
-  if (!simple) return { accept: 'Accept', reject: 'Reject' };
+function updateCopy(simple: boolean, type: string | undefined, i18n: I18n) {
+  if (!simple)
+    return {
+      accept: translate(i18n)({ message: 'Accept', context: 'Review decision' }),
+      reject: translate(i18n)`Reject`,
+    };
   return type === 'phones'
-    ? { question: 'Update phone number?', accept: 'Update number', reject: 'Keep current' }
-    : { question: 'Update this value?', accept: 'Accept suggestion', reject: 'Keep current' };
+    ? {
+        question: translate(i18n)`Update phone number?`,
+        accept: translate(i18n)`Update number`,
+        reject: translate(i18n)`Keep current`,
+      }
+    : {
+        question: translate(i18n)`Update this value?`,
+        accept: translate(i18n)`Accept suggestion`,
+        reject: translate(i18n)`Keep current`,
+      };
 }
 
 function SchemaChangeCard({
@@ -151,6 +175,7 @@ function SchemaChangeCard({
   allowed: boolean;
   busy: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const simple = useSimple();
   const groups = useSchemaChangeGroups(change.operations);
   const count = change.operations.length + (change.workspaceBindingsDiff ? 1 : 0);
@@ -167,42 +192,54 @@ function SchemaChangeCard({
             <RelativeTime at={change.createdAt} />
             <MetaDot />
             <span>
-              {count} {count === 1 ? 'change' : 'changes'}
+              {count} {count === 1 ? t`change` : t`changes`}
             </span>
           </>
         }
-        status={<Badge tone="pending">Needs approval</Badge>}
+        status={
+          <Badge tone="pending">
+            <Trans>Needs approval</Trans>
+          </Badge>
+        }
       />
       <ReviewCardBody>
         {change.reason ? <ReviewReason>{change.reason}</ReviewReason> : null}
         {done ? (
           <Notice>
-            The schema already matches this proposal. Approving it changes nothing; rejecting it
-            closes it.
+            <Trans>
+              The schema already matches this proposal. Approving it changes nothing; rejecting it
+              closes it.
+            </Trans>
           </Notice>
         ) : change.isDestructive ? (
           <Notice warning>
-            This changes parts of the workspace that already hold data. Renames, deletions and new
-            rules can affect existing records and the agents that use them.
+            <Trans>
+              This changes parts of the workspace that already hold data. Renames, deletions and new
+              rules can affect existing records and the agents that use them.
+            </Trans>
           </Notice>
         ) : null}
         {change.workspaceBindingsDiff && (
           <WorkspaceBindingChanges diff={change.workspaceBindingsDiff} />
         )}
         {groups.length > 0 && <SchemaChangeDetails groups={groups} />}
-        {change.error ? <Notice error>{change.error}</Notice> : null}
+        {change.error ? (
+          <Notice
+            error
+          >{t`The structure change could not be applied. Check the affected records or proposal before trying again.`}</Notice>
+        ) : null}
       </ReviewCardBody>
       {allowed ? (
         <ReviewCardFooter>
           <Button disabled={busy} onClick={() => onDecision(change.id, 'reject')}>
-            Reject
+            <Trans>Reject</Trans>
           </Button>
           <Button
             variant="primary"
             disabled={busy}
             onClick={() => onDecision(change.id, 'approve')}
           >
-            Approve
+            <Trans>Approve</Trans>
           </Button>
         </ReviewCardFooter>
       ) : null}
@@ -328,6 +365,7 @@ const uniqueBy = <T,>(rows: T[], key: (row: T) => string) => [
 ];
 
 export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
+  const { t, i18n } = useLingui();
   const simpleLevel = useSimple();
   const simple = preview || simpleLevel;
   const accessRequests = useAccessRequests();
@@ -362,7 +400,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
     }
   });
   const jobsAvailable = session.jobsAvailable === true;
-  const categories = reviewCategories(jobsAvailable);
+  const categories = reviewCategories(jobsAvailable, i18n);
   const requestedTab = categories.find((item) => item.value === search.tab)?.value;
   const filter = preview
     ? 'all'
@@ -477,7 +515,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   usePageShortcuts(
     assertionShortcuts
       ? {
-          label: 'Pending assertions',
+          label: t`Pending assertions`,
           entries: [
             ['Next / previous assertion', 'J / K'],
             ['Select assertion', 'X'],
@@ -539,10 +577,10 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
           id,
           item,
           text: unchanged
-            ? 'Accepted; a newer value remains current'
+            ? t`Accepted; a newer value remains current`
             : decision === 'accept'
-              ? 'Value accepted'
-              : 'Value rejected',
+              ? t`Value accepted`
+              : t`Value rejected`,
           current: item ? result.record.fields[item.field] : undefined,
           showCurrent: unchanged,
         });
@@ -551,7 +589,10 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         results.push({
           id,
           item: pending.find((a) => a.id === id),
-          text: e.code === 'not_pending' ? 'This item is no longer pending' : e.message,
+          text:
+            e.code === 'not_pending'
+              ? t`This item is no longer pending`
+              : i18n._(recordWriteFailure(e)),
           failed: e.code !== 'not_pending',
           conflictId:
             e.code === 'unique_conflict' && typeof e.details?.recordId === 'string'
@@ -574,15 +615,16 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
       const result = await api.decideSchemaChange(id, decision);
       // A failed approval keeps the engine's reason and, when it has them, the
       // records that stand in the way, such as those still holding a removed option.
-      const reason = result.change?.error;
       setMessages([
         result.status === 'failed'
-          ? `The structure change could not be applied${reason ? `: ${reason}` : ''}`
-          : `Structure change ${decision === 'approve' ? 'approved' : 'rejected'}`,
+          ? t`The structure change could not be applied. Check the affected records or proposal before trying again.`
+          : decision === 'approve'
+            ? t`Structure change approved`
+            : t`Structure change rejected`,
       ]);
       setBlockingRecords(result.status === 'failed' ? (result.recordIds ?? []) : []);
     } catch (e) {
-      setMessages([(e as Error).message]);
+      setMessages([i18n._(recordWriteFailure(e))]);
       setBlockingRecords([]);
     }
     await refresh();
@@ -646,17 +688,17 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
       return (
         <>
           {source.error && !source.isFetchNextPageError && !base.error && (
-            <QueryError
+            <LocalizedQueryError
               error={source.error}
-              title="Couldn't refresh these items"
-              stale={source.data ? 'Showing the last loaded items.' : undefined}
+              title={t`Couldn't refresh these items`}
+              stale={source.data ? t`Showing the last loaded items.` : undefined}
               retry={() => void source.refetch()}
               retrying={source.isFetching}
             />
           )}
           <ReadMore
-            label="Show more"
-            failure="Couldn't load more items"
+            label={t`Show more`}
+            failure={t`Couldn't load more items`}
             query={{
               ...source,
               fetchNextPage: () => {
@@ -679,7 +721,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
     return filter === 'all' && (next || (counts[category] ?? 0) > PREVIEW_LIMIT) ? (
       <div>
         <Button onClick={() => changeFilter(category)}>
-          {simple ? 'Show more' : `View all ${label?.toLowerCase()}`}
+          {simple ? t`Show more` : t`View all ${label?.toLowerCase()}`}
         </Button>
       </div>
     ) : null;
@@ -723,12 +765,12 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   );
 
   return (
-    <Page layout="fill" title="Home">
+    <Page layout="fill" title={t`Home`}>
       {!preview && <HomeNavigation current="review" />}
       <HomeScroll scrollRef={scroll}>
         {preview && (
           <h2 id="needs-you" tabIndex={-1} className="text-lg font-semibold">
-            Needs you
+            <Trans>Needs you</Trans>
             {total + (accessRequests.data?.items.length ?? 0) > 0
               ? ` · ${total + (accessRequests.data?.items.length ?? 0)}`
               : ''}
@@ -738,10 +780,10 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
           <AccountAccessRequests items={accessRequests.data?.items} />
         )}
         {review.error ? (
-          <QueryError
+          <LocalizedQueryError
             error={review.error}
-            title="Couldn’t load review items"
-            stale={review.data ? 'Showing the last loaded review items.' : undefined}
+            title={t`Couldn’t load review items`}
+            stale={review.data ? t`Showing the last loaded review items.` : undefined}
             retry={() =>
               void (preview
                 ? client.invalidateQueries({ queryKey: [wid, 'review'] })
@@ -751,10 +793,10 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
           />
         ) : null}
         {changes.error ? (
-          <QueryError
+          <LocalizedQueryError
             error={changes.error}
-            title="Couldn’t load structure changes"
-            stale={changes.data ? 'Showing the last loaded structure changes.' : undefined}
+            title={t`Couldn’t load structure changes`}
+            stale={changes.data ? t`Showing the last loaded structure changes.` : undefined}
             retry={() =>
               void (preview
                 ? client.invalidateQueries({ queryKey: [wid, 'schemaChanges'] })
@@ -764,9 +806,9 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
           />
         ) : null}
         {deep.error ? (
-          <QueryError
+          <LocalizedQueryError
             error={deep.error}
-            title="Couldn’t load this suggestion"
+            title={t`Couldn’t load this suggestion`}
             retry={() => void deep.refetch()}
             retrying={deep.isFetching}
           />
@@ -790,12 +832,14 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         (simple ? total - (counts.schema ?? 0) > 0 : pending.length > 0) ? (
           <Muted>
             {simple
-              ? 'Someone with write access can act on record decisions.'
-              : 'Someone with write access can act on proposed updates.'}
+              ? t`Someone with write access can act on record decisions.`
+              : t`Someone with write access can act on proposed updates.`}
           </Muted>
         ) : null}
         {filter === 'all' && !canAdmin && (counts.schema ?? 0) > 0 ? (
-          <Muted>A workspace admin can act on structure changes.</Muted>
+          <Muted>
+            <Trans>A workspace admin can act on structure changes.</Trans>
+          </Muted>
         ) : null}
         {assertionShortcuts ? <ReviewKeyboard /> : null}
         {outcomes.map((outcome) => {
@@ -818,12 +862,16 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                 </Row>
                 {outcome.showCurrent && Display && field ? (
                   <Row>
-                    <Muted>Current value</Muted>
+                    <Muted>
+                      <Trans>Current value</Trans>
+                    </Muted>
                     <Display field={field} value={outcome.current} />
                   </Row>
                 ) : null}
                 {outcome.conflictId ? (
-                  <RecordLink id={outcome.conflictId}>View conflicting record</RecordLink>
+                  <RecordLink id={outcome.conflictId}>
+                    <Trans>View conflicting record</Trans>
+                  </RecordLink>
                 ) : null}
               </Stack>
             </Notice>
@@ -836,33 +884,43 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
             ))}
             {blockingRecords.length ? (
               <Row>
-                <span>Records in the way:</span>
+                <span>
+                  <Trans>Records in the way:</Trans>
+                </span>
                 {blockingRecords.slice(0, 20).map((id) => (
                   <CandidateRecord key={id} id={id} />
                 ))}
                 {blockingRecords.length > 20 ? (
-                  <Muted>and {blockingRecords.length - 20} more</Muted>
+                  <Muted>
+                    <Trans>and {blockingRecords.length - 20} more</Trans>
+                  </Muted>
                 ) : null}
               </Row>
             ) : null}
           </Notice>
         ) : null}
         {deep.data && deep.data.status !== 'pending_review' ? (
-          <Notice>This suggestion is no longer waiting for review.</Notice>
+          <Notice>
+            <Trans>This suggestion is no longer waiting for review.</Trans>
+          </Notice>
         ) : null}
         {loading || (filter === 'all' && (changes.isPending || accessRequests.isLoading)) ? (
-          <Loading>Loading review items…</Loading>
+          <Loading>
+            <Trans>Loading review items…</Trans>
+          </Loading>
         ) : null}
         {emptyPage ? (
           <Empty
-            title="No items on this page"
-            description="Go to the first page to see what still needs review."
+            title={t`No items on this page`}
+            description={t`Go to the first page to see what still needs review.`}
           />
         ) : null}
         {empty && !questions.length && !(filter === 'all' && accessRequests.data?.items.length) ? (
           <Empty
             title={
-              filter === 'all' || total === 0 ? "You're all caught up" : 'No items in this category'
+              filter === 'all' || total === 0
+                ? t`You're all caught up`
+                : t`No items in this category`
             }
           />
         ) : null}
@@ -872,7 +930,9 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
               {!simple && selectedOnPage.length && canWrite ? (
                 <Stack gap="small">
                   <Row>
-                    <Badge>{selectedOnPage.length} selected</Badge>
+                    <Badge>
+                      <Trans>{selectedOnPage.length} selected</Trans>
+                    </Badge>
                   </Row>
                   <ReviewActions>
                     <Button
@@ -880,10 +940,10 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                       disabled={busy}
                       onClick={() => void decide(selectedOnPage, 'accept')}
                     >
-                      Accept selected
+                      <Trans>Accept selected</Trans>
                     </Button>
                     <Button disabled={busy} onClick={() => void decide(selectedOnPage, 'reject')}>
-                      Reject selected
+                      <Trans>Reject selected</Trans>
                     </Button>
                   </ReviewActions>
                 </Stack>
@@ -894,7 +954,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                 const field = object?.fields.find((f) => f.name === a.field);
                 const Display = field ? fields[field.type].Display : null;
                 const conflict = a.conflictingRecord;
-                const copy = updateCopy(simple, field?.type);
+                const copy = updateCopy(simple, field?.type, i18n);
                 return (
                   <div key={a.id} id={`review-${a.id}`} tabIndex={-1}>
                     <ReviewCard active={simple ? a.id === search.assertion : index === focused}>
@@ -903,7 +963,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                           canWrite && !simple ? (
                             <ReviewSelect>
                               <Checkbox
-                                aria-label={`Select ${a.recordLabel ?? a.recordId} ${a.field}`}
+                                aria-label={t`Select ${a.recordLabel ?? a.recordId} ${a.field}`}
                                 checked={selected.includes(a.id)}
                                 onChange={(e) =>
                                   setSelected((ids) =>
@@ -949,7 +1009,11 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                             </MetaStrong>
                             <MetaDot />
                             <ActorBadge actor={a.actor} />
-                            {!simple && <span>{Math.round(a.confidence * 100)}% confident</span>}
+                            {!simple && (
+                              <span>
+                                <Trans>{Math.round(a.confidence * 100)}% confident</Trans>
+                              </span>
+                            )}
                             <MetaDot />
                             <RelativeTime at={a.observedAt} />
                           </>
@@ -974,11 +1038,15 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                             }
                           />
                         ) : (
-                          <Muted>Field is no longer available</Muted>
+                          <Muted>
+                            <Trans>Field is no longer available</Trans>
+                          </Muted>
                         )}
                         {a.reason || conflict ? (
                           <ReviewNote icon={Info}>
-                            {a.reason ? reasonText[a.reason] : 'Conflicts with another record'}
+                            {a.reason
+                              ? i18n._(reasonText[a.reason])
+                              : t`Conflicts with another record`}
                             {conflict ? (
                               <>
                                 {': '}
@@ -991,7 +1059,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                         ) : null}
                         {a.source ? (
                           <ReviewNote icon={MessageSquareText}>
-                            From{' '}
+                            <Trans>From </Trans>
                             <EventLink id={a.source.id}>
                               {eventTitle(a.source)} ·{' '}
                               {new Date(a.source.occurredAt).toLocaleDateString()}
@@ -1082,8 +1150,8 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                     leading={<ReviewIcon icon={UserRoundX} />}
                     title={
                       simple
-                        ? 'Who joined this activity?'
-                        : p.handle || 'Participant without a saved name'
+                        ? t`Who joined this activity?`
+                        : p.handle || t`Participant without a saved name`
                     }
                     meta={
                       <>
@@ -1095,17 +1163,24 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                           </>
                         ) : null}
                         <span>
-                          In an activity <RelativeTime at={p.occurredAt} />
+                          <Trans>In an activity </Trans>
+                          <RelativeTime at={p.occurredAt} />
                         </span>
                       </>
                     }
-                    status={<Badge tone="pending">Deleted record</Badge>}
+                    status={
+                      <Badge tone="pending">
+                        <Trans>Deleted record</Trans>
+                      </Badge>
+                    }
                   />
                   <ReviewCardBody>
-                    <ReviewText>We couldn’t link this participant to an active record.</ReviewText>
+                    <ReviewText>
+                      <Trans>We couldn’t link this participant to an active record.</Trans>
+                    </ReviewText>
                     <ReviewNote icon={MessageSquareText}>
                       <EventLink id={p.eventId}>
-                        {simple ? 'Open activity · ' : 'Open activity: '}
+                        {simple ? t`Open activity · ` : t`Open activity: `}
                         <bdi>{eventTitle(p)}</bdi> · {new Date(p.occurredAt).toLocaleDateString()}
                       </EventLink>
                     </ReviewNote>
@@ -1126,10 +1201,10 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         ) : null}
         {simple && filter === 'all' && <AccountAccessRequests items={accessRequests.data?.items} />}
         {filter === 'all' && accessRequests.error && (
-          <QueryError
+          <LocalizedQueryError
             error={accessRequests.error}
-            title="Couldn't load access requests"
-            stale={accessRequests.data ? 'Showing the last loaded access requests.' : undefined}
+            title={t`Couldn't load access requests`}
+            stale={accessRequests.data ? t`Showing the last loaded access requests.` : undefined}
             retry={() => void accessRequests.refetch()}
             retrying={accessRequests.isFetching}
           />
@@ -1139,11 +1214,11 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
             <TodayPreview />
             <section aria-labelledby="recent-activity" className="space-y-2">
               <h2 id="recent-activity" className="text-lg font-semibold">
-                Recent activity
+                <Trans>Recent activity</Trans>
               </h2>
               <Button asChild touch>
                 <Link to="/" search={{ home: 'activity' }}>
-                  Open activity
+                  <Trans>Open activity</Trans>
                 </Link>
               </Button>
             </section>
@@ -1151,7 +1226,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         )}
         {filter !== 'all' ? (
           <ReviewPagination
-            label={filter === 'jobQuestions' ? 'Job questions' : undefined}
+            label={filter === 'jobQuestions' ? t`Job questions` : undefined}
             cursor={cursor}
             next={nextCursor(filter)}
             onPage={(page) => {
@@ -1180,17 +1255,18 @@ function ReviewPagination({
   next: string | null | undefined;
   onPage: (cursor: string | undefined) => void;
 }) {
+  const { t, i18n } = useLingui();
   if (!cursor && !next) return null;
   return (
     <nav
-      aria-label={label ? `${label} pagination` : 'Review pagination'}
+      aria-label={label ? t`${label} pagination` : t`Review pagination`}
       className="flex flex-wrap items-center gap-2"
     >
       {label ? <span className="me-auto text-sm text-muted-foreground">{label}</span> : null}
       {cursor ? (
         <Button
           variant="ghost"
-          aria-label="First page"
+          aria-label={t`First page`}
           size="icon"
           onClick={() => onPage(undefined)}
           touch
@@ -1200,7 +1276,8 @@ function ReviewPagination({
       ) : null}
       {next ? (
         <Button size="small" touch onClick={() => onPage(next)}>
-          Next <ChevronRight size={15} aria-hidden className="rtl:rotate-180" />
+          <Trans>Next </Trans>
+          <ChevronRight size={15} aria-hidden className="rtl:rotate-180" />
         </Button>
       ) : null}
     </nav>

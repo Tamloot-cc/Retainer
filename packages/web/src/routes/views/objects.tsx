@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { ObjectView, QueryInput, RecordPage, UpdateViewInput } from '@retainer/shared';
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router';
@@ -10,6 +13,7 @@ import { isTransientReadError, readWithStaleData } from '../../api/read-errors.j
 import { pickerFor } from '../../fields/common.js';
 import { primaryCopyValue } from '../../fields/copy-value.js';
 import { fields } from '../../fields/index.js';
+import { isolate } from '../../locales/format.js';
 import {
   Button,
   CopyableCell,
@@ -36,6 +40,7 @@ import { usePhoneLayout } from '../../ui/phone-layout.js';
 import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
 import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
+import { operationFailure } from '../automations/failure.js';
 import { useRememberCommand } from '../command-recents.js';
 import { useAgentDescription, useApiName, useSimple } from '../developer.js';
 import {
@@ -138,13 +143,16 @@ function gridRow(grid: HTMLElement, id: string) {
 }
 
 export function ObjectPage() {
+  const { t } = useLingui();
   const { object: name } = useParams({ strict: false }) as { object: string };
   const { session, schema } = useWorkspace();
   const object = schema.objects.find((o) => o.nameSingular === name || o.namePlural === name);
   if (!object)
     return (
-      <Page title="Object unavailable">
-        <Notice error>This object is no longer in the schema.</Notice>
+      <Page title={t`Object unavailable`}>
+        <Notice error>
+          <Trans>This object is no longer in the schema.</Trans>
+        </Notice>
       </Page>
     );
   // Remount per object so saved column preferences are read once, on mount.
@@ -152,6 +160,7 @@ export function ObjectPage() {
 }
 
 function ObjectList({ name, schemaObject }: { name: string; schemaObject: ObjectView }) {
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace();
   const { search, setSearch } = useView();
   const client = useQueryClient();
@@ -160,11 +169,14 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const simple = useSimple();
   const agentDescription = useAgentDescription();
   // An event type lists its built-in columns and links beside its fields (5.3).
-  const object = useMemo(() => eventListObject(schemaObject, schema), [schemaObject, schema]);
+  const object = useMemo(
+    () => eventListObject(schemaObject, schema, i18n),
+    [schemaObject, schema, i18n.locale, i18n],
+  );
   useRememberCommand('object', object.nameSingular);
   const workspace = session.workspace.id;
   const [density, setDensity] = useState(() => loadRowDensity(() => localStorage, workspace, name));
-  const [error, setError] = useState(''),
+  const [error, setError] = useState<MessageDescriptor>(),
     [createTrigger, setCreateTrigger] = useState<HTMLButtonElement | null>(null),
     [viewDialog, setViewDialog] = useState<'new' | 'edit' | 'delete' | null>(null);
   const newButton = useRef<HTMLButtonElement>(null);
@@ -231,7 +243,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const missingView = needsSavedView && views.isSuccess && !saved && !confirmMissing;
   const staleView = !!(saved && savedViewError && isTransientReadError(savedViewError));
   // An event list offers a calendar of when events happened without a saved view.
-  const occurred = useMemo(() => occurredCalendar(object), [object]);
+  const occurred = useMemo(() => occurredCalendar(object, i18n), [object, i18n.locale, i18n]);
   const [settings, setSettings] = useState<ListSettings>(
     () => entry.restored?.settings ?? { key: '', patch: {} },
   );
@@ -311,7 +323,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   // The URL's filter and sort are unsaved changes on top of the view.
   const effective = effectiveSearch(active, search);
   const changed = !!draftView || Object.keys(overrides).length > 0 || hasChanges(base, search);
-  const view = parseListSearch(effective);
+  const view = parseListSearch(effective, i18n);
   const { clauses, custom } = view;
   const tableReady = !blocked && !view.error && kind === 'table' && !grouped;
   // Events are read newest first unless a sort is chosen; the header shows it.
@@ -417,7 +429,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   references={references}
                 />
               );
-            const cellLabel = `${f.label} of ${label}`;
+            const cellLabel = t`${isolate(f.label)} of ${isolate(label)}`;
             const copyValue = primaryCopyValue(f.type, r.fields[f.name]);
             if (i === 0) {
               const recordLink = (
@@ -475,7 +487,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           }),
         };
       }),
-    [columns, writable, object.class, density],
+    [columns, writable, object.class, density, t],
   );
 
   const rows = useMemo(
@@ -645,7 +657,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const saveView = useSaveView(object);
   const update = useMutation({
     mutationFn: ({ id, change }: { id: string; change: UpdateViewInput }) => saveView(id, change),
-    onError: (error) => setError(`The view could not be saved: ${error.message}`),
+    onError: (error) => setError(operationFailure(error)),
   });
   const editVersion = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a delayed save must not reset a newer edit or another view.
@@ -688,7 +700,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       );
       await navigate({ to: '/chat/$id', params: { id: chat.id } });
     },
-    onError: (error) => setError(error.message),
+    onError: (error) => setError(operationFailure(error)),
   });
   const onEditAgent = saved && agentAvailable ? () => editWithAgent.mutate(saved.id) : undefined;
 
@@ -696,7 +708,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     if (base) return amend({ columns: next });
     setLocalPrefs(next);
     if (!saveColumnPrefs(() => localStorage, workspace, name, next))
-      setError('Column preferences could not be saved in this browser');
+      setError(msg`Column preferences could not be saved in this browser`);
   }
   /** Changes some preferences and keeps the rest. */
   const patchPrefs = (patch: Partial<ColumnPrefs>) =>
@@ -728,7 +740,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       selectView(kept.id);
     },
     onError: async (error) => {
-      setError(error.message);
+      setError(operationFailure(error));
       if ('status' in error && error.status === 409) await draft.refetch();
     },
   });
@@ -765,12 +777,13 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       object.fields.find((f) => f.name === c.field),
       references,
       schema.objects,
+      i18n,
     ),
     remove: () => setFilter({ clauses: clauses.filter((_, j) => j !== i), custom }),
   }));
   const extraFilters = custom.map((part, index) => ({
     id: JSON.stringify(part),
-    text: describeFilter(part, object),
+    text: describeFilter(part, object, undefined, i18n),
     remove: () => removeCustom(index),
   }));
   const filterCount = filters.length + extraFilters.length;
@@ -799,8 +812,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     !simple && canSearchList && (currentFilter.open || !!filterText || configuredSearch);
   const canCreate = writable && !isEvent;
   const canNavigateRows = tableReady && rows.length > 0;
-  const plural = object.labelPlural.toLowerCase();
-  const singular = object.labelSingular.toLowerCase();
+  const plural = isolate(object.labelPlural);
+  const singular = isolate(object.labelSingular);
   const showAll = (
     <Button
       touch
@@ -811,15 +824,15 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         selectView(undefined, { replace: true, clearRecord: true });
       }}
     >
-      Show all {plural}
+      {t`Show all ${plural}`}
     </Button>
   );
   const entries: ShortcutEntry[] = [];
-  if (canCreate) entries.push([`New ${singular}`, 'C']);
-  if (canSearchList) entries.push(['Focus list search', '/']);
+  if (canCreate) entries.push([t`New ${singular}`, 'C']);
+  if (canSearchList) entries.push([t`Focus list search`, '/']);
   if (canNavigateRows) {
-    entries.push(['Next / previous record', 'J / K'], ['Open focused record', 'Enter']);
-    if (selection) entries.push(['Select focused record', 'X']);
+    entries.push([t`Next / previous record`, 'J / K'], [t`Open focused record`, 'Enter']);
+    if (selection) entries.push([t`Select focused record`, 'X']);
   }
   usePageShortcuts({ label: object.labelPlural, entries });
 
@@ -869,7 +882,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   return (
     <Page
       layout="fill"
-      eyebrow={simple ? undefined : isEvent ? 'Events' : 'Records'}
+      eyebrow={simple ? undefined : isEvent ? t`Events` : t`Records`}
       eyebrowLink={isEvent ? { to: '/activity' } : undefined}
       title={object.labelPlural}
       icon={<ObjectIcon name={object.nameSingular} objectClass={object.class} />}
@@ -887,7 +900,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               onClick={(event) => setCreateTrigger(event.currentTarget)}
             >
               <Plus size={14} />
-              <span className="truncate">New {singular}</span>
+              <span className="truncate">{t`New ${singular}`}</span>
             </Button>
           ) : null
         ) : (
@@ -906,7 +919,9 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             <div className="flex h-10 items-center gap-2 pointer-coarse:h-12">
               <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap tabular-nums">
                 <span className="min-w-20">
-                  <Muted>{selectedIds.length} selected</Muted>
+                  <Muted>
+                    {selectedIds.length} <Trans>selected</Trans>
+                  </Muted>
                 </span>
                 <SelectionActions
                   actions={barActions}
@@ -918,7 +933,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 variant="ghost"
                 size="icon"
                 className="shrink-0"
-                aria-label="Clear selection"
+                aria-label={t`Clear selection`}
                 touch
                 onClick={() => selectRows([])}
               >
@@ -927,7 +942,9 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             </div>
           ) : (
             <fieldset className="flex min-h-10 min-w-0 items-center pt-1 @[30rem]/view:gap-1">
-              <legend className="sr-only">View controls</legend>
+              <legend className="sr-only">
+                <Trans>View controls</Trans>
+              </legend>
               <ViewSwitcher
                 key={`${workspace}:${session.actor.id}:${objectName}`}
                 phone={phone}
@@ -943,8 +960,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                       <Input
                         ref={listSearch}
                         type="search"
-                        aria-label="Search this view"
-                        placeholder="Search"
+                        aria-label={t`Search this view`}
+                        placeholder={t`Search`}
                         value={filterText}
                         maxLength={200}
                         onBlur={(event) => {
@@ -1034,12 +1051,14 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                       ref={searchTrigger}
                       variant="ghost"
                       size="icon"
-                      aria-label="Search this view"
+                      aria-label={t`Search this view`}
                       aria-expanded={searchExpanded}
                       shortcut="/"
                       touch
                       className="shrink-0 aria-expanded:bg-selection"
-                      tooltip={filterText ? `Search this view · ${filterText}` : 'Search this view'}
+                      tooltip={
+                        filterText ? t`Search this view · ${filterText}` : t`Search this view`
+                      }
                       onClick={() => {
                         if (searchExpanded && !filterText && !configuredSearch)
                           setListFilter({ key: listKey, text: '', open: false });
@@ -1065,7 +1084,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                       custom={custom.length > 0}
                       onEditAgent={onEditAgent}
                       onApply={(clause) => {
-                        setError('');
+                        setError(undefined);
                         setFilter({ clauses: addClause(clauses, clause), custom });
                       }}
                       onError={setError}
@@ -1084,7 +1103,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                       ? (mobile) => (
                           <ColumnsMenu
                             mobile={mobile}
-                            title={kind === 'board' ? 'Card fields' : 'Columns'}
+                            title={kind === 'board' ? t`Card fields` : t`Columns`}
                             object={object}
                             columns={columns}
                             order={order}
@@ -1125,7 +1144,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           )}
           {(simple || temporaryText) && !showSelectBar && (
             <search
-              aria-label="Search list"
+              aria-label={t`Search list`}
               className="flex min-w-0 flex-wrap items-center gap-2 px-2 py-2"
             >
               <div className="min-w-0 flex-1 sm:max-w-80 pointer-coarse:[&_input]:min-h-11 pointer-coarse:[&_input]:text-base">
@@ -1133,8 +1152,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   ref={simple ? listSearch : undefined}
                   type="search"
                   dir="auto"
-                  aria-label={simple ? 'Search this view' : 'Additional search'}
-                  placeholder="Search"
+                  aria-label={simple ? t`Search this view` : t`Additional search`}
+                  placeholder={t`Search`}
                   value={temporaryText}
                   maxLength={200}
                   onFocus={() => {
@@ -1158,7 +1177,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                       selectView(undefined);
                     }}
                   >
-                    All <bdi>{object.labelPlural}</bdi>
+                    {t`All ${plural}`}
                   </Button>
                 )}
             </search>
@@ -1175,7 +1194,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   ))}
                   {filterCount > 1 ? (
                     <Button variant="ghost" size="small" onClick={() => setFilter(undefined)}>
-                      Clear filters
+                      <Trans>Clear filters</Trans>
                     </Button>
                   ) : null}
                 </>
@@ -1183,7 +1202,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               {changed ? (
                 <>
                   <Button variant="ghost" size="small" onClick={resetChanges}>
-                    Reset
+                    <Trans>Reset</Trans>
                   </Button>
                   {writable && !view.error && !search.build ? (
                     <Button
@@ -1192,19 +1211,19 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                       onClick={saveChanges}
                       tooltip={
                         saved?.visibility === 'workspace'
-                          ? 'Save changes for everyone'
-                          : 'Save changes to this view'
+                          ? t`Save changes for everyone`
+                          : t`Save changes to this view`
                       }
                     >
                       <Save size={14} />
-                      Save view
+                      <Trans>Save view</Trans>
                     </Button>
                   ) : null}
                 </>
               ) : !saved && writable && (effective.filter || effective.sort) ? (
                 <Button variant="ghost" size="small" onClick={() => setViewDialog('new')}>
                   <BookmarkPlus size={14} />
-                  Save as view…
+                  <Trans>Save as view…</Trans>
                 </Button>
               ) : null}
             </div>
@@ -1215,8 +1234,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         <div className="max-h-40 overflow-auto border-b border-border px-4 py-2">
           {active && (
             <p className="mb-1 text-xs text-muted-foreground">
-              Remove a setting to preview the change.{' '}
-              {writable ? 'Save the view to keep it or reset to undo.' : 'Reset to undo.'}
+              <Trans>Remove a setting to preview the change.</Trans>{' '}
+              {writable ? t`Save the view to keep it or reset to undo.` : t`Reset to undo.`}
             </p>
           )}
           {active ? (
@@ -1230,7 +1249,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             custom.map((part, index) => (
               <FilterChip
                 key={JSON.stringify(part)}
-                field={describeFilter(part, object)}
+                field={describeFilter(part, object, undefined, i18n)}
                 value=""
                 onRemove={() => removeCustom(index)}
               />
@@ -1244,7 +1263,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             to="/builds/$workspaceId/$draftId"
             params={{ workspaceId: workspace, draftId: search.build }}
           >
-            Review and save this view
+            <Trans>Review and save this view</Trans>
           </Link>
         </Inset>
       )}
@@ -1252,7 +1271,9 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         <Inset>
           <QueryError
             error={savedViewError}
-            title={staleView ? 'Couldn’t refresh this saved view' : 'Couldn’t load this saved view'}
+            title={
+              staleView ? t`Couldn’t refresh this saved view` : t`Couldn’t load this saved view`
+            }
             stale={staleView ? 'Using the last loaded view settings.' : undefined}
             retry={() => {
               if (!staleView) focusAfterViewRecovery.current = true;
@@ -1267,8 +1288,12 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       {missingView ? (
         <Inset>
           <Notice>
-            <p className="font-semibold text-foreground">Saved view unavailable</p>
-            <p className="mt-1">It was deleted or is no longer shared with you.</p>
+            <p className="font-semibold text-foreground">
+              <Trans>Saved view unavailable</Trans>
+            </p>
+            <p className="mt-1">
+              <Trans>It was deleted or is no longer shared with you.</Trans>
+            </p>
             <div className="mt-3">{showAll}</div>
           </Notice>
         </Inset>
@@ -1278,16 +1303,22 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         brokenDraft ? (
         <Inset>
           {error || view.error ? (
-            <Notice error onDismiss={error ? () => setError('') : undefined}>
-              {error || view.error}
+            <Notice error onDismiss={error ? () => setError(undefined) : undefined}>
+              {error ? i18n._(error) : view.error}
             </Notice>
           ) : null}
-          {!blocked && active?.issues.length ? <Notice>{active.issues.join(' ')}</Notice> : null}
+          {!blocked && active?.issues.length ? (
+            <Notice>
+              <Trans>
+                Some saved view fields are no longer available. Review the view settings.
+              </Trans>
+            </Notice>
+          ) : null}
           {brokenDraft ? (
             draftQuery.error ? (
               <QueryError
                 error={draftQuery.error}
-                title="Couldn’t load this draft view"
+                title={t`Couldn’t load this draft view`}
                 retry={() => {
                   focusAfterViewRecovery.current = true;
                   void draftQuery.refetch();
@@ -1299,8 +1330,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             ) : (
               <Notice error>
                 {draft.data && !draft.data.ok
-                  ? draft.data.problems.map((problem) => problem.message).join(' ')
-                  : 'This draft is unavailable.'}
+                  ? t`The draft contains invalid settings. Review the highlighted fields and ask the agent to correct the draft.`
+                  : t`This draft is unavailable.`}
                 <div className="mt-3">{showAll}</div>
               </Notice>
             )
@@ -1308,8 +1339,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           {!blocked && !view.error && query.error ? (
             <QueryError
               error={query.error}
-              title={query.data ? `Couldn’t refresh ${plural}` : `Couldn’t load ${plural}`}
-              stale={query.data ? 'Showing the last loaded results.' : undefined}
+              title={query.data ? t`Couldn’t refresh ${plural}` : t`Couldn’t load ${plural}`}
+              stale={query.data ? t`Showing the last loaded results.` : undefined}
               retry={() => void query.refetch()}
               retrying={query.isFetching}
             />
@@ -1329,7 +1360,9 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       >
         {resolving ? (
           <Inset>
-            <Loading>Loading view…</Loading>
+            <Loading>
+              <Trans>Loading view…</Trans>
+            </Loading>
           </Inset>
         ) : blocked || view.error ? null : active?.kind === 'board' ? (
           <BoardView
@@ -1378,7 +1411,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           />
         ) : query.isPending && !search.cursor ? (
           <Inset>
-            <Loading>Loading {plural}…</Loading>
+            <Loading>{t`Loading ${plural}…`}</Loading>
           </Inset>
         ) : rows.length ? (
           <DataGrid
@@ -1394,32 +1427,28 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             <Empty
               quiet
               title={
-                search.cursor ? (
-                  'No results on this page'
-                ) : input.search ? (
-                  <>
-                    No {plural} match “<bdi>{input.search}</bdi>”
-                  </>
-                ) : base || effective.filter ? (
-                  `No ${plural} match this view`
-                ) : (
-                  `No ${plural} yet`
-                )
+                search.cursor
+                  ? t`No results on this page`
+                  : input.search
+                    ? t`No ${plural} match “${isolate(input.search)}”`
+                    : base || effective.filter
+                      ? t`No ${plural} match this view`
+                      : t`No ${plural} yet`
               }
               description={
                 search.cursor
-                  ? 'Go back to see earlier results.'
+                  ? t`Go back to see earlier results.`
                   : input.search
-                    ? 'Try a different search.'
+                    ? t`Try a different search.`
                     : base || effective.filter
                       ? simple
-                        ? 'Choose another view or show all records.'
-                        : 'Adjust the filters or switch views.'
+                        ? t`Choose another view or show all records.`
+                        : t`Adjust the filters or switch views.`
                       : isEvent
-                        ? `Ask your agent to log ${plural}.`
+                        ? t`Ask your agent to log ${plural}.`
                         : canCreate
-                          ? `Choose New ${singular} to add your first one.`
-                          : `Ask your agent to add ${plural}.`
+                          ? t`Choose New ${singular} to add your first one.`
+                          : t`Ask your agent to add ${plural}.`
               }
               action={
                 (simple ? temporaryText : input.search) ? (
@@ -1434,7 +1463,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                       listSearch.current?.focus();
                     }}
                   >
-                    Clear search
+                    <Trans>Clear search</Trans>
                   </Button>
                 ) : undefined
               }
@@ -1455,7 +1484,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   onClick={() => void setSearch({ cursor: previous?.previous })}
                 >
                   <ChevronLeft size={14} aria-hidden className="rtl:rotate-180" />
-                  {search.cursor && !previous ? 'First page' : 'Previous'}
+                  {search.cursor && !previous ? t`First page` : t`Previous`}
                 </Button>
                 <Button
                   variant="ghost"
@@ -1471,7 +1500,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                     void setSearch({ cursor: nextCursor });
                   }}
                 >
-                  Next
+                  <Trans>Next</Trans>
                   <ChevronRight size={14} aria-hidden className="rtl:rotate-180" />
                 </Button>
               </>
@@ -1479,11 +1508,11 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           }
         >
           {query.isPending ? (
-            <span role="status">Loading {plural}…</span>
+            <span role="status">{t`Loading ${plural}…`}</span>
           ) : rows.length ? (
             <bdi dir="ltr">
-              {pageRange(pages, search.cursor, rows.length, PAGE_SIZE, count.data?.total)}
-              {nextCursor && !count.data ? ' · more available' : ''}
+              {pageRange(pages, search.cursor, rows.length, PAGE_SIZE, count.data?.total, i18n)}
+              {nextCursor && !count.data ? t` · more available` : ''}
             </bdi>
           ) : null}
         </GridFooter>
@@ -1549,15 +1578,16 @@ function SelectionActions({
   isEvent: boolean;
   count: number;
 }) {
+  const { t } = useLingui();
   const run = actions.filter((a) => a.group === 'run');
   const rest = actions.filter((a) => a.group === 'change' || a.group === 'danger');
   return (
     <>
       {run.length ? (
         <Menu
-          label="Run"
+          label={t`Run`}
           trigger={
-            <Button variant="ghost" size="icon" touch aria-label="Run">
+            <Button variant="ghost" size="icon" touch aria-label={t`Run`}>
               <Play size={16} />
             </Button>
           }
@@ -1568,7 +1598,9 @@ function SelectionActions({
       <div className="ms-auto flex min-w-0 items-center gap-1">
         {count === 2 && isEvent ? (
           <span className="hidden @[30rem]/view:inline">
-            <Muted small>Events can’t be merged</Muted>
+            <Muted small>
+              <Trans>Events can’t be merged</Trans>
+            </Muted>
           </span>
         ) : null}
         {rest.map((a) => (
@@ -1583,7 +1615,7 @@ function SelectionActions({
           >
             <a.icon size={14} />
             <span className="hidden @[30rem]/view:inline text-xs">
-              {a.destructive ? 'Delete…' : 'Merge…'}
+              {a.destructive ? t`Delete…` : t`Merge…`}
             </span>
           </Button>
         ))}

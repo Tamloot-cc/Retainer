@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import { Search } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { ShortcutKeys } from './core.js';
@@ -83,9 +84,10 @@ export function HomeChange({ label, children }: { label: string; children: React
  * the rest of the line.
  */
 export function HomeControls({ children }: { children: ReactNode }) {
+  const { t } = useLingui();
   return (
     <search
-      aria-label="Activity"
+      aria-label={t`Activity`}
       className="flex flex-wrap items-center gap-1.5 rounded-lg border border-input bg-card p-1.5 shadow-xs has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring"
     >
       {children}

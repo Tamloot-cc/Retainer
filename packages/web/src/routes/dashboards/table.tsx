@@ -1,3 +1,4 @@
+import { Trans } from '@lingui/react/macro';
 import type { ReactNode } from 'react';
 
 export function DashboardTable({
@@ -9,7 +10,12 @@ export function DashboardTable({
   columns: string[];
   rows: { id: string; cells: ReactNode[] }[];
 }) {
-  if (!rows.length) return <p className="text-sm text-muted-foreground">No data</p>;
+  if (!rows.length)
+    return (
+      <p className="text-sm text-muted-foreground">
+        <Trans>No data</Trans>
+      </p>
+    );
   const headings = columns.map((label, index) => ({ label, key: `${label}-${index}` }));
   return (
     <section

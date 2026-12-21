@@ -1,3 +1,4 @@
+import { Trans } from '@lingui/react/macro';
 import type { FeatureBuildKind } from '@retainer/sdk';
 import {
   automationSetupSummary,
@@ -110,7 +111,14 @@ export function ToolResultCards({
   answering: boolean;
 }) {
   return cards.map((card) => (
-    <Suspense key={card.draftId} fallback={<Notice>Loading preview…</Notice>}>
+    <Suspense
+      key={card.draftId}
+      fallback={
+        <Notice>
+          <Trans>Loading preview…</Trans>
+        </Notice>
+      }
+    >
       {card.type === 'build' ? (
         <BuildPreview
           draftId={card.draftId}

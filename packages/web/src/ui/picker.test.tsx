@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { filterOptions, OptionList, type PickerOption, SelectMenu } from './picker.js';
 import { PropertyEditor } from './property.js';
 
@@ -195,7 +196,9 @@ describe('SelectMenu', () => {
       </PropertyEditor>,
     );
     await userEvent.click(screen.getByRole('button', { name: /Currency/ }));
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Search currency' }));
+    expect(document.activeElement).toBe(
+      screen.getByRole('combobox', { name: 'Search \u2068Currency\u2069' }),
+    );
     await userEvent.keyboard('{Enter}');
     expect(onSave).not.toHaveBeenCalled();
   });

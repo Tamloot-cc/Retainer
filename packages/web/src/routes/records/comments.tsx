@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { Actor, PresentedComment, Session } from '@retainer/shared';
 import { MAX_COMMENT_LENGTH, sameActor } from '@retainer/shared';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -29,7 +30,8 @@ import {
 } from '../../ui/keyboard.js';
 import { useDeveloper } from '../developer.js';
 import { useDraft } from '../draft.js';
-import { byCursor, QueryError } from '../state.js';
+import { byCursor, LocalizedQueryError } from '../state.js';
+import { recordWriteFailure } from './words.js';
 
 /** Near the limit, the box says how much is left. */
 const SHOW_LENGTH_FROM = 9_000;
@@ -57,6 +59,7 @@ export const authorName = (author: Actor) => author.name || author.id;
 
 /** A record's comments and, for people who may write, the box to add one. */
 export function CommentsPanel({ recordId }: { recordId: string }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     developer = useDeveloper();
   const queryKey = [session.workspace.id, 'comments', recordId];
@@ -100,7 +103,7 @@ export function CommentsPanel({ recordId }: { recordId: string }) {
     <>
       <section
         ref={thread}
-        aria-label="Comment thread"
+        aria-label={t`Comment thread`}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: allow keyboard scrolling
         tabIndex={0}
         className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto py-3 [overflow-anchor:none] [scrollbar-width:thin] focus-visible:outline-ring [&>*]:shrink-0"
@@ -111,18 +114,19 @@ export function CommentsPanel({ recordId }: { recordId: string }) {
       >
         {developer ? (
           <Row>
+            {/* i18n-lint-ignore: Developer API request path */}
             <Code>{`GET /v1/records/${recordId}/comments`}</Code>
           </Row>
         ) : null}
         {comments.error ? (
-          <QueryError
+          <LocalizedQueryError
             error={comments.error}
-            title="Couldn’t load comments"
+            title={t`Couldn’t load comments`}
             retry={() => void comments.refetch()}
             retrying={comments.isFetching}
           />
         ) : null}
-        {comments.isPending ? <EntryLoading label="Loading comments…" /> : null}
+        {comments.isPending ? <EntryLoading label={t`Loading comments…`} /> : null}
         {comments.hasNextPage ? (
           <LoadMore
             loading={comments.isFetchingNextPage}
@@ -132,14 +136,16 @@ export function CommentsPanel({ recordId }: { recordId: string }) {
               void comments.fetchNextPage();
             }}
           >
-            Load earlier comments
+            <Trans>Load earlier comments</Trans>
           </LoadMore>
         ) : null}
         {comments.data && !items.length ? (
-          <div className="my-auto text-center text-sm text-muted-foreground">No comments yet</div>
+          <div className="my-auto text-center text-sm text-muted-foreground">
+            <Trans>No comments yet</Trans>
+          </div>
         ) : null}
         {items.length ? (
-          <ol aria-label="Comments" className="flex flex-col gap-4">
+          <ol aria-label={t`Comments`} className="flex flex-col gap-4">
             {items.map((c) => (
               <CommentRow key={c.id} comment={c} />
             ))}
@@ -152,6 +158,7 @@ export function CommentsPanel({ recordId }: { recordId: string }) {
 }
 
 function CommentRow({ comment }: { comment: PresentedComment }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     client = useQueryClient(),
     developer = useDeveloper();
@@ -170,7 +177,7 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
       setConfirm(false);
       await refreshComments(client, session.workspace.id, comment.record);
     } catch (e) {
-      setError((e as Error).message);
+      setError(i18n._(recordWriteFailure(e)));
     } finally {
       setBusy(false);
     }
@@ -188,10 +195,14 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
       <div className="min-w-0 flex-1">
         <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           <bdi className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">
-            {mine ? 'You' : authorName(comment.author)}
+            {mine ? t`You` : authorName(comment.author)}
           </bdi>
           <EntryTime at={comment.createdAt} />
-          {comment.editedAt ? <span>edited</span> : null}
+          {comment.editedAt ? (
+            <span>
+              <Trans>edited</Trans>
+            </span>
+          ) : null}
           {!editing && (allowed.edit || allowed.delete) ? (
             <span className="ms-auto inline-flex items-center [@media(hover:hover)]:opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 pointer-coarse:-my-2.5 pointer-coarse:[&_button]:size-11">
               {allowed.edit ? (
@@ -199,8 +210,8 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
                   variant="ghost"
                   size="iconSmall"
                   ref={editButton}
-                  aria-label="Edit comment"
-                  title="Edit"
+                  aria-label={t`Edit comment`}
+                  title={t`Edit`}
                   onClick={() => setEditing(true)}
                 >
                   <Pencil size={13} />
@@ -211,8 +222,8 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
                   variant="ghost"
                   size="iconSmall"
                   ref={deleteButton}
-                  aria-label="Delete comment"
-                  title="Delete"
+                  aria-label={t`Delete comment`}
+                  title={t`Delete`}
                   onClick={() => setConfirm(true)}
                 >
                   <Trash2 size={13} />
@@ -254,17 +265,17 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
             event.preventDefault();
             deleteButton.current?.focus({ preventScroll: true });
           }}
-          title="Delete this comment?"
-          description="It disappears for everyone on the team. This can't be undone here."
+          title={t`Delete this comment?`}
+          description={t`It disappears for everyone on the team. This can't be undone here.`}
         >
           <Stack>
             {error ? <Notice error>{error}</Notice> : null}
             <Row>
               <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
-                Delete comment
+                <Trans>Delete comment</Trans>
               </Button>
               <Button variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>
-                Keep it
+                <Trans>Keep it</Trans>
               </Button>
             </Row>
           </Stack>
@@ -279,6 +290,7 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
  * click elsewhere leaves it open, so text isn't lost by reaching for a tab.
  */
 function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: () => void }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     client = useQueryClient();
   const [body, setBody] = useState(comment.body),
@@ -300,7 +312,7 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
       ]);
       onDone();
     } catch (e) {
-      setError((e as Error).message);
+      setError(i18n._(recordWriteFailure(e)));
       setBusy(false);
     }
   }
@@ -321,7 +333,7 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
             shortcut={DISMISS_SHORTCUT}
             onClick={onDone}
           >
-            Cancel
+            <Trans>Cancel</Trans>
           </Button>
           <Button
             type="submit"
@@ -330,7 +342,7 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
             disabled={busy || empty || lengthProblem(body)}
             shortcut={SAVE_OR_SUBMIT_SHORTCUT}
           >
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? t`Saving…` : t`Save`}
           </Button>
         </>
       }
@@ -338,7 +350,7 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
       {error ? <Notice error>{error}</Notice> : null}
       <Textarea
         prose
-        aria-label="Edit comment"
+        aria-label={t`Edit comment`}
         dir="auto"
         value={body}
         onChange={(e) => setBody(e.target.value)}
@@ -349,6 +361,7 @@ function EditComment({ comment, onDone }: { comment: PresentedComment; onDone: (
 
 /** The box at the bottom of the list. Enter adds a line; ⌘/Ctrl+Enter posts. */
 function CommentBox({ recordId, onPosted }: { recordId: string; onPosted: () => void }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     client = useQueryClient();
   const { draft, write, clear } = useDraft<string>('comment', recordId);
@@ -367,8 +380,8 @@ function CommentBox({ recordId, onPosted }: { recordId: string; onPosted: () => 
       clear(draft.revision);
       onPosted();
       await refreshComments(client, session.workspace.id, recordId);
-    } catch (e) {
-      setError(`Your comment was not posted: ${(e as Error).message}. Try again; it posts once.`);
+    } catch (_e) {
+      setError(t`Your comment could not be confirmed. Try again; it posts once.`);
     } finally {
       setBusy(false);
     }
@@ -390,10 +403,10 @@ function CommentBox({ recordId, onPosted }: { recordId: string; onPosted: () => 
       <div className="flex items-end gap-2 rounded-xl border border-input bg-background p-1.5 focus-within:border-ring">
         <textarea
           className="min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground [field-sizing:content] max-h-[min(10rem,20dvh)] pointer-coarse:min-h-11 pointer-coarse:py-2.5 pointer-coarse:text-base"
-          aria-label="Add a comment"
+          aria-label={t`Add a comment`}
           dir="auto"
           rows={1}
-          placeholder="Add a team note…"
+          placeholder={t`Add a team note…`}
           value={body}
           onChange={(e) => write(e.target.value)}
           onKeyDown={onKeyDown}
@@ -401,13 +414,13 @@ function CommentBox({ recordId, onPosted }: { recordId: string; onPosted: () => 
         <Button
           className="rounded-lg"
           variant="primary"
-          aria-label="Post comment"
+          aria-label={t`Post comment`}
           touch
           disabled={busy || empty || tooLong}
           shortcut={SUBMIT_SHORTCUT}
           onClick={() => void post()}
         >
-          {busy ? 'Posting…' : 'Post'}
+          {busy ? t`Posting…` : t`Post`}
         </Button>
       </div>
     </div>

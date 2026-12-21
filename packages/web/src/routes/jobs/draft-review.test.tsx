@@ -1,8 +1,9 @@
 import type { JobDraftReview, SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { router } from '../extensions/test-router.js';
 import { JobDraftReviewPage, StoredJobDraftCard } from './draft-review.js';
 

@@ -1,3 +1,6 @@
+import type { I18n } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { ArrowRight, ChevronDown, type LucideIcon } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useId } from 'react';
 import { Badge, cn } from './core.js';
@@ -6,42 +9,42 @@ import { EntryQuote } from './entry.js';
 export const REVIEW_CATEGORIES = [
   {
     value: 'pendingAssertions',
-    label: 'Proposed updates',
-    explanation: 'Compare the current and proposed values, then accept or reject the suggestion.',
+    label: msg`Proposed updates`,
+    explanation: msg`Compare the current and proposed values, then accept or reject the suggestion.`,
   },
   {
     value: 'schema',
-    label: 'Structure changes',
-    explanation:
-      'For example, adding a Deal type or a Renewal date field. Workspace admins approve these changes.',
+    label: msg`Structure changes`,
+    explanation: msg`For example, adding a Deal type or a Renewal date field. Workspace admins approve these changes.`,
   },
   {
     value: 'mergeSuggestions',
-    label: 'Possible duplicates',
-    explanation:
-      'Compare the records and choose which values to keep. The older record is kept automatically.',
+    label: msg`Possible duplicates`,
+    explanation: msg`Compare the records and choose which values to keep. The older record is kept automatically.`,
   },
   {
     value: 'deletionRequests',
-    label: 'Deletion requests',
-    explanation:
-      'Check the records and what would be deleted with them, then approve or decline the whole request.',
+    label: msg`Deletion requests`,
+    explanation: msg`Check the records and what would be deleted with them, then approve or decline the whole request.`,
   },
   {
     value: 'unresolvedParticipants',
-    label: 'Participant issues',
-    explanation:
-      'Open the related activity to check its participants. These items are handled in the activity details.',
+    label: msg`Participant issues`,
+    explanation: msg`Open the related activity to check its participants. These items are handled in the activity details.`,
   },
 ] as const;
 const JOB_QUESTIONS = {
   value: 'jobQuestions',
-  label: 'Questions',
-  explanation: 'Answer to give the job context for its next run.',
+  label: msg`Questions`,
+  explanation: msg`Answer to give the job context for its next run.`,
 } as const;
 const REVIEW_WITH_JOBS = [...REVIEW_CATEGORIES, JOB_QUESTIONS] as const;
-export const reviewCategories = (jobsAvailable = false) =>
-  jobsAvailable ? REVIEW_WITH_JOBS : REVIEW_CATEGORIES;
+export const reviewCategories = (jobsAvailable = false, i18n?: I18n) =>
+  (jobsAvailable ? REVIEW_WITH_JOBS : REVIEW_CATEGORIES).map((item) => ({
+    ...item,
+    label: i18n ? i18n._(item.label) : (item.label.message ?? ''),
+    explanation: i18n ? i18n._(item.explanation) : (item.explanation.message ?? ''),
+  }));
 export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number]['value'] | 'jobQuestions';
 
 export type ReviewFilter = 'all' | ReviewCategory;
@@ -58,7 +61,8 @@ export function ReviewQueueFilter({
   jobsAvailable?: boolean;
 }) {
   const id = useId();
-  const categories = reviewCategories(jobsAvailable);
+  const { i18n } = useLingui();
+  const categories = reviewCategories(jobsAvailable, i18n);
   const total = categories.reduce((sum, item) => sum + (counts[item.value] ?? 0), 0);
   const options = categories.filter(
     (item) => item.value === value || (counts[item.value] ?? 0) > 0,
@@ -67,7 +71,7 @@ export function ReviewQueueFilter({
   return (
     <div className="relative self-start">
       <label htmlFor={id} className="sr-only">
-        Review queue
+        <Trans>Review queue</Trans>
       </label>
       <select
         id={id}
@@ -79,7 +83,9 @@ export function ReviewQueueFilter({
         }}
         className="min-h-11 appearance-none rounded-lg border border-border bg-card py-2 ps-3 pe-9 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
-        <option value="all">All ({total})</option>
+        <option value="all">
+          <Trans>All ({total})</Trans>
+        </option>
         {options.map((item) => (
           <option key={item.value} value={item.value}>
             {item.label} ({counts[item.value] ?? '—'})
@@ -104,7 +110,8 @@ export function ReviewGroup({
   category: ReviewCategory;
   children: ReactNode;
 }) {
-  const label = REVIEW_WITH_JOBS.find((item) => item.value === category)?.label;
+  const { i18n } = useLingui();
+  const label = reviewCategories(true, i18n).find((item) => item.value === category)?.label;
   return (
     <ReviewCategoryContext.Provider value={label}>
       <div className="contents" data-review-group={category}>
@@ -121,6 +128,7 @@ export function ReviewIntroduction({
   category: ReviewCategory;
   readOnly: boolean;
 }) {
+  const { i18n, t } = useLingui();
   const item =
     category === 'jobQuestions'
       ? JOB_QUESTIONS
@@ -133,13 +141,17 @@ export function ReviewIntroduction({
         category === 'pendingAssertions' && !readOnly && 'hidden sm:block',
       )}
     >
-      <h2 className="text-base font-semibold">{item.label}</h2>
-      <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{item.explanation}</p>
+      <h2 className="text-base font-semibold">{i18n._(item.label)}</h2>
+      <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+        {i18n._(item.explanation)}
+      </p>
       {readOnly && category !== 'unresolvedParticipants' ? (
         <p className="text-xs text-muted-foreground">
           {question
-            ? 'Someone with write access can answer these questions.'
-            : `You can view these suggestions. ${category === 'schema' ? 'A workspace admin' : 'Someone with write access'} can act on them.`}
+            ? t`Someone with write access can answer these questions.`
+            : category === 'schema'
+              ? t`You can view these suggestions. A workspace admin can act on them.`
+              : t`You can view these suggestions. Someone with write access can act on them.`}
         </p>
       ) : null}
     </div>
@@ -294,20 +306,23 @@ export function ReviewNote({ icon: Icon, children }: { icon: LucideIcon; childre
 export function ReviewReason({ children }: { children: ReactNode }) {
   return (
     <figure className="min-w-0 space-y-1">
-      <figcaption className="text-xs font-medium text-muted-foreground">Why</figcaption>
+      <figcaption className="text-xs font-medium text-muted-foreground">
+        <Trans>Why</Trans>
+      </figcaption>
       <EntryQuote>{children}</EntryQuote>
     </figure>
   );
 }
 
 const KIND_BADGE = {
-  added: { tone: 'success', text: 'New' },
-  removed: { tone: 'error', text: 'Deleted' },
-  changed: { tone: 'neutral', text: 'Edited' },
+  added: { tone: 'success', text: msg`New` },
+  removed: { tone: 'error', text: msg`Deleted` },
+  changed: { tone: 'neutral', text: msg`Edited` },
 } as const;
 /** Whether a part of the schema is new, edited or deleted. */
 export function ChangeBadge({ kind }: { kind: keyof typeof KIND_BADGE }) {
-  return <Badge tone={KIND_BADGE[kind].tone}>{KIND_BADGE[kind].text}</Badge>;
+  const { i18n } = useLingui();
+  return <Badge tone={KIND_BADGE[kind].tone}>{i18n._(KIND_BADGE[kind].text)}</Badge>;
 }
 
 /** A structure change, one section per object. */
@@ -393,14 +408,20 @@ export function ChangeLine({ label, before, after, code = false }: ChangeLinePro
     <span
       className={cn('text-muted-foreground line-through decoration-muted-foreground/60', value)}
     >
-      <span className="sr-only">was </span>
-      {before}
+      <span className="sr-only">
+        <Trans>was </Trans>
+      </span>
+      <bdi>{before}</bdi>
     </span>
   ) : null;
   const next = after ? (
     <span className={cn('text-foreground', value)}>
-      {before ? <span className="sr-only">now </span> : null}
-      {after}
+      {before ? (
+        <span className="sr-only">
+          <Trans>now </Trans>
+        </span>
+      ) : null}
+      <bdi>{after}</bdi>
     </span>
   ) : null;
   const inline =
@@ -415,7 +436,11 @@ export function ChangeLine({ label, before, after, code = false }: ChangeLinePro
       {!before && !after ? null : inline ? (
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 [overflow-wrap:anywhere]">
           {old}
-          <ArrowRight size={13} aria-hidden className="shrink-0 text-muted-foreground" />
+          <ArrowRight
+            size={13}
+            aria-hidden
+            className="shrink-0 text-muted-foreground rtl:rotate-180"
+          />
           {next}
         </span>
       ) : (
@@ -469,14 +494,18 @@ export function ReviewComparison({
     <SideBySide
       left={
         <div className={cn(BOX, 'space-y-1.5 border-border bg-muted/40')}>
-          <p className="text-xs text-muted-foreground">Current value</p>
+          <p className="text-xs text-muted-foreground">
+            <Trans>Current value</Trans>
+          </p>
           <div className="min-w-0">{current}</div>
         </div>
       }
-      between={<ArrowRight size={15} />}
+      between={<ArrowRight size={15} className="rtl:rotate-180" />}
       right={
         <div className={cn(BOX, 'space-y-1.5 border-accent/25 bg-accent/5')}>
-          <p className="text-xs font-medium text-accent">Proposed value</p>
+          <p className="text-xs font-medium text-accent">
+            <Trans>Proposed value</Trans>
+          </p>
           <div className="min-w-0">{proposed}</div>
         </div>
       }
@@ -495,7 +524,7 @@ export function ReviewActions({ children }: { children: ReactNode }) {
 export function ReviewKeyboard() {
   return (
     <p className="hidden text-xs text-muted-foreground md:block">
-      Keyboard: j / k move · x select · a accept · r reject
+      <Trans>Keyboard: j / k move · x select · a accept · r reject</Trans>
     </p>
   );
 }

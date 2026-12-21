@@ -203,10 +203,10 @@ switch in the release PR. Test simple and advanced navigation in both languages.
 
 ## 3. Recipe for every screen
 
-Run `pnpm dev:web` alongside `pnpm dev`. During migration, on the local app
-run `sessionStorage.setItem('retainer:preview:he', '1')` in the browser console
-and reload once. Use the selector to exercise both languages. For Playwright
-use the normal `pnpm build` and the shared preview helper.
+Run `pnpm dev:web` alongside `pnpm dev`. Use the account or key-mode selector
+to exercise both languages, or set the browser's primary locale for signed-out
+flows. For Playwright use the normal `pnpm build` and the shared language
+selection helpers.
 
 ### A. Inventory the surface
 

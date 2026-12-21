@@ -1,3 +1,6 @@
+import type { I18n } from '@lingui/core';
+import { plural as countPlural, t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { ContextPack, ObjectView, PresentedRecord } from '@retainer/shared';
 import { isInverseRelation } from '@retainer/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -28,11 +31,12 @@ import { ViaLabel } from '../events/event-details.js';
 import {
   eventTitle,
   failedToLoad,
+  LocalizedQueryError,
   objectByName,
   objectLabel,
-  QueryError,
   useRecordLabel,
 } from '../state.js';
+import { englishI18n } from './words.js';
 
 /**
  * The budgets the tab offers (agent view spec §5): what an agent gets by
@@ -51,20 +55,34 @@ const LEFT_OUT_WORDS = {
   recentEvents: ['event', 'events'],
 } as const;
 
-const words = (section: keyof typeof LEFT_OUT_WORDS, n: number) =>
-  count(n, LEFT_OUT_WORDS[section][0], LEFT_OUT_WORDS[section][1]);
+const words = (section: keyof typeof LEFT_OUT_WORDS, n: number, i18n: I18n) => {
+  if (section === 'linkedRecords')
+    return translate(
+      i18n,
+    )`${countPlural(n, { one: '# linked record', other: '# linked records' })}`;
+  if (section === 'facts')
+    return translate(i18n)`${countPlural(n, { one: '# fact', other: '# facts' })}`;
+  return translate(i18n)`${countPlural(n, { one: '# event', other: '# events' })}`;
+};
 
 /** "Left out: 1 event", or nothing when the whole pack fit. */
-export function leftOutSummary(omitted: ContextPack['omitted']): string | null {
+export function leftOutSummary(
+  omitted: ContextPack['omitted'],
+  i18n = englishI18n(),
+): string | null {
   const parts = (Object.keys(LEFT_OUT_WORDS) as (keyof typeof LEFT_OUT_WORDS)[])
     .filter((section) => omitted[section] > 0)
-    .map((section) => words(section, omitted[section]));
-  return parts.length ? `Left out: ${parts.join(', ')}` : null;
+    .map((section) => words(section, omitted[section], i18n));
+  return parts.length ? translate(i18n)`Left out: ${parts.join(', ')}` : null;
 }
 
 /** "1 event did not fit", for the end of a section. */
-export function leftOutLine(section: keyof ContextPack['omitted'], n: number): string {
-  return `${words(section, n)} did not fit`;
+export function leftOutLine(
+  section: keyof ContextPack['omitted'],
+  n: number,
+  i18n = englishI18n(),
+): string {
+  return translate(i18n)`${words(section, n, i18n)} did not fit`;
 }
 
 /**
@@ -79,8 +97,10 @@ export function fieldsNotSent(pack: ContextPack, object: ObjectView | undefined)
 }
 
 /** "about 1,922 of 2,000 tokens". */
-export const sizeLine = (pack: ContextPack, budget: number) =>
-  `about ${pack.tokenEstimate.toLocaleString('en-US')} of ${budget.toLocaleString('en-US')} tokens`;
+export const sizeLine = (pack: ContextPack, budget: number, i18n = englishI18n()) =>
+  translate(
+    i18n,
+  )`about ${pack.tokenEstimate.toLocaleString()} of ${budget.toLocaleString()} tokens`;
 
 /** The next budget up, to fit what was left out; none at the largest. */
 export const largerBudget = (budget: ContextBudget): ContextBudget | undefined =>
@@ -96,6 +116,7 @@ const stored = (value: unknown) => (typeof value === 'string' ? value : JSON.str
  * agent's call for the same record returns the same pack.
  */
 export function AgentContextPanel({ record }: { record: PresentedRecord }) {
+  const { t } = useLingui();
   const { session, schema } = useWorkspace();
   const [budget, setBudget] = useState<ContextBudget>(CONTEXT_BUDGETS[0]),
     [raw, setRaw] = useState(false);
@@ -106,14 +127,14 @@ export function AgentContextPanel({ record }: { record: PresentedRecord }) {
   });
   if (failedToLoad(query))
     return (
-      <QueryError
+      <LocalizedQueryError
         error={query.error}
-        title="Couldn’t load the agent context"
+        title={t`Couldn’t load the agent context`}
         retry={() => void query.refetch()}
         retrying={query.isFetching}
       />
     );
-  if (!query.data) return <EntryLoading label="Loading agent context…" />;
+  if (!query.data) return <EntryLoading label={t`Loading agent context…`} />;
   return (
     <AgentContextView
       pack={query.data}
@@ -141,8 +162,9 @@ export function AgentContextView({
   raw: boolean;
   onRaw: (raw: boolean) => void;
 }) {
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
-  const leftOut = leftOutSummary(pack.omitted);
+  const leftOut = leftOutSummary(pack.omitted, i18n);
   const larger = largerBudget(budget);
   const notSent = fieldsNotSent(pack, object);
   const values = Object.entries(pack.record.fields);
@@ -152,10 +174,10 @@ export function AgentContextView({
   const more = (section: keyof ContextPack['omitted']) =>
     pack.omitted[section] > 0 ? (
       <Row>
-        <Muted small>{leftOutLine(section, pack.omitted[section])}.</Muted>
+        <Muted small>{leftOutLine(section, pack.omitted[section], i18n)}.</Muted>
         {larger ? (
           <Button variant="ghost" size="small" onClick={() => onBudget(larger)}>
-            Raise the budget to {larger.toLocaleString('en-US')}
+            <Trans>Raise the budget to {larger.toLocaleString()}</Trans>
           </Button>
         ) : null}
       </Row>
@@ -164,35 +186,37 @@ export function AgentContextView({
     <Stack>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1 text-sm">
-          <p className="m-0 font-medium">What an agent gets when it reads this record</p>
+          <p className="m-0 font-medium">
+            <Trans>What an agent gets when it reads this record</Trans>
+          </p>
           <p className="m-0 text-xs text-muted-foreground">
-            {sizeLine(pack, budget)}
+            {sizeLine(pack, budget, i18n)}
             {leftOut ? ` · ${leftOut}` : ''}
           </p>
         </div>
         <Segmented
-          label="Token budget"
+          label={t`Token budget`}
           value={String(budget)}
           options={CONTEXT_BUDGETS.map((b) => ({
             value: String(b),
-            label: b.toLocaleString('en-US'),
+            label: b.toLocaleString(),
           }))}
           onChange={(value) => onBudget(Number(value) as ContextBudget)}
         />
         <Button variant="ghost" size="small" aria-pressed={raw} onClick={() => onRaw(!raw)}>
-          {raw ? 'Show sections' : 'Show raw'}
+          {raw ? t`Show sections` : t`Show raw`}
         </Button>
       </div>
       {raw ? (
         <Stack>
           <Row>
-            <CopyButton value={JSON.stringify(pack, null, 2)} label="Copy JSON" />
+            <CopyButton value={JSON.stringify(pack, null, 2)} label={t`Copy JSON`} />
           </Row>
-          <JsonBlock value={pack} label="Agent context JSON" />
+          <JsonBlock value={pack} label={t`Agent context JSON`} />
         </Stack>
       ) : (
         <>
-          <Section title="Values">
+          <Section title={t`Values`}>
             {values.length ? (
               <dl className="m-0 flex flex-col divide-y divide-border text-sm">
                 {values.map(([name, field]) => (
@@ -208,7 +232,8 @@ export function AgentContextView({
                       <Row>
                         <ActorBadge actor={field.writtenBy} />
                         <Muted small>
-                          observed <EntryTime at={field.observedAt} label="Observed" />
+                          <Trans>observed </Trans>
+                          <EntryTime at={field.observedAt} label={t`Observed`} />
                         </Muted>
                       </Row>
                     </dd>
@@ -216,16 +241,19 @@ export function AgentContextView({
                 ))}
               </dl>
             ) : (
-              <Muted small>No values.</Muted>
+              <Muted small>
+                <Trans>No values.</Trans>
+              </Muted>
             )}
             {notSent ? (
               <Muted small>
-                {count(notSent, 'field has', 'fields have')} no value and{' '}
-                {notSent === 1 ? 'is' : 'are'} not sent.
+                <Trans>{count(notSent, 'field has', 'fields have')} no value and </Trans>
+                {notSent === 1 ? t`is` : t`are`}
+                <Trans> not sent.</Trans>
               </Muted>
             ) : null}
           </Section>
-          <Section title="Linked records">
+          <Section title={t`Linked records`}>
             {pack.linkedRecords.length ? (
               pack.linkedRecords.map((group) => (
                 <Stack key={group.object} gap="small">
@@ -259,22 +287,26 @@ export function AgentContextView({
                 </Stack>
               ))
             ) : (
-              <Muted small>No linked records.</Muted>
+              <Muted small>
+                <Trans>No linked records.</Trans>
+              </Muted>
             )}
             {more('linkedRecords')}
           </Section>
-          <Section title="Facts">
+          <Section title={t`Facts`}>
             {pack.facts.length ? (
-              <EntryList label="Facts in the pack">
+              <EntryList label={t`Facts in the pack`}>
                 {pack.facts.map((fact) => (
                   <Entry
                     key={fact.id}
                     icon={Lightbulb}
                     title={<ActorBadge actor={fact.writtenBy} />}
-                    time={<EntryTime at={fact.validFrom} label="Valid from" />}
+                    time={<EntryTime at={fact.validFrom} label={t`Valid from`} />}
                     footer={
                       fact.sources.length === 0 ? (
-                        <Muted small>No source event</Muted>
+                        <Muted small>
+                          <Trans>No source event</Trans>
+                        </Muted>
                       ) : (
                         fact.sources.map((source) => (
                           <SourceEventLink
@@ -291,13 +323,15 @@ export function AgentContextView({
                 ))}
               </EntryList>
             ) : (
-              <Muted small>No facts.</Muted>
+              <Muted small>
+                <Trans>No facts.</Trans>
+              </Muted>
             )}
             {more('facts')}
           </Section>
-          <Section title="Recent events">
+          <Section title={t`Recent events`}>
             {pack.recentEvents.length ? (
-              <EntryList label="Events in the pack">
+              <EntryList label={t`Events in the pack`}>
                 {pack.recentEvents.map((event) => (
                   <Entry
                     key={event.id}
@@ -315,14 +349,16 @@ export function AgentContextView({
                         />
                       </>
                     }
-                    time={<EntryTime at={event.occurredAt} label="Occurred" />}
+                    time={<EntryTime at={event.occurredAt} label={t`Occurred`} />}
                   >
                     {event.summary ? <EntryText clamp={3}>{event.summary}</EntryText> : null}
                   </Entry>
                 ))}
               </EntryList>
             ) : (
-              <Muted small>No events.</Muted>
+              <Muted small>
+                <Trans>No events.</Trans>
+              </Muted>
             )}
             {more('recentEvents')}
           </Section>
@@ -337,7 +373,8 @@ export function AgentContextView({
  * its recent events, otherwise read, since facts and events are budgeted apart.
  */
 function SourceEventLink({ id, title }: { id: string; title: string | undefined }) {
+  const { t } = useLingui();
   const label = useRecordLabel(id, title === undefined);
   const fetched = label.data ? eventTitle({ title: label.data.label }) : undefined;
-  return <EventLink id={id}>{title ?? fetched ?? 'Source event'}</EventLink>;
+  return <EventLink id={id}>{title ?? fetched ?? t`Source event`}</EventLink>;
 }

@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../../test-render.js';
 import { JobInputForm } from './input-fields.js';
 
 it('preserves omitted and explicit null values for optional inputs', async () => {

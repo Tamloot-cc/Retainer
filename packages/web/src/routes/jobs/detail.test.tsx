@@ -1,10 +1,11 @@
 import { RetainerApiError } from '@retainer/sdk';
 import type { JobDetail, SchemaDescription, Session } from '@retainer/shared';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { DeveloperContext } from '../../ui/view-level.js';
 import { router } from '../extensions/test-router.js';
 import { JobPage } from './detail.js';

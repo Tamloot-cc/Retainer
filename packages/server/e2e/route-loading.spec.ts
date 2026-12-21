@@ -67,7 +67,7 @@ test('offers a full reload when the route chunk is still missing after automatic
   await page.goto(url, { waitUntil: 'commit' });
   await expect.poll(() => loads).toBe(2);
   const retry = page.getByRole('button', { name: 'Try again', exact: true });
-  await expect(page.getByRole('alert')).toContainText('Retainer couldn’t load this page.');
+  await expect(page.getByRole('alert')).toContainText('Couldn’t open this page');
   await expect(retry).toBeVisible();
   await page.unroute(activityChunk);
   await retry.click();

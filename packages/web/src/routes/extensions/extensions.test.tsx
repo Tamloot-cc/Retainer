@@ -720,7 +720,11 @@ describe('extension pages and human approval', () => {
     mount(<ExtensionSetup release={release} mode="install" onCancel={() => {}} onDone={onDone} />);
     await userEvent.type(screen.getByLabelText('API key (required)'), 'sensitive-fixture');
     await userEvent.click(screen.getByRole('button', { name: 'Install' }));
-    expect(await screen.findByText('Try again')).toBeTruthy();
+    expect(
+      await screen.findByText(
+        'The change could not be confirmed. Check its current state before trying again.',
+      ),
+    ).toBeTruthy();
     expect(stage).toHaveBeenCalledWith(expect.objectContaining({ value: 'sensitive-fixture' }));
     expect(plan.mock.calls[0]?.[0]).toMatchObject({
       settings: { enabled: false },

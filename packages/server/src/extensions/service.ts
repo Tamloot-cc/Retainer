@@ -2296,6 +2296,7 @@ export class Extensions {
         'admin',
         !enabled && {
           kind: 'Enabled extension',
+          event: { type: 'enabled_extension', id },
           detail: `enable extension: ${id}`,
           urgent: true,
           undo: `retainer extension disable ${id}`,
@@ -2395,6 +2396,7 @@ export class Extensions {
       if (!current) throw notFound('extension installation');
       await recheckElevation(tx, caller.cli, 'admin', {
         kind: state === 'disabled' ? 'Disabled extensions' : 'Removed extensions',
+        event: { type: state === 'disabled' ? 'disabled_extension' : 'removed_extension', id },
         detail: `${state}: extension ${id}`,
         ...(state === 'disabled'
           ? { undo: `retainer extension enable ${id}`, workspacePath: `extensions/${id}` }

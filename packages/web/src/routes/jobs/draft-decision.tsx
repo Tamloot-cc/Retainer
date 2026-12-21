@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import {
   hasRoutingWork,
   type JobDraftReview,
@@ -9,7 +10,8 @@ import { Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Dialog, Notice } from '../../ui/index.js';
-import { automationCopy, automationLanguage } from '../automations/copy.js';
+import { useAutomationCopy } from '../automations/copy.js';
+import { OperationFailure } from '../automations/failure.js';
 import { useSimple } from '../developer.js';
 import { Decide, DoneStrip, JobStarted, linkClass, ProblemList } from './decision.js';
 import { jobsKey, requestPlanChange, useJobWords, useRefreshJobs } from './model.js';
@@ -26,11 +28,12 @@ import {
   versionChangeText,
   versionRows,
 } from './plain.js';
-import { jobTimingCopy } from './start-window.js';
+import { useJobTimingCopy } from './start-window.js';
 import { useMatchCount } from './triggers.js';
 
 /** A draft in words: what it is about, when it starts, its rows, and what it changes. */
 export function useDraftWords(draft: JobDraftReview) {
+  const { i18n } = useLingui();
   const { session } = useWorkspace();
   const { objects, tools } = useJobWords();
   const { version } = draft;
@@ -45,7 +48,7 @@ export function useDraftWords(draft: JobDraftReview) {
         ...(line && input.source.kind === 'inbound_call' && { sourceLabel: line }),
       })),
   ];
-  const focus = focusWords(objects, planFocus(version, starts, objects));
+  const focus = focusWords(objects, planFocus(version, starts, objects), i18n);
   const plan = useQuery({
     queryKey: [...jobsKey(session.workspace.id), 'plan', draft.planId],
     queryFn: ({ signal }) => api.jobPlan(draft.planId, signal),
@@ -53,13 +56,17 @@ export function useDraftWords(draft: JobDraftReview) {
   });
   const base = plan.data?.versions.find(({ id }) => id === draft.baseVersionId);
   const words = { objects, tools, focus };
-  const rows = versionRows(version, {
-    ...words,
-    ...(version.consent || draft.kind === 'one_off'
-      ? { member: draft.member.name, accounts: draft.accounts }
-      : {}),
-  });
-  const changes = base && changedRows(versionRows(base, words), rows);
+  const rows = versionRows(
+    version,
+    {
+      ...words,
+      ...(version.consent || draft.kind === 'one_off'
+        ? { member: draft.member.name, accounts: draft.accounts }
+        : {}),
+    },
+    i18n,
+  );
+  const changes = base && changedRows(versionRows(base, words, i18n), rows, i18n);
   return { objects, tools, focus, starts, rows, base, changes, replace, plan: plan.data };
 }
 
@@ -88,14 +95,15 @@ export function useDraftDecision(
   draft: JobDraftReview,
   { onTurnedOn }: { onTurnedOn?: (() => void) | undefined } = {},
 ) {
+  const { t, i18n } = useLingui();
   const { session, accounts } = useWorkspace();
   const refresh = useRefreshJobs();
   const words = useDraftWords(draft);
   const { objects, focus, starts, base, changes, replace } = words;
   const { draftId, version, start } = draft;
-  const simple = useSimple();
-  const copy = automationCopy(simple);
-  const timing = jobTimingCopy(simple);
+  const _simple = useSimple();
+  const copy = useAutomationCopy();
+  const timing = useJobTimingCopy();
   const startAt = start?.input.startAt;
   const pending = draft.state === 'pending';
   const grant = version.consent;
@@ -189,12 +197,12 @@ export function useDraftDecision(
 
   const plan = (
     <Link className={linkClass} to="/jobs/plans/$planId" params={{ planId: draft.planId }}>
-      Open automation
+      <Trans>Open automation</Trans>
     </Link>
   );
   const declineButton = draft.canDecline ? (
     <Button touch disabled={busy} onClick={() => decline.mutate()}>
-      Decline
+      <Trans>Decline</Trans>
     </Button>
   ) : null;
 
@@ -205,9 +213,9 @@ export function useDraftDecision(
   let done: ReactNode = null;
   let badge: { tone: 'pending' | 'success' | 'neutral'; label: string } = {
     tone: 'neutral',
-    label: 'Draft',
+    label: t`Draft`,
   };
-  const waiting = { tone: 'pending', label: 'Waiting for you' } as const;
+  const waiting = { tone: 'pending', label: t`Waiting for you` } as const;
 
   if (jobId) {
     title = startAt ? copy.states.scheduled : 'Started';
@@ -216,12 +224,16 @@ export function useDraftDecision(
   } else if (draft.state === 'approved') {
     const live = draft.activeVersionId === version.id;
     title = live ? 'On' : 'Not live';
-    badge = live ? { tone: 'success', label: 'On' } : { tone: 'neutral', label: 'Not live' };
+    badge = live ? { tone: 'success', label: t`On` } : { tone: 'neutral', label: t`Not live` };
     const requestId = draft.automationRequestId;
     done = undo.isSuccess ? (
-      <DoneStrip after={plan}>Undone. The version before it is live again.</DoneStrip>
+      <DoneStrip after={plan}>
+        <Trans>Undone. The version before it is live again.</Trans>
+      </DoneStrip>
     ) : pause.isSuccess ? (
-      <DoneStrip after={plan}>Paused. It starts nothing until you resume it.</DoneStrip>
+      <DoneStrip after={plan}>
+        <Trans>Paused. It starts nothing until you resume it.</Trans>
+      </DoneStrip>
     ) : (
       <DoneStrip
         after={plan}
@@ -230,7 +242,7 @@ export function useDraftDecision(
             ? { run: () => undo.mutate(requestId), pending: undo.isPending, error: undo.error }
             : publish.isSuccess && !draft.baseVersionId
               ? {
-                  label: 'Pause',
+                  label: t`Pause`,
                   run: () => pause.mutate(),
                   pending: pause.isPending,
                   error: pause.error,
@@ -240,16 +252,16 @@ export function useDraftDecision(
       >
         {publish.isSuccess
           ? draft.baseVersionId
-            ? 'Applied just now.'
-            : 'On since just now.'
+            ? t`Applied just now.`
+            : t`On since just now.`
           : live
-            ? 'This version is live.'
-            : 'Another version is live now.'}
+            ? t`This version is live.`
+            : t`Another version is live now.`}
       </DoneStrip>
     );
   } else if (!pending) {
     title = draft.state === 'superseded' ? 'Replaced by a newer draft' : 'Declined';
-    badge = { tone: 'neutral', label: title === 'Declined' ? title : 'Replaced' };
+    badge = { tone: 'neutral', label: title === 'Declined' ? title : t`Replaced` };
     done = (
       <DoneStrip
         after={
@@ -259,12 +271,12 @@ export function useDraftDecision(
               to="/jobs/drafts/$draftId"
               params={{ draftId: draft.successor.draftId }}
             >
-              Open the newer draft
+              <Trans>Open the newer draft</Trans>
             </Link>
           ) : null
         }
       >
-        {title === 'Declined' ? 'Declined. Nothing changed.' : `${title}.`}
+        {title === 'Declined' ? t`Declined. Nothing changed.` : `${title}.`}
       </DoneStrip>
     );
   } else if (draft.stale) {
@@ -285,15 +297,15 @@ export function useDraftDecision(
   } else if (ownerDecision) {
     badge = waiting;
     title = `Let ${version.name} use your account?`;
-    text = `${turnOnText({ starts, grant: version.grantCeiling, focus, member: null })} It acts as you${draft.accounts.length ? `, with ${draft.accounts.join(', ')}` : ''}.`;
+    text = `${turnOnText({ starts, grant: version.grantCeiling, focus, member: null }, i18n)} It acts as you${draft.accounts.length ? `, with ${draft.accounts.join(', ')}` : ''}.`;
     secondary = requested ? (
       <Button touch disabled={busy} onClick={() => access.mutate('decline')}>
-        Decline
+        <Trans>Decline</Trans>
       </Button>
     ) : null;
     primary = (
       <Decide disabled={busy} onClick={() => access.mutate('allow')}>
-        Allow
+        <Trans>Allow</Trans>
       </Decide>
     );
   } else if (requested) {
@@ -314,22 +326,28 @@ export function useDraftDecision(
     secondary = declineButton;
     primary = (
       <Decide disabled={busy} onClick={() => access.mutate('request')}>
-        Ask {draft.member.name} for access
+        <Trans>Ask</Trans> {draft.member.name} <Trans>for access</Trans>
       </Decide>
     );
   } else if (turnOn) {
     badge = waiting;
     if (draft.baseVersionId) {
       const n = base && changes ? changeCount(base, version, changes, replace) : undefined;
-      title = base && n ? `${count(n, 'change')} from version ${base.number}` : 'Apply changes?';
+      title =
+        base && n ? `${count(n, 'change', i18n)} from version ${base.number}` : 'Apply changes?';
       text = base
         ? [
-            versionChangeText(base, version, {
-              noun: sendNoun(version.grantCeiling),
-              focus,
-              live: draft.liveJobs ?? 0,
-              startRules: replace,
-            }),
+            versionChangeText(
+              base,
+              version,
+              {
+                noun: sendNoun(version.grantCeiling),
+                focus,
+                live: draft.liveJobs ?? 0,
+                startRules: replace,
+              },
+              i18n,
+            ),
             replace ? 'New start rules replace the current ones.' : '',
           ]
             .filter(Boolean)
@@ -337,7 +355,7 @@ export function useDraftDecision(
         : null;
     } else {
       title = `Turn on ${version.name}?`;
-      text = `${turnOnText({ starts, grant: version.grantCeiling, focus, member: account })}${matches ? ` ${matches}` : ''}`;
+      text = `${turnOnText({ starts, grant: version.grantCeiling, focus, member: account }, i18n)}${matches ? ` ${matches}` : ''}`;
     }
     secondary = declineButton;
     primary = (
@@ -345,7 +363,7 @@ export function useDraftDecision(
         disabled={busy || cannotDrain}
         onClick={() => (work === 'discard' ? setConfirmDiscard(true) : publish.mutate())}
       >
-        {draft.baseVersionId ? 'Apply changes' : 'Turn on'}
+        {draft.baseVersionId ? t`Apply changes` : t`Turn on`}
       </Decide>
     );
   } else if (draft.canStart) {
@@ -358,7 +376,7 @@ export function useDraftDecision(
         disabled={busy || !proof || prepared.isFetching}
         onClick={() => proof && begin.mutate(proof.approvalProof)}
       >
-        {startAt ? timing.schedule : 'Start job'}
+        {startAt ? timing.schedule : t`Start job`}
       </Decide>
     );
   } else {
@@ -375,15 +393,15 @@ export function useDraftDecision(
     access.error ??
     decline.error ??
     (draft.canStart && !jobId ? prepared.error : null);
-  const power = pending
-    ? (draft.newPower ?? []).map((change) => powerText(change, automationLanguage(simple) === 'he'))
-    : [];
+  const power = pending ? (draft.newPower ?? []).map((change) => powerText(change, i18n)) : [];
   const details =
     turnOn && (power.length || replace) ? (
       <div className="flex flex-col gap-3">
         {power.length ? (
           <div>
-            <p className="font-medium">New for this automation</p>
+            <p className="font-medium">
+              <Trans>New for this automation</Trans>
+            </p>
             <ul className="list-disc ps-5 text-muted-foreground">
               {power.map((line) => (
                 <li key={line}>{line}</li>
@@ -395,10 +413,10 @@ export function useDraftDecision(
           <ReplacedRules draft={draft} objects={objects}>
             <p>
               {work === 'discard'
-                ? 'Starts already waiting are discarded.'
+                ? t`Starts already waiting are discarded.`
                 : cannotDrain
-                  ? 'This plan is paused. Ask the agent to fix it while keeping the current start rules, or prepare a confirmed discard of the waiting starts.'
-                  : 'Starts already waiting still run.'}
+                  ? t`This plan is paused. Ask the agent to fix it while keeping the current start rules, or prepare a confirmed discard of the waiting starts.`
+                  : t`Starts already waiting still run.`}
             </p>
           </ReplacedRules>
         ) : null}
@@ -406,18 +424,18 @@ export function useDraftDecision(
     ) : null;
   const notices = (
     <>
-      {error ? <Notice error>{error.message}</Notice> : null}
+      {error ? <Notice error>{<OperationFailure error={error} />}</Notice> : null}
       {pending ? <ProblemList problems={draft.validation.problems} /> : null}
       <Dialog
         open={confirmDiscard}
         onOpenChange={setConfirmDiscard}
-        title="Discard waiting starts?"
-        description="Starts waiting under the current rules won’t run. This can’t be undone."
+        title={t`Discard waiting starts?`}
+        description={t`Starts waiting under the current rules won’t run. This can’t be undone.`}
         layout="compact"
       >
         <div className="flex justify-end gap-2">
           <Button touch onClick={() => setConfirmDiscard(false)}>
-            Cancel
+            <Trans>Cancel</Trans>
           </Button>
           <Button
             touch
@@ -428,7 +446,7 @@ export function useDraftDecision(
               publish.mutate();
             }}
           >
-            Discard and apply
+            <Trans>Discard and apply</Trans>
           </Button>
         </div>
       </Dialog>
@@ -459,25 +477,28 @@ function ReplacedRules({
   objects: Parameters<typeof startText>[1];
   children: ReactNode;
 }) {
+  const { t, i18n } = useLingui();
   const simple = useSimple();
   const { work } = draft.routing ?? {};
   const waiting = work ? work.captured + work.sweeps + work.lateCalls : 0;
   return (
     <div className="flex flex-col gap-1 text-muted-foreground">
-      <p className="font-medium text-foreground">Replaces</p>
+      <p className="font-medium text-foreground">
+        <Trans>Replaces</Trans>
+      </p>
       <ul className="list-disc ps-5">
         {draft.triggers
           .filter(({ status }) => status !== 'disabled')
           .map((rule) => (
             <li key={rule.id}>
-              {triggerText(rule.source, objects, rule.mode, rule.keyMode, simple)}
+              {triggerText(rule.source, objects, rule.mode, rule.keyMode, simple, undefined, i18n)}
             </li>
           ))}
       </ul>
       <p>
-        Earlier events aren’t replayed.
+        <Trans>Earlier events aren’t replayed.</Trans>
         {waiting || work?.unread
-          ? ` ${waiting ? count(waiting, 'start') : 'Some starts'} may still be waiting.`
+          ? t` ${waiting ? count(waiting, 'start', i18n) : 'Some starts'} may still be waiting.`
           : ''}
       </p>
       {children}

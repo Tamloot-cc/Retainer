@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import '@xyflow/react/dist/style.css';
 import './diagram.css';
 import {
@@ -135,6 +136,7 @@ function Card({
   positionAbsoluteX,
   positionAbsoluteY,
 }: NodeProps<CardNode>) {
+  const { t } = useLingui();
   const { onSelectNode, onSelectRow } = useContext(ActionsContext);
   const showFields = useViewportStore(showFieldRows);
   const { getZoom, setCenter } = useReactFlow();
@@ -193,7 +195,7 @@ function Card({
             {node.label}
           </span>
           {node.meta && showFields ? (
-            <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">
+            <span className="ms-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">
               {node.meta}
             </span>
           ) : null}
@@ -221,13 +223,13 @@ function Card({
                   {row.isKey ? (
                     <KeyRound
                       size={11}
-                      aria-label="Label field"
+                      aria-label={t`Label field`}
                       className="shrink-0 text-muted-foreground"
                     />
                   ) : null}
                   {row.detail ? (
                     <span
-                      className="ml-auto max-w-[52%] shrink-0 truncate pl-2 text-muted-foreground"
+                      className="ms-auto max-w-[52%] shrink-0 truncate ps-2 text-muted-foreground"
                       title={row.detail}
                     >
                       {row.detail}

@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { signIn, signOut } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 const shortcut = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
 
@@ -80,11 +81,11 @@ test('keyboard search, contextual results, fact navigation, recent validation an
   await input.fill('create person');
   await input.press('ArrowDown');
   await input.press('Enter');
-  const form = page.getByRole('dialog', { name: 'New person', exact: true });
+  const form = page.getByRole('dialog', { name: `New ${isolatedName('Person')}`, exact: true });
   await expect(form).toBeVisible();
   await form.getByLabel('First name', { exact: true }).fill('Avi');
   await form.getByLabel('Last name', { exact: true }).fill('Cohen');
-  await form.getByRole('button', { name: 'Create person', exact: true }).click();
+  await form.getByRole('button', { name: `Create ${isolatedName('Person')}`, exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Avi Cohen', exact: true })).toBeVisible();
   // Delete a visited record outside the browser; recents must re-check before showing its label.
   await r.request(`/records/${dana.id}`, undefined, r.keys.user, 'DELETE');

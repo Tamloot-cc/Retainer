@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures.js';
 import { refreshVisiblePage, signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 import { captureState } from './state-audit-capture.js';
 
 test.use({ standaloneFixture: true, workspaceTemplate: 'sales', hasTouch: true });
@@ -43,7 +44,9 @@ test('saved-view reads fail closed, recover the requested filter, and require an
   const retry = failure.getByRole('button', { name: 'Try again' });
   await expect(retry).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`view=${view.id}`));
-  await expect(page.getByRole('button', { name: 'View: All deals', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: `View: All ${isolatedName('Deals')}`, exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   expect(reads).toHaveLength(0);
   await captureState(page, 'saved-view-error');
@@ -59,7 +62,9 @@ test('saved-view reads fail closed, recover the requested filter, and require an
 
   await page.getByRole('link', { name: 'Open deal' }).click();
   const sheet = page.getByRole('dialog', { name: 'Open deal' });
-  await sheet.getByRole('button', { name: 'Edit Close date', exact: true }).click();
+  await sheet
+    .getByRole('button', { name: `Edit ${isolatedName('Close date')}`, exact: true })
+    .click();
   const draft = sheet.locator('input[type="date"]');
   await draft.fill('2027-01-12');
   fail = true;
@@ -271,15 +276,19 @@ test('record lists keep controls during loading and distinguish first use from z
   });
   try {
     await page.goto(`${r.url}/app/o/person`);
-    await expect(page.getByRole('status').filter({ hasText: 'Loading people…' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'New person' })).toBeVisible();
+    await expect(
+      page.getByRole('status').filter({ hasText: `Loading ${isolatedName('People')}…` }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: `New ${isolatedName('Person')}` })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Search this view' })).toBeVisible();
-    await expect(page.getByText('No people yet')).toHaveCount(0);
+    await expect(page.getByText(`No ${isolatedName('People')} yet`)).toHaveCount(0);
     await captureState(page, 'people-loading');
   } finally {
     release();
   }
-  await expect(page.getByRole('heading', { name: 'No people yet' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: `No ${isolatedName('People')} yet` }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next' })).toHaveCount(0);
   await captureState(page, 'people-first-use');
 
@@ -332,9 +341,9 @@ test('a delayed or failed next page keeps Previous available and shows progress 
   try {
     await page.getByRole('button', { name: 'Next' }).click();
     const footer = page.locator('main footer');
-    await expect(footer.getByRole('status')).toContainText('Loading people…');
+    await expect(footer.getByRole('status')).toContainText(`Loading ${isolatedName('People')}…`);
     await expect(footer.getByRole('button', { name: 'Previous' })).toBeEnabled();
-    await expect(page.getByText('No people yet')).toHaveCount(0);
+    await expect(page.getByText(`No ${isolatedName('People')} yet`)).toHaveCount(0);
   } finally {
     release();
   }
@@ -359,6 +368,6 @@ test('command search shows a failure independently of local results and recovers
   await expect(page.getByText(/No results for/)).toHaveCount(0);
   await page.unroute(searchRoute);
   await failure.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText('No results for “nothingmatches123”')).toBeVisible();
+  await expect(page.getByText('No results for “\u2068nothingmatches123\u2069”')).toBeVisible();
   await expect(search).toHaveValue('nothingmatches123');
 });

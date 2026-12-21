@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { openRecordType, signIn } from './helpers.js';
-import { enableHebrewPreview } from './localization-helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test('keeps a draft mounted while a restricted save retries itself', async ({
   page,
@@ -8,8 +8,8 @@ test('keeps a draft mounted while a restricted save retries itself', async ({
 }) => {
   await signIn(page, r.url, r.keys.user);
   await openRecordType(page, 'People');
-  await page.getByRole('button', { name: 'New person', exact: true }).click();
-  const form = page.getByRole('dialog', { name: 'New person' });
+  await page.getByRole('button', { name: `New ${isolatedName('Person')}`, exact: true }).click();
+  const form = page.getByRole('dialog', { name: `New ${isolatedName('Person')}` });
   await form.getByLabel('First name').fill('Quiet');
   await form.getByLabel('Last name').fill('Deploy');
   let attempts = 0;
@@ -18,7 +18,7 @@ test('keeps a draft mounted while a restricted save retries itself', async ({
       attempts++;
   });
   r.restrictReads(true);
-  await form.getByRole('button', { name: 'Create person', exact: true }).click();
+  await form.getByRole('button', { name: `Create ${isolatedName('Person')}`, exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saving is paused' })).toBeVisible();
   await expect(form.getByLabel('First name')).toHaveValue('Quiet');
   await expect(page.getByText('Something went wrong', { exact: true })).not.toBeVisible();
@@ -67,8 +67,11 @@ test('opens an existing session and reads records during a write pause', async (
 
 test.describe('Hebrew interface', () => {
   test.use({ locale: 'he-IL' });
-  test('announces maintenance in the preview language', async ({ page, context, retainer: r }) => {
-    await enableHebrewPreview(context);
+  test('announces maintenance in the interface language', async ({
+    page,
+    context,
+    retainer: r,
+  }) => {
     let first = true;
     await page.route('**/account', async (route) => {
       if (!first) return route.continue();

@@ -1,3 +1,5 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg, t } from '@lingui/core/macro';
 import type {
   AggregateOp,
   AggregateValue,
@@ -12,6 +14,7 @@ import { AGGREGATE_OPS, aggregateOps, isPolymorphic, SORTABLE_TYPES } from '@ret
 import { dateText, microsToDecimal, moneyText } from '../../fields/common.js';
 import { clampWidth } from '../../ui/data-grid.js';
 import { eventColumnOrder } from '../events/event-list.js';
+import { englishI18n } from '../records/words.js';
 import { objectLabel, recordTitle } from '../state.js';
 
 // ---------------------------------------------------------------------------
@@ -211,26 +214,26 @@ export function addClause(clauses: FilterClause[], clause: FilterClause): Filter
   return clauses.map((c, j) => (j === i ? clause : c));
 }
 
-const OPERATOR_LABELS: Record<FilterOperator, string> = {
-  within: 'is within',
-  eq: 'is',
-  neq: 'is not',
-  in: 'is any of',
-  contains: 'contains',
-  gt: '>',
-  gte: '≥',
-  lt: '<',
-  lte: '≤',
-  isNull: 'is empty / not empty',
-  containsAny: 'has any of',
-  containsAll: 'has all of',
-  isEmpty: 'is empty / not empty',
+const OPERATOR_LABELS: Record<FilterOperator, MessageDescriptor> = {
+  within: msg`is within`,
+  eq: msg`is`,
+  neq: msg`is not`,
+  in: msg`is any of`,
+  contains: msg`contains`,
+  gt: msg`>`,
+  gte: msg`≥`,
+  lt: msg`<`,
+  lte: msg`≤`,
+  isNull: msg`is empty / not empty`,
+  containsAny: msg`has any of`,
+  containsAll: msg`has all of`,
+  isEmpty: msg`is empty / not empty`,
 };
 
 /** Words for an operator in menus: `eq` reads "is". */
-export const operatorLabel = (operator: string) =>
+export const operatorLabel = (operator: string, i18n = englishI18n()) =>
   Object.hasOwn(OPERATOR_LABELS, operator)
-    ? OPERATOR_LABELS[operator as keyof typeof OPERATOR_LABELS]
+    ? i18n._(OPERATOR_LABELS[operator as keyof typeof OPERATOR_LABELS])
     : operator;
 
 /**
@@ -243,14 +246,18 @@ export function describeClause(
   references?: Record<string, RecordReference>,
   /** Names the object of each record a polymorphic relation filter holds. */
   objects?: ObjectView[],
+  i18n = englishI18n(),
 ): { field: string; operator: string; value?: string } {
   const name = field?.label ?? clause.field;
   if (clause.operator === 'isNull' || clause.operator === 'isEmpty')
-    return { field: name, operator: clause.value === false ? 'is not empty' : 'is empty' };
+    return {
+      field: name,
+      operator: clause.value === false ? t(i18n)`is not empty` : t(i18n)`is empty`,
+    };
   return {
     field: name,
-    operator: operatorLabel(clause.operator),
-    value: formatFilterValue(clause.value, field, references, objects),
+    operator: operatorLabel(clause.operator, i18n),
+    value: formatFilterValue(clause.value, field, references, objects, i18n),
   };
 }
 
@@ -259,16 +266,17 @@ function formatFilterValue(
   field: FieldView | undefined,
   references?: Record<string, RecordReference>,
   objects?: ObjectView[],
+  i18n = englishI18n(),
 ): string {
   if (Array.isArray(value))
-    return value.map((v) => formatFilterValue(v, field, references, objects)).join(', ');
+    return value.map((v) => formatFilterValue(v, field, references, objects, i18n)).join(', ');
   const reference = typeof value === 'string' ? references?.[value] : undefined;
   if (field?.type === 'relation' && reference) {
     const name = recordTitle(reference);
     if (!isPolymorphic(field)) return name;
     return `${name} (${objectLabel({ objects: objects ?? [] }, reference.object)})`;
   }
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'boolean') return value ? t(i18n)`Yes` : t(i18n)`No`;
   // Money filters are integer micros; anything else came from a hand-edited URL.
   if (field?.type === 'money' && Number.isSafeInteger(value))
     return microsToDecimal(value as number);
@@ -320,11 +328,14 @@ function readJson(raw: string): { value: unknown } | undefined {
   }
 }
 
-export function parseListSearch(search: { filter?: string; sort?: string }): ListSearch {
+export function parseListSearch(
+  search: { filter?: string; sort?: string },
+  i18n = englishI18n(),
+): ListSearch {
   const result: ListSearch = { clauses: [], custom: [], sort: undefined, query: {}, error: '' };
   if (search.filter) {
     const parsed = readJson(search.filter)?.value;
-    if (!isPlainObject(parsed)) result.error = 'This address contains an invalid filter';
+    if (!isPlainObject(parsed)) result.error = t(i18n)`This address contains an invalid filter`;
     else {
       result.query.filter = parsed;
       splitFilter(parsed, result);
@@ -333,7 +344,7 @@ export function parseListSearch(search: { filter?: string; sort?: string }): Lis
   if (search.sort) {
     const parsed = readJson(search.sort)?.value;
     if (!Array.isArray(parsed) || !parsed.length || !parsed.every(isSortEntry))
-      result.error ||= 'This address contains an invalid sort';
+      result.error ||= t(i18n)`This address contains an invalid sort`;
     else {
       result.query.sort = parsed;
       result.sort = parsed[0];
@@ -363,11 +374,13 @@ export function pageRange(
   count: number,
   pageSize: number,
   total?: number,
+  i18n = englishI18n(),
 ): string {
-  const of = total === undefined ? '' : ` of ${total.toLocaleString()}`;
+  const of = total === undefined ? '' : t(i18n)` of ${total.toLocaleString()}`;
   const index = cursor ? trail[cursor]?.index : 0;
-  if (index === undefined) return `${count === 1 ? '1 record' : `${count} records`}${of}`;
-  if (!count) return 'No records';
+  if (index === undefined)
+    return `${count === 1 ? t(i18n)`1 record` : t(i18n)`${count} records`}${of}`;
+  if (!count) return t(i18n)`No records`;
   const start = index * pageSize + 1;
   return `${start.toLocaleString()}–${(start + count - 1).toLocaleString()}${of}`;
 }
@@ -377,34 +390,38 @@ export function pageRange(
 // ---------------------------------------------------------------------------
 
 /** Menu labels; dates read as earliest and latest rather than min and max. */
-const AGGREGATE_LABELS: Record<AggregateOp, string> = {
-  countEmpty: 'Empty',
-  countNotEmpty: 'Not empty',
-  percentEmpty: 'Percent empty',
-  percentNotEmpty: 'Percent not empty',
-  countUnique: 'Unique values',
-  sum: 'Sum',
-  avg: 'Average',
-  min: 'Min',
-  max: 'Max',
+const AGGREGATE_LABELS: Record<AggregateOp, MessageDescriptor> = {
+  countEmpty: msg`Empty`,
+  countNotEmpty: msg`Not empty`,
+  percentEmpty: msg`Percent empty`,
+  percentNotEmpty: msg`Percent not empty`,
+  countUnique: msg`Unique values`,
+  sum: msg`Sum`,
+  avg: msg`Average`,
+  min: msg`Min`,
+  max: msg`Max`,
 };
 const isDate = (f: FieldView) => f.type === 'date' || f.type === 'date_time';
-export function aggregateLabel(field: FieldView, op: AggregateOp): string {
-  if (isDate(field) && op === 'min') return 'Earliest';
-  if (isDate(field) && op === 'max') return 'Latest';
-  return AGGREGATE_LABELS[op];
+export function aggregateLabel(field: FieldView, op: AggregateOp, i18n = englishI18n()): string {
+  if (isDate(field) && op === 'min') return t(i18n)`Earliest`;
+  if (isDate(field) && op === 'max') return t(i18n)`Latest`;
+  return i18n._(AGGREGATE_LABELS[op]);
 }
 /** "Empty 33%", "Sum $400.00", "Latest 5/15/2026": what a footer cell shows. */
-export function formatAggregate(field: FieldView, result: AggregateValue): string {
+export function formatAggregate(
+  field: FieldView,
+  result: AggregateValue,
+  i18n = englishI18n(),
+): string {
   // The % sign says "percent", so the label drops it.
   const label =
     result.op === 'percentEmpty'
-      ? AGGREGATE_LABELS.countEmpty
+      ? i18n._(AGGREGATE_LABELS.countEmpty)
       : result.op === 'percentNotEmpty'
-        ? AGGREGATE_LABELS.countNotEmpty
-        : aggregateLabel(field, result.op);
+        ? i18n._(AGGREGATE_LABELS.countNotEmpty)
+        : aggregateLabel(field, result.op, i18n);
   const { value } = result;
-  if (result.mixedCurrencies) return `${label}: mixed currencies`;
+  if (result.mixedCurrencies) return t(i18n)`${label}: mixed currencies`;
   if (value === null) return `${label} —`;
   if (result.op === 'percentEmpty' || result.op === 'percentNotEmpty')
     return `${label} ${Math.round(Number(value))}%`;

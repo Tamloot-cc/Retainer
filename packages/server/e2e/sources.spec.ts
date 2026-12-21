@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test.use({ sourceFixture: true });
 test('shows current provider evidence once and preserves immutable historical revisions', async ({
@@ -15,7 +16,9 @@ test('shows current provider evidence once and preserves immutable historical re
   );
   await page.goto(`${r.url}/app/r/${source.previousEventId}`);
   await expect(page.getByText(/This provider revision was superseded/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Edit Title', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: `Edit ${isolatedName('Title')}`, exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add participant…', exact: true })).toHaveCount(0);
   await page.goto(`${r.url}/app/r/${source.currentEventId}`);
   await expect(page.getByText(/This is the current provider revision/)).toBeVisible();

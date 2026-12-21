@@ -16,12 +16,14 @@ test('a new person continues with Microsoft and names their workspace', async ({
 
   a.microsoft?.signInNextAs(personalAccount('mia@outlook.test', 'Mia Personal'));
   await page.getByRole('button', { name: 'Continue with Microsoft' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome, Mia' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome, \u2068Mia\u2069' })).toBeVisible();
   await page.getByLabel('Name your workspace').fill('Mia Sales');
   await page.getByLabel('Template').selectOption('starter');
   await page.getByRole('button', { name: 'Create workspace' }).click();
   await expect(page).toHaveURL(/\/app\/w\/mia-sales-/);
-  await expect(page.getByRole('button', { name: 'Account: Mia Personal' })).toContainText('Admin');
+  await expect(
+    page.getByRole('button', { name: 'Account: \u2068Mia Personal\u2069' }),
+  ).toContainText('Admin');
 });
 
 test('a work account whose address Microsoft has not verified is told why', async ({
@@ -44,7 +46,7 @@ test('an unverified Microsoft address does not reach the Google person who has i
 }) => {
   await a.signIn(context, { email: 'vic@acme.test', name: 'Vic Google' });
   await page.goto(`${a.url}/app/`);
-  await expect(page.getByRole('heading', { name: 'Welcome, Vic' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome, \u2068Vic\u2069' })).toBeVisible();
   await context.clearCookies();
 
   await page.goto(`${a.url}/app/`);
@@ -91,13 +93,17 @@ test('an invited person signs in with a verified work account and accepts', asyn
     workAccount('Nina@Fabrikam.test', { verified: true, name: 'Nina Work' }),
   );
   await nina.getByRole('button', { name: 'Continue with Microsoft' }).click();
-  await expect(nina.getByRole('heading', { name: "Join Olga Owner's organization" })).toBeVisible();
+  await expect(
+    nina.getByRole('heading', { name: "Join \u2068Olga Owner's organization\u2069" }),
+  ).toBeVisible();
   await expect(
     nina.getByText("Accept to join Olga Owner's organization and open its workspaces."),
   ).toBeVisible();
   await nina.getByRole('button', { name: 'Accept' }).click();
   await expect(nina).toHaveURL(workspaceUrl);
-  await expect(nina.getByRole('button', { name: 'Account: Nina Work' })).toContainText('Editor');
+  await expect(nina.getByRole('button', { name: 'Account: \u2068Nina Work\u2069' })).toContainText(
+    'Editor',
+  );
   await ninaContext.close();
 });
 

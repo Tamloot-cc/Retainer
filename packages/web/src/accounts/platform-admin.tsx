@@ -2,22 +2,21 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { type Account, account as accountApi, staffWorkspaceHref } from '../api/account.js';
-import { staleReadInPreview } from '../api/read-errors.js';
-import { useUiLanguage } from '../locales/context.js';
+import { staleRead } from '../api/read-errors.js';
 import { useUiFormat } from '../locales/format.js';
 import { LocalizedQueryError } from '../routes/state.js';
-import { Button, Input, Label, Muted, Notice, Panel, Stack } from '../ui/index.js';
+import { Button, Input, Label, Muted, Panel, Stack } from '../ui/index.js';
 import { AccountFrame } from './screens.js';
 
 export function StaffDirectory({ account }: { account: Account }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const format = useUiFormat();
   const [search, setSearch] = useState({ q: '', page: 1 });
   const queryId = useId();
   const results = useQuery({
     queryKey: ['staff-directory', search],
-    queryFn: staleReadInPreview(preview, () => accountApi.staffDirectory(search.q, search.page)),
+    queryFn: staleRead(() => accountApi.staffDirectory(search.q, search.page)),
     retry: false,
   });
 
@@ -45,16 +44,12 @@ export function StaffDirectory({ account }: { account: Account }) {
         </form>
       </search>
       {results.error ? (
-        preview ? (
-          <LocalizedQueryError
-            error={results.error}
-            title={t`Couldn’t load workspaces.`}
-            retry={() => void results.refetch()}
-            retrying={results.isRefetching}
-          />
-        ) : (
-          <Notice error>{results.error.message}</Notice>
-        )
+        <LocalizedQueryError
+          error={results.error}
+          title={t`Couldn’t load workspaces.`}
+          retry={() => void results.refetch()}
+          retrying={results.isRefetching}
+        />
       ) : null}
       <Panel>
         <div aria-live="polite">
@@ -100,7 +95,7 @@ export function StaffDirectory({ account }: { account: Account }) {
             >
               <Trans>Previous</Trans>
             </Button>
-            <Muted>{t`Page ${preview ? format.number(search.page) : search.page}`}</Muted>
+            <Muted>{t`Page ${format.number(search.page)}`}</Muted>
             <Button
               disabled={!results.data?.hasNext}
               onClick={() => setSearch({ ...search, page: search.page + 1 })}

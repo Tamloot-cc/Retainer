@@ -1,7 +1,7 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { personalAccount, workAccount } from '../test/helpers/microsoft.js';
 import { expect, test } from './accounts-fixtures.js';
-import { enableHebrewPreview, isolatedName } from './localization-helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 const mixed = 'דנה Levi · Acme Q4';
 const email = 'dana@example.test';
@@ -59,7 +59,6 @@ for (const width of [1440, 320]) {
           hasTouch: width === 320,
         });
         try {
-          await enableHebrewPreview(context);
           const page = await context.newPage();
           await page.goto(link);
           const google = page.getByRole('button', {
@@ -185,7 +184,7 @@ for (const width of [1440, 320]) {
   });
 }
 
-test('preview off ignores a Hebrew browser and keeps the legacy sign-in', async ({
+test('first visit on a Hebrew browser uses Hebrew without a preview switch', async ({
   browser,
   accounts: a,
 }) => {
@@ -193,13 +192,11 @@ test('preview off ignores a Hebrew browser and keeps the legacy sign-in', async 
   try {
     const page = await context.newPage();
     await page.goto(`${a.url}/app/`);
-    await expect(
-      page.getByRole('button', { name: 'Continue with Google', exact: true }),
-    ).toBeVisible();
-    await expect(page.locator('html')).toHaveCSS('direction', 'ltr');
+    await expect(page.getByRole('button', { name: 'המשך עם Google', exact: true })).toBeVisible();
+    await expect(page.locator('html')).toHaveCSS('direction', 'rtl');
     a.microsoft?.signInNextAs(personalAccount('mia@example.test', 'Mia'));
-    await page.getByRole('button', { name: 'Continue with Microsoft', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome, Mia', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'המשך עם Microsoft', exact: true }).click();
+    await expect(page.getByRole('heading', { name: /מיה|Mia/, exact: true })).toBeVisible();
   } finally {
     await context.close();
   }
@@ -212,7 +209,6 @@ test('the root boot failure has localized recovery and the same page can be relo
   for (const locale of ['en', 'he'] as const) {
     const context = await browser.newContext({ locale: locale === 'he' ? 'he-IL' : 'en-US' });
     try {
-      await enableHebrewPreview(context);
       const page = await context.newPage();
       await page.route(`${a.url}/account`, (route) =>
         route.fulfill({

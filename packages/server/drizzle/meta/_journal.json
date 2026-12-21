@@ -2017,6 +2017,20 @@
       "when": 1797794274614,
       "tag": "0287_user_ui_language",
       "breakpoints": true
+    },
+    {
+      "idx": 288,
+      "version": "7",
+      "when": 1797839383617,
+      "tag": "0288_cli_notice_presentation",
+      "breakpoints": true
+    },
+    {
+      "idx": 289,
+      "version": "7",
+      "when": 1797839391077,
+      "tag": "0289_cli_notice_presentation_access",
+      "breakpoints": true
     }
   ]
 }

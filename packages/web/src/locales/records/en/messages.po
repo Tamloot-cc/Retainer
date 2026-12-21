@@ -6,3 +6,3497 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "X-Generator: @lingui/cli\n"
 "Language: en\n"
+
+#: src/routes/schema/schema.tsx
+msgid " · Agents propose changes; people approve them."
+msgstr " · Agents propose changes; people approve them."
+
+#: src/routes/schema/schema.tsx
+msgid " · Template: {templates}"
+msgstr " · Template: {templates}"
+
+#: src/routes/records/action-review.tsx
+msgid " into "
+msgstr " into "
+
+#: src/routes/records/agent-context.tsx
+msgid " not sent."
+msgstr " not sent."
+
+#: src/routes/records/record-memory.tsx
+msgid " on "
+msgstr " on "
+
+#: src/routes/records/record-memory.tsx
+msgid " set to"
+msgstr " set to"
+
+#: src/routes/records/merge.tsx
+msgid "“Newest wins” keeps the value observed last, unless a person or integration set the other one. Lists of emails, phones and links are combined."
+msgstr "“Newest wins” keeps the value observed last, unless a person or integration set the other one. Lists of emails, phones and links are combined."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "), and people create and edit them here."
+msgstr "), and people create and edit them here."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "), with their participants and the records they are about."
+msgstr "), with their participants and the records they are about."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "); logging the same source and ID again adds to the same event. People write notes here."
+msgstr "); logging the same source and ID again adds to the same event. People write notes here."
+
+#. placeholder {0}: changes.data.total
+#: src/routes/schema/history-tab.tsx
+msgid "{0, plural, one {# change} other {# changes}}"
+msgstr "{0, plural, one {# change} other {# changes}}"
+
+#. placeholder {0}: o.fields.length
+#: src/routes/schema/diagram-model.ts
+msgid "{0, plural, one {# field} other {# fields}}"
+msgstr "{0, plural, one {# field} other {# fields}}"
+
+#. placeholder {0}: failed.length
+#. placeholder {1}: failed[0]?.message
+#: src/routes/records/record-actions.tsx
+msgid "{0, plural, one {# record was not deleted and stays selected} other {# records were not deleted and stay selected}}: {1}"
+msgstr "{0, plural, one {# record was not deleted and stays selected} other {# records were not deleted and stay selected}}: {1}"
+
+#. placeholder {0}: names[id]
+#: src/fields/files/index.tsx
+msgid "{0} · Ready to attach"
+msgstr "{0} · Ready to attach"
+
+#. placeholder {0}: isolate(field.label)
+#. placeholder {1}: i18n._(fieldError)
+#: src/routes/records/create-record.tsx
+msgid "{0} {1}"
+msgstr "{0} {1}"
+
+#. placeholder {0}: shown.join(', ')
+#: src/routes/schema/schema-model.ts
+msgid "{0} and {rest} more"
+msgstr "{0} and {rest} more"
+
+#. placeholder {0}: words(section, n, i18n)
+#: src/routes/records/agent-context.tsx
+msgid "{0} did not fit"
+msgstr "{0} did not fit"
+
+#. placeholder {0}: builtIn.labelPlural
+#. placeholder {0}: object.labelPlural
+#: src/routes/schema/objects-tab.tsx
+msgid "{0} fields"
+msgstr "{0} fields"
+
+#. placeholder {0}: field.label
+#: src/fields/common.tsx
+msgid "{0} JSON"
+msgstr "{0} JSON"
+
+#. placeholder {0}: count(notSent, 'field has', 'fields have')
+#: src/routes/records/agent-context.tsx
+msgid "{0} no value and "
+msgstr "{0} no value and "
+
+#. placeholder {0}: shown.length
+#. placeholder {1}: object.fields.length
+#: src/routes/schema/objects-tab.tsx
+msgid "{0} of {1}"
+msgstr "{0} of {1}"
+
+#. placeholder {0}: action.label
+#. placeholder {1}: count(records.length, object, i18n)
+#: src/routes/records/actions.tsx
+msgid "{0} on {1}"
+msgstr "{0} on {1}"
+
+#. placeholder {0}: selectedOnPage.length
+#: src/routes/review/review.tsx
+msgid "{0} selected"
+msgstr "{0} selected"
+
+#. placeholder {0}: title(away)
+#: src/routes/records/merge.tsx
+msgid "{0} was already merged into "
+msgstr "{0} was already merged into "
+
+#. placeholder {0}: isolate(name)
+#. placeholder {1}: isolate(actor.via)
+#: src/provenance/index.tsx
+msgid "{0}, through {1}"
+msgstr "{0}, through {1}"
+
+#. placeholder {0}: Math.round(a.confidence * 100)
+#: src/routes/review/review.tsx
+msgid "{0}% confident"
+msgstr "{0}% confident"
+
+#: src/routes/records/record-history.tsx
+msgid "{label} cleared"
+msgstr "{label} cleared"
+
+#: src/routes/review/review.tsx
+msgid "{label} pagination"
+msgstr "{label} pagination"
+
+#: src/routes/records/record-history.tsx
+msgid "{label} set to"
+msgstr "{label} set to"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {# event} other {# events}}"
+msgstr "{n, plural, one {# event} other {# events}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {# fact} other {# facts}}"
+msgstr "{n, plural, one {# fact} other {# facts}}"
+
+#: src/routes/records/agent-context.tsx
+msgid "{n, plural, one {# linked record} other {# linked records}}"
+msgstr "{n, plural, one {# linked record} other {# linked records}}"
+
+#: src/routes/schema/schema-model.ts
+msgid "{n, plural, one {# option} other {# options}}"
+msgstr "{n, plural, one {# option} other {# options}}"
+
+#: src/routes/schema/schema.tsx
+msgid "{pending} proposed"
+msgstr "{pending} proposed"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-move.ts
+msgid "{title} changed since this view loaded, so it was not moved. It now shows its latest {0}."
+msgstr "{title} changed since this view loaded, so it was not moved. It now shows its latest {0}."
+
+#. placeholder {0}: i18n._(recordWriteFailure(e))
+#: src/routes/records/record-move.ts
+msgid "{title} could not be moved. {0}"
+msgstr "{title} could not be moved. {0}"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-move.ts
+msgid "{title} stays where it is: a newer {0} from a person or integration is current."
+msgstr "{title} stays where it is: a newer {0} from a person or integration is current."
+
+#: src/fields/files/index.tsx
+msgid "A field can hold up to 20 files."
+msgstr "A field can hold up to 20 files."
+
+#: src/routes/review/review.tsx
+msgid "A person or integration already set this field"
+msgstr "A person or integration already set this field"
+
+#: src/routes/records/create-record.tsx
+msgid "A record may already have been created from this form. Check the list before creating another."
+msgstr "A record may already have been created from this form. Check the list before creating another."
+
+#: src/routes/review/review.tsx
+msgid "A workspace admin can act on structure changes."
+msgstr "A workspace admin can act on structure changes."
+
+#: src/routes/schema/diagram-model.ts
+msgid "about"
+msgstr "about"
+
+#: src/routes/schema/diagram-inspector.tsx
+#: src/routes/schema/diagram-model.ts
+msgid "About"
+msgstr "About"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "About (any entity)"
+msgstr "About (any entity)"
+
+#. placeholder {0}: pack.tokenEstimate.toLocaleString()
+#. placeholder {1}: budget.toLocaleString()
+#: src/routes/records/agent-context.tsx
+msgid "about {0} of {1} tokens"
+msgstr "about {0} of {1} tokens"
+
+#. placeholder {0}: o.labelSingular
+#: src/routes/schema/schema-model.ts
+msgid "About: each {0} can be about any number of entities."
+msgstr "About: each {0} can be about any number of entities."
+
+#: src/routes/review/review.tsx
+msgctxt "Review decision"
+msgid "Accept"
+msgstr "Accept"
+
+#: src/routes/review/review.tsx
+msgid "Accept selected"
+msgstr "Accept selected"
+
+#: src/routes/review/review.tsx
+msgid "Accept suggestion"
+msgstr "Accept suggestion"
+
+#: src/routes/records/words.ts
+msgid "accepted"
+msgstr "accepted"
+
+#: src/routes/review/review.tsx
+msgid "Accepted; a newer value remains current"
+msgstr "Accepted; a newer value remains current"
+
+#. placeholder {0}: count(target.records.length, target.object, i18n)
+#. placeholder {0}: recordTitle(first)
+#: src/routes/records/actions.tsx
+msgid "Actions for {0}"
+msgstr "Actions for {0}"
+
+#: src/routes/records/words.ts
+msgid "active"
+msgstr "active"
+
+#: src/routes/records/record.tsx
+msgid "Activity"
+msgstr "Activity"
+
+#. placeholder {0}: group.day
+#: src/routes/records/record-activity.tsx
+msgid "Activity for {0}"
+msgstr "Activity for {0}"
+
+#: src/routes/records/record-activity.tsx
+msgid "Activity type"
+msgstr "Activity type"
+
+#. placeholder {0}: f.label
+#. placeholder {1}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Add {0} to {1}"
+msgstr "Add {0} to {1}"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/create-record.tsx
+msgid "Add {0}…"
+msgstr "Add {0}…"
+
+#: src/routes/records/comments.tsx
+msgid "Add a comment"
+msgstr "Add a comment"
+
+#: src/routes/review/review.tsx
+msgid "Add a field?"
+msgstr "Add a field?"
+
+#: src/routes/review/review.tsx
+msgid "Add a list?"
+msgstr "Add a list?"
+
+#: src/routes/records/comments.tsx
+msgid "Add a team note…"
+msgstr "Add a team note…"
+
+#: src/fields/common.tsx
+msgid "Add email"
+msgstr "Add email"
+
+#. placeholder {0}: op.field.label || op.field.name
+#. placeholder {0}: s(f.label || f.name)
+#. placeholder {1}: obj(op.object)
+#: src/routes/schema/schema-model.ts
+msgid "Add field {0} ({type}) to {1}"
+msgstr "Add field {0} ({type}) to {1}"
+
+#: src/fields/common.tsx
+msgid "Add link"
+msgstr "Add link"
+
+#. placeholder {0}: s(o.labelSingular || o.nameSingular)
+#: src/routes/schema/schema-model.ts
+msgid "Add object {0}"
+msgstr "Add object {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Add object {name}"
+msgstr "Add object {name}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Add object {name} with {n, plural, one {# field} other {# fields}}"
+msgstr "Add object {name} with {n, plural, one {# field} other {# fields}}"
+
+#. placeholder {0}: quote(o.label || o.value)
+#. placeholder {0}: quote(op.option.label || op.option.value)
+#. placeholder {1}: fld(op.object, op.field)
+#: src/routes/schema/schema-model.ts
+msgid "Add option {0} to {1}"
+msgstr "Add option {0} to {1}"
+
+#: src/fields/common.tsx
+msgid "Add phone"
+msgstr "Add phone"
+
+#. placeholder {0}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Add the {0} type"
+msgstr "Add the {0} type"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Added by a template or a person"
+msgstr "Added by a template or a person"
+
+#: src/fields/index.ts
+msgid "Address"
+msgstr "Address"
+
+#: src/provenance/index.tsx
+msgid "agent"
+msgstr "agent"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Agent"
+msgstr "Agent"
+
+#: src/routes/records/record-memory.tsx
+msgid "Agent context"
+msgstr "Agent context"
+
+#: src/routes/records/agent-context.tsx
+msgid "Agent context JSON"
+msgstr "Agent context JSON"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Agents and people can write it"
+msgstr "Agents and people can write it"
+
+#: src/routes/records/record-activity.tsx
+msgid "All activity"
+msgstr "All activity"
+
+#: src/routes/records/record-activity.tsx
+msgid "All day"
+msgstr "All day"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-history.tsx
+msgid "All fields"
+msgstr "All fields"
+
+#: src/routes/records/record-activity.tsx
+msgid "All sources"
+msgstr "All sources"
+
+#: src/routes/schema/history-tab.tsx
+msgid "All statuses"
+msgstr "All statuses"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Already deleted"
+msgstr "Already deleted"
+
+#: src/routes/review/review.tsx
+msgid "Already in place"
+msgstr "Already in place"
+
+#: src/fields/common.tsx
+msgid "Amount"
+msgstr "Amount"
+
+#: src/fields/common.tsx
+msgid "Amount to compare"
+msgstr "Amount to compare"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "An event can be about any number of entities."
+msgstr "An event can be about any number of entities."
+
+#. placeholder {0}: blockingRecords.length - 20
+#: src/routes/review/review.tsx
+msgid "and {0} more"
+msgstr "and {0} more"
+
+#: src/routes/review/review.tsx
+msgid "Another record already has this value"
+msgstr "Another record already has this value"
+
+#: src/routes/records/words.ts
+msgid "Another record already has this value. Choose a different value."
+msgstr "Another record already has this value. Choose a different value."
+
+#: src/routes/review/agent-question.tsx
+msgid "Answer"
+msgstr "Answer"
+
+#: src/routes/review/agent-question.tsx
+msgid "Answer in your own words"
+msgstr "Answer in your own words"
+
+#: src/routes/schema/diagram-model.ts
+msgid "Any entities"
+msgstr "Any entities"
+
+#: src/routes/schema/diagram-inspector.tsx
+#: src/routes/schema/diagram-model.ts
+msgid "Any entity"
+msgstr "Any entity"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "API name"
+msgstr "API name"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Applied"
+msgstr "Applied"
+
+#. placeholder {0}: t.label
+#: src/routes/schema/objects-tab.tsx
+msgid "Apply {0}"
+msgstr "Apply {0}"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Apply a template above, or let an agent propose objects."
+msgstr "Apply a template above, or let an agent propose objects."
+
+#: src/routes/records/record-activity.tsx
+msgid "Appointment"
+msgstr "Appointment"
+
+#: src/routes/records/record-activity.tsx
+msgid "Appointments"
+msgstr "Appointments"
+
+#: src/routes/review/review.tsx
+msgid "Approve"
+msgstr "Approve"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Approved"
+msgstr "Approved"
+
+#: src/routes/schema/history-tab.tsx
+msgid "approved by"
+msgstr "approved by"
+
+#. placeholder {0}: describeImpact(related, schema.objects, i18n)
+#: src/routes/review/deletion-request.tsx
+msgid "Approving also deletes {0} linked to them."
+msgstr "Approving also deletes {0} linked to them."
+
+#: src/routes/records/agent-context.tsx
+msgid "are"
+msgstr "are"
+
+#: src/fields/files/index.tsx
+msgid "Attach a file (up to 25 MiB)"
+msgstr "Attach a file (up to 25 MiB)"
+
+#: src/routes/records/words.ts
+msgid "Attach an available file."
+msgstr "Attach an available file."
+
+#: src/routes/records/record-memory.tsx
+msgid "Back to timeline"
+msgstr "Back to timeline"
+
+#: src/routes/schema/schema-model.ts
+msgid "Behavior"
+msgstr "Behavior"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Behaviour"
+msgstr "Behaviour"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Browse records"
+msgstr "Browse records"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Built in"
+msgstr "Built in"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Built-in"
+msgstr "Built-in"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Built-in link"
+msgstr "Built-in link"
+
+#: src/routes/review/today-preview.tsx
+msgid "Busy"
+msgstr "Busy"
+
+#: src/routes/schema/history-tab.tsx
+msgid "By"
+msgstr "By"
+
+#: src/routes/records/record-view.tsx
+msgid "Calendar entry details"
+msgstr "Calendar entry details"
+
+#: src/routes/records/record-activity.tsx
+msgid "Calling automation"
+msgstr "Calling automation"
+
+#. placeholder {0}: diff.affectedVoiceAgents.map((agent) => agent.name).join(', ')
+#: src/routes/schema/change-details.tsx
+msgid "Calling automations that would lose their notes destination: {0}"
+msgstr "Calling automations that would lose their notes destination: {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "can be empty"
+msgstr "can be empty"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Can be empty"
+msgstr "Can be empty"
+
+#: src/routes/records/comments.tsx
+#: src/routes/records/create-record.tsx
+#: src/routes/records/merge.tsx
+#: src/routes/records/record-actions.tsx
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-view.tsx
+msgid "Cancel"
+msgstr "Cancel"
+
+#: src/routes/records/record-activity.tsx
+msgid "Cancelled"
+msgstr "Cancelled"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Cardinality"
+msgstr "Cardinality"
+
+#: src/routes/review/review.tsx
+msgid "change"
+msgstr "change"
+
+#. placeholder {0}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Change {0}"
+msgstr "Change {0}"
+
+#. placeholder {0}: f.label
+#. placeholder {1}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Change {0} on {1}"
+msgstr "Change {0} on {1}"
+
+#. placeholder {0}: fld(op.object, op.field)
+#. placeholder {0}: obj(op.object)
+#. placeholder {1}: parts.join(', ') || t(i18n)`no changes`
+#: src/routes/schema/schema-model.ts
+msgid "Change {0}: {1}"
+msgstr "Change {0}: {1}"
+
+#. placeholder {0}: i18n._(op.to ? flag[0] : flag[1])
+#. placeholder {0}: op.to ? `${what} ${quote(op.to)}` : t(i18n)`clear ${what}`
+#: src/routes/schema/schema-model.ts
+msgid "Change {where}: {0}"
+msgstr "Change {where}: {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Change {where}: {what}"
+msgstr "Change {where}: {what}"
+
+#. placeholder {0}: s(op.to)
+#: src/routes/schema/schema-model.ts
+msgid "Change {where}: {what} {0}"
+msgstr "Change {where}: {what} {0}"
+
+#. placeholder {0}: textFormatLabel(op.to, i18n)
+#: src/routes/schema/schema-model.ts
+msgid "Change {where}: format {0}"
+msgstr "Change {where}: format {0}"
+
+#. placeholder {0}: op.to.join(', ')
+#: src/routes/schema/schema-model.ts
+msgid "Change {where}: record summary {0}"
+msgstr "Change {where}: record summary {0}"
+
+#: src/routes/review/review.tsx
+msgid "Change a field?"
+msgstr "Change a field?"
+
+#: src/routes/schema/schema.tsx
+msgid "Change history"
+msgstr "Change history"
+
+#: src/routes/review/review.tsx
+msgid "Change workspace destinations"
+msgstr "Change workspace destinations"
+
+#: src/routes/review/review.tsx
+msgid "Change workspace structure?"
+msgstr "Change workspace structure?"
+
+#: src/routes/review/review.tsx
+msgid "changes"
+msgstr "changes"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Changes appear here when an agent proposes one or a template is applied."
+msgstr "Changes appear here when an agent proposes one or a template is applied."
+
+#: src/routes/review/today-preview.tsx
+msgid "Check calendar connection"
+msgstr "Check calendar connection"
+
+#: src/routes/records/words.ts
+msgid "Check the text and its length."
+msgstr "Check the text and its length."
+
+#: src/routes/records/words.ts
+msgid "Check the value and try again."
+msgstr "Check the value and try again."
+
+#: src/fields/index.ts
+msgid "Checkbox"
+msgstr "Checkbox"
+
+#: src/routes/records/record-actions.tsx
+msgid "Checking linked records…"
+msgstr "Checking linked records…"
+
+#. placeholder {0}: isolate(field.label)
+#: src/fields/common.tsx
+msgid "Choose {0}"
+msgstr "Choose {0}"
+
+#. placeholder {0}: isolate(field.label)
+#: src/fields/common.tsx
+msgid "Choose a {0}"
+msgstr "Choose a {0}"
+
+#: src/fields/files/index.tsx
+msgid "Choose a file between 1 byte and 25 MiB."
+msgstr "Choose a file between 1 byte and 25 MiB."
+
+#: src/routes/records/words.ts
+msgid "Choose an available record."
+msgstr "Choose an available record."
+
+#: src/fields/common.tsx
+msgid "Choose an option"
+msgstr "Choose an option"
+
+#: src/fields/common.tsx
+msgid "Choose at least one option"
+msgstr "Choose at least one option"
+
+#: src/fields/common.tsx
+msgid "Choose at least one record"
+msgstr "Choose at least one record"
+
+#: src/routes/records/words.ts
+msgid "Choose one of the available options."
+msgstr "Choose one of the available options."
+
+#: src/fields/common.tsx
+msgid "Choose options"
+msgstr "Choose options"
+
+#: src/fields/common.tsx
+msgid "City"
+msgstr "City"
+
+#: src/routes/records/record-memory.tsx
+msgid "Claims"
+msgstr "Claims"
+
+#: src/routes/records/record-view.tsx
+msgid "Clear"
+msgstr "Clear"
+
+#: src/routes/schema/schema-model.ts
+msgid "clear {what}"
+msgstr "clear {what}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Clear {where} record summary"
+msgstr "Clear {where} record summary"
+
+#: src/routes/schema/schema-model.ts
+msgid "clear description"
+msgstr "clear description"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-history.tsx
+msgid "Clear filters"
+msgstr "Clear filters"
+
+#: src/routes/schema/schema-model.ts
+msgid "clear record summary"
+msgstr "clear record summary"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Clear this link"
+msgstr "Clear this link"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Close inspector"
+msgstr "Close inspector"
+
+#: src/routes/records/merge.tsx
+msgid "Combine both"
+msgstr "Combine both"
+
+#: src/routes/records/comments.tsx
+msgid "Comment thread"
+msgstr "Comment thread"
+
+#: src/routes/records/comments.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Comments"
+msgstr "Comments"
+
+#: src/routes/records/record-activity.tsx
+msgid "Communications"
+msgstr "Communications"
+
+#: src/routes/records/merge.tsx
+msgid "Compare"
+msgstr "Compare"
+
+#: src/routes/records/merge.tsx
+msgid "Compare {names}"
+msgstr "Compare {names}"
+
+#: src/routes/records/merge.tsx
+msgid "Compare and merge"
+msgstr "Compare and merge"
+
+#: src/routes/records/merge.tsx
+msgid "Compare and merge {names}"
+msgstr "Compare and merge {names}"
+
+#. placeholder {0}: Math.round(item.confidence * 100)
+#: src/routes/records/record-history.tsx
+msgid "Confidence {0}%"
+msgstr "Confidence {0}%"
+
+#: src/routes/records/words.ts
+msgid "conflict"
+msgstr "conflict"
+
+#: src/routes/review/review.tsx
+msgid "Conflicts with another record"
+msgstr "Conflicts with another record"
+
+#. placeholder {0}: contact.object
+#. placeholder {1}: conversation.object
+#. placeholder {2}: conversation.notes
+#: src/routes/schema/change-details.tsx
+msgid "Contact: {0} ({fields}). Conversation: {1} ({2})."
+msgstr "Contact: {0} ({fields}). Conversation: {1} ({2})."
+
+#. placeholder {0}: bindings.conversation.object.name
+#. placeholder {1}: bindings.conversation.notes.name
+#: src/routes/schema/schema.tsx
+msgid "Conversation: {0}. Notes: {1}."
+msgstr "Conversation: {0}. Notes: {1}."
+
+#: src/routes/records/record-activity.tsx
+msgid "Conversations, appointments and updates will appear here."
+msgstr "Conversations, appointments and updates will appear here."
+
+#: src/routes/records/record-memory.tsx
+msgid "Conversations, past appointments, Job outcomes, field changes and team comments. Filter by activity or source."
+msgstr "Conversations, past appointments, Job outcomes, field changes and team comments. Filter by activity or source."
+
+#. placeholder {0}: v.lat
+#. placeholder {1}: v.lng
+#: src/fields/common.tsx
+msgid "Coordinates: {0}, {1}"
+msgstr "Coordinates: {0}, {1}"
+
+#: src/routes/records/actions.tsx
+msgid "Copied."
+msgstr "Copied."
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-view.tsx
+msgid "Copy {0}"
+msgstr "Copy {0}"
+
+#: src/routes/records/agent-context.tsx
+msgid "Copy JSON"
+msgstr "Copy JSON"
+
+#: src/routes/records/actions.tsx
+msgid "Copy link"
+msgstr "Copy link"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Copy the objects and fields for a kind of work into this empty workspace."
+msgstr "Copy the objects and fields for a kind of work into this empty workspace."
+
+#: src/routes/records/actions.tsx
+msgid "Copy value"
+msgstr "Copy value"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Core field"
+msgstr "Core field"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Core field: the event’s summary. It can be renamed but not deleted."
+msgstr "Core field: the event’s summary. It can be renamed but not deleted."
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Core field: the event’s title, which names it. It can be renamed but not deleted."
+msgstr "Core field: the event’s title, which names it. It can be renamed but not deleted."
+
+#: src/routes/records/action-review.tsx
+msgid "Couldn’t confirm the merge"
+msgstr "Couldn’t confirm the merge"
+
+#: src/routes/records/actions.tsx
+msgid "Couldn’t copy: the browser blocked the clipboard."
+msgstr "Couldn’t copy: the browser blocked the clipboard."
+
+#: src/routes/review/review.tsx
+msgid "Couldn't load access requests"
+msgstr "Couldn't load access requests"
+
+#: src/routes/records/record-activity.tsx
+msgid "Couldn’t load activity"
+msgstr "Couldn’t load activity"
+
+#: src/routes/records/record-memory.tsx
+msgid "Couldn’t load claims"
+msgstr "Couldn’t load claims"
+
+#: src/routes/records/comments.tsx
+msgid "Couldn’t load comments"
+msgstr "Couldn’t load comments"
+
+#: src/routes/records/record-memory.tsx
+msgid "Couldn’t load facts"
+msgstr "Couldn’t load facts"
+
+#: src/routes/records/record-memory.tsx
+msgid "Couldn’t load linked records"
+msgstr "Couldn’t load linked records"
+
+#: src/routes/records/merge.tsx
+msgid "Couldn’t load matching records"
+msgstr "Couldn’t load matching records"
+
+#: src/routes/review/review.tsx
+msgid "Couldn't load more items"
+msgstr "Couldn't load more items"
+
+#: src/routes/records/record-history.tsx
+#: src/routes/records/record-view.tsx
+msgid "Couldn’t load record history"
+msgstr "Couldn’t load record history"
+
+#: src/routes/records/merge.tsx
+msgid "Couldn’t load records to merge"
+msgstr "Couldn’t load records to merge"
+
+#: src/routes/review/review.tsx
+msgid "Couldn’t load review items"
+msgstr "Couldn’t load review items"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Couldn’t load schema history"
+msgstr "Couldn’t load schema history"
+
+#: src/routes/review/review.tsx
+msgid "Couldn’t load structure changes"
+msgstr "Couldn’t load structure changes"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Couldn’t load templates"
+msgstr "Couldn’t load templates"
+
+#: src/routes/records/agent-context.tsx
+msgid "Couldn’t load the agent context"
+msgstr "Couldn’t load the agent context"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Couldn’t load the deletion request"
+msgstr "Couldn’t load the deletion request"
+
+#: src/routes/records/action-review.tsx
+msgid "Couldn’t load the merge preview"
+msgstr "Couldn’t load the merge preview"
+
+#: src/routes/review/question-page.tsx
+msgid "Couldn’t load the question"
+msgstr "Couldn’t load the question"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+msgid "Couldn’t load this record"
+msgstr "Couldn’t load this record"
+
+#: src/routes/review/review.tsx
+msgid "Couldn’t load this suggestion"
+msgstr "Couldn’t load this suggestion"
+
+#: src/routes/review/today-preview.tsx
+msgid "Couldn't load today's calendar"
+msgstr "Couldn't load today's calendar"
+
+#: src/routes/records/record-actions.tsx
+msgid "Couldn’t load what deleting these records will affect"
+msgstr "Couldn’t load what deleting these records will affect"
+
+#: src/routes/review/review.tsx
+msgid "Couldn't refresh these items"
+msgstr "Couldn't refresh these items"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Couldn’t update the deletion request"
+msgstr "Couldn’t update the deletion request"
+
+#: src/fields/common.tsx
+msgid "Country"
+msgstr "Country"
+
+#. placeholder {0}: i + 1
+#: src/fields/common.tsx
+msgid "Country code {0}"
+msgstr "Country code {0}"
+
+#: src/routes/records/create-record.tsx
+msgid "Create {noun}"
+msgstr "Create {noun}"
+
+#: src/routes/records/create-record.tsx
+msgid "Creating…"
+msgstr "Creating…"
+
+#: src/fields/common.tsx
+msgid "Currency"
+msgstr "Currency"
+
+#: src/routes/records/words.ts
+msgid "current"
+msgstr "current"
+
+#: src/fields/common.tsx
+msgid "Current record"
+msgstr "Current record"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/review/review.tsx
+msgid "Current value"
+msgstr "Current value"
+
+#: src/fields/index.ts
+msgid "Date"
+msgstr "Date"
+
+#: src/fields/index.ts
+msgid "Date and time"
+msgstr "Date and time"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Decline"
+msgstr "Decline"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Declined"
+msgstr "Declined"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Definition"
+msgstr "Definition"
+
+#. placeholder {0}: field.label
+#: src/routes/schema/field-sheet.tsx
+msgid "Definition of the {0} field"
+msgstr "Definition of the {0} field"
+
+#: src/routes/records/comments.tsx
+msgid "Delete"
+msgstr "Delete"
+
+#. placeholder {0}: records.length
+#: src/routes/review/deletion-request.tsx
+msgid "Delete {0, plural, one {# record} other {# records}}"
+msgstr "Delete {0, plural, one {# record} other {# records}}"
+
+#. placeholder {0}: f.label
+#. placeholder {1}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Delete {0} from {1}"
+msgstr "Delete {0} from {1}"
+
+#. placeholder {0}: isolate(title(record))
+#: src/routes/records/record-actions.tsx
+msgid "Delete {0}?"
+msgstr "Delete {0}?"
+
+#. placeholder {0}: count(records.length, object, i18n)
+#: src/routes/records/actions.tsx
+msgid "Delete {0}…"
+msgstr "Delete {0}…"
+
+#: src/routes/records/record-actions.tsx
+msgid "Delete {count}"
+msgstr "Delete {count}"
+
+#: src/routes/records/record-actions.tsx
+msgid "Delete {count}?"
+msgstr "Delete {count}?"
+
+#: src/routes/review/review.tsx
+msgid "Delete a field?"
+msgstr "Delete a field?"
+
+#: src/routes/review/review.tsx
+msgid "Delete a list?"
+msgstr "Delete a list?"
+
+#: src/routes/records/comments.tsx
+msgid "Delete comment"
+msgstr "Delete comment"
+
+#. placeholder {0}: fld(op.object, op.field)
+#: src/routes/schema/schema-model.ts
+msgid "Delete field {0}"
+msgstr "Delete field {0}"
+
+#. placeholder {0}: obj(op.object)
+#: src/routes/schema/schema-model.ts
+msgid "Delete object {0}"
+msgstr "Delete object {0}"
+
+#: src/routes/records/record-actions.tsx
+msgid "Delete record"
+msgstr "Delete record"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Delete records"
+msgstr "Delete records"
+
+#. placeholder {0}: object.labelSingular
+#: src/routes/schema/field-sheet.tsx
+msgid "Delete the {0} too"
+msgstr "Delete the {0} too"
+
+#. placeholder {0}: g.label
+#: src/routes/schema/schema-model.ts
+msgid "Delete the {0} type"
+msgstr "Delete the {0} type"
+
+#: src/routes/records/comments.tsx
+msgid "Delete this comment?"
+msgstr "Delete this comment?"
+
+#: src/routes/schema/schema-model.ts
+msgid "Delete this record too"
+msgstr "Delete this record too"
+
+#: src/routes/records/actions.tsx
+msgid "Delete…"
+msgstr "Delete…"
+
+#. placeholder {0}: result.deletedRecordIds.length
+#: src/routes/review/deletion-request.tsx
+msgid "Deleted {0, plural, one {# record} other {# records}}."
+msgstr "Deleted {0, plural, one {# record} other {# records}}."
+
+#. placeholder {0}: plural(deleted.length, noun[0], noun[1])
+#: src/routes/records/record-actions.tsx
+msgid "Deleted {0} and {cascaded, plural, one {# linked record} other {# linked records}}."
+msgstr "Deleted {0} and {cascaded, plural, one {# linked record} other {# linked records}}."
+
+#. placeholder {0}: isolate(title(record))
+#: src/routes/records/record-actions.tsx
+msgid "Deleted {0} and {others, plural, one {# linked record} other {# linked records}}."
+msgstr "Deleted {0} and {others, plural, one {# linked record} other {# linked records}}."
+
+#. placeholder {0}: isolate(title(record))
+#. placeholder {1}: result.retractedAssertions
+#. placeholder {2}: result.recomputedRecordIds.length
+#. placeholder {3}: result.hiddenFactIds.length
+#: src/routes/records/record-actions.tsx
+msgid "Deleted {0}: {1, plural, one {# value retracted} other {# values retracted}}, {2, plural, one {# record recomputed} other {# records recomputed}}, {3, plural, one {# fact hidden} other {# facts hidden}}."
+msgstr "Deleted {0}: {1, plural, one {# value retracted} other {# values retracted}}, {2, plural, one {# record recomputed} other {# records recomputed}}, {3, plural, one {# fact hidden} other {# facts hidden}}."
+
+#. placeholder {0}: isolate(title(record))
+#. placeholder {0}: plural(deleted.length, noun[0], noun[1])
+#: src/routes/records/record-actions.tsx
+msgid "Deleted {0}."
+msgstr "Deleted {0}."
+
+#: src/routes/review/review.tsx
+msgid "Deleted record"
+msgstr "Deleted record"
+
+#. placeholder {0}: describeImpact(linked, schema.objects, i18n)
+#: src/routes/records/record-actions.tsx
+msgid "Deleting it also deletes {0} linked to it."
+msgstr "Deleting it also deletes {0} linked to it."
+
+#. placeholder {0}: describeImpact(linked, schema.objects, i18n)
+#: src/routes/records/record-actions.tsx
+msgid "Deleting them also deletes {0} linked to them."
+msgstr "Deleting them also deletes {0} linked to them."
+
+#: src/routes/records/record-actions.tsx
+msgid "Deleting…"
+msgstr "Deleting…"
+
+#. placeholder {0}: ids.length
+#: src/routes/records/record-actions.tsx
+msgid "Deleting… {progress} of {0}"
+msgstr "Deleting… {progress} of {0}"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Deletion request declined."
+msgstr "Deletion request declined."
+
+#: src/routes/schema/schema-model.ts
+msgid "description"
+msgstr "description"
+
+#: src/routes/schema/objects-tab.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Description"
+msgstr "Description"
+
+#. placeholder {0}: quote(op.description)
+#: src/routes/schema/schema-model.ts
+msgid "description {0}"
+msgstr "description {0}"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Destructive"
+msgstr "Destructive"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+msgid "Details"
+msgstr "Details"
+
+#: src/routes/schema/schema.tsx
+msgid "Diagram"
+msgstr "Diagram"
+
+#. placeholder {0}: preview.impact.events
+#: src/routes/records/action-review.tsx
+msgid "Direct event links · {0}"
+msgstr "Direct event links · {0}"
+
+#. placeholder {0}: object.labelSingular
+#: src/routes/schema/schema-model.ts
+msgid "Each {0} has {what}"
+msgstr "Each {0} has {what}"
+
+#: src/routes/records/comments.tsx
+#: src/routes/records/record-view.tsx
+msgid "Edit"
+msgstr "Edit"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-view.tsx
+msgid "Edit {0}"
+msgstr "Edit {0}"
+
+#: src/routes/records/comments.tsx
+msgid "Edit comment"
+msgstr "Edit comment"
+
+#: src/routes/records/comments.tsx
+msgid "edited"
+msgstr "edited"
+
+#. placeholder {0}: i + 1
+#: src/fields/common.tsx
+msgid "Email {0}"
+msgstr "Email {0}"
+
+#: src/fields/index.ts
+msgid "Emails"
+msgstr "Emails"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Enabled"
+msgstr "Enabled"
+
+#: src/routes/records/words.ts
+msgid "Ended"
+msgstr "Ended"
+
+#: src/fields/common.tsx
+msgid "Enter a decimal amount with at most six fractional digits and within range."
+msgstr "Enter a decimal amount with at most six fractional digits and within range."
+
+#: src/routes/records/words.ts
+msgid "Enter a finite number."
+msgstr "Enter a finite number."
+
+#: src/routes/records/words.ts
+msgid "Enter a first or last name."
+msgstr "Enter a first or last name."
+
+#: src/routes/records/words.ts
+msgid "Enter a valid amount and currency."
+msgstr "Enter a valid amount and currency."
+
+#: src/routes/records/words.ts
+msgid "Enter a valid calendar date."
+msgstr "Enter a valid calendar date."
+
+#: src/routes/records/words.ts
+msgid "Enter a valid date and time."
+msgstr "Enter a valid date and time."
+
+#: src/routes/records/words.ts
+msgid "Enter valid email addresses."
+msgstr "Enter valid email addresses."
+
+#: src/routes/records/words.ts
+msgid "Enter valid HTTP or HTTPS addresses."
+msgstr "Enter valid HTTP or HTTPS addresses."
+
+#: src/routes/records/words.ts
+msgid "Enter valid phone numbers and country codes."
+msgstr "Enter valid phone numbers and country codes."
+
+#: src/routes/records/record-view.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Event"
+msgstr "Event"
+
+#. placeholder {0}: o.fields.length
+#: src/routes/schema/diagram-model.ts
+msgid "Event · {0, plural, one {# field} other {# fields}}"
+msgstr "Event · {0, plural, one {# field} other {# fields}}"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Event columns"
+msgstr "Event columns"
+
+#: src/routes/records/record-memory.tsx
+msgid "Event JSON"
+msgstr "Event JSON"
+
+#: src/routes/schema/diagram-inspector.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Event type"
+msgstr "Event type"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Events"
+msgstr "Events"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Events are what happened: conversations, notes and anything else with a time. Each has a source, participants and the records it is about, and is the evidence values and facts cite. Agents and integrations log them with "
+msgstr "Events are what happened: conversations, notes and anything else with a time. Each has a source, participants and the records it is about, and is the evidence values and facts cite. Agents and integrations log them with "
+
+#. placeholder {0}: object.labelSingular
+#: src/routes/schema/field-sheet.tsx
+msgid "Events attached to a {0} also appear on the record it points to. Turn it on only when regrouping old events after a reassignment is right."
+msgstr "Events attached to a {0} also appear on the record it points to. Turn it on only when regrouping old events after a reassignment is right."
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Events can be about records of any entity type in this workspace."
+msgstr "Events can be about records of any entity type in this workspace."
+
+#: src/routes/records/agent-context.tsx
+msgid "Events in the pack"
+msgstr "Events in the pack"
+
+#. placeholder {0}: object.labelSingular
+#: src/routes/schema/objects-tab.tsx
+msgid "Every {0} has these besides its fields. Events are created only by logging them ("
+msgstr "Every {0} has these besides its fields. Events are created only by logging them ("
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Every record must have a value"
+msgstr "Every record must have a value"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Exit full screen"
+msgstr "Exit full screen"
+
+#: src/routes/records/words.ts
+msgid "expired"
+msgstr "expired"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "External ID"
+msgstr "External ID"
+
+#. placeholder {0}: JSON.stringify(event.externalId)
+#: src/routes/records/record-activity.tsx
+msgid "externalId {0}"
+msgstr "externalId {0}"
+
+#: src/routes/records/record-memory.tsx
+msgid "Fact retracted"
+msgstr "Fact retracted"
+
+#. placeholder {0}: preview.impact.facts
+#: src/routes/records/action-review.tsx
+msgid "Fact rows · {0}"
+msgstr "Fact rows · {0}"
+
+#: src/routes/records/agent-context.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Facts"
+msgstr "Facts"
+
+#: src/routes/records/record-memory.tsx
+msgid "Facts citing this event"
+msgstr "Facts citing this event"
+
+#: src/routes/records/agent-context.tsx
+msgid "Facts in the pack"
+msgstr "Facts in the pack"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Failed"
+msgstr "Failed"
+
+#: src/routes/records/create-record.tsx
+msgid "Fewer details"
+msgstr "Fewer details"
+
+#: src/routes/schema/diagram-inspector.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "field"
+msgstr "field"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Field"
+msgstr "Field"
+
+#: src/routes/review/review.tsx
+msgid "Field is no longer available"
+msgstr "Field is no longer available"
+
+#: src/routes/records/record-view.tsx
+msgid "Field unavailable"
+msgstr "Field unavailable"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "fields"
+msgstr "fields"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-history.tsx
+#: src/routes/records/record-view.tsx
+msgid "Fields"
+msgstr "Fields"
+
+#. placeholder {0}: object.fields.length
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Fields ({0})"
+msgstr "Fields ({0})"
+
+#: src/fields/files/index.tsx
+msgid "File unavailable"
+msgstr "File unavailable"
+
+#: src/fields/files/index.tsx
+msgid "File unavailable. Reload the record before downloading again."
+msgstr "File unavailable. Reload the record before downloading again."
+
+#: src/fields/index.ts
+msgid "Files"
+msgstr "Files"
+
+#: src/fields/files/index.tsx
+msgid "Files cannot be filtered."
+msgstr "Files cannot be filtered."
+
+#: src/routes/records/record-activity.tsx
+msgid "Filter by source"
+msgstr "Filter by source"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Filter fields"
+msgstr "Filter fields"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Filter fields…"
+msgstr "Filter fields…"
+
+#: src/fields/common.tsx
+msgid "Filter value"
+msgstr "Filter value"
+
+#: src/fields/common.tsx
+msgid "Filter values as JSON array"
+msgstr "Filter values as JSON array"
+
+#: src/routes/schema/schema-model.ts
+msgid "filterable"
+msgstr "filterable"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Filterable"
+msgstr "Filterable"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Find an object on the diagram"
+msgstr "Find an object on the diagram"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Find object"
+msgstr "Find object"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Find object…"
+msgstr "Find object…"
+
+#. placeholder {0}: object ? isolate(object.labelSingular) : t`record`
+#: src/routes/records/merge.tsx
+msgid "Find the other {0}. You’ll compare the two before anything changes."
+msgstr "Find the other {0}. You’ll compare the two before anything changes."
+
+#: src/fields/common.tsx
+msgid "First name"
+msgstr "First name"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/review/review.tsx
+msgid "First page"
+msgstr "First page"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Focus on related objects"
+msgstr "Focus on related objects"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Format"
+msgstr "Format"
+
+#. placeholder {0}: textFormatLabel(op.format, i18n)
+#: src/routes/schema/schema-model.ts
+msgid "format {0}"
+msgstr "format {0}"
+
+#: src/routes/records/record-history.tsx
+msgid "from"
+msgstr "from"
+
+#: src/routes/review/review.tsx
+msgid "From "
+msgstr "From "
+
+#: src/fields/index.ts
+msgid "Full name"
+msgstr "Full name"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Full screen"
+msgstr "Full screen"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Go to "
+msgstr "Go to "
+
+#: src/routes/review/review.tsx
+msgid "Go to the first page to see what still needs review."
+msgstr "Go to the first page to see what still needs review."
+
+#: src/routes/records/record-view.tsx
+msgid "Hide empty details"
+msgstr "Hide empty details"
+
+#: src/routes/records/record-memory.tsx
+#: src/routes/records/record-view.tsx
+msgid "History"
+msgstr "History"
+
+#. placeholder {0}: group.day
+#: src/routes/records/record-history.tsx
+msgid "History for {0}"
+msgstr "History for {0}"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/actions.tsx
+#: src/routes/records/record-view.tsx
+msgid "History of {0}"
+msgstr "History of {0}"
+
+#: src/routes/review/review.tsx
+msgid "Home"
+msgstr "Home"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "How agents use it"
+msgstr "How agents use it"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "How records and activity work"
+msgstr "How records and activity work"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "If target is deleted"
+msgstr "If target is deleted"
+
+#: src/routes/review/agent-question.tsx
+msgid "in "
+msgstr "in "
+
+#: src/routes/review/review.tsx
+msgid "In an activity "
+msgstr "In an activity "
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Included in keyword search"
+msgstr "Included in keyword search"
+
+#: src/routes/records/record-activity.tsx
+msgid "Incoming call"
+msgstr "Incoming call"
+
+#: src/routes/records/record-activity.tsx
+msgid "Incoming chat"
+msgstr "Incoming chat"
+
+#. placeholder {0}: preview.impact.relations
+#: src/routes/records/action-review.tsx
+msgid "Incoming record links · {0}"
+msgstr "Incoming record links · {0}"
+
+#: src/routes/records/record-memory.tsx
+msgid "Inferred"
+msgstr "Inferred"
+
+#: src/routes/review/review.tsx
+#: src/routes/schema/history-tab.tsx
+msgid "Initial workspace setup"
+msgstr "Initial workspace setup"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Inspect "
+msgstr "Inspect "
+
+#: src/provenance/index.tsx
+msgid "integration"
+msgstr "integration"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Inverse: derived from the other side, read only"
+msgstr "Inverse: derived from the other side, read only"
+
+#: src/routes/records/agent-context.tsx
+msgid "is"
+msgstr "is"
+
+#: src/fields/common.tsx
+msgid "Is empty"
+msgstr "Is empty"
+
+#: src/fields/common.tsx
+msgid "Is not empty"
+msgstr "Is not empty"
+
+#: src/routes/records/write-model.ts
+msgid "is required"
+msgstr "is required"
+
+#: src/routes/records/comments.tsx
+msgid "It disappears for everyone on the team. This can't be undone here."
+msgstr "It disappears for everyone on the team. This can't be undone here."
+
+#: src/routes/records/record-actions.tsx
+msgid "It disappears from lists, search and the records that link to it. Its history stays stored, but it can’t be restored from the app."
+msgstr "It disappears from lists, search and the records that link to it. Its history stays stored, but it can’t be restored from the app."
+
+#: src/routes/records/record-memory.tsx
+msgid "It will disappear from current memory. Its history remains stored."
+msgstr "It will disappear from current memory. Its history remains stored."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Its ID in that channel; logging it again adds to the same event"
+msgstr "Its ID in that channel; logging it again adds to the same event"
+
+#: src/routes/review/agent-question.tsx
+msgid "Job"
+msgstr "Job"
+
+#: src/routes/review/review.tsx
+msgid "Job questions"
+msgstr "Job questions"
+
+#: src/routes/records/record-activity.tsx
+msgid "Jobs"
+msgstr "Jobs"
+
+#: src/fields/index.ts
+#: src/routes/records/record-memory.tsx
+msgid "JSON"
+msgstr "JSON"
+
+#: src/routes/records/record-view.tsx
+msgid "Jump to activity ↓"
+msgstr "Jump to activity ↓"
+
+#: src/routes/review/review.tsx
+msgid "Keep current"
+msgstr "Keep current"
+
+#: src/routes/records/comments.tsx
+msgid "Keep it"
+msgstr "Keep it"
+
+#: src/routes/records/merge.tsx
+msgid "Keeps the only value"
+msgstr "Keeps the only value"
+
+#: src/routes/schema/schema-model.ts
+msgid "Kind"
+msgstr "Kind"
+
+#: src/routes/schema/schema-model.ts
+msgid "label"
+msgstr "label"
+
+#: src/fields/common.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Label"
+msgstr "Label"
+
+#. placeholder {0}: quote(op.label)
+#: src/routes/schema/schema-model.ts
+msgid "label {0}"
+msgstr "label {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "label field"
+msgstr "label field"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Label field"
+msgstr "Label field"
+
+#. placeholder {0}: op.labelField
+#: src/routes/schema/schema-model.ts
+msgid "label field {0}"
+msgstr "label field {0}"
+
+#: src/fields/common.tsx
+msgid "Last name"
+msgstr "Last name"
+
+#. placeholder {0}: format.timestamp(new Date(r.updatedAt))
+#: src/routes/records/record.tsx
+msgid "Last updated {0}"
+msgstr "Last updated {0}"
+
+#. placeholder {0}: parts.join(', ')
+#: src/routes/records/agent-context.tsx
+msgid "Left out: {0}"
+msgstr "Left out: {0}"
+
+#. placeholder {0}: i + 1
+#: src/fields/common.tsx
+msgid "Link label {0}"
+msgstr "Link label {0}"
+
+#: src/routes/records/record-memory.tsx
+msgid "Linked"
+msgstr "Linked"
+
+#: src/routes/records/agent-context.tsx
+#: src/routes/records/record-view.tsx
+msgid "Linked records"
+msgstr "Linked records"
+
+#. placeholder {0}: bindings.contact.linkedin.name
+#: src/routes/schema/schema.tsx
+msgid "LinkedIn profile: {0}. "
+msgstr "LinkedIn profile: {0}. "
+
+#: src/fields/index.ts
+msgid "Links"
+msgstr "Links"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Links records of any of these objects. There is no field on the other side: filter on this field to find what links to a record."
+msgstr "Links records of any of these objects. There is no field on the other side: filter on this field to find what links to a record."
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Links to"
+msgstr "Links to"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Lists can be filtered by it"
+msgstr "Lists can be filtered by it"
+
+#: src/routes/records/comments.tsx
+msgid "Load earlier comments"
+msgstr "Load earlier comments"
+
+#: src/routes/records/record-activity.tsx
+msgid "Loading activity…"
+msgstr "Loading activity…"
+
+#: src/routes/records/agent-context.tsx
+msgid "Loading agent context…"
+msgstr "Loading agent context…"
+
+#: src/routes/records/record-memory.tsx
+msgid "Loading claims…"
+msgstr "Loading claims…"
+
+#: src/routes/records/comments.tsx
+msgid "Loading comments…"
+msgstr "Loading comments…"
+
+#: src/routes/schema/schema.tsx
+msgid "Loading diagram…"
+msgstr "Loading diagram…"
+
+#: src/routes/records/record-memory.tsx
+msgid "Loading facts…"
+msgstr "Loading facts…"
+
+#: src/fields/files/index.tsx
+msgid "Loading file…"
+msgstr "Loading file…"
+
+#: src/routes/records/record-history.tsx
+#: src/routes/records/record-view.tsx
+#: src/routes/schema/history-tab.tsx
+msgid "Loading history…"
+msgstr "Loading history…"
+
+#: src/routes/records/record-memory.tsx
+msgid "Loading linked records…"
+msgstr "Loading linked records…"
+
+#: src/routes/records/action-review.tsx
+msgid "Loading preview…"
+msgstr "Loading preview…"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+msgid "Loading record…"
+msgstr "Loading record…"
+
+#: src/routes/records/merge.tsx
+msgid "Loading records…"
+msgstr "Loading records…"
+
+#: src/routes/review/review.tsx
+msgid "Loading review items…"
+msgstr "Loading review items…"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Loading the deletion request…"
+msgstr "Loading the deletion request…"
+
+#: src/routes/review/question-page.tsx
+msgid "Loading the question…"
+msgstr "Loading the question…"
+
+#: src/routes/review/today-preview.tsx
+msgid "Loading today's calendar…"
+msgstr "Loading today's calendar…"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "log_event"
+msgstr "log_event"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Many"
+msgstr "Many"
+
+#: src/routes/schema/schema-model.ts
+msgid "many {label}"
+msgstr "many {label}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Many {targets}"
+msgstr "Many {targets}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Markdown"
+msgstr "Markdown"
+
+#: src/routes/records/action-review.tsx
+msgid "Merge "
+msgstr "Merge "
+
+#. placeholder {0}: title(record)
+#: src/routes/records/merge.tsx
+msgid "Merge a duplicate with {0}"
+msgstr "Merge a duplicate with {0}"
+
+#: src/routes/records/actions.tsx
+msgid "Merge a duplicate…"
+msgstr "Merge a duplicate…"
+
+#: src/routes/records/merge.tsx
+msgid "Merge duplicate records"
+msgstr "Merge duplicate records"
+
+#: src/routes/records/action-review.tsx
+#: src/routes/records/merge.tsx
+msgid "Merge records"
+msgstr "Merge records"
+
+#: src/routes/records/actions.tsx
+msgid "Merge…"
+msgstr "Merge…"
+
+#. placeholder {0}: title(away)
+#: src/routes/records/merge.tsx
+msgid "Merged {0} into "
+msgstr "Merged {0} into "
+
+#: src/routes/records/action-review.tsx
+msgid "Merged record impact"
+msgstr "Merged record impact"
+
+#: src/routes/records/merge.tsx
+msgid "Merging…"
+msgstr "Merging…"
+
+#: src/fields/index.ts
+msgid "Money"
+msgstr "Money"
+
+#: src/routes/records/actions.tsx
+msgid "More "
+msgstr "More "
+
+#: src/routes/records/actions.tsx
+msgid "More actions"
+msgstr "More actions"
+
+#: src/routes/records/create-record.tsx
+msgid "More details"
+msgstr "More details"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Most values"
+msgstr "Most values"
+
+#: src/routes/records/record-move.ts
+msgid "Moving {title} to {place} is waiting for review in the inbox, so it stays where it is for now."
+msgstr "Moving {title} to {place} is waiting for review in the inbox, so it stays where it is for now."
+
+#: src/fields/index.ts
+msgid "Multi select"
+msgstr "Multi select"
+
+#: src/routes/schema/schema-model.ts
+msgid "Name"
+msgstr "Name"
+
+#. placeholder {0}: object.labelPlural
+#: src/routes/schema/field-sheet.tsx
+msgid "Names {0} wherever they are referenced"
+msgstr "Names {0} wherever they are referenced"
+
+#: src/routes/review/deletion-request.tsx
+#: src/routes/review/review.tsx
+msgid "Needs approval"
+msgstr "Needs approval"
+
+#: src/routes/review/agent-question.tsx
+msgid "Needs review"
+msgstr "Needs review"
+
+#: src/routes/review/review.tsx
+msgid "Needs you"
+msgstr "Needs you"
+
+#: src/routes/records/create-record.tsx
+msgid "New {noun}"
+msgstr "New {noun}"
+
+#: src/routes/schema/schema-model.ts
+msgid "New option"
+msgstr "New option"
+
+#: src/routes/records/merge.tsx
+msgid "Newer record"
+msgstr "Newer record"
+
+#: src/routes/records/merge.tsx
+msgid "Newer record’s"
+msgstr "Newer record’s"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Newest"
+msgstr "Newest"
+
+#: src/routes/records/merge.tsx
+msgid "Newest wins"
+msgstr "Newest wins"
+
+#: src/routes/review/review.tsx
+msgid "Next "
+msgstr "Next "
+
+#: src/routes/records/record-view.tsx
+msgid "Next page of history"
+msgstr "Next page of history"
+
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+msgid "Next: "
+msgstr "Next: "
+
+#: src/fields/common.tsx
+#: src/routes/records/create-property.tsx
+#: src/routes/records/record-summary.tsx
+#: src/routes/schema/schema-model.ts
+msgid "No"
+msgstr "No"
+
+#. placeholder {0}: isolate(field.label)
+#: src/fields/common.tsx
+msgid "No {0}"
+msgstr "No {0}"
+
+#. placeholder {0}: i18n._(STATUS[status].label).toLowerCase()
+#: src/routes/schema/history-tab.tsx
+msgid "No {0} changes"
+msgstr "No {0} changes"
+
+#. placeholder {0}: r.noun
+#: src/fields/common.tsx
+msgid "No {0} found"
+msgstr "No {0} found"
+
+#: src/routes/records/record-activity.tsx
+msgid "No activity yet"
+msgstr "No activity yet"
+
+#: src/routes/records/record-view.tsx
+msgid "No assertions for this field."
+msgstr "No assertions for this field."
+
+#: src/routes/schema/schema-model.ts
+msgid "no changes"
+msgstr "no changes"
+
+#: src/routes/records/record-history.tsx
+#: src/routes/schema/history-tab.tsx
+msgid "No changes yet"
+msgstr "No changes yet"
+
+#: src/routes/records/record-memory.tsx
+msgid "No claims yet"
+msgstr "No claims yet"
+
+#: src/routes/records/comments.tsx
+msgid "No comments yet"
+msgstr "No comments yet"
+
+#: src/routes/schema/change-details.tsx
+msgid "No destinations configured"
+msgstr "No destinations configured"
+
+#: src/routes/records/agent-context.tsx
+msgid "No events."
+msgstr "No events."
+
+#: src/routes/records/record-memory.tsx
+msgid "No facts yet"
+msgstr "No facts yet"
+
+#: src/routes/records/agent-context.tsx
+msgid "No facts."
+msgstr "No facts."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "No fields"
+msgstr "No fields"
+
+#: src/routes/review/review.tsx
+msgid "No items in this category"
+msgstr "No items in this category"
+
+#: src/routes/review/review.tsx
+msgid "No items on this page"
+msgstr "No items on this page"
+
+#: src/routes/records/record-memory.tsx
+msgid "No linked records"
+msgstr "No linked records"
+
+#: src/routes/records/agent-context.tsx
+msgid "No linked records."
+msgstr "No linked records."
+
+#: src/routes/records/record-activity.tsx
+msgid "No matching activity"
+msgstr "No matching activity"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "No matching fields"
+msgstr "No matching fields"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "No objects found."
+msgstr "No objects found."
+
+#: src/routes/schema/diagram-tab.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "No objects yet"
+msgstr "No objects yet"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "No options yet."
+msgstr "No options yet."
+
+#: src/routes/records/merge.tsx
+msgid "No other matching records."
+msgstr "No other matching records."
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "No relationships shown."
+msgstr "No relationships shown."
+
+#: src/provenance/index.tsx
+#: src/routes/records/agent-context.tsx
+msgid "No source event"
+msgstr "No source event"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "No two records can share a value"
+msgstr "No two records can share a value"
+
+#: src/routes/review/today-preview.tsx
+msgid "No upcoming calendar entries today."
+msgstr "No upcoming calendar entries today."
+
+#: src/routes/records/agent-context.tsx
+msgid "No values."
+msgstr "No values."
+
+#: src/routes/records/merge.tsx
+msgid "Not duplicates"
+msgstr "Not duplicates"
+
+#: src/routes/schema/schema-model.ts
+msgid "not filterable"
+msgstr "not filterable"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Not offered as a filter"
+msgstr "Not offered as a filter"
+
+#: src/routes/schema/schema-model.ts
+msgid "not searchable"
+msgstr "not searchable"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Not searched"
+msgstr "Not searched"
+
+#: src/routes/records/record-history.tsx
+msgid "Not the current value"
+msgstr "Not the current value"
+
+#: src/routes/schema/schema-model.ts
+msgid "not unique"
+msgstr "not unique"
+
+#. placeholder {0}: object.labelPlural
+#: src/routes/schema/objects-tab.tsx
+msgid "Nothing in {0} matches “{query}”."
+msgstr "Nothing in {0} matches “{query}”."
+
+#: src/routes/records/record-history.tsx
+msgid "Nothing matches these filters"
+msgstr "Nothing matches these filters"
+
+#: src/fields/index.ts
+msgid "Number"
+msgstr "Number"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Object"
+msgstr "Object"
+
+#: src/routes/schema/schema.tsx
+msgid "Objects"
+msgstr "Objects"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Objects and their relations"
+msgstr "Objects and their relations"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Objects appear here once a template is applied or an agent’s proposal is approved."
+msgstr "Objects appear here once a template is applied or an agent’s proposal is approved."
+
+#: src/routes/records/agent-context.tsx
+msgid "Observed"
+msgstr "Observed"
+
+#: src/routes/records/agent-context.tsx
+msgid "observed "
+msgstr "observed "
+
+#. placeholder {0}: format.timestamp(new Date(assertion.observedAt))
+#: src/provenance/index.tsx
+msgid "Observed {0}"
+msgstr "Observed {0}"
+
+#: src/routes/records/agent-context.tsx
+msgid "Occurred"
+msgstr "Occurred"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Occurred at"
+msgstr "Occurred at"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Off"
+msgstr "Off"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Older changes"
+msgstr "Older changes"
+
+#: src/routes/records/merge.tsx
+msgid "Older record"
+msgstr "Older record"
+
+#: src/routes/records/merge.tsx
+msgid "Older record’s"
+msgstr "Older record’s"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "On"
+msgstr "On"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "One"
+msgstr "One"
+
+#: src/routes/schema/schema-model.ts
+msgid "one {label}"
+msgstr "one {label}"
+
+#: src/routes/schema/schema-model.ts
+msgid "One {targets}"
+msgstr "One {targets}"
+
+#: src/routes/records/actions.tsx
+msgid "Open"
+msgstr "Open"
+
+#: src/routes/review/review.tsx
+msgid "Open activity"
+msgstr "Open activity"
+
+#: src/routes/review/review.tsx
+msgid "Open activity · "
+msgstr "Open activity · "
+
+#: src/routes/review/review.tsx
+msgid "Open activity: "
+msgstr "Open activity: "
+
+#: src/routes/review/today-preview.tsx
+msgid "Open calendar"
+msgstr "Open calendar"
+
+#: src/routes/records/record-view.tsx
+msgid "Open full page"
+msgstr "Open full page"
+
+#: src/routes/records/actions.tsx
+msgid "Open in new tab"
+msgstr "Open in new tab"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Open in Objects"
+msgstr "Open in Objects"
+
+#: src/routes/review/agent-question.tsx
+msgid "Open job"
+msgstr "Open job"
+
+#: src/routes/records/action-review.tsx
+msgid "Open merged record"
+msgstr "Open merged record"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record.tsx
+msgid "Open schedule"
+msgstr "Open schedule"
+
+#: src/provenance/index.tsx
+msgid "Open the review item to see its proposal."
+msgstr "Open the review item to see its proposal."
+
+#: src/routes/schema/schema-model.ts
+msgid "Option"
+msgstr "Option"
+
+#: src/routes/schema/schema-model.ts
+msgid "Optional"
+msgstr "Optional"
+
+#: src/routes/schema/schema-model.ts
+msgid "Options"
+msgstr "Options"
+
+#. placeholder {0}: s.options.length
+#: src/routes/schema/field-sheet.tsx
+msgid "Options ({0})"
+msgstr "Options ({0})"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "or"
+msgstr "or"
+
+#: src/routes/schema/schema-model.ts
+msgid "Other"
+msgstr "Other"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Other side"
+msgstr "Other side"
+
+#: src/routes/records/record-activity.tsx
+msgid "Outgoing call"
+msgstr "Outgoing call"
+
+#: src/routes/records/record-activity.tsx
+msgid "Outgoing chat"
+msgstr "Outgoing chat"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Owner"
+msgstr "Owner"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Owning: written here"
+msgstr "Owning: written here"
+
+#: src/routes/records/record-activity.tsx
+msgid "Participant"
+msgstr "Participant"
+
+#: src/routes/review/review.tsx
+msgid "Participant without a saved name"
+msgstr "Participant without a saved name"
+
+#: src/routes/records/words.ts
+msgid "pending"
+msgstr "pending"
+
+#: src/routes/review/review.tsx
+msgid "Pending assertions"
+msgstr "Pending assertions"
+
+#: src/provenance/index.tsx
+#: src/routes/records/words.ts
+msgid "Pending review"
+msgstr "Pending review"
+
+#. placeholder {0}: i + 1
+#: src/fields/common.tsx
+msgid "Phone {0}"
+msgstr "Phone {0}"
+
+#: src/fields/index.ts
+msgid "Phones"
+msgstr "Phones"
+
+#: src/routes/schema/schema-model.ts
+msgid "Plain text"
+msgstr "Plain text"
+
+#: src/routes/schema/schema-model.ts
+msgid "plural label"
+msgstr "plural label"
+
+#. placeholder {0}: quote(op.labelPlural)
+#: src/routes/schema/schema-model.ts
+msgid "plural label {0}"
+msgstr "plural label {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Plural name"
+msgstr "Plural name"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Polymorphic"
+msgstr "Polymorphic"
+
+#: src/routes/records/merge.tsx
+msgid "Possible duplicate"
+msgstr "Possible duplicate"
+
+#. placeholder {0}: isolate(object.labelSingular)
+#: src/routes/records/merge.tsx
+msgid "Possibly the same {0}"
+msgstr "Possibly the same {0}"
+
+#: src/routes/records/merge.tsx
+msgid "Possibly the same record"
+msgstr "Possibly the same record"
+
+#: src/routes/records/comments.tsx
+msgid "Post"
+msgstr "Post"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "POST /v1/events"
+msgstr "POST /v1/events"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "POST /v1/objects/:object/upsert"
+msgstr "POST /v1/objects/:object/upsert"
+
+#: src/routes/records/record-view.tsx
+msgid "Post a comment in Comments"
+msgstr "Post a comment in Comments"
+
+#: src/routes/records/comments.tsx
+msgid "Post comment"
+msgstr "Post comment"
+
+#: src/fields/common.tsx
+msgid "Postal code"
+msgstr "Postal code"
+
+#: src/routes/records/comments.tsx
+msgid "Posting…"
+msgstr "Posting…"
+
+#. placeholder {0}: destinations(diff.from, i18n)
+#: src/routes/schema/change-details.tsx
+msgid "Previous: {0}"
+msgstr "Previous: {0}"
+
+#: src/fields/common.tsx
+msgid "Primary"
+msgstr "Primary"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Proposed"
+msgstr "Proposed"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Proposed by an agent and approved"
+msgstr "Proposed by an agent and approved"
+
+#: src/provenance/index.tsx
+msgid "Proposed value"
+msgstr "Proposed value"
+
+#. placeholder {0}: destinations(diff.to, i18n)
+#: src/routes/schema/change-details.tsx
+msgid "Proposed: {0}"
+msgstr "Proposed: {0}"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Proposed: it applies once approved"
+msgstr "Proposed: it applies once approved"
+
+#. placeholder {0}: fld(op.object, op.field)
+#: src/routes/schema/schema-model.ts
+msgid "Protect field {0}"
+msgstr "Protect field {0}"
+
+#. placeholder {0}: obj(op.object)
+#: src/routes/schema/schema-model.ts
+msgid "Protect object {0}"
+msgstr "Protect object {0}"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Protected"
+msgstr "Protected"
+
+#: src/routes/review/question-page.tsx
+msgid "Question"
+msgstr "Question"
+
+#. placeholder {0}: larger.toLocaleString()
+#: src/routes/records/agent-context.tsx
+msgid "Raise the budget to {0}"
+msgstr "Raise the budget to {0}"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Read only"
+msgstr "Read only"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Read with"
+msgstr "Read with"
+
+#: src/routes/review/review.tsx
+msgid "Recent activity"
+msgstr "Recent activity"
+
+#: src/routes/records/agent-context.tsx
+msgid "Recent events"
+msgstr "Recent events"
+
+#: src/routes/records/actions.tsx
+#: src/routes/records/merge.tsx
+#: src/routes/schema/schema-model.ts
+msgid "record"
+msgstr "record"
+
+#: src/routes/records/record-actions.tsx
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+msgctxt "CRM entry"
+msgid "Record"
+msgstr "Record"
+
+#: src/routes/records/actions.tsx
+msgid "Record actions"
+msgstr "Record actions"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Record activity"
+msgstr "Record activity"
+
+#: src/routes/records/record-activity.tsx
+msgid "Record changes"
+msgstr "Record changes"
+
+#: src/routes/records/record-view.tsx
+msgid "Record details"
+msgstr "Record details"
+
+#: src/routes/records/record-view.tsx
+msgid "Record details. Click a value to edit it."
+msgstr "Record details. Click a value to edit it."
+
+#: src/routes/records/record-memory.tsx
+msgid "Record JSON"
+msgstr "Record JSON"
+
+#: src/routes/records/record-summary.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Record summary"
+msgstr "Record summary"
+
+#. placeholder {0}: object.summaryFields .map((name) => object.fields.find((f) => f.name === name)?.label ?? name) .join(' · ')
+#: src/routes/schema/objects-tab.tsx
+msgid "Record summary · {0}"
+msgstr "Record summary · {0}"
+
+#. placeholder {0}: op.summaryFields.join(', ')
+#: src/routes/schema/schema-model.ts
+msgid "record summary {0}"
+msgstr "record summary {0}"
+
+#: src/routes/records/merge.tsx
+msgid "Record unavailable"
+msgstr "Record unavailable"
+
+#: src/provenance/index.tsx
+msgid "Recorded when the event was logged"
+msgstr "Recorded when the event was logged"
+
+#: src/fields/common.tsx
+#: src/routes/records/actions.tsx
+#: src/routes/records/merge.tsx
+#: src/routes/schema/schema-model.ts
+msgid "records"
+msgstr "records"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Records"
+msgstr "Records"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Records are the things the workspace keeps track of: people, companies, deals. Each holds fields that change over time, and every value keeps who wrote it and why. Agents write them with "
+msgstr "Records are the things the workspace keeps track of: people, companies, deals. Each holds fields that change over time, and every value keeps who wrote it and why. Agents write them with "
+
+#: src/routes/records/record-memory.tsx
+msgid "Records connected to this one through a relation field in either direction."
+msgstr "Records connected to this one through a relation field in either direction."
+
+#: src/routes/review/review.tsx
+msgid "Records in the way:"
+msgstr "Records in the way:"
+
+#. placeholder {0}: label.label
+#: src/routes/schema/objects-tab.tsx
+msgid "Records named by {0}"
+msgstr "Records named by {0}"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Records to delete"
+msgstr "Records to delete"
+
+#: src/routes/review/review.tsx
+msgid "Reject"
+msgstr "Reject"
+
+#: src/routes/review/review.tsx
+msgid "Reject selected"
+msgstr "Reject selected"
+
+#: src/routes/records/words.ts
+msgid "rejected"
+msgstr "rejected"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Rejected"
+msgstr "Rejected"
+
+#: src/routes/schema/history-tab.tsx
+msgid "rejected by"
+msgstr "rejected by"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "relation"
+msgstr "relation"
+
+#: src/fields/index.ts
+#: src/routes/schema/field-sheet.tsx
+msgid "Relation"
+msgstr "Relation"
+
+#: src/routes/records/record-memory.tsx
+msgid "relation field"
+msgstr "relation field"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "relations"
+msgstr "relations"
+
+#: src/routes/records/record-view.tsx
+msgid "Relations"
+msgstr "Relations"
+
+#: src/routes/schema/diagram-inspector.tsx
+msgid "Relationships"
+msgstr "Relationships"
+
+#: src/fields/common.tsx
+msgid "Remove"
+msgstr "Remove"
+
+#. placeholder {0}: index + 1
+#: src/fields/files/index.tsx
+msgid "Remove attachment {0}"
+msgstr "Remove attachment {0}"
+
+#: src/fields/common.tsx
+msgid "Remove email {n}"
+msgstr "Remove email {n}"
+
+#: src/fields/common.tsx
+msgid "Remove link {n}"
+msgstr "Remove link {n}"
+
+#. placeholder {0}: op.value
+#. placeholder {0}: s(op.value)
+#. placeholder {1}: fld(op.object, op.field)
+#: src/routes/schema/schema-model.ts
+msgid "Remove option {0} from {1}"
+msgstr "Remove option {0} from {1}"
+
+#: src/fields/common.tsx
+msgid "Remove phone {n}"
+msgstr "Remove phone {n}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Removed option"
+msgstr "Removed option"
+
+#. placeholder {0}: fld(op.object, op.field)
+#. placeholder {0}: fld(op.object, op.from)
+#. placeholder {0}: g.rename.from
+#. placeholder {1}: g.rename.to
+#. placeholder {1}: op.name
+#. placeholder {1}: s(op.to)
+#: src/routes/schema/schema-model.ts
+msgid "Rename {0} to {1}"
+msgstr "Rename {0} to {1}"
+
+#. placeholder {0}: obj(named(op.from).nameSingular)
+#. placeholder {0}: obj(op.object)
+#. placeholder {1}: op.nameSingular
+#. placeholder {1}: s(named(op.to).nameSingular)
+#. placeholder {2}: op.namePlural
+#. placeholder {2}: s(named(op.to).namePlural)
+#: src/routes/schema/schema-model.ts
+msgid "Rename object {0} to {1} / {2}"
+msgstr "Rename object {0} to {1} / {2}"
+
+#. placeholder {0}: op.value
+#. placeholder {0}: s(op.value)
+#. placeholder {1}: fld(op.object, op.field)
+#. placeholder {2}: quote(op.label)
+#. placeholder {2}: quote(op.to)
+#: src/routes/schema/schema-model.ts
+msgid "Rename option {0} of {1} to {2}"
+msgstr "Rename option {0} of {1} to {2}"
+
+#: src/routes/records/record-view.tsx
+msgid "Render Markdown"
+msgstr "Render Markdown"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-view.tsx
+msgid "Render Markdown for {0}"
+msgstr "Render Markdown for {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "required"
+msgstr "required"
+
+#: src/routes/records/create-record.tsx
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Required"
+msgstr "Required"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Reset layout"
+msgstr "Reset layout"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Retainer depends on it. It can be renamed but not deleted."
+msgstr "Retainer depends on it. It can be renamed but not deleted."
+
+#: src/routes/records/record-memory.tsx
+msgid "Retract fact"
+msgstr "Retract fact"
+
+#: src/routes/records/record-memory.tsx
+msgid "Retract this fact?"
+msgstr "Retract this fact?"
+
+#: src/routes/records/words.ts
+msgid "retracted"
+msgstr "retracted"
+
+#: src/routes/records/record-view.tsx
+msgid "Retry with latest version"
+msgstr "Retry with latest version"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Retrying…"
+msgstr "Retrying…"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Review deletion"
+msgstr "Review deletion"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Review deletion request"
+msgstr "Review deletion request"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Review in inbox"
+msgstr "Review in inbox"
+
+#: src/routes/review/review.tsx
+msgid "Review pagination"
+msgstr "Review pagination"
+
+#: src/routes/records/action-review.tsx
+msgid "Review record merge"
+msgstr "Review record merge"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Review the proposed template in the review inbox."
+msgstr "Review the proposed template in the review inbox."
+
+#: src/provenance/index.tsx
+msgid "Reviewed by"
+msgstr "Reviewed by"
+
+#: src/routes/schema/schema-model.ts
+msgid "roll up events"
+msgstr "roll up events"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Roll up events"
+msgstr "Roll up events"
+
+#: src/routes/schema/schema-model.ts
+msgid "Rolls up events"
+msgstr "Rolls up events"
+
+#: src/routes/records/comments.tsx
+#: src/routes/records/record-view.tsx
+msgid "Save"
+msgstr "Save"
+
+#: src/routes/records/record-view.tsx
+msgid "Save field edit"
+msgstr "Save field edit"
+
+#: src/routes/records/record-view.tsx
+msgid "Saved to history; the current value was not replaced."
+msgstr "Saved to history; the current value was not replaced."
+
+#: src/routes/records/comments.tsx
+#: src/routes/records/record-view.tsx
+msgid "Saving…"
+msgstr "Saving…"
+
+#: src/routes/records/record-activity.tsx
+msgid "Schedule"
+msgstr "Schedule"
+
+#: src/routes/records/record-memory.tsx
+msgid "Scheduled meetings linked to this record."
+msgstr "Scheduled meetings linked to this record."
+
+#: src/routes/schema/history-tab.tsx
+msgid "Schema changes"
+msgstr "Schema changes"
+
+#: src/routes/schema/schema.tsx
+msgid "Schema details"
+msgstr "Schema details"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Schema diagram full screen"
+msgstr "Schema diagram full screen"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Schema object"
+msgstr "Schema object"
+
+#. placeholder {0}: isolate(field.label)
+#. placeholder {0}: object ? isolate(object.labelPlural) : t`records`
+#. placeholder {0}: r.noun
+#: src/fields/common.tsx
+#: src/routes/records/merge.tsx
+msgid "Search {0}…"
+msgstr "Search {0}…"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Search by name"
+msgstr "Search by name"
+
+#: src/routes/records/record-activity.tsx
+msgid "Search filtered activity…"
+msgstr "Search filtered activity…"
+
+#: src/routes/records/merge.tsx
+msgid "Search records"
+msgstr "Search records"
+
+#: src/routes/records/record-activity.tsx
+msgid "Search timeline"
+msgstr "Search timeline"
+
+#: src/routes/records/record-activity.tsx
+msgid "Search timeline…"
+msgstr "Search timeline…"
+
+#: src/routes/schema/schema-model.ts
+msgid "searchable"
+msgstr "searchable"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Searchable"
+msgstr "Searchable"
+
+#: src/fields/common.tsx
+#: src/routes/records/merge.tsx
+msgid "Searching…"
+msgstr "Searching…"
+
+#. placeholder {0}: a.recordLabel ?? a.recordId
+#. placeholder {1}: a.field
+#: src/routes/review/review.tsx
+msgid "Select {0} {1}"
+msgstr "Select {0} {1}"
+
+#: src/routes/records/record-view.tsx
+msgid "Select a value to edit it."
+msgstr "Select a value to edit it."
+
+#: src/routes/records/create-property.tsx
+msgid "Set"
+msgstr "Set"
+
+#: src/fields/common.tsx
+msgid "Set primary"
+msgstr "Set primary"
+
+#: src/routes/records/record-activity.tsx
+msgid "Show all activity"
+msgstr "Show all activity"
+
+#: src/routes/records/record-view.tsx
+msgid "Show all details"
+msgstr "Show all details"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Show event types"
+msgstr "Show event types"
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "Show event types to see the objects in this workspace."
+msgstr "Show event types to see the objects in this workspace."
+
+#: src/routes/review/review.tsx
+msgid "Show more"
+msgstr "Show more"
+
+#: src/routes/records/record-view.tsx
+msgid "Show plain text"
+msgstr "Show plain text"
+
+#. placeholder {0}: isolate(field.label)
+#: src/routes/records/record-view.tsx
+msgid "Show plain text for {0}"
+msgstr "Show plain text for {0}"
+
+#: src/routes/records/agent-context.tsx
+msgid "Show raw"
+msgstr "Show raw"
+
+#: src/routes/records/agent-context.tsx
+msgid "Show sections"
+msgstr "Show sections"
+
+#: src/routes/review/review.tsx
+msgid "Showing the last loaded access requests."
+msgstr "Showing the last loaded access requests."
+
+#: src/routes/review/today-preview.tsx
+msgid "Showing the last loaded calendar entries."
+msgstr "Showing the last loaded calendar entries."
+
+#: src/routes/review/review.tsx
+msgid "Showing the last loaded items."
+msgstr "Showing the last loaded items."
+
+#: src/routes/review/review.tsx
+msgid "Showing the last loaded review items."
+msgstr "Showing the last loaded review items."
+
+#: src/routes/review/review.tsx
+msgid "Showing the last loaded structure changes."
+msgstr "Showing the last loaded structure changes."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Side"
+msgstr "Side"
+
+#: src/routes/records/words.ts
+msgid "Sign in to continue."
+msgstr "Sign in to continue."
+
+#: src/fields/index.ts
+msgid "Single select"
+msgstr "Single select"
+
+#: src/routes/schema/schema-model.ts
+msgid "singular label"
+msgstr "singular label"
+
+#. placeholder {0}: quote(op.labelSingular)
+#: src/routes/schema/schema-model.ts
+msgid "singular label {0}"
+msgstr "singular label {0}"
+
+#: src/routes/records/create-record.tsx
+msgid "Some values need a change."
+msgstr "Some values need a change."
+
+#: src/routes/records/words.ts
+msgid "Some values need a change. Check the fields before saving."
+msgstr "Some values need a change. Check the fields before saving."
+
+#. placeholder {0}: options.join(', ')
+#: src/routes/review/agent-question.tsx
+msgid "Someone who can edit this workspace can answer: {0}."
+msgstr "Someone who can edit this workspace can answer: {0}."
+
+#: src/routes/review/review.tsx
+msgid "Someone with write access can act on proposed updates."
+msgstr "Someone with write access can act on proposed updates."
+
+#: src/routes/review/review.tsx
+msgid "Someone with write access can act on record decisions."
+msgstr "Someone with write access can act on record decisions."
+
+#: src/provenance/index.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Source"
+msgstr "Source"
+
+#: src/provenance/index.tsx
+#: src/routes/records/agent-context.tsx
+msgid "Source event"
+msgstr "Source event"
+
+#: src/provenance/index.tsx
+msgid "Source event no longer available"
+msgstr "Source event no longer available"
+
+#. placeholder {0}: isolate(field.label)
+#: src/provenance/index.tsx
+msgid "Source for {0}"
+msgstr "Source for {0}"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Standard; part of every workspace"
+msgstr "Standard; part of every workspace"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Start from a template"
+msgstr "Start from a template"
+
+#: src/routes/records/record-history.tsx
+msgid "Start from the newest"
+msgstr "Start from the newest"
+
+#: src/fields/common.tsx
+msgid "State or region"
+msgstr "State or region"
+
+#: src/routes/schema/history-tab.tsx
+msgid "Status"
+msgstr "Status"
+
+#: src/routes/schema/schema-model.ts
+msgid "stop rolling up events"
+msgstr "stop rolling up events"
+
+#: src/fields/common.tsx
+msgid "Street"
+msgstr "Street"
+
+#: src/fields/common.tsx
+msgid "Street line 2"
+msgstr "Street line 2"
+
+#: src/routes/review/review.tsx
+msgid "Structure change approved"
+msgstr "Structure change approved"
+
+#: src/routes/review/review.tsx
+msgid "Structure change rejected"
+msgstr "Structure change rejected"
+
+#: src/routes/records/merge.tsx
+msgid "Suggested "
+msgstr "Suggested "
+
+#: src/routes/records/words.ts
+msgid "superseded"
+msgstr "superseded"
+
+#: src/provenance/index.tsx
+msgid "system"
+msgstr "system"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "System"
+msgstr "System"
+
+#: src/routes/records/record-activity.tsx
+msgid "Team comment"
+msgstr "Team comment"
+
+#: src/routes/records/record-activity.tsx
+msgid "Team comments"
+msgstr "Team comments"
+
+#: src/routes/records/record-memory.tsx
+msgid "Team notes. Agents can read comments but never cite them."
+msgstr "Team notes. Agents can read comments but never cite them."
+
+#: src/fields/index.ts
+msgid "Text"
+msgstr "Text"
+
+#: src/routes/review/agent-question.tsx
+msgid "The agent already continued with it."
+msgstr "The agent already continued with it."
+
+#: src/routes/review/agent-question.tsx
+msgid "The agent asks you"
+msgstr "The agent asks you"
+
+#: src/routes/review/agent-question.tsx
+msgid "The agent continues now."
+msgstr "The agent continues now."
+
+#: src/routes/review/review.tsx
+msgid "The agent is not sure enough to apply this automatically"
+msgstr "The agent is not sure enough to apply this automatically"
+
+#: src/routes/records/words.ts
+msgid "The change could not be confirmed. Check the latest record before trying again."
+msgstr "The change could not be confirmed. Check the latest record before trying again."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "The change failed. Review the current schema before trying again."
+msgstr "The change failed. Review the current schema before trying again."
+
+#: src/routes/schema/diagram-tab.tsx
+msgid "The diagram appears once the workspace has objects."
+msgstr "The diagram appears once the workspace has objects."
+
+#: src/routes/records/record-history.tsx
+msgid "The history changed since this page was loaded."
+msgstr "The history changed since this page was loaded."
+
+#. placeholder {0}: target.labelSingular
+#. placeholder {1}: inverse.label
+#: src/routes/schema/field-sheet.tsx
+msgid "The inverse side; write {0} → {1} instead"
+msgstr "The inverse side; write {0} → {1} instead"
+
+#: src/routes/records/record-memory.tsx
+msgid "the linked record"
+msgstr "the linked record"
+
+#: src/routes/records/merge.tsx
+msgid "The older record is kept, combining values, facts, events, history and links from both records. Choose which values to keep below. Existing links still work. A merge cannot be undone."
+msgstr "The older record is kept, combining values, facts, events, history and links from both records. Choose which values to keep below. Existing links still work. A merge cannot be undone."
+
+#: src/routes/records/words.ts
+msgid "The record has changed. Check the latest values before trying again."
+msgstr "The record has changed. Check the latest values before trying again."
+
+#: src/routes/records/words.ts
+msgid "The record is no longer available. Return to the list."
+msgstr "The record is no longer available. Return to the list."
+
+#: src/routes/review/deletion-request.tsx
+msgid "The records changed since you opened this request. Look at them again before approving."
+msgstr "The records changed since you opened this request. Look at them again before approving."
+
+#: src/routes/review/review.tsx
+msgid "The schema already matches this proposal. Approving it changes nothing; rejecting it closes it."
+msgstr "The schema already matches this proposal. Approving it changes nothing; rejecting it closes it."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "The source system or account, e.g. gmail or zoom; part of its identity"
+msgstr "The source system or account, e.g. gmail or zoom; part of its identity"
+
+#: src/routes/review/review.tsx
+#: src/routes/schema/history-tab.tsx
+msgid "The structure change could not be applied. Check the affected records or proposal before trying again."
+msgstr "The structure change could not be applied. Check the affected records or proposal before trying again."
+
+#: src/routes/records/action-review.tsx
+msgid "The surviving record keeps the combined history and values under Retainer’s merge rules."
+msgstr "The surviving record keeps the combined history and values under Retainer’s merge rules."
+
+#: src/routes/records/merge.tsx
+msgid "The two records hold the same values."
+msgstr "The two records hold the same values."
+
+#: src/routes/records/record-actions.tsx
+msgid "The values it recorded are retracted and affected records recomputed. Facts with no other live sources are hidden. It can’t be restored from the app."
+msgstr "The values it recorded are retracted and affected records recomputed. Facts with no other live sources are hidden. It can’t be restored from the app."
+
+#: src/routes/records/merge.tsx
+msgid "These are already one record."
+msgstr "These are already one record."
+
+#: src/routes/review/deletion-request.tsx
+msgid "These records, or the ones deleted with them, changed since this was requested. Check them again before you approve."
+msgstr "These records, or the ones deleted with them, changed since this was requested. Check them again before you approve."
+
+#: src/routes/records/record-actions.tsx
+msgid "They disappear from lists, search and the records that link to them. Their history stays stored, but they can’t be restored from the app."
+msgstr "They disappear from lists, search and the records that link to them. Their history stays stored, but they can’t be restored from the app."
+
+#: src/routes/review/review.tsx
+msgid "This changes parts of the workspace that already hold data. Renames, deletions and new rules can affect existing records and the agents that use them."
+msgstr "This changes parts of the workspace that already hold data. Renames, deletions and new rules can affect existing records and the agents that use them."
+
+#: src/routes/review/deletion-request.tsx
+msgid "This deletion request is unavailable in the current workspace."
+msgstr "This deletion request is unavailable in the current workspace."
+
+#: src/routes/records/record-actions.tsx
+msgid "This is part of a LinkedIn conversation synced from Companion. Deleting it deletes every message of the conversation and stops it from syncing again."
+msgstr "This is part of a LinkedIn conversation synced from Companion. Deleting it deletes every message of the conversation and stops it from syncing again."
+
+#: src/routes/review/review.tsx
+msgid "This item is no longer pending"
+msgstr "This item is no longer pending"
+
+#: src/routes/records/record-memory.tsx
+msgid "this record"
+msgstr "this record"
+
+#: src/routes/records/action-review.tsx
+msgid "This record action is unavailable in the current workspace."
+msgstr "This record action is unavailable in the current workspace."
+
+#: src/routes/records/record-view.tsx
+msgid "This record changed. Your draft is preserved below. Compare it with the current value before retrying."
+msgstr "This record changed. Your draft is preserved below. Compare it with the current value before retrying."
+
+#: src/routes/records/record-view.tsx
+msgid "This record was merged. You’re viewing the surviving record."
+msgstr "This record was merged. You’re viewing the surviving record."
+
+#: src/routes/records/record-memory.tsx
+msgid "This record’s raw data, as the API returns it."
+msgstr "This record’s raw data, as the API returns it."
+
+#: src/routes/review/review.tsx
+msgid "This suggestion is no longer waiting for review."
+msgstr "This suggestion is no longer waiting for review."
+
+#: src/routes/records/create-record.tsx
+msgid "This value is already in use."
+msgstr "This value is already in use."
+
+#: src/routes/records/record-memory.tsx
+msgid "Timeline"
+msgstr "Timeline"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/review/today-preview.tsx
+msgid "Today"
+msgstr "Today"
+
+#: src/routes/review/today-preview.tsx
+msgid "Today's schedule may be incomplete or out of date. Open Calendar to check sync status."
+msgstr "Today's schedule may be incomplete or out of date. Open Calendar to check sync status."
+
+#: src/routes/records/agent-context.tsx
+msgid "Token budget"
+msgstr "Token budget"
+
+#: src/routes/review/deletion-request.tsx
+msgid "Try again"
+msgstr "Try again"
+
+#: src/routes/records/record-activity.tsx
+msgid "Try another search or change the filters."
+msgstr "Try another search or change the filters."
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/objects-tab.tsx
+msgid "Type"
+msgstr "Type"
+
+#. placeholder {0}: typeLabel(op.type, i18n)
+#: src/routes/schema/schema-model.ts
+msgid "type {0}"
+msgstr "type {0}"
+
+#: src/routes/records/merge.tsx
+msgid "unavailable record"
+msgstr "unavailable record"
+
+#: src/routes/records/record-actions.tsx
+msgid "Unavailable record"
+msgstr "Unavailable record"
+
+#: src/fields/common.tsx
+msgid "Unavailable reference"
+msgstr "Unavailable reference"
+
+#: src/routes/schema/schema-model.ts
+msgid "unique"
+msgstr "unique"
+
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Unique"
+msgstr "Unique"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Universal ID"
+msgstr "Universal ID"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "unknown"
+msgstr "unknown"
+
+#: src/routes/records/record-activity.tsx
+msgid "Unknown"
+msgstr "Unknown"
+
+#: src/routes/schema/schema-model.ts
+msgid "Unknown change"
+msgstr "Unknown change"
+
+#: src/routes/schema/schema-model.ts
+msgid "unknown object"
+msgstr "unknown object"
+
+#: src/routes/records/record-move.ts
+#: src/routes/records/record-view.tsx
+#: src/routes/records/record.tsx
+#: src/routes/review/agent-question.tsx
+msgid "Untitled record"
+msgstr "Untitled record"
+
+#. placeholder {0}: s.maxValues
+#: src/routes/schema/schema-model.ts
+msgid "Up to {0}"
+msgstr "Up to {0}"
+
+#: src/routes/review/today-preview.tsx
+msgid "Upcoming calendar entries"
+msgstr "Upcoming calendar entries"
+
+#: src/routes/review/review.tsx
+msgid "Update number"
+msgstr "Update number"
+
+#: src/routes/review/review.tsx
+msgid "Update phone number?"
+msgstr "Update phone number?"
+
+#: src/routes/review/review.tsx
+msgid "Update this value?"
+msgstr "Update this value?"
+
+#. placeholder {0}: format.timestamp(new Date(r.updatedAt))
+#: src/routes/records/record-view.tsx
+msgid "Updated {0}"
+msgstr "Updated {0}"
+
+#. placeholder {0}: field.label
+#: src/fields/files/index.tsx
+msgid "Upload {0}"
+msgstr "Upload {0}"
+
+#: src/fields/files/index.tsx
+msgid "Upload failed. Choose the file again."
+msgstr "Upload failed. Choose the file again."
+
+#: src/fields/files/index.tsx
+msgid "Uploading…"
+msgstr "Uploading…"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "upsert_record"
+msgstr "upsert_record"
+
+#. placeholder {0}: i + 1
+#: src/fields/common.tsx
+msgid "URL {0}"
+msgstr "URL {0}"
+
+#: src/fields/common.tsx
+msgid "Use a nonempty JSON array"
+msgstr "Use a nonempty JSON array"
+
+#: src/provenance/index.tsx
+msgid "user"
+msgstr "user"
+
+#. placeholder {0}: change.appliedVersion
+#: src/routes/schema/history-tab.tsx
+msgid "v{0}"
+msgstr "v{0}"
+
+#: src/routes/records/agent-context.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Valid from"
+msgstr "Valid from"
+
+#: src/routes/review/review.tsx
+msgid "Value accepted"
+msgstr "Value accepted"
+
+#. placeholder {0}: row.field.label
+#: src/routes/records/merge.tsx
+msgid "Value for {0}"
+msgstr "Value for {0}"
+
+#: src/routes/review/review.tsx
+msgid "Value rejected"
+msgstr "Value rejected"
+
+#: src/routes/records/agent-context.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Values"
+msgstr "Values"
+
+#: src/routes/records/record-memory.tsx
+msgid "Values and facts on other records that cite this event appear here."
+msgstr "Values and facts on other records that cite this event appear here."
+
+#: src/routes/records/create-record.tsx
+msgid "Values are recorded as yours."
+msgstr "Values are recorded as yours."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Values can repeat"
+msgstr "Values can repeat"
+
+#: src/routes/records/record-memory.tsx
+msgid "Values citing this event"
+msgstr "Values citing this event"
+
+#: src/routes/records/record-history.tsx
+msgid "Values set on these fields appear here, newest first."
+msgstr "Values set on these fields appear here, newest first."
+
+#: src/routes/records/record-memory.tsx
+msgid "Values set on these fields over time, and who set them."
+msgstr "Values set on these fields over time, and who set them."
+
+#. placeholder {0}: schema.workspace.schemaVersion
+#: src/routes/schema/schema.tsx
+msgid "Version {0}"
+msgstr "Version {0}"
+
+#: src/routes/records/record-activity.tsx
+#: src/routes/records/record-memory.tsx
+msgid "Via "
+msgstr "Via "
+
+#. placeholder {0}: JSON.stringify(e.via)
+#: src/routes/records/record-activity.tsx
+msgid "via {0}"
+msgstr "via {0}"
+
+#. placeholder {0}: o.labelPlural
+#: src/routes/records/record-view.tsx
+msgid "View <0>{0}</0> linking here"
+msgstr "View <0>{0}</0> linking here"
+
+#. placeholder {0}: label?.toLowerCase()
+#: src/routes/review/review.tsx
+msgid "View all {0}"
+msgstr "View all {0}"
+
+#. placeholder {0}: f.label
+#: src/routes/records/record-view.tsx
+msgid "View all <0>{0}</0>"
+msgstr "View all <0>{0}</0>"
+
+#: src/routes/review/review.tsx
+msgid "View conflicting record"
+msgstr "View conflicting record"
+
+#: src/routes/records/record-memory.tsx
+msgid "View record"
+msgstr "View record"
+
+#: src/routes/records/create-record.tsx
+msgid "View that record"
+msgstr "View that record"
+
+#: src/routes/review/review.tsx
+msgid "We couldn’t link this participant to an active record."
+msgstr "We couldn’t link this participant to an active record."
+
+#: src/routes/records/record-memory.tsx
+msgid "What agents learn about this record appears here, with where they read it."
+msgstr "What agents learn about this record appears here, with where they read it."
+
+#: src/routes/records/agent-context.tsx
+msgid "What an agent gets when it reads this record"
+msgstr "What an agent gets when it reads this record"
+
+#: src/routes/records/record-memory.tsx
+msgid "What came out of this event: field values and facts saved on other records because of it. A value that is no longer current is marked."
+msgstr "What came out of this event: field values and facts saved on other records because of it. A value that is no longer current is marked."
+
+#: src/routes/schema/change-details.tsx
+msgid "What changes"
+msgstr "What changes"
+
+#: src/routes/records/record-memory.tsx
+msgid "What is known about this record, in plain words. Each fact shows where it came from."
+msgstr "What is known about this record, in plain words. Each fact shows where it came from."
+
+#: src/routes/records/record-memory.tsx
+msgid "What Retainer sends an agent that reads this record with get_context: its values, linked records, facts and recent events, fitted to a size budget."
+msgstr "What Retainer sends an agent that reads this record with get_context: its values, linked records, facts and recent events, fitted to a size budget."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "When it happened"
+msgstr "When it happened"
+
+#: src/routes/review/review.tsx
+msgid "Who joined this activity?"
+msgstr "Who joined this activity?"
+
+#: src/routes/schema/schema-labels.tsx
+msgid "Workspace"
+msgstr "Workspace"
+
+#. placeholder {0}: bindings.contact.object.name
+#: src/routes/schema/schema.tsx
+msgid "Workspace contact: {0}. "
+msgstr "Workspace contact: {0}. "
+
+#: src/routes/schema/change-details.tsx
+msgid "Workspace destinations"
+msgstr "Workspace destinations"
+
+#: src/routes/records/action-review.tsx
+msgid "Write access is required to confirm this action."
+msgstr "Write access is required to confirm this action."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Written by the server, not directly"
+msgstr "Written by the server, not directly"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Written with"
+msgstr "Written with"
+
+#: src/fields/common.tsx
+#: src/routes/records/create-property.tsx
+#: src/routes/records/record-summary.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Yes"
+msgstr "Yes"
+
+#: src/routes/records/record-activity.tsx
+msgid "Yesterday"
+msgstr "Yesterday"
+
+#: src/routes/records/comments.tsx
+msgid "You"
+msgstr "You"
+
+#: src/routes/review/agent-question.tsx
+msgid "You answered: "
+msgstr "You answered: "
+
+#: src/routes/records/words.ts
+msgid "You don’t have access to make this change."
+msgstr "You don’t have access to make this change."
+
+#: src/routes/review/review.tsx
+msgid "You're all caught up"
+msgstr "You're all caught up"
+
+#: src/routes/review/agent-question.tsx
+msgid "Your answer"
+msgstr "Your answer"
+
+#: src/routes/review/today-preview.tsx
+msgid "Your calendar is not connected. Open Calendar to connect it."
+msgstr "Your calendar is not connected. Open Calendar to connect it."
+
+#: src/routes/review/today-preview.tsx
+msgid "Your calendar stopped syncing. Reconnect it to see upcoming meetings."
+msgstr "Your calendar stopped syncing. Reconnect it to see upcoming meetings."
+
+#: src/routes/records/comments.tsx
+msgid "Your comment could not be confirmed. Try again; it posts once."
+msgstr "Your comment could not be confirmed. Try again; it posts once."

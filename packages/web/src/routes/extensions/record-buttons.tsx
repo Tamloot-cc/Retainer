@@ -1,8 +1,10 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { ExtensionRecordButton } from '@retainer/extension';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect } from 'react';
+import { type ReactNode, useCallback, useEffect } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button } from '../../ui/index.js';
+import { OperationFailure } from '../automations/failure.js';
 import { useReport } from '../state.js';
 import { queryKey, stateLabel } from './model.js';
 
@@ -22,7 +24,7 @@ const exaButtons = new Set([
 function useRunWatch(
   button: ExtensionRecordButton,
   runId: string | undefined,
-  report: (message: string) => void,
+  report: (message: ReactNode) => void,
   onEnd: () => void,
 ) {
   const { session } = useWorkspace();
@@ -43,21 +45,33 @@ function useRunWatch(
   useEffect(() => {
     if (!runId) return;
     if (run.error) {
-      report(`Couldn’t check the status of “${button.label}”.`);
+      report(
+        <Trans>
+          Couldn’t check the status of “<bdi>{button.label}</bdi>”.
+        </Trans>,
+      );
     } else if (run.data && !inProgress(run.data.status)) {
       if (run.data.status === 'succeeded') {
         const code = run.data.code;
         if (isExa && code === 'no_domain') {
-          report('Enrichment skipped. Add a company domain and try again.');
+          report(<Trans>Enrichment skipped. Add a company domain and try again.</Trans>);
         } else if (isExa && (code === 'no_match' || code?.startsWith('no_match_'))) {
-          report('Enrichment skipped. No confident match was found.');
+          report(<Trans>Enrichment skipped. No confident match was found.</Trans>);
         } else {
-          const reason =
-            code === 'nothing_to_fill' ? ' All mapped fields already have values.' : '';
-          report(`“${button.label}” finished.${reason}`);
+          report(
+            code === 'nothing_to_fill' ? (
+              <Trans>
+                “<bdi>{button.label}</bdi>” finished. All mapped fields already have values.
+              </Trans>
+            ) : (
+              <Trans>
+                “<bdi>{button.label}</bdi>” finished.
+              </Trans>
+            ),
+          );
         }
       } else {
-        report(`“${button.label}” ended with status: ${stateLabel(run.data.status)}.`);
+        report(<ExtensionOutcome label={button.label} status={run.data.status} />);
       }
       void client.invalidateQueries({ queryKey: [workspace] });
     } else {
@@ -82,7 +96,7 @@ export function ExtensionRunWatch({
   runId: string;
   /** Handed back to `onEnd`. */
   runKey: string;
-  report: (message: string) => void;
+  report: (message: ReactNode) => void;
   onEnd: (runKey: string) => void;
 }) {
   const end = useCallback(() => onEnd(runKey), [onEnd, runKey]);
@@ -97,16 +111,36 @@ export function ExtensionRunWatch({
 export async function startExtensionRun(
   button: ExtensionRecordButton,
   recordId: string,
-  report: (message: string) => void,
+  report: (message: ReactNode) => void,
 ): Promise<string | undefined> {
   try {
     const { id } = await api.runExtensionRecordButton(button, recordId);
-    report(`Started “${button.label}” on this record.`);
+    report(
+      <Trans>
+        Started “<bdi>{button.label}</bdi>” on this record.
+      </Trans>,
+    );
     return id;
   } catch (error) {
-    report(`Couldn’t start “${button.label}”. ${(error as Error).message}`);
+    report(
+      <>
+        <Trans>
+          Couldn’t start “<bdi>{button.label}</bdi>”.
+        </Trans>{' '}
+        <OperationFailure error={error} />
+      </>,
+    );
     return undefined;
   }
+}
+
+function ExtensionOutcome({ label, status }: { label: string; status: string }) {
+  const { i18n } = useLingui();
+  return (
+    <Trans>
+      “<bdi>{label}</bdi>” ended with status: {stateLabel(status, i18n)}.
+    </Trans>
+  );
 }
 
 function RecordButton({
@@ -116,7 +150,7 @@ function RecordButton({
 }: {
   button: ExtensionRecordButton;
   recordId: string;
-  report: (message: string) => void;
+  report: (message: ReactNode) => void;
 }) {
   const {
     mutate,
@@ -168,7 +202,7 @@ export function ExtensionRecordButtons({
 }: {
   object: string;
   recordId: string;
-  onReport?: (message: string) => void;
+  onReport?: (message: ReactNode) => void;
 }) {
   const report = useReport();
   const buttons = useExtensionButtons(object);

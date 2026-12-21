@@ -1,6 +1,7 @@
 import type { VoicePublicationReview } from '@retainer/sdk';
-import { render, within } from '@testing-library/react';
+import { within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { renderLocalized as render } from '../../test-render.js';
 import { VoiceDecisionButtons } from './decision-card.js';
 
 vi.mock('@tanstack/react-router', async (original) =>

@@ -1,7 +1,11 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg, t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { type InputSchema, type JobPrepareInput, jobPrepareInput } from '@retainer/shared';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { Checkbox, Input, Label, Notice, Textarea } from '../../ui/index.js';
 import { InfoHint } from '../../ui/tooltip.js';
+import { englishI18n } from '../records/words.js';
 
 type JobInput = JobPrepareInput['input'];
 
@@ -16,7 +20,8 @@ export function JobInputForm({
   disabled?: boolean;
   onSubmit: (input: JobInput) => void;
 }) {
-  const [error, setError] = useState<string>();
+  const { i18n } = useLingui();
+  const [error, setError] = useState<MessageDescriptor>();
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -36,7 +41,11 @@ export function JobInputForm({
       setError(undefined);
       onSubmit(input);
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Check the job inputs.');
+      setError(
+        error instanceof InvalidJobInput
+          ? error.descriptor
+          : msg`Check the job inputs. Make sure required values are present and match the expected type.`,
+      );
     }
   }
   return (
@@ -51,7 +60,7 @@ export function JobInputForm({
           />
         ))}
       </fieldset>
-      {error ? <Notice error>{error}</Notice> : null}
+      {error ? <Notice error>{i18n._(error)}</Notice> : null}
       {children}
     </form>
   );
@@ -62,19 +71,25 @@ export function fieldLabel(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function inputText(value: unknown) {
-  if (value === null) return 'No value';
-  if (typeof value === 'string') return value || 'Empty text';
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+function inputText(value: unknown, i18n = englishI18n()) {
+  if (value === null) return translate(i18n)`No value`;
+  if (typeof value === 'string') return value || translate(i18n)`Empty text`;
+  if (typeof value === 'boolean') return value ? translate(i18n)`Yes` : translate(i18n)`No`;
   return typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value);
 }
 
 /** The inputs a job starts with, each in words under its own name. */
-export const inputRows = (input: Record<string, unknown> | undefined) =>
+export const inputRows = (input: Record<string, unknown> | undefined, i18n = englishI18n()) =>
   Object.entries(input ?? {}).map(([key, value]) => ({
     label: fieldLabel(key),
-    value: inputText(value),
+    value: inputText(value, i18n),
   }));
+
+class InvalidJobInput extends Error {
+  constructor(readonly descriptor: MessageDescriptor) {
+    super('Invalid job input');
+  }
+}
 
 function readValue(key: string, field: InputSchema, value: string): unknown {
   switch (field.type) {
@@ -91,7 +106,11 @@ function readValue(key: string, field: InputSchema, value: string): unknown {
       } catch {
         // Report the field and expected shape below.
       }
-      throw new Error(`${fieldLabel(key)} needs a JSON ${field.type}.`);
+      throw new InvalidJobInput(
+        field.type === 'array'
+          ? msg`${fieldLabel(key)} needs a JSON array.`
+          : msg`${fieldLabel(key)} needs a JSON object.`,
+      );
     default:
       return value;
   }
@@ -113,6 +132,7 @@ function JobInputField({
   field: InputSchema;
   required: boolean;
 }) {
+  const { t } = useLingui();
   const id = useId();
   const [included, setIncluded] = useState(required);
   const onlyNull = field.type === 'null';
@@ -124,7 +144,10 @@ function JobInputField({
         <div className="flex items-center gap-1.5">
           <Label htmlFor={id}>
             <span className="wrap-anywhere">
-              {label} <span className="font-normal text-muted-foreground">(optional)</span>
+              {label}{' '}
+              <span className="font-normal text-muted-foreground">
+                <Trans>(optional)</Trans>
+              </span>
             </span>
           </Label>
           {field.description && (
@@ -150,7 +173,10 @@ function JobInputField({
           aria-describedby={description}
           label={
             <>
-              {fieldLabel(name)} <span className="text-muted-foreground">(optional)</span>
+              {fieldLabel(name)}{' '}
+              <span className="text-muted-foreground">
+                <Trans>(optional)</Trans>
+              </span>
             </>
           }
         />
@@ -167,8 +193,8 @@ function JobInputField({
               <Checkbox
                 id={`${id}-null`}
                 name={`null:${name}`}
-                label="No value"
-                aria-label={required ? `${fieldLabel(name)}, No value` : undefined}
+                label={t`No value`}
+                aria-label={required ? t`${fieldLabel(name)}, No value` : undefined}
                 checked={isNull}
                 disabled={onlyNull}
                 onChange={(event) => setIsNull(event.target.checked)}
@@ -180,7 +206,7 @@ function JobInputField({
             <>
               {!required ? (
                 <label htmlFor={id} className="sr-only">
-                  {fieldLabel(name)} value
+                  {fieldLabel(name)} <Trans>value</Trans>
                 </label>
               ) : null}
               <JobInputControl field={field} {...props} />
@@ -209,9 +235,15 @@ function JobInputControl({
         defaultValue=""
         className="w-full rounded-md border bg-background p-2 text-sm"
       >
-        <option value="">Choose…</option>
-        <option value="true">Yes</option>
-        <option value="false">No</option>
+        <option value="">
+          <Trans>Choose…</Trans>
+        </option>
+        <option value="true">
+          <Trans>Yes</Trans>
+        </option>
+        <option value="false">
+          <Trans>No</Trans>
+        </option>
       </select>
     );
   if (field.type === 'number' || field.type === 'integer')

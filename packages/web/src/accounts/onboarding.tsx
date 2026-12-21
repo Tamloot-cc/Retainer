@@ -11,7 +11,6 @@ import {
   workspaceHref,
 } from '../api/account.js';
 import { api } from '../api/client.js';
-import { useUiLanguage } from '../locales/context.js';
 import {
   isInitialWorkspaceSetup,
   WorkspaceBindingChanges,
@@ -40,7 +39,7 @@ export function NeedWorkspace({
   onWorkspace: (workspace: Workspace) => void;
 }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const canCreate = canCreateWorkspace(account);
   const invited = account.invitations.length > 0;
   const [skipInvitation, setSkipInvitation] = useState(false);
@@ -75,7 +74,7 @@ export function NeedWorkspace({
           ))}
           {canCreate && !skipInvitation ? (
             <div>
-              <Button touch={preview} onClick={() => setSkipInvitation(true)}>
+              <Button touch={true} onClick={() => setSkipInvitation(true)}>
                 <Trans>Create my own workspace</Trans>
               </Button>
             </div>
@@ -92,7 +91,7 @@ export function NeedWorkspace({
             <WorkspaceTemplateField />
             {provision.error ? (
               <Notice error>
-                {entryFailure(i18n, preview, {
+                {entryFailure(i18n, {
                   error: provision.error,
                   message: entryMessages.createWorkspace,
                 })}
@@ -104,12 +103,7 @@ export function NeedWorkspace({
               </Notice>
             ) : null}
             <div>
-              <Button
-                touch={preview}
-                disabled={provision.isPending}
-                type="submit"
-                variant="primary"
-              >
+              <Button touch={true} disabled={provision.isPending} type="submit" variant="primary">
                 {provision.isPending ? t`Creating workspace…` : t`Create workspace`}
               </Button>
             </div>
@@ -122,10 +116,10 @@ export function NeedWorkspace({
 
 export function HostedFirstRun({ account }: { account: Account }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   return (
     <AccountFrame
-      title={welcomeTitle(account, i18n, preview)}
+      title={welcomeTitle(account, i18n)}
       description={t`Retainer gives your agents a place to remember your work.`}
       account={account}
     >
@@ -177,7 +171,7 @@ function StaffTemplateSetup({
   onApplied: () => void;
 }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const templates = useQuery({
     queryKey: [workspaceId, 'templates'],
     queryFn: ({ signal }) => api.templates(signal),
@@ -217,7 +211,7 @@ function StaffTemplateSetup({
           </Label>
           <div>
             <Button
-              touch={preview}
+              touch={true}
               type="submit"
               variant="primary"
               disabled={!templates.data || apply.isPending}
@@ -227,7 +221,7 @@ function StaffTemplateSetup({
           </div>
         </Stack>
       </form>
-      {preview && templates.error ? (
+      {templates.error ? (
         <LocalizedQueryError
           error={templates.error}
           title={t`Could not load workspace templates`}
@@ -236,7 +230,7 @@ function StaffTemplateSetup({
         />
       ) : error ? (
         <Notice error>
-          {entryFailure(i18n, preview, {
+          {entryFailure(i18n, {
             error,
             message: entryMessages.proposeTemplate,
           })}
@@ -254,7 +248,7 @@ export function WorkspaceSetup({
   onApplied: () => void;
 }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const { workspace, account } = state;
   const { name } = workspace;
   const [renaming, setRenaming] = useState(false);
@@ -284,7 +278,7 @@ export function WorkspaceSetup({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const newName = String(data.get('name') ?? '');
-    if (preview && !newName.trim()) {
+    if (!newName.trim()) {
       setError({ error: new Error(''), message: entryMessages.workspaceNameRequired });
       return;
     }
@@ -347,16 +341,16 @@ export function WorkspaceSetup({
                 name="name"
                 defaultValue={name}
                 dir="auto"
-                touch={preview}
+                touch={true}
                 maxLength={200}
                 required
               />
             </Label>
             <div className="flex gap-2">
-              <Button touch={preview} type="submit" variant="primary" disabled={busy}>
+              <Button touch={true} type="submit" variant="primary" disabled={busy}>
                 <Trans>Save name</Trans>
               </Button>
-              <Button touch={preview} disabled={busy} onClick={() => setRenaming(false)}>
+              <Button touch={true} disabled={busy} onClick={() => setRenaming(false)}>
                 {i18n._(commonMessages.cancel)}
               </Button>
             </div>
@@ -364,7 +358,7 @@ export function WorkspaceSetup({
         </form>
       ) : workspace.role === 'admin' && !state.staff ? (
         <div>
-          <Button touch={preview} size="small" onClick={() => setRenaming(true)}>
+          <Button touch={true} size="small" onClick={() => setRenaming(true)}>
             <Trans>Rename workspace</Trans>
           </Button>
         </div>
@@ -391,7 +385,7 @@ export function WorkspaceSetup({
               </Trans>
             </p>
             <div>
-              <Button touch={preview} variant="primary" onClick={() => void copy()}>
+              <Button touch={true} variant="primary" onClick={() => void copy()}>
                 <Trans>Copy setup prompt</Trans>
               </Button>
             </div>
@@ -411,7 +405,7 @@ export function WorkspaceSetup({
           </Stack>
         </section>
       )}
-      {preview && proposals.error ? (
+      {proposals.error ? (
         <LocalizedQueryError
           error={proposals.error}
           title={t`Could not load schema proposals`}
@@ -439,7 +433,7 @@ export function WorkspaceSetup({
               {change.request.map((op, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: immutable operation order
                 <li key={index}>
-                  {describeOperation(op, [])}
+                  {describeOperation(op, [], i18n)}
                   {op.op === 'create_object' && op.object.fields?.length ? (
                     <ul className="ms-4 list-disc text-muted-foreground">
                       {op.object.fields.map((field) => (
@@ -459,18 +453,14 @@ export function WorkspaceSetup({
             </ul>
             <div className="flex gap-2">
               <Button
-                touch={preview}
+                touch={true}
                 variant="primary"
                 disabled={busy}
                 onClick={() => void decide(change.id, 'approve')}
               >
                 <Trans>Approve</Trans>
               </Button>
-              <Button
-                touch={preview}
-                disabled={busy}
-                onClick={() => void decide(change.id, 'reject')}
-              >
+              <Button touch={true} disabled={busy} onClick={() => void decide(change.id, 'reject')}>
                 <Trans>Reject</Trans>
               </Button>
             </div>
@@ -479,8 +469,8 @@ export function WorkspaceSetup({
       ))}
       {error ? (
         <Notice error>
-          {entryFailure(i18n, preview, error)}
-          {preview && error.diagnostic ? (
+          {entryFailure(i18n, error)}
+          {error.diagnostic ? (
             <details className="mt-2">
               <summary className="cursor-pointer">
                 <Trans>Details</Trans>

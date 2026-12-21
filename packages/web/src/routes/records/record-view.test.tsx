@@ -7,11 +7,12 @@ import type {
   Session,
 } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { isolatedName, renderLocalized as render } from '../../test-render.js';
 import { pointsAt } from './record-memory.js';
 import { recordSummary } from './record-summary.js';
 import {
@@ -61,7 +62,7 @@ function renderEditor(onDone = vi.fn(), field = stage, shown = record) {
       objects: [{ nameSingular: 'person', labelPlural: 'People', fields: [] }],
     } as unknown as SchemaDescription,
   };
-  render(
+  return render(
     <QueryClientProvider client={new QueryClient()}>
       <WorkspaceContext.Provider value={workspace}>
         <InlineEditor record={shown} field={field} onDone={onDone} />
@@ -172,11 +173,22 @@ describe('InlineEditor on a many-to-many set', () => {
       new RetainerApiError(412, 'precondition_failed', 'stale'),
     );
     const onDone = vi.fn();
-    renderEditor(onDone, contacts, { ...deal, relationReferences: undefined } as PresentedRecord);
+    const { i18n } = renderEditor(onDone, contacts, {
+      ...deal,
+      relationReferences: undefined,
+    } as PresentedRecord);
     await userEvent.click(await screen.findByRole('option', { name: 'Avi' }));
     screen.getByRole('combobox', { name: 'Contacts' }).focus();
     await userEvent.keyboard('{Control>}{Enter}{/Control}');
     expect(await screen.findByRole('button', { name: 'Retry with latest version' })).toBeTruthy();
+    expect(selected('Avi')).toBe('true');
+    act(() => i18n.activate('he'));
+    expect(screen.getByRole('button', { name: 'ניסיון נוסף עם הגרסה העדכנית' })).toBeTruthy();
+    expect(
+      screen.getByText(
+        'הרשומה השתנתה. הטיוטה נשמרה למטה. יש להשוות אותה לערך הנוכחי לפני ניסיון נוסף.',
+      ),
+    ).toBeTruthy();
     expect(selected('Avi')).toBe('true');
     expect(onDone).not.toHaveBeenCalled();
   });
@@ -336,9 +348,13 @@ it('toggles a text field between literal and rendered Markdown without writing',
     </WorkspaceContext.Provider>,
   );
   expect(screen.getByText('**שלום**')).toBeTruthy();
-  await userEvent.click(screen.getByRole('button', { name: 'Render Markdown for Notes' }));
+  await userEvent.click(
+    screen.getByRole('button', { name: `Render Markdown for ${isolatedName('Notes')}` }),
+  );
   expect(screen.getByText('שלום').tagName).toBe('STRONG');
-  await userEvent.click(screen.getByRole('button', { name: 'Show plain text for Notes' }));
+  await userEvent.click(
+    screen.getByRole('button', { name: `Show plain text for ${isolatedName('Notes')}` }),
+  );
   expect(screen.getByText('**שלום**')).toBeTruthy();
   expect(patch).not.toHaveBeenCalled();
 });
@@ -369,7 +385,9 @@ it('renders a Markdown text field by default and never embeds remote images from
   expect(screen.getByText('Decision').tagName).toBe('STRONG');
   expect(screen.getByText('Attachment')).toBeTruthy();
   expect(screen.queryByRole('img', { name: 'Attachment' })).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Show plain text for Notes' }));
+  await userEvent.click(
+    screen.getByRole('button', { name: `Show plain text for ${isolatedName('Notes')}` }),
+  );
   expect(screen.getByText(/\*\*Decision\*\*/)).toBeTruthy();
 });
 
@@ -398,7 +416,9 @@ it('keeps empty values visible and sets direction per Markdown block', async () 
   const { rerender } = render(
     show('# English\n\n## שלום\n\n| First | שני |\n| --- | --- |\n| one | שתיים |'),
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Render Markdown for Notes' }));
+  await userEvent.click(
+    screen.getByRole('button', { name: `Render Markdown for ${isolatedName('Notes')}` }),
+  );
   expect(screen.getByText('שלום').getAttribute('dir')).toBe('auto');
   expect(screen.getByText('שתיים').getAttribute('dir')).toBe('auto');
   rerender(show(''));
@@ -434,4 +454,29 @@ describe('record summary', () => {
     expect(recordSummary(record, { ...object, summaryFields: ['removed'] })).toEqual([]);
     expect(recordSummary(record)).toEqual([]);
   });
+});
+
+it('translates exact field controls in place while keeping the mixed field label and Markdown state', async () => {
+  const name = 'הערה Notes';
+  const field = { ...stage, type: 'text', name: 'notes', label: name, settings: {} } as FieldView;
+  const shown = { ...record, fields: { notes: '**דנה Levi**' } };
+  const workspace = {
+    session: { workspace: { id: 'w1' }, actor: {} },
+    schema: { objects: [] },
+  } as unknown as { session: Session; schema: SchemaDescription };
+  const { i18n } = render(
+    <WorkspaceContext.Provider value={workspace}>
+      <FieldProperty record={shown} field={field} editable={false} onHistory={() => {}} />
+    </WorkspaceContext.Provider>,
+  );
+  await userEvent.click(
+    screen.getByRole('button', { name: `Render Markdown for ${isolatedName(name)}` }),
+  );
+  const toggle = screen.getByRole('button', { name: `Show plain text for ${isolatedName(name)}` });
+  act(() => i18n.activate('he'));
+  expect(screen.getByRole('button', { name: `הצגת טקסט רגיל עבור ${isolatedName(name)}` })).toBe(
+    toggle,
+  );
+  expect(screen.getByText('דנה Levi').tagName).toBe('STRONG');
+  expect(screen.getByText(name)).toBeTruthy();
 });

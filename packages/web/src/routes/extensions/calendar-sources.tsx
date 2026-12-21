@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { CalendarSource, CalendarSourceMode } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -5,6 +6,7 @@ import { CalendarDays, Check } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Checkbox, Muted, Notice, Table, Td, Tr } from '../../ui/index.js';
+import { OperationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
 
 type Modes = Record<string, CalendarSourceMode>;
@@ -17,6 +19,7 @@ const modesOf = (sources: CalendarSource[]): Modes =>
  * Import meetings implies Block booking times.
  */
 export function CalendarSourcesPicker({ connection }: { connection: string }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const key = [session.workspace.id, 'calendar-sources'];
@@ -35,14 +38,16 @@ export function CalendarSourcesPicker({ connection }: { connection: string }) {
     return (
       <QueryError
         error={sources.error}
-        title="Couldn’t load calendar sources"
+        title={t`Couldn’t load calendar sources`}
         retry={() => void sources.refetch()}
         retrying={sources.isFetching}
       />
     );
   if (!calendar)
     return sources.data ? (
-      <Muted small>Your calendars appear here after the first sync.</Muted>
+      <Muted small>
+        <Trans>Your calendars appear here after the first sync.</Trans>
+      </Muted>
     ) : null;
   return (
     <SourcesTable
@@ -86,6 +91,7 @@ function SourcesTable({
   /** With the saved revision; without one, the save met a newer list. */
   onSaved: (revision?: number) => Promise<unknown>;
 }) {
+  const { t } = useLingui();
   const [modes, setModes] = useState<Modes>(() => ({
     ...modesOf(calendar.sources),
     ...Object.fromEntries(
@@ -113,22 +119,26 @@ function SourcesTable({
   return (
     <div className="space-y-3">
       <Muted>
-        Import meetings shares the title, time, guests and other details of every event with
-        teammates, including personal and private ones. Select only Block booking times to share
-        busy time for a whole calendar.
+        <Trans>
+          Import meetings shares the title, time, guests and other details of every event with
+          teammates, including personal and private ones. Select only Block booking times to share
+          busy time for a whole calendar.
+        </Trans>
       </Muted>
       {!calendar.listed ? (
         <Notice>
-          Reconnect Google Calendar to choose which of your calendars sync. Until then, only your
-          primary calendar syncs.
+          <Trans>
+            Reconnect Google Calendar to choose which of your calendars sync. Until then, only your
+            primary calendar syncs.
+          </Trans>
         </Notice>
       ) : null}
       <Table
-        label="Calendars to sync"
+        label={t`Calendars to sync`}
         headers={[
-          { label: 'Calendar' },
-          { label: 'Import meetings', align: 'center' },
-          { label: 'Block booking times', align: 'center' },
+          { label: t`Calendar` },
+          { label: t`Import meetings`, align: 'center' },
+          { label: t`Block booking times`, align: 'center' },
         ]}
       >
         {calendar.sources.map((source) => {
@@ -147,14 +157,16 @@ function SourcesTable({
                       {source.name}
                     </span>
                     {source.primary ? (
-                      <span className="block text-xs text-muted-foreground">Primary calendar</span>
+                      <span className="block text-xs text-muted-foreground">
+                        <Trans>Primary calendar</Trans>
+                      </span>
                     ) : null}
                   </span>
                 </span>
               </Td>
               <Td align="center">
                 <Checkbox
-                  aria-label={`Import meetings from ${source.name}`}
+                  aria-label={t`Import meetings from ${source.name}`}
                   checked={mode === 'import'}
                   disabled={!editable}
                   onChange={(event) => set(source.key, event.target.checked ? 'import' : 'busy')}
@@ -162,7 +174,7 @@ function SourcesTable({
               </Td>
               <Td align="center">
                 <Checkbox
-                  aria-label={`Block booking times from ${source.name}`}
+                  aria-label={t`Block booking times from ${source.name}`}
                   checked={mode !== 'off'}
                   // Importing a calendar's meetings always blocks its times.
                   disabled={!editable || mode === 'import'}
@@ -175,28 +187,34 @@ function SourcesTable({
       </Table>
       {conflicted ? (
         <Notice>
-          Your calendar list changed while you were choosing. Review it and save again.
+          <Trans>
+            Your calendar list changed while you were choosing. Review it and save again.
+          </Trans>
         </Notice>
       ) : save.error ? (
-        <Notice error>{save.error.message}</Notice>
+        <Notice error>{<OperationFailure error={save.error} />}</Notice>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {justSaved && !changed.length ? (
           <span role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <Check size={14} aria-hidden /> Calendar selections saved
+            <Check size={14} aria-hidden /> <Trans>Calendar selections saved</Trans>
           </span>
         ) : (
           <Muted small>
-            Unticking takes a calendar’s meetings off your schedule immediately. New choices sync
-            within five minutes.
+            <Trans>
+              Unticking takes a calendar’s meetings off your schedule immediately. New choices sync
+              within five minutes.
+            </Trans>
           </Muted>
         )}
         {editable ? (
           <Button disabled={!changed.length || save.isPending} onClick={() => save.mutate()}>
-            Save
+            <Trans>Save</Trans>
           </Button>
         ) : (
-          <Muted small>Your role can't change which calendars sync.</Muted>
+          <Muted small>
+            <Trans>Your role can't change which calendars sync.</Trans>
+          </Muted>
         )}
       </div>
     </div>

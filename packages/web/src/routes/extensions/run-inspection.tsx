@@ -1,3 +1,5 @@
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -23,7 +25,7 @@ export function RunSection({
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         <Icon size={14} className="shrink-0 text-muted-foreground" aria-hidden />
         <span className="text-sm font-medium">{name}</span>
-        <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate text-end text-xs text-muted-foreground">
           {preview}
         </span>
         <ChevronDown
@@ -38,14 +40,14 @@ export function RunSection({
 }
 
 const fieldGroups = [
-  { status: 'applied', label: 'Filled', tone: 'text-success' },
+  { status: 'applied', label: msg`Filled`, tone: 'text-success' },
   {
     status: 'pending_review',
-    label: 'Awaiting review',
+    label: msg`Awaiting review`,
     tone: 'text-warning',
   },
-  { status: 'populated', label: 'Already populated', tone: 'text-muted-foreground' },
-  { status: 'cleared', label: 'Previously cleared', tone: 'text-muted-foreground' },
+  { status: 'populated', label: msg`Already populated`, tone: 'text-muted-foreground' },
+  { status: 'cleared', label: msg`Previously cleared`, tone: 'text-muted-foreground' },
 ] as const;
 
 const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -65,6 +67,7 @@ export function RunInspection({
   outcome: string | null;
   open: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
   const inspection = useQuery({
     queryKey: [
@@ -87,7 +90,7 @@ export function RunInspection({
     return (
       <QueryError
         error={inspection.error}
-        title="Couldn’t load this extension run"
+        title={t`Couldn’t load this extension run`}
         retry={() => void inspection.refetch()}
         retrying={inspection.isFetching}
       />
@@ -95,7 +98,7 @@ export function RunInspection({
   if (!inspection.data)
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        Loading input and output…
+        <Trans>Loading input and output…</Trans>
       </p>
     );
 
@@ -118,29 +121,33 @@ export function RunInspection({
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2">
           {recordTrigger ? (
             <>
-              <dt className="text-xs text-muted-foreground">Record</dt>
+              <dt className="text-xs text-muted-foreground">
+                <Trans context="CRM entry">Record</Trans>
+              </dt>
               <dd className="[&_a]:underline [&_a]:underline-offset-2">
                 {input.record ? (
                   <>
                     <RecordLink id={input.record.id} wrap>
                       {recordTitle(input.record)}
                     </RecordLink>
-                    <span className="ml-2 text-xs text-muted-foreground">
+                    <span className="ms-2 text-xs text-muted-foreground">
                       {objectLabel(schema, input.record.object)}
                     </span>
                   </>
                 ) : (
-                  'Record unavailable'
+                  t`Record unavailable`
                 )}
               </dd>
             </>
           ) : null}
-          <dt className="text-xs text-muted-foreground">Trigger</dt>
-          <dd>{input.operation === 'create' ? 'Record created' : triggerLabel}</dd>
+          <dt className="text-xs text-muted-foreground">
+            <Trans>Trigger</Trans>
+          </dt>
+          <dd>{input.operation === 'create' ? t`Record created` : triggerLabel}</dd>
           {input.changedFields.length ? (
             <>
               <dt className="text-xs text-muted-foreground">
-                {input.operation === 'create' ? 'Fields set' : 'Changed fields'}
+                {input.operation === 'create' ? t`Fields set` : t`Changed fields`}
               </dt>
               <dd className="[overflow-wrap:anywhere]">{input.changedFields.join(', ')}</dd>
             </>
@@ -152,7 +159,7 @@ export function RunInspection({
         icon={ArrowUpFromLine}
         preview={
           groups
-            .map((group) => `${group.fields.length} ${group.label.toLowerCase()}`)
+            .map((group) => `${group.fields.length} ${i18n._(group.label).toLowerCase()}`)
             .join(' · ') || (outcome ? 'Run outcome' : 'No field results')
         }
       >
@@ -161,7 +168,9 @@ export function RunInspection({
           <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)]">
             {groups.map((group) => (
               <div key={group.status} className="contents">
-                <dt className={`text-xs font-medium sm:mt-0.5 ${group.tone}`}>{group.label}</dt>
+                <dt className={`text-xs font-medium sm:mt-0.5 ${group.tone}`}>
+                  {i18n._(group.label)}
+                </dt>
                 <dd className="[overflow-wrap:anywhere]">
                   {group.fields.map((field) => field.label).join(', ')}
                 </dd>
@@ -169,14 +178,18 @@ export function RunInspection({
             ))}
           </dl>
         ) : (
-          <p className="text-xs text-muted-foreground">No field-level output was recorded.</p>
+          <p className="text-xs text-muted-foreground">
+            <Trans>No field-level output was recorded.</Trans>
+          </p>
         )}
       </RunSection>
       {timing.queueMs !== null || timing.latestAttemptMs !== null ? (
         <dl className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-muted-foreground">
           {timing.queueMs !== null ? (
             <div className="flex gap-1.5">
-              <dt>Queue wait</dt>
+              <dt>
+                <Trans>Queue wait</Trans>
+              </dt>
               <dd className="font-medium text-foreground tabular-nums">
                 {duration(timing.queueMs)}
               </dd>
@@ -184,7 +197,9 @@ export function RunInspection({
           ) : null}
           {timing.latestAttemptMs !== null ? (
             <div className="flex gap-1.5">
-              <dt>Last attempt</dt>
+              <dt>
+                <Trans>Last attempt</Trans>
+              </dt>
               <dd className="font-medium text-foreground tabular-nums">
                 {duration(timing.latestAttemptMs)}
               </dd>

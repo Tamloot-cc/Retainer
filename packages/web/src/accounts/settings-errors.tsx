@@ -3,7 +3,6 @@ import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import { useRef, useState } from 'react';
-import { useUiLanguage } from '../locales/context.js';
 import { Button, Notice } from '../ui/index.js';
 import { AccountFailureDetails } from './account-errors.js';
 
@@ -92,32 +91,20 @@ export function settingsFailureMessage(i18n: I18n, failure: SettingsFailure) {
 }
 
 /** Keep errors and their action as data so language changes translate an open form. */
-export function SettingsWriteError({
-  failure,
-  onDismiss,
-}: {
-  failure: SettingsFailure | null;
-  onDismiss?: () => void;
-}) {
+export function SettingsWriteError({ failure }: { failure: SettingsFailure | null }) {
   const { i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   if (!failure) return null;
   const blocked = settingsFailureBlocked(failure);
   const needsRefresh =
     failure.error instanceof RetainerApiError && failure.error.code === 'not_a_member';
   return (
-    <Notice error onDismiss={preview ? undefined : onDismiss}>
-      <p>
-        {preview
-          ? settingsFailureMessage(i18n, failure)
-          : failure.error instanceof Error
-            ? failure.error.message
-            : i18n._(settingsActions[failure.action])}
-      </p>
+    <Notice error>
+      <p>{settingsFailureMessage(i18n, failure)}</p>
       <AccountFailureDetails
         failure={{ error: failure.error, message: settingsActions[failure.action] }}
       />
-      {preview && (blocked || needsRefresh) ? (
+      {blocked || needsRefresh ? (
         <Button
           touch
           size="small"
@@ -141,11 +128,10 @@ export function SettingsWriteError({
 
 /** Serialize submissions even before the pending state has rendered. */
 export function useSettingsWrite(action: Action, navigateOnSuccess = false) {
-  const { preview } = useUiLanguage();
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<SettingsFailure | null>(null);
-  const blocked = preview && settingsFailureBlocked(failure);
+  const blocked = settingsFailureBlocked(failure);
   async function run(write: () => Promise<unknown>) {
     if (running.current || blocked) return false;
     running.current = true;

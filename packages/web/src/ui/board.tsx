@@ -60,7 +60,7 @@ export function BoardColumn({
           </span>
         ) : null}
         {meta ? (
-          <span className="ml-auto min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+          <span className="ms-auto min-w-0 truncate text-xs tabular-nums text-muted-foreground">
             {meta}
           </span>
         ) : null}

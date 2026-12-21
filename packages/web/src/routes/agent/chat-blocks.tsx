@@ -1,3 +1,4 @@
+import { Trans } from '@lingui/react/macro';
 import type { BuildContext } from '@retainer/sdk';
 import { type ComponentType, lazy, Suspense } from 'react';
 import remend from 'remend';
@@ -158,7 +159,11 @@ export function ChatAnswer({
     return (
       <Suspense
         key={segment.offset}
-        fallback={<p className="text-xs text-muted-foreground">Loading preview…</p>}
+        fallback={
+          <p className="text-xs text-muted-foreground">
+            <Trans>Loading preview…</Trans>
+          </p>
+        }
       >
         <Block
           code={segment.code}

@@ -1,3 +1,5 @@
+import { t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import type { PresentedRecord } from '@retainer/shared';
 import { ExternalLink, MapPin } from 'lucide-react';
@@ -17,6 +19,7 @@ import { BottomSheet } from '../../ui/bottom-sheet.js';
 import { cn, PANEL, PLACEMENT } from '../../ui/core.js';
 import { Button } from '../../ui/index.js';
 import { useRecord } from '../records/record-view.js';
+import { englishI18n } from '../records/words.js';
 import {
   civil,
   dateLabel,
@@ -39,20 +42,20 @@ const DAY_OPTIONS = { weekday: 'short', month: 'short', day: 'numeric' } as cons
  * When a meeting happens, for its card: "Tue, Dec 8 · 3:00 – 5:00 PM · 2 hr",
  * "Tue, Dec 8 · All day", or the date range of an item over several days.
  */
-export function meetingWhen(item: Meeting, zone: string) {
+export function meetingWhen(item: Meeting, zone: string, i18n = englishI18n()) {
   if (item.allDay && item.dates) {
     const { first, last } = daySpan(item, zone);
     return first === last
-      ? `${dateLabel(first, DAY_OPTIONS)} · All day`
-      : dateRangeLabel(first, last, DAY_OPTIONS);
+      ? translate(i18n)`${dateLabel(first, DAY_OPTIONS, i18n)} · All day`
+      : dateRangeLabel(first, last, DAY_OPTIONS, i18n);
   }
   const from = Date.parse(item.from);
   const to = Date.parse(item.to);
-  const time = meetingTime(item.from, item.to, zone);
-  const length = durationLabel(to - from);
+  const time = meetingTime(item.from, item.to, zone, i18n);
+  const length = durationLabel(to - from, i18n);
   if (isDayItem(item) || civil(new Date(to - 1), zone) !== civil(item.from, zone))
     return `${time} · ${length}`;
-  const day = dateLabel(civil(item.from, zone), DAY_OPTIONS);
+  const day = dateLabel(civil(item.from, zone), DAY_OPTIONS, i18n);
   return to > from ? `${day} · ${time} · ${length}` : `${day} · ${time}`;
 }
 
@@ -71,21 +74,24 @@ function Details({ item, zone, id }: { item: Meeting & { id: string }; zone: str
   // The record sheet's query: opening the sheet from the card is then instant.
   const record = useRecord(item.id);
   const { location, join } = entryDetails(record.data);
-  const responseLabel = item.response ? responseLabels[item.response] : undefined;
+  const { i18n } = useLingui();
+  const responseLabel = item.response ? i18n._(responseLabels[item.response]) : undefined;
   return (
     <div
       id={id}
       className="flex flex-col gap-1.5 text-sm"
       aria-busy={record.isPending || undefined}
     >
-      <p>{meetingWhen(item, zone)}</p>
+      <p>{meetingWhen(item, zone, i18n)}</p>
       <p className="text-muted-foreground">{item.calendars.map(({ name }) => name).join(', ')}</p>
       {responseLabel ? <p className="text-muted-foreground">{responseLabel}</p> : null}
       {location ? (
         <p className="flex items-start gap-1.5 wrap-anywhere">
           <MapPin size={14} aria-hidden className="mt-0.5 shrink-0 text-muted-foreground" />
           <span>
-            <span className="sr-only">Location: </span>
+            <span className="sr-only">
+              <Trans>Location:</Trans>{' '}
+            </span>
             {location}
           </span>
         </p>
@@ -97,7 +103,7 @@ function Details({ item, zone, id }: { item: Meeting & { id: string }; zone: str
           rel="noopener noreferrer"
           className="inline-flex min-h-8 items-center gap-1.5 self-start font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
         >
-          Join <ExternalLink size={13} aria-hidden />
+          <Trans>Join</Trans> <ExternalLink size={13} aria-hidden />
         </a>
       ) : null}
     </div>
@@ -153,6 +159,7 @@ export function MeetingPeek({
   open: (id: string) => void;
   children: ReactElement<{ onClick?: (event: MouseEvent<HTMLElement>) => void }>;
 }) {
+  const { t } = useLingui();
   const phone = usePhone();
   const [isOpen, setOpen] = useState(false);
   const [side, setSide] = useState<'right' | 'left' | 'bottom'>('right');
@@ -184,7 +191,7 @@ export function MeetingPeek({
   };
   const footer: ReactNode = (
     <Button ref={openButton} size="small" variant="outline" onClick={openRecord}>
-      Open
+      <Trans>Open</Trans>
     </Button>
   );
   if (phone) {
@@ -200,7 +207,7 @@ export function MeetingPeek({
           <BottomSheet
             title={item.label}
             heading={<Heading item={item} />}
-            description="Meeting details"
+            description={t`Meeting details`}
             onClose={() => setOpen(false)}
             onOpenAutoFocus={focusOpen}
             onCloseAutoFocus={closeSheetFocus}

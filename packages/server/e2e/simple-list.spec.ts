@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { captureSimple, selectViewLevel as level, signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test.use({ workspaceTemplate: 'sales' });
 
@@ -172,7 +173,7 @@ test('Simple search intersects saved and temporary terms across every layout and
   await expect(page).not.toHaveURL(/view=|filter=/);
   // No agent runtime is configured in this fixture. Standard is a usable
   // fallback for an authorized person who wants to create a view.
-  await page.getByRole('button', { name: 'View: All deals' }).click();
+  await page.getByRole('button', { name: `View: All ${isolatedName('Deals')}` }).click();
   await expect(page.getByRole('menuitem', { name: /Ask Chat/ })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Create a view in Standard' }).click();
   await expect(page.getByRole('button', { name: 'Add view' })).toBeVisible();
@@ -188,16 +189,20 @@ test('Simple respects a reader and preserves populated details on edits', async 
   await signIn(page, r.url, r.keys.reader);
   await level(page, 'Simple');
   await page.goto(`${r.url}/app/o/company`);
-  await expect(page.getByRole('button', { name: 'New company' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `New ${isolatedName('Company')}` })).toHaveCount(0);
   await page.getByRole('link', { name: 'Harbor Workshop', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Harbor Workshop' });
   await expect(sheet.getByText('Repairs', { exact: true })).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'Edit Industry' })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: `Edit ${isolatedName('Industry')}` })).toHaveCount(
+    0,
+  );
   await expect(sheet.getByRole('button', { name: 'Show all details' })).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Facts' })).toHaveCount(0);
   await level(page, 'Agent');
   await expect(sheet.getByRole('button', { name: 'Agent context', exact: true })).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'Edit Industry' })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: `Edit ${isolatedName('Industry')}` })).toHaveCount(
+    0,
+  );
   expect((await r.request(`/records/${record.id}`)).fields.industry).toBe('Repairs');
 });
 
@@ -217,7 +222,7 @@ test('keeps the form and its draft when the level changes and preserves other re
   // The first-visit hint disappears after visiting higher levels, so exercise
   // this entry point while it is still available.
   await page.goto(`${r.url}/app/r/${record.id}`);
-  await page.getByRole('button', { name: 'Edit Name', exact: true }).click();
+  await page.getByRole('button', { name: `Edit ${isolatedName('Name')}`, exact: true }).click();
   const firstDraft = page.getByRole('textbox', { name: 'Name', exact: true });
   await firstDraft.fill('Unfinished name');
   await page.getByRole('button', { name: 'Switch to Standard', exact: true }).click();
@@ -226,8 +231,8 @@ test('keeps the form and its draft when the level changes and preserves other re
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await level(page, 'Simple');
   await page.goto(`${r.url}/app/o/company`);
-  await page.getByRole('button', { name: 'New company', exact: true }).click();
-  const form = page.getByRole('dialog', { name: 'New company' });
+  await page.getByRole('button', { name: `New ${isolatedName('Company')}`, exact: true }).click();
+  const form = page.getByRole('dialog', { name: `New ${isolatedName('Company')}` });
   await form.getByRole('textbox', { name: 'Name', exact: true }).fill('Harbor Steel');
   await form.getByRole('button', { name: 'More details' }).click();
   // The draft is held by the existing field editor through all four levels.
@@ -243,21 +248,25 @@ test('keeps the form and its draft when the level changes and preserves other re
   await expect(form.getByRole('textbox', { name: 'Industry', exact: true })).toHaveValue(
     'Metalwork',
   );
-  await form.getByRole('button', { name: 'Create company', exact: true }).click();
+  await form
+    .getByRole('button', { name: `Create ${isolatedName('Company')}`, exact: true })
+    .click();
   await expect(page.getByRole('dialog', { name: 'Harbor Steel' })).toBeVisible();
   await page.goto(`${r.url}/app/r/${record.id}`);
   await expect(page.getByText('Production', { exact: true })).toBeVisible();
   const details = page.getByRole('button', { name: 'Show all details' });
   await expect(details).toBeVisible();
   await details.click();
-  await page.getByRole('button', { name: 'Edit Name', exact: true }).click();
+  await page.getByRole('button', { name: `Edit ${isolatedName('Name')}`, exact: true }).click();
   const edit = page.getByRole('textbox', { name: 'Name', exact: true });
   await edit.fill('Harbor Glassworks');
   await level(page, 'Developer');
   await page.getByRole('button', { name: 'Leave Developer view' }).click();
   await expect(edit).toHaveValue('Harbor Glassworks');
   expect((await r.request(`/records/${record.id}`)).fields.name).toBe('Harbor Glass');
-  await expect(page.getByRole('button', { name: 'History of Industry' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: `History of ${isolatedName('Industry')}` }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   const palette = page.getByRole('dialog', { name: 'Search and commands' });
   await palette.getByRole('combobox').fill('Simple view');
@@ -272,7 +281,11 @@ test('keeps the form and its draft when the level changes and preserves other re
   });
   await page.goto(`${r.url}/app/o/company`);
   await page.getByText('Production', { exact: true }).hover();
-  await page.getByRole('button', { name: 'Edit Industry of Harbor Glassworks' }).click();
+  await page
+    .getByRole('button', {
+      name: `Edit ${isolatedName(`${isolatedName('Industry')} of ${isolatedName('Harbor Glassworks')}`)}`,
+    })
+    .click();
   const gridEdit = page.getByRole('textbox', { name: 'Industry', exact: true });
   await gridEdit.fill('Machining');
   await level(page, 'Standard');
@@ -283,10 +296,12 @@ test('keeps the form and its draft when the level changes and preserves other re
   expect((await r.request(`/records/${record.id}`)).fields.industry).toBe('Machining');
   await level(page, 'Simple');
   await page.goto(`${r.url}/app/r/${record.id}`);
-  await page.getByRole('button', { name: 'Edit Industry', exact: true }).click();
+  await page.getByRole('button', { name: `Edit ${isolatedName('Industry')}`, exact: true }).click();
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Edit Industry', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: `Edit ${isolatedName('Industry')}`, exact: true }),
+  ).toBeVisible();
   expect((await r.request(`/records/${record.id}`)).fields.industry ?? null).toBeNull();
 });
 
@@ -343,7 +358,7 @@ test.describe('View controls on a touchscreen', () => {
     await signIn(page, r.url, r.keys.user);
     await page.goto(`${r.url}/app/r/${record.id}`);
     await page.getByRole('button', { name: 'Details', exact: true }).tap();
-    await page.getByRole('button', { name: 'Edit Name', exact: true }).tap();
+    await page.getByRole('button', { name: `Edit ${isolatedName('Name')}`, exact: true }).tap();
     const edit = page.getByRole('textbox', { name: 'Name', exact: true });
     await edit.fill('Harbor Glassworks');
 

@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type ExtensionBindingChoices,
   type ExtensionInstallInput,
@@ -12,6 +13,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isTransientReadError } from '../../api/read-errors.js';
 import { Button, Checkbox, Empty, Loading, Notice, Page, Row, Stack } from '../../ui/index.js';
+import { OperationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
 import { BindingFields, displayedChoices } from './bindings.js';
 import { ExtensionIcon, extensionName } from './branding.js';
@@ -55,6 +57,7 @@ export function ExtensionSetup({
   onCancel: () => void;
   onDone: (id: string) => void;
 }) {
+  const { t } = useLingui();
   const { schema } = useWorkspace();
   const manifest = release.manifest;
   const [values, setValues] = useState(() => initialSettings(release, installation));
@@ -133,7 +136,9 @@ export function ExtensionSetup({
       <Stack>
         <p>{manifest.description}</p>
         {mode === 'install' ? (
-          <p>This extension can access data throughout this workspace.</p>
+          <p>
+            <Trans>This extension can access data throughout this workspace.</Trans>
+          </p>
         ) : null}
         <SettingFields
           release={release}
@@ -155,7 +160,7 @@ export function ExtensionSetup({
           <Checkbox
             checked={replaceSourceAccount}
             onChange={(event) => setReplace(event.target.checked)}
-            label="Use a different provider account"
+            label={t`Use a different provider account`}
           />
         ) : null}
         {disclosesAi ? <p id={aiNoticeId}>{MODEL_USE_NOTICE}</p> : null}
@@ -169,7 +174,7 @@ export function ExtensionSetup({
             onChange={(key, choice) => setBound({ ...bound, [key]: choice })}
           />
         ) : null}
-        {save.error ? <Notice error>{save.error.message}</Notice> : null}
+        {save.error ? <Notice error>{<OperationFailure error={save.error} />}</Notice> : null}
         <Row>
           <Button
             variant="primary"
@@ -177,10 +182,10 @@ export function ExtensionSetup({
             type="submit"
             aria-describedby={disclosesAi ? aiNoticeId : undefined}
           >
-            {mode === 'install' ? 'Install' : mode === 'upgrade' ? 'Apply update' : 'Reconnect'}
+            {mode === 'install' ? t`Install` : mode === 'upgrade' ? t`Apply update` : t`Reconnect`}
           </Button>
           <Button type="button" onClick={onCancel}>
-            Cancel
+            <Trans>Cancel</Trans>
           </Button>
         </Row>
       </Stack>
@@ -198,9 +203,10 @@ function SetupPage({
   children: ReactNode;
   installation?: Installation;
 }) {
+  const { t } = useLingui();
   return (
     <Page
-      eyebrow="Extensions"
+      eyebrow={t`Extensions`}
       eyebrowLink={{ to: '/extensions' }}
       title={title}
       avatar={
@@ -210,10 +216,12 @@ function SetupPage({
         <Button variant="ghost" size="small" asChild>
           {installation ? (
             <Link to="/extensions/$id" params={{ id: installation.id }}>
-              Back to extension
+              <Trans>Back to extension</Trans>
             </Link>
           ) : (
-            <Link to="/extensions">All extensions</Link>
+            <Link to="/extensions">
+              <Trans>All extensions</Trans>
+            </Link>
           )}
         </Button>
       }
@@ -234,6 +242,7 @@ function useVerifiedSetup(target: string, verified: boolean) {
 
 /** `/extensions/new/:registration`: set up the newest release of an extension. */
 export function ExtensionInstallPage() {
+  const { t } = useLingui();
   const { registration } = useParams({ strict: false }) as { registration: string };
   const navigate = useNavigate();
   const { session } = useWorkspace();
@@ -251,7 +260,7 @@ export function ExtensionInstallPage() {
   const failure = error ? (
     <QueryError
       error={error}
-      title="Couldn’t verify extension availability"
+      title={t`Couldn’t verify extension availability`}
       retry={retry}
       retrying={fetching}
     />
@@ -260,20 +269,22 @@ export function ExtensionInstallPage() {
     error &&
     (!data || !checked || !isTransientReadError(error) || registration === WHATSAPP_REGISTRATION_ID)
   )
-    return <SetupPage title="Set up an extension">{failure}</SetupPage>;
+    return <SetupPage title={t`Set up an extension`}>{failure}</SetupPage>;
   if (!data || !checked)
     return (
-      <SetupPage title="Set up an extension">
-        <Loading>Checking extension availability…</Loading>
+      <SetupPage title={t`Set up an extension`}>
+        <Loading>
+          <Trans>Checking extension availability…</Trans>
+        </Loading>
       </SetupPage>
     );
   const release = data.newest.get(registration);
   if (!release)
     return (
-      <SetupPage title="Set up an extension">
+      <SetupPage title={t`Set up an extension`}>
         <Empty
-          title="Extension not found"
-          description="This server does not offer this extension."
+          title={t`Extension not found`}
+          description={t`This server does not offer this extension.`}
         />
       </SetupPage>
     );
@@ -281,7 +292,9 @@ export function ExtensionInstallPage() {
   if (!canMutate(session, 'admin'))
     return (
       <SetupPage title={TITLES.install(name)}>
-        <Notice>A workspace admin can set up this extension.</Notice>
+        <Notice>
+          <Trans>A workspace admin can set up this extension.</Trans>
+        </Notice>
       </SetupPage>
     );
   if (existing && existing.state !== 'uninstalled')
@@ -289,9 +302,9 @@ export function ExtensionInstallPage() {
       <SetupPage title={TITLES.install(name)}>
         <Notice>
           <Row>
-            {name} is already installed.
+            {name} <Trans>is already installed.</Trans>
             <Link to="/extensions/$id" params={{ id: existing.id }} className="underline">
-              Open it
+              <Trans>Open it</Trans>
             </Link>
           </Row>
         </Notice>
@@ -303,12 +316,14 @@ export function ExtensionInstallPage() {
         {retained.error ? (
           <QueryError
             error={retained.error}
-            title="Couldn’t load saved destinations"
+            title={t`Couldn’t load saved destinations`}
             retry={() => void retained.refetch()}
             retrying={retained.isFetching}
           />
         ) : (
-          <Loading>Loading destinations…</Loading>
+          <Loading>
+            <Trans>Loading destinations…</Trans>
+          </Loading>
         )}
       </SetupPage>
     );
@@ -335,13 +350,16 @@ export function ExtensionInstallPage() {
       ) : session.person ? (
         <WhatsAppSettings review={setup} />
       ) : (
-        <Notice>Sign in as a workspace admin to set up WhatsApp.</Notice>
+        <Notice>
+          <Trans>Sign in as a workspace admin to set up WhatsApp.</Trans>
+        </Notice>
       )}
     </SetupPage>
   );
 }
 
 function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
+  const { t } = useLingui();
   const { id } = useParams({ strict: false }) as { id: string };
   const navigate = useNavigate();
   const { session } = useWorkspace();
@@ -367,7 +385,7 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
   const failure = fail ? (
     <QueryError
       error={fail}
-      title="Couldn’t verify extension availability"
+      title={t`Couldn’t verify extension availability`}
       retry={() => {
         if (error) retry();
         if (detail.error) void detail.refetch();
@@ -380,7 +398,9 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
   if (!data || !checked || (needsDetail && !detail.data))
     return (
       <SetupPage title={title}>
-        <Loading>Loading extension…</Loading>
+        <Loading>
+          <Trans>Loading extension…</Trans>
+        </Loading>
       </SetupPage>
     );
   const release = !installation

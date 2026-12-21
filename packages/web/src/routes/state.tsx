@@ -1,3 +1,5 @@
+import type { I18n } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import type { FieldView, ObjectView, SchemaDescription } from '@retainer/shared';
 import { isInverseRelation, relationTargets, WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
@@ -13,15 +15,9 @@ import {
   useState,
 } from 'react';
 import { api, useWorkspace } from '../api/client.js';
-import {
-  canRetryRead,
-  isTransientReadError,
-  readErrorDetail,
-  readErrorMessage,
-} from '../api/read-errors.js';
-import { useUiLanguage } from '../locales/context.js';
+import { canRetryRead, isTransientReadError, readErrorMessage } from '../api/read-errors.js';
+import { isolate } from '../locales/format.js';
 import { Button, Notice, Stack } from '../ui/index.js';
-import { commonMessages } from '../ui/messages.js';
 export type ViewSearch = {
   /** Open the Activity tab explicitly, even when review items are waiting. */
   home?: string;
@@ -71,8 +67,16 @@ export type ViewSearch = {
 export const recordTitle = (r: { label: string | null }, fallback = 'Untitled record') =>
   r.label || fallback;
 /** "Record · Company" or "Event · Conversation": a record's class, then its object. */
-export const classLabel = (object: Pick<ObjectView, 'class' | 'labelSingular'> | undefined) =>
-  object ? `${object.class === 'event' ? 'Event' : 'Record'} · ${object.labelSingular}` : undefined;
+export const classLabel = (
+  object: Pick<ObjectView, 'class' | 'labelSingular'> | undefined,
+  i18n?: I18n,
+) => {
+  if (!object) return undefined;
+  const title = object.class === 'event' ? msg`Event` : msg`Record`;
+  return i18n
+    ? `${i18n._(title)} · ${isolate(object.labelSingular)}`
+    : `${object.class === 'event' ? 'Event' : 'Record'} · ${object.labelSingular}`;
+};
 /** How an event is named on screen. */
 export const eventTitle = (e: { title: string | null }, fallback = 'Untitled event') =>
   e.title || fallback;
@@ -181,19 +185,20 @@ export function QueryError({
   children?: ReactNode;
   copy?: { detail: string; retrying: string; retry: string };
 }) {
+  const { t, i18n } = useLingui();
   const canRetry = retry && canRetryRead(error);
   const warning = !!stale && isTransientReadError(error);
   return (
     <Notice error={!warning} warning={warning}>
       <p className="font-semibold text-foreground">{title}</p>
       <p className="mt-1 text-muted-foreground">
-        {warning ? stale : (copy?.detail ?? readErrorDetail(error))}
+        {warning ? stale : (copy?.detail ?? i18n._(readErrorMessage(error)))}
       </p>
       {canRetry || children ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {canRetry ? (
             <Button variant="primary" touch disabled={retrying} onClick={retry}>
-              {retrying ? (copy?.retrying ?? 'Retrying…') : (copy?.retry ?? 'Try again')}
+              {retrying ? (copy?.retrying ?? t`Retrying…`) : (copy?.retry ?? t`Try again`)}
             </Button>
           ) : null}
           {children}
@@ -203,25 +208,8 @@ export function QueryError({
   );
 }
 
-/** Use this for migrated callers while the preview gate is present. */
-export function LocalizedQueryError(props: Omit<Parameters<typeof QueryError>[0], 'copy'>) {
-  const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
-  return (
-    <QueryError
-      {...props}
-      copy={
-        preview
-          ? {
-              detail: i18n._(readErrorMessage(props.error)),
-              retrying: t`Retrying…`,
-              retry: i18n._(commonMessages.tryAgain),
-            }
-          : undefined
-      }
-    />
-  );
-}
+/** Alias retained for existing callers of the formerly opt-in localized error. */
+export const LocalizedQueryError = QueryError;
 
 /** Keep pagination recovery by the results it extends and preserve the button's focus. */
 export function ReadMore({
@@ -242,6 +230,7 @@ export function ReadMore({
   failure: string;
   compact?: boolean;
 }) {
+  const { t } = useLingui();
   const error = query.isFetchNextPageError ? query.error : null;
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -264,7 +253,7 @@ export function ReadMore({
             if (!query.isFetching) void query.fetchNextPage();
           }}
         >
-          {query.isFetchingNextPage ? 'Loading…' : error ? 'Try again' : label}
+          {query.isFetchingNextPage ? t`Loading…` : error ? t`Try again` : label}
         </Button>
       ) : null}
     </Stack>

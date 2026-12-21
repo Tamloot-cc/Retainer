@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { navigation } from '../extensions/connect-return.js';
 import { WhatsAppSettings } from '../extensions/whatsapp-settings.js';
 import { EventDetailsView } from './event-details.js';
@@ -222,3 +223,40 @@ it.each([false, true])(
     if (inFlight) expect(send.mock.calls[0]?.[0]).toBe('a');
   },
 );
+
+it('translates the server blocker in place using its stable reason code', async () => {
+  const data = {
+    business: '+15550101',
+    recipient: '+15550102',
+    consent: 'withdrawn' as const,
+    open: true,
+    reason: 'Current customer consent is required.',
+    reasonCode: 'consent_required' as const,
+    attempts: [],
+  };
+  vi.spyOn(api, 'whatsAppReply').mockResolvedValue(data);
+  const { i18n } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WorkspaceContext.Provider
+        value={{
+          session: {
+            actor: { type: 'user', id: 'member' },
+            scopes: ['admin'],
+            person: true,
+            workspace: { id: 'workspace', name: 'Workspace', slug: 'workspace' },
+          },
+          schema: { objects: [] } as never,
+        }}
+      >
+        <WhatsAppReply eventId="event-1" />
+      </WorkspaceContext.Provider>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(data.reason)).toBeTruthy();
+  const send = screen.getByRole('button', { name: /^Send$/ });
+  expect(send).toHaveProperty('disabled', true);
+  await act(async () => i18n.activate('he'));
+  expect(screen.getByText('נדרשת הסכמה עדכנית של הלקוח.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^שליחה$/ })).toBe(send);
+  expect(send).toHaveProperty('disabled', true);
+});

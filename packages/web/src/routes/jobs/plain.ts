@@ -1,3 +1,5 @@
+import type { I18n, MessageDescriptor } from '@lingui/core';
+import { msg, t } from '@lingui/core/macro';
 import { cronFields } from '@retainer/extension';
 import {
   type AccessItem,
@@ -23,14 +25,23 @@ import {
   type ToolRole,
 } from '@retainer/shared';
 import { joinWords } from '../../fields/common.js';
-import { automationCopy } from '../automations/copy.js';
+import { uiFormat } from '../../locales/format.js';
+import type { useAutomationCopy } from '../automations/copy.js';
+import { englishI18n } from '../records/words.js';
 import { describeFilter } from '../views/settings-summary.js';
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const display = (i18n: I18n, descriptor: MessageDescriptor | undefined) =>
+  descriptor ? i18n._(descriptor) : undefined;
+
+const weekdayName = (day: number, i18n: I18n) =>
+  uiFormat(i18n.locale === 'he' ? 'he' : 'en').date(new Date(Date.UTC(2026, 0, 4 + day)), {
+    weekday: 'short',
+    timeZone: 'UTC',
+  });
 const pad = (value: number) => String(value).padStart(2, '0');
 
 /** Weekdays as runs: [0..4] reads "Sun–Thu", [1, 3] reads "Mon, Wed". */
-function weekdays(days: number[]) {
+function weekdays(days: number[], i18n = englishI18n()) {
   const runs: number[][] = [];
   for (const day of days) {
     const run = runs[runs.length - 1];
@@ -40,8 +51,8 @@ function weekdays(days: number[]) {
   return runs
     .flatMap((run) =>
       run.length >= 3
-        ? [`${DAYS[run[0] ?? 0]}–${DAYS[run[run.length - 1] ?? 0]}`]
-        : run.map((day) => DAYS[day] ?? ''),
+        ? [`${weekdayName(run[0] ?? 0, i18n)}–${weekdayName(run[run.length - 1] ?? 0, i18n)}`]
+        : run.map((day) => weekdayName(day, i18n)),
     )
     .join(', ');
 }
@@ -50,8 +61,8 @@ function weekdays(days: number[]) {
  * A five-field cron in plain words, such as "Sun–Thu at 9:00". Shapes it
  * cannot say plainly come back as "On a custom schedule", so it never shows code.
  */
-export function scheduleText(cron: string) {
-  const fallback = 'On a custom schedule';
+export function scheduleText(cron: string, i18n = englishI18n(), asTitle = false) {
+  const fallback = t(i18n)`On a custom schedule`;
   const [minuteText = '', hourText = '', dayText = '', monthText = '', weekdayText = ''] = cron
     .trim()
     .split(/\s+/);
@@ -66,17 +77,25 @@ export function scheduleText(cron: string) {
 
   let when: string;
   if (dayText === '*')
-    when = fields.weekdays.length === 7 ? 'Every day' : weekdays(fields.weekdays);
+    when = fields.weekdays.length === 7 ? t(i18n)`Every day` : weekdays(fields.weekdays, i18n);
   // Only days every month has: the 31st skips five months, the 29th one most years.
   else if (weekdayText === '*' && days.every((day) => day <= 28))
-    when = `On day${days.length > 1 ? 's' : ''} ${joinWords(days.map(String), 'and')} of each month`;
+    when =
+      days.length > 1
+        ? t(
+            i18n,
+          )`On days ${joinWords(days.map(String), 'and', i18n.locale === 'en' ? undefined : i18n.locale)} of each month`
+        : t(i18n)`On day ${days[0]} of each month`;
   else return fallback;
 
   const [minute = 0] = minutes;
   if (minutes.length === 1 && hourText !== '*' && hours.length <= 4)
-    return `${when} at ${joinWords(
+    return t(
+      i18n,
+    )`${asTitle && fields.weekdays.length !== 7 && dayText === '*' ? t(i18n)`Every ${when}` : when} at ${joinWords(
       hours.map((hour) => `${hour}:${pad(minute)}`),
       'and',
+      i18n.locale === 'en' ? undefined : i18n.locale,
     )}`;
   const step = /^\*\/(\d{1,2})$/.exec(minuteText)?.[1];
   const often =
@@ -84,18 +103,40 @@ export function scheduleText(cron: string) {
       ? undefined
       : minutes.length === 1
         ? minute === 0
-          ? 'Every hour'
-          : `Every hour at :${pad(minute)}`
+          ? t(i18n)`Every hour`
+          : t(i18n)`Every hour at :${pad(minute)}`
         : // A step that does not divide the hour leaves an uneven gap, so it stays raw.
           step && 60 % Number(step) === 0
-          ? `Every ${step} minutes`
+          ? t(i18n)`Every ${step} minutes`
           : undefined;
   if (!often) return fallback;
-  return when === 'Every day' ? often : `${often}, ${when}`;
+  return dayText === '*' && fields.weekdays.length === 7 ? often : `${often}, ${when}`;
 }
 
 /** "1 job", "3 jobs". */
-export const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? '' : 's'}`;
+const nounWords: Record<string, readonly [MessageDescriptor, MessageDescriptor]> = {
+  job: [msg`job`, msg`jobs`],
+  run: [msg`run`, msg`runs`],
+  day: [msg`day`, msg`days`],
+  hour: [msg`hour`, msg`hours`],
+  minute: [msg`minute`, msg`minutes`],
+  second: [msg`second`, msg`seconds`],
+  message: [msg`message`, msg({ message: 'messages', context: 'Message count noun' })],
+  call: [msg`call`, msg`calls`],
+  email: [msg`email`, msg({ message: 'emails', context: 'Email count noun' })],
+  'message or call': [msg`message or call`, msg`messages or calls`],
+  'WhatsApp message': [msg`WhatsApp message`, msg`WhatsApp messages`],
+  'approved WhatsApp template': [msg`approved WhatsApp template`, msg`approved WhatsApp templates`],
+  change: [msg`change`, msg`changes`],
+  start: [msg`start`, msg`starts`],
+  record: [msg`record`, msg`records`],
+};
+function nounLabel(noun: string, many: boolean, i18n = englishI18n()) {
+  const words = nounWords[noun];
+  return words ? i18n._(words[many ? 1 : 0]) : many ? `${noun}s` : noun;
+}
+export const count = (value: number, noun: string, i18n = englishI18n()) =>
+  `${value.toLocaleString()} ${nounLabel(noun, value !== 1, i18n)}`;
 
 /** What a send is called on this plan: an email when every send tool is Gmail, a call when it only calls. */
 export function sendNoun(grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages'>) {
@@ -133,10 +174,15 @@ const noun = (view: ObjectView | undefined, fallback = 'record') =>
   (view?.labelSingular ?? fallback).toLowerCase();
 
 /** "1 task", "60 tasks": a count of an object's records, with the schema's plural. */
-export function countOf(objects: JobObjects, objectTypeId: string | undefined, count: number) {
+export function countOf(
+  objects: JobObjects,
+  objectTypeId: string | undefined,
+  count: number,
+  i18n = englishI18n(),
+) {
   const view = objectTypeId ? objects.get(objectTypeId)?.view : undefined;
-  const one = noun(view);
-  const many = view ? view.labelPlural.toLowerCase() : 'records';
+  const one = view ? noun(view) : t(i18n)`record`;
+  const many = view ? view.labelPlural.toLowerCase() : t(i18n)`records`;
   return `${count} ${count === 1 ? one : many}`;
 }
 
@@ -158,11 +204,17 @@ export function filterText(
   objects: JobObjects,
   objectTypeId: string,
   filter: JobRecordFilter | undefined,
+  i18n = englishI18n(),
 ) {
   const object = objects.get(objectTypeId);
   if (!filter || !Object.keys(filter).length) return null;
-  if (!object) return 'a filter on fields this workspace no longer has';
-  const text = describeFilter(byName(filter, object.names) as Record<string, unknown>, object.view);
+  if (!object) return t(i18n)`a filter on fields this workspace no longer has`;
+  const text = describeFilter(
+    byName(filter, object.names) as Record<string, unknown>,
+    object.view,
+    undefined,
+    i18n,
+  );
   // The outer group needs no brackets on its own.
   return /^\([^()]*\)$/.test(text) ? text.slice(1, -1) : text;
 }
@@ -178,31 +230,36 @@ function enteredText(
   objectTypeId: string,
   key: string,
   value: string | number | boolean | null,
+  i18n = englishI18n(),
 ) {
   const field = fieldOf(objects, objectTypeId, key);
   const label = field?.settings.options?.find((option) => option.value === value)?.label;
   const shown =
-    value === null ? 'empty' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value);
-  return { field: field?.label ?? 'a field', value: label ?? shown };
+    value === null
+      ? t(i18n)`empty`
+      : typeof value === 'boolean'
+        ? value
+          ? t(i18n)`Yes`
+          : t(i18n)`No`
+        : String(value);
+  return { field: field?.label ?? t(i18n)`a field`, value: label ?? shown };
 }
 
-const days = (count: number) => `${count} day${count === 1 ? '' : 's'}`;
+const days = (n: number, i18n = englishI18n()) => count(n, 'day', i18n);
 
 /** Who may get a second job, as the end of a sentence about a sweep. */
-export function reenterText(reenter: JobReenter, who: string) {
-  if (reenter === 'never') return `never twice for the same ${who}`;
-  if (reenter === 'always') return `again for the same ${who} once the last job ends`;
-  return `never twice for the same ${who} within ${days(reenter.afterDays)}`;
+export function reenterText(reenter: JobReenter, who: string, i18n = englishI18n()) {
+  if (reenter === 'never') return t(i18n)`never twice for the same ${who}`;
+  if (reenter === 'always') return t(i18n)`again for the same ${who} once the last job ends`;
+  return t(i18n)`never twice for the same ${who} within ${days(reenter.afterDays, i18n)}`;
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const withArticle = (text: string) => `${/^[aeiou]/i.test(text) ? 'an' : 'a'} ${text}`;
+const withArticle = (text: string, i18n = englishI18n()) =>
+  /^[aeiou]/i.test(text) ? t(i18n)`an ${text}` : t(i18n)`a ${text}`;
 
 /** A cron as a title: "Every Sun–Thu at 9:00". */
-export const scheduleTitle = (cron: string) => {
-  const text = scheduleText(cron);
-  return /^(Every|On) /.test(text) ? text : `Every ${text}`;
-};
+export const scheduleTitle = (cron: string, i18n = englishI18n()) => scheduleText(cron, i18n, true);
 
 /**
  * What starts or wakes a job, as a short title and a plain sentence: "Every
@@ -213,17 +270,19 @@ export function startText(
   objects: JobObjects,
   mode = 'start',
   keyMode?: 'occurrence' | 'record',
-  simple = false,
+  _simple = false,
+  copy?: ReturnType<typeof useAutomationCopy>,
+  i18n = englishI18n(),
 ): { title: string; text: string } {
   if (source.kind === 'inbound_call')
     return {
-      title: automationCopy(simple).afterCallTitle,
-      text: automationCopy(simple).afterAnsweredCall,
+      title: copy?.afterCallTitle ?? t(i18n)`After an answered call`,
+      text: copy?.afterAnsweredCall ?? t(i18n)`On this line, when the caller matches one record.`,
     };
   if (source.kind === 'schedule') {
-    const title = scheduleTitle(source.cron);
+    const title = scheduleTitle(source.cron, i18n);
     const sweep = source.records;
-    if (!sweep) return { title, text: 'Starts one job each time.' };
+    if (!sweep) return { title, text: t(i18n)`Starts one job each time.` };
     const matched = objects.get(sweep.objectTypeId)?.view;
     const focus = sweep.focusField
       ? fieldOf(objects, sweep.objectTypeId, sweep.focusField)
@@ -233,47 +292,54 @@ export function startText(
           ?.view
       : undefined;
     const who = sweep.focusField ? noun(target, focus?.label.toLowerCase()) : noun(matched);
-    const filter = filterText(objects, sweep.objectTypeId, sweep.filter);
-    const each = `${who}${sweep.focusField ? ` with ${withArticle(noun(matched))}` : ''}${filter ? ` where ${filter}` : ''}`;
+    const filter = filterText(objects, sweep.objectTypeId, sweep.filter, i18n);
+    const each = `${who}${sweep.focusField ? t(i18n)` with ${withArticle(noun(matched), i18n)}` : ''}${filter ? t(i18n)` where ${filter}` : ''}`;
     return {
       title,
-      text: `Starts a job for each ${each}. Up to ${sweep.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS} at a time; ${reenterText(sweep.reenter, who)}.`,
+      text: t(
+        i18n,
+      )`Starts a job for each ${each}. Up to ${sweep.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS} at a time; ${reenterText(sweep.reenter, who, i18n)}.`,
     };
   }
   const object = objects.get(source.objectTypeId)?.view;
   if (source.kind === 'record_event') {
     const event = noun(object, 'event');
-    const title = `A new ${event}`;
+    const title = t(i18n)`A new ${event}`;
     if (!source.focus)
       return {
         title,
-        text: mode === 'start' ? 'Each one starts a job.' : 'It wakes the job of its record.',
+        text:
+          mode === 'start'
+            ? t(i18n)`Each one starts a job.`
+            : t(i18n)`It wakes the job of its record.`,
       };
     const who = noun(objects.get(source.focus.objectTypeId)?.view);
-    const filter = filterText(objects, source.focus.objectTypeId, source.focus.filter);
+    const filter = filterText(objects, source.focus.objectTypeId, source.focus.filter, i18n);
     return {
       title,
-      text: `When ${withArticle(who)}${filter ? ` where ${filter}` : ''} has a new ${event}, it ${mode === 'start' ? 'joins their job or starts one' : 'wakes their job'}.`,
+      text: t(
+        i18n,
+      )`When ${withArticle(who, i18n)}${filter ? t(i18n)` where ${filter}` : ''} has a new ${event}, it ${mode === 'start' ? t(i18n)`joins their job or starts one` : t(i18n)`wakes their job`}.`,
     };
   }
   const what = noun(object);
-  const filter = filterText(objects, source.objectTypeId, source.filter);
+  const filter = filterText(objects, source.objectTypeId, source.filter, i18n);
   const entered =
     source.fieldKey && source.enteredValue !== undefined
-      ? enteredText(objects, source.objectTypeId, source.fieldKey, source.enteredValue)
+      ? enteredText(objects, source.objectTypeId, source.fieldKey, source.enteredValue, i18n)
       : undefined;
   const title = entered
-    ? `${capital(what)} ${entered.field} becomes ${entered.value}`
+    ? t(i18n)`${capital(what)} ${entered.field} becomes ${entered.value}`
     : source.operation === 'create'
-      ? `A new ${what}`
-      : `${capital(withArticle(what))} changes`;
+      ? t(i18n)`A new ${what}`
+      : t(i18n)`${capital(withArticle(what, i18n))} changes`;
   const does =
     mode !== 'start'
-      ? `Wakes the ${what}’s job`
+      ? t(i18n)`Wakes the ${what}’s job`
       : keyMode === 'occurrence'
-        ? `Starts a new job each time, even while the ${what} has one`
-        : `Starts a job for the ${what}`;
-  return { title, text: `${does}${filter ? `, if ${filter}` : ''}.` };
+        ? t(i18n)`Starts a new job each time, even while the ${what} has one`
+        : t(i18n)`Starts a job for the ${what}`;
+  return { title, text: `${does}${filter ? t(i18n)`, if ${filter}` : ''}.` };
 }
 
 /** The same in one line: "Every Sun–Thu at 9:00 · Starts a job for each patient …". */
@@ -282,126 +348,129 @@ export function triggerText(...args: Parameters<typeof startText>) {
   return `${title} · ${text}`;
 }
 
-const hours = (count: number) =>
-  count % 24 === 0 ? days(count / 24) : `${count} hour${count === 1 ? '' : 's'}`;
+const hours = (n: number, i18n = englishI18n()) =>
+  n % 24 === 0 ? days(n / 24, i18n) : count(n, 'hour', i18n);
 
-const startWords: Record<string, string> = {
-  manual_start: 'started by a person',
-  manual_schedule: 'started by Run now',
-  record_change: 'started when the record changed',
-  record_event: 'started by a new message or event',
+const startWords: Record<string, MessageDescriptor> = {
+  manual_start: msg`started by a person`,
+  manual_schedule: msg`started by Run now`,
+  record_change: msg`started when the record changed`,
+  record_event: msg`started by a new message or event`,
 };
 
 const wokeWords = {
-  reply: 'a reply arrived',
-  event: 'a new message or event',
-  timer: 'its next look came due',
-  answer: 'a person answered its question',
-  note: 'a person sent a note',
-  action_retry: 'a person authorized a retry',
-  whatsapp_failure: 'a WhatsApp message failed to deliver',
-  expiry: 'it reached its time limit',
-  call: 'a phone call ended',
+  reply: msg`a reply arrived`,
+  event: msg`a new message or event`,
+  timer: msg`its next look came due`,
+  answer: msg`a person answered its question`,
+  note: msg`a person sent a note`,
+  action_retry: msg`a person authorized a retry`,
+  whatsapp_failure: msg`a WhatsApp message failed to deliver`,
+  expiry: msg`it reached its time limit`,
+  call: msg`a phone call ended`,
 } as const;
 
 /** What woke a run, in words. */
 export function wokeText(
   woke: JobRunView['woke'],
   { sweep = false }: { sweep?: boolean } = {},
+  i18n = englishI18n(),
 ): string {
   // A failed run hands its deliveries back for the next one, so it keeps none.
   if (!woke.length) return '';
   const text = joinWords(
     woke.map(({ kind, source }) => {
-      if (kind !== 'start') return wokeWords[kind];
+      if (kind !== 'start') return i18n._(wokeWords[kind]);
       if (source === 'schedule')
-        return sweep ? 'started because the record matched' : 'started on schedule';
-      return (source && startWords[source]) || 'started';
+        return sweep ? t(i18n)`started because the record matched` : t(i18n)`started on schedule`;
+      return (source && display(i18n, startWords[source])) || t(i18n)`started`;
     }),
     'and',
+    i18n.locale === 'en' ? undefined : i18n.locale,
   );
   return capital(text);
 }
 
-const blockedWords: Record<string, string> = {
-  line_detached: 'The phone line was removed. Review the current line and enable follow-up again.',
-  voice_changed: 'The published voice changed. Review follow-up for its current version.',
-  plan_changed: 'The plan changed. Review and enable its follow-up rule again.',
-  schema_changed: 'The call or contact type changed. Review and enable a corrected rule.',
+const blockedWords: Record<string, MessageDescriptor> = {
+  line_detached: msg`The phone line was removed. Review the current line and enable follow-up again.`,
+  voice_changed: msg`The published voice changed. Review follow-up for its current version.`,
+  plan_changed: msg`The plan changed. Review and enable its follow-up rule again.`,
+  schema_changed: msg`The call or contact type changed. Review and enable a corrected rule.`,
 
-  invalid_filter:
-    'Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the plan.',
-  cursor_expired:
-    'It fell too far behind new messages and events, so it stopped listening. Ask the agent to set it up again.',
+  invalid_filter: msg`Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the plan.`,
+  cursor_expired: msg`It fell too far behind new messages and events, so it stopped listening. Ask the agent to set it up again.`,
 };
 
 /** Why a trigger is blocked, in words. */
-export const blockedText = (code: string | undefined) =>
-  (code && blockedWords[code]) ||
-  'It is blocked and starts nothing. Ask the agent to fix the plan.';
+export const blockedText = (code: string | undefined, i18n = englishI18n()) =>
+  (code && display(i18n, blockedWords[code])) ||
+  t(i18n)`It is blocked and starts nothing. Ask the agent to fix the plan.`;
 
 /** The note on a job's last run when a limit ended it. */
-export const lastRunText = (reason: 'time_limit' | 'run_limit' | null) =>
+export const lastRunText = (reason: 'time_limit' | 'run_limit' | null, i18n = englishI18n()) =>
   reason
-    ? ` It was the last run: the job reached its ${reason === 'time_limit' ? 'time' : 'run'} limit.`
+    ? reason === 'time_limit'
+      ? t(i18n)` It was the last run: the job reached its time limit.`
+      : t(i18n)` It was the last run: the job reached its run limit.`
     : '';
 
-const errorWords: Record<string, string> = {
-  whatsapp_line_unavailable: 'The WhatsApp sender is unavailable',
-  whatsapp_template_unavailable:
-    'The WhatsApp template is unavailable or approval could not be confirmed',
-  whatsapp_recipient_changed: 'The sender or recipient has changed',
-  whatsapp_no_number: 'The record has no matching phone number',
-  whatsapp_number_ambiguous: 'The record has more than one matching phone number',
-  whatsapp_invalid_variables: 'The placeholder values do not match the template',
-  send_gap: 'Not sent: too soon after the last message',
-  stop_rule: 'Not sent: the record matches the stop rule',
-  calls_busy: 'Not called: too many calls right now, or the day’s minutes are used up',
-  call_too_soon: 'Not called: this person is on a call, or did not answer within the last hour',
-  call_prompt_too_long: 'Not called: shorten the opening, goal or voice instructions',
-  call_no_number: 'Not called: the record has no such phone number',
-  call_number_ambiguous: 'Not called: the record has several phone numbers',
-  call_agent_unavailable:
-    'Not called: the calling agent is paused, unpublished or may not place calls',
-  call_number_unavailable: 'Not called: the number to call from is no longer assigned',
+const errorWords: Record<string, MessageDescriptor> = {
+  whatsapp_line_unavailable: msg`The WhatsApp sender is unavailable`,
+  whatsapp_template_unavailable: msg`The WhatsApp template is unavailable or approval could not be confirmed`,
+  whatsapp_recipient_changed: msg`The sender or recipient has changed`,
+  whatsapp_no_number: msg`The record has no matching phone number`,
+  whatsapp_number_ambiguous: msg`The record has more than one matching phone number`,
+  whatsapp_invalid_variables: msg`The placeholder values do not match the template`,
+  send_gap: msg`Not sent: too soon after the last message`,
+  stop_rule: msg`Not sent: the record matches the stop rule`,
+  calls_busy: msg`Not called: too many calls right now, or the day’s minutes are used up`,
+  call_too_soon: msg`Not called: this person is on a call, or did not answer within the last hour`,
+  call_prompt_too_long: msg`Not called: shorten the opening, goal or voice instructions`,
+  call_no_number: msg`Not called: the record has no such phone number`,
+  call_number_ambiguous: msg`Not called: the record has several phone numbers`,
+  call_agent_unavailable: msg`Not called: the calling agent is paused, unpublished or may not place calls`,
+  call_number_unavailable: msg`Not called: the number to call from is no longer assigned`,
 };
 
 /** An action's failure in words. Unknown codes read as a plain failure. */
-export function actionErrorText(code: string | null) {
+export function actionErrorText(code: string | null, i18n = englishI18n()) {
   if (!code) return null;
-  return errorWords[code] ?? 'It failed';
+  return display(i18n, errorWords[code]) ?? t(i18n)`It failed`;
 }
 
-const callWords: Record<CustomerOutcome, string> = {
-  answered: 'Answered',
-  abandoned: 'Picked up, said nothing',
-  no_answer: 'No answer',
-  busy: 'Busy',
-  voicemail: 'A mailbox answered',
-  canceled: 'Stopped before anyone answered',
-  missed: 'Missed',
-  failed: 'The call failed',
+const callWords: Record<CustomerOutcome, MessageDescriptor> = {
+  answered: msg`Answered`,
+  abandoned: msg`Picked up, said nothing`,
+  no_answer: msg`No answer`,
+  busy: msg`Busy`,
+  voicemail: msg`A mailbox answered`,
+  canceled: msg`Stopped before anyone answered`,
+  missed: msg`Missed`,
+  failed: msg`The call failed`,
 };
 
 /** How a job's phone call went. Null before Retainer knows a phone rang. */
-export function callText({ status, call }: Pick<JobActionView, 'status' | 'call'>) {
+export function callText(
+  { status, call }: Pick<JobActionView, 'status' | 'call'>,
+  i18n = englishI18n(),
+) {
   if (!call || status === 'failed') return null;
-  if (call.outcome) return callWords[call.outcome];
-  return status === 'done' ? 'On the call' : null;
+  if (call.outcome) return i18n._(callWords[call.outcome]);
+  return status === 'done' ? t(i18n)`On the call` : null;
 }
 
-const operationWords: Record<string, string> = {
-  'calls.place': 'Call a person',
-  'whatsapp.send': 'Send a WhatsApp template',
-  'records.patch': 'Update a record',
-  'records.upsert': 'Save a record',
-  'records.remember': 'Remember a fact',
+const operationWords: Record<string, MessageDescriptor> = {
+  'calls.place': msg`Call a person`,
+  'whatsapp.send': msg`Send a WhatsApp template`,
+  'records.patch': msg`Update a record`,
+  'records.upsert': msg`Save a record`,
+  'records.remember': msg`Remember a fact`,
 };
-const toolWords: Record<ToolRole, string> = {
-  email_send: 'Send an email',
-  calendar_book: 'Book a calendar entry',
-  calendar_move: 'Move a calendar entry',
-  calendar_cancel: 'Cancel a calendar entry',
+const toolWords: Record<ToolRole, MessageDescriptor> = {
+  email_send: msg`Send an email`,
+  calendar_book: msg`Book a calendar entry`,
+  calendar_move: msg`Move a calendar entry`,
+  calendar_cancel: msg`Cancel a calendar entry`,
 };
 type ToolWord = {
   operation: string;
@@ -413,6 +482,7 @@ type ToolWord = {
 export function actionText(
   action: Pick<JobActionView, 'operation' | 'effectClass' | 'tool'>,
   tools: readonly ToolWord[] = [],
+  i18n = englishI18n(),
 ) {
   const tool = tools.find(
     ({ operation, registrationId }) =>
@@ -420,23 +490,23 @@ export function actionText(
       (!action.tool || registrationId === action.tool.registrationId),
   );
   const role = action.tool ? action.tool.role : tool?.role;
-  if (role) return toolWords[role];
-  const known = !action.tool && operationWords[action.operation];
+  if (role) return i18n._(toolWords[role]);
+  const known = !action.tool && display(i18n, operationWords[action.operation]);
   if (known) return known;
   if (tool) return tool.label;
   return action.effectClass === 'send'
-    ? 'Send a message'
+    ? t(i18n)`Send a message`
     : action.effectClass === 'write'
-      ? 'Make a change'
-      : 'Ask the model';
+      ? t(i18n)`Make a change`
+      : t(i18n)`Ask the model`;
 }
 
-const pastWords: Record<string, string> = {
-  'calls.place': 'Placed a call',
-  'whatsapp.send': 'Sent a WhatsApp message',
-  'records.patch': 'Updated a record',
-  'records.upsert': 'Saved a record',
-  'records.remember': 'Saved a fact',
+const pastWords: Record<string, MessageDescriptor> = {
+  'calls.place': msg`Placed a call`,
+  'whatsapp.send': msg`Sent a WhatsApp message`,
+  'records.patch': msg`Updated a record`,
+  'records.upsert': msg`Saved a record`,
+  'records.remember': msg`Saved a fact`,
 };
 
 function appointmentTime(at: string | null, timeZone?: string) {
@@ -446,45 +516,50 @@ function appointmentTime(at: string | null, timeZone?: string) {
   return `${weekday} ${new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(date)}`;
 }
 
-const toolPastWords: Record<ToolRole, string> = {
-  email_send: 'Sent an email',
-  calendar_book: 'Booked a calendar entry',
+const toolPastWords: Record<ToolRole, MessageDescriptor> = {
+  email_send: msg`Sent an email`,
+  calendar_book: msg`Booked a calendar entry`,
   // Without its details, an update may have left the time alone.
-  calendar_move: 'Updated a calendar entry',
-  calendar_cancel: 'Cancelled a calendar entry',
+  calendar_move: msg`Updated a calendar entry`,
+  calendar_cancel: msg`Cancelled a calendar entry`,
 };
 
 function actionDetailText(
   { detail, tool }: Pick<JobActionView, 'detail' | 'tool'>,
   timeZone?: string,
+  i18n = englishI18n(),
 ) {
-  if (!detail) return tool?.role ? toolPastWords[tool.role] : undefined;
+  if (!detail) return tool?.role ? i18n._(toolPastWords[tool.role]) : undefined;
   switch (detail.kind) {
     case 'calendar_book': {
       const start = appointmentTime(detail.start, timeZone);
-      return start ? `Booked ${start}` : toolPastWords.calendar_book;
+      return start ? t(i18n)`Booked ${start}` : i18n._(toolPastWords.calendar_book);
     }
     case 'calendar_move': {
       if (!detail.to || (detail.from && Date.parse(detail.from) === Date.parse(detail.to)))
-        return toolPastWords.calendar_move;
+        return i18n._(toolPastWords.calendar_move);
       const from = appointmentTime(detail.from, timeZone);
       const to = appointmentTime(detail.to, timeZone);
-      return to ? `Moved ${from ? `${from} to ` : 'to '}${to}` : 'Moved a calendar entry';
+      return to
+        ? t(i18n)`Moved ${from ? `${from} to ` : 'to '}${to}`
+        : t(i18n)`Moved a calendar entry`;
     }
     case 'calendar_cancel': {
       const start = appointmentTime(detail.start, timeZone);
-      return start ? `Cancelled ${start}` : toolPastWords.calendar_cancel;
+      return start ? t(i18n)`Cancelled ${start}` : i18n._(toolPastWords.calendar_cancel);
     }
     case 'email_send':
       return detail.to.length
-        ? `Emailed ${detail.to.join(', ')}${detail.subject ? ` · ${detail.subject}` : ''}`
-        : toolPastWords.email_send;
+        ? t(i18n)`Emailed ${detail.to.join(', ')}${detail.subject ? ` · ${detail.subject}` : ''}`
+        : i18n._(toolPastWords.email_send);
     case 'whatsapp':
       return detail.to
-        ? `Sent a WhatsApp message to ${detail.to}${detail.template ? ` · ${detail.template}` : ''}`
-        : 'Sent a WhatsApp message';
+        ? t(
+            i18n,
+          )`Sent a WhatsApp message to ${detail.to}${detail.template ? ` · ${detail.template}` : ''}`
+        : t(i18n)`Sent a WhatsApp message`;
     case 'call':
-      return detail.to ? `Called ${detail.to}` : 'Placed a call';
+      return detail.to ? t(i18n)`Called ${detail.to}` : t(i18n)`Placed a call`;
   }
 }
 
@@ -499,25 +574,31 @@ export function didText(
   >[],
   tools: readonly ToolWord[] = [],
   timeZone?: string,
+  i18n = englishI18n(),
 ): string[] {
   const counts = new Map<string, number>();
   for (const action of actions) {
     if (action.effectClass === 'read') continue;
-    const what = actionText(action, tools);
+    const what = actionText(action, tools, i18n);
     const step = what.charAt(0).toLowerCase() + what.slice(1);
     const after =
-      callText(action) ?? (action.whatsapp?.status === 'failed' ? 'It wasn’t delivered' : null);
+      callText(action, i18n) ??
+      (action.whatsapp?.status === 'failed' ? t(i18n)`It wasn’t delivered` : null);
     const text =
       action.status === 'failed'
-        ? `Didn’t ${step}${/^Not sent(: .+)/.exec(actionErrorText(action.errorCode) ?? '')?.[1] ?? ''}`
+        ? action.errorCode === 'send_gap'
+          ? t(i18n)`Didn’t ${step}: too soon after the last message`
+          : action.errorCode === 'stop_rule'
+            ? t(i18n)`Didn’t ${step}: the record matches the stop rule`
+            : t(i18n)`Didn’t ${step}`
         : action.status === 'unknown'
-          ? `May have tried to ${step}; it isn’t known whether it went through`
+          ? t(i18n)`May have tried to ${step}; it isn’t known whether it went through`
           : action.status === 'pending'
-            ? `Started to ${step}`
-            : `${actionDetailText(action, timeZone) ?? (!action.tool ? pastWords[action.operation] : undefined) ?? `Done: ${what}`}${after ? ` · ${after}` : ''}`;
+            ? t(i18n)`Started to ${step}`
+            : `${actionDetailText(action, timeZone, i18n) ?? (!action.tool ? display(i18n, pastWords[action.operation]) : undefined) ?? t(i18n)`Done: ${what}`}${after ? ` · ${after}` : ''}`;
     counts.set(text, (counts.get(text) ?? 0) + 1);
   }
-  return [...counts].map(([text, n]) => (n > 1 ? `${text} (${n} times)` : text));
+  return [...counts].map(([text, n]) => (n > 1 ? t(i18n)`${text} (${n} times)` : text));
 }
 
 /** "Used 2 of 40 runs and 2 of 10 messages. Ends by Jan 30 at the latest." */
@@ -525,14 +606,17 @@ export function usageText(
   job: Pick<JobDetail, 'runsStarted' | 'sendCount' | 'limits' | 'calls' | 'endedAt' | 'expiresAt'>,
   now: Date,
   timeZone?: string,
+  i18n = englishI18n(),
 ) {
   const sends = job.limits.maxSends
-    ? ` and ${job.sendCount} of ${job.limits.maxSends} ${job.calls ? 'messages or calls' : 'messages'}`
+    ? t(
+        i18n,
+      )` and ${job.sendCount} of ${job.limits.maxSends} ${job.calls ? nounLabel('message or call', true, i18n) : nounLabel('message', true, i18n)}`
     : '';
   const ends = job.endedAt
     ? ''
-    : ` Ends by ${dayText(job.expiresAt, now, timeZone)} at the latest.`;
-  return `Used ${job.runsStarted} of ${job.limits.maxRuns} runs${sends}.${ends}`;
+    : t(i18n)` Ends by ${dayText(job.expiresAt, now, timeZone, i18n)} at the latest.`;
+  return t(i18n)`Used ${job.runsStarted} of ${job.limits.maxRuns} runs${sends}.${ends}`;
 }
 
 /** A question's own line, and what the agent wrote around it. */
@@ -548,28 +632,31 @@ export function questionParts(question: string): { ask: string; context: string 
   return { ask: text, context: null };
 }
 
-const reasonWords: Record<string, string> = {
-  stop_rule: 'Its record matches the plan’s stop rule.',
-  person_stopped: 'Stopped on request.',
-  discarded_by_admin: 'An admin discarded its held work.',
-  focus_deleted: 'Its record was deleted.',
-  focus_merged_into_active_job: 'Its record was merged into one that already had a job.',
-  paused_plan_closed: 'Its plan was closed while paused.',
-  time_limit: 'It reached its time limit.',
-  run_limit: 'It reached its run limit.',
-  final_window_expired: 'Its last run did not finish in time.',
-  job_authority_lost: 'It lost access to an account or record it needs.',
-  invalid_job_artifact: 'Its plan needs a new approved version.',
+const reasonWords: Record<string, MessageDescriptor> = {
+  stop_rule: msg`Its record matches the plan’s stop rule.`,
+  person_stopped: msg`Stopped on request.`,
+  discarded_by_admin: msg`An admin discarded its held work.`,
+  focus_deleted: msg`Its record was deleted.`,
+  focus_merged_into_active_job: msg`Its record was merged into one that already had a job.`,
+  paused_plan_closed: msg`Its plan was closed while paused.`,
+  time_limit: msg`It reached its time limit.`,
+  run_limit: msg`It reached its run limit.`,
+  final_window_expired: msg`Its last run did not finish in time.`,
+  job_authority_lost: msg`It lost access to an account or record it needs.`,
+  invalid_job_artifact: msg`Its plan needs a new approved version.`,
 };
 
 /** Why a job is Stuck, Stopped or Expired, in words. The server stores a code. */
-export function stateReasonText(job: { state: string; stateReason: string | null }) {
+export function stateReasonText(
+  job: { state: string; stateReason: string | null },
+  i18n = englishI18n(),
+) {
   const reason = job.stateReason;
   if (!reason) return null;
   return (
-    reasonWords[reason] ??
+    display(i18n, reasonWords[reason]) ??
     (job.state === 'stuck'
-      ? 'Its runs failed twice in a row. Retry it once the cause is fixed.'
+      ? t(i18n)`Its runs failed twice in a row. Retry it once the cause is fixed.`
       : null)
   );
 }
@@ -578,11 +665,7 @@ export function stateReasonText(job: { state: string; stateReason: string | null
 // The one-automation page: every sentence below is made from plan data alone.
 
 /** "messages", "messages or calls": a send noun in the plural. */
-export const plural = (noun: string) =>
-  noun
-    .split(' or ')
-    .map((word) => `${word}s`)
-    .join(' or ');
+export const plural = (noun: string, i18n = englishI18n()) => nounLabel(noun, true, i18n);
 
 /** The words for the records a plan's jobs are about: "patient", "patients", "Patients". */
 export type FocusWords = { one: string; many: string; title: string };
@@ -612,10 +695,14 @@ export function planFocus(
 }
 
 /** The plan's focus object in words, falling back to "record". */
-export function focusWords(objects: JobObjects, objectTypeId: string | undefined): FocusWords {
+export function focusWords(
+  objects: JobObjects,
+  objectTypeId: string | undefined,
+  i18n = englishI18n(),
+): FocusWords {
   const view = objectTypeId ? objects.get(objectTypeId)?.view : undefined;
-  const title = view?.labelPlural ?? 'Records';
-  return { one: noun(view), many: title.toLowerCase(), title };
+  const title = view?.labelPlural ?? t(i18n)`Records`;
+  return { one: view ? noun(view) : t(i18n)`record`, many: title.toLowerCase(), title };
 }
 
 /** "1 patient", "4 patients". */
@@ -631,140 +718,149 @@ const dayKey = (at: Date, timeZone?: string) =>
   }).format(at);
 
 /** "today", "tomorrow", "yesterday" or "Dec 19" ("Dec 19, 2025" in another year). */
-export function dayText(at: Date | string, now: Date, timeZone?: string) {
+export function dayText(at: Date | string, now: Date, timeZone?: string, i18n = englishI18n()) {
   const when = new Date(at);
   const [a, b] = [dayKey(when, timeZone), dayKey(now, timeZone)].map((key) => {
     const [y = 0, m = 1, d = 1] = key.split('-').map(Number);
     return Date.UTC(y, m - 1, d) / 86_400_000;
   });
   const diff = (a ?? 0) - (b ?? 0);
-  if (diff === 0) return 'today';
-  if (diff === 1) return 'tomorrow';
-  if (diff === -1) return 'yesterday';
+  if (diff === 0) return t(i18n)`today`;
+  if (diff === 1) return t(i18n)`tomorrow`;
+  if (diff === -1) return t(i18n)`yesterday`;
   const sameYear = dayKey(when, timeZone).slice(0, 4) === dayKey(now, timeZone).slice(0, 4);
-  return new Intl.DateTimeFormat('en-US', {
+  return uiFormat(i18n.locale === 'he' ? 'he' : 'en').date(when, {
     month: 'short',
     day: 'numeric',
     ...(sameYear ? {} : { year: 'numeric' }),
     ...(timeZone ? { timeZone } : {}),
-  }).format(when);
+  });
 }
 
 const timeText = (at: Date | string, timeZone?: string) =>
-  new Intl.DateTimeFormat('en-US', {
+  new Intl.DateTimeFormat(undefined, {
     hour: 'numeric',
     minute: '2-digit',
     ...(timeZone ? { timeZone } : {}),
   }).format(new Date(at));
 
 /** "Today, 5:31 PM" or "Wed, Dec 16, 5:31 PM". */
-export function whenText(at: Date | string, now: Date, timeZone?: string) {
-  return `${weekdayText(at, now, timeZone)}, ${timeText(at, timeZone)}`;
+export function whenText(at: Date | string, now: Date, timeZone?: string, i18n = englishI18n()) {
+  return `${weekdayText(at, now, timeZone, i18n)}, ${timeText(at, timeZone)}`;
 }
 
 /** "Today", "Tomorrow", "Yesterday" or "Mon, Dec 21". */
-export function weekdayText(at: Date | string, now: Date, timeZone?: string) {
-  const day = dayText(at, now, timeZone);
-  if (/^[a-z]/.test(day)) return capital(day);
-  const weekday = new Intl.DateTimeFormat('en-US', {
+export function weekdayText(at: Date | string, now: Date, timeZone?: string, i18n = englishI18n()) {
+  const day = dayText(at, now, timeZone, i18n);
+  if (
+    [0, 1, -1].some(
+      (offset) =>
+        dayKey(new Date(now.getTime() + offset * 86400000), timeZone) ===
+        dayKey(new Date(at), timeZone),
+    )
+  )
+    return capital(day);
+  const weekday = uiFormat(i18n.locale === 'he' ? 'he' : 'en').date(new Date(at), {
     weekday: 'short',
     ...(timeZone ? { timeZone } : {}),
-  }).format(new Date(at));
+  });
   return `${weekday}, ${day}`;
 }
 
-const actsWords = (grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages'>) => {
+const actsWords = (
+  grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages'>,
+  i18n = englishI18n(),
+) => {
   const send = sendNoun(grant);
   if (!send) return null;
-  if (send === 'email') return 'emails';
-  if (send === 'call') return 'phones';
-  return send === 'message or call' ? 'messages and phones' : 'messages';
+  if (send === 'email') return t(i18n)`emails`;
+  if (send === 'call') return t(i18n)`phones`;
+  return send === 'message or call' ? t(i18n)`messages and phones` : t(i18n)`messages`;
 };
 
 /** "It starts Sun–Thu at 9:00 and emails patients from Maya Chen’s account." */
-export function turnOnText({
-  starts,
-  grant,
-  focus,
-  member,
-}: {
-  starts: readonly { source: JobTriggerSource }[];
-  grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages'>;
-  focus: FocusWords;
-  /** Whose account it uses; null when it uses none. */
-  member: string | null;
-}) {
+export function turnOnText(
+  {
+    starts,
+    grant,
+    focus,
+    member,
+  }: {
+    starts: readonly { source: JobTriggerSource }[];
+    grant: Pick<JobGrantCeiling, 'tools' | 'calls' | 'messages'>;
+    focus: FocusWords;
+    /** Whose account it uses; null when it uses none. */
+    member: string | null;
+  },
+  i18n = englishI18n(),
+) {
   const [first] = starts;
   const begins = !first
-    ? 'It starts by hand'
+    ? t(i18n)`It starts by hand`
     : first.source.kind === 'schedule'
-      ? `It starts ${scheduleText(first.source.cron).replace(/^(Every|On)/, (word) => word.toLowerCase())}`
+      ? t(
+          i18n,
+        )`It starts ${scheduleText(first.source.cron, i18n).replace(/^(Every|On)/, (word) => word.toLowerCase())}`
       : first.source.kind === 'inbound_call'
-        ? 'It starts after each answered call'
+        ? t(i18n)`It starts after each answered call`
         : first.source.kind === 'record_event'
-          ? 'It starts on a new event'
-          : `It starts when a record ${first.source.operation === 'create' ? 'is created' : 'changes'}`;
-  const acts = actsWords(grant);
+          ? t(i18n)`It starts on a new event`
+          : t(
+              i18n,
+            )`It starts when a record ${first.source.operation === 'create' ? t(i18n)`is created` : t(i18n)`changes`}`;
+  const acts = actsWords(grant, i18n);
   return `${begins}${acts ? ` and ${acts} ${focus.many}` : ''}${member ? (acts ? ` from ${member}’s account` : ` and acts for ${member}`) : ''}.`;
 }
 
 /** "Up to 10 emails over 45 days." */
-export const shortLimitsText = (limits: JobLimits, noun: string | null) =>
+export const shortLimitsText = (limits: JobLimits, noun: string | null, i18n = englishI18n()) =>
   noun && limits.maxSends
-    ? `Up to ${count(limits.maxSends, noun)} over ${days(limits.maxDays)}.`
-    : `Up to ${count(limits.maxRuns, 'run')} over ${days(limits.maxDays)}.`;
+    ? t(i18n)`Up to ${count(limits.maxSends, noun, i18n)} over ${days(limits.maxDays, i18n)}.`
+    : t(i18n)`Up to ${count(limits.maxRuns, 'run', i18n)} over ${days(limits.maxDays, i18n)}.`;
 
 const powerWords = {
-  records: ['Reads or changes more kinds of records', 'קוראת או משנה סוגי רשומות נוספים'],
-  tools: ['Uses new tools', 'משתמשת בכלים חדשים'],
-  model: ['Uses an AI model', 'משתמשת במודל בינה מלאכותית'],
-  calendar: ['Reads calendars', 'קוראת יומנים'],
-  calls: ['Phones people in a new way', 'מתקשרת לאנשים בדרך חדשה'],
-  whatsapp: [
-    'Sends WhatsApp messages from a new number or with new text',
-    'שולחת הודעות וואטסאפ ממספר חדש או בנוסח חדש',
-  ],
-  acting_member: ['Acts for a different person or account', 'פועלת בשם אדם או חשבון אחר'],
-  fence: ['Changes who it may contact', 'משנה למי מותר לפנות'],
-  record_action: [
-    'Can be started from a different kind of record',
-    'אפשר להפעיל אותה מסוג רשומה אחר',
-  ],
-  action_kinds: ['Takes new kinds of action', 'מבצעת סוגי פעולות חדשים'],
-  input: ['Asks for different details at the start', 'מבקשת פרטים אחרים בהתחלה'],
-  stop_rule: ['Changes when it stops early', 'משנה מתי היא נעצרת מוקדם'],
-  send_gap: ['Sends messages more often', 'שולחת הודעות בתדירות גבוהה יותר'],
-  consent_again: ['Needs its account allowed again', 'זקוקה לאישור מחודש לחשבון'],
-  start_rule: [
-    'Starts for more records or more often',
-    'מופעלת עבור יותר רשומות או בתדירות גבוהה יותר',
-  ],
+  records: msg`Reads or changes more kinds of records`,
+  tools: msg`Uses new tools`,
+  model: msg`Uses an AI model`,
+  calendar: msg`Reads calendars`,
+  calls: msg`Phones people in a new way`,
+  whatsapp: msg`Sends WhatsApp messages from a new number or with new text`,
+  acting_member: msg`Acts for a different person or account`,
+  fence: msg`Changes who it may contact`,
+  record_action: msg`Can be started from a different kind of record`,
+  action_kinds: msg`Takes new kinds of action`,
+  input: msg`Asks for different details at the start`,
+  stop_rule: msg`Changes when it stops early`,
+  send_gap: msg`Sends messages more often`,
+  consent_again: msg`Needs its account allowed again`,
+  start_rule: msg`Starts for more records or more often`,
 };
 
 /** A new power an edit asks for, in the words a person would use. */
-export function powerText(change: JobPowerChange, hebrew = false) {
+export function powerText(change: JobPowerChange, i18n = englishI18n()) {
   if (change.code === 'limit') {
     const unit = {
-      maxRuns: ['runs', 'הרצות'],
-      maxDays: ['days', 'ימים'],
-      maxSends: ['sends', 'שליחות'],
-      runSeconds: ['seconds per run', 'שניות להרצה'],
-    }[change.key][hebrew ? 1 : 0];
-    return hebrew
-      ? `מעלה את המגבלה מ-${change.before} ל-${change.after} ${unit}`
-      : `Raises the limit from ${change.before} to ${change.after} ${unit}`;
+      maxRuns: msg`runs`,
+      maxDays: msg`days`,
+      maxSends: msg`sends`,
+      runSeconds: msg`seconds per run`,
+    }[change.key];
+    return t(i18n)`Raises the limit from ${change.before} to ${change.after} ${i18n._(unit)}`;
   }
-  return powerWords[change.code][hebrew ? 1 : 0];
+  return i18n._(powerWords[change.code]);
 }
 
 /** What a dry run's report says happened. It holds the steps, not the words of a message. */
 export function dryRunText(
   report: Pick<JobPreviewReport, 'status' | 'evidence' | 'problems'>,
   tools: readonly ToolWord[] = [],
+  i18n = englishI18n(),
 ) {
-  if (report.status === 'queued' || report.status === 'running') return 'Trying it now…';
+  if (report.status === 'queued' || report.status === 'running') return t(i18n)`Trying it now…`;
   if (report.status === 'failed')
-    return `It didn’t work: ${report.problems.join(' ') || 'the dry run failed.'}`;
+    return t(
+      i18n,
+    )`It didn’t work: ${t(i18n)`Ask the agent to review the dry run and correct the draft.`}`;
   const steps = [
     ...new Set(
       (report.evidence?.operations ?? [])
@@ -772,66 +868,84 @@ export function dryRunText(
         .map(({ operation }) => {
           const tool = tools.find((tool) => tool.operation === operation);
           const label = tool?.role
-            ? toolWords[tool.role]
-            : (operationWords[operation] ?? tool?.label);
-          return label ? label.charAt(0).toLowerCase() + label.slice(1) : 'use a connected tool';
+            ? i18n._(toolWords[tool.role])
+            : (display(i18n, operationWords[operation]) ?? tool?.label);
+          return label
+            ? label.charAt(0).toLowerCase() + label.slice(1)
+            : t(i18n)`use a connected tool`;
         }),
     ),
   ];
   const ending = report.evidence?.ending;
   const then =
     ending === 'finish'
-      ? ' Then it would finish.'
+      ? t(i18n)` Then it would finish.`
       : ending === 'ask'
-        ? ' Then it would ask you a question.'
+        ? t(i18n)` Then it would ask you a question.`
         : ending === 'wait'
-          ? ' Then it would wait.'
+          ? t(i18n)` Then it would wait.`
           : '';
-  return `${steps.length ? `Would ${joinWords(steps, 'and')}.` : 'Ran without sending or changing anything.'}${then} Nothing was sent.`;
+  return t(
+    i18n,
+  )`${steps.length ? t(i18n)`Would ${joinWords(steps, 'and', i18n.locale === 'en' ? undefined : i18n.locale)}.` : t(i18n)`Ran without sending or changing anything.`}${then} Nothing was sent.`;
 }
 
 /**
  * The plan page's facts line, after its status badge. An active plan says
  * when it last sent and how much in 30 days; a paused one says what is held.
  */
-export function planFacts({
-  status,
-  stats,
-  noun,
-  focus,
-  now,
-  timeZone,
-}: {
-  status: 'draft' | 'active' | 'paused' | 'archived';
-  stats: Pick<JobPlanStats, 'live' | 'sendsLast30Days' | 'lastSendAt'> | undefined;
-  noun: string | null;
-  focus: FocusWords;
-  now: Date;
-  timeZone?: string;
-}): string[] {
+export function planFacts(
+  {
+    status,
+    stats,
+    noun,
+    focus,
+    now,
+    timeZone,
+  }: {
+    status: 'draft' | 'active' | 'paused' | 'archived';
+    stats: Pick<JobPlanStats, 'live' | 'sendsLast30Days' | 'lastSendAt'> | undefined;
+    noun: string | null;
+    focus: FocusWords;
+    now: Date;
+    timeZone?: string;
+  },
+  i18n = englishI18n(),
+): string[] {
   if (!stats || status === 'draft') return [];
   const live = Object.values(stats.live).reduce((sum, value) => sum + value, 0);
   if (status === 'paused')
     return [
-      noun ? `No ${plural(noun)} go out` : 'Nothing runs',
+      noun ? t(i18n)`No ${plural(noun, i18n)} go out` : t(i18n)`Nothing runs`,
       ...(live ? [`${countFocus(focus, live)} on hold`] : []),
     ];
-  if (status === 'archived') return live ? [`${countFocus(focus, live)} still in progress`] : [];
+  if (status === 'archived')
+    return live ? [t(i18n)`${countFocus(focus, live)} still in progress`] : [];
   if (!noun)
-    return [live ? `${countFocus(focus, live)} in progress` : `No ${focus.many} in progress`];
+    return [
+      live
+        ? t(i18n)`${countFocus(focus, live)} in progress`
+        : t(i18n)`No ${focus.many} in progress`,
+    ];
   const facts: string[] = [];
   if (stats.lastSendAt) {
-    const day = dayText(stats.lastSendAt, now, timeZone);
+    const day = dayText(stats.lastSendAt, now, timeZone, i18n);
     facts.push(
-      day === 'today' || day === 'yesterday'
-        ? `Last ${noun} ${day} at ${timeText(stats.lastSendAt, timeZone)}`
-        : `Last ${noun} ${day}`,
+      dayKey(new Date(stats.lastSendAt), timeZone) === dayKey(now, timeZone) ||
+        dayKey(new Date(stats.lastSendAt), timeZone) ===
+          dayKey(new Date(now.getTime() - 86400000), timeZone)
+        ? t(
+            i18n,
+          )`Last ${nounLabel(noun, false, i18n)} ${day} at ${timeText(stats.lastSendAt, timeZone)}`
+        : t(i18n)`Last ${nounLabel(noun, false, i18n)} ${day}`,
     );
   }
   facts.push(
     stats.sendsLast30Days
-      ? `${stats.sendsLast30Days === 1 ? `1 ${noun}` : `${stats.sendsLast30Days} ${plural(noun)}`} in the last 30 days`
-      : `No ${plural(noun)} in the last 30 days`,
+      ? t(
+          i18n,
+        )`${stats.sendsLast30Days === 1 ? `1 ${noun}` : `${stats.sendsLast30Days} ${plural(noun, i18n)}`} in the last 30 days`
+      : t(i18n)`No ${plural(noun, i18n)} in the last 30 days`,
   );
   return facts;
 }
@@ -874,66 +988,86 @@ export function versionChangeText(
     /** Its start rules change too, which the caller says. */
     startRules?: boolean;
   },
+  i18n = englishI18n(),
 ): string {
-  const what = plural(noun ?? 'message');
+  const what = plural(noun ?? 'message', i18n);
   const changes: string[] = [];
   const [oldGap, newGap] = [active.rules?.sendGapHours, draft.rules?.sendGapHours];
   if (oldGap !== newGap)
     changes.push(
       !newGap
-        ? `No longer waits between ${what}.`
+        ? t(i18n)`No longer waits between ${what}.`
         : !oldGap
-          ? `Waits at least ${hours(newGap)} between ${what}.`
-          : `Waits ${hours(newGap)} between ${what} instead of ${hours(oldGap)}.`,
+          ? t(i18n)`Waits at least ${hours(newGap, i18n)} between ${what}.`
+          : t(
+              i18n,
+            )`Waits ${hours(newGap, i18n)} between ${what} instead of ${hours(oldGap, i18n)}.`,
     );
   const limit = (key: 'maxSends' | 'maxRuns' | 'maxDays', word: string) => {
     const [before, after] = [active.limits[key], draft.limits[key]];
     if (before !== after)
-      changes.push(`Allows up to ${count(after, word)} per ${focus.one} instead of ${before}.`);
+      changes.push(
+        t(i18n)`Allows up to ${count(after, word, i18n)} per ${focus.one} instead of ${before}.`,
+      );
   };
   if (noun) limit('maxSends', noun);
   limit('maxRuns', 'run');
   limit('maxDays', 'day');
   if (!same(active.rules?.stopWhen, draft.rules?.stopWhen))
-    changes.push('Changes when it stops early.');
+    changes.push(t(i18n)`Changes when it stops early.`);
   if (active.completionCriteria !== draft.completionCriteria)
-    changes.push('Changes when it is done.');
-  if (active.goal !== draft.goal) changes.push('Changes its goal.');
+    changes.push(t(i18n)`Changes when it is done.`);
+  if (active.goal !== draft.goal) changes.push(t(i18n)`Changes its goal.`);
   if (!same(powers(active.grantCeiling), powers(draft.grantCeiling)))
-    changes.push('Changes what it can do.');
+    changes.push(t(i18n)`Changes what it can do.`);
   if (!same(active.inputSchema, draft.inputSchema))
-    changes.push(`Changes what it asks for each ${focus.one}.`);
-  if (active.name !== draft.name) changes.push(`Renames it “${draft.name}”.`);
+    changes.push(t(i18n)`Changes what it asks for each ${focus.one}.`);
+  if (active.name !== draft.name) changes.push(t(i18n)`Renames it “${draft.name}”.`);
   const shown = changes.slice(0, 2);
   if (changes.length > 2)
-    shown.push(`And ${changes.length - 2} more change${changes.length === 3 ? '' : 's'}.`);
+    shown.push(t(i18n)`And ${changes.length - 2} more change${changes.length === 3 ? '' : 's'}.`);
   if (!shown.length) {
     if (active.source && draft.source && active.source !== draft.source)
-      shown.push('Changes its steps, which the plan code shows.');
-    else if (active.description !== draft.description) shown.push('Changes its description.');
-    else if (!startRules) shown.push('Changes its settings.');
+      shown.push(t(i18n)`Changes its steps, which the plan code shows.`);
+    else if (active.description !== draft.description)
+      shown.push(t(i18n)`Changes its description.`);
+    else if (!startRules) shown.push(t(i18n)`Changes its settings.`);
   }
   if (live)
     shown.push(
-      `Applies to the ${countFocus(focus, live)} in progress at ${live === 1 ? 'its' : 'their'} next look.`,
+      live === 1
+        ? t(i18n)`Applies to the ${countFocus(focus, live)} in progress at its next look.`
+        : t(i18n)`Applies to the ${countFocus(focus, live)} in progress at their next look.`,
     );
   return shown.join(' ');
 }
 
 /** The stop rule as "The patient’s Status is Not proceeding". */
-export function stopsWhenText(rules: JobPlanRules | null | undefined, objects: JobObjects) {
+export function stopsWhenText(
+  rules: JobPlanRules | null | undefined,
+  objects: JobObjects,
+  i18n = englishI18n(),
+) {
   const stop = rules?.stopWhen;
   if (!stop) return null;
-  const filter = filterText(objects, stop.objectTypeId, stop.filter);
+  const filter = filterText(objects, stop.objectTypeId, stop.filter, i18n);
   const who = noun(objects.get(stop.objectTypeId)?.view);
-  if (!filter) return `For every ${who}.`;
-  return /[()]/.test(filter) ? `The ${who} matches: ${filter}.` : `The ${who}’s ${filter}.`;
+  if (!filter) return t(i18n)`For every ${who}.`;
+  return /[()]/.test(filter)
+    ? t(i18n)`The ${who} matches: ${filter}.`
+    : t(i18n)`The ${who}’s ${filter}.`;
 }
 
 /** The gap between a plan's own messages, as a sentence. */
-export const paceText = (rules: JobPlanRules | null | undefined, noun: string | null) =>
+export const paceText = (
+  rules: JobPlanRules | null | undefined,
+  noun: string | null,
+  i18n = englishI18n(),
+) =>
   rules?.sendGapHours
-    ? `At least ${hours(rules.sendGapHours)} between its own ${plural(noun ?? 'message')}. Answers to a reply go out at once.`
+    ? t(
+        i18n,
+      )`At least ${hours(rules.sendGapHours, i18n)} between its own ${plural(noun ?? 'message', i18n)}. Answers to a reply go out at once.`
     : null;
 
 /** What a plan asks for each job, from its input schema's property descriptions or names. */
@@ -972,12 +1106,14 @@ export function messageLines(
   }[] = [],
   focus?: FocusWords,
   access: readonly AccessItem[] = [],
+  i18n = englishI18n(),
 ): string[] {
-  const only = focus && grant.fence ? fenceWords(grant, focus) : null;
+  const only = focus && grant.fence ? fenceWords(grant, focus, i18n) : null;
   const lines = grant.tools
     .filter(({ effectClass, role }) => effectClass === 'send' && !isCalendarRole(role))
     .map(({ operation, role, registrationId }) => {
-      if (role === 'email_send') return only ? `Emails only ${only}` : 'Sends email from Gmail';
+      if (role === 'email_send')
+        return only ? t(i18n)`Emails only ${only}` : t(i18n)`Sends email from Gmail`;
       const label = tools.find(
         (tool) => tool.operation === operation && tool.registrationId === registrationId,
       )?.label;
@@ -985,18 +1121,22 @@ export function messageLines(
     });
   if (grant.messages) {
     const sender = access.find((item) => item.kind === 'whatsapp_sender');
-    const limit = only ? `, only to ${only}` : '';
+    const limit = only ? t(i18n)`, only to ${only}` : '';
     if (sender?.number)
       lines.push(
-        `Sends WhatsApp messages from ${sender.number}${sender.agentName ? ` (${sender.agentName})` : ''}${limit}`,
+        t(
+          i18n,
+        )`Sends WhatsApp messages from ${sender.number}${sender.agentName ? ` (${sender.agentName})` : ''}${limit}`,
       );
     else
       lines.push(
-        `Sends ${count(grant.messages.templates.length, 'approved WhatsApp template')}${limit}`,
+        t(
+          i18n,
+        )`Sends ${count(grant.messages.templates.length, 'approved WhatsApp template', i18n)}${limit}`,
       );
     for (const template of access.filter((item) => item.kind === 'whatsapp_template')) {
       if (!template.name) {
-        lines.push('Unavailable WhatsApp template');
+        lines.push(t(i18n)`Unavailable WhatsApp template`);
         continue;
       }
       lines.push(
@@ -1025,8 +1165,10 @@ export function messageLines(
     const call = access.find((item) => item.kind === 'call');
     lines.push(
       call
-        ? `Phones people as ${call.agentName ?? 'a removed agent'}, from ${call.number ?? 'a removed number'}`
-        : 'Phones people with the voice agent',
+        ? t(
+            i18n,
+          )`Phones people as ${call.agentName ?? t(i18n)`a removed agent`}, from ${call.number ?? t(i18n)`a removed number`}`
+        : t(i18n)`Phones people with the voice agent`,
     );
   }
   return [...new Set(lines)];
@@ -1036,25 +1178,36 @@ export function messageLines(
 export function calendarText(
   grant: Pick<JobGrantCeiling, 'tools' | 'calendar'>,
   member: string | undefined,
+  i18n = englishI18n(),
 ) {
   const roles = grant.tools.map(({ role }) => role);
   const verbs = [
-    ...(roles.includes('calendar_book') ? ['books'] : []),
-    ...(roles.includes('calendar_move') ? ['moves'] : []),
-    ...(roles.includes('calendar_cancel') ? ['cancels'] : []),
+    ...(roles.includes('calendar_book') ? [t(i18n)`books`] : []),
+    ...(roles.includes('calendar_move') ? [t(i18n)`moves`] : []),
+    ...(roles.includes('calendar_cancel') ? [t(i18n)`cancels`] : []),
   ];
-  const whose = member ? `${member}’s calendar` : 'the calendar';
-  if (verbs.length) return `${capital(joinWords(verbs, 'and'))} appointments in ${whose}`;
-  if (grant.calendar) return `Checks free and busy times in ${whose}`;
+  const whose = member ? t(i18n)`${member}’s calendar` : t(i18n)`the calendar`;
+  if (verbs.length)
+    return t(
+      i18n,
+    )`${capital(joinWords(verbs, 'and', i18n.locale === 'en' ? undefined : i18n.locale))} appointments in ${whose}`;
+  if (grant.calendar) return t(i18n)`Checks free and busy times in ${whose}`;
   return null;
 }
 
-const listWords = (words: string[]) => joinWords([...new Set(words)], 'and');
+const listWords = (words: string[], i18n = englishI18n()) =>
+  joinWords([...new Set(words)], 'and', i18n.locale === 'en' ? undefined : i18n.locale);
 
-const fenceWords = (grant: Pick<JobGrantCeiling, 'fence'>, focus: FocusWords) =>
+const fenceWords = (
+  grant: Pick<JobGrantCeiling, 'fence'>,
+  focus: FocusWords,
+  i18n = englishI18n(),
+) =>
   !grant.fence
     ? null
-    : `the ${focus.one} and their ${grant.fence.family.length ? 'family' : 'own records'}`;
+    : t(
+        i18n,
+      )`the ${focus.one} and their ${grant.fence.family.length ? t(i18n)`family` : t(i18n)`own records`}`;
 
 /**
  * What a plan may do with records, in plain sentences: "Reads patients and
@@ -1065,6 +1218,7 @@ export function recordsText(
   grant: Pick<JobGrantCeiling, 'records' | 'fence'>,
   objects: JobObjects,
   focus: FocusWords,
+  i18n = englishI18n(),
 ) {
   const many = (id: string) => objects.get(id)?.view.labelPlural.toLowerCase() ?? 'records';
   const of = (...operations: string[]) => [
@@ -1081,31 +1235,47 @@ export function recordsText(
   const sameFacts = facts.length > 0 && facts.join() === updates.join();
   const sentences: string[] = [];
   const looks = [
-    ...(reads.length ? [`reads ${listWords(reads)}`] : []),
-    ...(searches.length ? [`searches ${listWords(searches)}`] : []),
+    ...(reads.length ? [t(i18n)`reads ${listWords(reads, i18n)}`] : []),
+    ...(searches.length ? [t(i18n)`searches ${listWords(searches, i18n)}`] : []),
   ];
   if (looks.length) sentences.push(`${capital(looks.join(' and '))}.`);
   if (updates.length)
     sentences.push(
-      `Updates ${listWords(updates)}${sameFacts ? ' and saves facts about them' : ''}.`,
+      t(
+        i18n,
+      )`Updates ${listWords(updates, i18n)}${sameFacts ? t(i18n)` and saves facts about them` : ''}.`,
     );
-  if (facts.length && !sameFacts) sentences.push(`Saves facts about ${listWords(facts)}.`);
-  const fence = fenceWords(grant, focus);
-  if (fence) sentences.push(`Only ${fence}.`);
-  return sentences.join(' ') || 'Uses no records.';
+  if (facts.length && !sameFacts)
+    sentences.push(t(i18n)`Saves facts about ${listWords(facts, i18n)}.`);
+  const fence = fenceWords(grant, focus, i18n);
+  if (fence) sentences.push(t(i18n)`Only ${fence}.`);
+  return sentences.join(' ') || t(i18n)`Uses no records.`;
 }
 
 /** A plan's limits for each job: "Per patient: up to 40 messages, 150 runs and 180 days. Each run up to 10 minutes." */
-export function perJobLimitsText(limits: JobLimits, noun: string | null, focus: FocusWords) {
+export function perJobLimitsText(
+  limits: JobLimits,
+  noun: string | null,
+  focus: FocusWords,
+  i18n = englishI18n(),
+) {
   const parts = [
-    ...(noun ? [limits.maxSends ? count(limits.maxSends, noun) : `no ${plural(noun)}`] : []),
-    count(limits.maxRuns, 'run'),
-    count(limits.maxDays, 'day'),
+    ...(noun
+      ? [limits.maxSends ? count(limits.maxSends, noun, i18n) : `no ${plural(noun, i18n)}`]
+      : []),
+    count(limits.maxRuns, 'run', i18n),
+    count(limits.maxDays, 'day', i18n),
   ];
-  const sentences = [`Per ${focus.one}: up to ${joinWords(parts, 'and')}.`];
+  const sentences = [
+    t(
+      i18n,
+    )`Per ${focus.one}: up to ${joinWords(parts, 'and', i18n.locale === 'en' ? undefined : i18n.locale)}.`,
+  ];
   if (limits.runSeconds)
     sentences.push(
-      `Each run up to ${limits.runSeconds % 60 === 0 ? count(limits.runSeconds / 60, 'minute') : count(limits.runSeconds, 'second')}.`,
+      t(
+        i18n,
+      )`Each run up to ${limits.runSeconds % 60 === 0 ? count(limits.runSeconds / 60, 'minute', i18n) : count(limits.runSeconds, 'second', i18n)}.`,
     );
   return sentences.join(' ');
 }
@@ -1115,17 +1285,23 @@ export function versionOrigin(
   version: Pick<JobPlanVersion, 'approvedAt' | 'approvedBy' | 'createdAt' | 'createdBy'>,
   now: Date,
   timeZone?: string,
+  i18n = englishI18n(),
+  prepared = false,
 ) {
   if (version.approvedAt)
-    return `approved ${dayText(version.approvedAt, now, timeZone)}${version.approvedBy ? ` by ${version.approvedBy}` : ''}`;
-  if (!version.createdAt) return 'not approved yet';
+    return t(
+      i18n,
+    )`approved ${dayText(version.approvedAt, now, timeZone, i18n)}${version.approvedBy ? ` by ${version.approvedBy}` : ''}`;
+  if (!version.createdAt) return t(i18n)`not approved yet`;
   const by =
     version.createdBy?.type === 'agent'
-      ? ' by the agent'
+      ? t(i18n)` by the agent`
       : version.createdBy?.name
-        ? ` by ${version.createdBy.name}`
+        ? t(i18n)` by ${version.createdBy.name}`
         : '';
-  return `proposed${by} ${dayText(version.createdAt, now, timeZone)}`;
+  return prepared
+    ? t(i18n)`prepared${by} ${dayText(version.createdAt, now, timeZone, i18n)}`
+    : t(i18n)`proposed${by} ${dayText(version.createdAt, now, timeZone, i18n)}`;
 }
 
 /** "Version 11, approved Dec 17 by Maya Chen". */
@@ -1133,8 +1309,8 @@ export const versionLine = (
   version: Parameters<typeof versionOrigin>[0] & Pick<JobPlanVersion, 'number'>,
   now: Date,
   timeZone?: string,
-) =>
-  `Version ${version.number}, ${versionOrigin(version, now, timeZone).replace(/^proposed/, 'prepared')}`;
+  i18n = englishI18n(),
+) => t(i18n)`Version ${version.number}, ${versionOrigin(version, now, timeZone, i18n, true)}`;
 
 /** One row of "How it works". `was` is a short form of the old value, where one reads better. */
 export type VersionRow = {
@@ -1173,14 +1349,15 @@ export function versionRows(
     member?: string | undefined;
     accounts?: readonly string[] | undefined;
   },
+  i18n = englishI18n(),
 ): VersionRow[] {
   const grant = version.grantCeiling;
   const send = sendNoun(grant);
-  const stops = stopsWhenText(version.rules, objects);
-  const pace = paceText(version.rules, send);
+  const stops = stopsWhenText(version.rules, objects, i18n);
+  const pace = paceText(version.rules, send, i18n);
   const asks = inputQuestions(version.inputSchema);
-  const calendar = calendarText(grant, version.consent?.member);
-  const who = version.consent?.member ?? member ?? 'Whoever starts the job';
+  const calendar = calendarText(grant, version.consent?.member, i18n);
+  const who = version.consent?.member ?? member ?? t(i18n)`Whoever starts the job`;
   const from = version.consent?.accounts.length ? version.consent.accounts : accounts;
   const uses = [
     ...grant.tools
@@ -1191,9 +1368,9 @@ export function versionRows(
             (tool) => tool.operation === operation && tool.registrationId === registrationId,
           )?.label ?? operation.replaceAll('_', ' '),
       ),
-    ...(grant.model ? ['an AI model'] : []),
+    ...(grant.model ? [t(i18n)`an AI model`] : []),
   ];
-  const messages = messageLines(grant, tools, focus, version.access);
+  const messages = messageLines(grant, tools, focus, version.access, i18n);
   const row = (
     group: VersionRow['group'],
     key: VersionRow['key'],
@@ -1202,22 +1379,33 @@ export function versionRows(
     short?: string,
   ): VersionRow[] => (lines.length ? [{ group, key, label, lines, ...(short && { short }) }] : []);
   return [
-    ...row('does', 'goal', 'Goal', [version.goal]),
-    ...row('does', 'done', 'Done when', [version.completionCriteria]),
-    ...row('does', 'stops', 'Stops when', stops ? [stops] : []),
-    ...row('does', 'pace', 'Pace', pace ? [pace] : [], hours(version.rules?.sendGapHours ?? 0)),
-    ...row('does', 'asks', `Asks for each ${focus.one}`, asks),
-    ...row('can', 'acts', 'Acts for', [from.length ? `${who} (${from.join(', ')})` : who]),
-    ...row('can', 'messages', 'Messages', messages.length ? messages : ['Sends no messages']),
-    ...row('can', 'calendar', 'Calendar', calendar ? [calendar] : []),
-    ...row('can', 'records', 'Records', [recordsText(grant, objects, focus)]),
-    ...row('can', 'uses', 'Also uses', uses.length ? [capital(listWords(uses))] : []),
-    ...row('can', 'limits', 'Limits', [perJobLimitsText(version.limits, send, focus)]),
+    ...row('does', 'goal', t(i18n)`Goal`, [version.goal]),
+    ...row('does', 'done', t(i18n)`Done when`, [version.completionCriteria]),
+    ...row('does', 'stops', t(i18n)`Stops when`, stops ? [stops] : []),
+    ...row(
+      'does',
+      'pace',
+      t(i18n)`Pace`,
+      pace ? [pace] : [],
+      hours(version.rules?.sendGapHours ?? 0, i18n),
+    ),
+    ...row('does', 'asks', t(i18n)`Asks for each ${focus.one}`, asks),
+    ...row('can', 'acts', t(i18n)`Acts for`, [from.length ? `${who} (${from.join(', ')})` : who]),
+    ...row(
+      'can',
+      'messages',
+      t(i18n)`Messages`,
+      messages.length ? messages : [t(i18n)`Sends no messages`],
+    ),
+    ...row('can', 'calendar', t(i18n)`Calendar`, calendar ? [calendar] : []),
+    ...row('can', 'records', t(i18n)`Records`, [recordsText(grant, objects, focus, i18n)]),
+    ...row('can', 'uses', t(i18n)`Also uses`, uses.length ? [capital(listWords(uses, i18n))] : []),
+    ...row('can', 'limits', t(i18n)`Limits`, [perJobLimitsText(version.limits, send, focus, i18n)]),
   ];
 }
 
 /** The rows that differ between two versions, each with its old value ("Nothing" for a new row). */
-export function changedRows(before: VersionRow[], after: VersionRow[]) {
+export function changedRows(before: VersionRow[], after: VersionRow[], _i18n = englishI18n()) {
   const changed = new Map<
     VersionRow['key'],
     Pick<VersionRow, 'label' | 'group'> & { was: string }
@@ -1238,20 +1426,21 @@ export function changedRows(before: VersionRow[], after: VersionRow[]) {
 export function liveJobText(
   job: Pick<JobView, 'state' | 'stateReason' | 'timer' | 'startStatus'>,
   planActive: boolean,
+  i18n = englishI18n(),
 ) {
   if (job.state === 'stuck') {
     // A stored cause (such as lost access) says what to fix; otherwise two runs failed.
-    const cause = job.stateReason ? reasonWords[job.stateReason] : undefined;
+    const cause = job.stateReason ? display(i18n, reasonWords[job.stateReason]) : undefined;
     if (cause) return cause;
     return planActive
-      ? 'Two runs failed in a row. Retry once the cause is fixed.'
-      : 'Two runs failed in a row.';
+      ? t(i18n)`Two runs failed in a row. Retry once the cause is fixed.`
+      : t(i18n)`Two runs failed in a row.`;
   }
-  if (job.state === 'needs_you') return 'Waits for your answer to its question';
-  if (job.startStatus === 'scheduled') return 'Starts at its scheduled time';
-  if (job.startStatus === 'queued') return 'Waits for its turn to start';
-  if (job.state === 'running') return 'Working on it now';
-  return job.timer?.reason ?? 'Waits for news';
+  if (job.state === 'needs_you') return t(i18n)`Waits for your answer to its question`;
+  if (job.startStatus === 'scheduled') return t(i18n)`Starts at its scheduled time`;
+  if (job.startStatus === 'queued') return t(i18n)`Waits for its turn to start`;
+  if (job.state === 'running') return t(i18n)`Working on it now`;
+  return job.timer?.reason ?? t(i18n)`Waits for news`;
 }
 
 /** "Continues tomorrow", or null for a job with no next look or on a paused plan. */
@@ -1260,9 +1449,10 @@ export function continuesText(
   planActive: boolean,
   now: Date,
   timeZone?: string,
+  i18n = englishI18n(),
 ) {
   if (!planActive || job.state === 'stuck' || !job.timer) return null;
-  return `Continues ${dayText(job.timer.at, now, timeZone)}`;
+  return t(i18n)`Continues ${dayText(job.timer.at, now, timeZone, i18n)}`;
 }
 
 /** How an ended job ended, and when: "All tasks are done", "Finished today". */
@@ -1270,17 +1460,26 @@ export function endedJobText(
   job: Pick<JobView, 'state' | 'stateReason' | 'outcome' | 'endedAt'>,
   now: Date,
   timeZone?: string,
+  i18n = englishI18n(),
 ) {
-  const verb = job.state === 'done' ? 'Finished' : job.state === 'stopped' ? 'Stopped' : 'Expired';
+  const verb =
+    job.state === 'done'
+      ? t(i18n)`Finished`
+      : job.state === 'stopped'
+        ? t(i18n)`Stopped`
+        : t(i18n)`Expired`;
   const reason =
     job.outcome ??
     (job.state === 'stopped' && job.stateReason === 'stop_rule'
-      ? 'Matched a rule that stops the automation'
-      : stateReasonText(job)?.replace(/\.$/, '')) ??
+      ? t(i18n)`Matched a rule that stops the automation`
+      : stateReasonText(job, i18n)?.replace(/\.$/, '')) ??
     (job.state === 'done'
-      ? 'Done'
+      ? t(i18n)`Done`
       : job.state === 'stopped'
-        ? 'Stopped'
-        : 'Reached its time limit');
-  return { reason, when: job.endedAt ? `${verb} ${dayText(job.endedAt, now, timeZone)}` : verb };
+        ? t(i18n)`Stopped`
+        : t(i18n)`Reached its time limit`);
+  return {
+    reason,
+    when: job.endedAt ? `${verb} ${dayText(job.endedAt, now, timeZone, i18n)}` : verb,
+  };
 }

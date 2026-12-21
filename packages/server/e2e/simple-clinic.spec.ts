@@ -3,6 +3,7 @@ import type { Locator } from '@playwright/test';
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { expect, test } from './fixtures.js';
 import { captureSimple, submitKey } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test.use({ workspaceTemplate: 'clinic', initialView: null, timezoneId: 'UTC' });
 
@@ -124,7 +125,9 @@ for (const width of [1440, 390]) {
       const duplicate = page.locator('[data-review-card]').filter({ hasText: 'Yael Mizrahi' });
       await expect(duplicate).toContainText('Yael Mizrachi');
       await activate(
-        duplicate.getByRole('button', { name: 'Compare Yael Mizrahi and Yael Mizrachi' }),
+        duplicate.getByRole('button', {
+          name: `Compare ${isolatedName('Yael Mizrahi')} and ${isolatedName('Yael Mizrachi')}`,
+        }),
       );
       const comparison = page.getByRole('dialog', { name: 'Merge duplicate records' });
       await expect(comparison).toBeVisible();
@@ -151,13 +154,17 @@ for (const width of [1440, 390]) {
       await listSearch.clear();
       await expect(page.getByRole('link', { name: 'Yael Mizrahi', exact: true })).toBeVisible();
       await captureSimple(page, 'simple-patients', screen);
-      await activate(page.getByRole('button', { name: 'New patient', exact: true }));
-      const form = page.getByRole('dialog', { name: 'New patient' });
+      await activate(
+        page.getByRole('button', { name: `New ${isolatedName('Patient')}`, exact: true }),
+      );
+      const form = page.getByRole('dialog', { name: `New ${isolatedName('Patient')}` });
       await expect(form.getByRole('button', { name: 'More details' })).toBeVisible();
       await form.getByLabel('First name', { exact: true }).fill('Dana');
       await form.getByLabel('Last name', { exact: true }).fill('Bar');
       await captureSimple(page, 'simple-new-patient', screen);
-      await activate(form.getByRole('button', { name: 'Create patient', exact: true }));
+      await activate(
+        form.getByRole('button', { name: `Create ${isolatedName('Patient')}`, exact: true }),
+      );
       await expect(page.getByRole('heading', { name: 'Dana Bar', exact: true })).toBeVisible();
       const pageOfPatients = await r.request('/objects/patient/query', { search: 'Dana Bar' });
       expect(pageOfPatients.records).toHaveLength(1);

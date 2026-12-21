@@ -1,5 +1,7 @@
+import { useLingui } from '@lingui/react/macro';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useUiFormat } from '../locales/format.js';
 import { cn } from './core.js';
 import { Button } from './index.js';
 
@@ -11,22 +13,10 @@ const firstOfMonth = (date: string, offset = 0) => {
   const d = utc(date);
   return iso(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + offset, 1));
 };
-const formatters = new Map<string, Intl.DateTimeFormat>();
-/** A date's label; formatters are cached, since a month labels 42 days at a time. */
-const format = (date: string, options: Intl.DateTimeFormatOptions) => {
-  const key = JSON.stringify(options);
-  let formatter = formatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(undefined, { ...options, timeZone: 'UTC' });
-    formatters.set(key, formatter);
-  }
-  return formatter.format(utc(date));
-};
-
 /** The six weeks shown for the month of `date`, from Sunday. */
-export function monthWeeks(date: string) {
+export function monthWeeks(date: string, firstDay = 0) {
   const first = firstOfMonth(date);
-  const start = step(first, -utc(first).getUTCDay());
+  const start = step(first, -((utc(first).getUTCDay() - firstDay + 7) % 7));
   return Array.from({ length: 6 }, (_, week) =>
     Array.from({ length: 7 }, (_, day) => step(start, week * 7 + day)),
   );
@@ -50,6 +40,10 @@ export function MonthPicker({
   shown?: [string, string];
   onPick: (date: string) => void;
 }) {
+  const { t } = useLingui();
+  const region = useUiFormat();
+  const firstDay = region.weekStartsOn();
+  const format = region.dateOnly;
   const [focused, setFocused] = useState(value);
   const month = firstOfMonth(focused);
   const grid = useRef<HTMLTableElement>(null);
@@ -72,8 +66,8 @@ export function MonthPicker({
         step(focused, getComputedStyle(event.currentTarget).direction === 'rtl' ? -1 : 1),
       ArrowUp: () => step(focused, -7),
       ArrowDown: () => step(focused, 7),
-      Home: () => step(focused, -utc(focused).getUTCDay()),
-      End: () => step(focused, 6 - utc(focused).getUTCDay()),
+      Home: () => step(focused, -((utc(focused).getUTCDay() - firstDay + 7) % 7)),
+      End: () => step(focused, 6 - ((utc(focused).getUTCDay() - firstDay + 7) % 7)),
       PageUp: () => shiftMonth(focused, -1),
       PageDown: () => shiftMonth(focused, 1),
     };
@@ -82,14 +76,14 @@ export function MonthPicker({
     event.preventDefault();
     move(next());
   };
-  const weeks = monthWeeks(month);
+  const weeks = monthWeeks(month, firstDay);
   return (
     <div className="flex flex-col gap-1 p-2">
       <div className="flex items-center gap-1">
         <Button
           variant="ghost"
           size="iconSmall"
-          aria-label="Previous month"
+          aria-label={t`Previous month`}
           touch
           onClick={() => setFocused(shiftMonth(focused, -1))}
         >
@@ -101,7 +95,7 @@ export function MonthPicker({
         <Button
           variant="ghost"
           size="iconSmall"
-          aria-label="Next month"
+          aria-label={t`Next month`}
           touch
           onClick={() => setFocused(shiftMonth(focused, 1))}
         >
@@ -143,8 +137,8 @@ export function MonthPicker({
                       tabIndex={date === focused ? 0 : -1}
                       aria-label={[
                         format(date, { dateStyle: 'full' }),
-                        date === today && 'today',
-                        inShown && 'in view',
+                        date === today && t`today`,
+                        inShown && t`in view`,
                       ]
                         .filter(Boolean)
                         .join(', ')}
@@ -158,7 +152,7 @@ export function MonthPicker({
                           'bg-accent font-semibold text-accent-foreground hover:bg-accent',
                       )}
                     >
-                      {Number(date.slice(-2))}
+                      {region.number(Number(date.slice(-2)))}
                     </button>
                   </td>
                 );

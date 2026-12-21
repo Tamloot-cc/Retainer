@@ -249,6 +249,24 @@ function jobNotice(version: JobVersion, records: string[] = []) {
   ].join('\n');
   return {
     kind: records.length ? 'Started jobs' : 'Approved job plan version',
+    event: {
+      type: 'approved_job_version' as const,
+      name: version.name,
+      version: version.number,
+      id: version.id,
+      goal: version.goal,
+      tools: version.grant_ceiling.tools
+        .filter((tool) => tool.effectClass === 'send')
+        .map((tool) => tool.operation),
+      calls: !!version.grant_ceiling.calls,
+      messages: !!version.grant_ceiling.messages,
+      maxSends: version.limits.maxSends,
+      records,
+    },
+    undoPresentation: {
+      kind: 'pause' as const,
+      command: `retainer job-plan pause ${version.plan_id} --expected-version ${version.id}`,
+    },
     workspacePath: `jobs/plans/${version.plan_id}`,
     detail,
     urgent: true,
@@ -2201,6 +2219,7 @@ export class Jobs {
         await this.requestOwnerConsent(tx, caller, draft, named.userId);
         await recheckCliDataWrite(tx, caller.workspaceId, cli, 'editor', {
           kind: 'Requested automation access',
+          event: { type: 'requested_automation_access', name: version.name },
           detail: version.name,
         });
       }
@@ -2448,6 +2467,7 @@ export class Jobs {
         'editor',
         plan.status !== status && {
           kind: `${verb} job plans`,
+          event: { type: paused ? 'paused_plan' : 'resumed_plan', id: planId },
           workspacePath: `jobs/plans/${planId}`,
           detail: `${verb} plan ${planId}`,
           undo: `retainer job-plan ${undo} ${planId} --expected-version ${expectedVersionId}`,
@@ -2464,6 +2484,7 @@ export class Jobs {
       const plan = await this.adminPlan(tx, caller, planId, input.expectedVersionId);
       await recheckCliDecisionWrite(tx, workspaceId, cli, 'admin', {
         kind: 'Decided held work',
+        event: { type: 'decided_held_work', id: planId, action: input.action },
         urgent: true,
         detail: `${input.action} held jobs in plan ${planId}`,
       });
@@ -2524,7 +2545,12 @@ export class Jobs {
         'admin',
         replay
           ? false
-          : { kind: 'Started scheduled jobs', detail: `Started plan ${planId}`, urgent: true },
+          : {
+              kind: 'Started scheduled jobs',
+              event: { type: 'started_scheduled_jobs', id: planId },
+              detail: `Started plan ${planId}`,
+              urgent: true,
+            },
       );
       if (replay) return replay;
       const plan = await this.plan(tx, caller, planId, true);
@@ -2594,6 +2620,7 @@ export class Jobs {
           plan.kind === 'shared' ? 'admin' : 'editor',
           plan.status !== 'archived' && {
             kind: 'Archived job plan',
+            event: { type: 'archived_plan', id: planId },
             detail: `archive job plan: ${planId}`,
             urgent: true,
           },
@@ -2990,6 +3017,7 @@ export class Jobs {
     if (!portable)
       await recheckCliDataWrite(tx, workspaceId, access.cli, 'editor', {
         kind: 'Previewed job plans',
+        event: { type: 'previewed_plan', id: planId, version: versionId },
         detail: `Queued a preview for plan ${planId}, version ${versionId}`,
       });
     const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
@@ -3740,6 +3768,7 @@ export class Jobs {
       const job = await this.jobForControl(tx, caller, jobId, identity);
       await recheckCliDataWrite(tx, caller.workspaceId, identity.cli, 'editor', {
         kind: 'Added job notes',
+        event: { type: 'added_job_note', id: jobId },
         detail: `Added a note to job ${jobId}`,
       });
       const receipt = await routeJobDelivery(tx, caller.workspaceId, {
@@ -3821,6 +3850,7 @@ export class Jobs {
       });
       await recheckCliDecisionWrite(tx, caller.workspaceId, identity.cli, 'editor', {
         kind: 'Withdrew a job note',
+        event: { type: 'withdrew_job_note', id: jobId },
         detail: `Withdrew a note to job ${jobId}`,
       });
     });
@@ -3884,6 +3914,7 @@ export class Jobs {
       await this.adminPlan(tx, caller, planId, expectedVersionId);
       await recheckCliDecisionWrite(tx, workspaceId, cli, 'admin', {
         kind: control === 'stop' ? 'Stopped plan jobs' : 'Retried plan jobs',
+        event: { type: control === 'stop' ? 'stopped_plan_jobs' : 'retried_plan_jobs', id: planId },
         urgent: true,
         detail: `${control} jobs in plan ${planId}`,
       });
@@ -4102,7 +4133,13 @@ export class Jobs {
         caller.workspaceId,
         identity.cli,
         'editor',
-        job.state === 'stopped' ? false : { kind: 'Stopped jobs', detail: `Stopped job ${jobId}` },
+        job.state === 'stopped'
+          ? false
+          : {
+              kind: 'Stopped jobs',
+              event: { type: 'stopped_job', id: jobId },
+              detail: `Stopped job ${jobId}`,
+            },
       );
       if (job.state === 'stopped') return job;
       if (!isLiveJob(job.state)) throw terminalConflict();
@@ -4117,6 +4154,7 @@ export class Jobs {
       const job = await this.jobForControl(tx, caller, jobId, identity, true);
       await recheckCliDataWrite(tx, caller.workspaceId, identity.cli, 'editor', {
         kind: 'Retried jobs',
+        event: { type: 'retried_job', id: jobId },
         urgent: true,
         detail: `Retried job ${jobId}`,
       });

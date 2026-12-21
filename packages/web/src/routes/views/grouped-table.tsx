@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import {
   AGGREGATE_MAX_MEASURES,
   type AggregateGroup,
@@ -14,6 +15,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Button, GridFooter, Inset, Notice } from '../../ui/index.js';
 import { byCursor, failedToLoad, QueryError } from '../state.js';
 import { formatAggregate } from './list-state.js';
+import { groupDisplayLabel } from './views-state.js';
 
 export function GroupedTable({
   object,
@@ -26,6 +28,7 @@ export function GroupedTable({
   input: QueryInput;
   render: (pages: RecordPage[]) => ReactNode;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const name = object.nameSingular;
   const groupField = object.fields.find((field) => field.name === view.groupBy);
@@ -72,7 +75,7 @@ export function GroupedTable({
       <Inset>
         <QueryError
           error={totals.error}
-          title="Couldn’t load groups"
+          title={t`Couldn’t load groups`}
           retry={() => void totals.refetch()}
           retrying={totals.isFetching}
         />
@@ -81,13 +84,18 @@ export function GroupedTable({
   if (!totals.data)
     return (
       <Inset>
-        <Notice>Loading groups…</Notice>
+        <Notice>
+          <Trans>Loading groups…</Trans>
+        </Notice>
       </Inset>
     );
-  const groups = displayViewGroups(totals.data.groups ?? [], view, groupField);
+  const groups = displayViewGroups(totals.data.groups ?? [], view, groupField).map((group) => ({
+    ...group,
+    label: groupDisplayLabel(group, groupField, i18n),
+  }));
   const format = (measure: NonNullable<typeof totals.data>['values'][number] | undefined) => {
     const field = object.fields.find((item) => item.name === measure?.field);
-    return measure && field ? formatAggregate(field, measure) : undefined;
+    return measure && field ? formatAggregate(field, measure, i18n) : undefined;
   };
   return (
     <>
@@ -113,10 +121,14 @@ export function GroupedTable({
             render={render}
           />
         ))}
-        {!groups.length && <Notice>No groups to display.</Notice>}
+        {!groups.length && (
+          <Notice>
+            <Trans>No groups to display.</Trans>
+          </Notice>
+        )}
       </div>
       <GridFooter>
-        {totals.data.total.toLocaleString()} {totals.data.total === 1 ? 'record' : 'records'}
+        {totals.data.total.toLocaleString()} {totals.data.total === 1 ? t`record` : t`records`}
         {totals.data.values.slice(groupTotals.length).map((measure) => {
           const value = format(measure);
           const field = object.fields.find((item) => item.name === measure.field);
@@ -149,6 +161,7 @@ function Section({
   input: QueryInput;
   render: (pages: RecordPage[]) => ReactNode;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const element = useRef<HTMLDetailsElement>(null);
   const [seen, setSeen] = useState(false);
@@ -204,7 +217,7 @@ function Section({
           <Inset>
             <QueryError
               error={query.error}
-              title="Couldn’t load this group"
+              title={t`Couldn’t load this group`}
               retry={() => void query.refetch()}
               retrying={query.isFetching}
             />
@@ -212,7 +225,9 @@ function Section({
         ) : query.data ? (
           render(query.data.pages)
         ) : (
-          <p className="px-3 py-2 text-sm text-muted-foreground">Loading records…</p>
+          <p className="px-3 py-2 text-sm text-muted-foreground">
+            <Trans>Loading records…</Trans>
+          </p>
         ))}
       {open && query.error && query.data ? (
         <Inset>
@@ -220,8 +235,8 @@ function Section({
             error={query.error}
             title={
               query.isFetchNextPageError
-                ? 'Couldn’t load more records'
-                : 'Couldn’t refresh this group'
+                ? t`Couldn’t load more records`
+                : t`Couldn’t refresh this group`
             }
             stale={query.isFetchNextPageError ? undefined : 'Showing the last loaded records.'}
             retry={query.isFetchNextPageError ? undefined : () => void query.refetch()}
@@ -237,7 +252,7 @@ function Section({
           disabled={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
-          {query.isFetchingNextPage ? 'Loading…' : 'Show more'}
+          {query.isFetchingNextPage ? t`Loading…` : t`Show more`}
         </Button>
       )}
     </details>

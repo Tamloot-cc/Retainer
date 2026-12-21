@@ -1,10 +1,11 @@
 import type { EventDetails, ObjectView, SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { AddAbout, EventDetailsView, ViaLabel } from './event-details.js';
 
 const conversation = {
@@ -221,14 +222,14 @@ describe('EventDetailsView', () => {
     const remove = vi.spyOn(api, 'removeAbout').mockResolvedValue({} as never);
     renderIn(<EventDetailsView id="e1" event={{ ...event, about: ['e9'] }} editable />);
     expect(screen.queryByText('Not about any record')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Remove about record' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove \u2068about record\u2069' }));
     expect(remove).toHaveBeenCalledWith('e1', 'e9');
   });
 
   it('removes a participant by its link ID', async () => {
     const remove = vi.spyOn(api, 'removeParticipant').mockResolvedValue({} as never);
     renderIn(<EventDetailsView id="e1" event={event} editable />);
-    await userEvent.click(screen.getByRole('button', { name: 'Remove +15550100' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove \u2068+15550100\u2069' }));
     expect(remove).toHaveBeenCalledWith('e1', 'l2');
   });
 

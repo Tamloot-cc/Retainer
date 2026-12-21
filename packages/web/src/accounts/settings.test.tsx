@@ -31,12 +31,7 @@ const available = {
   chatUrl: null,
 } satisfies AgentWhatsAppStatus;
 
-function openSettings(
-  role: WorkspaceRole,
-  tab: string,
-  whatsapp: AgentWhatsAppStatus,
-  preview = false,
-) {
+function openSettings(role: WorkspaceRole, tab: string, whatsapp: AgentWhatsAppStatus) {
   router.search = { tab };
   const user = { id: 'dana', name: 'Dana', email: 'dana@example.test', uiLanguage: null };
   const state: AccountState = {
@@ -82,7 +77,7 @@ function openSettings(
   vi.spyOn(account, 'keys').mockResolvedValue({ keys: [] });
   vi.spyOn(account, 'workspaceConnections').mockResolvedValue({ connections: [] });
   return render(
-    <UiLanguageContext.Provider value={{ preview, locale: 'en', apply: () => {} }}>
+    <UiLanguageContext.Provider value={{ locale: 'en', apply: () => {} }}>
       <QueryClientProvider client={new QueryClient()}>
         <AccountContext.Provider value={state}>
           <WorkspaceContext.Provider
@@ -160,7 +155,7 @@ it('translates a mounted key dialog, keeps its draft, and blocks an uncertain cr
   const create = vi
     .spyOn(account, 'createKey')
     .mockRejectedValue(new Error('private response detail'));
-  const { i18n } = openSettings('admin', 'connections', available, true);
+  const { i18n } = openSettings('admin', 'connections', available);
   const opener = await screen.findByRole('button', { name: 'Create key' });
   await userEvent.click(opener);
   const input = screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
@@ -214,7 +209,7 @@ it('keeps a successful navigation write locked while the current page is still m
 });
 
 it('renders organization workspace membership counts in both languages including the Hebrew dual', async () => {
-  const { i18n } = openSettings('admin', 'organization', available, true);
+  const { i18n } = openSettings('admin', 'organization', available);
   await screen.findByText('0 assigned members', { exact: true });
   for (const name of ['1 assigned member', '2 assigned members', '3 assigned members'])
     expect(screen.getByText(name, { exact: true })).toBeTruthy();

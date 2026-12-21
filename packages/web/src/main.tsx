@@ -75,7 +75,8 @@ import { isTransientReadError } from './api/read-errors.js';
 import { SignIn } from './auth/sign-in.js';
 import { useUiLanguage } from './locales/context.js';
 import { isolate } from './locales/format.js';
-import { keyLanguage } from './locales/preference.js';
+import { loadUiLocale } from './locales/i18n.js';
+import { keyLanguage, resolveLocale, type UiLocale } from './locales/preference.js';
 import { UiLanguageProvider } from './locales/provider.js';
 import { validateChatsSearch } from './routes/agent/chats-search.js';
 import { accessRequestsQuery } from './routes/automations/access-requests.js';
@@ -175,7 +176,7 @@ const keyActorMessages = {
 
 function Layout() {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const { session, signOut } = useAuth();
   const routeId = String(
     useRouterState({ select: (state) => state.matches.at(-1)?.routeId ?? '' }),
@@ -457,16 +458,7 @@ function Layout() {
           >
             {staffBanner}
             {session.actor.type !== 'user' ? (
-              <Notice>
-                {preview ? (
-                  i18n._(keyActorMessages[session.actor.type])
-                ) : (
-                  <Trans>
-                    This key represents a {session.actor.type}. Sign in with a personal user key to
-                    make changes.
-                  </Trans>
-                )}
-              </Notice>
+              <Notice>{i18n._(keyActorMessages[session.actor.type])}</Notice>
             ) : null}
             {viewLevel === 'simple' && !preferences.hintDismissed && !settingUp ? (
               <Notice onDismiss={dismissHint}>
@@ -669,7 +661,9 @@ const accountRoute = createRoute({
     if (!workspaceSlug) throw notFound();
     try {
       const readStartedAt = performance.now();
-      return { account: await accountApi.me(), readStartedAt };
+      const account = await accountApi.me();
+      await loadUiLocale(resolveLocale(account.user.uiLanguage)).catch(() => {});
+      return { account, readStartedAt };
     } catch (error) {
       if (error instanceof RetainerApiError && error.status === 401)
         throw redirect({ href: '/app/account', reloadDocument: true });
@@ -976,7 +970,7 @@ declare module '@tanstack/react-router' {
 /** Key mode: today's app, signed in with a personal API key. */
 function KeyApp() {
   const { t, i18n } = useLingui();
-  const { apply, preview } = useUiLanguage();
+  const { apply } = useUiLanguage();
   const [session, setSession] = useState<Session | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState<EntryFailure | null>(null);
@@ -985,9 +979,9 @@ function KeyApp() {
     const controller = new AbortController();
     void api
       .me(controller.signal)
-      .then((s) => {
+      .then(async (s) => {
+        await apply(keyLanguage());
         if (!controller.signal.aborted) {
-          apply(keyLanguage());
           setSession(s);
         }
       })
@@ -1001,25 +995,33 @@ function KeyApp() {
     return () => controller.abort();
   }, [apply]);
   useEffect(() => {
-    function expired() {
+    async function expired() {
       void client.cancelQueries();
       clearDrafts(client);
       client.clear();
       resetSessionTransport();
-      apply();
       setSession(null);
+      try {
+        await apply();
+      } catch (e) {
+        setError({ error: e as Error, message: entryMessages.session });
+      }
       setLoading(false);
     }
     window.addEventListener('retainer:unauthorized', expired);
     return () => window.removeEventListener('retainer:unauthorized', expired);
   }, [client, apply]);
-  function activate(next: Session) {
+  async function activate(next: Session) {
     setError(null);
     void client.cancelQueries();
     clearDrafts(client);
     client.clear();
     setClient(newQueryClient());
-    apply(keyLanguage());
+    try {
+      await apply(keyLanguage());
+    } catch (e) {
+      setError({ error: e as Error, message: entryMessages.session });
+    }
     setSession(next);
     resetSessionTransport();
     if (window.location.pathname === '/app/sign-in') window.history.replaceState(null, '', '/app/');
@@ -1032,8 +1034,8 @@ function KeyApp() {
         clearDrafts(client);
         client.clear();
         resetSessionTransport();
-        apply();
         setSession(null);
+        await apply();
         window.history.replaceState(null, '', '/app/sign-in');
       })
       .catch((e) => setError({ error: e, message: entryMessages.signOut }));
@@ -1047,7 +1049,7 @@ function KeyApp() {
     );
   return (
     <>
-      {error ? <Notice error>{entryFailure(i18n, preview, error)}</Notice> : null}
+      {error ? <Notice error>{entryFailure(i18n, error)}</Notice> : null}
       {session ? (
         <QueryClientProvider client={client}>
           <AuthContext.Provider value={{ session, signOut }}>
@@ -1077,7 +1079,7 @@ const newQueryClient = () =>
  */
 function AccountWorkspaceApp({ state }: { state: AccountState }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const [session, setSession] = useState<Session | null>(null),
     [lost, setLost] = useState(false),
     [error, setError] = useState<EntryFailure | null>(null);
@@ -1118,22 +1120,17 @@ function AccountWorkspaceApp({ state }: { state: AccountState }) {
   }, [client, state.workspace.id, state.staff]);
   if (lost && state.staff) return <StaffAccessUnavailable />;
   if (lost) return <LazyNoAccess account={state.account} />;
-  if (!session && !error)
-    return (
-      <Splash
-        label={t`Opening ${preview ? isolate(state.workspace.name) : state.workspace.name}…`}
-      />
-    );
+  if (!session && !error) return <Splash label={t`Opening ${isolate(state.workspace.name)}…`} />;
   if (!session)
     return (
       <Page title={'Retainer' /* i18n-lint-ignore: product brand */}>
-        <Notice error>{error ? entryFailure(i18n, preview, error) : null}</Notice>
+        <Notice error>{error ? entryFailure(i18n, error) : null}</Notice>
       </Page>
     );
   return (
     <QueryClientProvider client={client}>
       <AccountContext.Provider value={state}>
-        {error ? <Notice error>{entryFailure(i18n, preview, error)}</Notice> : null}
+        {error ? <Notice error>{entryFailure(i18n, error)}</Notice> : null}
         <AuthContext.Provider
           value={{
             session,
@@ -1331,28 +1328,31 @@ type Boot =
  */
 function App() {
   const { t } = useLingui();
-  const { apply, preview } = useUiLanguage();
+  const { apply } = useUiLanguage();
   const [boot, setBoot] = useState<Boot>({ mode: 'loading' });
   // For the account screens outside a workspace; a workspace brings its own.
   const [accountClient] = useState(newQueryClient);
   useEffect(watchTheme, []);
   useEffect(() => {
-    accountApi.me().then(
-      (account) => {
-        apply(account.user.uiLanguage);
-        setBoot({ mode: 'account', account });
-        // Not awaited: a failed refresh only means the next load tries again.
-        void refreshSession().catch(() => {});
-      },
-      (e: Error) =>
-        setBoot(
-          e instanceof RetainerApiError && e.status === 404
-            ? { mode: 'key' }
-            : e instanceof RetainerApiError && e.status === 401
-              ? { mode: 'signed-out' }
-              : { mode: 'error', message: e.message },
-        ),
-    );
+    accountApi
+      .me()
+      .then(
+        async (account) => {
+          await apply(account.user.uiLanguage);
+          setBoot({ mode: 'account', account });
+          // Not awaited: a failed refresh only means the next load tries again.
+          void refreshSession().catch(() => {});
+        },
+        (e: Error) =>
+          setBoot(
+            e instanceof RetainerApiError && e.status === 404
+              ? { mode: 'key' }
+              : e instanceof RetainerApiError && e.status === 401
+                ? { mode: 'signed-out' }
+                : { mode: 'error', message: e.message },
+          ),
+      )
+      .catch((e: Error) => setBoot({ mode: 'error', message: e.message }));
   }, [apply]);
   const loading = <Splash label={t`Checking session…`} />;
   if (boot.mode === 'loading') return loading;
@@ -1365,11 +1365,7 @@ function App() {
   if (boot.mode === 'error')
     return (
       <Page title={'Retainer' /* i18n-lint-ignore: product brand */}>
-        <Notice error>
-          {preview
-            ? t`Retainer could not be reached. Reload the page to try again.`
-            : t`Retainer could not be reached: ${boot.message}`}
-        </Notice>
+        <Notice error>{t`Retainer could not be reached. Reload the page to try again.`}</Notice>
       </Page>
     );
   return (
@@ -1408,12 +1404,27 @@ function PublicLoading() {
   return <Splash label={t`Loading…`} />;
 }
 
+function LanguageUnavailable() {
+  const { t } = useLingui();
+  const { languageUnavailable } = useUiLanguage();
+  if (!languageUnavailable) return null;
+  return (
+    <div className="fixed inset-x-3 bottom-3 z-70 mx-auto max-w-xl">
+      <Notice
+        error
+      >{t`Could not load the interface language. Reload the page to try again.`}</Notice>
+    </div>
+  );
+}
+
 const container = document.getElementById('root');
-if (container)
+function renderApp(locale: UiLocale, languageUnavailable = false) {
+  if (!container) return;
   createRoot(container).render(
     <StrictMode>
-      <UiLanguageProvider>
+      <UiLanguageProvider initialLocale={locale} initialLanguageUnavailable={languageUnavailable}>
         <UpdatingBanner />
+        <LanguageUnavailable />
         <AppErrorBoundary>
           {publicCall ? (
             <Suspense fallback={<PublicLoading />}>
@@ -1426,3 +1437,10 @@ if (container)
       </UiLanguageProvider>
     </StrictMode>,
   );
+}
+
+const initialLocale = resolveLocale();
+void loadUiLocale(initialLocale).then(
+  () => renderApp(initialLocale),
+  () => renderApp('en', true),
+);

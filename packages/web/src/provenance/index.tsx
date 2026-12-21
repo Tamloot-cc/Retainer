@@ -1,8 +1,11 @@
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { Actor, AssertionView, FactSource, FieldView, Provenance } from '@retainer/shared';
 import { Bot, Cog, Plug, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useWorkspace } from '../api/client.js';
 import { fields } from '../fields/index.js';
+import { isolate, useUiFormat } from '../locales/format.js';
 import { eventTitle, objectLabel } from '../routes/state.js';
 import { objectColor } from '../ui/colors.js';
 import {
@@ -24,15 +27,24 @@ export function actorLabel(actor: Actor) {
   return `${actor.name || actor.id}${actor.via ? `, through ${actor.via}` : ''}`;
 }
 
+const actorWords = {
+  agent: msg`agent`,
+  user: msg`user`,
+  integration: msg`integration`,
+  system: msg`system`,
+};
 export function ActorBadge({ actor }: { actor: Actor }) {
+  const { t, i18n } = useLingui();
+  const name = actor.name || actor.id;
+  const label = actor.via ? t`${isolate(name)}, through ${isolate(actor.via)}` : name;
   const Icon = { agent: Bot, user: UserRound, integration: Plug, system: Cog }[actor.type];
   return (
     <IdentityTag identity={`actor:${actor.type}:${actor.id}`}>
       <Icon size={12} aria-hidden className="shrink-0" />
-      <span className="truncate" title={actorLabel(actor)}>
-        {actorLabel(actor)}
+      <span className="truncate" title={label}>
+        <bdi>{label}</bdi>
       </span>
-      <span className="shrink-0">· {actor.type}</span>
+      <span className="shrink-0">· {i18n._(actorWords[actor.type])}</span>
     </IdentityTag>
   );
 }
@@ -41,22 +53,28 @@ export function FactSources({ sources }: { sources: FactSource[] }) {
   if (!sources.length)
     return (
       <Muted key="none" small>
-        No source event
+        <Trans>No source event</Trans>
       </Muted>
     );
   return sources.map((s) => (
     <Stack key={s.event} gap="small">
-      <EventLink id={s.event}>Source event</EventLink>
+      <EventLink id={s.event}>
+        <Trans>Source event</Trans>
+      </EventLink>
       {s.quote ? <EntryQuote>{s.quote}</EntryQuote> : null}
     </Stack>
   ));
 }
 export function AssertionSource({ assertion }: { assertion: AssertionView }) {
+  const { t } = useLingui();
   const { schema } = useWorkspace();
+  const format = useUiFormat();
   return (
     <Stack>
       <ActorBadge actor={assertion.actor} />
-      <Muted>Observed {new Date(assertion.observedAt).toLocaleString()}</Muted>
+      <Muted>
+        <Trans>Observed {format.timestamp(new Date(assertion.observedAt))}</Trans>
+      </Muted>
       {assertion.source ? (
         <Row>
           <SourceBadge
@@ -64,19 +82,24 @@ export function AssertionSource({ assertion }: { assertion: AssertionView }) {
             label={objectLabel(schema, assertion.source.type)}
           />
           <EventLink id={assertion.source.id}>
-            {eventTitle(assertion.source)} ·{' '}
-            {new Date(assertion.source.occurredAt).toLocaleDateString()}
+            {eventTitle(assertion.source)} · {format.date(new Date(assertion.source.occurredAt))}
           </EventLink>
         </Row>
       ) : (
         <Muted>
-          {assertion.sourceRecordId ? 'Source event no longer available' : 'No source event'}
+          {assertion.sourceRecordId ? t`Source event no longer available` : t`No source event`}
         </Muted>
       )}
-      {assertion.isInitial ? <Muted>Recorded when the event was logged</Muted> : null}
+      {assertion.isInitial ? (
+        <Muted>
+          <Trans>Recorded when the event was logged</Trans>
+        </Muted>
+      ) : null}
       {assertion.reviewedBy ? (
         <Row>
-          <Muted>Reviewed by</Muted>
+          <Muted>
+            <Trans>Reviewed by</Trans>
+          </Muted>
           <ActorBadge actor={assertion.reviewedBy} />
         </Row>
       ) : null}
@@ -96,6 +119,7 @@ export function SourcedValue({
   block?: boolean;
   children: ReactNode;
 }) {
+  const { t } = useLingui();
   const a = provenance?.assertion;
   const other = a && (a.actor.type !== viewer.type || a.actor.id !== viewer.id);
   return (
@@ -106,10 +130,14 @@ export function SourcedValue({
         <>
           {children}
           <Popover
-            label={`Source for ${field.label}`}
+            label={t`Source for ${isolate(field.label)}`}
             trigger={
-              <Button variant="ghost" size="small" aria-label={`Source for ${field.label}`}>
-                Source
+              <Button
+                variant="ghost"
+                size="small"
+                aria-label={t`Source for ${isolate(field.label)}`}
+              >
+                <Trans>Source</Trans>
               </Button>
             }
           >
@@ -128,7 +156,7 @@ export function SourcedValue({
           <ReviewLink
             id={provenance.pendingAssertion?.id ?? provenance.pendingAssertionIds[0] ?? ''}
           >
-            Pending review
+            <Trans>Pending review</Trans>
             {provenance.pendingAssertionIds.length > 1
               ? ` (${provenance.pendingAssertionIds.length})`
               : ''}
@@ -149,11 +177,15 @@ function PendingPreview({
   const Display = fields[field.type].Display;
   return (
     <Stack>
-      <Muted>Proposed value</Muted>
+      <Muted>
+        <Trans>Proposed value</Trans>
+      </Muted>
       {assertion ? (
         <Display field={field} value={assertion.value} references={assertion.relationReferences} />
       ) : (
-        <Muted>Open the review item to see its proposal.</Muted>
+        <Muted>
+          <Trans>Open the review item to see its proposal.</Trans>
+        </Muted>
       )}
     </Stack>
   );

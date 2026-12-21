@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState } from 'react';
@@ -7,19 +10,28 @@ import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 
 const consentLabel = {
-  needed: 'Consent needed',
-  opted_in: 'Opted in',
-  withdrawn: 'Withdrawn',
+  needed: msg`Consent needed`,
+  opted_in: msg`Opted in`,
+  withdrawn: msg`Withdrawn`,
 };
-const attemptLabel: Record<WhatsAppAttempt['state'], string> = {
-  pending: 'Pending',
-  accepted: 'Accepted',
-  failed: 'Failed',
-  unconfirmed: 'Send unconfirmed. Check the Business App before sending again.',
-  acknowledged: 'Business App check acknowledged. The previous send remains unconfirmed.',
+const attemptLabel: Record<WhatsAppAttempt['state'], MessageDescriptor> = {
+  pending: msg`Pending`,
+  accepted: msg`Accepted`,
+  failed: msg`Failed`,
+  unconfirmed: msg`Send unconfirmed. Check the Business App before sending again.`,
+  acknowledged: msg`Business App check acknowledged. The previous send remains unconfirmed.`,
+};
+
+const replyBlockers = {
+  recipient_unlinked: msg`The recipient is no longer uniquely associated with this Person.`,
+  business_disconnected: msg`The business number is disconnected.`,
+  replies_disabled: msg`Workspace replies are disabled.`,
+  window_closed: msg`The customer service window is closed.`,
+  consent_required: msg`Current customer consent is required.`,
 };
 
 export function WhatsAppReply({ eventId }: { eventId: string }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const writable = canMutate(session) && session.person;
   const queryClient = useQueryClient();
@@ -36,13 +48,13 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
   const dateId = useId();
   const [draft, setDraft] = useState('');
   const [interrupted, setInterrupted] = useState<{ id: string; text: string }>();
-  const [draftError, setDraftError] = useState('');
+  const [draftError, setDraftError] = useState<MessageDescriptor>();
   const [attempt, setAttempt] = useState<WhatsAppAttempt>();
   const [acknowledging, setAcknowledging] = useState(false);
   const [sending, setSending] = useState(false);
   const [consent, setConsent] = useState<boolean>();
   const [saving, setSaving] = useState(false);
-  const [consentError, setConsentError] = useState('');
+  const [consentError, setConsentError] = useState<MessageDescriptor>();
   const data = reply.data;
   const observedAttempt = data?.attempts.find((row) => row.id === interrupted?.id);
   useEffect(() => {
@@ -63,7 +75,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
     status?.state === 'pending';
   const canSend = !!data && writable && !data.reason && !unresolved && !sending;
   usePageShortcuts(
-    canSend ? { label: 'Event', entries: [['Send WhatsApp reply', SUBMIT_SHORTCUT]] } : undefined,
+    canSend ? { label: t`Event`, entries: [[t`Send WhatsApp reply`, SUBMIT_SHORTCUT]] } : undefined,
   );
   if (!data) return null;
 
@@ -80,20 +92,25 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
 
   function sendReply(requestId: string, text: string) {
     setSending(true);
-    setDraftError('');
+    setDraftError(undefined);
     void api
       .whatsAppSend(eventId, text, requestId)
       .then((result) => {
         setInterrupted(undefined);
         setAttempt(result);
         if (result.state === 'accepted') setDraft((current) => (current === text ? '' : current));
-        if (result.reason) setDraftError(result.reason);
+        if (result.reason)
+          setDraftError(
+            msg`The reply was not accepted. Check the delivery status before trying again.`,
+          );
       })
       .catch((error: Error) => {
         if (error instanceof RetainerApiError && error.status < 500) {
           setInterrupted(undefined);
           setAttempt((current) => (current?.id === requestId ? undefined : current));
-          setDraftError(error.message);
+          setDraftError(
+            msg`Couldn’t confirm the reply update. Check the Business App and the current status before trying again.`,
+          );
         } else {
           setInterrupted({ id: requestId, text });
           setAttempt({ id: requestId, state: 'unconfirmed' });
@@ -108,38 +125,40 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
 
   function openConsent(affirmative: boolean) {
     setConsent(affirmative);
-    setConsentError('');
+    setConsentError(undefined);
   }
 
   return (
     <Stack>
       <Muted>
-        {data.business} to {data.recipient}
+        <Trans>
+          {data.business} to {data.recipient}
+        </Trans>
       </Muted>
-      <p role="status">{consentLabel[data.consent]}</p>
+      <p role="status">{i18n._(consentLabel[data.consent])}</p>
       {writable ? (
         <>
           <Row>
             <Button type="button" variant="outline" onClick={() => openConsent(true)}>
-              Record opt-in
+              <Trans>Record opt-in</Trans>
             </Button>
             <Button type="button" variant="outline" onClick={() => openConsent(false)}>
-              Record withdrawal
+              <Trans>Record withdrawal</Trans>
             </Button>
           </Row>
           {consent !== undefined ? (
             <form
-              aria-label={consent ? 'Customer opt-in' : 'Customer withdrawal'}
+              aria-label={consent ? t`Customer opt-in` : t`Customer withdrawal`}
               onSubmit={(event) => {
                 event.preventDefault();
                 const fields = new FormData(event.currentTarget);
                 const date = new Date(String(fields.get('givenAt')));
                 if (!Number.isFinite(date.getTime())) {
-                  setConsentError('Enter the date and time of the customer’s decision.');
+                  setConsentError(msg`Enter the date and time of the customer’s decision.`);
                   return;
                 }
                 setSaving(true);
-                setConsentError('');
+                setConsentError(undefined);
                 void api
                   .whatsAppConsent(eventId, {
                     affirmative: consent,
@@ -150,14 +169,18 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                     setConsent(undefined);
                     return queryClient.invalidateQueries({ queryKey: key });
                   })
-                  .catch((error: Error) => setConsentError(error.message))
+                  .catch(() =>
+                    setConsentError(
+                      msg`Couldn’t confirm the consent update. Check the customer’s current consent before trying again.`,
+                    ),
+                  )
                   .finally(() => setSaving(false));
               }}
             >
               <Stack>
                 <div>
                   <label className="block" htmlFor={dateId}>
-                    When the customer {consent ? 'opted in' : 'withdrew'}
+                    {consent ? t`When the customer opted in` : t`When the customer withdrew`}
                   </label>
                   <input
                     className="rounded border bg-background p-2"
@@ -170,7 +193,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                 </div>
                 <div>
                   <label className="block" htmlFor={evidenceId}>
-                    How the customer communicated their decision
+                    <Trans>How the customer communicated their decision</Trans>
                   </label>
                   <textarea
                     className="w-full rounded border bg-background p-2"
@@ -180,25 +203,25 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                     required
                   />
                 </div>
-                {consentError ? <Notice error>{consentError}</Notice> : null}
+                {consentError ? <Notice error>{i18n._(consentError)}</Notice> : null}
                 <Row>
                   <Button type="submit" disabled={saving}>
-                    Save {consent ? 'opt-in' : 'withdrawal'}
+                    {consent ? t`Save opt-in` : t`Save withdrawal`}
                   </Button>
                   <Button type="button" variant="outline" onClick={() => setConsent(undefined)}>
-                    Cancel
+                    <Trans>Cancel</Trans>
                   </Button>
                 </Row>
               </Stack>
             </form>
           ) : null}
           <form
-            aria-label="WhatsApp reply"
+            aria-label={t`WhatsApp reply`}
             onSubmit={(event) => {
               event.preventDefault();
               if (!canSend) return;
               if (!draft.trim() || [...draft].length > 4096) {
-                setDraftError('Enter between 1 and 4,096 characters.');
+                setDraftError(msg`Enter between 1 and 4,096 characters.`);
                 return;
               }
               sendReply(crypto.randomUUID(), draft);
@@ -207,7 +230,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
             <Stack>
               <div>
                 <label className="block" htmlFor={draftId}>
-                  Reply
+                  <Trans>Reply</Trans>
                 </label>
                 <textarea
                   className="w-full rounded border bg-background p-2"
@@ -220,18 +243,28 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                   aria-describedby={draftError ? `${draftId}-error` : undefined}
                   onChange={(event) => {
                     setDraft(event.target.value);
-                    setDraftError('');
+                    setDraftError(undefined);
                   }}
                 />
               </div>
               {draftError ? (
                 <div id={`${draftId}-error`}>
-                  <Notice error>{draftError}</Notice>
+                  <Notice error>{i18n._(draftError)}</Notice>
                 </div>
               ) : null}
-              {data.reason ? <Muted>{data.reason}</Muted> : null}
+              {data.reason ? (
+                <Muted>
+                  {i18n._(
+                    data.reasonCode
+                      ? replyBlockers[data.reasonCode]
+                      : msg`Sending is unavailable. Check the customer’s consent, connection and reply window.`,
+                  )}
+                </Muted>
+              ) : null}
               {unresolved && !status ? (
-                <Notice>A previous send is unresolved. Check the Business App.</Notice>
+                <Notice>
+                  <Trans>A previous send is unresolved. Check the Business App.</Trans>
+                </Notice>
               ) : null}
               <Row>
                 <Button
@@ -239,7 +272,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                   disabled={!canSend}
                   shortcut={canSend ? SUBMIT_SHORTCUT : null}
                 >
-                  Send
+                  <Trans>Send</Trans>
                 </Button>
                 {!data.open || status?.state === 'unconfirmed' || acknowledgeableSendId ? (
                   <a
@@ -248,11 +281,11 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Continue in WhatsApp Business
+                    <Trans>Continue in WhatsApp Business</Trans>
                   </a>
                 ) : null}
               </Row>
-              {status ? <p role="status">{attemptLabel[status.state]}</p> : null}
+              {status ? <p role="status">{i18n._(attemptLabel[status.state])}</p> : null}
               {retryable ? (
                 <Button
                   type="button"
@@ -260,7 +293,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                   disabled={sending}
                   onClick={() => sendReply(interrupted.id, interrupted.text)}
                 >
-                  Retry the same reply
+                  <Trans>Retry the same reply</Trans>
                 </Button>
               ) : null}
               {acknowledgeableSendId ? (
@@ -270,15 +303,19 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                   disabled={acknowledging}
                   onClick={() => {
                     setAcknowledging(true);
-                    setDraftError('');
+                    setDraftError(undefined);
                     void api
                       .whatsAppAcknowledgeSend(eventId, acknowledgeableSendId)
                       .then(() => queryClient.invalidateQueries({ queryKey: key }))
-                      .catch((error: Error) => setDraftError(error.message))
+                      .catch(() =>
+                        setDraftError(
+                          msg`Couldn’t confirm the reply update. Check the Business App and the current status before trying again.`,
+                        ),
+                      )
                       .finally(() => setAcknowledging(false));
                   }}
                 >
-                  I checked the Business App
+                  <Trans>I checked the Business App</Trans>
                 </Button>
               ) : null}
               {status?.state === 'failed' && status.text && !draft ? (
@@ -288,7 +325,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                     variant="outline"
                     onClick={() => setDraft(status.text ?? '')}
                   >
-                    Restore failed reply
+                    <Trans>Restore failed reply</Trans>
                   </Button>
                 </Row>
               ) : null}

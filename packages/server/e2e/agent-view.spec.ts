@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { openWorkspacePage, signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test('agent view shows descriptions, the agent context and what agents are told', async ({
   page,
@@ -46,7 +47,7 @@ test('agent view shows descriptions, the agent context and what agents are told'
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/r/${acme.id}`);
   const description = 'Which market the company sells into, in two or three words.';
-  await expect(page.getByText('Record · Company')).toBeVisible();
+  await expect(page.getByText(`Record · ${isolatedName('Company')}`)).toBeVisible();
   await expect(page.getByText(description)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Agent context' })).toHaveCount(0);
 

@@ -10,11 +10,7 @@ import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { CLAUDE_CLIENT_ID, CLAUDE_REDIRECT } from '../test/helpers/oauth.js';
 import { expect, test } from './accounts-fixtures.js';
 import { refreshVisiblePage } from './helpers.js';
-import {
-  chooseAccountLanguage,
-  enableHebrewPreview,
-  isolatedName,
-} from './localization-helpers.js';
+import { chooseAccountLanguage, isolatedName } from './localization-helpers.js';
 
 const owner = {
   sub: 'localization-approval-owner',
@@ -80,7 +76,6 @@ for (const width of [1440, 320]) {
       context,
       accounts: a,
     }, info) => {
-      await enableHebrewPreview(context);
       await a.signIn(context, owner);
       const org = await createOrganization(a.owner, { name: 'Localization' });
       await setOrganizationMember(a.owner, {
@@ -255,7 +250,7 @@ for (const width of [1440, 320]) {
     }, info) => {
       const app = a.standalone;
       if (!app) throw new Error('Missing standalone fixture');
-      await enableHebrewPreview(context);
+
       await a.signIn(context, owner);
       const org = await createOrganization(a.owner, { name: 'Extensions test' });
       await setOrganizationMember(a.owner, {
@@ -327,7 +322,6 @@ for (const width of [1440, 320]) {
       ).toEqual([{ installation_id: installation.id }]);
       const reader = await browser.newContext({ locale: 'he-IL' });
       try {
-        await enableHebrewPreview(reader);
         await a.signIn(reader, {
           name: 'Viewer',
           email: 'localization-approval-viewer@example.test',
@@ -360,7 +354,6 @@ for (const width of [1440, 320]) {
       context,
       accounts: a,
     }, info) => {
-      await enableHebrewPreview(context);
       await a.signIn(context, owner);
       const org = await createOrganization(a.owner, { name: 'CLI localization' });
       await setOrganizationMember(a.owner, {

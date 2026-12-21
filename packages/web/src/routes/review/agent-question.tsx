@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { JobQuestion } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
@@ -9,6 +10,7 @@ import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { DoneStrip, linkClass } from '../jobs/decision.js';
 import { questionParts } from '../jobs/plain.js';
+import { recordWriteFailure } from '../records/words.js';
 
 type Item = Pick<JobQuestion, 'id' | 'question' | 'options'> &
   Partial<Pick<JobQuestion, 'record' | 'job' | 'createdAt'>>;
@@ -31,6 +33,7 @@ export function AgentQuestionCard({
   onWithdrawn?: () => void;
   inline?: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const id = useId();
   const own = useRef<HTMLTextAreaElement>(null);
   const [writing, setWriting] = useState(false);
@@ -56,7 +59,7 @@ export function AgentQuestionCard({
   usePageShortcuts(
     ready
       ? {
-          label: inline ? 'Job' : 'Needs review',
+          label: inline ? t`Job` : t`Needs review`,
           entries: [['Answer a question', SUBMIT_SHORTCUT]],
         }
       : undefined,
@@ -81,13 +84,14 @@ export function AgentQuestionCard({
         after={
           !inline && item.job ? (
             <Link className={linkClass} to="/jobs/$jobId" params={{ jobId: item.job.id }}>
-              Open job
+              <Trans>Open job</Trans>
             </Link>
           ) : null
         }
       >
-        You answered: <bdi className="font-medium">{given}</bdi>.{' '}
-        {tooLate ? 'The agent already continued with it.' : 'The agent continues now.'}
+        <Trans>You answered: </Trans>
+        <bdi className="font-medium">{given}</bdi>.{' '}
+        {tooLate ? t`The agent already continued with it.` : t`The agent continues now.`}
       </DoneStrip>
     );
   }
@@ -98,16 +102,18 @@ export function AgentQuestionCard({
       className={`flex min-w-0 flex-col rounded-xl border p-4 text-sm ${inline ? 'gap-2 border-warning/40 bg-muted sm:p-5' : 'gap-2 border-border'}`}
     >
       {inline ? (
-        <p className="text-xs font-medium text-muted-foreground">The agent asks you</p>
+        <p className="text-xs font-medium text-muted-foreground">
+          <Trans>The agent asks you</Trans>
+        </p>
       ) : item.job && item.createdAt ? (
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-muted-foreground">
           {item.record ? (
             <span className="text-foreground">
-              <RecordLink id={item.record.id}>{item.record.label ?? 'Untitled record'}</RecordLink>
+              <RecordLink id={item.record.id}>{item.record.label ?? t`Untitled record`}</RecordLink>
             </span>
           ) : null}
           <span className="wrap-anywhere">
-            {item.record ? 'in ' : ''}
+            {item.record ? t`in ` : ''}
             <Link
               className="hover:underline focus-visible:underline"
               to="/jobs/$jobId"
@@ -153,7 +159,7 @@ export function AgentQuestionCard({
                 className={`${linkClass} max-sm:w-full max-sm:justify-center`}
                 onClick={() => setWriting(!writing)}
               >
-                Answer in your own words
+                <Trans>Answer in your own words</Trans>
               </button>
             </div>
           ) : null}
@@ -167,7 +173,7 @@ export function AgentQuestionCard({
             >
               <textarea
                 ref={own}
-                aria-label="Your answer"
+                aria-label={t`Your answer`}
                 aria-describedby={`${id}-question`}
                 dir="auto"
                 onKeyDown={submitOnShortcut}
@@ -184,15 +190,15 @@ export function AgentQuestionCard({
                 disabled={!ready}
                 shortcut={SUBMIT_SHORTCUT}
               >
-                Answer
+                <Trans>Answer</Trans>
               </Button>
             </form>
           ) : null}
-          {answer.error ? <Notice error>{answer.error.message}</Notice> : null}
+          {answer.error ? <Notice error>{i18n._(recordWriteFailure(answer.error))}</Notice> : null}
         </>
       ) : options.length ? (
         <p className="text-muted-foreground">
-          Someone who can edit this workspace can answer: {options.join(', ')}.
+          <Trans>Someone who can edit this workspace can answer: {options.join(', ')}.</Trans>
         </p>
       ) : null}
     </section>

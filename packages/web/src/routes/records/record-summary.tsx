@@ -1,3 +1,6 @@
+import type { I18n } from '@lingui/core';
+import { t as translate } from '@lingui/core/macro';
+import { useLingui } from '@lingui/react/macro';
 import {
   type FieldView,
   type FullNameValue,
@@ -7,9 +10,11 @@ import {
   primaryCopyValue,
 } from '@retainer/shared';
 import { moneyText } from '../../fields/common.js';
+import { uiFormat } from '../../locales/format.js';
 import { CategoryTag } from '../../ui/index.js';
+import { englishI18n } from './words.js';
 
-function summaryValue(field: FieldView, record: PresentedRecord) {
+function summaryValue(field: FieldView, record: PresentedRecord, i18n: I18n) {
   const value = record.fields[field.name];
   if (value == null) return;
   switch (field.type) {
@@ -25,15 +30,18 @@ function summaryValue(field: FieldView, record: PresentedRecord) {
       // A date without a time is a local calendar day, even west of UTC.
       const date = new Date(time ? String(value) : `${value}T12:00:00`);
       if (Number.isNaN(date.getTime())) return;
-      return date.toLocaleString(undefined, {
+      const format = uiFormat(i18n.locale === 'he' ? 'he' : 'en');
+      const dateOptions: Intl.DateTimeFormatOptions = {
         month: 'short',
         day: 'numeric',
         year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined,
-        ...(time ? { hour: 'numeric', minute: '2-digit' } : {}),
-      });
+      };
+      return time
+        ? format.timestamp(date, dateOptions, { hour: 'numeric', minute: '2-digit' })
+        : format.date(date, dateOptions);
     }
     case 'boolean':
-      return value ? 'Yes' : 'No';
+      return value ? translate(i18n)`Yes` : translate(i18n)`No`;
     case 'number':
       return Number(value).toLocaleString();
     case 'full_name': {
@@ -50,11 +58,11 @@ function summaryValue(field: FieldView, record: PresentedRecord) {
 }
 
 /** Use the record's resolved values only. No extra reads or guesses from field names. */
-export function recordSummary(record: PresentedRecord, object?: ObjectView) {
+export function recordSummary(record: PresentedRecord, object?: ObjectView, i18n = englishI18n()) {
   return (object?.summaryFields ?? []).flatMap((name) => {
     const field = object?.fields.find((f) => f.name === name);
     if (!field || field.name === object?.labelField) return [];
-    const value = summaryValue(field, record);
+    const value = summaryValue(field, record, i18n);
     return value ? [{ field, value }] : [];
   });
 }
@@ -66,8 +74,12 @@ export function RecordSummary({
   items: ReturnType<typeof recordSummary>;
   record: PresentedRecord;
 }) {
+  const { t } = useLingui();
   return (
-    <dl aria-label="Record summary" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+    <dl
+      aria-label={t`Record summary`}
+      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+    >
       {items.map(({ field, value }, index) => {
         const showLabel = ['date', 'number', 'boolean'].includes(field.type);
         return (

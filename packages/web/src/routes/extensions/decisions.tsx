@@ -1,9 +1,11 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { bindableField } from '@retainer/extension';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
 import { useId, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, MappingDisclosure, Notice } from '../../ui/index.js';
+import { OperationFailure } from '../automations/failure.js';
 import { objectByName } from '../state.js';
 import { canCreateField } from './bindings.js';
 import {
@@ -23,6 +25,7 @@ export function BindingDecisions({
   release: Release;
   waitingOnly?: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
   const refresh = useRefreshExtensions();
   const detail = useQuery({
@@ -64,9 +67,11 @@ export function BindingDecisions({
   });
   if (!detail.data)
     return detail.error ? (
-      <Notice error>{detail.error.message}</Notice>
+      <Notice error>{<OperationFailure error={detail.error} read />}</Notice>
     ) : (
-      <Loading>Loading destinations…</Loading>
+      <Loading>
+        <Trans>Loading destinations…</Trans>
+      </Loading>
     );
   const current = detail.data;
   const inactive = current.state !== 'active';
@@ -200,22 +205,24 @@ export function BindingDecisions({
       {inactive ? (
         <Notice>
           {current.state === 'disabled'
-            ? 'Enable this extension to change destinations.'
-            : 'You can change destinations when the extension is active.'}
+            ? t`Enable this extension to change destinations.`
+            : t`You can change destinations when the extension is active.`}
         </Notice>
       ) : null}
       {apply.error || suggest.error ? (
-        <Notice error>{(apply.error ?? suggest.error)?.message}</Notice>
+        <Notice error>{<OperationFailure error={apply.error ?? suggest.error} />}</Notice>
       ) : null}
       {count || !waitingOnly ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-medium">
             {count ? (
               <>
-                Needs review <Badge tone="pending">{count}</Badge>
+                <Trans>Needs review</Trans> <Badge tone="pending">{count}</Badge>
               </>
             ) : (
-              <Badge tone="success">No pending decisions</Badge>
+              <Badge tone="success">
+                <Trans>No pending decisions</Trans>
+              </Badge>
             )}
           </h2>
           {groups.length > 0 && canSuggest ? (
@@ -224,7 +231,7 @@ export function BindingDecisions({
               disabled={locked || suggest.isPending || configuring}
               onClick={() => suggest.mutate()}
             >
-              {configuring ? 'Finding suggestions…' : 'Suggest again'}
+              {configuring ? t`Finding suggestions…` : t`Suggest again`}
             </Button>
           ) : null}
         </div>
@@ -232,7 +239,11 @@ export function BindingDecisions({
       {section('pending')}
       {!waitingOnly && groups.some((g) => g.other.length) ? (
         <div className="space-y-2">
-          {count ? <h2 className="pt-2 font-medium">Other destinations</h2> : null}
+          {count ? (
+            <h2 className="pt-2 font-medium">
+              <Trans>Other destinations</Trans>
+            </h2>
+          ) : null}
           {section('other')}
         </div>
       ) : null}
@@ -252,7 +263,7 @@ export function BindingDecisions({
           >
             {release.manifest.settings.createPeople.options.map((value) => (
               <option key={value} value={value}>
-                {optionLabel('createPeople', value)}
+                {optionLabel('createPeople', value, i18n)}
               </option>
             ))}
           </select>
@@ -286,6 +297,7 @@ function DestinationRow({
   busy: boolean;
   save: (value: string) => void;
 }) {
+  const { t } = useLingui();
   const id = useId();
   const [editing, setEditing] = useState(false);
   const [pick, setPick] = useState<string>();
@@ -300,12 +312,21 @@ function DestinationRow({
         {pending || editing ? (
           <label id={`${id}-label`} htmlFor={id}>
             {label}
-            {!row.field ? <span className="sr-only"> for {row.label}</span> : null}
+            {!row.field ? (
+              <span className="sr-only">
+                {' '}
+                <Trans>for</Trans> {row.label}
+              </span>
+            ) : null}
           </label>
         ) : (
           <span>{label}</span>
         )}
-        {pending && suggested && value === suggested.id ? <Badge>Suggested</Badge> : null}
+        {pending && suggested && value === suggested.id ? (
+          <Badge>
+            <Trans>Suggested</Trans>
+          </Badge>
+        ) : null}
       </div>
       {pending || editing ? (
         <div className="@container flex min-w-0 flex-[2_1_22rem] flex-wrap items-center gap-2">
@@ -323,14 +344,24 @@ function DestinationRow({
               value={value}
               onChange={(e) => setPick(e.target.value)}
             >
-              <option value="">Choose destination</option>
-              {row.create ? <option value="create">Create {row.label}</option> : null}
+              <option value="">
+                <Trans>Choose destination</Trans>
+              </option>
+              {row.create ? (
+                <option value="create">
+                  <Trans>Create</Trans> {row.label}
+                </option>
+              ) : null}
               {row.options.map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.label}
                 </option>
               ))}
-              {!pending && !row.skipped ? <option value="skip">Stop importing</option> : null}
+              {!pending && !row.skipped ? (
+                <option value="skip">
+                  <Trans>Stop importing</Trans>
+                </option>
+              ) : null}
             </select>
           </div>
           <Button
@@ -339,7 +370,7 @@ function DestinationRow({
             disabled={!value || busy || (!pending && value === row.mapped)}
             onClick={() => save(value)}
           >
-            {value === 'skip' ? 'Stop importing' : pending ? 'Approve' : 'Save'}
+            {value === 'skip' ? t`Stop importing` : pending ? t`Approve` : t`Save`}
           </Button>
           <Button
             aria-describedby={`${id}-label`}
@@ -353,11 +384,11 @@ function DestinationRow({
               }
             }}
           >
-            {pending ? 'Skip' : 'Cancel'}
+            {pending ? t`Skip` : t`Cancel`}
           </Button>
           {editing && !row.field && row.mapped && value && value !== row.mapped ? (
             <p className="w-full text-xs text-warning">
-              Changing the list resets its field mappings.
+              <Trans>Changing the list resets its field mappings.</Trans>
             </p>
           ) : null}
         </div>
@@ -365,16 +396,16 @@ function DestinationRow({
         <div className="flex min-w-0 flex-[2_1_12rem] items-center gap-2">
           <ArrowRight size={14} aria-hidden className="shrink-0 text-muted-foreground" />
           <span className="flex-1 text-muted-foreground">
-            {mapped?.label ?? (row.skipped ? 'Skipped' : 'Not set')}
+            {mapped?.label ?? (row.skipped ? t`Skipped` : t`Not set`)}
           </span>
           <Button
             variant="ghost"
             size="small"
-            aria-label={`Change ${row.label}`}
+            aria-label={t`Change ${row.label}`}
             disabled={busy}
             onClick={() => setEditing(true)}
           >
-            Change
+            <Trans>Change</Trans>
           </Button>
         </div>
       )}

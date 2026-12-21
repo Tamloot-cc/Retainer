@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { Close as PopoverClose } from '@radix-ui/react-popover';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
@@ -108,7 +109,8 @@ export function MeetingCard({
   continues?: { before: boolean; after: boolean };
   size?: { width: number; height: number };
 }) {
-  const time = meetingTimeLabel(item, zone);
+  const { t, i18n } = useLingui();
+  const time = meetingTimeLabel(item, zone, i18n);
   const day = isDayItem(item);
   const start = day ? null : meetingStart(item.from, zone);
   const title = day && !continues?.before ? dayItemLabel(item, zone) : item.label;
@@ -122,18 +124,19 @@ export function MeetingCard({
           variant === 'bar' && continues?.before && 'rounded-s-none',
           variant === 'bar' && continues?.after && 'rounded-e-none',
         )}
-        title={`From ${item.calendars.map(({ name }) => name).join(', ')}. Only the time is shared.`}
+        title={t`From ${item.calendars.map(({ name }) => name).join(', ')}. Only the time is shared.`}
       >
         {continues?.before ? <Continues side="before" /> : null}
         <span aria-hidden className="min-w-0 flex-1 truncate">
-          Busy{start && variant !== 'bar' ? ` ${start}` : ''}
+          <Trans>Busy</Trans>
+          {start && variant !== 'bar' ? ` ${start}` : ''}
         </span>
         {continues?.after ? <Continues side="after" /> : null}
-        <span className="sr-only">{busyTitle(item, time)}</span>
+        <span className="sr-only">{busyTitle(item, time, i18n)}</span>
       </div>
     );
   }
-  const label = meetingTitle(item, time);
+  const label = meetingTitle(item, time, i18n);
   const common = {
     type: 'button' as const,
     'data-record-sheet-trigger': id,
@@ -183,7 +186,7 @@ export function MeetingCard({
         </span>
         {layout?.showTime ? (
           <time dateTime={item.from} className="min-w-0 shrink-0 truncate font-normal tabular-nums">
-            {layout.size === 'sm' ? start : meetingTime(item.from, item.to, zone)}
+            {layout.size === 'sm' ? start : meetingTime(item.from, item.to, zone, i18n)}
           </time>
         ) : null}
       </button>
@@ -247,13 +250,20 @@ function BusyBand({
   zone: string;
   labelled: boolean;
 }) {
+  const { i18n } = useLingui();
   return (
     <div
       className="calendar-busy pointer-events-none absolute inset-x-0 overflow-hidden px-1.5 text-[11px] leading-5 text-muted-foreground"
       style={{ top: rem(top), height: rem(bottom - top) }}
     >
-      {labelled ? <span aria-hidden>Busy</span> : null}
-      <span className="sr-only">{busyTitle(item, meetingTime(item.from, item.to, zone))}</span>
+      {labelled ? (
+        <span aria-hidden>
+          <Trans>Busy</Trans>
+        </span>
+      ) : null}
+      <span className="sr-only">
+        {busyTitle(item, meetingTime(item.from, item.to, zone, i18n), i18n)}
+      </span>
     </div>
   );
 }
@@ -276,6 +286,7 @@ function TimedDay({
   open: (id: string) => void;
   schedule?: (slot: Slot) => void;
 }) {
+  const { t, i18n } = useLingui();
   const { start, end, items, date } = day;
   const total = (end - start) / MINUTE;
   const transition = total !== regularDay;
@@ -306,7 +317,7 @@ function TimedDay({
   return (
     <section
       ref={column}
-      aria-label={dateLabel(date, { dateStyle: 'full' })}
+      aria-label={dateLabel(date, { dateStyle: 'full' }, i18n)}
       className="relative min-w-0 self-start border-e border-border last:border-e-0"
       style={{ height: rem(total), backgroundImage: hourLines }}
     >
@@ -371,7 +382,10 @@ function TimedDay({
       {layout.more.map(({ segments: hidden, top, bottom, column, columns }) => {
         const from = meetingStart(new Date(start + top * MINUTE).toISOString(), zone);
         const count = hidden.length;
-        const what = `${count} more ${count === 1 ? 'meeting' : 'meetings'} from ${from}`;
+        const what =
+          count === 1
+            ? t`${count} more meeting from ${from}`
+            : t`${count} more meetings from ${from}`;
         return (
           <div
             key={`more-${top}`}
@@ -388,7 +402,7 @@ function TimedDay({
               hiddenRecordIds={hidden.flatMap(({ item }) => (item.id ? [item.id] : []))}
               count={count}
               text={`+${count}`}
-              label={`Show ${what}`}
+              label={t`Show ${what}`}
               className="size-full content-start rounded border border-border bg-background text-center font-semibold text-foreground"
             >
               <PanelList items={hidden.map(({ item }) => item)} zone={zone} open={open} />
@@ -398,7 +412,7 @@ function TimedDay({
       })}
       {today === date && currentMinute >= 0 && currentMinute < total ? (
         <hr
-          aria-label="Current time"
+          aria-label={t`Current time`}
           className="pointer-events-none absolute inset-x-0 z-20 m-0 border-t-2 border-accent before:absolute before:start-0 before:-top-[5px] before:size-2 before:rounded-full before:bg-accent"
           style={{ top: rem(currentMinute) }}
         />
@@ -479,6 +493,7 @@ export function TimedGrid({
   showDay?: (date: string) => void;
   scroll: { current: number | undefined };
 }) {
+  const { t, i18n } = useLingui();
   const scroller = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -538,7 +553,7 @@ export function TimedGrid({
             <div aria-hidden className="sticky start-0 border-e border-border bg-card" />
             {days.map(({ date }) => {
               const isToday = today === date;
-              const full = dateLabel(date, { dateStyle: 'full' });
+              const full = dateLabel(date, { dateStyle: 'full' }, i18n);
               const face = (
                 <>
                   <span
@@ -548,7 +563,7 @@ export function TimedGrid({
                       isToday ? 'text-accent' : 'text-muted-foreground',
                     )}
                   >
-                    {dateLabel(date, { weekday: 'short' })}
+                    {dateLabel(date, { weekday: 'short' }, i18n)}
                   </span>
                   <span
                     aria-hidden
@@ -572,7 +587,7 @@ export function TimedGrid({
                   {showDay && !single ? (
                     <button
                       type="button"
-                      aria-label={`Open ${full}`}
+                      aria-label={t`Open ${full}`}
                       onClick={() => showDay(date)}
                       className="flex flex-col items-center rounded-md px-1.5 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
                     >
@@ -590,21 +605,25 @@ export function TimedGrid({
           </div>
           <section
             className="col-span-full grid grid-cols-subgrid auto-rows-[1.25rem] gap-y-0.5 border-b border-border bg-card py-1"
-            aria-label="All-day meetings"
+            aria-label={t`All-day meetings`}
           >
             <div
               className="sticky start-0 z-20 col-start-1 row-start-1 flex flex-col items-start gap-0.5 border-e border-border bg-card px-2 py-1 text-[10px] text-muted-foreground"
               style={{ gridRowEnd: lanes + 1 }}
             >
-              <span aria-hidden>All day</span>
+              <span aria-hidden>
+                <Trans>All day</Trans>
+              </span>
               {hidden || expanded ? (
                 <button
                   type="button"
                   aria-expanded={expanded}
                   aria-label={
                     expanded
-                      ? 'Show less'
-                      : `Show ${hidden} more all-day ${hidden === 1 ? 'event' : 'events'}`
+                      ? t`Show less`
+                      : hidden === 1
+                        ? t`Show ${hidden} more all-day event`
+                        : t`Show ${hidden} more all-day events`
                   }
                   onClick={() => {
                     // The expanded row scrolls with the hours: bring it into view.
@@ -613,7 +632,7 @@ export function TimedGrid({
                   }}
                   className="-mx-1 rounded px-1 font-medium text-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  {expanded ? 'Show less' : `+${hidden} more`}
+                  {expanded ? t`Show less` : t`+${hidden} more`}
                 </button>
               ) : null}
             </div>

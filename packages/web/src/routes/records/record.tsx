@@ -1,19 +1,29 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { CalendarClock } from 'lucide-react';
 import { useState } from 'react';
 import { useWorkspace } from '../../api/client.js';
+import { useUiFormat } from '../../locales/format.js';
 import { ActionGroup, Button, Notice, ObjectIcon, Page, RecordAvatar } from '../../ui/index.js';
 import { calendarDate } from '../calendars/record-calendar.js';
 import { useSimple } from '../developer.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { JobRecordButtons } from '../jobs/record-start.js';
-import { classLabel, failedToLoad, objectByName, QueryError, recordTitle } from '../state.js';
+import {
+  classLabel,
+  failedToLoad,
+  LocalizedQueryError,
+  objectByName,
+  recordTitle,
+} from '../state.js';
 import { RecordActions, RecordRunButtons } from './actions.js';
 import { useMemoryNav } from './record-memory.js';
 import { RecordSummary, recordSummary } from './record-summary.js';
 import { RecordView, useRecord } from './record-view.js';
 
 export function RecordPage() {
+  const { t, i18n } = useLingui();
+  const format = useUiFormat();
   const { id } = useParams({ strict: false }) as { id: string };
   const simple = useSimple();
   const { schema } = useWorkspace();
@@ -23,16 +33,18 @@ export function RecordPage() {
   const [detailsId, setDetailsId] = useState<string>();
   if (!record.data)
     return (
-      <Page title="Record">
+      <Page title={t({ message: 'Record', context: 'CRM entry' })}>
         {failedToLoad(record) ? (
-          <QueryError
+          <LocalizedQueryError
             error={record.error}
-            title="Couldn’t load this record"
+            title={t`Couldn’t load this record`}
             retry={() => void record.refetch()}
             retrying={record.isFetching}
           />
         ) : (
-          <Notice>Loading record…</Notice>
+          <Notice>
+            <Trans>Loading record…</Trans>
+          </Notice>
         )}
       </Page>
     );
@@ -40,7 +52,7 @@ export function RecordPage() {
   const split = !r.event && !r.calendar;
   const details = detailsId === id;
   const object = objectByName(schema, r.object);
-  const summary = recordSummary(r, object);
+  const summary = recordSummary(r, object, i18n);
   const description = summary.length ? (
     <RecordSummary record={r} items={summary} />
   ) : r.upcoming?.[0] ? (
@@ -51,7 +63,7 @@ export function RecordPage() {
         setDetailsId(undefined);
         nav.set({ tab: 'calendar', fact: undefined, fields: undefined });
       }}
-      title="Open schedule"
+      title={t`Open schedule`}
     >
       <CalendarClock
         size={16}
@@ -59,26 +71,27 @@ export function RecordPage() {
         className="hidden shrink-0 text-muted-foreground @[46rem]/record:block"
       />
       <span className="line-clamp-2 [overflow-wrap:anywhere]">
-        Next: <bdi>{r.upcoming[0].title}</bdi>,{' '}
-        <bdi className="whitespace-nowrap">{calendarDate(r.upcoming[0])}</bdi>
+        <Trans>Next: </Trans>
+        <bdi>{r.upcoming[0].title}</bdi>,{' '}
+        <bdi className="whitespace-nowrap">{calendarDate(r.upcoming[0], format)}</bdi>
       </span>
     </button>
   ) : (
-    `Last updated ${new Date(r.updatedAt).toLocaleString()}`
+    t`Last updated ${format.timestamp(new Date(r.updatedAt))}`
   );
   return (
     <Page
       layout={split ? 'record' : 'default'}
-      eyebrow={simple ? (object?.labelPlural ?? r.object) : (classLabel(object) ?? r.object)}
+      eyebrow={simple ? (object?.labelPlural ?? r.object) : (classLabel(object, i18n) ?? r.object)}
       eyebrowLink={
         r.calendar ? { to: '/calendar' } : { to: '/o/$object', params: { object: r.object } }
       }
-      title={recordTitle(r)}
+      title={recordTitle(r, t`Untitled record`)}
       icon={<ObjectIcon name={r.object} objectClass={object?.class} />}
       avatar={
         <RecordAvatar
           id={r.id}
-          name={recordTitle(r)}
+          name={recordTitle(r, t`Untitled record`)}
           object={r.object}
           objectClass={object?.class}
           large
@@ -103,7 +116,7 @@ export function RecordPage() {
               className="@[46rem]/record:hidden"
               onClick={() => setDetailsId(details ? undefined : id)}
             >
-              {details ? 'Activity' : 'Details'}
+              {details ? t`Activity` : t`Details`}
             </Button>
           ) : null}
           <RecordActions

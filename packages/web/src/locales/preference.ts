@@ -6,14 +6,6 @@ export function browserLanguage(language = navigator.language): UiLocale {
   return language.toLowerCase().split('-')[0] === 'he' ? 'he' : 'en';
 }
 
-export function previewEnabled(storage = () => sessionStorage): boolean {
-  try {
-    return storage().getItem('retainer:preview:he') === '1';
-  } catch {
-    return false;
-  }
-}
-
 export function keyLanguage(storage = () => localStorage): UiLocale | null {
   try {
     const value = storage().getItem(KEY_LANGUAGE);
@@ -31,6 +23,6 @@ export function saveKeyLanguage(locale: UiLocale, storage = () => localStorage) 
   }
 }
 
-export function resolveLocale(preview: boolean, preference?: UiLocale | null): UiLocale {
-  return preview ? (preference ?? browserLanguage()) : 'en';
+export function resolveLocale(preference?: UiLocale | null): UiLocale {
+  return preference ?? browserLanguage();
 }

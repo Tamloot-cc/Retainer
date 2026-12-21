@@ -24,7 +24,7 @@ const account: Account = {
     },
   ],
 };
-function mount(resource = '/v1', as = account, preview = false) {
+function mount(resource = '/v1', as = account) {
   window.history.replaceState(
     {},
     '',
@@ -41,7 +41,7 @@ function mount(resource = '/v1', as = account, preview = false) {
     uri: 'https://app.example',
   });
   return render(
-    <UiLanguageContext.Provider value={{ preview, locale: 'en', apply: () => {} }}>
+    <UiLanguageContext.Provider value={{ locale: 'en', apply: () => {} }}>
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
@@ -89,14 +89,20 @@ describe('reviewed workspace app consent', () => {
       .spyOn(api, 'oauthConsent')
       .mockRejectedValue(new Error('Test stops before redirect'));
     mount();
-    expect(await screen.findByText(/Reviewed app will act as an integration/)).toBeTruthy();
+    expect(
+      await screen.findByText(/\u2068Reviewed app\u2069 will act as an integration/),
+    ).toBeTruthy();
     expect(screen.queryByRole('option', { name: 'Read-only' })).toBeNull();
     expect(screen.getByText(/continues if you leave/)).toBeTruthy();
     expect(screen.getByText(/cannot read your personal memory/)).toBeTruthy();
     expect(options).toHaveBeenCalledWith('reviewed-client', 'workspace');
     expect(approve).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
-    expect(await screen.findByText('Test stops before redirect')).toBeTruthy();
+    expect(
+      await screen.findByText(
+        'Could not confirm the connection. Check the app credentials in Extensions before starting another connection.',
+      ),
+    ).toBeTruthy();
     expect(approve).toHaveBeenCalledWith(
       expect.objectContaining({
         accept: true,
@@ -120,7 +126,7 @@ describe('reviewed workspace app consent', () => {
       ],
     });
     mount();
-    expect(await screen.findByText(/Read-only app will act as an agent/)).toBeTruthy();
+    expect(await screen.findByText(/\u2068Read-only app\u2069 will act as an agent/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Allow' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
@@ -128,7 +134,7 @@ describe('reviewed workspace app consent', () => {
   it('keeps personal MCP consent on its existing workspace picker and person identity', async () => {
     const options = vi.spyOn(api, 'oauthInstallations');
     mount('/mcp');
-    expect(await screen.findByText(/as Dana/)).toBeTruthy();
+    expect(await screen.findByText(/as \u2068Dana\u2069/)).toBeTruthy();
     expect(screen.getByRole('radio', { name: /Read-only/ })).toBeTruthy();
     expect(screen.getByText(/Its changes show as/)).toBeTruthy();
     expect(options).not.toHaveBeenCalled();
@@ -158,11 +164,15 @@ describe('an address pinned to one workspace', () => {
       .spyOn(api, 'oauthConsent')
       .mockRejectedValue(new Error('Test stops before redirect'));
     mount(`/mcp/w/${support}`, pinnedAccount);
-    expect(await screen.findByText(/as Dana/)).toBeTruthy();
+    expect(await screen.findByText(/as \u2068Dana\u2069/)).toBeTruthy();
     expect(screen.queryByRole('radio', { name: /Sales/ })).toBeNull();
     expect(screen.getByText('Support')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
-    expect(await screen.findByText('Test stops before redirect')).toBeTruthy();
+    expect(
+      await screen.findByText(
+        'Could not confirm the connection. Check Connected apps in Your account before starting another connection.',
+      ),
+    ).toBeTruthy();
     expect(approve).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: support }));
   });
 
@@ -177,7 +187,7 @@ it('translates a mounted consent, preserves the requested workspace and opt-in, 
   const approve = vi
     .spyOn(api, 'oauthConsent')
     .mockRejectedValue(new Error('internal provider secret'));
-  const { i18n } = mount('/mcp', account, true);
+  const { i18n } = mount('/mcp', account);
   const workspace = await screen.findByRole('radio', { name: 'Sales' });
   await userEvent.click(workspace);
   const consent = screen.getByRole('checkbox', {
@@ -218,7 +228,7 @@ it('allows retrying a failed sign-out on the CLI consent screen', async () => {
   const signOut = vi
     .spyOn(accountModule, 'signOutOfAccount')
     .mockRejectedValue(new Error('session was not ended'));
-  const { i18n } = mount('/cli', account, true);
+  const { i18n } = mount('/cli', account);
   await act(async () => i18n.activate('he'));
   await userEvent.click(await screen.findByRole('button', { name: 'התנתקות' }));
   expect(
@@ -241,7 +251,7 @@ it('keeps an uncertain CLI consent locked even after a failed account switch', a
   const signOut = vi
     .spyOn(accountModule, 'signOutOfAccount')
     .mockRejectedValue(new Error('session was not ended'));
-  mount('/cli', account, true);
+  mount('/cli', account);
   await userEvent.click(await screen.findByRole('button', { name: 'Allow connection' }));
   const uncertain =
     'Could not confirm the connection. Check Connected apps in Your account and the terminal before starting another connection.';

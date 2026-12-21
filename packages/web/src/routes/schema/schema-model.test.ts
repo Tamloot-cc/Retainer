@@ -160,7 +160,7 @@ describe('schema page model', () => {
         id: 'person.company',
         from: { node: 'person', row: 'company' },
         to: { node: 'company', row: 'people' },
-        description: 'Company: Each person has one company. Each company has many people.',
+        description: 'Company: Each Person has one Company. Each Company has many People.',
       },
     ]);
   });
@@ -236,7 +236,7 @@ describe('schema page model', () => {
         from: { node: 'deal', row: 'contacts' },
         to: { node: 'person', row: 'deals' },
         toEnd: 'many',
-        description: 'Contacts: Each deal has many people. Each person has many deals.',
+        description: 'Contacts: Each Deal has many People. Each Person has many Deals.',
       },
     ]);
     // Without its owning side, the inverse draws the line, pointing the same way.
@@ -281,7 +281,7 @@ describe('schema page model', () => {
     expect(ends.target).toBeNull();
     expect(ends.inverse).toBeUndefined();
     expect(ends.targets.map((t) => t.object?.nameSingular)).toEqual(['company', 'person']);
-    expect(cardinality(deal, [company, person], false)).toBe('Each deal has one company or person');
+    expect(cardinality(deal, [company, person], false)).toBe('Each Deal has one Company or Person');
     const polymorphic = (objects: ObjectView[]) =>
       relationEdges(objects).filter((e) => e.from.node === 'deal');
     expect(polymorphic(all)).toEqual([
@@ -289,13 +289,13 @@ describe('schema page model', () => {
         id: 'deal.customer:company',
         from: { node: 'deal', row: 'customer' },
         to: { node: 'company' },
-        description: 'Customer: Each deal has one company or person. Each company has many deals.',
+        description: 'Customer: Each Deal has one Company or Person. Each Company has many Deals.',
       },
       {
         id: 'deal.customer:person',
         from: { node: 'deal', row: 'customer' },
         to: { node: 'person' },
-        description: 'Customer: Each deal has one company or person. Each person has many deals.',
+        description: 'Customer: Each Deal has one Company or Person. Each Person has many Deals.',
       },
     ]);
     const set = { ...deal, fields: [customer(true)] };
@@ -313,9 +313,9 @@ describe('schema page model', () => {
   });
 
   it('words cardinality the same way everywhere', () => {
-    expect(cardinality(person, company, false)).toBe('Each person has one company');
-    expect(cardinality(company, person, true)).toBe('Each company has many people');
-    expect(cardinality(person, null, true)).toBe('Each person has many records');
+    expect(cardinality(person, company, false)).toBe('Each Person has one Company');
+    expect(cardinality(company, person, true)).toBe('Each Company has many People');
+    expect(cardinality(person, null, true)).toBe('Each Person has many records');
   });
 
   it('describes what settings add to a type', () => {
@@ -441,7 +441,7 @@ describe('the diagram’s about lines', () => {
       [{ node: 'conversation', row: ABOUT_ROW }, { node: ANY_RECORD_NODE }, true],
       [{ node: 'note', row: ABOUT_ROW }, { node: ANY_RECORD_NODE }, true],
     ]);
-    expect(edges[0]?.description).toMatch(/conversation can be about any number of entities/);
+    expect(edges[0]?.description).toMatch(/Conversation can be about any number of entities/);
     expect(aboutEdges([object({ nameSingular: 'company' })])).toEqual([]);
   });
 });

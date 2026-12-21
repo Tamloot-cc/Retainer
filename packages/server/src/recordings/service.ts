@@ -1040,14 +1040,18 @@ export class Recordings {
     const contact = person && schema.objectsById.get(person.typeId);
     const object = bindings && schema.objectsById.get(bindings.conversation.object);
     const problems: string[] = [];
+    const problemTypes: { id: string; label: string | null }[] = [];
     const fields: Record<string, string> = {};
     const types = this.options.notes ? await recordingNotesTypeIds(tx, schema, bindings) : [];
     for (const type of types) {
       const field = configuredNotesField(schema, notes, type, bindings);
       if (field?.id) fields[type] = field.id;
       else if (type === object?.id || Object.hasOwn(notes.notes_fields, type)) {
-        const label = schema.objectsById.get(type)?.state.labelSingular ?? 'A recording event type';
-        problems.push(`${label} needs an optional text field for AI notes.`);
+        const label = schema.objectsById.get(type)?.state.labelSingular ?? null;
+        problems.push(
+          `${label ?? 'A recording event type'} needs an optional text field for AI notes.`,
+        );
+        problemTypes.push({ id: type, label });
       }
     }
     return {
@@ -1061,6 +1065,7 @@ export class Recordings {
               guestCompany: person?.company ?? null,
               contact: contact ? { id: contact.id, label: contact.state.labelSingular } : null,
               problems,
+              problemTypes,
               instructions: notes.notes_instructions,
             },
           }

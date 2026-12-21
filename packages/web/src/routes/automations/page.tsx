@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { AutomationItem, AutomationRef, AutomationReview } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
@@ -5,6 +6,8 @@ import { Check, Search } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
+import { useUiLanguage } from '../../locales/context.js';
+import { type uiFormat, useUiFormat } from '../../locales/format.js';
 import { Badge, Button, Empty, Loading, Notice, Page } from '../../ui/index.js';
 import { SelectMenu } from '../../ui/picker.js';
 import { NewAutomation } from '../agent/automation.js';
@@ -12,8 +15,9 @@ import { canStart } from '../agent/chats-search.js';
 import { useSimple } from '../developer.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { type AttentionJob, type AttentionLine, attentionLines } from './attention.js';
-import { automationCopy, automationLanguage } from './copy.js';
+import { useAutomationCopy } from './copy.js';
 import { decisionLink } from './decision-link.js';
+import { OperationFailure } from './failure.js';
 import type { AutomationsSearch } from './search.js';
 
 const statusFilters = ['active', 'completed', 'paused', 'archived', 'off'] as const;
@@ -29,8 +33,8 @@ const usageKeys = ['phone', 'agent', 'llm'] as const;
 
 export function AutomationsPage() {
   const simple = useSimple();
-  const copy = automationCopy(simple);
-  const hebrew = automationLanguage(simple) === 'he';
+  const copy = useAutomationCopy();
+  const hebrew = useUiLanguage().locale === 'he';
   const search: AutomationsSearch = useSearch({ from: '/automations' });
   const { session } = useWorkspace();
   const navigate = useNavigate({ from: '/automations' });
@@ -203,8 +207,12 @@ export function AutomationsPage() {
                   <li key={setup.requestId} className={`px-3 py-3 md:px-4 ${columns}`}>
                     <div className="min-w-0">
                       <p className="font-medium wrap-anywhere">{setup.title}</p>
-                      <ContinueAutomation requestId={setup.requestId}>Continue</ContinueAutomation>
-                      <p className="text-muted-foreground">Draft · Continue</p>
+                      <ContinueAutomation requestId={setup.requestId}>
+                        <Trans>Continue</Trans>
+                      </ContinueAutomation>
+                      <p className="text-muted-foreground">
+                        <Trans>Draft · Continue</Trans>
+                      </p>
                     </div>
                   </li>
                 ))}
@@ -245,7 +253,7 @@ export function AutomationsPage() {
 
 /** Labels collapse into the column headings only inside a wide automation list. */
 function UsageIndicators({ usage }: { usage: AutomationItem['usage'] }) {
-  const copy = automationCopy();
+  const copy = useAutomationCopy();
   return usageKeys.map((key) => (
     <span
       key={key}
@@ -281,7 +289,7 @@ export function ContinueAutomation({
       <Button touch variant={variant} disabled={open.isPending} onClick={() => open.mutate()}>
         {children}
       </Button>
-      {open.error && <Notice error>{open.error.message}</Notice>}
+      {open.error && <Notice error>{<OperationFailure error={open.error} />}</Notice>}
     </>
   );
 }
@@ -302,7 +310,7 @@ function AttentionSection({
   origin: AutomationsSearch;
 }) {
   const simple = useSimple();
-  const copy = automationCopy(simple);
+  const copy = useAutomationCopy();
   const [expanded, setExpanded] = useState(false);
   const items = data?.pages.flatMap((page) => page.items) ?? [];
   const setups = data?.pages.flatMap((page) => page.workspaceSetups ?? []) ?? [];
@@ -324,7 +332,7 @@ function AttentionSection({
         {copy.needsAttention}
         {total ? (
           <bdi className="rounded-full bg-muted px-1.5 text-xs font-semibold tabular-nums">
-            {new Intl.NumberFormat(automationLanguage(simple)).format(total)}
+            {total.toLocaleString()}
           </bdi>
         ) : null}
       </h2>
@@ -445,7 +453,7 @@ function JobNames({
   total: number;
   origin: AutomationsSearch;
 }) {
-  const copy = automationCopy(useSimple());
+  const copy = useAutomationCopy();
   const [first] = jobs;
   const many = total > 1;
   if (!first || (many && !first.label)) return <>{copy.jobCount(total)}</>;
@@ -472,8 +480,9 @@ function AttentionLineRow({
   line: AttentionLine;
   origin: AutomationsSearch;
 }) {
+  const { t } = useLingui();
   const simple = useSimple();
-  const copy = automationCopy(simple);
+  const copy = useAutomationCopy();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const refresh = () =>
@@ -523,7 +532,7 @@ function AttentionLineRow({
               review={review}
               origin={origin}
               target={item.ref}
-              label={reviewLabel(review, item.state, reviews.length > 1, simple)}
+              label={reviewLabel(review, item.state, reviews.length > 1, copy)}
             />
           }
         />
@@ -585,7 +594,7 @@ function AttentionLineRow({
             }
             text={
               retry.error ? (
-                <span className="text-destructive">{retry.error.message}</span>
+                <span className="text-destructive">{<OperationFailure error={retry.error} />}</span>
               ) : retry.isSuccess ? (
                 <span role="status">{copy.retried(retry.data)}</span>
               ) : (
@@ -669,12 +678,12 @@ function AttentionLineRow({
               <>
                 <bdi>{name}</bdi> ·{' '}
                 {followUp.review
-                  ? 'Review follow-up'
+                  ? t`Review follow-up`
                   : followUp.state === 'paused'
-                    ? 'Paused'
+                    ? t`Paused`
                     : followUp.state === 'blocked'
-                      ? 'Blocked'
-                      : 'Needs attention'}
+                      ? t`Blocked`
+                      : t`Needs attention`}
               </>
             ) : followUp.review ? (
               `${copy.afterCall}: ${name}`
@@ -721,8 +730,12 @@ function AttentionLineRow({
 }
 
 /** "Today", "Yesterday" or "Dec 15", in the workspace's time zone. */
-function dayLabel(at: string, timeZone: string, simple = false) {
-  const copy = automationCopy(simple);
+function dayLabel(
+  at: string,
+  timeZone: string,
+  copy: ReturnType<typeof useAutomationCopy>,
+  format: ReturnType<typeof uiFormat>,
+) {
   const key = (date: Date) =>
     new Intl.DateTimeFormat('en-CA', {
       timeZone,
@@ -737,11 +750,7 @@ function dayLabel(at: string, timeZone: string, simple = false) {
   const diff = days(new Date(at)) - days(new Date());
   if (diff === 0) return copy.today;
   if (diff === -1) return copy.yesterday;
-  return new Intl.DateTimeFormat(automationLanguage(simple), {
-    month: 'short',
-    day: 'numeric',
-    timeZone,
-  }).format(new Date(at));
+  return format.date(new Date(at), { month: 'short', day: 'numeric', timeZone });
 }
 
 function Cell({ label, children }: { label: string; children: ReactNode }) {
@@ -767,9 +776,11 @@ function AutomationRow({
   origin: AutomationsSearch;
   timeZone: string;
 }) {
+  const { t } = useLingui();
   const simple = useSimple();
   const { ref, start, state, name, recordLabel } = item;
-  const copy = automationCopy(simple);
+  const format = useUiFormat();
+  const copy = useAutomationCopy();
   const startLabel =
     start.kind === 'record_change' && start.operation === 'create'
       ? copy.onCreate
@@ -804,10 +815,12 @@ function AutomationRow({
           <Badge
             tone={state === 'active' ? 'success' : item.attention.length ? 'pending' : undefined}
           >
-            {state === 'active' ? 'On' : state === 'archived' ? 'Off' : copy.states[state]}
+            {state === 'active' ? t`On` : state === 'archived' ? t`Off` : copy.states[state]}
           </Badge>
           {item.attention.includes('failure_pause') && (
-            <Badge tone="error">Paused after repeated failures</Badge>
+            <Badge tone="error">
+              <Trans>Paused after repeated failures</Trans>
+            </Badge>
           )}
         </div>
         {item.description && (
@@ -824,16 +837,16 @@ function AutomationRow({
           <p className="text-muted-foreground">
             {lastRan ? (
               <>
-                Last activity <bdi>{dayLabel(lastRan, timeZone, true)}</bdi> · See activity for the
-                result
+                <Trans>Last activity</Trans> <bdi>{dayLabel(lastRan, timeZone, copy, format)}</bdi>{' '}
+                <Trans>· See activity for the result</Trans>
               </>
             ) : (
-              'No activity yet'
+              t`No activity yet`
             )}
             {next && (
               <>
                 {' '}
-                · Next{' '}
+                <Trans>· Next</Trans>{' '}
                 <AutomationTime
                   at={next}
                   zone={originalZone ?? timeZone}
@@ -843,7 +856,7 @@ function AutomationRow({
             )}
           </p>
           <AutomationLink target={ref} origin={origin} className={actionClass}>
-            View activity
+            <Trans>View activity</Trans>
           </AutomationLink>
         </div>
         {item.followUps?.map((followUp) => (
@@ -857,15 +870,15 @@ function AutomationRow({
                 <bdi>{followUp.name ?? copy.untitled}</bdi>
               </AutomationLink>
               <Badge tone={followUp.state === 'active' ? 'success' : 'pending'}>
-                {followUp.state === 'active' ? 'On' : copy.followUpState[followUp.state]}
+                {followUp.state === 'active' ? t`On` : copy.followUpState[followUp.state]}
               </Badge>
             </p>
             {followUp.goal && <p dir="auto">{followUp.goal}</p>}
             <p dir="auto" className="text-muted-foreground">
               {followUp.lastJobOutcome ??
                 (followUp.lastRunAt
-                  ? dayLabel(followUp.lastRunAt, timeZone, true)
-                  : 'No activity yet')}
+                  ? dayLabel(followUp.lastRunAt, timeZone, copy, format)
+                  : t`No activity yet`)}
             </p>
           </div>
         ))}
@@ -919,7 +932,7 @@ function AutomationRow({
         <UsageIndicators usage={item.usage} />
         <Cell label={copy.columns.progress}>{inProgress ? <bdi>{inProgress}</bdi> : null}</Cell>
         <Cell label={copy.columns.lastRan}>
-          {lastRan ? <bdi>{dayLabel(lastRan, timeZone)}</bdi> : null}
+          {lastRan ? <bdi>{dayLabel(lastRan, timeZone, copy, format)}</bdi> : null}
         </Cell>
         <Cell label={copy.columns.next}>
           {next ? (
@@ -955,7 +968,9 @@ function AutomationRow({
             {(followUp.activity?.running ?? 0) + (followUp.activity?.waiting ?? 0) || null}
           </Cell>
           <Cell label={copy.columns.lastRan}>
-            {followUp.lastRunAt ? <bdi>{dayLabel(followUp.lastRunAt, timeZone)}</bdi> : null}
+            {followUp.lastRunAt ? (
+              <bdi>{dayLabel(followUp.lastRunAt, timeZone, copy, format)}</bdi>
+            ) : null}
           </Cell>
           <div className="hidden @[48rem]/automation-list:block" />
         </div>
@@ -1068,9 +1083,8 @@ function reviewLabel(
   review: AutomationReview,
   state: AutomationItem['state'],
   multiple: boolean,
-  simple = false,
+  copy: ReturnType<typeof useAutomationCopy>,
 ) {
-  const copy = automationCopy(simple);
   if (review.kind === 'job' && review.action === 'access') return copy.reviewAccess;
   if (multiple) return review.kind === 'voice' ? copy.reviewVoice : copy.reviewJob;
   return state === 'draft' || state === 'awaiting_publication'
@@ -1080,17 +1094,19 @@ function reviewLabel(
 
 /** Month and day (the year only when it isn't this one) and the time. */
 function AutomationTime({ at, zone, showZone }: { at: string; zone: string; showZone?: boolean }) {
-  const simple = useSimple();
+  const format = useUiFormat();
   const year = (d: Date) =>
     new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: zone }).format(d);
-  const formatted = new Intl.DateTimeFormat(automationLanguage(simple), {
-    month: 'short',
-    day: 'numeric',
-    ...(year(new Date(at)) === year(new Date()) ? {} : { year: 'numeric' }),
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: zone,
-  }).format(new Date(at));
+  const formatted = format.timestamp(
+    new Date(at),
+    {
+      month: 'short',
+      day: 'numeric',
+      ...(year(new Date(at)) === year(new Date()) ? {} : { year: 'numeric' }),
+      timeZone: zone,
+    },
+    { hour: 'numeric', minute: '2-digit', timeZone: zone },
+  );
   return (
     <bdi>
       <time dateTime={at}>{formatted}</time>

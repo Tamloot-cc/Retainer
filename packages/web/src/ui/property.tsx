@@ -233,7 +233,7 @@ export function PropertyEditor({
         {kind === 'form' ? <PanelBody>{children}</PanelBody> : children}
         {footer || footerStart ? (
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 border-t border-border px-2 py-1.5">
-            {footerStart ? <div className="mr-auto flex items-center">{footerStart}</div> : null}
+            {footerStart ? <div className="me-auto flex items-center">{footerStart}</div> : null}
             {footer}
           </div>
         ) : null}

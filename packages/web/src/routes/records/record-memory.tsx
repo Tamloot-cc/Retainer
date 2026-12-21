@@ -1,3 +1,6 @@
+import type { I18n, MessageDescriptor } from '@lingui/core';
+import { msg, t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   AssertionView,
   FieldView,
@@ -39,12 +42,13 @@ import {
 } from '../../ui/index.js';
 import { RecordCalendar } from '../calendars/record-calendar.js';
 import { ApiLabel, useAgentView, useDeveloper, useSimple } from '../developer.js';
-import { byCursor, objectByName, QueryError, recordTitle, useView } from '../state.js';
+import { byCursor, LocalizedQueryError, objectByName, recordTitle, useView } from '../state.js';
 import { AgentContextPanel } from './agent-context.js';
 import { CommentsPanel } from './comments.js';
 import { RecordActivity } from './record-activity.js';
 import { RecordHistory } from './record-history.js';
 import { recordSummary } from './record-summary.js';
+import { englishI18n, recordStatus, recordWriteFailure } from './words.js';
 
 /**
  * A filter condition for "this relation points at `id`": `eq` on a
@@ -96,18 +100,15 @@ export function useMemoryNav(): MemoryNav {
 
 /** What each tab holds, in plain words, for its info button. */
 const TAB_HINTS = {
-  comments: 'Team notes. Agents can read comments but never cite them.',
-  facts: 'What is known about this record, in plain words. Each fact shows where it came from.',
-  calendar: 'Scheduled meetings linked to this record.',
-  events:
-    'Conversations, past appointments, Job outcomes, field changes and team comments. Filter by activity or source.',
-  linked: 'Records connected to this one through a relation field in either direction.',
-  claims:
-    'What came out of this event: field values and facts saved on other records because of it. A value that is no longer current is marked.',
-  history: 'Values set on these fields over time, and who set them.',
-  json: 'This record’s raw data, as the API returns it.',
-  context:
-    'What Retainer sends an agent that reads this record with get_context: its values, linked records, facts and recent events, fitted to a size budget.',
+  comments: msg`Team notes. Agents can read comments but never cite them.`,
+  facts: msg`What is known about this record, in plain words. Each fact shows where it came from.`,
+  calendar: msg`Scheduled meetings linked to this record.`,
+  events: msg`Conversations, past appointments, Job outcomes, field changes and team comments. Filter by activity or source.`,
+  linked: msg`Records connected to this one through a relation field in either direction.`,
+  claims: msg`What came out of this event: field values and facts saved on other records because of it. A value that is no longer current is marked.`,
+  history: msg`Values set on these fields over time, and who set them.`,
+  json: msg`This record’s raw data, as the API returns it.`,
+  context: msg`What Retainer sends an agent that reads this record with get_context: its values, linked records, facts and recent events, fitted to a size budget.`,
 };
 
 /** One tab of a record's memory. Its value must have a hint, so a new tab can't skip one. */
@@ -120,44 +121,49 @@ type MemoryTab = { value: keyof typeof TAB_HINTS; label: string };
  * a Facts tab: memory stays reachable, and the usual event doesn't show the tab.
  * The Timeline tab keeps existing links to events, calendar and history working.
  */
-export function memoryTabs({
-  isEvent,
-  counts,
-  developer,
-  agent = false,
+export function memoryTabs(
+  {
+    isEvent,
+    counts,
+    developer,
+    agent = false,
 
-  calendarEntry = false,
-}: {
-  isEvent: boolean;
+    calendarEntry = false,
+  }: {
+    isEvent: boolean;
 
-  calendarEntry?: boolean;
-  counts?: RecordCounts;
-  developer: boolean;
-  /** Agent view: entity records add the Agent context tab after JSON (agent view spec §5). */
-  agent?: boolean;
-}) {
+    calendarEntry?: boolean;
+    counts?: RecordCounts;
+    developer: boolean;
+    /** Agent view: entity records add the Agent context tab after JSON (agent view spec §5). */
+    agent?: boolean;
+  },
+  i18n: I18n = englishI18n(),
+) {
   const comments = {
     value: 'comments' as const,
-    label: 'Comments',
+    label: translate(i18n)`Comments`,
   };
   const tabs: MemoryTab[] = isEvent
     ? [
         comments,
-        { value: 'claims', label: 'Claims' },
-        { value: 'history', label: 'History' },
-        ...(counts?.facts ? [{ value: 'facts' as const, label: 'Facts' }] : []),
+        { value: 'claims', label: translate(i18n)`Claims` },
+        { value: 'history', label: translate(i18n)`History` },
+        ...(counts?.facts ? [{ value: 'facts' as const, label: translate(i18n)`Facts` }] : []),
       ]
     : calendarEntry
-      ? [comments, { value: 'history', label: 'History' }]
+      ? [comments, { value: 'history', label: translate(i18n)`History` }]
       : [
-          { value: 'events', label: 'Timeline' },
+          { value: 'events', label: translate(i18n)`Timeline` },
           comments,
-          { value: 'facts', label: 'Facts' },
-          { value: 'linked', label: 'Linked' },
+          { value: 'facts', label: translate(i18n)`Facts` },
+          { value: 'linked', label: translate(i18n)`Linked` },
         ];
-  const all: MemoryTab[] = developer ? [...tabs, { value: 'json', label: 'JSON' }] : tabs;
-  if (agent && !isEvent) all.push({ value: 'context', label: 'Agent context' });
-  return all.map((t) => ({ ...t, hint: TAB_HINTS[t.value] }));
+  const all: MemoryTab[] = developer
+    ? [...tabs, { value: 'json', label: translate(i18n)`JSON` }]
+    : tabs;
+  if (agent && !isEvent) all.push({ value: 'context', label: translate(i18n)`Agent context` });
+  return all.map((t) => ({ ...t, hint: i18n._(TAB_HINTS[t.value]) }));
 }
 
 export const defaultMemoryTab = (standalone: boolean) => (standalone ? 'comments' : 'events');
@@ -172,18 +178,22 @@ export function MemoryTabs({
   nav: MemoryNav;
   fill?: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace(),
     developer = useDeveloper(),
     agent = useAgentView();
   const simple = useSimple();
   const isEvent = !!record.event;
-  const allTabs = memoryTabs({
-    isEvent,
-    counts: record.counts,
-    developer,
-    agent,
-    calendarEntry: !!record.calendar,
-  });
+  const allTabs = memoryTabs(
+    {
+      isEvent,
+      counts: record.counts,
+      developer,
+      agent,
+      calendarEntry: !!record.calendar,
+    },
+    i18n,
+  );
   // Keep a directly linked or already selected tab available when switching levels.
   const tabs = simple
     ? allTabs.filter(
@@ -224,7 +234,7 @@ export function MemoryTabs({
       ) : (
         <section
           key={tab}
-          aria-label="Record activity"
+          aria-label={t`Record activity`}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scrolling for long lists
           tabIndex={0}
           className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden [&>section:first-child]:pt-3 [&>div:first-child>section:first-child]:pt-3 [scrollbar-width:thin] focus-visible:outline-ring [&>*]:shrink-0"
@@ -235,7 +245,7 @@ export function MemoryTabs({
               <div className="flex items-center gap-2 pt-2">
                 <Button size="small" touch variant="ghost" onClick={() => select('events')}>
                   <ArrowLeft size={14} />
-                  Back to timeline
+                  <Trans>Back to timeline</Trans>
                 </Button>
               </div>
               <RecordCalendar recordId={rid} />
@@ -252,7 +262,7 @@ export function MemoryTabs({
           {tab === 'linked' ? <LinkedPanel recordId={rid} anchorObject={object} /> : null}
           {tab === 'claims' ? <ClaimsPanel eventId={rid} /> : null}
           {tab === 'json' ? (
-            <JsonBlock value={record} label={isEvent ? 'Event JSON' : 'Record JSON'} />
+            <JsonBlock value={record} label={isEvent ? t`Event JSON` : t`Record JSON`} />
           ) : null}
           {tab === 'context' ? <AgentContextPanel record={record} /> : null}
         </section>
@@ -264,7 +274,7 @@ export function MemoryTabs({
 function FactRow({
   fact,
   onRetract,
-  retractLabel = 'Retract fact',
+  retractLabel,
   children,
   focused,
 }: {
@@ -274,24 +284,31 @@ function FactRow({
   retractLabel?: string;
   children?: React.ReactNode;
 }) {
+  const { t, i18n } = useLingui();
   return (
     <Entry
       icon={Lightbulb}
       title={
         <>
           <ActorBadge actor={fact.writtenBy} />
-          {fact.kind === 'inferred' ? <Badge>Inferred</Badge> : null}
-          {fact.status && fact.status !== 'current' ? <Badge>{fact.status}</Badge> : null}
+          {fact.kind === 'inferred' ? (
+            <Badge>
+              <Trans>Inferred</Trans>
+            </Badge>
+          ) : null}
+          {fact.status && fact.status !== 'current' ? (
+            <Badge>{recordStatus(fact.status, i18n)}</Badge>
+          ) : null}
         </>
       }
-      time={<EntryTime at={fact.validFrom} label="Valid from" />}
+      time={<EntryTime at={fact.validFrom} label={t`Valid from`} />}
       actions={
         onRetract ? (
           <Button
             variant="ghost"
             size="iconSmall"
-            aria-label={retractLabel}
-            title={retractLabel}
+            aria-label={retractLabel ?? t`Retract fact`}
+            title={retractLabel ?? t`Retract fact`}
             onClick={onRetract}
           >
             <Undo2 size={13} />
@@ -323,19 +340,25 @@ export type FactsWords = {
   done: string;
 };
 
-const RECORD_FACT_WORDS: FactsWords = {
-  list: 'Facts',
-  empty: {
-    title: 'No facts yet',
-    description: 'What agents learn about this record appears here, with where they read it.',
-  },
-  retract: 'Retract fact',
-  confirm: {
-    title: 'Retract this fact?',
-    description: 'It will disappear from current memory. Its history remains stored.',
-  },
-  done: 'Fact retracted',
-};
+function recordFactWords(i18n: I18n): FactsWords {
+  return {
+    list: translate(i18n)`Facts`,
+    empty: {
+      title: translate(i18n)`No facts yet`,
+      description: translate(
+        i18n,
+      )`What agents learn about this record appears here, with where they read it.`,
+    },
+    retract: translate(i18n)`Retract fact`,
+    confirm: {
+      title: translate(i18n)`Retract this fact?`,
+      description: translate(
+        i18n,
+      )`It will disappear from current memory. Its history remains stored.`,
+    },
+    done: translate(i18n)`Fact retracted`,
+  };
+}
 
 /**
  * The current facts of a record, or of `workspace` or `me`, with retraction
@@ -344,7 +367,7 @@ const RECORD_FACT_WORDS: FactsWords = {
 export function FactsPanel({
   recordId,
   canRetract,
-  words = RECORD_FACT_WORDS,
+  words: suppliedWords,
   targetFact,
 }: {
   recordId: string;
@@ -352,6 +375,8 @@ export function FactsPanel({
   words?: FactsWords;
   targetFact?: string;
 }) {
+  const { t, i18n } = useLingui();
+  const words = suppliedWords ?? recordFactWords(i18n);
   const { session } = useWorkspace(),
     client = useQueryClient();
   const facts = useInfiniteQuery({
@@ -361,7 +386,7 @@ export function FactsPanel({
   });
   const [retract, setRetract] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
-    [message, setMessage] = useState('');
+    [message, setMessage] = useState<MessageDescriptor | 'done' | null>(null);
   const canWrite = canRetract ?? canMutate(session);
   const items = facts.data?.pages.flatMap((p) => p.facts) ?? [];
   const focused = useRef<string | undefined>(undefined);
@@ -390,26 +415,26 @@ export function FactsPanel({
     try {
       await api.retractFact(retract);
       setRetract(null);
-      setMessage(words.done);
+      setMessage('done');
       await client.invalidateQueries({ queryKey: [session.workspace.id] });
     } catch (e) {
-      setMessage((e as Error).message);
+      setMessage(recordWriteFailure(e));
     } finally {
       setBusy(false);
     }
   }
   return (
     <>
-      {message ? <Notice>{message}</Notice> : null}
+      {message ? <Notice>{message === 'done' ? words.done : i18n._(message)}</Notice> : null}
       {facts.error ? (
-        <QueryError
+        <LocalizedQueryError
           error={facts.error}
-          title="Couldn’t load facts"
+          title={t`Couldn’t load facts`}
           retry={() => void facts.refetch()}
           retrying={facts.isFetching}
         />
       ) : null}
-      {facts.isPending ? <EntryLoading label="Loading facts…" /> : null}
+      {facts.isPending ? <EntryLoading label={t`Loading facts…`} /> : null}
       {facts.data && !items.length ? (
         typeof words.empty === 'string' ? (
           <p className="text-sm text-muted-foreground">{words.empty}</p>
@@ -452,6 +477,7 @@ export function FactsPanel({
 
 /** The same linked-record pages agents read, grouped for display. */
 function LinkedPanel({ recordId, anchorObject }: { recordId: string; anchorObject?: ObjectView }) {
+  const { t, i18n } = useLingui();
   const { schema, session } = useWorkspace();
   const linked = useInfiniteQuery({
     queryKey: [session.workspace.id, 'linkedRecords', recordId],
@@ -471,15 +497,15 @@ function LinkedPanel({ recordId, anchorObject }: { recordId: string; anchorObjec
   return (
     <Stack>
       {linked.error ? (
-        <QueryError
+        <LocalizedQueryError
           error={linked.error}
-          title="Couldn’t load linked records"
+          title={t`Couldn’t load linked records`}
           retry={() => void linked.refetch()}
           retrying={linked.isFetching}
         />
       ) : null}
-      {linked.isPending ? <EntryLoading label="Loading linked records…" /> : null}
-      {linked.data && !groups.size ? <Empty quiet title="No linked records" /> : null}
+      {linked.isPending ? <EntryLoading label={t`Loading linked records…`} /> : null}
+      {linked.data && !groups.size ? <Empty quiet title={t`No linked records`} /> : null}
       {[...groups].map(([name, items]) => {
         const object = objectByName(schema, name);
         const label = object?.labelPlural ?? name;
@@ -507,8 +533,10 @@ function LinkedPanel({ recordId, anchorObject }: { recordId: string; anchorObjec
                     footer={
                       <>
                         <Muted small>
-                          Via {relation?.label ?? 'relation field'} on{' '}
-                          {item.via.on === 'anchor' ? 'this record' : 'the linked record'}
+                          <Trans>Via </Trans>
+                          {relation?.label ?? t`relation field`}
+                          <Trans> on </Trans>
+                          {item.via.on === 'anchor' ? t`this record` : t`the linked record`}
                         </Muted>
                         <ApiLabel name={item.via.field} />
                       </>
@@ -529,6 +557,7 @@ function LinkedPanel({ recordId, anchorObject }: { recordId: string; anchorObjec
 
 /** A value another record's field took from this event. */
 function ClaimRow({ assertion }: { assertion: AssertionView }) {
+  const { i18n } = useLingui();
   const { schema } = useWorkspace();
   const field = objectByName(schema, assertion.object)?.fields.find(
     (f) => f.name === assertion.field,
@@ -542,14 +571,19 @@ function ClaimRow({ assertion }: { assertion: AssertionView }) {
           <RecordLink id={assertion.recordId}>
             {recordTitle({ label: assertion.recordLabel })}
           </RecordLink>
-          {assertion.status === 'active' ? null : <Badge>{assertion.status}</Badge>}
+          {assertion.status === 'active' ? null : (
+            <Badge>{recordStatus(assertion.status, i18n)}</Badge>
+          )}
         </>
       }
       time={<EntryTime at={assertion.observedAt} />}
       footer={<ActorBadge actor={assertion.actor} />}
     >
       <Row>
-        <Muted small>{field?.label ?? assertion.field} set to</Muted>
+        <Muted small>
+          {field?.label ?? assertion.field}
+          <Trans> set to</Trans>
+        </Muted>
         {field && Display ? (
           <Display
             field={field}
@@ -566,6 +600,7 @@ function ClaimRow({ assertion }: { assertion: AssertionView }) {
 
 /** What cites this event: values on other records, and facts. */
 function ClaimsPanel({ eventId }: { eventId: string }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const key = [session.workspace.id, 'claims', eventId];
   const values = useInfiniteQuery({
@@ -588,26 +623,26 @@ function ClaimsPanel({ eventId }: { eventId: string }) {
   return (
     <>
       {error ? (
-        <QueryError
+        <LocalizedQueryError
           error={error}
-          title="Couldn’t load claims"
+          title={t`Couldn’t load claims`}
           retry={() => {
             void values.refetch();
             void facts.refetch();
           }}
         />
       ) : null}
-      {values.isPending || facts.isPending ? <EntryLoading label="Loading claims…" /> : null}
+      {values.isPending || facts.isPending ? <EntryLoading label={t`Loading claims…`} /> : null}
       {values.data && facts.data && !assertions.length && !cited.length ? (
         <Empty
           quiet
-          title="No claims yet"
-          description="Values and facts on other records that cite this event appear here."
+          title={t`No claims yet`}
+          description={t`Values and facts on other records that cite this event appear here.`}
         />
       ) : null}
       {assertions.length ? (
-        <Section title="Values">
-          <EntryList label="Values citing this event">
+        <Section title={t`Values`}>
+          <EntryList label={t`Values citing this event`}>
             {assertions.map((a) => (
               <ClaimRow key={a.id} assertion={a} />
             ))}
@@ -621,8 +656,8 @@ function ClaimsPanel({ eventId }: { eventId: string }) {
         </Section>
       ) : null}
       {cited.length ? (
-        <Section title="Facts">
-          <EntryList label="Facts citing this event">
+        <Section title={t`Facts`}>
+          <EntryList label={t`Facts citing this event`}>
             {cited.map((f) => (
               <FactRow key={f.id} fact={f}>
                 {f.sources
@@ -632,7 +667,9 @@ function ClaimsPanel({ eventId }: { eventId: string }) {
                   ))}
                 {f.record ? (
                   <div>
-                    <RecordLink id={f.record}>View record</RecordLink>
+                    <RecordLink id={f.record}>
+                      <Trans>View record</Trans>
+                    </RecordLink>
                   </div>
                 ) : null}
               </FactRow>

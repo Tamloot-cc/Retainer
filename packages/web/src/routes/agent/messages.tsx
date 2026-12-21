@@ -1,3 +1,6 @@
+import type { I18n } from '@lingui/core';
+import { t as translate } from '@lingui/core/macro';
+import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import type { FeatureBuildKind } from '@retainer/sdk';
 import {
   ArrowUpRight,
@@ -132,10 +135,11 @@ function ReasoningStep({
   running: boolean;
   hideSpinner?: boolean;
 }) {
+  const { t } = useLingui();
   const openState = useLiveOpen(running);
   const line = (
     <StepLine status={running ? 'running' : undefined} icon={Brain} hideSpinner={hideSpinner}>
-      <TraceTitle>{running ? 'Thinking' : 'Thought'}</TraceTitle>
+      <TraceTitle>{running ? t`Thinking` : t`Thought`}</TraceTitle>
     </StepLine>
   );
   // Nothing to open before the model has written anything.
@@ -152,8 +156,9 @@ function ReasoningStep({
 
 /** The sites a web search found, as chips that open the page. */
 function WebResults({ results }: { results: { url: string; title?: string }[] }) {
+  const { t } = useLingui();
   return (
-    <ul className="flex flex-wrap gap-1.5" aria-label="Pages found">
+    <ul className="flex flex-wrap gap-1.5" aria-label={t`Pages found`}>
       {results.map((result) => (
         <li key={result.url}>
           <a
@@ -164,7 +169,10 @@ function WebResults({ results }: { results: { url: string; title?: string }[] })
             className="inline-flex max-w-56 items-center rounded-md bg-muted px-2 py-0.5 text-xs text-foreground/80 hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="truncate">{hostname(result.url)}</span>
-            <span className="sr-only"> (opens in a new tab)</span>
+            <span className="sr-only">
+              {' '}
+              <Trans>(opens in a new tab)</Trans>
+            </span>
           </a>
         </li>
       ))}
@@ -181,10 +189,11 @@ function ToolStep({
   streaming: boolean;
   hideSpinner?: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const finished = toolFinished(part);
   const error = toolError(part);
   const failed = toolHasFailures(part);
-  const line = toolLine(part);
+  const line = toolLine(part, i18n);
   // A call the turn ended without finishing (stopped or cut short) isn't running any more.
   const status: TraceStatus | undefined = !finished
     ? streaming
@@ -195,7 +204,7 @@ function ToolStep({
       : undefined;
   const title = (
     <StepLine status={status} icon={KIND_ICONS[toolKind(part)]} hideSpinner={hideSpinner}>
-      <TraceTitle>{error ? `${line}, but ${toolErrorText(error)}` : line}</TraceTitle>
+      <TraceTitle>{error ? t`${line}, but ${toolErrorText(error, i18n)}` : line}</TraceTitle>
     </StepLine>
   );
   if (!finished) return title;
@@ -208,9 +217,9 @@ function ToolStep({
           <WebResults results={results} />
         ) : (
           <>
-            {part.input !== undefined ? <JsonBlock label="Input" value={part.input} /> : null}
+            {part.input !== undefined ? <JsonBlock label={t`Input`} value={part.input} /> : null}
             {part.state === 'output-available' ? (
-              <JsonBlock label="Result" value={part.output} />
+              <JsonBlock label={t`Result`} value={part.output} />
             ) : null}
             {part.state === 'output-error' && part.errorText ? (
               <p className="text-destructive">{part.errorText}</p>
@@ -234,6 +243,7 @@ function StepLines({
   streaming: boolean;
   hideSpinner?: boolean;
 }) {
+  const { i18n } = useLingui();
   return (
     <Trace>
       {lines.map((entry) => {
@@ -254,7 +264,7 @@ function StepLines({
             <TraceCollapsible key={entry.index}>
               <TraceCollapsibleTrigger>
                 <StepLine status={status} icon={KIND_ICONS[toolKind(first)]}>
-                  <TraceTitle>{toolGroupLine(calls)}</TraceTitle>
+                  <TraceTitle>{toolGroupLine(calls, i18n)}</TraceTitle>
                 </StepLine>
               </TraceCollapsibleTrigger>
               <TraceCollapsibleContent>
@@ -288,10 +298,11 @@ function StepLines({
 }
 
 /** What the agent is doing now, from its latest step. */
-function currentStep(parts: ChatPart[]) {
+function currentStep(parts: ChatPart[], i18n: I18n) {
   const last = parts.at(-1);
-  if (last && isToolPart(last)) return { title: toolLine(last), icon: KIND_ICONS[toolKind(last)] };
-  return { title: 'Thinking', icon: Brain };
+  if (last && isToolPart(last))
+    return { title: toolLine(last, i18n), icon: KIND_ICONS[toolKind(last)] };
+  return { title: translate(i18n)`Thinking`, icon: Brain };
 }
 
 /**
@@ -308,21 +319,22 @@ function Steps({
   live: boolean;
   hideSpinner: boolean;
 }) {
+  const { i18n } = useLingui();
   const openState = useLiveOpen(live);
   const lines = groupTraceParts(parts);
   if (lines.length === 1)
     return <StepLines parts={parts} lines={lines} streaming={live} hideSpinner={hideSpinner} />;
   const failed = parts.some((part) => isToolPart(part) && toolHasFailures(part));
-  const now = currentStep(parts);
+  const now = currentStep(parts, i18n);
   const status: TraceStatus | undefined = live ? 'running' : failed ? 'error' : undefined;
   return (
     <Trace>
       <TraceCollapsible {...openState}>
         <TraceCollapsibleTrigger>
           <StepLine status={status} icon={live ? now.icon : CircleCheck} hideSpinner={hideSpinner}>
-            <TraceTitle>{live ? now.title : stepsSummary(parts)}</TraceTitle>
+            <TraceTitle>{live ? now.title : stepsSummary(parts, i18n)}</TraceTitle>
             <TraceDescription>
-              {parts.length} {parts.length === 1 ? 'step' : 'steps'}
+              <Plural value={parts.length} one="# step" other="# steps" />
             </TraceDescription>
           </StepLine>
         </TraceCollapsibleTrigger>
@@ -347,7 +359,7 @@ function Sources({ parts }: { parts: ChatPart[] }) {
               <Globe />
             </TraceIcon>
             <TraceTitle>
-              Used {links.length} {links.length === 1 ? 'source' : 'sources'}
+              <Plural value={links.length} one="Used # source" other="Used # sources" />
             </TraceTitle>
           </TraceLine>
         </TraceCollapsibleTrigger>
@@ -361,7 +373,10 @@ function Sources({ parts }: { parts: ChatPart[] }) {
                   </TraceIcon>
                   <TraceTitle>
                     {link.title || hostname(link.url)}
-                    <span className="sr-only"> (opens in a new tab)</span>
+                    <span className="sr-only">
+                      {' '}
+                      <Trans>(opens in a new tab)</Trans>
+                    </span>
                   </TraceTitle>
                   <TraceIcon>
                     <ArrowUpRight />
@@ -423,6 +438,7 @@ function AssistantParts({
   stopping: boolean;
   hasMark: boolean;
 }) {
+  const { i18n } = useLingui();
   const segments = segmentParts(message.parts);
   // The saved message omits streaming-only step markers. Text ordinals survive that swap.
   let textPart = 0;
@@ -462,7 +478,7 @@ function AssistantParts({
         if (ending)
           return (
             <Notice key={key} error={ending !== 'cancelled'} announce={false}>
-              {TURN_ENDINGS[ending] ?? TURN_ENDINGS.failed}
+              {i18n._(TURN_ENDINGS[ending as keyof typeof TURN_ENDINGS] ?? TURN_ENDINGS.failed)}
             </Notice>
           );
         return null;
@@ -474,8 +490,9 @@ function AssistantParts({
 
 /** The agent's side of a turn: its mark (or the room for it) and what it said. */
 function AgentTurn({ mark, children }: { mark?: ReactNode; children: ReactNode }) {
+  const { t } = useLingui();
   return (
-    <Message aria-label="The agent">
+    <Message aria-label={t`The agent`}>
       {mark ?? <span aria-hidden className="w-8 shrink-0" />}
       <MessageContent className="pt-1.5">{children}</MessageContent>
     </Message>
@@ -495,16 +512,17 @@ const UserMessage = memo(function UserMessage({
   actions: boolean;
   onEdit?: (text: string) => void;
 }) {
+  const { t } = useLingui();
   const text = messageText(message);
   return (
-    <Message align="end" aria-label="You">
+    <Message align="end" aria-label={t`You`}>
       <MessageContent>
         <Bubble>{text}</Bubble>
         {actions ? (
           <MessageFooter>
-            <CopyMessage text={text} label="Copy message" />
+            <CopyMessage text={text} label={t`Copy message`} />
             {onEdit ? (
-              <FooterAction label="Edit and send again" onClick={() => onEdit(text)}>
+              <FooterAction label={t`Edit and send again`} onClick={() => onEdit(text)}>
                 <Pencil size={14} />
               </FooterAction>
             ) : null}
@@ -549,6 +567,7 @@ const AgentMessage = memo(function AgentMessage({
   onRetry?: () => void;
   afterAnswer?: ReactNode;
 }) {
+  const { t } = useLingui();
   const answer = answerText(message);
   return (
     <AgentTurn mark={mood ? <LogoMark mood={mood} size={32} className="shrink-0" /> : undefined}>
@@ -569,9 +588,9 @@ const AgentMessage = memo(function AgentMessage({
       {afterAnswer}
       {actions && !answering && (answer || onRetry) ? (
         <MessageFooter pinned={last}>
-          {answer ? <CopyMessage text={answer} label="Copy answer" /> : null}
+          {answer ? <CopyMessage text={answer} label={t`Copy answer`} /> : null}
           {onRetry ? (
-            <FooterAction label="Try again" onClick={onRetry}>
+            <FooterAction label={t`Try again`} onClick={onRetry}>
               <RotateCcw size={14} />
             </FooterAction>
           ) : null}
@@ -626,6 +645,7 @@ export function ChatMessages({
   onRetry?: () => void;
   afterLastAnswer?: ReactNode;
 }) {
+  const { t } = useLingui();
   const histories = useMemo(() => {
     let history = EMPTY_BLOCK_HISTORY;
     return messages.map((message) => {
@@ -702,7 +722,9 @@ export function ChatMessages({
         <AgentTurn mark={<LogoMark mood="thinking" size={32} className="shrink-0" />}>
           <Trace>
             <TraceLine status="running">
-              <TraceTitle>Thinking</TraceTitle>
+              <TraceTitle>
+                <Trans>Thinking</Trans>
+              </TraceTitle>
             </TraceLine>
           </Trace>
         </AgentTurn>
@@ -733,7 +755,7 @@ export function ChatMessages({
     ));
   }
   return (
-    <ol className="flex flex-col gap-6" aria-label="Messages">
+    <ol className="flex flex-col gap-6" aria-label={t`Messages`}>
       {turns.map((turn) => (
         <li key={turn.id}>{turn.node}</li>
       ))}

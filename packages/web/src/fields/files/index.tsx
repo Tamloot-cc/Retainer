@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { Paperclip } from 'lucide-react';
 import { useState } from 'react';
@@ -11,6 +12,7 @@ export const isEmpty = (value: unknown) => !Array.isArray(value) || value.length
 const idsOf = (value: unknown) =>
   Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
 function FileLink({ id }: { id: string }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const metadata = useQuery({
     queryKey: [session.workspace.id, 'files', id],
@@ -32,13 +34,18 @@ function FileLink({ id }: { id: string }) {
       document.body.append(link);
       link.click();
       link.remove();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'File unavailable');
+    } catch (_e) {
+      setError(t`File unavailable. Reload the record before downloading again.`);
     } finally {
       setBusy(false);
     }
   }
-  if (metadata.error) return <Muted small>File unavailable</Muted>;
+  if (metadata.error)
+    return (
+      <Muted small>
+        <Trans>File unavailable</Trans>
+      </Muted>
+    );
   return (
     <span className="inline-flex min-w-0 flex-col">
       <Button
@@ -48,7 +55,7 @@ function FileLink({ id }: { id: string }) {
         onClick={() => void download()}
       >
         <Paperclip size={12} />
-        <span className="max-w-64 truncate">{metadata.data?.name ?? 'Loading file…'}</span>
+        <bdi className="max-w-64 truncate">{metadata.data?.name ?? t`Loading file…`}</bdi>
       </Button>
       {error ? (
         <span role="alert" className="text-xs text-destructive">
@@ -71,17 +78,18 @@ export function Display({ value }: DisplayProps) {
   );
 }
 export function Input({ field, value, onChange, onBusyChange, controlState }: InputProps) {
+  const { t } = useLingui();
   const ids = idsOf(value),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [names, setNames] = useState<Record<string, string>>({});
   async function upload(file: File) {
     if (ids.length >= 20) {
-      setError('A field can hold up to 20 files.');
+      setError(t`A field can hold up to 20 files.`);
       return;
     }
     if (file.size < 1 || file.size > 25 * 1024 * 1024) {
-      setError('Choose a file between 1 byte and 25 MiB.');
+      setError(t`Choose a file between 1 byte and 25 MiB.`);
       return;
     }
     setBusy(true);
@@ -111,8 +119,8 @@ export function Input({ field, value, onChange, onBusyChange, controlState }: In
       const ready = await api.finalizeFile(intent.id);
       setNames((previous) => ({ ...previous, [ready.id]: file.name }));
       onChange([...ids, ready.id]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Upload failed.');
+    } catch (_e) {
+      setError(t`Upload failed. Choose the file again.`);
     } finally {
       setBusy(false);
       onBusyChange?.(false);
@@ -123,7 +131,9 @@ export function Input({ field, value, onChange, onBusyChange, controlState }: In
       <Row>
         {ids.map((id) =>
           names[id] ? (
-            <Muted key={id}>{names[id]} · Ready to attach</Muted>
+            <Muted key={id}>
+              <Trans>{names[id]} · Ready to attach</Trans>
+            </Muted>
           ) : (
             <FileLink key={id} id={id} />
           ),
@@ -136,14 +146,14 @@ export function Input({ field, value, onChange, onBusyChange, controlState }: In
           disabled={busy}
           onClick={() => onChange(ids.filter((other) => other !== id))}
         >
-          Remove attachment {index + 1}
+          <Trans>Remove attachment {index + 1}</Trans>
         </Button>
       ))}
       <label className="text-sm">
-        <span>{busy ? 'Uploading…' : 'Attach a file (up to 25 MiB)'}</span>
+        <span>{busy ? t`Uploading…` : t`Attach a file (up to 25 MiB)`}</span>
         <input
           {...controlState}
-          aria-label={`Upload ${field.label}`}
+          aria-label={t`Upload ${field.label}`}
           type="file"
           className="block w-full text-sm"
           disabled={busy || ids.length >= 20}
@@ -159,5 +169,9 @@ export function Input({ field, value, onChange, onBusyChange, controlState }: In
   );
 }
 export function Filter() {
-  return <Muted>Files cannot be filtered.</Muted>;
+  return (
+    <Muted>
+      <Trans>Files cannot be filtered.</Trans>
+    </Muted>
+  );
 }

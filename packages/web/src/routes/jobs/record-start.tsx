@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import {
   inputSchema,
@@ -20,6 +21,7 @@ import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { EntryList } from '../../ui/entry.js';
 import { ActionGroup, Button, Loading, Notice, Section } from '../../ui/index.js';
+import { OperationFailure } from '../automations/failure.js';
 import { byCursor } from '../state.js';
 import { JobBatchApproval, JobBatchStarted } from './batch-approval.js';
 import { linkClass } from './decision.js';
@@ -84,6 +86,7 @@ export function JobRecordStart({
   recordIds: string[];
   onClose: () => void;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const key = jobsKey(session.workspace.id);
@@ -183,7 +186,7 @@ export function JobRecordStart({
             <JobBatchStarted undoable receipt={start.data} records={review.evidence.records} />
             <ActionGroup className="justify-end">
               <Button touch type="button" onClick={onClose}>
-                Done
+                <Trans>Done</Trans>
               </Button>
             </ActionGroup>
           </div>
@@ -191,7 +194,7 @@ export function JobRecordStart({
           <>
             <div className="flex items-center gap-2 text-sm font-medium wrap-anywhere">
               <UserRound size={15} aria-hidden className="shrink-0 text-muted-foreground" />
-              <bdi>{review.evidence.records[0]?.label ?? 'Untitled record'}</bdi>
+              <bdi>{review.evidence.records[0]?.label ?? t`Untitled record`}</bdi>
             </div>
             <JobInputForm
               schema={schema.data}
@@ -199,12 +202,12 @@ export function JobRecordStart({
               onSubmit={submit}
             >
               <RecordJobSummary evidence={review.evidence} version={version} />
-              {prepare.error && <Notice error>{prepare.error.message}</Notice>}
+              {prepare.error && <Notice error>{<OperationFailure error={prepare.error} />}</Notice>}
               {updated && <Notice>{updated}</Notice>}
-              {start.error && <Notice error>{start.error.message}</Notice>}
+              {start.error && <Notice error>{<OperationFailure error={start.error} />}</Notice>}
               <ActionGroup className="sticky -bottom-1 justify-end border-t border-border bg-background pt-3">
                 <Button variant="ghost" disabled={pending} onClick={onClose}>
-                  Cancel
+                  <Trans>Cancel</Trans>
                 </Button>
                 {start.isError ? (
                   <Button
@@ -212,11 +215,11 @@ export function JobRecordStart({
                     disabled={pending}
                     onClick={approvalChanged ? reviewAgain : () => start.mutate(start.variables)}
                   >
-                    {approvalChanged ? 'Review again' : 'Try again'}
+                    {approvalChanged ? t`Review again` : t`Try again`}
                   </Button>
                 ) : (
                   <Button variant="primary" type="submit" disabled={pending}>
-                    {pending ? 'Starting…' : 'Start job'}
+                    {pending ? t`Starting…` : t`Start job`}
                   </Button>
                 )}
               </ActionGroup>
@@ -245,42 +248,50 @@ export function JobRecordStart({
                       }
                 }
               >
-                {noFields || start.isError ? 'Cancel' : 'Edit inputs'}
+                {noFields || start.isError ? t`Cancel` : t`Edit inputs`}
               </Button>
             }
           />
         ) : null}
         <div hidden={!!review} className="space-y-3">
           {recordIds.length > maxJobBatchSize ? (
-            <Notice error>Select up to {maxJobBatchSize} records at a time.</Notice>
+            <Notice error>
+              <Trans>Select up to</Trans> {maxJobBatchSize} <Trans>records at a time.</Trans>
+            </Notice>
           ) : plan.isPending ? (
-            <Notice>Loading job inputs…</Notice>
+            <Notice>
+              <Trans>Loading job inputs…</Trans>
+            </Notice>
           ) : plan.error ? (
-            <Notice error>{plan.error.message}</Notice>
+            <Notice error>{<OperationFailure error={plan.error} read />}</Notice>
           ) : !schema.success ? (
             <Notice error>
-              This job action changed. Close this window and open the current action.
+              <Trans>This job action changed. Close this window and open the current action.</Trans>
             </Notice>
           ) : noFields || inline ? (
             automatic.error ? (
               <>
-                <Notice error>{automatic.error.message}</Notice>
+                <Notice error>{<OperationFailure error={automatic.error} />}</Notice>
                 <Button touch onClick={() => void automatic.refetch()}>
-                  Try again
+                  <Trans>Try again</Trans>
                 </Button>
               </>
             ) : (
-              <Loading>Preparing {jobs}…</Loading>
+              <Loading>
+                <Trans>Preparing</Trans> {jobs}…
+              </Loading>
             )
           ) : (
             <JobInputForm schema={schema.data} onSubmit={submit} disabled={pending}>
-              {prepare.error ? <Notice error>{prepare.error.message}</Notice> : null}
+              {prepare.error ? (
+                <Notice error>{<OperationFailure error={prepare.error} />}</Notice>
+              ) : null}
               <ActionGroup className="justify-end">
                 <Button variant="ghost" disabled={pending} onClick={onClose}>
-                  Cancel
+                  <Trans>Cancel</Trans>
                 </Button>
                 <Button variant="primary" type="submit" disabled={prepare.isPending}>
-                  {prepare.isPending ? 'Preparing…' : `Review ${jobs}`}
+                  {prepare.isPending ? t`Preparing…` : t`Review ${jobs}`}
                 </Button>
               </ActionGroup>
             </JobInputForm>
@@ -305,12 +316,14 @@ function RecordJobSummary({
   evidence: PreparedJobBatch;
   version: JobPlanVersion | undefined;
 }) {
+  const { i18n } = useLingui();
   const { member, accounts, description, goal, limits } = evidence;
   const words = useVersionWords(version);
   return (
     <div className="flex flex-col gap-2 text-sm text-muted-foreground wrap-anywhere">
       <p>
-        From <bdi>{member.name}</bdi>’s account
+        <Trans>From</Trans> <bdi>{member.name}</bdi>
+        <Trans>’s account</Trans>
         {accounts.length ? (
           <>
             {' ('}
@@ -319,7 +332,7 @@ function RecordJobSummary({
         ) : null}
       </p>
       <p dir="auto">
-        {description || goal} {shortLimitsText(limits, words.send)}{' '}
+        {description || goal} {shortLimitsText(limits, words.send, i18n)}{' '}
         <Link
           className={linkClass}
           to="/jobs/plans/$planId"
@@ -327,7 +340,7 @@ function RecordJobSummary({
           search={{ tab: 'how' }}
           target="_blank"
         >
-          How it works
+          <Trans>How it works</Trans>
         </Link>
       </p>
       {/* Who hears from it is decided here, so it is never only behind the link. */}
@@ -338,6 +351,7 @@ function RecordJobSummary({
 
 /** The jobs working on a record: live ones first, each with its plan, state and next look. */
 export function RecordJobs({ recordId }: { recordId: string }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const key = [...jobsKey(session.workspace.id), 'record', recordId];
   // Live jobs first, all of them; then the latest that ended.
@@ -364,17 +378,17 @@ export function RecordJobs({ recordId }: { recordId: string }) {
   if (!rows.length) return null;
   return (
     <Section
-      title="Jobs"
-      hint="Jobs working on this record. Open a Job for the full run history. Calls and outcomes appear in the timeline."
+      title={t`Jobs`}
+      hint={t`Jobs working on this record. Open a Job for the full run history. Calls and outcomes appear in the timeline.`}
     >
-      <EntryList label="Jobs on this record">
+      <EntryList label={t`Jobs on this record`}>
         {rows.map((job) => (
           <JobRow key={job.id} job={job} name="plan" />
         ))}
       </EntryList>
       {live.hasNextPage ? (
         <Button disabled={live.isFetchingNextPage} onClick={() => void live.fetchNextPage()}>
-          More live jobs
+          <Trans>More live jobs</Trans>
         </Button>
       ) : null}
     </Section>

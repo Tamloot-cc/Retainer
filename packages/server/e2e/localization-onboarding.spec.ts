@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from './accounts-fixtures.js';
-import { enableHebrewPreview, isolatedName } from './localization-helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test.use({ hostedOnboarding: true, withMicrosoft: false });
 
@@ -20,7 +20,6 @@ for (const locale of ['en', 'he'] as const) {
         context,
         accounts: a,
       }, info) => {
-        await enableHebrewPreview(context);
         await page.addInitScript(() => {
           Object.defineProperty(navigator, 'clipboard', {
             value: {

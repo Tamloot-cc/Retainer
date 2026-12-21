@@ -1,7 +1,7 @@
+import { useLingui } from '@lingui/react/macro';
 import type { LucideIcon } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
-import { useLocalizedI18n } from '../locales/context.js';
-import { uiFormat } from '../locales/format.js';
+import { uiFormat, useUiFormat } from '../locales/format.js';
 import { cn } from './core.js';
 import { Button } from './index.js';
 
@@ -23,7 +23,7 @@ export function EntryList({
       className={cn(
         'flex list-none flex-col divide-y divide-border',
         timeline &&
-          '[&>li:not(:last-child)]:before:absolute [&>li:not(:last-child)]:before:top-10 [&>li:not(:last-child)]:before:-bottom-3 [&>li:not(:last-child)]:before:left-3.5 [&>li:not(:last-child)]:before:w-px [&>li:not(:last-child)]:before:bg-border',
+          '[&>li:not(:last-child)]:before:absolute [&>li:not(:last-child)]:before:top-10 [&>li:not(:last-child)]:before:-bottom-3 [&>li:not(:last-child)]:before:start-3.5 [&>li:not(:last-child)]:before:w-px [&>li:not(:last-child)]:before:bg-border',
       )}
     >
       {children}
@@ -98,7 +98,7 @@ export function EntryIcon({ className, children }: { className?: string; childre
 
 function EntryActions({ children }: { children: ReactNode }) {
   return (
-    <div className="flex shrink-0 items-center gap-1 transition-opacity md:pointer-events-none md:absolute md:right-0 md:top-2.5 md:bg-background md:pl-2 md:opacity-0 md:focus-within:pointer-events-auto md:focus-within:opacity-100 md:group-hover/entry:pointer-events-auto md:group-hover/entry:opacity-100">
+    <div className="flex shrink-0 items-center gap-1 transition-opacity md:pointer-events-none md:absolute md:end-0 md:top-2.5 md:bg-background md:ps-2 md:opacity-0 md:focus-within:pointer-events-auto md:focus-within:opacity-100 md:group-hover/entry:pointer-events-auto md:group-hover/entry:opacity-100">
       {children}
     </div>
   );
@@ -109,6 +109,7 @@ function EntryActions({ children }: { children: ReactNode }) {
  * `clamp`, cut after a few lines with a way to read the rest.
  */
 export function EntryText({ clamp, children }: { clamp?: 3 | 4; children: ReactNode }) {
+  const { t } = useLingui();
   const text = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false),
     [overflows, setOverflows] = useState(false);
@@ -135,7 +136,7 @@ export function EntryText({ clamp, children }: { clamp?: 3 | 4; children: ReactN
           onClick={() => setOpen(!open)}
           className="rounded-sm text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {open ? 'Show less' : 'Show more'}
+          {open ? t`Show less` : t`Show more`}
         </button>
       ) : null}
     </div>
@@ -144,21 +145,19 @@ export function EntryText({ clamp, children }: { clamp?: 3 | 4; children: ReactN
 
 /**
  * A moment in a row: the date and time, with the year only when it isn't this one.
- * `localized` opts into the interface language's format and `localizedTitle` in the preview.
+ * A caller can supply a localized title for the date tooltip.
  */
 export function EntryTime({
   at,
   label,
-  localized = false,
   localizedTitle,
 }: {
   at: string;
   label?: string;
-  localized?: boolean;
   localizedTitle?: (date: string) => string;
 }) {
-  const i18n = useLocalizedI18n(localized);
-  const format = i18n ? uiFormat(i18n.locale === 'he' ? 'he' : 'en') : undefined;
+  const { i18n } = useLingui();
+  const format = uiFormat(i18n.locale === 'he' ? 'he' : 'en');
   const date = new Date(at);
   const dateOptions: Intl.DateTimeFormatOptions = {
     month: 'short',
@@ -166,14 +165,12 @@ export function EntryTime({
     ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
   };
   const timeOptions = { hour: 'numeric', minute: '2-digit' } as const;
-  const text = format
-    ? format.timestamp(date, dateOptions, timeOptions)
-    : date.toLocaleString(undefined, { ...dateOptions, ...timeOptions });
-  const full = date.toLocaleString();
+  const text = format.timestamp(date, dateOptions, timeOptions);
+  const full = format.timestamp(date);
   return (
     <time
       dateTime={at}
-      title={i18n && localizedTitle ? localizedTitle(full) : label ? `${label} ${full}` : full}
+      title={localizedTitle ? localizedTitle(full) : label ? `${label} ${full}` : full}
     >
       {text}
     </time>
@@ -196,12 +193,18 @@ export function relativeTime(iso: string, now = Date.now()) {
     if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
   return 'just now';
 }
-const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'medium' });
 /** A moment as relative time ("2 hours ago"), with the full date and time on hover. */
 export function RelativeTime({ at }: { at: string }) {
+  const format = useUiFormat();
+  const { t } = useLingui();
+  const seconds = Math.round((new Date(at).getTime() - Date.now()) / 1000);
+  const unit = UNITS.find(([, size]) => Math.abs(seconds) >= size);
+  const label = unit
+    ? format.relative(Math.round(seconds / unit[1]), unit[0], { numeric: 'auto' })
+    : t`just now`;
   return (
-    <time dateTime={at} title={full.format(new Date(at))}>
-      {relativeTime(at)}
+    <time dateTime={at} title={format.timestamp(new Date(at))}>
+      {label}
     </time>
   );
 }
@@ -214,7 +217,7 @@ export function EntryDay({ children }: { children: ReactNode }) {
 /** A quote from a source, set apart from what is said about it. */
 export function EntryQuote({ children }: { children: ReactNode }) {
   return (
-    <blockquote className="m-0 border-l-2 border-accent/30 pl-2.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+    <blockquote className="m-0 border-s-2 border-accent/30 ps-2.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
       {children}
     </blockquote>
   );
@@ -242,16 +245,17 @@ export function EntryLoading({ label }: { label: string }) {
 export function LoadMore({
   loading,
   onClick,
-  children = 'Load more',
+  children,
 }: {
   loading: boolean;
   onClick: () => void;
   children?: ReactNode;
 }) {
+  const { t } = useLingui();
   return (
     <div className="flex justify-center pt-2">
       <Button size="small" variant="ghost" disabled={loading} onClick={onClick}>
-        {loading ? 'Loading…' : children}
+        {loading ? t`Loading…` : (children ?? t`Load more`)}
       </Button>
     </div>
   );

@@ -1,3 +1,5 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg, t } from '@lingui/core/macro';
 import {
   canGroupBy,
   canGroupByRelation,
@@ -19,6 +21,7 @@ import {
   startOfMonth,
   startOfWeek,
 } from 'date-fns';
+import { englishI18n } from '../records/words.js';
 import { encodeFilter, parseColumnPrefs, parseListSearch } from './list-state.js';
 
 // ---------------------------------------------------------------------------
@@ -118,33 +121,35 @@ export function applyChange(view: SavedView, change: UpdateViewInput): SavedView
   return next as SavedView;
 }
 
-export const KIND_LABELS: Record<SavedViewKind, string> = {
-  table: 'Table',
-  board: 'Board',
-  calendar: 'Calendar',
+export const KIND_LABELS: Record<SavedViewKind, MessageDescriptor> = {
+  table: msg`Table`,
+  board: msg`Board`,
+  calendar: msg`Calendar`,
 };
 
 /** What a board or calendar needs: the field it is laid out by. */
 export const LAYOUT_FIELDS = {
   board: {
     setting: 'groupBy',
-    label: 'Group by',
-    hint: 'Each group becomes a column',
+    label: msg`Group by`,
+    hint: msg`Each group becomes a column`,
     fits: (field: FieldView) => canGroupBy(field) || canGroupByRelation(field),
-    choose: 'Choose the field whose options become columns',
-    none: (plural: string) => `${plural} have no select or single relation to group by`,
-    removed: 'The field this board was grouped by was removed, or can no longer group it. ',
-    prompt: 'Choose a select or single relation to group the board by.',
+    choose: msg`Choose the field whose options become columns`,
+    none: (plural: string, i18n = englishI18n()) =>
+      t(i18n)`${plural} have no select or single relation to group by`,
+    removed: msg`The field this board was grouped by was removed, or can no longer group it. `,
+    prompt: msg`Choose a select or single relation to group the board by.`,
   },
   calendar: {
     setting: 'dateField',
-    label: 'Date field',
-    hint: 'Records sit on this date',
+    label: msg`Date field`,
+    hint: msg`Records sit on this date`,
     fits: canPlaceBy,
-    choose: 'Choose the date field to place records by',
-    none: (plural: string) => `${plural} have no date field to place on a calendar`,
-    removed: 'The date field this calendar was placed by was removed, or can no longer place it. ',
-    prompt: 'Choose a date field to place records on the calendar.',
+    choose: msg`Choose the date field to place records by`,
+    none: (plural: string, i18n = englishI18n()) =>
+      t(i18n)`${plural} have no date field to place on a calendar`,
+    removed: msg`The date field this calendar was placed by was removed, or can no longer place it. `,
+    prompt: msg`Choose a date field to place records on the calendar.`,
   },
 } as const;
 export type FieldLayout = keyof typeof LAYOUT_FIELDS;
@@ -168,13 +173,24 @@ export function andFilter(
 /** A board column: one of the field's options, or records with no value. */
 export type BoardGroup = { key: string; value: string | null; label: string };
 
+export function groupDisplayLabel(
+  group: { value: string | null; label: string; overflow?: boolean },
+  field: FieldView | undefined,
+  i18n = englishI18n(),
+) {
+  if (group.overflow) return t(i18n)`Other`;
+  if (group.value === null)
+    return field ? t(i18n)`No ${field.label.toLowerCase()}` : t(i18n)`No value`;
+  return group.label;
+}
+
 export const groupKey = (value: string | null) => (value === null ? 'none' : `v:${value}`);
 
 /**
  * Every record has a column: the schema engine won't remove an option
  * records hold, or make a field required while records lack it (3).
  */
-export function boardGroups(field: FieldView): BoardGroup[] {
+export function boardGroups(field: FieldView, i18n = englishI18n()): BoardGroup[] {
   return [
     ...(field.settings.options ?? []).map((o) => ({
       key: groupKey(o.value),
@@ -182,7 +198,7 @@ export function boardGroups(field: FieldView): BoardGroup[] {
       label: o.label,
     })),
     ...(field.isNullable
-      ? [{ key: groupKey(null), value: null, label: `No ${field.label.toLowerCase()}` }]
+      ? [{ key: groupKey(null), value: null, label: t(i18n)`No ${field.label.toLowerCase()}` }]
       : []),
   ];
 }

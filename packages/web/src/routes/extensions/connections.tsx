@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg, t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   ExtensionConnection,
   ExtensionInstallation,
@@ -10,6 +13,8 @@ import { type RefObject, useEffect, useEffectEvent, useId, useRef, useState } fr
 import { useAccount } from '../../accounts/context.js';
 import { api, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Badge, Button, Checkbox, Muted, Notice, Row, Stack } from '../../ui/index.js';
+import { OperationFailure, operationFailure } from '../automations/failure.js';
+import { englishI18n } from '../records/words.js';
 import { QueryError } from '../state.js';
 import { extensionName } from './branding.js';
 import { CalendarSourcesPicker } from './calendar-sources.js';
@@ -35,39 +40,66 @@ const date = (value: string | null) =>
 const failing = (c: ExtensionConnection) =>
   c.state === 'setup_failed' || c.state === 'needs_reconnect' || c.health === 'needs_reconnect';
 /** The reason for an OAuth connection's error (Tamloot connect spec 6.2), else today's text. */
-function oauthError(code: string, c: ExtensionConnection, provider: string): string | null {
+function oauthError(
+  code: string,
+  c: ExtensionConnection,
+  provider: string,
+  i18n = englishI18n(),
+): string | null {
   const setupFailed = c.state === 'setup_failed';
   if (code === 'calendar_scope_missing')
-    return 'Retainer needs access to your calendar events. Connect again and leave the calendar box ticked.';
+    return translate(
+      i18n,
+    )`Retainer needs access to your calendar events. Connect again and leave the calendar box ticked.`;
   if (code === 'account_mismatch')
-    return 'This is a different Google account. Disconnect the current account before switching.';
+    return translate(
+      i18n,
+    )`This is a different Google account. Disconnect the current account before switching.`;
   if (code === 'provider_unauthorized')
     return setupFailed
-      ? `${provider} didn't finish connecting. Try again.`
-      : `Retainer's access to this ${provider} account ended. Connect again to resume imports.`;
+      ? translate(i18n)`${provider} didn't finish connecting. Try again.`
+      : translate(
+          i18n,
+        )`Retainer's access to this ${provider} account ended. Connect again to resume imports.`;
   if (code === 'source_account_changed')
-    return `You approved a different ${provider} account. Connect again with the first one, or disconnect to switch.`;
+    return translate(
+      i18n,
+    )`You approved a different ${provider} account. Connect again with the first one, or disconnect to switch.`;
   if (!setupFailed) return null;
   if (code === 'release_backlog')
-    return `${provider} couldn't be reached to end an earlier connection. Try again in a few minutes.`;
-  if (code === 'exchange_interrupted') return `${provider} didn't finish connecting. Try again.`;
+    return translate(
+      i18n,
+    )`${provider} couldn't be reached to end an earlier connection. Try again in a few minutes.`;
+  if (code === 'exchange_interrupted')
+    return translate(i18n)`${provider} didn't finish connecting. Try again.`;
   if (code === 'lost_backlog')
-    return `Connecting to ${provider} was interrupted too many times. Disconnect, then connect again. To end any access left behind, revoke Retainer in ${provider}: Settings → Connected apps. That disconnects every Retainer workspace that uses this ${provider} account.`;
+    return translate(
+      i18n,
+    )`Connecting to ${provider} was interrupted too many times. Disconnect, then connect again. To end any access left behind, revoke Retainer in ${provider}: Settings → Connected apps. That disconnects every Retainer workspace that uses this ${provider} account.`;
   return null;
 }
 /** What went wrong with a connection, for its credential: OAuth reasons when `provider` is given. */
-export function connectionError(code: string, c?: ExtensionConnection, provider?: string) {
+export function connectionError(
+  code: string,
+  c?: ExtensionConnection,
+  provider?: string,
+  i18n = englishI18n(),
+) {
   if (c?.credential === 'oauth' && provider) {
-    const text = oauthError(code, c, provider);
+    const text = oauthError(code, c, provider, i18n);
     if (text) return text;
   }
   if (code === 'provider_unauthorized')
-    return 'Your key no longer works. Reconnect with a new key.';
+    return translate(i18n)`Your key no longer works. Reconnect with a new key.`;
   if (code === 'source_account_changed')
-    return 'This key belongs to a different account. Disconnect before connecting that account.';
+    return translate(
+      i18n,
+    )`This key belongs to a different account. Disconnect before connecting that account.`;
   if (code === 'source_account_in_use')
-    return 'This account is already connected in this workspace.';
-  return `Needs attention: ${code.replaceAll('_', ' ')}`;
+    return translate(i18n)`This account is already connected in this workspace.`;
+  return translate(
+    i18n,
+  )`This connection needs attention. Review its status and reconnect if necessary.`;
 }
 export function MemberConnectionPanel({
   installation,
@@ -85,6 +117,7 @@ export function MemberConnectionPanel({
   /** `?connect=` after an OAuth return: `declined` or `failed`. */
   returned?: string | undefined;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     client = useQueryClient();
   // The manifest decides how connections and notices look; the offered
@@ -157,37 +190,37 @@ export function MemberConnectionPanel({
     <Stack>
       <div className="max-w-2xl">
         <ExtensionCard
-          title={`Your ${provider} connection`}
+          title={t`Your ${provider} connection`}
           icon={Cable}
           actions={
             own ? (
               <div className="w-full">
-                <ActionGroup label="Connection actions" stack className="justify-end">
+                <ActionGroup label={t`Connection actions`} stack className="justify-end">
                   {human && (ownOAuth ? oauth && !failing(own) : keyMethod) ? (
                     <Button
                       disabled={!enabled}
-                      aria-label="Reconnect account"
+                      aria-label={t`Reconnect account`}
                       aria-expanded={ownOAuth ? reconnecting : undefined}
                       onClick={() =>
                         ownOAuth ? setReconnecting((open) => !open) : setForm({ connection: own })
                       }
                     >
-                      Reconnect
+                      <Trans>Reconnect</Trans>
                     </Button>
                   ) : null}
                   <Button onClick={() => onRuns(own.id)}>
                     <List size={15} aria-hidden />
-                    View runs
+                    <Trans>View runs</Trans>
                   </Button>
                   {human ? (
                     <Button
                       variant="ghost"
-                      aria-label="Disconnect account"
+                      aria-label={t`Disconnect account`}
                       disabled={disconnect.isPending}
                       onClick={() => disconnect.mutate(own.id)}
                     >
                       <Unplug size={15} aria-hidden />
-                      Disconnect
+                      <Trans>Disconnect</Trans>
                     </Button>
                   ) : null}
                 </ActionGroup>
@@ -211,14 +244,18 @@ export function MemberConnectionPanel({
           {connections.error ? (
             <QueryError
               error={connections.error}
-              title="Couldn’t load connections"
+              title={t`Couldn’t load connections`}
               retry={() => void connections.refetch()}
               retrying={connections.isFetching}
             />
           ) : null}
-          {disconnect.error ? <Notice error>{disconnect.error.message}</Notice> : null}
+          {disconnect.error ? (
+            <Notice error>{<OperationFailure error={disconnect.error} />}</Notice>
+          ) : null}
           {!connections.data && !connections.error ? (
-            <Muted>Loading your connection…</Muted>
+            <Muted>
+              <Trans>Loading your connection…</Trans>
+            </Muted>
           ) : ownOAuth && own ? (
             <OAuthConnection
               connection={own}
@@ -241,16 +278,16 @@ export function MemberConnectionPanel({
               {gmail ? (
                 <Muted>
                   {own.settings.gmailCompose === true
-                    ? 'Drafting and sending email is allowed.'
-                    : 'Import only. To draft and send email, disconnect and connect again, allowing it.'}
+                    ? t`Drafting and sending email is allowed.`
+                    : t`Import only. To draft and send email, disconnect and connect again, allowing it.`}
                 </Muted>
               ) : null}
               <ConnectionScan connection={own} />
               {own.lastError ? (
                 <Notice>
                   {gmail && own.lastError === 'provider_unauthorized'
-                    ? 'Gmail access ended. Disconnect this account and connect it again.'
-                    : connectionError(own.lastError)}
+                    ? t`Gmail access ended. Disconnect this account and connect it again.`
+                    : connectionError(own.lastError, undefined, undefined, i18n)}
                 </Notice>
               ) : null}
             </>
@@ -259,8 +296,8 @@ export function MemberConnectionPanel({
               {human && oauth && calendar ? null : (
                 <Muted>
                   {human
-                    ? 'Connect your own account to share its data with this workspace.'
-                    : 'A person must connect their account. Sign in with a user key or a person’s session.'}
+                    ? t`Connect your own account to share its data with this workspace.`
+                    : t`A person must connect their account. Sign in with a user key or a person’s session.`}
                 </Muted>
               )}
               {human && gmail ? (
@@ -273,11 +310,16 @@ export function MemberConnectionPanel({
               ) : null}
               {human && oauth && calendar ? (
                 <Muted>
-                  Teammates can see the title, time, guests, location, meeting link and description
-                  of every event on calendars you choose to import, including personal and private
-                  ones. Sync starts with your primary calendar and covers the past{' '}
-                  {installation.settings.historyDays ?? 90} days through the year ahead. You can
-                  also use a whole calendar to block booking times only.
+                  <Trans>
+                    Teammates can see the title, time, guests, location, meeting link and
+                    description of every event on calendars you choose to import, including personal
+                    and private ones. Sync starts with your primary calendar and covers the past
+                  </Trans>{' '}
+                  {installation.settings.historyDays ?? 90}{' '}
+                  <Trans>
+                    days through the year ahead. You can also use a whole calendar to block booking
+                    times only.
+                  </Trans>
                 </Muted>
               ) : null}
               {human && oauth ? (
@@ -292,12 +334,12 @@ export function MemberConnectionPanel({
                 oauth ? (
                   <div>
                     <Button variant="ghost" disabled={!enabled} onClick={() => setForm({})}>
-                      Use an API key instead
+                      <Trans>Use an API key instead</Trans>
                     </Button>
                   </div>
                 ) : (
                   <Button disabled={!enabled} onClick={() => setForm({})}>
-                    Connect account
+                    <Trans>Connect account</Trans>
                   </Button>
                 )
               ) : null}
@@ -309,17 +351,17 @@ export function MemberConnectionPanel({
           {!enabled ? (
             <Muted>
               {['installing', 'upgrading'].includes(installation.state)
-                ? 'Workspace setup is still running. Connect after it finishes.'
-                : 'An admin must enable this extension before you connect.'}
+                ? t`Workspace setup is still running. Connect after it finishes.`
+                : t`An admin must enable this extension before you connect.`}
             </Muted>
           ) : null}
           {own ? (
             <Muted small>
               {gmail
-                ? 'Disconnecting stops Gmail imports. Imported messages stay in this workspace. Google’s grant stays active until you remove it in Google Account settings. Removing it may also disconnect Tamloot.'
+                ? t`Disconnecting stops Gmail imports. Imported messages stay in this workspace. Google’s grant stays active until you remove it in Google Account settings. Removing it may also disconnect Tamloot.`
                 : ownOAuth
-                  ? `Disconnecting stops imports now and keeps imported records in the workspace. Retainer then gives up this workspace's access in ${provider}, retrying for up to a day.`
-                  : 'Disconnecting keeps imported records in the workspace. A completed scan can still have pending or failed imports.'}
+                  ? t`Disconnecting stops imports now and keeps imported records in the workspace. Retainer then gives up this workspace's access in ${provider}, retrying for up to a day.`
+                  : t`Disconnecting keeps imported records in the workspace. A completed scan can still have pending or failed imports.`}
             </Muted>
           ) : null}
         </ExtensionCard>
@@ -335,14 +377,14 @@ export function MemberConnectionPanel({
         />
       ) : null}
       {members?.length ? (
-        <ExtensionCard title="Member connections" icon={UsersRound}>
-          <ul aria-label="Other member connections" className="@container space-y-2">
+        <ExtensionCard title={t`Member connections`} icon={UsersRound}>
+          <ul aria-label={t`Other member connections`} className="@container space-y-2">
             {members.map((c) => {
               const owner = c.owner.name ?? c.owner.id;
               const reason = c.releaseIncompleteAt
                 ? `${provider} access may remain. The member can revoke Retainer in ${provider}.`
                 : c.lastError
-                  ? connectionError(c.lastError, c, provider)
+                  ? connectionError(c.lastError, c, provider, i18n)
                   : null;
               return (
                 <li key={c.id} className="space-y-3 rounded-md border border-border px-3 py-3">
@@ -359,22 +401,22 @@ export function MemberConnectionPanel({
                   <ActionGroup className="justify-end">
                     <Button
                       size="small"
-                      aria-label={`View runs for ${owner}`}
+                      aria-label={t`View runs for ${owner}`}
                       onClick={() => onRuns(c.id)}
                     >
                       <List size={15} aria-hidden />
-                      View runs
+                      <Trans>View runs</Trans>
                     </Button>
                     {c.state !== 'disconnected' ? (
                       <Button
                         size="small"
                         variant="ghost"
-                        aria-label={`Disconnect ${owner}`}
+                        aria-label={t`Disconnect ${owner}`}
                         disabled={disconnect.isPending}
                         onClick={() => disconnect.mutate(c.id)}
                       >
                         <Unplug size={15} aria-hidden />
-                        Disconnect
+                        <Trans>Disconnect</Trans>
                       </Button>
                     ) : null}
                   </ActionGroup>
@@ -423,6 +465,7 @@ function ConnectionForm({
   onClose: () => void;
   onSaved: () => Promise<unknown>;
 }) {
+  const { t } = useLingui();
   const [values, setValues] = useState<Values>(() => connectionValues(release, connection));
   const [secrets, setSecrets] = useState<Record<string, string>>({}),
     [refs, setRefs] = useState<Record<string, string>>({}),
@@ -457,7 +500,9 @@ function ConnectionForm({
       onClose();
     },
   });
-  const title = `${connection ? 'Reconnect' : 'Connect'} your ${provider} account`;
+  const title = connection
+    ? t`Reconnect your ${provider} account`
+    : t`Connect your ${provider} account`;
   return (
     <ExtensionCard title={title} icon={KeyRound}>
       <form
@@ -468,8 +513,10 @@ function ConnectionForm({
         }}
       >
         <Stack>
-          <Muted>Data synced from this account is shared with the workspace.</Muted>
-          {save.error ? <Notice error>{save.error.message}</Notice> : null}
+          <Muted>
+            <Trans>Data synced from this account is shared with the workspace.</Trans>
+          </Muted>
+          {save.error ? <Notice error>{<OperationFailure error={save.error} />}</Notice> : null}
           <SettingFields
             release={release}
             values={values}
@@ -484,13 +531,13 @@ function ConnectionForm({
           <ActionGroup>
             <Button type="submit" variant="primary" disabled={save.isPending}>
               {save.isPending
-                ? 'Connecting…'
+                ? t`Connecting…`
                 : connection
-                  ? 'Reconnect account'
-                  : 'Connect account'}
+                  ? t`Reconnect account`
+                  : t`Connect account`}
             </Button>
             <Button disabled={save.isPending} onClick={onClose}>
-              Cancel
+              <Trans>Cancel</Trans>
             </Button>
           </ActionGroup>
         </Stack>
@@ -538,12 +585,13 @@ function GmailAuthorization({
   onChanged: () => Promise<unknown>;
   enabled: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const id = useId();
   const days = Number(installation.settings.historyDays);
   const [consent, setConsent] = useState(false);
   const [allowSending, setAllowSending] = useState(false);
   const [mode, setMode] = useState<'ready' | 'authorizing' | 'failed' | 'done'>('ready');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<MessageDescriptor>();
   const popup = useRef<Window | null>(null);
   const start = useMutation({
     mutationFn: (sending: boolean) => api.authorizeGmail(installation.id, days, sending),
@@ -562,7 +610,7 @@ function GmailAuthorization({
     const check = async () => {
       if (stopped || checking) return;
       if (Date.now() >= Date.parse(session.expiresAt)) {
-        setError('Gmail authorization expired. Try again.');
+        setError(msg`Gmail authorization expired. Try again.`);
         setMode('failed');
         return;
       }
@@ -576,7 +624,7 @@ function GmailAuthorization({
         }
       } catch (error) {
         if (stopped) return;
-        setError(error instanceof Error ? error.message : 'Could not connect Gmail. Try again.');
+        setError(operationFailure(error));
         setMode('failed');
         void refreshConnection();
       } finally {
@@ -600,7 +648,7 @@ function GmailAuthorization({
     closePopup(popup);
     start.reset();
     setMode('ready');
-    setError('');
+    setError(undefined);
   }
 
   function authorize() {
@@ -624,19 +672,19 @@ function GmailAuthorization({
       <Stack>
         <p role="status">
           {mode === 'authorizing'
-            ? 'Complete Google authorization to connect Gmail.'
-            : 'Gmail authorization complete.'}
+            ? t`Complete Google authorization to connect Gmail.`
+            : t`Gmail authorization complete.`}
         </p>
         {mode === 'authorizing' && session && !popup.current ? (
           <Button asChild>
             <a href={session.connectLink} target="_blank" rel="noopener noreferrer">
-              Open Gmail authorization
+              <Trans>Open Gmail authorization</Trans>
             </a>
           </Button>
         ) : null}
         {mode === 'authorizing' ? (
           <Button type="button" variant="ghost" onClick={reset}>
-            Try again
+            <Trans>Try again</Trans>
           </Button>
         ) : null}
       </Stack>
@@ -644,7 +692,7 @@ function GmailAuthorization({
   }
   return (
     <form
-      aria-label="Connect Gmail"
+      aria-label={t`Connect Gmail`}
       method="post"
       onSubmit={(event) => {
         event.preventDefault();
@@ -654,17 +702,21 @@ function GmailAuthorization({
     >
       <p id={`${id}-description`} className="text-sm">
         {days === 0
-          ? 'This connection starts with new mail.'
-          : `This connection starts with up to ${days} days of email history.`}{' '}
-        Qualifying message text is shared with workspace members and agents that can read
-        Conversations. History for newly added addresses follows the workspace limit at the time
-        they are added.
+          ? t`This connection starts with new mail.`
+          : t`This connection starts with up to ${days} days of email history.`}{' '}
+        <Trans>
+          Qualifying message text is shared with workspace members and agents that can read
+          Conversations. History for newly added addresses follows the workspace limit at the time
+          they are added.
+        </Trans>
       </p>
       <p className="text-sm">
-        Composio connects Retainer to Gmail and keeps your authorization current. Google may show
-        Composio’s name. The consent screen asks for full Gmail access and may also list access to
-        your Google contacts and profile. Retainer imports qualifying email and uses Gmail to draft
-        or send only if you enable that below.
+        <Trans>
+          Composio connects Retainer to Gmail and keeps your authorization current. Google may show
+          Composio’s name. The consent screen asks for full Gmail access and may also list access to
+          your Google contacts and profile. Retainer imports qualifying email and uses Gmail to
+          draft or send only if you enable that below.
+        </Trans>
       </p>
       <Checkbox
         name="shareGmail"
@@ -673,7 +725,7 @@ function GmailAuthorization({
         onChange={(event) => setConsent(event.target.checked)}
         required
         aria-describedby={`${id}-description`}
-        label="I agree to share qualifying Gmail messages"
+        label={t`I agree to share qualifying Gmail messages`}
       />
       <Checkbox
         name="allowSending"
@@ -681,20 +733,24 @@ function GmailAuthorization({
         disabled={!enabled || start.isPending}
         onChange={(event) => setAllowSending(event.target.checked)}
         aria-describedby={`${id}-sending`}
-        label="Allow drafting and sending email"
+        label={t`Allow drafting and sending email`}
       />
       <p id={`${id}-sending`} className="text-sm">
-        Lets you and your workspace chat draft and send email from this Gmail account when you ask.
-        To change this later, disconnect and connect again.
+        <Trans>
+          Lets you and your workspace chat draft and send email from this Gmail account when you
+          ask. To change this later, disconnect and connect again.
+        </Trans>
       </p>
       <Button type="submit" disabled={!enabled || start.isPending}>
         {start.isPending
-          ? 'Preparing Gmail…'
+          ? t`Preparing Gmail…`
           : mode === 'failed' || start.isError
-            ? 'Try again'
-            : 'Connect Gmail'}
+            ? t`Try again`
+            : t`Connect Gmail`}
       </Button>
-      {error || start.error ? <Notice error>{error || start.error?.message}</Notice> : null}
+      {error || start.error ? (
+        <Notice error>{error ? i18n._(error) : <OperationFailure error={start.error} />}</Notice>
+      ) : null}
     </form>
   );
 }
@@ -749,9 +805,11 @@ function OAuthStart({
       <Stack>
         {start.error ? (
           <Notice error>
-            {start.error instanceof RetainerApiError && start.error.code === 'cleanup_running'
-              ? CLEANUP_RUNNING
-              : start.error.message}
+            {start.error instanceof RetainerApiError && start.error.code === 'cleanup_running' ? (
+              CLEANUP_RUNNING
+            ) : (
+              <OperationFailure error={start.error} />
+            )}
           </Notice>
         ) : null}
         <SettingFields
@@ -794,16 +852,21 @@ function OAuthConnection({
   enabled: boolean;
   reconnecting: boolean;
 }) {
+  const { i18n } = useLingui();
   const broken = failing(c);
   const started = release.manifest.gettingStarted;
   const scanLine = <ConnectionScan connection={c} />;
   return (
     <>
       {c.state === 'setup_failed' ? null : broken ? (
-        <Badge tone="pending">Needs reconnect</Badge>
+        <Badge tone="pending">
+          <Trans>Needs reconnect</Trans>
+        </Badge>
       ) : c.state === 'active' && !c.lastSuccessfulScanAt ? (
         <>
-          <Badge tone="pending">Importing…</Badge>
+          <Badge tone="pending">
+            <Trans>Importing…</Trans>
+          </Badge>
           {scanLine}
         </>
       ) : c.state === 'active' && !c.hasImportedItems && started ? (
@@ -822,12 +885,16 @@ function OAuthConnection({
           {scanLine}
         </>
       )}
-      {c.lastError ? <Notice>{connectionError(c.lastError, c, provider)}</Notice> : null}
+      {c.lastError ? <Notice>{connectionError(c.lastError, c, provider, i18n)}</Notice> : null}
       {broken ? (
         <Muted small>
-          If you don't connect again, disconnect: imports stay stopped and Retainer gives up its
-          access in {provider}, retrying for up to a day. Revoking Retainer in {provider} always
-          ends it.
+          <Trans>
+            If you don't connect again, disconnect: imports stay stopped and Retainer gives up its
+            access in
+          </Trans>{' '}
+          {provider}
+          <Trans>, retrying for up to a day. Revoking Retainer in</Trans> {provider}{' '}
+          <Trans>always ends it.</Trans>
         </Muted>
       ) : null}
       {human && available && (broken || reconnecting) ? (
@@ -870,21 +937,26 @@ function ReleaseNotice({
   return (
     <div className="flex flex-col gap-2">
       <Notice error>
-        Retainer couldn't confirm it ended its access in {provider}. To be sure, revoke Retainer in{' '}
-        {provider}: Settings → Connected apps. That disconnects every Retainer workspace that uses
-        this {provider} account.
+        <Trans>Retainer couldn't confirm it ended its access in</Trans> {provider}
+        <Trans>. To be sure, revoke Retainer in</Trans> {provider}
+        <Trans>
+          : Settings → Connected apps. That disconnects every Retainer workspace that uses this
+        </Trans>{' '}
+        {provider} <Trans>account.</Trans>
       </Notice>
-      {dismiss.error && !changed ? <Notice error>{dismiss.error.message}</Notice> : null}
+      {dismiss.error && !changed ? (
+        <Notice error>{<OperationFailure error={dismiss.error} />}</Notice>
+      ) : null}
       <Row>
         {revokeUrl ? (
           <Button asChild>
             <a href={revokeUrl} target="_blank" rel="noopener noreferrer">
-              Open Connected apps
+              <Trans>Open Connected apps</Trans>
             </a>
           </Button>
         ) : null}
         <Button disabled={dismiss.isPending} onClick={() => dismiss.mutate()}>
-          Dismiss
+          <Trans>Dismiss</Trans>
         </Button>
       </Row>
     </div>

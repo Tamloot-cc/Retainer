@@ -6,11 +6,12 @@ import type {
 import { RetainerApiError } from '@retainer/sdk';
 import type { Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountContext, type AccountState } from '../../accounts/context.js';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { navigation } from './connect-return.js';
 import { connectionError, MemberConnectionPanel } from './connections.js';
 
@@ -255,7 +256,11 @@ describe('member connection controls', () => {
         expectedGeneration: 3,
       }),
     );
-    expect(await within(dialog).findByText('Connection generation changed.')).toBeTruthy();
+    expect(
+      await within(dialog).findByText(
+        'The change could not be confirmed. Check its current state before trying again.',
+      ),
+    ).toBeTruthy();
   });
 });
 
@@ -577,7 +582,7 @@ describe('connecting with OAuth', () => {
       'Your key no longer works. Reconnect with a new key.',
     );
     expect(connectionError('rate_limited', at('setup_failed'), 'Tamloot')).toBe(
-      'Needs attention: rate limited',
+      'This connection needs attention. Review its status and reconnect if necessary.',
     );
   });
   it('keeps showing an OAuth connection as OAuth after the server stops offering OAuth', async () => {

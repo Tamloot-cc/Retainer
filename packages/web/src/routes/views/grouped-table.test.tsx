@@ -1,9 +1,10 @@
 import type { ObjectView, SavedView, SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { GroupedTable } from './grouped-table.js';
 
 const object = {
@@ -74,7 +75,7 @@ describe('GroupedTable', () => {
     show();
     expect(await screen.findByText('deal-1')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
-    expect(await screen.findByText('Bad gateway')).toBeTruthy();
+    expect(await screen.findByText('The request could not be completed.')).toBeTruthy();
     expect(screen.getByText('deal-1')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
   });

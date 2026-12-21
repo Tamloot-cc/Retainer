@@ -1,8 +1,11 @@
+import type { I18n } from '@lingui/core';
+import { plural, t } from '@lingui/core/macro';
 import type { FieldView, ObjectView } from '@retainer/shared';
 import { Asterisk, Link2 } from 'lucide-react';
-import { fields } from '../../fields/index.js';
+import { fields, fieldTypeLabel } from '../../fields/index.js';
 import { objectColor } from '../../ui/colors.js';
 import { type DiagramEdge, type DiagramNode, objectIcon } from '../../ui/index.js';
+import { englishI18n } from '../records/words.js';
 import { sortObjects } from '../state.js';
 import {
   ABOUT_ROW,
@@ -12,13 +15,16 @@ import {
   typeDetail,
 } from './schema-model.js';
 
-export function buildDiagram(schemaObjects: ObjectView[]) {
+export function buildDiagram(schemaObjects: ObjectView[], i18n: I18n = englishI18n()) {
   const objects = sortObjects(schemaObjects);
   const row = (f: FieldView, o: ObjectView) => ({
     id: f.name,
     icon: fields[f.type].icon,
     label: f.label,
-    detail: f.type === 'relation' ? (typeDetail(f, objects) ?? undefined) : fields[f.type].label,
+    detail:
+      f.type === 'relation'
+        ? (typeDetail(f, objects, i18n) ?? undefined)
+        : fieldTypeLabel(f.type, i18n),
     isKey: f.name === o.labelField,
   });
   const events = objects.some((o) => o.class === 'event');
@@ -31,7 +37,10 @@ export function buildDiagram(schemaObjects: ObjectView[]) {
           icon: objectIcon(o.nameSingular, o.class),
           color: objectColor(o.nameSingular),
           label: o.labelPlural,
-          meta: `${o.class === 'event' ? 'Event · ' : ''}${o.fields.length} ${o.fields.length === 1 ? 'field' : 'fields'}`,
+          meta:
+            o.class === 'event'
+              ? t(i18n)`Event · ${plural(o.fields.length, { one: '# field', other: '# fields' })}`
+              : t(i18n)`${plural(o.fields.length, { one: '# field', other: '# fields' })}`,
           variant: o.class === 'calendar' ? 'entity' : o.class,
           // The field that names records, then the relations; an event type adds `about`.
           rows: [
@@ -40,7 +49,14 @@ export function buildDiagram(schemaObjects: ObjectView[]) {
               ...o.fields.filter((f) => f.type === 'relation' && f.name !== o.labelField),
             ].map((f) => row(f, o)),
             ...(o.class === 'event'
-              ? [{ id: ABOUT_ROW, icon: Link2, label: 'About', detail: 'Any entities' }]
+              ? [
+                  {
+                    id: ABOUT_ROW,
+                    icon: Link2,
+                    label: t(i18n)`About`,
+                    detail: t(i18n)`Any entities`,
+                  },
+                ]
               : []),
           ],
         }),
@@ -51,15 +67,15 @@ export function buildDiagram(schemaObjects: ObjectView[]) {
             {
               id: ANY_RECORD_NODE,
               icon: Asterisk,
-              label: 'Any entity',
-              meta: 'about',
+              label: t(i18n)`Any entity`,
+              meta: t(i18n)`about`,
               variant: 'any' as const,
               rows: [],
             },
           ]
         : []),
     ],
-    edges: [...relationEdges(objects), ...aboutEdges(objects)],
+    edges: [...relationEdges(objects, i18n), ...aboutEdges(objects, i18n)],
   };
 }
 

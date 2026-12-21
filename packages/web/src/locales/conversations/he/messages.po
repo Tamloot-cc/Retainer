@@ -7,6 +7,138 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: he\n"
 
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid " · created in this conversation"
+msgstr "· נוצר במהלך השיחה הזו"
+
+#: src/routes/events/event-details.tsx
+msgid " · Failed"
+msgstr "· נכשל"
+
+#. placeholder {0}: linkedTo.join(', ')
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid " · linked to {0}"
+msgstr "· מקושר אל {0}"
+
+#. placeholder {0}: clock(recording.durationMs)
+#: src/routes/recordings/event-recording.tsx
+msgid " ({0})"
+msgstr "({0})"
+
+#. placeholder {0}: delivery.reason.slice(7)
+#: src/routes/events/whatsapp-delivery.tsx
+msgid " (Twilio {0})"
+msgstr "(Twilio {0})"
+
+#: src/routes/events/event-details.tsx
+msgid " Previous evidence:"
+msgstr "ראיה קודמת:"
+
+#: src/routes/voice-agents/preview.tsx
+msgid " Test calls aren’t recorded."
+msgstr "שיחות הבדיקה אינן מוקלטות."
+
+#: src/routes/agent/chat.tsx
+msgid " to keep going."
+msgstr "כדי להמשיך."
+
+#: src/routes/events/event-list.tsx
+msgid "; an integration sends "
+msgstr "; שילוב חיצוני שולח "
+
+#: src/routes/events/event-details.tsx
+msgid "."
+msgstr "."
+
+#: src/routes/events/event-list.tsx
+msgid ". Logging the same source and external ID again adds to the same event."
+msgstr ". רישום חוזר של אותו מקור ומזהה חיצוני מוסיף מידע לאותו אירוע."
+
+#: src/routes/recordings/event-recording.tsx
+msgid ". The text stays."
+msgstr ". הטקסט נשמר."
+
+#: src/routes/events/event.tsx
+msgid "·"
+msgstr "·"
+
+#. placeholder {0}: part.whatsapp.sender
+#: src/routes/events/event-details.tsx
+msgid "· {0}"
+msgstr "· {0}"
+
+#. placeholder {0}: voice.greeting
+#: src/routes/voice-agents/preview.tsx
+msgid "“{0}”"
+msgstr "״{0}״"
+
+#: src/routes/agent/messages.tsx
+msgid "(opens in a new tab)"
+msgstr "(נפתח בכרטיסייה חדשה)"
+
+#. placeholder {0}: review.followUps
+#: src/routes/voice-agents/decision-card.tsx
+msgid "{0, plural, one {# after-call automation} other {# after-call automations}}"
+msgstr "{0, plural, one {אוטומציה אחת לאחר שיחה} two {שתי אוטומציות לאחר שיחה} other {# אוטומציות לאחר שיחה}}"
+
+#. placeholder {0}: review.outbound
+#: src/routes/voice-agents/decision-card.tsx
+msgid "{0, plural, one {# automation that calls people} other {# automations that call people}}"
+msgstr "{0, plural, one {אוטומציה אחת שמתקשרת לאנשים} two {שתי אוטומציות שמתקשרות לאנשים} other {# אוטומציות שמתקשרות לאנשים}}"
+
+#. placeholder {0}: parts.length
+#: src/routes/agent/messages.tsx
+msgid "{0, plural, one {# step} other {# steps}}"
+msgstr "{0, plural, one {שלב אחד} two {שני שלבים} other {# שלבים}}"
+
+#. placeholder {0}: item.changes.length - 2
+#: src/routes/events/activity.tsx
+msgid "{0, plural, one {Show # more update} other {Show # more updates}}"
+msgstr "{0, plural, one {הצגת עדכון נוסף} two {הצגת שני עדכונים נוספים} other {הצגת # עדכונים נוספים}}"
+
+#. placeholder {0}: links.length
+#: src/routes/agent/messages.tsx
+msgid "{0, plural, one {Used # source} other {Used # sources}}"
+msgstr "{0, plural, one {נעשה שימוש במקור אחד} two {נעשה שימוש בשני מקורות} other {נעשה שימוש ב־# מקורות}}"
+
+#. placeholder {0}: eventTitle(source, t`Untitled event`)
+#. placeholder {1}: format.date(new Date(source.occurredAt), { month: 'short', day: 'numeric', })
+#: src/routes/events/activity.tsx
+msgid "{0} · {1}"
+msgstr "{0} · {1}"
+
+#. placeholder {0}: display(agent.name)
+#: src/routes/voice-agents/page.tsx
+msgid "{0} chat"
+msgstr "צ׳אט {0}"
+
+#. placeholder {0}: review.declinedOwners.join(', ')
+#: src/routes/voice-agents/decision-card.tsx
+#: src/routes/voice-agents/page.tsx
+msgid "{0} declined access."
+msgstr "הגישה נדחתה על ידי {0}."
+
+#. placeholder {0}: data.business
+#. placeholder {1}: data.recipient
+#: src/routes/events/whatsapp-reply.tsx
+msgid "{0} to {1}"
+msgstr "{0} אל {1}"
+
+#. placeholder {0}: f.types.length
+#: src/routes/events/activity-state.ts
+msgid "{0} types"
+msgstr "{0} סוגים"
+
+#. placeholder {0}: secondsText(step.ms)
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "{0} wait for a reply"
+msgstr "המתנה לתשובה במשך {0}"
+
+#. placeholder {0}: summary.slice(0, 220)
+#: src/routes/events/activity.tsx
+msgid "{0}…"
+msgstr "{0}…"
+
 #: src/routes/recordings/list.tsx
 msgid "{count, plural, =0 {No recordings shown} one {# recording shown} other {# recordings shown}}"
 msgstr "{count, plural, =0 {אין הקלטות בתצוגה} one {מוצגת הקלטה אחת} two {מוצגות שתי הקלטות} other {מוצגות # הקלטות}}"
@@ -15,6 +147,60 @@ msgstr "{count, plural, =0 {אין הקלטות בתצוגה} one {מוצגת ה
 msgid "{count, plural, =0 {No recordings} one {# recording} other {# recordings}}"
 msgstr "{count, plural, =0 {אין הקלטות} one {הקלטה אחת} two {שתי הקלטות} other {# הקלטות}}"
 
+#: src/routes/agent/model.ts
+msgid "{count} records"
+msgstr "{count} רשומות"
+
+#: src/routes/voice-agents/words.ts
+msgid "{done, plural, one {# action done} other {# actions done}}"
+msgstr "{done, plural, one {בוצעה פעולה אחת} two {בוצעו שתי פעולות} other {בוצעו # פעולות}}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "{failed} unanswered"
+msgstr "{failed} ללא מענה"
+
+#: src/routes/voice-agents/words.ts
+msgid "{kind}, {length}"
+msgstr "{kind}, {length}"
+
+#: src/routes/agent/model.ts
+msgid "{label} ({count} calls)"
+msgstr "{label} ({count} קריאות)"
+
+#. placeholder {0}: toolErrorText(error, i18n)
+#: src/routes/agent/model.ts
+msgid "{label} ({count} calls), but {0}"
+msgstr "{label} ({count} קריאות), אך {0}"
+
+#: src/routes/voice-agents/words.ts
+msgid "{length} each. Not recorded."
+msgstr "{length} לכל שיחה. ללא הקלטה."
+
+#: src/routes/voice-agents/words.ts
+msgid "{length} each. Recorded when the line allows it."
+msgstr "{length} לכל שיחה. מוקלטת כשהקו מאפשר זאת."
+
+#. placeholder {0}: toolErrorText(error, i18n)
+#: src/routes/agent/messages.tsx
+msgid "{line}, but {0}"
+msgstr "{line}, אך {0}"
+
+#: src/routes/voice-agents/words.ts
+msgid "{minutes, plural, one {# minute} other {# minutes}}"
+msgstr "{minutes, plural, one {דקה אחת} two {שתי דקות} other {# דקות}}"
+
+#: src/routes/voice-agents/words.ts
+msgid "{n, plural, one {# call in the last 30 days} other {# calls in the last 30 days}}"
+msgstr "{n, plural, one {שיחה אחת ב־30 הימים האחרונים} two {שתי שיחות ב־30 הימים האחרונים} other {# שיחות ב־30 הימים האחרונים}}"
+
+#: src/routes/voice-agents/words.ts
+msgid "{n, plural, one {# conversation in the last 30 days} other {# conversations in the last 30 days}}"
+msgstr "{n, plural, one {שיחה אחת ב־30 הימים האחרונים} two {שתי שיחות ב־30 הימים האחרונים} other {# שיחות ב־30 הימים האחרונים}}"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "{name} ·"
+msgstr "{name} ·"
+
 #: src/routes/recordings/panel.tsx
 msgid "{name} is already recording this meeting."
 msgstr "הפגישה כבר מוקלטת על ידי {name}."
@@ -22,6 +208,46 @@ msgstr "הפגישה כבר מוקלטת על ידי {name}."
 #: src/routes/recordings/panel.tsx
 msgid "{name} is also recording this meeting."
 msgstr "הפגישה מוקלטת גם על ידי {name}."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "{path} ·"
+msgstr "{path} ·"
+
+#: src/routes/voice-agents/words.ts
+msgid "{pending} still running"
+msgstr "{pending} עדיין בביצוע"
+
+#: src/routes/voice-agents/words.ts
+msgid "{refused} refused"
+msgstr "{refused} נדחו"
+
+#: src/routes/voice-agents/words.ts
+msgid "{seconds, plural, one {# second} other {# seconds}}"
+msgstr "{seconds, plural, one {שנייה אחת} two {שתי שניות} other {# שניות}}"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "+12025550123"
+msgstr "+12025550123"
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "<0>{label}</0> needs an optional text field for AI notes."
+msgstr "נדרש שדה טקסט אופציונלי לסיכום AI עבור <0>{label}</0>."
+
+#: src/routes/agent/model.ts
+msgid "1 record"
+msgstr "רשומה אחת"
+
+#: src/routes/recordings/settings.tsx
+msgid "30 days"
+msgstr "30 ימים"
+
+#: src/routes/recordings/settings.tsx
+msgid "90 days"
+msgstr "90 ימים"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "A previous send is unresolved. Check the Business App."
+msgstr "השליחה הקודמת טרם הוכרעה. יש לבדוק באפליקציית Business."
 
 #: src/routes/recordings/panel.tsx
 msgid "A recording is being processed"
@@ -35,6 +261,45 @@ msgstr "הקלטה דורשת טיפול"
 msgid "A second recording becomes a second event."
 msgstr "הקלטה נוספת תיצור אירוע נוסף."
 
+#: src/routes/voice-agents/page.tsx
+msgid "A tool it uses changed. Review the proposed change and turn it on."
+msgstr "כלי שהסוכן משתמש בו השתנה. יש לבדוק את השינוי המוצע ולהפעיל אותו."
+
+#: src/routes/events/activity.tsx
+#: src/routes/events/event-details.tsx
+#: src/routes/events/event-list.tsx
+msgid "About"
+msgstr "אודות"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Accepted"
+msgstr "התקבל"
+
+#. placeholder {0}: trace.length
+#: src/routes/voice-agents/preview.tsx
+msgid "Actions ({0})"
+msgstr "פעולות ({0})"
+
+#: src/routes/events/activity.tsx
+msgid "Activity"
+msgstr "פעילות"
+
+#: src/routes/events/event-details.tsx
+msgid "Add participant"
+msgstr "הוספת משתתף"
+
+#: src/routes/events/event-details.tsx
+msgid "Add participant…"
+msgstr "הוספת משתתף…"
+
+#: src/routes/events/event-details.tsx
+msgid "Add record…"
+msgstr "הוספת רשומה…"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Add web link"
+msgstr "הוספת קישור לשיחה"
+
 #: src/routes/recordings/list.tsx
 msgid "Add without text"
 msgstr "הוספה ללא תמלול"
@@ -42,6 +307,137 @@ msgstr "הוספה ללא תמלול"
 #: src/routes/recordings/list.tsx
 msgid "Add without text: {name}"
 msgstr "הוספה ללא תמלול: {name}"
+
+#: src/routes/events/activity.tsx
+msgid "Added"
+msgstr "נוסף"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Adds {fields}"
+msgstr "הוספת {fields}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "After each call"
+msgstr "אחרי כל שיחה"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "After the call"
+msgstr "אחרי השיחה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "After-call automation"
+msgstr "אוטומציה לאחר שיחה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "After-call details and dry run"
+msgstr "פרטי הפעולות והרצת ניסיון לאחר שיחה"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Agent"
+msgstr "סוכן"
+
+#: src/routes/recordings/event-notes.tsx
+#: src/routes/recordings/notes-settings.tsx
+msgid "AI notes"
+msgstr "סיכום AI"
+
+#: src/routes/events/feed-filters.tsx
+msgid "All events"
+msgstr "כל האירועים"
+
+#: src/routes/events/feed-filters.tsx
+msgid "All record changes"
+msgstr "כל שינויי הרשומות"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Allow"
+msgstr "אישור"
+
+#: src/routes/voice-agents/public-call.tsx
+msgid "Allow microphone access to talk in your browser."
+msgstr "יש לאפשר גישה למיקרופון כדי לדבר דרך הדפדפן."
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Also affects"
+msgstr "משפיע גם על"
+
+#: src/routes/voice-agents/page.tsx
+msgid "An operator must set up voice and bot protection first."
+msgstr "תחילה נדרשת הגדרת שירות הקול וההגנה מבוטים על ידי מפעיל."
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "An optional text field is needed for AI notes. Ask your agent to check the recording schema."
+msgstr "נדרש שדה טקסט אופציונלי לסיכום AI. יש לבקש מהסוכן לבדוק את סכמת ההקלטה."
+
+#: src/routes/agent/chat.tsx
+msgid "Answer customer calls"
+msgstr "מענה לשיחות לקוחות"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Answering"
+msgstr "במענה"
+
+#: src/routes/agent/chat.tsx
+msgid "Answering…"
+msgstr "במענה…"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Answers"
+msgstr "מענה"
+
+#. placeholder {0}: phoneNumbers.map((number, index) => ( <span key={number}> {index ? ', ' : ''} <bdi dir="ltr">{number}</bdi> </span> ))
+#: src/routes/voice-agents/page.tsx
+msgid "Answers {0}"
+msgstr "מענה ל־{0}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Anyone with the link can call it."
+msgstr "כל מי שיש לו את הקישור יכול להתקשר."
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Apply changes"
+msgstr "החלת השינויים"
+
+#. placeholder {0}: definition.name
+#: src/routes/voice-agents/page.tsx
+msgid "Apply changes to {0}?"
+msgstr "להחיל שינויים על {0}?"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Apply changes to {name}?"
+msgstr "להחיל שינויים על {name}?"
+
+#: src/routes/events/feed-filters.tsx
+msgid "Apply filter"
+msgstr "החלת סינון"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Archived"
+msgstr "בארכיון"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "are unavailable in this workspace."
+msgstr "אינם זמינים בסביבת עבודה זו."
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Ask {others} for access"
+msgstr "בקשת גישה עבור {others}"
+
+#: src/routes/agent/chat.tsx
+msgid "Ask the agent about your workspace. It reads your records, searches the web and saves what it learns, as an agent working for you. Its changes never outrank a person’s."
+msgstr "אפשר לשאול את הסוכן על סביבת העבודה. הוא קורא רשומות, מחפש ברשת ושומר את מה שלמד עבורכם. שינויי הסוכן אינם גוברים על שינויי אדם."
+
+#: src/routes/agent/chat.tsx
+msgid "Ask the agent what you want to change about this automation."
+msgstr "אפשר לבקש מהסוכן לשנות את האוטומציה."
+
+#: src/routes/agent/composer.tsx
+msgid "Ask the agent…"
+msgstr "שאלה לסוכן…"
+
+#: src/routes/recordings/settings.tsx
+msgid "Ask your agent to propose contact and conversation destinations for an admin to approve."
+msgstr "יש לבקש מהסוכן להציע יעדים לאנשי קשר ולשיחות לאישור מנהל מערכת."
 
 #: src/routes/recordings/parts.ts
 msgid "Ask your workspace agent to set up recording destinations before recording."
@@ -51,21 +447,568 @@ msgstr "יש לבקש מסוכן סביבת העבודה להגדיר את יע�
 msgid "Audio file to upload"
 msgstr "קובץ שמע להעלאה"
 
+#. placeholder {0}: current.provider ?? t`speech service`
+#: src/routes/recordings/settings.tsx
+msgid "Audio is sent to {0} to turn it into text your workspace can read."
+msgstr "השמע נשלח אל {0} כדי להמיר אותו לטקסט קריא בסביבת העבודה."
+
+#: src/routes/agent/skills.ts
+msgid "Automation"
+msgstr "אוטומציה"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Automations can call people through this agent. Anyone who answers can reach the same."
+msgstr "אוטומציות יכולות להתקשר דרך הסוכן. מי שעונה לשיחה יכול לקבל גישה לאותם דברים."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Available calendar times"
+msgstr "מועדים פנויים ביומן"
+
+#: src/routes/events/whatsapp-delivery.tsx
+msgid "Awaiting delivery"
+msgstr "ממתין למסירה"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Awaiting reply…"
+msgstr "בהמתנה לתשובה…"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Awaiting review"
+msgstr "ממתין לבדיקה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Blocked"
+msgstr "חסום"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Books calendar events"
+msgstr "קביעת אירועים ביומן"
+
+#: src/routes/agent/automation-breadcrumbs.tsx
+msgid "Breadcrumb"
+msgstr "נתיב ניווט"
+
+#: src/routes/agent/skills.ts
+msgid "Build a dashboard from workspace data"
+msgstr "בניית לוח מחוונים מנתוני סביבת העבודה"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Business App check acknowledged. The previous send remains unconfirmed."
+msgstr "בדיקת אפליקציית Business אושרה. השליחה הקודמת עדיין לא אושרה."
+
+#: src/routes/agent/model.ts
+msgid "Calculated totals"
+msgstr "הסכומים חושבו"
+
+#: src/routes/agent/model.ts
+msgid "Calculating totals"
+msgstr "חישוב סכומים"
+
+#: src/routes/events/event-list.tsx
+msgid "Calendar"
+msgstr "לוח שנה"
+
+#: src/routes/voice-agents/audio.ts
+msgid "Call connected"
+msgstr "השיחה התחברה"
+
+#: src/routes/voice-agents/words.ts
+msgid "Call from the web link"
+msgstr "שיחה דרך קישור האינטרנט"
+
+#: src/routes/voice-agents/words.ts
+msgid "Call the agent placed"
+msgstr "שיחה שהסוכן יזם"
+
+#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/preview.tsx
+msgid "Calls"
+msgstr "שיחות"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Calls it places"
+msgstr "שיחות יוצאות"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Calls people for"
+msgstr "מתקשר עבור"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Can change"
+msgstr "יכול לשנות"
+
+#: src/routes/voice-agents/decision-card.tsx
+#: src/routes/voice-agents/preview.tsx
+msgid "Can do"
+msgstr "יכולות"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Can hear"
+msgstr "יכול לשמוע"
+
+#: src/routes/agent/chat.tsx
+#: src/routes/events/activity.tsx
+#: src/routes/events/event-details.tsx
+#: src/routes/events/whatsapp-reply.tsx
+#: src/routes/recordings/event-recording.tsx
+msgid "Cancel"
+msgstr "ביטול"
+
+#: src/routes/voice-agents/words.ts
+msgid "Cancelled before it connected"
+msgstr "בוטלה לפני החיבור"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Cancels calendar events"
+msgstr "ביטול אירועים ביומן"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Changes to approve"
+msgstr "שינויים לאישור"
+
+#: src/routes/agent/chat.tsx
+#: src/routes/agent/composer.tsx
+msgid "Chat"
+msgstr "צ׳אט"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Chat tests"
+msgstr "בדיקות צ׳אט"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Chat with it"
+msgstr "צ׳אט עם הסוכן"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Check how it works before you resume."
+msgstr "יש לבדוק את אופן הפעולה לפני חידוש המענה."
+
+#: src/routes/events/event.tsx
+msgid "Check status"
+msgstr "בדיקת מצב"
+
+#: src/routes/agent/model.ts
+msgid "Checked draft"
+msgstr "הטיוטה נבדקה"
+
+#: src/routes/agent/model.ts
+msgid "Checked draft status"
+msgstr "מצב הטיוטה נבדק"
+
+#: src/routes/agent/model.ts
+msgid "Checked the dashboard"
+msgstr "לוח המחוונים נבדק"
+
+#: src/routes/agent/model.ts
+msgid "Checked the view"
+msgstr "התצוגה נבדקה"
+
+#: src/routes/agent/model.ts
+msgid "checked your workspace"
+msgstr "בדק את סביבת העבודה שלך"
+
+#: src/routes/agent/model.ts
+msgid "Checking draft status"
+msgstr "בדיקת מצב הטיוטה"
+
+#: src/routes/agent/model.ts
+msgid "Checking the dashboard"
+msgstr "בדיקת לוח המחוונים"
+
+#: src/routes/agent/model.ts
+msgid "Checking the view"
+msgstr "בדיקת התצוגה"
+
+#: src/routes/events/event.tsx
+msgid "Checking…"
+msgstr "בבדיקה…"
+
+#: src/routes/events/feed-filters.tsx
+msgid "Choose another filter"
+msgstr "בחירת סינון אחר"
+
+#: src/routes/events/activity.tsx
+msgid "cleared"
+msgstr "נוקה"
+
+#: src/routes/events/event.tsx
+msgid "Close"
+msgstr "סגירה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Close chat"
+msgstr "סגירת צ׳אט"
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "Company field"
+msgstr "שדה חברה"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Complete workspace schema setup before publishing a voice agent."
+msgstr "יש להשלים את הגדרת סכמת סביבת העבודה לפני פרסום סוכן קולי."
+
+#: src/routes/voice-agents/preview.tsx
+#: src/routes/voice-agents/public-call.tsx
+msgid "Connecting…"
+msgstr "מתבצע חיבור…"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Consent needed"
+msgstr "נדרשת הסכמה"
+
+#: src/routes/agent/composer.tsx
+msgid "Contacts"
+msgstr "אנשי קשר"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Continue in WhatsApp Business"
+msgstr "המשך ב־WhatsApp Business"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Conversations"
+msgstr "שיחות"
+
+#: src/routes/agent/messages.tsx
+msgid "Copy answer"
+msgstr "העתקת תשובה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Copy link"
+msgstr "העתקת קישור"
+
+#: src/routes/agent/messages.tsx
+msgid "Copy message"
+msgstr "העתקת הודעה"
+
+#: src/routes/events/event-details.tsx
+msgid "Correct synced event"
+msgstr "תיקון אירוע מסונכרן"
+
+#: src/routes/events/event-details.tsx
+msgid "Corrections stay in place after syncing. Empty a field to restore its source value."
+msgstr "התיקונים נשמרים גם לאחר סנכרון. ניתן לרוקן שדה כדי לשחזר את הערך מהמקור."
+
+#: src/routes/recordings/event-notes.tsx
+msgid "Could not load the notes. "
+msgstr "לא ניתן לטעון את הסיכום. "
+
+#: src/routes/events/activity.tsx
+msgid "Couldn’t check for new activity. "
+msgstr "לא ניתן לבדוק אם יש פעילות חדשה. "
+
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t confirm the answering status. Reload and check whether the agent is answering."
+msgstr "לא ניתן לאשר את מצב המענה. יש לטעון מחדש ולבדוק אם הסוכן עונה."
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Couldn’t confirm the consent update. Check the customer’s current consent before trying again."
+msgstr "לא ניתן לאשר את עדכון ההסכמה. יש לבדוק את ההסכמה הנוכחית של הלקוח לפני ניסיון נוסף."
+
+#: src/routes/events/event-details.tsx
+msgid "Couldn’t confirm the correction. Check the event’s current details before trying again."
+msgstr "לא ניתן לאשר את התיקון. יש לבדוק את פרטי האירוע לפני ניסיון נוסף."
+
+#: src/routes/events/event-details.tsx
+msgid "Couldn’t confirm the event update. Check the event’s current details before trying again."
+msgstr "לא ניתן לאשר את עדכון האירוע. יש לבדוק את פרטי האירוע לפני ניסיון נוסף."
+
+#: src/routes/recordings/event-notes.tsx
+msgid "Couldn’t confirm the fact was retracted. Reload and check whether it is still visible."
+msgstr "לא ניתן לאשר את ביטול העובדה. יש לטעון מחדש ולבדוק אם היא עדיין מופיעה."
+
+#: src/routes/recordings/settings.tsx
+msgid "Couldn’t confirm the recording settings update. Reload and check the current settings before trying again."
+msgstr "לא ניתן לאשר את עדכון הגדרות ההקלטה. יש לטעון מחדש ולבדוק את ההגדרות לפני ניסיון נוסף."
+
 #: src/routes/recordings/parts.ts
 msgid "Couldn’t confirm the recording update. Check its current status before trying again."
 msgstr "לא ניתן לאשר שההקלטה עודכנה. כדאי לבדוק את מצבה לפני ניסיון נוסף."
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Couldn’t confirm the reply update. Check the Business App and the current status before trying again."
+msgstr "לא ניתן לאשר את עדכון התשובה. יש לבדוק באפליקציית Business ובמצב הנוכחי לפני ניסיון נוסף."
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Couldn’t confirm the speaker name update. Reload and check the current name."
+msgstr "לא ניתן לאשר את עדכון שם הדובר. יש לטעון מחדש ולבדוק את השם הנוכחי."
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Couldn’t confirm the transcription request. Reload and check the transcript status."
+msgstr "לא ניתן לאשר את בקשת התמלול. יש לטעון מחדש ולבדוק את מצב התמלול."
+
+#: src/routes/events/activity.tsx
+msgid "Couldn’t confirm the update was reverted. Check the activity before trying again."
+msgstr "לא ניתן לאשר את ביטול העדכון. יש לבדוק את הפעילות לפני ניסיון נוסף."
+
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t confirm the version restore. Reload and check the active version."
+msgstr "לא ניתן לאשר את שחזור הגרסה. יש לטעון מחדש ולבדוק את הגרסה הפעילה."
+
+#: src/routes/voice-agents/chat-block.tsx
+msgid "Couldn’t confirm the voice preview was prepared. Check the chat for a saved preview before trying again."
+msgstr "לא ניתן לאשר שהוכנה תצוגה מקדימה של הסוכן הקולי. יש לבדוק אם היא נשמרה בצ׳אט לפני ניסיון נוסף."
+
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t confirm the web link update. Reload to check the current link."
+msgstr "לא ניתן לאשר את עדכון קישור האינטרנט. יש לטעון מחדש ולבדוק את הקישור הנוכחי."
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Couldn’t confirm your decision. Reload and check the decision status before trying again."
+msgstr "לא ניתן לאשר את ההחלטה. יש לטעון מחדש ולבדוק את מצבה לפני ניסיון נוסף."
+
+#: src/routes/events/event.tsx
+msgid "Couldn’t delete the event. Check your access and the event’s current status."
+msgstr "לא ניתן למחוק את האירוע. יש לבדוק את הרשאות הגישה ואת מצב האירוע הנוכחי."
+
+#: src/routes/events/activity.tsx
+msgid "Couldn’t load activity"
+msgstr "לא ניתן לטעון את הפעילות"
+
+#: src/routes/agent/chat.tsx
+msgid "Couldn’t load chats"
+msgstr "לא ניתן לטעון את הצ׳אטים"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t load earlier calls"
+msgstr "לא ניתן לטעון את השיחות הקודמות"
+
+#: src/routes/events/activity.tsx
+msgid "Couldn’t load more activity"
+msgstr "לא ניתן לטעון פעילות נוספת"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t load more automations"
+msgstr "טעינת אוטומציות נוספות נכשלה"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Couldn’t load more of the transcript"
+msgstr "לא ניתן לטעון תמלול נוסף"
 
 #: src/routes/recordings/panel.tsx
 msgid "Couldn’t load more recordings"
 msgstr "לא ניתן לטעון הקלטות נוספות"
 
+#: src/routes/recordings/event-recording.tsx
+msgid "Couldn’t load recording audio"
+msgstr "לא ניתן לטעון את השמע של ההקלטה"
+
+#: src/routes/recordings/settings.tsx
+msgid "Couldn’t load recording availability"
+msgstr "לא ניתן לטעון את זמינות ההקלטה"
+
+#: src/routes/recordings/settings.tsx
+msgid "Couldn’t load recording settings"
+msgstr "לא ניתן לטעון את הגדרות ההקלטה"
+
 #: src/routes/recordings/panel.tsx
 msgid "Couldn’t load recordings"
 msgstr "לא ניתן לטעון את ההקלטות"
 
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t load the calls"
+msgstr "לא ניתן לטעון את השיחות"
+
+#: src/routes/events/event-details.tsx
+msgid "Couldn’t load the full text. Try again."
+msgstr "לא ניתן לטעון את הטקסט המלא. אפשר לנסות שוב."
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "Couldn’t load the notes plan"
+msgstr "לא ניתן לטעון את תוכנית הסיכום"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Couldn’t load the transcript"
+msgstr "לא ניתן לטעון את התמלול"
+
+#: src/routes/agent/chat.tsx
+msgid "Couldn’t load this chat"
+msgstr "לא ניתן לטעון את הצ׳אט הזה"
+
+#: src/routes/events/event.tsx
+msgid "Couldn’t load this event"
+msgstr "לא ניתן לטעון את האירוע הזה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t load this phone agent"
+msgstr "לא ניתן לטעון את הסוכן הטלפוני"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t load what happens after calls"
+msgstr "לא ניתן לטעון את הפעולות לאחר השיחה"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Couldn’t load what the agent did"
+msgstr "לא ניתן לטעון את פעולות הסוכן"
+
+#: src/routes/voice-agents/public-call.tsx
+msgid "Couldn’t open the call. Check your connection and reload."
+msgstr "לא ניתן לפתוח את השיחה. יש לבדוק את החיבור ולטעון מחדש."
+
+#: src/routes/events/event-details.tsx
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t open the edit chat. Check your connection and try again."
+msgstr "לא ניתן לפתוח את צ׳אט העריכה. יש לבדוק את החיבור ולנסות שוב."
+
+#: src/routes/events/activity.tsx
+msgid "Couldn’t refresh activity"
+msgstr "לא ניתן לרענן את הפעילות"
+
 #: src/routes/recordings/panel.tsx
 msgid "Couldn’t refresh recordings"
 msgstr "לא ניתן לרענן את ההקלטות"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t refresh the calls"
+msgstr "לא ניתן לרענן את השיחות"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t refresh this phone agent"
+msgstr "לא ניתן לרענן את הסוכן הטלפוני"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Couldn’t refresh what the agent did"
+msgstr "לא ניתן לרענן את פעולות הסוכן"
+
+#: src/routes/recordings/panel.tsx
+msgid "Couldn’t save the recording status on this device. Check the recordings below before finishing or discarding."
+msgstr "לא ניתן לשמור את מצב ההקלטה במכשיר הזה. יש לבדוק את ההקלטות שלמטה לפני סיום או מחיקה."
+
+#: src/routes/voice-agents/public-call.tsx
+msgid "Couldn’t start the call. Check microphone access and your connection before trying again."
+msgstr "לא ניתן להתחיל את השיחה. יש לבדוק גישה למיקרופון ואת החיבור לפני ניסיון נוסף."
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "Create contacts for eligible guests"
+msgstr "יצירת אנשי קשר לאורחים מתאימים"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Current customer consent is required."
+msgstr "נדרשת הסכמה עדכנית של הלקוח."
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Customer"
+msgstr "לקוח"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Customer opt-in"
+msgstr "הסכמת לקוח"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Customer withdrawal"
+msgstr "ביטול הסכמת לקוח"
+
+#: src/routes/agent/skills.ts
+msgid "Dashboard"
+msgstr "לוח מחוונים"
+
+#: src/routes/events/feed-filters.tsx
+msgid "Date added"
+msgstr "תאריך הוספה"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Dates and summaries of recent conversations with this agent from the same number"
+msgstr "תאריכים וסיכומים של שיחות אחרונות עם הסוכן מאותו מספר"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Dates and summaries of recent events on matching and linked records"
+msgstr "תאריכים וסיכומים של אירועים אחרונים ברשומות תואמות ומקושרות"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Dates and summaries of recent events on matching records"
+msgstr "תאריכים וסיכומים של אירועים אחרונים ברשומות תואמות"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Decline"
+msgstr "דחייה"
+
+#: src/routes/agent/chat.tsx
+msgid "Delete chat"
+msgstr "מחיקת צ׳אט"
+
+#: src/routes/events/event.tsx
+msgid "Delete event"
+msgstr "מחיקת אירוע"
+
+#: src/routes/agent/chat.tsx
+msgid "Delete this chat?"
+msgstr "למחוק את הצ׳אט הזה?"
+
+#: src/routes/events/event.tsx
+msgid "Delete this event?"
+msgstr "למחוק את האירוע הזה?"
+
+#: src/routes/events/event.tsx
+msgid "Delete this LinkedIn conversation?"
+msgstr "למחוק את שיחת ה־LinkedIn הזו?"
+
+#: src/routes/events/event-details.tsx
+msgid "Deleted record"
+msgstr "רשומה שנמחקה"
+
+#: src/routes/recordings/settings.tsx
+msgid "Deleting a recording's event also deletes its audio."
+msgstr "מחיקת האירוע של ההקלטה מוחקת גם את השמע שלה."
+
+#: src/routes/events/event.tsx
+msgid "Deleting this event removes its contributions to linked records. Facts without another source will be hidden."
+msgstr "מחיקת האירוע מסירה את התרומות שלו לרשומות מקושרות. עובדות ללא מקור נוסף יוסתרו."
+
+#: src/routes/events/event.tsx
+msgid "Deleting…"
+msgstr "במחיקה…"
+
+#: src/routes/events/whatsapp-delivery.tsx
+msgid "Delivered"
+msgstr "נמסר"
+
+#: src/routes/events/event-details.tsx
+msgid "Delivery"
+msgstr "מסירה"
+
+#: src/routes/events/whatsapp-delivery.tsx
+msgid "Delivery failed"
+msgstr "המסירה נכשלה"
+
+#: src/routes/agent/starter.ts
+msgid "Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. Pin it to keep it; only you see it until you share it."
+msgstr "אפשר לתאר לוח מחוונים והסוכן יכין טיוטה על בסיס נתוני סביבת העבודה. הוא יופיע כאן בזמן אמת עם נתונים אמיתיים. אפשר להצמיד אותו לשמירה, ורק לך תהיה גישה עד לשיתוף."
+
+#: src/routes/agent/starter.ts
+msgid "Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. Pin it to share it with the workspace."
+msgstr "אפשר לתאר לוח מחוונים והסוכן יכין טיוטה על בסיס נתוני סביבת העבודה. הוא יופיע כאן בזמן אמת עם נתונים אמיתיים. אפשר להצמיד אותו כדי לשתף בסביבת העבודה."
+
+#: src/routes/agent/skills.ts
+msgid "Describe a dashboard…"
+msgstr "תיאור לוח מחוונים…"
+
+#. placeholder {0}: display(skill.object.label)
+#: src/routes/agent/composer.tsx
+msgid "Describe a view of {0}…"
+msgstr "תיאור תצוגה של {0}…"
+
+#: src/routes/agent/starter.ts
+msgid "Describe a view of {plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. Save it to keep it; only you see it until you share it."
+msgstr "אפשר לתאר תצוגה של {plural} והסוכן יכין טיוטה עם הרשומות, סדר המיון והקיבוץ. השורות הראשונות יופיעו כאן וניתן לפתוח את התצוגה בעמוד. לאחר השמירה רק לך תהיה גישה עד לשיתוף."
+
+#: src/routes/agent/starter.ts
+msgid "Describe a view of {plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. Save it to share it with the workspace."
+msgstr "אפשר לתאר תצוגה של {plural} והסוכן יכין טיוטה עם הרשומות, סדר המיון והקיבוץ. השורות הראשונות יופיעו כאן וניתן לפתוח את התצוגה בעמוד. שמירה תשתף את התצוגה בסביבת העבודה."
+
+#: src/routes/agent/skills.ts
+msgid "Describe a view…"
+msgstr "תיאור תצוגה…"
+
+#: src/routes/agent/starter.ts
+msgid "Describe what should happen and when. You’ll review the details before it goes live."
+msgstr "אפשר לתאר מה צריך לקרות ומתי. לפני ההפעלה הפרטים יופיעו לבדיקה."
+
+#: src/routes/agent/skills.ts
+msgid "Describe what you want done…"
+msgstr "תיאור הפעולה הרצויה…"
+
+#: src/routes/events/event.tsx
+msgid "Details"
+msgstr "פרטים"
 
 #: src/routes/recordings/list.tsx
 #: src/routes/recordings/panel.tsx
@@ -85,15 +1028,158 @@ msgstr "נמחקה"
 msgid "Discarding: Retainer has not confirmed it yet, and sends nothing more of it."
 msgstr "המחיקה טרם אושרה, ולא יישלחו עוד חלקים מההקלטה."
 
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Done"
+msgstr "סיום"
+
 #: src/routes/recordings/parts.ts
 msgctxt "recording status"
 msgid "Done"
 msgstr "הושלמה"
 
+#: src/routes/voice-agents/page.tsx
+msgid "Draft"
+msgstr "טיוטה"
+
+#: src/routes/voice-agents/chat-block.tsx
+msgid "Drafting voice settings…"
+msgstr "הכנת טיוטת הגדרות קול…"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Each call"
+msgstr "כל שיחה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Earlier calls"
+msgstr "שיחות קודמות"
+
+#: src/routes/agent/messages.tsx
+msgid "Edit and send again"
+msgstr "עריכה ושליחה מחדש"
+
+#: src/routes/events/event.tsx
+msgid "Edit fields"
+msgstr "עריכת שדות"
+
+#: src/routes/agent/automation.tsx
+msgid "Edit with agent"
+msgstr "עריכה עם הסוכן"
+
+#: src/routes/events/event-details.tsx
+msgid "Email or phone"
+msgstr "אימייל או טלפון"
+
+#: src/routes/voice-agents/public-call.tsx
+msgid "End call"
+msgstr "סיום שיחה"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "End test call"
+msgstr "סיום שיחת בדיקה"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Enter between 1 and 4,096 characters."
+msgstr "יש להזין בין תו אחד ל־4,096 תווים."
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Enter the date and time of the customer’s decision."
+msgstr "יש להזין את התאריך והשעה של החלטת הלקוח."
+
+#: src/routes/events/activity.tsx
+#: src/routes/events/event-details.tsx
+#: src/routes/events/event.tsx
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Event"
+msgstr "אירוע"
+
+#: src/routes/events/event.tsx
+msgid "Event actions"
+msgstr "פעולות אירוע"
+
+#: src/routes/events/event.tsx
+msgid "Event deleted"
+msgstr "האירוע נמחק"
+
+#. placeholder {0}: result.retractedAssertions
+#. placeholder {1}: result.recomputedRecordIds.length
+#. placeholder {2}: result.hiddenFactIds.length
+#: src/routes/events/event.tsx
+msgid "Event deleted: {0} assertions retracted, {1} records recomputed, {2} facts hidden."
+msgstr "האירוע נמחק. בוטלו {0} טענות, עודכנו {1} רשומות והוסתרו {2} עובדות."
+
+#: src/routes/events/activity-state.ts
+msgid "Events"
+msgstr "אירועים"
+
+#: src/routes/events/event-list.tsx
+msgid "Events are written by agents and integrations as they happen, not created here. An agent logs one with the MCP tool"
+msgstr "אירועים נרשמים על ידי סוכנים ושילובים בזמן התרחשותם. סוכן רושם אירוע באמצעות כלי ה־MCP"
+
+#: src/routes/events/activity-state.ts
+msgid "Everything"
+msgstr "הכול"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Example · "
+msgstr "דוגמה · "
+
+#: src/routes/events/event-details.tsx
+#: src/routes/events/event-list.tsx
+msgid "External ID"
+msgstr "מזהה חיצוני"
+
+#: src/routes/events/activity.tsx
+msgid "Fact"
+msgstr "עובדה"
+
+#: src/routes/events/activity-state.ts
+msgid "Facts"
+msgstr "עובדות"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Failed"
+msgstr "נכשל"
+
 #: src/routes/recordings/parts.ts
 msgctxt "recording status"
 msgid "Failed"
 msgstr "נכשלה"
+
+#: src/routes/events/event.tsx
+msgid "Fields"
+msgstr "שדות"
+
+#: src/routes/events/feed-filters.tsx
+msgid "Filter"
+msgstr "סינון"
+
+#: src/routes/events/feed-filters.tsx
+msgid "Filter activity"
+msgstr "סינון פעילות"
+
+#: src/routes/events/feed-filters.tsx
+msgid "Filter by"
+msgstr "סינון לפי"
+
+#: src/routes/agent/skills.ts
+msgid "Filter, sort or group records"
+msgstr "סינון, מיון או קיבוץ רשומות"
+
+#: src/routes/events/event-details.tsx
+msgid "Find a record"
+msgstr "חיפוש רשומה"
+
+#: src/routes/events/event-details.tsx
+msgid "Find a record…"
+msgstr "חיפוש רשומה…"
+
+#: src/routes/agent/model.ts
+msgid "Finding saved views"
+msgstr "חיפוש תצוגות שמורות"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Finds people by"
+msgstr "מאתר אנשים לפי"
 
 #: src/routes/recordings/panel.tsx
 msgid "Finish"
@@ -107,29 +1193,427 @@ msgstr "סיום כעת"
 msgid "Finish now: {name}"
 msgstr "סיום כעת: {name}"
 
+#: src/routes/agent/chat.tsx
+msgid "Follow up with someone"
+msgstr "מעקב עם מישהו"
+
+#: src/routes/recordings/settings.tsx
+msgid "Forever"
+msgstr "ללא הגבלת זמן"
+
+#: src/routes/agent/model.ts
+msgid "Found saved views"
+msgstr "נמצאו תצוגות שמורות"
+
+#: src/routes/events/activity.tsx
+#: src/routes/events/feed-filters.tsx
+msgid "From"
+msgstr "מאת"
+
+#. placeholder {0}: day(from)
+#: src/routes/events/activity-state.ts
+msgid "from {0}"
+msgstr "מ־{0}"
+
+#: src/routes/events/event-details.tsx
+msgid "Full text"
+msgstr "טקסט מלא"
+
+#: src/routes/events/feed-filters.tsx
+msgid "gmail, zoom, web…"
+msgstr "gmail, zoom, web…"
+
 #: src/routes/recordings/panel.tsx
 msgid "Going to <0><1>{workspaceName}</1></0>. You can close this panel; the recording goes on."
 msgstr "ההקלטה נשמרת ב־<0><1>{workspaceName}</1></0>. אפשר לסגור את החלונית וההקלטה תימשך."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Greeting"
+msgstr "ברכה"
+
+#: src/routes/agent/skills.ts
+msgid "Hand off work or set up incoming calls"
+msgstr "העברת משימות או הגדרת מענה לשיחות נכנסות"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Hand-offs and reply times were not kept for this call."
+msgstr "פרטי העברת הטיפול וזמני התגובה לא נשמרו בשיחה זו."
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Handed off to the backend"
+msgstr "הטיפול הועבר למערכת העיבוד"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Handed off, but the call ended first"
+msgstr "הטיפול הועבר, אך השיחה הסתיימה לפני כן"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Handed off, no action ran"
+msgstr "הטיפול הועבר, אך לא בוצעה פעולה"
+
+#: src/routes/events/activity.tsx
+msgid "Home"
+msgstr "בית"
+
+#: src/routes/events/event-list.tsx
+msgid "How events are logged"
+msgstr "איך נרשמים אירועים"
+
+#: src/routes/agent/chat.tsx
+msgid "How is this workspace set up?"
+msgstr "איך סביבת העבודה מוגדרת?"
+
+#: src/routes/voice-agents/page.tsx
+msgid "How it works"
+msgstr "איך זה עובד"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "How the customer communicated their decision"
+msgstr "כיצד הלקוח הודיע על החלטתו"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "I checked the Business App"
+msgstr "בדקתי באפליקציית Business"
+
+#: src/routes/agent/messages.tsx
+msgid "Input"
+msgstr "קלט"
+
+#: src/routes/agent/composer.tsx
+msgid "Insert line break"
+msgstr "הוספת מעבר שורה"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Instructions"
+msgstr "הוראות"
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "Instructions for notes"
+msgstr "הוראות לסיכום"
 
 #: src/routes/recordings/parts.ts
 msgid "It could not be added to the timeline. An admin can check Settings → Recording."
 msgstr "לא ניתן להוסיף את ההקלטה לציר הזמן. אפשר לפנות למנהל מערכת לבדיקת הגדרות ההקלטה."
 
+#: src/routes/agent/model.ts
+msgid "it failed"
+msgstr "הפעולה נכשלה"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "It uses accounts of {others}, who must allow it first."
+msgstr "הסוכן משתמש בחשבונות של {others}, שנדרש אישור מהם תחילה."
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "It was given no details of this record."
+msgstr "לא נמסרו לסוכן פרטים על הרשומה הזו."
+
+#: src/routes/events/event-list.tsx
+msgid "Its ID in that source"
+msgstr "המזהה שלו במקור"
+
+#: src/routes/recordings/settings.tsx
+msgid "Keep audio"
+msgstr "שמירת שמע"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Knows"
+msgstr "ידע"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Language"
+msgstr "שפה"
+
+#. placeholder {0}: clock(length)
+#: src/routes/recordings/event-recording.tsx
+msgid "Length {0}"
+msgstr "אורך {0}"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Let {name} use your account?"
+msgstr "לאפשר ל־{name} להשתמש בחשבון שלך?"
+
+#: src/routes/events/feed-filters.tsx
+msgid "Linked record"
+msgstr "רשומה מקושרת"
+
+#: src/routes/events/activity.tsx
+msgid "Linked to"
+msgstr "מקושר אל"
+
+#: src/routes/events/activity.tsx
+#: src/routes/events/event-details.tsx
+#: src/routes/recordings/event-recording.tsx
+msgid "Load more"
+msgstr "טעינת פריטים נוספים"
+
+#: src/routes/events/activity.tsx
+msgid "Loading activity…"
+msgstr "טעינת פעילות…"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Loading automations…"
+msgstr "טעינת אוטומציות…"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Loading calls…"
+msgstr "טעינת שיחות…"
+
+#: src/routes/events/event.tsx
+msgid "Loading event…"
+msgstr "טעינת אירוע…"
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "Loading notes destinations…"
+msgstr "טעינת יעדים לסיכום…"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Loading phone agent…"
+msgstr "טעינת סוכן טלפוני…"
+
+#: src/routes/agent/chat-blocks.tsx
+#: src/routes/agent/tool-results.tsx
+msgid "Loading preview…"
+msgstr "טעינת תצוגה מקדימה…"
+
+#: src/routes/events/activity.tsx
+msgid "Loading record…"
+msgstr "טעינת רשומה…"
+
 #: src/routes/recordings/panel.tsx
 msgid "Loading recordings…"
 msgstr "ההקלטות בטעינה…"
 
+#: src/routes/recordings/event-recording.tsx
+msgid "Loading the audio…"
+msgstr "טעינת השמע…"
+
+#: src/routes/agent/chat.tsx
+msgid "Loading the chat…"
+msgstr "טעינת הצ׳אט…"
+
+#: src/routes/events/event-details.tsx
+msgid "Loading the full text…"
+msgstr "טעינת הטקסט המלא…"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Loading the text…"
+msgstr "טעינת הטקסט…"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Loading what the agent did…"
+msgstr "טעינת פעולות הסוכן…"
+
+#: src/routes/agent/chat.tsx
+msgid "Loading your chats…"
+msgstr "טעינת הצ׳אטים שלך…"
+
 #: src/routes/recordings/list.tsx
+#: src/routes/recordings/settings.tsx
+#: src/routes/voice-agents/public-call.tsx
 msgid "Loading…"
 msgstr "בטעינה…"
+
+#: src/routes/events/event-list.tsx
+msgid "log_event"
+msgstr "log_event"
+
+#: src/routes/agent/model.ts
+msgid "Logged an event"
+msgstr "נרשם אירוע"
+
+#: src/routes/events/event-list.tsx
+msgid "Logged by agents and integrations."
+msgstr "נרשם על ידי סוכנים ושילובים."
+
+#: src/routes/agent/model.ts
+msgid "Logging an event"
+msgstr "רישום אירוע"
+
+#: src/routes/agent/model.ts
+msgid "Looked through {object}"
+msgstr "נסרקו {object}"
+
+#: src/routes/agent/model.ts
+msgid "Looking through {object}"
+msgstr "סריקה של {object}"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Meeting audio"
+msgstr "שמע הפגישה"
+
+#: src/routes/recordings/settings.tsx
+msgid "Meeting history stays after audio expires. "
+msgstr "היסטוריית הפגישה נשמרת לאחר תפוגת השמע. "
+
+#: src/routes/agent/composer.tsx
+#: src/routes/voice-agents/preview.tsx
+msgid "Message"
+msgstr "הודעה"
+
+#: src/routes/agent/chat.tsx
+#: src/routes/agent/messages.tsx
+msgid "Messages"
+msgstr "הודעות"
+
+#: src/routes/voice-agents/words.ts
+msgid "Missed"
+msgstr "לא נענתה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "More automations"
+msgstr "אוטומציות נוספות"
+
+#: src/routes/voice-agents/page.tsx
+msgid "More phone agent actions"
+msgstr "פעולות נוספות של הסוכן הטלפוני"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Moves calendar events"
+msgstr "העברת אירועים ביומן"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Name"
+msgstr "שם"
+
+#. placeholder {0}: speakerLabel(label, i18n)
+#: src/routes/recordings/event-recording.tsx
+msgid "Name {0}"
+msgstr "מתן שם ל־{0}"
+
+#. placeholder {0}: speakerLabel(label, i18n)
+#: src/routes/recordings/event-recording.tsx
+msgid "Name for {0}"
+msgstr "שם עבור {0}"
 
 #: src/routes/recordings/panel.tsx
 msgid "Needs attention"
 msgstr "דרוש טיפול"
 
+#: src/routes/agent/chat.tsx
+msgid "New automation"
+msgstr "אוטומציה חדשה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "New calls and messages wait until you resume. Work after calls it already took continues."
+msgstr "שיחות והודעות חדשות ימתינו עד לחידוש המענה. העבודה לאחר שיחות שכבר נענו תימשך."
+
+#: src/routes/agent/chat.tsx
+msgid "New chat"
+msgstr "צ׳אט חדש"
+
+#. placeholder {0}: notes.contact.label
+#: src/routes/recordings/notes-settings.tsx
+msgid "New contacts are saved as {0} records."
+msgstr "אנשי קשר חדשים נשמרים כרשומות מסוג {0}."
+
+#: src/routes/recordings/settings.tsx
+msgid "New recordings require approved workspace destinations."
+msgstr "הקלטות חדשות דורשות יעדים מאושרים בסביבת העבודה."
+
+#: src/routes/events/activity.tsx
+msgid "New records, conversations, and updates from your agents will appear here."
+msgstr "רשומות חדשות, שיחות ועדכונים מהסוכנים שלך יופיעו כאן."
+
+#: src/routes/events/activity.tsx
+msgid "Next / previous activity"
+msgstr "פעילות הבאה / הקודמת"
+
+#: src/routes/events/activity.tsx
+msgid "No activity matches your search"
+msgstr "לא נמצאה פעילות התואמת לחיפוש"
+
+#: src/routes/voice-agents/words.ts
+msgid "No answer"
+msgstr "ללא מענה"
+
+#: src/routes/voice-agents/words.ts
+msgid "No calls in the last 30 days"
+msgstr "אין שיחות ב־30 הימים האחרונים"
+
+#: src/routes/voice-agents/page.tsx
+msgid "No calls or messages yet."
+msgstr "עדיין אין שיחות או הודעות."
+
+#: src/routes/agent/chat.tsx
+msgid "No chats yet"
+msgstr "עדיין אין צ׳אטים"
+
+#: src/routes/voice-agents/words.ts
+msgid "No conversations in the last 30 days"
+msgstr "אין שיחות ב־30 הימים האחרונים"
+
+#: src/routes/agent/mentions.ts
+msgid "No matching contacts"
+msgstr "לא נמצאו אנשי קשר מתאימים"
+
+#: src/routes/events/event-details.tsx
+msgid "No matching record"
+msgstr "לא נמצאה רשומה מתאימה"
+
+#: src/routes/agent/composer.tsx
+msgid "No matching skills"
+msgstr "לא נמצאו מיומנויות מתאימות"
+
 #: src/routes/recordings/parts.ts
 msgid "No microphone was found."
 msgstr "לא נמצא מיקרופון."
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "No notes"
+msgstr "ללא סיכום"
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "No notes destination"
+msgstr "אין יעד לסיכום"
+
+#: src/routes/voice-agents/page.tsx
+msgid "No number yet. An operator assigns one."
+msgstr "עדיין אין מספר. מפעיל יכול להקצות אחד."
+
+#: src/routes/events/event-details.tsx
+msgid "No participants"
+msgstr "אין משתתפים"
+
+#: src/routes/events/event-details.tsx
+msgid "No records match."
+msgstr "לא נמצאו רשומות מתאימות."
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "No result came back"
+msgstr "לא התקבלה תוצאה"
+
+#: src/routes/events/event.tsx
+msgid "No summary"
+msgstr "אין סיכום"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "No text was written out for this recording."
+msgstr "לא נוצר תמלול להקלטה הזו."
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "No words or actions were kept for this conversation."
+msgstr "לא נשמרו דברים שנאמרו או פעולות מהשיחה הזו."
+
+#: src/routes/events/event-details.tsx
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "None"
+msgstr "אין"
+
+#: src/routes/events/event-details.tsx
+msgid "Not about any record"
+msgstr "לא מקושר לרשומה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Not answering"
+msgstr "ללא מענה"
+
+#: src/routes/agent/model.ts
+msgid "not found"
+msgstr "לא נמצא"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Not named"
+msgstr "ללא שם"
 
 #: src/routes/recordings/panel.tsx
 msgid "Not on the calendar"
@@ -139,9 +1623,124 @@ msgstr "לא מופיעה ביומן"
 msgid "Not sent yet"
 msgstr "טרם נשלח"
 
+#: src/routes/events/activity.tsx
+msgid "Not the current value"
+msgstr "הערך כבר אינו עדכני"
+
+#: src/routes/recordings/event-notes.tsx
+msgid "Notes are ready."
+msgstr "הסיכום מוכן."
+
+#: src/routes/recordings/event-notes.tsx
+msgid "Notes could not be written."
+msgstr "לא ניתן היה לכתוב את הסיכום."
+
+#. placeholder {0}: entry.label
+#: src/routes/recordings/notes-settings.tsx
+msgid "Notes for {0}"
+msgstr "סיכום עבור {0}"
+
 #: src/routes/recordings/list.tsx
 msgid "Nothing recorded yet."
 msgstr "עדיין אין הקלטות."
+
+#: src/routes/voice-agents/page.tsx
+msgid "Nothing starts after a call."
+msgstr "לא מתבצעת פעולה לאחר שיחה."
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Nothing to show yet. A call shows here once it ends."
+msgstr "עדיין אין מה להציג. שיחה תופיע כאן לאחר שתסתיים."
+
+#: src/routes/events/event-details.tsx
+#: src/routes/events/event-list.tsx
+msgid "Occurred"
+msgstr "התרחש"
+
+#. placeholder {0}: format.date(new Date(event.occurredAt), { month: 'short', day: 'numeric', year: 'numeric', })
+#. placeholder {1}: format.date(new Date(item.at), { month: 'short', day: 'numeric' })
+#: src/routes/events/activity.tsx
+msgid "Occurred {0} · Added {1}"
+msgstr "התרחש ב־{0} · נוסף ב־{1}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Off"
+msgstr "כבוי"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Off. "
+msgstr "כבוי. "
+
+#: src/routes/agent/chat.tsx
+msgid "Only you can see your chats."
+msgstr "רק לך יש גישה לצ׳אטים שלך."
+
+#: src/routes/events/event.tsx
+msgid "Open as record"
+msgstr "פתיחה כרשומה"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Open audio"
+msgstr "פתיחת שמע"
+
+#: src/routes/events/activity.tsx
+#: src/routes/voice-agents/page.tsx
+msgid "Open conversation"
+msgstr "פתיחת שיחה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Open decision"
+msgstr "פתיחת החלטה"
+
+#: src/routes/events/activity.tsx
+msgid "Open focused activity"
+msgstr "פתיחת הפעילות המסומנת"
+
+#: src/routes/events/activity.tsx
+msgid "Open record"
+msgstr "פתיחת רשומה"
+
+#: src/routes/agent/model.ts
+msgid "Opened a record"
+msgstr "נפתחה רשומה"
+
+#: src/routes/agent/model.ts
+msgid "Opening a record"
+msgstr "פתיחת רשומה"
+
+#: src/routes/agent/automation.tsx
+msgid "Opening chat…"
+msgstr "פתיחת צ׳אט…"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Opted in"
+msgstr "ניתנה הסכמה"
+
+#: src/routes/events/event-details.tsx
+msgid "Optional"
+msgstr "אופציונלי"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Other"
+msgstr "אחר"
+
+#. placeholder {0}: outdated.length
+#: src/routes/voice-agents/page.tsx
+msgid "Out-of-date changes ({0})"
+msgstr "שינויים לא עדכניים ({0})"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Outcome unknown"
+msgstr "התוצאה אינה ידועה"
+
+#. placeholder {0}: entry.label
+#: src/routes/recordings/notes-settings.tsx
+msgid "Override for {0}"
+msgstr "הגדרה חלופית עבור {0}"
+
+#: src/routes/agent/messages.tsx
+msgid "Pages found"
+msgstr "דפים שנמצאו"
 
 #: src/routes/recordings/list.tsx
 msgid "Part of the audio"
@@ -155,13 +1754,207 @@ msgstr "חלק מהשמע לא התקבל."
 msgid "Part of this file has not been sent."
 msgstr "חלק מהקובץ טרם נשלח."
 
+#: src/routes/events/event-details.tsx
+msgid "Participant"
+msgstr "משתתף"
+
+#: src/routes/events/event-details.tsx
+msgid "Participant email or phone"
+msgstr "אימייל או טלפון של משתתף"
+
+#: src/routes/events/event-details.tsx
+msgid "Participant role"
+msgstr "תפקיד המשתתף"
+
+#: src/routes/events/event-details.tsx
+#: src/routes/events/event-list.tsx
+msgid "Participants"
+msgstr "משתתפים"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Past conversations"
+msgstr "שיחות קודמות"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Past versions"
+msgstr "גרסאות קודמות"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Paused"
+msgstr "מושהה"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Pending"
+msgstr "בהמתנה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Phone"
+msgstr "טלפון"
+
+#: src/routes/voice-agents/decision-card.tsx
+#: src/routes/voice-agents/page.tsx
+msgid "Phone agent"
+msgstr "סוכן טלפוני"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Phone agent actions"
+msgstr "פעולות הסוכן הטלפוני"
+
+#: src/routes/voice-agents/words.ts
+msgid "Phone call"
+msgstr "שיחת טלפון"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Phone number with country code"
+msgstr "מספר טלפון עם קידומת מדינה"
+
+#: src/routes/events/event-details.tsx
+msgid "Phone only"
+msgstr "טלפון בלבד"
+
+#: src/routes/agent/automation-breadcrumbs.tsx
+msgid "Plan"
+msgstr "תוכנית"
+
+#. placeholder {0}: clock(turn.startMs)
+#: src/routes/recordings/event-recording.tsx
+msgid "Play from {0}"
+msgstr "נגינה מ־{0}"
+
+#: src/routes/events/event-list.tsx
+msgid "POST /v1/events"
+msgstr "POST /v1/events"
+
+#: src/routes/events/event.tsx
+msgid "Post a comment in Comments"
+msgstr "הוספת הערה בתגובות"
+
+#: src/routes/voice-agents/chat-block.tsx
+msgid "Prepare preview"
+msgstr "הכנת תצוגה מקדימה"
+
+#: src/routes/agent/model.ts
+msgid "Prepared draft"
+msgstr "הוכנה טיוטה"
+
+#: src/routes/agent/model.ts
+msgid "Preparing draft"
+msgstr "הכנת טיוטה"
+
+#: src/routes/voice-agents/chat-block.tsx
+msgid "Preparing preview…"
+msgstr "הכנת תצוגה מקדימה…"
+
 #: src/routes/recordings/panel.tsx
 msgid "Processing"
 msgstr "בעיבוד"
 
+#: src/routes/voice-agents/words.ts
+msgid "Reached voicemail"
+msgstr "הגעה לתא הקולי"
+
+#: src/routes/events/whatsapp-delivery.tsx
+msgid "Read"
+msgstr "נקרא"
+
+#: src/routes/agent/model.ts
+msgid "Read a conversation"
+msgstr "נקראה שיחה"
+
+#: src/routes/agent/model.ts
+msgid "Read a timeline"
+msgstr "נקרא ציר זמן"
+
+#: src/routes/agent/model.ts
+msgid "Read how this workspace is set up"
+msgstr "נקראה הגדרת סביבת העבודה"
+
+#: src/routes/events/activity.tsx
+msgid "Read more"
+msgstr "קריאה נוספת"
+
+#: src/routes/agent/model.ts
+msgid "Read the workspace's memory"
+msgstr "נקרא הזיכרון של סביבת העבודה"
+
+#: src/routes/agent/model.ts
+msgid "Read what is known about a record"
+msgstr "נקרא המידע הידוע על רשומה"
+
+#: src/routes/agent/model.ts
+msgid "Read your personal memory"
+msgstr "נקרא הזיכרון האישי שלך"
+
+#: src/routes/agent/model.ts
+msgid "Reading a conversation"
+msgstr "קריאת שיחה"
+
+#: src/routes/agent/model.ts
+msgid "Reading a timeline"
+msgstr "קריאת ציר זמן"
+
+#: src/routes/agent/model.ts
+msgid "Reading how this workspace is set up"
+msgstr "קריאת הגדרת סביבת העבודה"
+
+#: src/routes/agent/model.ts
+msgid "Reading the workspace's memory"
+msgstr "קריאת הזיכרון של סביבת העבודה"
+
+#: src/routes/agent/model.ts
+msgid "Reading what is known about a record"
+msgstr "קריאת המידע הידוע על רשומה"
+
+#: src/routes/agent/model.ts
+msgid "Reading your personal memory"
+msgstr "קריאת הזיכרון האישי שלך"
+
+#: src/routes/agent/model.ts
+msgid "Reading…"
+msgstr "בקריאה…"
+
+#: src/routes/events/event-details.tsx
+msgid "Received"
+msgstr "התקבל"
+
+#: src/routes/events/activity.tsx
+#: src/routes/voice-agents/conversation-trace.tsx
+msgctxt "CRM entry"
+msgid "Record"
+msgstr "רשומה"
+
 #: src/routes/recordings/parts.ts
 msgctxt "start or manage audio recordings"
 msgid "Record"
+msgstr "הקלטה"
+
+#: src/routes/events/activity-state.ts
+msgid "Record changes"
+msgstr "שינויי רשומות"
+
+#: src/routes/events/activity.tsx
+msgid "Record details"
+msgstr "פרטי רשומה"
+
+#: src/routes/recordings/settings.tsx
+msgid "Record meetings"
+msgstr "הקלטת פגישות"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Record opt-in"
+msgstr "רישום הסכמה"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Record withdrawal"
+msgstr "רישום ביטול הסכמה"
+
+#: src/routes/events/activity.tsx
+msgid "recorded as"
+msgstr "נרשם כ־"
+
+#: src/routes/recordings/event-recording.tsx
+#: src/routes/recordings/settings.tsx
+msgid "Recording"
 msgstr "הקלטה"
 
 #: src/routes/recordings/panel.tsx
@@ -194,59 +1987,480 @@ msgstr "משך ההקלטה"
 msgid "Recordings"
 msgstr "הקלטות"
 
+#: src/routes/recordings/settings.tsx
+msgid "Recordings are stored as audio only."
+msgstr "הקלטות נשמרות כשמע בלבד."
+
+#: src/routes/recordings/settings.tsx
+msgid "Recordings become"
+msgstr "הקלטות נשמרות בתור"
+
+#: src/routes/agent/model.ts
+msgid "records"
+msgstr "רשומות"
+
+#: src/routes/events/event-list.tsx
+msgid "Records the event concerns"
+msgstr "הרשומות שהאירוע נוגע להן"
+
 #: src/routes/recordings/panel.tsx
 msgid "Records the microphone, for a meeting in the room. The recording goes to <0><1>{workspaceName}</1></0>."
 msgstr "הקלטה מהמיקרופון לפגישה בחדר. ההקלטה נשמרת ב־<0><1>{workspaceName}</1></0>."
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Refused"
+msgstr "נדחה"
+
+#: src/routes/agent/model.ts
+msgid "Remembered a fact"
+msgstr "נזכרה עובדה"
+
+#: src/routes/agent/model.ts
+msgid "Remembering a fact"
+msgstr "שמירת עובדה בזיכרון"
+
+#: src/routes/events/event-details.tsx
+msgid "Remove"
+msgstr "הסרה"
+
+#. placeholder {0}: display(label)
+#: src/routes/events/event-details.tsx
+msgid "Remove {0}"
+msgstr "הסרת {0}"
+
+#: src/routes/agent/composer.tsx
+msgid "Remove {badge} skill"
+msgstr "הסרת מיומנות {badge}"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Remove link"
+msgstr "הסרת קישור"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Reply"
+msgstr "מענה"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Restore failed reply"
+msgstr "שחזור הודעה שנכשלה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Restore version"
+msgstr "שחזור גרסה"
+
+#: src/routes/agent/messages.tsx
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Result"
+msgstr "תוצאה"
 
 #: src/routes/recordings/panel.tsx
 msgid "Retainer is trying to send the saved recording again."
 msgstr "מתבצע ניסיון נוסף לשליחת ההקלטה שנשמרה."
 
+#: src/routes/recordings/event-notes.tsx
+msgid "Retract fact"
+msgstr "ביטול עובדה"
+
 #: src/routes/recordings/panel.tsx
 msgid "Retry discard"
 msgstr "ניסיון מחיקה נוסף"
 
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Retry the same reply"
+msgstr "שליחה חוזרת של אותה תשובה"
+
 #: src/routes/recordings/list.tsx
 msgid "Retry: {name}"
 msgstr "ניסיון נוסף: {name}"
+
+#: src/routes/events/activity.tsx
+msgid "Retrying…"
+msgstr "מתבצע ניסיון נוסף…"
+
+#: src/routes/events/activity.tsx
+msgid "Revert the field changes on this card. Retainer will restore earlier values where possible and keep newer edits."
+msgstr "ביטול שינויי השדות בכרטיס. Retainer ישחזר ערכים קודמים במידת האפשר וישמור עריכות חדשות יותר."
+
+#: src/routes/events/activity.tsx
+msgid "Revert this update?"
+msgstr "לבטל את העדכון הזה?"
+
+#: src/routes/events/activity.tsx
+msgid "Revert update"
+msgstr "ביטול עדכון"
+
+#: src/routes/events/activity.tsx
+msgid "Reverting…"
+msgstr "בביטול…"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Review"
+msgstr "בדיקה"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Review changes"
+msgstr "בדיקת שינויים"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Review the exact proposed changes on the decision card."
+msgstr "יש לבדוק את השינויים המוצעים בכרטיס ההחלטה."
+
+#: src/routes/events/event-details.tsx
+msgid "Role"
+msgstr "תפקיד"
+
+#: src/routes/events/event-details.tsx
+msgid "Rolled up via {label} of"
+msgstr "קישור עקיף דרך {label} של"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Save"
+msgstr "שמירה"
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "Save AI notes"
+msgstr "שמירת סיכום AI"
+
+#: src/routes/events/event-details.tsx
+msgid "Save an event correction"
+msgstr "שמירת תיקון אירוע"
+
+#: src/routes/events/event-details.tsx
+msgid "Save correction"
+msgstr "שמירת תיקון"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Save opt-in"
+msgstr "שמירת הסכמה"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Save withdrawal"
+msgstr "שמירת ביטול הסכמה"
+
+#. placeholder {0}: records(saved, i18n)
+#: src/routes/agent/model.ts
+msgid "saved {0}"
+msgstr "שמר {0}"
+
+#: src/routes/agent/model.ts
+msgid "Saved {savedCount}"
+msgstr "נשמרו {savedCount}"
+
+#: src/routes/agent/model.ts
+msgid "Saved {savedCount}, {failed} failed"
+msgstr "נשמרו {savedCount}, {failed} נכשלו"
+
+#: src/routes/agent/model.ts
+msgid "Saved a record"
+msgstr "נשמרה רשומה"
 
 #: src/routes/recordings/parts.ts
 msgctxt "recording status"
 msgid "Saving"
 msgstr "בשמירה"
 
+#: src/routes/agent/model.ts
+msgid "Saving {label}"
+msgstr "שמירת {label}"
+
+#: src/routes/agent/model.ts
+msgid "Saving a record"
+msgstr "שמירת רשומה"
+
+#. placeholder {0}: clock(notice.savedMs)
+#: src/routes/recordings/panel.tsx
+msgid "Saving the audio on this device failed. The first {0} was saved. Finish or discard it below."
+msgstr "שמירת השמע במכשיר הזה נכשלה. נשמרו {0} הראשונות. אפשר לסיים או למחוק את ההקלטה למטה."
+
+#: src/routes/agent/model.ts
+msgid "Saving to your workspace…"
+msgstr "שמירה בסביבת העבודה שלך…"
+
+#: src/routes/events/event-details.tsx
 #: src/routes/recordings/panel.tsx
 msgid "Saving…"
 msgstr "בשמירה…"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Says first"
+msgstr "אומר תחילה"
+
+#: src/routes/events/activity.tsx
+msgid "Search activity"
+msgstr "חיפוש פעילות"
+
+#: src/routes/events/activity.tsx
+msgid "Search activity…"
+msgstr "חיפוש פעילות…"
+
+#: src/routes/agent/model.ts
+msgid "Searched"
+msgstr "בוצע חיפוש"
+
+#: src/routes/agent/model.ts
+msgid "Searched for {q}"
+msgstr "בוצע חיפוש עבור {q}"
+
+#: src/routes/agent/model.ts
+msgid "searched the web"
+msgstr "חיפש ברשת"
+
+#: src/routes/agent/model.ts
+msgid "Searched the web"
+msgstr "בוצע חיפוש ברשת"
+
+#: src/routes/agent/model.ts
+msgid "Searched the web for {q}"
+msgstr "בוצע חיפוש ברשת עבור {q}"
+
+#: src/routes/agent/model.ts
+msgid "Searching"
+msgstr "מתבצע חיפוש"
+
+#: src/routes/agent/model.ts
+msgid "Searching for {q}"
+msgstr "חיפוש עבור {q}"
+
+#: src/routes/agent/model.ts
+msgid "Searching the web"
+msgstr "חיפוש ברשת"
+
+#: src/routes/agent/model.ts
+msgid "Searching the web for {q}"
+msgstr "חיפוש ברשת עבור {q}"
+
+#: src/routes/events/activity.tsx
+msgid "Selected record"
+msgstr "רשומה שנבחרה"
+
+#: src/routes/agent/composer.tsx
+#: src/routes/events/whatsapp-reply.tsx
+#: src/routes/voice-agents/preview.tsx
+msgid "Send"
+msgstr "שליחה"
+
+#: src/routes/agent/composer.tsx
+msgid "Send message"
+msgstr "שליחת הודעה"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Send test message"
+msgstr "שליחת הודעת בדיקה"
 
 #: src/routes/recordings/parts.ts
 msgid "Send the rest of the audio file from the device that uploaded it, or discard the recording."
 msgstr "אפשר לשלוח את יתרת קובץ השמע מהמכשיר שממנו הועלה, או למחוק את ההקלטה."
 
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Send unconfirmed. Check the Business App before sending again."
+msgstr "השליחה לא אושרה. יש לבדוק באפליקציית Business לפני שליחה נוספת."
+
+#. placeholder {0}: item.name
+#: src/routes/voice-agents/preview.tsx
+msgid "Send WhatsApp booking confirmation · {0}"
+msgstr "שליחת אישור הזמנה ב־WhatsApp · {0}"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Send WhatsApp reply"
+msgstr "שליחת תשובת WhatsApp"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Sending is unavailable. Check the customer’s consent, connection and reply window."
+msgstr "השליחה אינה זמינה. יש לבדוק את הסכמת הלקוח, החיבור וחלון הזמן למענה."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Sends email"
+msgstr "שליחת אימייל"
+
+#: src/routes/events/event-details.tsx
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Sent"
+msgstr "נשלח"
+
+#: src/routes/events/whatsapp-delivery.tsx
+msgid "Sent to WhatsApp"
+msgstr "נשלח ל־WhatsApp"
+
+#: src/routes/recordings/settings.tsx
+msgid "Set up file storage with RETAINER_FILE_STORAGE to enable recording."
+msgstr "יש להגדיר אחסון קבצים עם RETAINER_FILE_STORAGE כדי לאפשר הקלטה."
+
+#: src/routes/events/event-details.tsx
+msgid "Several possible records"
+msgstr "מספר רשומות אפשריות"
+
+#: src/routes/agent/composer.tsx
+msgid "Shift+Enter for a new line"
+msgstr "Shift+Enter לשורה חדשה"
+
+#: src/routes/events/feed-filters.tsx
+#: src/routes/voice-agents/page.tsx
+msgid "Show"
+msgstr "הצגה"
+
+#: src/routes/events/activity.tsx
+msgid "Show less"
+msgstr "הצגת פחות"
+
 #: src/routes/recordings/list.tsx
 msgid "Show more"
 msgstr "הצגת עוד"
+
+#: src/routes/events/activity.tsx
+msgid "Show new updates"
+msgstr "הצגת עדכונים חדשים"
+
+#: src/routes/events/feed-filters.tsx
+msgid "Show: {text}"
+msgstr "הצגה: {text}"
+
+#: src/routes/events/activity.tsx
+msgid "Showing the last loaded activity."
+msgstr "מוצגת הפעילות האחרונה שנטענה."
+
+#: src/routes/voice-agents/page.tsx
+msgid "Showing the last loaded calls."
+msgstr "מוצגות השיחות האחרונות שנטענו."
 
 #: src/routes/recordings/panel.tsx
 msgid "Showing the last loaded recording statuses."
 msgstr "מוצגים מצבי ההקלטות מהטעינה האחרונה."
 
+#: src/routes/voice-agents/conversation-trace.tsx
+#: src/routes/voice-agents/page.tsx
+msgid "Showing what was last loaded."
+msgstr "מוצג המידע האחרון שנטען."
+
 #: src/routes/recordings/parts.ts
 msgid "Sign in to continue."
 msgstr "יש להתחבר כדי להמשיך."
+
+#: src/routes/agent/composer.tsx
+msgid "Skills"
+msgstr "מיומנויות"
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "Skip company"
+msgstr "דילוג על חברה"
 
 #: src/routes/recordings/list.tsx
 #: src/routes/recordings/panel.tsx
 msgid "Someone"
 msgstr "משתמש לא ידוע"
 
+#: src/routes/agent/model.ts
+msgid "Something went wrong while answering."
+msgstr "אירעה תקלה במהלך המענה."
+
+#: src/routes/events/activity.tsx
+#: src/routes/events/event-details.tsx
+#: src/routes/events/event-list.tsx
+#: src/routes/events/feed-filters.tsx
+msgid "Source"
+msgstr "מקור"
+
+#: src/routes/events/feed-filters.tsx
+msgid "Source is"
+msgstr "המקור הוא"
+
+#: src/routes/events/event.tsx
+msgid "Source:"
+msgstr "מקור:"
+
+#. placeholder {0}: Number(n) + 1
+#: src/routes/recordings/parts.ts
+msgid "Speaker {0}"
+msgstr "דובר {0}"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Speakers"
+msgstr "דוברים"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Speaking style"
+msgstr "סגנון דיבור"
+
+#: src/routes/recordings/settings.tsx
+msgid "speech service"
+msgstr "שירות התמלול"
+
+#: src/routes/agent/chat.tsx
+msgid "Start a new chat"
+msgstr "פתיחת צ׳אט חדש"
+
 #: src/routes/recordings/panel.tsx
 msgid "Start recording"
 msgstr "התחלת הקלטה"
 
+#: src/routes/voice-agents/preview.tsx
+msgid "Start test call"
+msgstr "התחלת שיחת בדיקה"
+
+#: src/routes/agent/chat.tsx
+msgid "Still working on your last message…"
+msgstr "עדיין עובד על ההודעה האחרונה שלך…"
+
+#: src/routes/agent/composer.tsx
+msgid "Stop"
+msgstr "עצירה"
+
 #: src/routes/recordings/panel.tsx
 msgid "Stop recording"
 msgstr "עצירת הקלטה"
+
+#: src/routes/agent/model.ts
+msgid "Stopped before finishing"
+msgstr "נעצר לפני סיום"
+
+#: src/routes/agent/model.ts
+msgid "Stopped."
+msgstr "נעצר."
+
+#: src/routes/agent/model.ts
+msgid "Stopping…"
+msgstr "בעצירה…"
+
+#: src/routes/agent/chat.tsx
+msgid "Suggested replies"
+msgstr "תשובות מוצעות"
+
+#: src/routes/agent/chat.tsx
+msgid "Suggestions"
+msgstr "הצעות"
+
+#. placeholder {0}: warnings.length
+#: src/routes/voice-agents/preview.tsx
+msgid "Suggestions ({0})"
+msgstr "הצעות ({0})"
+
+#: src/routes/events/event-details.tsx
+#: src/routes/events/event.tsx
+msgid "Summary"
+msgstr "סיכום"
+
+#: src/routes/voice-agents/public-call.tsx
+msgid "Talk"
+msgstr "דיבור"
+
+#: src/routes/voice-agents/public-call.tsx
+msgid "Talk to us"
+msgstr "דברו איתנו"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Test agent"
+msgstr "בדיקת הסוכן"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Test calls"
+msgstr "שיחות בדיקה"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Test customer"
+msgstr "לקוח לבדיקה"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Tests can read records but won’t make changes or send messages."
+msgstr "הבדיקות יכולות לקרוא רשומות אך לא לבצע שינויים או לשלוח הודעות."
 
 #: src/routes/recordings/parts.ts
 msgid "That audio format is unsupported. Try uploading a supported audio file."
@@ -260,6 +2474,50 @@ msgstr "פורמט קובץ השמע אינו נתמך ב־Retainer."
 msgid "That file is too large to upload."
 msgstr "הקובץ גדול מדי להעלאה."
 
+#: src/routes/agent/messages.tsx
+msgid "The agent"
+msgstr "הסוכן"
+
+#: src/routes/agent/chat.tsx
+msgid "The agent couldn't be stopped. Try again."
+msgstr "לא ניתן היה לעצור את הסוכן. אפשר לנסות שוב."
+
+#: src/routes/agent/model.ts
+msgid "The agent declined to answer this."
+msgstr "הסוכן סירב לענות על כך."
+
+#: src/routes/agent/model.ts
+msgid "The agent is still answering your last message. Wait for it, or stop it."
+msgstr "הסוכן עדיין עונה להודעה האחרונה שלך. אפשר להמתין או לעצור אותו."
+
+#: src/routes/agent/model.ts
+msgid "The agent is still stopping. Try again in a few seconds."
+msgstr "הסוכן אינו זמין כרגע. אפשר לנסות שוב מאוחר יותר."
+
+#: src/routes/agent/model.ts
+msgid "The agent isn't available right now. Try again later."
+msgstr "הזמן שהוקצב לסוכן עבור הודעה זו הסתיים."
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "The agent promised this on the call but did not save it, so it was saved after the call ended."
+msgstr "הסוכן הבטיח זאת בשיחה אך לא שמר את הפעולה, ולכן היא נשמרה לאחר סיום השיחה."
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "The agent promised this on the call but did not save it, so it was tried after the call ended."
+msgstr "הסוכן הבטיח זאת בשיחה אך לא שמר את הפעולה, ולכן נוסתה לאחר סיום השיחה."
+
+#: src/routes/agent/model.ts
+msgid "The agent ran out of time on this message."
+msgstr "הסוכן הגיע למגבלה שלו עבור הודעה זו או עבור היום."
+
+#: src/routes/agent/model.ts
+msgid "The agent reached its limit for this message or for today."
+msgstr "התשובה נקטעה."
+
+#: src/routes/agent/model.ts
+msgid "The answer was cut short."
+msgstr "לא ניתן לטעון את המודל כרגע. אפשר לשלוח שוב את ההודעה בעוד רגע."
+
 #: src/routes/recordings/parts.ts
 msgid "The audio could not be put together."
 msgstr "לא ניתן היה לחבר את חלקי השמע."
@@ -272,21 +2530,130 @@ msgstr "לא ניתן היה לשלוח את השמע לתמלול."
 msgid "The audio has been erased, so the recording cannot be transcribed."
 msgstr "השמע נמחק ולכן לא ניתן לתמלל את ההקלטה."
 
+#: src/routes/recordings/event-recording.tsx
+msgid "The audio was erased"
+msgstr "השמע נמחק"
+
+#: src/routes/voice-agents/public-call.tsx
+msgid "The browser check could not load. Reload to try again."
+msgstr "לא ניתן לטעון את בדיקת הדפדפן. יש לטעון מחדש ולנסות שוב."
+
 #: src/routes/recordings/parts.ts
 msgid "The browser was not allowed to use the microphone. Allow it in the address bar, then try again."
 msgstr "אין לדפדפן הרשאה להשתמש במיקרופון. אפשר לתת הרשאה בשורת הכתובת ולנסות שוב."
 
+#: src/routes/events/whatsapp-reply.tsx
+msgid "The business number is disconnected."
+msgstr "מספר העסק מנותק."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "The calendar account owner must connect their account."
+msgstr "בעל החשבון של היומן צריך לחבר את החשבון."
+
+#: src/routes/voice-agents/audio.ts
+msgid "The call ended."
+msgstr "השיחה הסתיימה."
+
+#: src/routes/voice-agents/words.ts
+msgid "The call failed"
+msgstr "השיחה נכשלה"
+
+#: src/routes/voice-agents/words.ts
+msgid "The caller hung up early"
+msgstr "המתקשר ניתק מוקדם"
+
+#: src/routes/agent/chat.tsx
+msgid "The chat and everything in it are erased. This can’t be undone. What the agent saved to your workspace stays."
+msgstr "הצ׳אט וכל תוכנו יימחקו. לא ניתן לבטל זאת. מידע שהסוכן שמר בסביבת העבודה יישאר."
+
+#: src/routes/agent/chat.tsx
+msgid "The chat couldn’t be deleted. Try again."
+msgstr "לא ניתן היה למחוק את הצ׳אט. אפשר לנסות שוב."
+
+#: src/routes/agent/model.ts
+msgid "The connection to the agent was lost. Its answer may still finish: reload the page to see it."
+msgstr "החיבור לסוכן אבד. ייתכן שהתשובה עדיין תושלם. יש לטעון מחדש כדי לראות אותה."
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "The customer service window is closed."
+msgstr "חלון הזמן למענה ללקוח סגור."
+
+#: src/routes/events/event.tsx
+msgid "The event has been deleted."
+msgstr "האירוע נמחק."
+
+#: src/routes/events/event.tsx
+msgid "The event still exists. You can try deleting it again."
+msgstr "האירוע עדיין קיים. אפשר לנסות למחוק אותו שוב."
+
+#: src/routes/agent/model.ts
+msgid "the extension is no longer installed"
+msgstr "ההרחבה כבר אינה מותקנת"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "The hand-off failed"
+msgstr "העברת הטיפול נכשלה"
+
+#: src/routes/voice-agents/words.ts
+msgid "The line was busy"
+msgstr "הקו היה תפוס"
+
+#: src/routes/agent/model.ts
+msgid "The message couldn't be sent. Check your connection and try again."
+msgstr "לא ניתן היה לשלוח את ההודעה. יש לבדוק את החיבור ולנסות שוב."
+
+#: src/routes/agent/model.ts
+msgid "The model is unavailable right now. Send your message again in a moment."
+msgstr "המודל אינו זמין כרגע. אפשר לשלוח מחדש בעוד רגע."
+
+#: src/routes/events/event.tsx
+msgid "The original event is no longer available."
+msgstr "האירוע המקורי כבר אינו זמין."
+
+#: src/routes/voice-agents/page.tsx
+msgid "The owner of the account it uses must connect it again."
+msgstr "בעל החשבון שהסוכן משתמש בו צריך לחבר אותו מחדש."
+
 #: src/routes/recordings/parts.ts
 msgid "The person who recorded it can no longer add to this workspace."
 msgstr "למי שביצע את ההקלטה אין עוד הרשאה להוסיף לסביבת העבודה."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "The phone agent cannot be published yet."
+msgstr "עדיין לא ניתן לפרסם את הסוכן הטלפוני."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "The phone agent needs changes before it can be published."
+msgstr "נדרשים שינויים בסוכן הטלפוני לפני הפרסום."
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "The recipient is no longer uniquely associated with this Person."
+msgstr "הנמען כבר אינו משויך באופן חד־משמעי לאדם זה."
 
 #: src/routes/recordings/parts.ts
 msgid "The recording could not be discarded yet. Retainer keeps trying, and sends nothing more of it."
 msgstr "ההקלטה טרם נמחקה. Retainer ממשיכה לנסות למחוק אותה, ולא שולחת חלקים נוספים ממנה."
 
 #: src/routes/recordings/panel.tsx
-msgid "The recording stopped. Check the recordings below for saved audio and available actions."
-msgstr "ההקלטה הופסקה. אפשר לבדוק בהקלטות שלהלן מה נשמר ואילו פעולות זמינות."
+msgid "The recording reached the server’s size limit. The recording stopped and the audio already sent is kept."
+msgstr "ההקלטה הגיעה להגבלת הגודל של השרת ונעצרה. השמע שכבר נשלח נשמר."
+
+#. placeholder {0}: clock(notice.durationMs)
+#: src/routes/recordings/panel.tsx
+msgid "The recording stopped at the {0} duration limit."
+msgstr "ההקלטה נעצרה לאחר שהגיעה להגבלת משך ההקלטה של {0}."
+
+#: src/routes/recordings/panel.tsx
+msgid "The recording stopped at the limit on audio parts for one recording."
+msgstr "ההקלטה נעצרה לאחר שהגיעה למספר מקטעי השמע המרבי להקלטה אחת."
+
+#: src/routes/recordings/panel.tsx
+msgid "The recording stopped at the size limit for one recording."
+msgstr "ההקלטה נעצרה לאחר שהגיעה להגבלת הגודל להקלטה אחת."
+
+#: src/routes/recordings/event-recording.tsx
+msgid "The recording stopped early: this is the audio that arrived."
+msgstr "ההקלטה הסתיימה מוקדם. זהו השמע שהתקבל."
 
 #: src/routes/recordings/parts.ts
 msgid "The recording was already finished on the server, so it was not discarded."
@@ -296,10 +2663,31 @@ msgstr "ההקלטה כבר הסתיימה בשרת ולכן לא נמחקה."
 msgid "The recording’s status changed. Check the available actions below."
 msgstr "מצב ההקלטה השתנה. אפשר לבדוק את הפעולות הזמינות שלהלן."
 
+#: src/routes/events/whatsapp-reply.tsx
+msgid "The reply was not accepted. Check the delivery status before trying again."
+msgstr "התשובה לא התקבלה. יש לבדוק את מצב המסירה לפני ניסיון נוסף."
+
+#: src/routes/agent/model.ts
+msgid "the request was not valid"
+msgstr "הבקשה לא הייתה תקינה"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "The same for people linked to a matching record, such as their children, and the records linked to them"
+msgstr "המידע הזה זמין גם לגבי אנשים המקושרים לרשומה תואמת, למשל ילדיהם, והרשומות המקושרות אליהם"
+
 #: src/routes/recordings/parts.ts
 msgid "The selected meeting is no longer available. Choose another meeting."
 msgstr "הפגישה שנבחרה כבר אינה זמינה. יש לבחור פגישה אחרת."
 
+#: src/routes/voice-agents/preview.tsx
+msgid "The test call could not continue. Check the connection and microphone before starting another."
+msgstr "שיחת הבדיקה לא יכלה להמשיך. יש לבדוק את החיבור והמיקרופון לפני שיחה נוספת."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "The test reply could not be confirmed. Check the conversation before trying again."
+msgstr "לא ניתן לאשר את תשובת הבדיקה. יש לבדוק את השיחה לפני ניסיון נוסף."
+
+#: src/routes/recordings/event-recording.tsx
 #: src/routes/recordings/parts.ts
 msgid "The text could not be written out."
 msgstr "לא ניתן היה לתמלל את ההקלטה."
@@ -308,13 +2696,97 @@ msgstr "לא ניתן היה לתמלל את ההקלטה."
 msgid "The text of this meeting will be visible to your workspace."
 msgstr "התמלול של הפגישה יהיה גלוי בסביבת העבודה."
 
+#: src/routes/voice-agents/chat-block.tsx
+msgid "The voice draft is not valid JSON."
+msgstr "טיוטת הגדרות הקול אינה JSON תקין."
+
+#: src/routes/voice-agents/audio.ts
+msgid "The voice runtime could not connect."
+msgstr "לא ניתן להתחבר לשירות הקול."
+
+#: src/routes/recordings/panel.tsx
+msgid "The workspace audio storage limit was reached. The recording stopped and the audio already sent is kept."
+msgstr "סביבת העבודה הגיעה להגבלת אחסון השמע. ההקלטה נעצרה והשמע שכבר נשלח נשמר."
+
+#: src/routes/voice-agents/page.tsx
+msgid "The workspace’s records changed. Review the proposed change and turn it on."
+msgstr "הרשומות בסביבת העבודה השתנו. יש לבדוק את השינוי המוצע ולהפעיל אותו."
+
 #: src/routes/recordings/parts.ts
 msgid "There is no room for more audio in this workspace. Ask an admin to check audio storage."
 msgstr "אין מקום לשמע נוסף בסביבת העבודה. אפשר לפנות למנהל מערכת לבדיקת אחסון השמע."
 
+#: src/routes/voice-agents/page.tsx
+msgid "They change how it answers from the next call."
+msgstr "הם משנים את אופן המענה החל מהשיחה הבאה."
+
+#: src/routes/voice-agents/page.tsx
+msgid "They change how it answers from the next call. Check and test them first."
+msgstr "הם משנים את אופן המענה החל מהשיחה הבאה. יש לבדוק אותם תחילה."
+
+#: src/routes/voice-agents/page.tsx
+msgid "They were made for an earlier version. Ask the agent to prepare them again."
+msgstr "השינויים נוצרו לגרסה קודמת. יש לבקש מהסוכן להכין אותם מחדש."
+
+#: src/routes/agent/messages.tsx
+msgid "Thinking"
+msgstr "בחשיבה"
+
+#: src/routes/agent/model.ts
+msgid "Thinking…"
+msgstr "בחשיבה…"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "This browser cannot play this audio file."
+msgstr "הדפדפן הזה אינו יכול לנגן את קובץ השמע."
+
 #: src/routes/recordings/parts.ts
 msgid "This browser cannot record audio."
 msgstr "הדפדפן הזה אינו תומך בהקלטת שמע."
+
+#: src/routes/voice-agents/page.tsx
+msgid "This change is already decided, or is out of date."
+msgstr "השינוי הזה כבר הוכרע או אינו עדכני."
+
+#: src/routes/agent/model.ts
+msgid "This chat can no longer continue. Start a new chat."
+msgstr "לא ניתן להמשיך בצ׳אט הזה. אפשר לפתוח צ׳אט חדש."
+
+#: src/routes/agent/chat.tsx
+msgid "This chat can’t continue. "
+msgstr "אי אפשר להמשיך בצ׳אט הזה. "
+
+#: src/routes/agent/model.ts
+msgid "This chat is too long to continue. Start a new chat."
+msgstr "הצ׳אט הזה ארוך מדי להמשך. אפשר לפתוח צ׳אט חדש."
+
+#: src/routes/agent/model.ts
+msgid "This chat isn't available any more. Reload the page."
+msgstr "הצ׳אט הזה כבר אינו זמין. יש לטעון את העמוד מחדש."
+
+#: src/routes/events/event.tsx
+msgid "This deletes every message of the conversation and stops it from syncing from Companion again. You cannot undo this. The values it recorded are retracted and affected records recomputed."
+msgstr "הפעולה מוחקת את כל הודעות השיחה ומפסיקה את הסנכרון שלה מ־Companion. לא ניתן לבטל זאת. הערכים שנרשמו ממנה יבוטלו והרשומות המושפעות יעודכנו."
+
+#: src/routes/events/event-details.tsx
+msgid "This is the current provider revision. Edits are imported as new evidence."
+msgstr "זוהי הגרסה העדכנית מהספק. עריכות מיובאות כראיות חדשות."
+
+#: src/routes/voice-agents/public-call.tsx
+msgid "This link is not available."
+msgstr "הקישור הזה אינו זמין."
+
+#: src/routes/agent/model.ts
+msgid "this needs a CLI elevation"
+msgstr "נדרשת הרשאה מוגברת ל־CLI"
+
+#: src/routes/events/event-details.tsx
+msgid "This provider revision was superseded. Existing citations remain available in history."
+msgstr "גרסה זו מהספק הוחלפה. ציטוטים קיימים נשארים בהיסטוריה."
+
+#: src/routes/events/event.tsx
+msgid "This record is not an event."
+msgstr "רשומה זו אינה אירוע."
 
 #: src/routes/recordings/parts.ts
 msgid "This recording can no longer be retried."
@@ -340,14 +2812,149 @@ msgstr "ההקלטה הופסקה לפני שנשלחה במלואה. היא ש�
 msgid "This recording will be visible to your workspace."
 msgstr "ההקלטה תהיה גלויה בסביבת העבודה."
 
-#. placeholder {0}: recorder.error
-#: src/routes/recordings/panel.tsx
-msgid "Trying again: {0}"
-msgstr "מתבצע ניסיון נוסף: {0}"
+#: src/routes/agent/messages.tsx
+msgid "Thought"
+msgstr "חשב"
+
+#: src/routes/agent/model.ts
+msgid "Thought it through"
+msgstr "חשב על הדברים"
+
+#: src/routes/events/event-details.tsx
+msgid "Title"
+msgstr "כותרת"
+
+#: src/routes/events/feed-filters.tsx
+msgid "To"
+msgstr "עד"
+
+#: src/routes/events/activity-state.ts
+msgid "Today"
+msgstr "היום"
+
+#: src/routes/agent/model.ts
+msgid "took notes"
+msgstr "תיעד הערות"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Transcribe"
+msgstr "תמלול"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Transcript"
+msgstr "תמליל"
+
+#. placeholder {0}: records(count, i18n)
+#. placeholder {1}: toolErrorText(error, i18n)
+#: src/routes/agent/model.ts
+msgid "Tried to save {0}, but {1}"
+msgstr "ניסה לשמור {0}, אך {1}"
+
+#: src/routes/agent/model.ts
+msgid "Tried to save {label}"
+msgstr "ניסה לשמור {label}"
+
+#: src/routes/agent/model.ts
+msgid "Tried, but it didn't work"
+msgstr "ניסה, אך הפעולה נכשלה"
+
+#: src/routes/agent/messages.tsx
+#: src/routes/events/activity.tsx
+#: src/routes/recordings/event-notes.tsx
+msgid "Try again"
+msgstr "ניסיון נוסף"
+
+#: src/routes/events/activity.tsx
+msgid "Try another search or remove a filter."
+msgstr "אפשר לנסות חיפוש אחר או להסיר סינון."
+
+#: src/routes/voice-agents/page.tsx
+msgid "Try it"
+msgstr "ניסיון"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Turn on"
+msgstr "הפעלה"
+
+#. placeholder {0}: definition.name
+#: src/routes/voice-agents/page.tsx
+msgid "Turn on {0}?"
+msgstr "להפעיל את {0}?"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Turn on {name}?"
+msgstr "להפעיל את {name}?"
+
+#: src/routes/agent/composer.tsx
+msgid "Type @ for contacts · "
+msgstr "הקלדה של @ לאנשי קשר · "
+
+#: src/routes/agent/composer.tsx
+msgid "Type / for skills · "
+msgstr "הקלדה של / למיומנויות · "
+
+#: src/routes/agent/composer.tsx
+msgid "Type / for skills or @ for contacts · "
+msgstr "הקלדה של / למיומנויות או @ לאנשי קשר · "
+
+#: src/routes/voice-agents/page.tsx
+msgid "Undo"
+msgstr "ביטול פעולה"
+
+#: src/routes/events/event-list.tsx
+msgid "Unknown"
+msgstr "לא ידוע"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Unknown caller"
+msgstr "מתקשר לא מזוהה"
+
+#: src/routes/events/event-details.tsx
+msgid "Unknown participant"
+msgstr "משתתף לא מזוהה"
+
+#. placeholder {0}: day(to)
+#: src/routes/events/activity-state.ts
+msgid "until {0}"
+msgstr "עד {0}"
+
+#: src/routes/agent/chat.tsx
+msgid "Untitled chat"
+msgstr "צ׳אט ללא שם"
+
+#: src/routes/events/activity.tsx
+#: src/routes/events/event.tsx
+msgid "Untitled event"
+msgstr "אירוע ללא שם"
 
 #: src/routes/recordings/panel.tsx
 msgid "Untitled meeting"
 msgstr "פגישה ללא כותרת"
+
+#: src/routes/events/activity.tsx
+#: src/routes/events/event-details.tsx
+msgid "Untitled record"
+msgstr "רשומה ללא שם"
+
+#: src/routes/voice-agents/words.ts
+msgid "Up to {length}"
+msgstr "עד {length}"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Up to 12 turns of a previous text conversation from the same number within 48 hours"
+msgstr "עד 12 חילופי הודעות משיחת טקסט קודמת מאותו מספר במהלך 48 שעות"
+
+#: src/routes/events/activity.tsx
+msgid "Update reverted."
+msgstr "העדכון בוטל."
+
+#: src/routes/events/activity.tsx
+msgid "Updated"
+msgstr "עודכן"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Updates {fields}"
+msgstr "עדכון {fields}"
 
 #: src/routes/recordings/panel.tsx
 msgid "Upload audio"
@@ -358,13 +2965,229 @@ msgctxt "recording status"
 msgid "Uploading"
 msgstr "בהעלאה"
 
+#: src/routes/voice-agents/preview.tsx
+msgid "Use + followed by 8 to 15 digits."
+msgstr "יש להזין + ואחריו 8 עד 15 ספרות."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Use a number on a record"
+msgstr "שימוש במספר מרשומה"
+
+#: src/routes/agent/model.ts
+msgid "Used {name}"
+msgstr "נעשה שימוש ב־{name}"
+
+#: src/routes/agent/model.ts
+msgid "used other tools"
+msgstr "השתמש בכלים נוספים"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Uses"
+msgstr "משתמשת ב־"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Uses accounts of"
+msgstr "משתמש בחשבונות של"
+
+#: src/routes/agent/model.ts
+msgid "Using {name}"
+msgstr "שימוש ב־{name}"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Value"
+msgstr "ערך"
+
+#. placeholder {0}: fieldLabel(eventObject, via.field)
+#: src/routes/events/event-details.tsx
+msgid "Via field {0}"
+msgstr "דרך השדה {0}"
+
+#: src/routes/agent/skills.ts
+msgid "View"
+msgstr "תצוגה"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Voice"
+msgstr "קול"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Voice and chat tests are unavailable in this workspace."
+msgstr "בדיקות קול וצ׳אט אינן זמינות בסביבת העבודה הזו."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Voice test"
+msgstr "בדיקת קול"
+
+#: src/routes/voice-agents/decision-card.tsx
+msgid "Waiting for {others}"
+msgstr "ממתין ל־{others}"
+
+#: src/routes/events/event.tsx
+msgid "We couldn’t check the event. Check your connection and try again."
+msgstr "לא ניתן היה לבדוק את האירוע. יש לבדוק את החיבור ולנסות שוב."
+
+#: src/routes/events/event.tsx
+msgid "We couldn’t confirm whether the event was deleted."
+msgstr "לא ניתן היה לאשר אם האירוע נמחק."
+
+#: src/routes/voice-agents/page.tsx
+msgid "Web link"
+msgstr "קישור אינטרנט"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "What a caller can reach"
+msgstr "מה נגיש למתקשרים"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "What came back"
+msgstr "מה התקבל"
+
+#: src/routes/agent/chat.tsx
+msgid "What do you remember about me?"
+msgstr "מה זכור לך עליי?"
+
+#: src/routes/agent/chat.tsx
+msgid "What happened in my recent conversations?"
+msgstr "מה קרה בשיחות האחרונות שלי?"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "What happened, in order"
+msgstr "מה התרחש, לפי הסדר"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "What it knew {when}"
+msgstr "מה הסוכן ידע {when}"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "What it says"
+msgstr "מה הוא אומר"
+
+#: src/routes/agent/chat.tsx
+msgid "What should I follow up on?"
+msgstr "מול מי כדאי לי לבצע מעקב?"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+#: src/routes/voice-agents/page.tsx
+msgid "What the agent did"
+msgstr "מה הסוכן עשה"
+
+#: src/routes/recordings/event-notes.tsx
+msgid "What this meeting added"
+msgstr "מה נוסף מהפגישה"
+
+#: src/routes/agent/chat.tsx
+#: src/routes/voice-agents/page.tsx
+msgid "WhatsApp"
+msgstr "WhatsApp"
+
+#: src/routes/voice-agents/words.ts
+msgid "WhatsApp messages, {sent} sent"
+msgstr "הודעות WhatsApp, נשלחו {sent}"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "WhatsApp reply"
+msgstr "מענה ב־WhatsApp"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "When it calls"
+msgstr "בעת שיחה יוצאת"
+
+#: src/routes/events/event-list.tsx
+msgid "When it happened"
+msgstr "מתי זה קרה"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "When the customer opted in"
+msgstr "מועד מתן ההסכמה של הלקוח"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "When the customer withdrew"
+msgstr "מועד ביטול ההסכמה של הלקוח"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Where it answers"
+msgstr "היכן הסוכן עונה"
+
+#: src/routes/events/event-list.tsx
+msgid "Where it was logged from, e.g. gmail or zoom"
+msgstr "מאין האירוע נרשם, למשל gmail או zoom"
+
 #: src/routes/recordings/panel.tsx
 msgid "Which meeting is this?"
 msgstr "איזו פגישה זו?"
 
+#: src/routes/events/event-list.tsx
+msgid "Who took part: matched records and other handles"
+msgstr "מי השתתף, כולל רשומות תואמות ומזהים אחרים"
+
+#: src/routes/voice-agents/conversation-trace.tsx
+msgid "Why it called"
+msgstr "למה הסוכן התקשר"
+
+#: src/routes/events/activity.tsx
+msgid "With"
+msgstr "עם"
+
+#: src/routes/voice-agents/page.tsx
+msgid "With a link, anyone can call it from a browser."
+msgstr "כל מי שיש לו קישור יכול להתקשר מהדפדפן."
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Withdrawn"
+msgstr "ההסכמה בוטלה"
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Workspace replies are disabled."
+msgstr "המענה מסביבת העבודה מושבת."
+
+#: src/routes/agent/model.ts
+msgid "Would save {label}"
+msgstr "שמירה צפויה של {label}"
+
+#: src/routes/agent/model.ts
+msgid "Would save a record"
+msgstr "שמירה צפויה של רשומה"
+
+#: src/routes/agent/model.ts
+msgid "would save changes"
+msgstr "היה שומר שינויים"
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "Write notes from recordings"
+msgstr "כתיבת סיכומים מהקלטות"
+
 #: src/routes/recordings/parts.ts
 msgid "Writing out the text"
 msgstr "בתמלול"
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Writing out the text… This page shows it once it is ready."
+msgstr "התמלול מתבצע… הוא יופיע כאן כשיהיה מוכן."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Writing style"
+msgstr "סגנון כתיבה"
+
+#: src/routes/agent/model.ts
+msgid "Writing the answer…"
+msgstr "כתיבת התשובה…"
+
+#: src/routes/recordings/event-notes.tsx
+msgid "Writing the notes"
+msgstr "כתיבת הסיכום"
+
+#: src/routes/recordings/event-notes.tsx
+msgid "Written by AI from the transcript. Check it before you rely on it."
+msgstr "נכתב על ידי AI מתוך התמלול. יש לבדוק אותו לפני שימוש."
+
+#: src/routes/events/activity-state.ts
+msgid "Yesterday"
+msgstr "אתמול"
+
+#: src/routes/agent/messages.tsx
+#: src/routes/voice-agents/preview.tsx
+msgid "You"
+msgstr "פרטי החשבון"
 
 #: src/routes/recordings/panel.tsx
 msgid "You are already recording this meeting."
@@ -373,3 +3196,23 @@ msgstr "כבר מתבצעת הקלטה של הפגישה שלך."
 #: src/routes/recordings/parts.ts
 msgid "You don’t have permission to change this recording."
 msgstr "אין לך הרשאה לשנות את ההקלטה."
+
+#: src/routes/events/activity.tsx
+msgid "You’re all caught up."
+msgstr "אין עוד עדכונים."
+
+#: src/routes/agent/model.ts
+msgid "You've reached today's limit for the agent. Try again tomorrow."
+msgstr "הגעת למגבלת השימוש בסוכן להיום. אפשר לנסות שוב מחר."
+
+#: src/routes/agent/chat.tsx
+msgid "Your chats"
+msgstr "הצ׳אטים שלך"
+
+#: src/routes/agent/model.ts
+msgid "your role doesn't allow it"
+msgstr "התפקיד שלך אינו מאפשר זאת"
+
+#: src/routes/events/activity.tsx
+msgid "Your workspace story starts here"
+msgstr "הסיפור של סביבת העבודה מתחיל כאן"

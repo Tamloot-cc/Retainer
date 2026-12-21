@@ -1,11 +1,7 @@
 import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
-import {
-  chooseAccountLanguage,
-  enableHebrewPreview,
-  isolatedName,
-} from './localization-helpers.js';
+import { chooseAccountLanguage, isolatedName } from './localization-helpers.js';
 
 test.use({ locale: 'he-IL' });
 
@@ -15,15 +11,12 @@ test('language is personal, follows the account across workspaces and devices, a
   browser,
   accounts: a,
 }, info) => {
-  await enableHebrewPreview(context);
   const dana = { sub: 'dana-pref', email: 'dana-pref@example.test', name: 'Dana' };
   const levi = { sub: 'levi-pref', email: 'levi-pref@example.test', name: 'Levi' };
   await a.signIn(context, dana);
   const second = await browser.newContext({ locale: 'he-IL' });
   const other = await browser.newContext({ locale: 'en-US' });
   try {
-    await enableHebrewPreview(second);
-    await enableHebrewPreview(other);
     await a.signIn(second, dana);
     await a.signIn(other, levi);
     const organization = await createOrganization(a.owner, { name: 'Localization' });
@@ -102,22 +95,22 @@ test('language is personal, follows the account across workspaces and devices, a
 
     // A public call page uses the browser default even with a signed-in account.
     await page.goto(`${a.url}/app/call/nonexistentpublicline`);
-    await expect(page.getByRole('heading', { name: 'Talk to us' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'דברו איתנו' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'he');
     await page.goto(`${a.url}/app/account`);
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page.getByRole('button', { name: 'המשך עם Google', exact: true })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'he');
 
-    // The same built assets, without preview, ignore saved preferences.
+    // A fresh browser context honors the account preference.
     const normal = await browser.newContext({ locale: 'he-IL' });
     try {
       await a.signIn(normal, levi);
       const plain = await normal.newPage();
       await plain.goto(`${a.url}/app/account`);
-      await expect(plain.getByRole('heading', { name: 'Your account' })).toBeVisible();
-      await expect(plain.locator('html')).toHaveAttribute('lang', 'en');
-      await expect(plain.getByRole('group', { name: /Language|שפה/ })).toHaveCount(0);
+      await expect(plain.getByRole('heading', { name: 'החשבון שלך' })).toBeVisible();
+      await expect(plain.locator('html')).toHaveAttribute('lang', 'he');
+      await expect(plain.getByRole('group', { name: /Language|שפה/ })).toBeVisible();
     } finally {
       await normal.close();
     }
@@ -132,7 +125,6 @@ test('a failed preference save leaves the current language and gives a retry', a
   context,
   accounts: a,
 }) => {
-  await enableHebrewPreview(context);
   await a.signIn(context, { sub: 'failed-pref', email: 'failed-pref@example.test', name: 'Dana' });
   await page.goto(`${a.url}/app/account`);
   await expect(
@@ -153,4 +145,58 @@ test('a failed preference save leaves the current language and gives a retry', a
     page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'English' }),
   ).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+});
+
+test('a failed Hebrew catalog download keeps the account preference and English interface', async ({
+  browser,
+  accounts: a,
+}) => {
+  const context = await browser.newContext({ locale: 'en-US' });
+  try {
+    const email = 'catalog-failure@example.test';
+    await a.signIn(context, { email, name: 'Catalog test' });
+    const page = await context.newPage();
+    await page.goto(`${a.url}/app/account`);
+    await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+    await page.route('**/assets/he-catalog-*.js', (route) => route.abort());
+    await page
+      .getByRole('group', { name: 'Language' })
+      .getByRole('button', { name: 'עברית' })
+      .click();
+    await expect(page.getByText('Couldn’t save your language. Try again.')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    expect(await a.owner`select ui_language from users where email=${email}`).toEqual([
+      { ui_language: null },
+    ]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a saved Hebrew preference with an unavailable catalog leaves the account usable', async ({
+  browser,
+  accounts: a,
+}) => {
+  const context = await browser.newContext({ locale: 'en-US' });
+  try {
+    const email = 'saved-catalog-failure@example.test';
+    await a.signIn(context, { email, name: 'Catalog test' });
+    const saved = await context.request.patch(`${a.url}/account/preferences`, {
+      headers: { origin: a.url, 'x-retainer-client': 'web' },
+      data: { uiLanguage: 'he' },
+    });
+    expect(saved.status()).toBe(200);
+    const page = await context.newPage();
+    await page.route('**/assets/he-catalog-*.js', (route) => route.abort());
+    await page.goto(`${a.url}/app/account`);
+    await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+    await expect(
+      page.getByText('Could not load the interface language. Reload the page to try again.'),
+    ).toBeVisible();
+    expect(await a.owner`select ui_language from users where email=${email}`).toEqual([
+      { ui_language: 'he' },
+    ]);
+  } finally {
+    await context.close();
+  }
 });

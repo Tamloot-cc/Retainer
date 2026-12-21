@@ -14,7 +14,6 @@ import { Lightbulb } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useAccount } from '../../accounts/context.js';
 import { api, useWorkspace } from '../../api/client.js';
-import { useUiLanguage } from '../../locales/context.js';
 import { useDisplay, useUiFormat } from '../../locales/format.js';
 import { ActorBadge } from '../../provenance/index.js';
 import {
@@ -306,7 +305,7 @@ function BriefingSection({
 }) {
   const { i18n } = useLingui();
   const format = useUiFormat();
-  const { preview } = useUiLanguage();
+
   return (
     <section
       id={`briefing-${id}`}
@@ -317,7 +316,7 @@ function BriefingSection({
       <h2 id={headingId(id)} className="m-0 text-base font-semibold">
         {i18n._(SECTION_TITLES[id])}
         {/* i18n-lint-ignore: punctuation around a regional number */}
-        {count === undefined ? '' : ` (${preview ? format.number(count) : count})`}
+        {count === undefined ? '' : ` (${format.number(count)})`}
       </h2>
       {children}
     </section>
@@ -389,12 +388,8 @@ function ProfileMemory({
   workspaceId: string;
 }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
-  const memoryLabel = !preview
-    ? `${profile} memory` // Legacy English accessible name while preview is off.
-    : profile === 'me'
-      ? t`Personal memory`
-      : t`Workspace memory`;
+
+  const memoryLabel = profile === 'me' ? t`Personal memory` : t`Workspace memory`;
   const budget = CONTEXT_BUDGETS[0];
   const query = useQuery({
     queryKey: [workspaceId, 'agent-context', profile, budget],
@@ -420,7 +415,6 @@ function ProfileMemory({
                 <EntryTime
                   at={fact.validFrom}
                   label={t`Valid from`}
-                  localized
                   localizedTitle={(date) => t`Valid from ${date}`}
                 />
               }

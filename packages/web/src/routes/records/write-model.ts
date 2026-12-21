@@ -1,3 +1,5 @@
+import type { I18n, MessageDescriptor } from '@lingui/core';
+import { msg, t } from '@lingui/core/macro';
 import type {
   DeleteImpact,
   FieldView,
@@ -12,7 +14,9 @@ import {
   validateFieldValue,
 } from '@retainer/shared';
 import { isEmptyFor } from '../../fields/common.js';
+import { isolate } from '../../locales/format.js';
 import { objectByName } from '../state.js';
+import { fieldValueHint } from './words.js';
 
 /** A field a person can set: not an inverse relation, not read-only, not `json` (read-only in the app). */
 export const isWritable = (f: FieldView) =>
@@ -47,20 +51,20 @@ export function initialDraft(fields: FieldView[]): Record<string, unknown> {
 export function prepareCreateValues(
   fields: FieldView[],
   draft: Record<string, unknown>,
-): { values: Record<string, unknown>; errors: Record<string, string> } {
+): { values: Record<string, unknown>; errors: Record<string, MessageDescriptor> } {
   const values: Record<string, unknown> = {},
-    errors: Record<string, string> = {};
+    errors: Record<string, MessageDescriptor> = {};
   for (const f of fields) {
     const value = draft[f.name];
     if (isEmptyFor(f.type, value)) {
-      if (!f.isNullable) errors[f.name] = 'is required';
+      if (!f.isNullable) errors[f.name] = msg`is required`;
       continue;
     }
     try {
       values[f.name] = validateFieldValue(f, value);
     } catch (e) {
       if (!(e instanceof FieldValueError)) throw e;
-      errors[f.name] = e.message;
+      errors[f.name] = fieldValueHint(f.type);
     }
   }
   return { values, errors };
@@ -83,15 +87,21 @@ export function serverFieldErrors(details: unknown): Record<string, string> {
  * "2 people and 1 task": what a delete takes with it, from
  * `GET /v1/records/:id/delete-impact`, named by each object's label.
  */
-export function describeImpact(impact: DeleteImpact['records'], objects: ObjectView[]): string {
+export function describeImpact(
+  impact: DeleteImpact['records'],
+  objects: ObjectView[],
+  i18n?: I18n,
+): string {
   const parts = impact.map(({ object, count }) => {
     const o = objectByName({ objects }, object);
-    const name = o ? (count === 1 ? o.labelSingular : o.labelPlural).toLowerCase() : object;
-    return `${count} ${name}`;
+    const name = o ? (count === 1 ? o.labelSingular : o.labelPlural) : object;
+    return `${count.toLocaleString()} ${i18n ? isolate(name) : name}`;
   });
-  return parts.length > 1
-    ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
-    : (parts[0] ?? '');
+  return i18n
+    ? new Intl.ListFormat(i18n.locale).format(parts)
+    : parts.length > 1
+      ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+      : (parts[0] ?? '');
 }
 
 export type MergeRow = {

@@ -287,6 +287,12 @@ workspace- or organization-bound elevation, or after an action-specific
 confirmation. These decisions record `via: 'Retainer CLI'`. The credential
 and route boundaries are defined in the CLI spec, sections 4, 5 and 9.1.
 
+Browser approval history includes `presentation`, containing a stable event
+type, original arguments and undo kind (with the command where available).
+English `kind`, `detail` and `undo` remain available as the digest text.
+Historical entries created before structured notices have `presentation: null`
+and display their original stored strings.
+
 The role tables live in `packages/shared`, so the server and the web app read
 one definition. A test runs every role against every route.
 

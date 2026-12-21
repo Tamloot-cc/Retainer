@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { BuildContext } from '@retainer/sdk';
 import type { AggregateGroup, SavedView } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { useDraftPreview } from '../../api/feature-activity.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
+import { OperationFailure } from '../automations/failure.js';
 import { objectByName, recordTitle } from '../state.js';
 import { describeFilter, SettingsSummary } from './settings-summary.js';
 import { parseViewDraft, viewSettings } from './view-draft.js';
@@ -25,6 +27,7 @@ export default function ViewChatBlock({
   historical?: boolean;
   build?: BuildContext | undefined;
 }) {
+  const { t } = useLingui();
   const { session, schema } = useWorkspace();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -78,13 +81,16 @@ export default function ViewChatBlock({
       if ('status' in error && error.status === 409) await checked.refetch();
     },
   });
-  const message =
-    parsed.error ??
-    checked.error?.message ??
-    (complete ? undefined : 'The view draft is incomplete.');
+  const message = parsed.error ? (
+    t`The view draft cannot be read. Ask the agent to prepare it again.`
+  ) : checked.error ? (
+    <OperationFailure error={checked.error} read />
+  ) : complete ? undefined : (
+    t`The view draft is incomplete.`
+  );
   return (
     <DraftCard
-      notice={keep.error && <Notice error>{keep.error.message}</Notice>}
+      notice={keep.error && <Notice error>{<OperationFailure error={keep.error} />}</Notice>}
       actions={
         preview &&
         object && (
@@ -95,7 +101,7 @@ export default function ViewChatBlock({
                 void nav(preview.object, readOnly ? { view: id } : { draft: JSON.stringify(draft) })
               }
             >
-              Open view
+              <Trans>Open view</Trans>
             </Button>
             {canMutate(session) && !readOnly && (
               <>
@@ -106,7 +112,7 @@ export default function ViewChatBlock({
                     disabled={keep.isPending}
                     onClick={() => keep.mutate('update')}
                   >
-                    Update view
+                    <Trans>Update view</Trans>
                   </Button>
                 )}
                 <Button
@@ -115,7 +121,7 @@ export default function ViewChatBlock({
                   disabled={keep.isPending}
                   onClick={() => keep.mutate('new')}
                 >
-                  {id ? 'Save as new' : 'Save view'}
+                  {id ? t`Save as new` : t`Save view`}
                 </Button>
               </>
             )}
@@ -125,14 +131,16 @@ export default function ViewChatBlock({
     >
       <div>
         <h3 dir="auto" className="text-sm font-medium wrap-anywhere">
-          {preview?.name ?? 'View draft'}
+          {preview?.name ?? t`View draft`}
         </h3>
         {preview?.description && (
           <p className="text-sm text-muted-foreground">{preview.description}</p>
         )}
       </div>
       {streaming ? (
-        <p className="text-xs text-muted-foreground">Drafting view…</p>
+        <p className="text-xs text-muted-foreground">
+          <Trans>Drafting view…</Trans>
+        </p>
       ) : message ? (
         <Notice error>{message}</Notice>
       ) : check && !check.ok ? (
@@ -140,7 +148,13 @@ export default function ViewChatBlock({
           <ul>
             {check.problems.map(({ path, message }) => (
               <li key={`${path}:${message}`}>
-                {path.replaceAll('.', ' · ')} — {message}
+                <bdi>{path.replaceAll('.', ' · ')}</bdi> — <Trans>Check this view setting.</Trans>
+                <details>
+                  <summary>
+                    <Trans>Technical details</Trans>
+                  </summary>
+                  <bdi>{message}</bdi>
+                </details>
               </li>
             ))}
           </ul>
@@ -152,7 +166,9 @@ export default function ViewChatBlock({
           groups={check?.ok ? check.groups : undefined}
         />
       ) : (
-        <p className="text-xs text-muted-foreground">Checking view…</p>
+        <p className="text-xs text-muted-foreground">
+          <Trans>Checking view…</Trans>
+        </p>
       )}
     </DraftCard>
   );
@@ -167,6 +183,7 @@ export function ViewBuildPreview({
   count?: number | undefined;
   groups?: AggregateGroup[] | undefined;
 }) {
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace();
   const object = objectByName(schema, preview.object);
   const records = useQuery({
@@ -200,14 +217,16 @@ export function ViewBuildPreview({
       <SettingsSummary
         view={preview}
         object={object}
-        filters={preview.filter ? [{ text: describeFilter(preview.filter, object) }] : []}
+        filters={
+          preview.filter ? [{ text: describeFilter(preview.filter, object, undefined, i18n) }] : []
+        }
       />
       {count !== undefined && (
         <p className="text-xs font-medium">
-          {count.toLocaleString()} matching {count === 1 ? 'record' : 'records'}
+          {count.toLocaleString()} <Trans>matching</Trans> {count === 1 ? t`record` : t`records`}
         </p>
       )}
-      {records.error && <Notice error>{records.error.message}</Notice>}
+      {records.error && <Notice error>{<OperationFailure error={records.error} read />}</Notice>}
       <ul className="space-y-1 text-sm">
         {preview.groupBy
           ? groups?.slice(0, 5).map((group) => (

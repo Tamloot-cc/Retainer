@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { ChevronDown } from 'lucide-react';
 import { Fragment, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Badge } from '../../ui/index.js';
@@ -43,6 +44,7 @@ function Lines({ items }: { items: string[] }) {
 
 /** Long text clamped to three lines, with Show all when it overflows. */
 export function Clamped({ text }: { text: string }) {
+  const { t } = useLingui();
   const [open, setOpen] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
@@ -75,7 +77,7 @@ export function Clamped({ text }: { text: string }) {
           onClick={() => setOpen(!open)}
           className={linkClass}
         >
-          {open ? 'Show less' : 'Show all'}
+          {open ? t`Show less` : t`Show all`}
         </button>
       ) : null}
     </div>
@@ -101,6 +103,7 @@ export function VersionGroups({
   /** What follows a row's text, such as a link. */
   extra?: Partial<Record<VersionRow['key'], ReactNode>>;
 }) {
+  const { t } = useLingui();
   const group = (name: VersionRow['group']) => {
     const shown = rows.filter((row) => row.group === name);
     const removed = [...(changes ?? [])].filter(
@@ -120,7 +123,11 @@ export function VersionGroups({
                     <Lines items={row.lines} />
                   )}
                 </div>
-                {change ? <Badge tone="pending">Changed</Badge> : null}
+                {change ? (
+                  <Badge tone="pending">
+                    <Trans>Changed</Trans>
+                  </Badge>
+                ) : null}
               </div>
               {change ? <Was text={change.was} /> : null}
               {extra[row.key]}
@@ -132,7 +139,10 @@ export function VersionGroups({
       ...removed.map(([key, change]) => (
         <Fact key={key} label={change.label}>
           <div className="flex flex-wrap items-center gap-2">
-            Nothing <Badge tone="pending">Changed</Badge>
+            <Trans>Nothing</Trans>{' '}
+            <Badge tone="pending">
+              <Trans>Changed</Trans>
+            </Badge>
           </div>
           <Was text={change.was} />
         </Fact>
@@ -142,8 +152,8 @@ export function VersionGroups({
   const does = group('does');
   return (
     <>
-      {does.length ? <Group title="What it does">{does}</Group> : null}
-      <Group title="What it can do">{group('can')}</Group>
+      {does.length ? <Group title={t`What it does`}>{does}</Group> : null}
+      <Group title={t`What it can do`}>{group('can')}</Group>
     </>
   );
 }
@@ -151,7 +161,7 @@ export function VersionGroups({
 function Was({ text }: { text: string }) {
   return (
     <p dir="auto" className="text-[13px] line-through wrap-anywhere">
-      Was: {text}
+      <Trans>Was:</Trans> {text}
     </p>
   );
 }
@@ -162,7 +172,7 @@ export function PlanCode({ source }: { source: string | null | undefined }) {
   return (
     <details className="group border-t border-border pt-3 text-sm">
       <summary className="flex cursor-pointer list-none items-center justify-between font-medium focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
-        Plan code
+        <Trans>Plan code</Trans>
         <ChevronDown size={16} aria-hidden className="shrink-0 group-open:rotate-180" />
       </summary>
       <pre

@@ -1,5 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { renderLocalized as render } from '../test-render.js';
 import { Markdown } from './markdown.js';
 
 it('renders a Markdown table with column headers inside a focusable scroll region', () => {

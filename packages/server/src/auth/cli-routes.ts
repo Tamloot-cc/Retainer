@@ -50,9 +50,11 @@ function agentChatRoute(method: string, path: string): boolean {
 function writeNotice(method: string, path: string) {
   const [, , area, target, action] = path.split('/');
   let kind: string;
+  let type: Extract<import('@retainer/shared').CliNoticeEvent, { target?: string }>['type'];
   switch (area) {
     case 'objects':
       kind = action === 'upsert' ? 'Upserted records' : 'Created records';
+      type = action === 'upsert' ? 'upserted_records' : 'created_records';
       break;
     case 'records':
       kind =
@@ -61,27 +63,39 @@ function writeNotice(method: string, path: string) {
           : action === 'facts'
             ? 'Remembered facts'
             : 'Upserted records';
+      type =
+        method === 'PATCH'
+          ? 'updated_records'
+          : action === 'facts'
+            ? 'remembered_facts'
+            : 'upserted_records';
       break;
     case 'events':
       kind = action === 'links' ? 'Linked events' : 'Created events';
+      type = action === 'links' ? 'linked_events' : 'created_events';
       break;
     case 'automations':
       kind = 'Prepared automation work';
+      type = 'prepared_automation_work';
       break;
     case 'job-plans':
       kind = 'Changed job plans';
+      type = 'changed_job_plans';
       break;
     case 'jobs':
       kind = 'Changed jobs';
+      type = 'changed_jobs';
       break;
     case 'job-drafts':
       kind = 'Prepared job plans';
+      type = 'prepared_job_plans';
       break;
     default:
       throw new Error('The CLI write route needs an unattended notice.');
   }
   return {
     kind,
+    event: { type, target },
     detail: target ? `${kind}: ${target}` : kind,
   };
 }
@@ -132,7 +146,11 @@ export function admitCliRoutes() {
       cli: {
         ...cli,
         approvalId,
-        notice: { kind: 'Workspace decisions', detail: `${method} ${path}` },
+        notice: {
+          kind: 'Workspace decisions',
+          detail: `${method} ${path}`,
+          event: { type: 'workspace_decision', method, path },
+        },
       },
       actor: { type: 'user', id: userId, name: userName, via: cliVia(cli) },
       scopes: WORKSPACE_ROLE_SCOPES[role],

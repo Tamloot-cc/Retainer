@@ -60,7 +60,7 @@ msgid "{0} · {1}"
 msgstr "{0} · {1}"
 
 #. placeholder {0}: display(link.masked)
-#. placeholder {1}: preview ? format.date(new Date(link.lastUsedAt)) : new Date(link.lastUsedAt).toLocaleDateString()
+#. placeholder {1}: format.date(new Date(link.lastUsedAt))
 #: src/accounts/whatsapp.tsx
 msgid "{0} · Last used {1}"
 msgstr "{0} · Last used {1}"
@@ -97,7 +97,11 @@ msgstr "{installationName} will act as an integration and may:"
 msgid "{name} sign-in could not start. Try again."
 msgstr "{name} sign-in could not start. Try again."
 
-#. placeholder {0}: item.kind
+#: src/accounts/cli-history.ts
+msgid "{name}, version {version} ({id})."
+msgstr "{name}, version {version} ({id})."
+
+#. placeholder {0}: words.kind
 #. placeholder {0}: workspace.name
 #. placeholder {1}: organization.name
 #. placeholder {1}: timestamp(item.at)
@@ -185,6 +189,10 @@ msgstr "Accept"
 msgid "Accept to join <0>{0}</0> and open its workspaces."
 msgstr "Accept to join <0>{0}</0> and open its workspaces."
 
+#: src/accounts/cli-history.ts
+msgid "Accepted pending values"
+msgstr "Accepted pending values"
+
 #: src/accounts/oauth.tsx
 msgid "Access is limited to your role and excludes managing people or keys. Disconnect in <0>Your account</0>."
 msgstr "Access is limited to your role and excludes managing people or keys. Disconnect in <0>Your account</0>."
@@ -259,6 +267,11 @@ msgstr "Add someone from your organization"
 msgid "added {date}"
 msgstr "added {date}"
 
+#: src/accounts/cli-history.ts
+msgid "Added job notes"
+msgstr "Added job notes"
+
+#: src/accounts/cli-history.ts
 #: src/accounts/format.ts
 #: src/main.tsx
 msgid "Admin"
@@ -385,6 +398,14 @@ msgstr "API name"
 msgid "App"
 msgstr "App"
 
+#: src/accounts/cli-history.ts
+msgid "Applied automation change"
+msgstr "Applied automation change"
+
+#: src/accounts/cli-history.ts
+msgid "Applied schema changes"
+msgstr "Applied schema changes"
+
 #: src/accounts/onboarding.tsx
 msgid "Apply a template or review a proposed schema."
 msgstr "Apply a template or review a proposed schema."
@@ -393,9 +414,21 @@ msgstr "Apply a template or review a proposed schema."
 msgid "Approve"
 msgstr "Approve"
 
+#: src/accounts/cli-history.ts
+msgid "Approved job plan version"
+msgstr "Approved job plan version"
+
+#: src/accounts/cli-history.ts
+msgid "Approved schema changes"
+msgstr "Approved schema changes"
+
 #: src/accounts/cli-approval.tsx
 msgid "Archive job plan “{name}” ({id}) in {targetName}. This cannot be undone. If paused, its unfinished jobs stop and held work is discarded."
 msgstr "Archive job plan “{name}” ({id}) in {targetName}. This cannot be undone. If paused, its unfinished jobs stop and held work is discarded."
+
+#: src/accounts/cli-history.ts
+msgid "Archived job plan"
+msgstr "Archived job plan"
 
 #: src/accounts/onboarding.tsx
 msgid "Ask an owner or admin of your organization to add you to a workspace."
@@ -404,6 +437,14 @@ msgstr "Ask an owner or admin of your organization to add you to a workspace."
 #: src/accounts/entry-errors.ts
 msgid "Ask an owner or admin of your organization to create workspaces."
 msgstr "Ask an owner or admin of your organization to create workspaces."
+
+#: src/accounts/cli-history.ts
+msgid "Automation applied"
+msgstr "Automation applied"
+
+#: src/accounts/cli-history.ts
+msgid "Automation undone"
+msgstr "Automation undone"
 
 #: src/accounts/simple-sidebar.tsx
 #: src/routes/command.tsx
@@ -472,6 +513,22 @@ msgstr "Change number"
 #: src/accounts/time-zone.tsx
 msgid "Change time zone"
 msgstr "Change time zone"
+
+#: src/accounts/cli-history.ts
+msgid "Changed {member} to {role}"
+msgstr "Changed {member} to {role}"
+
+#: src/accounts/cli-history.ts
+msgid "Changed job plans"
+msgstr "Changed job plans"
+
+#: src/accounts/cli-history.ts
+msgid "Changed jobs"
+msgstr "Changed jobs"
+
+#: src/accounts/cli-history.ts
+msgid "Changed workspace roles"
+msgstr "Changed workspace roles"
 
 #: src/accounts/simple-sidebar.tsx
 #: src/routes/command.tsx
@@ -575,7 +632,7 @@ msgid "Connected"
 msgstr "Connected"
 
 #. placeholder {0}: connectedDate(c)
-#. placeholder {0}: preview ? format.date(new Date(approval.connectedAt)) : new Date(approval.connectedAt).toLocaleDateString()
+#. placeholder {0}: format.date(new Date(approval.connectedAt))
 #: src/accounts/cli-approval.tsx
 #: src/accounts/connections.tsx
 msgid "Connected {0}"
@@ -765,6 +822,10 @@ msgstr "Could not confirm the WhatsApp connection change. Reload the page and ch
 msgid "Could not load schema proposals"
 msgstr "Could not load schema proposals"
 
+#: src/main.tsx
+msgid "Could not load the interface language. Reload the page to try again."
+msgstr "Could not load the interface language. Reload the page to try again."
+
 #: src/accounts/entry-errors.ts
 msgid "Could not load the invitation. Check the link or ask for a new invitation."
 msgstr "Could not load the invitation. Check the link or ask for a new invitation."
@@ -863,7 +924,7 @@ msgstr "Couldn’t search the workspace"
 msgid "Create"
 msgstr "Create"
 
-#. placeholder {0}: preview ? o.labelSingular : o.labelSingular.toLowerCase()
+#. placeholder {0}: o.labelSingular
 #: src/routes/command.tsx
 msgid "Create {0}"
 msgstr "Create {0}"
@@ -910,6 +971,14 @@ msgstr "Create workspace"
 msgid "Created"
 msgstr "Created"
 
+#: src/accounts/cli-history.ts
+msgid "Created events"
+msgstr "Created events"
+
+#: src/accounts/cli-history.ts
+msgid "Created records"
+msgstr "Created records"
+
 #: src/accounts/onboarding.tsx
 msgid "Creating workspace…"
 msgstr "Creating workspace…"
@@ -928,6 +997,10 @@ msgstr "Dashboards"
 msgid "Dashboards are unavailable"
 msgstr "Dashboards are unavailable"
 
+#: src/accounts/cli-history.ts
+msgid "Decided held work"
+msgstr "Decided held work"
+
 #. placeholder {0}: display(name)
 #: src/accounts/settings.tsx
 msgid "Delete {0}?"
@@ -940,6 +1013,14 @@ msgstr "Delete the workspace {targetName} and everything in it. It can be restor
 #: src/accounts/settings.tsx
 msgid "Delete workspace"
 msgstr "Delete workspace"
+
+#: src/accounts/cli-history.ts
+msgid "Deleted workspace"
+msgstr "Deleted workspace"
+
+#: src/accounts/cli-history.ts
+msgid "Deleted workspace {name}"
+msgstr "Deleted workspace {name}"
 
 #: src/accounts/cli-approval.tsx
 msgid "Denied. Return to the terminal."
@@ -991,6 +1072,14 @@ msgstr "Disable WhatsApp for {0}"
 msgid "Disabled"
 msgstr "Disabled"
 
+#: src/accounts/cli-history.ts
+msgid "Disabled extensions"
+msgstr "Disabled extensions"
+
+#: src/accounts/cli-history.ts
+msgid "Discard held jobs in plan {id}"
+msgstr "Discard held jobs in plan {id}"
+
 #: src/accounts/connections.tsx
 #: src/accounts/whatsapp.tsx
 msgid "Disconnect"
@@ -1009,6 +1098,14 @@ msgstr "Disconnect {name}"
 msgid "Disconnect {name} for {person} in {workspace}"
 msgstr "Disconnect {name} for {person} in {workspace}"
 
+#: src/accounts/cli-history.ts
+msgid "Disconnected workspace apps"
+msgstr "Disconnected workspace apps"
+
+#: src/accounts/cli-history.ts
+msgid "Dismissed duplicate suggestions"
+msgstr "Dismissed duplicate suggestions"
+
 #: src/accounts/settings.tsx
 msgid "Done"
 msgstr "Done"
@@ -1017,6 +1114,7 @@ msgstr "Done"
 msgid "Duration"
 msgstr "Duration"
 
+#: src/accounts/cli-history.ts
 #: src/accounts/format.ts
 #: src/main.tsx
 msgid "Editor"
@@ -1046,6 +1144,10 @@ msgstr "Enable extension “{name}” ({id}) in {targetName} and restore its acc
 #: src/accounts/whatsapp.tsx
 msgid "Enable WhatsApp for {0}"
 msgstr "Enable WhatsApp for {0}"
+
+#: src/accounts/cli-history.ts
+msgid "Enabled extension"
+msgstr "Enabled extension"
 
 #: src/accounts/cli-approval.tsx
 msgid "End access in <0>Your account</0> or run <1>retainer elevate --end</1>."
@@ -1080,6 +1182,10 @@ msgstr "Enter a WhatsApp number with its country code."
 #: src/accounts/entry-errors.ts
 msgid "Enter a workspace name."
 msgstr "Enter a workspace name."
+
+#: src/routes/state.tsx
+msgid "Event"
+msgstr "Event"
 
 #: src/routes/command.tsx
 msgid "Events"
@@ -1118,6 +1224,10 @@ msgstr "Facts"
 msgid "Facts are removed in <0>Settings → Memory</0>."
 msgstr "Facts are removed in <0>Settings → Memory</0>."
 
+#: src/accounts/cli-history.ts
+msgid "Failed schema changes"
+msgstr "Failed schema changes"
+
 #. placeholder {0}: display(object.nameSingular)
 #: src/routes/briefing/briefing.tsx
 msgid "Fields of {0}"
@@ -1154,6 +1264,10 @@ msgstr "Home"
 #: src/routes/developer.tsx
 msgid "ID"
 msgstr "ID"
+
+#: src/accounts/cli-history.ts
+msgid "If applied after checking, run:"
+msgstr "If applied after checking, run:"
 
 #. placeholder {0}: display(workspace.name)
 #: src/accounts/whatsapp.tsx
@@ -1261,6 +1375,10 @@ msgstr "Last used"
 msgid "Let this app ask you to approve automations"
 msgstr "Let this app ask you to approve automations"
 
+#: src/accounts/cli-history.ts
+msgid "Linked events"
+msgstr "Linked events"
+
 #: src/accounts/oauth.tsx
 msgid "Loading approved installations…"
 msgstr "Loading approved installations…"
@@ -1323,6 +1441,7 @@ msgstr "Loading workspaces…"
 
 #: src/main.tsx
 #: src/routes/briefing/briefing.tsx
+#: src/routes/state.tsx
 msgid "Loading…"
 msgstr "Loading…"
 
@@ -1370,6 +1489,14 @@ msgstr "Memory"
 #: src/routes/briefing/briefing.tsx
 msgid "Memory read at the start"
 msgstr "Memory read at the start"
+
+#: src/accounts/cli-history.ts
+msgid "Merged {from} into {into}"
+msgstr "Merged {from} into {into}"
+
+#: src/accounts/cli-history.ts
+msgid "Merged records"
+msgstr "Merged records"
 
 #: src/routes/briefing/briefing.tsx
 msgid "Missing descriptions"
@@ -1507,7 +1634,7 @@ msgid "Open workspace list"
 msgstr "Open workspace list"
 
 #. placeholder {0}: SIGN_IN_PROVIDER_NAMES[provider]
-#. placeholder {0}: preview ? isolate(state.workspace.name) : state.workspace.name
+#. placeholder {0}: isolate(state.workspace.name)
 #: src/accounts/screens.tsx
 #: src/main.tsx
 msgid "Opening {0}…"
@@ -1563,7 +1690,7 @@ msgstr "Owner"
 msgid "Owner: admin in every workspace, and manages the organization and its owners"
 msgstr "Owner: admin in every workspace, and manages the organization and its owners"
 
-#. placeholder {0}: preview ? format.number(search.page) : search.page
+#. placeholder {0}: format.number(search.page)
 #: src/accounts/platform-admin.tsx
 msgid "Page {0}"
 msgstr "Page {0}"
@@ -1580,9 +1707,17 @@ msgstr "Passkey"
 msgid "Passkeys"
 msgstr "Passkeys"
 
+#: src/accounts/cli-history.ts
+msgid "Paused job plans"
+msgstr "Paused job plans"
+
 #: src/accounts/settings.tsx
 msgid "People"
 msgstr "People"
+
+#: src/accounts/cli-history.ts
+msgid "Permitted sends: {tools}. Up to {max} per job. Recipients are selected by the plan at run time."
+msgstr "Permitted sends: {tools}. Up to {max} per job. Recipients are selected by the plan at run time."
 
 #: src/accounts/settings.tsx
 msgid "Person"
@@ -1597,9 +1732,33 @@ msgstr "Personal API key"
 msgid "Personal memory"
 msgstr "Personal memory"
 
+#: src/accounts/cli-history.ts
+msgid "phone calls"
+msgstr "phone calls"
+
 #: src/main.tsx
 msgid "Platform admin"
 msgstr "Platform admin"
+
+#: src/accounts/cli-history.ts
+msgid "Prepared automation"
+msgstr "Prepared automation"
+
+#: src/accounts/cli-history.ts
+msgid "Prepared automation work"
+msgstr "Prepared automation work"
+
+#: src/accounts/cli-history.ts
+msgid "Prepared job plans"
+msgstr "Prepared job plans"
+
+#: src/accounts/cli-history.ts
+msgid "Previewed automation"
+msgstr "Previewed automation"
+
+#: src/accounts/cli-history.ts
+msgid "Previewed job plans"
+msgstr "Previewed job plans"
 
 #: src/accounts/platform-admin.tsx
 msgid "Previous"
@@ -1612,6 +1771,18 @@ msgstr "Processing the decision…"
 #: src/accounts/onboarding.tsx
 msgid "Propose template"
 msgstr "Propose template"
+
+#: src/accounts/cli-history.ts
+msgid "Proposed schema changes"
+msgstr "Proposed schema changes"
+
+#: src/accounts/cli-history.ts
+msgid "Queued {tool} through the workspace agent."
+msgstr "Queued {tool} through the workspace agent."
+
+#: src/accounts/cli-history.ts
+msgid "Queued a preview for plan {id}, version {version}"
+msgstr "Queued a preview for plan {id}, version {version}"
 
 #: src/accounts/cli-approval.tsx
 msgid "read"
@@ -1658,6 +1829,7 @@ msgid "Recent"
 msgstr "Recent"
 
 #: src/accounts/simple-sidebar.tsx
+#: src/routes/state.tsx
 msgid "Record"
 msgstr "Record"
 
@@ -1685,6 +1857,14 @@ msgstr "Records"
 msgid "Reject"
 msgstr "Reject"
 
+#: src/accounts/cli-history.ts
+msgid "Rejected pending values"
+msgstr "Rejected pending values"
+
+#: src/accounts/cli-history.ts
+msgid "Rejected schema changes"
+msgstr "Rejected schema changes"
+
 #: src/accounts/connections.tsx
 msgid "Reload list"
 msgstr "Reload list"
@@ -1693,6 +1873,10 @@ msgstr "Reload list"
 #: src/accounts/your-account.tsx
 msgid "Reload page"
 msgstr "Reload page"
+
+#: src/accounts/cli-history.ts
+msgid "Remembered facts"
+msgstr "Remembered facts"
 
 #: src/accounts/memory.tsx
 #: src/accounts/settings.tsx
@@ -1728,6 +1912,18 @@ msgstr "Remove access for everyone. An operator can restore the workspace within
 msgid "Remove this?"
 msgstr "Remove this?"
 
+#: src/accounts/cli-history.ts
+msgid "Removed {member}"
+msgstr "Removed {member}"
+
+#: src/accounts/cli-history.ts
+msgid "Removed extensions"
+msgstr "Removed extensions"
+
+#: src/accounts/cli-history.ts
+msgid "Removed workspace members"
+msgstr "Removed workspace members"
+
 #: src/accounts/memory.tsx
 msgid "Removed."
 msgstr "Removed."
@@ -1748,9 +1944,25 @@ msgstr "Rename passkey"
 msgid "Rename workspace"
 msgstr "Rename workspace"
 
+#: src/accounts/cli-history.ts
+msgid "Renamed {before} to {after}"
+msgstr "Renamed {before} to {after}"
+
+#: src/accounts/cli-history.ts
+msgid "Renamed workspace"
+msgstr "Renamed workspace"
+
 #: src/accounts/settings.tsx
 msgid "Renaming keeps the workspace address, so links and agents keep working."
 msgstr "Renaming keeps the workspace address, so links and agents keep working."
+
+#: src/accounts/cli-history.ts
+msgid "Request: {request}"
+msgstr "Request: {request}"
+
+#: src/accounts/cli-history.ts
+msgid "Requested automation access"
+msgstr "Requested automation access"
 
 #: src/accounts/cli-approval.tsx
 msgid "Requested operation: {operation}"
@@ -1763,6 +1975,10 @@ msgstr "Required"
 #: src/accounts/whatsapp.tsx
 msgid "Resend code"
 msgstr "Resend code"
+
+#: src/accounts/cli-history.ts
+msgid "Resumed job plans"
+msgstr "Resumed job plans"
 
 #: src/accounts/cli-approval.tsx
 msgid "Retainer CLI decisions"
@@ -1789,11 +2005,6 @@ msgstr "Retainer CLI on <0>{0}</0> until <1>{time}</1>"
 msgid "Retainer CLI request"
 msgstr "Retainer CLI request"
 
-#. placeholder {0}: boot.message
-#: src/main.tsx
-msgid "Retainer could not be reached: {0}"
-msgstr "Retainer could not be reached: {0}"
-
 #: src/main.tsx
 msgid "Retainer could not be reached. Reload the page to try again."
 msgstr "Retainer could not be reached. Reload the page to try again."
@@ -1805,6 +2016,14 @@ msgstr "Retainer gives you a link to send them. They sign in with the {providers
 #: src/accounts/onboarding.tsx
 msgid "Retainer gives your agents a place to remember your work."
 msgstr "Retainer gives your agents a place to remember your work."
+
+#: src/accounts/cli-history.ts
+msgid "Retried jobs"
+msgstr "Retried jobs"
+
+#: src/accounts/cli-history.ts
+msgid "Retried plan jobs"
+msgstr "Retried plan jobs"
 
 #: src/routes/state.tsx
 msgid "Retrying…"
@@ -1838,6 +2057,10 @@ msgstr "Revoke {0}?"
 msgid "Revoke invitation for {0}"
 msgstr "Revoke invitation for {0}"
 
+#: src/accounts/cli-history.ts
+msgid "Revoked API keys"
+msgstr "Revoked API keys"
+
 #: src/accounts/settings.tsx
 msgid "Role"
 msgstr "Role"
@@ -1846,6 +2069,10 @@ msgstr "Role"
 #: src/accounts/settings.tsx
 msgid "Role for {0}"
 msgstr "Role for {0}"
+
+#: src/accounts/cli-history.ts
+msgid "Run held jobs in plan {id}"
+msgstr "Run held jobs in plan {id}"
 
 #: src/accounts/settings.tsx
 msgid "Sales agent"
@@ -1899,9 +2126,25 @@ msgstr "Schema"
 msgid "Schema as the agent reads it"
 msgstr "Schema as the agent reads it"
 
+#: src/accounts/cli-history.ts
+msgid "Schema change {id}"
+msgstr "Schema change {id}"
+
+#: src/accounts/cli-history.ts
+msgid "Schema change {id} (template {template})"
+msgstr "Schema change {id} (template {template})"
+
+#: src/accounts/cli-history.ts
+msgid "Schema change {id} failed. Open the schema to see the result."
+msgstr "Schema change {id} failed. Open the schema to see the result."
+
 #: src/accounts/onboarding.tsx
 msgid "Schema change needs approval"
 msgstr "Schema change needs approval"
+
+#: src/accounts/cli-history.ts
+msgid "Schema changes"
+msgstr "Schema changes"
 
 #: src/accounts/platform-admin.tsx
 msgid "Search"
@@ -2059,6 +2302,26 @@ msgstr "Something went wrong"
 msgid "Staff workspace access is unavailable"
 msgstr "Staff workspace access is unavailable"
 
+#: src/accounts/cli-history.ts
+msgid "Started jobs"
+msgstr "Started jobs"
+
+#: src/accounts/cli-history.ts
+msgid "Started scheduled jobs"
+msgstr "Started scheduled jobs"
+
+#: src/accounts/cli-history.ts
+msgid "Starting on {count} records: {records}."
+msgstr "Starting on {count} records: {records}."
+
+#: src/accounts/cli-history.ts
+msgid "Stopped jobs"
+msgstr "Stopped jobs"
+
+#: src/accounts/cli-history.ts
+msgid "Stopped plan jobs"
+msgstr "Stopped plan jobs"
+
 #: src/routes/command.tsx
 msgid "Switch to Agent view"
 msgstr "Switch to Agent view"
@@ -2212,9 +2475,17 @@ msgstr "This app needs an approved installation in this workspace. Install it fr
 msgid "This app or installation is no longer available. Start the connection again from the requesting app."
 msgstr "This app or installation is no longer available. Start the connection again from the requesting app."
 
+#: src/accounts/cli-history.ts
+msgid "This approval starts no records. Future triggers may start jobs."
+msgstr "This approval starts no records. Future triggers may start jobs."
+
 #: src/accounts/authorization-errors.tsx
 msgid "This authorization link expired. Start the connection again from the requesting app."
 msgstr "This authorization link expired. Start the connection again from the requesting app."
+
+#: src/accounts/cli-history.ts
+msgid "This can't be undone."
+msgstr "This can't be undone."
 
 #: src/accounts/authorization-errors.tsx
 msgid "This CLI request is no longer available. Ask the terminal to start a new request."
@@ -2263,11 +2534,6 @@ msgstr "This is what Retainer gives an agent that connects to this workspace. Th
 #: src/accounts/settings-errors.tsx
 msgid "This item may have been removed. Reload the list to check."
 msgstr "This item may have been removed. Reload the list to check."
-
-#. placeholder {0}: session.actor.type
-#: src/main.tsx
-msgid "This key represents a {0}. Sign in with a personal user key to make changes."
-msgstr "This key represents a {0}. Sign in with a personal user key to make changes."
 
 #: src/main.tsx
 msgid "This key represents an agent. Sign in with a personal user key to make changes."
@@ -2355,6 +2621,10 @@ msgstr "This request was already decided or expired. Check the request status."
 msgid "This server doesn’t run the workspace agent."
 msgstr "This server doesn’t run the workspace agent."
 
+#: src/accounts/cli-history.ts
+msgid "This version has no permission to send."
+msgstr "This version has no permission to send."
+
 #: src/accounts/settings.tsx
 #: src/accounts/time-zone.tsx
 msgid "Time zone"
@@ -2364,7 +2634,7 @@ msgstr "Time zone"
 msgid "Time zone saved."
 msgstr "Time zone saved."
 
-#. placeholder {0}: preview ? new Intl.ListFormat(i18n.locale, { type: 'disjunction' }).format(askable.map((m) => isolate(m.name))) : askable.map((m) => m.name).join(' or ')
+#. placeholder {0}: new Intl.ListFormat(i18n.locale, { type: 'disjunction' }).format(askable.map((m) => isolate(m.name)))
 #: src/accounts/settings.tsx
 msgid "To invite someone new, ask {0}."
 msgstr "To invite someone new, ask {0}."
@@ -2372,6 +2642,14 @@ msgstr "To invite someone new, ask {0}."
 #: src/accounts/settings.tsx
 msgid "To invite someone new, ask an organization admin."
 msgstr "To invite someone new, ask an organization admin."
+
+#: src/accounts/cli-history.ts
+msgid "To pause, run:"
+msgstr "To pause, run:"
+
+#: src/accounts/cli-history.ts
+msgid "To undo, run:"
+msgstr "To undo, run:"
 
 #: src/accounts/authorization-errors.tsx
 msgid "Too many app connections are waiting for consent. Wait a moment and start the connection again."
@@ -2396,6 +2674,10 @@ msgstr "Trust this app to show your approval form and send your answer to Retain
 #: src/routes/command.tsx
 msgid "Try a name, email, keyword, or page name."
 msgstr "Try a name, email, keyword, or page name."
+
+#: src/routes/state.tsx
+msgid "Try again"
+msgstr "Try again"
 
 #: src/routes/briefing/briefing.tsx
 msgid "Type"
@@ -2428,6 +2710,14 @@ msgstr "Untitled record"
 #: src/routes/command.tsx
 msgid "Up to 50 per category"
 msgstr "Up to 50 per category"
+
+#: src/accounts/cli-history.ts
+msgid "Updated records"
+msgstr "Updated records"
+
+#: src/accounts/cli-history.ts
+msgid "Upserted records"
+msgstr "Upserted records"
 
 #: src/accounts/cli-approval.tsx
 msgid "Urgent alerts arrive immediately, with a digest every 15 minutes."
@@ -2481,6 +2771,7 @@ msgstr "Verify your WhatsApp number"
 msgid "View · {viewShortcut} steps through them"
 msgstr "View · {viewShortcut} steps through them"
 
+#: src/accounts/cli-history.ts
 #: src/accounts/format.ts
 #: src/main.tsx
 msgid "Viewer"
@@ -2558,6 +2849,10 @@ msgstr "WhatsApp did not confirm delivery. Request a new code."
 msgid "WhatsApp number"
 msgstr "WhatsApp number"
 
+#: src/accounts/cli-history.ts
+msgid "WhatsApp templates"
+msgstr "WhatsApp templates"
+
 #: src/accounts/settings-navigation.tsx
 msgid "WhatsApp, API keys and connected apps"
 msgstr "WhatsApp, API keys and connected apps"
@@ -2569,6 +2864,14 @@ msgstr "Where you have access"
 #: src/accounts/settings-navigation.tsx
 msgid "Who has access to this workspace, and their roles"
 msgstr "Who has access to this workspace, and their roles"
+
+#: src/accounts/cli-history.ts
+msgid "Withdrew a job note"
+msgstr "Withdrew a job note"
+
+#: src/accounts/cli-history.ts
+msgid "Within 7 days, ask an operator to run:"
+msgstr "Within 7 days, ask an operator to run:"
 
 #: src/routes/briefing/briefing.tsx
 msgid "Without a description, an agent has only the field’s name to decide what belongs in it."
@@ -2594,6 +2897,14 @@ msgstr "Workspace access"
 msgid "Workspace agent on WhatsApp"
 msgstr "Workspace agent on WhatsApp"
 
+#: src/accounts/cli-history.ts
+msgid "Workspace agent sends"
+msgstr "Workspace agent sends"
+
+#: src/accounts/cli-history.ts
+msgid "Workspace agent writes"
+msgstr "Workspace agent writes"
+
 #: src/routes/command.tsx
 msgid "Workspace and personal settings"
 msgstr "Workspace and personal settings"
@@ -2601,6 +2912,10 @@ msgstr "Workspace and personal settings"
 #: src/accounts/simple-sidebar.tsx
 msgid "Workspace contact list"
 msgstr "Workspace contact list"
+
+#: src/accounts/cli-history.ts
+msgid "Workspace decisions"
+msgstr "Workspace decisions"
 
 #: src/accounts/settings.tsx
 msgid "Workspace MCP URL"
@@ -2716,7 +3031,7 @@ msgstr "You'll need to sign in again on every device. Agent keys keep working."
 msgid "You're not in any workspace yet."
 msgstr "You're not in any workspace yet."
 
-#. placeholder {0}: preview ? new Intl.ListFormat(i18n.locale).format( account.organizations.map((o) => isolate(o.name)), ) : account.organizations.map((o) => o.name).join(', ')
+#. placeholder {0}: new Intl.ListFormat(i18n.locale).format( account.organizations.map((o) => isolate(o.name)), )
 #: src/accounts/screens.tsx
 msgid "You're not in any workspace yet. Ask an owner or admin of {0} to add you to one."
 msgstr "You're not in any workspace yet. Ask an owner or admin of {0} to add you to one."
@@ -2756,6 +3071,10 @@ msgstr "Your operator can issue a personal user key. It is never saved in browse
 msgid "Your operator manages workspace members and API keys from the command line."
 msgstr "Your operator manages workspace members and API keys from the command line."
 
+#: src/accounts/your-account.tsx
+msgid "Your other sessions ended. Reload the page to check this session."
+msgstr "Your other sessions ended. Reload the page to check this session."
+
 #: src/accounts/account-errors.tsx
 msgid "Your passkeys could not be loaded."
 msgstr "Your passkeys could not be loaded."
@@ -2764,12 +3083,12 @@ msgstr "Your passkeys could not be loaded."
 msgid "Your records will appear here once your first schema is applied."
 msgstr "Your records will appear here once your first schema is applied."
 
-#. placeholder {0}: preview ? roleLabel(i18n, workspace.role) : capital(workspace.role)
+#. placeholder {0}: roleLabel(i18n, workspace.role)
 #: src/accounts/oauth.tsx
 msgid "Your role: {0}"
 msgstr "Your role: {0}"
 
-#. placeholder {0}: preview ? roleLabel(i18n, workspace.role) : capital(workspace.role)
+#. placeholder {0}: roleLabel(i18n, workspace.role)
 #. placeholder {1}: workspace.slug
 #: src/accounts/oauth.tsx
 msgid "Your role: {0} · <0>{1}</0>"

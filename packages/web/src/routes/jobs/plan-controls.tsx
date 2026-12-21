@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import {
   type AutomationControlOption,
@@ -13,7 +14,8 @@ import { Ellipsis, Pause, Play } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Menu, MenuAction, MenuSeparator, Notice } from '../../ui/index.js';
-import { automationCopy } from '../automations/copy.js';
+import { useAutomationCopy } from '../automations/copy.js';
+import { OperationFailure } from '../automations/failure.js';
 import { AutomationEffectDialog } from '../automations/manage.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { useSimple } from '../developer.js';
@@ -43,6 +45,8 @@ export function usePlanControls({
   /** The changes this person may request; every change the plan permits when absent. */
   allowedControls?: AutomationControlOption[];
 }) {
+  const { t } = useLingui();
+  const copy = useAutomationCopy();
   const simple = useSimple();
   const { session, accounts } = useWorkspace();
   const editable = plan.canEdit === true && canMutate(session);
@@ -103,19 +107,19 @@ export function usePlanControls({
   const confirmation: Confirmation | undefined =
     selection === 'discard' && paused
       ? {
-          label: 'Discard held work',
+          label: t`Discard held work`,
           description: followUp
-            ? 'Discard queued calls and stop jobs held with work queued. New calls after this decision can still queue while follow-up is paused.'
-            : 'Stop the jobs held with work queued. Their history stays available and the plan stays paused.',
+            ? t`Discard queued calls and stop jobs held with work queued. New calls after this decision can still queue while follow-up is paused.`
+            : t`Stop the jobs held with work queued. Their history stays available and the plan stays paused.`,
           decide: () => discard(version.id),
         }
       : selection === 'archive' && canArchive
         ? {
-            label: 'Archive plan',
+            label: t`Archive plan`,
             description:
               plan.status === 'paused'
-                ? 'Archiving turns off the plan’s triggers, stops its live jobs, and discards held work. Job history stays available.'
-                : 'This turns off the plan’s triggers and closes it to new starts. Jobs that already started can continue.',
+                ? t`Archiving turns off the plan’s triggers, stops its live jobs, and discards held work. Job history stays available.`
+                : t`This turns off the plan’s triggers and closes it to new starts. Jobs that already started can continue.`,
             decide: async () => {
               await api.archiveJobPlan(plan.id);
               await client.invalidateQueries({ queryKey });
@@ -124,13 +128,13 @@ export function usePlanControls({
         : selection === 'stop' && canStop && plan.activeVersionId
           ? {
               label: stopLabel,
-              description: `All ${focus.many} in progress stop. Their history stays available. Triggers can still start new ones.`,
+              description: t`All ${focus.many} in progress stop. Their history stays available. Triggers can still start new ones.`,
               decide: async () => {
                 const stopped = accounts
                   ? await stopAll(plan.id, live)
                   : (await api.stopJobPlanJobs(plan.id, plan.activeVersionId ?? '')).affectedJobs;
                 if (typeof stopped === 'number')
-                  setMessage(`${countFocus(focus, stopped)} stopped`);
+                  setMessage(t`${countFocus(focus, stopped)} stopped`);
                 else setReviewId(stopped.requestId);
                 await Promise.all([
                   client.invalidateQueries({ queryKey }),
@@ -151,7 +155,9 @@ export function usePlanControls({
 
   const controls = (
     <fieldset className="flex min-w-0 flex-wrap items-center justify-end gap-1">
-      <legend className="sr-only">Plan actions</legend>
+      <legend className="sr-only">
+        <Trans>Plan actions</Trans>
+      </legend>
       {active &&
       plan.triggers.some(
         ({ source, status }) =>
@@ -169,30 +175,38 @@ export function usePlanControls({
           {active ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}
           {active
             ? followUp
-              ? automationCopy(simple).pauseFollowUp
-              : 'Pause'
+              ? copy.pauseFollowUp
+              : t`Pause`
             : followUp
-              ? automationCopy(simple).resumeFollowUp
-              : 'Resume'}
+              ? copy.resumeFollowUp
+              : t`Resume`}
         </Button>
       ) : null}
       {canRestore && (
         <Button touch disabled={review.isPending} onClick={() => review.mutate('restore_archive')}>
-          Restore
+          <Trans>Restore</Trans>
         </Button>
       )}
       {hasMenu ? (
         <Menu
-          label="More plan actions"
+          label={t`More plan actions`}
           align="end"
           trigger={
-            <Button ref={menu} size="icon" variant="ghost" aria-label="More plan actions" touch>
+            <Button ref={menu} size="icon" variant="ghost" aria-label={t`More plan actions`} touch>
               <Ellipsis size={18} aria-hidden />
             </Button>
           }
         >
-          {onDryRun ? <MenuAction onSelect={onDryRun}>Dry run</MenuAction> : null}
-          {onPastVersions ? <MenuAction onSelect={onPastVersions}>Past versions</MenuAction> : null}
+          {onDryRun ? (
+            <MenuAction onSelect={onDryRun}>
+              <Trans>Dry run</Trans>
+            </MenuAction>
+          ) : null}
+          {onPastVersions ? (
+            <MenuAction onSelect={onPastVersions}>
+              <Trans>Past versions</Trans>
+            </MenuAction>
+          ) : null}
           {(onDryRun || onPastVersions) && (canStop || paused || showArchive) ? (
             <MenuSeparator />
           ) : null}
@@ -203,12 +217,12 @@ export function usePlanControls({
           ) : null}
           {paused ? (
             <MenuAction destructive onSelect={() => setSelection('discard')}>
-              Discard held work…
+              <Trans>Discard held work…</Trans>
             </MenuAction>
           ) : null}
           {canRevoke && version ? (
             <MenuAction disabled={revoke.isPending} onSelect={() => revoke.mutate(version.id)}>
-              Revoke account consent
+              <Trans>Revoke account consent</Trans>
             </MenuAction>
           ) : null}
           {showArchive ? (
@@ -216,7 +230,7 @@ export function usePlanControls({
               destructive
               onSelect={() => (accounts ? review.mutate('archive') : setSelection('archive'))}
             >
-              {accounts ? 'Archive' : 'Archive…'}
+              {accounts ? t`Archive` : t`Archive…`}
             </MenuAction>
           ) : null}
         </Menu>
@@ -241,10 +255,16 @@ export function usePlanControls({
         />
       ) : null}
       {reviewId && <AutomationSetup requestId={reviewId} />}
-      {review.error && <Notice error>{review.error.message}</Notice>}
-      {revoke.error && <Notice error>{revoke.error.message}</Notice>}
-      {revoke.isSuccess && <Notice>Account consent revoked.</Notice>}
-      {setActive.error ? <Notice error>{setActive.error.message}</Notice> : null}
+      {review.error && <Notice error>{<OperationFailure error={review.error} />}</Notice>}
+      {revoke.error && <Notice error>{<OperationFailure error={revoke.error} />}</Notice>}
+      {revoke.isSuccess && (
+        <Notice>
+          <Trans>Account consent revoked.</Trans>
+        </Notice>
+      )}
+      {setActive.error ? (
+        <Notice error>{<OperationFailure error={setActive.error} />}</Notice>
+      ) : null}
       {message ? <Notice>{message}</Notice> : null}
     </>
   );
@@ -279,6 +299,7 @@ function heldResult(result: JobHeldResult): string {
 }
 
 function RunSchedule({ version }: { version: JobPlanVersion }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -315,7 +336,7 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
           to="/jobs/$jobId"
           params={{ jobId: start.data.jobId }}
         >
-          Open job
+          <Trans>Open job</Trans>
         </Link>
       )}
       <Button
@@ -330,30 +351,33 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
       >
         <Play size={15} aria-hidden />
         {start.isPending
-          ? 'Starting…'
+          ? t`Starting…`
           : uncertain
             ? hasInputs
-              ? 'Check previous run'
-              : 'Try again'
-            : 'Run now'}
+              ? t`Check previous run`
+              : t`Try again`
+            : t`Run now`}
       </Button>
-      {start.error && !open && <Notice error>{start.error.message}</Notice>}
+      {start.error && !open && <Notice error>{<OperationFailure error={start.error} />}</Notice>}
       {open && (
         <JobDialog title={version.name} pending={start.isPending} onClose={() => setOpen(false)}>
           <p className="text-sm">
-            Runs once, now, from <bdi>{version.consent?.member}</bdi>’s account.
+            <Trans>Runs once, now, from</Trans> <bdi>{version.consent?.member}</bdi>
+            <Trans>’s account.</Trans>
           </p>
           <p className="text-sm text-muted-foreground">{words.abilities.join(' ')}</p>
-          {start.error && <Notice error>{start.error.message}</Notice>}
+          {start.error && <Notice error>{<OperationFailure error={start.error} />}</Notice>}
           {uncertain ? (
             <>
-              <p className="text-sm">Try again to recover the run with the same inputs.</p>
+              <p className="text-sm">
+                <Trans>Try again to recover the run with the same inputs.</Trans>
+              </p>
               <ActionGroup className="justify-end">
                 <Button disabled={start.isPending} onClick={() => setOpen(false)}>
-                  Close for now
+                  <Trans>Close for now</Trans>
                 </Button>
                 <Button variant="primary" disabled={start.isPending} onClick={retry}>
-                  {start.isPending ? 'Starting…' : 'Try again'}
+                  {start.isPending ? t`Starting…` : t`Try again`}
                 </Button>
               </ActionGroup>
             </>
@@ -361,10 +385,10 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
             <JobInputForm schema={schema.data} disabled={start.isPending} onSubmit={run}>
               <ActionGroup className="justify-end">
                 <Button disabled={start.isPending} onClick={() => setOpen(false)}>
-                  Cancel
+                  <Trans>Cancel</Trans>
                 </Button>
                 <Button variant="primary" type="submit" disabled={start.isPending}>
-                  {start.isPending ? 'Starting…' : 'Run now'}
+                  {start.isPending ? t`Starting…` : t`Run now`}
                 </Button>
               </ActionGroup>
             </JobInputForm>
@@ -388,6 +412,7 @@ function PlanConfirmationDialog({
   returnFocus,
   onClose,
 }: Confirmation & { returnFocus: HTMLElement | null; onClose: () => void }) {
+  const { t } = useLingui();
   const mutation = useMutation({ mutationFn: decide, onSuccess: onClose });
   return (
     <JobDialog
@@ -397,17 +422,17 @@ function PlanConfirmationDialog({
       returnFocus={returnFocus}
     >
       <p className="text-sm">{description}</p>
-      {mutation.error ? <Notice error>{mutation.error.message}</Notice> : null}
+      {mutation.error ? <Notice error>{<OperationFailure error={mutation.error} />}</Notice> : null}
       <ActionGroup className="justify-end">
         <Button autoFocus disabled={mutation.isPending} onClick={onClose}>
-          Cancel
+          <Trans>Cancel</Trans>
         </Button>
         <Button
           variant="destructive"
           disabled={mutation.isPending}
           onClick={() => mutation.mutate()}
         >
-          {mutation.isPending ? 'Saving…' : label}
+          {mutation.isPending ? t`Saving…` : label}
         </Button>
       </ActionGroup>
     </JobDialog>

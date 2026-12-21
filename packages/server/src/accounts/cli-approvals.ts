@@ -226,10 +226,11 @@ export async function approvalForBrowser(sql: Sql, personId: string, id: string,
               kind: string;
               detail: string;
               undo: string;
+              presentation: import('@retainer/shared').CliNoticePresentation | null;
               href: string | null;
               at: Date;
             }[]
-          >`select n.id,n.kind,n.detail,n.undo,n.created_at as at,
+          >`select n.id,n.kind,n.detail,n.undo,n.presentation,n.created_at as at,
               '/app/w/' || ws.slug || '/' || n.workspace_path as href
               from cli_notices n join workspaces ws on ws.id=${row.workspace_id}
               where n.window_id=${row.id} order by n.created_at desc,n.id desc`,
@@ -348,8 +349,9 @@ async function useUnattended(
     and a.expires_at>clock_timestamp() and not w.summarized for share of a`;
   if (!window) throw windowEnded();
   const n = noticeValues(notice);
-  const rows = await tx`insert into cli_notices(window_id,kind,detail,undo,urgent,workspace_path)
-    select id,${n.kind},${n.detail},${n.undo},${n.urgent},${n.workspacePath}
+  const rows =
+    await tx`insert into cli_notices(window_id,kind,detail,undo,urgent,workspace_path,presentation)
+    select id,${n.kind},${n.detail},${n.undo},${n.urgent},${n.workspacePath},${tx.json(n.presentation)}
     from cli_approvals where id=${binding.windowId} and expires_at>clock_timestamp() returning id`;
   if (!rows.length) throw windowEnded();
   accountDeadlines.set(tx, window.expires_at);

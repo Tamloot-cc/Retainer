@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test('merges a suggested duplicate, choosing the value to keep', async ({ page, retainer: r }) => {
   const older = (
@@ -18,7 +19,9 @@ test('merges a suggested duplicate, choosing the value to keep', async ({ page, 
   await page.getByRole('combobox', { name: 'Review queue' }).selectOption('mergeSuggestions');
   await expect(page.getByText('similar names')).toBeVisible();
   await page
-    .getByRole('button', { name: /^Compare and merge Yael Mizra.*hi and Yael Mizra.*hi$/ })
+    .getByRole('button', {
+      name: `Compare and merge ${isolatedName('Yael Mizrahi')} and ${isolatedName('Yael Mizrachi')}`,
+    })
     .click();
   const dialog = page.getByRole('dialog', { name: 'Merge duplicate records' });
   // The older record survives by default; emails are combined unless chosen.
@@ -56,7 +59,9 @@ test('dismisses a suggestion, and merges a duplicate found from the record', asy
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/?tab=mergeSuggestions`);
   await page
-    .getByRole('button', { name: /^Compare and merge Yael Mizra.*hi and Yael Mizra.*hi$/ })
+    .getByRole('button', {
+      name: `Compare and merge ${isolatedName('Yael Mizrahi')} and ${isolatedName('Yael Mizrachi')}`,
+    })
     .click();
   await page.getByRole('button', { name: 'Not duplicates' }).click();
   await expect(page.getByText('Suggestion dismissed.', { exact: false })).toBeVisible();

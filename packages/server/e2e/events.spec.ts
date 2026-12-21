@@ -97,8 +97,8 @@ test('groups the sidebar into Records and Activity, and explains what event list
   );
   await page.keyboard.press('Escape');
   // Two selected: delete, but no merge, and that is said.
-  await grid.getByRole('checkbox', { name: 'Select Kickoff' }).check();
-  await grid.getByRole('checkbox', { name: 'Select Pricing review' }).check();
+  await grid.getByRole('checkbox', { name: 'Select \u2068Kickoff\u2069' }).check();
+  await grid.getByRole('checkbox', { name: 'Select \u2068Pricing review\u2069' }).check();
   await expect(page.getByText('Events can’t be merged')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Merge…' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Clear selection' }).click();
@@ -205,14 +205,14 @@ test('filters all activity by type, source, date and linked record, in the addre
   await page.getByLabel('Source', { exact: true }).fill('zoom');
   await page.getByRole('button', { name: 'Apply filter' }).click();
   await expect(titles).toHaveText(['Globex demo']);
-  await page.getByRole('button', { name: 'Remove filter Source' }).click();
+  await page.getByRole('button', { name: 'Remove filter \u2068Source\u2069', exact: true }).click();
 
   await filter('Date added');
   await page.getByRole('textbox', { name: 'From', exact: true }).fill('2100-01-01');
   await page.getByRole('textbox', { name: 'To', exact: true }).fill('2100-01-02');
   await page.getByRole('button', { name: 'Apply filter' }).click();
   await expect(titles).toHaveCount(0);
-  await page.getByRole('button', { name: 'Remove filter Added' }).click();
+  await page.getByRole('button', { name: 'Remove filter \u2068Added\u2069', exact: true }).click();
 
   await filter('Linked record');
   await page.getByRole('combobox', { name: 'Linked record' }).fill('Acme');
@@ -227,7 +227,7 @@ test('filters all activity by type, source, date and linked record, in the addre
   await expect(titles).toHaveText(['Acme budget note', 'Acme intro']);
   await titles.first().click();
   const sheet = page.getByRole('dialog', { name: 'Acme budget note' });
-  await expect(sheet.getByText('Event · Memo')).toBeVisible();
+  await expect(sheet.getByText('Event · \u2068Memo\u2069')).toBeVisible();
   await expect(page).toHaveURL(/record=/);
   await page.keyboard.press('Escape');
   await expect(titles.first()).toBeFocused();

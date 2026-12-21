@@ -88,13 +88,11 @@ describe('the recorder (§12)', () => {
 
   it('stops capture before the limits the server enforces (§5.1)', () => {
     expect(captureLimit({ elapsedMs: 1000, bytes: 10, chunks: 1 }, limits)).toBeNull();
-    expect(captureLimit({ elapsedMs: limits.durationMs, bytes: 10, chunks: 1 }, limits)).toMatch(
-      /limit for one recording/,
+    expect(captureLimit({ elapsedMs: limits.durationMs, bytes: 10, chunks: 1 }, limits)).toBe(
+      'duration',
     );
-    expect(captureLimit({ elapsedMs: 1000, bytes: limits.bytes, chunks: 1 }, limits)).toMatch(
-      /size limit/,
-    );
-    expect(captureLimit({ elapsedMs: 1000, bytes: 1, chunks: 20 * 1999 }, limits)).toMatch(/parts/);
+    expect(captureLimit({ elapsedMs: 1000, bytes: limits.bytes, chunks: 1 }, limits)).toBe('size');
+    expect(captureLimit({ elapsedMs: 1000, bytes: 1, chunks: 20 * 1999 }, limits)).toBe('parts');
   });
 
   describe('a save that fails after Stop', () => {
@@ -131,7 +129,7 @@ describe('the recorder (§12)', () => {
       await vi.waitFor(() => expect(r.snapshot().phase).toBe('idle'));
       await vi.waitFor(() => expect(r.sessions().map((s) => s.id)).toEqual(['live1']));
       expect(sealed).toEqual([]);
-      expect(r.notice).toMatch(/Saving the audio on this device failed \(quota exceeded\)/);
+      expect(r.notice).toEqual({ kind: 'local_save_failed', savedMs: 0 });
     });
   });
 });

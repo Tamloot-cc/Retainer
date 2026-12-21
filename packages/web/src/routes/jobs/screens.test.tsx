@@ -966,7 +966,11 @@ it('runs an approved schedule with no inputs in one click, retaining its key acr
   const button = screen.getByRole('button', { name: 'Run now' });
   fireEvent.click(button);
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(await screen.findByText('Connection interrupted')).toBeTruthy();
+  expect(
+    await screen.findByText(
+      'The change could not be confirmed. Check its current state before trying again.',
+    ),
+  ).toBeTruthy();
   fireEvent.click(button);
   expect((await screen.findByRole('link', { name: 'Open job' })).getAttribute('href')).toBe(
     '/jobs/job',
@@ -1027,7 +1031,9 @@ it('replays the same schedule inputs and key after closing an uncertain run', as
     target: { value: 'Evenings' },
   });
   fireEvent.click(dialog.getByRole('button', { name: 'Run now' }));
-  await dialog.findByText('Connection interrupted');
+  await dialog.findByText(
+    'The change could not be confirmed. Check its current state before trying again.',
+  );
   fireEvent.click(dialog.getByRole('button', { name: 'Close for now' }));
   fireEvent.click(actions.getByRole('button', { name: 'Check previous run' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' }));

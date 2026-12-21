@@ -6,11 +6,12 @@ import type {
   Session,
 } from '@retainer/shared';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { router } from '../extensions/test-router.js';
 import { ChatPage, ChatsPage } from './chat.js';
 import { firstMessages } from './first-message.js';
@@ -873,7 +874,7 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
 
   it.each([
     ['dashboard', {}, /Pin it to keep it/, 'Dashboard'],
-    ['view', { object: 'company' }, /Save it to keep it/, 'View · Companies'],
+    ['view', { object: 'company' }, /Save it to keep it/, 'View · \u2068Companies\u2069'],
     ['automation', {}, /review the details before it goes live/, 'Automation'],
   ] as const)('opens with the %s skill, creating no chat', async (kind, extra, about, badge) => {
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
@@ -925,7 +926,7 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
     router.search = { new: 'view', object: 'company' };
     show(<ChatsPage />, { objects: [companies] });
     const box = await screen.findByRole('textbox', { name: 'Message' });
-    expect(box.getAttribute('placeholder')).toBe('Describe a view of Companies…');
+    expect(box.getAttribute('placeholder')).toBe('Describe a view of \u2068Companies\u2069…');
     await userEvent.type(box, 'Group them by industry{Enter}');
     await waitFor(() =>
       expect(router.navigate).toHaveBeenCalledWith({ to: '/chat/$id', params: { id: 'chat-7' } }),

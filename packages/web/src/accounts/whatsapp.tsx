@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { account } from '../api/account.js';
 import { type AgentWhatsAppStatus, api } from '../api/client.js';
-import { useUiLanguage } from '../locales/context.js';
 import { useUiFormat } from '../locales/format.js';
 import { LocalizedQueryError } from '../routes/state.js';
 import { ActionGroup, Button, Input, Label, Muted, Notice, Row, Stack } from '../ui/index.js';
@@ -25,7 +24,7 @@ export function AgentWhatsAppSettings({
   status: Extract<AgentWhatsAppStatus, { available: true }>;
 }) {
   const { t, i18n } = useLingui();
-  const { preview } = useUiLanguage();
+
   const display = useDisplay();
   const client = useQueryClient();
   const workspace = state.workspace;
@@ -48,7 +47,6 @@ export function AgentWhatsAppSettings({
     onError: (error, action) => {
       // A lost send response may still have delivered a code. Let the person enter it.
       if (
-        preview &&
         action === 'send' &&
         (!(error instanceof RetainerApiError) ||
           (error.status >= 500 && error.code !== 'delivery_failed'))
@@ -74,10 +72,9 @@ export function AgentWhatsAppSettings({
         action: mutation.variables === 'send' ? ('sendCode' as const) : ('whatsapp' as const),
       }
     : null;
-  const inputBlocked = mutation.isPending || (preview && settingsFailureBlocked(failure));
+  const inputBlocked = mutation.isPending || settingsFailureBlocked(failure);
   const blocked = inputBlocked || statusReadFailed;
-  const errorCode =
-    preview && mutation.error instanceof RetainerApiError ? mutation.error.code : undefined;
+  const errorCode = mutation.error instanceof RetainerApiError ? mutation.error.code : undefined;
   const invalidPhone = errorCode === 'invalid_phone';
   const invalidCode = errorCode === 'invalid_code';
   useEffect(() => {
@@ -122,17 +119,13 @@ export function AgentWhatsAppSettings({
             </p>
             <Row>
               {status.chatUrl ? (
-                <Button touch={preview} asChild variant="primary">
+                <Button touch={true} asChild variant="primary">
                   <a href={status.chatUrl}>
                     <Trans>Open WhatsApp chat</Trans>
                   </a>
                 </Button>
               ) : null}
-              <Button
-                touch={preview}
-                onClick={() => mutation.mutate('disconnect')}
-                disabled={blocked}
-              >
+              <Button touch={true} onClick={() => mutation.mutate('disconnect')} disabled={blocked}>
                 <Trans>Disconnect</Trans>
               </Button>
             </Row>
@@ -155,24 +148,20 @@ export function AgentWhatsAppSettings({
                 </p>
                 <ActionGroup>
                   <Button
-                    touch={preview}
+                    touch={true}
                     variant="primary"
                     disabled={blocked}
                     onClick={() => mutation.mutate('switch')}
                   >
                     <Trans>Switch workspace</Trans>
                   </Button>
-                  <Button
-                    touch={preview}
-                    disabled={blocked}
-                    onClick={() => setConfirmSwitch(false)}
-                  >
+                  <Button touch={true} disabled={blocked} onClick={() => setConfirmSwitch(false)}>
                     {i18n._(commonMessages.cancel)}
                   </Button>
                 </ActionGroup>
               </Stack>
             ) : (
-              <Button touch={preview} disabled={blocked} onClick={() => setConfirmSwitch(true)}>
+              <Button touch={true} disabled={blocked} onClick={() => setConfirmSwitch(true)}>
                 <Trans>Switch workspace</Trans>
               </Button>
             )}
@@ -220,7 +209,7 @@ export function AgentWhatsAppSettings({
                 />
               ) : (
                 <Input
-                  touch={preview}
+                  touch={true}
                   key="phone"
                   ref={phoneField}
                   id={fieldId}
@@ -242,20 +231,16 @@ export function AgentWhatsAppSettings({
               )}
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button touch={preview} variant="primary" type="submit" disabled={blocked}>
+              <Button touch={true} variant="primary" type="submit" disabled={blocked}>
                 {sent ? t`Verify and connect` : t`Send code via WhatsApp`}
               </Button>
               {sent ? (
                 <>
-                  <Button
-                    touch={preview}
-                    disabled={blocked}
-                    onClick={() => mutation.mutate('send')}
-                  >
+                  <Button touch={true} disabled={blocked} onClick={() => mutation.mutate('send')}>
                     <Trans>Resend code</Trans>
                   </Button>
                   <Button
-                    touch={preview}
+                    touch={true}
                     variant="ghost"
                     disabled={blocked}
                     onClick={() => {
@@ -272,7 +257,7 @@ export function AgentWhatsAppSettings({
           </form>
         ) : (
           <Button
-            touch={preview}
+            touch={true}
             variant="primary"
             disabled={blocked}
             onClick={() => setEditing(true)}
@@ -307,7 +292,7 @@ function WhatsAppMembers({
   refresh: () => Promise<unknown>;
 }) {
   const { t } = useLingui();
-  const { preview } = useUiLanguage();
+
   const display = useDisplay();
   const format = useUiFormat();
   const client = useQueryClient();
@@ -331,7 +316,9 @@ function WhatsAppMembers({
   const unavailable =
     statusReadFailed ||
     change.isPending ||
-    (preview && (settingsFailureBlocked(failure) || channels.isError || members.isError));
+    settingsFailureBlocked(failure) ||
+    channels.isError ||
+    members.isError;
   const readError = channels.error ?? members.error;
   const links = new Map(channels.data?.links.map((link) => [link.userId, link]));
   const blocked = new Set(channels.data?.blocked);
@@ -381,12 +368,12 @@ function WhatsAppMembers({
                   </p>
                   <Muted>
                     {link
-                      ? t`${display(link.masked)} · Last used ${preview ? format.date(new Date(link.lastUsedAt)) : new Date(link.lastUsedAt).toLocaleDateString()}`
+                      ? t`${display(link.masked)} · Last used ${format.date(new Date(link.lastUsedAt))}`
                       : t`Disabled`}
                   </Muted>
                 </div>
                 <Button
-                  touch={preview}
+                  touch={true}
                   size="small"
                   disabled={unavailable}
                   aria-label={

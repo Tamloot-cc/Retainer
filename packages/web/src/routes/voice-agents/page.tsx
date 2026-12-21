@@ -1,3 +1,6 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   CustomerConversationItem,
   CustomerWebLink,
@@ -11,6 +14,7 @@ import { Ellipsis, Pause, Play } from 'lucide-react';
 import { useId, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
+import { useDisplay } from '../../locales/format.js';
 import {
   Badge,
   Button,
@@ -26,12 +30,12 @@ import {
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { ChatThread } from '../agent/chat.js';
-import { automationCopy } from '../automations/copy.js';
+import { useAutomationCopy } from '../automations/copy.js';
 import { decisionLink } from '../automations/decision-link.js';
 import {
   AutomationEffectDialog,
-  changeLabel,
   useAutomationChanges,
+  useChangeLabel,
 } from '../automations/manage.js';
 import { AutomationLink } from '../automations/page.js';
 import { BuildProblems } from '../builds/preview.js';
@@ -39,7 +43,7 @@ import { useSimple } from '../developer.js';
 import { buttonLinkClass, DoneStrip, linkClass, StatusLine, Strip } from '../jobs/decision.js';
 import { Fact, Group } from '../jobs/how.js';
 import { dayText, whenText } from '../jobs/plain.js';
-import { byCursor, QueryError, ReadMore } from '../state.js';
+import { byCursor, LocalizedQueryError, ReadMore } from '../state.js';
 import { LoadedTrace } from './conversation-trace.js';
 import {
   CustomerPreview,
@@ -51,36 +55,47 @@ import {
 import { conversationText, recentText } from './words.js';
 
 function Status({ agent }: { agent: VoiceAgentItem }) {
+  const { t } = useLingui();
   const simple = useSimple();
-  if (agent.pause_reason === 'archived') return <Badge>{simple ? 'Off' : 'Archived'}</Badge>;
+  if (agent.pause_reason === 'archived') return <Badge>{simple ? t`Off` : t`Archived`}</Badge>;
   if (agent.pause_reason)
     return (
       <Badge tone="pending">
-        {simple ? (agent.pause_reason === 'admin' ? 'Paused' : 'Blocked') : 'Not answering'}
+        {simple ? (agent.pause_reason === 'admin' ? t`Paused` : t`Blocked`) : t`Not answering`}
       </Badge>
     );
-  return agent.active_version_id ? <Badge tone="success">Answering</Badge> : <Badge>Draft</Badge>;
+  return agent.active_version_id ? (
+    <Badge tone="success">
+      <Trans>Answering</Trans>
+    </Badge>
+  ) : (
+    <Badge>
+      <Trans>Draft</Trans>
+    </Badge>
+  );
 }
 
-const reasonText: Readonly<Record<string, string>> = {
-  admin:
-    'New calls and messages wait until you resume. Work after calls it already took continues.',
-  account_owner_unavailable: 'The owner of the account it uses must connect it again.',
-  tool_changed: 'A tool it uses changed. Review the proposed change and turn it on.',
-  schema_changed: 'The workspace’s records changed. Review the proposed change and turn it on.',
+const reasonText: Readonly<Record<string, MessageDescriptor>> = {
+  admin: msg`New calls and messages wait until you resume. Work after calls it already took continues.`,
+  account_owner_unavailable: msg`The owner of the account it uses must connect it again.`,
+  tool_changed: msg`A tool it uses changed. Review the proposed change and turn it on.`,
+  schema_changed: msg`The workspace’s records changed. Review the proposed change and turn it on.`,
 };
 
 type Proposal = VoiceAgentDetail['proposals'][number];
 
 /** A phone agent: whether it answers, its calls, and how it works. */
 export function VoiceAgentPage() {
+  const display = useDisplay();
+  const { t, i18n } = useLingui();
   const { id } = useParams({ strict: false }) as { id: string };
   const { proposal: selected, tab } = useSearch({ from: '/voice-agents/$id' });
   const simple = useSimple();
   const { session, accounts } = useWorkspace();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const copy = automationCopy(simple);
+  const copy = useAutomationCopy();
+  const changeLabel = useChangeLabel();
   const agentKey = voiceAgentsKey(session.workspace.id);
   const query = useQuery({
     queryKey: [...agentKey, id],
@@ -105,18 +120,22 @@ export function VoiceAgentPage() {
   });
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const failure = query.error ? (
-    <QueryError
+    <LocalizedQueryError
       error={query.error}
-      title={data ? 'Couldn’t refresh this phone agent' : 'Couldn’t load this phone agent'}
-      stale={data ? 'Showing what was last loaded.' : undefined}
+      title={data ? t`Couldn’t refresh this phone agent` : t`Couldn’t load this phone agent`}
+      stale={data ? t`Showing what was last loaded.` : undefined}
       retry={() => void query.refetch()}
       retrying={query.isFetching}
     />
   ) : null;
   if (!data)
     return (
-      <Page title="Phone agent" breadcrumbs={<AutomationBreadcrumbs current="Phone agent" />}>
-        {failure ?? <Loading>Loading phone agent…</Loading>}
+      <Page title={t`Phone agent`} breadcrumbs={<AutomationBreadcrumbs current={t`Phone agent`} />}>
+        {failure ?? (
+          <Loading>
+            <Trans>Loading phone agent…</Trans>
+          </Loading>
+        )}
       </Page>
     );
   const { agent, proposals, versions, phoneNumbers, whatsappNumbers, calls } = data;
@@ -180,22 +199,26 @@ export function VoiceAgentPage() {
               <Status agent={agent} />
               {active && phoneNumbers.length > 0 ? (
                 <span>
-                  Answers{' '}
-                  {phoneNumbers.map((number, index) => (
-                    <span key={number}>
-                      {index ? ', ' : ''}
-                      <bdi dir="ltr">{number}</bdi>
-                    </span>
-                  ))}
+                  <Trans>
+                    Answers{' '}
+                    {phoneNumbers.map((number, index) => (
+                      <span key={number}>
+                        {index ? ', ' : ''}
+                        <bdi dir="ltr">{number}</bdi>
+                      </span>
+                    ))}
+                  </Trans>
                 </span>
               ) : null}
-              {active ? <span>{recentText(calls.last30Days, messages)}</span> : null}
+              {active ? <span>{recentText(calls.last30Days, messages, i18n)}</span> : null}
             </StatusLine>
           }
           titleActions={
             canToggle || direct || menu.length ? (
               <fieldset className="flex items-center justify-end gap-1">
-                <legend className="sr-only">Phone agent actions</legend>
+                <legend className="sr-only">
+                  <Trans>Phone agent actions</Trans>
+                </legend>
                 {canToggle || direct ? (
                   <Button
                     touch
@@ -209,13 +232,13 @@ export function VoiceAgentPage() {
                 ) : null}
                 {menu.length ? (
                   <Menu
-                    label="More phone agent actions"
+                    label={t`More phone agent actions`}
                     align="end"
                     trigger={
                       <Button
                         size="icon"
                         variant="ghost"
-                        aria-label="More phone agent actions"
+                        aria-label={t`More phone agent actions`}
                         touch
                       >
                         <Ellipsis size={18} aria-hidden />
@@ -255,21 +278,33 @@ export function VoiceAgentPage() {
           )}
           {paused && !archived ? (
             <Strip
-              title="Not answering"
-              text={reasonText[agent.pause_reason ?? ''] ?? 'Check how it works before you resume.'}
+              title={t`Not answering`}
+              text={i18n._(
+                reasonText[agent.pause_reason ?? ''] ?? msg`Check how it works before you resume.`,
+              )}
             >
               {canToggle || direct ? (
                 <Button touch disabled={toggleDisabled} onClick={toggleAnswering}>
-                  Undo
+                  <Trans>Undo</Trans>
                 </Button>
               ) : null}
             </Strip>
           ) : null}
           {changes.applied && !isAnswering(changes.applied) ? changes.feedback : changes.failure}
-          {pause.error && <Notice error>{pause.error.message}</Notice>}
-          {edit.error && <Notice error>{edit.error.message}</Notice>}
+          {pause.error && (
+            <Notice
+              error
+            >{t`Couldn’t confirm the answering status. Reload and check whether the agent is answering.`}</Notice>
+          )}
+          {edit.error && (
+            <Notice
+              error
+            >{t`Couldn’t open the edit chat. Check your connection and try again.`}</Notice>
+          )}
           {selected && !shown.length ? (
-            <DoneStrip>This change is already decided, or is out of date.</DoneStrip>
+            <DoneStrip>
+              <Trans>This change is already decided, or is out of date.</Trans>
+            </DoneStrip>
           ) : null}
           {active && !selected
             ? current.map((proposal) => (
@@ -282,16 +317,16 @@ export function VoiceAgentPage() {
           {active && !shown.length ? (
             <div className="flex flex-col gap-4">
               <Tabs
-                label="Show"
+                label={t`Show`}
                 value={tab === 'how' ? 'how' : 'calls'}
                 onChange={setTab}
                 items={[
                   {
                     value: 'calls',
-                    label: messages ? 'Conversations' : 'Calls',
+                    label: messages ? t`Conversations` : t`Calls`,
                     count: calls.total,
                   },
-                  ...(!simple || tab === 'how' ? [{ value: 'how', label: 'How it works' }] : []),
+                  ...(!simple || tab === 'how' ? [{ value: 'how', label: t`How it works` }] : []),
                 ]}
               />
               {tab === 'how' ? (
@@ -316,12 +351,12 @@ export function VoiceAgentPage() {
       </div>
       {chatId && (
         <aside
-          aria-label={`${agent.name} chat`}
+          aria-label={t`${display(agent.name)} chat`}
           className="fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background md:sticky md:top-0 md:h-screen md:w-[420px] md:shrink-0"
         >
           <div className="flex justify-end p-2">
             <Button touch onClick={() => setChatId(undefined)}>
-              Close chat
+              <Trans>Close chat</Trans>
             </Button>
           </div>
           {active?.note && <p className="p-3 text-sm text-muted-foreground">{active.note}</p>}
@@ -340,13 +375,14 @@ const isAnswering = ({ component, action }: AutomationControlOption) =>
 
 /** A change waiting for an agent that already answers, one line until it is opened. */
 function ProposalLink({ id, proposal }: { id: string; proposal: Proposal }) {
+  const { t } = useLingui();
   return (
     <Strip
-      title="Changes to approve"
+      title={t`Changes to approve`}
       text={
         proposal.review?.actions.review.ok
-          ? 'They change how it answers from the next call.'
-          : 'They change how it answers from the next call. Check and test them first.'
+          ? t`They change how it answers from the next call.`
+          : t`They change how it answers from the next call. Check and test them first.`
       }
     >
       <Link
@@ -360,7 +396,7 @@ function ProposalLink({ id, proposal }: { id: string; proposal: Proposal }) {
           },
         )}
       >
-        Review changes
+        <Trans>Review changes</Trans>
       </Link>
     </Strip>
   );
@@ -368,6 +404,7 @@ function ProposalLink({ id, proposal }: { id: string; proposal: Proposal }) {
 
 /** One proposal: its decision, then what it says, what callers can reach, and a test. */
 function ProposalReview({ id, proposal, edit }: { id: string; proposal: Proposal; edit: boolean }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const { review, definition, check } = proposal;
   const setup = useQuery({
@@ -378,10 +415,10 @@ function ProposalReview({ id, proposal, edit }: { id: string; proposal: Proposal
   const job = setup.data?.jobSetup?.combined
     ? setup.data.steps.find((step) => step.kind === 'job')
     : undefined;
-  const title = edit ? `Apply changes to ${definition.name}?` : `Turn on ${definition.name}?`;
+  const title = edit ? t`Apply changes to ${definition.name}?` : t`Turn on ${definition.name}?`;
   return (
     <section aria-label={definition.name} className="flex flex-col gap-5">
-      <Strip title={title} text="Review the exact proposed changes on the decision card.">
+      <Strip title={title} text={t`Review the exact proposed changes on the decision card.`}>
         <Link
           className={buttonLinkClass}
           {...decisionLink(review?.requestId, {
@@ -390,12 +427,14 @@ function ProposalReview({ id, proposal, edit }: { id: string; proposal: Proposal
             proposal: proposal.id,
           })}
         >
-          Open decision
+          <Trans>Open decision</Trans>
         </Link>
       </Strip>
-      {review?.blocker && <Notice error>{voiceBlockerText(review.blocker)}</Notice>}
+      {review?.blocker && <Notice error>{voiceBlockerText(review.blocker, i18n)}</Notice>}
       {!!review?.declinedOwners.length && (
-        <Notice>{review.declinedOwners.join(', ')} declined access.</Notice>
+        <Notice>
+          <Trans>{review.declinedOwners.join(', ')} declined access.</Trans>
+        </Notice>
       )}
       <BuildProblems problems={check.problems} />
       <div className="flex max-w-[860px] flex-col gap-8">
@@ -405,18 +444,18 @@ function ProposalReview({ id, proposal, edit }: { id: string; proposal: Proposal
           warnings={check.warnings}
         />
         {job?.draftId && (
-          <Group title="After-call automation">
+          <Group title={t`After-call automation`}>
             <Link
               className={linkClass}
               to="/jobs/drafts/$draftId"
               params={{ draftId: job.draftId }}
             >
-              After-call details and dry run
+              <Trans>After-call details and dry run</Trans>
             </Link>
           </Group>
         )}
         {!check.problems.length && canMutate(session) && (
-          <Group title="Try it">
+          <Group title={t`Try it`}>
             <CustomerPreview id={id} proposalId={proposal.id} definition={definition} />
           </Group>
         )}
@@ -443,6 +482,7 @@ function HowItWorks({
   changes: ReturnType<typeof useAutomationChanges>;
   refresh: () => Promise<unknown>;
 }) {
+  const { t } = useLingui();
   const { agent, phoneNumbers, whatsappNumbers, webLinks, versions, proposals } = data;
   const navigate = useNavigate();
   const [past, setPast] = useState(false);
@@ -466,8 +506,8 @@ function HowItWorks({
   return (
     <div className="flex max-w-[860px] flex-col gap-8">
       <VoiceSays definition={active.definition} />
-      <Group title="Where it answers">
-        <Fact label="Phone">
+      <Group title={t`Where it answers`}>
+        <Fact label={t`Phone`}>
           {phoneNumbers.length ? (
             <ul className="flex flex-col gap-1">
               {phoneNumbers.map((number) => (
@@ -475,15 +515,19 @@ function HowItWorks({
                   <a className="hover:underline focus-visible:underline" href={`tel:${number}`}>
                     <bdi dir="ltr">{number}</bdi>
                   </a>
-                  {whatsappNumbers.includes(number) && <Badge>WhatsApp</Badge>}
+                  {whatsappNumbers.includes(number) && (
+                    <Badge>
+                      <Trans>WhatsApp</Trans>
+                    </Badge>
+                  )}
                 </li>
               ))}
             </ul>
           ) : (
-            'No number yet. An operator assigns one.'
+            t`No number yet. An operator assigns one.`
           )}
         </Fact>
-        <Fact label="Web link">
+        <Fact label={t`Web link`}>
           <WebLinks
             id={id}
             links={webLinks}
@@ -505,7 +549,7 @@ function HowItWorks({
               className={linkClass}
               onClick={() => setPast(!past)}
             >
-              Past versions
+              <Trans>Past versions</Trans>
             </button>
           ) : null}
         </p>
@@ -525,21 +569,27 @@ function HowItWorks({
                       disabled={restore.isPending}
                       onClick={() => restore.mutate(version.id)}
                     >
-                      Restore version
+                      <Trans>Restore version</Trans>
                     </Button>
                   )}
                 </li>
               ))}
           </ul>
         ) : null}
-        {restore.error && <Notice error>{restore.error.message}</Notice>}
+        {restore.error && (
+          <Notice
+            error
+          >{t`Couldn’t confirm the version restore. Reload and check the active version.`}</Notice>
+        )}
         {outdated.length > 0 && (
           <details>
             <summary className="w-fit cursor-pointer font-medium pointer-coarse:min-h-11">
-              Out-of-date changes ({outdated.length})
+              <Trans>Out-of-date changes ({outdated.length})</Trans>
             </summary>
             <p className="pt-2 text-muted-foreground">
-              They were made for an earlier version. Ask the agent to prepare them again.
+              <Trans>
+                They were made for an earlier version. Ask the agent to prepare them again.
+              </Trans>
             </p>
             {outdated.map((p) => (
               <div key={p.id} className="flex flex-col gap-8 pt-4">
@@ -569,6 +619,7 @@ function WebLinks({
   available: boolean;
   onChange: () => void;
 }) {
+  const { t } = useLingui();
   const add = useMutation({ mutationFn: () => api.addCustomerWebLink(id), onSuccess: onChange });
   const remove = useMutation({
     mutationFn: (lineId: string) => api.removeCustomerWebLink(id, lineId),
@@ -578,7 +629,9 @@ function WebLinks({
     <div className="flex flex-col items-start gap-2">
       {links.length > 0 ? (
         <>
-          <p>Anyone with the link can call it.</p>
+          <p>
+            <Trans>Anyone with the link can call it.</Trans>
+          </p>
           <ul className="flex flex-col gap-2">
             {links.map((link) => (
               <li key={link.id} className="flex flex-wrap items-center gap-2">
@@ -592,7 +645,7 @@ function WebLinks({
                 <CopyButton
                   className="pointer-coarse:size-11"
                   value={callUrl(link.slug)}
-                  label="Copy link"
+                  label={t`Copy link`}
                 />
                 {admin && (
                   <button
@@ -601,7 +654,7 @@ function WebLinks({
                     disabled={remove.isPending}
                     onClick={() => remove.mutate(link.id)}
                   >
-                    Remove link
+                    <Trans>Remove link</Trans>
                   </button>
                 )}
               </li>
@@ -610,23 +663,28 @@ function WebLinks({
         </>
       ) : (
         <p>
-          Off.{' '}
+          <Trans>Off. </Trans>
           {available
-            ? 'With a link, anyone can call it from a browser.'
-            : 'An operator must set up voice and bot protection first.'}
+            ? t`With a link, anyone can call it from a browser.`
+            : t`An operator must set up voice and bot protection first.`}
         </p>
       )}
       {available && admin ? (
         <Button touch disabled={add.isPending} onClick={() => add.mutate()}>
-          Add web link
+          <Trans>Add web link</Trans>
         </Button>
       ) : null}
-      {(add.error || remove.error) && <Notice error>{(add.error ?? remove.error)?.message}</Notice>}
+      {(add.error || remove.error) && (
+        <Notice
+          error
+        >{t`Couldn’t confirm the web link update. Reload to check the current link.`}</Notice>
+      )}
     </div>
   );
 }
 
 function Conversations({ id }: { id: string }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const query = useInfiniteQuery({
     ...byCursor,
@@ -642,18 +700,20 @@ function Conversations({ id }: { id: string }) {
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const conversations = data?.pages.flatMap((page) => page.conversations) ?? [];
   return (
-    <section aria-label="Conversations" className="flex min-w-0 flex-col gap-3">
+    <section aria-label={t`Conversations`} className="flex min-w-0 flex-col gap-3">
       {query.error && !query.isFetchNextPageError ? (
-        <QueryError
+        <LocalizedQueryError
           error={query.error}
-          title={data ? 'Couldn’t refresh the calls' : 'Couldn’t load the calls'}
-          stale={data ? 'Showing the last loaded calls.' : undefined}
+          title={data ? t`Couldn’t refresh the calls` : t`Couldn’t load the calls`}
+          stale={data ? t`Showing the last loaded calls.` : undefined}
           retry={() => void query.refetch()}
           retrying={query.isFetching}
         />
       ) : null}
       {query.isPending ? (
-        <Loading>Loading calls…</Loading>
+        <Loading>
+          <Trans>Loading calls…</Trans>
+        </Loading>
       ) : conversations.length ? (
         <ul className="divide-y divide-border rounded-xl border border-border text-sm">
           {conversations.map((conversation) => (
@@ -661,15 +721,18 @@ function Conversations({ id }: { id: string }) {
           ))}
         </ul>
       ) : query.isSuccess ? (
-        <p className="text-sm text-muted-foreground">No calls or messages yet.</p>
+        <p className="text-sm text-muted-foreground">
+          <Trans>No calls or messages yet.</Trans>
+        </p>
       ) : null}
-      <ReadMore query={query} label="Earlier calls" failure="Couldn’t load earlier calls" />
+      <ReadMore query={query} label={t`Earlier calls`} failure={t`Couldn’t load earlier calls`} />
     </section>
   );
 }
 
 /** One call or message thread: who, a sentence, when, and what the agent did in it. */
 function ConversationRow({ conversation }: { conversation: CustomerConversationItem }) {
+  const { t, i18n } = useLingui();
   const simple = useSimple();
   const [open, setOpen] = useState(false);
   const trace = useId();
@@ -687,16 +750,20 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <bdi dir={conversation.caller_number ? 'ltr' : undefined} className="font-medium">
-              {conversation.caller_number ?? 'Unknown caller'}
+              {conversation.caller_number ?? t`Unknown caller`}
             </bdi>
-            {failed > 0 && <Badge tone="error">{failed} unanswered</Badge>}
+            {failed > 0 && (
+              <Badge tone="error">
+                <Trans>{failed} unanswered</Trans>
+              </Badge>
+            )}
             {badges.map((text) => (
               <Badge key={text} tone="pending">
                 {text}
               </Badge>
             ))}
           </p>
-          <p className="text-muted-foreground">{conversationText(conversation)}</p>
+          <p className="text-muted-foreground">{conversationText(conversation, i18n)}</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 sm:flex-col sm:items-end">
           <time dateTime={at} className="text-muted-foreground">
@@ -705,7 +772,7 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
           <span className="flex flex-wrap items-center gap-x-4">
             {conversation.event_id ? (
               <Link className={linkClass} to="/e/$id" params={{ id: conversation.event_id }}>
-                Open conversation
+                <Trans>Open conversation</Trans>
               </Link>
             ) : null}
             {(!simple || open || uncertain > 0 || review > 0 || unknown > 0 || failed > 0) && (
@@ -716,7 +783,7 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
                 className={linkClass}
                 onClick={() => setOpen(!open)}
               >
-                What the agent did
+                <Trans>What the agent did</Trans>
               </button>
             )}
           </span>
@@ -739,6 +806,7 @@ function AfterCalls({
   id: string;
   changes: ReturnType<typeof useAutomationChanges>;
 }) {
+  const { t } = useLingui();
   const simple = useSimple();
   const { session } = useWorkspace();
   const query = useInfiniteQuery({
@@ -763,7 +831,8 @@ function AfterCalls({
     ).values(),
   ];
   const uses = items.filter(({ followUps }) => !followUps?.length);
-  const copy = automationCopy(simple);
+  const copy = useAutomationCopy();
+  const changeLabel = useChangeLabel();
   if (!session.jobsAvailable) return null;
   const controlsOf = (planId: string) => {
     const triggers = changes.details?.voice?.followUps
@@ -778,18 +847,28 @@ function AfterCalls({
   };
   return (
     <>
-      <section aria-label="After each call" className="flex flex-col gap-3">
-        <h2 className="border-b border-border pb-2 text-base font-semibold">After each call</h2>
+      <section aria-label={t`After each call`} className="flex flex-col gap-3">
+        <h2 className="border-b border-border pb-2 text-base font-semibold">
+          <Trans>After each call</Trans>
+        </h2>
         {query.error && !query.isFetchNextPageError && (
-          <QueryError
+          <LocalizedQueryError
             error={query.error}
-            title="Couldn’t load what happens after calls"
+            title={t`Couldn’t load what happens after calls`}
             retry={() => void query.refetch()}
             retrying={query.isFetching}
           />
         )}
-        {query.isPending && <Loading>Loading automations…</Loading>}
-        {query.isSuccess && !followUps.length ? <Muted>Nothing starts after a call.</Muted> : null}
+        {query.isPending && (
+          <Loading>
+            <Trans>Loading automations…</Trans>
+          </Loading>
+        )}
+        {query.isSuccess && !followUps.length ? (
+          <Muted>
+            <Trans>Nothing starts after a call.</Trans>
+          </Muted>
+        ) : null}
         {followUps.length > 0 && (
           <ul className="flex flex-col gap-5 text-sm">
             {followUps.map((followUp) => (
@@ -848,8 +927,10 @@ function AfterCalls({
         )}
       </section>
       {uses.length > 0 && (
-        <section aria-label="Calls people for" className="flex flex-col gap-3">
-          <h2 className="border-b border-border pb-2 text-base font-semibold">Calls people for</h2>
+        <section aria-label={t`Calls people for`} className="flex flex-col gap-3">
+          <h2 className="border-b border-border pb-2 text-base font-semibold">
+            <Trans>Calls people for</Trans>
+          </h2>
           <ul className="flex flex-col gap-2 text-sm">
             {uses.map(({ ref, name }) => (
               <li key={ref.id}>
@@ -861,7 +942,11 @@ function AfterCalls({
           </ul>
         </section>
       )}
-      <ReadMore query={query} label="More automations" failure="Couldn’t load more automations" />
+      <ReadMore
+        query={query}
+        label={t`More automations`}
+        failure={t`Couldn’t load more automations`}
+      />
     </>
   );
 }

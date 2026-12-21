@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 // Adapted from shadcn/ui Message, Bubble and Message Scroller (MIT); see
 // THIRD_PARTY.md. The Nova style's classes are written in place, with
 // start/end instead of left/right. Scrolling itself is @shadcn/react's.
@@ -95,6 +96,7 @@ export function MessageScroller({
   /** Names the thread for screen readers. */
   label: string;
 }) {
+  const { t } = useLingui();
   return (
     <Scroller.Provider autoScroll defaultScrollPosition="last-anchor">
       <Scroller.Root
@@ -113,9 +115,9 @@ export function MessageScroller({
         </Scroller.Viewport>
         <Scroller.Button
           direction="end"
-          aria-label="Scroll to the latest message"
+          aria-label={t`Scroll to the latest message`}
           className="absolute start-1/2 bottom-4 -translate-x-1/2 rounded-full bg-background shadow-md transition-[translate,scale,opacity] duration-200 rtl:translate-x-1/2 data-[active=false]:pointer-events-none data-[active=false]:translate-y-full data-[active=false]:scale-95 data-[active=false]:opacity-0 data-[active=true]:translate-y-0 data-[active=true]:scale-100 data-[active=true]:opacity-100"
-          render={<Button size="icon" tooltip="Scroll to the latest message" />}
+          render={<Button size="icon" tooltip={t`Scroll to the latest message`} />}
         >
           <ArrowDown size={16} aria-hidden />
         </Scroller.Button>

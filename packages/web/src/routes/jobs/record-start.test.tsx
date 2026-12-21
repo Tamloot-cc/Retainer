@@ -1,10 +1,11 @@
 import { RetainerApiError } from '@retainer/sdk';
 import type { JobPlanDetail, PreparedJobBatch, Session } from '@retainer/shared';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { JobRecordStart } from './record-start.js';
 
 vi.mock('@tanstack/react-router', async (original) => {
@@ -154,7 +155,9 @@ it.each(['blank', 'edited', 'account changed', 'same account label'])(
       expect(start).not.toHaveBeenCalled();
       await user.click(button);
     }
-    await screen.findByText('Lost response');
+    await screen.findByText(
+      'The change could not be confirmed. Check its current state before trying again.',
+    );
     expect(field.matches(':disabled')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByText('Job started.');
@@ -191,7 +194,9 @@ it('keeps the contact review across window focus and refreshes a rejected proof 
   expect(prepare).toHaveBeenCalledTimes(1);
   await user.type(guidance, 'Evenings');
   await user.click(screen.getByRole('button', { name: 'Start job' }));
-  await screen.findByText('Review this account again');
+  await screen.findByText(
+    'The item changed. Reload its current state and review the change again.',
+  );
   prepare.mockResolvedValueOnce({
     ...prepared,
     input,
@@ -255,7 +260,9 @@ it.each([false, true])(
     ).toBeTruthy();
     expect(start).not.toHaveBeenCalled();
     await user.click(confirm);
-    expect((await modal.findByRole('alert')).textContent).toBe('Connection interrupted');
+    expect((await modal.findByRole('alert')).textContent).toBe(
+      'The change could not be confirmed. Check its current state before trying again.',
+    );
     await user.click(confirm);
     expect((await modal.findByRole('link', { name: 'Dana' })).getAttribute('href')).toBe(
       '/jobs/job-a',

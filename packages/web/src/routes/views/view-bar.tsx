@@ -1,3 +1,5 @@
+import type { MessageDescriptor } from '@lingui/core';
+import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type AggregateOp,
   aggregateOps,
@@ -34,6 +36,7 @@ import {
 import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
+import { isolate } from '../../locales/format.js';
 import { cn } from '../../ui/core.js';
 import {
   Button,
@@ -64,6 +67,7 @@ import {
   Textarea,
 } from '../../ui/index.js';
 import { SAVE_SHORTCUT } from '../../ui/keyboard.js';
+import { operationFailure } from '../automations/failure.js';
 import { DeveloperContext, useSimple } from '../developer.js';
 import type { ColumnPrefs } from './list-state.js';
 import { aggregateLabel, moveColumn as moveTab } from './list-state.js';
@@ -85,7 +89,6 @@ const KIND_ICONS: Record<SavedViewKind, LucideIcon> = {
   board: SquareKanban,
   calendar: CalendarDays,
 };
-const allLabel = (object: ObjectView) => `All ${object.labelPlural.toLowerCase()}`;
 
 /** Puts what the server returned into the object's cached list of views. */
 function useUpdateViews(object: ObjectView) {
@@ -179,6 +182,7 @@ export function ViewSwitcher({
   onEditAgent?: () => void;
   onDelete: () => void;
 }) {
+  const { t } = useLingui();
   const simple = useSimple();
   const { set: setLevel } = useContext(DeveloperContext);
   const strip = useRef<HTMLDivElement>(null);
@@ -202,6 +206,7 @@ export function ViewSwitcher({
     focusSelected.current = !simple;
     onSelect(id);
   }
+  const allLabel = t`All ${isolate(object.labelPlural)}`;
   const available: {
     id: string;
     name: string;
@@ -209,10 +214,10 @@ export function ViewSwitcher({
     description?: string | null;
     visibility?: SavedViewVisibility;
   }[] = [
-    { id: '', name: allLabel(object), kind: 'table' },
+    { id: '', name: allLabel, kind: 'table' },
     ...(calendar === undefined
       ? []
-      : [{ id: 'calendar', name: 'Calendar', kind: 'calendar' as const }]),
+      : [{ id: 'calendar', name: t`Calendar`, kind: 'calendar' as const }]),
     ...views,
   ];
   const tabs = orderedTabs(available, order);
@@ -277,17 +282,17 @@ export function ViewSwitcher({
   );
   if (simple) {
     const currentTab = tabs.find((tab) => tab.id === selected);
-    const name = currentTab?.name ?? allLabel(object);
+    const name = currentTab?.name ?? allLabel;
     return (
       <div className="flex min-w-0 flex-1 items-center px-2 py-1">
         <Menu
-          label="Saved views"
+          label={t`Saved views`}
           trigger={
             <Button
               variant="outline"
               size="small"
               touch
-              aria-label={`View: ${name}`}
+              aria-label={t`View: ${name}`}
               className="min-w-0 max-w-full gap-2"
             >
               <bdi className="truncate">{name}</bdi>
@@ -299,18 +304,20 @@ export function ViewSwitcher({
           {writable && <MenuSeparator />}
           {onEditAgent && (
             <MenuAction onSelect={onEditAgent}>
-              <MessageSquarePlus size={14} /> Edit with the agent
+              <MessageSquarePlus size={14} /> <Trans>Edit with the agent</Trans>
             </MenuAction>
           )}
           {writable &&
             (newWithAgent ? (
               <MenuLink>
                 <Link to="/chat" search={{ new: 'view', object: object.nameSingular }}>
-                  <MessageSquarePlus size={14} /> Ask Chat to create a view
+                  <MessageSquarePlus size={14} /> <Trans>Ask Chat to create a view</Trans>
                 </Link>
               </MenuLink>
             ) : (
-              <MenuAction onSelect={() => setLevel('off')}>Create a view in Standard</MenuAction>
+              <MenuAction onSelect={() => setLevel('off')}>
+                <Trans>Create a view in Standard</Trans>
+              </MenuAction>
             ))}
         </Menu>
       </div>
@@ -335,7 +342,7 @@ export function ViewSwitcher({
             const active = selected === tab.id;
             if (compact && !active) return null;
             const Icon = pinned === tab.id ? Pin : KIND_ICONS[tab.kind];
-            const label = active ? `View: ${tab.name}` : tab.name;
+            const label = active ? t`View: ${tab.name}` : tab.name;
             const button = (
               <Button
                 variant="ghost"
@@ -365,9 +372,9 @@ export function ViewSwitcher({
                 tooltip={[
                   tab.name,
                   tab.description,
-                  tab.visibility === 'private' ? 'Only you' : '',
-                  pinned === tab.id ? 'Pinned default' : '',
-                  active ? 'View menu' : '',
+                  tab.visibility === 'private' ? t`Only you` : '',
+                  pinned === tab.id ? t`Pinned default` : '',
+                  active ? t`View menu` : '',
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -394,14 +401,14 @@ export function ViewSwitcher({
             );
             if (!active) return button;
             return (
-              <Menu openOnClick key={tab.id} label="View actions" trigger={button}>
+              <Menu openOnClick key={tab.id} label={t`View actions`} trigger={button}>
                 <div className="px-2 py-1 text-xs text-muted-foreground wrap-anywhere">
                   {tab.name}
                 </div>
                 {!draft && (
                   <MenuAction onSelect={() => onPin(pinned === selected ? null : selected)}>
                     {pinned === selected ? <PinOff size={14} /> : <Pin size={14} />}
-                    {pinned === selected ? 'Unpin default view' : 'Pin as default'}
+                    {pinned === selected ? t`Unpin default view` : t`Pin as default`}
                   </MenuAction>
                 )}
                 {!draft && ids.length > 1 && (
@@ -411,38 +418,38 @@ export function ViewSwitcher({
                       onSelect={() => move(selected, ids[index - 1] ?? selected)}
                     >
                       <ArrowLeft size={14} className="rtl:rotate-180" />
-                      Move earlier
+                      <Trans>Move earlier</Trans>
                     </MenuAction>
                     <MenuAction
                       disabled={index < 0 || index >= ids.length - 1}
                       onSelect={() => move(selected, ids[index + 1] ?? selected)}
                     >
                       <ArrowRight size={14} className="rtl:rotate-180" />
-                      Move later
+                      <Trans>Move later</Trans>
                     </MenuAction>
                   </>
                 )}
                 {current && (
                   <MenuAction onSelect={onDetails}>
                     <ListChecks size={14} />
-                    {details ? 'Hide view settings' : 'Show view settings'}
+                    {details ? t`Hide view settings` : t`Show view settings`}
                   </MenuAction>
                 )}
                 {onEditAgent && (
                   <MenuAction onSelect={onEditAgent}>
                     <MessageSquarePlus size={14} />
-                    Edit with the agent
+                    <Trans>Edit with the agent</Trans>
                   </MenuAction>
                 )}
                 {current && writable && !draft && (
                   <>
                     <MenuAction onSelect={onEdit}>
                       <Settings2 size={14} />
-                      Edit view…
+                      <Trans>Edit view…</Trans>
                     </MenuAction>
                     <MenuAction destructive onSelect={onDelete}>
                       <Trash2 size={14} />
-                      Delete view…
+                      <Trans>Delete view…</Trans>
                     </MenuAction>
                   </>
                 )}
@@ -459,9 +466,15 @@ export function ViewSwitcher({
       </div>
       {overflow && !phone && !compact && (
         <Menu
-          label="Views"
+          label={t`Views`}
           trigger={
-            <Button variant="ghost" size="icon" touch className="shrink-0" aria-label="All views">
+            <Button
+              variant="ghost"
+              size="icon"
+              touch
+              className="shrink-0"
+              aria-label={t`All views`}
+            >
               <Ellipsis size={16} />
             </Button>
           }
@@ -492,16 +505,17 @@ function AddView({
   onNew: () => void;
   agent: boolean;
 }) {
+  const { t } = useLingui();
   return (
     <Menu
-      label="Add view"
+      label={t`Add view`}
       trigger={
         <Button
           variant="ghost"
           size="icon"
           touch
           className="shrink-0 rounded-b-none rounded-t-lg"
-          aria-label="Add view"
+          aria-label={t`Add view`}
         >
           <Plus size={16} />
         </Button>
@@ -509,13 +523,13 @@ function AddView({
     >
       <MenuAction onSelect={onNew}>
         <Plus size={14} />
-        New view…
+        <Trans>New view…</Trans>
       </MenuAction>
       {agent && (
         <MenuLink>
           <Link to="/chat" search={{ new: 'view', object: object.nameSingular }}>
             <MessageSquarePlus size={14} />
-            Ask the agent to create a view…
+            <Trans>Ask the agent to create a view…</Trans>
           </Link>
         </MenuLink>
       )}
@@ -535,6 +549,7 @@ function FieldChoice({
   value: string;
   onChange: (name: string) => void;
 }) {
+  const { t, i18n } = useLingui();
   const options = layoutFields(object, kind).map((f) => ({
     value: f.name,
     label: f.label,
@@ -542,10 +557,10 @@ function FieldChoice({
   }));
   return (
     <SelectMenu
-      label={LAYOUT_FIELDS[kind].label}
+      label={i18n._(LAYOUT_FIELDS[kind].label)}
       fill
       value={value || null}
-      placeholder="Choose a field"
+      placeholder={t`Choose a field`}
       options={options}
       onChange={onChange}
     />
@@ -566,25 +581,28 @@ export function MissingLayoutField({
   writable: boolean;
   onChoose: (field: string) => void;
 }) {
+  const { i18n } = useLingui();
   const simple = useSimple();
   const { set: setLevel } = useContext(DeveloperContext);
   const layout = LAYOUT_FIELDS[kind];
   return (
     <Inset>
       <Notice>
-        {view[layout.setting] === null ? layout.removed : ''}
-        {layout.prompt}
+        {view[layout.setting] === null ? i18n._(layout.removed) : ''}
+        {i18n._(layout.prompt)}
       </Notice>
       {writable ? (
         simple ? (
           <Button touch onClick={() => setLevel('off')}>
-            Fix view in Standard
+            <Trans>Fix view in Standard</Trans>
           </Button>
         ) : (
           <FieldChoice object={object} kind={kind} value="" onChange={onChoose} />
         )
       ) : simple ? (
-        <Notice>Ask a workspace editor to update this view.</Notice>
+        <Notice>
+          <Trans>Ask a workspace editor to update this view.</Trans>
+        </Notice>
       ) : null}
     </Inset>
   );
@@ -609,6 +627,7 @@ export function ViewDialog({
   onClose: () => void;
   onSaved: (view: SavedView) => void;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const updateViews = useUpdateViews(object);
   const saveView = useSaveView(object);
@@ -627,7 +646,7 @@ export function ViewDialog({
       };
     }),
     [visibility, setVisibility] = useState<SavedViewVisibility>(view?.visibility ?? 'workspace'),
-    [error, setError] = useState(''),
+    [error, setError] = useState<MessageDescriptor>(),
     [busy, setBusy] = useState(false);
   const ownsIt = !view || sameActor(view.createdBy, session.actor);
   // Creating a view or changing who can see it takes the visible button.
@@ -638,14 +657,14 @@ export function ViewDialog({
   const missing =
     fieldKind && layout && !picked[fieldKind]
       ? candidates.length
-        ? layout.choose
-        : layout.none(object.labelPlural)
+        ? i18n._(layout.choose)
+        : layout.none(isolate(object.labelPlural), i18n)
       : '';
 
   async function save() {
     if (busy || missing || !name.trim()) return;
     setBusy(true);
-    setError('');
+    setError(undefined);
     const shape = {
       kind,
       ...(fieldKind && layout ? { [layout.setting]: picked[fieldKind] } : {}),
@@ -677,7 +696,7 @@ export function ViewDialog({
       updateViews((views) => [...views, created]);
       onSaved(created);
     } catch (e) {
-      setError((e as Error).message);
+      setError(operationFailure(e));
       setBusy(false);
     }
   }
@@ -688,46 +707,46 @@ export function ViewDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={view ? 'Edit view' : 'New view'}
+      title={view ? t`Edit view` : t`New view`}
       description={
         view
           ? undefined
-          : 'Saves the filter, sort and columns on screen now, so anyone can come back to them.'
+          : t`Saves the filter, sort and columns on screen now, so anyone can come back to them.`
       }
     >
       <Form onSubmit={() => void save()} autoFocus shortcut={savesByKey ? 's' : undefined}>
-        <FormField label="Name">
+        <FormField label={t`Name`}>
           <Input
-            aria-label="Name"
+            aria-label={t`Name`}
             value={name}
             maxLength={100}
-            placeholder={`Open ${object.labelPlural.toLowerCase()}`}
+            placeholder={t`Open ${isolate(object.labelPlural)}`}
             onChange={(e) => setName(e.target.value)}
           />
         </FormField>
-        <FormField label="Description">
+        <FormField label={t`Description`}>
           <Textarea
-            aria-label="Description"
+            aria-label={t`Description`}
             value={description}
             maxLength={500}
             onChange={(event) => setDescription(event.target.value)}
           />
         </FormField>
-        <FormField label="Layout">
+        <FormField label={t`Layout`}>
           <Segmented
-            label="Layout"
+            label={t`Layout`}
             value={kind}
             options={SAVED_VIEW_KINDS.map((k) => {
               const Icon = KIND_ICONS[k];
-              return { value: k, label: KIND_LABELS[k], icon: <Icon size={13} /> };
+              return { value: k, label: i18n._(KIND_LABELS[k]), icon: <Icon size={13} /> };
             })}
             onChange={setKind}
           />
         </FormField>
         {fieldKind && layout ? (
           <FormField
-            label={layout.label}
-            hint={layout.hint}
+            label={i18n._(layout.label)}
+            hint={i18n._(layout.hint)}
             error={!candidates.length ? missing : undefined}
           >
             {candidates.length ? (
@@ -741,26 +760,26 @@ export function ViewDialog({
           </FormField>
         ) : null}
         <FormField
-          label="Who can see it"
-          hint={ownsIt ? undefined : 'Only the person who made this view can change this'}
+          label={t`Who can see it`}
+          hint={ownsIt ? undefined : t`Only the person who made this view can change this`}
         >
           {ownsIt ? (
             <Segmented
-              label="Who can see it"
+              label={t`Who can see it`}
               value={visibility}
               options={[
-                { value: 'workspace', label: 'Everyone in the workspace' },
-                { value: 'private', label: 'Only me', icon: <Lock size={12} /> },
+                { value: 'workspace', label: t`Everyone in the workspace` },
+                { value: 'private', label: t`Only me`, icon: <Lock size={12} /> },
               ]}
               onChange={setVisibility}
             />
           ) : (
             <Muted>
-              {visibility === 'private' ? 'Only its creator' : 'Everyone in the workspace'}
+              {visibility === 'private' ? t`Only its creator` : t`Everyone in the workspace`}
             </Muted>
           )}
         </FormField>
-        {error ? <Notice error>{error}</Notice> : null}
+        {error ? <Notice error>{i18n._(error)}</Notice> : null}
         <Row>
           <Button
             type="submit"
@@ -768,10 +787,10 @@ export function ViewDialog({
             shortcut={savesByKey ? SAVE_SHORTCUT : null}
             disabled={busy || !!missing || !name.trim()}
           >
-            {busy ? 'Saving…' : view ? 'Save' : 'Create view'}
+            {busy ? t`Saving…` : view ? t`Save` : t`Create view`}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Cancel
+            <Trans>Cancel</Trans>
           </Button>
         </Row>
       </Form>
@@ -790,8 +809,9 @@ export function DeleteViewDialog({
   onClose: () => void;
   onDeleted: () => void;
 }) {
+  const { t, i18n } = useLingui();
   const updateViews = useUpdateViews(object);
-  const [error, setError] = useState(''),
+  const [error, setError] = useState<MessageDescriptor>(),
     [busy, setBusy] = useState(false);
   async function remove() {
     setBusy(true);
@@ -800,7 +820,7 @@ export function DeleteViewDialog({
       updateViews((views) => views.filter((v) => v.id !== view.id));
       onDeleted();
     } catch (e) {
-      setError((e as Error).message);
+      setError(operationFailure(e));
       setBusy(false);
     }
   }
@@ -810,16 +830,20 @@ export function DeleteViewDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={`Delete “${view.name}”?`}
-      description={`The ${object.labelPlural.toLowerCase()} stay as they are; only this view goes${view.visibility === 'workspace' ? ', for everyone in the workspace' : ''}.`}
+      title={t`Delete “${isolate(view.name)}”?`}
+      description={
+        view.visibility === 'workspace'
+          ? t`The ${isolate(object.labelPlural)} stay as they are; only this view goes, for everyone in the workspace.`
+          : t`The ${isolate(object.labelPlural)} stay as they are; only this view goes.`
+      }
     >
-      {error ? <Notice error>{error}</Notice> : null}
+      {error ? <Notice error>{i18n._(error)}</Notice> : null}
       <Row>
         <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
-          {busy ? 'Deleting…' : 'Delete view'}
+          {busy ? t`Deleting…` : t`Delete view`}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onClose}>
-          Cancel
+          <Trans>Cancel</Trans>
         </Button>
       </Row>
     </Dialog>
@@ -841,34 +865,40 @@ export function ViewOptions({
   mobile?: MobilePanel;
   onChange: (change: UpdateViewInput) => void;
 }) {
+  const { t, i18n } = useLingui();
   const group = object.fields.find((f) => f.name === view.groupBy);
   // Every column the board has, hidden ones included.
-  const columns = group?.type === 'select' ? boardGroups(group) : undefined;
+  const columns = group?.type === 'select' ? boardGroups(group, i18n) : undefined;
   // The fields that add up: number and money.
   const totals = object.fields
     .filter((f) => aggregateOps(f).includes('sum'))
     .flatMap((f) =>
       HEADER_OPS.map((op) => ({
         value: `${f.name}:${op}`,
-        label: `${aggregateLabel(f, op)} of ${f.label}`,
+        label: t`${aggregateLabel(f, op, i18n)} of ${f.label}`,
       })),
     );
   return (
     <Popover
-      label={`${KIND_LABELS[view.kind]} options`}
+      label={t`${i18n._(KIND_LABELS[view.kind])} options`}
       align="end"
       trigger={
-        <Button variant="ghost" size="icon" touch aria-label={`${KIND_LABELS[view.kind]} options`}>
+        <Button
+          variant="ghost"
+          size="icon"
+          touch
+          aria-label={t`${i18n._(KIND_LABELS[view.kind])} options`}
+        >
           <SlidersHorizontal size={16} />
         </Button>
       }
       {...mobile}
     >
-      <PanelHeader title={`${KIND_LABELS[view.kind]} options`} />
+      <PanelHeader title={t`${i18n._(KIND_LABELS[view.kind])} options`} />
       <PanelBody>
         {view.kind === 'board' ? (
           <>
-            <FormField label="Group by">
+            <FormField label={t`Group by`}>
               <FieldChoice
                 object={object}
                 kind="board"
@@ -876,16 +906,16 @@ export function ViewOptions({
                 onChange={(groupBy) => onChange({ groupBy, hiddenGroups: null })}
               />
             </FormField>
-            <FormField label="Column total">
+            <FormField label={t`Column total`}>
               <SelectMenu
-                label="Column total"
+                label={t`Column total`}
                 fill
                 value={
                   view.groupAggregate
                     ? `${view.groupAggregate.field}:${view.groupAggregate.op}`
                     : 'none'
                 }
-                options={[{ value: 'none', label: 'Count only' }, ...totals]}
+                options={[{ value: 'none', label: t`Count only` }, ...totals]}
                 onChange={(next) => {
                   if (next === 'none') return onChange({ groupAggregate: null });
                   const [field, op] = next.split(':') as [string, AggregateOp];
@@ -895,7 +925,7 @@ export function ViewOptions({
             </FormField>
           </>
         ) : (
-          <FormField label="Date field">
+          <FormField label={t`Date field`}>
             <FieldChoice
               object={object}
               kind="calendar"
@@ -907,7 +937,9 @@ export function ViewOptions({
       </PanelBody>
       {columns ? (
         <MenuList>
-          <MenuLabel>Columns</MenuLabel>
+          <MenuLabel>
+            <Trans>Columns</Trans>
+          </MenuLabel>
           {columns.map((g) => {
             const shown = !view.hiddenGroups.includes(g.value);
             return (

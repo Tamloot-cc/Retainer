@@ -1,3 +1,5 @@
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { BuiltInView, EventColumn, FieldView, ObjectView } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -43,21 +45,25 @@ import {
   Tooltip,
   Tr,
 } from '../../ui/index.js';
-import { objectByName, QueryError, sortObjects, useView } from '../state.js';
+import { recordWriteFailure } from '../records/words.js';
+import { LocalizedQueryError, objectByName, sortObjects, useView } from '../state.js';
 import { FieldSheet, FLAGS } from './field-sheet.js';
 import { CORE_ROLE_TEXT, FieldTypeLabel, OwnerBadge } from './schema-labels.js';
 import { matchesField, typeDetail } from './schema-model.js';
 
 /** The built-in columns every event record has beside its fields. */
-const EVENT_COLUMN_INFO: Record<EventColumn, { label: string; description: string }> = {
-  occurredAt: { label: 'Occurred at', description: 'When it happened' },
+const EVENT_COLUMN_INFO: Record<
+  EventColumn,
+  { label: ReturnType<typeof msg>; description: ReturnType<typeof msg> }
+> = {
+  occurredAt: { label: msg`Occurred at`, description: msg`When it happened` },
   channel: {
-    label: 'Source',
-    description: 'The source system or account, e.g. gmail or zoom; part of its identity',
+    label: msg`Source`,
+    description: msg`The source system or account, e.g. gmail or zoom; part of its identity`,
   },
   externalId: {
-    label: 'External ID',
-    description: 'Its ID in that channel; logging it again adds to the same event',
+    label: msg`External ID`,
+    description: msg`Its ID in that channel; logging it again adds to the same event`,
   },
 };
 
@@ -68,6 +74,7 @@ const BUILT_IN_ICONS: Record<BuiltInView['name'], LucideIcon> = {
 };
 
 export function ObjectsTab() {
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace(),
     { search, setSearch } = useView();
   const [introOpen, setIntroOpen] = useState(
@@ -100,7 +107,7 @@ export function ObjectsTab() {
       {offerTemplates ? <TemplatePicker /> : null}
       <details open={introOpen} onToggle={(event) => setIntroOpen(event.currentTarget.open)}>
         <summary className="cursor-pointer rounded-sm py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11">
-          How records and activity work
+          <Trans>How records and activity work</Trans>
         </summary>
         <div className="mt-2 flex flex-col gap-6">
           <ClassIntro />
@@ -108,11 +115,11 @@ export function ObjectsTab() {
       </details>
       {objects.length ? null : (
         <Empty
-          title="No objects yet"
+          title={t`No objects yet`}
           description={
             canMutate(session, 'schema:write')
-              ? 'Apply a template above, or let an agent propose objects.'
-              : 'Objects appear here once a template is applied or an agent’s proposal is approved.'
+              ? t`Apply a template above, or let an agent propose objects.`
+              : t`Objects appear here once a template is applied or an agent’s proposal is approved.`
           }
         />
       )}
@@ -122,7 +129,7 @@ export function ObjectsTab() {
             <>
               {/* Grouped native options keep all objects reachable on touch screens. */}
               <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium md:hidden">
-                Schema object
+                <Trans>Schema object</Trans>
                 <span className="relative">
                   <select
                     className="min-h-11 w-full min-w-0 appearance-none rounded-md border border-input bg-background ps-3 pe-10 text-base text-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -130,9 +137,9 @@ export function ObjectsTab() {
                     onChange={(event) => select(event.currentTarget.value)}
                   >
                     {[
-                      { label: 'Records', items: entities },
-                      { label: 'Events', items: eventTypes },
-                      { label: 'Built-in', items: builtIns },
+                      { label: t`Records`, items: entities },
+                      { label: t`Events`, items: eventTypes },
+                      { label: t`Built-in`, items: builtIns },
                     ].map(({ label, items }) =>
                       items.length ? (
                         <optgroup key={label} label={label}>
@@ -157,13 +164,13 @@ export function ObjectsTab() {
               </label>
               <div className="hidden md:block">
                 {entities.length ? (
-                  <NavList label="Records">{entities.map(navItem)}</NavList>
+                  <NavList label={t`Records`}>{entities.map(navItem)}</NavList>
                 ) : null}
                 {eventTypes.length ? (
-                  <NavList label="Events">{eventTypes.map(navItem)}</NavList>
+                  <NavList label={t`Events`}>{eventTypes.map(navItem)}</NavList>
                 ) : null}
                 {builtIns.length ? (
-                  <NavList label="Built-in">
+                  <NavList label={t`Built-in`}>
                     {builtIns.map((b) => (
                       <NavItem
                         key={b.name}
@@ -209,23 +216,43 @@ export function ObjectsTab() {
  * (5.8): a record is kept up to date; an event happened once.
  */
 function ClassIntro() {
+  const { t, i18n } = useLingui();
   return (
     <CardGrid>
-      <Panel title="Records">
+      <Panel title={t`Records`}>
         <Muted>
-          Records are the things the workspace keeps track of: people, companies, deals. Each holds
-          fields that change over time, and every value keeps who wrote it and why. Agents write
-          them with <Code>upsert_record</Code> (<Code>POST /v1/objects/:object/upsert</Code>), and
-          people create and edit them here.
+          <Trans>
+            Records are the things the workspace keeps track of: people, companies, deals. Each
+            holds fields that change over time, and every value keeps who wrote it and why. Agents
+            write them with{' '}
+          </Trans>
+          <Code>
+            <Trans>upsert_record</Trans>
+          </Code>{' '}
+          (
+          <Code>
+            <Trans>POST /v1/objects/:object/upsert</Trans>
+          </Code>
+          <Trans>), and people create and edit them here.</Trans>
         </Muted>
       </Panel>
-      <Panel title="Events">
+      <Panel title={t`Events`}>
         <Muted>
-          Events are what happened: conversations, notes and anything else with a time. Each has a
-          source, participants and the records it is about, and is the evidence values and facts
-          cite. Agents and integrations log them with <Code>log_event</Code> (
-          <Code>POST /v1/events</Code>); logging the same source and ID again adds to the same
-          event. People write notes here.
+          <Trans>
+            Events are what happened: conversations, notes and anything else with a time. Each has a
+            source, participants and the records it is about, and is the evidence values and facts
+            cite. Agents and integrations log them with{' '}
+          </Trans>
+          <Code>
+            <Trans>log_event</Trans>
+          </Code>{' '}
+          (
+          <Code>
+            <Trans>POST /v1/events</Trans>
+          </Code>
+          <Trans>
+            ); logging the same source and ID again adds to the same event. People write notes here.
+          </Trans>
         </Muted>
       </Panel>
     </CardGrid>
@@ -237,6 +264,7 @@ function ClassIntro() {
  * to change here; agents write them through their own tools.
  */
 function BuiltInDetail({ builtIn }: { builtIn: BuiltInView }) {
+  const { t, i18n } = useLingui();
   return (
     <>
       <EntityHeader
@@ -245,14 +273,16 @@ function BuiltInDetail({ builtIn }: { builtIn: BuiltInView }) {
         meta={
           <>
             <Code>{builtIn.name}</Code>
-            <Badge>Built in</Badge>
+            <Badge>
+              <Trans>Built in</Trans>
+            </Badge>
           </>
         }
         description={builtIn.description}
       />
       <div className="@container">
         <ul
-          aria-label={`${builtIn.labelPlural} fields`}
+          aria-label={t`${builtIn.labelPlural} fields`}
           className="divide-y divide-border rounded-lg border border-border @min-[36rem]:hidden"
         >
           {builtIn.fields.map((field) => (
@@ -267,8 +297,8 @@ function BuiltInDetail({ builtIn }: { builtIn: BuiltInView }) {
         </ul>
         <div className="hidden @min-[36rem]:block">
           <Table
-            label={`${builtIn.labelPlural} fields`}
-            headers={[{ label: 'Field' }, { label: 'Type' }, { label: 'Description' }]}
+            label={t`${builtIn.labelPlural} fields`}
+            headers={[{ label: t`Field` }, { label: t`Type` }, { label: t`Description` }]}
           >
             {builtIn.fields.map((f) => (
               <Tr key={f.name}>
@@ -284,16 +314,16 @@ function BuiltInDetail({ builtIn }: { builtIn: BuiltInView }) {
           </Table>
         </div>
       </div>
-      <Section title="How agents use it">
+      <Section title={t`How agents use it`}>
         <PropertyList>
-          <Property label="Written with">
+          <Property label={t`Written with`}>
             <Row>
               {builtIn.writeWith.map((tool) => (
                 <Code key={tool}>{tool}</Code>
               ))}
             </Row>
           </Property>
-          <Property label="Read with">
+          <Property label={t`Read with`}>
             <Row>
               {builtIn.readWith.map((tool) => (
                 <Code key={tool}>{tool}</Code>
@@ -316,6 +346,7 @@ function ObjectDetail({
   selectedField?: string;
   onOpenField: (name: string) => void;
 }) {
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
   const [query, setQuery] = useState('');
   const label = object.fields.find((f) => f.name === object.labelField);
@@ -330,15 +361,25 @@ function ObjectDetail({
           <>
             <Code>{object.nameSingular}</Code>
             <Code>{object.namePlural}</Code>
-            {object.class === 'event' ? <Badge>Event</Badge> : null}
+            {object.class === 'event' ? (
+              <Badge>
+                <Trans>Event</Trans>
+              </Badge>
+            ) : null}
             <OwnerBadge owner={object.owner} />
-            {label ? <span>Records named by {label.label}</span> : null}
+            {label ? (
+              <span>
+                <Trans>Records named by {label.label}</Trans>
+              </span>
+            ) : null}
             {object.summaryFields?.length ? (
               <span>
-                Record summary ·{' '}
-                {object.summaryFields
-                  .map((name) => object.fields.find((f) => f.name === name)?.label ?? name)
-                  .join(' · ')}
+                <Trans>
+                  Record summary ·{' '}
+                  {object.summaryFields
+                    .map((name) => object.fields.find((f) => f.name === name)?.label ?? name)
+                    .join(' · ')}
+                </Trans>
               </span>
             ) : null}
           </>
@@ -347,7 +388,7 @@ function ObjectDetail({
         actions={
           <Button size="small" variant="ghost" className="pointer-coarse:min-h-11" asChild>
             <Link to="/o/$object" params={{ object: object.nameSingular }}>
-              Browse records
+              <Trans>Browse records</Trans>
               <ArrowUpRight size={14} aria-hidden />
             </Link>
           </Button>
@@ -357,28 +398,28 @@ function ObjectDetail({
         <div className="min-w-0 flex-1 sm:max-w-xs pointer-coarse:[&>input]:min-h-11 pointer-coarse:[&>input]:text-base">
           <Input
             type="search"
-            aria-label="Filter fields"
-            placeholder="Filter fields…"
+            aria-label={t`Filter fields`}
+            placeholder={t`Filter fields…`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
         <Muted>
-          {query ? `${shown.length} of ${object.fields.length}` : object.fields.length}{' '}
-          {object.fields.length === 1 ? 'field' : 'fields'}
+          {query ? t`${shown.length} of ${object.fields.length}` : object.fields.length}{' '}
+          {object.fields.length === 1 ? t`field` : t`fields`}
         </Muted>
       </Row>
       {shown.length ? (
         <div className="@container">
           <ul
-            aria-label={`${object.labelPlural} fields`}
+            aria-label={t`${object.labelPlural} fields`}
             className="divide-y divide-border rounded-lg border border-border @min-[42rem]:hidden"
           >
             {shown.map((field) => (
               <CompactField
                 key={field.name}
                 field={field}
-                detail={typeDetail(field, schema.objects)}
+                detail={typeDetail(field, schema.objects, i18n)}
                 isLabel={field.name === object.labelField}
                 onOpen={() => onOpenField(field.name)}
               />
@@ -386,16 +427,16 @@ function ObjectDetail({
           </ul>
           <div className="hidden @min-[42rem]:block">
             <Table
-              label={`${object.labelPlural} fields`}
+              label={t`${object.labelPlural} fields`}
               headers={[
-                { label: 'Field' },
-                { label: 'Type' },
-                ...FLAGS.map((f) => ({ label: f.label, align: 'center' as const })),
-                { label: 'Owner' },
+                { label: t`Field` },
+                { label: t`Type` },
+                ...FLAGS.map((f) => ({ label: i18n._(f.label), align: 'center' as const })),
+                { label: t`Owner` },
               ]}
             >
               {shown.map((f) => {
-                const detail = typeDetail(f, schema.objects);
+                const detail = typeDetail(f, schema.objects, i18n);
                 return (
                   <Tr
                     key={f.name}
@@ -413,25 +454,25 @@ function ObjectDetail({
                         </TextButton>
                         {f.name === object.labelField ? (
                           <Tooltip content="Names this object’s records wherever they are referenced.">
-                            <KeyRound size={13} aria-label="Label field" />
+                            <KeyRound size={13} aria-label={t`Label field`} />
                           </Tooltip>
                         ) : null}
                         {f.readOnly ? (
                           <Tooltip content="Read only: written by the server, not directly.">
-                            <Lock size={13} aria-label="Read only" />
+                            <Lock size={13} aria-label={t`Read only`} />
                           </Tooltip>
                         ) : null}
                         {f.coreRole || f.isProtected ? (
                           <Tooltip
                             content={
                               f.coreRole
-                                ? CORE_ROLE_TEXT[f.coreRole]
+                                ? i18n._(CORE_ROLE_TEXT[f.coreRole])
                                 : 'Protected: Retainer depends on it. It can be renamed but not deleted.'
                             }
                           >
                             <ShieldCheck
                               size={13}
-                              aria-label={f.coreRole ? 'Core field' : 'Protected'}
+                              aria-label={f.coreRole ? t`Core field` : t`Protected`}
                             />
                           </Tooltip>
                         ) : null}
@@ -443,7 +484,7 @@ function ObjectDetail({
                       {detail ? <Muted>{detail}</Muted> : null}
                     </Td>
                     {FLAGS.map((flag) => (
-                      <Td key={flag.label} align="center">
+                      <Td key={flag.label.id} align="center">
                         <Check value={flag.on(f)} />
                       </Td>
                     ))}
@@ -458,23 +499,28 @@ function ObjectDetail({
         </div>
       ) : (
         <Empty
-          title={query ? 'No matching fields' : 'No fields'}
-          description={query ? `Nothing in ${object.labelPlural} matches “${query}”.` : undefined}
+          title={query ? t`No matching fields` : t`No fields`}
+          description={query ? t`Nothing in ${object.labelPlural} matches “${query}”.` : undefined}
         />
       )}
       {object.class === 'event' ? (
-        <Section title="Event columns">
+        <Section title={t`Event columns`}>
           <Muted>
-            Every {object.labelSingular.toLowerCase()} has these besides its fields. Events are
-            created only by logging them (<Code>log_event</Code>), with their participants and the
-            records they are about.
+            <Trans>
+              Every {object.labelSingular} has these besides its fields. Events are created only by
+              logging them (
+            </Trans>
+            <Code>
+              <Trans>log_event</Trans>
+            </Code>
+            <Trans>), with their participants and the records they are about.</Trans>
           </Muted>
           <PropertyList>
             {(object.eventColumns ?? []).map((c) => (
-              <Property key={c} label={EVENT_COLUMN_INFO[c].label}>
+              <Property key={c} label={i18n._(EVENT_COLUMN_INFO[c].label)}>
                 <Row>
                   <Code>{c}</Code>
-                  <Muted>{EVENT_COLUMN_INFO[c].description}</Muted>
+                  <Muted>{i18n._(EVENT_COLUMN_INFO[c].description)}</Muted>
                 </Row>
               </Property>
             ))}
@@ -496,12 +542,13 @@ function CompactField({
   isLabel: boolean;
   onOpen: () => void;
 }) {
+  const { i18n } = useLingui();
   return (
     <li data-schema-field={field.name}>
       <button
         type="button"
         onClick={onOpen}
-        className="flex min-h-11 w-full items-center gap-3 px-3 py-3 text-left text-sm hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="flex min-h-11 w-full items-center gap-3 px-3 py-3 text-start text-sm hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
           <span className="font-medium">{field.label}</span>
@@ -511,11 +558,19 @@ function CompactField({
             {detail ? <span className="min-w-0">{detail}</span> : null}
           </span>
           <span className="flex flex-wrap gap-1">
-            {isLabel ? <Badge>Label field</Badge> : null}
+            {isLabel ? (
+              <Badge>
+                <Trans>Label field</Trans>
+              </Badge>
+            ) : null}
             {FLAGS.filter((flag) => flag.on(field)).map((flag) => (
-              <Badge key={flag.label}>{flag.label}</Badge>
+              <Badge key={flag.label.id}>{i18n._(flag.label)}</Badge>
             ))}
-            {field.readOnly ? <Badge>Read only</Badge> : null}
+            {field.readOnly ? (
+              <Badge>
+                <Trans>Read only</Trans>
+              </Badge>
+            ) : null}
             <OwnerBadge owner={field.owner} />
           </span>
         </span>
@@ -526,6 +581,7 @@ function CompactField({
 }
 
 function TemplatePicker() {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     client = useQueryClient();
   const templates = useQuery({
@@ -544,18 +600,24 @@ function TemplatePicker() {
       setProposed(result.status === 'proposed');
       await client.invalidateQueries({ queryKey: [session.workspace.id] });
     } catch (e) {
-      setError((e as Error).message);
+      setError(i18n._(recordWriteFailure(e)));
     } finally {
       setBusy(false);
     }
   }
   return (
-    <Section title="Start from a template">
-      <Muted>Copy the objects and fields for a kind of work into this empty workspace.</Muted>
-      {proposed ? <Notice>Review the proposed template in the review inbox.</Notice> : null}
+    <Section title={t`Start from a template`}>
+      <Muted>
+        <Trans>Copy the objects and fields for a kind of work into this empty workspace.</Trans>
+      </Muted>
+      {proposed ? (
+        <Notice>
+          <Trans>Review the proposed template in the review inbox.</Trans>
+        </Notice>
+      ) : null}
       {error ? <Notice error>{error}</Notice> : null}
       {templates.error ? (
-        <QueryError error={templates.error} title="Couldn’t load templates" />
+        <LocalizedQueryError error={templates.error} title={t`Couldn’t load templates`} />
       ) : null}
       <CardGrid>
         {templates.data?.templates.map((t) => (
@@ -565,7 +627,7 @@ function TemplatePicker() {
               {allowed ? (
                 <Row>
                   <Button variant="primary" disabled={busy} onClick={() => void apply(t.name)}>
-                    Apply {t.label}
+                    <Trans>Apply {t.label}</Trans>
                   </Button>
                 </Row>
               ) : null}

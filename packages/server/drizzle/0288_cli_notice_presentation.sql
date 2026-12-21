@@ -1,0 +1,1 @@
+ALTER TABLE "cli_notices" ADD COLUMN "presentation" jsonb;

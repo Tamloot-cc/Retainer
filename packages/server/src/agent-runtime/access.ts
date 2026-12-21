@@ -184,7 +184,11 @@ export async function agentCaller(
   // Only the agent's binding carries the window; the person check stays the plain login.
   const agentCli =
     cli && row.window_id
-      ? { ...cli, windowId: row.window_id, notice: { kind: 'Workspace agent writes' } }
+      ? {
+          ...cli,
+          windowId: row.window_id,
+          notice: { kind: 'Workspace agent writes', event: { type: 'workspace_agent_write' } },
+        }
       : cli;
   return {
     workspaceId,

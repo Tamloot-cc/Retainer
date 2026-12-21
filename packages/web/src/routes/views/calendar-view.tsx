@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   FieldView,
   ObjectView,
@@ -10,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { addMonths, format, isSameMonth, isToday, subMonths } from 'date-fns';
 import { useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import {
   CalendarDay,
   CalendarEntry,
@@ -79,6 +81,7 @@ export function CalendarView({
   onMonth: (month: string | undefined) => void;
   onChangeView: (change: { dateField: string }) => void;
 }) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const simple = useSimple();
   const name = object.nameSingular;
@@ -183,16 +186,22 @@ export function CalendarView({
         onNext={() => onMonth(monthParam(addMonths(month, 1)))}
         onToday={() => onMonth(undefined)}
       >
-        {query.isFetching && query.data ? <span>Updating…</span> : null}
+        {query.isFetching && query.data ? (
+          <span>
+            <Trans>Updating…</Trans>
+          </span>
+        ) : null}
         {undatedCount ? (
           <span>
-            {undatedCount.toLocaleString()} without {articled(field)}
+            {undatedCount.toLocaleString()} <Trans>without</Trans> {articled(field)}
           </span>
         ) : null}
       </CalendarHeader>
       {query.isPending && (
         <Inset>
-          <Notice>Loading calendar…</Notice>
+          <Notice>
+            <Trans>Loading calendar…</Trans>
+          </Notice>
         </Inset>
       )}
       {moves.notice || query.error || query.data?.truncated ? (
@@ -205,15 +214,16 @@ export function CalendarView({
           {query.error ? (
             <QueryError
               error={query.error}
-              title="Couldn’t load this month’s records"
+              title={t`Couldn’t load this month’s records`}
               retry={() => void query.refetch()}
               retrying={query.isFetching}
             />
           ) : null}
           {query.data?.truncated ? (
             <Notice>
-              Showing the first {MAX_RECORDS.toLocaleString()} records of this month.{' '}
-              {simple ? 'Search or choose a narrower view.' : 'Add a filter to see the rest.'}
+              <Trans>Showing the first</Trans> {MAX_RECORDS.toLocaleString()}{' '}
+              <Trans>records of this month.</Trans>{' '}
+              {simple ? t`Search or choose a narrower view.` : t`Add a filter to see the rest.`}
             </Notice>
           ) : null}
         </Inset>
@@ -242,7 +252,7 @@ export function CalendarView({
         }}
       >
         <MonthGrid
-          label={`${object.labelPlural} by ${field.label.toLowerCase()}`}
+          label={t`${isolate(object.labelPlural)} by ${isolate(field.label)}`}
           weekdays={days
             .slice(0, 7)
             .map((d) => d.toLocaleDateString(undefined, { weekday: 'short' }))}

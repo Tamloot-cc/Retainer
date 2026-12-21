@@ -113,6 +113,7 @@ export type CliBrowserApproval = CliApproval & {
     kind: string;
     detail: string;
     undo: string;
+    presentation?: import('@retainer/shared').CliNoticePresentation | null;
     href: string | null;
     at: string;
   }[];

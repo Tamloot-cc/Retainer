@@ -1,3 +1,5 @@
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type FieldView,
   isInverseRelation,
@@ -22,6 +24,7 @@ import {
   Switch,
   TextButton,
 } from '../../ui/index.js';
+import { recordWriteFailure } from '../records/words.js';
 import { CORE_ROLE_TEXT, FieldTypeLabel, OWNERS, OwnerBadge } from './schema-labels.js';
 import {
   canRollUpEvents,
@@ -32,30 +35,35 @@ import {
 } from './schema-model.js';
 
 /** The flags shown as table columns and, in words, in the field sheet. */
-export const FLAGS: { label: string; on: (f: FieldView) => boolean; yes: string; no: string }[] = [
+export const FLAGS: {
+  label: ReturnType<typeof msg>;
+  on: (f: FieldView) => boolean;
+  yes: ReturnType<typeof msg>;
+  no: ReturnType<typeof msg>;
+}[] = [
   {
-    label: 'Required',
+    label: msg`Required`,
     on: (f) => !f.isNullable,
-    yes: 'Every record must have a value',
-    no: 'Can be empty',
+    yes: msg`Every record must have a value`,
+    no: msg`Can be empty`,
   },
   {
-    label: 'Unique',
+    label: msg`Unique`,
     on: (f) => f.isUnique,
-    yes: 'No two records can share a value',
-    no: 'Values can repeat',
+    yes: msg`No two records can share a value`,
+    no: msg`Values can repeat`,
   },
   {
-    label: 'Filterable',
+    label: msg`Filterable`,
     on: (f) => f.isFilterable,
-    yes: 'Lists can be filtered by it',
-    no: 'Not offered as a filter',
+    yes: msg`Lists can be filtered by it`,
+    no: msg`Not offered as a filter`,
   },
   {
-    label: 'Searchable',
+    label: msg`Searchable`,
     on: (f) => f.isSearchable,
-    yes: 'Included in keyword search',
-    no: 'Not searched',
+    yes: msg`Included in keyword search`,
+    no: msg`Not searched`,
   },
 ];
 
@@ -70,11 +78,12 @@ export function FieldSheet({
   onClose: () => void;
   onNavigate: (object: string, field?: string) => void;
 }) {
+  const { t, i18n } = useLingui();
   return (
     <Sheet
       eyebrow={`${object.labelSingular} · field`}
       title={field.label}
-      description={`Definition of the ${field.label} field`}
+      description={t`Definition of the ${field.label} field`}
       onClose={onClose}
       getReturnFocus={() =>
         Array.from(
@@ -100,73 +109,78 @@ export function FieldDetails({
   onNavigate: (object: string, field?: string) => void;
   editable?: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
   const s = field.settings;
   const { target, targets, inverse } = relationEnds(field, schema.objects);
   const flags = [
     ...FLAGS.map((f) => ({ ...f, on: f.on(field) })),
     {
-      label: 'Read only',
+      label: msg`Read only`,
       on: field.readOnly,
       yes:
         isInverseRelation(field) && target && inverse
-          ? `The inverse side; write ${target.labelSingular} → ${inverse.label} instead`
-          : 'Written by the server, not directly',
-      no: 'Agents and people can write it',
+          ? msg`The inverse side; write ${target.labelSingular} → ${inverse.label} instead`
+          : msg`Written by the server, not directly`,
+      no: msg`Agents and people can write it`,
     },
   ];
   return (
     <>
       {field.description ? <Muted>{field.description}</Muted> : null}
-      <Section title="Definition">
+      <Section title={t`Definition`}>
         <PropertyList>
-          <Property label="API name">
+          <Property label={t`API name`}>
             <Code>{field.name}</Code>
           </Property>
-          <Property label="Type">
+          <Property label={t`Type`}>
             <FieldTypeLabel field={field} />
           </Property>
           {field.type === 'text' ? (
-            <Property label="Format">
+            <Property label={t`Format`}>
               <TextFormatSetting object={object} field={field} editable={editable} />
             </Property>
           ) : null}
-          <Property label="Owner">
+          <Property label={t`Owner`}>
             <Row>
               <OwnerBadge owner={field.owner} />
-              <Muted>{OWNERS[field.owner].hint}</Muted>
+              <Muted>{i18n._(OWNERS[field.owner].hint)}</Muted>
             </Row>
           </Property>
           {field.name === object.labelField ? (
-            <Property label="Label field">
-              Names {object.labelPlural.toLowerCase()} wherever they are referenced
+            <Property label={t`Label field`}>
+              <Trans>Names {object.labelPlural} wherever they are referenced</Trans>
             </Property>
           ) : null}
           {field.coreRole ? (
-            <Property label="Core field">{CORE_ROLE_TEXT[field.coreRole]}</Property>
+            <Property label={t`Core field`}>{i18n._(CORE_ROLE_TEXT[field.coreRole])}</Property>
           ) : field.isProtected ? (
-            <Property label="Protected">
-              Retainer depends on it. It can be renamed but not deleted.
+            <Property label={t`Protected`}>
+              <Trans>Retainer depends on it. It can be renamed but not deleted.</Trans>
             </Property>
           ) : null}
-          {s.maxValues ? <Property label="Most values">{s.maxValues}</Property> : null}
+          {s.maxValues ? <Property label={t`Most values`}>{s.maxValues}</Property> : null}
           {field.universalId ? (
-            <Property label="Universal ID">
+            <Property label={t`Universal ID`}>
               <Code>{field.universalId}</Code>
             </Property>
           ) : null}
         </PropertyList>
       </Section>
       {field.type === 'relation' ? (
-        <Section title="Relation">
+        <Section title={t`Relation`}>
           <PropertyList>
-            <Property label="Links to">
+            <Property label={t`Links to`}>
               {targets.length ? (
                 <Row>
                   {/* "Companies, People or Deals" */}
                   {targets.map(({ name, object: t }, i) => (
                     <Fragment key={name}>
-                      {i && i === targets.length - 1 ? <Muted>or</Muted> : null}
+                      {i && i === targets.length - 1 ? (
+                        <Muted>
+                          <Trans>or</Trans>
+                        </Muted>
+                      ) : null}
                       <span className="inline-flex items-center">
                         {t ? (
                           <TextButton onClick={() => onNavigate(t.nameSingular)}>
@@ -181,29 +195,34 @@ export function FieldDetails({
                   ))}
                 </Row>
               ) : (
-                <Code>unknown</Code>
+                <Code>
+                  <Trans>unknown</Trans>
+                </Code>
               )}
             </Property>
-            <Property label="Cardinality">
+            <Property label={t`Cardinality`}>
               {cardinality(
                 object,
                 targets.flatMap((t) => (t.object ? [t.object] : [])),
                 isManyRelation(field),
+                i18n,
               )}
             </Property>
             {targets.length > 1 ? (
-              <Property label="Polymorphic">
-                Links records of any of these objects. There is no field on the other side: filter
-                on this field to find what links to a record.
+              <Property label={t`Polymorphic`}>
+                <Trans>
+                  Links records of any of these objects. There is no field on the other side: filter
+                  on this field to find what links to a record.
+                </Trans>
               </Property>
             ) : null}
-            <Property label="Side">
+            <Property label={t`Side`}>
               {isInverseRelation(field)
-                ? 'Inverse: derived from the other side, read only'
-                : 'Owning: written here'}
+                ? t`Inverse: derived from the other side, read only`
+                : t`Owning: written here`}
             </Property>
             {s.inverseField ? (
-              <Property label="Other side">
+              <Property label={t`Other side`}>
                 {target && inverse ? (
                   <TextButton onClick={() => onNavigate(target.nameSingular, inverse.name)}>
                     {target.labelSingular} → {inverse.label}
@@ -214,28 +233,28 @@ export function FieldDetails({
               </Property>
             ) : null}
             {canRollUpEvents(object, field) ? (
-              <Property label="Roll up events">
+              <Property label={t`Roll up events`}>
                 {editable ? (
                   <RollUpEventsSwitch object={object} field={field} />
                 ) : field.settings.rollUpEvents ? (
-                  'Enabled'
+                  t`Enabled`
                 ) : (
-                  'Off'
+                  t`Off`
                 )}
               </Property>
             ) : null}
             {s.onDelete ? (
-              <Property label="If target is deleted">
+              <Property label={t`If target is deleted`}>
                 {s.onDelete === 'cascade'
-                  ? `Delete the ${object.labelSingular.toLowerCase()} too`
-                  : 'Clear this link'}
+                  ? t`Delete the ${object.labelSingular} too`
+                  : t`Clear this link`}
               </Property>
             ) : null}
           </PropertyList>
         </Section>
       ) : null}
       {s.options ? (
-        <Section title={`Options (${s.options.length})`}>
+        <Section title={t`Options (${s.options.length})`}>
           {s.options.length ? (
             <PropertyList>
               {s.options.map((o) => (
@@ -245,17 +264,19 @@ export function FieldDetails({
               ))}
             </PropertyList>
           ) : (
-            <Muted>No options yet.</Muted>
+            <Muted>
+              <Trans>No options yet.</Trans>
+            </Muted>
           )}
         </Section>
       ) : null}
-      <Section title="Behaviour">
+      <Section title={t`Behaviour`}>
         <PropertyList>
           {flags.map((f) => (
-            <Property key={f.label} label={f.label}>
+            <Property key={f.label.id} label={i18n._(f.label)}>
               <Row>
                 <Check value={f.on} />
-                <Muted>{f.on ? f.yes : f.no}</Muted>
+                <Muted>{i18n._(f.on ? f.yes : f.no)}</Muted>
               </Row>
             </Property>
           ))}
@@ -274,6 +295,7 @@ function TextFormatSetting({
   field: FieldView;
   editable: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const format = field.settings.format ?? 'plain';
@@ -282,18 +304,18 @@ function TextFormatSetting({
       const result = await api.proposeSchemaChange([
         { op: 'update_field', object: object.nameSingular, field: field.name, format },
       ]);
-      if (result.status === 'failed') throw new Error(result.change?.error ?? 'The change failed');
+      if (result.status === 'failed') throw new Error('schema_change_failed');
       if (result.status === 'proposed') throw new Error('This change is waiting for approval.');
       await client.invalidateQueries({ queryKey: [session.workspace.id] });
     },
   });
   if (!editable || object.class === 'calendar' || !canMutate(session, 'schema:write')) {
-    return textFormatLabel(format);
+    return textFormatLabel(format, i18n);
   }
   return (
     <Stack gap="small">
       <select
-        aria-label="Format"
+        aria-label={t`Format`}
         className="h-8 w-fit max-w-full rounded-md border border-input bg-background px-2 text-sm"
         value={change.isPending ? change.variables : format}
         disabled={change.isPending}
@@ -301,11 +323,11 @@ function TextFormatSetting({
       >
         {TEXT_FIELD_FORMATS.map((format) => (
           <option key={format} value={format}>
-            {textFormatLabel(format)}
+            {textFormatLabel(format, i18n)}
           </option>
         ))}
       </select>
-      {change.error ? <Notice error>{change.error.message}</Notice> : null}
+      {change.error ? <Notice error>{i18n._(recordWriteFailure(change.error))}</Notice> : null}
     </Stack>
   );
 }
@@ -316,6 +338,7 @@ function TextFormatSetting({
  * without `schema:write`.
  */
 export function RollUpEventsSwitch({ object, field }: { object: ObjectView; field: FieldView }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     client = useQueryClient();
   const [busy, setBusy] = useState(false),
@@ -329,11 +352,12 @@ export function RollUpEventsSwitch({ object, field }: { object: ObjectView; fiel
       const result = await api.proposeSchemaChange([
         { op: 'update_field', object: object.nameSingular, field: field.name, rollUpEvents: next },
       ]);
-      if (result.status === 'failed') setError(result.change?.error ?? 'The change failed');
-      else if (result.status === 'proposed') setError('Proposed: it applies once approved');
+      if (result.status === 'failed')
+        setError(t`The change failed. Review the current schema before trying again.`);
+      else if (result.status === 'proposed') setError(t`Proposed: it applies once approved`);
       await client.invalidateQueries({ queryKey: [session.workspace.id] });
     } catch (e) {
-      setError((e as Error).message);
+      setError(i18n._(recordWriteFailure(e)));
     } finally {
       setBusy(false);
     }
@@ -342,19 +366,21 @@ export function RollUpEventsSwitch({ object, field }: { object: ObjectView; fiel
     <Stack gap="small">
       {allowed ? (
         <Switch
-          aria-label="Roll up events"
+          aria-label={t`Roll up events`}
           checked={on}
           disabled={busy}
           onChange={(e) => void change(e.target.checked)}
-          label={on ? 'On' : 'Off'}
+          label={on ? t`On` : t`Off`}
           truncate
         />
       ) : (
         <Check value={on} />
       )}
       <Muted small>
-        Events attached to a {object.labelSingular.toLowerCase()} also appear on the record it
-        points to. Turn it on only when regrouping old events after a reassignment is right.
+        <Trans>
+          Events attached to a {object.labelSingular} also appear on the record it points to. Turn
+          it on only when regrouping old events after a reassignment is right.
+        </Trans>
       </Muted>
       {error ? <Notice error>{error}</Notice> : null}
     </Stack>

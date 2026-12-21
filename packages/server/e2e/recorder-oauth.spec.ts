@@ -95,8 +95,9 @@ test('the browser consents to one workspace for the native recorder', async ({
   expect(schedule.status).toBe(200);
   await page.goto(`${accounts.url}/app/account`);
   await expect(
-    page.getByRole('cell', {
-      name: 'Read your schedule and access your recordings; Sync LinkedIn messages with matching contacts',
-    }),
+    page.getByText(
+      'Read your schedule and access your recordings and Sync LinkedIn messages with matching contacts',
+      { exact: true },
+    ),
   ).toBeVisible();
 });

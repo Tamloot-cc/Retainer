@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useState } from 'react';
@@ -36,6 +37,11 @@ export function CalendarHeader({
   /** Notes at the end of the bar, e.g. records without a date. */
   children?: ReactNode;
 }) {
+  const { t } = useLingui();
+  const previous = { day: t`Previous day`, week: t`Previous week`, month: t`Previous month` }[
+    period
+  ];
+  const next = { day: t`Next day`, week: t`Next week`, month: t`Next month` }[period];
   return (
     <div className="@container/period shrink-0">
       {/* A short month and a long month need the same space for repeated Next clicks. */}
@@ -51,7 +57,7 @@ export function CalendarHeader({
           <Button
             variant="ghost"
             size="iconSmall"
-            aria-label={`Previous ${period}`}
+            aria-label={previous}
             shortcut={shortcuts?.previous}
             touch
             onClick={onPrevious}
@@ -59,12 +65,12 @@ export function CalendarHeader({
             <ChevronLeft size={16} className="rtl:rotate-180" />
           </Button>
           <Button variant="ghost" size="small" onClick={onToday} shortcut={shortcuts?.today} touch>
-            Today
+            <Trans>Today</Trans>
           </Button>
           <Button
             variant="ghost"
             size="iconSmall"
-            aria-label={`Next ${period}`}
+            aria-label={next}
             shortcut={shortcuts?.next}
             touch
             onClick={onNext}
@@ -89,17 +95,18 @@ function DatePickerTitle({
   shown,
   onPick,
 }: { title: string } & NonNullable<Parameters<typeof CalendarHeader>[0]['picker']>) {
+  const { t } = useLingui();
   const [open, setOpen] = useState(false);
   return (
     <Popover
-      label="Choose a date"
+      label={t`Choose a date`}
       open={open}
       onOpenChange={setOpen}
       className="w-[min(92vw,17rem)]"
       trigger={
         <button
           type="button"
-          aria-label={`${title}, choose a date`}
+          aria-label={t`${title}, choose a date`}
           className="inline-flex max-w-full items-center gap-1 pointer-coarse:min-h-11 rounded-sm px-1.5 py-0.5 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="truncate">{title}</span>
@@ -188,6 +195,7 @@ export function CalendarDay({
   children?: ReactNode;
   more?: ReactNode;
 }) {
+  const { t } = useLingui();
   const drop = useDropTarget(id, locked);
   const number = cn(
     'mb-0.5 flex h-6 min-w-6 shrink-0 items-center justify-center self-end rounded-full px-1 text-xs tabular-nums',
@@ -202,15 +210,15 @@ export function CalendarDay({
       ref={drop.ref}
       data-outside={outside || undefined}
       data-over={drop.isOver || undefined}
-      className="flex min-w-0 flex-col gap-0.5 overflow-hidden border-b border-r border-border p-1 transition-colors nth-[7n]:border-r-0 data-outside:bg-muted/40 data-over:bg-accent/8"
+      className="flex min-w-0 flex-col gap-0.5 overflow-hidden border-b border-e border-border p-1 transition-colors nth-[7n]:border-e-0 data-outside:bg-muted/40 data-over:bg-accent/8"
     >
       <h3 className="sr-only" aria-current={today ? 'date' : undefined}>
-        {today ? `${label}, today` : label}
+        {today ? t`${label}, today` : label}
       </h3>
       {openDay ? (
         <button
           type="button"
-          aria-label={`Open ${label}`}
+          aria-label={t`Open ${label}`}
           onClick={openDay}
           className={cn(
             number,
@@ -232,7 +240,7 @@ export function CalendarDay({
 }
 
 const ENTRY =
-  'flex h-6 min-w-0 shrink-0 items-center gap-1.5 rounded-sm border border-border bg-card px-1.5 text-left text-xs';
+  'flex h-6 min-w-0 shrink-0 items-center gap-1.5 rounded-sm border border-border bg-card px-1.5 text-start text-xs';
 
 function EntryBody({
   title,
@@ -366,7 +374,7 @@ export function MoreEntries({
           aria-label={label}
           data-record-sheet-trigger={hiddenRecordIds.join(' ')}
           className={cn(
-            'h-5 shrink-0 truncate rounded-sm px-1.5 text-left text-xs whitespace-nowrap text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'h-5 shrink-0 truncate rounded-sm px-1.5 text-start text-xs whitespace-nowrap text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             className,
           )}
         >

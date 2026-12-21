@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import { ArrowUpRight } from 'lucide-react';
@@ -26,6 +27,7 @@ import { installedRelease, sharingNote, status, useExtensions } from './model.js
  * page, then the ones the server offers that are not installed yet.
  */
 export function ExtensionsPage() {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const { tabs } = useSettingsNavigation();
   const { data, error, retry, fetching, verified } = useExtensions();
@@ -54,15 +56,26 @@ export function ExtensionsPage() {
   const failure = error ? (
     <QueryError
       error={error}
-      title={data ? 'Couldn’t refresh extensions' : 'Couldn’t load extensions'}
+      title={data ? t`Couldn’t refresh extensions` : t`Couldn’t load extensions`}
       stale={data ? 'Showing the last loaded catalog and installations.' : undefined}
       retry={retry}
       retrying={fetching}
     />
   ) : null;
-  if (!data) return page(failure ?? <Loading>Loading extensions…</Loading>);
+  if (!data)
+    return page(
+      failure ?? (
+        <Loading>
+          <Trans>Loading extensions…</Trans>
+        </Loading>
+      ),
+    );
   if (returningFromWhatsApp && canReturnToWhatsApp)
-    return page(<Loading>Opening WhatsApp…</Loading>);
+    return page(
+      <Loading>
+        <Trans>Opening WhatsApp…</Trans>
+      </Loading>,
+    );
   // Until an uninstall finishes the extension stays listed, so it cannot be set up twice.
   const installed = data.installed.filter((i) => i.state !== 'uninstalled');
   const available = [...data.newest.values()].filter(
@@ -72,8 +85,8 @@ export function ExtensionsPage() {
     return page(
       failure ?? (
         <Empty
-          title="No extensions available"
-          description="Your operator has not made any extensions available on this server."
+          title={t`No extensions available`}
+          description={t`Your operator has not made any extensions available on this server.`}
         />
       ),
     );
@@ -81,12 +94,12 @@ export function ExtensionsPage() {
     <Stack>
       {failure}
       {installed.length ? (
-        <Section title="Installed">
+        <Section title={t`Installed`}>
           <ul className="grid gap-3 sm:grid-cols-2">
             {installed.map((installation) => {
               const release = installedRelease(data.releases, installation);
               const upgrade = installation.availableUpgrade;
-              const { label, tone } = status(installation);
+              const { label, tone } = status(installation, i18n);
               return (
                 <li
                   key={installation.id}
@@ -109,7 +122,7 @@ export function ExtensionsPage() {
                         <ArrowUpRight
                           aria-hidden
                           size={16}
-                          className="ml-auto shrink-0 text-muted-foreground group-hover:text-accent"
+                          className="ms-auto shrink-0 text-muted-foreground group-hover:text-accent"
                         />
                       }
                     />
@@ -118,19 +131,22 @@ export function ExtensionsPage() {
                       {upgrade ? (
                         <Badge>
                           {upgrade.reason === 'ai_review_required'
-                            ? 'Update needs review'
+                            ? t`Update needs review`
                             : upgrade.reason === 'input_required'
-                              ? 'Needs input'
-                              : 'Update paused'}
+                              ? t`Needs input`
+                              : t`Update paused`}
                         </Badge>
                       ) : null}
                       {installation.versionChangedAt &&
                       Date.now() - Date.parse(installation.versionChangedAt) < 86_400_000 ? (
-                        <Badge>Updated to {installation.version}</Badge>
+                        <Badge>
+                          <Trans>Updated to</Trans> {installation.version}
+                        </Badge>
                       ) : null}
                       {installation.waiting?.length ? (
                         <Badge>
-                          {installation.waiting.map((item) => item.label).join(', ')} waiting
+                          {installation.waiting.map((item) => item.label).join(', ')}{' '}
+                          <Trans>waiting</Trans>
                         </Badge>
                       ) : null}
                     </Row>
@@ -151,12 +167,12 @@ export function ExtensionsPage() {
         </Section>
       ) : null}
       {available.length ? (
-        <Section title="Available">
+        <Section title={t`Available`}>
           <ul className="grid gap-3 sm:grid-cols-2">
             {available.map(({ manifest }) => {
               const registrationId = manifest.universalId;
               const name = extensionName(registrationId, manifest.name);
-              const sharing = sharingNote(manifest, name);
+              const sharing = sharingNote(manifest, name, i18n);
               return (
                 <li
                   key={registrationId}
@@ -177,9 +193,9 @@ export function ExtensionsPage() {
                         <Link
                           to="/extensions/new/$registration"
                           params={{ registration: registrationId }}
-                          aria-label={`Set up ${name}`}
+                          aria-label={t`Set up ${name}`}
                         >
-                          Set up
+                          <Trans>Set up</Trans>
                         </Link>
                       </Button>
                     </div>
@@ -191,7 +207,9 @@ export function ExtensionsPage() {
         </Section>
       ) : null}
       {available.length && !admin ? (
-        <Muted>A workspace admin can set up these extensions.</Muted>
+        <Muted>
+          <Trans>A workspace admin can set up these extensions.</Trans>
+        </Muted>
       ) : null}
     </Stack>,
   );
@@ -218,7 +236,9 @@ function CatalogIdentity({
         </div>
         <div className="min-w-0 [overflow-wrap:anywhere]">
           <div className="font-semibold">{name}</div>
-          <Muted small>Version {version}</Muted>
+          <Muted small>
+            <Trans>Version</Trans> {version}
+          </Muted>
         </div>
         {trailing}
       </div>

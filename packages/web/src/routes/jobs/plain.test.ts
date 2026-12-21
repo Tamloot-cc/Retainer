@@ -7,6 +7,7 @@ import type {
   SchemaDescription,
 } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
+import { createUiI18n } from '../../locales/i18n.js';
 import {
   actionErrorText,
   actionText,
@@ -429,7 +430,7 @@ describe('one job in words', () => {
     );
     expect(dryRunText(report({ status: 'queued', evidence: null }))).toBe('Trying it now…');
     expect(dryRunText(report({ status: 'failed', problems: ['No main.'] }))).toBe(
-      'It didn’t work: No main.',
+      'It didn’t work: Ask the agent to review the dry run and correct the draft.',
     );
   });
 });
@@ -782,5 +783,5 @@ it('words a raised limit with its data in English and Hebrew', () => {
     text: 'x',
   };
   expect(powerText(change)).toBe('Raises the limit from 40 to 60 sends');
-  expect(powerText(change, true)).toBe('מעלה את המגבלה מ-40 ל-60 שליחות');
+  expect(powerText(change, createUiI18n('he'))).toBe('מעלה את המגבלה מ-40 ל-60 שליחות');
 });

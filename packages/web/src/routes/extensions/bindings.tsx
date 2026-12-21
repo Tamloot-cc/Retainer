@@ -1,3 +1,6 @@
+import type { I18n } from '@lingui/core';
+import { msg, t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import {
   bindableField,
   type ExtensionBinding,
@@ -25,6 +28,7 @@ import {
   Row,
   SelectMenu,
 } from '../../ui/index.js';
+import { englishI18n } from '../records/words.js';
 import { objectByName } from '../state.js';
 
 /**
@@ -43,7 +47,11 @@ const CREATE = '__create',
   SKIP = '__skip';
 
 /** A menu's own rows after the workspace's: add a new one, and not importing. */
-function extraOptions(create: string | undefined, allowSkip = true): PickerOption[] {
+function extraOptions(
+  create: string | undefined,
+  allowSkip = true,
+  i18n = englishI18n(),
+): PickerOption[] {
   return [
     ...(create
       ? [{ value: CREATE, label: create, content: <IconLabel icon={Plus}>{create}</IconLabel> }]
@@ -52,8 +60,12 @@ function extraOptions(create: string | undefined, allowSkip = true): PickerOptio
       ? [
           {
             value: SKIP,
-            label: 'Don’t import',
-            content: <IconLabel icon={Ban}>Don’t import</IconLabel>,
+            label: translate(i18n)`Don’t import`,
+            content: (
+              <IconLabel icon={Ban}>
+                <Trans>Don’t import</Trans>
+              </IconLabel>
+            ),
           },
         ]
       : []),
@@ -156,10 +168,12 @@ function valueTarget(
   choice: FieldChoice,
   value: string,
   options: FieldView['settings']['options'],
+  i18n = englishI18n(),
 ) {
   if (choice.action === 'skip') return undefined;
   const picked = choice.values?.[value];
-  if (typeof picked === 'object') return { label: `New option “${picked.label}”`, value: CREATE };
+  if (typeof picked === 'object')
+    return { label: translate(i18n)`New option “${picked.label}”`, value: CREATE };
   const name = picked ?? (options?.some((option) => option.value === value) ? value : undefined);
   const option = options?.find((entry) => entry.value === name);
   return name ? { label: option?.label ?? name, value: name } : undefined;
@@ -170,9 +184,15 @@ const newListLabel = (binding: ExtensionBinding, choice: Choice) =>
     ? (choice.labelPlural ?? binding.create?.labelPlural ?? binding.label)
     : binding.label;
 
-function fieldTargetLabel(rule: Rule, choice: FieldChoice, object?: ObjectView) {
-  if (choice.action === 'skip') return 'Not imported';
-  if (choice.action === 'create') return `New field “${rule.create?.label ?? rule.label}”`;
+function fieldTargetLabel(
+  rule: Rule,
+  choice: FieldChoice,
+  object?: ObjectView,
+  i18n = englishI18n(),
+) {
+  if (choice.action === 'skip') return translate(i18n)`Not imported`;
+  if (choice.action === 'create')
+    return translate(i18n)`New field “${rule.create?.label ?? rule.label}”`;
   return existingField(object, choice)?.label ?? choice.field;
 }
 
@@ -181,9 +201,21 @@ function FieldCounts({ fields }: { fields: Record<string, FieldChoice> }) {
   for (const choice of Object.values(fields)) counts[choice.action]++;
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      {counts.existing ? <Badge>{counts.existing} existing</Badge> : null}
-      {counts.create ? <Badge tone="success">{counts.create} new</Badge> : null}
-      {counts.skip ? <Badge>{counts.skip} skipped</Badge> : null}
+      {counts.existing ? (
+        <Badge>
+          {counts.existing} <Trans>existing</Trans>
+        </Badge>
+      ) : null}
+      {counts.create ? (
+        <Badge tone="success">
+          {counts.create} <Trans>new</Trans>
+        </Badge>
+      ) : null}
+      {counts.skip ? (
+        <Badge>
+          {counts.skip} <Trans>skipped</Trans>
+        </Badge>
+      ) : null}
     </span>
   );
 }
@@ -225,8 +257,9 @@ export function BindingSummary({
   objects: readonly ObjectView[];
   discloseFields?: boolean;
 }) {
+  const { t } = useLingui();
   return (
-    <MappingList label="Where data goes" plain>
+    <MappingList label={t`Where data goes`} plain>
       {declarations.map((binding) => {
         const choice = choices[binding.key];
         return choice ? (
@@ -254,12 +287,21 @@ function SummaryDestination({
   choice: Choice;
   objects: readonly ObjectView[];
 }) {
-  if (choice.action === 'skip') return <Destination>Not imported</Destination>;
+  if (choice.action === 'skip')
+    return (
+      <Destination>
+        <Trans>Not imported</Trans>
+      </Destination>
+    );
   if (choice.action === 'create')
     return (
       <Destination
         icon={<BindingIcon binding={binding} />}
-        badge={<Badge tone="success">New</Badge>}
+        badge={
+          <Badge tone="success">
+            <Trans>New</Trans>
+          </Badge>
+        }
       >
         {newListLabel(binding, choice)}
       </Destination>
@@ -292,6 +334,7 @@ function SummaryCard({
   objects: readonly ObjectView[];
   discloseFields: boolean;
 }) {
+  const { t } = useLingui();
   const object =
     choice.action === 'existing' && choice.objects.length === 1
       ? objects.find((entry) => entry.nameSingular === choice.objects[0])
@@ -317,7 +360,7 @@ function SummaryCard({
       destination={<SummaryDestination binding={binding} choice={choice} objects={objects} />}
     >
       {fieldMap && discloseFields ? (
-        <MappingDisclosure label="Field mappings" summary={<FieldCounts fields={fields} />}>
+        <MappingDisclosure label={t`Field mappings`} summary={<FieldCounts fields={fields} />}>
           {fieldMap}
         </MappingDisclosure>
       ) : (
@@ -337,14 +380,15 @@ function SummaryField({
   choice: FieldChoice;
   object?: ObjectView;
 }) {
+  const { t, i18n } = useLingui();
   const options = existingField(object, choice)?.settings.options;
   return (
     <>
-      <FieldMapRow label={rule.label}>{fieldTargetLabel(rule, choice, object)}</FieldMapRow>
+      <FieldMapRow label={rule.label}>{fieldTargetLabel(rule, choice, object, i18n)}</FieldMapRow>
       {choice.action === 'existing'
         ? (rule.values ?? []).map((value) => (
             <FieldMapRow key={value} label={valueLabel(rule, value)} nested>
-              {valueTarget(choice, value, options)?.label ?? 'Not set'}
+              {valueTarget(choice, value, options, i18n)?.label ?? t`Not set`}
             </FieldMapRow>
           ))
         : null}
@@ -374,8 +418,9 @@ export function BindingFields({
   reasons?: Record<string, string>;
   onChange: (key: string, choice: Choice) => void;
 }) {
+  const { t } = useLingui();
   return (
-    <MappingList label={`Where ${extension} saves data`}>
+    <MappingList label={t`Where ${extension} saves data`}>
       {declarations.map((binding) => (
         <BindingCard
           key={binding.key}
@@ -412,6 +457,7 @@ function BindingCard({
   reasons: Record<string, string>;
   onChange: (choice: Choice) => void;
 }) {
+  const { t, i18n } = useLingui();
   const candidates = candidatesFor(binding, objects);
   const object =
     choice.action === 'existing' && choice.objects.length === 1
@@ -450,14 +496,14 @@ function BindingCard({
           </IconLabel>
         ),
       })),
-    ...extraOptions(binding.create && `New list: ${binding.create.labelPlural}`),
+    ...extraOptions(binding.create && t`New list: ${binding.create.labelPlural}`, true, i18n),
   ];
   const destination = many ? (
     <SelectMenu
       multiple
       fill
-      label={`Event types ${extension} reads`}
-      placeholder="Choose event types"
+      label={t`Event types ${extension} reads`}
+      placeholder={t`Choose event types`}
       options={options.filter((option) => option.value !== CREATE && option.value !== SKIP)}
       value={choice.action === 'existing' ? choice.objects : []}
       onChange={(names) =>
@@ -467,8 +513,8 @@ function BindingCard({
   ) : (
     <SelectMenu
       fill
-      label={`Where ${label} go`}
-      placeholder="Choose a list"
+      label={t`Where ${label} go`}
+      placeholder={t`Choose a list`}
       options={options}
       value={menuValue(choice, choice.action === 'existing' ? choice.objects[0] : undefined)}
       onChange={(value) =>
@@ -504,13 +550,13 @@ function BindingCard({
         onClick={() => setRenaming(!renaming)}
         aria-expanded={renaming}
       >
-        {renaming ? 'Done editing API names' : 'Edit list API names'}
+        {renaming ? t`Done editing API names` : t`Edit list API names`}
       </Button>
     ) : null,
     create && newList && renaming ? (
       <Row key="rename">
         <Label quiet>
-          API name
+          <Trans>API name</Trans>
           <Input
             placeholder={newList.nameSingular}
             value={create.nameSingular ?? ''}
@@ -520,7 +566,7 @@ function BindingCard({
           />
         </Label>
         <Label quiet>
-          Plural API name
+          <Trans>Plural API name</Trans>
           <Input
             placeholder={newList.namePlural}
             value={create.namePlural ?? ''}
@@ -535,7 +581,13 @@ function BindingCard({
       .filter((issue) => !issue.field)
       .map((issue) => (
         <Notice key={issue.message} error>
-          {issue.message}
+          <Trans>Check this mapping. Choose an available destination or a compatible field.</Trans>
+          <details>
+            <summary>
+              <Trans>Technical details</Trans>
+            </summary>
+            <bdi dir="auto">{issue.message}</bdi>
+          </details>
         </Notice>
       )),
   ].filter(Boolean);
@@ -551,7 +603,7 @@ function BindingCard({
       {/* A new list's fields can be renamed away or skipped too, so they stay editable. */}
       {showFields ? (
         <MappingDisclosure
-          label="Adjust fields"
+          label={t`Adjust fields`}
           summary={<FieldCounts fields={fields} />}
           open={open || attention}
           onToggle={setOpen}
@@ -559,6 +611,7 @@ function BindingCard({
           <FieldMap from={extension} to={object?.labelPlural ?? newListLabel(binding, choice)}>
             {binding.fields.flatMap((rule) =>
               fieldRows({
+                i18n,
                 binding,
                 rule,
                 object,
@@ -571,7 +624,7 @@ function BindingCard({
           </FieldMap>
           {describedFields.length ? (
             <div className="mt-2">
-              <MappingDisclosure label="About these fields" subtle>
+              <MappingDisclosure label={t`About these fields`} subtle>
                 <dl className="space-y-2 px-2.5 text-sm">
                   {describedFields.map((rule) => (
                     <div key={rule.key}>
@@ -586,11 +639,13 @@ function BindingCard({
         </MappingDisclosure>
       ) : null}
       {destinationReason || fieldReasons.size ? (
-        <MappingDisclosure label="Why these suggestions?" subtle>
+        <MappingDisclosure label={t`Why these suggestions?`} subtle>
           <dl className="space-y-2 px-2.5 text-sm">
             {destinationReason ? (
               <div>
-                <dt className="font-medium">Destination</dt>
+                <dt className="font-medium">
+                  <Trans>Destination</Trans>
+                </dt>
                 <dd className="text-muted-foreground">{destinationReason}</dd>
               </div>
             ) : null}
@@ -609,6 +664,7 @@ function BindingCard({
 
 /** One field's row, then a nested row per value it maps, such as each status. */
 function fieldRows({
+  i18n,
   binding,
   rule,
   object,
@@ -616,6 +672,7 @@ function fieldRows({
   issues,
   update,
 }: {
+  i18n: I18n;
   binding: ExtensionBinding;
   rule: Rule;
   object: ObjectView | undefined;
@@ -636,9 +693,11 @@ function fieldRows({
     ...extraOptions(
       canCreateField(binding, rule)
         ? newLabel === rule.label
-          ? 'New field'
-          : `New field: ${newLabel}`
+          ? i18n._(msg`New field`)
+          : i18n._(msg`New field: ${newLabel}`)
         : undefined,
+      true,
+      i18n,
     ),
   ];
   const rows = [
@@ -649,7 +708,15 @@ function fieldRows({
         issues.length
           ? issues.map((issue) => (
               <Notice key={issue.message} error>
-                {issue.message}
+                <Trans>
+                  Check this mapping. Choose an available destination or a compatible field.
+                </Trans>
+                <details>
+                  <summary>
+                    <Trans>Technical details</Trans>
+                  </summary>
+                  <bdi dir="auto">{issue.message}</bdi>
+                </details>
               </Notice>
             ))
           : undefined
@@ -659,7 +726,7 @@ function fieldRows({
         fill
         size="small"
         label={rule.label}
-        placeholder="Choose a field"
+        placeholder={i18n._(msg`Choose a field`)}
         options={options}
         value={menuValue(selected, selected.action === 'existing' ? selected.field : undefined)}
         onChange={(value) =>
@@ -673,17 +740,17 @@ function fieldRows({
   const fieldOptions = target?.settings.options ?? [];
   for (const value of rule.values ?? []) {
     const name = valueLabel(rule, value);
-    const current = valueTarget(selected, value, fieldOptions);
+    const current = valueTarget(selected, value, fieldOptions, i18n);
     rows.push(
       <FieldMapRow key={`${rule.key}.${value}`} label={name} nested>
         <SelectMenu
           fill
           size="small"
           label={`${rule.label}: ${name}`}
-          placeholder="Choose an option"
+          placeholder={i18n._(msg`Choose an option`)}
           options={[
             ...fieldOptions.map((option) => ({ value: option.value, label: option.label })),
-            ...extraOptions(`Add “${name}” as an option`, false),
+            ...extraOptions(i18n._(msg`Add “${name}” as an option`), false, i18n),
           ]}
           value={current?.value ?? null}
           onChange={(picked) =>

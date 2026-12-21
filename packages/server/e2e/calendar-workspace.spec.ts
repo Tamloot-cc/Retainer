@@ -9,6 +9,7 @@ import {
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
 import { selectCalendarView } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 test.use({ withMicrosoft: false, timezoneId: 'UTC', locale: 'en-US' });
 
@@ -211,7 +212,9 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await expect(sheet.getByText(newGuest, { exact: true })).toBeVisible();
   await expect(sheet.getByRole('link', { name: 'Join meeting' })).toHaveAttribute('href', joinUrl);
   await expect(sheet.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'Edit Title', exact: true })).toHaveCount(0);
+  await expect(
+    sheet.getByRole('button', { name: `Edit ${isolatedName('Title')}`, exact: true }),
+  ).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(kickoff).toBeFocused();
   expect(await grid.evaluate((element) => element.scrollTop)).toBe(scrollTop);

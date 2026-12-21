@@ -254,7 +254,9 @@ test('late comment success preserves newer edits, selection and the remounted dr
   await expect(box).toBeFocused();
   expect(await selectionOf(box)).toEqual([3, 7]);
   await box.press('ControlOrMeta+Enter');
-  await expect(page.getByRole('alert')).toContainText('Your comment was not posted');
+  await expect(page.getByRole('alert')).toContainText(
+    'Your comment could not be confirmed. Try again; it posts once.',
+  );
   await expect(box).toHaveValue('Second update — still typing');
   await capture(page, 'comment-draft');
   await box.press('ControlOrMeta+Enter');
@@ -289,8 +291,8 @@ test('Back from a full record restores a filtered, sorted grid and revalidates s
   await expect(grid.getByRole('link', { name: 'Dana Levi' })).toHaveCount(0);
   await grid.getByRole('button', { name: 'Job title', exact: true }).click();
   await expect(page).toHaveURL(/sort=/);
-  await grid.getByRole('checkbox', { name: 'Select Morgan 19' }).check();
-  await grid.getByRole('checkbox', { name: 'Select Morgan 20' }).check();
+  await grid.getByRole('checkbox', { name: 'Select \u2068Morgan 19\u2069' }).check();
+  await grid.getByRole('checkbox', { name: 'Select \u2068Morgan 20\u2069' }).check();
   await expect(page.getByText('2 selected')).toBeVisible();
   await row.click();
   const sheet = page.getByRole('dialog', { name: 'Morgan 20' });
@@ -305,7 +307,7 @@ test('Back from a full record restores a filtered, sorted grid and revalidates s
   await expect(row).toBeFocused();
   await expect(row).toBeInViewport();
   await expect(page.getByText('1 selected')).toBeVisible();
-  await expect(grid.getByRole('checkbox', { name: 'Select Morgan 20' })).toBeChecked();
+  await expect(grid.getByRole('checkbox', { name: 'Select \u2068Morgan 20\u2069' })).toBeChecked();
   await capture(page, 'list-restored');
   await page.getByRole('button', { name: 'Clear selection' }).click();
   await expect(search).toHaveValue('Morgan');
@@ -453,7 +455,10 @@ test.describe('touch and mixed direction', () => {
     await page.locator('html').evaluate((html) => {
       html.dir = 'ltr';
     });
-    const participant = page.getByRole('button', { name: 'Remove missing@example.test' });
+    const participant = page.getByRole('button', {
+      name: 'Remove \u2068missing@example.test\u2069',
+      exact: true,
+    });
     await participant.scrollIntoViewIfNeeded();
     await touchTarget(participant);
     await page.setViewportSize({ width: 320, height: 568 });
@@ -796,7 +801,9 @@ test.describe('customer preview reply drafts', () => {
     expect(await selectionOf(message)).toEqual([2, 6]);
     await capture(page, 'preview-draft');
     await message.press('ControlOrMeta+Enter');
-    await expect(page.getByRole('alert')).toContainText('Couldn’t reach Retainer');
+    await expect(page.getByRole('alert')).toContainText(
+      'The test reply could not be confirmed. Check the conversation before trying again.',
+    );
     await expect(message).toHaveValue('And tomorrow?');
     await page.getByRole('checkbox', { name: 'Use a number on a record' }).check();
     const number = page.getByRole('textbox', { name: /Phone number with country code/ });

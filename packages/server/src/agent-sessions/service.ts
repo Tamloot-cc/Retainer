@@ -1098,6 +1098,7 @@ export class AgentSessions {
               ? () =>
                   recheckElevation(tx, binding.cli, 'editor', {
                     kind: 'Workspace agent sends',
+                    event: { type: 'workspace_agent_send', tool: tool.name },
                     detail: `Queued ${tool.name} through the workspace agent.`,
                     urgent: true,
                   })

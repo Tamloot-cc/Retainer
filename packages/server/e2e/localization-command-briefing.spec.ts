@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
-import { chooseKeyLanguage, enableHebrewPreview, isolatedName } from './localization-helpers.js';
+import { chooseKeyLanguage, isolatedName } from './localization-helpers.js';
 
 const title = 'דנה Levi · Acme Q4';
 const shortcut = 'ControlOrMeta+k';
@@ -23,7 +23,7 @@ for (const width of [1440, 320]) {
       const record = (
         await r.request('/objects/company/records', { values: { name: title } }, r.keys.user)
       ).record;
-      await enableHebrewPreview(context);
+
       await signIn(page, r.url, r.keys.user);
       const briefingHeading = (locale: 'en' | 'he') =>
         page.getByRole('heading', {

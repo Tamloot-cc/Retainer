@@ -33,13 +33,9 @@ export async function readWithStaleData<T>(
   }
 }
 
-/** A query function that keeps stale data (`readWithStaleData`) only in the language preview. */
-export function staleReadInPreview<T>(
-  preview: boolean,
-  read: (context: QueryFunctionContext) => Promise<T>,
-) {
-  return (context: QueryFunctionContext) =>
-    preview ? readWithStaleData(context, () => read(context)) : read(context);
+/** A query function that keeps stale data on transient read failures. */
+export function staleRead<T>(read: (context: QueryFunctionContext) => Promise<T>) {
+  return (context: QueryFunctionContext) => readWithStaleData(context, () => read(context));
 }
 
 /** The read failures a person can be told about, or null for any other. */
@@ -49,18 +45,6 @@ function readFailure(error: Error) {
   if (error.status === 403) return 'forbidden';
   if (error.code === 'record_deleted') return 'deleted';
   return [404, 410].includes(error.status) ? 'gone' : null;
-}
-
-const READ_DETAIL = {
-  signIn: 'Sign in to continue.',
-  forbidden: 'You don’t have access to this information.',
-  deleted: 'This record was deleted.',
-  gone: 'It may have been removed or is no longer available to you.',
-};
-
-export function readErrorDetail(error: Error) {
-  const failure = readFailure(error);
-  return failure ? READ_DETAIL[failure] : error.message;
 }
 
 export function canRetryRead(error: Error) {
@@ -80,5 +64,9 @@ const READ_MESSAGE = {
 
 /** Stable read failures receive actionable text in the UI language. */
 export function readErrorMessage(error: Error) {
+  if (error instanceof RetainerNetworkError)
+    return msg`Couldn’t reach Retainer. Check your connection.`;
+  if (error instanceof RetainerApiError && [400, 422].includes(error.status))
+    return msg`Check the fields or filters and try again.`;
   return READ_MESSAGE[readFailure(error) ?? 'unknown'];
 }

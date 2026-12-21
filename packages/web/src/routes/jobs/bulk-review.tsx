@@ -1,9 +1,11 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { JobBulkReview, PreparedJobBatch } from '@retainer/shared';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
+import { OperationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
 import { BatchRecords, JobBatchStarted, startJobsLabel, useBatchWords } from './batch-approval.js';
 import { Decide, DecisionCard, DoneStrip, linkClass, StatusLine, Strip } from './decision.js';
@@ -13,6 +15,7 @@ import { jobsKey } from './model.js';
 import { whenText } from './plain.js';
 
 function useBulkReview(planId: string, reviewId: string) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const key = jobsKey(session.workspace.id);
@@ -56,19 +59,21 @@ function useBulkReview(planId: string, reviewId: string) {
     confirm.isPending || decline.isPending || approval.isFetching || review.isFetching;
   const declineButton = (
     <Button touch disabled={pending} onClick={() => decline.mutate()}>
-      Decline
+      <Trans>Decline</Trans>
     </Button>
   );
   // What stands in for the decision until there is one to make, or once there is none.
   const instead = review.error ? (
     <QueryError
       error={review.error}
-      title="Couldn’t load these jobs"
+      title={t`Couldn’t load these jobs`}
       retry={() => void review.refetch()}
       retrying={review.isFetching}
     />
   ) : !review.data ? (
-    <Loading>Loading the jobs…</Loading>
+    <Loading>
+      <Trans>Loading the jobs…</Trans>
+    </Loading>
   ) : review.data.receipt ? (
     <JobBatchStarted
       receipt={review.data.receipt}
@@ -76,15 +81,21 @@ function useBulkReview(planId: string, reviewId: string) {
       undoable={confirm.isSuccess}
     />
   ) : decline.isSuccess ? (
-    <DoneStrip>Declined. Nothing started.</DoneStrip>
+    <DoneStrip>
+      <Trans>Declined. Nothing started.</Trans>
+    </DoneStrip>
   ) : review.data.status === 'expired' ? (
-    <DoneStrip>This is no longer open. Ask the agent to prepare it again.</DoneStrip>
+    <DoneStrip>
+      <Trans>This is no longer open. Ask the agent to prepare it again.</Trans>
+    </DoneStrip>
   ) : !writable ? (
-    <Notice>Someone who can edit this workspace can start these jobs.</Notice>
+    <Notice>
+      <Trans>Someone who can edit this workspace can start these jobs.</Trans>
+    </Notice>
   ) : approval.error ? (
     <QueryError
       error={approval.error}
-      title="Couldn’t prepare these jobs"
+      title={t`Couldn’t prepare these jobs`}
       retry={() => void approval.refetch()}
       retrying={approval.isFetching}
     />
@@ -92,15 +103,17 @@ function useBulkReview(planId: string, reviewId: string) {
     <div className="flex flex-col items-start gap-3">
       <QueryError
         error={plan.error ?? new Error('Its version is no longer available.')}
-        title="Couldn’t load what these jobs can do"
+        title={t`Couldn’t load what these jobs can do`}
         retry={() => void plan.refetch()}
         retrying={plan.isFetching}
       />
-      {decline.error ? <Notice error>{decline.error.message}</Notice> : null}
+      {decline.error ? <Notice error>{<OperationFailure error={decline.error} />}</Notice> : null}
       {declineButton}
     </div>
   ) : !approval.data || unread ? (
-    <Loading>Preparing the jobs…</Loading>
+    <Loading>
+      <Trans>Preparing the jobs…</Trans>
+    </Loading>
   ) : null;
   return {
     evidence: approval.data,
@@ -165,24 +178,25 @@ function BulkCard({
             params={{ planId }}
             search={{ bulkReview: reviewId }}
           >
-            Details
+            <Trans>Details</Trans>
           </Link>
         </>
       }
     >
-      {review.error ? <Notice error>{review.error.message}</Notice> : null}
+      {review.error ? <Notice error>{<OperationFailure error={review.error} />}</Notice> : null}
     </DecisionCard>
   );
 }
 
 /** The same decision as a page: who starts, then what each job can do. */
 export function JobBulkReviewPage({ planId, reviewId }: { planId: string; reviewId: string }) {
+  const { t } = useLingui();
   const review = useBulkReview(planId, reviewId);
   const { evidence, instead, plan } = review;
   if (evidence && !instead) return <BulkPage review={review} evidence={evidence} planId={planId} />;
   return (
     <Page
-      title="Start jobs"
+      title={t`Start jobs`}
       breadcrumbs={
         <AutomationBreadcrumbs planId={planId} planName={plan?.name} current="Start jobs" />
       }
@@ -201,6 +215,7 @@ function BulkPage({
   evidence: PreparedJobBatch;
   planId: string;
 }) {
+  const { t, i18n } = useLingui();
   const words = useBatchWords(evidence, review.version);
   const { start, decline } = review.decide(evidence);
   return (
@@ -208,12 +223,17 @@ function BulkPage({
       breadcrumbs={
         <AutomationBreadcrumbs planId={planId} planName={evidence.name} current="Start jobs" />
       }
-      title={`Start jobs for ${words.who}`}
+      title={t`Start jobs for ${words.who}`}
       description={
         <StatusLine>
-          <Badge tone="pending">Waiting for you</Badge>
+          <Badge tone="pending">
+            <Trans>Waiting for you</Trans>
+          </Badge>
           {review.expiresAt ? (
-            <span>Open until {whenText(review.expiresAt, new Date()).replace(/^To/, 'to')}</span>
+            <span>
+              <Trans>Open until</Trans>{' '}
+              {whenText(review.expiresAt, new Date(), undefined, i18n).replace(/^To/, 'to')}
+            </span>
           ) : null}
         </StatusLine>
       }
@@ -222,18 +242,18 @@ function BulkPage({
         {decline}
         {start}
       </Strip>
-      {review.error ? <Notice error>{review.error.message}</Notice> : null}
+      {review.error ? <Notice error>{<OperationFailure error={review.error} />}</Notice> : null}
       <section className="flex flex-col gap-3" aria-label={words.focus.title}>
         <h2 className="text-base font-semibold">{words.focus.title}</h2>
         <BatchRecords records={evidence.records} label={words.focus.title} />
       </section>
       <div className="flex max-w-[860px] flex-col gap-8">
         {Object.keys(evidence.input ?? {}).length ? (
-          <Group title="Starts with">
+          <Group title={t`Starts with`}>
             <InputFacts input={evidence.input} />
           </Group>
         ) : null}
-        <Group title="What each job can do">
+        <Group title={t`What each job can do`}>
           {words.rows
             .filter(({ group }) => group === 'can')
             .map(({ key, label, lines }) => (
@@ -248,7 +268,7 @@ function BulkPage({
         </Group>
         <p className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border pt-4 text-sm">
           <span className="text-muted-foreground">
-            {review.version ? `Version ${review.version.number} of ` : ''}
+            {review.version ? t`Version ${review.version.number} of ` : ''}
             <bdi>{evidence.name}</bdi>
           </span>
           <Link
@@ -257,7 +277,7 @@ function BulkPage({
             params={{ planId }}
             search={{ tab: 'how' }}
           >
-            How it works
+            <Trans>How it works</Trans>
           </Link>
         </p>
       </div>

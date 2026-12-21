@@ -1,19 +1,22 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import type { JobBulkStartReceipt, JobPlanVersion, PreparedJobBatch } from '@retainer/shared';
 import { useMutation, useQueries } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Notice } from '../../ui/index.js';
+import { OperationFailure, PartialStopError } from '../automations/failure.js';
 import { Decide, DecisionRows, DoneStrip, linkClass } from './decision.js';
 import { inputRows } from './input-fields.js';
 import { jobsKey, useRefreshJobs, useVersionWords } from './model.js';
-import { count, countFocus, shortLimitsText } from './plain.js';
+import { countFocus, shortLimitsText } from './plain.js';
 
 /** "Start 3 jobs", or "Start job" for one. */
 export const startJobsLabel = (n: number) => (n === 1 ? 'Start job' : `Start ${n} jobs`);
 
 /** What a batch asks, in words: the question, what each job does and whose account it uses. */
 export function useBatchWords(evidence: PreparedJobBatch, version: JobPlanVersion | undefined) {
+  const { t, i18n } = useLingui();
   const { member, accounts, description, goal, records, name } = evidence;
   const words = useVersionWords(version, {
     member: member.name,
@@ -26,9 +29,12 @@ export function useBatchWords(evidence: PreparedJobBatch, version: JobPlanVersio
     question: `Start ${name} for ${who}?`,
     does: `${description ?? goal}${accounts.length ? ` From ${member.name}’s account.` : ''}`,
     summary: [
-      ...inputRows(evidence.input),
-      ...(words.abilities.length ? [{ label: 'Can do', value: words.abilities.join(' ') }] : []),
-      { label: `Each ${words.focus.one}`, value: shortLimitsText(evidence.limits, words.send) },
+      ...inputRows(evidence.input, i18n),
+      ...(words.abilities.length ? [{ label: t`Can do`, value: words.abilities.join(' ') }] : []),
+      {
+        label: t`Each ${words.focus.one}`,
+        value: shortLimitsText(evidence.limits, words.send, i18n),
+      },
     ],
   };
 }
@@ -41,6 +47,7 @@ export function BatchRecords({
   records: PreparedJobBatch['records'];
   label: string;
 }) {
+  const { t, i18n } = useLingui();
   return (
     <ul
       aria-label={label}
@@ -48,8 +55,10 @@ export function BatchRecords({
     >
       {records.map(({ id, label }) => (
         <li key={id} className="flex min-h-12 items-center justify-between gap-4 px-4 py-3">
-          <bdi className="min-w-0 font-medium wrap-anywhere">{label ?? 'Untitled record'}</bdi>
-          <span className="shrink-0 text-muted-foreground">Starts at once</span>
+          <bdi className="min-w-0 font-medium wrap-anywhere">{label ?? t`Untitled record`}</bdi>
+          <span className="shrink-0 text-muted-foreground">
+            <Trans>Starts at once</Trans>
+          </span>
         </li>
       ))}
     </ul>
@@ -89,7 +98,7 @@ export function JobBatchApproval({
       <BatchRecords records={evidence.records} label={words.focus.title} />
       <DecisionRows rows={words.summary} />
       {error ? (
-        <Notice error>{error.message}</Notice>
+        <Notice error>{<OperationFailure error={error} />}</Notice>
       ) : status ? (
         <p role="status" className="font-medium">
           {status}
@@ -116,6 +125,7 @@ export function JobBatchStarted({
   /** Just started here, so Undo is offered. */
   undoable?: boolean;
 }) {
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const refresh = useRefreshJobs();
   const labels = new Map(records.map(({ id, label }) => [id, label]));
@@ -145,10 +155,7 @@ export function JobBatchStarted({
         result.status === 'fulfilled' ? [result.value] : [],
       );
       setStopped((current) => new Set([...current, ...done]));
-      if (done.length < left.length)
-        throw new Error(
-          `${count(left.length - done.length, 'job')} couldn’t be stopped. Try again.`,
-        );
+      if (done.length < left.length) throw new PartialStopError(left.length - done.length);
     },
     onSettled: refresh,
   });
@@ -157,7 +164,8 @@ export function JobBatchStarted({
     <div className="flex flex-col gap-3">
       {stop.isSuccess ? (
         <DoneStrip>
-          {n === 1 ? 'Stopped it.' : `Stopped all ${n} jobs.`} Anything already sent stays sent.
+          {n === 1 ? t`Stopped it.` : t`Stopped all ${n} jobs.`}{' '}
+          <Trans>Anything already sent stays sent.</Trans>
         </DoneStrip>
       ) : (
         <DoneStrip
@@ -167,14 +175,16 @@ export function JobBatchStarted({
               : undefined
           }
         >
-          {n === 1 ? 'Job started.' : `${n} jobs started.`}
+          {n === 1 ? t`Job started.` : t`${n} jobs started.`}
         </DoneStrip>
       )}
       <ul className="flex flex-col gap-1 text-sm">
         {receipt.items.map(({ jobId, recordId }, index) => (
           <li key={jobId}>
             <Link className={linkClass} to="/jobs/$jobId" params={{ jobId }}>
-              <bdi>{labels.get(recordId) ?? (n === 1 ? 'Open job' : `Open job ${index + 1}`)}</bdi>
+              <bdi>
+                {labels.get(recordId) ?? (n === 1 ? t`Open job` : t`Open job ${index + 1}`)}
+              </bdi>
             </Link>
           </li>
         ))}

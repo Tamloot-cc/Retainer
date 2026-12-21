@@ -35,7 +35,7 @@ function shell(
   collapsed: boolean,
   options: {
     accounts?: boolean;
-    preview?: boolean;
+    locale?: 'en' | 'he';
     inboxCount?: number;
     agent?: boolean;
     apps?: ShellApp[];
@@ -76,15 +76,14 @@ function shell(
     >
       <p>Page</p>
     </Shell>,
-    options.preview
-      ? {
-          wrapper: ({ children }) => (
-            <UiLanguageContext.Provider value={{ preview: true, locale: 'en', apply: () => {} }}>
-              {children}
-            </UiLanguageContext.Provider>
-          ),
-        }
-      : {},
+    {
+      locale: options.locale,
+      wrapper: ({ children }) => (
+        <UiLanguageContext.Provider value={{ locale: options.locale ?? 'en', apply: () => {} }}>
+          {children}
+        </UiLanguageContext.Provider>
+      ),
+    },
   );
 }
 
@@ -112,7 +111,7 @@ describe('the View control', () => {
 describe('the sidebar', () => {
   for (const count of [1, 2, 3]) {
     it(`localizes the review count ${count}`, () => {
-      const { i18n } = shell(false, { preview: true, inboxCount: count });
+      const { i18n } = shell(false, { inboxCount: count });
       expect(
         screen.getByRole('link', {
           name: `Home, ${count} ${count === 1 ? 'needs' : 'need'} review`,
@@ -127,7 +126,7 @@ describe('the sidebar', () => {
     });
   }
   it('changes the copy on the mounted rail and preserves its open object group', () => {
-    const { i18n } = shell(true, { preview: true, viewLevel: 'agent' });
+    const { i18n } = shell(true, { viewLevel: 'agent' });
     const trigger = openSection('Records');
     const record = screen.getByRole('link', { name: 'Companies' });
     act(() => i18n.activate('he'));
@@ -155,23 +154,21 @@ describe('the sidebar', () => {
       'People',
       'Settings',
     ]);
-    expect(screen.getByRole('button', { name: 'Account: Dana Levi' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Account: \u2068Dana Levi\u2069' })).toBeTruthy();
     cleanup();
     shell(false, { agent: true, viewLevel: 'off', simpleSidebar });
     expect(screen.getByRole('link', { name: 'Companies' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Calendar' })).toBeTruthy();
   });
 
-  it('keeps Automations in English in Simple while localizing other levels', () => {
-    const language = vi.spyOn(navigator, 'language', 'get').mockReturnValue('he-IL');
-    try {
-      shell(false, { viewLevel: 'simple' });
+  it('uses the interface language for Automations in all view levels', () => {
+    for (const viewLevel of ['simple', 'off', 'developer'] as const) {
+      shell(false, { viewLevel, locale: 'he' });
+      expect(screen.getByRole('link', { name: 'אוטומציות' })).toBeTruthy();
+      cleanup();
+      shell(false, { viewLevel, locale: 'en' });
       expect(screen.getByRole('link', { name: 'Automations' })).toBeTruthy();
       cleanup();
-      shell(false, { viewLevel: 'developer' });
-      expect(screen.getByRole('link', { name: 'אוטומציות' })).toBeTruthy();
-    } finally {
-      language.mockRestore();
     }
   });
 
@@ -213,7 +210,7 @@ describe('the sidebar', () => {
     ).toBeTruthy();
     expect(nav.queryByRole('button', { name: 'Records' })).toBeNull();
     expect(nav.queryByRole('group', { name: 'Favorites' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Account: Dana Levi' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Account: \u2068Dana Levi\u2069' })).toBeTruthy();
   });
 
   it('opens each installed app’s link in a new tab, under Apps', () => {

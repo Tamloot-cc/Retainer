@@ -1,3 +1,4 @@
+import { useLingui } from '@lingui/react/macro';
 import { primaryCopyValue, type WorkspaceBindingsView } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api, useWorkspace } from '../../api/client.js';
@@ -61,6 +62,7 @@ export function useMentionContacts(
   binding: WorkspaceBindingsView['contact'] | undefined,
   query?: string,
 ) {
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const search = useDebounced(query);
   const ready = !!binding && query !== undefined && search === query;
@@ -102,6 +104,6 @@ export function useMentionContacts(
     ? 'Looking up contacts…'
     : contacts.isError
       ? 'Couldn’t load contacts'
-      : 'No matching contacts';
+      : t`No matching contacts`;
   return { items, loading, empty };
 }

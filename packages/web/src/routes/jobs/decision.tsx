@@ -1,9 +1,11 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { api } from '../../api/client.js';
 import { cn } from '../../ui/core.js';
 import { Button, Notice } from '../../ui/index.js';
+import { OperationFailure } from '../automations/failure.js';
 import { useRefreshJobs } from './model.js';
 
 /** A quiet text link or button in these pages: underlined, 44px tall under a finger. */
@@ -62,6 +64,7 @@ export function DoneStrip({
   undo?: Undo | undefined;
   after?: ReactNode;
 }) {
+  const { t } = useLingui();
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-muted px-4 py-3 text-sm">
       <p role="status" className="min-w-0 wrap-anywhere">
@@ -69,13 +72,13 @@ export function DoneStrip({
       </p>
       {undo ? (
         <button type="button" className={linkClass} disabled={undo.pending} onClick={undo.run}>
-          {undo.label ?? 'Undo'}
+          {undo.label ?? t`Undo`}
         </button>
       ) : null}
       {after}
       {undo?.error ? (
         <p role="alert" className="basis-full text-destructive">
-          {undo.error.message}
+          {<OperationFailure error={undo.error} />}
         </p>
       ) : null}
     </div>
@@ -92,9 +95,15 @@ export function JobStarted({
   label?: string;
   undoable: boolean;
 }) {
+  const { t } = useLingui();
   const refresh = useRefreshJobs();
   const stop = useMutation({ mutationFn: () => api.stopJob(jobId), onSettled: refresh });
-  if (stop.isSuccess) return <DoneStrip>Stopped. Anything it already sent stays sent.</DoneStrip>;
+  if (stop.isSuccess)
+    return (
+      <DoneStrip>
+        <Trans>Stopped. Anything it already sent stays sent.</Trans>
+      </DoneStrip>
+    );
   return (
     <DoneStrip
       undo={
@@ -104,12 +113,12 @@ export function JobStarted({
       }
       after={
         <Link className={linkClass} to="/jobs/$jobId" params={{ jobId }}>
-          Open job
+          <Trans>Open job</Trans>
         </Link>
       }
     >
       {label}
-      {undoable ? ' just now.' : '.'}
+      {undoable ? t` just now.` : '.'}
     </DoneStrip>
   );
 }
@@ -119,11 +128,19 @@ export function ProblemList({ problems = [] }: { problems?: readonly string[] | 
   if (!problems.length) return null;
   return (
     <Notice error>
-      <ul className="list-disc space-y-1 ps-5 wrap-anywhere">
-        {[...new Set(problems)].map((problem) => (
-          <li key={problem}>{problem}</li>
-        ))}
-      </ul>
+      <Trans>
+        The job draft needs corrections. Ask the agent to fix it using the details below.
+      </Trans>
+      <details>
+        <summary>
+          <Trans>Technical details</Trans>
+        </summary>
+        <ul className="list-disc space-y-1 ps-5 wrap-anywhere">
+          {[...new Set(problems)].map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      </details>
     </Notice>
   );
 }

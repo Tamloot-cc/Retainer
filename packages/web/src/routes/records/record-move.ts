@@ -1,9 +1,12 @@
+import { useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { FieldView, PresentedRecord } from '@retainer/shared';
 import { type Query, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { recordTitle } from '../state.js';
+import { recordWriteFailure } from './words.js';
 
 export type MoveNotice = { text: string; error?: boolean };
 
@@ -14,6 +17,7 @@ export type MoveNotice = { text: string; error?: boolean };
  * if the server did not apply the value, it goes back and the notice says why.
  */
 export function useRecordMoves<T extends { record: PresentedRecord }>() {
+  const { t, i18n } = useLingui();
   const client = useQueryClient();
   const { session } = useWorkspace();
   // Each record on the move: the value it is moving to, and the item it is
@@ -23,7 +27,7 @@ export function useRecordMoves<T extends { record: PresentedRecord }>() {
 
   async function move(item: T, field: FieldView, value: unknown, place: string) {
     const { record } = item;
-    const title = `“${recordTitle(record)}”`;
+    const title = `“${isolate(recordTitle(record, t`Untitled record`))}”`;
     setNotice(null);
     setMoving((m) => ({ ...m, [record.id]: { value, item } }));
     try {
@@ -35,19 +39,19 @@ export function useRecordMoves<T extends { record: PresentedRecord }>() {
       const status = result.fields[field.name];
       if (status === 'pending_review')
         setNotice({
-          text: `Moving ${title} to ${place} is waiting for review in the inbox, so it stays where it is for now.`,
+          text: t`Moving ${title} to ${place} is waiting for review in the inbox, so it stays where it is for now.`,
         });
       else if (status === 'superseded')
         setNotice({
-          text: `${title} stays where it is: a newer ${field.label.toLowerCase()} from a person or integration is current.`,
+          text: t`${title} stays where it is: a newer ${isolate(field.label)} from a person or integration is current.`,
         });
     } catch (e) {
       setNotice({
         error: true,
         text:
           e instanceof RetainerApiError && e.status === 412
-            ? `${title} changed since this view loaded, so it was not moved. It now shows its latest ${field.label.toLowerCase()}.`
-            : `${title} could not be moved: ${(e as Error).message}`,
+            ? t`${title} changed since this view loaded, so it was not moved. It now shows its latest ${isolate(field.label)}.`
+            : t`${title} could not be moved. ${i18n._(recordWriteFailure(e))}`,
       });
     } finally {
       // The moved card stays put until this object's lists and totals are in;

@@ -318,6 +318,7 @@ export async function renameWorkspace(
         { workspaceId },
         {
           kind: 'Renamed workspace',
+          event: { type: 'renamed_workspace', before: current.name, after: trimmed },
           workspacePath: 'settings',
           detail: `Renamed ${current.name} to ${trimmed}`,
           undo: `retainer workspace rename ${shellArgument(current.name)} --workspace ${workspace.id}`,
@@ -371,6 +372,11 @@ export async function deleteWorkspace(
       { operation: 'delete workspace', arguments: { name: confirmName } },
       {
         kind: 'Deleted workspace',
+        event: { type: 'deleted_workspace', name: confirmName },
+        undoPresentation: {
+          kind: 'restore_workspace',
+          command: `retainer-ops workspace restore ${workspaceId}`,
+        },
         detail: `Deleted workspace ${confirmName}`,
         urgent: true,
         undo: `Within 7 days, ask an operator to run: retainer-ops workspace restore ${workspaceId}`,
@@ -506,6 +512,7 @@ export async function setWorkspaceRole(
       const email = shellArgument(account?.email ?? userId);
       notice = {
         kind: 'Changed workspace roles',
+        event: { type: 'changed_workspace_role', member: account?.email ?? userId, role },
         workspacePath: 'settings',
         detail: `Changed ${account?.email} to ${role}`,
         urgent: true,
@@ -545,6 +552,7 @@ export async function removeFromWorkspace(
       >`select wm.role,u.email from workspace_members wm join users u on u.id=wm.user_id where wm.workspace_id=${workspaceId} and wm.user_id=${userId}`;
       notice = {
         kind: 'Removed workspace members',
+        event: { type: 'removed_workspace_member', member: member?.email ?? userId },
         detail: `Removed ${member?.email ?? userId}`,
         urgent: true,
         undo: member
@@ -662,7 +670,12 @@ export async function revokeWorkspaceKey(
       tx,
       person.cli,
       { workspaceId },
-      { kind: 'Revoked API keys', detail: `Revoked key ${keyId}`, urgent: true },
+      {
+        kind: 'Revoked API keys',
+        event: { type: 'revoked_api_key', id: keyId },
+        detail: `Revoked key ${keyId}`,
+        urgent: true,
+      },
     );
     const rows = await tx`
       update api_keys set revoked_at = coalesce(revoked_at, now())

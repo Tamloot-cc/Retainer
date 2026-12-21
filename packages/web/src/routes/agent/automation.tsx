@@ -1,14 +1,14 @@
+import { useLingui } from '@lingui/react/macro';
 import { Link } from '@tanstack/react-router';
 import { MessageSquarePlus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '../../ui/index.js';
 
-import { automationCopy } from '../automations/copy.js';
+import { useAutomationCopy } from '../automations/copy.js';
 import type { AutomationsSearch } from '../automations/search.js';
-import { useSimple } from '../developer.js';
 
 export function NewAutomation({ origin }: { origin: AutomationsSearch }) {
-  const copy = automationCopy(useSimple());
+  const copy = useAutomationCopy();
   return (
     <Button variant="primary" asChild touch>
       <Link
@@ -26,9 +26,10 @@ export function NewAutomation({ origin }: { origin: AutomationsSearch }) {
 }
 
 export function EditWithAgent({ pending, onEdit }: { pending: boolean; onEdit: () => void }) {
+  const { t } = useLingui();
   return (
     <Button touch disabled={pending} onClick={onEdit}>
-      {pending ? 'Opening chat…' : 'Edit with agent'}
+      {pending ? t`Opening chat…` : t`Edit with agent`}
     </Button>
   );
 }

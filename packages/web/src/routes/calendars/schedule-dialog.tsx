@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ActionGroup, Button, Dialog, Input, Notice } from '../../ui/index.js';
 import { type Slot, scheduleDraft } from './calendar-model.js';
@@ -15,7 +16,11 @@ export function ScheduleDialog({
   onDraft: (text: string) => void;
   returnFocus: () => void;
 }) {
-  const [error, setError] = useState<{ message: string; field: keyof Slot }>();
+  const { t, i18n } = useLingui();
+  const [error, setError] = useState<{
+    code: 'missing_time' | 'invalid_local_time' | 'end_before_start';
+    field: keyof Slot;
+  }>();
   const fieldId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const errorId = `${fieldId}-error`;
@@ -28,8 +33,8 @@ export function ScheduleDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title="Ask agent to schedule"
-      description={`Times are in ${zone}. You can edit the draft in Chat before sending it.`}
+      title={t`Ask agent to schedule`}
+      description={t`Times are in ${zone}. You can edit the draft in Chat before sending it.`}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
         returnFocus();
@@ -44,14 +49,19 @@ export function ScheduleDialog({
         onSubmit={(event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
-          const result = scheduleDraft(String(form.get('start')), String(form.get('end')), zone);
-          if (result.error && result.field)
-            setError({ message: result.error, field: result.field });
+          const result = scheduleDraft(
+            String(form.get('start')),
+            String(form.get('end')),
+            zone,
+            i18n,
+          );
+          if (result.errorCode && result.field)
+            setError({ code: result.errorCode, field: result.field });
           else if (result.text) onDraft(result.text);
         }}
       >
         <label htmlFor={`${fieldId}-start`} className="grid gap-1.5 text-sm font-medium">
-          Start
+          <Trans>Start</Trans>
           <Input
             id={`${fieldId}-start`}
             type="datetime-local"
@@ -63,7 +73,7 @@ export function ScheduleDialog({
           />
         </label>
         <label htmlFor={`${fieldId}-end`} className="grid gap-1.5 text-sm font-medium">
-          End
+          <Trans>End</Trans>
           <Input
             id={`${fieldId}-end`}
             type="datetime-local"
@@ -76,15 +86,21 @@ export function ScheduleDialog({
         </label>
         {error ? (
           <div id={errorId}>
-            <Notice error>{error.message}</Notice>
+            <Notice error>
+              {error.code === 'missing_time'
+                ? t`Choose a start and end time.`
+                : error.code === 'invalid_local_time'
+                  ? t`This time is skipped or repeated in this time zone. Choose another time.`
+                  : t`Choose an end time after the start.`}
+            </Notice>
           </div>
         ) : null}
         <ActionGroup className="justify-end">
           <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
+            <Trans>Cancel</Trans>
           </Button>
           <Button type="submit" variant="primary">
-            Continue in Chat
+            <Trans>Continue in Chat</Trans>
           </Button>
         </ActionGroup>
       </form>

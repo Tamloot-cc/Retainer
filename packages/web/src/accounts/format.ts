@@ -14,7 +14,6 @@ import {
   WORKSPACE_ROLES,
   type WorkspaceRole,
 } from '@retainer/shared';
-import { useUiLanguage } from '../locales/context.js';
 import { useUiFormat } from '../locales/format.js';
 
 export { useDisplay } from '../locales/format.js';
@@ -29,12 +28,10 @@ const SHORT_DATE: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short'
 export const shortDate = (value: string | Date) =>
   new Date(value).toLocaleDateString(undefined, SHORT_DATE);
 
-/** `shortDate`, in the interface language's words when the preview is on. */
+/** `shortDate`, in the interface language. */
 export function useShortDate() {
-  const { preview } = useUiLanguage();
   const format = useUiFormat();
-  return (value: string | Date) =>
-    preview ? format.date(new Date(value), SHORT_DATE) : shortDate(value);
+  return (value: string | Date) => format.date(new Date(value), SHORT_DATE);
 }
 
 const description = (role: WorkspaceRole | OrganizationRole, kind: 'workspace' | 'organization') =>

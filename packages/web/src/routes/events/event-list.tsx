@@ -1,3 +1,6 @@
+import type { I18n } from '@lingui/core';
+import { t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   FieldView,
   ObjectView,
@@ -13,6 +16,7 @@ import { useContext } from 'react';
 import { WorkspaceContext } from '../../api/client.js';
 import { relationItems } from '../../fields/common.js';
 import { fields } from '../../fields/index.js';
+import { createUiI18n } from '../../locales/i18n.js';
 import { Code, FitList, Muted, PanelBody, Popover, Stack } from '../../ui/index.js';
 
 // Event type lists (5.3): the grid of an object list, with an event's
@@ -63,7 +67,10 @@ const builtIn = (
  * the query engine takes them (`occurredAt`, `channel`, `externalId`).
  * Participants and `about` read as relations to any entity (C4).
  */
-export function eventColumnFields(schema: Pick<SchemaDescription, 'objects'>): FieldView[] {
+export function eventColumnFields(
+  schema: Pick<SchemaDescription, 'objects'>,
+  i18n: I18n = createUiI18n(),
+): FieldView[] {
   // Links to events from before C4 still read, since a relation displays what
   // its references name; pickers offer entities only.
   const anyEntity = {
@@ -71,27 +78,37 @@ export function eventColumnFields(schema: Pick<SchemaDescription, 'objects'>): F
     targetObjects: schema.objects.filter((o) => o.class !== 'event').map((o) => o.nameSingular),
   };
   return [
-    builtIn('occurredAt', 'Occurred', 'When it happened', {
+    builtIn('occurredAt', translate(i18n)`Occurred`, translate(i18n)`When it happened`, {
       type: 'date_time',
       settings: {},
       isFilterable: true,
     }),
-    builtIn('participants', 'Participants', 'Who took part: matched records and other handles', {
+    builtIn(
+      'participants',
+      translate(i18n)`Participants`,
+      translate(i18n)`Who took part: matched records and other handles`,
+      {
+        type: 'relation',
+        settings: anyEntity,
+        isFilterable: false,
+      },
+    ),
+    builtIn('about', translate(i18n)`About`, translate(i18n)`Records the event concerns`, {
       type: 'relation',
       settings: anyEntity,
       isFilterable: false,
     }),
-    builtIn('about', 'About', 'Records the event concerns', {
-      type: 'relation',
-      settings: anyEntity,
-      isFilterable: false,
-    }),
-    builtIn('channel', 'Source', 'Where it was logged from, e.g. gmail or zoom', {
-      type: 'text',
-      settings: {},
-      isFilterable: true,
-    }),
-    builtIn('externalId', 'External ID', 'Its ID in that source', {
+    builtIn(
+      'channel',
+      translate(i18n)`Source`,
+      translate(i18n)`Where it was logged from, e.g. gmail or zoom`,
+      {
+        type: 'text',
+        settings: {},
+        isFilterable: true,
+      },
+    ),
+    builtIn('externalId', translate(i18n)`External ID`, translate(i18n)`Its ID in that source`, {
       type: 'text',
       settings: {},
       isFilterable: true,
@@ -103,18 +120,23 @@ export function eventColumnFields(schema: Pick<SchemaDescription, 'objects'>): F
 export const eventColumnField = (
   schema: Pick<SchemaDescription, 'objects'>,
   name: EventListColumn,
-): FieldView => eventColumnFields(schema).find((f) => f.name === name) as FieldView;
+  i18n: I18n = createUiI18n(),
+): FieldView => eventColumnFields(schema, i18n).find((f) => f.name === name) as FieldView;
 
 /** An event type as its list shows it: its fields, then the built-in columns. */
 export function eventListObject(
   object: ObjectView,
   schema: Pick<SchemaDescription, 'objects'>,
+  i18n: I18n = createUiI18n(),
 ): ObjectView {
   if (object.class !== 'event') return object;
   const taken = new Set(object.fields.map((f) => f.name));
   return {
     ...object,
-    fields: [...object.fields, ...eventColumnFields(schema).filter((f) => !taken.has(f.name))],
+    fields: [
+      ...object.fields,
+      ...eventColumnFields(schema, i18n).filter((f) => !taken.has(f.name)),
+    ],
   };
 }
 
@@ -169,12 +191,12 @@ export function listFilterOperators(field: FieldView): readonly string[] {
  * The calendar an event list offers without a saved view (`?layout=calendar`):
  * every event on the day it happened. Not stored; the grid's filter applies.
  */
-export function occurredCalendar(object: ObjectView): SavedView {
+export function occurredCalendar(object: ObjectView, i18n: I18n = createUiI18n()): SavedView {
   const nobody = { type: 'system' as const, id: 'retainer' };
   return {
     id: '',
     object: object.nameSingular,
-    name: 'Calendar',
+    name: translate(i18n)`Calendar`,
     kind: 'calendar',
     visibility: 'workspace',
     position: 0,
@@ -209,6 +231,7 @@ export function ParticipantsCell({
   field: FieldView;
   compact?: boolean;
 }) {
+  const { t } = useLingui();
   const workspace = useContext(WorkspaceContext);
   const unmatched = record.event?.participants.unmatched ?? [];
   const matched = record.event?.participants.matched ?? [];
@@ -227,7 +250,7 @@ export function ParticipantsCell({
             key: `unmatched\u0000${p.id}`,
             node: (
               <span className="truncate">
-                <Muted small>{p.handle || 'Unknown'}</Muted>
+                <Muted small>{p.handle || t`Unknown`}</Muted>
               </span>
             ),
           })),
@@ -241,7 +264,7 @@ export function ParticipantsCell({
         <Display field={field} value={matched.map((p) => p.recordId)} references={references} />
       ) : null}
       {unmatched.length ? (
-        <Muted small>{unmatched.map((p) => p.handle || 'Unknown').join(', ')}</Muted>
+        <Muted small>{unmatched.map((p) => p.handle || t`Unknown`).join(', ')}</Muted>
       ) : null}
     </>
   );
@@ -252,16 +275,17 @@ export function ParticipantsCell({
  * naming the tool and route that log events.
  */
 export function LoggedByAgents() {
+  const { t } = useLingui();
   return (
     <Popover
-      label="How events are logged"
+      label={t`How events are logged`}
       align="end"
       trigger={
         <button
           type="button"
           className="inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Logged by agents and integrations.
+          <Trans>Logged by agents and integrations.</Trans>
           <CircleHelp size={13} aria-hidden />
         </button>
       }
@@ -269,10 +293,18 @@ export function LoggedByAgents() {
       <PanelBody>
         <Stack gap="small">
           <Muted>
-            Events are written by agents and integrations as they happen, not created here. An agent
-            logs one with the MCP tool <Code>log_event</Code>; an integration sends{' '}
-            <Code>POST /v1/events</Code>. Logging the same source and external ID again adds to the
-            same event.
+            <Trans>
+              Events are written by agents and integrations as they happen, not created here. An
+              agent logs one with the MCP tool
+            </Trans>{' '}
+            <Code>
+              <Trans>log_event</Trans>
+            </Code>
+            <Trans>; an integration sends </Trans>
+            <Code>
+              <Trans>POST /v1/events</Trans>
+            </Code>
+            <Trans>. Logging the same source and external ID again adds to the same event.</Trans>
           </Muted>
         </Stack>
       </PanelBody>

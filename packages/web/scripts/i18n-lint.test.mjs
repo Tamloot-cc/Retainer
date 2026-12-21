@@ -9,6 +9,8 @@ for (const jsx of [
   '<button title="Retry" />',
   '<input placeholder="Search" />',
   '<img alt="A cat" />',
+  '<Panel failure="Loading failed" />',
+  '<Td mobileLabel="Name" />',
   '<button aria-label={failed && "Retry"} />',
   '<button aria-description={label ?? "Retry"} />',
   `<button aria-valuetext={\`Retry \${count}\`} />`,
@@ -50,4 +52,8 @@ test('requires a reason for a suppression', () => {
     lintSource('// i18n-lint-ignore: technical term\n<p>Retry</p>', 'fixture.tsx'),
     [],
   );
+});
+
+test('allows punctuation and nonlinguistic separators in visible text', () => {
+  assert.deepEqual(lintSource('<span>— · →</span>', 'fixture.tsx'), []);
 });

@@ -1,7 +1,7 @@
 import { msg } from '@lingui/core/macro';
+import { useLingui } from '@lingui/react/macro';
 import type { ObjectView, PresentedRecord } from '@retainer/shared';
 import { useCallback, useContext } from 'react';
-import { useLocalizedI18n } from '../locales/context.js';
 import { ApiName, Code, CopyButton, Property, PropertyList, Row, Section } from '../ui/index.js';
 import {
   asViewLevel,
@@ -102,14 +102,14 @@ export function DeveloperFacts({
   record: Pick<PresentedRecord, 'id' | 'object'>;
   object: ObjectView | undefined;
 }) {
-  const i18n = useLocalizedI18n(true);
+  const { i18n } = useLingui();
   if (!useDeveloper()) return null;
-  const developer = i18n?._(msg`Developer`) ?? 'Developer';
-  const objectLabel = i18n?._(msg`Object`) ?? 'Object';
-  const id = i18n?._(msg`ID`) ?? 'ID';
-  const copyId = i18n?._(msg`Copy ID`) ?? 'Copy ID';
-  const unknown = i18n?._(msg`Unknown`) ?? 'unknown';
-  const written = i18n?._(msg`Written with`) ?? 'Written with';
+  const developer = i18n._(msg`Developer`);
+  const objectLabel = i18n._(msg`Object`);
+  const id = i18n._(msg`ID`);
+  const copyId = i18n._(msg`Copy ID`);
+  const unknown = i18n._(msg`Unknown`);
+  const written = i18n._(msg`Written with`);
   const path = object ? writePath(object, record.id) : undefined;
   return (
     <Section title={developer}>
@@ -123,7 +123,7 @@ export function DeveloperFacts({
         <Property label={id}>
           <Row nowrap>
             <Code>{record.id}</Code>
-            <CopyButton value={record.id} label={copyId} localized />
+            <CopyButton value={record.id} label={copyId} />
           </Row>
         </Property>
         {path ? (

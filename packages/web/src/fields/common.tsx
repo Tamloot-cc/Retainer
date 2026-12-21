@@ -1,3 +1,6 @@
+import type { I18n } from '@lingui/core';
+import { msg, t as translate } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
 import type {
   AddressValue,
   EmailsValue,
@@ -28,6 +31,9 @@ import {
   useState,
 } from 'react';
 import { api, useWorkspace, WorkspaceContext } from '../api/client.js';
+import { readErrorMessage } from '../api/read-errors.js';
+import { isolate, wordsLocale } from '../locales/format.js';
+import { fieldValueHint } from '../routes/records/words.js';
 import { objectByName, objectLabel, recordTitle, useDebounced } from '../routes/state.js';
 import { objectColor } from '../ui/colors.js';
 import {
@@ -100,12 +106,16 @@ export const PICKERS: Partial<Record<FieldView['type'], 'one' | 'many'>> = {
 export const pickerFor = (field: Pick<FieldView, 'type' | 'settings'>) =>
   isCollectionRelation(field) ? 'many' : PICKERS[field.type];
 /** "Company", "Company or Person", "Company, Person or Deal" (or with "and"). */
-export function joinWords(words: string[], conjunction: 'and' | 'or') {
+export function joinWords(words: string[], conjunction: 'and' | 'or', locale?: string) {
+  if (locale)
+    return new Intl.ListFormat(locale, {
+      type: conjunction === 'or' ? 'disjunction' : 'conjunction',
+    }).format(words);
   return words.length > 1
     ? `${words.slice(0, -1).join(', ')} ${conjunction} ${words[words.length - 1]}`
     : (words[0] ?? '');
 }
-export const joinOr = (words: string[]) => joinWords(words, 'or');
+export const joinOr = (words: string[], locale?: string) => joinWords(words, 'or', locale);
 /** The object a polymorphic relation's record belongs to, after its name. */
 function ObjectTag({ children, name }: { children: ReactNode; name: string }) {
   // Read as "Acme (Company)"; the parentheses are only for screen readers.
@@ -134,7 +144,7 @@ function TargetName({
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <RecordAvatar id={id} name={title} object={object} objectClass={objectClass} />
-      <span className="truncate">{title}</span>
+      <bdi className="truncate">{title}</bdi>
       {label ? (
         <>
           {' '}
@@ -189,6 +199,7 @@ export function FieldDisplay({
   textLines,
   references = {},
 }: DisplayProps) {
+  const { t, i18n } = useLingui();
   if (isEmptyFor(field.type, value)) return <Muted>—</Muted>;
   switch (field.type) {
     case 'text':
@@ -197,7 +208,7 @@ export function FieldDisplay({
           {/* Grid hosts clip by width; other compact displays use a bounded preview. */}
           <span
             dir="auto"
-            style={{ textAlign: compact ? 'left' : 'start', unicodeBidi: 'isolate' }}
+            style={{ textAlign: 'start', unicodeBidi: 'isolate' }}
             className={
               textLines === 2
                 ? 'line-clamp-2 whitespace-normal [overflow-wrap:anywhere]'
@@ -240,7 +251,7 @@ export function FieldDisplay({
           key: `${v}\u0000${label}`,
           node: (
             <CategoryTag value={v} known={!!option}>
-              <span className="truncate">{label}</span>
+              <bdi className="truncate">{label}</bdi>
             </CategoryTag>
           ),
         };
@@ -289,7 +300,7 @@ export function FieldDisplay({
         </Tooltip>
       ) : (
         <Textarea
-          aria-label={`${field.label} JSON`}
+          aria-label={t`${field.label} JSON`}
           readOnly
           value={JSON.stringify(value, null, 2)}
         />
@@ -302,14 +313,21 @@ export function FieldDisplay({
         .filter((item): item is NonNullable<typeof item> => !!item)
         .map((item): FitItem => {
           if (typeof item === 'string')
-            return { key: item, node: <span className="truncate">{item}</span> };
+            return {
+              key: item,
+              node: (
+                <bdi dir="ltr" className="truncate">
+                  {item}
+                </bdi>
+              ),
+            };
           if ('url' in item) {
             const label = item.label || new URL(item.url).host;
             return {
               key: `${item.url}\u0000${label}`,
               node: (
                 <ExternalLink href={item.url}>
-                  <span className="truncate">{label}</span>
+                  <bdi className="truncate">{label}</bdi>
                 </ExternalLink>
               ),
             };
@@ -317,10 +335,10 @@ export function FieldDisplay({
           return {
             key: `${item.countryCode ?? ''}${item.number}`,
             node: (
-              <span className="truncate">
+              <bdi dir="ltr" className="truncate">
                 {item.number}
                 {item.countryCode ? ` (${item.countryCode})` : ''}
-              </span>
+              </bdi>
             ),
           };
         });
@@ -366,7 +384,15 @@ export function relationItems(
   const tagged = isPolymorphic(field);
   return relationIds(value).map((id) => {
     const reference = references[id];
-    if (!reference) return { key: id, node: <Muted>Unavailable reference</Muted> };
+    if (!reference)
+      return {
+        key: id,
+        node: (
+          <Muted>
+            <Trans>Unavailable reference</Trans>
+          </Muted>
+        ),
+      };
     const name = recordTitle(reference);
     const objectClass = workspace
       ? objectByName(workspace.schema, reference.object)?.class
@@ -438,8 +464,8 @@ export function selectOptions(field: FieldView): PickerOption[] {
  * The choice that clears a field, "No stage" (its value is the empty string),
  * as a list of one when `show` (by default, when the field may be empty).
  */
-function clearOption(field: FieldView, show = field.isNullable): PickerOption[] {
-  const label = `No ${field.label.toLowerCase()}`;
+function clearOption(field: FieldView, i18n: I18n, show = field.isNullable): PickerOption[] {
+  const label = translate(i18n)`No ${isolate(field.label)}`;
   return show ? [{ value: '', label, content: <Muted>{label}</Muted>, unsearched: true }] : [];
 }
 /** A select field's options in a menu: one choice, or several. */
@@ -452,6 +478,7 @@ function OptionsMenu({
   multiple = false,
   clearable = false,
 }: InputProps & { multiple?: boolean; clearable?: boolean }) {
+  const { t, i18n } = useLingui();
   return multiple ? (
     <SelectMenu
       label={field.label}
@@ -459,7 +486,7 @@ function OptionsMenu({
       {...compactTrigger}
       controlState={controlState}
       multiple
-      placeholder={compactTrigger ? field.label : 'Choose options'}
+      placeholder={compactTrigger ? field.label : t`Choose options`}
       options={selectOptions(field)}
       value={Array.isArray(value) ? (value as string[]) : []}
       onChange={onChange}
@@ -470,27 +497,33 @@ function OptionsMenu({
       fill={!compactTrigger}
       {...compactTrigger}
       controlState={controlState}
-      placeholder={compactTrigger ? field.label : 'Choose an option'}
-      options={[...clearOption(field, clearable && !!value), ...selectOptions(field)]}
+      placeholder={compactTrigger ? field.label : t`Choose an option`}
+      options={[...clearOption(field, i18n, clearable && !!value), ...selectOptions(field)]}
       value={typeof value === 'string' && value ? value : null}
       onChange={(v) => onChange(v || null)}
     />
   );
 }
-const BOOLEAN_OPTIONS: PickerOption[] = [
-  { value: 'true', label: 'Yes' },
-  { value: 'false', label: 'No' },
+const booleanOptions = (i18n: I18n): PickerOption[] => [
+  { value: 'true', label: translate(i18n)`Yes` },
+  { value: 'false', label: translate(i18n)`No` },
 ];
 
-let currencies: PickerOption[] | undefined;
+const currenciesByLocale = new Map<string, PickerOption[]>();
 /** Every ISO currency, searchable by code or name. */
-function currencyOptions(current: string): PickerOption[] {
+function currencyOptions(current: string, i18n: I18n): PickerOption[] {
+  const locale = wordsLocale(
+    i18n.locale === 'he' ? 'he' : 'en',
+    new Intl.DateTimeFormat().resolvedOptions().locale,
+  );
+  let currencies = currenciesByLocale.get(locale);
   if (!currencies) {
-    const names = new Intl.DisplayNames(undefined, { type: 'currency' });
+    const names = new Intl.DisplayNames(locale, { type: 'currency' });
     currencies = Intl.supportedValuesOf('currency').map((code) => {
       const name = names.of(code);
       return { value: code, label: code, hint: name, keywords: name };
     });
+    currenciesByLocale.set(locale, currencies);
   }
   return currencies.some((c) => c.value === current)
     ? currencies
@@ -543,6 +576,7 @@ function useRelationOptions(
   references: Record<string, RecordReference> | undefined,
   enabled = true,
 ) {
+  const { t, i18n } = useLingui();
   const workspace = useWorkspace();
   const [search, setSearch] = useState('');
   const query = useDebounced(search.trim());
@@ -591,7 +625,7 @@ function useRelationOptions(
         objectOf(reference.object),
         objectByName(workspace.schema, reference.object)?.class,
       );
-    return seen[id] ?? { value: id, label: 'Current record' };
+    return seen[id] ?? { value: id, label: t`Current record` };
   };
   const first = current[0] ? optionOf(current[0]) : null;
   const currentLabel = first ? (first.content ?? first.label) : null;
@@ -606,9 +640,9 @@ function useRelationOptions(
   // The typed search is still settling, or its results are still on the way.
   const searching = search.trim() !== query || results.some((r) => r.isPlaceholderData);
   const status = error
-    ? error.message
+    ? i18n._(readErrorMessage(error))
     : searching || results.some((r) => r.isFetching && !r.data)
-      ? 'Searching…'
+      ? t`Searching…`
       : undefined;
   return {
     options,
@@ -617,7 +651,12 @@ function useRelationOptions(
     setSearch,
     remember,
     currentLabel,
-    noun: targets.length ? joinOr(targets.map((t) => t.labelPlural.toLowerCase())) : 'records',
+    noun: targets.length
+      ? joinOr(
+          targets.map((t) => isolate(t.labelPlural)),
+          i18n.locale,
+        )
+      : t`records`,
   };
 }
 
@@ -627,14 +666,15 @@ function useRelationOptions(
  * each pick: the new value for one choice, the whole new set for many.
  */
 export function FieldPicker(props: InputProps) {
+  const { t, i18n } = useLingui();
   const { field, value, onChange } = props;
   switch (field.type) {
     case 'select':
       return (
         <OptionList
           label={field.label}
-          placeholder={`Search ${field.label.toLowerCase()}…`}
-          options={[...clearOption(field), ...selectOptions(field)]}
+          placeholder={t`Search ${isolate(field.label)}…`}
+          options={[...clearOption(field, i18n), ...selectOptions(field)]}
           selected={[typeof value === 'string' ? value : '']}
           onPick={(v) => onChange(v || null)}
         />
@@ -644,7 +684,7 @@ export function FieldPicker(props: InputProps) {
       return (
         <OptionList
           label={field.label}
-          placeholder={`Search ${field.label.toLowerCase()}…`}
+          placeholder={t`Search ${isolate(field.label)}…`}
           multiple
           options={selectOptions(field)}
           selected={values}
@@ -657,7 +697,7 @@ export function FieldPicker(props: InputProps) {
         <OptionList
           label={field.label}
           searchable={false}
-          options={[...BOOLEAN_OPTIONS, ...clearOption(field)]}
+          options={[...booleanOptions(i18n), ...clearOption(field, i18n)]}
           selected={[value === true ? 'true' : value === false ? 'false' : '']}
           onPick={(v) => onChange(v === '' ? null : v === 'true')}
         />
@@ -669,20 +709,21 @@ export function FieldPicker(props: InputProps) {
   }
 }
 function RelationPicker({ field, value, onChange, references }: InputProps) {
+  const { t, i18n } = useLingui();
   const r = useRelationOptions(field, value, references);
   if (isCollectionRelation(field)) {
     const members = relationIds(value);
     return (
       <OptionList
         label={field.label}
-        placeholder={`Search ${r.noun}…`}
+        placeholder={t`Search ${r.noun}…`}
         multiple
         options={r.options}
         selected={members}
         onSearchChange={r.setSearch}
         searching={r.searching}
         status={r.status}
-        empty={`No ${r.noun} found`}
+        empty={t`No ${r.noun} found`}
         onPick={(v) => {
           r.remember(v);
           onChange(toggleValue(members, v));
@@ -693,13 +734,13 @@ function RelationPicker({ field, value, onChange, references }: InputProps) {
   return (
     <OptionList
       label={field.label}
-      placeholder={`Search ${r.noun}…`}
-      options={[...clearOption(field), ...r.options]}
+      placeholder={t`Search ${r.noun}…`}
+      options={[...clearOption(field, i18n), ...r.options]}
       selected={[typeof value === 'string' ? value : '']}
       onSearchChange={r.setSearch}
       searching={r.searching}
       status={r.status}
-      empty={`No ${r.noun} found`}
+      empty={t`No ${r.noun} found`}
       onPick={(v) => onChange(v || null)}
     />
   );
@@ -718,6 +759,7 @@ function RelationInput({
   controlState,
   multiple = isCollectionRelation(field),
 }: InputProps & { multiple?: boolean }) {
+  const { t, i18n } = useLingui();
   const [open, setOpen] = useState(false);
   const r = useRelationOptions(field, value, references, open);
   const openChange = (next: boolean) => {
@@ -733,7 +775,7 @@ function RelationInput({
         {...compactTrigger}
         controlState={controlState}
         multiple
-        placeholder={compactTrigger ? field.label : `Choose ${field.label.toLowerCase()}`}
+        placeholder={compactTrigger ? field.label : t`Choose ${isolate(field.label)}`}
         options={r.options}
         value={relationIds(value)}
         onOpenChange={openChange}
@@ -752,8 +794,8 @@ function RelationInput({
       fill={!compactTrigger}
       {...compactTrigger}
       controlState={controlState}
-      placeholder={compactTrigger ? field.label : `Choose a ${field.label.toLowerCase()}`}
-      options={[...clearOption(field, field.isNullable && !!value), ...r.options]}
+      placeholder={compactTrigger ? field.label : t`Choose a ${isolate(field.label)}`}
+      options={[...clearOption(field, i18n, field.isNullable && !!value), ...r.options]}
       value={typeof value === 'string' ? value : null}
       fallback={r.currentLabel}
       onOpenChange={openChange}
@@ -769,6 +811,7 @@ function RelationInput({
 }
 
 function MoneyInput({ value, onChange, controlState }: InputProps) {
+  const { t, i18n } = useLingui();
   const v = (value ?? { amountMicros: 0, currency: 'USD' }) as MoneyValue;
   const [amount, setAmount] = useState(microsToDecimal(v.amountMicros));
   const [error, setError] = useState('');
@@ -776,7 +819,7 @@ function MoneyInput({ value, onChange, controlState }: InputProps) {
     <Stack>
       <Columns>
         <Label quiet>
-          Amount
+          <Trans>Amount</Trans>
           <Input
             {...controlState}
             aria-invalid={!!error || controlState?.['aria-invalid']}
@@ -788,20 +831,22 @@ function MoneyInput({ value, onChange, controlState }: InputProps) {
                 const amountMicros = decimalToMicros(e.target.value);
                 setError('');
                 onChange({ ...v, amountMicros });
-              } catch (err) {
-                setError((err as Error).message);
+              } catch (_err) {
+                setError(
+                  t`Enter a decimal amount with at most six fractional digits and within range.`,
+                );
                 onChange({ ...v, amountMicros: Number.NaN });
               }
             }}
           />
         </Label>
         <Label quiet>
-          Currency
+          <Trans>Currency</Trans>
           <SelectMenu
-            label="Currency"
+            label={t`Currency`}
             fill
             value={v.currency}
-            options={currencyOptions(v.currency)}
+            options={currencyOptions(v.currency, i18n)}
             onChange={(currency) => onChange({ ...v, currency })}
           />
         </Label>
@@ -811,15 +856,20 @@ function MoneyInput({ value, onChange, controlState }: InputProps) {
   );
 }
 
-const LIST_NOUN = { emails: 'email', phones: 'phone', links: 'link' } as const;
 function ListInput({ field, value, onChange, controlState }: InputProps) {
+  const { t, i18n } = useLingui();
   type Item = string | { number: string; countryCode?: string } | { url: string; label?: string };
   const v = (value ?? { primary: null, additional: [] }) as {
     primary: Item | null;
     additional: Item[];
   };
   const values = [...(v.primary !== null ? [v.primary] : []), ...v.additional];
-  const noun = LIST_NOUN[field.type as keyof typeof LIST_NOUN];
+  const actionWords =
+    field.type === 'emails'
+      ? { add: t`Add email`, remove: (n: number) => t`Remove email ${n}` }
+      : field.type === 'phones'
+        ? { add: t`Add phone`, remove: (n: number) => t`Remove phone ${n}` }
+        : { add: t`Add link`, remove: (n: number) => t`Remove link ${n}` };
   const commit = (items: Item[]) =>
     onChange({ primary: items[0] ?? null, additional: items.slice(1) });
   const edit = (i: number, raw: Item) => commit(values.map((v, n) => (n === i ? raw : v)));
@@ -831,8 +881,9 @@ function ListInput({ field, value, onChange, controlState }: InputProps) {
           {typeof item === 'string' ? (
             <Input
               {...controlState}
-              aria-label={`Email ${i + 1}`}
+              aria-label={t`Email ${i + 1}`}
               type="email"
+              // i18n-lint-ignore: Technical example input
               placeholder="name@company.com"
               value={item}
               onChange={(e) => edit(i, e.target.value)}
@@ -841,15 +892,17 @@ function ListInput({ field, value, onChange, controlState }: InputProps) {
             <>
               <Input
                 {...controlState}
-                aria-label={`Phone ${i + 1}`}
+                aria-label={t`Phone ${i + 1}`}
                 type="tel"
+                // i18n-lint-ignore: Technical example input
                 placeholder="+1 555 000 0000"
                 value={item.number}
                 onChange={(e) => edit(i, { ...item, number: e.target.value })}
               />
               <Fixed size="xs">
                 <Input
-                  aria-label={`Country code ${i + 1}`}
+                  aria-label={t`Country code ${i + 1}`}
+                  // i18n-lint-ignore: Technical example input
                   placeholder="US"
                   maxLength={2}
                   value={item.countryCode ?? ''}
@@ -861,15 +914,16 @@ function ListInput({ field, value, onChange, controlState }: InputProps) {
             <>
               <Input
                 {...controlState}
-                aria-label={`URL ${i + 1}`}
+                aria-label={t`URL ${i + 1}`}
                 value={item.url}
+                // i18n-lint-ignore: Technical example input
                 placeholder="https://"
                 onChange={(e) => edit(i, { ...item, url: e.target.value })}
               />
               <Fixed size="sm">
                 <Input
-                  aria-label={`Link label ${i + 1}`}
-                  placeholder="Label"
+                  aria-label={t`Link label ${i + 1}`}
+                  placeholder={t`Label`}
                   value={item.label ?? ''}
                   onChange={(e) => edit(i, { ...item, label: e.target.value })}
                 />
@@ -880,8 +934,8 @@ function ListInput({ field, value, onChange, controlState }: InputProps) {
             <Button
               variant="ghost"
               size="iconSmall"
-              aria-label={i === 0 ? 'Primary' : 'Set primary'}
-              title={i === 0 ? 'Primary' : 'Set primary'}
+              aria-label={i === 0 ? t`Primary` : t`Set primary`}
+              title={i === 0 ? t`Primary` : t`Set primary`}
               disabled={i === 0}
               onClick={() => commit([item, ...values.filter((_, n) => n !== i)])}
             >
@@ -891,8 +945,8 @@ function ListInput({ field, value, onChange, controlState }: InputProps) {
           <Button
             variant="ghost"
             size="iconSmall"
-            aria-label={`Remove ${noun} ${i + 1}`}
-            title="Remove"
+            aria-label={actionWords.remove(i + 1)}
+            title={t`Remove`}
             onClick={() => commit(values.filter((_, n) => n !== i))}
           >
             <X size={13} />
@@ -919,19 +973,20 @@ function ListInput({ field, value, onChange, controlState }: InputProps) {
           }
         >
           <Plus size={14} />
-          Add {noun}
+          {actionWords.add}
         </Button>
       </Row>
     </Stack>
   );
 }
 const ADDRESS_PARTS = [
-  ['city', 'City'],
-  ['state', 'State or region'],
-  ['postcode', 'Postal code'],
-  ['country', 'Country'],
+  ['city', msg`City`],
+  ['state', msg`State or region`],
+  ['postcode', msg`Postal code`],
+  ['country', msg`Country`],
 ] as const;
 export function FieldInput(props: InputProps) {
+  const { t, i18n } = useLingui();
   const { field, value, onChange, controlState } = props;
   switch (field.type) {
     case 'json':
@@ -943,7 +998,7 @@ export function FieldInput(props: InputProps) {
           aria-label={field.label}
           checked={value === true}
           onChange={(e) => onChange(e.target.checked)}
-          label={value === true ? 'Yes' : 'No'}
+          label={value === true ? t`Yes` : t`No`}
           truncate
         />
       );
@@ -1003,7 +1058,7 @@ export function FieldInput(props: InputProps) {
       return (
         <Columns>
           <Label quiet>
-            First name
+            <Trans>First name</Trans>
             <Input
               {...controlState}
               value={v.first}
@@ -1011,7 +1066,7 @@ export function FieldInput(props: InputProps) {
             />
           </Label>
           <Label quiet>
-            Last name
+            <Trans>Last name</Trans>
             <Input
               {...controlState}
               value={v.last}
@@ -1035,12 +1090,14 @@ export function FieldInput(props: InputProps) {
       );
       return (
         <Stack gap="small">
-          {part('street1', 'Street')}
-          {part('street2', 'Street line 2')}
-          <Columns>{ADDRESS_PARTS.map(([k, label]) => part(k, label))}</Columns>
+          {part('street1', t`Street`)}
+          {part('street2', t`Street line 2`)}
+          <Columns>{ADDRESS_PARTS.map(([k, label]) => part(k, i18n._(label)))}</Columns>
           {v.lat !== undefined || v.lng !== undefined ? (
             <Muted small>
-              Coordinates: {v.lat}, {v.lng}
+              <Trans>
+                Coordinates: {v.lat}, {v.lng}
+              </Trans>
             </Muted>
           ) : null}
         </Stack>
@@ -1063,14 +1120,15 @@ export function FieldFilter({
   operator,
   references,
 }: InputProps & { operator: string }) {
+  const { t, i18n } = useLingui();
   if (operator === 'isNull' || operator === 'isEmpty')
     return (
       <SelectMenu
-        label="Is empty"
+        label={t`Is empty`}
         fill
         options={[
-          { value: 'true', label: 'Is empty' },
-          { value: 'false', label: 'Is not empty' },
+          { value: 'true', label: t`Is empty` },
+          { value: 'false', label: t`Is not empty` },
         ]}
         value={value === false ? 'false' : 'true'}
         onChange={(v) => onChange(v === 'true')}
@@ -1094,7 +1152,7 @@ export function FieldFilter({
   if (field.type === 'money')
     return (
       <Input
-        aria-label="Amount to compare"
+        aria-label={t`Amount to compare`}
         inputMode="decimal"
         value={String(value ?? '')}
         onChange={(e) => onChange(e.target.value)}
@@ -1108,7 +1166,7 @@ export function FieldFilter({
   if (operator === 'in')
     return (
       <Textarea
-        aria-label="Filter values as JSON array"
+        aria-label={t`Filter values as JSON array`}
         value={typeof value === 'string' ? value : JSON.stringify(value ?? [])}
         onChange={(e) => onChange(e.target.value)}
       />
@@ -1116,7 +1174,7 @@ export function FieldFilter({
   if (['emails', 'phones', 'links', 'full_name', 'address'].includes(field.type))
     return (
       <Input
-        aria-label="Filter value"
+        aria-label={t`Filter value`}
         value={String(value ?? '')}
         onChange={(e) => onChange(e.target.value)}
       />
@@ -1151,4 +1209,24 @@ export function filterValue(field: FieldView, operator: string, value: unknown):
   if (['emails', 'phones', 'links', 'full_name', 'address', 'multi_select'].includes(field.type))
     return value;
   return normalizeFieldValue(field, value);
+}
+
+/** The filter's operator and field type determine its recovery message, without parsing exceptions. */
+export function filterValueErrorMessage(_error: unknown, field: FieldView, operator: string) {
+  if (
+    operator === 'containsAny' ||
+    operator === 'containsAll' ||
+    (field.type === 'relation' && operator === 'in')
+  ) {
+    return msg`Choose at least one record`;
+  }
+  if (field.type === 'money') {
+    return msg`Enter a decimal amount with at most six fractional digits and within range.`;
+  }
+  if (operator === 'in') {
+    return field.type === 'select'
+      ? msg`Choose at least one option`
+      : msg`Use a nonempty JSON array`;
+  }
+  return fieldValueHint(field.type);
 }

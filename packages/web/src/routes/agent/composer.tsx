@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowUp, type LucideIcon, Square, UserRound, X } from 'lucide-react';
 import {
@@ -10,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { useWorkspace } from '../../api/client.js';
+import { useDisplay } from '../../locales/format.js';
 import { cn, PANEL, PLACEMENT } from '../../ui/core.js';
 import { Button } from '../../ui/index.js';
 import { composing, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
@@ -60,6 +62,8 @@ export function Composer({
   /** A draft on the chat index, where the chat itself is created on send. */
   startingChat?: boolean;
 }) {
+  const { t, i18n } = useLingui();
+  const display = useDisplay();
   const { session, schema } = useWorkspace();
   const localField = useRef<HTMLTextAreaElement>(null);
   const input = field ?? localField;
@@ -78,10 +82,13 @@ export function Composer({
   const selected = skill && CHAT_SKILLS[skill.kind];
   const binding = schema.workspaceBindings?.current?.contact;
   const badgeDetail = skill?.object?.label;
-  const badge = badgeDetail ? `${selected?.label} · ${badgeDetail}` : selected?.label;
+  const selectedLabel = selected ? i18n._(selected.label) : undefined;
+  const badge = badgeDetail ? `${selectedLabel} · ${display(badgeDetail)}` : selectedLabel;
   const placeholder = skill?.object
-    ? `Describe a view of ${skill.object.label}…`
-    : (selected?.placeholder ?? 'Ask the agent…');
+    ? t`Describe a view of ${display(skill.object.label)}…`
+    : selected
+      ? i18n._(selected.placeholder)
+      : t`Ask the agent…`;
   const contactQuery = binding ? mentionQuery(text, caret, mentions) : undefined;
   const choosingSkill = !skill && available.length > 0 && /^\/[a-z-]*$/i.test(text);
   const picker =
@@ -97,7 +104,7 @@ export function Composer({
     picker === 'Contacts' ? contactQuery?.query : undefined,
   );
   let options: ComposerOption[] = [];
-  let empty = 'No matching skills';
+  let empty = t`No matching skills`;
   if (picker === 'Skills') {
     options = available
       .filter((kind) => `${CHAT_SKILLS[kind].command}s`.startsWith(text.toLowerCase()))
@@ -106,7 +113,7 @@ export function Composer({
         return {
           value: kind,
           label: command,
-          detail: description,
+          detail: i18n._(description),
           icon,
           pick: () => pickSkill(kind),
         };
@@ -129,10 +136,10 @@ export function Composer({
     busy
       ? undefined
       : {
-          label: 'Chat',
+          label: t`Chat`,
           entries: [
-            ['Send message', SEND_KEYS],
-            ['Insert line break', 'Shift+Enter'],
+            [t`Send message`, SEND_KEYS],
+            [t`Insert line break`, 'Shift+Enter'],
           ],
         },
   );
@@ -258,7 +265,7 @@ export function Composer({
             <div className="flex px-3 pt-2.5">
               <button
                 type="button"
-                aria-label={`Remove ${badge} skill`}
+                aria-label={t`Remove ${badge} skill`}
                 onClick={() => {
                   onDraft({ text, mentions, skill: null });
                   input.current?.focus();
@@ -275,7 +282,7 @@ export function Composer({
           ) : null}
           <textarea
             ref={input}
-            aria-label="Message"
+            aria-label={t`Message`}
             aria-describedby={badge ? badgeId : undefined}
             aria-autocomplete={picker ? 'list' : undefined}
             aria-controls={picker ? listId : undefined}
@@ -300,12 +307,12 @@ export function Composer({
             <span className="hidden ps-1.5 text-xs text-muted-foreground/80 md:inline">
               {available.length && !skill
                 ? binding
-                  ? 'Type / for skills or @ for contacts · '
-                  : 'Type / for skills · '
+                  ? t`Type / for skills or @ for contacts · `
+                  : t`Type / for skills · `
                 : binding
-                  ? 'Type @ for contacts · '
+                  ? t`Type @ for contacts · `
                   : ''}
-              Shift+Enter for a new line
+              <Trans>Shift+Enter for a new line</Trans>
             </span>
             {busy && onStop ? (
               <Button
@@ -313,8 +320,8 @@ export function Composer({
                 size="icon"
                 className="ms-auto rounded-full"
                 touch
-                aria-label="Stop"
-                title="Stop"
+                aria-label={t`Stop`}
+                title={t`Stop`}
                 onClick={onStop}
               >
                 <Square size={12} className="fill-current" />
@@ -326,8 +333,8 @@ export function Composer({
                 size="icon"
                 className="ms-auto rounded-full"
                 touch
-                aria-label="Send"
-                tooltip="Send message"
+                aria-label={t`Send`}
+                tooltip={t`Send message`}
                 tooltipSide="top"
                 shortcut={canSend ? SEND_KEYS : null}
                 disabled={!canSend}
@@ -343,7 +350,7 @@ export function Composer({
           id={listId}
           data-shortcut-layer=""
           role="listbox"
-          aria-label={picker}
+          aria-label={picker === 'Contacts' ? t`Contacts` : t`Skills`}
           side={startingChat ? 'bottom' : 'top'}
           align="start"
           {...PLACEMENT}

@@ -1,9 +1,17 @@
+import { msg } from '@lingui/core/macro';
 import type { CustomerTestAdmission } from '@retainer/sdk';
 import microphoneUrl from './microphone.js?url&no-inline';
 
+export type BrowserCallState = 'connected' | 'failed' | 'ended' | null;
+export const CALL_STATUS = {
+  connected: msg`Call connected`,
+  failed: msg`The voice runtime could not connect.`,
+  ended: msg`The call ended.`,
+};
+
 export async function browserCustomerCall(
   admission: () => Promise<CustomerTestAdmission>,
-  state: (message: string | null) => void,
+  state: (message: BrowserCallState) => void,
 ) {
   if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode !== 'function')
     throw new Error('Microphone access requires a secure browser connection.');
@@ -53,7 +61,7 @@ export async function browserCustomerCall(
         const message = JSON.parse(data) as { type: string; name?: string; message?: string };
         if (message.type === 'ready') {
           ready = true;
-          state('Call connected');
+          state('connected');
         }
         if (message.type === 'close') closeMessage = message.message ?? null;
         if (message.type === 'mark') {
@@ -88,9 +96,7 @@ export async function browserCustomerCall(
     connection.addEventListener('close', () => {
       const locallyClosed = ended;
       close();
-      state(
-        closeMessage ?? (ready || locallyClosed ? null : 'The voice runtime could not connect.'),
-      );
+      state(locallyClosed ? null : !ready ? 'failed' : closeMessage ? 'ended' : null);
     });
     connection.addEventListener('error', () => {
       closeMessage = 'The voice runtime could not connect.';

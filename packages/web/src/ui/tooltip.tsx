@@ -1,13 +1,24 @@
 // biome-ignore-all lint/a11y/useSemanticElements: Sourced-value triggers can contain relation links; native buttons would nest interactive controls.
+import { useLingui } from '@lingui/react/macro';
 import * as Popper from '@radix-ui/react-popper';
 import { Slot } from '@radix-ui/react-slot';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Info } from 'lucide-react';
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useDisplay } from '../locales/format.js';
 import { ShortcutKeys } from './core.js';
 
-export function Tooltip({ children, content }: { children: ReactNode; content: ReactNode }) {
+export function Tooltip({
+  children,
+  content,
+  triggerLabel,
+}: {
+  children: ReactNode;
+  content: ReactNode;
+  triggerLabel?: string;
+}) {
+  const Trigger = triggerLabel ? 'button' : 'span';
   const [open, setOpen] = useState(false);
   // On a tap, focus arrives after the press and opens the tooltip, so a plain
   // toggle on click would shut it again. The click goes by whether it was open
@@ -18,8 +29,10 @@ export function Tooltip({ children, content }: { children: ReactNode; content: R
     <TooltipPrimitive.Provider delayDuration={150}>
       <TooltipPrimitive.Root open={open} onOpenChange={setOpen}>
         <TooltipPrimitive.Trigger asChild>
-          <span
-            role="button"
+          <Trigger
+            type={triggerLabel ? 'button' : undefined}
+            role={triggerLabel ? undefined : 'button'}
+            aria-label={triggerLabel}
             tabIndex={0}
             aria-expanded={open}
             onPointerDown={() => {
@@ -38,10 +51,14 @@ export function Tooltip({ children, content }: { children: ReactNode; content: R
                 setOpen((v) => !v);
               }
             }}
-            className="cursor-help decoration-dotted underline-offset-4 focus:outline-none focus:ring-2 focus:ring-ring"
+            className={
+              triggerLabel
+                ? 'flex size-7 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11'
+                : 'cursor-help decoration-dotted underline-offset-4 focus:outline-none focus:ring-2 focus:ring-ring'
+            }
           >
             {children}
-          </span>
+          </Trigger>
         </TooltipPrimitive.Trigger>
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
@@ -66,20 +83,12 @@ export function InfoHint({
   children: ReactNode;
   accessibleLabel?: string;
 }) {
+  const { t } = useLingui();
+  const display = useDisplay();
   return (
     <span className="flex shrink-0 items-center text-muted-foreground hover:text-foreground">
-      <Tooltip content={children}>
-        {accessibleLabel ? (
-          <button
-            type="button"
-            aria-label={accessibleLabel}
-            className="flex size-7 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
-          >
-            <Info size={13} aria-hidden />
-          </button>
-        ) : (
-          <Info size={13} aria-label={`About ${label}`} />
-        )}
+      <Tooltip content={children} triggerLabel={accessibleLabel ?? t`About ${display(label)}`}>
+        <Info size={13} aria-hidden />
       </Tooltip>
     </span>
   );

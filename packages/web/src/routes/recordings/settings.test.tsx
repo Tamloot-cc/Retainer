@@ -1,9 +1,10 @@
 import type { RecordingSettings, SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { RecordingSettingsPanel } from './settings.js';
 
 const navigate = vi.fn();
@@ -26,6 +27,7 @@ function renderAs(
   session: Partial<Session>,
   notes?: RecordingSettings['notes'],
   beforeSave?: Promise<void>,
+  locale: 'en' | 'he' = 'en',
 ) {
   vi.spyOn(api, 'recordingConfig').mockResolvedValue({ available: true, enabled: false } as never);
   let saved = { ...off, ...(notes ? { notes } : {}) };
@@ -61,6 +63,7 @@ function renderAs(
         <RecordingSettingsPanel canEdit />
       </WorkspaceContext.Provider>
     </QueryClientProvider>,
+    { locale },
   );
   return update;
 }
@@ -170,7 +173,32 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
     const form = within(screen.getByRole('form', { name: 'AI notes' }));
     await userEvent.click(form.getByRole('button', { name: 'Save AI notes' }));
     expect((await form.findByRole('alert')).textContent).toBe(
-      'This notes mapping is no longer valid.',
+      'Couldn’t confirm the recording settings update. Reload and check the current settings before trying again.',
     );
   });
+});
+
+it('localizes the warning when the affected recording event type no longer has a label', async () => {
+  vi.spyOn(api, 'recordingNotesPlan').mockResolvedValue({ fields: [], contact: null });
+  renderAs(
+    {},
+    {
+      enabled: true,
+      fields: {},
+      createGuests: false,
+      guestCompany: null,
+      contact: null,
+      instructions: null,
+      problems: ['A recording event type needs an optional text field for AI notes.'],
+      problemTypes: [{ id: 'deleted-object', label: null }],
+    },
+    undefined,
+    'he',
+  );
+  expect(
+    await screen.findByText(
+      'נדרש שדה טקסט אופציונלי לסיכום AI. יש לבקש מהסוכן לבדוק את סכמת ההקלטה.',
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText(/A recording event type/)).toBeNull();
 });
