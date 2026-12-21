@@ -11,7 +11,8 @@ export type CliNoticeEvent =
         | 'prepared_automation_work'
         | 'changed_job_plans'
         | 'changed_jobs'
-        | 'prepared_job_plans';
+        | 'prepared_job_plans'
+        | 'changed_views';
       target?: string;
     }
   | { type: 'workspace_decision'; method: string; path: string }

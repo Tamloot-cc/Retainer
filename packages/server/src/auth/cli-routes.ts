@@ -27,10 +27,11 @@ const jobDecisions = new RegExp(
 );
 const unattendedJobs = new RegExp(`^/v1/job-plans/${id}/jobs/bulk-reviews/${id}/start$`);
 const v1WritePosts = new RegExp(
-  `^/v1/(automations/(?:prepare|changes|requests/${id}/(?:preview|undo))|job-drafts|job-plans/${id}/(?:versions/${id}/preview|pause|resume)|jobs/${id}/(?:stop|retry|deliveries)|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
+  `^/v1/(automations/(?:prepare|changes|requests/${id}/(?:preview|undo))|job-drafts|job-plans/${id}/(?:versions/${id}/preview|pause|resume)|jobs/${id}/(?:stop|retry|deliveries)|objects/${object}/(?:records|upsert|views)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
 );
 const schemaPosts = new RegExp(`^/v1/(schema/changes|templates/${object}/apply)$`);
-const v1WritePatches = new RegExp(`^/v1/records/${id}$`);
+const v1WritePatches = new RegExp(`^/v1/(?:records|views)/${id}$`);
+const v1WriteDeletes = new RegExp(`^/v1/views/${id}$`);
 
 /**
  * Chats with the workspace agent (agent spec §6.7): the CLI reaches them as
@@ -61,12 +62,16 @@ const writeKinds: Record<WriteNoticeType, string> = {
   changed_job_plans: 'Changed job plans',
   changed_jobs: 'Changed jobs',
   prepared_job_plans: 'Prepared job plans',
+  changed_views: 'Changed views',
 };
 
 function writeNoticeType(method: string, area: string | undefined, action: string | undefined) {
   switch (area) {
     case 'objects':
+      if (action === 'views') return 'changed_views';
       return action === 'upsert' ? 'upserted_records' : 'created_records';
+    case 'views':
+      return 'changed_views';
     case 'records':
       if (method === 'PATCH') return 'updated_records';
       return action === 'facts' ? 'remembered_facts' : 'upserted_records';
@@ -115,7 +120,8 @@ export function admitCliRoutes() {
     }
     if (
       (method === 'POST' && v1WritePosts.test(path)) ||
-      (method === 'PATCH' && v1WritePatches.test(path))
+      (method === 'PATCH' && v1WritePatches.test(path)) ||
+      (method === 'DELETE' && v1WriteDeletes.test(path))
     ) {
       if (cli.role === 'viewer') throw forbidden('This action needs write access');
       c.set('caller', {

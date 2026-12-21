@@ -527,6 +527,10 @@ msgid "Changed jobs"
 msgstr "Changed jobs"
 
 #: src/accounts/cli-history.ts
+msgid "Changed views"
+msgstr "Changed views"
+
+#: src/accounts/cli-history.ts
 msgid "Changed workspace roles"
 msgstr "Changed workspace roles"
 

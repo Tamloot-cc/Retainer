@@ -96,6 +96,8 @@ const fileCommands = new Set([
   'event correct',
   'event link',
   'memory remember',
+  'view create',
+  'view update',
 ]);
 
 const idempotentJobs = new Set(['job note', 'job-plan run-now']);
@@ -764,6 +766,12 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.views(first()));
     case 'view show':
       return wrap(await api.view(first()));
+    case 'view create':
+      return wrap(await api.createView(first(), await readInput()));
+    case 'view update':
+      return wrap(await api.updateView(first(), await readInput()));
+    case 'view delete':
+      return wrap(await api.deleteView(first()));
     case 'dashboards':
       return wrap(await api.dashboards());
     case 'dashboard show':
