@@ -210,6 +210,7 @@ export function ConnectedApps({
         </ul>
       ) : (
         <Table
+          stackOnMobile={preview}
           label={preview ? t`Connected apps` : undefined}
           headers={[
             { label: t`App` },
@@ -226,10 +227,10 @@ export function ConnectedApps({
                 <ConnectionName connection={c} />
               </Td>
               {showWorkspace ? <Td>{workspaceName(c)}</Td> : null}
-              <Td>
+              <Td mobileLabel={preview ? t`Can` : undefined}>
                 <ConnectionScopes connection={c} />
               </Td>
-              <Td>{connectedDate(c)}</Td>
+              <Td mobileLabel={preview ? t`Connected` : undefined}>{connectedDate(c)}</Td>
               <Td>{action(c)}</Td>
             </Tr>
           ))}

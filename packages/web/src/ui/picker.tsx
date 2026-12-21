@@ -1,3 +1,5 @@
+import { msg } from '@lingui/core/macro';
+import { LinguiContext } from '@lingui/react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { Check, ChevronDown, type LucideIcon, Search } from 'lucide-react';
 import {
@@ -5,11 +7,13 @@ import {
   Fragment,
   type KeyboardEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useMemo,
   useState,
 } from 'react';
+import { useUiLanguage } from '../locales/context.js';
 import { cn, PANEL, PLACEMENT } from './core.js';
 
 export type PickerOption = {
@@ -92,8 +96,9 @@ export function OptionList({
   onPick,
   multiple = false,
   searchable = true,
-  placeholder = 'Search…',
-  empty = 'No matches',
+  placeholder,
+  empty,
+  localized = false,
   status,
   onSearchChange,
   searching = false,
@@ -108,12 +113,16 @@ export function OptionList({
   placeholder?: string;
   /** Shown when no option matches. */
   empty?: string;
+  localized?: boolean;
   /** A loading or error line under the options. */
   status?: ReactNode;
   onSearchChange?: (search: string) => void;
   /** Remote search only: `options` are still from an earlier search. */
   searching?: boolean;
 }) {
+  const lingui = useContext(LinguiContext);
+  const { preview } = useUiLanguage();
+  const translated = localized && preview && lingui;
   const id = useId();
   const [search, setSearch] = useState('');
   const [active, setActive] = useState(searchable ? -1 : 0);
@@ -171,7 +180,12 @@ export function OptionList({
   return (
     <div className="flex min-h-0 flex-col">
       {searchable ? (
-        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
+        <div
+          className={cn(
+            'flex h-9 shrink-0 items-center gap-2 border-b border-border px-3',
+            translated && 'pointer-coarse:min-h-11',
+          )}
+        >
           <Search size={14} aria-hidden className="shrink-0 text-muted-foreground" />
           <input
             role="combobox"
@@ -183,7 +197,7 @@ export function OptionList({
             autoComplete="off"
             spellCheck={false}
             value={search}
-            placeholder={placeholder}
+            placeholder={placeholder ?? (translated ? lingui.i18n._(msg`Search…`) : 'Search…')}
             onChange={(e) => changeSearch(e.target.value)}
             onKeyDown={onKeyDown}
             className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
@@ -193,7 +207,13 @@ export function OptionList({
       <div
         id={`${id}-list`}
         role="listbox"
-        aria-label={searchable ? `${label} options` : label}
+        aria-label={
+          searchable
+            ? translated
+              ? lingui.i18n._(msg`${label} options`)
+              : `${label} options`
+            : label
+        }
         aria-multiselectable={multiple || undefined}
         aria-activedescendant={searchable ? undefined : activeId}
         tabIndex={searchable ? -1 : 0}
@@ -217,14 +237,30 @@ export function OptionList({
                 // Keep focus in the search box.
                 onPointerDown={(e) => e.preventDefault()}
                 onClick={() => pick(option)}
-                className="flex min-h-8 shrink-0 cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-sm data-active:bg-hover"
+                className={cn(
+                  'flex min-h-8 shrink-0 cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-sm data-active:bg-hover',
+                  translated && 'pointer-coarse:min-h-11',
+                )}
               >
                 {multiple ? <CheckSquare checked={isSelected} /> : null}
-                <span className="flex min-w-0 flex-1 items-center truncate">
+                <span
+                  className={cn(
+                    'flex min-w-0 flex-1 items-center',
+                    translated ? 'wrap-anywhere' : 'truncate',
+                  )}
+                  dir={translated ? 'auto' : undefined}
+                >
                   {option.content ?? option.label}
                 </span>
                 {option.hint ? (
-                  <span aria-hidden className="shrink-0 truncate text-xs text-muted-foreground">
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'text-xs text-muted-foreground',
+                      translated ? 'max-w-[65%] wrap-anywhere' : 'shrink-0 truncate',
+                    )}
+                    dir={translated ? 'auto' : undefined}
+                  >
                     {option.hint}
                   </span>
                 ) : null}
@@ -250,7 +286,9 @@ export function OptionList({
           );
         })}
         {!shown.length && !status ? (
-          <div className="px-2 py-1.5 text-sm text-muted-foreground">{empty}</div>
+          <div className="px-2 py-1.5 text-sm text-muted-foreground">
+            {empty ?? (translated ? lingui.i18n._(msg`No matches`) : 'No matches')}
+          </div>
         ) : null}
         {status ? <div className="px-2 py-1.5 text-sm text-muted-foreground">{status}</div> : null}
       </div>
@@ -259,6 +297,8 @@ export function OptionList({
 }
 
 type SelectMenuProps = {
+  localized?: boolean;
+  disabled?: boolean;
   /** Names the control; its current value is read after it. */
   label: string;
   options: PickerOption[];
@@ -294,13 +334,16 @@ type SelectMenuProps = {
  * list; a multiple one stays open to pick more.
  */
 export function SelectMenu(props: SelectMenuProps) {
+  const lingui = useContext(LinguiContext);
+  const { preview } = useUiLanguage();
+  const translated = props.localized && preview && lingui;
   const {
     label,
     options,
     className,
     triggerIcon,
     controlState,
-    placeholder = 'Choose…',
+    placeholder = translated ? lingui.i18n._(msg`Choose…`) : 'Choose…',
     fill = false,
     size = 'default',
     status,
@@ -338,6 +381,7 @@ export function SelectMenu(props: SelectMenuProps) {
       <span className="text-muted-foreground">{placeholder}</span>
     );
   function pick(value: string) {
+    if (props.disabled) return;
     if (props.multiple) {
       props.onChange(toggleValue(props.value, value));
     } else {
@@ -355,14 +399,17 @@ export function SelectMenu(props: SelectMenuProps) {
         <button
           type="button"
           aria-haspopup="listbox"
+          disabled={props.disabled}
           aria-labelledby={
             triggerIcon && !selected.length ? `${id}-label` : `${id}-label ${id}-value`
           }
           {...controlState}
           className={cn(
-            'inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-input bg-background text-left outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:ring-2 data-[state=open]:ring-ring',
+            'inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-input bg-background outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:ring-2 data-[state=open]:ring-ring',
+            translated ? 'text-start' : 'text-left',
             size === 'small' ? 'h-7 px-2 text-xs' : 'h-8 px-2.5 text-sm',
             fill && 'w-full',
+            translated && 'pointer-coarse:min-h-11',
             className,
           )}
         >
@@ -385,7 +432,14 @@ export function SelectMenu(props: SelectMenuProps) {
           )}
         >
           <OptionList
-            label={searchable ? `Search ${label.toLowerCase()}` : label}
+            label={
+              searchable
+                ? translated
+                  ? lingui.i18n._(msg`Search ${label}`)
+                  : `Search ${label.toLowerCase()}`
+                : label
+            }
+            localized={props.localized}
             options={options}
             selected={selected}
             multiple={props.multiple}
@@ -418,9 +472,11 @@ export function Segmented<T extends string>({
   options,
   onChange,
   className,
+  disabled,
 }: {
   label: string;
   value: T;
+  disabled?: boolean;
   options: { value: T; label: string; icon?: ReactNode }[];
   onChange: (value: T) => void;
   className?: string;
@@ -428,6 +484,7 @@ export function Segmented<T extends string>({
   return (
     <fieldset
       aria-label={label}
+      disabled={disabled}
       className={cn('m-0 flex min-w-0 rounded-md border-0 bg-muted p-0.5', className)}
     >
       {options.map((o) => (

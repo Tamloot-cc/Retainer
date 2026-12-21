@@ -1,5 +1,8 @@
+import { msg } from '@lingui/core/macro';
+import { LinguiContext } from '@lingui/react';
 import { Check as CheckIcon, Copy, type LucideIcon, TriangleAlert } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import { useUiLanguage } from '../locales/context.js';
 import type { CategoryColor } from './colors.js';
 import { cn, type Tone } from './core.js';
 import { ActionTooltip } from './tooltip.js';
@@ -218,25 +221,39 @@ export function CopyButton({
   label,
   iconOnly = false,
   className,
+  localized = false,
 }: {
   value: string;
   label: string;
   iconOnly?: boolean;
   className?: string;
+  localized?: boolean;
 }) {
-  const [status, setStatus] = useState('');
+  const lingui = useContext(LinguiContext);
+  const { preview } = useUiLanguage();
+  const [status, setStatus] = useState<'copied' | 'failed' | ''>('');
+  const statusText =
+    status === 'copied'
+      ? localized && preview && lingui
+        ? lingui.i18n._(msg`Copied`)
+        : 'Copied'
+      : status === 'failed'
+        ? localized && preview && lingui
+          ? lingui.i18n._(msg`Copy failed`)
+          : 'Copy failed'
+        : '';
   const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(reset.current), []);
   async function copy() {
-    const message = (await copyText(value)) ? 'Copied' : 'Copy failed';
+    const message = (await copyText(value)) ? 'copied' : 'failed';
     clearTimeout(reset.current);
     setStatus(message);
     reset.current = setTimeout(() => setStatus(''), 1500);
   }
-  const Icon = status === 'Copied' ? CheckIcon : status ? TriangleAlert : Copy;
+  const Icon = status === 'copied' ? CheckIcon : status ? TriangleAlert : Copy;
   return (
     <>
-      <ActionTooltip label={status || label}>
+      <ActionTooltip label={statusText || label}>
         <button
           type="button"
           onClick={() => void copy()}
@@ -245,14 +262,15 @@ export function CopyButton({
             'inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             className,
             status && 'pointer-fine:opacity-100',
+            localized && preview && lingui && 'pointer-coarse:min-h-11 pointer-coarse:min-w-11',
           )}
         >
           <Icon size={12} aria-hidden />
-          {iconOnly ? null : status}
+          {iconOnly ? null : statusText}
         </button>
       </ActionTooltip>
       <span className="sr-only" role="status">
-        {status}
+        {statusText}
       </span>
     </>
   );

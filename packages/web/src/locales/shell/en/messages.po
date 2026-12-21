@@ -15,6 +15,27 @@ msgstr ", required"
 msgid ", unique"
 msgstr ", unique"
 
+#: src/accounts/settings.tsx
+msgid "(you)"
+msgstr "(you)"
+
+#. placeholder {0}: w.members
+#: src/accounts/settings.tsx
+msgid "{0, plural, one {# assigned member} other {# assigned members}}"
+msgstr "{0, plural, one {# assigned member} other {# assigned members}}"
+
+#. placeholder {0}: preview ? isolate(link.masked) : link.masked
+#. placeholder {1}: preview ? format.date(new Date(link.lastUsedAt)) : new Date(link.lastUsedAt).toLocaleDateString()
+#: src/accounts/whatsapp.tsx
+msgid "{0} · Last used {1}"
+msgstr "{0} · Last used {1}"
+
+#. placeholder {0}: isolate(w.name)
+#. placeholder {1}: roleLabel(i18n, w.role)
+#: src/accounts/settings.tsx
+msgid "{0} ({1})"
+msgstr "{0} ({1})"
+
 #. placeholder {0}: displayValue(preview.invitedBy)
 #. placeholder {1}: displayValue(preview.email)
 #: src/accounts/screens.tsx
@@ -55,6 +76,11 @@ msgstr "<0>{0}</0> for <1>{1}</1>"
 msgid "<0>{0}</0> invited you to <1><2>{1}</2></1>"
 msgstr "<0>{0}</0> invited you to <1><2>{1}</2></1>"
 
+#. placeholder {0}: current.data
+#: src/accounts/time-zone.tsx
+msgid "<0>{0}</0>. Only a workspace admin can change it."
+msgstr "<0>{0}</0>. Only a workspace admin can change it."
+
 #. placeholder {0}: w.name
 #. placeholder {1}: localizedWorkspaceRole(i18n, w.role)
 #: src/accounts/screens.tsx
@@ -65,9 +91,30 @@ msgstr "<0><1>{0}</1></0> — {1}"
 msgid "A passkey signs you in with your fingerprint, face or device PIN. Signing in with {provider} keeps working either way."
 msgstr "A passkey signs you in with your fingerprint, face or device PIN. Signing in with {provider} keeps working either way."
 
+#: src/accounts/settings-errors.tsx
+msgid "A selected list no longer exists. Reload the settings."
+msgstr "A selected list no longer exists. Reload the settings."
+
+#: src/accounts/whatsapp.tsx
+msgid "A workspace admin disabled your WhatsApp connection here."
+msgstr "A workspace admin disabled your WhatsApp connection here."
+
 #: src/accounts/screens.tsx
 msgid "A workspace holds the records your agents and your team keep."
 msgstr "A workspace holds the records your agents and your team keep."
+
+#. placeholder {0}: tabs.find((tab) => tab.value === current)?.label ?? ''
+#: src/accounts/settings-navigation.tsx
+msgid "About {0}"
+msgstr "About {0}"
+
+#: src/accounts/memory.tsx
+msgid "About this workspace"
+msgstr "About this workspace"
+
+#: src/accounts/memory.tsx
+msgid "About you"
+msgstr "About you"
 
 #: src/accounts/screens.tsx
 msgid "Accept"
@@ -82,9 +129,17 @@ msgstr "Accept to join <0>{0}</0> and open its workspaces."
 msgid "Acme sales"
 msgstr "Acme sales"
 
+#: src/accounts/settings.tsx
+msgid "Active API keys"
+msgstr "Active API keys"
+
 #: src/accounts/your-account.tsx
 msgid "Active Retainer CLI windows"
 msgstr "Active Retainer CLI windows"
+
+#: src/accounts/settings.tsx
+msgid "Add"
+msgstr "Add"
 
 #: src/accounts/your-account.tsx
 msgid "Add a passkey"
@@ -94,17 +149,38 @@ msgstr "Add a passkey"
 msgid "Add and change records, events and notes"
 msgstr "Add and change records, events and notes"
 
+#: src/accounts/settings.tsx
+msgid "Add member"
+msgstr "Add member"
+
 #: src/accounts/format.ts
 msgid "Add objects and fields to the workspace's structure"
 msgstr "Add objects and fields to the workspace's structure"
+
+#: src/accounts/settings.tsx
+msgid "Add someone from your organization"
+msgstr "Add someone from your organization"
 
 #: src/accounts/your-account.tsx
 msgid "added {date}"
 msgstr "added {date}"
 
+#: src/accounts/format.ts
 #: src/main.tsx
 msgid "Admin"
 msgstr "Admin"
+
+#: src/accounts/settings.tsx
+msgid "Admin in every workspace"
+msgstr "Admin in every workspace"
+
+#: src/accounts/format.ts
+msgid "Admin in every workspace, and manages the organization and its owners"
+msgstr "Admin in every workspace, and manages the organization and its owners"
+
+#: src/accounts/format.ts
+msgid "Admin in every workspace, creates workspaces and invites people"
+msgstr "Admin in every workspace, creates workspaces and invites people"
 
 #: src/accounts/format.ts
 msgid "Admin: admin in every workspace, creates workspaces and invites people"
@@ -118,13 +194,33 @@ msgstr "Admin: can also change the workspace's structure and manage people and a
 msgid "Agent"
 msgstr "Agent"
 
+#: src/accounts/memory.tsx
+msgid "Agents add what they learn about this team here."
+msgstr "Agents add what they learn about this team here."
+
+#: src/accounts/memory.tsx
+msgid "Agents stop seeing it at once."
+msgstr "Agents stop seeing it at once."
+
+#: src/accounts/memory.tsx
+msgid "Agents that work for you add what they learn about you here."
+msgstr "Agents that work for you add what they learn about you here."
+
 #: src/accounts/connections.tsx
 msgid "All workspaces you can open"
 msgstr "All workspaces you can open"
 
+#: src/accounts/settings.tsx
+msgid "All, as admin"
+msgstr "All, as admin"
+
 #: src/accounts/connections.tsx
 msgid "An app can never do more than the person who connected it can do in that workspace."
 msgstr "An app can never do more than the person who connected it can do in that workspace."
+
+#: src/accounts/settings.tsx
+msgid "An app can only do what its permissions and the connected person’s role allow."
+msgstr "An app can only do what its permissions and the connected person’s role allow."
 
 #: src/accounts/connections.tsx
 msgid "An app such as Claude appears here once someone connects it by signing in."
@@ -133,6 +229,14 @@ msgstr "An app such as Claude appears here once someone connects it by signing i
 #: src/accounts/onboarding.tsx
 msgid "An invitation is waiting for you. Reload this page to see it."
 msgstr "An invitation is waiting for you. Reload this page to see it."
+
+#: src/accounts/settings.tsx
+msgid "API keys"
+msgstr "API keys"
+
+#: src/accounts/settings-navigation.tsx
+msgid "API keys and connected apps"
+msgstr "API keys and connected apps"
 
 #: src/accounts/connections.tsx
 msgid "App"
@@ -154,29 +258,103 @@ msgstr "Ask an owner or admin of your organization to add you to a workspace."
 msgid "Ask an owner or admin of your organization to create workspaces."
 msgstr "Ask an owner or admin of your organization to create workspaces."
 
+#: src/accounts/simple-sidebar.tsx
+msgid "Automations"
+msgstr "Automations"
+
 #: src/main.tsx
 msgid "Back to workspaces"
 msgstr "Back to workspaces"
 
+#. placeholder {0}: k.createdBy.name
+#: src/accounts/settings.tsx
+msgid "by <0>{0}</0>"
+msgstr "by <0>{0}</0>"
+
+#: src/accounts/simple-sidebar.tsx
+msgid "Calendar"
+msgstr "Calendar"
+
+#: src/accounts/settings.tsx
+msgid "Call the REST API"
+msgstr "Call the REST API"
+
 #: src/accounts/connections.tsx
+#: src/accounts/settings.tsx
 msgid "Can"
 msgstr "Can"
+
+#: src/accounts/format.ts
+msgid "Can also add and change records, comment and review"
+msgstr "Can also add and change records, comment and review"
+
+#: src/accounts/format.ts
+msgid "Can also change the workspace's structure and manage people and agents"
+msgstr "Can also change the workspace's structure and manage people and agents"
+
+#: src/accounts/format.ts
+msgid "Can see everything in this workspace"
+msgstr "Can see everything in this workspace"
+
+#: src/accounts/whatsapp.tsx
+msgid "Change number"
+msgstr "Change number"
+
+#: src/accounts/time-zone.tsx
+msgid "Change time zone"
+msgstr "Change time zone"
+
+#: src/accounts/simple-sidebar.tsx
+msgid "Chat"
+msgstr "Chat"
 
 #: src/main.tsx
 msgid "Chat is unavailable"
 msgstr "Chat is unavailable"
 
+#: src/accounts/settings-navigation.tsx
+msgid "Chat privately with your workspace agent on WhatsApp"
+msgstr "Chat privately with your workspace agent on WhatsApp"
+
+#: src/accounts/settings-errors.tsx
+msgid "Check the email address and selected role, then try again."
+msgstr "Check the email address and selected role, then try again."
+
 #: src/main.tsx
 msgid "Checking session…"
 msgstr "Checking session…"
+
+#: src/accounts/settings.tsx
+msgid "Choose a person…"
+msgstr "Choose a person…"
 
 #: src/accounts/onboarding.tsx
 msgid "Choose a template"
 msgstr "Choose a template"
 
+#: src/accounts/settings-errors.tsx
+msgid "Choose a valid time zone."
+msgstr "Choose a valid time zone."
+
+#: src/accounts/simple-sidebar.tsx
+msgid "Choose the sidebar links for everyone in this workspace using Simple view."
+msgstr "Choose the sidebar links for everyone in this workspace using Simple view."
+
 #: src/accounts/onboarding.tsx
 msgid "Connect Codex or Claude Code"
 msgstr "Connect Codex or Claude Code"
+
+#: src/accounts/settings.tsx
+msgid "Connect over MCP"
+msgstr "Connect over MCP"
+
+#: src/accounts/whatsapp.tsx
+msgid "Connect WhatsApp"
+msgstr "Connect WhatsApp"
+
+#: src/accounts/whatsapp.tsx
+msgid "Connect your WhatsApp number"
+msgstr "Connect your WhatsApp number"
 
 #: src/accounts/connections.tsx
 msgid "Connected"
@@ -188,13 +366,23 @@ msgid "Connected {0}"
 msgstr "Connected {0}"
 
 #: src/accounts/connections.tsx
+#: src/accounts/settings.tsx
 #: src/accounts/your-account.tsx
 msgid "Connected apps"
 msgstr "Connected apps"
 
+#. placeholder {0}: workspace.name
+#: src/accounts/whatsapp.tsx
+msgid "Connected to <0>{0}</0>"
+msgstr "Connected to <0>{0}</0>"
+
 #: src/main.tsx
 msgid "Connecting…"
 msgstr "Connecting…"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Connections"
+msgstr "Connections"
 
 #. placeholder {0}: SIGN_IN_PROVIDER_NAMES[provider]
 #: src/accounts/screens.tsx
@@ -205,6 +393,22 @@ msgstr "Continue with {0}"
 msgid "Copied. Paste the prompt into your agent."
 msgstr "Copied. Paste the prompt into your agent."
 
+#: src/accounts/settings.tsx
+msgid "Copy address"
+msgstr "Copy address"
+
+#: src/accounts/settings.tsx
+msgid "Copy invitation link"
+msgstr "Copy invitation link"
+
+#: src/accounts/settings.tsx
+msgid "Copy it now. You won't see it again; if it's lost, revoke it and create another."
+msgstr "Copy it now. You won't see it again; if it's lost, revoke it and create another."
+
+#: src/accounts/settings.tsx
+msgid "Copy key"
+msgstr "Copy key"
+
 #: src/accounts/onboarding.tsx
 msgid "Copy setup prompt"
 msgstr "Copy setup prompt"
@@ -212,6 +416,10 @@ msgstr "Copy setup prompt"
 #: src/accounts/onboarding.tsx
 msgid "Copy the prompt and paste it into your agent. It will help you connect and design a workspace around the records you already use. After you agree on a design, a workspace admin reviews and approves the setup here."
 msgstr "Copy the prompt and paste it into your agent. It will help you connect and design a workspace around the records you already use. After you agree on a design, a workspace admin reviews and approves the setup here."
+
+#: src/accounts/settings.tsx
+msgid "Copy: {title}"
+msgstr "Copy: {title}"
 
 #: src/accounts/entry-errors.ts
 msgid "Could not check your session. Reload the page to try again."
@@ -229,9 +437,29 @@ msgstr "Could not confirm that the app was disconnected. Reload the list to chec
 msgid "Could not confirm that the CLI window ended. Reload the page to check whether it is still active."
 msgstr "Could not confirm that the CLI window ended. Reload the page to check whether it is still active."
 
+#: src/accounts/settings-errors.tsx
+msgid "Could not confirm that the code was sent. Check WhatsApp for a code or wait before requesting another."
+msgstr "Could not confirm that the code was sent. Check WhatsApp for a code or wait before requesting another."
+
 #: src/accounts/entry-errors.ts
 msgid "Could not confirm that the invitation was accepted. Reload the page to check your access."
 msgstr "Could not confirm that the invitation was accepted. Reload the page to check your access."
+
+#: src/accounts/settings-errors.tsx
+msgid "Could not confirm that the invitation was created. Reload the page and check pending invitations. If it was created, revoke it before creating another link."
+msgstr "Could not confirm that the invitation was created. Reload the page and check pending invitations. If it was created, revoke it before creating another link."
+
+#: src/accounts/settings-errors.tsx
+msgid "Could not confirm that the invitation was revoked. Reload the page and check pending invitations."
+msgstr "Could not confirm that the invitation was revoked. Reload the page and check pending invitations."
+
+#: src/accounts/settings-errors.tsx
+msgid "Could not confirm that the key was created. Reload the page and check API keys. If it was created, revoke it before creating another key."
+msgstr "Could not confirm that the key was created. Reload the page and check API keys. If it was created, revoke it before creating another key."
+
+#: src/accounts/settings-errors.tsx
+msgid "Could not confirm that the key was revoked. Reload the page and check active keys."
+msgstr "Could not confirm that the key was revoked. Reload the page and check active keys."
 
 #: src/accounts/account-errors.tsx
 msgid "Could not confirm that the passkey was added. Reload the page and check your passkeys before adding another."
@@ -242,21 +470,43 @@ msgid "Could not confirm that the passkey was removed. Reload the page and check
 msgstr "Could not confirm that the passkey was removed. Reload the page and check your passkeys."
 
 #: src/accounts/entry-errors.ts
+#: src/accounts/settings-errors.tsx
 msgid "Could not confirm that the workspace was created. Reload the page to check before creating another."
 msgstr "Could not confirm that the workspace was created. Reload the page to check before creating another."
+
+#: src/accounts/settings-errors.tsx
+msgid "Could not confirm that the workspace was deleted. Open your workspace list to check whether it still exists."
+msgstr "Could not confirm that the workspace was deleted. Open your workspace list to check whether it still exists."
 
 #: src/accounts/entry-errors.ts
 msgid "Could not confirm the decision. Reload the page to check the proposal status."
 msgstr "Could not confirm the decision. Reload the page to check the proposal status."
 
+#: src/accounts/settings-errors.tsx
+msgid "Could not confirm the membership change. Reload the page and check the members before making another change."
+msgstr "Could not confirm the membership change. Reload the page and check the members before making another change."
+
 #: src/accounts/account-errors.tsx
 #: src/accounts/entry-errors.ts
+#: src/accounts/settings-errors.tsx
 msgid "Could not confirm the new name. Reload the page to check it."
 msgstr "Could not confirm the new name. Reload the page to check it."
+
+#: src/accounts/settings-errors.tsx
+msgid "Could not confirm the sidebar change. Reload the page to check the saved links."
+msgstr "Could not confirm the sidebar change. Reload the page to check the saved links."
 
 #: src/accounts/entry-errors.ts
 msgid "Could not confirm the template proposal. Reload the page to check it."
 msgstr "Could not confirm the template proposal. Reload the page to check it."
+
+#: src/accounts/settings-errors.tsx
+msgid "Could not confirm the time zone change. Reload the page to check it."
+msgstr "Could not confirm the time zone change. Reload the page to check it."
+
+#: src/accounts/settings-errors.tsx
+msgid "Could not confirm the WhatsApp connection change. Reload the page and check its status."
+msgstr "Could not confirm the WhatsApp connection change. Reload the page and check its status."
 
 #: src/accounts/onboarding.tsx
 msgid "Could not load schema proposals"
@@ -287,13 +537,41 @@ msgstr "Could not sign in. Check your connection and enter your key again."
 msgid "Could not sign out. Check whether you are still signed in before trying again."
 msgstr "Could not sign out. Check whether you are still signed in before trying again."
 
+#: src/accounts/settings.tsx
+msgid "Couldn’t load API keys"
+msgstr "Couldn’t load API keys"
+
 #: src/accounts/connections.tsx
 msgid "Couldn’t load connected accounts"
 msgstr "Couldn’t load connected accounts"
 
+#: src/accounts/whatsapp.tsx
+msgid "Couldn’t load member connections"
+msgstr "Couldn’t load member connections"
+
+#: src/accounts/settings.tsx
+msgid "Couldn’t load organization settings"
+msgstr "Couldn’t load organization settings"
+
+#: src/accounts/simple-sidebar.tsx
+msgid "Couldn’t load the sidebar settings"
+msgstr "Couldn’t load the sidebar settings"
+
 #: src/main.tsx
 msgid "Couldn’t load the workspace schema"
 msgstr "Couldn’t load the workspace schema"
+
+#: src/accounts/settings.tsx
+msgid "Couldn’t load WhatsApp settings"
+msgstr "Couldn’t load WhatsApp settings"
+
+#: src/accounts/settings.tsx
+msgid "Couldn’t load workspace members"
+msgstr "Couldn’t load workspace members"
+
+#: src/accounts/time-zone.tsx
+msgid "Couldn’t load your time zone"
+msgstr "Couldn’t load your time zone"
 
 #: src/routes/route-loading.tsx
 msgid "Couldn’t open this page"
@@ -307,26 +585,57 @@ msgstr "Couldn’t save your language. Try again."
 msgid "Create a workspace"
 msgstr "Create a workspace"
 
+#: src/accounts/settings.tsx
+msgid "Create an API key"
+msgstr "Create an API key"
+
+#: src/accounts/settings.tsx
+msgid "Create invitation link"
+msgstr "Create invitation link"
+
+#: src/accounts/settings.tsx
+msgid "Create key"
+msgstr "Create key"
+
 #: src/accounts/onboarding.tsx
 msgid "Create my own workspace"
 msgstr "Create my own workspace"
 
 #: src/accounts/onboarding.tsx
 #: src/accounts/screens.tsx
+#: src/accounts/settings.tsx
 msgid "Create workspace"
 msgstr "Create workspace"
+
+#: src/accounts/settings.tsx
+msgid "Created"
+msgstr "Created"
 
 #: src/accounts/onboarding.tsx
 msgid "Creating workspace…"
 msgstr "Creating workspace…"
 
 #: src/accounts/screens.tsx
+#: src/accounts/settings.tsx
 msgid "Creating…"
 msgstr "Creating…"
+
+#: src/accounts/simple-sidebar.tsx
+msgid "Dashboards"
+msgstr "Dashboards"
 
 #: src/main.tsx
 msgid "Dashboards are unavailable"
 msgstr "Dashboards are unavailable"
+
+#. placeholder {0}: display(name)
+#: src/accounts/settings.tsx
+msgid "Delete {0}?"
+msgstr "Delete {0}?"
+
+#: src/accounts/settings.tsx
+msgid "Delete workspace"
+msgstr "Delete workspace"
 
 #: src/accounts/onboarding.tsx
 msgid "Details"
@@ -336,7 +645,21 @@ msgstr "Details"
 msgid "Device verification was canceled or timed out. Try again."
 msgstr "Device verification was canceled or timed out. Try again."
 
+#: src/accounts/whatsapp.tsx
+msgid "Disable"
+msgstr "Disable"
+
+#. placeholder {0}: preview ? isolate(member.name) : member.name
+#: src/accounts/whatsapp.tsx
+msgid "Disable WhatsApp for {0}"
+msgstr "Disable WhatsApp for {0}"
+
+#: src/accounts/whatsapp.tsx
+msgid "Disabled"
+msgstr "Disabled"
+
 #: src/accounts/connections.tsx
+#: src/accounts/whatsapp.tsx
 msgid "Disconnect"
 msgstr "Disconnect"
 
@@ -353,6 +676,11 @@ msgstr "Disconnect {name}"
 msgid "Disconnect {name} for {person} in {workspace}"
 msgstr "Disconnect {name} for {person} in {workspace}"
 
+#: src/accounts/settings.tsx
+msgid "Done"
+msgstr "Done"
+
+#: src/accounts/format.ts
 #: src/main.tsx
 msgid "Editor"
 msgstr "Editor"
@@ -361,9 +689,22 @@ msgstr "Editor"
 msgid "Editor: can also add and change records, comment and review"
 msgstr "Editor: can also add and change records, comment and review"
 
+#: src/accounts/settings.tsx
+msgid "Email"
+msgstr "Email"
+
 #: src/accounts/workspace-template.tsx
 msgid "Empty workspace"
 msgstr "Empty workspace"
+
+#: src/accounts/whatsapp.tsx
+msgid "Enable"
+msgstr "Enable"
+
+#. placeholder {0}: preview ? isolate(member.name) : member.name
+#: src/accounts/whatsapp.tsx
+msgid "Enable WhatsApp for {0}"
+msgstr "Enable WhatsApp for {0}"
 
 #. placeholder {0}: isolate(row.machineName)
 #. placeholder {1}: isolate(row.targetName)
@@ -383,9 +724,33 @@ msgstr "Ends every session you have, on every device, including this one."
 msgid "Enter a name."
 msgstr "Enter a name."
 
+#: src/accounts/settings-errors.tsx
+msgid "Enter a valid name."
+msgstr "Enter a valid name."
+
+#: src/accounts/settings-errors.tsx
+msgid "Enter a WhatsApp number with its country code."
+msgstr "Enter a WhatsApp number with its country code."
+
 #: src/accounts/entry-errors.ts
 msgid "Enter a workspace name."
 msgstr "Enter a workspace name."
+
+#: src/accounts/settings-navigation.tsx
+msgid "Everyone in the organization, invitations and workspaces"
+msgstr "Everyone in the organization, invitations and workspaces"
+
+#: src/accounts/settings.tsx
+msgid "Everyone loses access immediately, including API keys and connected apps. An operator can restore the workspace within 7 days. After that, its data is permanently deleted."
+msgstr "Everyone loses access immediately, including API keys and connected apps. An operator can restore the workspace within 7 days. After that, its data is permanently deleted."
+
+#: src/accounts/settings.tsx
+msgid "Expires"
+msgstr "Expires"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Extensions"
+msgstr "Extensions"
 
 #: src/accounts/your-account.tsx
 msgid "For your security, adding a passkey needs a recent sign-in. <0>Sign in again</0> and you'll come back here."
@@ -399,9 +764,18 @@ msgstr "Go home"
 msgid "Go to your workspaces"
 msgstr "Go to your workspaces"
 
+#. placeholder {0}: preview ? isolate(workspace.name) : workspace.name
+#: src/accounts/whatsapp.tsx
+msgid "Include the country code. WhatsApp uses your agent permissions in {0}."
+msgstr "Include the country code. WhatsApp uses your agent permissions in {0}."
+
 #: src/accounts/onboarding.tsx
 msgid "Initial workspace setup needs approval"
 msgstr "Initial workspace setup needs approval"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Installed extensions and available services"
+msgstr "Installed extensions and available services"
 
 #: src/main.tsx
 msgid "Integration"
@@ -411,6 +785,27 @@ msgstr "Integration"
 msgid "Invitation"
 msgstr "Invitation"
 
+#: src/accounts/settings.tsx
+msgid "Invite"
+msgstr "Invite"
+
+#: src/accounts/settings.tsx
+msgid "Invite someone"
+msgstr "Invite someone"
+
+#. placeholder {0}: display(workspace.name)
+#: src/accounts/settings.tsx
+msgid "Invite someone to {0}"
+msgstr "Invite someone to {0}"
+
+#: src/accounts/settings.tsx
+msgid "Invited by"
+msgstr "Invited by"
+
+#: src/accounts/settings.tsx
+msgid "It can read and write your personal memory here, which only you and your agents see. Leave it off for a key a team or a service shares."
+msgstr "It can read and write your personal memory here, which only you and your agents see. Leave it off for a key a team or a service shares."
+
 #: src/accounts/screens.tsx
 msgid "It doesn't exist, or you don't have a role in it. Ask one of its admins to add you."
 msgstr "It doesn't exist, or you don't have a role in it. Ask one of its admins to add you."
@@ -418,6 +813,10 @@ msgstr "It doesn't exist, or you don't have a role in it. Ask one of its admins 
 #: src/accounts/connections.tsx
 msgid "It loses access at its next request. To use it again, connect it again from the app."
 msgstr "It loses access at its next request. To use it again, connect it again from the app."
+
+#: src/accounts/settings.tsx
+msgid "It stops working at once. Anything using it will need a new key."
+msgstr "It stops working at once. Anything using it will need a new key."
 
 #: src/main.tsx
 msgid "Jobs are unavailable"
@@ -432,6 +831,10 @@ msgstr "Join {0}"
 #: src/accounts/screens.tsx
 msgid "Join <0><1>{0}</1></0>"
 msgstr "Join <0><1>{0}</1></0>"
+
+#: src/accounts/settings.tsx
+msgid "Joined"
+msgstr "Joined"
 
 #: src/accounts/language.tsx
 msgid "Language"
@@ -449,13 +852,41 @@ msgstr "Loading connected apps…"
 msgid "Loading Home…"
 msgstr "Loading Home…"
 
+#: src/accounts/settings.tsx
+msgid "Loading keys…"
+msgstr "Loading keys…"
+
+#: src/accounts/whatsapp.tsx
+msgid "Loading member connections…"
+msgstr "Loading member connections…"
+
+#: src/accounts/settings.tsx
+msgid "Loading members…"
+msgstr "Loading members…"
+
 #: src/accounts/your-account.tsx
 msgid "Loading passkeys…"
 msgstr "Loading passkeys…"
 
+#: src/accounts/simple-sidebar.tsx
+msgid "Loading sidebar settings…"
+msgstr "Loading sidebar settings…"
+
 #: src/accounts/screens.tsx
 msgid "Loading the invitation…"
 msgstr "Loading the invitation…"
+
+#: src/accounts/settings.tsx
+msgid "Loading the organization…"
+msgstr "Loading the organization…"
+
+#: src/accounts/time-zone.tsx
+msgid "Loading the time zone…"
+msgstr "Loading the time zone…"
+
+#: src/accounts/settings.tsx
+msgid "Loading WhatsApp settings…"
+msgstr "Loading WhatsApp settings…"
 
 #: src/main.tsx
 msgid "Loading workspace setup…"
@@ -486,12 +917,37 @@ msgid "Managing <0>{organization}</0> / <1>{workspace}</1>"
 msgstr "Managing <0>{organization}</0> / <1>{workspace}</1>"
 
 #: src/accounts/format.ts
+msgid "Member"
+msgstr "Member"
+
+#: src/accounts/settings.tsx
+msgid "Member actions"
+msgstr "Member actions"
+
+#: src/accounts/whatsapp.tsx
+msgid "Member connections"
+msgstr "Member connections"
+
+#: src/accounts/format.ts
 msgid "Member: only the workspaces they are added to, with the role set there"
 msgstr "Member: only the workspaces they are added to, with the role set there"
 
+#: src/accounts/settings.tsx
+msgid "Members"
+msgstr "Members"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Memory"
+msgstr "Memory"
+
+#: src/accounts/settings.tsx
 #: src/accounts/your-account.tsx
 msgid "Name"
 msgstr "Name"
+
+#: src/accounts/settings.tsx
+msgid "Name it after the agent or app that will use it."
+msgstr "Name it after the agent or app that will use it."
 
 #: src/accounts/screens.tsx
 msgid "Name your workspace"
@@ -502,13 +958,45 @@ msgstr "Name your workspace"
 msgid "New here? Continue with {0} to create your account. A passkey works once you have added one."
 msgstr "New here? Continue with {0} to create your account. A passkey works once you have added one."
 
+#: src/accounts/settings.tsx
+msgid "New workspace"
+msgstr "New workspace"
+
+#: src/accounts/settings.tsx
+msgid "No API keys yet"
+msgstr "No API keys yet"
+
 #: src/accounts/connections.tsx
 msgid "No connected apps"
 msgstr "No connected apps"
 
+#: src/accounts/whatsapp.tsx
+msgid "No member connections."
+msgstr "No member connections."
+
+#: src/accounts/settings.tsx
+msgid "None yet"
+msgstr "None yet"
+
 #: src/accounts/entry-errors.ts
 msgid "Only a workspace admin can rename it."
 msgstr "Only a workspace admin can rename it."
+
+#: src/accounts/format.ts
+msgid "Only the workspaces they are added to, with the role set there"
+msgstr "Only the workspaces they are added to, with the role set there"
+
+#: src/accounts/whatsapp.tsx
+msgid "Open WhatsApp chat"
+msgstr "Open WhatsApp chat"
+
+#: src/accounts/whatsapp.tsx
+msgid "Open WhatsApp on your primary phone for the six-digit code."
+msgstr "Open WhatsApp on your primary phone for the six-digit code."
+
+#: src/accounts/settings-errors.tsx
+msgid "Open workspace list"
+msgstr "Open workspace list"
 
 #. placeholder {0}: SIGN_IN_PROVIDER_NAMES[provider]
 #. placeholder {0}: preview ? isolate(state.workspace.name) : state.workspace.name
@@ -524,6 +1012,31 @@ msgstr "Opening workspace…"
 #: src/accounts/screens.tsx
 msgid "Or name your own workspace"
 msgstr "Or name your own workspace"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Organization"
+msgstr "Organization"
+
+#: src/accounts/settings.tsx
+msgid "Organization name"
+msgstr "Organization name"
+
+#: src/accounts/settings.tsx
+msgid "Organization people"
+msgstr "Organization people"
+
+#. placeholder {0}: display(m.name)
+#: src/accounts/settings.tsx
+msgid "Organization role for {0}"
+msgstr "Organization role for {0}"
+
+#: src/accounts/settings.tsx
+msgid "Organization settings"
+msgstr "Organization settings"
+
+#: src/accounts/format.ts
+msgid "Owner"
+msgstr "Owner"
 
 #: src/accounts/format.ts
 msgid "Owner: admin in every workspace, and manages the organization and its owners"
@@ -541,6 +1054,14 @@ msgstr "Passkey"
 msgid "Passkeys"
 msgstr "Passkeys"
 
+#: src/accounts/settings.tsx
+msgid "People"
+msgstr "People"
+
+#: src/accounts/settings.tsx
+msgid "Person"
+msgstr "Person"
+
 #: src/auth/sign-in.tsx
 msgid "Personal API key"
 msgstr "Personal API key"
@@ -553,9 +1074,37 @@ msgstr "Platform admin"
 msgid "Propose template"
 msgstr "Propose template"
 
+#: src/accounts/format.ts
+msgid "Read and write"
+msgstr "Read and write"
+
+#: src/accounts/format.ts
+msgid "Read only"
+msgstr "Read only"
+
 #: src/accounts/connections.tsx
 msgid "Read your schedule and access your recordings"
 msgstr "Read your schedule and access your recordings"
+
+#: src/accounts/format.ts
+msgid "Read, write and change structure"
+msgstr "Read, write and change structure"
+
+#: src/accounts/simple-sidebar.tsx
+msgid "Record"
+msgstr "Record"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Record types, fields and structure changes"
+msgstr "Record types, fields and structure changes"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Recording"
+msgstr "Recording"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Recording meetings, and how long their audio is kept"
+msgstr "Recording meetings, and how long their audio is kept"
 
 #: src/accounts/onboarding.tsx
 msgid "Reject"
@@ -565,17 +1114,44 @@ msgstr "Reject"
 msgid "Reload list"
 msgstr "Reload list"
 
+#: src/accounts/settings-errors.tsx
 #: src/accounts/your-account.tsx
 msgid "Reload page"
 msgstr "Reload page"
 
+#: src/accounts/memory.tsx
+#: src/accounts/settings.tsx
 #: src/accounts/your-account.tsx
 msgid "Remove"
 msgstr "Remove"
 
+#. placeholder {0}: display(m.name)
+#: src/accounts/settings.tsx
+msgid "Remove {0}"
+msgstr "Remove {0}"
+
+#. placeholder {0}: display(removing?.name ?? '')
+#. placeholder {1}: display(org.name)
+#. placeholder {1}: display(state.workspace.name)
+#: src/accounts/settings.tsx
+msgid "Remove {0} from {1}?"
+msgstr "Remove {0} from {1}?"
+
 #: src/accounts/your-account.tsx
 msgid "Remove {label}"
 msgstr "Remove {label}"
+
+#: src/accounts/settings.tsx
+msgid "Remove access for everyone. An operator can restore the workspace within 7 days."
+msgstr "Remove access for everyone. An operator can restore the workspace within 7 days."
+
+#: src/accounts/memory.tsx
+msgid "Remove this?"
+msgstr "Remove this?"
+
+#: src/accounts/memory.tsx
+msgid "Removed."
+msgstr "Removed."
 
 #: src/accounts/your-account.tsx
 msgid "Rename"
@@ -592,6 +1168,14 @@ msgstr "Rename passkey"
 #: src/accounts/onboarding.tsx
 msgid "Rename workspace"
 msgstr "Rename workspace"
+
+#: src/accounts/settings.tsx
+msgid "Renaming keeps the workspace address, so links and agents keep working."
+msgstr "Renaming keeps the workspace address, so links and agents keep working."
+
+#: src/accounts/whatsapp.tsx
+msgid "Resend code"
+msgstr "Resend code"
 
 #. placeholder {0}: isolate(c.cliMachineName)
 #: src/accounts/connections.tsx
@@ -617,6 +1201,10 @@ msgstr "Retainer could not be reached: {0}"
 msgid "Retainer could not be reached. Reload the page to try again."
 msgstr "Retainer could not be reached. Reload the page to try again."
 
+#: src/accounts/settings.tsx
+msgid "Retainer gives you a link to send them. They sign in with the {providers} account for that email to accept."
+msgstr "Retainer gives you a link to send them. They sign in with the {providers} account for that email to accept."
+
 #: src/accounts/onboarding.tsx
 msgid "Retainer gives your agents a place to remember your work."
 msgstr "Retainer gives your agents a place to remember your work."
@@ -625,17 +1213,89 @@ msgstr "Retainer gives your agents a place to remember your work."
 msgid "Retrying…"
 msgstr "Retrying…"
 
+#: src/accounts/settings.tsx
+msgid "Revoke"
+msgstr "Revoke"
+
+#: src/accounts/settings.tsx
+msgctxt "invitation"
+msgid "Revoke"
+msgstr "Revoke"
+
+#. placeholder {0}: display(k.name)
+#: src/accounts/settings.tsx
+msgid "Revoke {0}"
+msgstr "Revoke {0}"
+
+#. placeholder {0}: display(revoking?.name ?? '')
+#: src/accounts/settings.tsx
+msgid "Revoke {0}?"
+msgstr "Revoke {0}?"
+
+#. placeholder {0}: isolate(i.email)
+#: src/accounts/settings.tsx
+msgid "Revoke invitation for {0}"
+msgstr "Revoke invitation for {0}"
+
+#: src/accounts/settings.tsx
+msgid "Role"
+msgstr "Role"
+
+#. placeholder {0}: display(m.name)
+#: src/accounts/settings.tsx
+msgid "Role for {0}"
+msgstr "Role for {0}"
+
+#: src/accounts/settings.tsx
+msgid "Sales agent"
+msgstr "Sales agent"
+
 #: src/accounts/onboarding.tsx
 msgid "Save name"
 msgstr "Save name"
+
+#: src/accounts/settings.tsx
+msgid "Save organization name"
+msgstr "Save organization name"
+
+#: src/accounts/simple-sidebar.tsx
+msgid "Save sidebar"
+msgstr "Save sidebar"
+
+#: src/accounts/time-zone.tsx
+msgid "Save time zone"
+msgstr "Save time zone"
+
+#: src/accounts/settings.tsx
+msgid "Save workspace name"
+msgstr "Save workspace name"
 
 #: src/accounts/language.tsx
 msgid "Saving language…"
 msgstr "Saving language…"
 
+#: src/accounts/settings.tsx
+#: src/accounts/simple-sidebar.tsx
+#: src/accounts/time-zone.tsx
+msgid "Saving…"
+msgstr "Saving…"
+
+#. placeholder {0}: current.data
+#: src/accounts/time-zone.tsx
+msgid "Schedules follow the workspace time zone, <0>{0}</0>."
+msgstr "Schedules follow the workspace time zone, <0>{0}</0>."
+
+#: src/accounts/settings-navigation.tsx
+msgid "Schema"
+msgstr "Schema"
+
 #: src/accounts/onboarding.tsx
 msgid "Schema change needs approval"
 msgstr "Schema change needs approval"
+
+#: src/accounts/simple-sidebar.tsx
+msgid "Search, Home, Settings, Account and the workspace contact list are always visible."
+msgstr "Search, Home, Settings, Account and the workspace contact list are always visible."
 
 #: src/accounts/format.ts
 msgid "See everything in the workspace"
@@ -645,13 +1305,37 @@ msgstr "See everything in the workspace"
 msgid "Select and copy the prompt below."
 msgstr "Select and copy the prompt below."
 
+#: src/accounts/whatsapp.tsx
+msgid "Send code via WhatsApp"
+msgstr "Send code via WhatsApp"
+
 #: src/accounts/onboarding.tsx
 msgid "Set up your workspace with your agent."
 msgstr "Set up your workspace with your agent."
 
+#: src/accounts/settings-navigation.tsx
+msgid "Settings"
+msgstr "Settings"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Settings sections"
+msgstr "Settings sections"
+
 #: src/accounts/onboarding.tsx
 msgid "Setup prompt"
 msgstr "Setup prompt"
+
+#: src/accounts/memory.tsx
+msgid "Shared with workspace members and their agents."
+msgstr "Shared with workspace members and their agents."
+
+#: src/accounts/simple-sidebar.tsx
+msgid "Sidebar links"
+msgstr "Sidebar links"
+
+#: src/accounts/simple-sidebar.tsx
+msgid "Sidebar saved."
+msgstr "Sidebar saved."
 
 #: src/auth/sign-in.tsx
 msgid "Sign in"
@@ -659,6 +1343,7 @@ msgstr "Sign in"
 
 #: src/accounts/account-errors.tsx
 #: src/accounts/entry-errors.ts
+#: src/accounts/settings-errors.tsx
 msgid "Sign in to continue."
 msgstr "Sign in to continue."
 
@@ -687,6 +1372,10 @@ msgstr "Signing in did not work. Try again."
 msgid "Signing in…"
 msgstr "Signing in…"
 
+#: src/accounts/simple-sidebar.tsx
+msgid "Simple view sidebar"
+msgstr "Simple view sidebar"
+
 #: src/accounts/format.ts
 msgid "Someone already signs in to Retainer with this email address another way, and this account cannot be added to theirs. Sign in the way you did before."
 msgstr "Someone already signs in to Retainer with this email address another way, and this account cannot be added to theirs. Sign in the way you did before."
@@ -702,6 +1391,15 @@ msgstr "Staff workspace access is unavailable"
 #: src/main.tsx
 msgid "Switch to Standard"
 msgstr "Switch to Standard"
+
+#. placeholder {0}: workspace.name
+#: src/accounts/whatsapp.tsx
+msgid "Switch WhatsApp to <0>{0}</0>? Earlier messages remain visible in WhatsApp."
+msgstr "Switch WhatsApp to <0>{0}</0>? Earlier messages remain visible in WhatsApp."
+
+#: src/accounts/whatsapp.tsx
+msgid "Switch workspace"
+msgstr "Switch workspace"
 
 #: src/accounts/connections.tsx
 msgid "Sync LinkedIn messages with matching contacts"
@@ -729,13 +1427,25 @@ msgstr "That account has no verified email address, so it cannot be used to sign
 msgid "That passkey did not work. Use {0} instead, or try another passkey saved for this site."
 msgstr "That passkey did not work. Use {0} instead, or try another passkey saved for this site."
 
+#: src/accounts/settings-errors.tsx
+msgid "The code is invalid or expired. Check the code or request a new one."
+msgstr "The code is invalid or expired. Check the code or request a new one."
+
 #: src/accounts/account-errors.tsx
 msgid "The device verification could not be completed. Reload your account and check your passkeys before trying again."
 msgstr "The device verification could not be completed. Reload your account and check your passkeys before trying again."
 
+#: src/accounts/settings.tsx
+msgid "The link works once, for 7 days. You won't see it again."
+msgstr "The link works once, for 7 days. You won't see it again."
+
 #: src/accounts/entry-errors.ts
 msgid "The name was not saved. Enter a valid workspace name."
 msgstr "The name was not saved. Enter a valid workspace name."
+
+#: src/accounts/settings-errors.tsx
+msgid "The organization must keep an owner. Make someone else an owner first."
+msgstr "The organization must keep an owner. Make someone else an owner first."
 
 #: src/accounts/account-errors.tsx
 msgid "The passkey change could not be started. Try again or use another device."
@@ -750,12 +1460,22 @@ msgid "The template was not proposed. Choose an available template."
 msgstr "The template was not proposed. Choose an available template."
 
 #: src/accounts/entry-errors.ts
+#: src/accounts/settings-errors.tsx
 msgid "The workspace was not created. Check the name and selected template, then try again."
 msgstr "The workspace was not created. Check the name and selected template, then try again."
 
+#: src/accounts/settings.tsx
+msgid "They lose access at their next request. Agent keys they created keep working, and their past changes keep their name."
+msgstr "They lose access at their next request. Agent keys they created keep working, and their past changes keep their name."
+
 #: src/accounts/account-errors.tsx
+#: src/accounts/settings-errors.tsx
 msgid "This action could not be authorized. Reload the page to check your access before trying again."
 msgstr "This action could not be authorized. Reload the page to check your access before trying again."
+
+#: src/accounts/settings.tsx
+msgid "This agent works for me"
+msgstr "This agent works for me"
 
 #: src/auth/sign-in.tsx
 msgid "This API key is unknown or revoked. Enter a valid personal API key."
@@ -764,6 +1484,10 @@ msgstr "This API key is unknown or revoked. Enter a valid personal API key."
 #: src/accounts/account-errors.tsx
 msgid "This device does not support the required passkey features. Use another device."
 msgstr "This device does not support the required passkey features. Use another device."
+
+#: src/accounts/settings.tsx
+msgid "This ends their role in every workspace at their next request. Agent keys they created keep working, and their past changes keep their name."
+msgstr "This ends their role in every workspace at their next request. Agent keys they created keep working, and their past changes keep their name."
 
 #: src/accounts/entry-errors.ts
 msgid "This invitation has expired or was withdrawn. Ask for a new invitation."
@@ -777,6 +1501,7 @@ msgid "This invitation is for <0>{0}</0>, and you're signed in as <1>{1}</1>. Si
 msgstr "This invitation is for <0>{0}</0>, and you're signed in as <1>{1}</1>. Sign out, then sign in with the {2} account for that address to accept it."
 
 #: src/accounts/account-errors.tsx
+#: src/accounts/settings-errors.tsx
 msgid "This item may have been removed. Reload the list to check."
 msgstr "This item may have been removed. Reload the list to check."
 
@@ -798,10 +1523,12 @@ msgid "This key represents the system. Sign in with a personal user key to make 
 msgstr "This key represents the system. Sign in with a personal user key to make changes."
 
 #: src/accounts/entry-errors.ts
+#: src/accounts/settings-errors.tsx
 msgid "This organization has reached its member limit. Ask an organization admin for help."
 msgstr "This organization has reached its member limit. Ask an organization admin for help."
 
 #: src/accounts/entry-errors.ts
+#: src/accounts/settings-errors.tsx
 msgid "This organization has reached its workspace limit. Ask an organization admin for help."
 msgstr "This organization has reached its workspace limit. Ask an organization admin for help."
 
@@ -809,9 +1536,51 @@ msgstr "This organization has reached its workspace limit. Ask an organization a
 msgid "This passkey is already registered on your device. Check your passkeys or use another device."
 msgstr "This passkey is already registered on your device. Check your passkeys or use another device."
 
+#: src/accounts/settings-errors.tsx
+msgid "This person is an admin through the organization. Change their organization role instead."
+msgstr "This person is an admin through the organization. Change their organization role instead."
+
+#: src/accounts/settings-errors.tsx
+msgid "This person must join the organization first. Reload the member list."
+msgstr "This person must join the organization first. Reload the member list."
+
 #: src/main.tsx
 msgid "This server doesn’t run the workspace agent."
 msgstr "This server doesn’t run the workspace agent."
+
+#: src/accounts/settings.tsx
+#: src/accounts/time-zone.tsx
+msgid "Time zone"
+msgstr "Time zone"
+
+#: src/accounts/time-zone.tsx
+msgid "Time zone saved."
+msgstr "Time zone saved."
+
+#. placeholder {0}: preview ? new Intl.ListFormat(i18n.locale, { type: 'disjunction' }).format(askable.map((m) => isolate(m.name))) : askable.map((m) => m.name).join(' or ')
+#: src/accounts/settings.tsx
+msgid "To invite someone new, ask {0}."
+msgstr "To invite someone new, ask {0}."
+
+#: src/accounts/settings.tsx
+msgid "To invite someone new, ask an organization admin."
+msgstr "To invite someone new, ask an organization admin."
+
+#: src/accounts/settings-errors.tsx
+msgid "Too many requests. Wait a moment and try again."
+msgstr "Too many requests. Wait a moment and try again."
+
+#: src/accounts/settings-errors.tsx
+msgid "Too many requests. Wait before requesting another code."
+msgstr "Too many requests. Wait before requesting another code."
+
+#: src/accounts/settings-errors.tsx
+msgid "Type the workspace's current name to confirm deletion."
+msgstr "Type the workspace's current name to confirm deletion."
+
+#: src/accounts/settings.tsx
+msgid "Type the workspace's name to confirm"
+msgstr "Type the workspace's name to confirm"
 
 #: src/accounts/screens.tsx
 msgid "Use a passkey"
@@ -825,6 +1594,19 @@ msgstr "Use the account for the invited email address to accept this invitation.
 msgid "User"
 msgstr "User"
 
+#: src/accounts/whatsapp.tsx
+msgid "Verification code"
+msgstr "Verification code"
+
+#: src/accounts/whatsapp.tsx
+msgid "Verify and connect"
+msgstr "Verify and connect"
+
+#: src/accounts/whatsapp.tsx
+msgid "Verify your WhatsApp number"
+msgstr "Verify your WhatsApp number"
+
+#: src/accounts/format.ts
 #: src/main.tsx
 msgid "Viewer"
 msgstr "Viewer"
@@ -832,6 +1614,10 @@ msgstr "Viewer"
 #: src/accounts/format.ts
 msgid "Viewer: can see everything in this workspace"
 msgstr "Viewer: can see everything in this workspace"
+
+#: src/accounts/memory.tsx
+msgid "Visible only to you and your agents."
+msgstr "Visible only to you and your agents."
 
 #: src/accounts/your-account.tsx
 msgid "Waiting for your device…"
@@ -841,6 +1627,10 @@ msgstr "Waiting for your device…"
 msgid "Waiting for your passkey…"
 msgstr "Waiting for your passkey…"
 
+#: src/accounts/settings.tsx
+msgid "Waiting to accept"
+msgstr "Waiting to accept"
+
 #: src/accounts/screens.tsx
 msgid "Welcome, {name}"
 msgstr "Welcome, {name}"
@@ -849,17 +1639,96 @@ msgstr "Welcome, {name}"
 msgid "Welcome, there"
 msgstr "Welcome, there"
 
+#: src/accounts/settings-navigation.tsx
+msgid "What agents remember about this workspace and about you"
+msgstr "What agents remember about this workspace and about you"
+
+#: src/accounts/settings.tsx
+msgid "What it can do"
+msgstr "What it can do"
+
+#: src/accounts/settings.tsx
+msgid "What organization roles can do"
+msgstr "What organization roles can do"
+
+#: src/accounts/settings.tsx
+msgid "What workspace roles can do"
+msgstr "What workspace roles can do"
+
+#: src/accounts/settings-navigation.tsx
+msgid "WhatsApp and connected apps"
+msgstr "WhatsApp and connected apps"
+
+#: src/accounts/settings-errors.tsx
+msgid "WhatsApp did not confirm delivery. Request a new code."
+msgstr "WhatsApp did not confirm delivery. Request a new code."
+
+#: src/accounts/whatsapp.tsx
+msgid "WhatsApp number"
+msgstr "WhatsApp number"
+
+#: src/accounts/settings-navigation.tsx
+msgid "WhatsApp, API keys and connected apps"
+msgstr "WhatsApp, API keys and connected apps"
+
 #: src/accounts/your-account.tsx
 msgid "Where you have access"
 msgstr "Where you have access"
 
+#: src/accounts/settings-navigation.tsx
+msgid "Who has access to this workspace, and their roles"
+msgstr "Who has access to this workspace, and their roles"
+
+#. placeholder {0}: k.worksFor.name
+#: src/accounts/settings.tsx
+msgid "Works for <0>{0}</0>"
+msgstr "Works for <0>{0}</0>"
+
 #: src/accounts/connections.tsx
+#: src/accounts/settings-navigation.tsx
 msgid "Workspace"
 msgstr "Workspace"
 
+#: src/accounts/settings.tsx
+msgid "Workspace agent on WhatsApp"
+msgstr "Workspace agent on WhatsApp"
+
+#: src/accounts/simple-sidebar.tsx
+msgid "Workspace contact list"
+msgstr "Workspace contact list"
+
+#: src/accounts/settings.tsx
+msgid "Workspace MCP URL"
+msgstr "Workspace MCP URL"
+
+#: src/accounts/settings.tsx
+msgid "Workspace members"
+msgstr "Workspace members"
+
 #: src/accounts/onboarding.tsx
+#: src/accounts/settings.tsx
 msgid "Workspace name"
 msgstr "Workspace name"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Workspace preferences and administration"
+msgstr "Workspace preferences and administration"
+
+#: src/accounts/time-zone.tsx
+msgid "Workspace schedules use this time zone."
+msgstr "Workspace schedules use this time zone."
+
+#: src/accounts/settings.tsx
+msgid "Workspace settings"
+msgstr "Workspace settings"
+
+#: src/accounts/time-zone.tsx
+msgid "Workspace time zone"
+msgstr "Workspace time zone"
+
+#: src/accounts/settings.tsx
+msgid "Workspaces"
+msgstr "Workspaces"
 
 #: src/accounts/your-account.tsx
 msgid "You"
@@ -916,9 +1785,21 @@ msgstr "Your account was just set up in another tab or window. Sign in again."
 msgid "Your name and email come from the {providers} account you first signed in with; change them there."
 msgstr "Your name and email come from the {providers} account you first signed in with; change them there."
 
+#: src/accounts/settings.tsx
+msgid "Your new key"
+msgstr "Your new key"
+
+#: src/accounts/whatsapp.tsx
+msgid "Your number is connected to another workspace."
+msgstr "Your number is connected to another workspace."
+
 #: src/auth/sign-in.tsx
 msgid "Your operator can issue a personal user key. It is never saved in browser storage."
 msgstr "Your operator can issue a personal user key. It is never saved in browser storage."
+
+#: src/accounts/settings.tsx
+msgid "Your operator manages workspace members and API keys from the command line."
+msgstr "Your operator manages workspace members and API keys from the command line."
 
 #: src/accounts/account-errors.tsx
 msgid "Your passkeys could not be loaded."
@@ -927,3 +1808,7 @@ msgstr "Your passkeys could not be loaded."
 #: src/accounts/onboarding.tsx
 msgid "Your records will appear here once your first schema is applied."
 msgstr "Your records will appear here once your first schema is applied."
+
+#: src/accounts/whatsapp.tsx
+msgid "Your WhatsApp number was connected to another Retainer account."
+msgstr "Your WhatsApp number was connected to another Retainer account."

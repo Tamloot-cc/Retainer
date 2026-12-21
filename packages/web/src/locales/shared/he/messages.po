@@ -7,17 +7,37 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: he\n"
 
+#: src/ui/picker.tsx
+msgid "{label} options"
+msgstr "אפשרויות עבור {label}"
+
 #: src/ui/messages.ts
 msgid "Cancel"
 msgstr "ביטול"
+
+#: src/ui/picker.tsx
+msgid "Choose…"
+msgstr "בחירה…"
 
 #: src/ui/messages.ts
 msgid "Close"
 msgstr "סגירה"
 
+#: src/ui/layout.tsx
+msgid "Copied"
+msgstr "הועתק"
+
+#: src/ui/layout.tsx
+msgid "Copy failed"
+msgstr "ההעתקה נכשלה"
+
 #: src/ui/messages.ts
 msgid "Delete"
 msgstr "מחיקה"
+
+#: src/ui/messages.ts
+msgid "Dismiss"
+msgstr "סגירה"
 
 #: src/api/read-errors.ts
 msgid "It may have been removed or is no longer available to you."
@@ -27,6 +47,10 @@ msgstr "ייתכן שהמידע הוסר או שכבר אין לך גישה אל
 msgid "Language"
 msgstr "שפה"
 
+#: src/ui/picker.tsx
+msgid "No matches"
+msgstr "אין תוצאות תואמות"
+
 #: src/ui/messages.ts
 msgid "Retry"
 msgstr "ניסיון נוסף"
@@ -34,6 +58,14 @@ msgstr "ניסיון נוסף"
 #: src/ui/messages.ts
 msgid "Save"
 msgstr "שמירה"
+
+#: src/ui/picker.tsx
+msgid "Search {label}"
+msgstr "חיפוש: {label}"
+
+#: src/ui/picker.tsx
+msgid "Search…"
+msgstr "חיפוש…"
 
 #: src/api/read-errors.ts
 msgid "Sign in to continue."

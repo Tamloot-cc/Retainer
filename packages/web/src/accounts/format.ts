@@ -46,35 +46,58 @@ export const roleWords = (
   kind: 'workspace' | 'organization' = 'workspace',
 ) => `${capital(role)}: ${lower(description(role, kind))}`;
 
-export const WORKSPACE_ROLE_OPTIONS = WORKSPACE_ROLES.map((role) => ({
-  value: role,
-  label: capital(role),
-  hint: WORKSPACE_ROLE_DESCRIPTIONS[role],
-}));
-
+const roleLabels = {
+  viewer: msg`Viewer`,
+  editor: msg`Editor`,
+  admin: msg`Admin`,
+  owner: msg`Owner`,
+  member: msg`Member`,
+};
+const workspaceRoleHints = {
+  viewer: msg`Can see everything in this workspace`,
+  editor: msg`Can also add and change records, comment and review`,
+  admin: msg`Can also change the workspace's structure and manage people and agents`,
+};
+const organizationRoleHints = {
+  owner: msg`Admin in every workspace, and manages the organization and its owners`,
+  admin: msg`Admin in every workspace, creates workspaces and invites people`,
+  member: msg`Only the workspaces they are added to, with the role set there`,
+};
+export const roleLabel = (i18n: I18n, role: WorkspaceRole | OrganizationRole) =>
+  i18n._(roleLabels[role]);
+export const workspaceRoleHint = (i18n: I18n, role: WorkspaceRole) =>
+  i18n._(workspaceRoleHints[role]);
+export const organizationRoleHint = (i18n: I18n, role: OrganizationRole) =>
+  i18n._(organizationRoleHints[role]);
+export const workspaceRoleOptions = (i18n: I18n) =>
+  WORKSPACE_ROLES.map((role) => ({
+    value: role,
+    label: roleLabel(i18n, role),
+    hint: workspaceRoleHint(i18n, role),
+  }));
 /** Organization roles to choose from; only owners make owners. */
-export const organizationRoleOptions = (canMakeOwners: boolean) =>
+export const organizationRoleOptions = (i18n: I18n, canMakeOwners: boolean) =>
   [...ORGANIZATION_ROLES]
     .reverse()
     .filter((role) => canMakeOwners || role !== 'owner')
     .map((role) => ({
       value: role,
-      label: capital(role),
-      hint: ORGANIZATION_ROLE_DESCRIPTIONS[role],
+      label: roleLabel(i18n, role),
+      hint: organizationRoleHint(i18n, role),
     }));
 
-const KEY_ACCESS_WORDS: Record<KeyAccess, string> = {
-  read: 'Read only',
-  write: 'Read and write',
-  schema: 'Read, write and change structure',
+const KEY_ACCESS_WORDS = {
+  read: msg`Read only`,
+  write: msg`Read and write`,
+  schema: msg`Read, write and change structure`,
 };
-
-export const KEY_ACCESS_OPTIONS = (Object.keys(KEY_ACCESS) as KeyAccess[]).map((value) => ({
-  value,
-  label: KEY_ACCESS_WORDS[value],
-}));
-
-export const keyAccessWords = (scopes: readonly Scope[]) => KEY_ACCESS_WORDS[keyAccessOf(scopes)];
+export const keyAccessOptions = (i18n: I18n) =>
+  (Object.keys(KEY_ACCESS) as KeyAccess[]).map((value) => ({
+    value,
+    label: i18n._(KEY_ACCESS_WORDS[value]),
+  }));
+export const keyAccessWords = (i18n: I18n, scopes: readonly Scope[]) =>
+  i18n._(KEY_ACCESS_WORDS[keyAccessOf(scopes)]);
 
 /** What an app connected over sign-in may do, in plain words (accounts spec 5). */
 export const APP_SCOPE_WORDS: Partial<Record<Scope, string>> = {

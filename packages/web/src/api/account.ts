@@ -154,11 +154,16 @@ async function call<T>(path: string, init: { method?: string; body?: unknown } =
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    const error = (body as { error?: { code?: string; message?: string } } | null)?.error;
+    const error = (
+      body as {
+        error?: { code?: string; message?: string; details?: Record<string, unknown> };
+      } | null
+    )?.error;
     throw new RetainerApiError(
       response.status,
       error?.code ?? 'request_failed',
       error?.message ?? `The request failed (${response.status}).`,
+      error?.details,
     );
   }
   return body as T;

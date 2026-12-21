@@ -7,17 +7,37 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en\n"
 
+#: src/ui/picker.tsx
+msgid "{label} options"
+msgstr "{label} options"
+
 #: src/ui/messages.ts
 msgid "Cancel"
 msgstr "Cancel"
+
+#: src/ui/picker.tsx
+msgid "Choose…"
+msgstr "Choose…"
 
 #: src/ui/messages.ts
 msgid "Close"
 msgstr "Close"
 
+#: src/ui/layout.tsx
+msgid "Copied"
+msgstr "Copied"
+
+#: src/ui/layout.tsx
+msgid "Copy failed"
+msgstr "Copy failed"
+
 #: src/ui/messages.ts
 msgid "Delete"
 msgstr "Delete"
+
+#: src/ui/messages.ts
+msgid "Dismiss"
+msgstr "Dismiss"
 
 #: src/api/read-errors.ts
 msgid "It may have been removed or is no longer available to you."
@@ -27,6 +47,10 @@ msgstr "It may have been removed or is no longer available to you."
 msgid "Language"
 msgstr "Language"
 
+#: src/ui/picker.tsx
+msgid "No matches"
+msgstr "No matches"
+
 #: src/ui/messages.ts
 msgid "Retry"
 msgstr "Retry"
@@ -34,6 +58,14 @@ msgstr "Retry"
 #: src/ui/messages.ts
 msgid "Save"
 msgstr "Save"
+
+#: src/ui/picker.tsx
+msgid "Search {label}"
+msgstr "Search {label}"
+
+#: src/ui/picker.tsx
+msgid "Search…"
+msgstr "Search…"
 
 #: src/api/read-errors.ts
 msgid "Sign in to continue."

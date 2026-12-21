@@ -1,11 +1,12 @@
 import { RetainerApiError } from '@retainer/sdk';
 import { type SchemaDescription, type Session, WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { NetworkError } from '../../api/read-errors.js';
+import { renderLocalized as render } from '../../test-render.js';
 import { exaRegistrationId } from './branding.js';
 import { navigation } from './connect-return.js';
 import { ExtensionPage, InstallationCredentials, SourceSyncStatus } from './detail.js';

@@ -8,6 +8,15 @@ import { groupFor, productionFiles, webRoot } from './catalog-groups.mjs';
 const coveredByGroup = {
   shell: [
     'src/accounts/account-errors.tsx',
+    'src/accounts/format.ts',
+    'src/accounts/memory.tsx',
+    'src/accounts/settings.tsx',
+    'src/accounts/settings-navigation.tsx',
+    'src/accounts/settings-dialog.tsx',
+    'src/accounts/settings-errors.tsx',
+    'src/accounts/simple-sidebar.tsx',
+    'src/accounts/time-zone.tsx',
+    'src/accounts/whatsapp.tsx',
     'src/accounts/language.tsx',
     'src/accounts/your-account.tsx',
     'src/accounts/connections.tsx',
