@@ -57,11 +57,29 @@ export function Tooltip({ children, content }: { children: ReactNode; content: R
 }
 
 /** An info button beside `label` that says `children` in plain words. */
-export function InfoHint({ label, children }: { label: string; children: ReactNode }) {
+export function InfoHint({
+  label,
+  children,
+  accessibleLabel,
+}: {
+  label: string;
+  children: ReactNode;
+  accessibleLabel?: string;
+}) {
   return (
     <span className="flex shrink-0 items-center text-muted-foreground hover:text-foreground">
       <Tooltip content={children}>
-        <Info size={13} aria-label={`About ${label}`} />
+        {accessibleLabel ? (
+          <button
+            type="button"
+            aria-label={accessibleLabel}
+            className="flex size-7 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
+          >
+            <Info size={13} aria-hidden />
+          </button>
+        ) : (
+          <Info size={13} aria-label={`About ${label}`} />
+        )}
       </Tooltip>
     </span>
   );

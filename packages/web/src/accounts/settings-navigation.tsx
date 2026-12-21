@@ -1,20 +1,22 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { isOrganizationManager } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { account as accountApi } from '../api/account.js';
 import { api, useWorkspace } from '../api/client.js';
+import { staleReadInPreview } from '../api/read-errors.js';
+import { useUiLanguage } from '../locales/context.js';
 import { useSimple } from '../routes/developer.js';
+import { useView } from '../routes/state.js';
 import { Page, Tabs } from '../ui/index.js';
 import { useAccount } from './context.js';
 
-const configurationTabs = [
-  { value: 'schema', label: 'Schema', hint: 'Record types, fields and structure changes' },
-  { value: 'extensions', label: 'Extensions', hint: 'Installed extensions and available services' },
-] as const;
-
 export function useSettingsNavigation() {
+  const { t } = useLingui();
+  const { preview } = useUiLanguage();
   const state = useAccount();
+  const requested = useView().search.tab;
   const simpleLevel = useSimple();
   const { schema } = useWorkspace();
   const simple = simpleLevel && schema.workspace.initialized !== false;
@@ -23,66 +25,80 @@ export function useSettingsNavigation() {
     !!state?.organization.role && isOrganizationManager(state.organization.role);
   const organization = useQuery({
     queryKey: ['account', 'organization', state?.organization.id],
-    queryFn: () => accountApi.organization(state?.organization.id ?? ''),
+    queryFn: staleReadInPreview(preview, () =>
+      accountApi.organization(state?.organization.id ?? ''),
+    ),
     enabled: managesOrganization,
   });
   const whatsapp = useQuery({
     queryKey: ['agent-whatsapp', state?.workspace.id],
-    queryFn: ({ signal }) => api.agentWhatsApp(signal),
+    queryFn: staleReadInPreview(preview, (context) => api.agentWhatsApp(context.signal)),
     enabled: !!state && !state.staff,
   });
   const whatsappStatus = whatsapp.data?.available ? whatsapp.data : undefined;
   const tabs: { value: string; label: string; hint?: string }[] = [
     {
       value: 'workspace',
-      label: 'Workspace',
+      label: t`Workspace`,
       hint:
         !state || state.staff || admin
-          ? 'Workspace preferences and administration'
-          : 'Who has access to this workspace, and their roles',
+          ? t`Workspace preferences and administration`
+          : t`Who has access to this workspace, and their roles`,
     },
   ];
   if (state && !state.staff) {
     tabs.push({
       value: 'memory',
-      label: 'Memory',
-      hint: 'What agents remember about this workspace and about you',
+      label: t`Memory`,
+      hint: t`What agents remember about this workspace and about you`,
     });
-    if (admin || whatsappStatus)
+    if (admin || whatsappStatus || (preview && whatsapp.isError))
       tabs.push({
         value: 'connections',
-        label: 'Connections',
+        label: t`Connections`,
         hint: !admin
-          ? 'Chat privately with your workspace agent on WhatsApp'
+          ? t`Chat privately with your workspace agent on WhatsApp`
           : simple
-            ? 'WhatsApp and connected apps'
-            : `${whatsappStatus ? 'WhatsApp, ' : ''}API keys and connected apps`,
+            ? t`WhatsApp and connected apps`
+            : whatsappStatus
+              ? t`WhatsApp, API keys and connected apps`
+              : t`API keys and connected apps`,
       });
     if (admin)
       tabs.push({
         value: 'recording',
-        label: 'Recording',
-        hint: 'Recording meetings, and how long their audio is kept',
+        label: t`Recording`,
+        hint: t`Recording meetings, and how long their audio is kept`,
       });
   }
-  tabs.push(...configurationTabs);
+  tabs.push(
+    { value: 'schema', label: t`Schema`, hint: t`Record types, fields and structure changes` },
+    {
+      value: 'extensions',
+      label: t`Extensions`,
+      hint: t`Installed extensions and available services`,
+    },
+  );
   // A one-person organization with a single workspace needs no separate tab.
   if (
     state &&
     !state.staff &&
-    organization.data &&
-    (organization.data.members.length > 1 || organization.data.workspaces.length > 1)
+    managesOrganization &&
+    ((organization.data &&
+      (organization.data.members.length > 1 || organization.data.workspaces.length > 1)) ||
+      (preview &&
+        (organization.isError || (requested === 'organization' && organization.isPending))))
   ) {
     tabs.push({
       value: 'organization',
-      label: 'Organization',
-      hint: 'Everyone in the organization, invitations and workspaces',
+      label: t`Organization`,
+      hint: t`Everyone in the organization, invitations and workspaces`,
     });
   }
   const visibleTabs = simple
     ? tabs.filter((tab) => !['memory', 'recording', 'schema', 'extensions'].includes(tab.value))
     : tabs;
-  return { state, admin, whatsappStatus, tabs: visibleTabs, allowedTabs: tabs };
+  return { state, admin, whatsappStatus, whatsapp, tabs: visibleTabs, allowedTabs: tabs };
 }
 
 export function SettingsFrame({
@@ -96,6 +112,8 @@ export function SettingsFrame({
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const { t } = useLingui();
+  const { preview } = useUiLanguage();
   const navigate = useNavigate();
   const focus = useLocation({ select: (location) => location.state.focusNavigation });
   const { session } = useWorkspace();
@@ -104,12 +122,12 @@ export function SettingsFrame({
       titleInHeader
       title={
         <>
-          Settings
+          <Trans>Settings</Trans>
           <span
             aria-hidden
             className="ms-2 hidden text-sm font-normal text-muted-foreground sm:inline"
           >
-            {session.workspace.name}
+            <bdi dir="auto">{session.workspace.name}</bdi>
           </span>
         </>
       }
@@ -130,7 +148,10 @@ export function SettingsFrame({
               search: { tab: value === 'workspace' ? undefined : value },
             });
         }}
-        label="Settings sections"
+        label={t`Settings sections`}
+        hintLabel={
+          preview ? t`About ${tabs.find((tab) => tab.value === current)?.label ?? ''}` : undefined
+        }
         focusCurrent={focus === current}
         sticky
         wrap

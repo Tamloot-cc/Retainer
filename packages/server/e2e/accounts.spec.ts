@@ -265,6 +265,10 @@ test('an admin creates an agent key, sees it once, and revokes it', async ({
   await expect(page.getByRole('cell', { name: /Sales agent/ })).toBeVisible();
   await expect(page.getByText('Read only')).toBeVisible();
   await expect(page.getByText(key)).not.toBeVisible();
+  await page.getByRole('button', { name: 'Create key' }).click();
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Name' })).toBeVisible();
+  await expect(page.getByText(key)).not.toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Revoke' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
   await expect(page.getByText('No API keys yet')).toBeVisible();

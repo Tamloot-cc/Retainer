@@ -52,6 +52,7 @@ export const test = base.extend<
     platformAdmin: boolean;
     jobsAuthoring: boolean;
     phoneFixture: boolean;
+    whatsappFixture: boolean;
     accounts: {
       url: string;
       owner: ReturnType<typeof createSql>;
@@ -60,6 +61,7 @@ export const test = base.extend<
       /** The fake Microsoft, when it is on. */
       microsoft: FakeMicrosoft | null;
       anthropic?: FakeAnthropic;
+      lastWhatsAppCode: () => string | undefined;
       checkJobDrafts: (workspaceId: string) => Promise<void>;
       runJobPreview: (workspaceId: string) => Promise<boolean>;
       call: (
@@ -96,6 +98,7 @@ export const test = base.extend<
   platformAdmin: [false, { option: true }],
   jobsAuthoring: [false, { option: true }],
   phoneFixture: [false, { option: true }],
+  whatsappFixture: [false, { option: true }],
   accounts: async (
     {
       browserName: _browserName,
@@ -106,6 +109,7 @@ export const test = base.extend<
       platformAdmin,
       jobsAuthoring,
       phoneFixture,
+      whatsappFixture,
       fakeAnthropic,
     },
     use,
@@ -214,7 +218,7 @@ export const test = base.extend<
       });
     }
     let agentServer: ReturnType<typeof serve> | undefined;
-    const anthropic = platformAdmin || jobsAuthoring ? fakeAnthropic : undefined;
+    const anthropic = platformAdmin || jobsAuthoring || whatsappFixture ? fakeAnthropic : undefined;
     let agentOrigin: string | undefined;
     let runTokens: RunTokens | undefined;
     const originalAnthropicOrigin = process.env.ANTHROPIC_BASE_URL;
@@ -280,6 +284,7 @@ export const test = base.extend<
       await jobs.sources.process(workspaceId);
       return { id: open.id, outcome: ended.outcome };
     }
+    let lastCode: string | undefined;
     const api = createApp({
       sql: runtime,
       publicOrigin: url,
@@ -304,6 +309,28 @@ export const test = base.extend<
         },
       }),
       ...(runTokens && { runTokens }),
+      ...(whatsappFixture && {
+        agentWhatsApp: {
+          driver: { deliver: async () => {}, deliverCustomer: async () => {} },
+          provider: {
+            appSecret: 'synthetic-whatsapp-secret',
+            verifyToken: 'synthetic-verify',
+            digestKey: 'synthetic-whatsapp-code-digest',
+            origin: url,
+            phoneNumberId: '123456',
+            businessNumber: '12125550199',
+            template: 'retainer_connect',
+            language: 'en_US',
+            post: async (body: unknown) => {
+              const message = body as {
+                template?: { components?: { parameters?: { text: string }[] }[] };
+              };
+              lastCode = message.template?.components?.[0]?.parameters?.[0]?.text;
+              return { status: 200, body: JSON.stringify({ messages: [{ id: randomUUID() }] }) };
+            },
+          },
+        },
+      }),
       ...(catalog ? { extensionCatalog: catalog } : {}),
       webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
     });
@@ -376,6 +403,7 @@ export const test = base.extend<
         signIn,
         microsoft,
         standalone,
+        lastWhatsAppCode: () => lastCode,
         checkJobDrafts,
         runJobPreview,
         call,

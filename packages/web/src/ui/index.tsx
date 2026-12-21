@@ -275,6 +275,7 @@ export function Notice({
   warning = false,
   announce = true,
   onDismiss,
+  dismissLabel = 'Dismiss',
 }: {
   children: ReactNode;
   error?: boolean;
@@ -283,6 +284,7 @@ export function Notice({
   /** False for a note that is part of the page, not news: it is not a live region. */
   announce?: boolean;
   onDismiss?: () => void;
+  dismissLabel?: string;
 }) {
   return (
     <div
@@ -302,7 +304,7 @@ export function Notice({
         <Button
           variant="ghost"
           size="iconSmall"
-          aria-label="Dismiss"
+          aria-label={dismissLabel}
           onClick={onDismiss}
           className="-my-0.5 size-6 shrink-0 pointer-coarse:size-8"
         >
@@ -653,6 +655,7 @@ export function Tabs({
   wrapLabels = false,
   label = 'Sections',
   focusCurrent = false,
+  hintLabel,
 }: {
   items: { value: string; label: string; count?: number; hint?: string }[];
   value: string;
@@ -662,6 +665,7 @@ export function Tabs({
   wrapLabels?: boolean;
   label?: string;
   focusCurrent?: boolean;
+  hintLabel?: string;
 }) {
   const row = useRef<HTMLElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the current tab, read from the DOM, is what changed.
@@ -714,8 +718,10 @@ export function Tabs({
         ))}
       </nav>
       {current?.hint ? (
-        <span className="pl-2 pr-1">
-          <InfoHint label={current.label}>{current.hint}</InfoHint>
+        <span className="ps-2 pe-1">
+          <InfoHint label={current.label} accessibleLabel={hintLabel}>
+            {current.hint}
+          </InfoHint>
         </span>
       ) : null}
     </div>
@@ -943,23 +949,35 @@ export function Table({
   label,
   headers,
   children,
+  stackOnMobile = false,
 }: {
   label?: string;
   headers: { label: string; align?: 'center' }[];
   children: ReactNode;
+  stackOnMobile?: boolean;
 }) {
   return (
     <section
       aria-label={label}
       tabIndex={label ? 0 : undefined}
-      className="overflow-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring"
+      className={cn(
+        'overflow-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring',
+        stackOnMobile && '@container/settings-table',
+      )}
     >
-      <table className="w-full border-separate border-spacing-0 text-sm">
+      <table
+        className={cn(
+          'w-full border-separate border-spacing-0 text-sm',
+          stackOnMobile &&
+            '@max-[36rem]/settings-table:block @max-[36rem]/settings-table:[&_thead]:hidden @max-[36rem]/settings-table:[&_tbody]:block @max-[36rem]/settings-table:[&_tbody>tr]:grid @max-[36rem]/settings-table:[&_tbody>tr]:grid-cols-2 @max-[36rem]/settings-table:[&_tbody>tr]:gap-x-2 @max-[36rem]/settings-table:[&_tbody>tr]:border-b @max-[36rem]/settings-table:[&_tbody>tr]:border-border @max-[36rem]/settings-table:[&_tbody>tr:last-child]:border-0 @max-[36rem]/settings-table:[&_td]:static @max-[36rem]/settings-table:[&_td]:min-w-0 @max-[36rem]/settings-table:[&_td]:max-w-none @max-[36rem]/settings-table:[&_td]:border-0 @max-[36rem]/settings-table:[&_td:first-child]:col-span-2 @max-[36rem]/settings-table:[&_td:last-child]:col-span-2 @max-[36rem]/settings-table:[&_td:empty]:hidden @max-[36rem]/settings-table:[&_td]:wrap-anywhere',
+        )}
+      >
         <thead className="text-start text-xs text-muted-foreground">
           <tr>
             {headers.map((h, i) => (
               <th
                 key={h.label}
+                scope="col"
                 className={cn(
                   'h-9 whitespace-nowrap border-b border-border bg-muted/50 px-3 font-medium',
                   i === 0 && 'sticky start-0 z-10 bg-muted',
@@ -1003,10 +1021,12 @@ export function Tr({
 }
 export function Td({
   children,
+  mobileLabel,
   first = false,
   align = 'left',
 }: {
   children: ReactNode;
+  mobileLabel?: string;
   first?: boolean;
   align?: 'left' | 'center';
 }) {
@@ -1019,6 +1039,11 @@ export function Td({
         align === 'center' && 'text-center',
       )}
     >
+      {mobileLabel ? (
+        <span className="mb-1 hidden text-xs text-muted-foreground @max-[36rem]/settings-table:block">
+          {mobileLabel}
+        </span>
+      ) : null}
       {children}
     </td>
   );

@@ -1,8 +1,13 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../api/client.js';
-import { failedToLoad, QueryError } from '../routes/state.js';
-import { ActionGroup, Button, Dialog, Muted, Notice, SelectMenu, Stack } from '../ui/index.js';
+import { useUiLanguage } from '../locales/context.js';
+import { failedToLoad, LocalizedQueryError } from '../routes/state.js';
+import { ActionGroup, Button, Muted, Notice, SelectMenu, Stack } from '../ui/index.js';
+import { commonMessages } from '../ui/messages.js';
+import { SettingsDialog } from './settings-dialog.js';
+import { SettingsWriteError, settingsFailureBlocked } from './settings-errors.js';
 
 const timeZoneKey = (workspace: string) => [workspace, 'time-zone'] as const;
 
@@ -36,6 +41,8 @@ function zones() {
  * weekday at 9:00" are read in it. Admins change it; others see it.
  */
 export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const current = useTimeZone();
@@ -52,25 +59,37 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
       onSaved?.();
     },
   });
-  if (failedToLoad(current))
+  const failure = save.error ? { error: save.error, action: 'timeZone' as const } : null;
+  const blocked =
+    save.isPending || (preview && (settingsFailureBlocked(failure) || current.isError));
+  const loadError = current.error && (
+    <LocalizedQueryError
+      error={current.error}
+      title={t`Couldn’t load your time zone`}
+      retry={() => void current.refetch()}
+      retrying={current.isFetching}
+    />
+  );
+  if (failedToLoad(current)) return loadError;
+  if (!current.data)
     return (
-      <QueryError
-        error={current.error}
-        title="Couldn’t load your time zone"
-        retry={() => void current.refetch()}
-        retrying={current.isFetching}
-      />
+      <Muted>
+        <Trans>Loading the time zone…</Trans>
+      </Muted>
     );
-  if (!current.data) return <Muted>Loading the time zone…</Muted>;
   const value = chosen ?? current.data;
   return (
     <Stack>
-      <Muted>Workspace schedules use this time zone.</Muted>
+      <Muted>
+        <Trans>Workspace schedules use this time zone.</Trans>
+      </Muted>
       {admin ? (
         <>
           <ActionGroup>
             <SelectMenu
-              label="Time zone"
+              localized
+              disabled={blocked}
+              label={t`Time zone`}
               className="h-9 min-w-36 max-w-full flex-[0_1_15rem] pointer-coarse:min-h-11"
               options={zones()}
               value={value}
@@ -80,18 +99,28 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
               }}
             />
             <Button
+              touch={preview}
               variant="primary"
-              disabled={save.isPending || value === current.data}
+              disabled={blocked || value === current.data}
               onClick={() => save.mutate(value)}
             >
-              {save.isPending ? 'Saving…' : 'Save time zone'}
+              {save.isPending ? t`Saving…` : t`Save time zone`}
             </Button>
           </ActionGroup>
-          {save.error ? <Notice error>{save.error.message}</Notice> : null}
-          {saved ? <Notice onDismiss={() => setSaved(false)}>Time zone saved.</Notice> : null}
+          <SettingsWriteError failure={failure} />
+          {preview ? loadError : null}
+          {saved ? (
+            <Notice onDismiss={() => setSaved(false)} dismissLabel={i18n._(commonMessages.dismiss)}>
+              <Trans>Time zone saved.</Trans>
+            </Notice>
+          ) : null}
         </>
       ) : (
-        <p className="text-sm">{current.data}. Only a workspace admin can change it.</p>
+        <p className="text-sm">
+          <Trans>
+            <bdi dir="ltr">{current.data}</bdi>. Only a workspace admin can change it.
+          </Trans>
+        </p>
       )}
     </Stack>
   );
@@ -99,6 +128,8 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
 
 /** One line naming the time zone, with a way for admins to change it. */
 export function TimeZoneLine() {
+  const { t } = useLingui();
+  const { preview } = useUiLanguage();
   const { session } = useWorkspace();
   const current = useTimeZone();
   const [open, setOpen] = useState(false);
@@ -106,19 +137,21 @@ export function TimeZoneLine() {
   return (
     <Stack>
       <Muted>
-        Schedules follow the workspace time zone, <bdi>{current.data}</bdi>.
+        <Trans>
+          Schedules follow the workspace time zone, <bdi dir="ltr">{current.data}</bdi>.
+        </Trans>
       </Muted>
       {canMutate(session, 'admin') ? (
         <ActionGroup>
-          <Button size="small" variant="outline" onClick={() => setOpen(true)}>
-            Change time zone
+          <Button touch={preview} size="small" variant="outline" onClick={() => setOpen(true)}>
+            <Trans>Change time zone</Trans>
           </Button>
         </ActionGroup>
       ) : null}
       {open ? (
-        <Dialog open onOpenChange={setOpen} title="Workspace time zone">
+        <SettingsDialog open onOpenChange={setOpen} title={t`Workspace time zone`}>
           <TimeZoneSetting onSaved={() => setOpen(false)} />
-        </Dialog>
+        </SettingsDialog>
       ) : null}
     </Stack>
   );
