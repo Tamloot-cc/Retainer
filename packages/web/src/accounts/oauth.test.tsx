@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as accountModule from '../api/account.js';
 import { type Account, account as api } from '../api/account.js';
+import { UiLanguageContext } from '../locales/context.js';
 import { renderLocalized as render } from '../test-render.js';
 import { OAuthConsent } from './oauth.js';
 
@@ -22,7 +24,7 @@ const account: Account = {
     },
   ],
 };
-function mount(resource = '/v1', as = account) {
+function mount(resource = '/v1', as = account, preview = false) {
   window.history.replaceState(
     {},
     '',
@@ -38,12 +40,14 @@ function mount(resource = '/v1', as = account) {
     name: 'Workspace app',
     uri: 'https://app.example',
   });
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <OAuthConsent account={as} />
-    </QueryClientProvider>,
+  return render(
+    <UiLanguageContext.Provider value={{ preview, locale: 'en', apply: () => {} }}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <OAuthConsent account={as} />
+      </QueryClientProvider>
+    </UiLanguageContext.Provider>,
   );
 }
 afterEach(() => {
@@ -167,4 +171,97 @@ describe('an address pinned to one workspace', () => {
     expect(await screen.findByText(/address is for/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
   });
+});
+
+it('translates a mounted consent, preserves the requested workspace and opt-in, and blocks uncertain resubmission', async () => {
+  const approve = vi
+    .spyOn(api, 'oauthConsent')
+    .mockRejectedValue(new Error('internal provider secret'));
+  const { i18n } = mount('/mcp', account, true);
+  const workspace = await screen.findByRole('radio', { name: 'Sales' });
+  await userEvent.click(workspace);
+  const consent = screen.getByRole('checkbox', {
+    name: 'Let this app ask you to approve automations',
+  });
+  await userEvent.click(consent);
+  await act(async () => i18n.activate('he'));
+  expect(screen.getByRole('radio', { name: 'Sales' })).toBe(workspace);
+  expect(screen.getByRole('checkbox', { name: 'לאפשר לאפליקציה לבקש ממך אישור לאוטומציות' })).toBe(
+    consent,
+  );
+  expect((consent as HTMLInputElement).checked).toBe(true);
+  await userEvent.click(screen.getByRole('button', { name: 'אישור' }));
+  expect(approve).toHaveBeenCalledWith({
+    oauthQuery: window.location.search.slice(1),
+    accept: true,
+    workspaceId: 'workspace',
+    clientDecisions: true,
+  });
+  expect(
+    await screen.findByText(
+      'לא ניתן לוודא שהחיבור הושלם. יש לבדוק את האפליקציות המחוברות בחשבון שלך לפני יצירת חיבור נוסף.',
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText('internal provider secret')).toBeNull();
+  expect((screen.getByRole('button', { name: 'אישור' }) as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => i18n.activate('en'));
+  expect(
+    await screen.findByText(
+      'Could not confirm the connection. Check Connected apps in Your account before starting another connection.',
+    ),
+  ).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'Allow' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(approve).toHaveBeenCalledTimes(1);
+});
+
+it('allows retrying a failed sign-out on the CLI consent screen', async () => {
+  const signOut = vi
+    .spyOn(accountModule, 'signOutOfAccount')
+    .mockRejectedValue(new Error('session was not ended'));
+  const { i18n } = mount('/cli', account, true);
+  await act(async () => i18n.activate('he'));
+  await userEvent.click(await screen.findByRole('button', { name: 'התנתקות' }));
+  expect(
+    await screen.findByText(
+      'לא ניתן לוודא שההתנתקות הצליחה. כדאי לבדוק אם החשבון עדיין מחובר לפני ניסיון נוסף.',
+    ),
+  ).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'אישור החיבור' }) as HTMLButtonElement).disabled).toBe(
+    false,
+  );
+  expect((screen.getByRole('button', { name: 'דחייה' }) as HTMLButtonElement).disabled).toBe(false);
+  await userEvent.click(screen.getByRole('button', { name: 'התנתקות' }));
+  expect(signOut).toHaveBeenCalledTimes(2);
+});
+
+it('keeps an uncertain CLI consent locked even after a failed account switch', async () => {
+  const approve = vi
+    .spyOn(api, 'oauthConsent')
+    .mockRejectedValue(new Error('lost consent response'));
+  const signOut = vi
+    .spyOn(accountModule, 'signOutOfAccount')
+    .mockRejectedValue(new Error('session was not ended'));
+  mount('/cli', account, true);
+  await userEvent.click(await screen.findByRole('button', { name: 'Allow connection' }));
+  const uncertain =
+    'Could not confirm the connection. Check Connected apps in Your account and the terminal before starting another connection.';
+  expect(await screen.findByText(uncertain)).toBeTruthy();
+  expect(
+    (screen.getByRole('button', { name: 'Allow connection' }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect(signOut).toHaveBeenCalledTimes(1);
+  expect(
+    await screen.findByText(
+      'Could not sign out. Check whether you are still signed in before trying again.',
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText(uncertain)).toBeTruthy();
+  expect(
+    (screen.getByRole('button', { name: 'Allow connection' }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  expect((screen.getByRole('button', { name: 'Deny' }) as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect(signOut).toHaveBeenCalledTimes(2);
+  expect(approve).toHaveBeenCalledTimes(1);
 });

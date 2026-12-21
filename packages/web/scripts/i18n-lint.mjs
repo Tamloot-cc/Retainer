@@ -8,6 +8,10 @@ import { groupFor, productionFiles, webRoot } from './catalog-groups.mjs';
 const coveredByGroup = {
   shell: [
     'src/accounts/account-errors.tsx',
+    'src/accounts/authorization-errors.tsx',
+    'src/accounts/approval-card.tsx',
+    'src/accounts/cli-approval.tsx',
+    'src/accounts/oauth.tsx',
     'src/accounts/format.ts',
     'src/accounts/memory.tsx',
     'src/accounts/settings.tsx',

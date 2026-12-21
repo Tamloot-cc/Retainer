@@ -1,3 +1,4 @@
+import { Trans, useLingui } from '@lingui/react/macro';
 import {
   cappedScopes,
   OAUTH_SCOPES,
@@ -6,13 +7,22 @@ import {
 } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Eye, ShieldCheck, Terminal } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { type Account, account as accountApi, signOutOfAccount } from '../api/account.js';
+import { useEffect, useRef, useState } from 'react';
+import { type Account, account as accountApi } from '../api/account.js';
+import { staleReadInPreview } from '../api/read-errors.js';
+import { useUiLanguage } from '../locales/context.js';
 import { BrandMark } from '../ui/brand.js';
 import { Button, Checkbox, Notice, Radio, Stack } from '../ui/index.js';
+import { commonMessages } from '../ui/messages.js';
+import { focusOpener } from './account-errors.js';
 import { ApprovalActions, ApprovalCard } from './approval-card.js';
+import {
+  AuthorizationReadError,
+  ConsentError,
+  useConsentSubmission,
+} from './authorization-errors.js';
 import { allWorkspaces } from './context.js';
-import { APP_SCOPE_WORDS, capital, withoutSignInError } from './format.js';
+import { capital, localizedAppScope, roleLabel, useDisplay, withoutSignInError } from './format.js';
 import { NeedWorkspace } from './onboarding.js';
 import { AccountFrame } from './screens.js';
 
@@ -38,12 +48,15 @@ function authorizeUrl(search: string): string {
 
 /** /app/oauth/sign-in for a person already signed in: carry on to consent. */
 export function OAuthContinue() {
+  const { t } = useLingui();
   useEffect(() => {
     window.location.replace(authorizeUrl(window.location.search));
   }, []);
   return (
-    <AccountFrame title="Connecting…">
-      <Notice>Taking you to the next step.</Notice>
+    <AccountFrame title={t`Connecting…`}>
+      <Notice>
+        <Trans>Taking you to the next step.</Trans>
+      </Notice>
     </AccountFrame>
   );
 }
@@ -67,9 +80,11 @@ export function OAuthConsent({ account }: { account: Account }) {
 }
 
 function CliConsent({ account }: { account: Account }) {
+  const { t } = useLingui();
+  const { preview } = useUiLanguage();
   const query = new URLSearchParams(window.location.search);
   const encoded = query.get('state')?.split('.')[1];
-  let machine = 'this computer';
+  let machine = t`this computer`;
   if (encoded) {
     try {
       machine = new TextDecoder().decode(
@@ -81,33 +96,8 @@ function CliConsent({ account }: { account: Account }) {
       // The server verifies the signed request before recording the login.
     }
   }
-  const [pending, setPending] = useState<'allow' | 'deny' | 'sign-out' | null>(null),
-    [error, setError] = useState('');
-  const busy = pending !== null;
-  async function answer(accept: boolean) {
-    setPending(accept ? 'allow' : 'deny');
-    setError('');
-    try {
-      const { url } = await accountApi.oauthConsent({
-        oauthQuery: window.location.search.slice(1),
-        accept,
-      });
-      window.location.assign(url);
-    } catch (failure) {
-      setError((failure as Error).message);
-      setPending(null);
-    }
-  }
-  async function signOut() {
-    setPending('sign-out');
-    setError('');
-    try {
-      await signOutOfAccount(window.location.pathname + window.location.search);
-    } catch (failure) {
-      setError((failure as Error).message);
-      setPending(null);
-    }
-  }
+  const submit = useConsentSubmission('cli');
+  const { pending, busy } = submit;
   const { name, email } = account.user;
   return (
     <div className="min-h-dvh bg-frame text-foreground">
@@ -118,6 +108,7 @@ function CliConsent({ account }: { account: Account }) {
             className="inline-flex items-center gap-2.5 rounded-md text-[.9375rem] font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           >
             <BrandMark />
+            {/* i18n-lint-ignore: product brand */}
             Retainer
           </a>
         </div>
@@ -130,37 +121,41 @@ function CliConsent({ account }: { account: Account }) {
                 <Terminal size={24} aria-hidden="true" />
               </span>
               <h1 className="text-[clamp(1.625rem,1.375rem+1vw,2rem)] leading-tight font-semibold tracking-tight">
-                Connect the Retainer CLI
+                <Trans>Connect the Retainer CLI</Trans>
               </h1>
             </div>
 
             <dl className="divide-y divide-border rounded-xl border border-border bg-muted/40 text-sm">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3">
-                <dt className="w-24 shrink-0 text-muted-foreground">Device</dt>
+                <dt className="w-24 shrink-0 text-muted-foreground">
+                  <Trans>Device</Trans>
+                </dt>
                 <dd className="min-w-0 grow wrap-anywhere font-mono font-medium">
-                  <bdi>{machine}</bdi>
+                  <bdi dir="auto">{machine}</bdi>
                 </dd>
               </div>
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2">
-                <dt className="w-24 shrink-0 text-muted-foreground">Signed in as</dt>
+                <dt className="w-24 shrink-0 text-muted-foreground">
+                  <Trans>Signed in as</Trans>
+                </dt>
                 <dd className="flex min-w-0 flex-[1_1_12rem] flex-wrap items-center justify-between gap-x-2">
                   <div className="min-w-0 grow wrap-anywhere">
                     <p className="font-semibold">
-                      <bdi>{name || email}</bdi>
+                      <bdi dir={name ? 'auto' : 'ltr'}>{name || email}</bdi>
                     </p>
                     {name && name !== email ? (
                       <p className="text-muted-foreground">
-                        <bdi>{email}</bdi>
+                        <bdi dir="ltr">{email}</bdi>
                       </p>
                     ) : null}
                   </div>
                   <Button
                     variant="ghost"
                     className="h-auto min-h-11 px-1.5"
-                    disabled={busy}
-                    onClick={() => void signOut()}
+                    disabled={pending !== null}
+                    onClick={() => void submit.signOut()}
                   >
-                    {pending === 'sign-out' ? 'Signing out…' : 'Sign out'}
+                    {pending === 'sign-out' ? t`Signing out…` : t`Sign out`}
                   </Button>
                 </dd>
               </div>
@@ -170,58 +165,72 @@ function CliConsent({ account }: { account: Account }) {
               <li className="flex items-start gap-3">
                 <Eye size={19} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
                 <div>
-                  <h2 className="font-semibold">Workspace access</h2>
+                  <h2 className="font-semibold">
+                    <Trans>Workspace access</Trans>
+                  </h2>
                   <p className="mt-0.5 text-muted-foreground">
-                    The CLI can read and make ordinary changes as an agent in every workspace you
-                    can open, within the limits of your role.
+                    <Trans>
+                      The CLI can read and make ordinary changes as an agent in every workspace you
+                      can open, within the limits of your role.
+                    </Trans>
                   </p>
                 </div>
               </li>
               <li className="flex items-start gap-3">
                 <ShieldCheck size={19} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
                 <div>
-                  <h2 className="font-semibold">Separate approval for decisions</h2>
+                  <h2 className="font-semibold">
+                    <Trans>Separate approval for decisions</Trans>
+                  </h2>
                   <p className="mt-0.5 text-muted-foreground">
-                    Use{' '}
-                    <code className="rounded bg-muted px-1 py-0.5 text-foreground">
-                      retainer elevate
-                    </code>{' '}
-                    to let the CLI make decisions on your behalf for a limited time.
+                    <Trans>
+                      Use{' '}
+                      <code dir="ltr" className="rounded bg-muted px-1 py-0.5 text-foreground">
+                        retainer elevate
+                      </code>{' '}
+                      to let the CLI make decisions on your behalf for a limited time.
+                    </Trans>
                   </p>
                 </div>
               </li>
             </ul>
-            {error ? <Notice error>{error}</Notice> : null}
+            <ConsentError submit={submit} />
           </div>
           <div className="flex flex-wrap justify-end gap-2 border-t border-border bg-muted/30 px-5 py-4 sm:px-8">
             <Button
               variant="outline"
               className="h-auto min-h-11 grow px-4 py-2 whitespace-normal sm:grow-0"
               disabled={busy}
-              onClick={() => void answer(false)}
+              onClick={() => void submit.answer(false)}
             >
-              {pending === 'deny' ? 'Denying…' : 'Deny'}
+              {pending === 'deny' ? t`Denying…` : t`Deny`}
             </Button>
             <Button
               variant="primary"
               className="h-auto min-h-11 grow px-4 py-2 whitespace-normal sm:grow-0"
               disabled={busy}
-              onClick={() => void answer(true)}
+              onClick={() => void submit.answer(true)}
             >
-              {pending === 'allow' ? 'Connecting…' : 'Allow connection'}
-              <ArrowRight size={16} aria-hidden="true" />
+              {pending === 'allow' ? t`Connecting…` : t`Allow connection`}
+              <ArrowRight
+                size={16}
+                aria-hidden="true"
+                className={preview ? 'rtl:rotate-180' : undefined}
+              />
             </Button>
           </div>
         </section>
         <p className="mt-4 text-center text-sm text-muted-foreground">
-          You can disconnect the CLI anytime in{' '}
-          <a
-            className="rounded-sm font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            href="/app/account"
-          >
-            Your account
-          </a>
-          .
+          <Trans>
+            You can disconnect the CLI anytime in{' '}
+            <a
+              className="rounded-sm font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              href="/app/account"
+            >
+              Your account
+            </a>
+            .
+          </Trans>
         </p>
       </main>
     </div>
@@ -229,6 +238,9 @@ function CliConsent({ account }: { account: Account }) {
 }
 
 function PersonConsent({ account }: { account: Account }) {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
+  const display = useDisplay();
   const query = new URLSearchParams(window.location.search);
   const clientId = query.get('client_id') ?? '';
   const asked = query.get('scope')?.split(' ') ?? [...OAUTH_SCOPES];
@@ -237,7 +249,7 @@ function PersonConsent({ account }: { account: Account }) {
   const returnsTo = hostOf(query.get('redirect_uri'));
   const client = useQuery({
     queryKey: ['oauth-client', clientId],
-    queryFn: () => accountApi.oauthClient(clientId),
+    queryFn: staleReadInPreview(preview, () => accountApi.oauthClient(clientId)),
     retry: false,
   });
   // A setup prompt's client and an address pinned to one workspace (4.7)
@@ -252,64 +264,88 @@ function PersonConsent({ account }: { account: Account }) {
   const [allowLinkedIn, setAllowLinkedIn] = useState(false);
   const [clientDecisions, setClientDecisions] = useState(false);
   const picked = reachable.length === 1 ? reachable[0]?.workspace.id : selected;
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  const name = client.data?.name ?? 'This app';
+  const submit = useConsentSubmission('person');
+  const firstWorkspace = useRef<HTMLInputElement>(null);
+  const allowButton = useRef<HTMLButtonElement>(null);
+  const { busy } = submit;
+  const name = client.data?.name ?? t`This app`;
+  const appName = display(name);
+  const personName = display(account.user.name || account.user.email);
   const choice = reachable.find(({ workspace }) => workspace.id === picked);
   const recorder = clientId === RECORDER_CLIENT_ID;
   const offerLinkedIn = Boolean(recorder && choice && choice.workspace.role !== 'viewer');
   const can = choice ? cappedScopes(asked, choice.workspace.role) : [];
   const offerClientDecisions = !recorder && can.includes('write');
+  const canAccept = !!choice && !(preview && client.error);
+  const locked = preview && (busy || !!client.error);
 
-  async function answer(accept: boolean) {
-    setBusy(true);
-    setError('');
-    try {
-      const { url } = await accountApi.oauthConsent({
-        oauthQuery: window.location.search.slice(1),
-        accept,
-        ...(accept && picked ? { workspaceId: picked } : {}),
-        ...(accept && recorder && { recorderSchedule: true }),
-        ...(accept && offerLinkedIn && allowLinkedIn ? { recorderLinkedIn: true } : {}),
-        ...(accept && offerClientDecisions ? { clientDecisions } : {}),
-      });
-      window.location.assign(url);
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
+  function answer(accept: boolean) {
+    if (accept && !canAccept) return;
+    return submit.answer(accept, {
+      ...(accept && picked ? { workspaceId: picked } : {}),
+      ...(accept && recorder && { recorderSchedule: true }),
+      ...(accept && offerLinkedIn && allowLinkedIn ? { recorderLinkedIn: true } : {}),
+      ...(accept && offerClientDecisions ? { clientDecisions } : {}),
+    });
   }
 
-  if (client.error)
+  async function retryClient() {
+    const result = await client.refetch();
+    if (preview && result.isSuccess)
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === document.body)
+          focusOpener(allowButton.current, firstWorkspace.current);
+      });
+  }
+
+  const clientReadError = client.error ? (
+    <AuthorizationReadError
+      kind="client"
+      error={client.error}
+      retry={() => void retryClient()}
+      retrying={client.isFetching}
+    />
+  ) : null;
+  if (client.error && (!preview || !client.data))
     return (
-      <AccountFrame title="This link does not work" account={account}>
-        <Notice error>{(client.error as Error).message}</Notice>
+      <AccountFrame
+        title={t`This link does not work`}
+        account={account}
+        signOutTo={preview ? window.location.pathname + window.location.search : undefined}
+      >
+        {clientReadError}
       </AccountFrame>
     );
   if (!client.data)
     return (
-      <AccountFrame title="Connecting to Retainer" account={account}>
-        <Notice>Checking the connection request…</Notice>
+      <AccountFrame title={t`Connecting to Retainer`} account={account}>
+        <Notice>
+          <Trans>Checking the connection request…</Trans>
+        </Notice>
       </AccountFrame>
     );
   return (
     <AccountFrame
-      title={`Connect ${name} to Retainer`}
+      title={t`Connect ${appName} to Retainer`}
       signOutTo={window.location.pathname + window.location.search}
-      description={`${name} will work in one workspace, as ${account.user.name || account.user.email}.`}
+      description={t`${appName} will work in one workspace, as ${personName}.`}
       account={account}
     >
       {reachable.length === 0 ? (
         <Stack>
           {pinned ? (
             <Notice>
-              You don't have access to the workspace this connection's address is for. Sign in with
-              the account that can open it.
+              <Trans>
+                You don't have access to the workspace this connection's address is for. Sign in
+                with the account that can open it.
+              </Trans>
             </Notice>
           ) : setupWorkspace ? (
             <Notice>
-              You don't have access to the workspace in this setup prompt. Sign in with the account
-              that can open it.
+              <Trans>
+                You don't have access to the workspace in this setup prompt. Sign in with the
+                account that can open it.
+              </Trans>
             </Notice>
           ) : account.hostedOnboarding ? (
             <NeedWorkspace
@@ -319,24 +355,31 @@ function PersonConsent({ account }: { account: Account }) {
             />
           ) : (
             <Notice>
-              You have no workspace yet. <a href="/app/">Create one</a>, then connect {name} again.
+              <Trans>
+                You have no workspace yet. <a href="/app/">Create one</a>, then connect{' '}
+                <bdi dir="auto">{name}</bdi> again.
+              </Trans>
             </Notice>
           )}
-          {error ? <Notice error>{error}</Notice> : null}
+          {preview ? clientReadError : null}
+          <ConsentError submit={submit} />
           <div>
             {/* Tells the app no, so it stops waiting. */}
-            <Button disabled={busy} onClick={() => void answer(false)}>
-              Cancel
+            <Button touch={preview} disabled={busy} onClick={() => void answer(false)}>
+              {preview && submit.pending === 'deny' ? t`Canceling…` : i18n._(commonMessages.cancel)}
             </Button>
           </div>
         </Stack>
       ) : (
         <ApprovalCard>
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 text-sm font-medium">Workspace</legend>
-            {reachable.map(({ workspace, organization }) => (
+          <fieldset disabled={locked} className="flex flex-col gap-2">
+            <legend className="mb-2 text-sm font-medium">
+              <Trans>Workspace</Trans>
+            </legend>
+            {reachable.map(({ workspace, organization }, index) => (
               <Radio
                 key={workspace.id}
+                ref={index === 0 ? firstWorkspace : undefined}
                 variant="option"
                 name="workspace"
                 value={workspace.id}
@@ -347,74 +390,116 @@ function PersonConsent({ account }: { account: Account }) {
                   setClientDecisions(false);
                 }}
                 label={
-                  <>
-                    {workspace.name}
-                    {account.organizations.length > 1 ? (
+                  account.organizations.length > 1 ? (
+                    <Trans>
+                      <bdi dir="auto">{workspace.name}</bdi>{' '}
                       <span className="font-normal text-muted-foreground">
-                        {' '}
-                        · {organization.name}
+                        · <bdi dir="auto">{organization.name}</bdi>
                       </span>
-                    ) : null}
-                  </>
+                    </Trans>
+                  ) : (
+                    <bdi dir="auto">{workspace.name}</bdi>
+                  )
                 }
-                description={`Your role: ${capital(workspace.role)}${
-                  reachable.length > 1 ? ` · ${workspace.slug}` : ''
-                }`}
+                description={
+                  reachable.length > 1 ? (
+                    <Trans>
+                      Your role:{' '}
+                      {preview ? roleLabel(i18n, workspace.role) : capital(workspace.role)} ·{' '}
+                      <bdi dir="ltr">{workspace.slug}</bdi>
+                    </Trans>
+                  ) : (
+                    <Trans>
+                      Your role:{' '}
+                      {preview ? roleLabel(i18n, workspace.role) : capital(workspace.role)}
+                    </Trans>
+                  )
+                }
               />
             ))}
           </fieldset>
           {choice ? (
             <div className="rounded-lg bg-muted/50 p-3 text-sm">
-              <p className="font-medium">{name} will be able to:</p>
-              <ul className="mt-2 list-disc space-y-1 pl-5 marker:text-muted-foreground">
+              <p className="font-medium">
+                <Trans>
+                  <bdi dir="auto">{name}</bdi> will be able to:
+                </Trans>
+              </p>
+              <ul className="mt-2 list-disc space-y-1 ps-5 marker:text-muted-foreground">
                 {recorder ? (
                   <>
-                    <li>Read your recordings and transcripts</li>
-                    <li>Read your meeting schedule, guests, and join links</li>
+                    <li>
+                      <Trans>Read your recordings and transcripts</Trans>
+                    </li>
+                    <li>
+                      <Trans>Read your meeting schedule, guests, and join links</Trans>
+                    </li>
                     {choice.workspace.role !== 'viewer' ? (
-                      <li>Record meetings through Recall.ai and save them in this workspace</li>
+                      <li>
+                        <Trans>
+                          Record meetings through Recall.ai and save them in this workspace
+                        </Trans>
+                      </li>
                     ) : null}
                   </>
                 ) : (
-                  can.map((scope) => <li key={scope}>{APP_SCOPE_WORDS[scope]}</li>)
+                  can.map((scope) => <li key={scope}>{localizedAppScope(i18n, scope)}</li>)
                 )}
               </ul>
             </div>
           ) : null}
           {offerLinkedIn ? (
             <Checkbox
+              variant={preview ? 'card' : 'plain'}
               checked={allowLinkedIn}
               onChange={(event) => setAllowLinkedIn(event.target.checked)}
-              label="Allow LinkedIn message sync"
-              description="Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact."
+              disabled={locked}
+              label={t`Allow LinkedIn message sync`}
+              description={t`Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact.`}
             />
           ) : null}
           {offerClientDecisions ? (
             <Checkbox
+              variant={preview ? 'card' : 'plain'}
               checked={clientDecisions}
               onChange={(event) => setClientDecisions(event.target.checked)}
-              label="Let this app ask you to approve automations"
-              description="Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer."
+              disabled={locked}
+              label={t`Let this app ask you to approve automations`}
+              description={t`Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer.`}
             />
           ) : null}
           <p className="text-sm text-muted-foreground">
-            Access is limited to your role and excludes managing people or keys. Disconnect in{' '}
-            <a className="underline" href="/app/account">
-              Your account
-            </a>
-            .
+            <Trans>
+              Access is limited to your role and excludes managing people or keys. Disconnect in{' '}
+              <a className="underline" href="/app/account">
+                Your account
+              </a>
+              .
+            </Trans>
             <span className="block mt-1">
-              Its changes show as “{name} for {account.user.name || account.user.email}”.
+              <Trans>
+                Its changes show as “<bdi dir="auto">{name}</bdi> for{' '}
+                <bdi dir={account.user.name ? 'auto' : 'ltr'}>
+                  {account.user.name || account.user.email}
+                </bdi>
+                ”.
+              </Trans>
             </span>
           </p>
           <ReturnAddress host={returnsTo} />
-          {error ? <Notice error>{error}</Notice> : null}
+          {preview ? clientReadError : null}
+          <ConsentError submit={submit} />
           <ApprovalActions>
-            <Button variant="primary" disabled={!picked || busy} onClick={() => void answer(true)}>
-              Allow
+            <Button
+              ref={allowButton}
+              variant="primary"
+              disabled={!canAccept || busy}
+              onClick={() => void answer(true)}
+            >
+              {preview && submit.pending === 'allow' ? t`Connecting…` : t`Allow`}
             </Button>
             <Button disabled={busy} onClick={() => void answer(false)}>
-              Cancel
+              {preview && submit.pending === 'deny' ? t`Canceling…` : i18n._(commonMessages.cancel)}
             </Button>
           </ApprovalActions>
         </ApprovalCard>
@@ -429,6 +514,9 @@ function reloadConsent() {
 
 /** Workspace grants use the reviewed installation's identity, independently of the installer. */
 function InstallationConsent({ account }: { account: Account }) {
+  const { t, i18n } = useLingui();
+  const { preview } = useUiLanguage();
+  const display = useDisplay();
   const query = new URLSearchParams(window.location.search),
     clientId = query.get('client_id') ?? '';
   const asked =
@@ -440,96 +528,113 @@ function InstallationConsent({ account }: { account: Account }) {
   const [workspace, setWorkspace] = useState(
     reachable.length === 1 ? (reachable[0]?.workspace.id ?? '') : '',
   );
-  const [picked, setPicked] = useState(''),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
+  const [picked, setPicked] = useState('');
+  const submit = useConsentSubmission('installation');
+  const { busy } = submit;
   const client = useQuery({
     queryKey: ['oauth-client', clientId],
-    queryFn: () => accountApi.oauthClient(clientId),
+    queryFn: staleReadInPreview(preview, () => accountApi.oauthClient(clientId)),
     retry: false,
   });
   const options = useQuery({
     queryKey: ['oauth-installations', clientId, workspace],
-    queryFn: () => accountApi.oauthInstallations(clientId, workspace),
+    queryFn: staleReadInPreview(preview, () => accountApi.oauthInstallations(clientId, workspace)),
     enabled: !!workspace,
     retry: false,
   });
-  const installations = options.data?.installations ?? [];
+  const selectedWorkspace = reachable.find(({ workspace: w }) => w.id === workspace)?.workspace;
+  const installations = preview && !selectedWorkspace ? [] : (options.data?.installations ?? []);
   const choice =
     installations.find((i) => i.id === picked) ??
     (installations.length === 1 ? installations[0] : undefined);
-  const name = client.data?.name ?? 'This app',
+  const name = display(client.data?.name ?? t`This app`),
     returnsTo = hostOf(query.get('redirect_uri'));
+  const installationName = display(choice?.name ?? '');
+  const selectClass = `mt-1 block w-full rounded-md border border-border bg-background p-2 ${preview ? 'pointer-coarse:min-h-11' : ''}`;
   const canAllow =
     choice &&
     asked.length > 0 &&
     asked.every((s) => choice.scopes.some((allowed) => allowed === s));
-  async function answer(accept: boolean) {
-    setBusy(true);
-    setError('');
-    try {
-      const { url } = await accountApi.oauthConsent({
-        oauthQuery: window.location.search.slice(1),
-        accept,
-        ...(accept && choice
-          ? {
-              workspaceId: workspace,
-              installationId: choice.id,
-              expectedGeneration: choice.generation,
-            }
-          : {}),
-      });
-      window.location.assign(url);
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
+  const canAccept = !!canAllow && !!client.data && !(preview && (client.error || options.error));
+  function answer(accept: boolean) {
+    if (accept && !canAccept) return;
+    return submit.answer(
+      accept,
+      accept && choice
+        ? {
+            workspaceId: workspace,
+            installationId: choice.id,
+            expectedGeneration: choice.generation,
+          }
+        : {},
+    );
   }
+
   return (
-    <AccountFrame title={`Connect ${name} to this workspace`} account={account}>
+    <AccountFrame
+      title={t`Connect ${name} to this workspace`}
+      account={account}
+      signOutTo={preview ? window.location.pathname + window.location.search : undefined}
+    >
       <ApprovalCard>
+        {preview && client.isLoading ? (
+          <Notice>
+            <Trans>Checking the connection request…</Trans>
+          </Notice>
+        ) : null}
         {!reachable.length ? (
-          <Notice>Only a workspace admin can connect this app.</Notice>
+          <Notice>
+            <Trans>Only a workspace admin can connect this app.</Trans>
+          </Notice>
         ) : (
           <label className="block text-sm font-medium">
-            Workspace
+            <Trans>Workspace</Trans>
             <select
+              disabled={preview && busy}
               value={workspace}
               onChange={(e) => {
                 setWorkspace(e.target.value);
                 setPicked('');
               }}
-              className="mt-1 block w-full rounded-md border border-border bg-background p-2"
+              className={selectClass}
             >
-              <option value="">Choose a workspace</option>
+              <option value="">{t`Choose a workspace`}</option>
               {reachable.map(({ workspace: w, organization }) => (
                 <option key={w.id} value={w.id}>
-                  {w.name}
-                  {account.organizations.length > 1 ? ` · ${organization.name}` : ''}
+                  {account.organizations.length > 1
+                    ? t`${display(w.name)} · ${display(organization.name)}`
+                    : display(w.name)}
                 </option>
               ))}
             </select>
           </label>
         )}
-        {options.isLoading ? <Notice>Loading approved installations…</Notice> : null}
+        {options.isLoading ? (
+          <Notice>
+            <Trans>Loading approved installations…</Trans>
+          </Notice>
+        ) : null}
         {workspace && options.data && !installations.length ? (
           <Notice>
-            This app needs an approved installation in this workspace. Install it from Extensions,
-            then connect again.
+            <Trans>
+              This app needs an approved installation in this workspace. Install it from Extensions,
+              then connect again.
+            </Trans>
           </Notice>
         ) : null}
         {installations.length > 1 ? (
           <label className="block text-sm font-medium">
-            Installation
+            <Trans>Installation</Trans>
             <select
+              disabled={preview && busy}
               value={choice?.id ?? ''}
               onChange={(e) => setPicked(e.target.value)}
-              className="mt-1 block w-full rounded-md border border-border bg-background p-2"
+              className={selectClass}
             >
-              <option value="">Choose an installation</option>
+              <option value="">{t`Choose an installation`}</option>
               {installations.map((i) => (
                 <option key={i.id} value={i.id}>
-                  {i.name} · {i.version}
+                  {t`${display(i.name)} · ${display(i.version)}`}
                 </option>
               ))}
             </select>
@@ -538,39 +643,75 @@ function InstallationConsent({ account }: { account: Account }) {
         {choice ? (
           <div className="rounded-lg bg-muted/50 p-3 text-sm">
             <p className="font-medium">
-              {choice.name} will act as an {choice.actor} and may:
+              {choice.actor === 'agent'
+                ? t`${installationName} will act as an agent and may:`
+                : t`${installationName} will act as an integration and may:`}
             </p>
-            <ul className="mt-2 list-disc space-y-1 pl-5 marker:text-muted-foreground">
+            <ul className="mt-2 list-disc space-y-1 ps-5 marker:text-muted-foreground">
               {asked.map((s) => (
                 <li key={s}>
-                  {s === 'read'
-                    ? 'Read workspace records'
-                    : s === 'write'
-                      ? 'Write workspace records'
-                      : s}
+                  {s === 'read' ? (
+                    t`Read workspace records`
+                  ) : s === 'write' ? (
+                    t`Write workspace records`
+                  ) : (
+                    <bdi dir="ltr">{s}</bdi>
+                  )}
                 </li>
               ))}
             </ul>
           </div>
         ) : null}
+        {preview && choice && asked.length === 0 ? (
+          <Notice warning>
+            <Trans>
+              The app did not request any permissions. Start the connection again from the app.
+            </Trans>
+          </Notice>
+        ) : null}
+        {preview && choice && asked.length > 0 && !canAllow ? (
+          <Notice warning>
+            <Trans>
+              The requested permissions exceed this installation's approved access. Ask the app for
+              a connection with the approved permissions, or review the installation in Extensions.
+            </Trans>
+          </Notice>
+        ) : null}
         <p className="text-sm text-muted-foreground">
-          This access belongs to the workspace and continues if you leave. It cannot read your
-          personal memory. A workspace admin can disconnect it in Extensions.
+          <Trans>
+            This access belongs to the workspace and continues if you leave. It cannot read your
+            personal memory. A workspace admin can disconnect it in Extensions.
+          </Trans>
         </p>
         <ReturnAddress host={returnsTo} />
-        {client.error || options.error || error ? (
-          <Notice error>{error || ((client.error ?? options.error) as Error).message}</Notice>
+        {client.error ? (
+          <AuthorizationReadError
+            kind="client"
+            error={client.error}
+            retry={() => void client.refetch()}
+            retrying={client.isFetching}
+          />
         ) : null}
+        {options.error ? (
+          <AuthorizationReadError
+            kind="installations"
+            error={options.error}
+            retry={() => void options.refetch()}
+            retrying={options.isFetching}
+          />
+        ) : null}
+        <ConsentError
+          submit={submit}
+          extensionsHref={
+            selectedWorkspace ? `/app/w/${selectedWorkspace.slug}/extensions` : undefined
+          }
+        />
         <ApprovalActions>
-          <Button
-            variant="primary"
-            disabled={!canAllow || !client.data || busy}
-            onClick={() => void answer(true)}
-          >
-            Allow
+          <Button variant="primary" disabled={!canAccept || busy} onClick={() => void answer(true)}>
+            {preview && submit.pending === 'allow' ? t`Connecting…` : t`Allow`}
           </Button>
           <Button disabled={busy} onClick={() => void answer(false)}>
-            Cancel
+            {preview && submit.pending === 'deny' ? t`Canceling…` : i18n._(commonMessages.cancel)}
           </Button>
         </ApprovalActions>
       </ApprovalCard>
@@ -581,11 +722,13 @@ function InstallationConsent({ account }: { account: Account }) {
 function ReturnAddress({ host }: { host: string | null }) {
   return host ? (
     <p>
-      Allowing sends you back to{' '}
-      <strong>
-        <bdi>{host}</bdi>
-      </strong>
-      . Only continue if you recognize this address.
+      <Trans>
+        Allowing sends you back to{' '}
+        <strong>
+          <bdi dir="ltr">{host}</bdi>
+        </strong>
+        . Only continue if you recognize this address.
+      </Trans>
     </p>
   ) : null;
 }

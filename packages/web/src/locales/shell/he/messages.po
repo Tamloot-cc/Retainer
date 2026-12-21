@@ -15,6 +15,15 @@ msgstr ", חובה"
 msgid ", unique"
 msgstr ", ייחודי"
 
+#. placeholder {0}: timestamp(approval.expiresAt)
+#: src/accounts/cli-approval.tsx
+msgid "· Ends <0>{0}</0>"
+msgstr "· מסתיים ב־<0>{0}</0>"
+
+#: src/accounts/cli-approval.tsx
+msgid "· Until <0>{timestamp}</0> if approved now"
+msgstr "· עד <0>{timestamp}</0> אם יאושר עכשיו"
+
 #: src/accounts/settings.tsx
 msgid "(you)"
 msgstr "(אני)"
@@ -23,6 +32,19 @@ msgstr "(אני)"
 #: src/accounts/settings.tsx
 msgid "{0, plural, one {# assigned member} other {# assigned members}}"
 msgstr "{0, plural, =0 {אין חברים משויכים} one {חבר אחד משויך} two {שני חברים משויכים} other {# חברים משויכים}}"
+
+#. placeholder {0}: Number(approval.action.arguments.minutes)
+#: src/accounts/cli-approval.tsx
+msgid "{0, plural, one {# minute} other {# minutes}}"
+msgstr "{0, plural, one {דקה אחת} two {שתי דקות} other {# דקות}}"
+
+#. placeholder {0}: display(i.name)
+#. placeholder {0}: display(w.name)
+#. placeholder {1}: display(i.version)
+#. placeholder {1}: display(organization.name)
+#: src/accounts/oauth.tsx
+msgid "{0} · {1}"
+msgstr "{0} · {1}"
 
 #. placeholder {0}: display(link.masked)
 #. placeholder {1}: preview ? format.date(new Date(link.lastUsedAt)) : new Date(link.lastUsedAt).toLocaleDateString()
@@ -42,16 +64,31 @@ msgstr "{0} ({1})"
 msgid "{0} invited {1}."
 msgstr "ההזמנה לכתובת {1} נשלחה על ידי {0}."
 
+#: src/accounts/oauth.tsx
+msgid "{appName} will work in one workspace, as {personName}."
+msgstr "ל־{appName} תהיה גישה לסביבת עבודה אחת בשם {personName}."
+
 #: src/accounts/format.ts
 msgid "{first} or {second}"
 msgstr "{first} או {second}"
+
+#: src/accounts/oauth.tsx
+msgid "{installationName} will act as an agent and may:"
+msgstr "{installationName} יפעל כסוכן עם ההרשאות הבאות:"
+
+#: src/accounts/oauth.tsx
+msgid "{installationName} will act as an integration and may:"
+msgstr "{installationName} יפעל כאינטגרציה עם ההרשאות הבאות:"
 
 #: src/accounts/screens.tsx
 msgid "{name} sign-in could not start. Try again."
 msgstr "לא ניתן להתחיל את הכניסה דרך {name}. כדאי לנסות שוב."
 
+#. placeholder {0}: item.kind
 #. placeholder {0}: workspace.name
 #. placeholder {1}: organization.name
+#. placeholder {1}: timestamp(item.at)
+#: src/accounts/cli-approval.tsx
 #: src/accounts/screens.tsx
 msgid "<0>{0}</0> · <1>{1}</1>"
 msgstr "<0>{0}</0> · <1>{1}</1>"
@@ -63,6 +100,12 @@ msgstr "<0>{0}</0> · <1>{1}</1>"
 #: src/accounts/onboarding.tsx
 msgid "<0>{0}</0> (<1>{1}</1>{2}{3})"
 msgstr "<0>{0}</0> (<1>{1}</1>{2}{3})"
+
+#. placeholder {0}: workspace.name
+#. placeholder {1}: organization.name
+#: src/accounts/oauth.tsx
+msgid "<0>{0}</0> <1>· <2>{1}</2></1>"
+msgstr "<0>{0}</0> <1>· <2>{1}</2></1>"
 
 #. placeholder {0}: c.app.name
 #. placeholder {1}: c.person.name || c.person.email
@@ -80,6 +123,10 @@ msgstr "נשלחה אליך הזמנה ל־<1><2>{1}</2></1> מאת <0>{0}</0>"
 #: src/accounts/time-zone.tsx
 msgid "<0>{0}</0>. Only a workspace admin can change it."
 msgstr "<0>{0}</0>. שינוי אפשרי רק על ידי מנהל מערכת של סביבת העבודה."
+
+#: src/accounts/oauth.tsx
+msgid "<0>{name}</0> will be able to:"
+msgstr "ל־<0>{name}</0> יהיו ההרשאות הבאות:"
 
 #. placeholder {0}: w.name
 #. placeholder {1}: localizedWorkspaceRole(i18n, w.role)
@@ -125,9 +172,18 @@ msgstr "קבלת ההזמנה"
 msgid "Accept to join <0>{0}</0> and open its workspaces."
 msgstr "קבלת ההזמנה תאפשר להצטרף ל־<0>{0}</0> ולפתוח את סביבות העבודה."
 
+#: src/accounts/oauth.tsx
+msgid "Access is limited to your role and excludes managing people or keys. Disconnect in <0>Your account</0>."
+msgstr "הגישה מוגבלת להרשאות התפקיד שלך ואינה כוללת ניהול אנשים או מפתחות. ניתן לנתק ב<0>חשבון שלך</0>."
+
 #: src/accounts/screens.tsx
 msgid "Acme sales"
 msgstr "מכירות Acme"
+
+#. placeholder {0}: approval.targetName
+#: src/accounts/cli-approval.tsx
+msgid "Act without asking in <0>{0}</0>"
+msgstr "פעולה ללא בקשת אישור ב־<0>{0}</0>"
 
 #: src/accounts/settings.tsx
 msgid "Active API keys"
@@ -144,6 +200,10 @@ msgstr "הוספה"
 #: src/accounts/your-account.tsx
 msgid "Add a passkey"
 msgstr "הוספת מפתח גישה"
+
+#: src/accounts/cli-approval.tsx
+msgid "Add a passkey in <0>Your account</0> to approve unattended work."
+msgstr "כדי לאשר עבודה ללא השגחה, יש להוסיף מפתח גישה ב<0>חשבון שלך</0>."
 
 #: src/accounts/format.ts
 msgid "Add and change records, events and notes"
@@ -198,6 +258,10 @@ msgstr "סוכן"
 msgid "Agents add what they learn about this team here."
 msgstr "כאן הסוכנים שומרים את מה שלמדו על הצוות."
 
+#: src/accounts/cli-approval.tsx
+msgid "Agents controlling this browser can approve requests. Add a passkey in <0>Your account</0> to require device verification."
+msgstr "סוכנים ששולטים בדפדפן הזה יכולים לאשר בקשות. כדי לחייב אימות במכשיר, יש להוסיף מפתח גישה ב<0>חשבון שלך</0>."
+
 #: src/accounts/memory.tsx
 msgid "Agents stop seeing it at once."
 msgstr "המידע יפסיק להיות גלוי לסוכנים מיד."
@@ -214,6 +278,31 @@ msgstr "כל סביבות העבודה שיש לך גישה אליהן"
 msgid "All, as admin"
 msgstr "כולן, כמנהל מערכת"
 
+#: src/accounts/cli-approval.tsx
+#: src/accounts/oauth.tsx
+msgid "Allow"
+msgstr "אישור"
+
+#: src/accounts/oauth.tsx
+msgid "Allow connection"
+msgstr "אישור החיבור"
+
+#: src/accounts/oauth.tsx
+msgid "Allow LinkedIn message sync"
+msgstr "לאפשר סנכרון הודעות מ־LinkedIn"
+
+#: src/accounts/cli-approval.tsx
+msgid "Allow with passkey"
+msgstr "אישור עם מפתח גישה"
+
+#: src/accounts/cli-approval.tsx
+msgid "Allowed. Return to the terminal."
+msgstr "הבקשה אושרה. אפשר לחזור למסוף."
+
+#: src/accounts/oauth.tsx
+msgid "Allowing sends you back to <0><1>{host}</1></0>. Only continue if you recognize this address."
+msgstr "לאחר האישור הדפדפן יחזור ל־<0><1>{host}</1></0>. יש להמשיך רק אם הכתובת מוכרת לך."
+
 #: src/accounts/connections.tsx
 msgid "An app can never do more than the person who connected it can do in that workspace."
 msgstr "הרשאות האפליקציה מוגבלות להרשאות של מי שחיבר אותה לסביבת העבודה."
@@ -229,6 +318,14 @@ msgstr "אפליקציה כמו Claude תופיע כאן לאחר חיבור ב�
 #: src/accounts/onboarding.tsx
 msgid "An invitation is waiting for you. Reload this page to see it."
 msgstr "ממתינה לך הזמנה. יש לרענן את הדף כדי לראות אותה."
+
+#: src/accounts/cli-approval.tsx
+msgid "Any agent using this login can act within your role, including resolving duplicates, changing roles, approving or archiving plans and deleting the workspace."
+msgstr "כל סוכן שמשתמש בחיבור הזה יכול לפעול במסגרת ההרשאות שלך, כולל טיפול בכפילויות, שינוי תפקידים, אישור או העברה לארכיון של תוכניות ומחיקת סביבת העבודה."
+
+#: src/accounts/cli-approval.tsx
+msgid "Any agent using this login on this device can make decisions on your behalf during this time."
+msgstr "במהלך פרק הזמן הזה, כל סוכן שמשתמש בחיבור הזה במכשיר הנוכחי יכול לקבל החלטות בשמך."
 
 #: src/accounts/settings.tsx
 msgid "API keys"
@@ -249,6 +346,10 @@ msgstr "אפשר להחיל תבנית או לבדוק הצעה למבנה הנ�
 #: src/accounts/onboarding.tsx
 msgid "Approve"
 msgstr "אישור"
+
+#: src/accounts/cli-approval.tsx
+msgid "Archive job plan “{name}” ({id}) in {targetName}. This cannot be undone. If paused, its unfinished jobs stop and held work is discarded."
+msgstr "להעביר את תוכנית המשימות ״{name}״ ({id}) לארכיון ב־{targetName}. לא ניתן לבטל את הפעולה. אם התוכנית מושהית, המשימות שטרם הושלמו ייעצרו ועבודה שהושהתה תימחק."
 
 #: src/accounts/onboarding.tsx
 msgid "Ask an owner or admin of your organization to add you to a workspace."
@@ -296,6 +397,14 @@ msgstr "אפשר גם לשנות את מבנה סביבת העבודה ולנה�
 msgid "Can see everything in this workspace"
 msgstr "אפשר לראות את כל המידע בסביבת העבודה הזו"
 
+#: src/accounts/oauth.tsx
+msgid "Canceling…"
+msgstr "מתבצע ביטול…"
+
+#: src/accounts/cli-approval.tsx
+msgid "Change {email} from {from} to {to} in {targetName}."
+msgstr "לשנות את התפקיד של {email} מ־{from} ל־{to} ב־{targetName}."
+
 #: src/accounts/whatsapp.tsx
 msgid "Change number"
 msgstr "שינוי מספר"
@@ -316,6 +425,10 @@ msgstr "הצ׳אט אינו זמין"
 msgid "Chat privately with your workspace agent on WhatsApp"
 msgstr "שיחה פרטית ב־WhatsApp עם הסוכן של סביבת העבודה"
 
+#: src/accounts/cli-approval.tsx
+msgid "Check request status"
+msgstr "בדיקת מצב הבקשה"
+
 #: src/accounts/settings-errors.tsx
 msgid "Check the email address and selected role, then try again."
 msgstr "יש לבדוק את כתובת הדוא״ל ואת התפקיד שנבחר ולנסות שוב."
@@ -323,6 +436,14 @@ msgstr "יש לבדוק את כתובת הדוא״ל ואת התפקיד שנב�
 #: src/main.tsx
 msgid "Checking session…"
 msgstr "מתבצעת בדיקת חיבור…"
+
+#: src/accounts/oauth.tsx
+msgid "Checking the connection request…"
+msgstr "בקשת החיבור נבדקת…"
+
+#: src/accounts/cli-approval.tsx
+msgid "Checking the request…"
+msgstr "הבקשה נבדקת…"
 
 #: src/accounts/settings.tsx
 msgid "Choose a person…"
@@ -336,9 +457,29 @@ msgstr "בחירת תבנית"
 msgid "Choose a valid time zone."
 msgstr "יש לבחור אזור זמן תקין."
 
+#: src/accounts/oauth.tsx
+msgid "Choose a workspace"
+msgstr "בחירת סביבת עבודה"
+
+#: src/accounts/oauth.tsx
+msgid "Choose an installation"
+msgstr "בחירת התקנה"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Choose the sidebar links for everyone in this workspace using Simple view."
 msgstr "בחירת הקישורים בסרגל הצד לכל מי שמשתמש בתצוגה הפשוטה בסביבת העבודה."
+
+#: src/accounts/oauth.tsx
+msgid "Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact."
+msgstr "Companion יכול לשמור הודעות משיחות שנפתחו על ידך באירועים של סביבת העבודה, כאשר הפרופיל ב־LinkedIn תואם לאיש קשר קיים."
+
+#: src/accounts/oauth.tsx
+msgid "Connect {appName} to Retainer"
+msgstr "חיבור {appName} ל־Retainer"
+
+#: src/accounts/oauth.tsx
+msgid "Connect {name} to this workspace"
+msgstr "חיבור {name} לסביבת העבודה הזאת"
 
 #: src/accounts/onboarding.tsx
 msgid "Connect Codex or Claude Code"
@@ -347,6 +488,10 @@ msgstr "חיבור Codex או Claude Code"
 #: src/accounts/settings.tsx
 msgid "Connect over MCP"
 msgstr "התחברות באמצעות MCP"
+
+#: src/accounts/oauth.tsx
+msgid "Connect the Retainer CLI"
+msgstr "חיבור Retainer CLI"
 
 #: src/accounts/whatsapp.tsx
 msgid "Connect WhatsApp"
@@ -361,6 +506,8 @@ msgid "Connected"
 msgstr "מועד החיבור"
 
 #. placeholder {0}: connectedDate(c)
+#. placeholder {0}: preview ? format.date(new Date(approval.connectedAt)) : new Date(approval.connectedAt).toLocaleDateString()
+#: src/accounts/cli-approval.tsx
 #: src/accounts/connections.tsx
 msgid "Connected {0}"
 msgstr "חובר ב־{0}"
@@ -376,6 +523,11 @@ msgstr "אפליקציות מחוברות"
 msgid "Connected to <0>{0}</0>"
 msgstr "חיבור פעיל אל <0>{0}</0>"
 
+#: src/accounts/oauth.tsx
+msgid "Connecting to Retainer"
+msgstr "מתבצע חיבור ל־Retainer"
+
+#: src/accounts/oauth.tsx
 #: src/main.tsx
 msgid "Connecting…"
 msgstr "מתבצע חיבור…"
@@ -441,6 +593,10 @@ msgstr "לא ניתן לוודא שחלון הגישה של ה־CLI הסתיים
 msgid "Could not confirm that the code was sent. Check WhatsApp for a code or wait before requesting another."
 msgstr "לא ניתן לוודא שהקוד נשלח. כדאי לבדוק אם התקבל קוד ב־WhatsApp או להמתין לפני בקשת קוד נוסף."
 
+#: src/accounts/cli-approval.tsx
+msgid "Could not confirm that the decision was saved. Check the request status before making another decision."
+msgstr "לא ניתן לוודא שההחלטה נשמרה. יש לבדוק את מצב הבקשה לפני קבלת החלטה נוספת."
+
 #: src/accounts/entry-errors.ts
 msgid "Could not confirm that the invitation was accepted. Reload the page to check your access."
 msgstr "לא ניתן לוודא שההזמנה התקבלה. יש לרענן את הדף כדי לבדוק את ההרשאות."
@@ -469,6 +625,10 @@ msgstr "לא ניתן לוודא שמפתח הגישה נוסף. יש לטעון
 msgid "Could not confirm that the passkey was removed. Reload the page and check your passkeys."
 msgstr "לא ניתן לוודא שמפתח הגישה הוסר. יש לטעון את הדף מחדש ולבדוק את מפתחות הגישה."
 
+#: src/accounts/authorization-errors.tsx
+msgid "Could not confirm that the request was declined. Return to the requesting app to check its status."
+msgstr "לא ניתן לוודא שהבקשה נדחתה. יש לחזור לאפליקציה ששלחה אותה ולבדוק את מצבה."
+
 #: src/accounts/entry-errors.ts
 #: src/accounts/settings-errors.tsx
 msgid "Could not confirm that the workspace was created. Reload the page to check before creating another."
@@ -477,6 +637,18 @@ msgstr "לא ניתן לוודא שסביבת העבודה נוצרה. יש לר
 #: src/accounts/settings-errors.tsx
 msgid "Could not confirm that the workspace was deleted. Open your workspace list to check whether it still exists."
 msgstr "לא ניתן לוודא שסביבת העבודה נמחקה. יש לפתוח את רשימת סביבות העבודה ולבדוק אם היא עדיין קיימת."
+
+#: src/accounts/authorization-errors.tsx
+msgid "Could not confirm the connection. Check Connected apps in Your account and the terminal before starting another connection."
+msgstr "לא ניתן לוודא שהחיבור הושלם. יש לבדוק את האפליקציות המחוברות בחשבון שלך ואת המסוף לפני יצירת חיבור נוסף."
+
+#: src/accounts/authorization-errors.tsx
+msgid "Could not confirm the connection. Check Connected apps in Your account before starting another connection."
+msgstr "לא ניתן לוודא שהחיבור הושלם. יש לבדוק את האפליקציות המחוברות בחשבון שלך לפני יצירת חיבור נוסף."
+
+#: src/accounts/authorization-errors.tsx
+msgid "Could not confirm the connection. Check the app credentials in Extensions before starting another connection."
+msgstr "לא ניתן לוודא שהחיבור הושלם. יש לבדוק את פרטי הגישה של האפליקציה בהרחבות לפני יצירת חיבור נוסף."
 
 #: src/accounts/entry-errors.ts
 msgid "Could not confirm the decision. Reload the page to check the proposal status."
@@ -533,13 +705,26 @@ msgstr "לא ניתן לפתוח את סביבת העבודה. יש לרענן �
 msgid "Could not sign in. Check your connection and enter your key again."
 msgstr "לא ניתן להתחבר. כדאי לבדוק את החיבור ולהזין את המפתח מחדש."
 
+#: src/accounts/authorization-errors.tsx
 #: src/accounts/entry-errors.ts
 msgid "Could not sign out. Check whether you are still signed in before trying again."
 msgstr "לא ניתן לוודא שההתנתקות הצליחה. כדאי לבדוק אם החשבון עדיין מחובר לפני ניסיון נוסף."
 
+#: src/accounts/authorization-errors.tsx
+msgid "Couldn’t check the CLI request"
+msgstr "לא ניתן לבדוק את בקשת ה־CLI"
+
+#: src/accounts/authorization-errors.tsx
+msgid "Couldn’t check the connection request"
+msgstr "לא ניתן לבדוק את בקשת החיבור"
+
 #: src/accounts/settings.tsx
 msgid "Couldn’t load API keys"
 msgstr "לא ניתן לטעון את מפתחות ה־API"
+
+#: src/accounts/authorization-errors.tsx
+msgid "Couldn’t load approved installations"
+msgstr "לא ניתן לטעון את ההתקנות המאושרות"
 
 #: src/accounts/connections.tsx
 msgid "Couldn’t load connected accounts"
@@ -601,6 +786,14 @@ msgstr "יצירת מפתח"
 msgid "Create my own workspace"
 msgstr "יצירת סביבת עבודה משלי"
 
+#: src/accounts/cli-approval.tsx
+msgid "Create the API key “{name}” with {access} access in {targetName}."
+msgstr "ליצור את מפתח ה־API ״{name}״ עם הרשאת {access} ב־{targetName}."
+
+#: src/accounts/cli-approval.tsx
+msgid "Create the API key “{name}” with {access} access in {targetName}. This key will also work with your personal memory."
+msgstr "ליצור את מפתח ה־API ״{name}״ עם הרשאת {access} ב־{targetName}. המפתח יקבל גם גישה לזיכרון האישי שלך."
+
 #: src/accounts/onboarding.tsx
 #: src/accounts/screens.tsx
 #: src/accounts/settings.tsx
@@ -633,13 +826,38 @@ msgstr "לוחות המחוונים אינם זמינים"
 msgid "Delete {0}?"
 msgstr "למחוק את {0}?"
 
+#: src/accounts/cli-approval.tsx
+msgid "Delete the workspace {targetName} and everything in it. It can be restored for 7 days."
+msgstr "למחוק את סביבת העבודה {targetName} ואת כל מה שיש בה. ניתן לשחזר אותה במשך 7 ימים."
+
 #: src/accounts/settings.tsx
 msgid "Delete workspace"
 msgstr "מחיקת סביבת עבודה"
 
+#: src/accounts/cli-approval.tsx
+msgid "Denied. Return to the terminal."
+msgstr "הבקשה נדחתה. אפשר לחזור למסוף."
+
+#: src/accounts/cli-approval.tsx
+#: src/accounts/oauth.tsx
+msgid "Deny"
+msgstr "דחייה"
+
+#: src/accounts/oauth.tsx
+msgid "Denying…"
+msgstr "הבקשה נדחית…"
+
 #: src/accounts/onboarding.tsx
 msgid "Details"
 msgstr "פרטים"
+
+#: src/accounts/oauth.tsx
+msgid "Device"
+msgstr "מכשיר"
+
+#: src/accounts/cli-approval.tsx
+msgid "Device verification could not be completed. Try again or use another device."
+msgstr "לא ניתן להשלים את האימות במכשיר. אפשר לנסות שוב או להשתמש במכשיר אחר."
 
 #: src/accounts/account-errors.tsx
 msgid "Device verification was canceled or timed out. Try again."
@@ -680,6 +898,10 @@ msgstr "ניתוק {name} של {person} בסביבת העבודה {workspace}"
 msgid "Done"
 msgstr "סיום"
 
+#: src/accounts/cli-approval.tsx
+msgid "Duration"
+msgstr "משך זמן"
+
 #: src/accounts/format.ts
 #: src/main.tsx
 msgid "Editor"
@@ -701,10 +923,18 @@ msgstr "סביבת עבודה ריקה"
 msgid "Enable"
 msgstr "הפעלה"
 
+#: src/accounts/cli-approval.tsx
+msgid "Enable extension “{name}” ({id}) in {targetName} and restore its access."
+msgstr "להפעיל את ההרחבה ״{name}״ ({id}) ב־{targetName} ולהחזיר לה את הגישה."
+
 #. placeholder {0}: display(member.name)
 #: src/accounts/whatsapp.tsx
 msgid "Enable WhatsApp for {0}"
 msgstr "הפעלת WhatsApp עבור {0}"
+
+#: src/accounts/cli-approval.tsx
+msgid "End access in <0>Your account</0> or run <1>retainer elevate --end</1>."
+msgstr "לסיום הגישה, יש לעבור ל<0>חשבון שלך</0> או להריץ <1>retainer elevate --end</1>."
 
 #. placeholder {0}: isolate(row.machineName)
 #. placeholder {1}: isolate(row.targetName)
@@ -764,6 +994,10 @@ msgstr "חזרה לדף הבית"
 msgid "Go to your workspaces"
 msgstr "מעבר לסביבות העבודה שלך"
 
+#: src/accounts/cli-approval.tsx
+msgid "History"
+msgstr "היסטוריה"
+
 #. placeholder {0}: display(workspace.name)
 #: src/accounts/whatsapp.tsx
 msgid "Include the country code. WhatsApp uses your agent permissions in {0}."
@@ -772,6 +1006,10 @@ msgstr "יש לכלול את קידומת המדינה. WhatsApp משתמש בה
 #: src/accounts/onboarding.tsx
 msgid "Initial workspace setup needs approval"
 msgstr "נדרש אישור להגדרה הראשונית של סביבת העבודה"
+
+#: src/accounts/oauth.tsx
+msgid "Installation"
+msgstr "התקנה"
 
 #: src/accounts/settings-navigation.tsx
 msgid "Installed extensions and available services"
@@ -788,6 +1026,10 @@ msgstr "הזמנה"
 #: src/accounts/settings.tsx
 msgid "Invite"
 msgstr "הזמנה"
+
+#: src/accounts/cli-approval.tsx
+msgid "Invite {email} to be an owner of {targetName}."
+msgstr "להזמין את {email} לקבל בעלות על {targetName}."
 
 #: src/accounts/settings.tsx
 msgid "Invite someone"
@@ -818,6 +1060,11 @@ msgstr "הגישה של האפליקציה תבוטל בבקשה הבאה שלה
 msgid "It stops working at once. Anything using it will need a new key."
 msgstr "המפתח יפסיק לפעול מיד. כל מי שמשתמש בו יזדקק למפתח חדש."
 
+#. placeholder {0}: account.user.name || account.user.email
+#: src/accounts/oauth.tsx
+msgid "Its changes show as “<0>{name}</0> for <1>{0}</1>”."
+msgstr "השינויים יופיעו בשם ״<0>{name}</0> עבור <1>{0}</1>״."
+
 #: src/main.tsx
 msgid "Jobs are unavailable"
 msgstr "המשימות אינן זמינות"
@@ -843,6 +1090,14 @@ msgstr "שפה"
 #: src/accounts/screens.tsx
 msgid "Last used"
 msgstr "שימוש אחרון"
+
+#: src/accounts/oauth.tsx
+msgid "Let this app ask you to approve automations"
+msgstr "לאפשר לאפליקציה לבקש ממך אישור לאוטומציות"
+
+#: src/accounts/oauth.tsx
+msgid "Loading approved installations…"
+msgstr "ההתקנות המאושרות נטענות…"
 
 #: src/accounts/connections.tsx
 msgid "Loading connected apps…"
@@ -958,9 +1213,17 @@ msgstr "שם סביבת העבודה שלך"
 msgid "New here? Continue with {0} to create your account. A passkey works once you have added one."
 msgstr "חשבון חדש? אפשר להמשיך דרך {0} כדי ליצור חשבון. ניתן להשתמש במפתח גישה לאחר הוספתו."
 
+#: src/accounts/cli-approval.tsx
+msgid "New keys, app connections, new access windows, ownership and account changes, provider consent and organization deletion still need separate approval."
+msgstr "מפתחות חדשים, חיבורי אפליקציות, חלונות גישה חדשים, שינויי בעלות או חשבון, אישור לספק ומחיקת ארגון עדיין דורשים אישור נפרד."
+
 #: src/accounts/settings.tsx
 msgid "New workspace"
 msgstr "סביבת עבודה חדשה"
+
+#: src/accounts/cli-approval.tsx
+msgid "No actions recorded."
+msgstr "לא תועדו פעולות."
 
 #: src/accounts/settings.tsx
 msgid "No API keys yet"
@@ -978,6 +1241,10 @@ msgstr "אין חיבורים של חברים."
 msgid "None yet"
 msgstr "אין עדיין"
 
+#: src/accounts/oauth.tsx
+msgid "Only a workspace admin can connect this app."
+msgstr "רק מנהל מערכת בסביבת העבודה יכול לחבר את האפליקציה הזאת."
+
 #: src/accounts/entry-errors.ts
 msgid "Only a workspace admin can rename it."
 msgstr "רק מנהל סביבת העבודה יכול לשנות את שמה."
@@ -985,6 +1252,14 @@ msgstr "רק מנהל סביבת העבודה יכול לשנות את שמה."
 #: src/accounts/format.ts
 msgid "Only the workspaces they are added to, with the role set there"
 msgstr "גישה רק לסביבות העבודה שאליהן צורפו, בהתאם לתפקיד שנקבע בכל אחת מהן"
+
+#: src/accounts/authorization-errors.tsx
+msgid "Open Extensions"
+msgstr "פתיחת הרחבות"
+
+#: src/accounts/cli-approval.tsx
+msgid "Open in workspace"
+msgstr "פתיחה בסביבת העבודה"
 
 #: src/accounts/whatsapp.tsx
 msgid "Open WhatsApp chat"
@@ -1013,6 +1288,7 @@ msgstr "סביבת העבודה נפתחת…"
 msgid "Or name your own workspace"
 msgstr "או לבחור שם לסביבת עבודה משלך"
 
+#: src/accounts/cli-approval.tsx
 #: src/accounts/settings-navigation.tsx
 msgid "Organization"
 msgstr "ארגון"
@@ -1033,6 +1309,10 @@ msgstr "התפקיד בארגון של {0}"
 #: src/accounts/settings.tsx
 msgid "Organization settings"
 msgstr "הגדרות הארגון"
+
+#: src/accounts/cli-approval.tsx
+msgid "Outbound email is not configured. Ask an administrator to enable email before allowing unattended work."
+msgstr "שליחת דוא״ל לא הוגדרה. יש לבקש ממנהל המערכת להפעיל אותה לפני אישור עבודה ללא השגחה."
 
 #: src/accounts/format.ts
 msgid "Owner"
@@ -1070,9 +1350,17 @@ msgstr "מפתח API אישי"
 msgid "Platform admin"
 msgstr "מנהל מערכת בפלטפורמה"
 
+#: src/accounts/cli-approval.tsx
+msgid "Processing the decision…"
+msgstr "ההחלטה מעובדת…"
+
 #: src/accounts/onboarding.tsx
 msgid "Propose template"
 msgstr "הצעת תבנית"
+
+#: src/accounts/cli-approval.tsx
+msgid "read"
+msgstr "קריאה"
 
 #: src/accounts/format.ts
 msgid "Read and write"
@@ -1082,6 +1370,18 @@ msgstr "קריאה וכתיבה"
 msgid "Read only"
 msgstr "קריאה בלבד"
 
+#: src/accounts/oauth.tsx
+msgid "Read workspace records"
+msgstr "קריאת רשומות בסביבת העבודה"
+
+#: src/accounts/oauth.tsx
+msgid "Read your meeting schedule, guests, and join links"
+msgstr "קריאת לוח הפגישות שלך, רשימת המשתתפים וקישורי ההצטרפות"
+
+#: src/accounts/oauth.tsx
+msgid "Read your recordings and transcripts"
+msgstr "קריאת ההקלטות והתמלולים שלך"
+
 #: src/accounts/connections.tsx
 msgid "Read your schedule and access your recordings"
 msgstr "קריאת לוח הזמנים שלך וגישה להקלטות שלך"
@@ -1090,9 +1390,21 @@ msgstr "קריאת לוח הזמנים שלך וגישה להקלטות שלך"
 msgid "Read, write and change structure"
 msgstr "קריאה, כתיבה ושינוי מבנה"
 
+#: src/accounts/cli-approval.tsx
+msgid "Reason"
+msgstr "סיבה"
+
+#: src/accounts/cli-approval.tsx
+msgid "Reason from CLI: <0>{reason}</0>"
+msgstr "הסיבה שהתקבלה מה־CLI: <0>{reason}</0>"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Record"
 msgstr "הקלטה"
+
+#: src/accounts/oauth.tsx
+msgid "Record meetings through Recall.ai and save them in this workspace"
+msgstr "הקלטת פגישות באמצעות Recall.ai ושמירתן בסביבת העבודה הזאת"
 
 #: src/accounts/settings-navigation.tsx
 msgid "Record types, fields and structure changes"
@@ -1137,6 +1449,10 @@ msgstr "הסרת {0}"
 msgid "Remove {0} from {1}?"
 msgstr "להסיר את {0} מ־{1}?"
 
+#: src/accounts/cli-approval.tsx
+msgid "Remove {email} as an owner of {targetName}."
+msgstr "להסיר את הבעלות של {email} על {targetName}."
+
 #: src/accounts/your-account.tsx
 msgid "Remove {label}"
 msgstr "הסרת {label}"
@@ -1173,16 +1489,26 @@ msgstr "שינוי שם סביבת העבודה"
 msgid "Renaming keeps the workspace address, so links and agents keep working."
 msgstr "שינוי השם שומר על כתובת סביבת העבודה, כך שהקישורים והסוכנים ימשיכו לפעול."
 
+#: src/accounts/cli-approval.tsx
+msgid "Requested operation: {operation}"
+msgstr "הפעולה המבוקשת: {operation}"
+
 #: src/accounts/whatsapp.tsx
 msgid "Resend code"
 msgstr "שליחה חוזרת של הקוד"
+
+#: src/accounts/cli-approval.tsx
+msgid "Retainer CLI decisions"
+msgstr "החלטות של Retainer CLI"
 
 #. placeholder {0}: isolate(c.cliMachineName)
 #: src/accounts/connections.tsx
 msgid "Retainer CLI on {0}"
 msgstr "Retainer CLI במכשיר {0}"
 
+#. placeholder {0}: approval.machineName
 #. placeholder {0}: c.cliMachineName
+#: src/accounts/cli-approval.tsx
 #: src/accounts/connections.tsx
 msgid "Retainer CLI on <0>{0}</0>"
 msgstr "Retainer CLI במכשיר <0>{0}</0>"
@@ -1191,6 +1517,10 @@ msgstr "Retainer CLI במכשיר <0>{0}</0>"
 #: src/accounts/your-account.tsx
 msgid "Retainer CLI on <0>{0}</0> until <1>{time}</1>"
 msgstr "Retainer CLI במכשיר <0>{0}</0> עד <1>{time}</1>"
+
+#: src/accounts/cli-approval.tsx
+msgid "Retainer CLI request"
+msgstr "בקשה מ־Retainer CLI"
 
 #. placeholder {0}: boot.message
 #: src/main.tsx
@@ -1285,6 +1615,10 @@ msgstr "בשמירה…"
 msgid "Schedules follow the workspace time zone, <0>{0}</0>."
 msgstr "לוחות הזמנים פועלים לפי אזור הזמן של סביבת העבודה, <0>{0}</0>."
 
+#: src/accounts/cli-approval.tsx
+msgid "schema"
+msgstr "קריאה, כתיבה ושינוי מבנה"
+
 #: src/accounts/settings-navigation.tsx
 msgid "Schema"
 msgstr "מבנה נתונים"
@@ -1308,6 +1642,10 @@ msgstr "יש לסמן ולהעתיק את ההנחיה שלהלן."
 #: src/accounts/whatsapp.tsx
 msgid "Send code via WhatsApp"
 msgstr "שליחת קוד ב־WhatsApp"
+
+#: src/accounts/oauth.tsx
+msgid "Separate approval for decisions"
+msgstr "אישור נפרד להחלטות"
 
 #: src/accounts/onboarding.tsx
 msgid "Set up your workspace with your agent."
@@ -1341,7 +1679,17 @@ msgstr "סרגל הצד נשמר."
 msgid "Sign in"
 msgstr "כניסה"
 
+#: src/accounts/cli-approval.tsx
+msgid "Sign in again"
+msgstr "התחברות מחדש"
+
+#: src/accounts/cli-approval.tsx
+msgid "Sign in again to approve this request."
+msgstr "כדי לאשר את הבקשה, יש להתחבר מחדש."
+
 #: src/accounts/account-errors.tsx
+#: src/accounts/authorization-errors.tsx
+#: src/accounts/cli-approval.tsx
 #: src/accounts/entry-errors.ts
 #: src/accounts/settings-errors.tsx
 msgid "Sign in to continue."
@@ -1351,6 +1699,7 @@ msgstr "יש להתחבר כדי להמשיך."
 msgid "Sign in to see what your agents remember."
 msgstr "יש להתחבר כדי לראות מה הסוכנים שלך זוכרים."
 
+#: src/accounts/oauth.tsx
 #: src/accounts/screens.tsx
 #: src/main.tsx
 msgid "Sign out"
@@ -1364,6 +1713,10 @@ msgstr "יציאה מכל המכשירים"
 msgid "Sign out everywhere?"
 msgstr "לצאת מכל המכשירים?"
 
+#: src/accounts/oauth.tsx
+msgid "Signed in as"
+msgstr "החשבון המחובר"
+
 #: src/accounts/format.ts
 msgid "Signing in did not work. Try again."
 msgstr "הכניסה לא הצליחה. כדאי לנסות שוב."
@@ -1371,6 +1724,11 @@ msgstr "הכניסה לא הצליחה. כדאי לנסות שוב."
 #: src/auth/sign-in.tsx
 msgid "Signing in…"
 msgstr "מתבצעת כניסה…"
+
+#: src/accounts/cli-approval.tsx
+#: src/accounts/oauth.tsx
+msgid "Signing out…"
+msgstr "מתבצעת התנתקות…"
 
 #: src/accounts/simple-sidebar.tsx
 msgid "Simple view sidebar"
@@ -1409,6 +1767,10 @@ msgstr "סנכרון הודעות LinkedIn עם אנשי קשר תואמים"
 msgid "System"
 msgstr "מערכת"
 
+#: src/accounts/oauth.tsx
+msgid "Taking you to the next step."
+msgstr "השלב הבא נטען."
+
 #: src/accounts/account-errors.tsx
 msgid "Technical details"
 msgstr "פרטים טכניים"
@@ -1427,6 +1789,18 @@ msgstr "אין לחשבון הזה כתובת דוא״ל מאומתת ולכן �
 msgid "That passkey did not work. Use {0} instead, or try another passkey saved for this site."
 msgstr "מפתח הגישה לא פעל. אפשר להתחבר דרך {0} או לנסות מפתח גישה אחר שנשמר לאתר הזה."
 
+#: src/accounts/oauth.tsx
+msgid "The app did not request any permissions. Start the connection again from the app."
+msgstr "האפליקציה לא ביקשה הרשאות. יש להתחיל את החיבור מחדש מהאפליקציה."
+
+#: src/accounts/authorization-errors.tsx
+msgid "The app or workspace is no longer available. Check your access and start the connection again."
+msgstr "האפליקציה או סביבת העבודה אינן זמינות עוד. יש לבדוק את ההרשאות ולהתחיל את החיבור מחדש."
+
+#: src/accounts/oauth.tsx
+msgid "The CLI can read and make ordinary changes as an agent in every workspace you can open, within the limits of your role."
+msgstr "ה־CLI יכול לקרוא מידע ולבצע שינויים רגילים כסוכן בכל סביבת עבודה שנגישה לך, במסגרת הרשאות התפקיד שלך."
+
 #: src/accounts/settings-errors.tsx
 msgid "The code is invalid or expired. Check the code or request a new one."
 msgstr "הקוד שגוי או שפג תוקפו. יש לבדוק אותו או לבקש קוד חדש."
@@ -1434,6 +1808,10 @@ msgstr "הקוד שגוי או שפג תוקפו. יש לבדוק אותו או 
 #: src/accounts/account-errors.tsx
 msgid "The device verification could not be completed. Reload your account and check your passkeys before trying again."
 msgstr "לא ניתן היה להשלים את אימות המכשיר. יש לטעון את החשבון מחדש ולבדוק את מפתחות הגישה לפני ניסיון נוסף."
+
+#: src/accounts/authorization-errors.tsx
+msgid "The installation changed. Review its current permissions in Extensions and start the connection again."
+msgstr "ההתקנה השתנתה. יש לבדוק את הרשאותיה הנוכחיות בהרחבות ולהתחיל את החיבור מחדש."
 
 #: src/accounts/settings.tsx
 msgid "The link works once, for 7 days. You won't see it again."
@@ -1450,6 +1828,10 @@ msgstr "לארגון חייב להיות בעלים. יש למנות בעלים 
 #: src/accounts/account-errors.tsx
 msgid "The passkey change could not be started. Try again or use another device."
 msgstr "לא ניתן להתחיל את השינוי במפתח הגישה. אפשר לנסות שוב או להשתמש במכשיר אחר."
+
+#: src/accounts/oauth.tsx
+msgid "The requested permissions exceed this installation's approved access. Ask the app for a connection with the approved permissions, or review the installation in Extensions."
+msgstr "ההרשאות המבוקשות חורגות מהגישה שאושרה להתקנה. יש לבקש מהאפליקציה חיבור עם ההרשאות המאושרות, או לבדוק את ההתקנה בהרחבות."
 
 #: src/accounts/onboarding.tsx
 msgid "The schema could not be applied. Review the proposal with your agent."
@@ -1468,6 +1850,10 @@ msgstr "סביבת העבודה לא נוצרה. כדאי לבדוק את השם
 msgid "They lose access at their next request. Agent keys they created keep working, and their past changes keep their name."
 msgstr "הגישה תיפסק בבקשה הבאה שלהם. מפתחות הסוכן שיצרו ימשיכו לפעול, ושינויים קודמים יישארו משויכים לשמם."
 
+#: src/accounts/oauth.tsx
+msgid "This access belongs to the workspace and continues if you leave. It cannot read your personal memory. A workspace admin can disconnect it in Extensions."
+msgstr "הגישה שייכת לסביבת העבודה ותישאר בתוקף גם לאחר עזיבתך. היא אינה כוללת קריאה של הזיכרון האישי שלך. מנהל מערכת בסביבת העבודה יכול לנתק אותה בהרחבות."
+
 #: src/accounts/account-errors.tsx
 #: src/accounts/settings-errors.tsx
 msgid "This action could not be authorized. Reload the page to check your access before trying again."
@@ -1480,6 +1866,42 @@ msgstr "הסוכן הזה עובד עבורי"
 #: src/auth/sign-in.tsx
 msgid "This API key is unknown or revoked. Enter a valid personal API key."
 msgstr "מפתח ה־API אינו מוכר או שבוטל. יש להזין מפתח API אישי תקף."
+
+#: src/accounts/oauth.tsx
+msgid "This app"
+msgstr "האפליקציה הזאת"
+
+#: src/accounts/oauth.tsx
+msgid "This app needs an approved installation in this workspace. Install it from Extensions, then connect again."
+msgstr "האפליקציה הזאת זקוקה להתקנה מאושרת בסביבת העבודה. יש להתקין אותה דרך הרחבות ולחבר אותה שוב."
+
+#: src/accounts/authorization-errors.tsx
+msgid "This app or installation is no longer available. Start the connection again from the requesting app."
+msgstr "האפליקציה או ההתקנה אינן זמינות עוד. יש להתחיל את החיבור מחדש מהאפליקציה ששלחה את הבקשה."
+
+#: src/accounts/authorization-errors.tsx
+msgid "This authorization link expired. Start the connection again from the requesting app."
+msgstr "תוקף קישור ההרשאה פג. יש להתחיל את החיבור מחדש מהאפליקציה ששלחה את הבקשה."
+
+#: src/accounts/authorization-errors.tsx
+msgid "This CLI request is no longer available. Ask the terminal to start a new request."
+msgstr "בקשת ה־CLI אינה זמינה עוד. יש ליצור בקשה חדשה דרך המסוף."
+
+#: src/accounts/oauth.tsx
+msgid "this computer"
+msgstr "המחשב הזה"
+
+#: src/accounts/authorization-errors.tsx
+msgid "This connection could not be authorized. Check your account and workspace access before starting again."
+msgstr "לא ניתן לאשר את החיבור. יש לבדוק את החשבון ואת הגישה לסביבת העבודה לפני התחלת חיבור מחדש."
+
+#: src/accounts/authorization-errors.tsx
+msgid "This connection request is invalid. Start a new connection from the requesting app."
+msgstr "בקשת החיבור אינה תקינה. יש להתחיל חיבור חדש מהאפליקציה ששלחה את הבקשה."
+
+#: src/accounts/authorization-errors.tsx
+msgid "This connection request is invalid. Start again in the terminal with retainer login."
+msgstr "בקשת החיבור אינה תקינה. יש להתחיל מחדש במסוף באמצעות retainer login."
 
 #: src/accounts/account-errors.tsx
 msgid "This device does not support the required passkey features. Use another device."
@@ -1522,6 +1944,10 @@ msgstr "המפתח הזה שייך לאינטגרציה. כדי לבצע שינ�
 msgid "This key represents the system. Sign in with a personal user key to make changes."
 msgstr "המפתח הזה שייך למערכת. כדי לבצע שינויים יש להתחבר עם מפתח אישי של משתמש."
 
+#: src/accounts/oauth.tsx
+msgid "This link does not work"
+msgstr "הקישור אינו פעיל"
+
 #: src/accounts/entry-errors.ts
 #: src/accounts/settings-errors.tsx
 msgid "This organization has reached its member limit. Ask an organization admin for help."
@@ -1543,6 +1969,50 @@ msgstr "לאדם הזה יש הרשאות מנהל מערכת דרך הארגו�
 #: src/accounts/settings-errors.tsx
 msgid "This person must join the organization first. Reload the member list."
 msgstr "האדם הזה צריך להצטרף תחילה לארגון. יש לטעון מחדש את רשימת החברים."
+
+#: src/accounts/authorization-errors.tsx
+msgid "This request cannot be opened with the current account. Sign in with the account that requested it."
+msgstr "לא ניתן לפתוח את הבקשה עם החשבון הנוכחי. יש להתחבר עם החשבון ששלח אותה."
+
+#: src/accounts/cli-approval.tsx
+msgid "This request could not be authorized. Check your account and the request status."
+msgstr "לא ניתן לאשר את הבקשה. יש לבדוק את החשבון ואת מצב הבקשה."
+
+#: src/accounts/cli-approval.tsx
+msgid "This request is approved."
+msgstr "הבקשה הזאת אושרה."
+
+#: src/accounts/cli-approval.tsx
+msgid "This request is denied."
+msgstr "הבקשה הזאת נדחתה."
+
+#: src/accounts/cli-approval.tsx
+msgid "This request is ended."
+msgstr "הבקשה הזאת הסתיימה."
+
+#: src/accounts/cli-approval.tsx
+msgid "This request is expired."
+msgstr "תוקף הבקשה פג."
+
+#: src/accounts/authorization-errors.tsx
+msgid "This request is for a different workspace. Start a connection from the correct workspace."
+msgstr "הבקשה הזאת מיועדת לסביבת עבודה אחרת. יש להתחיל חיבור מסביבת העבודה המתאימה."
+
+#: src/accounts/cli-approval.tsx
+msgid "This request is pending."
+msgstr "הבקשה הזאת ממתינה להחלטה."
+
+#: src/accounts/cli-approval.tsx
+msgid "This request is used."
+msgstr "הבקשה הזאת כבר מומשה."
+
+#: src/accounts/cli-approval.tsx
+msgid "This request requires a passkey. Check your passkeys in Your account, then check the request status."
+msgstr "הבקשה דורשת מפתח גישה. יש לבדוק את מפתחות הגישה בחשבון שלך, ואז לבדוק את מצב הבקשה."
+
+#: src/accounts/cli-approval.tsx
+msgid "This request was already decided or expired. Check the request status."
+msgstr "כבר התקבלה החלטה לגבי הבקשה או שתוקפה פג. יש לבדוק את מצבה."
 
 #: src/main.tsx
 msgid "This server doesn’t run the workspace agent."
@@ -1566,6 +2036,10 @@ msgstr "כדי להזמין אדם חדש, ניתן לפנות אל {0}."
 msgid "To invite someone new, ask an organization admin."
 msgstr "כדי להזמין אדם חדש, ניתן לפנות למנהל מערכת של הארגון."
 
+#: src/accounts/authorization-errors.tsx
+msgid "Too many app connections are waiting for consent. Wait a moment and start the connection again."
+msgstr "יותר מדי חיבורי אפליקציות ממתינים לאישור. יש להמתין מעט ולהתחיל את החיבור מחדש."
+
 #: src/accounts/settings-errors.tsx
 msgid "Too many requests. Wait a moment and try again."
 msgstr "נשלחו יותר מדי בקשות. יש להמתין מעט ולנסות שוב."
@@ -1574,6 +2048,10 @@ msgstr "נשלחו יותר מדי בקשות. יש להמתין מעט ולנס
 msgid "Too many requests. Wait before requesting another code."
 msgstr "נשלחו יותר מדי בקשות. יש להמתין לפני בקשת קוד נוסף."
 
+#: src/accounts/oauth.tsx
+msgid "Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer."
+msgstr "האפליקציה תציג לך טופס אישור ותשלח את תשובתך ל־Retainer. יש לאפשר זאת רק לאפליקציה שאפשר לסמוך עליה שתמתין לתשובה שלך."
+
 #: src/accounts/settings-errors.tsx
 msgid "Type the workspace's current name to confirm deletion."
 msgstr "יש להקליד את השם הנוכחי של סביבת העבודה כדי לאשר את המחיקה."
@@ -1581,6 +2059,18 @@ msgstr "יש להקליד את השם הנוכחי של סביבת העבודה 
 #: src/accounts/settings.tsx
 msgid "Type the workspace's name to confirm"
 msgstr "יש להקליד את שם סביבת העבודה לאישור"
+
+#: src/accounts/cli-approval.tsx
+msgid "Unattended CLI access"
+msgstr "גישת CLI ללא השגחה"
+
+#: src/accounts/cli-approval.tsx
+msgid "Urgent alerts arrive immediately, with a digest every 15 minutes."
+msgstr "התראות דחופות יגיעו מיד, וסיכום יישלח כל 15 דקות."
+
+#: src/accounts/oauth.tsx
+msgid "Use <0>retainer elevate</0> to let the CLI make decisions on your behalf for a limited time."
+msgstr "באמצעות <0>retainer elevate</0> אפשר לתת ל־CLI הרשאה לקבל החלטות בשמך לזמן מוגבל."
 
 #: src/accounts/screens.tsx
 msgid "Use a passkey"
@@ -1601,6 +2091,10 @@ msgstr "קוד אימות"
 #: src/accounts/whatsapp.tsx
 msgid "Verify and connect"
 msgstr "אימות וחיבור"
+
+#: src/accounts/cli-approval.tsx
+msgid "Verify your account email before approving unattended work."
+msgstr "יש לאמת את כתובת הדוא״ל של החשבון לפני אישור עבודה ללא השגחה."
 
 #: src/accounts/whatsapp.tsx
 msgid "Verify your WhatsApp number"
@@ -1651,6 +2145,10 @@ msgstr "פעולות שהמפתח מאפשר"
 msgid "What organization roles can do"
 msgstr "הרשאות התפקידים בארגון"
 
+#: src/accounts/cli-approval.tsx
+msgid "What still needs approval?"
+msgstr "מה עדיין דורש אישור?"
+
 #: src/accounts/settings.tsx
 msgid "What workspace roles can do"
 msgstr "הרשאות התפקידים בסביבת העבודה"
@@ -1684,10 +2182,16 @@ msgstr "למי יש גישה לסביבת העבודה ומה התפקידים �
 msgid "Works for <0>{0}</0>"
 msgstr "עובד עבור <0>{0}</0>"
 
+#: src/accounts/cli-approval.tsx
 #: src/accounts/connections.tsx
+#: src/accounts/oauth.tsx
 #: src/accounts/settings-navigation.tsx
 msgid "Workspace"
 msgstr "סביבת עבודה"
+
+#: src/accounts/oauth.tsx
+msgid "Workspace access"
+msgstr "גישה לסביבות עבודה"
 
 #: src/accounts/settings.tsx
 msgid "Workspace agent on WhatsApp"
@@ -1730,9 +2234,21 @@ msgstr "אזור הזמן של סביבת העבודה"
 msgid "Workspaces"
 msgstr "סביבות עבודה"
 
+#: src/accounts/cli-approval.tsx
+msgid "write"
+msgstr "קריאה וכתיבה"
+
+#: src/accounts/oauth.tsx
+msgid "Write workspace records"
+msgstr "כתיבת רשומות בסביבת העבודה"
+
 #: src/accounts/your-account.tsx
 msgid "You"
 msgstr "פרטי החשבון"
+
+#: src/accounts/oauth.tsx
+msgid "You can disconnect the CLI anytime in <0>Your account</0>."
+msgstr "ניתן לנתק את ה־CLI בכל עת ב<0>חשבון שלך</0>."
 
 #: src/accounts/screens.tsx
 msgid "You can rename it later, and add records, people and agents once it exists."
@@ -1742,6 +2258,18 @@ msgstr "אפשר לשנות את השם בהמשך, ולהוסיף רשומות,
 msgid "You can't open this workspace"
 msgstr "אין אפשרות לפתוח את סביבת העבודה הזו"
 
+#: src/accounts/oauth.tsx
+msgid "You don't have access to the workspace in this setup prompt. Sign in with the account that can open it."
+msgstr "אין לך גישה לסביבת העבודה שבהנחיית ההגדרה הזאת. יש להתחבר עם החשבון שיכול לפתוח אותה."
+
+#: src/accounts/oauth.tsx
+msgid "You don't have access to the workspace this connection's address is for. Sign in with the account that can open it."
+msgstr "אין לך גישה לסביבת העבודה שאליה מפנה כתובת החיבור הזאת. יש להתחבר עם החשבון שיכול לפתוח אותה."
+
+#: src/accounts/authorization-errors.tsx
+msgid "You don’t have access to this connection. Check your account and workspace access before starting again."
+msgstr "אין לך גישה לחיבור הזה. יש לבדוק את החשבון ואת הגישה לסביבת העבודה לפני התחלת חיבור מחדש."
+
 #: src/accounts/entry-errors.ts
 msgid "You don’t have access to this information."
 msgstr "אין לך גישה למידע הזה."
@@ -1749,6 +2277,10 @@ msgstr "אין לך גישה למידע הזה."
 #: src/accounts/your-account.tsx
 msgid "You have no passkeys yet."
 msgstr "אין לך עדיין מפתחות גישה."
+
+#: src/accounts/oauth.tsx
+msgid "You have no workspace yet. <0>Create one</0>, then connect <1>{name}</1> again."
+msgstr "עדיין אין לך סביבת עבודה. יש <0>ליצור אחת</0> ואז לחבר שוב את <1>{name}</1>."
 
 #: src/accounts/entry-errors.ts
 msgid "You no longer have permission to manage this workspace's schema. Ask a workspace admin for help."
@@ -1772,6 +2304,7 @@ msgstr "עדיין אין לך גישה לסביבת עבודה. אפשר לפנ
 msgid "You've been invited"
 msgstr "יש לך הזמנה"
 
+#: src/accounts/authorization-errors.tsx
 #: src/accounts/screens.tsx
 #: src/accounts/your-account.tsx
 msgid "Your account"
@@ -1808,6 +2341,17 @@ msgstr "לא ניתן לטעון את מפתחות הגישה שלך."
 #: src/accounts/onboarding.tsx
 msgid "Your records will appear here once your first schema is applied."
 msgstr "הרשומות שלך יופיעו כאן לאחר החלת מבנה הנתונים הראשון."
+
+#. placeholder {0}: preview ? roleLabel(i18n, workspace.role) : capital(workspace.role)
+#: src/accounts/oauth.tsx
+msgid "Your role: {0}"
+msgstr "התפקיד שלך: {0}"
+
+#. placeholder {0}: preview ? roleLabel(i18n, workspace.role) : capital(workspace.role)
+#. placeholder {1}: workspace.slug
+#: src/accounts/oauth.tsx
+msgid "Your role: {0} · <0>{1}</0>"
+msgstr "התפקיד שלך: {0} · <0>{1}</0>"
 
 #: src/accounts/whatsapp.tsx
 msgid "Your WhatsApp number was connected to another Retainer account."

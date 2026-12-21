@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { type Account, account as api, type CliBrowserApproval } from '../api/account.js';
+import { UiLanguageContext } from '../locales/context.js';
 import { renderLocalized as render } from '../test-render.js';
 import { CliApprovalPage } from './cli-approval.js';
 
@@ -12,8 +13,8 @@ const account: Account = {
   invitations: [],
   providers: ['google'],
 };
-function mount(status: CliBrowserApproval['status']) {
-  vi.spyOn(api, 'cliApproval').mockResolvedValue({
+function mount(status: CliBrowserApproval['status'], preview = false) {
+  const approval: CliBrowserApproval = {
     id: 'request',
     loginId: 'login',
     kind: 'elevation',
@@ -26,12 +27,16 @@ function mount(status: CliBrowserApproval['status']) {
     machineName: 'Laptop',
     passkey: null,
     action: { operation: 'elevate', arguments: { minutes: 30, reason: 'Review duplicates' } },
-  });
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <CliApprovalPage id="request" account={account} />
-    </QueryClientProvider>,
+  };
+  const read = vi.spyOn(api, 'cliApproval').mockResolvedValue(approval);
+  const result = render(
+    <UiLanguageContext.Provider value={{ preview, locale: 'en', apply: () => {} }}>
+      <QueryClientProvider client={new QueryClient()}>
+        <CliApprovalPage id="request" account={account} />
+      </QueryClientProvider>
+    </UiLanguageContext.Provider>,
   );
+  return { ...result, read, approval };
 }
 afterEach(() => {
   vi.restoreAllMocks();
@@ -53,4 +58,30 @@ it('keeps expired links readable without offering actions', async () => {
   expect(await screen.findByText('This request is expired.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
   expect(screen.queryByText(/Act without asking/)).toBeNull();
+});
+
+it('rechecks a lost decision response before another decision and translates the mounted failure', async () => {
+  const decide = vi
+    .spyOn(api, 'decideCliApproval')
+    .mockRejectedValue(new Error('internal server diagnostic'));
+  const { i18n, read, approval } = mount('pending', true);
+  const deny = await screen.findByRole('button', { name: 'Deny' });
+  await userEvent.click(deny);
+  expect(
+    await screen.findByText(
+      'Could not confirm that the decision was saved. Check the request status before making another decision.',
+    ),
+  ).toBeTruthy();
+  expect((deny as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => i18n.activate('he'));
+  expect(screen.getByRole('button', { name: 'דחייה' })).toBe(deny);
+  expect(
+    screen.getByText('לא ניתן לוודא שההחלטה נשמרה. יש לבדוק את מצב הבקשה לפני קבלת החלטה נוספת.'),
+  ).toBeTruthy();
+  expect(screen.queryByText('internal server diagnostic')).toBeNull();
+  read.mockResolvedValue({ ...approval, status: 'denied' });
+  await userEvent.click(screen.getByRole('button', { name: 'בדיקת מצב הבקשה' }));
+  expect(await screen.findByText('הבקשה הזאת נדחתה.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'דחייה' })).toBeNull();
+  expect(decide).toHaveBeenCalledExactlyOnceWith('request', false, undefined);
 });
