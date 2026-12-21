@@ -24,7 +24,7 @@ msgstr "(אני)"
 msgid "{0, plural, one {# assigned member} other {# assigned members}}"
 msgstr "{0, plural, =0 {אין חברים משויכים} one {חבר אחד משויך} two {שני חברים משויכים} other {# חברים משויכים}}"
 
-#. placeholder {0}: preview ? isolate(link.masked) : link.masked
+#. placeholder {0}: display(link.masked)
 #. placeholder {1}: preview ? format.date(new Date(link.lastUsedAt)) : new Date(link.lastUsedAt).toLocaleDateString()
 #: src/accounts/whatsapp.tsx
 msgid "{0} · Last used {1}"
@@ -649,7 +649,7 @@ msgstr "אימות המכשיר בוטל או שזמן האימות הסתיים
 msgid "Disable"
 msgstr "השבתה"
 
-#. placeholder {0}: preview ? isolate(member.name) : member.name
+#. placeholder {0}: display(member.name)
 #: src/accounts/whatsapp.tsx
 msgid "Disable WhatsApp for {0}"
 msgstr "השבתת WhatsApp עבור {0}"
@@ -701,7 +701,7 @@ msgstr "סביבת עבודה ריקה"
 msgid "Enable"
 msgstr "הפעלה"
 
-#. placeholder {0}: preview ? isolate(member.name) : member.name
+#. placeholder {0}: display(member.name)
 #: src/accounts/whatsapp.tsx
 msgid "Enable WhatsApp for {0}"
 msgstr "הפעלת WhatsApp עבור {0}"
@@ -764,7 +764,7 @@ msgstr "חזרה לדף הבית"
 msgid "Go to your workspaces"
 msgstr "מעבר לסביבות העבודה שלך"
 
-#. placeholder {0}: preview ? isolate(workspace.name) : workspace.name
+#. placeholder {0}: display(workspace.name)
 #: src/accounts/whatsapp.tsx
 msgid "Include the country code. WhatsApp uses your agent permissions in {0}."
 msgstr "יש לכלול את קידומת המדינה. WhatsApp משתמש בהרשאות הסוכן שלך בסביבת העבודה {0}."

@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { api, useWorkspace } from '../api/client.js';
 import { useUiLanguage } from '../locales/context.js';
 import { useRecordingConfig } from '../routes/recordings/panel.js';
-import { LocalizedQueryError } from '../routes/state.js';
+import { failedToLoad, LocalizedQueryError } from '../routes/state.js';
 import { Button, Checkbox, Muted, Notice, Stack } from '../ui/index.js';
 import { SettingsSection } from '../ui/settings-section.js';
 import { SettingsWriteError, settingsFailureBlocked } from './settings-errors.js';
@@ -59,18 +59,21 @@ export function SimpleSidebarSetting() {
     tools: current?.tools ?? [],
     objectIds: current?.objects.filter((object) => object.visible).map((object) => object.id) ?? [],
   };
+  const loadError = query.error && (
+    <LocalizedQueryError
+      error={query.error}
+      title={t`Couldn’t load the sidebar settings`}
+      retry={() => void query.refetch()}
+      retrying={query.isFetching}
+    />
+  );
   return (
     <SettingsSection
       title={t`Simple view sidebar`}
       description={t`Choose the sidebar links for everyone in this workspace using Simple view.`}
     >
-      {query.error && query.data === undefined ? (
-        <LocalizedQueryError
-          error={query.error}
-          title={t`Couldn’t load the sidebar settings`}
-          retry={() => void query.refetch()}
-          retrying={query.isFetching}
-        />
+      {failedToLoad(query) ? (
+        loadError
       ) : !current ? (
         <Muted>
           <Trans>Loading sidebar settings…</Trans>
@@ -134,14 +137,7 @@ export function SimpleSidebarSetting() {
               </Button>
             </div>
             <SettingsWriteError failure={failure} />
-            {preview && query.error ? (
-              <LocalizedQueryError
-                error={query.error}
-                title={t`Couldn’t load the sidebar settings`}
-                retry={() => void query.refetch()}
-                retrying={query.isFetching}
-              />
-            ) : null}
+            {preview ? loadError : null}
             {save.isSuccess && !draft ? (
               <Notice>
                 <Trans>Sidebar saved.</Trans>

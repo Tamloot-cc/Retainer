@@ -1,5 +1,4 @@
 import { msg } from '@lingui/core/macro';
-import { LinguiContext } from '@lingui/react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { Check, ChevronDown, type LucideIcon, Search } from 'lucide-react';
 import {
@@ -7,13 +6,12 @@ import {
   Fragment,
   type KeyboardEvent,
   type ReactNode,
-  useContext,
   useEffect,
   useId,
   useMemo,
   useState,
 } from 'react';
-import { useUiLanguage } from '../locales/context.js';
+import { useLocalizedI18n } from '../locales/context.js';
 import { cn, PANEL, PLACEMENT } from './core.js';
 
 export type PickerOption = {
@@ -120,9 +118,7 @@ export function OptionList({
   /** Remote search only: `options` are still from an earlier search. */
   searching?: boolean;
 }) {
-  const lingui = useContext(LinguiContext);
-  const { preview } = useUiLanguage();
-  const translated = localized && preview && lingui;
+  const translated = useLocalizedI18n(localized);
   const id = useId();
   const [search, setSearch] = useState('');
   const [active, setActive] = useState(searchable ? -1 : 0);
@@ -197,7 +193,7 @@ export function OptionList({
             autoComplete="off"
             spellCheck={false}
             value={search}
-            placeholder={placeholder ?? (translated ? lingui.i18n._(msg`Search…`) : 'Search…')}
+            placeholder={placeholder ?? (translated ? translated._(msg`Search…`) : 'Search…')}
             onChange={(e) => changeSearch(e.target.value)}
             onKeyDown={onKeyDown}
             className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
@@ -210,7 +206,7 @@ export function OptionList({
         aria-label={
           searchable
             ? translated
-              ? lingui.i18n._(msg`${label} options`)
+              ? translated._(msg`${label} options`)
               : `${label} options`
             : label
         }
@@ -287,7 +283,7 @@ export function OptionList({
         })}
         {!shown.length && !status ? (
           <div className="px-2 py-1.5 text-sm text-muted-foreground">
-            {empty ?? (translated ? lingui.i18n._(msg`No matches`) : 'No matches')}
+            {empty ?? (translated ? translated._(msg`No matches`) : 'No matches')}
           </div>
         ) : null}
         {status ? <div className="px-2 py-1.5 text-sm text-muted-foreground">{status}</div> : null}
@@ -334,16 +330,14 @@ type SelectMenuProps = {
  * list; a multiple one stays open to pick more.
  */
 export function SelectMenu(props: SelectMenuProps) {
-  const lingui = useContext(LinguiContext);
-  const { preview } = useUiLanguage();
-  const translated = props.localized && preview && lingui;
+  const translated = useLocalizedI18n(!!props.localized);
   const {
     label,
     options,
     className,
     triggerIcon,
     controlState,
-    placeholder = translated ? lingui.i18n._(msg`Choose…`) : 'Choose…',
+    placeholder = translated ? translated._(msg`Choose…`) : 'Choose…',
     fill = false,
     size = 'default',
     status,
@@ -435,7 +429,7 @@ export function SelectMenu(props: SelectMenuProps) {
             label={
               searchable
                 ? translated
-                  ? lingui.i18n._(msg`Search ${label}`)
+                  ? translated._(msg`Search ${label}`)
                   : `Search ${label.toLowerCase()}`
                 : label
             }

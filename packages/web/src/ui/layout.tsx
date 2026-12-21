@@ -1,8 +1,7 @@
 import { msg } from '@lingui/core/macro';
-import { LinguiContext } from '@lingui/react';
 import { Check as CheckIcon, Copy, type LucideIcon, TriangleAlert } from 'lucide-react';
-import { type ReactNode, useContext, useEffect, useRef, useState } from 'react';
-import { useUiLanguage } from '../locales/context.js';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useLocalizedI18n } from '../locales/context.js';
 import type { CategoryColor } from './colors.js';
 import { cn, type Tone } from './core.js';
 import { ActionTooltip } from './tooltip.js';
@@ -215,6 +214,9 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+const COPY_STATUS = { copied: msg`Copied`, failed: msg`Copy failed` };
+const COPY_STATUS_EN = { copied: 'Copied', failed: 'Copy failed' };
+
 /** A small button that copies `value` to the clipboard and says so. */
 export function CopyButton({
   value,
@@ -229,19 +231,9 @@ export function CopyButton({
   className?: string;
   localized?: boolean;
 }) {
-  const lingui = useContext(LinguiContext);
-  const { preview } = useUiLanguage();
+  const i18n = useLocalizedI18n(localized);
   const [status, setStatus] = useState<'copied' | 'failed' | ''>('');
-  const statusText =
-    status === 'copied'
-      ? localized && preview && lingui
-        ? lingui.i18n._(msg`Copied`)
-        : 'Copied'
-      : status === 'failed'
-        ? localized && preview && lingui
-          ? lingui.i18n._(msg`Copy failed`)
-          : 'Copy failed'
-        : '';
+  const statusText = status && (i18n ? i18n._(COPY_STATUS[status]) : COPY_STATUS_EN[status]);
   const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(reset.current), []);
   async function copy() {
@@ -262,7 +254,7 @@ export function CopyButton({
             'inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             className,
             status && 'pointer-fine:opacity-100',
-            localized && preview && lingui && 'pointer-coarse:min-h-11 pointer-coarse:min-w-11',
+            i18n && 'pointer-coarse:min-h-11 pointer-coarse:min-w-11',
           )}
         >
           <Icon size={12} aria-hidden />

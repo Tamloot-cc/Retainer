@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { account as accountApi } from '../api/account.js';
 import { api, useWorkspace } from '../api/client.js';
-import { readWithStaleData } from '../api/read-errors.js';
+import { staleReadInPreview } from '../api/read-errors.js';
 import { useUiLanguage } from '../locales/context.js';
 import { useSimple } from '../routes/developer.js';
 import { useView } from '../routes/state.js';
@@ -25,18 +25,14 @@ export function useSettingsNavigation() {
     !!state?.organization.role && isOrganizationManager(state.organization.role);
   const organization = useQuery({
     queryKey: ['account', 'organization', state?.organization.id],
-    queryFn: (context) => {
-      const read = () => accountApi.organization(state?.organization.id ?? '');
-      return preview ? readWithStaleData(context, read) : read();
-    },
+    queryFn: staleReadInPreview(preview, () =>
+      accountApi.organization(state?.organization.id ?? ''),
+    ),
     enabled: managesOrganization,
   });
   const whatsapp = useQuery({
     queryKey: ['agent-whatsapp', state?.workspace.id],
-    queryFn: (context) => {
-      const read = () => api.agentWhatsApp(context.signal);
-      return preview ? readWithStaleData(context, read) : read();
-    },
+    queryFn: staleReadInPreview(preview, (context) => api.agentWhatsApp(context.signal)),
     enabled: !!state && !state.staff,
   });
   const whatsappStatus = whatsapp.data?.available ? whatsapp.data : undefined;

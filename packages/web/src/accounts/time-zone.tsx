@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../api/client.js';
 import { useUiLanguage } from '../locales/context.js';
-import { LocalizedQueryError } from '../routes/state.js';
+import { failedToLoad, LocalizedQueryError } from '../routes/state.js';
 import { ActionGroup, Button, Muted, Notice, SelectMenu, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import { SettingsDialog } from './settings-dialog.js';
@@ -62,15 +62,15 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
   const failure = save.error ? { error: save.error, action: 'timeZone' as const } : null;
   const blocked =
     save.isPending || (preview && (settingsFailureBlocked(failure) || current.isError));
-  if (current.error && current.data === undefined)
-    return (
-      <LocalizedQueryError
-        error={current.error}
-        title={t`Couldn’t load your time zone`}
-        retry={() => void current.refetch()}
-        retrying={current.isFetching}
-      />
-    );
+  const loadError = current.error && (
+    <LocalizedQueryError
+      error={current.error}
+      title={t`Couldn’t load your time zone`}
+      retry={() => void current.refetch()}
+      retrying={current.isFetching}
+    />
+  );
+  if (failedToLoad(current)) return loadError;
   if (!current.data)
     return (
       <Muted>
@@ -108,14 +108,7 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
             </Button>
           </ActionGroup>
           <SettingsWriteError failure={failure} />
-          {preview && current.error ? (
-            <LocalizedQueryError
-              error={current.error}
-              title={t`Couldn’t load your time zone`}
-              retry={() => void current.refetch()}
-              retrying={current.isFetching}
-            />
-          ) : null}
+          {preview ? loadError : null}
           {saved ? (
             <Notice onDismiss={() => setSaved(false)} dismissLabel={i18n._(commonMessages.dismiss)}>
               <Trans>Time zone saved.</Trans>

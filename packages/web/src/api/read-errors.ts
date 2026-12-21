@@ -33,6 +33,15 @@ export async function readWithStaleData<T>(
   }
 }
 
+/** A query function that keeps stale data (`readWithStaleData`) only in the language preview. */
+export function staleReadInPreview<T>(
+  preview: boolean,
+  read: (context: QueryFunctionContext) => Promise<T>,
+) {
+  return (context: QueryFunctionContext) =>
+    preview ? readWithStaleData(context, () => read(context)) : read(context);
+}
+
 /** The read failures a person can be told about, or null for any other. */
 function readFailure(error: Error) {
   if (!(error instanceof RetainerApiError)) return null;

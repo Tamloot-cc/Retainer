@@ -13,12 +13,10 @@ export function SettingsDialog(props: ComponentProps<typeof Dialog>) {
   const wasOpen = useRef(false);
   if (preview && props.open && !wasOpen.current) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const section = opener.current?.closest('section');
     fallback.current =
-      opener.current?.closest('section')?.querySelector<HTMLElement>('h2, h3') ??
-      opener.current
-        ?.closest('section')
-        ?.parentElement?.closest('section')
-        ?.querySelector<HTMLElement>('h2, h3') ??
+      section?.querySelector<HTMLElement>('h2, h3') ??
+      section?.parentElement?.closest('section')?.querySelector<HTMLElement>('h2, h3') ??
       document.querySelector('main h1, header h1');
   }
   wasOpen.current = props.open;

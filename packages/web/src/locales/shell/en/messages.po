@@ -24,7 +24,7 @@ msgstr "(you)"
 msgid "{0, plural, one {# assigned member} other {# assigned members}}"
 msgstr "{0, plural, one {# assigned member} other {# assigned members}}"
 
-#. placeholder {0}: preview ? isolate(link.masked) : link.masked
+#. placeholder {0}: display(link.masked)
 #. placeholder {1}: preview ? format.date(new Date(link.lastUsedAt)) : new Date(link.lastUsedAt).toLocaleDateString()
 #: src/accounts/whatsapp.tsx
 msgid "{0} · Last used {1}"
@@ -649,7 +649,7 @@ msgstr "Device verification was canceled or timed out. Try again."
 msgid "Disable"
 msgstr "Disable"
 
-#. placeholder {0}: preview ? isolate(member.name) : member.name
+#. placeholder {0}: display(member.name)
 #: src/accounts/whatsapp.tsx
 msgid "Disable WhatsApp for {0}"
 msgstr "Disable WhatsApp for {0}"
@@ -701,7 +701,7 @@ msgstr "Empty workspace"
 msgid "Enable"
 msgstr "Enable"
 
-#. placeholder {0}: preview ? isolate(member.name) : member.name
+#. placeholder {0}: display(member.name)
 #: src/accounts/whatsapp.tsx
 msgid "Enable WhatsApp for {0}"
 msgstr "Enable WhatsApp for {0}"
@@ -764,7 +764,7 @@ msgstr "Go home"
 msgid "Go to your workspaces"
 msgstr "Go to your workspaces"
 
-#. placeholder {0}: preview ? isolate(workspace.name) : workspace.name
+#. placeholder {0}: display(workspace.name)
 #: src/accounts/whatsapp.tsx
 msgid "Include the country code. WhatsApp uses your agent permissions in {0}."
 msgstr "Include the country code. WhatsApp uses your agent permissions in {0}."

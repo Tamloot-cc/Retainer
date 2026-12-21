@@ -5,7 +5,6 @@ import {
   ORGANIZATION_ROLES,
   type OrganizationRole,
   pinnedMcpAddress,
-  WORKSPACE_ROLES,
   type WorkspaceRole,
 } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,7 +16,7 @@ import {
   workspaceHref,
 } from '../api/account.js';
 import { canMutate, useWorkspace } from '../api/client.js';
-import { readWithStaleData } from '../api/read-errors.js';
+import { staleReadInPreview } from '../api/read-errors.js';
 import { useUiLanguage } from '../locales/context.js';
 import { isolate } from '../locales/format.js';
 import { useSimple } from '../routes/developer.js';
@@ -54,6 +53,7 @@ import {
   organizationRoleOptions,
   providerNames,
   roleLabel,
+  useDisplay,
   useShortDate,
   workspaceRoleHint,
   workspaceRoleOptions,
@@ -186,11 +186,7 @@ function RoleGuide({ scope }: { scope: 'workspace' | 'organization' }) {
   const { t, i18n } = useLingui();
   const options =
     scope === 'workspace'
-      ? WORKSPACE_ROLES.map((value) => ({
-          value,
-          label: roleLabel(i18n, value),
-          hint: workspaceRoleHint(i18n, value),
-        }))
+      ? workspaceRoleOptions(i18n)
       : ORGANIZATION_ROLES.map((value) => ({
           value,
           label: roleLabel(i18n, value),
@@ -217,16 +213,13 @@ function RoleGuide({ scope }: { scope: 'workspace' | 'organization' }) {
 function WorkspaceMembers({ state }: { state: AccountState }) {
   const { t, i18n } = useLingui();
   const { preview } = useUiLanguage();
-  const display = (value: string) => (preview ? isolate(value) : value);
+  const display = useDisplay();
   const date = useShortDate();
   const client = useQueryClient();
   const key = ['account', 'members', state.workspace.id];
   const members = useQuery({
     queryKey: key,
-    queryFn: (context) => {
-      const read = () => accountApi.members(state.workspace.id);
-      return preview ? readWithStaleData(context, read) : read();
-    },
+    queryFn: staleReadInPreview(preview, () => accountApi.members(state.workspace.id)),
   });
   const [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null),
     [inviting, setInviting] = useState(false),
@@ -239,16 +232,19 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
       await refresh();
     });
   const blocked = change.busy || change.blocked || (preview && members.isError);
+  const loadError = members.error && (
+    <LocalizedQueryError
+      error={members.error}
+      title={t`Couldn’t load workspace members`}
+      retry={() => void members.refetch()}
+      retrying={members.isFetching}
+    />
+  );
   if (!members.data)
     return (
       <SettingsSection title={t`Members`}>
         {failedToLoad(members) ? (
-          <LocalizedQueryError
-            error={members.error}
-            title={t`Couldn’t load workspace members`}
-            retry={() => void members.refetch()}
-            retrying={members.isFetching}
-          />
+          loadError
         ) : (
           <Notice>
             <Trans>Loading members…</Trans>
@@ -259,6 +255,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
   const admin = members.data.role === 'admin';
   const manager = !!state.organization.role && isOrganizationManager(state.organization.role);
   const askable = members.data.members.filter((m) => isOrganizationManager(m.organizationRole));
+  const roleOptions = workspaceRoleOptions(i18n);
   return (
     <SettingsSection
       title={t`Members`}
@@ -290,14 +287,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
       }
     >
       <SettingsWriteError failure={change.failure} onDismiss={change.clear} />
-      {preview && members.error ? (
-        <LocalizedQueryError
-          error={members.error}
-          title={t`Couldn’t load workspace members`}
-          retry={() => void members.refetch()}
-          retrying={members.isFetching}
-        />
-      ) : null}
+      {preview ? loadError : null}
       <Table
         stackOnMobile={preview}
         label={t`Workspace members`}
@@ -333,7 +323,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
                     disabled={blocked}
                     label={t`Role for ${display(m.name)}`}
                     size="small"
-                    options={workspaceRoleOptions(i18n)}
+                    options={roleOptions}
                     value={m.role}
                     onChange={(role) => void changeRole(m.userId, role as WorkspaceRole)}
                   />
@@ -513,7 +503,7 @@ function InviteDialog({
 }) {
   const { t, i18n } = useLingui();
   const { preview } = useUiLanguage();
-  const display = (value: string) => (preview ? isolate(value) : value);
+  const display = useDisplay();
   const [link, setLink] = useState(''),
     [role, setRole] = useState<string>(workspace ? 'editor' : 'member');
   const write = useSettingsWrite('invite');
@@ -682,16 +672,13 @@ function Invitations({
 function WorkspaceKeys({ state }: { state: AccountState }) {
   const { t, i18n } = useLingui();
   const { preview } = useUiLanguage();
-  const display = (value: string) => (preview ? isolate(value) : value);
+  const display = useDisplay();
   const date = useShortDate();
   const client = useQueryClient();
   const key = ['account', 'keys', state.workspace.id];
   const keys = useQuery({
     queryKey: key,
-    queryFn: (context) => {
-      const read = () => accountApi.keys(state.workspace.id);
-      return preview ? readWithStaleData(context, read) : read();
-    },
+    queryFn: staleReadInPreview(preview, () => accountApi.keys(state.workspace.id)),
   });
   const [creating, setCreating] = useState(false),
     [revoking, setRevoking] = useState<WorkspaceKey | null>(null);
@@ -699,6 +686,14 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
   const blocked = write.busy || write.blocked || (preview && keys.isError);
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const active = keys.data?.keys.filter((k) => !k.revokedAt) ?? [];
+  const loadError = keys.error && (
+    <LocalizedQueryError
+      error={keys.error}
+      title={t`Couldn’t load API keys`}
+      retry={() => void keys.refetch()}
+      retrying={keys.isFetching}
+    />
+  );
   return (
     <SettingsSection
       title={t`API keys`}
@@ -714,22 +709,10 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
       }
     >
       <SettingsWriteError failure={write.failure} />
-      {preview && keys.data && keys.error ? (
-        <LocalizedQueryError
-          error={keys.error}
-          title={t`Couldn’t load API keys`}
-          retry={() => void keys.refetch()}
-          retrying={keys.isFetching}
-        />
-      ) : null}
+      {preview && keys.data ? loadError : null}
       {!keys.data ? (
         failedToLoad(keys) ? (
-          <LocalizedQueryError
-            error={keys.error}
-            title={t`Couldn’t load API keys`}
-            retry={() => void keys.refetch()}
-            retrying={keys.isFetching}
-          />
+          loadError
         ) : (
           <Notice>
             <Trans>Loading keys…</Trans>
@@ -1059,7 +1042,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
 function DeleteWorkspace({ state }: { state: AccountState }) {
   const { t } = useLingui();
   const { preview } = useUiLanguage();
-  const display = (value: string) => (preview ? isolate(value) : value);
+  const display = useDisplay();
   const [open, setOpen] = useState(false),
     [typed, setTyped] = useState('');
   const write = useSettingsWrite('deleteWorkspace', true);
@@ -1149,15 +1132,12 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
 function OrganizationTab({ state }: { state: AccountState }) {
   const { t, i18n } = useLingui();
   const { preview } = useUiLanguage();
-  const display = (value: string) => (preview ? isolate(value) : value);
+  const display = useDisplay();
   const client = useQueryClient();
   const key = ['account', 'organization', state.organization.id];
   const details = useQuery({
     queryKey: key,
-    queryFn: (context) => {
-      const read = () => accountApi.organization(state.organization.id);
-      return preview ? readWithStaleData(context, read) : read();
-    },
+    queryFn: staleReadInPreview(preview, () => accountApi.organization(state.organization.id)),
   });
   const [inviting, setInviting] = useState(false),
     [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null);
@@ -1172,20 +1152,25 @@ function OrganizationTab({ state }: { state: AccountState }) {
       ? { label: t`Organization settings`, entries: [[t`Save organization name`, SAVE_SHORTCUT]] }
       : undefined,
   );
+  const loadError = details.error && (
+    <LocalizedQueryError
+      error={details.error}
+      title={t`Couldn’t load organization settings`}
+      retry={() => void details.refetch()}
+      retrying={details.isFetching}
+    />
+  );
   if (!details.data)
     return failedToLoad(details) ? (
-      <LocalizedQueryError
-        error={details.error}
-        title={t`Couldn’t load organization settings`}
-        retry={() => void details.refetch()}
-        retrying={details.isFetching}
-      />
+      loadError
     ) : (
       <Notice>
         <Trans>Loading the organization…</Trans>
       </Notice>
     );
   const org = details.data;
+  const roleOptions = organizationRoleOptions(i18n, owner);
+  const workspaceList = preview ? new Intl.ListFormat(i18n.locale) : null;
   const run = (action: () => Promise<unknown>) =>
     change.run(async () => {
       await action();
@@ -1195,14 +1180,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
     <Stack>
       <SettingsWriteError failure={rename.failure} onDismiss={rename.clear} />
       <SettingsWriteError failure={change.failure} onDismiss={change.clear} />
-      {preview && details.error ? (
-        <LocalizedQueryError
-          error={details.error}
-          title={t`Couldn’t load organization settings`}
-          retry={() => void details.refetch()}
-          retrying={details.isFetching}
-        />
-      ) : null}
+      {preview ? loadError : null}
       <SettingsSection title={t`Organization name`}>
         {owner ? (
           <form
@@ -1291,7 +1269,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
                       disabled={blocked}
                       label={t`Organization role for ${display(m.name)}`}
                       size="small"
-                      options={organizationRoleOptions(i18n, owner)}
+                      options={roleOptions}
                       value={m.role}
                       onChange={(role) =>
                         void run(() =>
@@ -1312,8 +1290,8 @@ function OrganizationTab({ state }: { state: AccountState }) {
                 <Td mobileLabel={preview ? t`Workspaces` : undefined}>
                   {m.role === 'member'
                     ? m.workspaces.length
-                      ? preview
-                        ? new Intl.ListFormat(i18n.locale).format(
+                      ? workspaceList
+                        ? workspaceList.format(
                             m.workspaces.map(
                               (w) => t`${isolate(w.name)} (${roleLabel(i18n, w.role)})`,
                             ),

@@ -5,11 +5,12 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { account } from '../api/account.js';
 import { type AgentWhatsAppStatus, api } from '../api/client.js';
 import { useUiLanguage } from '../locales/context.js';
-import { isolate, useUiFormat } from '../locales/format.js';
+import { useUiFormat } from '../locales/format.js';
 import { LocalizedQueryError } from '../routes/state.js';
 import { ActionGroup, Button, Input, Label, Muted, Notice, Row, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import type { AccountState } from './context.js';
+import { useDisplay } from './format.js';
 import { SettingsWriteError, settingsFailureBlocked } from './settings-errors.js';
 
 type Action = 'send' | 'verify' | 'switch' | 'disconnect';
@@ -23,6 +24,7 @@ export function AgentWhatsAppSettings({
 }) {
   const { t, i18n } = useLingui();
   const { preview } = useUiLanguage();
+  const display = useDisplay();
   const client = useQueryClient();
   const workspace = state.workspace;
   const [editing, setEditing] = useState(false);
@@ -174,7 +176,7 @@ export function AgentWhatsAppSettings({
               <p id={helpId} className="text-sm text-muted-foreground">
                 {sent
                   ? t`Open WhatsApp on your primary phone for the six-digit code.`
-                  : t`Include the country code. WhatsApp uses your agent permissions in ${preview ? isolate(workspace.name) : workspace.name}.`}
+                  : t`Include the country code. WhatsApp uses your agent permissions in ${display(workspace.name)}.`}
               </p>
               {sent ? (
                 <input
@@ -280,6 +282,7 @@ function WhatsAppMembers({
 }) {
   const { t } = useLingui();
   const { preview } = useUiLanguage();
+  const display = useDisplay();
   const format = useUiFormat();
   const client = useQueryClient();
   const key = ['agent-whatsapp-members', workspaceId];
@@ -351,7 +354,7 @@ function WhatsAppMembers({
                   </p>
                   <Muted>
                     {link
-                      ? t`${preview ? isolate(link.masked) : link.masked} · Last used ${preview ? format.date(new Date(link.lastUsedAt)) : new Date(link.lastUsedAt).toLocaleDateString()}`
+                      ? t`${display(link.masked)} · Last used ${preview ? format.date(new Date(link.lastUsedAt)) : new Date(link.lastUsedAt).toLocaleDateString()}`
                       : t`Disabled`}
                   </Muted>
                 </div>
@@ -361,8 +364,8 @@ function WhatsAppMembers({
                   disabled={unavailable}
                   aria-label={
                     disabled
-                      ? t`Enable WhatsApp for ${preview ? isolate(member.name) : member.name}`
-                      : t`Disable WhatsApp for ${preview ? isolate(member.name) : member.name}`
+                      ? t`Enable WhatsApp for ${display(member.name)}`
+                      : t`Disable WhatsApp for ${display(member.name)}`
                   }
                   onClick={() => change.mutate({ userId: member.userId, blocked: !disabled })}
                 >
