@@ -1168,7 +1168,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               </div>
             </search>
           )}
-          {simple && (filterText.trim() || filterCount > 0) && (
+          {/* Like Standard's chips: a saved view's own filters stay out of the toolbar. */}
+          {simple && (!active || changed) && (filterText.trim() || filterCount > 0) && (
             <SimpleFilterSummary filter={view.query.filter} object={object} search={filterText} />
           )}
           {!simple && (

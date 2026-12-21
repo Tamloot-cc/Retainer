@@ -80,6 +80,8 @@ test('Simple search intersects saved and temporary terms across every layout and
   await expect(page.getByText('1–50 of 55', { exact: true })).toBeVisible();
 
   await open(0);
+  // A filter from the link narrows the saved view, so Simple says so.
+  await expect(page.getByRole('region', { name: 'Active filters' })).toContainText('Qualified');
   await expect(row('Implant only')).toBeVisible();
   await type('Shiri');
   await expect(row('Implant Shiri March')).toBeVisible();
@@ -122,10 +124,9 @@ test('Simple search intersects saved and temporary terms across every layout and
   await expect(row('Implant Shiri March')).toBeVisible();
   await expect(row('Implant only')).toHaveCount(0);
 
+  // A saved view's own filters stay out of the toolbar, as in Standard.
   await open(2, null);
-  await expect(page.getByRole('region', { name: 'Active filters' })).toContainText(
-    'Harbor Workshop',
-  );
+  await expect(page.getByRole('region', { name: 'Active filters' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Qualified, 4' })).toBeVisible();
   await type('Shiri');
   await expect(page.getByRole('region', { name: 'Qualified, 3' })).toContainText(
