@@ -1103,7 +1103,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                       ? (mobile) => (
                           <ColumnsMenu
                             mobile={mobile}
-                            title={kind === 'board' ? t`Card fields` : t`Columns`}
+                            kind={kind}
                             object={object}
                             columns={columns}
                             order={order}

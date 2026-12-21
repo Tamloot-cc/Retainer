@@ -116,6 +116,18 @@ for (const width of [1440, 320]) {
         ).toBeVisible();
         await page.screenshot({ path: info.outputPath(`view-sort-${locale}-${width}.png`) });
         await page.keyboard.press('Escape');
+        const columnsButton = he ? 'עמודות וגובה שורות' : 'Columns and row height';
+        if (width === 320) {
+          await page.getByRole('button', { name: he ? 'כלי תצוגה' : 'View tools' }).tap();
+          await page.getByRole('menuitem', { name: columnsButton, exact: true }).tap();
+        } else {
+          await page.getByRole('button', { name: columnsButton, exact: true }).click();
+        }
+        await expect(
+          page.getByRole('dialog', { name: he ? 'עמודות מוצגות' : 'Visible columns', exact: true }),
+        ).toBeVisible();
+        await page.screenshot({ path: info.outputPath(`view-columns-${locale}-${width}.png`) });
+        await page.keyboard.press('Escape');
         expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(
           true,
         );

@@ -417,6 +417,7 @@ msgstr "cancelled"
 msgid "Cancelled"
 msgstr "Cancelled"
 
+#: src/routes/views/list-controls.tsx
 #: src/routes/views/objects.tsx
 msgid "Card fields"
 msgstr "Card fields"
@@ -520,7 +521,7 @@ msgstr "Column total"
 msgid "Column widths · {0}"
 msgstr "Column widths · {0}"
 
-#: src/routes/views/objects.tsx
+#: src/routes/views/list-controls.tsx
 #: src/routes/views/view-bar.tsx
 msgid "Columns"
 msgstr "Columns"
@@ -753,6 +754,10 @@ msgstr "Drafting view…"
 #: src/routes/views/views-state.ts
 msgid "Each group becomes a column"
 msgstr "Each group becomes a column"
+
+#: src/routes/views/views-state.ts
+msgid "Earlier"
+msgstr "Earlier"
 
 #: src/routes/views/list-state.ts
 msgid "Earliest"
@@ -1185,7 +1190,7 @@ msgstr "next year"
 msgid "No"
 msgstr "No"
 
-#. placeholder {0}: field.label.toLowerCase()
+#. placeholder {0}: isolate(field.label)
 #. placeholder {0}: isolate(object.labelPlural)
 #: src/routes/views/board-view.tsx
 #: src/routes/views/views-state.ts

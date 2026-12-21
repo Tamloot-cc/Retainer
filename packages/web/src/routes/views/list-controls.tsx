@@ -319,7 +319,7 @@ export function FilterMenu({
 /** `columns` is what the grid shows, label first; `order` is the rest by name. */
 export function ColumnsMenu({
   mobile,
-  title,
+  kind,
   object,
   columns,
   order,
@@ -328,8 +328,7 @@ export function ColumnsMenu({
   rowHeight,
 }: {
   mobile?: MobilePanel;
-  /** "Columns" for a table, "Card fields" for a board. */
-  title: string;
+  kind: 'table' | 'board';
   object: ObjectView;
   columns: FieldView[];
   order: string[];
@@ -338,6 +337,7 @@ export function ColumnsMenu({
   rowHeight?: { value: RowDensity; onChange: (value: RowDensity) => void };
 }) {
   const { t } = useLingui();
+  const title = kind === 'board' ? t`Card fields` : t`Columns`;
   const label = columns.find((f) => f.name === object.labelField);
   const shown = columns.filter((f) => f !== label);
   const hidden = object.fields.filter(
@@ -345,7 +345,7 @@ export function ColumnsMenu({
   );
   return (
     <Popover
-      label={title === 'Columns' ? t`Visible columns` : title}
+      label={kind === 'table' ? t`Visible columns` : title}
       align="end"
       trigger={
         <Button

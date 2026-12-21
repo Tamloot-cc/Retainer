@@ -32,8 +32,13 @@ export function operationFailure(error: unknown) {
       return msg`The item changed. Reload its current state and review the change again.`;
     if (error.code === 'invalid_dashboard')
       return msg`The dashboard could not be saved. Ask the agent to correct the draft.`;
-    if ([400, 422].includes(error.status))
-      return msg`Check the entered values and correct the highlighted fields before trying again.`;
+    if (error.code === 'gmail_scope_invalid')
+      return msg`Google must grant the Gmail permissions shown on the Composio consent screen. Authorize Gmail again and allow those permissions.`;
+    if (error.code === 'bindings_invalid')
+      return msg`The extension destinations could not be applied. Review the destination choices and the records affected, then try again.`;
+    if (error.code === 'invalid_settings')
+      return msg`The extension settings are invalid. Review the required settings and try again.`;
+    if ([400, 422].includes(error.status)) return msg`Check the entered values and try again.`;
     if (error.status === 409)
       return msg`The change conflicts with the current state. Reload the item and review the change again.`;
   }

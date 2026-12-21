@@ -747,10 +747,7 @@ function JobStory({
       <ol aria-label={t`Runs`} className="flex flex-col">
         <NextStep job={job} now={now} />
         {ended && job.endedAt && !endedByRun ? (
-          <Step
-            when={whenText(job.endedAt, now, undefined, i18n)}
-            title={ended.when.split(' ')[0] ?? ''}
-          >
+          <Step when={whenText(job.endedAt, now, undefined, i18n)} title={ended.verb}>
             <p dir="auto" className="text-muted-foreground wrap-anywhere">
               {ended.reason}
             </p>

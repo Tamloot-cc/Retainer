@@ -25,7 +25,7 @@ import {
   type ToolRole,
 } from '@retainer/shared';
 import { joinWords } from '../../fields/common.js';
-import { formatFor } from '../../locales/format.js';
+import { formatFor, isolate } from '../../locales/format.js';
 import { englishI18n } from '../records/words.js';
 import { describeFilter } from '../views/settings-summary.js';
 
@@ -531,11 +531,11 @@ const pastWords: Record<string, MessageDescriptor> = {
   'records.remember': msg`Saved a fact`,
 };
 
-function appointmentTime(at: string | null, timeZone?: string) {
+function appointmentTime(at: string | null, timeZone: string | undefined, i18n: I18n) {
   if (!timeZone || !at || !Number.isFinite(Date.parse(at))) return null;
   const date = new Date(at);
-  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone }).format(date);
-  return `${weekday} ${new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(date)}`;
+  const weekday = formatFor(i18n).date(date, { weekday: 'short', timeZone });
+  return `${weekday} ${formatFor(i18n).time(date, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone })}`;
 }
 
 const toolPastWords: Record<ToolRole, MessageDescriptor> = {
@@ -554,20 +554,22 @@ function actionDetailText(
   if (!detail) return tool?.role ? i18n._(toolPastWords[tool.role]) : undefined;
   switch (detail.kind) {
     case 'calendar_book': {
-      const start = appointmentTime(detail.start, timeZone);
+      const start = appointmentTime(detail.start, timeZone, i18n);
       return start ? t(i18n)`Booked ${start}` : i18n._(toolPastWords.calendar_book);
     }
     case 'calendar_move': {
       if (!detail.to || (detail.from && Date.parse(detail.from) === Date.parse(detail.to)))
         return i18n._(toolPastWords.calendar_move);
-      const from = appointmentTime(detail.from, timeZone);
-      const to = appointmentTime(detail.to, timeZone);
+      const from = appointmentTime(detail.from, timeZone, i18n);
+      const to = appointmentTime(detail.to, timeZone, i18n);
       return to
-        ? t(i18n)`Moved ${from ? `${from} to ` : 'to '}${to}`
+        ? from
+          ? t(i18n)`Moved ${from} to ${to}`
+          : t(i18n)`Moved to ${to}`
         : t(i18n)`Moved a calendar entry`;
     }
     case 'calendar_cancel': {
-      const start = appointmentTime(detail.start, timeZone);
+      const start = appointmentTime(detail.start, timeZone, i18n);
       return start ? t(i18n)`Cancelled ${start}` : i18n._(toolPastWords.calendar_cancel);
     }
     case 'email_send':
@@ -1059,8 +1061,9 @@ export function versionChangeText(
     changes.push(t(i18n)`Changes what it asks for each ${focus.one}.`);
   if (active.name !== draft.name) changes.push(t(i18n)`Renames it “${draft.name}”.`);
   const shown = changes.slice(0, 2);
-  if (changes.length > 2)
-    shown.push(t(i18n)`And ${changes.length - 2} more change${changes.length === 3 ? '' : 's'}.`);
+  const more = changes.length - 2;
+  if (more > 0)
+    shown.push(more === 1 ? t(i18n)`And 1 more change.` : t(i18n)`And ${more} more changes.`);
   if (!shown.length) {
     if (active.source && draft.source && active.source !== draft.source)
       shown.push(t(i18n)`Changes its steps, which the plan code shows.`);
@@ -1326,10 +1329,12 @@ export function versionOrigin(
   i18n = englishI18n(),
   prepared = false,
 ) {
-  if (version.approvedAt)
-    return t(
-      i18n,
-    )`approved ${dayText(version.approvedAt, now, timeZone, i18n)}${version.approvedBy ? ` by ${version.approvedBy}` : ''}`;
+  if (version.approvedAt) {
+    const day = dayText(version.approvedAt, now, timeZone, i18n);
+    return version.approvedBy
+      ? t(i18n)`approved ${day} by ${isolate(version.approvedBy)}`
+      : t(i18n)`approved ${day}`;
+  }
   if (!version.createdAt) return t(i18n)`not approved yet`;
   const by =
     version.createdBy?.type === 'agent'
@@ -1518,6 +1523,7 @@ export function endedJobText(
         : t(i18n)`Reached its time limit`);
   return {
     reason,
+    verb,
     when: job.endedAt ? `${verb} ${dayText(job.endedAt, now, timeZone, i18n)}` : verb,
   };
 }

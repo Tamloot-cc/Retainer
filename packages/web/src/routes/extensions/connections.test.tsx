@@ -6,7 +6,7 @@ import type {
 import { RetainerApiError } from '@retainer/sdk';
 import type { Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountContext, type AccountState } from '../../accounts/context.js';
@@ -76,7 +76,7 @@ function mount(admin = false, installed = installation, listed = release) {
     }),
     onChanged = vi.fn().mockResolvedValue(undefined),
     onRuns = vi.fn();
-  render(
+  const { i18n } = render(
     <QueryClientProvider client={client}>
       <WorkspaceContext.Provider
         value={
@@ -100,7 +100,7 @@ function mount(admin = false, installed = installation, listed = release) {
       </WorkspaceContext.Provider>
     </QueryClientProvider>,
   );
-  return { client, onChanged, onRuns, user: userEvent.setup() };
+  return { client, onChanged, onRuns, i18n, user: userEvent.setup() };
 }
 afterEach(() => {
   vi.restoreAllMocks();
@@ -171,6 +171,26 @@ describe('member connection controls', () => {
       expect(popup.close).toHaveBeenCalledTimes(popupAllowed ? 1 : 0);
     },
   );
+  it('explains missing consent permissions in both languages', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.spyOn(api, 'extensionConnections').mockResolvedValue({ connections: [] });
+    vi.spyOn(api, 'authorizeGmail').mockResolvedValue(gmailSession);
+    vi.spyOn(api, 'finishGmailAuthorization').mockRejectedValue(
+      new RetainerApiError(
+        422,
+        'gmail_scope_invalid',
+        'Google must grant the Gmail permissions shown on the Composio consent screen',
+      ),
+    );
+    const { user, i18n } = mountGmail();
+    await user.click(await screen.findByRole('checkbox', { name: /I agree to share/ }));
+    await user.click(screen.getByRole('button', { name: 'Connect Gmail' }));
+    const message =
+      'Google must grant the Gmail permissions shown on the Composio consent screen. Authorize Gmail again and allow those permissions.';
+    expect(await screen.findByText(message)).toBeTruthy();
+    act(() => i18n.activate('he'));
+    expect(screen.getByText(/בצעו שוב את ההרשאה ל־Gmail/)).toBeTruthy();
+  });
   it('stages a private key and connects with only member settings, then disconnects without an admin role', async () => {
     let rows: ExtensionConnection[] = [];
     vi.spyOn(api, 'extensionConnections').mockImplementation(async () => ({ connections: rows }));

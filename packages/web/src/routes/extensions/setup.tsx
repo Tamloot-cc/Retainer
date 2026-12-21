@@ -6,6 +6,7 @@ import {
   releaseUses,
   usesAi,
 } from '@retainer/extension';
+import { RetainerApiError } from '@retainer/sdk';
 import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
@@ -174,7 +175,22 @@ export function ExtensionSetup({
             onChange={(key, choice) => setBound({ ...bound, [key]: choice })}
           />
         ) : null}
-        {save.error ? <Notice error>{<OperationFailure error={save.error} />}</Notice> : null}
+        {save.error ? (
+          <Notice error>
+            <OperationFailure error={save.error} />
+            {save.error instanceof RetainerApiError &&
+            ['bindings_invalid', 'invalid_settings'].includes(save.error.code) ? (
+              <details className="mt-2">
+                <summary className="cursor-pointer">
+                  <Trans>Technical details</Trans>
+                </summary>
+                <p dir="auto" className="mt-1 whitespace-pre-wrap wrap-anywhere">
+                  {save.error.message}
+                </p>
+              </details>
+            ) : null}
+          </Notice>
+        ) : null}
         <Row>
           <Button
             variant="primary"

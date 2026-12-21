@@ -598,7 +598,9 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(
     can.getByText('Per patient: up to 40 runs and 45 days. Each run up to 5 minutes.'),
   ).toBeVisible();
-  await expect(page.getByText(/^Version 1, approved today by Ada Front$/)).toBeVisible();
+  await expect(
+    page.getByText(`Version 1, approved today by ${isolatedName('Ada Front')}`),
+  ).toBeVisible();
   await independentOfStructuredText(page, '**/v1/job-plans/*', can);
   await capture(page, '3-plan-how');
   await does.getByText('Recent checks', { exact: true }).click();
@@ -784,7 +786,9 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(page.getByText('Changed', { exact: true })).toHaveCount(1);
   await expect(page.getByText('Version 1 is live')).toBeVisible();
   const versions = page.getByRole('region', { name: 'Versions' });
-  await expect(versions.getByText(/^Version 1 · approved today by Ada Front$/)).toBeVisible();
+  await expect(
+    versions.getByText(`Version 1 · approved today by ${isolatedName('Ada Front')}`),
+  ).toBeVisible();
   await capture(page, '3-version-proposed');
   await proposed.getByRole('link', { name: 'Review changes' }).click();
   await expect(edit.getByRole('button', { name: 'Decline' })).toBeVisible();

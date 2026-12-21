@@ -772,11 +772,13 @@ msgstr "מודל בינה מלאכותית"
 msgid "An editor of this workspace can turn it on."
 msgstr "עורך במרחב העבודה יכול להפעיל אותה."
 
-#. placeholder {0}: changes.length - 2
-#. placeholder {1}: changes.length === 3 ? '' : 's'
 #: src/routes/jobs/plain.ts
-msgid "And {0} more change{1}."
-msgstr "ועוד {0} שינויים{1}."
+msgid "And {more} more changes."
+msgstr "ועוד {more} שינויים."
+
+#: src/routes/jobs/plain.ts
+msgid "And 1 more change."
+msgstr "ועוד שינוי אחד."
 
 #: src/routes/jobs/draft-review.tsx
 msgid "Another automation also starts from these events. Check that they don’t do the same work."
@@ -853,11 +855,14 @@ msgstr "החלת עדכון"
 msgid "Approve"
 msgstr "אישור"
 
-#. placeholder {0}: dayText(version.approvedAt, now, timeZone, i18n)
-#. placeholder {1}: version.approvedBy ? ` by ${version.approvedBy}` : ''
 #: src/routes/jobs/plain.ts
-msgid "approved {0}{1}"
-msgstr "אושר {0}{1}"
+msgid "approved {day}"
+msgstr "אושרה {day}"
+
+#. placeholder {0}: isolate(version.approvedBy)
+#: src/routes/jobs/plain.ts
+msgid "approved {day} by {0}"
+msgstr "אושרה {day} על ידי {0}"
 
 #: src/routes/jobs/plain.ts
 msgid "approved WhatsApp template"
@@ -1278,8 +1283,8 @@ msgid "Check signup"
 msgstr "בדיקת הרשמה"
 
 #: src/routes/automations/failure.tsx
-msgid "Check the entered values and correct the highlighted fields before trying again."
-msgstr "יש לבדוק את הערכים שהוזנו ולתקן את השדות המסומנים לפני ניסיון נוסף."
+msgid "Check the entered values and try again."
+msgstr "בדקו את הערכים שהוזנו ונסו שוב."
 
 #: src/routes/jobs/input-fields.tsx
 msgid "Check the job inputs. Make sure required values are present and match the expected type."
@@ -2286,6 +2291,10 @@ msgstr "תוקף ההרשאה ל־Gmail פג. אפשר לנסות שוב."
 msgid "Goal"
 msgstr "יעד"
 
+#: src/routes/automations/failure.tsx
+msgid "Google must grant the Gmail permissions shown on the Composio consent screen. Authorize Gmail again and allow those permissions."
+msgstr "Google חייבת להעניק את הרשאות Gmail שמוצגות במסך ההסכמה של Composio. בצעו שוב את ההרשאה ל־Gmail ואפשרו את ההרשאות האלה."
+
 #: src/routes/automations/copy.ts
 msgid "has a question for you"
 msgstr "ממתין לתשובה שלך"
@@ -2950,14 +2959,17 @@ msgstr "עבודה נוספת עשויה להגיע מאירועים שעדיי�
 msgid "Move a calendar entry"
 msgstr "הזזת פריט ביומן"
 
-#. placeholder {0}: from ? `${from} to ` : 'to '
 #: src/routes/jobs/plain.ts
-msgid "Moved {0}{to}"
-msgstr "הוזז {0}{to}"
+msgid "Moved {from} to {to}"
+msgstr "הועבר מ־{from} ל־{to}"
 
 #: src/routes/jobs/plain.ts
 msgid "Moved a calendar entry"
 msgstr "הוזז פריט ביומן"
+
+#: src/routes/jobs/plain.ts
+msgid "Moved to {to}"
+msgstr "הועבר ל־{to}"
 
 #: src/routes/jobs/plain.ts
 msgid "moves"
@@ -4916,6 +4928,7 @@ msgstr "עמיתים יכולים לראות את הכותרת, השעה, המש
 
 #: src/routes/extensions/bindings.tsx
 #: src/routes/extensions/run-history.tsx
+#: src/routes/extensions/setup.tsx
 #: src/routes/jobs/decision.tsx
 msgid "Technical details"
 msgstr "פרטים טכניים"
@@ -5078,6 +5091,14 @@ msgstr "האירוע הגיע מאוטומציה זו."
 #: src/routes/extensions/run-details.ts
 msgid "The Exa service credentials are missing."
 msgstr "פרטי ההתחברות לשירות Exa חסרים."
+
+#: src/routes/automations/failure.tsx
+msgid "The extension destinations could not be applied. Review the destination choices and the records affected, then try again."
+msgstr "לא ניתן היה להחיל את יעדי ההרחבה. בדקו את בחירת היעדים ואת הרשומות המושפעות ונסו שוב."
+
+#: src/routes/automations/failure.tsx
+msgid "The extension settings are invalid. Review the required settings and try again."
+msgstr "הגדרות ההרחבה אינן תקינות. בדקו את ההגדרות הנדרשות ונסו שוב."
 
 #: src/routes/jobs/detail.tsx
 msgid "The first attempt may have reached the provider. Retrying could repeat it."

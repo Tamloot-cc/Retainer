@@ -417,6 +417,7 @@ msgstr "בוטל"
 msgid "Cancelled"
 msgstr "בוטל"
 
+#: src/routes/views/list-controls.tsx
 #: src/routes/views/objects.tsx
 msgid "Card fields"
 msgstr "שדות בכרטיס"
@@ -520,7 +521,7 @@ msgstr "סך הכול בעמודה"
 msgid "Column widths · {0}"
 msgstr "רוחב עמודות · {0}"
 
-#: src/routes/views/objects.tsx
+#: src/routes/views/list-controls.tsx
 #: src/routes/views/view-bar.tsx
 msgid "Columns"
 msgstr "עמודות"
@@ -753,6 +754,10 @@ msgstr "מכין טיוטת תצוגה…"
 #: src/routes/views/views-state.ts
 msgid "Each group becomes a column"
 msgstr "כל קבוצה הופכת לעמודה"
+
+#: src/routes/views/views-state.ts
+msgid "Earlier"
+msgstr "תאריכים מוקדמים יותר"
 
 #: src/routes/views/list-state.ts
 msgid "Earliest"
@@ -1185,7 +1190,7 @@ msgstr "בשנה הבאה"
 msgid "No"
 msgstr "לא"
 
-#. placeholder {0}: field.label.toLowerCase()
+#. placeholder {0}: isolate(field.label)
 #. placeholder {0}: isolate(object.labelPlural)
 #: src/routes/views/board-view.tsx
 #: src/routes/views/views-state.ts

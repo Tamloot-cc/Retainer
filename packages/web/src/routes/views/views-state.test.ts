@@ -1,5 +1,7 @@
 import type { FieldView, SavedView } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
+import { createUiI18n } from '../../locales/i18n.js';
+import { isolatedName } from '../../test-render.js';
 import {
   andFilter,
   applyChange,
@@ -10,6 +12,7 @@ import {
   effectiveSearch,
   filterParam,
   groupCondition,
+  groupDisplayLabel,
   hasChanges,
   monthDays,
   movedTo,
@@ -172,8 +175,28 @@ describe('board columns', () => {
     expect(boardGroups(stage).map((g) => [g.key, g.label])).toEqual([
       ['v:lead', 'Lead'],
       ['v:won', 'Won'],
-      ['none', 'No stage'],
+      ['none', `No ${isolatedName('Stage')}`],
     ]);
+  });
+
+  it('distinguishes earlier date groups from other overflow without changing actual labels', () => {
+    const en = createUiI18n('en');
+    const he = createUiI18n('he');
+    for (const type of ['date', 'date_time'] as const) {
+      const date = field('date', { type });
+      const earlier = { value: null, label: 'Earlier', overflow: true };
+      expect(groupDisplayLabel(earlier, date, en)).toBe('Earlier');
+      expect(groupDisplayLabel(earlier, date, he)).toBe('תאריכים מוקדמים יותר');
+    }
+    const other = { value: null, label: 'Other', overflow: true };
+    expect(groupDisplayLabel(other, stage, en)).toBe('Other');
+    expect(groupDisplayLabel(other, stage, he)).toBe('אחר');
+    const stored = { value: 'earlier', label: 'Earlier' };
+    expect(groupDisplayLabel(stored, stage, he)).toBe('Earlier');
+    const empty = { value: null, label: 'No value' };
+    expect(groupDisplayLabel(empty, stage, en)).toBe(`No ${isolatedName('Stage')}`);
+    expect(groupDisplayLabel(empty, stage, he)).toBe(`ללא ${isolatedName('Stage')}`);
+    expect(boardGroups(stage, he).at(-1)?.label).toBe(`ללא ${isolatedName('Stage')}`);
   });
 
   it('have no "no value" column for a required field', () => {

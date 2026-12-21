@@ -503,7 +503,9 @@ test.describe('Sales workspace', () => {
 
     await expect(page.getByRole('region', { name: 'Lead, 2' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Qualified, 1' })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'No stage, 1' })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: `No ${isolatedName('Stage')}, 1` }),
+    ).toBeVisible();
 
     // A column total is a view setting, saved for everyone.
     await page.getByRole('button', { name: 'Board options' }).click();

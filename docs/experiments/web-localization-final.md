@@ -55,9 +55,9 @@ The full-catalog measurement uses the same initial static-import traversal and c
 
 | Screen | English Brotli | Hebrew Brotli | English gzip | Hebrew gzip |
 | --- | ---: | ---: | ---: | ---: |
-| Signed-in Activity | 404,825 | 466,017 | 484,921 | 559,412 |
-| Simple Home (Review) | 468,966 | 530,158 | 555,410 | 629,901 |
-| Public call | 388,603 | 449,795 | 467,094 | 541,585 |
+| Signed-in Activity | 405,047 | 466,376 | 485,194 | 559,862 |
+| Simple Home (Review) | 469,176 | 530,505 | 555,678 | 630,346 |
+| Public call | 388,818 | 450,147 | 467,351 | 542,019 |
 
 The on-demand Hebrew chunk saves about 61 KB Brotli (74 KB gzip) on the initial English paths. The release browser suite covers 325 distinct cases across 79 files. The complete suite and subsequent targeted reruns exercise the same real Postgres fixture and production build, with fresh databases and one or two workers per group. The final PR records the exact tested revision, test results, local and remote review findings, screenshots and deployment evidence.
 

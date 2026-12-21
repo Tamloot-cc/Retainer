@@ -79,7 +79,7 @@ function mount(
   person = false,
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <WorkspaceContext.Provider
         value={{
@@ -708,6 +708,46 @@ describe('extension pages and human approval', () => {
       ),
     );
   });
+  it.each([
+    [
+      'bindings_invalid',
+      'The extension destinations could not be applied. Review the destination choices and the records affected, then try again.',
+      'לא ניתן היה להחיל את יעדי ההרחבה. בדקו את בחירת היעדים ואת הרשומות המושפעות ונסו שוב.',
+      'Binding problem. Records: Acme · דנה.',
+    ],
+    [
+      'invalid_settings',
+      'The extension settings are invalid. Review the required settings and try again.',
+      'הגדרות ההרחבה אינן תקינות. בדקו את ההגדרות הנדרשות ונסו שוב.',
+      'Required setting missing: Enabled.',
+    ],
+  ])(
+    'shows localized guidance and retained diagnostics for %s',
+    async (code, english, hebrew, diagnostic) => {
+      vi.spyOn(api, 'stageExtensionSecret').mockResolvedValue({
+        pendingSecretId: 'opaque-reference',
+        installationId: 'draft-installation',
+        expiresAt: '2099-01-01T00:00:00Z',
+      });
+      vi.spyOn(api, 'previewExtension').mockRejectedValue(
+        new RetainerApiError(422, code, diagnostic),
+      );
+      const { i18n } = mount(
+        <ExtensionSetup release={release} mode="install" onCancel={() => {}} onDone={() => {}} />,
+      );
+      await userEvent.type(screen.getByLabelText('API key (required)'), 'local-fixture');
+      await userEvent.click(screen.getByRole('button', { name: 'Install' }));
+      expect(await screen.findByText(english)).toBeTruthy();
+      act(() => i18n.activate('he'));
+      expect(screen.getByText(hebrew)).toBeTruthy();
+      const details = screen.getByText('פרטים טכניים').closest('details');
+      expect(details?.open).toBe(false);
+      await userEvent.click(screen.getByText('פרטים טכניים'));
+      expect(details?.open).toBe(true);
+      expect(within(details as HTMLElement).getByText(diagnostic)).toBeTruthy();
+    },
+  );
+
   it('stages secrets separately, shows the approval, and sends opaque references with a durable retry key', async () => {
     const stage = vi.spyOn(api, 'stageExtensionSecret').mockResolvedValue({
       pendingSecretId: 'opaque-reference',

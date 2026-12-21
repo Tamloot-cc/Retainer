@@ -21,6 +21,7 @@ import {
   startOfMonth,
   startOfWeek,
 } from 'date-fns';
+import { isolate } from '../../locales/format.js';
 import { englishI18n } from '../records/words.js';
 import { encodeFilter, parseColumnPrefs, parseListSearch } from './list-state.js';
 
@@ -178,9 +179,11 @@ export function groupDisplayLabel(
   field: FieldView | undefined,
   i18n = englishI18n(),
 ) {
-  if (group.overflow) return t(i18n)`Other`;
-  if (group.value === null)
-    return field ? t(i18n)`No ${field.label.toLowerCase()}` : t(i18n)`No value`;
+  if (group.overflow)
+    return field?.type === 'date' || field?.type === 'date_time'
+      ? t(i18n)`Earlier`
+      : t(i18n)`Other`;
+  if (group.value === null) return field ? t(i18n)`No ${isolate(field.label)}` : t(i18n)`No value`;
   return group.label;
 }
 
@@ -198,7 +201,7 @@ export function boardGroups(field: FieldView, i18n = englishI18n()): BoardGroup[
       label: o.label,
     })),
     ...(field.isNullable
-      ? [{ key: groupKey(null), value: null, label: t(i18n)`No ${field.label.toLowerCase()}` }]
+      ? [{ key: groupKey(null), value: null, label: t(i18n)`No ${isolate(field.label)}` }]
       : []),
   ];
 }
