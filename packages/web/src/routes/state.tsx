@@ -68,12 +68,14 @@ export type ViewSearch = {
   layout?: string;
 };
 /** How a record is named on screen. */
-export const recordTitle = (r: { label: string | null }) => r.label || 'Untitled record';
+export const recordTitle = (r: { label: string | null }, fallback = 'Untitled record') =>
+  r.label || fallback;
 /** "Record · Company" or "Event · Conversation": a record's class, then its object. */
 export const classLabel = (object: Pick<ObjectView, 'class' | 'labelSingular'> | undefined) =>
   object ? `${object.class === 'event' ? 'Event' : 'Record'} · ${object.labelSingular}` : undefined;
 /** How an event is named on screen. */
-export const eventTitle = (e: { title: string | null }) => e.title || 'Untitled event';
+export const eventTitle = (e: { title: string | null }, fallback = 'Untitled event') =>
+  e.title || fallback;
 /** An event's source channel on screen: template sends are WhatsApp to a reader. */
 export const eventChannelLabel = (channel: string) =>
   channel === WHATSAPP_TEMPLATE_CHANNEL ? 'WhatsApp' : channel;

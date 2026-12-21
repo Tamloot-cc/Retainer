@@ -15,7 +15,9 @@ import {
   type WorkspaceRole,
 } from '@retainer/shared';
 import { useUiLanguage } from '../locales/context.js';
-import { isolate, useUiFormat } from '../locales/format.js';
+import { useUiFormat } from '../locales/format.js';
+
+export { useDisplay } from '../locales/format.js';
 
 /** Plain words for roles, keys and dates on the accounts screens (accounts spec 5.1). */
 
@@ -26,12 +28,6 @@ const SHORT_DATE: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short'
 
 export const shortDate = (value: string | Date) =>
   new Date(value).toLocaleDateString(undefined, SHORT_DATE);
-
-/** Isolates a stored name or value inside translated text, only in the language preview. */
-export function useDisplay() {
-  const { preview } = useUiLanguage();
-  return (value: string) => (preview ? isolate(value) : value);
-}
 
 /** `shortDate`, in the interface language's words when the preview is on. */
 export function useShortDate() {
