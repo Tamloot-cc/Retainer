@@ -1,9 +1,10 @@
 # Agents: the agent at the centre of an automation
 
-**Status** · Work in progress, 2026-12-20. A concept note from a design
-discussion with the product owner. Nothing here is built or scheduled: the
-owner is in no hurry and wants a use case that needs it first (§8). The open
-questions in §9 are not answered. It would change [Jobs](jobs.md),
+**Status** · Work in progress, updated 2026-12-21. A concept note from a design
+discussion with the product owner. The clinic follow-up in §8 is the working
+example. The proposed product model builds on the existing execution engine.
+The open questions in §9 remain, and implementation has yet to be scheduled.
+It would change [Jobs](jobs.md),
 [Automations](automations.md), [the fenced agent](jobs-agent-fence.md) and
 [Voice agents](voice-agents.md).
 
@@ -19,16 +20,18 @@ People also find it easier to think about an agent with a role than about
 an automation with a trigger. "The service agent follows up on Dana" is
 clearer than "the follow-up automation has a job for Dana".
 
-So turn the model around. Today a plan is code, and the code calls the
-agent. Here the **agent** is the main thing, and code is one of its tools.
+So put the **agent** at the centre of the product. Its role, instructions and
+capabilities describe the work. Today's plan code can already run an agent,
+execute exact steps, or combine the two. All three remain valid ways to
+execute an assignment.
 
 ## 2. The idea on one page
 
 A person builds an agent in chat, gives it tools and hands it work.
 
 ```text
-Agent         a role: playbook, tools, permissions, triggers
-  Assignment  the agent working on one subject, such as "follow up on Dana"
+Agent         a reusable role: playbook, tools, permissions, triggers
+  Assignment  a piece of work: subject, goal, context and progress
     Run       one short visit to an assignment
 ```
 
@@ -39,9 +42,10 @@ Agent         a role: playbook, tools, permissions, triggers
 | "Do that for every patient we move to Consulted"  | A trigger on the agent, one assignment each     |
 | Dana replies by email four days later             | A run of Dana's assignment                      |
 
-An agent has a name and a role, and no avatar. One agent can own a whole
-customer journey, such as reception, follow-up and reminders, where today
-those are separate automations.
+An agent has a name and a role, and no avatar. It can hold many assignments
+at once, each progressing independently. One agent can own a whole customer
+journey, such as reception, follow-up and reminders, where today those can
+be separate automations.
 
 ## 3. The three parts
 
@@ -50,28 +54,50 @@ those are separate automations.
 An agent is defined by four things:
 
 - **Playbook.** Its instructions in plain words: what it is for, how it
-  works, when it stops.
+  works, when it stops. All of its assignments share the playbook.
 - **Tools.** What it can do: read and write records, send email and
-  WhatsApp, book, place calls. A tool may run a script when a step must be
-  exact. The person never needs to know which tools do.
-- **Permissions.** What it may touch, approved once for the agent. This is
-  today's grant and fence.
-- **Triggers.** Standing rules that create assignments or wake them, such
-  as "when a patient moves to Consulted".
+  WhatsApp, work with forms, book appointments, place calls. The agent can
+  also use steps implemented in code when an operation must be exact.
+- **Permissions.** What it may touch, governed by the existing versioned
+  approval, grant, fence and member consent rules. Each assignment runs
+  within that approved authority.
+- **Triggers.** Standing rules that start assignments or wake existing
+  assignments (§3.4).
+
+The reusable agent corresponds to today's shared plan, including its versions.
+People build it once and can assign it work repeatedly or automate the
+creation of assignments. The playbook and trigger configuration are the
+shared definition. A separate reusable assignment template is unnecessary
+for the use cases in this spec.
 
 ### 3.2 Assignment
 
-An assignment is an agent plus a subject, usually one record. It always
-belongs to one agent, because the agent carries the playbook, tools and
-permissions it runs on.
+An assignment is a piece of work given to an agent, usually about one record.
+It always belongs to one agent, because the agent carries the playbook,
+tools and permissions it runs on.
 
 - It is created by a trigger or by hand, most often by telling the agent
   "follow up on Dana" in chat.
+- It references the subject record, if any, and carries the goal and any
+  instructions specific to this work, such as "Dana prefers WhatsApp" or
+  "help her book after the X-ray is complete". By default the goal comes
+  from the agent's playbook. A person can add an instruction while the
+  assignment is active. Assignment instructions remain within the agent's
+  approved tools and authority.
 - It lasts minutes or months and holds everything that lasts: its state,
-  its inbox, its timer and its counts against the agent's limits.
-- A one-off task is an assignment with one run.
+  its inbox, progress, its timer and its counts against the agent's limits.
+  Facts about the subject, such as completed medical tests or appointments,
+  are kept on the relevant CRM records and available to the assignment.
+- A one-off task is an assignment that can finish in one run or continue
+  across several runs if the work requires it.
 - Work about no single record, such as a weekly summary, is an assignment
   with no record.
+
+Today's Job already carries its own input, focus record and persistent
+state, and accepts new instructions through deliveries. The product should
+make the assignment's goal and specific instructions visible, using this
+mechanism as far as it supports the intended behavior. A private one-off
+plan can continue to supply the execution definition for a one-off task.
 
 ### 3.3 Run
 
@@ -79,14 +105,39 @@ A run is one wake-up of an assignment. It starts when something arrives,
 such as a reply, or when the assignment's timer fires. The agent does its
 step, decides what comes next and ends the run.
 
-Nothing in the sequence is fixed in advance. The agent decides "I will
-write to her again in four days" and sets the timer itself.
+An agent-driven run decides its next step from the playbook and the current
+situation. It can decide "I will write to her again in four days" and set
+the assignment's timer itself. Deterministic steps may also execute and set
+the next state through today's job contract.
+
+### 3.4 Triggers and assignment wake-ups
+
+The agent defines standing trigger rules, using today's start and wake modes.
+A start rule creates an assignment, or delivers to the existing one when
+work is keyed by record. A wake rule delivers to an active assignment. For
+example, moving a patient to Consulted starts an assignment, and a relevant
+incoming email wakes that patient's assignment. A start rule can also supply
+the goal and inputs for the work it creates.
+
+Each assignment owns its timer and the schedule of its next action. The
+agent can independently decide when each patient's assignment should wake
+again. Replies to conversations owned by the assignment, human instructions
+and answers, and its own timer are also normal deliveries to that assignment.
+They use the existing routing and inbox machinery. Scheduling a follow-up
+simply sets the assignment's own timer.
+
+Keep the existing distinction between one live assignment per agent and
+record for ongoing work, and a new assignment per occurrence for repeated
+work. A weekly report can create a fresh assignment each Monday. A second
+reply from Dana should reach her existing follow-up assignment.
 
 ## 4. Limits
 
 - The agent's playbook states the limits and the stop conditions in plain
   words: at most five follow-ups, nothing at night, stop when they opt out.
-- The assignment is where they are counted and enforced.
+- The assignment is where its progress and usage are counted. The runtime
+  enforces the approved hard limits and rules, such as send gaps and stop
+  conditions, using the existing mechanisms.
 - Hard caps, such as the most runs an assignment may have, sit in the
   engine, so a badly written playbook cannot loop or spam.
 
@@ -97,51 +148,60 @@ People who use Retainer do not read code, and nothing here asks them to.
 - **Building** is a conversation. The person describes the role and gives
   the context, and Retainer builds the agent.
 - **The agent's page** shows its playbook, tools, permissions and triggers
-  in plain words.
+  in plain words, alongside its assignments.
+- **The assignment's page** shows its subject, goal, current state, next
+  action and a chronological history of the work.
 - **Each run is traced** as today, and a person can open it.
-- **Everything is logged to the records** as today.
+- **The assignment history** brings together incoming and outgoing email,
+  WhatsApp messages, calls, relevant updates, actions, agent decisions and
+  status changes. Each entry links to its source or run where applicable.
+  Communications and facts remain logged against their associated CRM
+  records. The timeline reuses those records, events and run/action logs.
 
 ## 6. What changes and what stays
 
-| Today                               | Here                                         |
-| ----------------------------------- | -------------------------------------------- |
-| Plan: code that calls the agent     | Agent: a playbook with tools, code is a tool |
-| Job: one per record and plan        | Assignment: one per record and agent         |
-| Run                                 | Run                                          |
-| Trigger on a plan                   | Trigger on an agent                          |
-| Voice, kept out of sight            | One channel of an agent                      |
-| One plan does one kind of work      | One agent can do several                     |
+| Today                           | Proposed product model                        |
+| ------------------------------- | --------------------------------------------- |
+| Shared plan                     | Reusable agent                                |
+| Job                             | Assignment                                   |
+| Run                             | Run                                          |
+| Trigger on a plan               | Trigger on an agent                          |
+| Plan code and fenced agent call | Execution of an agent's work                 |
+| Separate voice definition       | Voice capability of the same agent           |
 
-The engine stays: the states, routing, inbox, timers, slots, the fence and
-the authority check at each run. The top entity and the authoring change.
+Start with the existing states, routing, inbox, timers, slots, fence and
+authority checks, as well as plan versioning and approvals. The product
+language and authoring experience can change while the existing internal
+Plan, Job and Run machinery continues to execute work. Database or API
+renaming can be considered independently of the product design.
 
-Two earlier decisions are reversed:
+[Jobs](jobs.md) §9.1 already supports fixed steps, a combination of fixed
+steps and an agent call, and a plan consisting entirely of an agent call.
+Keep all these execution forms. An agent's playbook expresses the intended
+behavior, and the builder can choose the appropriate execution form.
 
-- [jobs.md](jobs.md) §2, 2026-12-09: "A plan is always code, and the code
-  calls the agent."
-- [automations.md](automations.md) §1, 2026-12-13: "Voice agent" stops
-  being something people see or manage.
-
-The cost: the cheap, exact code paths stop being the default, so runs lean
-more on the model. Script tools are the way to keep a step exact.
+The significant structural change is unifying the currently separate voice
+definition with the agent's role and assignment lifecycle (§7).
 
 ## 7. Voice
 
 Any agent can be given voice as a channel, like email or WhatsApp. Turning
 it on adds a number, a greeting and voice settings to the agent.
 
-- **A call is live.** A run is a short wake-up, and a call happens in real
-  time. So a call runs in a live mode with a narrower set of tools: look up
-  the record, check free times, book, hand over to a person, end the call.
-  It is close to an agent inside the agent.
+- **A call is live.** Reuse today's real-time voice runtime for the agent's
+  live conversations, with the approved tools suitable for a call, such as
+  record lookup, checking free times, booking, handover and ending the call.
+  The live runtime may use a channel-specific subset of the agent's tools
+  and instructions.
 - **The call reports back.** When it ends, what was said and agreed goes to
   the assignment, and the main agent stays in charge of the journey.
 - **An agent can be voice only.** A receptionist is the same kind of agent
-  with only the voice channel on. Each caller can still get an assignment,
-  so a repeat caller finds last time's history.
+  with only the voice channel on. A known caller can reach the relevant
+  active assignment and find the history of their earlier interactions.
 
-None of this is defined yet. The live mode and its tools need their own
-design (§9, question 3).
+The existing live runtime, channel settings, tool admission and delivery
+mechanisms provide the starting point. The unified agent definition and
+assignment routing across channels still need design (§9, question 3).
 
 ## 8. How close this is to today, and when to build it
 
@@ -152,6 +212,9 @@ It is close. Today's model already does much of this:
   ending and the time and reason for the timer (jobs.md §7 and §9.1). "Ping
   her again in four days" is not a gap.
 - The fenced agent already sends, books and writes itself.
+- A shared plan can already start many jobs from its triggers or by hand.
+- Jobs already hold input, persistent state, an inbox, a timer and an
+  authority snapshot. Instructions from a person can wake a live job.
 
 What today's model does not do well:
 
@@ -162,8 +225,48 @@ What today's model does not do well:
 - **Several channels in one role.** A voice is a separate definition beside
   the plan, not something the same agent does.
 
-So this is a reframe more than a rebuild. Build it when a real use case
-hits one of those three. Until then the spec stays a proposal.
+So this is primarily a reframe of the product around a reusable worker and
+its assignments. Build on existing automations and change the engine where a
+concrete use case needs it. The following is the working example for the
+design, and implementation remains a proposal.
+
+### 8.1 Clinic follow-up after a first visit
+
+A patient comes to the clinic for an initial visit, receives a proposal for
+a treatment lasting several months, and is asked to complete some steps,
+such as getting an X-ray. The clinic wants an agent to accompany the patient
+through those steps, help them book appointments and ultimately convert them
+to a paying customer if they choose to proceed.
+
+The clinic creates one service agent with a shared playbook. It explains the
+journey, how to follow up, what help the agent can offer and when to stop.
+The agent has approved tools for CRM records, forms, email, WhatsApp,
+appointment scheduling (including external appointments where supported),
+and inbound and outbound calls.
+
+1. Dana completes her first visit and receives her proposal. The agent's
+   configured trigger creates her assignment. A clinic team member could
+   also start it in chat.
+2. The assignment references Dana's record, with the goal of helping her
+   complete the required follow-up and book treatment. Dana's proposal,
+   remaining tasks, contact preferences and progress are available through
+   the records. Any special instructions apply to Dana's assignment.
+3. The agent reviews the missing X-ray, sends Dana a WhatsApp message and
+   sets this assignment's next follow-up for four days later.
+4. Dana replies, or the X-ray centre emails the clinic. Once a message is
+   reliably associated with Dana and routed to the assignment, it wakes her
+   assignment. The agent can update the task, help schedule an appointment
+   and decide whether another follow-up is needed.
+5. Dana calls the clinic, or the agent calls her through its voice channel.
+   The conversation uses the live runtime. The result and next action are
+   recorded and delivered to her assignment.
+6. When Dana commits to treatment, declines, opts out or reaches a stop condition,
+   the assignment finishes with the appropriate outcome.
+
+The same agent can accompany hundreds of patients. Each assignment has its
+own progress, timer and history, while the playbook and permitted capabilities
+are shared. The clinic can open Dana's assignment and see the whole sequence
+of communications, appointments, relevant incoming updates and agent actions.
 
 ## 9. Open questions
 
@@ -172,8 +275,8 @@ hits one of those three. Until then the spec stays a proposal.
    journey, or is there a rule between agents?
 2. **Names.** "Agent" already means the chat assistant, an outside agent
    connected over MCP ([Agent view](agent-view.md)) and a voice agent.
-   Proposed: the chat one becomes "Assistant". Is the middle level an
-   "assignment" or still a "job"?
+   Proposed: the chat one becomes "Assistant". The product uses
+   "assignment" for the middle level.
 3. **Voice.** How does the live mode work (§7): what tools it has, how the
    call reports back to the assignment, and how a voice-only agent is set
    up? Does this reverse the 2026-12-13 decision in full?
@@ -187,8 +290,9 @@ hits one of those three. Until then the spec stays a proposal.
    happens to its state and counts?
 8. **Limits.** Which limits are plain words in the playbook, and which are
    settings the engine enforces?
-9. **Existing automations.** Retainer has no users, so today's plans,
-   jobs and voices are rebuilt, not migrated. In what order, starting from
-   the Clinic Demo follow-up?
-10. **The first use case.** Which real case shows that today's model bends
-    (§8) and is worth building this for?
+9. **Existing automations.** How do we expose today's plans and jobs through
+   the agent and assignment product model, and bring their separate voice
+   definitions under the appropriate agent?
+10. **The clinic use case.** Which parts of the end-to-end journey in §8.1
+    need a change to the existing engine, starting from the Clinic Demo
+    follow-up?
