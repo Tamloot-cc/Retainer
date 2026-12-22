@@ -941,10 +941,13 @@ Calendar in the sidebar opens the current week in the browser's time zone.
 On narrow screens it opens Agenda, a chronological list of that week.
 Day, Week, Month, and Agenda share a selected date. Members can add teammates'
 calendars and display times in any time zone used by the selected calendars.
-The status row shows when each calendar last synced and flags incomplete
-availability, except missing coverage for the signed-in person with no
-connected calendar. All unknown coverage prevents free gaps. Calendar and
-object layer labels are keyboard- and touch-accessible visibility toggles.
+The Calendars control groups teammate membership, calendar and object layer
+visibility, and display time zone in a panel. A non-default time zone stays
+visible in the toolbar. A single warning banner shows sync problems or
+incomplete availability, except missing coverage for the signed-in person
+with no connected calendar, which the connection prompt explains. All unknown
+coverage prevents free gaps. Calendar and object layer labels are keyboard-
+and touch-accessible visibility toggles.
 They default to on and are remembered per person, workspace and browser.
 Private time appears as Busy. Opening a shared meeting uses the record sheet with participant responses, meeting links, comments and
 history.

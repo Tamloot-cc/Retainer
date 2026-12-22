@@ -208,10 +208,16 @@ test('draws long events, Month bars, overlaps, Busy and RSVP in both themes', as
   const opening = await grid.evaluate((el) => el.scrollTop);
   expect(opening).toBeGreaterThan(0);
   await expect(allDay).toBeInViewport();
+  await page.getByRole('button', { name: 'Calendars', exact: true }).click();
   for (const member of [eli, maya])
     await page.getByLabel('Add teammate calendar').selectOption(member.userId);
   await expect(page.getByRole('button', { name: /^Partner review,/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Pipeline review,/ })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath('calendar-controls.png'),
+    animations: 'disabled',
+  });
+  await page.keyboard.press('Escape');
 
   // Two lanes, then "+N more"; it toggles to every lane and back.
   const more = allDay.getByRole('button', { name: /^Show \d+ more all-day events?$/ });

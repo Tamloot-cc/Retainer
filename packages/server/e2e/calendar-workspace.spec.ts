@@ -111,7 +111,7 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
         ${item.member},'active',${account})`;
     await sql`insert into calendars(id,workspace_id,kind,owner_id,owner_email,name,time_zone,installation_id,
       connection_id,source_account_id,sync_interval,synced_at,covered_from,covered_to,state)
-      values (${calendar},${workspace.id},'member',${item.member},${item.profile.email},${item.profile.name},${item.stale ? teammateZone : 'UTC'},${installation},
+      values (${calendar},${workspace.id},'member',${item.member},${item.profile.email},${item.stale ? item.profile.email : item.profile.name},${item.stale ? teammateZone : 'UTC'},${installation},
         ${connection},${account},300,${new Date(+now - (item.stale ? 60 * 60_000 : 0))},
         ${coveredFrom},${coveredTo},'active')`;
     const entry = await createRecord(
@@ -167,6 +167,8 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   }
   await page.goto(`${accounts.url}/app/w/${workspace.slug}/calendar`);
   await expect(page.getByText('Busy', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Last synced/)).toHaveCount(0);
+  await expect(page.getByText(/Availability incomplete for/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Quarterly planning, All day/ })).toBeVisible();
   const midnightLabels = page.getByText('12 AM', { exact: true });
   await expect(midnightLabels).toHaveCount(1);
@@ -174,6 +176,7 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   expect(await grid.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: /Customer kickoff/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Partner review/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Calendars', exact: true }).click();
   for (const member of [maya, sam]) {
     await page.getByLabel('Add teammate calendar').selectOption(member.userId);
   }
@@ -185,9 +188,35 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
       [guest, maya, sam].every((member) => body.members?.includes(member.userId))
     );
   };
+  await expect(page.getByRole('button', { name: 'Sam Calendar', exact: true })).toBeVisible();
   const nextWeek = page.waitForResponse((response) => isNextTeamWeek(response.request()));
-  await page.getByLabel('Add teammate calendar').selectOption(guest.userId);
+  // Keep the current response pending to exercise the panel while the query changes.
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const delayGuest = async (route: import('@playwright/test').Route) => {
+    const body = route.request().postDataJSON() as { from: string; members?: string[] };
+    if (
+      body.from === new Date(+nextSunday - 7 * 86400_000).toISOString() &&
+      body.members?.includes(guest.userId)
+    ) {
+      entered.resolve();
+      await resume.promise;
+    }
+    await route.continue();
+  };
+  await page.route('**/v1/calendar/query', delayGuest);
+  try {
+    await page.getByLabel('Add teammate calendar').selectOption(guest.userId);
+    await entered.promise;
+    await expect(page.getByRole('button', { name: 'My calendar', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sam Calendar', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Customer kickoff/ })).toHaveCount(0);
+  } finally {
+    resume.resolve();
+  }
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: /Partner review/ })).toBeVisible();
+  await page.unroute('**/v1/calendar/query', delayGuest);
   // Two teammates' busy days overlap more meetings than a Week column fits:
   // the rest collapse into a "+N" that lists them.
   const overflow = page.getByRole('button', { name: /^Show \d+ more meetings from / });
@@ -196,13 +225,11 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   for (const title of [/Team handoff/, /Pipeline review/])
     await expect(page.getByRole('button', { name: title }).first()).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByText(/Calendar needs to sync/)).toBeVisible();
-  await expect(
-    page.getByText(/Availability incomplete for \u2068Eli Calendar\u2069/),
-  ).toBeVisible();
-  const eliLayer = page
-    .getByRole('list', { name: 'Calendar sync status' })
-    .getByRole('button', { name: 'Eli Calendar' });
+  const warning = page.getByRole('status').filter({ hasText: /Calendar needs to sync/ });
+  await expect(warning).toContainText('Eli Calendar ·');
+  await expect(warning).toContainText(/Availability incomplete for \u2068Eli Calendar\u2069/);
+  await page.getByRole('button', { name: 'Calendars', exact: true }).click();
+  const eliLayer = page.getByRole('button', { name: 'Eli Calendar', exact: true });
   await expect(eliLayer).toHaveAttribute('aria-pressed', 'true');
   await eliLayer.click();
   await expect(eliLayer).toHaveAttribute('aria-pressed', 'false');
@@ -210,6 +237,7 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await expect(page.getByText(/Availability incomplete for/)).toBeVisible();
   await eliLayer.click();
   await expect(page.getByRole('button', { name: /Partner review/ })).toBeVisible();
+  await page.keyboard.press('Escape');
   const kickoff = page.getByRole('button', { name: /Customer kickoff/ });
   await kickoff.focus();
   const scrollTop = await grid.evaluate((element) => element.scrollTop);
@@ -249,16 +277,21 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await expect(agenda.getByRole('button', { name: /Customer kickoff/ })).toBeVisible();
   await expect(agenda.getByText('Busy', { exact: true })).toHaveCount(1);
   await expect(agenda.getByText('Anna Calendar', { exact: true }).first()).toBeVisible();
-  const zone = page.getByLabel('Calendar time zone');
+  await page.getByRole('button', { name: 'Calendars', exact: true }).click();
+  const zone = page.getByRole('combobox', { name: 'Calendar time zone' });
   const partner = agenda.getByRole('button', { name: /Partner review/ });
   const utcLabel = await partner.getAttribute('aria-label');
   await zone.selectOption(teammateZone);
   await expect(partner).not.toHaveAttribute('aria-label', utcLabel ?? '');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText(teammateZone, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Calendars', exact: true }).click();
   await zone.selectOption('UTC');
   await expect(partner).toHaveAttribute('aria-label', utcLabel ?? '');
 
   await page.getByRole('button', { name: 'Remove Maya Calendar calendar' }).click();
   await page.getByRole('button', { name: 'Remove Sam Calendar calendar' }).click();
+  await page.keyboard.press('Escape');
   await selectCalendarView(page, 'Month');
   const more = page.getByRole('button', { name: '2 more', exact: true });
   await more.click();
@@ -273,7 +306,9 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
     const teammatePage = await teammateContext.newPage();
     await teammatePage.clock.setFixedTime(today);
     await teammatePage.goto(`${accounts.url}/app/w/${workspace.slug}/calendar`);
+    await teammatePage.getByRole('button', { name: 'Calendars', exact: true }).click();
     await teammatePage.getByLabel('Add teammate calendar').selectOption(owner.userId);
+    await teammatePage.keyboard.press('Escape');
     await teammatePage.getByRole('button', { name: /Customer kickoff/ }).click();
     await teammatePage.getByRole('button', { name: 'Open', exact: true }).click();
     const shared = teammatePage.getByRole('dialog');

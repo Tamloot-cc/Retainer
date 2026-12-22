@@ -415,10 +415,6 @@ msgid "Calendar options"
 msgstr "Calendar options"
 
 #: src/routes/calendars/page.tsx
-msgid "Calendar sync status"
-msgstr "Calendar sync status"
-
-#: src/routes/calendars/page.tsx
 msgid "Calendar time zone"
 msgstr "Calendar time zone"
 
@@ -429,6 +425,10 @@ msgstr "Calendar view"
 #: src/routes/calendars/page.tsx
 msgid "Calendar view: {periodLabel}"
 msgstr "Calendar view: {periodLabel}"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendars"
+msgstr "Calendars"
 
 #: src/routes/calendars/schedule-dialog.tsx
 #: src/routes/dashboards/pages.tsx
@@ -687,10 +687,6 @@ msgstr "Created at"
 #: src/routes/dashboards/pages.tsx
 msgid "Created by"
 msgstr "Created by"
-
-#: src/routes/calendars/page.tsx
-msgid "Current"
-msgstr "Current"
 
 #: src/routes/calendars/calendar-grid.tsx
 msgid "Current time"
@@ -1016,10 +1012,6 @@ msgstr "last month"
 #: src/routes/views/settings-summary.tsx
 msgid "last quarter"
 msgstr "last quarter"
-
-#: src/routes/calendars/page.tsx
-msgid "Last synced {last}"
-msgstr "Last synced {last}"
 
 #: src/routes/calendars/page.tsx
 msgid "Last synced {last} · Calendar needs to sync"
@@ -1522,6 +1514,10 @@ msgid "Refreshing…"
 msgstr "Refreshing…"
 
 #: src/routes/calendars/page.tsx
+msgid "Remove"
+msgstr "Remove"
+
+#: src/routes/calendars/page.tsx
 msgid "Remove {name} calendar"
 msgstr "Remove {name} calendar"
 
@@ -1751,6 +1747,10 @@ msgstr "Shown"
 msgid "smallest first"
 msgstr "smallest first"
 
+#: src/routes/calendars/page.tsx
+msgid "Some calendar layers are hidden"
+msgstr "Some calendar layers are hidden"
+
 #: src/routes/dashboards/dashboard-view.tsx
 msgid "Some dashboard data is unavailable"
 msgstr "Some dashboard data is unavailable"
@@ -1809,6 +1809,10 @@ msgstr "Table"
 #: src/routes/calendars/page.tsx
 msgid "Teammate"
 msgstr "Teammate"
+
+#: src/routes/calendars/page.tsx
+msgid "Teammates"
+msgstr "Teammates"
 
 #: src/routes/views/chat-block.tsx
 msgid "Technical details"

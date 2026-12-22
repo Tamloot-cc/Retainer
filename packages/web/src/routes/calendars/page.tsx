@@ -8,16 +8,14 @@ import {
   CalendarDays,
   CalendarPlus,
   CalendarRange,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CircleAlert,
   Clock,
   Eye,
   EyeOff,
+  Layers,
   List,
-  X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { account as accountApi } from '../../api/account.js';
@@ -31,6 +29,7 @@ import { isPageKey, usePageKeys } from '../../ui/keyboard.js';
 import { Menu, MenuAction, MenuChoice, MenuChoices, MenuSeparator } from '../../ui/menu.js';
 import { NativeSelect } from '../../ui/native-select.js';
 import { PHONE_QUERY, usePhoneLayout } from '../../ui/phone-layout.js';
+import { PanelHeader, Popover } from '../../ui/popover.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { RecordSheet } from '../records/record-view.js';
 import { englishI18n } from '../records/words.js';
@@ -86,7 +85,7 @@ function syncLabel(item: Calendar, member: string | undefined, zone: string, i18
     return last
       ? translate(i18n)`Last synced ${last} · Calendar needs to sync`
       : translate(i18n)`Calendar needs to sync`;
-  return last ? translate(i18n)`Last synced ${last}` : translate(i18n)`Current`;
+  return null;
 }
 
 const emptyCalendars: Calendar[] = [];
@@ -156,9 +155,16 @@ export function CalendarsPage() {
     () => calendarQuery(workspace, dates, zone, members, true),
     [workspace, dates, zone, members],
   );
-  const calendar = useQuery(query);
+  const calendar = useQuery({
+    ...query,
+    // Previous metadata keeps controls stable while changing ranges or teammates.
+    // Events and availability must always come from the current query.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[0] === workspace ? previous : undefined,
+  });
+  const calendarData = calendar.isPlaceholderData ? undefined : calendar.data;
   useEffect(() => {
-    if ((period !== 'week' && period !== 'agenda') || calendar.isError || !calendar.data) return;
+    if ((period !== 'week' && period !== 'agenda') || calendar.isError || !calendarData) return;
     const neighbors = [-1, 1].map((direction) => {
       const day = moveDate(selected, period, direction);
       return calendarQuery(workspace, visibleDates(day, period), zone, members, true);
@@ -167,7 +173,7 @@ export function CalendarsPage() {
       for (const neighbor of neighbors) void queryClient.prefetchQuery(neighbor);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [calendar.data, calendar.isError, selected, period, workspace, zone, members, queryClient]);
+  }, [calendarData, calendar.isError, selected, period, workspace, zone, members, queryClient]);
 
   const installs = useQuery({
     queryKey: [workspace, 'calendar-extensions'],
@@ -176,29 +182,38 @@ export function CalendarsPage() {
   const installed = installs.data?.installations.find(
     (item) => item.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID,
   );
-  const calendars = calendar.data?.calendars ?? emptyCalendars;
+  const calendars = calendarData?.calendars ?? emptyCalendars;
+  const controlCalendars = useMemo(
+    () =>
+      calendar.isPlaceholderData
+        ? (calendar.data?.calendars ?? emptyCalendars).filter(
+            (item) => item.owner && members.includes(item.owner),
+          )
+        : calendars,
+    [calendar.isPlaceholderData, calendar.data?.calendars, calendars, members],
+  );
   const own = member ? calendars.filter((item) => item.owner === member) : [];
   const ownConnected = own.some((item) => item.connected && !item.needsReconnect);
   const ownNeedsReconnect = own.some((item) => item.needsReconnect);
   const availableZones = useMemo(
     () => [
       ...new Set(
-        calendars.flatMap((item) =>
+        controlCalendars.flatMap((item) =>
           item.timeZone && isIanaTimeZone(item.timeZone) ? [item.timeZone] : [],
         ),
       ),
     ],
-    [calendars],
+    [controlCalendars],
   );
   const zones = [...new Set([browserZone, zone, ...availableZones])];
   const calendarObjects = schema.objects.filter((object) => object.calendar);
   // Ignore remembered layers that are no longer on this page.
   const anyHidden =
-    calendars.some((item) => hidden.has(calendarLayer(item.id))) ||
+    controlCalendars.some((item) => hidden.has(calendarLayer(item.id))) ||
     calendarObjects.some((object) => hidden.has(objectLayer(object.nameSingular)));
   const items = useMemo(
     () =>
-      calendarItems(calendars, member, i18n, calendar.data?.objectItems, calendar.data?.members, {
+      calendarItems(calendars, member, i18n, calendarData?.objectItems, calendarData?.members, {
         hidden,
         selectedMembers: signedInMember ? members : undefined,
       }),
@@ -207,18 +222,21 @@ export function CalendarsPage() {
       member,
       i18n.locale,
       i18n,
-      calendar.data?.objectItems,
-      calendar.data?.members,
+      calendarData?.objectItems,
+      calendarData?.members,
       hidden,
       signedInMember,
       members,
     ],
   );
-  const colors = useMemo(() => calendarColors(calendars, member), [calendars, member]);
+  const colors = useMemo(
+    () => calendarColors(controlCalendars, member),
+    [controlCalendars, member],
+  );
   const openEntry = (id: string) =>
     setEntry({
       id,
-      readOnly: !calendar.data?.objectItems?.some((item) => item.id === id),
+      readOnly: !calendarData?.objectItems?.some((item) => item.id === id),
     });
   const showDay = (date: string) => move((current) => ({ ...current, date, period: 'day' }));
   const days = useMemo(() => calendarDays(dates, zone, items), [dates, zone, items]);
@@ -237,25 +255,35 @@ export function CalendarsPage() {
       trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setSlot(draft);
   };
-  const availability = calendar.data?.availability ?? [];
+  const availability = calendarData?.availability ?? [];
   const busy = useMemo(
-    () => calendar.data?.availability.flatMap((item) => item.busy),
-    [calendar.data?.availability],
+    () => calendarData?.availability.flatMap((item) => item.busy),
+    [calendarData?.availability],
   );
-  const openObject = calendar.data?.objectItems?.find((item) => item.id === entry?.id);
+  const openObject = calendarData?.objectItems?.find((item) => item.id === entry?.id);
   const blocking = openObject
-    ? blockingLabel(openObject, calendar.data?.members ?? {}, i18n)
+    ? blockingLabel(openObject, calendarData?.members ?? {}, i18n)
     : undefined;
   const complete =
     availability.length > 0 && availability.every((item) => item.coverage === 'complete');
+  const calendarLabel = (item: Calendar) => {
+    if (
+      item.owner &&
+      controlCalendars.filter((source) => source.owner === item.owner).length === 1
+    ) {
+      if (item.owner === member) return t`My calendar`;
+      return others.find((person) => person.userId === item.owner)?.name ?? item.name;
+    }
+    return item.name;
+  };
   const coverageLabel = availabilityWarnings(availability, signedInMember)
     .map(({ id, reason }) => {
+      const source = calendars.find((item) => item.id === id);
       const name =
         id === member
           ? t`My calendar`
           : (others.find((item) => item.userId === id)?.name ??
-            calendars.find((item) => item.id === id)?.name ??
-            t`Calendar`);
+            (source ? calendarLabel(source) : t`Calendar`));
       const message = {
         missing: t`unavailable`,
         not_ready: t`syncing`,
@@ -265,6 +293,24 @@ export function CalendarsPage() {
       return t`${isolate(name)} (${message})`;
     })
     .join(', ');
+
+  const showConnectionPrompt = !!calendarData && !ownConnected;
+  const syncIssues = calendars.flatMap((item) => {
+    const issue = syncLabel(item, member, zone, i18n);
+    return issue && !(showConnectionPrompt && item.owner === member && item.needsReconnect)
+      ? [{ id: item.id, name: calendarLabel(item), issue }]
+      : [];
+  });
+
+  const calendarToggle = (item: Calendar) => (
+    <LayerToggle
+      key={item.id}
+      label={calendarLabel(item)}
+      color={colors.get(item.id)}
+      shown={!hidden.has(calendarLayer(item.id))}
+      toggle={() => toggle(calendarLayer(item.id))}
+    />
+  );
 
   const periodLabel = i18n._(periods.find(({ id }) => id === period)?.label ?? msg`Week`);
   const step = (direction: number) =>
@@ -349,6 +395,15 @@ export function CalendarsPage() {
             onToday={goToday}
             shortcuts={navigationKeys}
           >
+            {zone !== browserZone ? (
+              <span
+                dir="ltr"
+                className="max-w-full break-words text-xs"
+                title={t`Calendar time zone`}
+              >
+                {zone}
+              </span>
+            ) : null}
             <Menu
               label={t`Calendar view`}
               align="end"
@@ -399,176 +454,203 @@ export function CalendarsPage() {
                 </MenuAction>
               ))}
             </Menu>
-          </CalendarHeader>
-          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 text-xs md:px-5">
-            {!own.length ? (
-              <span className="font-semibold">
-                <Trans>My calendar</Trans>
-              </span>
-            ) : null}
-            {teammates.map((id) => {
-              const name = others.find((item) => item.userId === id)?.name ?? t`Teammate`;
-              const teammateCalendar = calendars.find((item) => item.owner === id);
-              return (
+            <Popover
+              label={t`Calendars`}
+              align="end"
+              className="w-[min(92vw,20rem)]"
+              trigger={
                 <Button
-                  key={id}
-                  variant="outline"
                   size="small"
-                  onClick={() => setTeammates((list) => list.filter((item) => item !== id))}
-                  aria-label={t`Remove ${name} calendar`}
-                  tooltip={t`Remove ${name} calendar`}
                   touch
-                  className="min-w-0 max-w-full"
+                  aria-label={t`Calendars`}
+                  aria-description={anyHidden ? t`Some calendar layers are hidden` : undefined}
                 >
-                  {teammateCalendar ? <ColorDot color={colors.get(teammateCalendar.id)} /> : null}
-                  <Truncate>{name}</Truncate>
-                  <X size={12} aria-hidden />
+                  {anyHidden ? <EyeOff size={15} aria-hidden /> : <Layers size={15} aria-hidden />}
+                  <Trans>Calendars</Trans>
+                  <ChevronDown size={14} aria-hidden />
                 </Button>
-              );
-            })}
-            {addable.length ? (
-              <NativeSelect
-                aria-label={t`Add teammate calendar`}
-                value=""
-                controlSize="small"
-                onChange={(event) => {
-                  const id = event.currentTarget.value;
-                  if (id) setTeammates((list) => [...list, id]);
-                }}
-              >
-                <option value="">
-                  <Trans>Add teammate</Trans>
-                </option>
-                {addable.map((item) => (
-                  <option key={item.userId} value={item.userId} disabled={members.length >= 20}>
-                    {item.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            ) : null}
-            {zones.length > 1 ? (
-              <NativeSelect
-                aria-label={t`Calendar time zone`}
-                value={zone}
-                controlSize="small"
-                onChange={(event) => {
-                  const next = event.currentTarget.value;
-                  move((current) => ({
-                    ...current,
-                    date:
-                      current.date === civil(now, current.zone) ? civil(now, next) : current.date,
-                    zone: next,
-                  }));
-                }}
-              >
-                {zones.map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
-              </NativeSelect>
-            ) : (
-              <span className="text-muted-foreground">{zone}</span>
-            )}
-          </div>
-          {calendars.length ? (
-            <ul
-              // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics on flex lists.
-              role="list"
-              aria-label={t`Calendar sync status`}
-              className="flex max-h-[18dvh] shrink-0 flex-wrap gap-x-4 gap-y-1 overflow-auto border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
+              }
             >
-              {calendars.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5"
-                >
-                  <LayerToggle
-                    label={own.length === 1 && own[0]?.id === item.id ? t`My calendar` : item.name}
-                    color={colors.get(item.id)}
-                    shown={!hidden.has(calendarLayer(item.id))}
-                    toggle={() => toggle(calendarLayer(item.id))}
-                  />
-                  {item.freshness === 'fresh' ? (
-                    <Check size={12} aria-hidden />
+              <PanelHeader title={<Trans>Calendars</Trans>} />
+              <div className="min-h-0 overflow-y-auto p-2">
+                {controlCalendars
+                  .filter((item) => !item.owner || !teammates.includes(item.owner))
+                  .map(calendarToggle)}
+                {teammates.length || addable.length ? (
+                  <div className="mt-2 flex flex-col gap-1 border-t border-border pt-2">
+                    <h3 className="px-2 text-xs font-medium text-muted-foreground">
+                      <Trans>Teammates</Trans>
+                    </h3>
+                    {teammates.map((id) => {
+                      const name = others.find((item) => item.userId === id)?.name ?? t`Teammate`;
+                      const sources = controlCalendars.filter((item) => item.owner === id);
+                      return (
+                        <div key={id} className="flex flex-col gap-1">
+                          <div className="flex min-w-0 items-center gap-1">
+                            {sources.length === 1 && sources[0] ? (
+                              <div className="min-w-0 flex-1">{calendarToggle(sources[0])}</div>
+                            ) : (
+                              <span className="min-w-0 flex-1 px-2 text-sm">
+                                <Truncate>{name}</Truncate>
+                              </span>
+                            )}
+                            <Button
+                              size="small"
+                              variant="ghost"
+                              touch
+                              className="shrink-0 text-muted-foreground"
+                              onClick={() =>
+                                setTeammates((list) => list.filter((item) => item !== id))
+                              }
+                              aria-label={t`Remove ${name} calendar`}
+                            >
+                              <Trans>Remove</Trans>
+                            </Button>
+                          </div>
+                          {sources.length > 1 ? (
+                            <div className="ms-3 border-s border-border ps-1">
+                              {sources.map(calendarToggle)}
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                    {addable.length ? (
+                      <NativeSelect
+                        aria-label={t`Add teammate calendar`}
+                        value=""
+                        controlSize="small"
+                        onChange={(event) => {
+                          const id = event.currentTarget.value;
+                          if (id) setTeammates((list) => [...list, id]);
+                        }}
+                      >
+                        <option value="">
+                          <Trans>Add teammate</Trans>
+                        </option>
+                        {addable.map((item) => (
+                          <option
+                            key={item.userId}
+                            value={item.userId}
+                            disabled={members.length >= 20}
+                          >
+                            {item.name}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    ) : null}
+                  </div>
+                ) : null}
+                {calendarObjects.length ? (
+                  <div className="mt-2 flex flex-col gap-1 border-t border-border pt-2">
+                    <h3 className="px-2 text-xs font-medium text-muted-foreground">
+                      <Trans>Objects on calendar</Trans>
+                    </h3>
+                    {calendarObjects.map((object) => (
+                      <LayerToggle
+                        key={object.nameSingular}
+                        label={object.labelPlural}
+                        color={objectColor(object.nameSingular)}
+                        shown={!hidden.has(objectLayer(object.nameSingular))}
+                        toggle={() => toggle(objectLayer(object.nameSingular))}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+                {anyHidden ? (
+                  <p className="px-2 py-2 text-xs text-muted-foreground">
+                    <Trans>Hidden layers still count toward availability.</Trans>
+                  </p>
+                ) : null}
+                <div className="mt-2 flex flex-col gap-1 border-t border-border pt-2">
+                  <span className="px-2 text-xs font-medium text-muted-foreground">
+                    <Trans>Calendar time zone</Trans>
+                  </span>
+                  {zones.length > 1 ? (
+                    <NativeSelect
+                      aria-label={t`Calendar time zone`}
+                      value={zone}
+                      controlSize="small"
+                      onChange={(event) => {
+                        const next = event.currentTarget.value;
+                        move((current) => ({
+                          ...current,
+                          date:
+                            current.date === civil(now, current.zone)
+                              ? civil(now, next)
+                              : current.date,
+                          zone: next,
+                        }));
+                      }}
+                    >
+                      {zones.map((item) => (
+                        <option key={item}>{item}</option>
+                      ))}
+                    </NativeSelect>
                   ) : (
-                    <CircleAlert size={12} aria-hidden />
+                    <span className="px-2 text-sm" dir="ltr">
+                      {zone}
+                    </span>
                   )}
-                  {syncLabel(item, member, zone, i18n)}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {calendarObjects.length ? (
-            <ul
-              // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics on flex lists.
-              role="list"
-              aria-label={t`Objects on calendar`}
-              className="flex max-h-[18dvh] shrink-0 flex-wrap gap-1.5 overflow-auto border-b border-border px-3 py-2 text-xs md:px-5"
-            >
-              {calendarObjects.map((object) => (
-                <li key={object.nameSingular} className="min-w-0 max-w-full">
-                  <LayerToggle
-                    label={object.labelPlural}
-                    color={objectColor(object.nameSingular)}
-                    shown={!hidden.has(objectLayer(object.nameSingular))}
-                    toggle={() => toggle(objectLayer(object.nameSingular))}
-                  />
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {anyHidden ? (
-            <p className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5">
-              <Trans>Hidden layers still count toward availability.</Trans>
-            </p>
-          ) : null}
+                </div>
+              </div>
+            </Popover>
+          </CalendarHeader>
           {calendar.isError ? (
             <Inset>
               <QueryError
                 error={calendar.error}
                 title={
-                  calendar.data ? t`Couldn’t refresh the calendar` : t`Couldn’t load the calendar`
+                  calendarData ? t`Couldn’t refresh the calendar` : t`Couldn’t load the calendar`
                 }
                 stale={
-                  calendar.data ? t`Showing the last loaded events and availability.` : undefined
+                  calendarData ? t`Showing the last loaded events and availability.` : undefined
                 }
                 retry={() => void calendar.refetch()}
                 retrying={calendar.isFetching}
               />
             </Inset>
           ) : null}
-          {calendar.isPending ? (
+          {calendar.isPending || calendar.isPlaceholderData ? (
             <Inset>
               <Loading>
                 <Trans>Loading calendar…</Trans>
               </Loading>
             </Inset>
           ) : null}
-          {calendar.data && !ownConnected ? (
-            <div className="shrink-0 px-3 py-2 md:px-5">
-              <Notice>
-                {installed ? (
-                  <Link
-                    to="/extensions/$id"
-                    params={{ id: installed.id }}
-                    search={{ tab: 'connections' }}
-                  >
-                    {i18n._(ownNeedsReconnect ? reconnectText : connectText)}
-                  </Link>
-                ) : (
-                  <Link to="/extensions">{i18n._(connectText)}</Link>
-                )}
+          {showConnectionPrompt || syncIssues.length || coverageLabel ? (
+            <div className="shrink-0 px-3 py-1.5 md:px-5">
+              <Notice warning>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                  {showConnectionPrompt ? (
+                    installed ? (
+                      <Link
+                        className="underline"
+                        to="/extensions/$id"
+                        params={{ id: installed.id }}
+                        search={{ tab: 'connections' }}
+                      >
+                        {i18n._(ownNeedsReconnect ? reconnectText : connectText)}
+                      </Link>
+                    ) : (
+                      <Link className="underline" to="/extensions">
+                        {i18n._(connectText)}
+                      </Link>
+                    )
+                  ) : null}
+                  {syncIssues.map(({ id, name, issue }) => (
+                    <span key={id}>
+                      <bdi>{name}</bdi> · {issue}
+                    </span>
+                  ))}
+                  {coverageLabel ? (
+                    <span>{t`Availability incomplete for ${coverageLabel}.`}</span>
+                  ) : null}
+                </div>
               </Notice>
             </div>
           ) : null}
-          {coverageLabel ? (
-            <p
-              role="status"
-              className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
-            >
-              {t`Availability incomplete for ${coverageLabel}.`}
-            </p>
-          ) : null}
-          {calendar.data && period === 'agenda' ? (
+          {calendarData && period === 'agenda' ? (
             <Agenda
               days={days}
               zone={zone}
@@ -582,7 +664,7 @@ export function CalendarsPage() {
               schedule={canSchedule ? openSchedule : undefined}
             />
           ) : null}
-          {calendar.data && period === 'month' ? (
+          {calendarData && period === 'month' ? (
             <MonthView
               label={heading}
               days={days}
@@ -593,7 +675,7 @@ export function CalendarsPage() {
               showDay={showDay}
             />
           ) : null}
-          {calendar.data && (period === 'day' || period === 'week') ? (
+          {calendarData && (period === 'day' || period === 'week') ? (
             <TimedGrid
               days={days}
               heading={heading}
@@ -656,10 +738,13 @@ function LayerToggle({
       touch
       aria-pressed={shown}
       onClick={toggle}
-      className={`min-w-0 max-w-full ${shown ? 'text-foreground' : 'text-muted-foreground'}`}
+      variant="ghost"
+      className={`w-full min-w-0 justify-start ${shown ? 'text-foreground' : 'text-muted-foreground'}`}
     >
       <ColorDot color={color} />
-      <Truncate>{label}</Truncate>
+      <span className="min-w-0 flex-1 truncate text-start">
+        <bdi>{label}</bdi>
+      </span>
       <Visibility size={14} aria-hidden className="shrink-0" />
     </Button>
   );

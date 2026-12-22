@@ -193,8 +193,8 @@ identity and meaning, AA contrast, both themes checked.
   already checked for contrast in both themes (`palette.test.ts`). Calendar
   colours come from that set.
 - **One colour per calendar, used everywhere it appears:** cards, all-day
-  bars, Month bars and dots, Agenda dots, the teammate chips and the sync
-  status list. One function, `calendarColors(calendars, member)`, returns
+  bars, Month bars and dots, Agenda dots, and the Calendars panel's
+  calendar toggles. One function, `calendarColors(calendars, member)`, returns
   them all. Today each place calls `categoryColor(id)` on its own.
 - **A meeting on several calendars takes the member's own calendar's colour**,
   as today (`calendarItems` orders the member's calendar first).

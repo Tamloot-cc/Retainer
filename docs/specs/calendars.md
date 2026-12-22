@@ -499,8 +499,11 @@ go through the agent ("move my call with Dana to 4").
   Today and the current time are marked.
 - **My calendar** by default: my entries and my busy blocks. Busy-only
   calendars show blocking time as "Busy".
-- **Teammates.** A picker adds members' calendars beside mine, each in its
+- **Calendars control.** An anchored panel groups the teammate picker, layer
+  visibility and display time zone. A non-default time zone stays visible in
+  the toolbar. The picker adds members' calendars beside mine, each in its
   own colour: their imported events, and busy time for busy-only sources.
+  Removing a teammate ends their participation in the selected schedule.
   Each synced calendar and mapped object layer can be shown or hidden, with
   all layers visible by default. Display choices are saved per person,
   workspace and browser. Hidden layers still count toward availability.
@@ -511,11 +514,12 @@ go through the agent ("move my call with Dana to 4").
   status, participants with matched records linked and their responses,
   `about` records, summary, location, the join link and "Open in Google
   Calendar". Comments and history work as on any record.
-- **Freshness.** Each calendar shows when it last synced. A stale one shows
-  a warning; one not yet synced shows "Syncing your calendar", unless its connection
-  failed or lost access: then it says to reconnect, with a link to the
-  Connections tab. If the
-  range returns unknown coverage, show whose availability is incomplete.
+- **Freshness.** A single problem banner appears for stale calendars,
+  calendars not yet synced, reconnect or connection prompts, and incomplete
+  availability. A stale calendar shows when it last synced. One not yet synced
+  shows "Syncing your calendar", unless its connection failed or lost access:
+  then it says to reconnect, with a link to the Connections tab. If the range
+  returns unknown coverage, show whose availability is incomplete.
   Omit the missing-coverage warning for the signed-in person when no
   calendar has been connected, since the connection prompt already explains
   it. All unknown coverage still prevents free gaps.
