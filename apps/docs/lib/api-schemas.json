@@ -21200,6 +21200,13 @@
                 "minItems": 2,
                 "maxItems": 2
               },
+              "assignedMembers": {
+                "description": "Current assigned member IDs, independent of length and linked meetings. Empty when no current member is assigned; omitted for objects without calendar.blocks.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "blocks": {
                 "type": "array",
                 "items": {

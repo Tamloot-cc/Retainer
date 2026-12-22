@@ -279,6 +279,7 @@ describe('object overlays', () => {
         expect.objectContaining({ id: openEnded, dates: ['2030-02-14', '9999-12-31'] }),
       ]),
     );
+    expect(read.body.objectItems.every((item: object) => !('assignedMembers' in item))).toBe(true);
     expect(read.body.calendars).toEqual((await query([calendar.id])).calendars);
     const client = await app.mcpClient(admin);
     try {

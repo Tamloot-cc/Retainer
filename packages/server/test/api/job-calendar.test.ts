@@ -804,7 +804,23 @@ it('configures blockers over MCP and follows each member’s linked meeting even
     const result = await query();
     expect(result.availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([[], block]);
     expect(result.objectItems).toContainEqual(
-      expect.objectContaining({ id, blocks: [teammate.userId] }),
+      expect.objectContaining({
+        id,
+        assignedMembers: expect.arrayContaining([owner.userId, teammate.userId]),
+        blocks: [teammate.userId],
+      }),
+    );
+    const rest = await api.request('/v1/calendar/query', {
+      key,
+      body: { ...day, members: [owner.userId], objectTimeZone: 'UTC' },
+    });
+    expect(rest.status).toBe(200);
+    expect(rest.body.objectItems).toContainEqual(
+      expect.objectContaining({
+        id,
+        assignedMembers: expect.arrayContaining([owner.userId, teammate.userId]),
+        blocks: [teammate.userId],
+      }),
     );
     await db.owner`update calendar_entries set starts_at='2031-03-03T09:00:00Z',ends_at='2031-03-03T10:00:00Z',show_as='free' where record_id=${meeting.id}`;
     expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([
@@ -850,11 +866,16 @@ it('configures blockers over MCP and follows each member’s linked meeting even
     expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([[], []]);
     await patchRecord(sql, owner, id, { values: { status: 'confirmed', people: [] } });
     expect((await query()).objectItems).toContainEqual(
-      expect.objectContaining({ id, notBlocking: 'no_member', blocks: [] }),
+      expect.objectContaining({ id, assignedMembers: [], notBlocking: 'no_member', blocks: [] }),
     );
     await patchRecord(sql, owner, id, { values: { people: [owner.userId], end: null } });
     expect((await query()).objectItems).toContainEqual(
-      expect.objectContaining({ id, notBlocking: 'no_length', blocks: [] }),
+      expect.objectContaining({
+        id,
+        assignedMembers: [owner.userId],
+        notBlocking: 'no_length',
+        blocks: [],
+      }),
     );
     await patchRecord(sql, owner, id, { values: { end: '2031-03-03T10:00:00Z' } });
     expect((await query()).availability[0].busy).toEqual(block);
@@ -917,6 +938,6 @@ it('keeps a former fixed member’s mapping and name through unrelated changes',
   const result = await queryCalendar(sql, owner, from);
   expect(result.availability[0]?.busy).toEqual([]);
   expect(result.objectItems).toContainEqual(
-    expect.objectContaining({ id: record.id, notBlocking: 'member_left' }),
+    expect.objectContaining({ id: record.id, assignedMembers: [], notBlocking: 'member_left' }),
   );
 });

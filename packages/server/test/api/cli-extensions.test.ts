@@ -236,6 +236,7 @@ it('reads record blockers through the logged-in calendar command without elevati
           expect.objectContaining({
             id: created.data.result.id,
             title: 'Day off',
+            assignedMembers: [t.person.userId],
             blocks: [t.person.userId],
           }),
         ],

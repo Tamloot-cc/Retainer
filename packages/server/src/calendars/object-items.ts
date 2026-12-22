@@ -188,7 +188,9 @@ async function blockingMembers(tx: Tx, items: MappedItem[], calendarMembers?: re
   const decided = new Set(linked.map((link) => `${link.record_id}:${link.owner_id}`));
   return {
     members,
-    blocks(item: MappedItem): Pick<CalendarObjectItem, 'blocks' | 'notBlocking'> {
+    blocks(
+      item: MappedItem,
+    ): Pick<CalendarObjectItem, 'assignedMembers' | 'blocks' | 'notBlocking'> {
       if (!item.assigned) return {};
       const active = item.assigned.filter((id) => members[id]?.status === 'active');
       const notBlocking = !item.assigned.length
@@ -199,6 +201,7 @@ async function blockingMembers(tx: Tx, items: MappedItem[], calendarMembers?: re
             ? ('no_length' as const)
             : undefined;
       return {
+        assignedMembers: active,
         blocks: notBlocking ? [] : active.filter((id) => !decided.has(`${item.entry}:${id}`)),
         ...(notBlocking && { notBlocking }),
       };

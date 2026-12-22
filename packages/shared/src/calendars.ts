@@ -86,6 +86,8 @@ export type CalendarObjectItem = {
   startsAt: string;
   endsAt: string;
   dates?: [string, string];
+  /** Current assigned member IDs, independent of length and linked meetings. Omitted for objects without calendar.blocks. */
+  assignedMembers?: string[];
   blocks?: string[];
   notBlocking?: 'no_member' | 'member_left' | 'no_length';
 };
