@@ -212,6 +212,10 @@ export function CalendarsPage() {
     setSlot(draft);
   };
   const availability = calendar.data?.availability ?? [];
+  const busy = useMemo(
+    () => calendar.data?.availability.flatMap((item) => item.busy),
+    [calendar.data?.availability],
+  );
   const blocking = items.find((item) => item.id === entry?.id)?.blocking;
   const unknown = availability.filter((item) => item.coverage === 'unknown');
   const coverageLabel = unknown
@@ -523,7 +527,7 @@ export function CalendarsPage() {
               complete={availability.length > 0 && !unknown.length}
               colors={colors}
               showDay={showDay}
-              busy={availability.flatMap((item) => item.busy)}
+              busy={busy}
               now={now}
               schedule={canSchedule ? openSchedule : undefined}
             />

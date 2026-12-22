@@ -29,6 +29,7 @@ import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { memberIdsIn, memberReferences } from '../records/members.js';
 import { normalizeFieldValue } from '../records/values.js';
 import { relationTargets } from '../records/write.js';
+import { hasBlockingObjects } from '../schema/calendar.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 
@@ -519,7 +520,7 @@ export async function checkDefinition(
             calendar: { member: member.member, reason: 'unavailable' },
           });
         if (!member.calendar) {
-          if (!Array.from(schema.objectsByName.values()).some((o) => o.state.calendar?.blocks))
+          if (!hasBlockingObjects(schema))
             (draft ? problems : warnings).push({
               path,
               message: 'Configure an object that blocks time before using Retainer records only.',

@@ -96,7 +96,9 @@ type ActionContext = {
 /** A refusal whose message tells the agent what to fix or ask for. */
 class RefusedInput extends AppError {}
 
-const refused = (reason: string): Execution => ({ result: { outcome: 'refused', reason } });
+const refused = (reason: string, code?: CustomerActionResult['code']): Execution => ({
+  result: { outcome: 'refused', ...(code && { code }), reason },
+});
 
 export function callerValue(
   binding: Extract<CustomerBinding, { source: 'caller' }>,
@@ -318,10 +320,8 @@ async function resolveInputs(
         )
           throw new RefusedInput(422, 'unknown_slot', 'Choose a slot offered in this conversation');
         const ignore = action.kind === 'tool' ? (slot.records ?? []) : target ? [target] : [];
-        const owner = slot.action
-          ? (authority.owners[slot.action + ':' + slot.accountOwner] ??
-            authority.owners[slot.action])
-          : Object.values(authority.owners).find((o) => o.id === slot.accountOwner);
+        // Every entry for one member pins the same connection and consent.
+        const owner = Object.values(authority.owners).find((o) => o.id === slot.accountOwner);
         if (
           !slotsChecked.has(id) &&
           ((slot.calendar !== false &&
@@ -494,19 +494,12 @@ export class CustomerActions {
                 )
                   throw error;
                 execution =
-                  error instanceof RefusedInput && error.code === 'slot_unavailable'
-                    ? {
-                        result: {
-                          outcome: 'refused',
-                          code: 'slot_unavailable',
-                          reason: error.message,
-                        },
-                      }
-                    : refused(
-                        error instanceof RefusedInput
-                          ? error.message
-                          : 'The action could not be performed with these arguments',
-                      );
+                  error instanceof RefusedInput
+                    ? refused(
+                        error.message,
+                        error.code === 'slot_unavailable' ? error.code : undefined,
+                      )
+                    : refused('The action could not be performed with these arguments');
               }
             }
           }
@@ -636,17 +629,19 @@ export class CustomerActions {
       const nameOf = (id: string) => names[id]?.name ?? id;
       const chosen = preference.data.member;
       const selected =
-        chosen && action.members
-          ? candidates.find((_, index) => memberHandle(index) === chosen)
-          : undefined;
+        chosen && action.members ? candidates[memberHandleIndex(candidates, chosen)] : undefined;
       if (chosen && !selected) return refused('Choose a listed member or omit member.');
       const usable = await usableTimeMembers(
         tx,
         row.workspace_id,
+        schema,
         action,
         context.authority,
-        row.preview_by ? { tester: row.tester_person_id } : undefined,
-        row.direction === 'inbound' ? row.line_id : null,
+        {
+          preview: row.preview_by ? { tester: row.tester_person_id } : undefined,
+          line: row.direction === 'inbound' ? row.line_id : null,
+          names,
+        },
       );
       if (!usable.length) {
         if (!action.members && row.preview_by)
@@ -665,10 +660,12 @@ export class CustomerActions {
             ? await hasUsableListedSchedule(
                 tx,
                 row.workspace_id,
+                schema,
                 context.definition,
                 context.authority,
               )
-            : (await usableTimeMembers(tx, row.workspace_id, action, context.authority)).length)
+            : (await usableTimeMembers(tx, row.workspace_id, schema, action, context.authority))
+                .length)
         )
           await this.pause(context, 'account_owner_unavailable');
         return action.members

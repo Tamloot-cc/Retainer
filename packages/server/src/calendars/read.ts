@@ -121,16 +121,12 @@ export async function queryCalendarInTransaction(
         )))
       )
       order by c.name,c.id`;
-  const coverage = (
-    kind: 'member' | 'calendar',
-    id: string,
-    matches: CalendarRow[],
-  ): CalendarAvailability => {
-    if (!matches.length) return { kind, id, busy: [], coverage: 'unknown', reason: 'missing' };
+  const coverageOf = (matches: CalendarRow[]) => {
+    if (!matches.length) return { coverage: 'unknown', reason: 'missing' } as const;
     if (matches.some((row) => row.freshness === 'not_ready'))
-      return { kind, id, busy: [], coverage: 'unknown', reason: 'not_ready' };
+      return { coverage: 'unknown', reason: 'not_ready' } as const;
     if (matches.some((row) => row.freshness === 'stale'))
-      return { kind, id, busy: [], coverage: 'unknown', reason: 'stale' };
+      return { coverage: 'unknown', reason: 'stale' } as const;
     if (
       matches.some(
         (row) =>
@@ -138,26 +134,10 @@ export async function queryCalendarInTransaction(
           (!row.covered_from || !row.covered_to || from < row.covered_from || to > row.covered_to),
       )
     ) {
-      return { kind, id, busy: [], coverage: 'unknown', reason: 'outside_window' };
+      return { coverage: 'unknown', reason: 'outside_window' } as const;
     }
-    return { kind, id, busy: [], coverage: 'complete' };
+    return { coverage: 'complete' } as const;
   };
-  const availability = [
-    ...members.map((id) =>
-      coverage(
-        'member',
-        id,
-        rows.filter((row) => row.owner_id === id),
-      ),
-    ),
-    ...ids.map((id) =>
-      coverage(
-        'calendar',
-        id,
-        rows.filter((row) => row.id === id),
-      ),
-    ),
-  ];
   const liveIds = rows.filter((row) => row.available).map((row) => row.id);
   const intervals = await tx<
     { calendar_id: string; starts_at: Date; ends_at: Date; record_id: string | null }[]
@@ -212,6 +192,8 @@ export async function queryCalendarInTransaction(
     start: new Date(Math.max(+interval.starts_at, +from)).toISOString(),
     end: new Date(Math.min(+interval.ends_at, +to)).toISOString(),
   });
+  // Staff don't read member calendars, so links to them don't change what a record blocks.
+  const linkedMeetings = !caller.staff;
   const blocked = await readBlockedIntervals(
     tx,
     schema,
@@ -219,20 +201,42 @@ export async function queryCalendarInTransaction(
     from,
     to,
     members,
-    caller.staff ? [] : members,
+    linkedMeetings,
     ignoreRecords,
   );
-  for (const item of availability) {
-    const matching = rows.filter((row) =>
-      item.kind === 'member' ? row.owner_id === item.id : row.id === item.id,
-    );
-    item.busy = mergeCalendarBusy([
+  const schedule = (
+    kind: 'member' | 'calendar',
+    id: string,
+    matches: CalendarRow[],
+    records: CalendarInterval[] = [],
+  ): CalendarAvailability => ({
+    kind,
+    id,
+    busy: mergeCalendarBusy([
       ...intervals
-        .filter((interval) => matching.some((row) => row.id === interval.calendar_id))
+        .filter((interval) => matches.some((row) => row.id === interval.calendar_id))
         .map(intervalOf),
-      ...(item.kind === 'member' ? (blocked.get(item.id) ?? []) : []),
-    ]);
-  }
+      ...records,
+    ]),
+    ...coverageOf(matches),
+  });
+  const availability = [
+    ...members.map((id) =>
+      schedule(
+        'member',
+        id,
+        rows.filter((row) => row.owner_id === id),
+        blocked.get(id),
+      ),
+    ),
+    ...ids.map((id) =>
+      schedule(
+        'calendar',
+        id,
+        rows.filter((row) => row.id === id),
+      ),
+    ),
+  ];
   const readable = new Set(entries.map((entry) => entry.id));
   const objectItems =
     input.objectTimeZone && !input.busyOnly && !caller.recorder
@@ -244,7 +248,7 @@ export async function queryCalendarInTransaction(
           to,
           input.objectTimeZone,
           readable,
-          caller.staff ? [] : undefined,
+          linkedMeetings,
         )
       : undefined;
   return {

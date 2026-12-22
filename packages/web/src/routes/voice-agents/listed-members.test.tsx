@@ -120,5 +120,7 @@ it('shows a warning by name when a records-only member has since connected a cal
       active={definition}
     />,
   );
-  expect(screen.getAllByText(/Dr Cohen.*: the connected calendar is not being read/)).toHaveLength(1);
+  expect(screen.getAllByText(/Dr Cohen.*: the connected calendar is not being read/)).toHaveLength(
+    1,
+  );
 });

@@ -3446,7 +3446,6 @@ msgid "Unknown change"
 msgstr "Unknown change"
 
 #: src/fields/member/member.tsx
-#: src/routes/schema/calendar-settings.tsx
 msgid "Unknown member"
 msgstr "Unknown member"
 

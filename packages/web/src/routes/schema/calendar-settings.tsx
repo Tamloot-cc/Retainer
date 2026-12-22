@@ -75,6 +75,9 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
       : 'member:' + draft.blocks.member
     : '';
   const fixed = draft.blocks && 'member' in draft.blocks ? draft.blocks.member : undefined;
+  const saved = existing?.blocks;
+  const savedMember =
+    saved && 'member' in saved ? schema.members?.find(({ id }) => id === saved.member) : undefined;
   const choices = members.data ?? schema.members ?? [];
   const former =
     fixed && !choices.some(({ id }) => id === fixed)
@@ -332,13 +335,7 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
                   <Trans>Blocks the time of</Trans> ·{' '}
                   {'field' in existing.blocks
                     ? name(existing.blocks.field)
-                    : (schema.members?.find(
-                        (member) =>
-                          member.id ===
-                          (existing.blocks && 'member' in existing.blocks
-                            ? existing.blocks.member
-                            : ''),
-                      )?.name ?? t`Unknown member`)}
+                    : memberText(savedMember, i18n)}
                 </span>
               ) : null}
               {existing.hide ? (

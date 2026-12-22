@@ -9,6 +9,8 @@ import type { Tx } from '../db/tx.js';
 import { currentActivityEvidence } from '../memory/events.js';
 import { memberIdsIn, memberReferences } from '../records/members.js';
 import { typed } from '../records/query.js';
+import { workspaceTimeZone } from '../records/relative-date.js';
+import { hasBlockingObjects } from '../schema/calendar.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 
@@ -183,6 +185,7 @@ async function blockingMembers(tx: Tx, items: MappedItem[], calendarMembers?: re
         ${calendarMembers ? tx`and c.owner_id=any(${calendarMembers}::text[])` : tx``}
     `
       : [];
+  const decided = new Set(linked.map((link) => `${link.record_id}:${link.owner_id}`));
   return {
     members,
     blocks(item: MappedItem): Pick<CalendarObjectItem, 'blocks' | 'notBlocking'> {
@@ -196,11 +199,7 @@ async function blockingMembers(tx: Tx, items: MappedItem[], calendarMembers?: re
             ? ('no_length' as const)
             : undefined;
       return {
-        blocks: notBlocking
-          ? []
-          : active.filter(
-              (id) => !linked.some((link) => link.owner_id === id && link.record_id === item.entry),
-            ),
+        blocks: notBlocking ? [] : active.filter((id) => !decided.has(`${item.entry}:${id}`)),
         ...(notBlocking && { notBlocking }),
       };
     },
@@ -214,20 +213,18 @@ export async function readBlockedIntervals(
   from: Date,
   to: Date,
   members: readonly string[],
-  calendarMembers: readonly string[] = members,
+  linkedMeetings: boolean,
   ignoreRecords: readonly string[] = [],
 ): Promise<Map<string, CalendarInterval[]>> {
   const result = new Map<string, CalendarInterval[]>(members.map((id) => [id, []]));
-  if (!members.length) return result;
-  const [row] = await tx<
-    { zone: string }[]
-  >`select coalesce(settings->>'timeZone','UTC') as zone from workspaces where id=${workspace}`;
+  if (!members.length || !hasBlockingObjects(schema)) return result;
+  const [row] = await tx<{ zone: string }[]>`select ${workspaceTimeZone(tx)} as zone`;
   const items = (
     await readMappedItems(tx, schema, workspace, from, to, row?.zone ?? 'UTC', members)
   ).filter(
     (item) => !ignoreRecords.includes(item.id) && item.assigned?.some((id) => result.has(id)),
   );
-  const owners = await blockingMembers(tx, items, calendarMembers);
+  const owners = await blockingMembers(tx, items, linkedMeetings ? members : []);
   for (const item of items) {
     for (const id of owners.blocks(item).blocks ?? []) {
       result.get(id)?.push({
@@ -247,12 +244,12 @@ export async function readObjectItems(
   to: Date,
   zone: string,
   visibleEntries: Set<string>,
-  calendarMembers?: readonly string[],
+  linkedMeetings: boolean,
 ) {
   const items = (await readMappedItems(tx, schema, workspace, from, to, zone)).filter(
     (item) => !item.entry || !visibleEntries.has(item.entry),
   );
-  const owners = await blockingMembers(tx, items, calendarMembers);
+  const owners = await blockingMembers(tx, items, linkedMeetings ? undefined : []);
   return {
     objectItems: items.map((item) => {
       const { entry: _entry, assigned: _assigned, ...display } = item;

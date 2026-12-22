@@ -1,7 +1,6 @@
 import {
   type CustomerActionResult,
   type CustomerConversationDetail,
-  memberHandle,
   memberHandleIndex,
   type VoiceAgentDefinition,
 } from '@retainer/shared';
@@ -25,7 +24,7 @@ async function chosenMembers(
   const chosen = actions.map(({ name, input }) => {
     const action = definition?.actions.find((entry) => entry.name === name);
     if (action?.kind === 'find_times' && action.members) {
-      const member = action.members.find((_, index) => input.member === memberHandle(index));
+      const member = action.members[memberHandleIndex(action.members, input.member)];
       return member ? [[String(input.member), member.member] as const] : [];
     }
     return Object.values(action ? actionBindings(action) : {}).flatMap((binding) =>

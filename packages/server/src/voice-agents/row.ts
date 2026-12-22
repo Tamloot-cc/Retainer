@@ -20,7 +20,6 @@ export type Slot = {
   accountOwner: string;
   calendar?: boolean;
   records?: string[];
-  action?: string;
 };
 export type ConversationRow = {
   id: string;

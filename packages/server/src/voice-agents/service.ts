@@ -7,6 +7,7 @@ import {
   customerAccountIds,
   customerTimeMembers,
   isMemberSet,
+  type MemberReferences,
   type VoiceAgentDefinition,
   type VoiceAgentMembers,
   type VoicePublicationReview,
@@ -38,6 +39,7 @@ import { whatsappLines, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { describeMembers, memberReferences } from '../records/members.js';
+import { hasBlockingObjects } from '../schema/calendar.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import {
@@ -116,41 +118,45 @@ export const timeOwnerKey = (
   member: string,
 ) => (action.members ? `${action.name}:${member}` : action.name);
 
+/** The listed members whose schedule this action may read now, in listed order. */
 export async function usableTimeMembers(
   tx: Tx,
   workspace: string,
+  schema: CompiledSchema,
   action: Extract<CustomerAction, { kind: 'find_times' }>,
   authority: CustomerAuthority,
-  preview?: { tester: string | null },
-  line?: string | null,
+  options: {
+    preview?: { tester: string | null };
+    line?: string | null;
+    /** The members' names, when the caller has already read them. */
+    names?: MemberReferences;
+    /** Stop at the first usable member, for callers that only ask whether there is one. */
+    firstOnly?: boolean;
+  } = {},
 ) {
+  const { preview, line, firstOnly } = options;
   const candidates = customerTimeMembers(action);
-  const names = await memberReferences(
-    tx,
-    candidates.map((m) => m.member),
-  );
-  const hasBlockingObjects =
-    !candidates.some((m) => !m.calendar) ||
-    [...(await getSchema(tx, workspace)).objectsByName.values()].some(
-      (o) => o.state.calendar?.blocks,
-    );
-  const usable = [];
+  const names =
+    options.names ??
+    (await memberReferences(
+      tx,
+      candidates.map((m) => m.member),
+    ));
+  const recordsBlock = hasBlockingObjects(schema);
+  const usable: typeof candidates = [];
   for (const member of candidates) {
-    if (names[member.member]?.status !== 'active' || (!member.calendar && !hasBlockingObjects))
-      continue;
-    if (member.calendar) {
-      if (preview) {
-        if (preview.tester !== member.member) continue;
-      } else {
-        const owner = authority.owners[timeOwnerKey(action, member.member)];
-        if (
-          (line && owner?.inboundLines && !owner.inboundLines.includes(line)) ||
-          !(await customerOwnerConnection(tx, workspace, owner))
-        )
-          continue;
-      }
+    if (names[member.member]?.status !== 'active') continue;
+    if (!member.calendar) {
+      if (!recordsBlock) continue;
+    } else if (preview) {
+      if (preview.tester !== member.member) continue;
+    } else {
+      const owner = authority.owners[timeOwnerKey(action, member.member)];
+      if (line && owner?.inboundLines && !owner.inboundLines.includes(line)) continue;
+      if (!(await customerOwnerConnection(tx, workspace, owner))) continue;
     }
     usable.push(member);
+    if (firstOnly) break;
   }
   return usable;
 }
@@ -159,20 +165,20 @@ export async function usableTimeMembers(
 export async function hasUsableListedSchedule(
   tx: Tx,
   workspace: string,
+  schema: CompiledSchema,
   definition: VoiceAgentDefinition,
   authority: CustomerAuthority,
 ) {
-  const listed = definition.actions.filter(
-    (action) => action.kind === 'find_times' && action.members,
-  );
-  for (const action of listed) {
-    if (
-      action.kind === 'find_times' &&
-      (await usableTimeMembers(tx, workspace, action, authority)).length
-    )
-      return true;
+  let listed = false;
+  for (const action of definition.actions) {
+    if (action.kind !== 'find_times' || !action.members) continue;
+    listed = true;
+    const usable = await usableTimeMembers(tx, workspace, schema, action, authority, {
+      firstOnly: true,
+    });
+    if (usable.length) return true;
   }
-  return listed.length === 0;
+  return !listed;
 }
 
 /** The pinned calendar account owner's live connection, still the same Google account. */
@@ -352,13 +358,15 @@ async function invalidCustomerVersion(
   catalog: RuntimeCatalog,
 ) {
   const schema = await getSchema(tx, workspace);
-  if (!(await hasUsableListedSchedule(tx, workspace, version.definition, version.contracts)))
+  if (
+    !(await hasUsableListedSchedule(tx, workspace, schema, version.definition, version.contracts))
+  )
     return 'account_owner_unavailable';
   for (const action of version.definition.actions) {
     if (
       (action.kind === 'find_times' &&
         !action.members &&
-        !(await usableTimeMembers(tx, workspace, action, version.contracts)).length) ||
+        !(await usableTimeMembers(tx, workspace, schema, action, version.contracts)).length) ||
       (action.kind === 'tool' &&
         action.accountOwner &&
         !(await customerOwnerConnection(tx, workspace, version.contracts.owners[action.name])))

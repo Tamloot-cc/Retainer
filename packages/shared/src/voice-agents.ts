@@ -45,7 +45,7 @@ export const customerBinding = z.discriminatedUnion('source', [
 /** What the model calls the members a binding lists: `m1` for the first. */
 export const memberHandle = (index: number) => `m${index + 1}`;
 /** Which listed member a handle means, or -1. */
-export const memberHandleIndex = (members: readonly string[], handle: unknown) =>
+export const memberHandleIndex = (members: readonly unknown[], handle: unknown) =>
   members.findIndex((_, index) => memberHandle(index) === handle);
 const bindings = z
   .record(z.string().min(1).max(100), customerBinding)
