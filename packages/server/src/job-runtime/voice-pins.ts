@@ -4,8 +4,9 @@ import { type JobVersion, liveJobStates } from './types.js';
 
 /**
  * The plans that call with a voice agent and act for someone other than the
- * people whose accounts its new version uses. A plan can only call with a
- * voice that uses its own member's accounts, so these would stop calling.
+ * people whose accounts its new version uses: by their own rule, or through a
+ * job that is still live, as a one-off's is. A plan can only call with a voice
+ * that uses its own member's accounts, so these would stop calling.
  */
 export async function plansCallingForOthers(
   tx: Tx,
@@ -14,14 +15,19 @@ export async function plansCallingForOthers(
   owners: string[],
 ) {
   if (!owners.length) return [];
+  const other = (member: ReturnType<Tx>) =>
+    tx`exists (select 1 from unnest(${owners}::text[]) owner where owner<>${member})`;
   return tx<{ id: string; name: string }[]>`
     select p.id, v.name from job_plans p
     join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
-    where p.workspace_id=${workspaceId} and p.status in ('active','paused')
-      and v.grant_ceiling->'calls'->>'agentId'=${agentId}
-      and v.grant_ceiling ? 'triggerMember'
-      and exists (select 1 from unnest(${owners}::text[]) owner
-        where owner<>v.grant_ceiling->'triggerMember'->>'userId')
+    where p.workspace_id=${workspaceId} and (
+      (p.status in ('active','paused') and v.grant_ceiling->'calls'->>'agentId'=${agentId}
+        and v.grant_ceiling ? 'triggerMember'
+        and ${other(tx`v.grant_ceiling->'triggerMember'->>'userId'`)})
+      or exists (select 1 from jobs j where j.workspace_id=p.workspace_id and j.plan_id=p.id
+        and j.state=any(${[...liveJobStates]}::text[])
+        and j.authority->'calls'->>'agentId'=${agentId}
+        and ${other(tx`j.authority->>'principalUserId'`)}))
     order by v.name, p.id`;
 }
 

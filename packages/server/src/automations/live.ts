@@ -170,7 +170,8 @@ export async function recentAutomationChanges(
       undo: row.undone ? null : { id: row.id },
       undone: row.undone,
       path:
-        row.kind === 'dashboard' && !row.deleted !== row.undone
+        // It exists unless this change deleted it, or created it and was undone.
+        row.kind === 'dashboard' && !(row.undone ? row.created : row.deleted)
           ? `/app/w/${encodeURIComponent(ws?.slug ?? '')}/dashboards/${row.item_id}`
           : null,
     }),

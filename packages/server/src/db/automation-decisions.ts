@@ -69,7 +69,11 @@ export async function reservedVoiceLine(tx: Tx, workspaceId: string, agentId: st
   return reserved?.line_id ?? undefined;
 }
 
-/** Has the checker try again to take the request behind this plan version live. */
+/**
+ * Has the checker try again to take the request behind this plan version live.
+ * One that is live with nothing left to do stays as it is: going through it
+ * again could take back what a person changed since.
+ */
 export async function wakeAutomation(
   tx: Tx,
   workspaceId: string,
@@ -80,6 +84,16 @@ export async function wakeAutomation(
     from job_drafts d where a.workspace_id=${workspaceId} and d.workspace_id=a.workspace_id
       and d.id=a.job_draft_id and d.version_id=${versionId} and a.journey and a.cancelled_at is null
       and (a.connection is not null or a.decision is not null)
+      and (a.live_at is null or a.progress is not null)
       and (${!ownerDecided} or a.progress->>'waitingFor'='owner') returning a.id`;
   return rows.length > 0;
+}
+
+/** A voice agent went live: its request goes on with the number and the plan that calls with it. */
+export async function wakeVoiceParts(tx: Tx, workspaceId: string, proposalId: string) {
+  await tx`update automation_requests set advance_at=clock_timestamp(),
+      progress=coalesce(progress,'{"state":"working"}'::jsonb)
+    where workspace_id=${workspaceId} and voice_receipt->>'revision'=${proposalId}
+      and (parts ? 'phone' or (parts ? 'outbound' and job_draft_id is null))
+      and cancelled_at is null`;
 }

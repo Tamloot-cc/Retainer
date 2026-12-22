@@ -435,11 +435,13 @@ export class GoLive {
   }
 
   /**
-   * Without trust, a person's publication of the voice agent still lets its
-   * calling plan be written down for their next decision. Nothing goes live.
+   * Without trust, a person's publication of the voice agent still leaves its
+   * number to choose and its calling plan to write down for their next
+   * decision. Nothing goes live here.
    */
   private async prepareForReview(tx: Tx, workspaceId: string, row: RequestRow) {
-    if (!row.parts?.outbound || row.job_draft_id || !row.voice_receipt) return null;
+    const outbound = !!row.parts?.outbound && !row.job_draft_id;
+    if ((!outbound && !row.parts?.phone) || !row.voice_receipt) return null;
     const step = await voiceStep(tx, workspaceId, row);
     if (!step?.published_version_id || step.published_version_id !== step.active_version_id)
       return null;
@@ -458,6 +460,12 @@ export class GoLive {
       trusted: true,
     };
     const agentId = row.voice_receipt.savedId;
+    if (row.parts?.phone) {
+      // Without the Admin scope this only says what is missing, and attaches nothing.
+      const number = await this.answerNumber(tx, author, row, agentId, undefined);
+      if (number !== 'already' && 'state' in number) return number;
+    }
+    if (!outbound) return null;
     try {
       const progress = await tx.savepoint((sp) =>
         this.prepareOutbound(sp as unknown as Tx, author, row, agentId),

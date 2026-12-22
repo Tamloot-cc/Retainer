@@ -1228,8 +1228,8 @@ export class Automations {
       const voice = 'voiceId' in undo ? undo : undo.voice;
       // Before any voice agent's row, in the order an incoming call takes them.
       if (voice?.number?.from) await lockPhoneBudget(tx);
+      if (voice) await this.requireUndoableVoice(tx, workspace, voice, row, access.role);
       if ('voiceId' in undo) {
-        await this.requireUndoableVoice(tx, workspace, undo, row, access.role);
         await this.undoVoice(tx, caller, undo);
       } else {
         const plan = await planTarget(tx, workspace, undo.planId);
@@ -1240,8 +1240,6 @@ export class Automations {
           }
         } else {
           if (plan.revision !== undo.expectedRevision) throw stale({ kind: 'plan', id: plan.id });
-          if (undo.voice)
-            await this.requireUndoableVoice(tx, workspace, undo.voice, row, access.role);
           if (row.control?.role === 'admin' && access.role !== 'admin')
             throw forbidden('An admin must undo this change.');
           if (

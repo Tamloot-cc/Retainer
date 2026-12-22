@@ -179,7 +179,20 @@ it('lists what agents changed on Home, for the person they work for', async () =
     f.browser('/v1/automations/agent-changes', undefined, f.named.cookie),
   );
   expect(theirs.changes).toEqual([]);
-  await call('undo_change', { id: board.undo?.id });
+  const edited = await call<SavedDashboard>('save_dashboard', {
+    id: board.id,
+    name: 'Renamed',
+    updatedAt: board.updatedAt,
+  });
+  await call('undo_change', { id: edited.undo?.id });
+  // Undoing an edit leaves the dashboard, and its link.
+  expect((await call<AgentChanges>('list_agent_changes')).changes[0]).toMatchObject({
+    change: 'edited',
+    undone: true,
+    path: `/app/w/${f.workspace.slug}/dashboards/${board.id}`,
+  });
+  const other = await call<SavedDashboard>('save_dashboard', { name: 'Other', program });
+  await call('undo_change', { id: other.undo?.id });
   expect((await call<AgentChanges>('list_agent_changes')).changes[0]).toMatchObject({
     undone: true,
     undo: null,

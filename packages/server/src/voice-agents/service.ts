@@ -21,6 +21,7 @@ import {
   automationDecisionAudience,
   automationProposalOwner,
   combinedAutomationRequest,
+  wakeVoiceParts,
 } from '../db/automation-decisions.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
@@ -972,10 +973,7 @@ export class VoiceAgents {
         owners: voiceOwners(contracts),
       });
     await this.recheckFollowUps(tx, caller.workspaceId, id);
-    // The plan that calls with this agent can be prepared now.
-    await tx`update automation_requests set advance_at=clock_timestamp()
-      where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposalId}
-        and parts ? 'outbound' and job_draft_id is null and cancelled_at is null`;
+    await wakeVoiceParts(tx, caller.workspaceId, proposalId);
     return { versionId: version.id };
   }
 
