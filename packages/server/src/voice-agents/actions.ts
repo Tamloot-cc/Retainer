@@ -200,7 +200,9 @@ async function requireAssignable(tx: Tx, label: string, value: unknown, held: un
   const kept = memberIdsIn(held);
   const members = await memberReferences(
     tx,
-    memberIdsIn(value).filter((id) => !kept.includes(id)),
+    memberIdsIn(value)
+      .map((id) => id.toLowerCase())
+      .filter((id) => !kept.includes(id)),
   );
   for (const { name, status } of Object.values(members))
     if (status !== 'active')

@@ -1,4 +1,4 @@
-import type { Actor, WorkspaceBindingsInput } from '@retainer/shared';
+import { type Actor, emptyArrayIsMissing, type WorkspaceBindingsInput } from '@retainer/shared';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
 import { identifiersFor } from '../records/derive.js';
@@ -98,7 +98,8 @@ export async function checkExistingRecords(
           : await tx<{ id: string }[]>`
               select id from records
               where workspace_id = ${workspaceId} and object_type_id = ${object.id}
-                and deleted_at is null and coalesce(data -> ${field.key}, 'null') in ('null', '[]')
+                and deleted_at is null and coalesce((data -> ${field.key})::text, 'null')
+                  = any(${emptyArrayIsMissing(field) ? ['null', '[]'] : ['null']}::text[])
               limit ${SAMPLE_LIMIT}`;
       if (rows.length > 0) {
         issues.push({

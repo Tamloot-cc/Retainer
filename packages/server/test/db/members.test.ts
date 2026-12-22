@@ -251,6 +251,51 @@ describe('several members', () => {
     });
   });
 
+  it('counts [] as no value when a set becomes required, but not for options or JSON', async () => {
+    const change = (operations: unknown[]) =>
+      inWorkspace(db.owner, ws, (tx) =>
+        runSchemaChange(tx, {
+          workspaceId: ws,
+          actor: SYSTEM_ACTOR,
+          scopes: [],
+          trusted: true,
+          operations: operations as never,
+        }),
+      );
+    await change([
+      {
+        op: 'create_object',
+        object: {
+          nameSingular: 'room',
+          namePlural: 'rooms',
+          labelSingular: 'Room',
+          labelPlural: 'Rooms',
+          labelField: 'title',
+          fields: [
+            { name: 'title', label: 'Title', type: 'text' },
+            { name: 'people', label: 'People', type: 'member', settings: { multiple: true } },
+            { name: 'layout', label: 'Layout', type: 'json' },
+            {
+              name: 'tags',
+              label: 'Tags',
+              type: 'multi_select',
+              settings: { options: [{ value: 'big', label: 'Big' }] },
+            },
+          ],
+        },
+      },
+    ]);
+    await createRecord(app, asDana, 'room', { title: 'One', people: [], layout: [], tags: [] });
+    const required = (name: string) =>
+      change([{ op: 'update_field', object: 'room', field: name, isNullable: false }]);
+    expect(await required('people')).toMatchObject({
+      status: 'failed',
+      change: { error: expect.stringContaining('room.people: records have no value') },
+    });
+    expect(await required('layout')).toMatchObject({ status: 'applied' });
+    expect(await required('tags')).toMatchObject({ status: 'applied' });
+  });
+
   it('filters by any, all and empty, and refuses grouping', async () => {
     const both = await task(bot, { title: 'both', reviewers: [dana.id, omer.id] });
     const one = await task(bot, { title: 'one', reviewers: [omer.id] });

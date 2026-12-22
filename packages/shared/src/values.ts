@@ -350,6 +350,10 @@ export function writeRules(field: ValueField): { required: boolean; acceptsNull:
   };
 }
 
+/** Whether `[]` is no value for a field, so a required one refuses it. Options and JSON may be `[]`. */
+export const emptyArrayIsMissing = (field: ValueField): boolean =>
+  isIdSet(field) || field.type === 'files';
+
 /** Validates an editor value, including clearing a nullable field. */
 export function validateFieldValue(field: ValueField, value: unknown): unknown {
   const collection = isIdSet(field);
@@ -363,11 +367,7 @@ export function validateFieldValue(field: ValueField, value: unknown): unknown {
     );
   }
   const normalized = normalizeFieldValue(field, value);
-  if (
-    (collection || field.type === 'files') &&
-    !field.isNullable &&
-    (normalized as unknown[]).length === 0
-  ) {
+  if (emptyArrayIsMissing(field) && !field.isNullable && (normalized as unknown[]).length === 0) {
     throw new FieldValueError(`is required: give at least one ${item}`);
   }
   return normalized;

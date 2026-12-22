@@ -178,7 +178,10 @@ const listed = (members: TestMember[], argument = 'who') => ({
 
 it('assigns a fixed practitioner during the call and reads back only their name', async () => {
   const agent = await publish(
-    draft({ [field('appointment', 'practitioner')]: { source: 'fixed', value: levi.id } }),
+    draft({
+      // Agents may write an ID in either case.
+      [field('appointment', 'practitioner')]: { source: 'fixed', value: levi.id.toUpperCase() },
+    }),
   );
   const { id, run, session } = await call(agent, cohen.id);
   // The brief holds the patient's own doctor, by name.
