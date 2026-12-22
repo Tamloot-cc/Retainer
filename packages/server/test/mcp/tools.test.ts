@@ -53,6 +53,7 @@ const TOOLS = [
   'check_voice_agent',
   'correct_synced_event',
   'create_file_upload',
+  'check_inbox_address',
   'decide_review',
   'delete_dashboard',
   'delete_view',

@@ -33,6 +33,7 @@ const schemaPosts = new RegExp(
   `^/v1/(schema/changes|extensions/preview|templates/${object}/apply)$`,
 );
 const v1WritePatches = new RegExp(`^/v1/(?:records|views|dashboards)/${id}$`);
+const v1DecisionPatches = new RegExp(`^/v1/extensions/${id}/settings$`);
 const v1WriteDeletes = new RegExp(`^/v1/(?:views|dashboards)/${id}$`);
 
 /**
@@ -118,6 +119,12 @@ export function admitCliRoutes() {
     const cli = caller.cli;
     if (method === 'GET' && (v1Reads.test(path) || jobReads.test(path))) return next();
     if (method === 'POST' && (v1ReadPosts.test(path) || jobReadPosts.test(path))) return next();
+    // Reads nothing of the workspace, but only its admins choose the address.
+    if (method === 'GET' && path === '/v1/extensions/resend-inbox/address') {
+      if (cli.role !== 'admin') throw forbidden('Only a workspace admin can check an address');
+      c.set('caller', { ...caller, scopes: ['read', 'admin'] });
+      return next();
+    }
     if (method === 'POST' && schemaPosts.test(path)) {
       if (cli.role !== 'admin') throw forbidden('This action needs schema write access');
       c.set('caller', {
@@ -142,6 +149,7 @@ export function admitCliRoutes() {
     if (agentChatRoute(method, path)) return next();
     if (
       !(method === 'PUT' && path === '/v1/voice-lines') &&
+      !(method === 'PATCH' && v1DecisionPatches.test(path)) &&
       (method !== 'POST' ||
         (!(cli.windowId && unattendedJobs.test(path)) &&
           !v1Decisions.test(path) &&

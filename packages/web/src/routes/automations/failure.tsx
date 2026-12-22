@@ -34,6 +34,12 @@ export function operationFailure(error: unknown) {
       return msg`The dashboard could not be saved. Ask the agent to correct the draft.`;
     if (error.code === 'gmail_scope_invalid')
       return msg`Google must grant the Gmail permissions shown on the Composio consent screen. Authorize Gmail again and allow those permissions.`;
+    if (error.code === 'address_unavailable')
+      return msg`This email address isn’t available. Choose another name.`;
+    if (error.code === 'address_permanent')
+      return msg`This workspace already has an email address, and it can’t be changed.`;
+    if (error.code === 'domain_not_configured')
+      return msg`This server has no email domain set up. Ask its operator to set one.`;
     if (error.code === 'bindings_invalid')
       return msg`The extension destinations could not be applied. Review the destination choices and the records affected, then try again.`;
     if (error.code === 'invalid_settings')

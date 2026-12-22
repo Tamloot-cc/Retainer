@@ -15,7 +15,7 @@ it('records what each existing request still has to do', async () => {
   const name = `retainer_test_upgrade_${Math.random().toString(16).slice(2, 10)}`;
   const admin = postgres(adminUrl, { max: 1, onnotice: false });
   await admin.unsafe(`create database "${name}"`);
-  const folder = await migrationsFolderBefore('0299_pages_access');
+  const folder = await migrationsFolderBefore('0301_resend_inbox_addresses_access');
   const url = databaseUrl(adminUrl, name);
   const sql = postgres(url, { max: 1, onnotice: false });
   try {

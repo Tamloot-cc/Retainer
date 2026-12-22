@@ -489,13 +489,18 @@ that team and set it as `RESEND_INBOX_API_KEY` on the Compose launcher or in the
 hosted job Lambda's environment. The Compose launcher passes it only to Resend
 Inbox jobs. The key can read and send from every inbox in the team, so the
 bundle confines each installation to its own inbox
-(`docs/specs/extensions-resend-inbox.md` §4.5). Setup takes the domain from the
-team and fails with `provider_not_configured` without the key, or with
-`domain_not_configured` unless that domain is verified with receiving on.
+(`docs/specs/extensions-resend-inbox.md` §4.5).
+
+Also set `RESEND_INBOX_DOMAIN` to that domain, such as `inbox.example.com`, on every
+process that serves `/v1/extensions`. It isn't secret. An admin chooses the
+workspace's address on it at install, and can't change it later. Without it, the
+address check and installing fail with `domain_not_configured`. Setup fails with
+`provider_not_configured` without the key, and with `domain_not_configured` unless the
+same domain is verified in the team with receiving on.
 
 Uninstalling keeps the workspace's mailbox at Resend. After a workspace is
 permanently deleted, delete the inbox named `retainer:<workspace ID>` in the
-team yourself.
+team yourself. Until then Resend refuses its address to anyone else.
 
 ## Standalone app keys in key mode
 

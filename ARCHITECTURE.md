@@ -1799,7 +1799,7 @@ the tool list without limit and break clients' tool caching.
 | Views, dashboards and voice agents | `list_views`, `get_view`, `check_view`, `list_dashboards`, `get_dashboard`, `check_dashboard`, `get_voice_agent`, `get_voice_agent_capabilities`, `check_voice_agent`, `get_voice_conversation`, `save_view`, `delete_view`, `save_dashboard`, `delete_dashboard`, `prepare_build`, `get_build_status` |
 | Automations | `list_automations`, `get_automation`, `get_automation_capabilities`, `prepare_automation`, `preview_automation`, `request_automation_change`, `get_automation_status`, `list_agent_changes`, `undo_change`, `set_voice_line` |
 | Jobs | `get_job_capabilities`, `list_job_plans`, `get_job_plan`, `get_job_plan_for_edit`, `prepare_job`, `get_job_draft_status`, `preview_job_plan`, `get_job_preview`, `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions`, `list_job_record_actions`, `prepare_job_bulk_start` |
-| Files, changes and extensions | `create_file_upload`, `finalize_file`, `get_file`, `download_file`, `list_changes`, `get_change`, `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `preview_extension`, `install_extension`, `change_extension` |
+| Files, changes and extensions | `create_file_upload`, `finalize_file`, `get_file`, `download_file`, `list_changes`, `get_change`, `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `check_inbox_address`, `preview_extension`, `install_extension`, `change_extension` |
 
 Which tools a connection sees depends on the server's features, the surface
 and the caller's permissions

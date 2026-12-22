@@ -51,6 +51,7 @@ import { BindingSummary } from './bindings.js';
 import { ExtensionIcon, extensionName } from './branding.js';
 import { MemberConnectionPanel } from './connections.js';
 import { BindingDecisions } from './decisions.js';
+import { InboxAddressCard, inboxAddressSetting } from './inbox-address.js';
 import {
   accessText,
   canReconnect,
@@ -332,6 +333,9 @@ function InstalledExtension({
       {tab === 'overview' ? (
         <>
           {installation.registrationId === WHATSAPP_REGISTRATION_ID ? <WhatsAppSettings /> : null}
+          {inboxAddressSetting(installation.registrationId) ? (
+            <InboxAddressCard installation={installation} />
+          ) : null}
           <Overview installation={installation} release={release} />
         </>
       ) : tab === 'connections' && release ? (
@@ -532,7 +536,9 @@ function SettingsForm({
       }),
     onSuccess: (updated) => onSaved(updated.settingsRevision),
   });
-  const hasSettings = hasInstallationSettings(release, 'createPeople');
+  const address = inboxAddressSetting(installation.registrationId);
+  const omitSettings = ['createPeople', ...(address ? [address] : [])];
+  const hasSettings = hasInstallationSettings(release, omitSettings);
   usePageShortcuts(
     hasSettings && !save.isPending
       ? { label: t`Extension settings`, entries: [[t`Save extension settings`, SAVE_SHORTCUT]] }
@@ -580,7 +586,7 @@ function SettingsForm({
         <fieldset disabled={save.isPending} className="flex flex-col gap-4">
           <SettingFields
             release={release}
-            omitSetting="createPeople"
+            omitSettings={omitSettings}
             values={values}
             secrets={{}}
             existing={installation}

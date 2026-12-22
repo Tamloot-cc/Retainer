@@ -136,6 +136,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
           recordings: recordingOptions(config),
           extensionCatalog: extensions.catalog,
           extensionActivation: extensions.activationReady,
+          inboxDomain: config.RESEND_INBOX_DOMAIN,
           webhooks: extensions.webhooks,
           ...(extensions.tokens ? { runTokens: extensions.tokens } : {}),
           jobRuntime: jobRuntimeFrom(config, extensionApiSql as Sql, extensions.catalog.runtime),

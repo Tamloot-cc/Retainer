@@ -105,6 +105,7 @@ import type {
   FactPlace,
   GmailComposeInput,
   GmailComposeResult,
+  InboxAddressCheck,
   JobActionView,
   JobAuthoringInput,
   JobBulkPrepareInput,
@@ -1805,6 +1806,14 @@ export class RetainerClient {
     return this.get<ExtensionBindingPlan>(
       `/v1/extensions/${encodeURIComponent(id)}/bindings`,
       {},
+      signal,
+    );
+  }
+  /** Whether a workspace email address is free; without a name, the suggested one. */
+  checkInboxAddress(name?: string, signal?: AbortSignal) {
+    return this.get<InboxAddressCheck>(
+      '/v1/extensions/resend-inbox/address',
+      name === undefined ? {} : { name },
       signal,
     );
   }

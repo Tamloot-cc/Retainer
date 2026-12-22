@@ -1349,6 +1349,7 @@ capability is required. Lifecycle requests use durable receipts tied to request
 hash/install generation, not only the generic 24-hour idempotency cache.
 
 MCP v1 exposes `list_extensions`, `get_extension`, `preview_extension`,
+`check_inbox_address` ([Resend Inbox](extensions-resend-inbox.md) §11.3),
 `list_extension_runs` and `list_changes`. Run tokens are not MCP credentials:
 `/mcp` refuses them with 401, and runs use only the REST runtime and API
 endpoints, including `POST /v1/extensions/:id/source-events` for managed

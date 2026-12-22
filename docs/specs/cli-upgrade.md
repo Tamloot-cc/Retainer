@@ -270,8 +270,10 @@ cli.md §5.3; "screen" means a web app screen.
 | Command | Present | Remote | Unattended | Change |
 | --- | --- | --- | --- | --- |
 | `extensions`, `extension show` | Read | Read | Read | |
+| `extension address` | Admin role | Admin role | Admin role | Read: checks a Resend Inbox address, without elevation |
 | `extension install` · `configure` · `upgrade` | Screen | Screen, by email | Screen; email with `--remote` | |
 | `extension enable` | Click | Click, by email | At once | **New command**, was web app only |
+| `extension settings` | Elevation, unless it can act for you | Same | At once | **New command**: changes non-secret settings |
 | `extension disable` · `remove` | Elevation | Elevation | At once | |
 | `job-plans`, `jobs`, `job show` · `runs` · `actions` | Read | Read | Read | |
 | `job-plan prepare` · `preview` | Logged in with write access | Same | At once | |

@@ -167,6 +167,8 @@ export type AppDeps = {
   sql: Sql;
   extensionCatalog?: ExtensionCatalog;
   extensionActivation?: ReadonlySet<string>;
+  /** RESEND_INBOX_DOMAIN: the domain workspace email addresses are on (Resend Inbox spec §11). */
+  inboxDomain?: string | undefined;
   runTokens?: RunTokens;
   jobRuntime?: JobRuntime | undefined;
   extensionSecrets?: SecretBroker;
@@ -277,6 +279,7 @@ export function createApp(deps: AppDeps) {
     deps.extensionSecrets,
     deps.extensionActivation,
     deps.extensionOAuthClients,
+    deps.inboxDomain,
   );
   const customerOrigin = deps.agent?.upstream ?? deps.agent?.origin;
   const { textPreview, ...customerOptions } = deps.voiceAgents ?? {};
@@ -359,6 +362,7 @@ export function createApp(deps: AppDeps) {
     publicOrigin,
     extensionCatalog: deps.extensionCatalog,
     extensionActivation: deps.extensionActivation,
+    inboxDomain: deps.inboxDomain,
     fileStorage: deps.fileStorage,
     fileQuota: deps.fileQuota,
     jobs,

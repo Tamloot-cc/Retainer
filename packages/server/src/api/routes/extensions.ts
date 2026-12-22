@@ -14,6 +14,7 @@ import {
   type Extensions,
   installInputSchema,
   runStatusFilterSchema,
+  settingsUpdateSchema,
   upgradeInputSchema,
 } from '../../extensions/service.js';
 import { idParam, limitParam, readBody } from '../../http/request.js';
@@ -210,6 +211,9 @@ export function extensionRoutes(app: Hono<AppEnv>, extensions: Extensions, keyMo
   app.get('/extensions', requireScope('read'), async (c) =>
     c.json(await extensions.list(c.get('caller'))),
   );
+  app.get('/extensions/resend-inbox/address', requireScope('admin'), async (c) =>
+    c.json(await extensions.inboxAddress(c.get('caller'), c.req.query('name'))),
+  );
   app.get('/extensions/record-buttons', requireScope('write'), async (c) =>
     c.json(await extensions.recordButtons(c.get('caller'), c.req.query('object') ?? '')),
   );
@@ -305,13 +309,7 @@ export function extensionRoutes(app: Hono<AppEnv>, extensions: Extensions, keyMo
       await extensions.updateSettings(
         c.get('caller'),
         idParam(c),
-        await readBody(
-          c,
-          z.strictObject({
-            expectedRevision: z.number().int().positive(),
-            settings: installInputSchema.shape.settings,
-          }),
-        ),
+        await readBody(c, settingsUpdateSchema),
       ),
     ),
   );
