@@ -34,7 +34,7 @@ export function dashboardTools(
         const { object, fields, ...input } = dashboardRecordsSchema.parse(args);
         const page = await client.queryRecords(object, {
           ...input,
-          include: ['relationReferences'],
+          include: ['relationReferences', 'memberReferences'],
         });
         const data = dashboardRecordData(page, object, fields, (type, name) =>
           definitions.get(type)?.get(name),

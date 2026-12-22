@@ -10,7 +10,7 @@ import { cn } from '../../ui/core.js';
 import { ApiName, Button, DescriptionLine } from '../../ui/index.js';
 
 export function hasPropertyPicker(field: FieldView) {
-  return field.type === 'select' || field.type === 'multi_select' || field.type === 'relation';
+  return ['select', 'multi_select', 'relation', 'member'].includes(field.type);
 }
 
 function valueLabel(field: FieldView, value: unknown, i18n: I18n) {

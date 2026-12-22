@@ -90,8 +90,8 @@ const collisions: CollisionDetection = (args) => {
     args.droppableContainers.some((c) => c.id === from)
   )
     return [{ id: from }];
-  const under = pointerWithin(args);
-  return under.length ? under : rectIntersection(args);
+  // Over a place that takes no drops, the item goes back, not to a neighbour.
+  return args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args);
 };
 
 /**

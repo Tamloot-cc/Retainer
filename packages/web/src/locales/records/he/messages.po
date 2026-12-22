@@ -31,6 +31,14 @@ msgstr " הוגדר לערך"
 msgid "“Newest wins” keeps the value observed last, unless a person or integration set the other one. Lists of emails, phones and links are combined."
 msgstr "האפשרות ״הערך החדש ביותר״ שומרת את הערך שנצפה לאחרונה, אלא אם אדם או אינטגרציה קבעו ערך אחר. רשימות דוא״ל, טלפונים וקישורים משולבות."
 
+#: src/fields/member/member.tsx
+msgid "(left)"
+msgstr "(כבר לא כאן)"
+
+#: src/fields/member/member.tsx
+msgid "(no access)"
+msgstr "(ללא גישה)"
+
 #: src/routes/schema/objects-tab.tsx
 msgid "), and people create and edit them here."
 msgstr "), ואנשים יוצרים ועורכים אותם כאן."
@@ -113,6 +121,12 @@ msgstr "נבחרו {0}"
 msgid "{0} was already merged into "
 msgstr "{0} כבר מוזגה לתוך "
 
+#. placeholder {0}: isolate(field.label)
+#. placeholder {1}: isolate(assignedBy.name || assignedBy.id)
+#: src/routes/review/assigned-to-you.tsx
+msgid "{0}, set by {1}"
+msgstr "{0}, נקבע על ידי {1}"
+
 #. placeholder {0}: isolate(name)
 #. placeholder {1}: isolate(actor.via)
 #: src/provenance/index.tsx
@@ -163,6 +177,14 @@ msgstr "{n, plural, one {רשומה מקושרת אחת} two {שתי רשומו�
 #: src/routes/schema/schema-model.ts
 msgid "{n, plural, one {# option} other {# options}}"
 msgstr "{n, plural, one {אפשרות אחת} two {שתי אפשרויות} other {# אפשרויות}}"
+
+#: src/fields/member/member.tsx
+msgid "{name} (left)"
+msgstr "{name} (כבר לא כאן)"
+
+#: src/fields/member/member.tsx
+msgid "{name} (no access)"
+msgstr "{name} (ללא גישה)"
 
 #: src/routes/records/agent-context.tsx
 msgid "{notSent, plural, one {{formattedNotSent} field has no value and is not sent.} other {{formattedNotSent} fields have no value and are not sent.}}"
@@ -391,6 +413,15 @@ msgstr "כל המקורות"
 msgid "All statuses"
 msgstr "כל המצבים"
 
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/review/assigned-to-you.tsx
+msgid "All your {0}"
+msgstr "כל מה שמשויך אליי: {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Allow several members"
+msgstr "אפשר כמה חברים"
+
 #: src/routes/review/deletion-request.tsx
 msgid "Already deleted"
 msgstr "כבר נמחק"
@@ -483,6 +514,10 @@ msgstr "אושר על ידי"
 #: src/routes/review/deletion-request.tsx
 msgid "Approving also deletes {0} linked to them."
 msgstr "האישור ימחק גם {0} המקושרות אליהן."
+
+#: src/routes/review/assigned-to-you.tsx
+msgid "Assigned to you"
+msgstr "שויך אליך"
 
 #: src/fields/files/index.tsx
 msgid "Attach a file (up to 25 MiB)"
@@ -671,6 +706,14 @@ msgstr "בחירת {0}"
 msgid "Choose a file between 1 byte and 25 MiB."
 msgstr "יש לבחור קובץ בגודל שבין בייט אחד ל־25 MiB."
 
+#: src/fields/member/member.tsx
+msgid "Choose a member"
+msgstr "בחירת חבר"
+
+#: src/routes/records/words.ts
+msgid "Choose a member of this workspace."
+msgstr "יש לבחור חבר במרחב העבודה הזה."
+
 #: src/routes/records/words.ts
 msgid "Choose an available record."
 msgstr "יש לבחור רשומה זמינה."
@@ -678,6 +721,10 @@ msgstr "יש לבחור רשומה זמינה."
 #: src/fields/common.tsx
 msgid "Choose an option"
 msgstr "בחירת אפשרות"
+
+#: src/fields/common.tsx
+msgid "Choose at least one member"
+msgstr "יש לבחור לפחות חבר אחד"
 
 #: src/fields/common.tsx
 msgid "Choose at least one option"
@@ -945,6 +992,10 @@ msgstr "לא ניתן לטעון את היומן להיום"
 #: src/routes/records/record-actions.tsx
 msgid "Couldn’t load what deleting these records will affect"
 msgstr "לא ניתן לטעון את ההשפעה של מחיקת רשומות אלו"
+
+#: src/routes/review/assigned-to-you.tsx
+msgid "Couldn’t load what was assigned to you"
+msgstr "לא ניתן לטעון את מה ששויך אליך"
 
 #: src/routes/review/review.tsx
 msgid "Couldn't refresh these items"
@@ -1523,6 +1574,10 @@ msgstr "היסטוריה של {0}"
 msgid "History of {0}"
 msgstr "היסטוריה של {0}"
 
+#: src/routes/schema/field-sheet.tsx
+msgid "Holds"
+msgstr "מכיל"
+
 #: src/routes/review/review.tsx
 msgid "Home"
 msgstr "בית"
@@ -1801,6 +1856,11 @@ msgstr "טעינת השאלה…"
 msgid "Loading today's calendar…"
 msgstr "טעינת היומן להיום…"
 
+#: src/fields/member/member.tsx
+#: src/routes/review/assigned-to-you.tsx
+msgid "Loading…"
+msgstr "בטעינה…"
+
 #: src/routes/schema/objects-tab.tsx
 msgid "log_event"
 msgstr "log_event"
@@ -1820,6 +1880,14 @@ msgstr "מספר רשומות: {targets}"
 #: src/routes/schema/schema-model.ts
 msgid "Markdown"
 msgstr "Markdown"
+
+#: src/fields/member/member.tsx
+msgid "Me"
+msgstr "אני"
+
+#: src/fields/index.ts
+msgid "Member"
+msgstr "חבר"
 
 #: src/routes/records/action-review.tsx
 msgid "Merge "
@@ -2043,6 +2111,10 @@ msgstr "לא נמצאה פעילות תואמת"
 msgid "No matching fields"
 msgstr "לא נמצאו שדות תואמים"
 
+#: src/fields/member/member.tsx
+msgid "No members found"
+msgstr "לא נמצאו חברים"
+
 #: src/routes/schema/diagram-tab.tsx
 msgid "No objects found."
 msgstr "לא נמצאו אובייקטים."
@@ -2051,6 +2123,10 @@ msgstr "לא נמצאו אובייקטים."
 #: src/routes/schema/objects-tab.tsx
 msgid "No objects yet"
 msgstr "אין אובייקטים עדיין"
+
+#: src/fields/member/member.tsx
+msgid "No one"
+msgstr "אף אחד"
 
 #: src/routes/schema/field-sheet.tsx
 msgid "No options yet."
@@ -2117,6 +2193,10 @@ msgstr "אין התאמה ל־״{query}״ ב־{0}."
 #: src/routes/records/record-history.tsx
 msgid "Nothing matches these filters"
 msgstr "אין התאמות למסננים אלה"
+
+#: src/routes/review/assigned-to-you.tsx
+msgid "Nothing new was assigned to you in the last 14 days."
+msgstr "לא שויך אליך שום דבר חדש ב־14 הימים האחרונים."
 
 #: src/fields/index.ts
 msgid "Number"
@@ -2190,6 +2270,10 @@ msgstr "רשומה אחת מסוג {label}"
 #: src/routes/schema/schema-model.ts
 msgid "One {targets}"
 msgstr "רשומה אחת: {targets}"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "One member"
+msgstr "חבר אחד"
 
 #: src/routes/records/actions.tsx
 msgid "Open"
@@ -2798,6 +2882,10 @@ msgstr "חיפוש {0}…"
 msgid "Search by name"
 msgstr "חיפוש לפי שם"
 
+#: src/fields/member/member.tsx
+msgid "Search by name or email…"
+msgstr "חיפוש לפי שם או אימייל…"
+
 #: src/routes/records/record-activity.tsx
 msgid "Search filtered activity…"
 msgstr "חיפוש בפעילות המסוננת…"
@@ -2846,6 +2934,11 @@ msgstr "הוגדר"
 msgid "Set primary"
 msgstr "הגדרה כראשי"
 
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Several members"
+msgstr "כמה חברים"
+
 #: src/routes/records/record-activity.tsx
 msgid "Show all activity"
 msgstr "הצגת כל הפעילות"
@@ -2891,6 +2984,7 @@ msgstr "מוצגות בקשות הגישה שנטענו לאחרונה."
 msgid "Showing the last loaded calendar entries."
 msgstr "מוצגים פריטי היומן שנטענו לאחרונה."
 
+#: src/routes/review/assigned-to-you.tsx
 #: src/routes/review/review.tsx
 msgid "Showing the last loaded items."
 msgstr "מוצגים הפריטים שנטענו לאחרונה."
@@ -2902,6 +2996,10 @@ msgstr "מוצגים הפריטים לבדיקה שנטענו לאחרונה."
 #: src/routes/review/review.tsx
 msgid "Showing the last loaded structure changes."
 msgstr "מוצגים שינויי המבנה שנטענו לאחרונה."
+
+#: src/routes/review/assigned-to-you.tsx
+msgid "Showing the newest. Open a list above to see all of them."
+msgstr "מוצגים החדשים ביותר. כדי לראות הכול, יש לפתוח רשימה למעלה."
 
 #: src/routes/schema/field-sheet.tsx
 msgid "Side"
@@ -2931,6 +3029,10 @@ msgstr "יש ערכים הדורשים שינוי."
 #: src/routes/records/words.ts
 msgid "Some values need a change. Check the fields before saving."
 msgstr "יש ערכים הדורשים שינוי. יש לבדוק את השדות לפני השמירה."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Someone in this workspace"
+msgstr "מישהו במרחב העבודה הזה"
 
 #. placeholder {0}: options.join(', ')
 #: src/routes/review/agent-question.tsx
@@ -3246,6 +3348,10 @@ msgstr "לא ידוע"
 #: src/routes/schema/schema-model.ts
 msgid "Unknown change"
 msgstr "שינוי לא ידוע"
+
+#: src/fields/member/member.tsx
+msgid "Unknown member"
+msgstr "חבר לא ידוע"
 
 #: src/routes/schema/schema-model.ts
 msgid "unknown object"

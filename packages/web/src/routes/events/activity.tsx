@@ -1,6 +1,7 @@
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import type {
   FeedFact,
+  MemberReferences,
   RecordReference,
   WorkspaceFeedInput,
   WorkspaceFeedItem,
@@ -136,6 +137,10 @@ export function ActivityPage() {
     {},
     ...(feed.data?.pages.map((p) => p.references) ?? []),
   ) as Record<string, RecordReference>;
+  const members: MemberReferences = Object.assign(
+    {},
+    ...(feed.data?.pages.map((p) => p.members) ?? []),
+  );
   const first = feed.data?.pages[0]?.items[0];
   const newer = latest.data?.items[0];
   const hasNew =
@@ -298,6 +303,7 @@ export function ActivityPage() {
                     item={item}
                     anyEntity={anyEntity}
                     references={references}
+                    members={members}
                     onOpen={() => void setSearch({ record: item.record.id })}
                     onRevert={
                       item.canRevert
@@ -473,6 +479,7 @@ function ActivityCard({
   item,
   anyEntity,
   references,
+  members,
   onOpen,
   onRevert,
 }: {
@@ -480,6 +487,7 @@ function ActivityCard({
   /** The events' "about" column, built once for the whole feed. */
   anyEntity: ReturnType<typeof eventColumnField>;
   references: Record<string, RecordReference>;
+  members: MemberReferences;
   onOpen: () => void;
   onRevert?: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
@@ -593,6 +601,7 @@ function ActivityCard({
                   field={field}
                   value={record.fields[field.name]}
                   references={references}
+                  members={members}
                 />
               </HomeChange>
             );
@@ -612,6 +621,7 @@ function ActivityCard({
                 field={field}
                 value={change.value}
                 references={change.relationReferences}
+                members={change.members}
               />
             ) : null}
             {!change.current ? (

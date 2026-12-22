@@ -377,6 +377,10 @@ msgstr "Allow microphone access to talk in your browser."
 msgid "Also affects"
 msgstr "Also affects"
 
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Always assigned."
+msgstr "Always assigned."
+
 #: src/routes/voice-agents/page.tsx
 msgid "An operator must set up voice and bot protection first."
 msgstr "An operator must set up voice and bot protection first."
@@ -567,6 +571,7 @@ msgstr "Can hear"
 #: src/routes/events/event-details.tsx
 #: src/routes/events/whatsapp-reply.tsx
 #: src/routes/recordings/event-recording.tsx
+#: src/routes/voice-agents/listed-members.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -577,6 +582,14 @@ msgstr "Cancelled before it connected"
 #: src/routes/voice-agents/preview.tsx
 msgid "Cancels calendar events"
 msgstr "Cancels calendar events"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Change"
+msgstr "Change"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Change who: {label}"
+msgstr "Change who: {label}"
 
 #: src/routes/voice-agents/page.tsx
 msgid "Changes to approve"
@@ -642,6 +655,10 @@ msgstr "Checking…"
 #: src/routes/events/feed-filters.tsx
 msgid "Choose another filter"
 msgstr "Choose another filter"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Choose up to {MAX_LISTED_MEMBERS}. The change waits for approval."
+msgstr "Choose up to {MAX_LISTED_MEMBERS}. The change waits for approval."
 
 #: src/routes/events/activity.tsx
 msgid "cleared"
@@ -828,6 +845,10 @@ msgstr "Couldn’t load the calls"
 msgid "Couldn’t load the full text. Try again."
 msgstr "Couldn’t load the full text. Try again."
 
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Couldn’t load the members. Try again."
+msgstr "Couldn’t load the members. Try again."
+
 #: src/routes/recordings/notes-settings.tsx
 msgid "Couldn’t load the notes plan"
 msgstr "Couldn’t load the notes plan"
@@ -884,6 +905,10 @@ msgstr "Couldn’t refresh this phone agent"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Couldn’t refresh what the agent did"
 msgstr "Couldn’t refresh what the agent did"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Couldn’t save the change. Reload the page and try again."
+msgstr "Couldn’t save the change. Reload the page and try again."
 
 #: src/routes/recordings/page.tsx
 msgid "Couldn’t save the recording status on this device. Check the recordings below before finishing or discarding."
@@ -1424,6 +1449,7 @@ msgid "Loading your chats…"
 msgstr "Loading your chats…"
 
 #: src/routes/recordings/settings.tsx
+#: src/routes/voice-agents/listed-members.tsx
 #: src/routes/voice-agents/public-call.tsx
 msgid "Loading…"
 msgstr "Loading…"
@@ -2156,6 +2182,10 @@ msgstr "Save AI notes"
 msgid "Save an event correction"
 msgstr "Save an event correction"
 
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Save as a proposal"
+msgstr "Save as a proposal"
+
 #: src/routes/events/event-details.tsx
 msgid "Save correction"
 msgstr "Save correction"
@@ -2590,6 +2620,10 @@ msgstr "The call ended."
 msgid "The call failed"
 msgstr "The call failed"
 
+#: src/routes/voice-agents/listed-members.tsx
+msgid "The caller chooses. The agent can’t assign anyone else."
+msgstr "The caller chooses. The agent can’t assign anyone else."
+
 #: src/routes/voice-agents/words.ts
 msgid "The caller hung up early"
 msgstr "The caller hung up early"
@@ -2767,6 +2801,10 @@ msgstr "Thinking"
 #: src/routes/agent/model.ts
 msgid "Thinking…"
 msgstr "Thinking…"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "This agent can no longer assign {names}. Edit it to choose someone else."
+msgstr "This agent can no longer assign {names}. Edit it to choose someone else."
 
 #: src/routes/recordings/event-recording.tsx
 msgid "This browser cannot play this audio file."
@@ -3167,6 +3205,10 @@ msgstr "Where it was logged from, e.g. gmail or zoom"
 #: src/routes/recordings/page.tsx
 msgid "Which meeting is this?"
 msgstr "Which meeting is this?"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Who it can assign"
+msgstr "Who it can assign"
 
 #: src/routes/events/event-list.tsx
 msgid "Who took part: matched records and other handles"

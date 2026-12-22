@@ -1,6 +1,7 @@
 import { msg, t as translate } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
+  hidesEmptyGroupsByDefault,
   type ObjectView,
   relationTargets,
   type SavedView,
@@ -10,12 +11,13 @@ import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
 import { joinOr } from '../../fields/common.js';
+import { useMemberNames } from '../../fields/member/member.js';
 import { formatFor } from '../../locales/format.js';
 import { Button } from '../../ui/index.js';
 import { ActionTooltip } from '../../ui/tooltip.js';
 import { englishI18n } from '../records/words.js';
 import { recordTitle } from '../state.js';
-import { aggregateLabel, isPlainObject, operatorLabel } from './list-state.js';
+import { aggregateLabel, isPlainObject, operatorLabel, plainMemberName } from './list-state.js';
 
 /** The built-in date columns every record or event has. */
 const BUILT_IN_LABELS = new Map([
@@ -96,6 +98,8 @@ export function describeFilter(
   /** Names the records a relation condition points at; without it, they read as IDs do. */
   recordName?: (id: string) => string,
   i18n = englishI18n(),
+  /** Names the people a member condition holds. */
+  memberName = (id: string) => plainMemberName(id, i18n),
 ): string {
   return (
     Object.entries(filter)
@@ -103,27 +107,35 @@ export function describeFilter(
         if ((field === 'and' || field === 'or') && Array.isArray(condition)) {
           const children = condition
             .filter(isPlainObject)
-            .map((part) => describeFilter(part, object, recordName, i18n));
+            .map((part) => describeFilter(part, object, recordName, i18n, memberName));
           return children.length > 1
             ? `(${children.join(field === 'and' ? translate(i18n)` and ` : translate(i18n)` or `)})`
             : (children[0] ??
                 (field === 'and' ? translate(i18n)`All records` : translate(i18n)`No records`));
         }
         if (field === 'not' && isPlainObject(condition))
-          return translate(i18n)`Not (${describeFilter(condition, object, recordName, i18n)})`;
+          return translate(
+            i18n,
+          )`Not (${describeFilter(condition, object, recordName, i18n, memberName)})`;
         const label = fieldLabel(object, field, i18n);
         const definition = object.fields.find((item) => item.name === field);
         const options = new Map(
           definition?.settings.options?.map((option) => [option.value, option.label]),
         );
         function describeValue(value: unknown, relative: boolean): string {
-          if (recordName && definition?.type === 'relation') {
+          const nameOf =
+            definition?.type === 'member'
+              ? memberName
+              : definition?.type === 'relation'
+                ? recordName
+                : undefined;
+          if (nameOf) {
             if (Array.isArray(value))
               return joinOr(
                 value.map((id) => describeValue(id, relative)),
                 i18n.locale === 'en' ? undefined : i18n.locale,
               );
-            if (typeof value === 'string') return recordName(value);
+            if (typeof value === 'string') return nameOf(value);
           }
           return valueLabel(value, options, relative, i18n);
         }
@@ -189,6 +201,17 @@ function relationFilterReads(filter: Record<string, unknown>, object: ObjectView
   });
 }
 
+/** Whether a filter names people, so that their names must be read. */
+export function hasMemberFilter(filter: unknown, object: ObjectView): boolean {
+  if (Array.isArray(filter)) return filter.some((part) => hasMemberFilter(part, object));
+  if (!isPlainObject(filter)) return false;
+  return Object.entries(filter).some(([name, condition]) =>
+    name === 'and' || name === 'or' || name === 'not'
+      ? hasMemberFilter(condition, object)
+      : object.fields.some((f) => f.name === name && f.type === 'member'),
+  );
+}
+
 export function SimpleFilterSummary({
   filter,
   object,
@@ -228,6 +251,7 @@ export function SimpleFilterSummary({
   const incomplete = !!(labels.error || labels.data?.incomplete);
   const recordName = (id: string) =>
     labels.data?.names[id] ?? (incomplete ? t`Couldn't load record name` : t`Unavailable record`);
+  const memberName = useMemberNames(hasMemberFilter(filter, object));
   return (
     <section
       aria-label={t`Active filters`}
@@ -242,7 +266,7 @@ export function SimpleFilterSummary({
         <bdi className="rounded border border-border px-2 py-1">
           {reads.length && labels.isPending
             ? t`Loading filter labels…`
-            : describeFilter(filter, object, recordName, i18n)}
+            : describeFilter(filter, object, recordName, i18n, memberName)}
         </bdi>
       )}
       {incomplete && (
@@ -287,6 +311,7 @@ export function SettingsSummary({
       );
     },
   });
+  const memberName = useMemberNames(field?.type === 'member' && ids.length > 0);
   const parts: { text: string; remove?: () => void }[] = [];
   function add(text: string, patch: UpdateViewInput) {
     parts.push({ text, remove: change ? () => change(patch) : undefined });
@@ -313,13 +338,22 @@ export function SettingsSummary({
         groupOrder: null,
       });
     else if (field?.type === 'relation') parts.push({ text: t`Most records first` });
-    if (view.hideEmptyGroups) add(t`Empty groups hidden`, { hideEmptyGroups: null });
+    const hidesByDefault = hidesEmptyGroupsByDefault(field);
+    if (view.hideEmptyGroups ?? hidesByDefault)
+      add(t`Empty groups hidden`, { hideEmptyGroups: hidesByDefault ? false : null });
+    else if (hidesByDefault) add(t`Empty groups shown`, { hideEmptyGroups: null });
     if (view.hiddenGroups.length) {
       const options = new Map(
         field?.settings.options?.map((option) => [option.value, option.label]),
       );
       const values = view.hiddenGroups.map((value) =>
-        value === null ? t`No value` : (options.get(value) ?? labels.data?.[value] ?? value),
+        value === null
+          ? field?.type === 'member'
+            ? t`No one`
+            : t`No value`
+          : field?.type === 'member'
+            ? memberName(value)
+            : (options.get(value) ?? labels.data?.[value] ?? value),
       );
       add(t`Hidden groups: ${values.join(', ')}`, { hiddenGroups: null });
     }

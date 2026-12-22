@@ -57,6 +57,7 @@ import {
   workspaceRoleHint,
   workspaceRoleOptions,
 } from './format.js';
+import { MemberAssignmentsNotice } from './member-assignments.js';
 import { MemoryTab } from './memory.js';
 import { SettingsDialog } from './settings-dialog.js';
 import { type SettingsFailure, SettingsWriteError, useSettingsWrite } from './settings-errors.js';
@@ -375,6 +376,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
         title={t`Remove ${display(removing?.name ?? '')} from ${display(state.workspace.name)}?`}
         description={t`They lose access at their next request. Agent keys they created keep working, and their past changes keep their name.`}
       >
+        {removing ? <MemberAssignmentsNotice userId={removing.userId} /> : null}
         <Button
           touch={true}
           variant="destructive"
@@ -1347,6 +1349,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
         title={t`Remove ${display(removing?.name ?? '')} from ${display(org.name)}?`}
         description={t`This ends their role in every workspace at their next request. Agent keys they created keep working, and their past changes keep their name.`}
       >
+        {removing ? <MemberAssignmentsNotice userId={removing.userId} /> : null}
         <Button
           touch={true}
           variant="destructive"

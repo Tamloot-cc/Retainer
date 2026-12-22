@@ -589,6 +589,7 @@ function ClaimRow({ assertion }: { assertion: AssertionView }) {
             field={field}
             value={assertion.value}
             references={assertion.relationReferences}
+            members={assertion.members}
           />
         ) : (
           <Code>{JSON.stringify(assertion.value)}</Code>

@@ -105,7 +105,9 @@ it('projects record fields and group measures under the program’s aliases', as
       },
     ],
   });
-  expect(api.queryRecords).toHaveBeenCalledWith('deal', { include: ['relationReferences'] });
+  expect(api.queryRecords).toHaveBeenCalledWith('deal', {
+    include: ['relationReferences', 'memberReferences'],
+  });
   expect(
     await reads.aggregate_records({
       object: 'deal',

@@ -31,6 +31,14 @@ msgstr " set to"
 msgid "“Newest wins” keeps the value observed last, unless a person or integration set the other one. Lists of emails, phones and links are combined."
 msgstr "“Newest wins” keeps the value observed last, unless a person or integration set the other one. Lists of emails, phones and links are combined."
 
+#: src/fields/member/member.tsx
+msgid "(left)"
+msgstr "(left)"
+
+#: src/fields/member/member.tsx
+msgid "(no access)"
+msgstr "(no access)"
+
 #: src/routes/schema/objects-tab.tsx
 msgid "), and people create and edit them here."
 msgstr "), and people create and edit them here."
@@ -113,6 +121,12 @@ msgstr "{0} selected"
 msgid "{0} was already merged into "
 msgstr "{0} was already merged into "
 
+#. placeholder {0}: isolate(field.label)
+#. placeholder {1}: isolate(assignedBy.name || assignedBy.id)
+#: src/routes/review/assigned-to-you.tsx
+msgid "{0}, set by {1}"
+msgstr "{0}, set by {1}"
+
 #. placeholder {0}: isolate(name)
 #. placeholder {1}: isolate(actor.via)
 #: src/provenance/index.tsx
@@ -163,6 +177,14 @@ msgstr "{n, plural, one {{formatted} linked record} other {{formatted} linked re
 #: src/routes/schema/schema-model.ts
 msgid "{n, plural, one {# option} other {# options}}"
 msgstr "{n, plural, one {# option} other {# options}}"
+
+#: src/fields/member/member.tsx
+msgid "{name} (left)"
+msgstr "{name} (left)"
+
+#: src/fields/member/member.tsx
+msgid "{name} (no access)"
+msgstr "{name} (no access)"
 
 #: src/routes/records/agent-context.tsx
 msgid "{notSent, plural, one {{formattedNotSent} field has no value and is not sent.} other {{formattedNotSent} fields have no value and are not sent.}}"
@@ -391,6 +413,15 @@ msgstr "All sources"
 msgid "All statuses"
 msgstr "All statuses"
 
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/review/assigned-to-you.tsx
+msgid "All your {0}"
+msgstr "All your {0}"
+
+#: src/routes/schema/schema-model.ts
+msgid "Allow several members"
+msgstr "Allow several members"
+
 #: src/routes/review/deletion-request.tsx
 msgid "Already deleted"
 msgstr "Already deleted"
@@ -483,6 +514,10 @@ msgstr "approved by"
 #: src/routes/review/deletion-request.tsx
 msgid "Approving also deletes {0} linked to them."
 msgstr "Approving also deletes {0} linked to them."
+
+#: src/routes/review/assigned-to-you.tsx
+msgid "Assigned to you"
+msgstr "Assigned to you"
 
 #: src/fields/files/index.tsx
 msgid "Attach a file (up to 25 MiB)"
@@ -671,6 +706,14 @@ msgstr "Choose a {0}"
 msgid "Choose a file between 1 byte and 25 MiB."
 msgstr "Choose a file between 1 byte and 25 MiB."
 
+#: src/fields/member/member.tsx
+msgid "Choose a member"
+msgstr "Choose a member"
+
+#: src/routes/records/words.ts
+msgid "Choose a member of this workspace."
+msgstr "Choose a member of this workspace."
+
 #: src/routes/records/words.ts
 msgid "Choose an available record."
 msgstr "Choose an available record."
@@ -678,6 +721,10 @@ msgstr "Choose an available record."
 #: src/fields/common.tsx
 msgid "Choose an option"
 msgstr "Choose an option"
+
+#: src/fields/common.tsx
+msgid "Choose at least one member"
+msgstr "Choose at least one member"
 
 #: src/fields/common.tsx
 msgid "Choose at least one option"
@@ -945,6 +992,10 @@ msgstr "Couldn't load today's calendar"
 #: src/routes/records/record-actions.tsx
 msgid "Couldn’t load what deleting these records will affect"
 msgstr "Couldn’t load what deleting these records will affect"
+
+#: src/routes/review/assigned-to-you.tsx
+msgid "Couldn’t load what was assigned to you"
+msgstr "Couldn’t load what was assigned to you"
 
 #: src/routes/review/review.tsx
 msgid "Couldn't refresh these items"
@@ -1523,6 +1574,10 @@ msgstr "History for {0}"
 msgid "History of {0}"
 msgstr "History of {0}"
 
+#: src/routes/schema/field-sheet.tsx
+msgid "Holds"
+msgstr "Holds"
+
 #: src/routes/review/review.tsx
 msgid "Home"
 msgstr "Home"
@@ -1801,6 +1856,11 @@ msgstr "Loading the question…"
 msgid "Loading today's calendar…"
 msgstr "Loading today's calendar…"
 
+#: src/fields/member/member.tsx
+#: src/routes/review/assigned-to-you.tsx
+msgid "Loading…"
+msgstr "Loading…"
+
 #: src/routes/schema/objects-tab.tsx
 msgid "log_event"
 msgstr "log_event"
@@ -1820,6 +1880,14 @@ msgstr "Many {targets}"
 #: src/routes/schema/schema-model.ts
 msgid "Markdown"
 msgstr "Markdown"
+
+#: src/fields/member/member.tsx
+msgid "Me"
+msgstr "Me"
+
+#: src/fields/index.ts
+msgid "Member"
+msgstr "Member"
 
 #: src/routes/records/action-review.tsx
 msgid "Merge "
@@ -2043,6 +2111,10 @@ msgstr "No matching activity"
 msgid "No matching fields"
 msgstr "No matching fields"
 
+#: src/fields/member/member.tsx
+msgid "No members found"
+msgstr "No members found"
+
 #: src/routes/schema/diagram-tab.tsx
 msgid "No objects found."
 msgstr "No objects found."
@@ -2051,6 +2123,10 @@ msgstr "No objects found."
 #: src/routes/schema/objects-tab.tsx
 msgid "No objects yet"
 msgstr "No objects yet"
+
+#: src/fields/member/member.tsx
+msgid "No one"
+msgstr "No one"
 
 #: src/routes/schema/field-sheet.tsx
 msgid "No options yet."
@@ -2117,6 +2193,10 @@ msgstr "Nothing in {0} matches “{query}”."
 #: src/routes/records/record-history.tsx
 msgid "Nothing matches these filters"
 msgstr "Nothing matches these filters"
+
+#: src/routes/review/assigned-to-you.tsx
+msgid "Nothing new was assigned to you in the last 14 days."
+msgstr "Nothing new was assigned to you in the last 14 days."
 
 #: src/fields/index.ts
 msgid "Number"
@@ -2190,6 +2270,10 @@ msgstr "one {label}"
 #: src/routes/schema/schema-model.ts
 msgid "One {targets}"
 msgstr "One {targets}"
+
+#: src/routes/schema/field-sheet.tsx
+msgid "One member"
+msgstr "One member"
 
 #: src/routes/records/actions.tsx
 msgid "Open"
@@ -2798,6 +2882,10 @@ msgstr "Search {0}…"
 msgid "Search by name"
 msgstr "Search by name"
 
+#: src/fields/member/member.tsx
+msgid "Search by name or email…"
+msgstr "Search by name or email…"
+
 #: src/routes/records/record-activity.tsx
 msgid "Search filtered activity…"
 msgstr "Search filtered activity…"
@@ -2846,6 +2934,11 @@ msgstr "Set"
 msgid "Set primary"
 msgstr "Set primary"
 
+#: src/routes/schema/field-sheet.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Several members"
+msgstr "Several members"
+
 #: src/routes/records/record-activity.tsx
 msgid "Show all activity"
 msgstr "Show all activity"
@@ -2891,6 +2984,7 @@ msgstr "Showing the last loaded access requests."
 msgid "Showing the last loaded calendar entries."
 msgstr "Showing the last loaded calendar entries."
 
+#: src/routes/review/assigned-to-you.tsx
 #: src/routes/review/review.tsx
 msgid "Showing the last loaded items."
 msgstr "Showing the last loaded items."
@@ -2902,6 +2996,10 @@ msgstr "Showing the last loaded review items."
 #: src/routes/review/review.tsx
 msgid "Showing the last loaded structure changes."
 msgstr "Showing the last loaded structure changes."
+
+#: src/routes/review/assigned-to-you.tsx
+msgid "Showing the newest. Open a list above to see all of them."
+msgstr "Showing the newest. Open a list above to see all of them."
 
 #: src/routes/schema/field-sheet.tsx
 msgid "Side"
@@ -2931,6 +3029,10 @@ msgstr "Some values need a change."
 #: src/routes/records/words.ts
 msgid "Some values need a change. Check the fields before saving."
 msgstr "Some values need a change. Check the fields before saving."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Someone in this workspace"
+msgstr "Someone in this workspace"
 
 #. placeholder {0}: options.join(', ')
 #: src/routes/review/agent-question.tsx
@@ -3246,6 +3348,10 @@ msgstr "Unknown"
 #: src/routes/schema/schema-model.ts
 msgid "Unknown change"
 msgstr "Unknown change"
+
+#: src/fields/member/member.tsx
+msgid "Unknown member"
+msgstr "Unknown member"
 
 #: src/routes/schema/schema-model.ts
 msgid "unknown object"

@@ -1,5 +1,6 @@
 import { RetainerClient } from '@retainer/sdk';
 import type {
+  MemberPage,
   SchemaDescription,
   Scope,
   Session,
@@ -82,6 +83,14 @@ export type AgentWhatsAppStatus =
     };
 
 class WebClient extends RetainerClient {
+  /** People who can use this workspace, or with `former`, who left and still hold records. */
+  workspaceMembers(
+    params: { former?: boolean; object?: string; cursor?: string; limit?: number } = {},
+    signal?: AbortSignal,
+  ) {
+    return this.get<MemberPage>('/v1/members', params, signal);
+  }
+
   simpleSidebar(signal?: AbortSignal) {
     return this.get<SimpleSidebarSettings>('/v1/workspace/simple-sidebar', {}, signal);
   }

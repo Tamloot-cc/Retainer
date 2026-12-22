@@ -151,8 +151,8 @@ msgid "{plural} have no date field to place on a calendar"
 msgstr "ל־{plural} אין שדה תאריך למיקום ביומן"
 
 #: src/routes/views/views-state.ts
-msgid "{plural} have no select or single relation to group by"
-msgstr "ל־{plural} אין שדה בחירה או קשר יחיד לקיבוץ"
+msgid "{plural} have no select, member or single relation to group by"
+msgstr "ל־{plural} אין שדה בחירה, חבר או קשר יחיד לקיבוץ"
 
 #: src/routes/calendars/free-gaps.ts
 msgid "{rest} min"
@@ -202,6 +202,10 @@ msgstr "2 שורות"
 msgid "3 lines"
 msgstr "3 שורות"
 
+#: src/routes/views/list-state.ts
+msgid "a member"
+msgstr "חבר"
+
 #: src/routes/calendars/record-calendar.tsx
 msgid "About"
 msgstr "אודות"
@@ -214,6 +218,17 @@ msgstr "התקבל"
 #: src/routes/views/settings-summary.tsx
 msgid "Active filters"
 msgstr "מסננים פעילים"
+
+#. placeholder {0}: isolate(object.labelSingular)
+#: src/routes/views/board-view.tsx
+msgid "Add {0}"
+msgstr "הוספת {0}"
+
+#. placeholder {0}: isolate(object.labelSingular)
+#. placeholder {1}: isolate(group.label)
+#: src/routes/views/board-view.tsx
+msgid "Add {0} to {1}"
+msgstr "הוספת {0} ל־{1}"
 
 #: src/routes/views/list-controls.tsx
 msgid "Add a filter"
@@ -455,8 +470,8 @@ msgid "Choose a field"
 msgstr "בחירת שדה"
 
 #: src/routes/views/views-state.ts
-msgid "Choose a select or single relation to group the board by."
-msgstr "בחירת שדה בחירה או קשר יחיד לקיבוץ הלוח."
+msgid "Choose a select, member or single relation to group the board by."
+msgstr "יש לבחור שדה בחירה, חבר או קשר יחיד לקיבוץ הלוח."
 
 #: src/routes/calendars/calendar-model.ts
 #: src/routes/calendars/schedule-dialog.tsx
@@ -793,6 +808,10 @@ msgstr "ריק"
 msgid "Empty groups hidden"
 msgstr "קבוצות ריקות מוסתרות"
 
+#: src/routes/views/settings-summary.tsx
+msgid "Empty groups shown"
+msgstr "קבוצות ריקות מוצגות"
+
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "End"
 msgstr "סיום"
@@ -901,6 +920,10 @@ msgstr "מוסתר"
 #: src/routes/views/settings-summary.tsx
 msgid "Hidden groups: {0}"
 msgstr "קבוצות מוסתרות: {0}"
+
+#: src/routes/views/view-bar.tsx
+msgid "Hide empty groups"
+msgstr "הסתרת קבוצות ריקות"
 
 #: src/routes/views/view-bar.tsx
 msgid "Hide view settings"
@@ -1070,6 +1093,10 @@ msgstr "התאמה ל־״{0}״"
 msgid "Max"
 msgstr "מקסימום"
 
+#: src/routes/views/list-state.ts
+msgid "Me"
+msgstr "אני"
+
 #: src/routes/calendars/meeting-card.tsx
 msgid "Meeting details"
 msgstr "פרטי פגישה"
@@ -1215,6 +1242,10 @@ msgstr "אין עדיין {plural}"
 msgid "No calendar items available for this week."
 msgstr "אין פריטים ביומן לשבוע זה."
 
+#: src/routes/views/board-view.tsx
+msgid "No columns have records. To show a column for every member, turn off Hide empty groups in Board options."
+msgstr "אין עמודות עם רשומות. כדי להציג עמודה לכל חבר, יש לבטל את ״הסתרת קבוצות ריקות״ באפשרויות הלוח."
+
 #: src/routes/dashboards/pages.tsx
 msgid "No dashboards yet"
 msgstr "אין עדיין לוחות מחוונים"
@@ -1228,6 +1259,7 @@ msgstr "אין נתונים"
 msgid "No fields match"
 msgstr "לא נמצאו שדות מתאימים"
 
+#: src/routes/views/board-view.tsx
 #: src/routes/views/grouped-table.tsx
 msgid "No groups to display."
 msgstr "אין קבוצות להצגה."
@@ -1235,6 +1267,11 @@ msgstr "אין קבוצות להצגה."
 #: src/routes/calendars/agenda.tsx
 msgid "No meetings or busy blocks this week."
 msgstr "אין פגישות או זמנים תפוסים השבוע."
+
+#: src/routes/views/settings-summary.tsx
+#: src/routes/views/views-state.ts
+msgid "No one"
+msgstr "אף אחד"
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "No participants"
@@ -1268,7 +1305,7 @@ msgstr "אין פגישות קרובות"
 msgid "No value"
 msgstr "ללא ערך"
 
-#. placeholder {0}: describeFilter(condition, object, recordName, i18n)
+#. placeholder {0}: describeFilter(condition, object, recordName, i18n, memberName)
 #: src/routes/views/settings-summary.tsx
 msgid "Not ({0})"
 msgstr "לא ({0})"

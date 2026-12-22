@@ -197,6 +197,7 @@ export function FieldChange({
                   field={field}
                   value={item.value}
                   references={item.relationReferences}
+                  members={item.members}
                 />
               </>
             )

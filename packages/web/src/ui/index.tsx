@@ -1230,7 +1230,7 @@ export {
   relativeTime,
 } from './entry.js';
 export { type FitItem, FitList, fitCount } from './fit-list.js';
-export { ColorDot, IdentityTag, ObjectIcon, RecordAvatar } from './identity.js';
+export { ColorDot, IdentityTag, MemberAvatar, ObjectIcon, RecordAvatar } from './identity.js';
 export {
   ApiName,
   CardGrid,

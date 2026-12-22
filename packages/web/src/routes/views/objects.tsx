@@ -13,6 +13,7 @@ import { isTransientReadError, readWithStaleData } from '../../api/read-errors.j
 import { pickerFor } from '../../fields/common.js';
 import { primaryCopyValue } from '../../fields/copy-value.js';
 import { fields } from '../../fields/index.js';
+import { membersQuery, useMemberNames } from '../../fields/member/member.js';
 import { isolate } from '../../locales/format.js';
 import {
   Button,
@@ -92,7 +93,13 @@ import {
   saveRowDensity,
   shownColumnPrefs,
 } from './list-state.js';
-import { describeFilter, SettingsSummary, SimpleFilterSummary } from './settings-summary.js';
+import { pinnedMembers } from './pinned-members.js';
+import {
+  describeFilter,
+  hasMemberFilter,
+  SettingsSummary,
+  SimpleFilterSummary,
+} from './settings-summary.js';
 import {
   DeleteViewDialog,
   useSaveView,
@@ -178,7 +185,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const workspace = session.workspace.id;
   const [density, setDensity] = useState(() => loadRowDensity(() => localStorage, workspace, name));
   const [error, setError] = useState<MessageDescriptor>(),
-    [createTrigger, setCreateTrigger] = useState<HTMLButtonElement | null>(null),
+    [createTrigger, setCreateTrigger] = useState<HTMLElement | null>(null),
+    [createValues, setCreateValues] = useState<Record<string, unknown>>({}),
     [viewDialog, setViewDialog] = useState<'new' | 'edit' | 'delete' | null>(null);
   const newButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -342,7 +350,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const input: QueryInput = {
     limit: PAGE_SIZE,
     cursor: search.cursor,
-    include: ['relationReferences'],
+    include: ['relationReferences', 'memberReferences'],
     search: effectiveText,
     ...view.query,
     ...(querySort ? { sort: querySort } : {}),
@@ -415,9 +423,14 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     [columns, prefs, apiName],
   );
   const references = query.data?.relationReferences;
+  const members = query.data?.members;
   const records = blocked || view.error ? undefined : query.data?.records;
   const buildRows = useCallback(
-    (rows: RecordPage['records'], references: RecordPage['relationReferences']) =>
+    (
+      rows: RecordPage['records'],
+      references: RecordPage['relationReferences'],
+      members: RecordPage['members'],
+    ) =>
       rows.map((r) => {
         const label = recordTitle(r);
         return {
@@ -436,6 +449,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   compact
                   textLines={density}
                   references={references}
+                  members={members}
                 />
               );
             const cellLabel = t`${isolate(f.label)} of ${isolate(label)}`;
@@ -485,7 +499,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 wide={!pickerFor(f)}
                 editor={(close) => (
                   <InlineEditor
-                    record={{ ...r, relationReferences: references }}
+                    record={{ ...r, relationReferences: references, members }}
                     field={f}
                     onDone={close}
                   />
@@ -501,8 +515,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   );
 
   const rows = useMemo(
-    () => buildRows(records ?? [], references),
-    [buildRows, records, references],
+    () => buildRows(records ?? [], references, members),
+    [buildRows, records, references, members],
   );
 
   // Selection belongs to one page of one view, and only to rows still shown.
@@ -784,6 +798,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       },
     );
   }
+  const memberName = useMemberNames(hasMemberFilter(view.query.filter, object));
   const filters = clauses.map((c, i) => ({
     id: JSON.stringify(c),
     ...describeClause(
@@ -792,12 +807,13 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       references,
       schema.objects,
       i18n,
+      memberName,
     ),
     remove: () => setFilter({ clauses: clauses.filter((_, j) => j !== i), custom }),
   }));
   const extraFilters = custom.map((part, index) => ({
     id: JSON.stringify(part),
-    text: describeFilter(part, object, undefined, i18n),
+    text: describeFilter(part, object, undefined, i18n, memberName),
     remove: () => removeCustom(index),
   }));
   const filterCount = filters.length + extraFilters.length;
@@ -830,6 +846,13 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     setListFilter({ key: listKey, text: currentFilter.text, open: false });
   }
   const canCreate = writable && !isEvent;
+  /** Opens the create form with what keeps the record in this list, then `values`. */
+  function openCreate(trigger: HTMLElement, values: Record<string, unknown> = {}) {
+    const reader = session.actor.type === 'user' ? session.actor.id : undefined;
+    const current = client.getQueryData(membersQuery(workspace).queryKey);
+    setCreateValues({ ...pinnedMembers(view.query.filter, object, reader, current), ...values });
+    setCreateTrigger(trigger);
+  }
   const canNavigateRows = tableReady && rows.length > 0;
   const plural = isolate(object.labelPlural);
   const singular = isolate(object.labelSingular);
@@ -864,7 +887,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     if (createTrigger || search.record) return;
     if (!event.repeat && event.key === 'c' && canCreate && newButton.current) {
       event.preventDefault();
-      setCreateTrigger(newButton.current);
+      openCreate(newButton.current);
       return;
     }
     if (!event.repeat && event.key === '/' && canSearchList) {
@@ -936,7 +959,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
               shortcut="C"
               touch
               className="max-w-[50vw]"
-              onClick={(event) => setCreateTrigger(event.currentTarget)}
+              onClick={(event) => openCreate(event.currentTarget)}
             >
               <Plus size={14} />
               <span className="truncate">{t`New ${singular}`}</span>
@@ -1261,7 +1284,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             custom.map((part, index) => (
               <FilterChip
                 key={JSON.stringify(part)}
-                field={describeFilter(part, object, undefined, i18n)}
+                field={describeFilter(part, object, undefined, i18n, memberName)}
                 value=""
                 onRemove={() => removeCustom(index)}
               />
@@ -1387,6 +1410,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             writable={writable}
             selected={search.record}
             onOpen={openRow}
+            onAdd={canCreate ? (values, trigger) => openCreate(trigger, values) : undefined}
             onChangeView={amend}
           />
         ) : active?.kind === 'calendar' || calendarLayout ? (
@@ -1416,6 +1440,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   buildRows(
                     isEvent ? page.records.map(withEventValues) : page.records,
                     page.relationReferences,
+                    page.members,
                   ),
                 )}
               />
@@ -1532,6 +1557,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       {createTrigger && !isEvent ? (
         <CreateRecordDialog
           object={object}
+          initial={createValues}
           returnFocus={createTrigger}
           onClose={() => setCreateTrigger(null)}
           onCreated={(id) => {

@@ -1,0 +1,369 @@
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { createApiKey } from '../src/auth/keys.js';
+import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
+import { createWorkspace } from '../src/workspaces/workspaces.js';
+import { addMember } from '../test/helpers/members.js';
+import { type test as accountsTest, expect, test } from './accounts-fixtures.js';
+import { chooseAccountLanguage } from './localization-helpers.js';
+
+/** Member fields in the web app (member-field spec §8 and §15), in English and Hebrew. */
+test.use({ withMicrosoft: false, timezoneId: 'UTC', locale: 'en-US' });
+
+type Accounts = Parameters<Parameters<typeof accountsTest>[2]>[0]['accounts'];
+
+/** Saves a screenshot when `RETAINER_MEMBER_SHOTS` names a folder. */
+async function shot(page: Page, name: string) {
+  const directory = process.env.RETAINER_MEMBER_SHOTS;
+  if (!directory) return;
+  await mkdir(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, `${name}.png`), animations: 'disabled' });
+}
+
+async function seed(a: Accounts, context: BrowserContext) {
+  const profile = { sub: 'dana', email: 'dana@example.test', name: 'Dana Levi' };
+  await a.signIn(context, profile);
+  const organization = await createOrganization(a.owner, { name: 'Studio' });
+  const { userId } = await setOrganizationMember(a.owner, {
+    organization: organization.id,
+    email: profile.email,
+    role: 'owner',
+  });
+  const workspace = await createWorkspace(a.owner, {
+    name: 'Studio',
+    organization: organization.id,
+    template: 'starter',
+  });
+  const omer = await addMember(a.owner, workspace.id, 'Omer Katz');
+  const noam = await addMember(a.owner, workspace.id, 'נועם ברק');
+  const noamToo = await addMember(a.owner, workspace.id, 'נועם ברק');
+  const idle = await addMember(a.owner, workspace.id, 'Vera Viewer', 'viewer');
+  const { key } = await createApiKey(a.owner, {
+    workspace: workspace.id,
+    name: 'Assistant',
+    actor: { type: 'agent', id: 'assistant', name: 'Assistant' },
+    scopes: ['read', 'write', 'schema:write', 'admin'],
+  });
+  const call = async (path: string, data?: unknown, method = data ? 'POST' : 'GET') => {
+    const response = await fetch(`${a.url}/v1${path}`, {
+      method,
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      ...(data ? { body: JSON.stringify(data) } : {}),
+    });
+    // biome-ignore lint/suspicious/noExplicitAny: each test reads the part of the body it asked for
+    const body = (await response.json()) as any;
+    if (!response.ok) throw new Error(`${path}: ${JSON.stringify(body)}`);
+    return body;
+  };
+  await call('/schema/changes', {
+    operations: [
+      {
+        op: 'create_field',
+        object: 'task',
+        field: {
+          name: 'reviewers',
+          label: 'Reviewers',
+          type: 'member',
+          settings: { multiple: true },
+        },
+      },
+    ],
+  });
+  const task = async (title: string, values: Record<string, unknown> = {}) =>
+    (await call('/objects/task/records', { values: { title, ...values } })).id as string;
+  return {
+    profile,
+    dana: userId as string,
+    omer,
+    noam,
+    noamToo,
+    idle,
+    workspace,
+    call,
+    task,
+    app: `${a.url}/app/w/${workspace.slug}`,
+  };
+}
+
+const enter = async (page: Page, s: Awaited<ReturnType<typeof seed>>) => {
+  await page.goto(`${s.app}/o/task`);
+  await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+};
+const row = (page: Page, title: string) => page.getByRole('row').filter({ hasText: title });
+const filterUrl = (app: string, filter: object) =>
+  `${app}/o/task?filter=${encodeURIComponent(JSON.stringify(JSON.stringify(filter)))}`;
+
+test('assigns, reassigns and clears from the table and the record, by keyboard, and filters by Me', async ({
+  page,
+  accounts: a,
+}) => {
+  const s = await seed(a, page.context());
+  const id = await s.task('Send the offer', {
+    reviewers: [s.dana, s.omer.id, s.noam.id, s.idle.id],
+  });
+  await s.task('Someone else’s', { assignee: s.omer.id });
+  await enter(page, s);
+
+  // Table: open the cell's editor, find someone by email, and pick with Enter.
+  const offer = row(page, 'Send the offer');
+  await offer.hover();
+  await offer.getByRole('button', { name: /Edit .*Assignee/ }).click();
+  const search = page.getByRole('combobox', { name: 'Assignee' });
+  await expect(page.getByRole('option').first()).toHaveText('Me');
+  await expect(page.getByRole('option', { name: s.noam.email })).toBeVisible();
+  await expect(page.getByRole('option', { name: s.noamToo.email })).toBeVisible();
+  await expect(page.getByRole('option', { name: s.omer.email })).toHaveCount(0);
+  await shot(page, 'table-picker-en');
+  await search.fill(s.omer.email.slice(0, 12));
+  await search.press('Enter');
+  await expect(offer.getByText('Omer Katz').first()).toBeVisible();
+
+  // Filter by Me from the menu: nothing yet, then the record page assigns it.
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('option', { name: 'Assignee', exact: true }).click();
+  await page.getByRole('button', { name: /^Assignee/ }).click();
+  await page.getByRole('option', { name: 'Me', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply filter' }).click();
+  await expect(row(page, 'Send the offer')).toHaveCount(0);
+  const mine = page.url();
+
+  await page.goto(`${s.app}/r/${id}`);
+  await page.getByRole('button', { name: /^Edit .*Assignee/ }).click();
+  await page.getByRole('option', { name: 'Me', exact: true }).click();
+  await expect.poll(async () => (await s.call(`/records/${id}`)).fields.assignee).toBe(s.dana);
+  await expect(page.getByRole('option')).toHaveCount(0);
+  await shot(page, 'record-en');
+  await page.goto(mine);
+  await expect(row(page, 'Send the offer')).toBeVisible();
+
+  // A record made in this list is mine too, and stays in it.
+  await page.getByRole('button', { name: /^New/ }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(
+    dialog.getByRole('button', { name: /Assignee.*Dana Levi|Assignee.*Me/ }),
+  ).toBeVisible();
+  await dialog.getByRole('textbox').first().fill('Made in my list');
+  await shot(page, 'create-en');
+  await dialog.getByRole('button', { name: /^Create/ }).click();
+  await expect(row(page, 'Made in my list')).toBeVisible();
+
+  // Clearing takes it out.
+  await page.goto(`${s.app}/r/${id}`);
+  await page.getByRole('button', { name: /^Edit .*Assignee/ }).click();
+  await page.getByRole('option', { name: 'No one', exact: true }).click();
+  await expect
+    .poll(async () => (await s.call(`/records/${id}`)).fields.assignee ?? null)
+    .toBe(null);
+});
+
+test('picks several members with checkboxes', async ({ page, accounts: a }) => {
+  const s = await seed(a, page.context());
+  const id = await s.task('Review the plan', { reviewers: [s.omer.id] });
+  await page.goto(`${s.app}/r/${id}`);
+  await page.getByRole('button', { name: /^Edit .*Reviewers/ }).click();
+  await expect(page.getByRole('option', { name: 'Omer Katz' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.getByRole('option', { name: 'Me', exact: true }).click();
+  await page.getByRole('option', { name: 'Vera Viewer' }).click();
+  await page.getByRole('heading', { name: 'Review the plan' }).first().click();
+  await expect
+    .poll(async () => [...(await s.call(`/records/${id}`)).fields.reviewers].sort())
+    .toEqual([s.dana, s.omer.id, s.idle.id].sort());
+});
+
+test('groups a board by member: empty columns hidden, drag to assign, Add, and no drops on people who left', async ({
+  page,
+  accounts: a,
+}) => {
+  const s = await seed(a, page.context());
+  const id = await s.task('Move me', { assignee: s.omer.id });
+  await s.task('Left behind', { assignee: s.noam.id });
+  const left = await page.request.delete(
+    `${a.url}/account/workspaces/${s.workspace.id}/members/${s.noam.id}`,
+    { headers: { origin: a.url, 'x-retainer-client': 'web' } },
+  );
+  expect(left.ok()).toBe(true);
+  const view = await s.call('/objects/task/views', {
+    name: 'By person',
+    kind: 'board',
+    groupBy: 'assignee',
+    visibility: 'workspace',
+  });
+  // Every column in sight, so a drag never scrolls the board.
+  await page.setViewportSize({ width: 2300, height: 1000 });
+  await page.goto(`${s.app}/o/task?view=${view.id}`);
+  const column = (name: RegExp) => page.getByRole('region', { name });
+  await expect(column(/^\W*Omer Katz/)).toBeVisible();
+  await expect(column(/נועם ברק.*\(left\)/)).toBeVisible();
+  await expect(column(/Vera Viewer/)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Board options' }).click();
+  await page.getByRole('checkbox', { name: 'Hide empty groups' }).uncheck();
+  await page.keyboard.press('Escape');
+  await expect(column(/Vera Viewer/)).toBeVisible();
+  await expect(column(/No one/)).toBeVisible();
+  await shot(page, 'board-en');
+  await expect(column(/\(left\)/).getByRole('button', { name: /^Add / })).toHaveCount(0);
+
+  const drag = async (from: RegExp, to: RegExp) => {
+    const card = await page.getByRole('button', { name: from }).first().boundingBox();
+    const target = await column(to).boundingBox();
+    if (!card || !target) throw new Error('Nothing to drag');
+    await page.mouse.move(card.x + 20, card.y + 15);
+    await page.mouse.down();
+    await page.mouse.move(card.x + 40, card.y + 30, { steps: 5 });
+    await page.mouse.move(target.x + 60, target.y + 90, { steps: 10 });
+    await page.mouse.up();
+  };
+  await drag(/Move me/, /Vera Viewer/);
+  await expect(column(/Vera Viewer/).getByText('Move me')).toBeVisible();
+  await expect.poll(async () => (await s.call(`/records/${id}`)).fields.assignee).toBe(s.idle.id);
+  await drag(/Move me/, /\(left\)/);
+  await expect(column(/Vera Viewer/).getByText('Move me')).toBeVisible();
+  expect((await s.call(`/records/${id}`)).fields.assignee).toBe(s.idle.id);
+
+  await column(/Omer Katz/)
+    .getByRole('button', { name: /^Add / })
+    .click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: /Assignee.*Omer Katz/ })).toBeVisible();
+  await dialog.getByRole('textbox').first().fill('Added for Omer');
+  await dialog.getByRole('button', { name: /^Create/ }).click();
+  await expect(column(/Omer Katz/).getByText('Added for Omer')).toBeVisible();
+
+  // Turning it off is saved as off, not as the default.
+  await page.keyboard.press('Escape');
+  await page.goto(`${s.app}/o/task?view=${view.id}`);
+  await page.getByRole('button', { name: 'Board options' }).click();
+  await page.getByRole('checkbox', { name: 'Hide empty groups' }).uncheck();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save view' }).click();
+  await expect.poll(async () => (await s.call(`/views/${view.id}`)).hideEmptyGroups).toBe(false);
+});
+
+test.describe('Home', () => {
+  test.use({ initialView: 'simple' });
+
+  test('Home lists what others assigned to the reader until they change it, with links to all of it', async ({
+    page,
+    accounts: a,
+  }) => {
+    const s = await seed(a, page.context());
+    const id = await s.task('Call the supplier', { assignee: s.dana });
+    await s.task('Not mine', { assignee: s.omer.id });
+    await page.goto(`${s.app}/`);
+    const section = page.getByRole('region', { name: 'Assigned to you' });
+    await expect(section.getByRole('link', { name: 'Call the supplier' })).toBeVisible();
+    await expect(section).toContainText('Assistant');
+    await expect(section.getByText('Not mine')).toHaveCount(0);
+    // News, not work waiting: it isn't counted beside Home.
+    await expect(
+      page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Home' }),
+    ).toHaveAccessibleName('Home');
+    await shot(page, 'home-en');
+    await section.getByRole('link', { name: /All your .*Tasks/ }).click();
+    await expect(row(page, 'Call the supplier')).toBeVisible();
+    await expect(row(page, 'Not mine')).toHaveCount(0);
+
+    await page.goto(`${s.app}/r/${id}`);
+    await page.getByRole('button', { name: /^Edit .*Assignee/ }).click();
+    await page.getByRole('option', { name: 'Omer Katz' }).click();
+    await expect.poll(async () => (await s.call(`/records/${id}`)).fields.assignee).toBe(s.omer.id);
+    await page.goto(`${s.app}/`);
+    await expect(section.getByText(/Nothing new was assigned/)).toBeVisible();
+  });
+});
+
+test('removing a member says what they still hold, and their name stays', async ({
+  page,
+  accounts: a,
+}) => {
+  const s = await seed(a, page.context());
+  const id = await s.task('Unfinished', { assignee: s.omer.id, reviewers: [s.omer.id] });
+  await s.task('Also theirs', { assignee: s.omer.id });
+  await page.goto(`${s.app}/settings?tab=members`);
+  await page.getByRole('button', { name: /^Remove .*Omer Katz/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('link', { name: /Tasks.*Assignee.*2/ })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: /Tasks.*Reviewers.*1/ })).toBeVisible();
+  await shot(page, 'remove-en');
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.goto(filterUrl(s.app, { assignee: { eq: s.omer.id } }));
+  await expect(row(page, 'Unfinished')).toContainText('(left)');
+  // The filter names them too.
+  await expect(page.getByText(/Omer Katz.*\(left\)/).first()).toBeVisible();
+  await page.goto(`${s.app}/r/${id}`);
+  await expect(page.getByText('(left)').first()).toBeVisible();
+  await expect(page.getByText(s.omer.id)).toHaveCount(0);
+});
+
+async function phone(browser: Browser) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    locale: 'en-US',
+  });
+  return { context, page: await context.newPage() };
+}
+
+test('works in Hebrew, right to left, on a computer and a phone', async ({
+  page,
+  accounts: a,
+  browser,
+}) => {
+  const s = await seed(a, page.context());
+  const id = await s.task('להתקשר לספק', {
+    assignee: s.dana,
+    reviewers: [s.dana, s.omer.id, s.noam.id, s.idle.id],
+  });
+  await s.task('Send the offer', { assignee: s.noam.id });
+  const view = await s.call('/objects/task/views', {
+    name: 'By person',
+    kind: 'board',
+    groupBy: 'assignee',
+    hideEmptyGroups: false,
+    visibility: 'workspace',
+  });
+  await page.goto(`${a.url}/app/account`);
+  await chooseAccountLanguage(page, 'he');
+
+  await page.goto(`${s.app}/review`);
+  await expect(page.getByRole('region', { name: 'שויך אליך' })).toContainText('להתקשר לספק');
+  await shot(page, 'home-he');
+  await page.goto(`${s.app}/o/task`);
+  await row(page, 'להתקשר לספק').hover();
+  await row(page, 'להתקשר לספק')
+    .getByRole('button', { name: /Assignee/ })
+    .click();
+  await expect(page.getByRole('option', { name: 'אני', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'אף אחד', exact: true })).toBeVisible();
+  await shot(page, 'table-picker-he');
+  await page.keyboard.press('Escape');
+  await page.goto(`${s.app}/o/task?view=${view.id}`);
+  await expect(page.getByRole('region', { name: /אף אחד/ })).toBeVisible();
+  await shot(page, 'board-he');
+  await page.goto(`${s.app}/settings?tab=members`);
+  await row(page, s.noam.email)
+    .getByRole('button', { name: /^הסרת / })
+    .click();
+  await expect(page.getByRole('dialog').getByRole('link').first()).toBeVisible();
+  await shot(page, 'remove-he');
+
+  const mobile = await phone(browser);
+  await a.signIn(mobile.context, s.profile);
+  await mobile.page.goto(`${s.app}/r/${id}`);
+  await mobile.page.getByRole('button', { name: 'פרטים', exact: true }).tap();
+  const edit = mobile.page.getByRole('button', { name: /^עריכת .*Assignee/ });
+  await edit.tap();
+  await mobile.page.getByRole('option', { name: 'Omer Katz' }).tap();
+  await expect.poll(async () => (await s.call(`/records/${id}`)).fields.assignee).toBe(s.omer.id);
+  await edit.tap();
+  await expect(mobile.page.getByRole('option', { name: 'Omer Katz' })).toBeVisible();
+  await shot(mobile.page, 'phone-picker-he');
+  await mobile.context.close();
+});

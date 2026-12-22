@@ -234,7 +234,8 @@ export function OptionList({
                 {multiple ? <CheckSquare checked={isSelected} /> : null}
                 <span
                   className={cn('flex min-w-0 flex-1 items-center', 'wrap-anywhere')}
-                  dir={'auto'}
+                  // Content isolates its own names, so its row follows the page.
+                  dir={option.content ? undefined : 'auto'}
                 >
                   {option.content ?? option.label}
                 </span>

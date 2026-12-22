@@ -324,7 +324,6 @@ describe('members in jobs', () => {
     })(
       {
         lease: job.lease,
-        attempt: job.run.run.attempt,
         effectsUntil: required(job.run.run.effects_until),
       },
       stop.signal,

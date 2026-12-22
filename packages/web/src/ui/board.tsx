@@ -30,6 +30,7 @@ export function BoardColumn({
   color,
   count,
   meta,
+  action,
   locked = false,
   children,
   footer,
@@ -39,6 +40,8 @@ export function BoardColumn({
   color?: CategoryColor;
   count?: number;
   meta?: ReactNode;
+  /** A control at the end of the header, such as Add. */
+  action?: ReactNode;
   locked?: boolean;
   children: ReactNode;
   footer?: ReactNode;
@@ -64,6 +67,7 @@ export function BoardColumn({
             {meta}
           </span>
         ) : null}
+        {action ? <span className={meta ? 'shrink-0' : 'ms-auto shrink-0'}>{action}</span> : null}
       </header>
       <div className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
         {children}

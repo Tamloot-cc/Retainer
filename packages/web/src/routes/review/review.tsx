@@ -82,6 +82,7 @@ import {
 import { summarizeSchemaChange, useSchemaChanges } from '../schema/schema-model.js';
 import { eventTitle, objectByName, QueryError, ReadMore, recordTitle, useView } from '../state.js';
 import { AgentQuestionCard } from './agent-question.js';
+import { AssignedToYou } from './assigned-to-you.js';
 import { DeletionRequestCard } from './deletion-request.js';
 import { PREVIEW_LIMIT, reviewPreviewQuery, schemaChangesQuery } from './queries.js';
 import { TodayPreview } from './today-preview.js';
@@ -1020,6 +1021,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                                 field={field}
                                 value={a.currentValue}
                                 references={a.relationReferences}
+                                members={a.members}
                               />
                             }
                             proposed={
@@ -1027,6 +1029,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
                                 field={field}
                                 value={a.value}
                                 references={a.relationReferences}
+                                members={a.members}
                               />
                             }
                           />
@@ -1202,6 +1205,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
             retrying={accessRequests.isFetching}
           />
         )}
+        {filter === 'all' && <AssignedToYou />}
         {preview && (
           <>
             <TodayPreview />

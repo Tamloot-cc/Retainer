@@ -294,6 +294,7 @@ export function FilterMenu({
                 value={value}
                 operator={operator}
                 onChange={setValue}
+                object={object.nameSingular}
               />
               <Button type="submit" variant="primary" className="pointer-coarse:min-h-11">
                 <Trans>Apply filter</Trans>
@@ -455,6 +456,7 @@ function FilterControl(props: {
   value: unknown;
   operator: string;
   onChange: (v: unknown) => void;
+  object: string;
 }) {
   const Filter = fields[props.field.type].Filter;
   return <Filter {...props} />;

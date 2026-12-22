@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { type CategoryColor, categoryColor, objectColor, type PaletteColor } from './colors.js';
 import { cn } from './core.js';
 import { objectIcon } from './object-icons.js';
@@ -66,6 +66,40 @@ export function RecordAvatar({
       ) : (
         <Icon size={large ? 22 : 12} />
       )}
+    </span>
+  );
+}
+
+/**
+ * A workspace member: their account picture, or their initials in the colour
+ * a Person record with their ID would have.
+ */
+export function MemberAvatar({
+  id,
+  name,
+  image,
+}: {
+  id: string;
+  name: string;
+  image?: string | null;
+}) {
+  // A picture that doesn't load gives way to the initials.
+  const [failed, setFailed] = useState<string>();
+  return image && image !== failed ? (
+    <img
+      src={image}
+      alt=""
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(image)}
+      className="size-5 shrink-0 rounded-full object-cover"
+    />
+  ) : (
+    <span
+      aria-hidden
+      data-color={categoryColor(`record:${id}`)}
+      className="category-tag inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold"
+    >
+      <span data-initials={initials(name)} className="record-initials" />
     </span>
   );
 }

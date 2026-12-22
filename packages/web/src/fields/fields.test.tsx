@@ -32,7 +32,9 @@ describe('pickers', () => {
   };
   it('gives every type edited from a list a list, not the form fallback', () => {
     // Relation lists load records through the workspace; its own e2e covers it.
-    const types = (Object.keys(PICKERS) as FieldView['type'][]).filter((t) => t !== 'relation');
+    const types = (Object.keys(PICKERS) as FieldView['type'][]).filter(
+      (t) => t !== 'relation' && t !== 'member',
+    );
     expect(types.sort()).toEqual(['boolean', 'multi_select', 'select']);
     for (const type of types) {
       const { unmount } = render(
@@ -138,6 +140,7 @@ describe('field registry and numeric precision', () => {
       full_name: { first: 'Dana', last: 'Levi' },
       address: { city: 'Tel Aviv' },
       relation: '10000000-0000-4000-8000-000000000001',
+      member: 'user_1',
       json: { a: 1 },
       files: [],
     };

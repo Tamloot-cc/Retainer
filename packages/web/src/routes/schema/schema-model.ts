@@ -6,6 +6,7 @@ import {
   type DiffTargetLabel,
   type FieldView,
   isInverseRelation,
+  isMemberSet,
   type ObjectView,
   relationTargets,
   SCHEMA_CHANGE_STATUSES,
@@ -48,6 +49,7 @@ export function typeDetail(field: FieldView, objects: ObjectView[], i18n: I18n =
     const targets = joinOr(names, i18n.locale) || t(i18n)`unknown object`;
     return many ? t(i18n)`Many ${targets}` : t(i18n)`One ${targets}`;
   }
+  if (isMemberSet(field)) return t(i18n)`Several members`;
   if (s.maxValues) return t(i18n)`Up to ${s.maxValues}`;
   return null;
 }
@@ -486,6 +488,8 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[], i18n: I18n = english
       });
     if (s.rollUpEvents) details.push({ label: t(i18n)`Rolls up events`, after: t(i18n)`Yes` });
     if (s.format) details.push({ label: t(i18n)`Format`, after: textFormatLabel(s.format, i18n) });
+    if (field.type === 'member' && s.multiple)
+      details.push({ label: t(i18n)`Allow several members`, after: t(i18n)`Yes` });
     if (s.maxValues) details.push({ label: t(i18n)`Most values`, after: String(s.maxValues) });
     return details;
   };

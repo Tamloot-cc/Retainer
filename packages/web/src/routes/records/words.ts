@@ -62,6 +62,8 @@ export function fieldValueHint(type: string) {
       return msg`Enter a first or last name.`;
     case 'relation':
       return msg`Choose an available record.`;
+    case 'member':
+      return msg`Choose a member of this workspace.`;
     case 'files':
       return msg`Attach an available file.`;
     case 'text':

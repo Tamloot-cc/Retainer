@@ -41,11 +41,14 @@ import {
  */
 export function CreateRecordDialog({
   object,
+  initial,
   returnFocus,
   onClose,
   onCreated,
 }: {
   object: ObjectView;
+  /** Values the form starts with, such as a board column's. */
+  initial?: Record<string, unknown>;
   returnFocus?: HTMLElement;
   onClose: () => void;
   onCreated: (id: string) => void;
@@ -58,7 +61,7 @@ export function CreateRecordDialog({
   const simple = useSimple();
   const [moreDetails, setMoreDetails] = useState(false);
   const list = useMemo(() => creatableFields(object), [object]);
-  const [draft, setDraft] = useState(() => initialDraft(list)),
+  const [draft, setDraft] = useState(() => ({ ...initialDraft(list), ...initial })),
     [openProperty, setOpenProperty] = useState<string | null>(null),
     [errors, setErrors] = useState<Record<string, MessageDescriptor>>({}),
     [error, setError] = useState<MessageDescriptor | null>(null),

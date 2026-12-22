@@ -563,6 +563,10 @@ msgstr "Checking session…"
 msgid "Checking the connection request…"
 msgstr "Checking the connection request…"
 
+#: src/accounts/member-assignments.tsx
+msgid "Checking the records assigned to them…"
+msgstr "Checking the records assigned to them…"
+
 #: src/accounts/cli-approval.tsx
 msgid "Checking the request…"
 msgstr "Checking the request…"
@@ -863,6 +867,10 @@ msgstr "Couldn’t check the CLI request"
 #: src/accounts/authorization-errors.tsx
 msgid "Couldn’t check the connection request"
 msgstr "Couldn’t check the connection request"
+
+#: src/accounts/member-assignments.tsx
+msgid "Couldn’t check the records assigned to them. You can still remove them."
+msgstr "Couldn’t check the records assigned to them. You can still remove them."
 
 #: src/accounts/settings.tsx
 msgid "Couldn’t load API keys"
@@ -1576,6 +1584,10 @@ msgstr "No inputs."
 msgid "No member connections."
 msgstr "No member connections."
 
+#: src/accounts/member-assignments.tsx
+msgid "No records in this workspace are assigned to them."
+msgstr "No records in this workspace are assigned to them."
+
 #. placeholder {0}: display(typed)
 #: src/routes/command.tsx
 msgid "No results for “{0}”"
@@ -1860,6 +1872,10 @@ msgstr "Recordings"
 #: src/routes/command.tsx
 msgid "Records"
 msgstr "Records"
+
+#: src/accounts/member-assignments.tsx
+msgid "Records assigned to them"
+msgstr "Records assigned to them"
 
 #: src/accounts/onboarding.tsx
 msgid "Reject"
@@ -2449,6 +2465,10 @@ msgstr "The text every agent gets when it connects, in full."
 #: src/accounts/settings-errors.tsx
 msgid "The workspace was not created. Check the name and selected template, then try again."
 msgstr "The workspace was not created. Check the name and selected template, then try again."
+
+#: src/accounts/member-assignments.tsx
+msgid "These records in this workspace stay assigned to them until someone reassigns them:"
+msgstr "These records in this workspace stay assigned to them until someone reassigns them:"
 
 #: src/accounts/settings.tsx
 msgid "They lose access at their next request. Agent keys they created keep working, and their past changes keep their name."
