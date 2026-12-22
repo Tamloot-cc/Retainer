@@ -576,9 +576,8 @@ const configSchema = z
   .refine(
     (config) =>
       !config.RETAINER_PAGES_ORIGIN ||
-      !config.RETAINER_PUBLIC_ORIGIN ||
       new URL(config.RETAINER_PAGES_ORIGIN).hostname !==
-        new URL(config.RETAINER_PUBLIC_ORIGIN).hostname,
+        new URL(config.RETAINER_PUBLIC_ORIGIN ?? 'http://localhost').hostname,
     {
       path: ['RETAINER_PAGES_ORIGIN'],
       message: 'use a hostname of its own: another port still shares the app’s cookies',

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The Docker tests CI leaves out of push and pull-request runs (a release still
 # runs them): the extension sandbox, the extension lifecycle in Compose, file
-# storage in Compose and the agent container in Compose. Run before pushing a
-# change to docker/, the extension runtime, jobs or file storage. Needs Docker; run `pnpm build` first.
+# storage, Pages and the agent container in Compose. Run before pushing a
+# change to docker/, the extension runtime, jobs, file storage or Pages. Needs Docker; run `pnpm build` first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -18,6 +18,7 @@ docker build -f docker/Dockerfile.extension-runner --build-arg RELEASE_DIGEST="$
   --build-arg BUNDLE_ID=fixture -t retainer:extension-runner-fixture .
 pnpm test:extensions:compose
 pnpm test:files:compose
+pnpm test:pages:compose
 pnpm test:agent:compose
 docker build -f docker/Dockerfile.voice -t retainer:voice-review .
 node scripts/test-voice-agents-compose.mjs

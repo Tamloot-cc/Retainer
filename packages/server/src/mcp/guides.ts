@@ -9,6 +9,7 @@
 import { INPUT_SCHEMA_RULES } from '@retainer/shared';
 import { z } from 'zod';
 import { dashboardGuide } from '../dashboards/guide.js';
+import { pagesGuide } from '../pages/guide.js';
 
 /**
  * How to shape a schema. Shared by discover_schema, which designs one, and
@@ -863,6 +864,13 @@ export const GUIDES = {
       'Build live OpenUI Lang dashboards or suggest dashboards worth building. Retainer renders the prepared preview.',
     text: dashboardGuide,
     promptIntro: 'Help me draft a live dashboard from my workspace records.',
+  },
+  pages: {
+    title: 'Make a page',
+    description:
+      'Write an HTML page, personalize it for each person, publish it, share links and read the answers.',
+    text: pagesGuide,
+    promptIntro: 'Help me make a page that people can open from a link.',
   },
   log_from_chat: {
     title: 'Log what your user tells you',

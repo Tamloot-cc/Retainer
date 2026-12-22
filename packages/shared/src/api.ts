@@ -33,6 +33,8 @@ export type Session = {
   voiceAvailable?: true;
   /** Present when this deployment runs the workspace agent's chat (agent spec §6). */
   agentAvailable?: true;
+  /** Pages has an origin, so drafts can be previewed, published and shared. */
+  pagesAvailable?: true;
 };
 export type FieldView = Omit<FieldDefinition, 'description' | 'settings'> & {
   description: string | null;

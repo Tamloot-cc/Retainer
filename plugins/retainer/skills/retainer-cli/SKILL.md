@@ -66,7 +66,7 @@ ISO 8601 `from` and `to` and optional member IDs. Read `availability[].busy`,
 which includes record blockers, and require complete coverage before offering
 a time.
 
-Before writing a Job plan, voice agent, view or dashboard, read its guide with
+Before writing a Job plan, voice agent, view, dashboard or page, read its guide with
 `retainer guide <name> --workspace <workspace>`. Without a name, it lists the
 guides. They are the same guides the MCP `get_guide` tool returns.
 
@@ -88,7 +88,8 @@ contacts and how to pause it. Share a link only when the result has
 | See what agents changed in the last seven days | `retainer automation changes` |
 | Save, change or delete a view | `retainer view create`, `update`, `delete` |
 | Save, change or delete a dashboard | `retainer dashboard create`, `update`, `delete` |
-| Undo any of these, or an automation change | `retainer undo <undo.id>`, from the result |
+| Publish an HTML page, share it by link and read the answers | `retainer page create`, `preview`, `publish`, `link`, `submissions`; read `retainer guide pages` first |
+| Undo a view, dashboard or automation change | `retainer undo <undo.id>`, from the result |
 
 ## Unattended work
 

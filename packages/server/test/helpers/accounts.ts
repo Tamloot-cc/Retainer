@@ -97,6 +97,8 @@ export function startAccountsApp(
     extensionActivation?: AppDeps['extensionActivation'];
     extensionSecrets?: AppDeps['extensionSecrets'];
     webhooks?: AppDeps['webhooks'];
+    /** Sets the Pages address, which turns publishing and links on. */
+    pagesOrigin?: string;
   } = {},
 ): AccountsTestApp {
   const config = loadConfig({
@@ -171,6 +173,7 @@ export function startAccountsApp(
     ...(options.extensionSecrets ? { extensionSecrets: options.extensionSecrets } : {}),
     ...(options.webhooks ? { webhooks: options.webhooks } : {}),
     ...(options.runTokens ? { runTokens: options.runTokens } : {}),
+    ...(options.pagesOrigin ? { pagesOrigin: options.pagesOrigin } : {}),
   });
 
   /** Better Auth's sign-in, as a page starts it. */

@@ -57,7 +57,8 @@ export async function maintenanceFetch(
       new Headers(init?.headers).has('idempotency-key') &&
       (/^\/v1\/objects\/[^/]+\/records$/.test(path) ||
         /^\/v1\/records\/[^/]+\/(merge|comments|facts)$/.test(path) ||
-        /^\/v1\/comments\/[^/]+$/.test(path));
+        /^\/v1\/comments\/[^/]+$/.test(path) ||
+        /^\/v1\/pages(?:\/[^/]+\/links)?$/.test(path));
     if (!read && !keyed && response.headers.get('x-retainer-maintenance') !== 'not-executed')
       return response;
     const delay = retryAfterMs(response.headers.get('retry-after'));

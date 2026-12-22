@@ -544,6 +544,10 @@ msgid "Changed jobs"
 msgstr "Changed jobs"
 
 #: src/accounts/cli-history.ts
+msgid "Changed pages"
+msgstr "Changed pages"
+
+#: src/accounts/cli-history.ts
 msgid "Changed views"
 msgstr "Changed views"
 
@@ -1755,6 +1759,10 @@ msgstr "Page {0}"
 msgid "Page not found"
 msgstr "Page not found"
 
+#: src/routes/command.tsx
+msgid "Pages"
+msgstr "Pages"
+
 #: src/accounts/your-account.tsx
 msgid "Passkey"
 msgstr "Passkey"
@@ -2105,6 +2113,10 @@ msgstr "Retried plan jobs"
 #: src/routes/state.tsx
 msgid "Retrying…"
 msgstr "Retrying…"
+
+#: src/accounts/cli-history.ts
+msgid "Revealed a page link"
+msgstr "Revealed a page link"
 
 #: src/routes/command.tsx
 msgid "Review"

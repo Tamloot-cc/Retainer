@@ -1,8 +1,8 @@
 # Pages interface for clients and hosts
 
 What the Pages core provides, and what a client or a host must do to use it.
-The product rules are in the [Pages spec](pages.md). No server registers these
-routes yet: §4 lists what registration takes.
+The product rules are in the [Pages spec](pages.md), and how to use Pages is in
+the [guide](../pages.md). §4 says how the server hosts them.
 
 ## 1. Management
 
@@ -88,25 +88,29 @@ loopback host, and its hostname must differ from `RETAINER_PUBLIC_ORIGIN`'s:
 cookies ignore the port. Unset,
 Pages is offline.
 
-## 4. What registration must do
+## 4. How a server hosts it
 
-1. Mount `pageRoutes` on `/v1` and the public app on its own host.
-   `separateHosts(origin, pages, app)` does this by the host of `request.url`.
-   Never decide by a forwarded header. On Lambda, Hono's adapter builds that
-   URL from `requestContext.domainName`, which API Gateway sets.
-2. Never serve a Pages route on the app host, or an app route on the Pages host.
-3. Pass `clientIp` only from a source a visitor cannot set. Unset, there is no
-   limit per address. The limit is per process: 300 requests a minute. The limit
-   per link, 120 answers a minute, is in Postgres.
-4. Answer maintenance on the Pages host with
-   `submissionFailure(request, pagesMaintenance())` for a submission. It sends
-   503, `Retry-After` and `x-retainer-maintenance: not-executed`, and never
-   redirects or refreshes.
-5. Keep paths out of every log. `/p/`, `/r/` and `/preview/` paths are secrets.
-   The public app logs only an error's name and code.
-6. Add the management routes to the CLI's allowed routes, with the notices an
-   unattended window records. Leave Pages tools out
-   of unattended tool sets such as Jobs.
-7. Set `retainerHostedCapabilities.pages` to 1 in `packages/server/package.json`
-   once both the API and maintenance functions answer the Pages host. The hosted
-   deploy refuses to enable Pages without it.
+- **Management** is mounted on `/v1` in `api/app.ts`. The SDK, the MCP tools
+  (`mcp/tools/pages.ts`), the `retainer page` commands and the web app all use
+  it. `GET /v1/me` returns `pagesAvailable`.
+- **The public host** comes from `withPagesHost(app, { origin, sql, appOrigin,
+  clientIp })` in `api/pages-host.ts`, around the whole server in `index.ts` and
+  `lambda/api.ts`. It compares the hostname of `request.url` and never a
+  forwarded header. On Lambda, Hono's adapter builds that URL from
+  `requestContext.domainName`, which API Gateway sets. Neither host serves the
+  other's routes. Unset, the app is returned as it was.
+- **`clientIp`** comes only from a source a visitor cannot set. Unset, there is
+  no limit per address. The limit is per process: 300 requests a minute. The
+  limit per link, 120 answers a minute, is in Postgres.
+- **Maintenance.** Both the API and the maintenance function answer the Pages
+  host themselves (`api/pages-responses.ts`): 503, `Retry-After` and
+  `x-retainer-maintenance: not-executed`, as HTML or JSON, with no redirect or
+  refresh. Nothing was saved, so the same answers can be sent again.
+- **Logs.** `/p/`, `/r/` and `/preview/` paths are secrets. The server logs only
+  an error's name and code. A proxy in front must leave the paths out.
+- **Unattended work.** Pages tools are on the MCP endpoint only, not in Jobs,
+  tasks or chat. An unattended CLI window records a notice for each change, and
+  does not count as trust to publish.
+- **Capability.** `retainerHostedCapabilities.pages` is 1 in
+  `packages/server/package.json`. The hosted deploy refuses to enable Pages
+  without it.

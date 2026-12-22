@@ -1,0 +1,179 @@
+import {
+  EXAMPLE_PAGE_PARAMETERS,
+  type PageDetail,
+  type PageParameter,
+  type SchemaDescription,
+  type Session,
+} from '@retainer/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, WorkspaceContext } from '../../api/client.js';
+import { renderLocalized as render } from '../../test-render.js';
+import { router } from '../extensions/test-router.js';
+import { CreateLinkDialog } from './links.js';
+import { PagesPage } from './pages.js';
+import { parametersOf, rowsOf } from './parameters.js';
+import {
+  EMPTY_PERSONAL,
+  InvalidJson,
+  jsonObject,
+  missingInput,
+  personalization,
+} from './personalize.js';
+import { PreviewFrame } from './preview.js';
+import { validatePagesSearch } from './search.js';
+
+vi.mock('@tanstack/react-router', async (original) =>
+  (await import('../extensions/test-router.js')).mockRouter(original),
+);
+
+function show(children: ReactNode, session: { pagesAvailable?: boolean; scopes?: string[] } = {}) {
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <WorkspaceContext.Provider
+        value={{
+          session: {
+            actor: { type: 'user', id: 'dana', name: 'Dana' },
+            scopes: ['read', 'write'],
+            workspace: { id: 'workspace' },
+            pagesAvailable: true,
+            ...session,
+          } as unknown as Session,
+          schema: { objects: [] } as unknown as SchemaDescription,
+        }}
+      >
+        {children}
+      </WorkspaceContext.Provider>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  router.reset();
+});
+
+describe('what the forms send', () => {
+  it('keeps parameters through an edit', () => {
+    expect(parametersOf(rowsOf(EXAMPLE_PAGE_PARAMETERS))).toEqual(EXAMPLE_PAGE_PARAMETERS);
+  });
+
+  it('sends typed inputs, leaves empty ones out and reads an unticked box as no', () => {
+    const parameters: PageParameter[] = [
+      { key: 'age', label: 'Age', type: 'number' },
+      { key: 'note', label: 'Note', type: 'text' },
+      { key: 'first', label: 'First visit', type: 'boolean', required: true },
+    ];
+    const filled = { ...EMPTY_PERSONAL, inputs: { age: '41.5', note: '' }, context: ['visit'] };
+    expect(missingInput(parameters, filled)).toBe(false);
+    expect(personalization(parameters, filled)).toEqual({
+      inputs: { age: 41.5, first: false },
+      context: ['visit'],
+    });
+  });
+
+  it('names the recipient once', () => {
+    const personal = { ...EMPTY_PERSONAL, recipient: 'dana' };
+    expect(personalization([], personal)).toEqual({ recipient: 'dana' });
+    expect(personalization(EXAMPLE_PAGE_PARAMETERS, personal)).toEqual({});
+    expect(missingInput(EXAMPLE_PAGE_PARAMETERS, personal)).toBe(true);
+  });
+
+  it('takes one JSON object or nothing', () => {
+    expect(jsonObject(' ')).toBeUndefined();
+    expect(jsonObject('{"a":1}')).toEqual({ a: 1 });
+    for (const bad of ['[1]', 'null', '{']) expect(() => jsonObject(bad)).toThrow(InvalidJson);
+  });
+
+  it('drops search values it does not know', () => {
+    expect(
+      validatePagesSearch({ tab: 'other', version: '-1', submission: 4, deleted: 'false' }),
+    ).toEqual({});
+    expect(
+      validatePagesSearch({ tab: 'links', version: '2', about: 'dana', deleted: true }),
+    ).toEqual({ tab: 'links', version: 2, about: 'dana', deleted: true });
+  });
+});
+
+describe('Pages list', () => {
+  it('shows an error, never an empty list, when loading fails', async () => {
+    vi.spyOn(api, 'pages').mockRejectedValue(new Error('offline'));
+    show(<PagesPage />);
+    await screen.findByText('Couldn’t load pages');
+    expect(screen.queryByText('No pages yet')).toBeNull();
+  });
+
+  it('explains a server without a Pages address, and hides writing from a reader', async () => {
+    vi.spyOn(api, 'pages').mockResolvedValue({ items: [], nextCursor: null });
+    show(<PagesPage />, { pagesAvailable: false, scopes: ['read'] });
+    await screen.findByRole('heading', { name: 'No pages yet' });
+    expect(screen.getByText('RETAINER_PAGES_ORIGIN')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'New page' })).toBeNull();
+  });
+});
+
+describe('Preview', () => {
+  it('believes only its own frame', async () => {
+    show(
+      <PreviewFrame
+        preview={{
+          url: 'about:blank',
+          data: {},
+          expiresAt: '2027-01-01T10:00:00Z',
+          revision: 1,
+          version: null,
+          warnings: [],
+        }}
+      />,
+    );
+    const frame = screen.getByTitle('Page preview') as HTMLIFrameElement;
+    const data = {
+      type: 'retainer:page-preview',
+      ok: true,
+      answers: [{ name: 'topic', value: '<b>knee</b>' }, 'junk'],
+    };
+    fireEvent(window, new MessageEvent('message', { data, source: window }));
+    expect(screen.queryByText('topic')).toBeNull();
+    fireEvent(window, new MessageEvent('message', { data, source: frame.contentWindow }));
+    expect(await screen.findByText('<b>knee</b>')).toBeTruthy();
+    expect(screen.getAllByRole('definition')).toHaveLength(1);
+  });
+});
+
+describe('Create link', () => {
+  it('repeats a lost request with the same key, and never offers a public link that would fail', async () => {
+    const page = { id: 'page', title: 'Survey', revision: 1 } as PageDetail;
+    const source = vi
+      .spyOn(api, 'page')
+      .mockResolvedValue({ ...page, source: { html: '', parameters: [] } } as never);
+    vi.spyOn(api, 'previewPage').mockResolvedValue({
+      url: 'https://pages.test/preview/1',
+      data: {},
+      expiresAt: '2027-01-01T10:00:00Z',
+      revision: 1,
+      version: 1,
+      warnings: [],
+    });
+    const create = vi
+      .spyOn(api, 'createPageLink')
+      .mockRejectedValueOnce(new Error('lost'))
+      .mockResolvedValueOnce({ url: 'https://pages.test/p/1' } as never);
+    show(<CreateLinkDialog page={page} version={1} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check link' }));
+    await screen.findByText('Nothing personal: every visitor sees the same page.');
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Create link' })).toHaveProperty('disabled', false),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
+    expect(await screen.findByDisplayValue('https://pages.test/p/1')).toBeTruthy();
+    expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+    expect(source).toHaveBeenCalledWith('page', expect.objectContaining({ version: 1 }));
+  });
+});

@@ -19,6 +19,7 @@ export type InProcessMcpOptions = {
   automationAvailability?: AutomationAvailability | undefined;
   automations?: Automations | undefined;
   publicOrigin?: string | undefined;
+  pagesOrigin?: string | undefined;
   buildSurface?: BuildSurface | undefined;
   accounts?: boolean | undefined;
 };

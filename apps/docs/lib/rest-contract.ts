@@ -883,6 +883,239 @@ endpoint({
 });
 
 endpoint({
+  tag: 'Pages',
+  method: 'get',
+  path: '/v1/pages',
+  operationId: 'list-pages',
+  summary: 'List pages',
+  access: 'read',
+  parameters: [
+    ...pageParams(50, 100),
+    query('deleted', 'Only pages that can still be restored.', boolean),
+  ],
+  response: { schema: object({ items: array(ref('PageSummary')), nextCursor: nullString }) },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'post',
+  path: '/v1/pages',
+  operationId: 'create-page',
+  summary: 'Create a page',
+  access: 'write',
+  description: 'Saves a draft. Read the warnings for what will not work once served.',
+  parameters: [idempotency],
+  request: { example: { title: 'Survey', html: '<!doctype html><title>Survey</title>' } },
+  response: { status: 201, schema: ref('SavedPage') },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'get',
+  path: '/v1/pages/{id}',
+  operationId: 'get-page',
+  summary: 'Read a page',
+  access: 'read',
+  parameters: [
+    query('include', 'Add the HTML and parameters.', choice('source')),
+    query('version', 'With include=source, a published version instead of the draft.', integer),
+  ],
+  response: { schema: ref('PageDetail') },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'patch',
+  path: '/v1/pages/{id}',
+  operationId: 'update-page',
+  summary: 'Edit a page',
+  access: 'write',
+  description: 'Changes the draft only. Send the revision you read.',
+  request: { example: { revision: 1, title: 'New survey' } },
+  response: { schema: ref('SavedPage') },
+  additionalResponses: {
+    '409': response('The page changed since it was read (page_changed).', ref('Error')),
+  },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'post',
+  path: '/v1/pages/{id}/preview',
+  operationId: 'preview-page',
+  summary: 'Preview a page',
+  access: 'write',
+  description:
+    'Returns a URL that opens without signing in for 15 minutes. Its form saves nothing.',
+  request: { example: { data: { name: 'Sample' } } },
+  response: { status: 201, schema: ref('PagePreview') },
+  additionalResponses: {
+    '422': response(
+      'Pages has no address of its own (pages_not_configured), or the inputs do not fit.',
+      ref('Error'),
+    ),
+  },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'post',
+  path: '/v1/pages/{id}/publish',
+  operationId: 'publish-page',
+  summary: 'Publish a page',
+  access: 'write',
+  description:
+    'Makes the reviewed draft revision the version new links use, and reopens the links of an unpublished page. Sends nothing.',
+  request: { example: { revision: 1 } },
+  response: { schema: ref('PublishedPage') },
+  additionalResponses: {
+    '403': response(
+      'The caller is an agent without a person’s trust (trust_required), or has no write access.',
+      ref('Error'),
+    ),
+    '409': response('The page changed since it was reviewed (page_changed).', ref('Error')),
+    '422': response(
+      'Pages has no address of its own (pages_not_configured), or the inputs do not fit.',
+      ref('Error'),
+    ),
+  },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'post',
+  path: '/v1/pages/{id}/unpublish',
+  operationId: 'unpublish-page',
+  summary: 'Unpublish a page',
+  access: 'write',
+  description: 'Pauses every link. Publishing again reopens them on their own versions.',
+  response: { schema: ref('PageDetail') },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'delete',
+  path: '/v1/pages/{id}',
+  operationId: 'delete-page',
+  summary: 'Delete a page',
+  access: 'write',
+  description: 'Hides the page, its links and its answers. It can be restored for 30 days.',
+  response: { schema: ref('DeletedPage') },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'post',
+  path: '/v1/pages/{id}/restore',
+  operationId: 'restore-page',
+  summary: 'Restore a page',
+  access: 'write',
+  description: 'The page comes back unpublished.',
+  response: { schema: ref('PageDetail') },
+  additionalResponses: {
+    '410': response('More than 30 days have passed (restore_expired).', ref('Error')),
+  },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'get',
+  path: '/v1/pages/{id}/links',
+  operationId: 'list-page-links',
+  summary: 'List a page’s links',
+  access: 'read',
+  description: 'Never returns addresses.',
+  parameters: [...pageParams(50, 100)],
+  response: { schema: object({ items: array(ref('PageLink')), nextCursor: nullString }) },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'post',
+  path: '/v1/pages/{id}/links',
+  operationId: 'create-page-link',
+  summary: 'Create a page link',
+  access: 'write',
+  description:
+    'Returns the address to send and exactly what its visitor sees. The same Idempotency-Key returns the same link.',
+  parameters: [idempotency],
+  request: { example: { version: 1, inputs: { name: 'Dana' } } },
+  response: { status: 201, schema: ref('PageLinkDetail') },
+  additionalResponses: {
+    '403': response(
+      'The caller is an agent without a person’s trust (trust_required), or has no write access.',
+      ref('Error'),
+    ),
+    '409': response('The page is not published, or version is not the current one.', ref('Error')),
+    '422': response(
+      'Pages has no address of its own (pages_not_configured), or the inputs do not fit.',
+      ref('Error'),
+    ),
+  },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'get',
+  path: '/v1/page-links/{id}',
+  operationId: 'get-page-link',
+  summary: 'Read a page link',
+  access: 'read',
+  description:
+    'include=url adds the address. That needs write access and a person, or an agent they trust.',
+  parameters: [query('include', 'Add the visitor’s address.', choice('url'))],
+  response: { schema: ref('PageLinkDetail') },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'post',
+  path: '/v1/page-links/{id}/revoke',
+  operationId: 'revoke-page-link',
+  summary: 'Revoke a page link',
+  access: 'write',
+  description: 'Closes the link for good.',
+  response: { schema: ref('PageLinkDetail') },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'get',
+  path: '/v1/page-submissions',
+  operationId: 'list-page-submissions',
+  summary: 'List page answers',
+  access: 'read',
+  description: 'Newest first. Each has its first few answers, which are untrusted text.',
+  parameters: [
+    ...pageParams(50, 100),
+    query('page', 'Answers to this page.', id),
+    query('version', 'With page, answers to this version.', integer),
+    query('link', 'Answers through this link.', id),
+    query('record', 'Answers through links made for this record.', id),
+    query('deleted', 'Only answers that can still be restored.', boolean),
+  ],
+  response: { schema: object({ items: array(ref('PageSubmission')), nextCursor: nullString }) },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'get',
+  path: '/v1/page-submissions/{id}',
+  operationId: 'get-page-submission',
+  summary: 'Read page answers',
+  access: 'read',
+  response: { schema: ref('PageSubmissionDetail') },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'delete',
+  path: '/v1/page-submissions/{id}',
+  operationId: 'delete-page-submission',
+  summary: 'Delete page answers',
+  access: 'write',
+  description: 'They can be restored for 30 days.',
+  response: { schema: ref('DeletedPageSubmission') },
+});
+endpoint({
+  tag: 'Pages',
+  method: 'post',
+  path: '/v1/page-submissions/{id}/restore',
+  operationId: 'restore-page-submission',
+  summary: 'Restore page answers',
+  access: 'write',
+  response: { schema: ref('PageSubmissionDetail') },
+  additionalResponses: {
+    '410': response('More than 30 days have passed (restore_expired).', ref('Error')),
+  },
+});
+
+endpoint({
   tag: 'Views',
   method: 'post',
   path: '/v1/undo/{id}',

@@ -135,6 +135,14 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `POST /v1/objects/:object/aggregate`                | `read`           | Count, and per-field totals over, the records a filter matches       |
 | `GET` · `POST /v1/dashboards`                      | `read` · `write` | List visible dashboards or pin a validated program                  |
 | `GET` · `PATCH` · `DELETE /v1/dashboards/:id`       | `read` · `write` | Read, update or delete a dashboard                                  |
+| `GET` · `POST /v1/pages`                            | `read` · `write` | List [pages](pages.md), or create a draft                           |
+| `GET` · `PATCH` · `DELETE /v1/pages/:id`            | `read` · `write` | Read, edit or delete a page; `?include=source` adds its HTML         |
+| `POST /v1/pages/:id/preview`                        | `write`          | A 15-minute preview address that saves nothing                       |
+| `POST /v1/pages/:id/publish` · `/unpublish` · `/restore` | `write`     | Publish the draft, pause every link, or restore a deleted page       |
+| `GET` · `POST /v1/pages/:id/links`                  | `read` · `write` | List a page's links, or make one                                     |
+| `GET /v1/page-links/:id` · `POST …/revoke`          | `read` · `write` | Read a link (`?include=url` for its address), or close it for good   |
+| `GET /v1/page-submissions` · `/:id`                 | `read`           | What visitors answered                                               |
+| `DELETE /v1/page-submissions/:id` · `POST …/restore` | `write`         | Delete answers, or restore them within 30 days                       |
 | `POST /v1/undo/:id`                                 | `write`          | Undo a change to a view, dashboard or automation, with `undo.id` from its result |
 | `GET` · `POST /v1/objects/:object/views`            | `read` · `write` | List the saved views the caller can see, or save one                 |
 | `GET` · `PATCH` · `DELETE /v1/views/:id`            | `read` · `write` | Read, change or delete a saved view                                  |
@@ -259,6 +267,14 @@ removed objects, fields or options. A `PATCH` can change its name, program,
 position or chat association. The creator can change visibility. Send the
 last `updatedAt` in `expectedUpdatedAt`. A concurrent edit returns
 `409 dashboard_changed`. See the [dashboards spec](specs/dashboards.md).
+
+A page is HTML that people outside the workspace open from a link. `PATCH`
+and `publish` take the `revision` you read; a newer draft returns
+`409 page_changed`. Publishing, creating a link and `include=url` need a
+person, or an agent the person trusts (`403 trust_required` otherwise).
+Without `RETAINER_PAGES_ORIGIN`, preview, publish and link creation return
+`422 pages_not_configured`; drafts and saved answers keep working. See the
+[Pages guide](pages.md) and the [interface](specs/pages-interface.md).
 
 A saved view is a named filter, sort and column set for one object, shown
 as a `table`, a `board` (needs `groupBy`, a select, single relation or single member) or a

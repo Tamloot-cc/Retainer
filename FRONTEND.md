@@ -80,7 +80,7 @@ packages/web/
     fields/             one folder per field type (6), shared code in common.tsx
     provenance/         actor badges, sourced values, pending markers
     routes/             the screens (5), grouped: records/, views/, events/, calendars/, review/,
-                        automations/, jobs/, voice-agents/, agent/ (chat), builds/, dashboards/,
+                        automations/, jobs/, voice-agents/, agent/ (chat), builds/, dashboards/, pages/,
                         recordings/, schema/, extensions/, briefing/
     ui/                 the only source of UI (8): shell, data grid, sheet, popovers
 ```
@@ -417,9 +417,9 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
 ### 5.3a Shell
 
 - The sidebar starts with the workspace switcher and **Search** (⌘K).
-  The main links are **Home**, **Chat**, **Calendar**, **Dashboards** and
-  **Automations**. Chat and Dashboards appear when the workspace agent is
-  available. Home carries the count of items waiting for review. In Simple it opens Needs you, Today and Recent activity. In Standard and above it opens the inbox when there are items, otherwise the activity feed.
+  The main links are **Home**, **Chat**, **Calendar**, **Dashboards**,
+  **Pages** and **Automations**. Chat and Dashboards appear when the workspace agent is
+  available, and Pages when the server has a Pages address, except in Simple. Home carries the count of items waiting for review. In Simple it opens Needs you, Today and Recent activity. In Standard and above it opens the inbox when there are items, otherwise the activity feed.
 - **Record** follows Automations for members who can write, once an admin
   turns Recording on ([recording spec](docs/specs/recording.md) §12). It
   opens a panel beside the sidebar, not a screen: record the microphone or
@@ -1037,6 +1037,24 @@ action with its input and result, and waits of three seconds or more before a
 reply. A hand-off that ran no action stands out. It is closed until opened, and
 sits on the conversation's event (5.6). The voice
 agent's Calls tab shows it for every conversation.
+
+### 5.15 Pages — `/app/pages`
+
+The list shows each page's state, and a second tab every answer in the
+workspace. A page has four tabs: **Content**, **Preview**, **Links** and
+**Answers**. The tab, the filters and the open answer are in the address.
+
+- **Content** edits the title, HTML and inputs. Unsaved work is never
+  published, and a draft someone else saved since is never overwritten.
+- **Preview** frames the saved draft from the Pages address. Messages from it
+  count only when they come from that frame, and their text is shown as text.
+- **Create link** first shows exactly what the visitor will see. The request
+  key belongs to that check, so trying again cannot make a second link.
+- **Answers** says who a link was made for, never that they answered.
+- Without a Pages address the sidebar has no entry. ⌘K still opens the screen,
+  which says what the operator must set and keeps drafts and answers readable.
+
+Screens are in `routes/pages/`. See the [Pages spec](docs/specs/pages.md).
 
 ### Not in v1
 

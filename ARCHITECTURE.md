@@ -1532,7 +1532,13 @@ an event, and nothing in the CRM or the change feed reacts to one.
   `FOR SHARE`. Pausing, deleting and revoking update those rows. A unique key on
   link, attempt and content digest makes retries safe.
 
-The routes are not registered on a server yet.
+- **One listener, two hosts.** `withPagesHost` wraps the whole server, in Docker
+  and in the API Lambda, and picks the app by the request's own hostname. While
+  writes are paused for a deploy, the Pages host says so in HTML or JSON and
+  promises that nothing was saved.
+- **Optional.** Without `RETAINER_PAGES_ORIGIN` the public host does not exist,
+  and preview, publish and links answer `pages_not_configured`. `GET /v1/me`
+  carries `pagesAvailable`.
 
 ---
 
@@ -1745,6 +1751,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `POST /v1/builds` · `GET /v1/builds/:id` · `POST …/keep` | Prepared dashboards, views and voice agents, and keeping one ([spec](docs/specs/feature-builds.md)) |
 | `/v1/agent/chats/*`                               | The caller's private chats with the workspace agent ([spec](docs/specs/agent.md)) |
 | `POST /v1/calendar/query` · `/v1/calendar/sources` | Schedules and availability, and which calendars a member shares ([spec](docs/specs/calendars.md)) |
+| `/v1/pages/*` · `/v1/page-links/*` · `/v1/page-submissions/*` | Draft, publish and share HTML pages, and read their answers (4.10, [interface](docs/specs/pages-interface.md)) |
 | `POST /v1/undo/:id`                               | Undo a change to a view, dashboard or automation (1.4)                                                                              |
 | `/v1/deletion-requests/*`                         | Ask a person to delete records, and their decision |
 | `/v1/record-actions/*`                            | Preview a merge, then confirm it as a person |
@@ -1797,6 +1804,7 @@ the tool list without limit and break clients' tool caching.
 | Writing | `upsert_record`, `upsert_records`, `log_event`, `remember`, `correct_synced_event`, `name_speakers`, `decide_review` |
 | Asking a person | `request_deletion`, `preview_record_action`, `preview_bulk_delete` |
 | Views, dashboards and voice agents | `list_views`, `get_view`, `check_view`, `list_dashboards`, `get_dashboard`, `check_dashboard`, `get_voice_agent`, `get_voice_agent_capabilities`, `check_voice_agent`, `get_voice_conversation`, `save_view`, `delete_view`, `save_dashboard`, `delete_dashboard`, `prepare_build`, `get_build_status` |
+| Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `preview_page`, `publish_page`, `unpublish_page`, `delete_page`, `restore_page`, `create_page_link`, `list_page_links`, `get_page_link`, `revoke_page_link`, `list_page_submissions`, `get_page_submission`, `delete_page_submission`, `restore_page_submission` |
 | Automations | `list_automations`, `get_automation`, `get_automation_capabilities`, `prepare_automation`, `preview_automation`, `request_automation_change`, `get_automation_status`, `list_agent_changes`, `undo_change`, `set_voice_line` |
 | Jobs | `get_job_capabilities`, `list_job_plans`, `get_job_plan`, `get_job_plan_for_edit`, `prepare_job`, `get_job_draft_status`, `preview_job_plan`, `get_job_preview`, `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions`, `list_job_record_actions`, `prepare_job_bulk_start` |
 | Files, changes and extensions | `create_file_upload`, `finalize_file`, `get_file`, `download_file`, `list_changes`, `get_change`, `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `preview_extension`, `install_extension`, `change_extension` |

@@ -93,6 +93,7 @@ import {
 } from './routes/developer.js';
 import { clearDrafts } from './routes/draft.js';
 import { appLinksKey } from './routes/extensions/model.js';
+import { validatePagesSearch } from './routes/pages/search.js';
 import { useRecorderLink } from './routes/recordings/use-recorder.js';
 import { PREVIEW_LIMIT, reviewPreviewQuery, schemaChangesQuery } from './routes/review/queries.js';
 import {
@@ -492,6 +493,7 @@ function Layout() {
             key={`shell:${preferenceScope}`}
             workspace={session.workspace.name}
             agentAvailable={session.agentAvailable === true}
+            pagesAvailable={session.pagesAvailable === true}
             user={{
               name: session.actor.name || session.actor.id,
               detail: accountState?.staff
@@ -747,6 +749,12 @@ const dashboardsRoute = createRoute({
       </Page>
     );
   },
+});
+
+const pagesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/pages',
+  validateSearch: validatePagesSearch,
 });
 
 const accountRoute = createRoute({
@@ -1023,6 +1031,23 @@ const routeTree = rootRoute.addChildren([
       getParentRoute: () => dashboardsRoute,
       path: '$id',
       component: lazyRouteComponent(() => import('./routes/dashboards/pages.js'), 'DashboardPage'),
+    }),
+  ]),
+  pagesRoute.addChildren([
+    createRoute({
+      getParentRoute: () => pagesRoute,
+      path: '/',
+      component: lazyRouteComponent(() => import('./routes/pages/pages.js'), 'PagesPage'),
+    }),
+    createRoute({
+      getParentRoute: () => pagesRoute,
+      path: 'new',
+      component: lazyRouteComponent(() => import('./routes/pages/editor.js'), 'NewPagePage'),
+    }),
+    createRoute({
+      getParentRoute: () => pagesRoute,
+      path: '$id',
+      component: lazyRouteComponent(() => import('./routes/pages/page.js'), 'PagePage'),
     }),
   ]),
   createRoute({

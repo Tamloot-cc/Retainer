@@ -6,6 +6,14 @@ include breaking changes.
 
 ## Unreleased
 
+### Added
+
+- **Pages.** Publish an HTML page, share it by public or personalized links,
+  and read what visitors answer, from the web app, MCP, the CLI
+  (`retainer page`), the SDK and REST. It needs an address of its own:
+  set `RETAINER_PAGES_ORIGIN` ([setup](docs/self-hosting.md#pages)). Without
+  it, everything else works as before.
+
 ### Changed
 
 - Server releases now use the server version independently of the five public

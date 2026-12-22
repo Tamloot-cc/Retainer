@@ -20,6 +20,7 @@ import { registerChangeTools } from './tools/changes.js';
 import { registerExtensionTools } from './tools/extensions.js';
 import { registerFileTools } from './tools/files.js';
 import { type JobDraftTools, registerJobTools } from './tools/jobs.js';
+import { registerPageTools } from './tools/pages.js';
 import { registerReadTools } from './tools/read.js';
 import { registerSavedTools } from './tools/saved.js';
 import { registerSetupTools } from './tools/setup.js';
@@ -49,6 +50,8 @@ export function createMcpServer(
     automations?: Automations | undefined;
     /** Where pinned MCP addresses live, for list_workspaces (accounts spec 4.7). */
     publicOrigin?: string | undefined;
+    /** Where visitors open pages; without it page tools draft and read only. */
+    pagesOrigin?: string | undefined;
     buildSurface?: BuildSurface | undefined;
     accounts?: boolean | undefined;
   } = {},
@@ -90,8 +93,10 @@ export function createMcpServer(
   );
   if (options.automations && options.buildSurface)
     registerAutomationTools(server, options.automations, caller, options.buildSurface);
-  if (options.buildSurface === 'mcp')
+  if (options.buildSurface === 'mcp') {
     registerWorkspaceTools(server, sql, caller, options.publicOrigin);
+    registerPageTools(server, { sql, origin: options.pagesOrigin }, caller);
+  }
   if (options.jobs && options.buildSurface)
     registerJobTools(server, caller, options.jobs, options.buildSurface);
   if (options.buildSurface)

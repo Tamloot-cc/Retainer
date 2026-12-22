@@ -1,4 +1,5 @@
 import type { LambdaContext, LambdaEvent } from '@hono/aws-lambda';
+import { pagesHostMatcher, pagesMaintenanceResponse } from '../api/pages-responses.js';
 import {
   isExtensionOperation,
   MAINTENANCE_RETRY_SECONDS,
@@ -55,12 +56,44 @@ p{margin:0;color:var(--muted)}
 </body>
 </html>`;
 
-/** No database, auth service or application boot: usable throughout migrations. */
-export const createMaintenanceHandler = (secret?: string) =>
-  requireEdge(secret, async (event: LambdaEvent) => {
+/** A Pages visitor is told to go back or retry: the app's page would reload and lose a form. */
+async function pagesResult(event: LambdaEvent, host: string, path: string) {
+  const { headers = {}, requestContext } = event as {
+    headers?: Record<string, string | undefined>;
+    requestContext: { http?: { method?: string } };
+  };
+  const sent = new Headers();
+  for (const name of ['accept', 'accept-language']) {
+    const value = headers[name];
+    if (value) sent.set(name, value);
+  }
+  const response = pagesMaintenanceResponse(
+    new Request(`https://${host}${path}`, {
+      method: requestContext.http?.method ?? 'GET',
+      headers: sent,
+    }),
+  );
+  return {
+    statusCode: response.status,
+    headers: Object.fromEntries(response.headers),
+    body: await response.text(),
+    isBase64Encoded: false,
+  };
+}
+
+/**
+ * No database, auth service or application boot: usable throughout migrations.
+ * `pagesOrigin` is the Pages host, set whenever that host exists, even while
+ * Pages is off for the API.
+ */
+export const createMaintenanceHandler = (secret?: string, pagesOrigin?: string) => {
+  const isPages = pagesOrigin ? pagesHostMatcher(pagesOrigin) : () => false;
+  return requireEdge(secret, async (event: LambdaEvent) => {
     const headers = event.headers ?? {};
-    const path = 'rawPath' in event ? event.rawPath : 'path' in event ? event.path : '';
-    const extension = isExtensionOperation(path ?? '');
+    const path = ('rawPath' in event ? event.rawPath : 'path' in event ? event.path : '') ?? '';
+    const { domainName } = (event.requestContext ?? {}) as { domainName?: string };
+    if (domainName && isPages(domainName)) return pagesResult(event, domainName, path);
+    const extension = isExtensionOperation(path);
     const navigation =
       headers['sec-fetch-mode'] === 'navigate' ||
       (headers.accept?.includes('text/html') && !headers.accept.includes('application/json'));
@@ -76,6 +109,10 @@ export const createMaintenanceHandler = (secret?: string) =>
       isBase64Encoded: false,
     };
   });
+};
 
 export const handler = (event: LambdaEvent, context: LambdaContext) =>
-  createMaintenanceHandler(process.env.RETAINER_EDGE_SECRET)(event, context);
+  createMaintenanceHandler(
+    process.env.RETAINER_EDGE_SECRET,
+    process.env.RETAINER_PAGES_ORIGIN || undefined,
+  )(event, context);

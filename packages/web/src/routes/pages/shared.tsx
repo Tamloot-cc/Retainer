@@ -1,0 +1,153 @@
+import { msg } from '@lingui/core/macro';
+import { Trans, useLingui } from '@lingui/react/macro';
+import { RetainerApiError } from '@retainer/sdk';
+import type { PageLinkStatus, PageRecord, PageState, PageSummary } from '@retainer/shared';
+import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useCallback } from 'react';
+import { useWorkspace } from '../../api/client.js';
+import { Badge, Muted, Notice, RecordLink, type Tone } from '../../ui/index.js';
+import { OperationFailure } from '../automations/failure.js';
+import { objectByName, recordTitle } from '../state.js';
+import type { PagesSearch } from './search.js';
+
+export const pagesKey = (workspace: string) => [workspace, 'pages'] as const;
+
+export function usePagesSearch() {
+  const search = useSearch({ strict: false }) as PagesSearch;
+  const navigate = useNavigate();
+  const setSearch = useCallback(
+    (change: { [K in keyof PagesSearch]?: PagesSearch[K] | undefined }, replace = false) =>
+      navigate({ search: (prev) => ({ ...prev, ...change }) as never, replace }),
+    [navigate],
+  );
+  return { search, setSearch };
+}
+
+const STATES = { draft: msg`Draft`, published: msg`Published`, unpublished: msg`Unpublished` };
+const STATE_TONES: Record<PageState, Tone> = {
+  draft: 'neutral',
+  published: 'success',
+  unpublished: 'pending',
+};
+export function PageStateBadges({
+  page,
+}: {
+  page: Pick<PageSummary, 'state' | 'unpublishedEdits'>;
+}) {
+  const { i18n } = useLingui();
+  return (
+    <>
+      <Badge tone={STATE_TONES[page.state]}>{i18n._(STATES[page.state])}</Badge>
+      {page.unpublishedEdits && page.state !== 'draft' ? (
+        <Badge tone="pending">
+          <Trans>Unpublished edits</Trans>
+        </Badge>
+      ) : null}
+    </>
+  );
+}
+
+const LINK_STATUS = {
+  active: msg({ context: 'page link', message: 'Active' }),
+  paused: msg`Paused`,
+  expired: msg`Expired`,
+  revoked: msg`Revoked`,
+};
+const LINK_TONES: Record<PageLinkStatus, Tone> = {
+  active: 'success',
+  paused: 'pending',
+  expired: 'neutral',
+  revoked: 'neutral',
+};
+export function LinkStatusBadge({ status }: { status: PageLinkStatus }) {
+  const { i18n } = useLingui();
+  return <Badge tone={LINK_TONES[status]}>{i18n._(LINK_STATUS[status])}</Badge>;
+}
+
+/** Where a record is now, or that it is gone. */
+export function PageRecordLink({ record }: { record: PageRecord }) {
+  const { t } = useLingui();
+  const { schema } = useWorkspace();
+  if (!record.record)
+    return (
+      <Muted small>
+        <Trans>Deleted or hidden record</Trans>
+      </Muted>
+    );
+  return (
+    <RecordLink
+      id={record.record.id}
+      event={objectByName(schema, record.record.object)?.class === 'event'}
+    >
+      <bdi>{recordTitle(record.record, t`Untitled record`)}</bdi>
+    </RecordLink>
+  );
+}
+
+const FAILURES: Record<string, ReturnType<typeof msg>> = {
+  page_changed: msg`Someone changed this page since you opened it. Load the latest draft, then make your change again.`,
+  page_not_published: msg`This page isn’t published. Publish it before creating a link.`,
+  page_version_superseded: msg`A newer version was published. Review the link again before creating it.`,
+  restore_expired: msg`More than 30 days have passed, so this can’t be restored.`,
+  page_too_large: msg`The HTML is larger than 512 KB. Make the images smaller or remove some.`,
+  page_data_too_large: msg`The personalization is larger than 32 KB. Send less.`,
+};
+
+/** What went wrong, and the server's list of the inputs or fields behind it. */
+export function PagesFailure({ error }: { error: unknown }) {
+  const { i18n } = useLingui();
+  const api = error instanceof RetainerApiError ? error : undefined;
+  if (api?.code === 'pages_not_configured') return <PagesNotConfigured error />;
+  const known = api && FAILURES[api.code];
+  const details = (api?.details as { issues?: { message?: string }[] } | undefined)?.issues;
+  const issues = Array.isArray(details) ? details.flatMap((issue) => issue.message ?? []) : [];
+  return (
+    <Notice error>
+      {known ? i18n._(known) : <OperationFailure error={error} />}
+      {issues.length ? (
+        <ul className="mt-1 list-disc ps-4" dir="ltr" lang="en">
+          {issues.map((issue) => (
+            <li key={issue}>{issue}</li>
+          ))}
+        </ul>
+      ) : null}
+    </Notice>
+  );
+}
+
+export function PagesNotConfigured({ error = false }: { error?: boolean }) {
+  return (
+    <Notice error={error} announce={error}>
+      <Trans>
+        Pages has no web address of its own yet, so nothing can be previewed, published or shared.
+        Ask whoever runs this server to set <code dir="ltr">RETAINER_PAGES_ORIGIN</code>. Drafts and
+        saved answers still work.
+      </Trans>
+    </Notice>
+  );
+}
+
+/** Every value a visitor can see, as plain text. */
+export function VisibleData({ data }: { data: Record<string, unknown> }) {
+  const entries = Object.entries(data);
+  if (!entries.length)
+    return (
+      <Muted small>
+        <Trans>Nothing personal: every visitor sees the same page.</Trans>
+      </Muted>
+    );
+  return (
+    <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[minmax(6rem,auto)_1fr]">
+      {entries.map(([name, value]) => (
+        <div key={name} className="contents">
+          <dt className="font-mono text-xs leading-5 text-muted-foreground">
+            <bdi dir="ltr">{name}</bdi>
+          </dt>
+          <dd className="min-w-0 whitespace-pre-wrap wrap-anywhere">
+            <bdi>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</bdi>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

@@ -82,6 +82,7 @@ import { type JobsApi, jobRoutes, reviewAnswerRoutes } from './routes/jobs.js';
 import { createJobsApi } from './routes/jobs-service.js';
 import { memberRoutes } from './routes/members.js';
 import { memoryRoutes } from './routes/memory.js';
+import { pageRoutes } from './routes/pages.js';
 import { recordActionRoutes } from './routes/record-actions.js';
 import { recallDeliveryRoute, recordingRoutes, speechDeliveryRoute } from './routes/recordings.js';
 import { recordRoutes } from './routes/records.js';
@@ -174,6 +175,11 @@ export type AppDeps = {
   extensionOAuthClients?: ExtensionOAuthClients;
   webDir?: string;
   publicOrigin?: string;
+  /**
+   * RETAINER_PAGES_ORIGIN, where visitors open pages. This app never serves that
+   * host (`withPagesHost` does); without it nothing is previewed or published.
+   */
+  pagesOrigin?: string | undefined;
   /**
    * RETAINER_AUTH_SECRET, in accounts mode: people's signed session cookies
    * reach /v1, and the key-mode sign-in at /auth/session is gone (4.1).
@@ -355,8 +361,10 @@ export function createApp(deps: AppDeps) {
         !!deps.accountsSecret,
         publicOrigin,
       );
+  const pagesAvailable = !!deps.pagesOrigin;
   const toolOptions: InProcessMcpOptions = {
     publicOrigin,
+    pagesOrigin: deps.pagesOrigin,
     extensionCatalog: deps.extensionCatalog,
     extensionActivation: deps.extensionActivation,
     fileStorage: deps.fileStorage,
@@ -449,6 +457,7 @@ export function createApp(deps: AppDeps) {
       jobsAvailable,
       voiceAvailable: calling,
       agentAvailable,
+      pagesAvailable,
     });
   const v1 = new Hono<AppEnv>();
   const workspaceLimit = deps.restricted
@@ -481,6 +490,7 @@ export function createApp(deps: AppDeps) {
     jobsAvailable,
     voiceAvailable: calling,
     agentAvailable,
+    pagesAvailable,
     restricted: deps.restricted !== undefined,
   });
   webReadRoutes(v1, deps.sql, jobsAvailable);
@@ -503,6 +513,7 @@ export function createApp(deps: AppDeps) {
   retrievalRoutes(v1, deps.sql);
   viewRoutes(v1, deps.sql);
   dashboardRoutes(v1, deps.sql);
+  pageRoutes(v1, { sql: deps.sql, origin: deps.pagesOrigin });
   buildRoutes(v1, builds);
   voiceAgentRoutes(v1, customerConversations, builds);
   featureActivityRoutes(v1, deps.sql);

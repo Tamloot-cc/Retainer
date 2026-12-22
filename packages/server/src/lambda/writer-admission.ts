@@ -58,6 +58,9 @@ export async function withHttpWriter<T>(
     );
   } catch (error) {
     if (invoked || !(error instanceof WriterAdmissionDenied)) throw error;
-    return createMaintenanceHandler(config.RETAINER_EDGE_SECRET)(event, context);
+    return createMaintenanceHandler(config.RETAINER_EDGE_SECRET, config.RETAINER_PAGES_ORIGIN)(
+      event,
+      context,
+    );
   }
 }

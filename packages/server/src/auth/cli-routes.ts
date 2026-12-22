@@ -9,7 +9,7 @@ const id = '[0-9a-fA-F-]{36}';
 const object = '[A-Za-z][A-Za-z0-9_]*';
 const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
-  `^/v1/(automations(?:/capabilities|/agent-changes|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|voice-numbers|voice-agents(?:/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
+  `^/v1/(automations(?:/capabilities|/agent-changes|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|voice-numbers|voice-agents(?:/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|pages(?:/${id}(?:/links)?)?|page-links/${id}|page-submissions(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
 const jobReads = new RegExp(
   `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/stats|/sweeps|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
@@ -27,13 +27,15 @@ const jobDecisions = new RegExp(
 );
 const unattendedJobs = new RegExp(`^/v1/job-plans/${id}/jobs/bulk-reviews/${id}/start$`);
 const v1WritePosts = new RegExp(
-  `^/v1/(automations/(?:prepare|changes|voice-test|requests/${id}/preview)|undo/${id}|dashboards|job-drafts|job-plans/${id}/(?:versions/${id}/preview|pause|resume)|jobs/${id}/(?:stop|retry|deliveries)|objects/${object}/(?:records|upsert|views)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
+  `^/v1/(automations/(?:prepare|changes|voice-test|requests/${id}/preview)|undo/${id}|dashboards|pages(?:/${id}/(?:preview|publish|unpublish|restore|links))?|page-links/${id}/revoke|page-submissions/${id}/restore|job-drafts|job-plans/${id}/(?:versions/${id}/preview|pause|resume)|jobs/${id}/(?:stop|retry|deliveries)|objects/${object}/(?:records|upsert|views)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
 );
 const schemaPosts = new RegExp(
   `^/v1/(schema/changes|extensions/preview|templates/${object}/apply)$`,
 );
-const v1WritePatches = new RegExp(`^/v1/(?:records|views|dashboards)/${id}$`);
-const v1WriteDeletes = new RegExp(`^/v1/(?:views|dashboards)/${id}$`);
+// A visitor's address is a capability, so revealing one takes write access and leaves a notice.
+const linkAddress = new RegExp(`^/v1/page-links/${id}$`);
+const v1WritePatches = new RegExp(`^/v1/(?:records|views|dashboards|pages)/${id}$`);
+const v1WriteDeletes = new RegExp(`^/v1/(?:views|dashboards|pages|page-submissions)/${id}$`);
 
 /**
  * Chats with the workspace agent (agent spec §6.7): the CLI reaches them as
@@ -67,6 +69,8 @@ const writeKinds: Record<WriteNoticeType, string> = {
   changed_views: 'Changed views',
   changed_dashboards: 'Changed dashboards',
   undid_change: 'Undid a change',
+  changed_pages: 'Changed pages',
+  revealed_page_link: 'Revealed a page link',
 };
 
 function writeNoticeType(method: string, area: string | undefined, action: string | undefined) {
@@ -78,6 +82,11 @@ function writeNoticeType(method: string, area: string | undefined, action: strin
       return 'changed_views';
     case 'dashboards':
       return 'changed_dashboards';
+    case 'pages':
+    case 'page-submissions':
+      return 'changed_pages';
+    case 'page-links':
+      return method === 'GET' ? 'revealed_page_link' : 'changed_pages';
     case 'undo':
       return 'undid_change';
     case 'records':
@@ -116,7 +125,9 @@ export function admitCliRoutes() {
     if (!caller.cli) return next();
     const { method, path } = c.req;
     const cli = caller.cli;
-    if (method === 'GET' && (v1Reads.test(path) || jobReads.test(path))) return next();
+    const reveals =
+      method === 'GET' && linkAddress.test(path) && c.req.query('include') !== undefined;
+    if (method === 'GET' && !reveals && (v1Reads.test(path) || jobReads.test(path))) return next();
     if (method === 'POST' && (v1ReadPosts.test(path) || jobReadPosts.test(path))) return next();
     if (method === 'POST' && schemaPosts.test(path)) {
       if (cli.role !== 'admin') throw forbidden('This action needs schema write access');
@@ -127,6 +138,7 @@ export function admitCliRoutes() {
       return next();
     }
     if (
+      reveals ||
       (method === 'POST' && v1WritePosts.test(path)) ||
       (method === 'PATCH' && v1WritePatches.test(path)) ||
       (method === 'DELETE' && v1WriteDeletes.test(path))

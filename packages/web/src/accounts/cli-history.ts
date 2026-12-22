@@ -17,6 +17,8 @@ const eventLabels = {
   changed_views: msg`Changed views`,
   changed_dashboards: msg`Changed dashboards`,
   undid_change: msg`Undid a change`,
+  changed_pages: msg`Changed pages`,
+  revealed_page_link: msg`Revealed a page link`,
   workspace_decision: msg`Workspace decisions`,
   workspace_agent_write: msg`Workspace agent writes`,
   workspace_agent_send: msg`Workspace agent sends`,

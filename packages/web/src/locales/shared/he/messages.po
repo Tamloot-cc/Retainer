@@ -381,6 +381,10 @@ msgstr "פתיחת הניווט"
 msgid "Open the related activity to check its participants. These items are handled in the activity details."
 msgstr "יש לפתוח את הפעילות המקושרת כדי לבדוק את המשתתפים. הפריטים האלה מטופלים בפרטי הפעילות."
 
+#: src/ui/shell.tsx
+msgid "Pages"
+msgstr "דפים"
+
 #: src/ui/review.tsx
 msgid "Participant issues"
 msgstr "בעיות במשתתפים"

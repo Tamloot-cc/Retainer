@@ -559,6 +559,23 @@ describe('deletion', () => {
   });
 });
 
+describe('two hosts', () => {
+  it('serves the app and pages on their own names only', async () => {
+    const status = async (url: string, headers: Record<string, string> = {}) =>
+      (await serve(new Request(url, { headers }))).status;
+    expect(await status(`${APP}/health`)).toBe(200);
+    expect(await status(`${PAGES}/thanks`)).toBe(200);
+    for (const path of ['/p/x', '/preview/x', '/thanks'])
+      expect(await status(`${APP}${path}`), path).toBe(404);
+    // Cookies ignore the port, and a name may end in a dot: neither reaches the app.
+    for (const host of [PAGES, `${PAGES}:8443`, 'https://pages.test.', 'https://PAGES.TEST'])
+      for (const path of ['/health', '/v1/me', '/mcp', '/app/', '/account'])
+        expect(await status(`${host}${path}`), `${host}${path}`).toBe(404);
+    // A forwarded name decides nothing.
+    expect(await status(`${APP}/health`, { 'x-forwarded-host': 'pages.test' })).toBe(200);
+  });
+});
+
 describe('without a Pages origin', () => {
   it('keeps drafts working and explains what is missing', async () => {
     const page = await published();
@@ -583,11 +600,14 @@ describe('without a Pages origin', () => {
     expect((await api(`/page-links/${link?.id}/revoke`, { body: {} }, offline)).status).toBe(200);
   });
 
-  it('is not registered on the server yet', async () => {
-    for (const path of ['/v1/pages', '/v1/page-submissions'])
-      expect((await app.request(path, { key: keys.owner })).status).toBe(404);
-    for (const path of ['/p/x', '/preview/x', '/thanks'])
-      expect((await app.request(path)).status).toBe(404);
+  it('tells the web app whether Pages is set up, and serves no page', async () => {
+    const available = async (server: typeof serve) =>
+      (await api('/me', {}, server)).body.pagesAvailable;
+    expect(await available(serve)).toBe(true);
+    expect(await available(offline)).toBeUndefined();
+    for (const host of [APP, PAGES])
+      for (const path of ['/p/x', '/preview/x', '/thanks'])
+        expect((await offline(new Request(`${host}${path}`))).status).toBe(404);
   });
 
   it('accepts only a separate, secure origin', () => {
@@ -600,6 +620,10 @@ describe('without a Pages origin', () => {
     expect(config('')).toBeUndefined();
     expect(config('https://pages.test/')).toBe('https://pages.test');
     expect(config('http://pages.localhost:8787')).toBe('http://pages.localhost:8787');
+    // Without a public origin the app is on localhost, so Pages can't take that name.
+    expect(() =>
+      loadConfig({ DATABASE_URL: db.url, RETAINER_PAGES_ORIGIN: 'http://localhost:8787' }),
+    ).toThrow('RETAINER_PAGES_ORIGIN');
     for (const bad of [
       'https://app.test',
       'https://app.test:8443',

@@ -14,7 +14,9 @@ export type CliNoticeEvent =
         | 'prepared_job_plans'
         | 'changed_views'
         | 'changed_dashboards'
-        | 'undid_change';
+        | 'undid_change'
+        | 'changed_pages'
+        | 'revealed_page_link';
       target?: string;
     }
   | { type: 'workspace_decision'; method: string; path: string }

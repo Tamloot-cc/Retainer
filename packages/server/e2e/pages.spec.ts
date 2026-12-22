@@ -31,8 +31,8 @@ type Harness = {
 
 /**
  * Pages in a real browser on two origins of one listener: the app on
- * 127.0.0.1 and author HTML on localhost. No server registers these routes
- * yet, so this file has its own fixture and doesn't need the built web app.
+ * 127.0.0.1 and author HTML on localhost. It needs pages of the app's own
+ * origin, so it has its own fixture and does not use the built web app.
  */
 const test = base.extend<{ retainer: Harness }>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the destructured argument.

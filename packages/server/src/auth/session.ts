@@ -71,6 +71,7 @@ type Availability = {
   jobsAvailable?: boolean;
   voiceAvailable?: boolean;
   agentAvailable?: boolean;
+  pagesAvailable?: boolean;
 };
 function withAvailability<T extends object>(session: T, available: Availability) {
   return {
@@ -78,6 +79,7 @@ function withAvailability<T extends object>(session: T, available: Availability)
     ...(available.voiceAvailable ? { voiceAvailable: true as const } : {}),
     ...(available.jobsAvailable ? { jobsAvailable: true as const } : {}),
     ...(available.agentAvailable ? { agentAvailable: true as const } : {}),
+    ...(available.pagesAvailable ? { pagesAvailable: true as const } : {}),
   };
 }
 export function sessionRoutes(
