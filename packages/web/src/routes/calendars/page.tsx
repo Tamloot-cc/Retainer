@@ -17,7 +17,7 @@ import {
   Layers,
   List,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { account as accountApi } from '../../api/account.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isolate } from '../../locales/format.js';
@@ -183,14 +183,13 @@ export function CalendarsPage() {
     (item) => item.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID,
   );
   const calendars = calendarData?.calendars ?? emptyCalendars;
+  // Previous metadata can still list a teammate who was just removed.
   const controlCalendars = useMemo(
     () =>
-      calendar.isPlaceholderData
-        ? (calendar.data?.calendars ?? emptyCalendars).filter(
-            (item) => item.owner && members.includes(item.owner),
-          )
-        : calendars,
-    [calendar.isPlaceholderData, calendar.data?.calendars, calendars, members],
+      (calendar.data?.calendars ?? emptyCalendars).filter(
+        (item) => !item.owner || !members.length || members.includes(item.owner),
+      ),
+    [calendar.data?.calendars, members],
   );
   const own = member ? calendars.filter((item) => item.owner === member) : [];
   const ownConnected = own.some((item) => item.connected && !item.needsReconnect);
@@ -266,24 +265,18 @@ export function CalendarsPage() {
     : undefined;
   const complete =
     availability.length > 0 && availability.every((item) => item.coverage === 'complete');
-  const calendarLabel = (item: Calendar) => {
-    if (
-      item.owner &&
-      controlCalendars.filter((source) => source.owner === item.owner).length === 1
-    ) {
-      if (item.owner === member) return t`My calendar`;
-      return others.find((person) => person.userId === item.owner)?.name ?? item.name;
-    }
-    return item.name;
-  };
+  const memberName = (id: string) =>
+    id === member ? t`My calendar` : others.find((item) => item.userId === id)?.name;
+  // Someone with several calendars needs each one's own name to tell them apart.
+  const calendarLabel = (item: Calendar) =>
+    (item.owner &&
+      controlCalendars.filter((source) => source.owner === item.owner).length === 1 &&
+      memberName(item.owner)) ||
+    item.name;
   const coverageLabel = availabilityWarnings(availability, signedInMember)
     .map(({ id, reason }) => {
       const source = calendars.find((item) => item.id === id);
-      const name =
-        id === member
-          ? t`My calendar`
-          : (others.find((item) => item.userId === id)?.name ??
-            (source ? calendarLabel(source) : t`Calendar`));
+      const name = memberName(id) ?? (source ? calendarLabel(source) : t`Calendar`);
       const message = {
         missing: t`unavailable`,
         not_ready: t`syncing`,
@@ -477,12 +470,9 @@ export function CalendarsPage() {
                   .filter((item) => !item.owner || !teammates.includes(item.owner))
                   .map(calendarToggle)}
                 {teammates.length || addable.length ? (
-                  <div className="mt-2 flex flex-col gap-1 border-t border-border pt-2">
-                    <h3 className="px-2 text-xs font-medium text-muted-foreground">
-                      <Trans>Teammates</Trans>
-                    </h3>
+                  <PanelSection title={<Trans>Teammates</Trans>}>
                     {teammates.map((id) => {
-                      const name = others.find((item) => item.userId === id)?.name ?? t`Teammate`;
+                      const name = memberName(id) ?? t`Teammate`;
                       const sources = controlCalendars.filter((item) => item.owner === id);
                       return (
                         <div key={id} className="flex flex-col gap-1">
@@ -539,13 +529,10 @@ export function CalendarsPage() {
                         ))}
                       </NativeSelect>
                     ) : null}
-                  </div>
+                  </PanelSection>
                 ) : null}
                 {calendarObjects.length ? (
-                  <div className="mt-2 flex flex-col gap-1 border-t border-border pt-2">
-                    <h3 className="px-2 text-xs font-medium text-muted-foreground">
-                      <Trans>Objects on calendar</Trans>
-                    </h3>
+                  <PanelSection title={<Trans>Objects on calendar</Trans>}>
                     {calendarObjects.map((object) => (
                       <LayerToggle
                         key={object.nameSingular}
@@ -555,17 +542,14 @@ export function CalendarsPage() {
                         toggle={() => toggle(objectLayer(object.nameSingular))}
                       />
                     ))}
-                  </div>
+                  </PanelSection>
                 ) : null}
                 {anyHidden ? (
                   <p className="px-2 py-2 text-xs text-muted-foreground">
                     <Trans>Hidden layers still count toward availability.</Trans>
                   </p>
                 ) : null}
-                <div className="mt-2 flex flex-col gap-1 border-t border-border pt-2">
-                  <span className="px-2 text-xs font-medium text-muted-foreground">
-                    <Trans>Calendar time zone</Trans>
-                  </span>
+                <PanelSection title={<Trans>Calendar time zone</Trans>}>
                   {zones.length > 1 ? (
                     <NativeSelect
                       aria-label={t`Calendar time zone`}
@@ -592,7 +576,7 @@ export function CalendarsPage() {
                       {zone}
                     </span>
                   )}
-                </div>
+                </PanelSection>
               </div>
             </Popover>
           </CalendarHeader>
@@ -720,6 +704,15 @@ export function CalendarsPage() {
   );
 }
 
+function PanelSection({ title, children }: { title: ReactNode; children: ReactNode }) {
+  return (
+    <div className="mt-2 flex flex-col gap-1 border-t border-border pt-2">
+      <h3 className="px-2 text-xs font-medium text-muted-foreground">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
 function LayerToggle({
   label,
   color,
@@ -742,10 +735,8 @@ function LayerToggle({
       className={`w-full min-w-0 justify-start ${shown ? 'text-foreground' : 'text-muted-foreground'}`}
     >
       <ColorDot color={color} />
-      <span className="min-w-0 flex-1 truncate text-start">
-        <bdi>{label}</bdi>
-      </span>
-      <Visibility size={14} aria-hidden className="shrink-0" />
+      <Truncate>{label}</Truncate>
+      <Visibility size={14} aria-hidden className="ms-auto shrink-0" />
     </Button>
   );
 }
