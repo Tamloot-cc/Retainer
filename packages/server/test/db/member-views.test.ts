@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { FeatureBuilds } from '../../src/builds/service.js';
 import type { Caller } from '../../src/caller.js';
 import { checkDashboard, createDashboard, readDashboard } from '../../src/dashboards/service.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
@@ -57,6 +58,33 @@ describe('member views', () => {
     await expect(titles(bot, view.id)).rejects.toMatchObject({ status: 422, code: 'no_person' });
     await expect(aggregateWithView(app, bot, 'task', { view: view.id })).rejects.toMatchObject({
       code: 'no_person',
+    });
+  });
+
+  it('lets an agent prepare a view filtered by me, and its person review it', async () => {
+    const builds = new FeatureBuilds(app, true);
+    const signed = (caller: Caller): Caller => {
+      const check = caller.person?.check;
+      if (check?.kind !== 'key') throw new Error('expected a personal key');
+      return { ...caller, apiKey: { hash: check.hash } };
+    };
+    const agent = signed(
+      await personalKey(db.owner, asDana.workspaceId, dana, { type: 'agent', id: 'helper' }),
+    );
+    const definition = {
+      object: 'task',
+      name: 'Mine',
+      kind: 'table' as const,
+      filter: { assignee: 'me' },
+    };
+    const prepared = await builds.prepare(agent, 'rest', { feature: 'view', definition });
+    expect(prepared).toMatchObject({ ok: true, summary: { count: 1 } });
+    if (!prepared.ok) return;
+    const review = await builds.review(signed(asDana), prepared.draftId, true);
+    expect(review).toMatchObject({
+      status: 'pending',
+      problems: [],
+      view: { count: 1, preview: { filter: { assignee: 'me' } } },
     });
   });
 

@@ -12,7 +12,7 @@ import type {
 import { isoDateTimeSchema } from '@retainer/shared';
 import { z } from 'zod';
 import { upcomingEntries } from '../calendars/attachments.js';
-import type { Caller } from '../caller.js';
+import { type Caller, readPerson } from '../caller.js';
 import { ChangeCollector } from '../changes/collect.js';
 import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
@@ -168,7 +168,7 @@ export async function withRead<T>(
 ): Promise<T> {
   const { workspaceId } = caller;
   const machine = caller.run || caller.installation;
-  const person = machine ? undefined : caller.person;
+  const person = readPerson(caller);
   return inWorkspace(
     sql,
     workspaceId,

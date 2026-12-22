@@ -1,6 +1,6 @@
 import { type SchemaDescription, WORKSPACE_BINDING_REQUIREMENTS } from '@retainer/shared';
 import { z } from 'zod';
-import { type Caller, seesMemberEmails } from '../caller.js';
+import { type Caller, readPerson, seesMemberEmails } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { readWorkspace } from '../db/workspaces.js';
@@ -35,7 +35,7 @@ export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDe
     const objects = presentSchema(schema, readOnly);
     const members = await describeMembers(tx, schema, {
       emails: seesMemberEmails(caller),
-      person: caller.run || caller.installation ? undefined : caller.person?.id,
+      person: readPerson(caller)?.id,
     });
     return {
       workspace: {
