@@ -2388,9 +2388,17 @@ allows, and take one of five reasons (`PERSON_REASONS`).
 **Automations going live.** `automation_requests` keeps the connection a request came
 from. When its checks finish, `automations/go-live.ts` runs from the jobs worker:
 it reads that connection's trust, or the person's own yes to that revision, and
-publishes every part in one transaction. `progress` says whether it is working,
-waits for an account's owner or a phone number, or stopped for the agent to fix.
-A part that only waits for its owner does not hold back the rest. `live_at`
+publishes every part it can in one transaction. `progress` is the one record of what
+is left to do. It holds a state for each part the request has (`voice`, `phone`,
+`plan`): `live`, `open` for a person or another part, `working`, `waiting` for an
+account's owner, a phone number or an Admin, or `stopped` for the agent to fix.
+Whatever publishes a voice agent or a plan, for a person or a worker, marks that part
+live in the same transaction (`recordLiveParts` in `db/automation-decisions.ts`), and
+attaching a number does the same for the phone (`recordNumber`). Going
+live, waking a request and its status read only this, so a finished request never
+wakes and a new part needs no guards elsewhere. Every write of `progress` also writes
+`advance_at`, which is how a failed pass sees that the request moved on. A part that
+only waits for its owner does not hold back the rest. `live_at`
 queues the email (`worker/automation-live-mail.ts`) and Home's list of
 changes.
 

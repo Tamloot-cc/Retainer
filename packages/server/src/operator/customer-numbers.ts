@@ -1,10 +1,11 @@
+import { wakeNumberWaits } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
-import { attachNumber, detachLine, numberLine, wakeNumberWaits } from '../voice-agents/numbers.js';
+import { attachNumber, detachLine, numberLine } from '../voice-agents/numbers.js';
 import { OPERATOR } from './actor.js';
 
 function phoneNumber(value: string) {

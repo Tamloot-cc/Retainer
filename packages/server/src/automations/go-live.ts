@@ -1,6 +1,12 @@
 import { type Actor, type AutomationPreviewResult, WORKSPACE_ROLE_SCOPES } from '@retainer/shared';
 import type { BuildSurface, FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
+import {
+  type PartState,
+  partsLeft,
+  type SetupPart,
+  type SetupProgress,
+} from '../db/automation-parts.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -20,8 +26,8 @@ import { attachNumber, workspaceNumbers } from '../voice-agents/numbers.js';
 import type { VoiceAgents } from '../voice-agents/service.js';
 import {
   loadRequest,
-  type RequestProgress,
   type RequestRow,
+  savedVoiceUndo,
   type VoiceUndo,
   voiceStep,
   voiceUndo,
@@ -36,8 +42,8 @@ const MAX_ATTEMPTS = 8;
 const refused = (error: unknown): error is AppError =>
   error instanceof AppError && error.status < 500 && error.status !== 429;
 
-const working: RequestProgress = { state: 'working' };
-const stopped = (code: string, message: string): RequestProgress => ({
+const working: PartState = { state: 'working' };
+const stopped = (code: string, message: string): PartState => ({
   state: 'stopped',
   problem: { code, message },
 });
@@ -67,10 +73,11 @@ export class GoLive {
           owner_id: string;
           job_draft_id: string | null;
           revision: string;
+          progress: SetupProgress;
           due_at: string;
         }[]
       >`
-        select id,owner_id,job_draft_id,revision,advance_at::text as due_at from automation_requests where workspace_id=${workspaceId}
+        select id,owner_id,job_draft_id,revision,progress,advance_at::text as due_at from automation_requests where workspace_id=${workspaceId}
           and advance_at<=clock_timestamp() and cancelled_at is null order by advance_at,id limit 1`,
     );
     if (!due) return false;
@@ -82,21 +89,29 @@ export class GoLive {
           await this.jobs.lockAutomationGrant(tx, workspaceId, due.job_draft_id);
         await lockJobConfiguration(tx, workspaceId, true);
         const row = await loadRequest(tx, workspaceId, due.owner_id, due.id);
+        // The locks above are for the draft this pass read. A replaced one takes its own next time.
+        if (row.revision !== due.revision || row.job_draft_id !== due.job_draft_id) return;
         if (row.advance_at) await this.take(tx, workspaceId, row);
       });
     } catch (error) {
       // Nothing was published. Try later, and leave it to the agent if it keeps failing.
       // A request that was changed or taken forward since is no longer this pass's to mark.
       log.warn('automation could not go live', { requestId: due.id });
+      const [part] = partsLeft(due.progress);
+      const given = { ...due.progress };
+      if (part)
+        given[part] = stopped(
+          'go_live_failed',
+          'Retainer could not turn this on. Prepare it again.',
+        );
       await inWorkspace(
         this.sql,
         workspaceId,
         (tx) => tx`update automation_requests set advance_attempts=advance_attempts+1,
           advance_at=case when advance_attempts+1<${MAX_ATTEMPTS}
             then clock_timestamp()+least(power(2,advance_attempts),60)*interval '15 seconds' end,
-          progress=case when advance_attempts+1<${MAX_ATTEMPTS} then progress else ${tx.json(
-            stopped('go_live_failed', 'Retainer could not turn this on. Prepare it again.'),
-          )} end
+          progress=case when advance_attempts+1<${MAX_ATTEMPTS} then progress
+            else ${tx.json(given)} end
           where workspace_id=${workspaceId} and id=${due.id} and cancelled_at is null
             and revision=${due.revision} and advance_at=${due.due_at}::timestamptz`,
       );
@@ -109,142 +124,171 @@ export class GoLive {
   /**
    * Moves the request on for whoever decides it: its trusted connection, or
    * the person who already said yes. Anyone else keeps the decision link. The
-   * caller holds the job configuration lock exclusively.
+   * caller holds the job configuration lock exclusively. Nothing happens to a
+   * request with no part left, whatever woke it.
    */
   async take(tx: Tx, workspaceId: string, row: RequestRow): Promise<void> {
-    if (row.cancelled_at || row.control || row.undone_at) return this.save(tx, row, null);
+    if (row.cancelled_at || row.control || row.undone_at) return this.save(tx, row);
     const person = await this.decider(tx, workspaceId, row);
-    if (!person) {
-      const prepared = await this.prepareForReview(tx, workspaceId, row);
-      return this.save(tx, row, prepared);
-    }
-    let progress: RequestProgress | null;
+    if (person) await this.noticeApplied(tx, workspaceId, row);
+    if (!partsLeft(row.progress).length) return this.save(tx, row);
+    if (!person) return this.save(tx, row, await this.prepareForReview(tx, workspaceId, row));
+    // The part a refusal is about: each step names its own before it starts.
+    const at: { part: SetupPart } = { part: 'voice' };
+    let found: SetupProgress;
     try {
-      progress = await tx.savepoint((sp) => this.publish(sp as unknown as Tx, person, row));
+      found = await tx.savepoint((sp) => this.publish(sp as unknown as Tx, person, row, { at }));
     } catch (error) {
       if (!refused(error)) throw error;
-      progress = stopped(error.code, error.message);
+      found = { [at.part]: stopped(error.code, error.message) };
     }
     // Refusals rolled back to the savepoint, so what the row says now is what is true.
     Object.assign(row, await loadRequest(tx, workspaceId, row.owner_id, row.id));
-    await this.save(tx, row, progress);
+    await this.save(tx, row, found);
   }
 
   /** A person's yes on the decision page. What they saw is what goes live, or nothing does. */
   async approve(tx: Tx, person: Caller, row: RequestRow, reviewed: Reviewed) {
-    const progress = await this.publish(tx, person, row, reviewed);
+    const found = await this.publish(tx, person, row, { reviewed });
     Object.assign(row, await loadRequest(tx, person.workspaceId, row.owner_id, row.id));
-    await this.save(tx, row, progress);
+    await this.save(tx, row, found);
   }
 
-  /** Publishes every part that can go live. A refusal throws, and no part is left behind. */
-  async publish(
+  /** The checker applies a plan that adds no power by itself. For a trusted agent that is news too. */
+  private async noticeApplied(tx: Tx, workspaceId: string, row: RequestRow) {
+    if (row.progress.plan?.state !== 'live') return;
+    await tx`update automation_requests a set live_at=clock_timestamp(),notified_at=null
+      from job_drafts d join job_plan_versions v on v.workspace_id=d.workspace_id and v.id=d.version_id
+      where a.workspace_id=${workspaceId} and a.id=${row.id} and a.live_at is null
+        and d.workspace_id=a.workspace_id and d.id=a.job_draft_id and v.approved_by=a.origin`;
+  }
+
+  /**
+   * Publishes every part that can go live, and returns what it found out about
+   * the others. A refusal throws, and no part is left behind. Each part is
+   * recorded as live where it is published.
+   */
+  private async publish(
     tx: Tx,
     person: Caller,
     row: RequestRow,
-    reviewed?: Reviewed,
-  ): Promise<RequestProgress | null> {
+    { reviewed, at = { part: 'voice' } }: { reviewed?: Reviewed; at?: { part: SetupPart } },
+  ): Promise<SetupProgress> {
     const { workspaceId } = person;
+    const left = new Set(partsLeft(row.progress));
+    const found: SetupProgress = {};
     const combined = !!row.job_setup?.combined;
-    const answers = combined || !!row.parts?.phone;
     // Before the voice agent's row, in the order an incoming call takes them.
-    if (answers) await lockPhoneBudget(tx);
-    let draft = row.job_draft_id
-      ? await findJobDraft(tx, workspaceId, { id: row.job_draft_id })
-      : undefined;
+    if (row.progress.phone) await lockPhoneBudget(tx);
+    const draft =
+      left.has('plan') && row.job_draft_id
+        ? await findJobDraft(tx, workspaceId, { id: row.job_draft_id })
+        : undefined;
     // Nothing goes live while the plan is still being checked or tried.
     if (draft && jobDraftState(draft) === 'pending') {
+      at.part = 'plan';
       const { status } = draft.validation;
-      if (status === 'pending') return working;
+      if (status === 'pending') return { plan: working };
       if (status !== 'valid')
-        return stopped('job_check_failed', 'Fix the problems in the plan and prepare it again.');
-      if (!reviewed) {
-        const dryRun = await this.dryRun(tx, person, row, draft);
-        if (dryRun) return dryRun;
-      }
+        return {
+          plan: stopped('job_check_failed', 'Fix the problems in the plan and prepare it again.'),
+        };
+      const dryRun = !reviewed && (await this.dryRun(tx, person, row, draft));
+      if (dryRun) return { plan: dryRun };
     }
-    // The checker applies a plan that adds no power by itself. That is going live too.
-    const [applied] =
-      draft && ['approved', 'started'].includes(jobDraftState(draft))
-        ? await tx`select id from automation_requests where workspace_id=${workspaceId}
-            and id=${row.id} and live_at is null`
-        : [];
-    let live = !!applied;
-    let voiceLive = false;
+    // What someone else changed in the voice agent since is not this request's to undo.
+    const publishing = left.has('voice');
+    const known = savedVoiceUndo(row);
+    const untouched =
+      !publishing &&
+      !!known &&
+      (await voiceAutomationImpact(tx, workspaceId, known.voiceId)).revision ===
+        known.expectedRevision;
+    let live = false;
     let moved: VoiceUndo['number'];
 
-    if (row.voice_draft_id) {
-      const voice = await this.publishVoice(tx, person, row, reviewed);
-      if (voice === 'waiting') return { state: 'waiting', waitingFor: 'owner' };
-      if (voice === 'live') {
-        live = true;
-        voiceLive = true;
-      }
+    if (left.has('voice')) {
+      at.part = 'voice';
+      if ((await this.publishVoice(tx, person, row, reviewed)) === 'waiting')
+        return { voice: { state: 'waiting', waitingFor: 'owner' } };
+      live = true;
     }
     const voiceId = row.voice_receipt?.savedId;
 
-    let phone: RequestProgress | null = null;
-    if (answers && voiceId) {
+    // The plan after calls also needs its own line to still be there.
+    if (voiceId && (left.has('phone') || (combined && left.has('plan')))) {
+      at.part = left.has('phone') ? 'phone' : 'plan';
       const attached = await this.answerNumber(tx, person, row, voiceId, draft);
-      if (attached !== 'already' && 'state' in attached) phone = attached;
-      else if (attached !== 'already') {
-        live = true;
-        voiceLive = true;
-        moved = attached;
+      if (attached !== 'already' && 'state' in attached) {
+        found[at.part] = attached;
+      } else {
+        if (left.has('phone')) found.phone = { state: 'live' };
+        if (attached !== 'already') {
+          live = true;
+          moved = attached;
+        }
       }
     }
 
-    let next: RequestProgress | null = phone;
-    if (row.parts?.outbound && voiceId && !draft) {
+    at.part = 'plan';
+    if (left.has('plan') && row.parts?.outbound && voiceId && !row.job_draft_id) {
       const prepared = await this.prepareOutbound(tx, person, row, voiceId);
-      if (prepared) next = prepared;
-    } else if (draft && jobDraftState(draft) === 'pending' && !(combined && phone)) {
+      if (prepared) found.plan = prepared;
+    } else if (
+      draft &&
+      jobDraftState(draft) === 'pending' &&
+      !(combined && partsLeft(found).length)
+    ) {
       const plan = await this.jobs.publishForPerson(tx, person, draft, {
         ...(combined && { combinedRequestId: row.id }),
         ...(reviewed && { reviewed: reviewed.jobAccess }),
       });
-      if (plan === 'waiting') next = { state: 'waiting', waitingFor: 'owner' };
+      if (plan === 'waiting') found.plan = { state: 'waiting', waitingFor: 'owner' };
       else live = true;
-      draft = await findJobDraft(tx, workspaceId, { id: draft.id });
     }
 
-    if (voiceId) await this.saveVoiceUndo(tx, workspaceId, row, voiceId, { voiceLive, moved });
+    if (voiceId && live)
+      await this.saveVoiceUndo(tx, workspaceId, row, voiceId, {
+        follows: publishing || (known ? untouched : !!moved),
+        moved,
+      });
     if (live)
       await tx`update automation_requests set live_at=clock_timestamp(),
         notified_at=case when ${!!reviewed} then clock_timestamp() end
         where workspace_id=${workspaceId} and id=${row.id}`;
-    return next;
+    return found;
   }
 
   /**
    * What undo does to the voice agent. It stands alone, or beside the undo of
-   * a plan the same request turned on. Publishing the plan and an Admin
-   * attaching the number both change the agent's revision, so it is read again.
+   * a plan the same request turned on. Publishing the plan changes the agent's
+   * revision, so it is read again when undo `follows` this pass. Otherwise it
+   * stays stale, and undo of the whole request is refused.
    */
   private async saveVoiceUndo(
     tx: Tx,
     workspaceId: string,
     row: RequestRow,
     voiceId: string,
-    { voiceLive, moved }: { voiceLive: boolean; moved: VoiceUndo['number'] },
+    { follows, moved }: { follows: boolean; moved: VoiceUndo['number'] },
   ) {
     const [saved] = await tx<Pick<RequestRow, 'undo'>[]>`select undo from automation_requests
       where workspace_id=${workspaceId} and id=${row.id}`;
     const plan = saved?.undo && 'planId' in saved.undo ? saved.undo : undefined;
-    const known = row.undo && 'voiceId' in row.undo ? row.undo : plan?.voice;
+    const known = savedVoiceUndo(row);
+    if (!follows && !known) return;
     const after = await voiceAutomationImpact(tx, workspaceId, voiceId);
-    // Someone else's later edit or pause is not this request's to undo.
-    if (!voiceLive && (known?.afterVersion !== after.active_version_id || after.pause_reason))
-      return;
     const number = moved ?? known?.number;
     const voice: VoiceUndo = {
-      ...(known && known.beforeVersion !== after.active_version_id
-        ? {
-            ...known,
-            afterVersion: after.active_version_id,
-            expectedRevision: after.revision,
-          }
-        : { ...voiceUndo(voiceId, after, after), beforeStatus: 'admin' }),
+      ...(!follows && known
+        ? known
+        : known && known.beforeVersion !== after.active_version_id
+          ? {
+              ...known,
+              afterVersion: after.active_version_id,
+              expectedRevision: after.revision,
+            }
+          : { ...voiceUndo(voiceId, after, after), beforeStatus: 'admin' }),
       ...(number && { number }),
     };
     // A call that already started can still deliver its follow-up, so undo stops the plan too.
@@ -276,17 +320,18 @@ export class GoLive {
     return trust && trustedCaller(base(trust.name, row.origin ?? { type: 'agent', id: '' }), trust);
   }
 
-  private async save(tx: Tx, row: RequestRow, progress: RequestProgress | null) {
-    row.progress = progress;
+  /** Ends a pass: each part that is still left keeps what the pass found, and is open otherwise. */
+  private async save(tx: Tx, row: RequestRow, found: SetupProgress = {}) {
+    for (const part of partsLeft(row.progress))
+      row.progress[part] = found[part] ?? { state: 'open' };
     row.advance_at = null;
-    await tx`update automation_requests set progress=${progress ? tx.json(progress) : null},
+    await tx`update automation_requests set progress=${tx.json(row.progress)},
       advance_at=null,advance_attempts=0 where id=${row.id}`;
   }
 
   private async publishVoice(tx: Tx, person: Caller, row: RequestRow, reviewed?: Reviewed) {
     const { workspaceId } = person;
     const step = await voiceStep(tx, workspaceId, row);
-    if (step?.published_version_id) return 'already';
     if (!step || step.withdrawn_at || !row.voice_draft_id)
       throw new AppError(409, 'automation_step_closed', 'Prepare the voice agent again.');
     const receipt =
@@ -323,7 +368,7 @@ export class GoLive {
     row: RequestRow,
     agentId: string,
     draft: JobDraftRow | undefined,
-  ): Promise<NonNullable<VoiceUndo['number']> | 'already' | RequestProgress> {
+  ): Promise<NonNullable<VoiceUndo['number']> | 'already' | PartState> {
     const { workspaceId } = person;
     const lineId = inboundSource(draft?.proposed_triggers)?.lineId;
     const [line] = await tx<{ live: boolean }[]>`select l.detached_at is null as live
@@ -342,7 +387,7 @@ export class GoLive {
     const number = named
       ? numbers.find(({ id }) => id === named)
       : numbers.find(({ answeredBy }) => !answeredBy);
-    const wait = (message: string): RequestProgress => ({
+    const wait = (message: string): PartState => ({
       state: 'waiting',
       waitingFor: 'phone_number',
       message,
@@ -386,7 +431,7 @@ export class GoLive {
     person: Caller,
     row: RequestRow,
     agentId: string,
-  ): Promise<RequestProgress | null> {
+  ): Promise<PartState | null> {
     const { workspaceId } = person;
     const outbound = row.parts?.outbound;
     const [agent] = await tx<{ active_version_id: string | null }[]>`
@@ -439,14 +484,21 @@ export class GoLive {
    * number to choose and its calling plan to write down for their next
    * decision. Nothing goes live here.
    */
-  private async prepareForReview(tx: Tx, workspaceId: string, row: RequestRow) {
-    const outbound = !!row.parts?.outbound && !row.job_draft_id;
-    if ((!outbound && !row.parts?.phone) || !row.voice_receipt) return null;
+  private async prepareForReview(
+    tx: Tx,
+    workspaceId: string,
+    row: RequestRow,
+  ): Promise<SetupProgress> {
+    const left = partsLeft(row.progress);
+    const phone = left.includes('phone');
+    const outbound = left.includes('plan') && !!row.parts?.outbound && !row.job_draft_id;
+    if ((!outbound && !phone) || row.progress.voice?.state !== 'live' || !row.voice_receipt)
+      return {};
     const step = await voiceStep(tx, workspaceId, row);
     if (!step?.published_version_id || step.published_version_id !== step.active_version_id)
-      return null;
+      return {};
     const member = await liveJobMember(tx, workspaceId, row.owner_id);
-    if (!member || member.role === 'viewer') return null;
+    if (!member || member.role === 'viewer') return {};
     const author: Caller = {
       workspaceId,
       actor: row.origin ?? { type: 'user', id: row.owner_id, name: member.user_name },
@@ -460,22 +512,25 @@ export class GoLive {
       trusted: true,
     };
     const agentId = row.voice_receipt.savedId;
-    if (row.parts?.phone) {
+    const found: SetupProgress = {};
+    if (phone) {
       // Without the Admin scope this only says what is missing, and attaches nothing.
       const number = await this.answerNumber(tx, author, row, agentId, undefined);
-      if (number !== 'already' && 'state' in number) return number;
+      found.phone = number !== 'already' && 'state' in number ? number : { state: 'live' };
     }
-    if (!outbound) return null;
+    if (!outbound) return found;
     try {
-      const progress = await tx.savepoint((sp) =>
+      const plan = await tx.savepoint((sp) =>
         this.prepareOutbound(sp as unknown as Tx, author, row, agentId),
       );
-      return progress?.state === 'waiting' ? progress : null;
+      // Once written it is the person's to decide, so only a missing number holds it.
+      if (plan?.state === 'waiting') found.plan = plan;
     } catch (error) {
       if (!refused(error)) throw error;
       row.job_draft_id = null;
-      return stopped(error.code, error.message);
+      found.plan = stopped(error.code, error.message);
     }
+    return found;
   }
 
   /** Runs the plan on a few eligible records first. Null when nothing holds it back. */
@@ -484,7 +539,7 @@ export class GoLive {
     person: Caller,
     row: RequestRow,
     draft: JobDraftRow,
-  ): Promise<RequestProgress | null> {
+  ): Promise<PartState | null> {
     await this.automaticPreview(tx, person, 'rest', row, draft);
     // A sample that finishes now wakes the request after this pass has saved it, never before.
     await tx`select id from automation_requests

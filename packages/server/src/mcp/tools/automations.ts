@@ -52,7 +52,7 @@ export function registerAutomationTools(
     'get_automation_status',
     {
       description:
-        'Read a saved setup: what went live, what it waits for, why it stopped, and Undo. goingLive means Retainer turns it on by itself, so you can stop here. problem is for you to fix, never a question for your person. waitingFor names an account owner, or phone_number. needsDecision holds the link when a person must decide. Any authorized client for the same member can resume a setup. Use list_automations with filter setups if you do not know the request ID.',
+        'Read a saved setup: what went live, what it waits for, why it stopped, and Undo. goingLive means Retainer turns it on by itself, so you can stop here. problem is for you to fix, never a question for your person. waitingFor names an account owner, phone_number, or admin when an Admin must choose the number. needsDecision holds the link when a person must decide, also while another part waits. Any authorized client for the same member can resume a setup. Use list_automations with filter setups if you do not know the request ID.',
       inputSchema: automationStatusInput,
       annotations: {
         readOnlyHint: false,

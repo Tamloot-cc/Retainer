@@ -581,6 +581,9 @@ Step 1:
   stays closed until they allow it again.
 - **A number the request names** is taken only from the agent that answered it when
   the request was made. If someone moved it since, the setup waits.
+- **What is left is saved for each part** (voice agent, number, plan), and nothing infers
+  it from other columns. So `needsDecision` can come beside `waitingFor`: a person can
+  decide the calling plan while an Admin still has to choose the number.
 - **`waitingFor: admin`** is separate from `phone_number`: a number exists, and an
   Editor's setup needs an Admin to choose it.
 - **A plan that can't be dry-run isn't turned on.** The agent gets the reason.

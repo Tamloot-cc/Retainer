@@ -7,7 +7,11 @@ import type {
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
-import { automationDecisionAudience, openCombinedSetup } from '../db/automation-decisions.js';
+import {
+  automationDecisionAudience,
+  openCombinedSetup,
+  setupLeft,
+} from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { stampSchema } from '../db/pagination.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -741,6 +745,11 @@ function setupOwner(caller: Caller) {
   return caller.staff || caller.apiKey || caller.agent?.task ? null : (caller.person?.id ?? null);
 }
 
+/** The number comes next: the voice agent is live, and no plan can go on without it. */
+const numberLeft = (tx: Tx) => tx`(a.progress#>>'{phone,state}'<>'live'
+  and a.progress#>>'{voice,state}'='live' 
+  and (coalesce(a.progress#>>'{plan,state}','live')='live' or a.job_setup->>'combined'='true'))`;
+
 /** The caller's unfinished setups. Their drafts may since have been replaced or gone stale. */
 export function setupSources(tx: Tx, caller: Caller, workspace = false) {
   const owner = setupOwner(caller);
@@ -755,10 +764,7 @@ export function setupSources(tx: Tx, caller: Caller, workspace = false) {
           and (${admin(caller)} or ${editor(caller)} and a.control->>'role'<>'admin'))
         or
         exists (select 1 from job_bulk_reviews br where br.workspace_id=a.workspace_id and br.id=a.bulk_review_id and br.receipt is null)
-        or (a.voice_draft_id is not null and (pr.published_version_id is null or (a.job_setup is not null and a.job_draft_id is null)))
-        or (a.job_draft_id is not null and d.started_job_id is null
-          and (v.approved_at is null or jsonb_array_length(d.proposed_triggers) >
-            (select count(*) from jsonb_object_keys(d.applied_triggers))))
+        or ${setupLeft(tx)}
       )`;
 }
 
@@ -775,6 +781,7 @@ function workspaceSetups(tx: Tx, caller: Caller, enabled: boolean) {
       select a.*,pr.agent_id,d.plan_id,
         case when a.control is not null then 'change'
           when a.bulk_review_id is not null then 'start'
+          when ${numberLeft(tx)} then 'number'
           when a.job_setup->>'combined'='true' and v.validation->>'status'='pending' then 'checking'
           when a.job_setup->>'combined'='true' and v.validation->>'status'='invalid' then 'fix'
           when a.job_setup->>'combined'='true' and pr.published_version_id is null then 'joint'
@@ -791,7 +798,7 @@ function workspaceSetups(tx: Tx, caller: Caller, enabled: boolean) {
     ) a
     join (values ('change','Open change request'),('start','Review Start'),
       ('voice','Review Voice draft'),('publish','Review Voice publication'),('joint','Review phone and after-call work'),
-      ('continue','Continue Job setup'),('checking','Checking Job draft'),('fix','Fix Job draft'),
+      ('number','Choose its phone number'),('continue','Continue Job setup'),('checking','Checking Job draft'),('fix','Fix Job draft'),
       ('activate','Review start rules'),('job','Review Job draft')) as step(kind,label) on step.kind=a.step_kind
     where w.id=${caller.workspaceId}`;
 }
@@ -816,7 +823,8 @@ async function listSetups(
       coalesce(a.target,case when pr.agent_id is not null then jsonb_build_object('kind','voice_agent','id',pr.agent_id)
         when d.plan_id is not null then jsonb_build_object('kind','plan','id',d.plan_id) end) as target,
       '/app/w/'||(select slug from workspaces where id=a.workspace_id)||'/automations/decide/'||a.id as "statusPath",
-      case when a.job_setup->>'combined'='true' and pr.published_version_id is null
+      case when ${numberLeft(tx)} then 'Choose its phone number'
+        when a.job_setup->>'combined'='true' and pr.published_version_id is null
         then case when v.validation->>'status'='pending' then 'Checking after-call draft'
           else 'Review phone and after-call work together' end
         when a.voice_draft_id is not null and pr.published_version_id is null

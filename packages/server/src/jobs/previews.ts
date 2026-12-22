@@ -12,7 +12,7 @@ import {
   jobReadRequestSchema,
 } from '@retainer/shared';
 import { isOAuthActorFor } from '../caller.js';
-import { wakeAutomation } from '../db/automation-decisions.js';
+import { wakeSetup } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
@@ -171,11 +171,7 @@ async function finish(
     evidence=${tx.json(outcome.evidence)},problems=${tx.json(outcome.problems ?? [])},
     attempt_id=null,input=null,call_sample=null where workspace_id=${workspaceId} and id=${id}
     and status='running' and attempt_id=${attemptId} returning version_id`;
-  if (!preview) return;
-  // Only a draft still waits for its dry run. Trying a live plan changes nothing.
-  const draft = await findJobDraft(tx, workspaceId, { versionId: preview.version_id });
-  if (draft && jobDraftState(draft) === 'pending')
-    await wakeAutomation(tx, workspaceId, preview.version_id);
+  if (preview) await wakeSetup(tx, workspaceId, { versionId: preview.version_id });
 }
 
 async function sample(tx: Tx, workspaceId: string, row: PreviewRow, version: JobVersion) {

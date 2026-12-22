@@ -127,6 +127,7 @@ const workspaceSetup = automationSetupSummary.extend({
     'voice',
     'publish',
     'joint',
+    'number',
     'continue',
     'checking',
     'fix',
