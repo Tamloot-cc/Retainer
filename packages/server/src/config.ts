@@ -577,10 +577,11 @@ const configSchema = z
     (config) =>
       !config.RETAINER_PAGES_ORIGIN ||
       !config.RETAINER_PUBLIC_ORIGIN ||
-      new URL(config.RETAINER_PAGES_ORIGIN).host !== new URL(config.RETAINER_PUBLIC_ORIGIN).host,
+      new URL(config.RETAINER_PAGES_ORIGIN).hostname !==
+        new URL(config.RETAINER_PUBLIC_ORIGIN).hostname,
     {
       path: ['RETAINER_PAGES_ORIGIN'],
-      message: 'use a host of its own: author HTML must never share the app origin',
+      message: 'use a hostname of its own: another port still shares the app’s cookies',
     },
   )
   .refine((config) => !config.RETAINER_MICROSOFT_CLIENT_ID || config.RETAINER_AUTH_SECRET, {

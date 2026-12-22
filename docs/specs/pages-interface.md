@@ -67,6 +67,13 @@ anything else.
 - **Failures** carry `error.details.next`: `retry` the same answers, `change`
   them, or `reopen` the link. Unknown, revoked, expired, paused and deleted
   are the same 404 `page_unavailable`.
+- **What the sandbox does not stop.** A document cannot load resources, use
+  `fetch` or post forms anywhere but its own submission, or reach the app's
+  data. It can still navigate or open a window, as any page can, so an author
+  can send what a visitor sees or types to another site. Authors are trusted
+  with that ([spec §9](pages.md)).
+- **Preview URLs** open without signing in, for 15 minutes, so whoever makes one
+  can show its data to others.
 - **CORS.** `Access-Control-Allow-Origin: *` is only on the two submit routes,
   errors included. They need no preflight.
 - **Framed preview.** After a scripted submission the document posts
@@ -77,7 +84,8 @@ anything else.
 ## 3. Configuration
 
 `RETAINER_PAGES_ORIGIN` is an absolute origin. It must be HTTPS, except on a
-loopback host, and its host must differ from `RETAINER_PUBLIC_ORIGIN`. Unset,
+loopback host, and its hostname must differ from `RETAINER_PUBLIC_ORIGIN`'s:
+cookies ignore the port. Unset,
 Pages is offline.
 
 ## 4. What registration must do

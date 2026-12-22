@@ -172,6 +172,17 @@ describe('drafts and versions', () => {
     expect((await post('/pages', { title: 'Big', html: 'x'.repeat(524_289) })).status).toBe(413);
     expect((await post('/pages', { title: 'Max', html: 'x'.repeat(524_288) })).status).toBe(201);
     expect((await post('/pages', { title: 'Empty', html: ' ' })).status).toBe(422);
+    const unstorable = ['a\0b', 'a\ud800'];
+    for (const text of unstorable) {
+      expect((await post('/pages', { title: text, html: 'x' })).status).toBe(400);
+      const parameters = [{ key: 'a', label: text, type: 'text' }];
+      expect((await post('/pages', { title: 'P', html: 'x', parameters })).status).toBe(400);
+      const { id } = await published();
+      const label = { version: 1, label: text };
+      expect((await post(`/pages/${id}/links`, label)).status).toBe(400);
+      const inputs = { version: 1, inputs: { a: [text] } };
+      expect((await post(`/pages/${id}/links`, inputs)).status).toBe(422);
+    }
     expect((await post('/pages', { title: 'Extra', html: 'x', actor: 'me' })).status).toBe(400);
   });
 });
@@ -595,7 +606,12 @@ describe('without a Pages origin', () => {
     expect(config('')).toBeUndefined();
     expect(config('https://pages.test/')).toBe('https://pages.test');
     expect(config('http://pages.localhost:8787')).toBe('http://pages.localhost:8787');
-    for (const bad of ['https://app.test', 'http://pages.test', 'https://pages.test/x'])
+    for (const bad of [
+      'https://app.test',
+      'https://app.test:8443',
+      'http://pages.test',
+      'https://pages.test/x',
+    ])
       expect(() => config(bad), bad).toThrow('RETAINER_PAGES_ORIGIN');
   });
 });

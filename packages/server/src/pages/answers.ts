@@ -1,7 +1,8 @@
+import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { PAGE_LIMITS, type PageAnswer } from '@retainer/shared';
 import { AppError, invalid } from '../errors.js';
-import { holdsNul } from './parameters.js';
+import { unstorable } from './parameters.js';
 
 const malformed = () => invalid('The form data could not be read.');
 
@@ -33,11 +34,14 @@ async function multipart(body: Uint8Array, contentType: string): Promise<PageAns
   } catch {
     throw malformed();
   }
-  return [...form.entries()].map(([name, value]) => {
+  const answers = [...form.entries()].map(([name, value]) => {
     if (typeof value !== 'string')
       throw new AppError(422, 'files_not_supported', 'This form cannot take files.');
     return { name, value };
   });
+  // The parser replaces bytes that are not UTF-8, which would alter an answer.
+  if (!isUtf8(body)) throw malformed();
+  return answers;
 }
 
 /** The named answers of one form, in order, with repeated and empty values kept. */
@@ -59,7 +63,7 @@ export async function parseAnswers(
   for (const { name, value } of answers)
     bytes += Buffer.byteLength(name) + Buffer.byteLength(value);
   if (bytes > PAGE_LIMITS.answerBytes) throw answersTooLarge();
-  if (holdsNul(answers)) throw malformed();
+  if (unstorable(answers)) throw malformed();
   return answers;
 }
 

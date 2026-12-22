@@ -75,7 +75,8 @@ export const receiptFor = (attempt: string, digest: string) =>
 /**
  * Whether this handle's link accepts answers, checked under locks. The page
  * comes first, then the link. Pausing, deleting and revoking update those
- * rows, so each commits wholly before this answer or wholly after it.
+ * rows, so each commits wholly before this answer or wholly after it. The link's
+ * lock also takes its answers one at a time, which keeps its limit exact.
  */
 async function admit(tx: Tx, handle: Handle) {
   const [link] = await tx<{ id: string; page_id: string; version: number; submit_key: string }[]>`
@@ -84,7 +85,7 @@ async function admit(tx: Tx, handle: Handle) {
   const [page] = await tx`
     select 1 from pages where id = ${link.page_id} and published and deleted_at is null for share`;
   if (!page) throw pageUnavailable();
-  await tx`select 1 from page_links where id = ${link.id} for share`;
+  await tx`select 1 from page_links where id = ${link.id} for no key update`;
   // Read again now that nothing can change it: a wait for the lock takes time.
   const [open] = await tx`
     select 1 from page_links l where l.id = ${link.id} and ${openLink(tx, 'l')}`;
@@ -104,16 +105,13 @@ export async function submitAnswers(
   const digest = answersDigest(answers);
   await inWorkspace(sql, workspace, async (tx) => {
     const link = await admit(tx, handle);
-    const saved = async () => {
-      const [row] = await tx<{ deleted_at: Date | null }[]>`
-        select deleted_at from page_submissions
-        where link_id = ${link.id} and attempt = ${handle.attempt} and digest = ${digest} for share`;
-      // A deleted answer keeps its identity: a retry must not bring it back.
-      if (row?.deleted_at) throw pageUnavailable();
-      return !!row;
-    };
+    const [saved] = await tx<{ deleted_at: Date | null }[]>`
+      select deleted_at from page_submissions
+      where link_id = ${link.id} and attempt = ${handle.attempt} and digest = ${digest} for share`;
+    // A deleted answer keeps its identity: a retry must not bring it back.
+    if (saved?.deleted_at) throw pageUnavailable();
     // Before the limit, so a retry always learns that its answers were saved.
-    if (await saved()) return;
+    if (saved) return;
     const [recent] = await tx<{ count: number }[]>`
       select count(*)::int as count from (
         select 1 from page_submissions where link_id = ${link.id}
@@ -123,14 +121,11 @@ export async function submitAnswers(
       throw new AppError(429, 'rate_limited', 'Too many answers right now. Wait a minute.', {
         retryAfterSeconds: 60,
       });
-    const [inserted] = await tx`
+    await tx`
       insert into page_submissions
         (workspace_id, page_id, version, link_id, attempt, digest, answers, received_by)
       values (${workspace}, ${link.page_id}, ${link.version}, ${link.id}, ${handle.attempt},
-        ${digest}, ${tx.json(jsonValue(answers))}, ${tx.json(INTAKE)})
-      on conflict (link_id, attempt, digest) do nothing returning id`;
-    // The same answers committed while this waited: the same receipt.
-    if (!inserted && !(await saved())) throw new Error('a page submission was not saved');
+        ${digest}, ${tx.json(jsonValue(answers))}, ${tx.json(INTAKE)})`;
   });
   return receiptFor(handle.attempt, digest);
 }

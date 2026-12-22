@@ -1,6 +1,6 @@
 import { PAGE_LIMITS } from '@retainer/shared';
 import { AppError } from '../errors.js';
-import { holdsNul } from './parameters.js';
+import { unstorable } from './parameters.js';
 
 /** Refuses a source that cannot be stored or served. */
 export function checkSource(html: string): void {
@@ -13,8 +13,12 @@ export function checkSource(html: string): void {
       { bytes, limit: PAGE_LIMITS.htmlBytes },
     );
   if (!html.trim()) throw new AppError(422, 'invalid_page', 'the HTML is empty');
-  if (holdsNul(html))
-    throw new AppError(422, 'invalid_page', 'the HTML holds a NUL character; remove it');
+  if (unstorable(html))
+    throw new AppError(
+      422,
+      'invalid_page',
+      'the HTML holds a NUL character or broken Unicode; remove it',
+    );
 }
 
 // Each pattern stops at the next angle bracket or quote, so it reads the source once.

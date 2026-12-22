@@ -21,6 +21,16 @@ export const PAGE_LIMITS = {
   restoreDays: 30,
 } as const;
 
+/** Postgres stores neither a NUL nor half of a surrogate pair, which is what `Surrogate` matches. */
+export const isStorableText = (text: string) =>
+  !text.includes('\0') && !/\p{Surrogate}/u.test(text);
+const shortText = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine(isStorableText, 'remove the NUL character or broken Unicode');
+
 /** Names in `window.retainer.data`, and the inputs that fill them. */
 const parameterKey = z
   .string()
@@ -30,7 +40,7 @@ const parameterKey = z
   );
 const common = {
   key: parameterKey,
-  label: z.string().trim().min(1).max(200),
+  label: shortText,
   required: z.boolean().optional(),
 };
 
@@ -76,13 +86,12 @@ export const pageParametersSchema = z
     }
   });
 
-const title = z.string().trim().min(1).max(200);
 const html = z.string().min(1);
 const revision = z.number().int().positive();
 const version = z.number().int().positive();
 
 export const createPageSchema = z.strictObject({
-  title,
+  title: shortText,
   html,
   parameters: pageParametersSchema.optional(),
 });
@@ -92,7 +101,7 @@ export const updatePageSchema = z
   .strictObject({
     /** The draft revision this edit started from. */
     revision,
-    title: title.optional(),
+    title: shortText.optional(),
     html: html.optional(),
     parameters: pageParametersSchema.optional(),
   })
@@ -145,7 +154,7 @@ export const createPageLinkSchema = z.strictObject({
   ...personalization,
   expiresAt: isoDateTimeSchema.optional(),
   /** Where the link will be used, in the creator's words. Never shown to visitors. */
-  label: z.string().trim().min(1).max(200).optional(),
+  label: shortText.optional(),
 });
 export type CreatePageLinkInput = z.infer<typeof createPageLinkSchema>;
 

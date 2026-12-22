@@ -69,6 +69,21 @@ describe('parseAnswers', () => {
     }
   });
 
+  it('refuses text that is not UTF-8 instead of altering it', async () => {
+    const part = (value: number[]) =>
+      Buffer.concat([
+        encode('--x\r\nContent-Disposition: form-data; name="a"\r\n\r\n'),
+        Uint8Array.from(value),
+        encode('\r\n--x--\r\n'),
+      ]);
+    const type = 'multipart/form-data; boundary=x';
+    await expect(parseAnswers(part([0xff]), type)).rejects.toMatchObject({ status: 400 });
+    // The replacement character itself is ordinary text.
+    expect(await parseAnswers(part([0xef, 0xbf, 0xbd]), type)).toEqual([
+      { name: 'a', value: '\ufffd' },
+    ]);
+  });
+
   it('holds the field and size limits exactly', async () => {
     const fields = (count: number) => encode(Array(count).fill('a=1').join('&'));
     expect(await parseAnswers(fields(256), FORM)).toHaveLength(256);

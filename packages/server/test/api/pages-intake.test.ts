@@ -293,7 +293,18 @@ describe('answers', () => {
     await db.owner`insert into page_submissions
         (workspace_id, page_id, version, link_id, attempt, digest, answers, received_by)
       select workspace_id, page_id, version, link_id, 'fill', n::text, answers, received_by
-      from page_submissions, generate_series(1, 119) n where link_id = ${link.id}`;
+      from page_submissions, generate_series(1, 118) n where link_id = ${link.id}`;
+    // One place is left: only one of these answers takes it, and its duplicates learn that.
+    const results = await Promise.all(
+      ['a=x', 'a=y', 'a=x', 'a=y', 'a=x', 'a=y'].map(async (body) => ({
+        body,
+        status: (await send(target, body)).status,
+      })),
+    );
+    const saved = results.filter((result) => result.status === 200);
+    expect(new Set(saved.map((result) => result.body)).size).toBe(1);
+    expect(saved).toHaveLength(3);
+    expect(results.filter((result) => result.status === 429)).toHaveLength(3);
     const limited = await send(target, 'a=2');
     expect(limited.status).toBe(429);
     expect(limited.headers.get('retry-after')).toBe('60');

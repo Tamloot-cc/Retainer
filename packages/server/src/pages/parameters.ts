@@ -3,6 +3,7 @@ import {
   type FieldType,
   FieldValueError,
   type FullNameValue,
+  isStorableText,
   type MoneyValue,
   normalizeFieldValue,
   PAGE_LIMITS,
@@ -226,17 +227,21 @@ export function projectValue(
   }
 }
 
-/** Postgres stores no NUL in text or JSON, and no document needs one. */
-export function holdsNul(value: unknown): boolean {
-  if (typeof value === 'string') return value.includes('\0');
+/** Whether any text in `value` is something Postgres cannot store. */
+export function unstorable(value: unknown): boolean {
+  if (typeof value === 'string') return !isStorableText(value);
   if (typeof value !== 'object' || value === null) return false;
-  return Object.entries(value).some(([key, item]) => key.includes('\0') || holdsNul(item));
+  return Object.entries(value).some(([key, item]) => !isStorableText(key) || unstorable(item));
 }
 
 /** Refuses display data over the limit; returns it unchanged. */
 export function boundedData(data: Record<string, unknown>): Record<string, unknown> {
-  if (holdsNul(data))
-    throw new AppError(422, 'invalid_page_inputs', 'display data cannot hold a NUL character');
+  if (unstorable(data))
+    throw new AppError(
+      422,
+      'invalid_page_inputs',
+      'display data cannot hold a NUL character or half of a surrogate pair',
+    );
   const bytes = Buffer.byteLength(JSON.stringify(data));
   if (bytes > PAGE_LIMITS.dataBytes)
     throw new AppError(
