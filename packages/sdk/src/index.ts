@@ -823,7 +823,7 @@ export class RetainerClient {
   getAutomation(
     { kind, id }: AutomationRef,
     { signal, ...params }: PageOptions & { historyCursor?: string | undefined } = {},
-  ) {
+  ): Promise<AutomationDetail> {
     return this.get<AutomationDetail>(
       `/v1/automations/${kind}/${encodeURIComponent(id)}`,
       params,
@@ -852,7 +852,10 @@ export class RetainerClient {
       throw error;
     }
   }
-  async prepareAutomation(input: AutomationPrepareInput, signal?: AbortSignal) {
+  async prepareAutomation(
+    input: AutomationPrepareInput,
+    signal?: AbortSignal,
+  ): Promise<AutomationStatus> {
     const capabilities = await this.automationCapabilities(signal);
     if (capabilities?.authoring?.available === false)
       throw new RetainerUnsupportedFeatureError('automation authoring');
@@ -864,12 +867,19 @@ export class RetainerClient {
       );
     return this.post<AutomationStatus>('/v1/automations/prepare', input, signal);
   }
-  requestAutomationChange(input: AutomationChangeInput, signal?: AbortSignal) {
+  requestAutomationChange(
+    input: AutomationChangeInput,
+    signal?: AbortSignal,
+  ): Promise<AutomationStatus> {
     return this.post<AutomationStatus>('/v1/automations/changes', input, signal);
   }
 
   /** Applies an exact review using a signed-in browser session. */
-  decideAutomationChange(id: string, input: AutomationChangeDecision, signal?: AbortSignal) {
+  decideAutomationChange(
+    id: string,
+    input: AutomationChangeDecision,
+    signal?: AbortSignal,
+  ): Promise<AutomationChangeReceipt> {
     return this.post<AutomationChangeReceipt>(
       `/v1/automations/requests/${encodeURIComponent(id)}/decision`,
       input,
@@ -877,7 +887,11 @@ export class RetainerClient {
     );
   }
 
-  decideAutomationSetup(id: string, input: AutomationSetupDecision, signal?: AbortSignal) {
+  decideAutomationSetup(
+    id: string,
+    input: AutomationSetupDecision,
+    signal?: AbortSignal,
+  ): Promise<AutomationStatus> {
     return this.post<AutomationStatus>(
       `/v1/automations/requests/${encodeURIComponent(id)}/setup-decision`,
       input,
@@ -893,7 +907,7 @@ export class RetainerClient {
     );
   }
 
-  getAutomationStatus(id: string, signal?: AbortSignal) {
+  getAutomationStatus(id: string, signal?: AbortSignal): Promise<AutomationStatus> {
     return this.get<AutomationStatus>(
       `/v1/automations/requests/${encodeURIComponent(id)}/status`,
       {},
