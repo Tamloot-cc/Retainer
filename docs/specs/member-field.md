@@ -2,8 +2,8 @@
 
 Status: **proposed** December 22, 2026. Not built.
 
-A **member** field holds one person from the workspace: a task's assignee, a
-deal's owner, an appointment's doctor. This spec adds it as a field type.
+A **member** field holds one or more people from the workspace: a task's
+assignees, a deal's owner, an appointment's doctor. This spec adds it as a field type.
 
 Order of work: this field first, then showing objects on the Calendar page,
 then letting those objects block time (§12).
@@ -29,21 +29,21 @@ that someone has to maintain.
 | Question | Decision |
 | --- | --- |
 | How is it modelled? | A new field type, `member`. Not a relation, and members do not become records |
-| One or several? | One member per field. Several is deferred (§13) |
-| What is stored? | The member's user ID, never their name or email |
+| One or several? | Either, chosen when the field is created (§3.1) |
+| What is stored? | User IDs, never names or emails |
 | Who can be assigned? | Anyone with access to the workspace now, in any role, including viewers |
 | Can an invited person be assigned? | Not until they accept |
 | What happens when someone leaves? | Their records keep them, shown as "Dana Levi (left)". Nothing is reassigned |
 | How do you say "assigned to me"? | The value `me`, resolved for whoever is asking (§6) |
 | Can agents assign? | Yes, under the normal write rules (§5.3) |
-| Does assigning notify anyone? | Not in this version (§13) |
+| How does someone learn they were assigned? | **Assigned to you** on Home (§8.5). Nothing is sent outside the app |
 | Self-hosted installs without accounts? | They have no members, so the type is not available there (§10) |
 
 ## 3. The type
 
 `member` joins `FIELD_TYPES` in `@retainer/shared`. In `records.data` it is a
-JSON string, the user ID, keyed by the field's key like any other value. Its
-history is ordinary field assertions.
+user ID, or an array of them, keyed by the field's key like any other value.
+Its history is ordinary field assertions.
 
 | Property | Rule |
 | --- | --- |
@@ -54,12 +54,25 @@ history is ordinary field assertions.
 | Unique | No |
 | Label field | No |
 | Header summary field | Yes |
-| Settings | None |
+| Settings | `multiple`: `true` for several members. Default `false` |
 
 An object may have several member fields, such as `owner` and `reviewer`.
 
 Field types cannot be changed after creation, and this spec keeps that rule.
 A text field does not become a member field; §9 covers existing data.
+
+### 3.1 Several members
+
+`multiple` is fixed when the field is created, as cardinality is for relations,
+because it decides the shape of the stored value. A field with several members
+follows the rules that many-to-many relations already have:
+
+- The value is a set: duplicates are dropped, it is ordered by ID, and `[]`
+  clears it. A required one needs at least one member. At most 50.
+- A write replaces the whole set as one assertion. Two people changing it at
+  once do not each keep their addition; the later one wins.
+- It cannot be used to group a table or make a board, because one record would
+  sit in several columns and a drag would be ambiguous.
 
 ## 4. Members and their names
 
@@ -125,7 +138,8 @@ is correct everywhere at once.
 | A user ID | That member |
 | An email address | The current member with that sign-in email, compared without case |
 | `me` | The person this credential works for |
-| `null` | No one, when the field is optional |
+| `null` | No one, when the field is optional. A field with several takes `[]` |
+| An array of the above | For a field with several members |
 
 The ID is always what gets stored. Email is accepted so that an agent or an
 import can assign without looking up an ID first. A name is refused, because
@@ -145,7 +159,8 @@ Errors use the existing `invalid_values` response, one per field:
 | `me` without a person | "this credential does not work for a person; give a member's ID or email" |
 
 One exception: writing back the value a record already holds is accepted, even
-when that person has left. Otherwise an agent that reads a record and saves it
+when that person has left. In a set this applies to each member already there.
+Otherwise an agent that reads a record and saves it
 again would fail on a field it did not change.
 
 ### 5.3 Rules that stay the same
@@ -190,15 +205,18 @@ resolved ID, or `me`.
 
 ### 7.1 Filters and totals
 
-- **Operators:** `eq`, `neq`, `in` and `isNull`. `in` may mix IDs and `me`.
+- **Operators, one member:** `eq`, `neq`, `in` and `isNull`.
+- **Operators, several:** `containsAny`, `containsAll` and `isEmpty`, as for
+  many-to-many relations.
+- `me` works alone or inside a list of IDs.
 - **`neq`** includes records with no one assigned, as it does for `select`.
-- **Totals:** the empty and not-empty counts, and `countUnique`.
+- **Totals:** the empty and not-empty counts, and `countUnique` for one member.
 - **Former members** can be used in filters, which is how someone finds the
   work a person left behind.
 
 ### 7.2 Groups and boards
 
-A member field groups like a `select` whose options are the members. Tables,
+A field with one member groups like a `select` whose options are the members. Tables,
 boards, `aggregate_records` and dashboards all use this:
 
 - Current members come first, by name. Former members follow, only if they
@@ -240,6 +258,8 @@ and board.
 - A search box over name and email.
 - **Me** first, then everyone else by name.
 - **No one** clears an optional field.
+- With several members, choices are checkboxes, and cells show up to three
+  avatars and then a count.
 - Two members with the same name also show their emails.
 - Works fully by keyboard, and as a sheet on phones, like the relation picker.
 
@@ -249,7 +269,7 @@ members who still hold records on that object.
 ### 8.3 Creating the field
 
 **Member** appears in the list of field types, described as "Someone in this
-workspace". It has no options to fill in. On an install without accounts it is
+workspace", with one choice: **Allow several members**. On an install without accounts it is
 not listed.
 
 ### 8.4 Removing a member
@@ -258,10 +278,36 @@ The confirmation for removing someone says how many live records are assigned
 to them, with a link to each object's filtered list. It does not block removal
 and does not offer bulk reassignment.
 
+### 8.5 Assigned to you
+
+Home gets an **Assigned to you** section below **Needs you**. It lists records
+someone else assigned to the reader in the last 14 days: the record, the field,
+who assigned it and when.
+
+It is separate from **Needs you**, and is not in Home's badge, because the two
+differ:
+
+| | Needs you | Assigned to you |
+| --- | --- | --- |
+| What it is | A decision the workspace is waiting for | News for one person |
+| Who sees it | Everyone in the workspace, with the same count | Only the person assigned |
+| When it goes away | When anyone decides | After 14 days, or when unassigned |
+
+- It is worked out from field assertions, like the other Home lists. Nothing is
+  stored, so there is no read or unread state.
+- It covers every member field on every object, for records that are not
+  deleted and are still assigned to the reader.
+- Assigning yourself does not appear. An agent assigning you does, including
+  your own.
+- In a field with several members, adding someone else does not list the record
+  again for those already on it.
+- The same list is in `get_context("me")` as `assigned`, so a person's agent can
+  answer "what's new for me?".
+
 ## 9. Templates and existing workspaces
 
 - **New workspaces:** the base template's Task `assignee` becomes a `member`
-  field. It gets a new universal ID, because it is a different field.
+  field with one member. It gets a new universal ID, because it is a different field.
 - **Existing workspaces:** nothing changes automatically. Their text Assignee
   keeps working. To switch, an agent proposes a new member field, copies the
   names it can match to exactly one member, lists the rest for the person, and
@@ -281,13 +327,14 @@ does today. That is the only place a template depends on the mode.
 
 | Surface | Change |
 | --- | --- |
+| Principle | Whatever a person can do with a member field here, their agent can do too |
 | `describe_schema` | When any object has a member field, adds `members`: ID, name, email, and `you: true` on the caller's person. At most 100, with `membersTruncated` when there are more |
 | Value format | "a member's ID or email, or "me"" |
 | MCP reads | Always include the `members` map (§4.3), so an agent never has to repeat a bare ID to its user |
 | REST | `GET /v1/members?search=` with `read` scope. `members` in record responses with `include: ["memberReferences"]` |
 | Guides | How to assign, and never to guess between two members with similar names: ask |
 | SDK and CLI | The new type, `members()` and `retainer members`, which already exists and keeps its output |
-| Jobs | `MemberId`, a string, in the generated types. Jobs can read, filter by and write a member ID or email. `me` is refused |
+| Jobs | `MemberId`, a string, or `MemberId[]`, in the generated types. Jobs can read, filter by and write a member ID or email. `me` is refused |
 | Voice agents | Cannot read or write member fields, as with relations and files. A caller should not reach staff details through a record |
 | Extensions | Can read and write existing member fields through ordinary record access. Manifests cannot declare or bind one in this version |
 
@@ -321,17 +368,16 @@ and the schema engine checks them.
 
 **Blocking time.** The same setting gains **Whose time**: one fixed member, or
 a `member` field on the object. The value is a user ID, the same ID
-`calendars.owner_id` holds, so no mapping is needed. A record whose member is
+`calendars.owner_id` holds, so no mapping is needed. With several members, the
+record takes the time of each. A record whose member is
 empty or has left blocks nobody, and the page says so.
 
 ## 13. Deferred
 
-- **Several members in one field.** It would be a separate multiplicity, as
-  `many_to_many` is for relations, with its own filters. Until then, use two
-  fields.
-- **Telling someone they were assigned.** Retainer has no notifications inside
-  the app. This should be designed once, for assignments, comments and
+- **Notifications.** Email, push or WhatsApp when assigned, and read or unread
+  state. These should be designed once, for assignments, comments and
   approvals together.
+- **Boards grouped by a field with several members.**
 - **Teams or groups** as an assignee.
 - **Assigning automatically**, such as the creator or round robin. A Job can
   do this today with a member ID.
@@ -349,8 +395,8 @@ type cannot land without its display and picker.
    `endLostMemberships` writes the former row.
 3. Writes, filters, groups, history and references.
 4. REST, MCP, SDK, CLI, Jobs types and guides.
-5. Web: display, picker, filters, board, field creation, removal notice, and
-   Hebrew.
+5. Web: display, picker, filters, board, field creation, Assigned to you,
+   removal notice, and Hebrew.
 6. Base template, and ARCHITECTURE.md §1.1, §6 and §7.2.
 
 It is additive: no existing data is rewritten.
@@ -376,6 +422,20 @@ It is additive: no existing data is rewritten.
 - Removing a member while assigning them ends in one of two states: the write
   is refused, or the record holds a former member whose name still shows. The
   test runs both at once.
+
+**Several members**
+
+- The set is normalized, `[]` clears it, and a required one refuses `[]`.
+- `containsAny` with `me` finds the reader's records. Grouping by the field is
+  refused with a clear message.
+- Two concurrent replacements leave one complete set, never a mix.
+
+**Assigned to you**
+
+- Being assigned by a person or an agent lists the record for that member only.
+  Assigning yourself, being unassigned and deleting the record do not.
+- Adding a second member does not list the record again for the first.
+- `get_context("me")` returns the same list.
 
 **Me**
 

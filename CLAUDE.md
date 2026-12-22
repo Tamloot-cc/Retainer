@@ -50,6 +50,12 @@ See `ARCHITECTURE.md` section 11 for the test layers and CI.
 
 ## Rules
 
+- Agents must always be able to work with Retainer. Whatever a person can see
+  or do in the web app, their agent can do through MCP, with the REST API and
+  CLI to match. A feature isn't done until it has that: tools and schema that
+  expose it, names beside IDs, errors that say how to fix the call, and an
+  updated guide. Decisions reserved for a person are the exception: the agent
+  can still see them and say where to decide.
 - Every write carries an `Actor`, taken from the credential (an API key, a
   person's session or an app's OAuth token), never from the payload.
 - `records.data` is keyed by `fields.key`, never by field name.
