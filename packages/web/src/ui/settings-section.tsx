@@ -1,4 +1,4 @@
-import type { ReactNode, SelectHTMLAttributes } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Muted } from './index.js';
 import { NativeSelect } from './native-select.js';
 
@@ -35,14 +35,13 @@ export function SettingsSection({
 /** Compact native picker for the short schema and field names in Settings. */
 export function SettingsSelect({
   label,
-  children,
   ...props
-}: Omit<SelectHTMLAttributes<HTMLSelectElement>, 'className'> & { label: string }) {
+}: Omit<ComponentProps<typeof NativeSelect>, 'className' | 'controlSize'> & { label: string }) {
   return (
     <div className="w-full min-w-0 max-w-60">
       <label className="flex flex-col gap-1.5 text-sm font-medium">
         <span className="wrap-anywhere">{label}</span>
-        <NativeSelect {...props}>{children}</NativeSelect>
+        <NativeSelect {...props} />
       </label>
     </div>
   );

@@ -44,8 +44,10 @@ test.describe('native selects', () => {
       { dir: 'rtl', open: 'הצגה בלוח השנה', start: 'התחלה' },
     ] as const) {
       await page.setViewportSize({ width: 1440, height: 1000 });
-      if (dir === 'rtl') await chooseKeyLanguage(page, 'he');
-      await page.goto(schema);
+      if (dir === 'rtl') {
+        await chooseKeyLanguage(page, 'he');
+        await page.goto(schema);
+      }
       await page.getByRole('button', { name: open }).click();
       const select = page.getByRole('combobox', { name: start, exact: true });
       await expectInsetChevron(select, dir);

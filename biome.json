@@ -29,7 +29,15 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "recommended"
+      "preset": "recommended",
+      "a11y": {
+        "noLabelWithoutControl": {
+          "level": "error",
+          "options": {
+            "inputComponents": ["NativeSelect"]
+          }
+        }
+      }
     }
   },
   "overrides": [
@@ -37,14 +45,6 @@
       "includes": ["packages/web/src/**", "!**/*.test.tsx"],
       "linter": {
         "rules": {
-          "a11y": {
-            "noLabelWithoutControl": {
-              "level": "error",
-              "options": {
-                "inputComponents": ["NativeSelect"]
-              }
-            }
-          },
           "correctness": {
             "noRestrictedElements": {
               "level": "error",

@@ -7,7 +7,6 @@ import { NativeSelect } from './native-select.js';
 it('is a labelled native select that passes its props through', async () => {
   const onChange = vi.fn();
   render(
-    // biome-ignore lint/a11y/noLabelWithoutControl: NativeSelect is the control.
     <label>
       Unit
       <NativeSelect

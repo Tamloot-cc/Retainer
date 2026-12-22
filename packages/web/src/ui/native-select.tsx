@@ -25,7 +25,7 @@ export function NativeSelect({
       <select
         {...props}
         className={cn(
-          'block w-full min-w-0 appearance-none truncate rounded-md border border-input bg-background ps-3 pe-9 text-sm font-normal text-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:text-base forced-colors:appearance-auto',
+          'block w-full appearance-none truncate rounded-md border border-input bg-background ps-3 pe-9 text-sm font-normal text-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:text-base forced-colors:appearance-auto',
           SIZE[controlSize],
         )}
       />

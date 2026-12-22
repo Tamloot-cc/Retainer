@@ -86,8 +86,8 @@
   and the trailing border, and at least 8 px between the label and icon.
   Reserve that space when long labels truncate. Mirror the inset in RTL.
 - Never ship the browser's own select arrow: it sits against the border and
-  ignores padding. Use the shared `SelectMenu`, or `NativeSelect` where a
-  native control is needed. Never style a raw `<select>`; lint rejects it.
+  ignores padding. Use the shared `SelectMenu` or `NativeSelect`, never a raw
+  `<select>` (`FRONTEND.md` says when to use which).
 - Keep actions in a stable order and position as their state changes.
   Show progress on the action itself and prevent duplicate submissions.
 - Hide actions the user lacks permission to perform. For a temporarily

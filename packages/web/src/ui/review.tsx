@@ -61,8 +61,7 @@ export function ReviewQueueFilter({
   onChange: (value: ReviewFilter) => void;
   jobsAvailable?: boolean;
 }) {
-  const id = useId();
-  const { i18n } = useLingui();
+  const { t, i18n } = useLingui();
   const categories = reviewCategories(jobsAvailable, i18n);
   const total = categories.reduce((sum, item) => sum + (counts[item.value] ?? 0), 0);
   const options = categories.filter(
@@ -70,30 +69,26 @@ export function ReviewQueueFilter({
   );
   if (!total && value === 'all') return null;
   return (
-    <div className="max-w-full self-start">
-      <label htmlFor={id} className="sr-only">
-        <Trans>Review queue</Trans>
-      </label>
-      <NativeSelect
-        id={id}
-        name="queue"
-        value={value}
-        onChange={(event) => {
-          const next = options.find((item) => item.value === event.target.value);
-          onChange(next?.value ?? 'all');
-        }}
-        controlSize="large"
-      >
-        <option value="all">
-          <Trans>All ({total})</Trans>
+    <NativeSelect
+      aria-label={t`Review queue`}
+      className="self-start"
+      name="queue"
+      value={value}
+      onChange={(event) => {
+        const next = options.find((item) => item.value === event.target.value);
+        onChange(next?.value ?? 'all');
+      }}
+      controlSize="large"
+    >
+      <option value="all">
+        <Trans>All ({total})</Trans>
+      </option>
+      {options.map((item) => (
+        <option key={item.value} value={item.value}>
+          {item.label} ({counts[item.value] ?? '—'})
         </option>
-        {options.map((item) => (
-          <option key={item.value} value={item.value}>
-            {item.label} ({counts[item.value] ?? '—'})
-          </option>
-        ))}
-      </NativeSelect>
-    </div>
+      ))}
+    </NativeSelect>
   );
 }
 

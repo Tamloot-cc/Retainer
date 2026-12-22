@@ -21,12 +21,9 @@ test('installs immediately, then approves a suggested field on the active instal
   await page.goto(`${r.url}/app/extensions`);
   await expect(page.getByText(/Headquarters.*waiting/)).toBeVisible();
   const select = page.getByLabel('Headquarters', { exact: true });
-  // The row's actions share its label as their description.
-  const labelId = `${await select.getAttribute('id')}-label`;
   await expect(select.locator('option:checked')).toHaveText('Address');
   await page
-    .getByRole('button', { name: 'Approve', exact: true })
-    .and(page.locator(`[aria-describedby="${labelId}"]`))
+    .getByRole('button', { name: 'Approve', exact: true, description: 'Headquarters' })
     .click();
   await expect
     .poll(
