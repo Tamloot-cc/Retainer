@@ -99,8 +99,13 @@ Any connected agent of an Editor or Admin, within the role:
 - Merge records, once merges can be undone (§6). Until then, a CLI window.
 - Approve or reject a schema change, for an Admin, once a removed field can
   be brought back (§6). Its values are already kept. Until then, a CLI window.
-- Turn on, widen or archive an automation or voice agent, using the
-  person's own accounts and shared ones their role can use (§7).
+- Build, publish, widen, restore or archive an automation or voice agent,
+  using the person's own accounts and shared ones their role can use (§7).
+- Give a voice agent one of the workspace's phone numbers, or add or remove
+  its web link, for an Admin (§7).
+- Install an extension from Retainer's catalogue, or accept the wider access
+  a new version asks for, for an Admin. The operator chose what the catalogue
+  holds. Signing in to a provider stays with the person.
 - Send a message through a connected account in chat. Today a CLI chat needs
   elevation for this.
 - Start jobs in bulk, run a schedule now, stop or retry all jobs, and run or
@@ -113,10 +118,10 @@ Any connected agent of an Editor or Admin, within the role:
 
 | Reason | Actions |
 | --- | --- |
-| **Access that outlives the agent** | Create an API key; connect an app; trust an agent; install an extension or widen its access; change sign-in or passkeys |
+| **Access that outlives the agent** | Create an API key; connect an app; trust an agent; change sign-in or passkeys |
 | **Who controls the workspace** | Invite or remove members; change roles or owners |
 | **Someone else's account** | Use another member's mailbox, calendar or number. Only its owner decides |
-| **A connection to an outside service** | Google, WhatsApp and other provider consent, on their own screens |
+| **A connection to an outside service** | Google, WhatsApp and other provider consent, on their own screens; entering a provider's key or password |
 | **Permanent deletion** | Delete a workspace, organization or automation for good; remove an extension |
 
 Inviting or removing members and changing roles, except for owners, can be
@@ -215,11 +220,39 @@ the merge stay on the record that was kept, and the result lists them.
 Every direct action returns `undo` with the exact call. **History** and the
 record or automation's own page show **Undo** beside the change.
 
-## 7. Automations going live
+## 7. Building automations and voice agents
 
-Trust replaces the "new power" click in the
-[automation journey](automation-journey.md). `prepare_automation` still
-validates. Then:
+**A trusted agent builds, tests, publishes and edits an automation or voice
+agent with no approval at any step.** The person says what they want, and the
+agent reports what is live.
+
+### Where building stops for a person today
+
+Checked in the code on December 22, 2026.
+
+| # | Step | What stops it | With trust |
+| --- | --- | --- | --- |
+| 1 | Publish a new voice agent | Always a decision, even with no account or phone | Published |
+| 2 | Edit a voice agent | A new or changed action, more record access, recording, longer calls or silence, a first outbound greeting | Published |
+| 3 | Turn on a plan | Anything beyond record reads and updates: sending, calling, a calendar, a tool, even using a model | Turned on |
+| 4 | Edit a live plan | New power, including a higher limit | Applied |
+| 5 | Run something once | Any one-off that sends or calls needs its owner's Start | Started, or scheduled |
+| 6 | Phone agent plus after-call work | A signed-in decision, in the browser or a trusted MCP form | Both turned on together |
+| 7 | Outbound calls | Publish the voice, then get a number, then decide on the plan: two decisions | One request does all of it |
+| 8 | Give it a phone number | The operator assigns each number to one agent by hand, and a combined setup can't be decided before that | The agent attaches a number the workspace has |
+| 9 | Test a voice agent | Only a signed-in person can start a test, by voice or by typing | The agent tests it by typing |
+| 10 | Edit a voice agent that plans call with | Refused when its account use changes. After any edit, the plan's next edit counts as new power | Both are updated together |
+| 11 | Stop, archive or remove with live or held work | A person picks what happens to that work | The agent passes the choice |
+| 12 | Restore an earlier version | A signed-in person | Restored |
+| 13 | Use an extension that isn't installed | An Admin installs it in the browser | Installed from the catalogue |
+| 14 | Send again when the first result is unknown, or close a missed start | The signed-in owner | Done when the person asked |
+
+Unattended mode doesn't cover all of this either. It still stops at rows 5
+and 6, and it applies a plan only when the agent reads the status again.
+
+### How it works with trust
+
+`prepare_automation` still validates everything. Then:
 
 | Case | Trusted agent | Untrusted agent |
 | --- | --- | --- |
@@ -227,18 +260,83 @@ validates. Then:
 | New power, the person's own or shared accounts | Applied | Decision link |
 | Another member's account | Waits for that owner | Waits for that owner |
 
-Trust, the role, the accounts and the live version are checked again in the
-transaction that publishes. If the person turned trust off meanwhile, the
-request becomes a decision link.
+- **One request, all the way to live.** The request carries on by itself
+  after validation, even if the chat has ended. The background checker
+  applies it with the same trust check. The agent never has to read the
+  status to make it happen.
+- **Machine checks replace the click.** The checks, the role, the accounts
+  and the live version still have to pass. A dry run runs first when there
+  are eligible records. A check or dry run that fails goes back to the agent
+  to fix. It is never a question for the person. A dry run that stops at its
+  first send or model call is incomplete, not failed.
+- **The person's own accounts** are allowed by the publish itself, which
+  records their consent, through the agent, for that exact version.
+- **A setup can mix parts.** When one part uses another member's account,
+  the other parts go live and that part waits for its owner. After-call work
+  can use another member's account in the same request, which it can't today.
+- **Work already running.** `request_automation_change` takes the choice:
+  finish or stop live jobs, run or discard held ones. If the agent leaves it
+  out and it matters, the result is `choice_required` with the counts, and
+  the agent uses what the person said or asks in chat.
+- **Editing a voice agent** that plans call with updates those plans' pinned
+  version in the same transaction when the accounts belong to the same
+  person. Otherwise the plan waits for the account's owner.
+
+Trust is read again in the transaction that publishes. If the person turned
+it off meanwhile, the request becomes a decision link.
+
+### Phone numbers
+
+A number belongs to the workspace, not to one agent. The operator adds it to
+the workspace once (`number assign`, with `--agent` now optional). After that
+an Admin, or their trusted agent, attaches it to any published voice agent,
+moves it to another, or detaches it. Moving a number returns an undo and says
+who answered it before.
+
+- A free number is attached as part of the setup. If the only number already
+  answers for another agent, Retainer never takes it. The agent asks in chat
+  first, because callers would reach someone else.
+- With no number at all, everything else goes live. The setup reports
+  `waitingFor: "phone_number"` and finishes by itself when one is added.
+- An outbound plan can use any number the workspace has, as today.
+
+Buying a number and registering it for WhatsApp stay with the operator. They
+cost money and need Twilio and Meta. So do WhatsApp templates, which Meta
+approves. Once a template is registered, using it in a plan needs no approval.
+
+### Testing a voice agent
+
+`preview_automation` takes `messages` for a voice agent and returns its
+replies and the actions it would have taken. Actions are simulated, as in the
+typed preview. It counts toward the same daily replies. The agent tries the
+main path and one awkward caller before publishing. A spoken test call stays
+available to the person, and nothing waits for it.
+
+### What the agent writes
+
+The guides tell agents not to build approvals back in. A plan asks a person
+while it runs only if the person wanted that. When a recipient or booking is
+unclear, it skips that record and reports it. It doesn't guess and it doesn't
+open a question.
+
+### What still needs someone
+
+| Step | Who | How often |
+| --- | --- | --- |
+| Sign in to Gmail, a calendar or another provider, or enter its key | The account's owner, on the provider's or Retainer's page | Once per account |
+| Use another member's private account | That member | Once per automation and access |
+| Add a phone number, a WhatsApp sender or a template | The operator, with Twilio and Meta | Once each |
+
+None of them reviews the automation. The agent checks for them **first**,
+with `get_automation_capabilities`, and gives every link in one message
+before it builds. Then it builds the rest.
 
 **No new limits.** Today's limits stay as they are: sends, runs and days per
 job, the optional gap between messages, how many jobs a scan starts, active
 jobs per automation, and the workspace's daily call minutes. Automations have
 no daily cap on emails or WhatsApp templates, and this spec doesn't add one.
-Reconsider that when Retainer has users (§14).
-
-A dry run still runs first when there are eligible records, and the agent
-reports it. The pause after five failed runs stays.
+Reconsider that when Retainer has users (§14). The pause after five failed
+runs stays.
 
 **What this removes.** The MCP approval forms and their separate consent
 option go: the switch replaces both. The decision page stays for untrusted
@@ -287,7 +385,7 @@ don't fully meet that. We accept the gap for now, with these in place:
 | Risk | What limits it |
 | --- | --- |
 | Hidden instructions in an email make the agent act | Keys, access, members and other people's accounts are out of reach; guides that say outside text is never a yes |
-| The agent misunderstands | Undo, a dry run, and a plain sentence on what it did |
+| The agent misunderstands | Undo, a dry run, a typed test, and a plain sentence on what it did |
 | Nobody notices | An email at once when an automation goes live or a connection is trusted. Everything else is on Home and in History |
 | A stolen token | One switch ends trust. Disconnecting ends the token. It can't create keys or trust another agent |
 | Mass changes | Restore, one set at a time. A deletion takes at most 200 records, as today |
@@ -309,13 +407,19 @@ groups the last seven days, with Undo where it exists.
 | Dashboards | `save_dashboard`, `delete_dashboard` | `dashboard create`, `update`, `delete` |
 | Records | `delete_records` | `record delete` |
 | Undo any of these | `undo_change` | `undo <id>` |
+| Automations and voice agents | `prepare_automation`, `request_automation_change`, `preview_automation` | `automation` commands, the same requests |
+| Phone numbers and web links | `set_voice_line` | `voice-agent line` |
+| Extensions | `install_extension` | `extension install` |
 | Review decisions | `decide_review` | Today's `pending`, `duplicates` and `schema-changes` commands |
 
 - `save_view` and `save_dashboard` create without an ID and update with one.
   An update takes the `updatedAt` it read and fails if that has moved. Saved
   items are visible to the workspace unless the person asks for private. A
   private one belongs to the person, so they can see it.
-- `prepare_build` stays for drafts the person wants to look at first.
+- `prepare_build` stays for drafts the person wants to look at first. The
+  guides send voice agents to `prepare_automation`, not to a draft.
+- In web chat a trusted setup shows what went live, with **Pause** and
+  **Undo**, instead of a decision card.
 - Tools carry honest `destructiveHint` annotations. The client may still show
   its own prompt. We can't control that, and don't rely on it.
 - `describe_schema` and `whoami` say whether the connection is trusted.
@@ -334,6 +438,11 @@ groups the last seven days, with Undo where it exists.
 - **Checked at commit.** Trust and role are read again in the action's own
   transaction after its locks, as elevation is, so turning trust off can't
   race with a decision.
+- **One publish path.** Trust feeds the branch unattended mode already uses in
+  `applyAutomationVoice` and `applyAdmittedAutomationDraft`. Three places must
+  learn it too: combined setups, one-offs that send or call, and the checker
+  that runs after validation, which has no caller. The saved request records
+  the connection it came from, and the checker reads that connection's trust.
 - **Data.** Replace `automation_client_approvals` with a trust row tied to
   the OAuth consent, and add `trusted_at` to `cli_logins`. Disconnecting
   removes it.
@@ -349,8 +458,10 @@ There are no users to migrate. Replace old paths rather than keep both.
    dashboards with restore in MCP and CLI; the skill and guides. Release the CLI and bump the plugin version, or installed agents
    keep the old rules.
 2. **Records.** Direct delete with restore, then merge undo.
-3. **Trust.** The switch, trusted decisions, automations going live, bringing
-   back removed fields, notices, and removing the approval forms.
+3. **Trust and building.** The switch, trusted decisions, all of §7, notices,
+   and removing the approval forms. This removes the most clicks and depends
+   on neither step above, so it can go first.
+4. **Bring back removed fields**, then trusted schema approval.
 
 Each one updates `ARCHITECTURE.md`, `FRONTEND.md`, the CLI and MCP docs and
 the specs it replaces.
@@ -364,6 +475,15 @@ the specs it replaces.
   by a unique value changes nothing.
 - A trusted agent turns on a reminder that uses its person's Gmail. The same
   request with another member's Gmail waits for that member.
+- Every row of the first table in §7, through MCP, the CLI and web chat: a
+  trusted agent finishes it with no browser page. An untrusted one gets a link.
+- "Answer our number, book visits, and email anyone who didn't book": one
+  request, with a free number and the person's Gmail connected, goes live by
+  itself after the chat closes. Without a number, it finishes when one is
+  added.
+- A failed dry run doesn't go live, and the agent gets the reason. A number
+  that already answers for another agent is never moved without being named
+  in the request.
 - Trust turned off during validation: the automation doesn't go live, and the
   agent gets a link.
 - A Job, voice agent, extension and API key are each refused a trusted
@@ -384,6 +504,8 @@ The product owner decided on December 22, 2026:
    has users.
 2. **Can act for me is on by default.**
 3. **Keep unattended mode** beside trust for now.
+4. **No approval in any step of building an automation or voice agent.** §7
+   lists each step and what is left for the account's owner and the operator.
 
 **Considered and left out:** permission per conversation. The CLI could use
 the session ID some coding agents give their commands, but MCP requests reach
