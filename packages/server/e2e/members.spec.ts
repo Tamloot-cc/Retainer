@@ -89,6 +89,23 @@ async function seed(a: Accounts, context: BrowserContext) {
   };
 }
 
+async function connectCalendar(a: Accounts, s: Awaited<ReturnType<typeof seed>>) {
+  const sql = a.owner;
+  const installation = randomUUID();
+  const account = randomUUID();
+  const connection = randomUUID();
+  const calendar = randomUUID();
+  const actor = { type: 'user', id: s.dana };
+  await sql`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
+    values (${installation},${s.workspace.id},${GOOGLE_CALENDAR_REGISTRATION_ID},'1.0.0',${'a'.repeat(64)},'active','ok','integration','["read","write"]',${sql.json(actor)})`;
+  await sql`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
+    values (${account},${s.workspace.id},${GOOGLE_CALENDAR_REGISTRATION_ID},'google-calendar',${account},${account})`;
+  await sql`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,source_account_id)
+    values (${connection},${s.workspace.id},${installation},${sql.json(actor)},${s.dana},'active',${account})`;
+  await sql`insert into calendars(id,workspace_id,kind,owner_id,owner_email,name,time_zone,installation_id,connection_id,source_account_id,sync_interval,synced_at,covered_from,covered_to,state)
+    values (${calendar},${s.workspace.id},'member',${s.dana},${s.profile.email},'Calendar','UTC',${installation},${connection},${account},300,now(),'2030-03-15','2030-03-30','active')`;
+}
+
 const enter = async (page: Page, s: Awaited<ReturnType<typeof seed>>) => {
   await page.goto(`${s.app}/o/task`);
   await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
@@ -384,6 +401,15 @@ test.describe('who a voice agent can assign', () => {
     accounts: a,
   }) => {
     const s = await seed(a, page.context());
+    await s.call('/schema/changes', {
+      operations: [
+        {
+          op: 'update_object',
+          object: 'task',
+          calendar: { start: 'dueDate', blocks: { field: 'assignee' } },
+        },
+      ],
+    });
     const ids = await a.owner<{ object: string; id: string; field: string; field_id: string }[]>`
       select o.name_singular as object, o.universal_id as id, f.name as field, f.universal_id as field_id
       from object_types o join fields f on f.object_type_id = o.id
@@ -414,6 +440,19 @@ test.describe('who a voice agent can assign', () => {
         event: object('conversation'),
         voice: { greeting: 'Hello, how can I help?' },
         actions: [
+          {
+            kind: 'find_times',
+            name: 'times',
+            description: 'Find appointment times',
+            channels: ['voice'],
+            members: [{ member: s.dana, calendar: false }],
+            timeZone: 'UTC',
+            hours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: 540, end: 1020 }],
+            durationMinutes: 30,
+            stepMinutes: 30,
+            noticeMinutes: 0,
+            daysAhead: 7,
+          },
           {
             kind: 'create',
             name: 'take_request',
@@ -447,6 +486,12 @@ test.describe('who a voice agent can assign', () => {
     await page.getByRole('button', { name: 'How it works' }).click();
     await expect(who.getByText('Omer Katz')).toBeVisible();
     await shot(page, 'voice-agent-en');
+    await connectCalendar(a, s);
+    await page.reload();
+    await expect(
+      page.getByText(/Dana Levi.*the connected calendar is not being read/),
+    ).toBeVisible();
+    await shot(page, 'calendar-blocking-voice-warning');
 
     // Choosing others is a proposal: the running version keeps its own list.
     await who.getByRole('button', { name: 'Change who: Assignee' }).click();
@@ -482,22 +527,9 @@ test('configures and displays a blocking record and closes its Agenda gap in Eng
   accounts: a,
 }) => {
   const s = await seed(a, page.context());
-  const sql = a.owner;
-  const installation = randomUUID();
-  const account = randomUUID();
-  const connection = randomUUID();
-  const calendar = randomUUID();
-  const actor = { type: 'user', id: s.dana };
   const date = '2030-03-20';
   await page.clock.setFixedTime(new Date(date + 'T07:00:00Z'));
-  await sql`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
-    values (${installation},${s.workspace.id},${GOOGLE_CALENDAR_REGISTRATION_ID},'1.0.0',${'a'.repeat(64)},'active','ok','integration','["read","write"]',${sql.json(actor)})`;
-  await sql`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
-    values (${account},${s.workspace.id},${GOOGLE_CALENDAR_REGISTRATION_ID},'google-calendar',${account},${account})`;
-  await sql`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,source_account_id)
-    values (${connection},${s.workspace.id},${installation},${sql.json(actor)},${s.dana},'active',${account})`;
-  await sql`insert into calendars(id,workspace_id,kind,owner_id,owner_email,name,time_zone,installation_id,connection_id,source_account_id,sync_interval,synced_at,covered_from,covered_to,state)
-    values (${calendar},${s.workspace.id},'member',${s.dana},${s.profile.email},'Calendar','UTC',${installation},${connection},${account},300,now(),'2030-03-15','2030-03-30','active')`;
+  await connectCalendar(a, s);
   const record = await s.task('Day off', { dueDate: date, assignee: s.dana });
   await s.task('Unassigned task', { dueDate: date });
   await page.goto(s.app + '/calendar?date=' + date + '&period=agenda');
@@ -516,6 +548,7 @@ test('configures and displays a blocking record and closes its Agenda gap in Eng
   await page.getByRole('button', { name: 'Show on calendar' }).click();
   await page.getByRole('combobox', { name: 'Start', exact: true }).selectOption('dueDate');
   await page.getByRole('combobox', { name: 'Blocks the time of' }).selectOption('field:assignee');
+  await shot(page, 'calendar-blocking-settings');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Blocks the time of', { exact: false })).toBeVisible();
   const schemaUrl = page.url();
@@ -525,17 +558,21 @@ test('configures and displays a blocking record and closes its Agenda gap in Eng
     .locator('section')
     .filter({ has: page.getByRole('button', { name: /Wednesday/ }) });
   await expect(day.getByText(/Free ·/)).toHaveCount(0);
+  await shot(page, 'calendar-blocking-agenda');
   await day.getByRole('button', { name: /Day off/ }).click();
   await expect(page.getByText("Blocks Dana Levi's time")).toBeVisible();
+  await shot(page, 'calendar-blocking-card');
   await page.keyboard.press('Escape');
   await day.getByRole('button', { name: /Unassigned task/ }).click();
   await expect(page.getByText('Does not block time: nobody is assigned.')).toBeVisible();
+  await shot(page, 'calendar-blocking-empty-card');
   await page.keyboard.press('Escape');
   await page.goto(a.url + '/app/account');
   await chooseAccountLanguage(page, 'he');
   await page.goto(schemaUrl);
   await page.getByRole('button', { name: 'עריכת הגדרות לוח שנה' }).click();
   await expect(page.getByRole('combobox', { name: 'חוסם זמן עבור' })).toHaveValue('field:assignee');
+  await shot(page, 'calendar-blocking-settings-he');
   await page.getByRole('combobox', { name: 'חוסם זמן עבור' }).selectOption('');
   await page.getByRole('button', { name: 'שמירה', exact: true }).click();
   await expect(page.getByRole('button', { name: 'עריכת הגדרות לוח שנה' })).toBeVisible();
@@ -557,6 +594,7 @@ test('configures and displays a blocking record and closes its Agenda gap in Eng
   await page.goto(s.app + '/calendar?date=' + date + '&period=week');
   await page.getByRole('button', { name: /Day off/ }).click();
   await expect(page.getByText('חוסם זמן עבור Dana Levi')).toBeVisible();
+  await shot(page, 'calendar-blocking-card-he');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /Unassigned task/ }).click();
   await expect(page.getByText('אינו חוסם זמן: לא הוקצה לאף אחד.')).toBeVisible();
@@ -565,4 +603,12 @@ test('configures and displays a blocking record and closes its Agenda gap in Eng
   await page.reload();
   await page.getByRole('button', { name: /Day off/ }).click();
   await expect(page.getByText('אינו חוסם זמן: לא הוקצה לאף אחד.')).toBeVisible();
+  if (process.env.RETAINER_MEMBER_SHOTS) {
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(hebrewAgenda);
+    await hebrewDay.getByRole('button', { name: /Day off/ }).click();
+    await expect(page.getByText('אינו חוסם זמן: לא הוקצה לאף אחד.')).toBeVisible();
+    await shot(page, 'calendar-blocking-card-he-phone');
+  }
 });

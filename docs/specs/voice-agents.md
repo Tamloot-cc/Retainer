@@ -798,8 +798,9 @@ The consenting member and the service appear at publish time. For a
 Calendar workflow this identifies whose calendar is read and receives the
 meeting ([extensions-google-calendar.md](extensions-google-calendar.md)
 §8.2). If a legacy owner or a member tool becomes unavailable, the agent pauses with
-`account_owner_unavailable`. A multi-member time search pauses only when none
-of its members can be read. Each calendar-enabled member must consent. An agent using only workspace capabilities
+`account_owner_unavailable`. An agent with listed time searches pauses for member or account loss only when
+none of the members across those searches can be used. Unknown sync coverage
+refuses a time lookup until a fresh sync. Each calendar-enabled member must consent. An agent using only workspace capabilities
 can be published without a member connection.
 
 ### 8.7 Taking a message

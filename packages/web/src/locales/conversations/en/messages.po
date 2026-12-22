@@ -219,6 +219,18 @@ msgstr "{name} is already recording this meeting."
 msgid "{name} is also recording this meeting."
 msgstr "{name} is also recording this meeting."
 
+#: src/routes/voice-agents/listed-members.tsx
+msgid "{name}: can no longer be offered for appointments."
+msgstr "{name}: can no longer be offered for appointments."
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "{name}: the calendar connection is unavailable."
+msgstr "{name}: the calendar connection is unavailable."
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "{name}: the connected calendar is not being read."
+msgstr "{name}: the connected calendar is not being read."
+
 #: src/routes/voice-agents/preview.tsx
 msgid "{path} ·"
 msgstr "{path} ·"

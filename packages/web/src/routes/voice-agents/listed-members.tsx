@@ -228,15 +228,35 @@ function ChooseMembers({
   );
 }
 
-/** Says when someone the running version assigns can no longer be assigned. */
+/** Shows changes to the people the running version assigns or schedules. */
 export function MemberWarnings({ data, active }: { data: Detail; active: VoiceAgentDefinition }) {
   const { t, i18n } = useLingui();
   const gone = [...new Set(assignments(active, data).flatMap(({ ids }) => ids))].filter(
     (id) => data.members[id.toLowerCase()]?.status !== 'active',
   );
-  if (!gone.length) return null;
   const names = gone.map((id) => memberText(data.members[id.toLowerCase()], i18n)).join(', ');
+  const calendarWarnings = new Map(
+    data.warnings.flatMap(({ calendar }) =>
+      calendar ? [[`${calendar.member}:${calendar.reason}`, calendar] as const] : [],
+    ),
+  );
   return (
-    <Notice>{t`This agent can no longer assign ${names}. Edit it to choose someone else.`}</Notice>
+    <>
+      {gone.length ? (
+        <Notice>{t`This agent can no longer assign ${names}. Edit it to choose someone else.`}</Notice>
+      ) : null}
+      {[...calendarWarnings].map(([key, { member, reason }]) => {
+        const name = memberText(data.members[member.toLowerCase()], i18n);
+        return (
+          <Notice key={key}>
+            {reason === 'ignored'
+              ? t`${name}: the connected calendar is not being read.`
+              : reason === 'unavailable'
+                ? t`${name}: the calendar connection is unavailable.`
+                : t`${name}: can no longer be offered for appointments.`}
+          </Notice>
+        );
+      })}
+    </>
   );
 }

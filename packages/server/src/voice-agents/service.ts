@@ -11,7 +11,6 @@ import {
   type VoiceAgentMembers,
   type VoicePublicationReview,
 } from '@retainer/shared';
-import { queryCalendarInTransaction } from '../calendars/read.js';
 import type { Caller } from '../caller.js';
 import type { VerifyCustomerChallenge } from '../config.js';
 import { requestAccessNotice } from '../db/automation-access.js';
@@ -154,6 +153,26 @@ export async function usableTimeMembers(
     usable.push(member);
   }
   return usable;
+}
+
+/** Listed searches may have different hours. The version can answer while any is usable. */
+export async function hasUsableListedSchedule(
+  tx: Tx,
+  workspace: string,
+  definition: VoiceAgentDefinition,
+  authority: CustomerAuthority,
+) {
+  const listed = definition.actions.filter(
+    (action) => action.kind === 'find_times' && action.members,
+  );
+  for (const action of listed) {
+    if (
+      action.kind === 'find_times' &&
+      (await usableTimeMembers(tx, workspace, action, authority)).length
+    )
+      return true;
+  }
+  return listed.length === 0;
 }
 
 /** The pinned calendar account owner's live connection, still the same Google account. */
@@ -333,38 +352,16 @@ async function invalidCustomerVersion(
   catalog: RuntimeCatalog,
 ) {
   const schema = await getSchema(tx, workspace);
+  if (!(await hasUsableListedSchedule(tx, workspace, version.definition, version.contracts)))
+    return 'account_owner_unavailable';
   for (const action of version.definition.actions) {
-    if (action.kind === 'find_times') {
-      const usable = await usableTimeMembers(tx, workspace, action, version.contracts);
-      if (!usable.length) return 'account_owner_unavailable';
-      if (action.members && !usable.some((m) => !m.calendar)) {
-        const now = Date.now();
-        const start = now + action.noticeMinutes * 60_000;
-        const end = now + action.daysAhead * 86_400_000;
-        if (start < end) {
-          const result = await queryCalendarInTransaction(
-            tx,
-            schema,
-            {
-              workspaceId: workspace,
-              actor: { type: 'system', id: 'retainer' },
-              scopes: ['read'],
-            },
-            {
-              members: usable.map((m) => m.member),
-              from: new Date(start).toISOString(),
-              to: new Date(end).toISOString(),
-              busyOnly: true,
-            },
-          );
-          if (!result.availability.some((a) => a.coverage === 'complete'))
-            return 'account_owner_unavailable';
-        }
-      }
-    } else if (
-      action.kind === 'tool' &&
-      action.accountOwner &&
-      !(await customerOwnerConnection(tx, workspace, version.contracts.owners[action.name]))
+    if (
+      (action.kind === 'find_times' &&
+        !action.members &&
+        !(await usableTimeMembers(tx, workspace, action, version.contracts)).length) ||
+      (action.kind === 'tool' &&
+        action.accountOwner &&
+        !(await customerOwnerConnection(tx, workspace, version.contracts.owners[action.name])))
     )
       return 'account_owner_unavailable';
   }

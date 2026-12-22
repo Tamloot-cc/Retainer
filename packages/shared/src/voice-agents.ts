@@ -429,13 +429,18 @@ export type CustomerDisclosure = {
   accounts: string[];
   calls?: boolean;
 };
+export type VoiceDefinitionWarning = {
+  path: string;
+  message: string;
+  calendar?: { member: string; reason: 'ignored' | 'unavailable' | 'left' };
+};
 /** Beside a voice agent's versions: the members they list, and what stopped working since. */
 export type VoiceAgentMembers = {
   members: MemberReferences;
   /** The labels of the member fields its versions fill with a fixed or listed member, by field ID. */
   memberFields: Record<string, string>;
-  /** The active version lists people who can no longer be assigned. */
-  warnings: { path: string; message: string }[];
+  /** Warnings about the active version. */
+  warnings: VoiceDefinitionWarning[];
 };
 export type VoicePublicationReview = {
   accessDigest: string | null;

@@ -10,6 +10,7 @@ import {
   memberHandle,
   memberHandleIndex,
   primaryCopyValue,
+  type VoiceAgentDefinition,
   whatsappVariables,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -53,6 +54,7 @@ import {
   type CustomerAuthority,
   CustomerSendRefused,
   customerOwnerConnection,
+  hasUsableListedSchedule,
   usableTimeMembers,
 } from './service.js';
 import { findCustomerTimes, lockBookingMember, slotStillFree, timePreference } from './slots.js';
@@ -87,6 +89,7 @@ type ActionContext = {
   schema: CompiledSchema;
   caller: Caller;
   authority: CustomerAuthority;
+  definition: VoiceAgentDefinition;
   key: string;
 };
 
@@ -314,10 +317,7 @@ async function resolveInputs(
             action.accountOwner !== slot.accountOwner)
         )
           throw new RefusedInput(422, 'unknown_slot', 'Choose a slot offered in this conversation');
-        const ignore = [
-          ...(action.kind !== 'create' ? (slot.records ?? []) : []),
-          ...(target ? [target] : []),
-        ];
+        const ignore = action.kind === 'tool' ? (slot.records ?? []) : target ? [target] : [];
         const owner = slot.action
           ? (authority.owners[slot.action + ':' + slot.accountOwner] ??
             authority.owners[slot.action])
@@ -471,7 +471,15 @@ export class CustomerActions {
               try {
                 execution = await tx.savepoint((savepoint) =>
                   this.execute(
-                    { tx: savepoint as unknown as Tx, row, schema, caller, authority, key },
+                    {
+                      tx: savepoint as unknown as Tx,
+                      row,
+                      schema,
+                      caller,
+                      authority,
+                      definition,
+                      key,
+                    },
                     action,
                     input,
                     scope,
@@ -653,7 +661,14 @@ export class CustomerActions {
           return refused('The account owner must allow use on this line.');
         if (
           !row.preview_by &&
-          !(await usableTimeMembers(tx, row.workspace_id, action, context.authority)).length
+          !(action.members
+            ? await hasUsableListedSchedule(
+                tx,
+                row.workspace_id,
+                context.definition,
+                context.authority,
+              )
+            : (await usableTimeMembers(tx, row.workspace_id, action, context.authority)).length)
         )
           await this.pause(context, 'account_owner_unavailable');
         return action.members
@@ -685,7 +700,6 @@ export class CustomerActions {
         .map((m) => m.member);
       if (!action.members && unavailable.length) return refused('Calendar coverage is unavailable');
       if (unavailable.length === candidates.length) {
-        if (!row.preview_by) await this.pause(context, 'account_owner_unavailable');
         return {
           result: {
             outcome: 'refused',
@@ -714,7 +728,7 @@ export class CustomerActions {
               slot,
               start: localTime(start, timeZone),
               end: localTime(end, timeZone),
-              member: nameOf(accountOwner),
+              ...(action.members && { member: nameOf(accountOwner) }),
             })),
           },
         },

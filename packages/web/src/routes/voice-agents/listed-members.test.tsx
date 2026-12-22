@@ -1,4 +1,8 @@
-import type { VoiceAgentDefinition, WorkspaceMember } from '@retainer/shared';
+import type {
+  VoiceAgentDefinition,
+  VoiceDefinitionWarning,
+  WorkspaceMember,
+} from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -34,7 +38,7 @@ const data = {
     [cohen]: { id: cohen, name: 'Dr Cohen', status: 'active' as const },
   },
   memberFields: { practitioner: 'Practitioner' },
-  warnings: [],
+  warnings: [] as VoiceDefinitionWarning[],
 };
 const person = (id: string, name: string): WorkspaceMember =>
   ({ id, name, email: `${name}@example.test`, image: null, status: 'active' }) as WorkspaceMember;
@@ -93,4 +97,28 @@ it('lets a person choose other members, as a proposal', async () => {
   expect(navigate).toHaveBeenCalledWith(
     expect.objectContaining({ search: { proposal: 'proposal' } }),
   );
+});
+
+it('shows a warning by name when a records-only member has since connected a calendar', () => {
+  render(
+    <MemberWarnings
+      data={{
+        ...data,
+        warnings: [
+          {
+            path: 'actions.0',
+            message: 'Calendar ignored',
+            calendar: { member: cohen, reason: 'ignored' },
+          },
+          {
+            path: 'actions.1',
+            message: 'Calendar ignored',
+            calendar: { member: cohen, reason: 'ignored' },
+          },
+        ],
+      }}
+      active={definition}
+    />,
+  );
+  expect(screen.getAllByText(/Dr Cohen.*: the connected calendar is not being read/)).toHaveLength(1);
 });

@@ -767,6 +767,7 @@ it('configures blockers over MCP and follows each member’s linked meeting even
     expect(created.isError, JSON.stringify(created.body)).toBe(false);
     for (const calendar of [
       { ...mapping, blocks: { field: 'title' } },
+      { ...mapping, blocks: { member: 'me' } },
       { ...mapping, end: undefined },
     ]) {
       expect((await change([{ op: 'update_object', object: 'visit', calendar }])).isError).toBe(
@@ -823,6 +824,24 @@ it('configures blockers over MCP and follows each member’s linked meeting even
     ]);
     await db.owner`update extension_connections set state='active' where workspace_id=${workspaceId} and owner_id=${owner.userId}`;
     await db.owner`update calendar_entries set status='cancelled' where record_id=${meeting.id}`;
+    expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([
+      block,
+      block,
+    ]);
+    // The provider still knows a locally suppressed meeting, outside this window.
+    const meetingKey = 'suppressed-fixture';
+    await db.owner`insert into calendar_meetings(workspace_id,key,record_id,suppressed)
+      values(${workspaceId},${meetingKey},${meeting.id},true)`;
+    await db.owner`insert into calendar_copies(workspace_id,calendar_id,source_item_id,meeting_key,observation,seen_at,state,starts_at,ends_at)
+      values(${workspaceId},${own},'suppressed-copy',${meetingKey},1,now(),'live','2031-04-03T09:00:00Z','2031-04-03T10:00:00Z')`;
+    await db.owner`delete from calendar_entry_calendars where record_id=${meeting.id}`;
+    await db.owner`delete from calendar_entries where record_id=${meeting.id}`;
+    expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([
+      [],
+      block,
+    ]);
+    // A provider cancellation removes its authority over the linked record's time.
+    await db.owner`update calendar_copies set state='cancelled' where meeting_key=${meetingKey}`;
     expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([
       block,
       block,

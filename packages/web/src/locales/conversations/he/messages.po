@@ -219,6 +219,18 @@ msgstr "הפגישה כבר מוקלטת על ידי {name}."
 msgid "{name} is also recording this meeting."
 msgstr "הפגישה מוקלטת גם על ידי {name}."
 
+#: src/routes/voice-agents/listed-members.tsx
+msgid "{name}: can no longer be offered for appointments."
+msgstr "לא ניתן יותר להציע תורים אצל {name}."
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "{name}: the calendar connection is unavailable."
+msgstr "{name}: החיבור ליומן אינו זמין."
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "{name}: the connected calendar is not being read."
+msgstr "{name}: היומן המחובר אינו נקרא."
+
 #: src/routes/voice-agents/preview.tsx
 msgid "{path} ·"
 msgstr "{path} ·"

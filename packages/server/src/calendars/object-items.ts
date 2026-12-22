@@ -162,14 +162,23 @@ async function blockingMembers(tx: Tx, items: MappedItem[], calendarMembers?: re
   const linked =
     links.length && calendarMembers?.length !== 0
       ? await tx<{ record_id: string; owner_id: string }[]>`
-      select l.record_id, c.owner_id from calendar_entry_calendars l
-      join calendar_entries e on e.record_id=l.record_id
-      join records r on r.id=l.record_id and r.deleted_at is null
+      select l.record_id, c.owner_id from (
+        select l.record_id, l.calendar_id from calendar_entry_calendars l
+        join calendar_entries e on e.record_id=l.record_id
+        join records r on r.id=l.record_id and r.deleted_at is null
+        where l.record_id=any(${links}::uuid[]) and e.status<>'cancelled'
+        union
+        select m.record_id, p.calendar_id from calendar_meetings m
+        join calendar_copies p on p.workspace_id=m.workspace_id and p.meeting_key=m.key
+        where m.record_id=any(${links}::uuid[]) and m.suppressed and not m.private
+          and p.state='live'
+          and not exists (select 1 from calendar_copies x
+            where x.workspace_id=m.workspace_id and x.meeting_key=m.key and x.state='cancelled')
+      ) l
       join calendars c on c.id=l.calendar_id
       join extension_installations i on i.id=c.installation_id
       join extension_connections conn on conn.id=c.connection_id
-      where l.record_id=any(${links}::uuid[]) and e.status<>'cancelled'
-        and c.kind='member' and c.state<>'disconnected' and i.state='active'
+      where c.kind='member' and c.state<>'disconnected' and i.state='active'
         and conn.state<>'disconnected'
         ${calendarMembers ? tx`and c.owner_id=any(${calendarMembers}::text[])` : tx``}
     `

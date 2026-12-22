@@ -15,6 +15,7 @@ import {
   type ToolContract,
   UNKNOWN_MEMBER,
   type VoiceAgentDefinition,
+  type VoiceDefinitionWarning,
   type VoiceDisclosureField,
 } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
@@ -31,7 +32,7 @@ import { relationTargets } from '../records/write.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 
-export type DefinitionProblem = { path: string; message: string };
+export type DefinitionProblem = VoiceDefinitionWarning;
 export type CustomerContracts = Record<string, ToolContract>;
 
 export function activeField(schema: CompiledSchema, id: string) {
@@ -393,7 +394,7 @@ export async function checkDefinition(
   draft = true,
 ) {
   const problems: DefinitionProblem[] = [];
-  const warnings: DefinitionProblem[] = [];
+  const warnings: VoiceDefinitionWarning[] = [];
   const problem = (path: string, message: string) => problems.push({ path, message });
   const contracts: CustomerContracts = Object.create(null);
   const templateNames = new Map<string, string>();
@@ -507,6 +508,7 @@ export async function checkDefinition(
           (draft ? problems : warnings).push({
             path,
             message: `${ref?.name ?? member.member}: no longer has access`,
+            calendar: { member: member.member, reason: 'left' },
           });
         }
         const connected = connectedMembers.has(member.member);
@@ -514,6 +516,7 @@ export async function checkDefinition(
           warnings.push({
             path,
             message: `${ref?.name ?? member.member}: the calendar connection is unavailable.`,
+            calendar: { member: member.member, reason: 'unavailable' },
           });
         if (!member.calendar) {
           if (!Array.from(schema.objectsByName.values()).some((o) => o.state.calendar?.blocks))
@@ -525,6 +528,7 @@ export async function checkDefinition(
             warnings.push({
               path,
               message: `${ref?.name ?? member.member}: the connected calendar is not being read.`,
+              calendar: { member: member.member, reason: 'ignored' },
             });
         }
       }

@@ -1,8 +1,9 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { FieldView, ObjectCalendar, ObjectView } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { type Ref, useId, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { membersQuery, memberText } from '../../fields/member/member.js';
 import { Checkbox } from '../../ui/choice.js';
 import { Button, Notice, Panel, toggleValue } from '../../ui/index.js';
 import { recordWriteFailure } from '../records/words.js';
@@ -17,6 +18,8 @@ function FieldPicker({
   change,
   disabled,
   required = false,
+  inputRef,
+  describedBy,
 }: {
   label: string;
   value: string;
@@ -24,6 +27,8 @@ function FieldPicker({
   change: (value: string) => void;
   disabled: boolean;
   required?: boolean;
+  inputRef?: Ref<HTMLSelectElement>;
+  describedBy?: string;
 }) {
   const id = useId();
   return (
@@ -35,6 +40,8 @@ function FieldPicker({
       <select
         className={`w-full ${SELECT}`}
         id={id}
+        ref={inputRef}
+        aria-describedby={describedBy}
         required={required}
         value={value}
         onChange={(e) => change(e.target.value)}
@@ -60,31 +67,28 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
   const existing = object.calendar;
   const [draft, setDraft] = useState<ObjectCalendar>(existing ?? { start: '' });
   const [editing, setEditing] = useState(false);
-  const members = useQuery({
-    queryKey: [session.workspace.id, 'calendar-blocking-members'],
-    queryFn: async () => {
-      const all = [];
-      let cursor: string | undefined;
-      do {
-        const page = await api.members({ limit: 100, cursor });
-        all.push(...page.members);
-        cursor = page.nextCursor ?? undefined;
-      } while (cursor);
-      return all;
-    },
-    enabled: editing,
-  });
+  const members = useQuery({ ...membersQuery(session.workspace.id), enabled: editing });
   const memberFields = object.fields.filter((field) => field.type === 'member');
   const selected = draft.blocks
     ? 'field' in draft.blocks
       ? 'field:' + draft.blocks.field
       : 'member:' + draft.blocks.member
     : '';
-  const needsLength = !!draft.blocks && !draft.end && !draft.duration;
+  const fixed = draft.blocks && 'member' in draft.blocks ? draft.blocks.member : undefined;
+  const choices = members.data ?? schema.members ?? [];
+  const former =
+    fixed && !choices.some(({ id }) => id === fixed)
+      ? schema.members?.find(({ id }) => id === fixed)
+      : undefined;
+  const memberChoices = former ? [...choices, former] : choices;
+  const endPicker = useRef<HTMLSelectElement>(null);
+  const lengthHint = useId();
   const dates = object.fields.filter(
     (field) => field.isFilterable && ['date', 'date_time'].includes(field.type),
   );
   const start = dates.find((field) => field.name === draft.start);
+  const needsLength =
+    !!draft.blocks && !draft.end && !draft.duration && start?.type === 'date_time';
   const selects = object.fields.filter((field) => field.type === 'select');
   const status = selects.find((field) => field.name === draft.hide?.field);
   const duration = draft.duration;
@@ -111,6 +115,10 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
           aria-label={t`Calendar`}
           onSubmit={(event) => {
             event.preventDefault();
+            if (needsLength) {
+              endPicker.current?.focus();
+              return;
+            }
             save.mutate({ ...draft, hide: draft.hide?.values.length ? draft.hide : undefined });
           }}
         >
@@ -125,6 +133,8 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
             />
             <FieldPicker
               label={t`End`}
+              inputRef={endPicker}
+              describedBy={needsLength ? lengthHint : undefined}
               value={draft.end ?? ''}
               fields={object.fields.filter((f) => f.type === start?.type && f.name !== draft.start)}
               disabled={!start || !!draft.duration || save.isPending}
@@ -132,6 +142,7 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
             />
             <FieldPicker
               label={t`Duration`}
+              describedBy={needsLength ? lengthHint : undefined}
               value={draft.duration?.field ?? ''}
               fields={object.fields.filter((f) => f.type === 'number')}
               disabled={!start || !!draft.end || save.isPending}
@@ -214,22 +225,24 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
                     {field.label}
                   </option>
                 ))}
-                {(members.data ?? schema.members ?? []).map((member) => (
+                {memberChoices.map((member) => (
                   <option
                     key={member.id}
                     value={'member:' + member.id}
                     disabled={member.status !== 'active'}
                   >
-                    {member.name}
+                    {memberText(member, i18n)}
                   </option>
                 ))}
               </select>
             </label>
           ) : null}
-          {needsLength && start?.type === 'date_time' ? (
-            <Notice>
-              <Trans>Choose an End or Duration to block time.</Trans>
-            </Notice>
+          {needsLength ? (
+            <div id={lengthHint}>
+              <Notice>
+                <Trans>Choose an End or Duration to block time.</Trans>
+              </Notice>
+            </div>
           ) : null}
           {status ? (
             <fieldset
@@ -261,12 +274,7 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
             </fieldset>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="submit"
-              size="small"
-              touch
-              disabled={save.isPending || (needsLength && start?.type === 'date_time')}
-            >
+            <Button type="submit" size="small" touch disabled={save.isPending}>
               <Trans>Save</Trans>
             </Button>
             <Button

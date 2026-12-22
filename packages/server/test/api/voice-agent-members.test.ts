@@ -500,6 +500,18 @@ it('serializes concurrent bookings for one member, and permits using a slot agai
   });
   const others = await loser.run('times', { fromDate: date, toDate: date });
   expect(others.output?.slots).toEqual([expect.objectContaining({ member: 'Dr Cohen' })]);
+  const secondOffer = await winner.run('times', { fromDate: date, toDate: date, member: 'm2' });
+  const [cohenSlot] = (secondOffer.output?.slots ?? []) as OfferedSlot[];
+  expect(cohenSlot?.member).toBe('Dr Cohen');
+  const secondBooking = await winner.run('book', { slot: cohenSlot?.slot });
+  expect(secondBooking.outcome).toBe('done');
+  // The first booking from this very conversation still holds its own slot.
+  expect(
+    await winner.run('confirm', { record: secondBooking.output?.record, slot: winnerSlot }),
+  ).toMatchObject({
+    outcome: 'refused',
+    code: 'slot_unavailable',
+  });
   const [count] = await db.owner<{ count: number }[]>`select count(*)::int as count from records
     where workspace_id=${workspaceId} and object_type_id in (select id from object_types where workspace_id=${workspaceId} and name_singular='appointment')
       and data->>'startsAt' like ${date + '%'} and data->>'practitioner'=${levi.id}`;

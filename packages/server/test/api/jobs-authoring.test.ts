@@ -2132,6 +2132,12 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
                       { member: f.admin.userId, calendar: true },
                     ],
                   },
+                  {
+                    ...definition.actions[0],
+                    name: 'named_times',
+                    accountOwner: undefined,
+                    members: [{ member: f.named.userId, calendar: true }],
+                  },
                 ]
               : [
                   ...definition.actions,
@@ -2244,6 +2250,33 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
   });
   const calls = new CustomerConversations(voice);
   const actions = new CustomerActions(calls);
+  await db.owner`update calendars set synced_at=now()-interval '2 hours' where workspace_id=${workspace}`;
+  const staleCall = await calls.admitPublished(
+    workspace,
+    multiRequest.savedId,
+    'voice',
+    '+12025551011',
+  );
+  const staleClaim = await calls.claim(staleCall.id, staleCall.admission, voiceSecret);
+  expect(
+    await actions.run(staleCall.id, staleClaim.token, 'availability', 'stale', {}),
+  ).toMatchObject({
+    outcome: 'refused',
+    output: { unavailable: ['Named Member', 'Author'] },
+  });
+  expect(
+    await db.owner`select pause_reason from voice_agents where id=${multiRequest.savedId}`,
+  ).toEqual([{ pause_reason: null }]);
+  await db.owner`update calendars set synced_at=now() where workspace_id=${workspace}`;
+  expect(
+    await actions.run(staleCall.id, staleClaim.token, 'availability', 'fresh', {}),
+  ).toMatchObject({
+    outcome: 'done',
+    output: {
+      unavailable: [],
+      slots: expect.arrayContaining([expect.objectContaining({ member: expect.any(String) })]),
+    },
+  });
   await db.owner`update extension_connections set state='disconnected' where workspace_id=${workspace} and owner_id=${f.named.userId}`;
   try {
     const call = await calls.admitPublished(
@@ -2253,6 +2286,10 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
       '+12025551012',
     );
     const claim = await calls.claim(call.id, call.admission, voiceSecret);
+    expect(await actions.run(call.id, claim.token, 'named_times', 'named', {})).toMatchObject({
+      outcome: 'refused',
+      output: { unavailable: ['Named Member'] },
+    });
     const found = await actions.run(call.id, claim.token, 'availability', 'times', {});
     expect(found.output?.unavailable).toEqual(['Named Member']);
     expect(
@@ -2413,7 +2450,8 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
     bookingActions.run(liveCall.id, claim.token, name, key, input);
   const offer = await run('availability', 'find', { fromDate: date, toDate: date });
   const [slot] = (offer.output?.slots ?? []) as { slot: string; start: string; member: string }[];
-  expect(slot).toMatchObject({ start: expect.stringContaining('09:30'), member: 'Author' });
+  expect(slot).toMatchObject({ start: expect.stringContaining('09:30') });
+  expect(slot).not.toHaveProperty('member');
   const made = await run('book', 'book', { slot: slot?.slot });
   expect(made.outcome).toBe('done');
   expect(
