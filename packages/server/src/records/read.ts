@@ -1,4 +1,4 @@
-import { type Actor, isCollectionRelation, type PresentedRecord } from '@retainer/shared';
+import { type Actor, isCollectionRelation, isIdSet, type PresentedRecord } from '@retainer/shared';
 import { preciseTimestamp } from '../db/timestamps.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound, profileNotSupported } from '../errors.js';
@@ -123,11 +123,11 @@ export async function presentRecords(
     const calendar = calendarLinks?.get(row.id);
     const fields: Record<string, unknown> = {};
     for (const field of object?.activeFields ?? []) {
+      // An empty set reads as [], not as a missing value.
+      if (isIdSet(field) && !field.settings.isInverse) fields[field.name] = [];
       if (field.type !== 'relation' && Object.hasOwn(row.data, field.key)) {
         fields[field.name] = row.data[field.key];
       }
-      // An empty set reads as [], not as a missing value.
-      if (isCollectionRelation(field) && !field.settings.isInverse) fields[field.name] = [];
     }
     Object.assign(fields, values.get(row.id));
     const event = events.get(row.id);

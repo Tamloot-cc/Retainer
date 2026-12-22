@@ -39,6 +39,7 @@ const TENANT_TABLES = [
   'idempotency_keys',
   'views',
   'workspace_request_counts',
+  'workspace_former_members',
 ];
 
 let app: Sql;
@@ -310,6 +311,8 @@ describe('SECURITY DEFINER functions', () => {
   // Every way around RLS is listed here (ARCHITECTURE.md 7.2, accounts spec
   // 7.4). Adding one means adding it here, on purpose, with a review.
   const ALLOWED: Record<string, string | string[] | null> = {
+    // Who can be assigned in the transaction's own workspace (member-field spec 4.1).
+    retainer_workspace_members: RUNTIME_ROLE,
     retainer_adopt_extension_secret: RUNTIME_ROLE,
     retainer_member_pending_secrets: RUNTIME_ROLE,
     retainer_connection_secret_names: RUNTIME_ROLE,

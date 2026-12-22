@@ -692,6 +692,22 @@ export const workspaceMembers = pgTable(
   ],
 );
 
+/**
+ * The names of people who left a workspace, for the records that still hold
+ * their ID (member-field spec §4.2). No foreign key to `users`: the name
+ * outlives the account. A current member takes priority over their row here.
+ */
+export const workspaceFormerMembers = pgTable(
+  'workspace_former_members',
+  {
+    workspaceId: workspaceId(),
+    userId: uuid('user_id').notNull(),
+    name: text('name').notNull(),
+    leftAt: timestamptz('left_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId] })],
+);
+
 /** A workspace and the role an invitation grants in it. */
 export type InvitedWorkspace = { workspaceId: string; role: WorkspaceRole };
 

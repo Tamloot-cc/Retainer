@@ -1,6 +1,7 @@
 import {
   aggregateOps,
   filterOperatorsFor,
+  isMemberSet,
   isReservedJobName,
   type JobSdkFilter,
   type JobSdkObject,
@@ -51,6 +52,7 @@ export function describeObjects(schema: CompiledSchema): JobSdkObject[] {
                 many: field.settings.relationCardinality !== 'many_to_one',
               }
             : {}),
+          ...(field.type === 'member' ? { many: isMemberSet(field) } : {}),
           ...(field.settings.isInverse ? { readOnly: true } : {}),
         };
       }),
@@ -72,7 +74,9 @@ export function keyed(schema: CompiledSchema, record: PresentedRecord): JobSdkRe
   // as a missing property.
   for (const field of object?.activeFields ?? []) {
     if (Object.hasOwn(values, field.key)) continue;
-    const many = field.type === 'relation' && field.settings.relationCardinality !== 'many_to_one';
+    const many =
+      isMemberSet(field) ||
+      (field.type === 'relation' && field.settings.relationCardinality !== 'many_to_one');
     values[field.key] = many ? [] : null;
   }
   return {

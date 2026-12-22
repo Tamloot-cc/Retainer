@@ -213,6 +213,8 @@ export function textOf(field: FieldState, value: unknown): string {
     case 'money':
     case 'json':
     case 'relation':
+    // Members' names are not indexed: a rename would rewrite every record (member-field spec §7.3).
+    case 'member':
       return '';
     default:
       return String(value);

@@ -605,7 +605,7 @@ describe('describe_schema, list_templates and apply_template', () => {
       'viewing',
     ]);
 
-    expect(realEstate.version).toBe(6);
+    expect(realEstate.version).toBe(7);
     const fieldsOf = (name: string) =>
       realEstate.adds.objects.find((o: { name: string }) => o.name === name).fields;
     expect(fieldsOf('property')).toContain('owner');

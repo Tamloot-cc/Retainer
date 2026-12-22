@@ -5,6 +5,7 @@ import type { ApiKeyScope } from '../db/schema.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { seedWorkspaceProfile } from '../memory/profiles.js';
+import { hasMembers } from '../records/members.js';
 import { runSchemaChange, type SchemaChangeResult, SYSTEM_ACTOR } from '../schema-engine/engine.js';
 import { definitionsFor } from './definitions.js';
 import { getTemplate, TEMPLATE_NAMES, templateBindings, templateOperations } from './index.js';
@@ -60,7 +61,7 @@ export async function applyTemplate(
     actor: input.actor,
     ...(input.staff ? { staff: input.staff } : {}),
     scopes: input.scopes,
-    operations: templateOperations(template),
+    operations: templateOperations(template, await hasMembers(tx)),
     workspaceBindings: templateBindings(template),
     reason: `Template ${template.name} v${template.version}`,
     template: { name: template.name, version: template.version },

@@ -98,7 +98,7 @@ export async function checkExistingRecords(
           : await tx<{ id: string }[]>`
               select id from records
               where workspace_id = ${workspaceId} and object_type_id = ${object.id}
-                and deleted_at is null and coalesce(data -> ${field.key}, 'null') = 'null'
+                and deleted_at is null and coalesce(data -> ${field.key}, 'null') in ('null', '[]')
               limit ${SAMPLE_LIMIT}`;
       if (rows.length > 0) {
         issues.push({

@@ -17,10 +17,17 @@ import { lockLinkedInThreadsOf, retractLinkedInThreadsOf } from '../memory/linke
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { type FieldState, relationTargetIds } from '../schema/types.js';
 import { identifiersFor, searchTextOf } from './derive.js';
+import { resolveMemberValues } from './members.js';
 import { MAX_MERGE_HOPS, matchEmails } from './participant-matches.js';
 import { searchVector } from './search-sql.js';
 import { pruneHiddenViewGroups } from './view-groups.js';
-import { compareAssertions, pickWinner, type RankedAssertion, reviewReason } from './winner.js';
+import {
+  compareAssertions,
+  hasPrecedence,
+  pickWinner,
+  type RankedAssertion,
+  reviewReason,
+} from './winner.js';
 
 /** Everything a write needs: who, where, and the schema it validated against. */
 export type WriteContext = {
@@ -62,6 +69,8 @@ export type WriteOptions = {
   confidence?: number;
   /** Rejects the write if the record changed since (rule 2.5). */
   expectedUpdatedAt?: string;
+  /** Members a merge may keep though they left: those the merged record held, by field key. */
+  heldMembers?: Record<string, unknown>;
 };
 
 /** What happened to each written field (6.2). */
@@ -319,6 +328,11 @@ export async function writeFields(
   refuseOwnedWrite(await readOnlyFieldsFor(tx, context, fieldIds), fields);
   await validateFileReferences(tx, context, record.id, writes);
   await checkRelationTargets(tx, context, object, writes);
+  await resolveMemberValues(tx, object, record.data, writes, {
+    ...(options.heldMembers ? { alsoHeld: options.heldMembers } : {}),
+    // An extension credential gets members' IDs and names only (member-field spec §11).
+    emails: !context.run && !context.installation,
+  });
 
   const [clock] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
   const observedAt = options.observedAt ?? (clock?.now as Date);
@@ -336,12 +350,15 @@ export async function writeFields(
   for (const field of fields) {
     const value = writes.get(field);
     const current = existing.filter((a) => a.field_id === field.id);
-    const currentWinner = pickWinner(current.map(toRanked));
-    const reason: ReviewReason | null = reviewReason(
-      { actorType, value, observedAt, confidence },
-      currentWinner,
-      context.confidenceThreshold,
-    );
+    const precedence = hasPrecedence(field);
+    const currentWinner = pickWinner(current.map(toRanked), precedence);
+    const reason: ReviewReason | null = precedence
+      ? reviewReason(
+          { actorType, value, observedAt, confidence },
+          currentWinner,
+          context.confidenceThreshold,
+        )
+      : null;
 
     const [inserted] = await tx<AssertionRow[]>`
       insert into field_assertions (workspace_id, record_id, field_id, value, actor,
@@ -360,7 +377,9 @@ export async function writeFields(
     }
 
     const candidates = [...current, assertion];
-    const winner = candidates.find((a) => a.id === pickWinner(candidates.map(toRanked))?.id);
+    const winner = candidates.find(
+      (a) => a.id === pickWinner(candidates.map(toRanked), precedence)?.id,
+    );
     const winnerId = winner?.id as string;
     await tx`update field_assertions set status = 'active'
       where id = ${winnerId} and status <> 'active'`;
@@ -471,7 +490,7 @@ export async function recomputeFields(
   for (const field of fields) {
     const ranked = rows
       .filter((r) => r.field_id === field.id)
-      .sort((a, b) => compareAssertions(toRanked(a), toRanked(b)));
+      .sort((a, b) => compareAssertions(toRanked(a), toRanked(b), hasPrecedence(field)));
     let winner: AssertionRow | undefined = ranked[0];
     if (field.isUnique) {
       // The claim attempt itself is the test, so a claim another transaction
@@ -722,7 +741,10 @@ export async function computeDataFromAssertions(
   const data: Record<string, unknown> = {};
   for (const field of object.state.fields) {
     if (field.type === 'relation') continue;
-    const winner = pickWinner(rows.filter((r) => r.field_id === field.id).map(toRanked));
+    const winner = pickWinner(
+      rows.filter((r) => r.field_id === field.id).map(toRanked),
+      hasPrecedence(field),
+    );
     if (winner) data[field.key] = winner.value;
   }
   return data;

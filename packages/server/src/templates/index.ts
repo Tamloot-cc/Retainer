@@ -2,8 +2,10 @@ import type { WorkspaceBindingsInput } from '@retainer/shared';
 import {
   STARTER_ENTITY_OPERATIONS,
   STARTER_EVENT_OPERATIONS,
+  STARTER_FIELD_IDS,
   STARTER_OBJECT_IDS,
   STARTER_WORKSPACE_BINDINGS,
+  TEXT_ASSIGNEE,
 } from './base.js';
 import { clinic } from './clinic.js';
 import { realEstate } from './real-estate.js';
@@ -28,7 +30,7 @@ export const TEMPLATES: Record<TemplateName, Template> = {
   recruiting,
   starter: {
     name: 'starter',
-    version: 4,
+    version: 5,
     label: 'Starter',
     description: 'People, companies, tasks and conversations',
     operations: [...STARTER_ENTITY_OPERATIONS, ...STARTER_EVENT_OPERATIONS],
@@ -39,9 +41,35 @@ export function getTemplate(name: string): Template | undefined {
   return Object.hasOwn(TEMPLATES, name) ? TEMPLATES[name as TemplateName] : undefined;
 }
 
-export function templateOperations(template: Template): Template['operations'] {
+/**
+ * What applying a template does. Without members, as on an install without
+ * accounts, Task's Assignee is text and every other member field is left out
+ * (member-field spec §10).
+ */
+export function templateOperations(template: Template, members = true): Template['operations'] {
+  return members ? inheritedOperations(template) : withoutMembers(inheritedOperations(template));
+}
+
+/** Operations for a workspace nobody signs in to. */
+export function withoutMembers(operations: Template['operations']): Template['operations'] {
+  return operations.flatMap((operation): Template['operations'] => {
+    if (operation.op === 'create_field')
+      return operation.field.type === 'member' ? [] : [operation];
+    if (operation.op !== 'create_object') return [operation];
+    const fields = operation.object.fields.flatMap((field) =>
+      field.type !== 'member'
+        ? [field]
+        : field.universalId === STARTER_FIELD_IDS.taskAssignee
+          ? [TEXT_ASSIGNEE]
+          : [],
+    );
+    return [{ ...operation, object: { ...operation.object, fields } }];
+  });
+}
+
+function inheritedOperations(template: Template): Template['operations'] {
   if (!template.extends) return template.operations;
-  const inherited = templateOperations(TEMPLATES[template.extends]);
+  const inherited = inheritedOperations(TEMPLATES[template.extends]);
   return [...adapt(inherited, template), ...template.operations];
 }
 

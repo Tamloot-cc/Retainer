@@ -60,6 +60,9 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
       null::uuid as plan_id, null::uuid as id, null::text as key_mode, null::jsonb as source_spec,
       null::text as status, null::text as source_kind where false`;
     await db.owner`grant select on job_plans, job_plan_versions, job_triggers to retainer_app`;
+    // Applying a template asks whether the workspace has members.
+    await db.owner`create function retainer_workspace_members() returns table(user_id uuid)
+      language sql stable as 'select null::uuid where false'`;
 
     const registration = startAccountsApp(db);
     const redirectUri = 'https://legacy.example/callback';
@@ -174,6 +177,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     await db.owner`alter table schema_changes
       drop column workspace_bindings, drop column workspace_bindings_review, drop column issues`;
     await db.owner`alter table object_types drop column summary_field_ids`;
+    await db.owner`drop function retainer_workspace_members()`;
     await db.owner`drop view job_triggers, job_plan_versions, job_plans`;
     await retryingDeadlocks(() => runMigrations(db.url));
     app = makeApp();

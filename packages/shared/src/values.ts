@@ -12,7 +12,14 @@ import {
   type PhonesValue,
 } from './field-types.js';
 import { canonicalLinkedInProfile } from './linkedin.js';
-import { type FieldSettings, isCollectionRelation, isInverseRelation } from './schema.js';
+import {
+  type FieldSettings,
+  isCollectionRelation,
+  isIdSet,
+  isInverseRelation,
+  isMemberSet,
+} from './schema.js';
+
 export type ValueField = { type: FieldType; settings: FieldSettings; isNullable?: boolean };
 
 export type ValueError = {
@@ -34,6 +41,10 @@ export class FieldValueError extends Error {
 }
 
 export const MAX_TEXT = 100_000;
+/** The most members one field holds (member-field spec §3.1). */
+export const MAX_FIELD_MEMBERS = 50;
+/** The person a credential works for, in a member field's value or filter (member-field spec §6). */
+export const MEMBER_ME = 'me';
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * Years a date or date-time may fall in. Postgres has no year 0 and parses
@@ -119,6 +130,8 @@ export const FIELD_VALUE_FORMATS = {
   full_name: `${keysOf(fullNameValueSchema)}, or "First Last" as one string`,
   address: keysOf(addressValueSchema),
   relation: "the related record's ID; a many_to_many relation takes an array of IDs ([] clears it)",
+  member:
+    'a member\'s ID or email, or "me"; a field with several members takes an array of them ([] clears it)',
   json: 'any JSON value',
   files: 'an array of at most 20 ready immutable file IDs; upload and finalize files first',
 } as const satisfies Record<FieldType, string>;
@@ -134,6 +147,17 @@ export function valueError(field: string, type: FieldType, error: FieldValueErro
     ...(error.allowed ? { allowed: error.allowed } : {}),
     ...(type in compositeValueSchemas ? { expected: FIELD_VALUE_FORMATS[type] } : {}),
   };
+}
+
+/**
+ * One member as written: an ID, an email or `me`, folded to lower case. Only
+ * the server can tell whether it names a member, so other text passes here
+ * and the server refuses it with the members to choose from.
+ */
+function memberRef(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 320)
+    fail('expected a member\'s ID or email, or "me"');
+  return value.trim().toLowerCase();
 }
 
 function normalizeUrl(url: string): string {
@@ -297,6 +321,14 @@ export function normalizeFieldValue(field: ValueField, value: unknown): unknown 
       );
       return [...new Set(ids.map((id) => id.toLowerCase()))].sort();
     }
+    case 'member': {
+      if (!isMemberSet(field)) return memberRef(value);
+      if (!Array.isArray(value)) fail('expected an array of members ([] clears it)');
+      const members = [...new Set(value.map(memberRef))].sort();
+      if (members.length > MAX_FIELD_MEMBERS)
+        fail(`at most ${MAX_FIELD_MEMBERS} members are allowed`);
+      return members;
+    }
     case 'files':
       return [...new Set(parseWith(filesValueSchema, value).map((id) => id.toLowerCase()))];
     case 'json':
@@ -313,18 +345,21 @@ export function normalizeFieldValue(field: ValueField, value: unknown): unknown 
 export function writeRules(field: ValueField): { required: boolean; acceptsNull: boolean } {
   return {
     required: !field.isNullable,
-    // A many-to-many relation is cleared with [], never null.
-    acceptsNull: !!field.isNullable && !isCollectionRelation(field),
+    // A set of records or members is cleared with [], never null.
+    acceptsNull: !!field.isNullable && !isIdSet(field),
   };
 }
 
 /** Validates an editor value, including clearing a nullable field. */
 export function validateFieldValue(field: ValueField, value: unknown): unknown {
-  const collection = isCollectionRelation(field);
+  const collection = isIdSet(field);
+  const item = field.type === 'member' ? 'member' : field.type === 'files' ? 'file' : 'record';
   if (value === null) {
     if (writeRules(field).acceptsNull) return null;
     throw new FieldValueError(
-      collection ? 'takes an array of record IDs; [] clears it' : 'is required and cannot be null',
+      collection
+        ? `takes an array of ${item === 'member' ? 'members' : 'record IDs'}; [] clears it`
+        : 'is required and cannot be null',
     );
   }
   const normalized = normalizeFieldValue(field, value);
@@ -333,11 +368,7 @@ export function validateFieldValue(field: ValueField, value: unknown): unknown {
     !field.isNullable &&
     (normalized as unknown[]).length === 0
   ) {
-    throw new FieldValueError(
-      field.type === 'files'
-        ? 'is required: give at least one file'
-        : 'is required: give at least one record',
-    );
+    throw new FieldValueError(`is required: give at least one ${item}`);
   }
   return normalized;
 }

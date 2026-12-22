@@ -13,11 +13,11 @@ export type TemplateView = {
   };
 };
 
-function describeTemplate(template: Template, applied: boolean): TemplateView {
+function describeTemplate(template: Template, applied: boolean, members: boolean): TemplateView {
   const names = objectNames(template);
   const objects: TemplateView['adds']['objects'] = [];
   const fields: TemplateView['adds']['fields'] = [];
-  for (const operation of templateOperations(template)) {
+  for (const operation of templateOperations(template, members)) {
     if (operation.op === 'create_object') {
       objects.push({
         name: operation.object.nameSingular,
@@ -40,6 +40,8 @@ function describeTemplate(template: Template, applied: boolean): TemplateView {
   };
 }
 
-export function listTemplates(appliedNames: readonly string[]): TemplateView[] {
-  return Object.values(TEMPLATES).map((t) => describeTemplate(t, appliedNames.includes(t.name)));
+export function listTemplates(appliedNames: readonly string[], members = true): TemplateView[] {
+  return Object.values(TEMPLATES).map((t) =>
+    describeTemplate(t, appliedNames.includes(t.name), members),
+  );
 }

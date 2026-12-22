@@ -293,7 +293,10 @@ export async function mergeRecords(
     if (!sameValue(value, survivor.data[field.key] ?? null)) combined.set(field, value);
   }
   if (combined.size > 0) await writeFields(tx, context, object, survivor, combined);
-  if (overrides.size > 0) await writeFields(tx, context, object, survivor, overrides);
+  if (overrides.size > 0)
+    await writeFields(tx, context, object, survivor, overrides, {
+      heldMembers: merged.data,
+    });
 
   await tx`
     update records set merged_into_id = ${a}, deleted_at = clock_timestamp(),

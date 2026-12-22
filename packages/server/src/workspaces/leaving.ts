@@ -35,7 +35,8 @@ export async function lockMembershipChanges(tx: Tx, candidates: readonly Members
  *    schema lock in shared mode, the order every write takes them in;
  * 2. API keys there that work for them are revoked for good;
  * 3. the transaction switches to the runtime role, sets the workspace and
- *    the person, and disconnects their connections there.
+ *    the person, keeps their name for the records that hold them
+ *    (member-field spec §4.2), and disconnects their connections there.
  *
  * Their personal memory stays stored and private to them. They see it again
  * if they are added back; deleting the workspace or their account removes it.
@@ -49,11 +50,12 @@ export async function endLostMemberships(
   candidates: readonly Membership[],
 ): Promise<number> {
   if (candidates.length === 0) return 0;
-  const lost = await tx<Membership[]>`
-    select distinct c.workspace_id as "workspaceId", c.user_id as "userId"
+  const lost = await tx<(Membership & { name: string | null })[]>`
+    select distinct c.workspace_id as "workspaceId", c.user_id as "userId", u.name
     from unnest(${candidates.map((c) => c.workspaceId)}::uuid[],
       ${candidates.map((c) => c.userId)}::uuid[]) as c(workspace_id, user_id)
     join workspaces w on w.id = c.workspace_id
+    left join users u on u.id = c.user_id
     where not exists (
         select 1 from organization_members om
         where om.organization_id = w.organization_id and om.user_id = c.user_id
@@ -73,8 +75,14 @@ export async function endLostMemberships(
   }
 
   await tx.unsafe(`set local role ${RUNTIME_ROLE}`);
-  for (const { workspaceId, userId } of lost) {
+  for (const { workspaceId, userId, name } of lost) {
     await setScope(tx, workspaceId, userId);
+    if (name)
+      await tx`
+        insert into workspace_former_members (workspace_id, user_id, name, left_at)
+        values (${workspaceId}, ${userId}, ${name}, clock_timestamp())
+        on conflict (workspace_id, user_id)
+          do update set name = excluded.name, left_at = excluded.left_at`;
     await disconnectMemberConnections(tx, workspaceId, userId);
     await revokeMemberWhatsApp(tx, workspaceId, userId);
   }

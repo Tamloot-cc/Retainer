@@ -34,7 +34,7 @@ describe('GET /v1/schema', () => {
       id: expect.any(String),
       name: 'Acme Clinic',
       slug: 'acme-clinic',
-      templates: [{ name: 'starter', version: 4, appliedAt: expect.any(String) }],
+      templates: [{ name: 'starter', version: 5, appliedAt: expect.any(String) }],
       initialized: true,
       schemaVersion: 2,
     });
@@ -434,7 +434,7 @@ describe('templates', () => {
     ]);
     const clinic = res.body.templates.find((x: { name: string }) => x.name === 'clinic');
     expect(clinic).toMatchObject({
-      version: 5,
+      version: 6,
       applied: false,
       adds: {
         objects: expect.arrayContaining([

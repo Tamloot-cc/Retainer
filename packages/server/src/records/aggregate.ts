@@ -9,9 +9,11 @@ import {
   type AggregateValue,
   aggregateOps,
   canGroupBy,
+  canGroupByMember,
   canGroupByRelation,
   canPlaceBy,
   type GroupMatch,
+  isMemberSet,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { z } from 'zod';
@@ -19,6 +21,7 @@ import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
+import { currentMembers, memberReferences, resolveMemberFilter } from './members.js';
 import {
   builtInColumn,
   compileEventFilter,
@@ -45,7 +48,7 @@ export const aggregateInputSchema = queryInputSchema.pick({ search: true, filter
     .string()
     .optional()
     .describe(
-      'Group by a filterable select, date or single relation, or by createdAt, updatedAt or occurredAt.',
+      'Group by a filterable select, date, single relation or single member, or by createdAt, updatedAt or occurredAt.',
     ),
   granularity: z.enum(AGGREGATE_GRANULARITIES).optional(),
   limit: z.number().int().min(1).max(AGGREGATE_MAX_GROUPS).optional(),
@@ -149,9 +152,12 @@ function planAggregateGrouping(
         : undefined;
   if (dateColumn) return { kind: 'date' as const, dateColumn, field };
   if (field && canGroupByRelation(field)) return { kind: 'relation' as const, field };
+  if (field && canGroupByMember(field)) return { kind: 'member' as const, field };
   if (field && canGroupBy(field)) return { kind: 'select' as const, field };
   throw invalidAggregate(
-    `groupBy requires a filterable select, date or single relation; "${name}" is not one`,
+    field && isMemberSet(field)
+      ? `${name} holds several members, so one record would be in several groups; group by a field with one member`
+      : `groupBy requires a filterable select, date, single relation or single member; "${name}" is not one`,
     { field: name },
   );
 }
@@ -184,6 +190,8 @@ export async function aggregateRecords(
   viewGroups?: { hidden?: (string | null)[] | undefined },
 ): Promise<AggregateResult> {
   const requests = planAggregateRequests(object, input.aggregates);
+  if (object && input.filter)
+    input = { ...input, filter: await resolveMemberFilter(tx, object, input.filter) };
   const selected = [
     tx`count(*)::int as total`,
     ...requests.map((r, n) => columns(tx, r.field, r.op, n)),
@@ -205,7 +213,8 @@ export async function aggregateRecords(
   const date = grouping.kind === 'date';
   const granularity = input.granularity ?? 'month';
   // A select's groups are bounded by its options; the others take a default limit.
-  const defaultLimit = grouping.kind === 'select' ? null : 50;
+  const defaultLimit =
+    grouping.kind === 'select' ? null : grouping.kind === 'member' ? AGGREGATE_MAX_GROUPS : 50;
   const limit = viewGroups ? defaultLimit : (input.limit ?? defaultLimit);
   const expression = groupExpression(tx, schema, grouping, granularity);
   const next = date
@@ -267,6 +276,16 @@ export async function aggregateRecords(
     const labels = await references(tx, schema, ids);
     for (const id of ids) options.set(id, labels[id]?.label ?? 'Unnamed record');
   }
+  if (grouping.kind === 'member')
+    return memberGroups(tx, {
+      requests,
+      rows: groups,
+      overall,
+      overflow,
+      viewGroups,
+      input,
+      limit,
+    });
   const visible = groups.slice(0, limit ?? undefined).map((group) => ({
     ...group,
     label:
@@ -302,6 +321,104 @@ export async function aggregateRecords(
     ...valuesOf(requests, overall),
     groups: visible,
     ...(tooManyGroups ? { tooManyGroups: true as const } : {}),
+  };
+}
+
+/**
+ * A member field's groups (member-field spec §7.2): current members by name,
+ * then those without access who still hold matching records, then no one. A
+ * view gets every current member, so work can move to someone who has none.
+ * Past the limit, groups that hold records come first and the rest are cut.
+ */
+async function memberGroups(
+  tx: Tx,
+  {
+    requests,
+    rows,
+    overall,
+    overflow,
+    viewGroups,
+    input,
+    limit,
+  }: {
+    requests: AggregateRequest[];
+    rows: AggregateGroup[];
+    overall: AggregateRow | undefined;
+    overflow: AggregateRow | undefined;
+    viewGroups: { hidden?: (string | null)[] | undefined } | undefined;
+    input: AggregateInput;
+    limit: number | null;
+  },
+): Promise<AggregateResult> {
+  const max = limit ?? AGGREGATE_MAX_GROUPS;
+  // The query orders groups by size, so a cut keeps the ones with most records.
+  const kept = rows.slice(0, max);
+  const known = await memberReferences(
+    tx,
+    kept.flatMap((group) => group.value ?? []),
+  );
+  const shown = new Set(kept.map((group) => group.value));
+  const empty: AggregateGroup[] = viewGroups
+    ? (await currentMembers(tx))
+        .filter((member) => !member.disabled && !shown.has(member.user_id))
+        .map((member) => ({
+          value: member.user_id,
+          label: member.name,
+          memberStatus: 'active',
+          ...emptyValues(requests),
+        }))
+    : [];
+  const room = max - kept.length;
+  const rank = (group: AggregateGroup) =>
+    group.value === null ? 2 : group.memberStatus === 'active' ? 0 : 1;
+  const groups = [
+    ...kept.map((group): AggregateGroup => {
+      const member = group.value === null ? undefined : known[group.value];
+      return member
+        ? { ...group, label: member.name, memberStatus: member.status }
+        : { ...group, label: 'No one' };
+    }),
+    ...empty.slice(0, room),
+  ].sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      a.label.localeCompare(b.label) ||
+      (a.value ?? '').localeCompare(b.value ?? ''),
+  );
+  const cut = rows.length > max || empty.length > room;
+  const result = {
+    ...valuesOf(requests, overall),
+    ...(cut ? { tooManyGroups: true as const } : {}),
+  };
+  if (!viewGroups || input.groupBy === undefined) return { ...result, groups };
+  const field = input.groupBy;
+  const hidden = viewGroups.hidden ?? [];
+  const sections: AggregateGroup[] = groups
+    .filter((group) => !hidden.includes(group.value))
+    .map((group) => ({ ...group, match: { field, values: [group.value] } }));
+  const rest = valuesOf(requests, overflow);
+  if (rest.total)
+    sections.push({
+      value: null,
+      label: 'Other',
+      overflow: true,
+      match: {
+        field,
+        values: [...new Set([...kept.map((group) => group.value), ...hidden])],
+        exclude: true,
+      },
+      ...rest,
+    });
+  return { ...result, groups: sections };
+}
+
+/** What a group with no records reports: zero counts and nothing to compute over. */
+function emptyValues(requests: AggregateRequest[]): Pick<AggregateGroup, 'total' | 'values'> {
+  return {
+    total: 0,
+    values: valuesOf(requests, undefined).values.map((aggregate) =>
+      aggregate.op.startsWith('count') ? { ...aggregate, value: 0 } : aggregate,
+    ),
   };
 }
 

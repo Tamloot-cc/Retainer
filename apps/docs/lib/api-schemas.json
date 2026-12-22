@@ -113,7 +113,7 @@
           }
         },
         "groupBy": {
-          "description": "Group by a filterable select, date or single relation, or by createdAt, updatedAt or occurredAt.",
+          "description": "Group by a filterable select, date, single relation or single member, or by createdAt, updatedAt or occurredAt.",
           "type": "string"
         },
         "granularity": {
@@ -1883,7 +1883,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "enum": ["relationReferences"]
+            "enum": ["relationReferences", "memberReferences"]
           }
         },
         "linked": {
@@ -5724,7 +5724,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "enum": ["relationReferences"]
+            "enum": ["relationReferences", "memberReferences"]
           }
         },
         "linked": {
@@ -5907,6 +5907,7 @@
                                 "full_name",
                                 "address",
                                 "relation",
+                                "member",
                                 "json",
                                 "files"
                               ]
@@ -5971,6 +5972,9 @@
                                   "type": "integer",
                                   "exclusiveMinimum": 0,
                                   "maximum": 100
+                                },
+                                "multiple": {
+                                  "type": "boolean"
                                 }
                               },
                               "additionalProperties": false
@@ -6136,6 +6140,7 @@
                           "full_name",
                           "address",
                           "relation",
+                          "member",
                           "json",
                           "files"
                         ]
@@ -6200,6 +6205,9 @@
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 100
+                          },
+                          "multiple": {
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -6292,6 +6300,7 @@
                       "full_name",
                       "address",
                       "relation",
+                      "member",
                       "json",
                       "files"
                     ]
@@ -14307,6 +14316,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14371,6 +14381,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 100
+                    },
+                    "multiple": {
+                      "type": "boolean"
                     },
                     "isInverse": {
                       "type": "boolean"
@@ -14491,6 +14504,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14587,6 +14601,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14669,6 +14684,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14743,6 +14759,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14830,6 +14847,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14916,6 +14934,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -15049,6 +15068,7 @@
                           "full_name",
                           "address",
                           "relation",
+                          "member",
                           "json",
                           "files"
                         ]
@@ -15113,6 +15133,9 @@
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 100
+                          },
+                          "multiple": {
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -15278,6 +15301,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -15342,6 +15366,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 100
+                    },
+                    "multiple": {
+                      "type": "boolean"
                     }
                   },
                   "additionalProperties": false
@@ -15434,6 +15461,7 @@
                 "full_name",
                 "address",
                 "relation",
+                "member",
                 "json",
                 "files"
               ]
@@ -16390,6 +16418,7 @@
                         "full_name",
                         "address",
                         "relation",
+                        "member",
                         "json",
                         "files"
                       ]
@@ -16454,6 +16483,9 @@
                           "type": "integer",
                           "exclusiveMinimum": 0,
                           "maximum": 100
+                        },
+                        "multiple": {
+                          "type": "boolean"
                         },
                         "isInverse": {
                           "type": "boolean"
@@ -16551,6 +16583,7 @@
               "full_name",
               "address",
               "relation",
+              "member",
               "json",
               "files"
             ]

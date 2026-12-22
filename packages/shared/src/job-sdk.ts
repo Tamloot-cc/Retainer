@@ -29,8 +29,9 @@ export type JobSdkField = {
   acceptsNull: boolean;
   /** For `select` and `multi_select`: the option values. */
   options?: string[];
-  /** For `relation`: the target object's API name, and whether it holds many records. */
+  /** For `relation`: the target object's API name. */
   target?: string;
+  /** For `relation` and `member`: whether it holds several IDs. */
   many?: boolean;
   /** Event core fields and relation inverses are read only through the SDK. */
   readOnly?: boolean;
@@ -108,6 +109,8 @@ function valueType(field: Pick<JobSdkField, 'type' | 'options' | 'many'>): strin
       return 'Address';
     case 'relation':
       return field.many ? 'RecordId[]' : 'RecordId';
+    case 'member':
+      return field.many ? 'MemberId[]' : 'MemberId';
     case 'files':
       return 'FileId[]';
     case 'json':
