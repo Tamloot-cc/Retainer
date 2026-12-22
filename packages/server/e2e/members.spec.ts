@@ -218,11 +218,16 @@ test('groups a board by member: empty columns hidden, drag to assign, Add, and n
     await page.mouse.move(card.x + 40, card.y + 30, { steps: 5 });
     await page.mouse.move(target.x + 60, target.y + 90, { steps: 10 });
     await page.mouse.up();
+    // dnd-kit swallows clicks for 50 ms after a drop, so the next one must come later.
+    await page.waitForTimeout(100);
   };
   await drag(/Move me/, /Vera Viewer/);
   await expect(column(/Vera Viewer/).getByText('Move me')).toBeVisible();
   await expect.poll(async () => (await s.call(`/records/${id}`)).fields.assignee).toBe(s.idle.id);
+  // A card still saving its move can't be moved again.
+  await expect(page.locator('[data-pending]')).toHaveCount(0);
   await drag(/Move me/, /\(left\)/);
+  await expect(page.getByText('Move me was put back.')).toBeAttached();
   await expect(column(/Vera Viewer/).getByText('Move me')).toBeVisible();
   expect((await s.call(`/records/${id}`)).fields.assignee).toBe(s.idle.id);
 
