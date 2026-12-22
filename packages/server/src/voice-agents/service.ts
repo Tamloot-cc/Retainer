@@ -987,8 +987,9 @@ export class VoiceAgents {
       if (!agent.active_version_id)
         throw new AppError(409, 'voice_agent_unpublished', 'Publish the agent first');
       const [line] = await tx<{ id: string; slug: string; created_at: Date }[]>`
-        insert into voice_agent_lines (workspace_id, agent_id, slug, created_by)
-        values (${caller.workspaceId}, ${id}, ${linkSlug()}, ${tx.json(caller.actor)})
+        insert into voice_agent_lines (workspace_id, agent_id, slug, created_by, account_owners)
+        values (${caller.workspaceId}, ${id}, ${linkSlug()}, ${tx.json(caller.actor)},
+          ${caller.userId ? [caller.userId] : []}::text[])
         returning id, slug, created_at`;
       if (!line) throw new Error('Web link insertion returned no row');
       return line;
@@ -1022,6 +1023,7 @@ export class VoiceAgents {
           agentId,
           numberId,
           actor,
+          ...(caller.userId && { memberId: caller.userId }),
         });
         return {
           number,

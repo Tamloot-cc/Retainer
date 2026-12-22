@@ -571,7 +571,13 @@ Step 1:
   Home's list.
 - **One undo for the whole request.** When a request turned on a voice agent and the
   plan that calls with it, undo pauses both. A number it took from another agent
-  goes back to that agent. A free number stays with the paused agent.
+  goes back to that agent. A free number stays with the paused agent. A phone agent
+  and the work after its calls are undone together too, because a call that already
+  started could still start that work.
+- **A line keeps whose accounts the agent may use on it.** Whoever gives the agent a
+  number or web link allows their own accounts there. A member who allowed the agent
+  before it had a number allowed its first number. On a later one, their calendar
+  stays closed until they allow it again.
 - **A number the request names** is taken only from the agent that answered it when
   the request was made. If someone moved it since, the setup waits.
 - **`waitingFor: admin`** is separate from `phone_number`: a number exists, and an
@@ -596,7 +602,8 @@ Step 2:
 - **`undo <id>` replaces `automation undo`.** One ID works for everything, `undo.id` from
   the result.
 - **Windows for a person who is there have no `--minutes`.** They end an hour after the last
-  decision or `elevate`. Reading doesn't count as use. Within 15 minutes of the 8-hour
+  decision or `elevate`. Reading doesn't count as use. The end moves just after the
+  decision commits, so decisions made at the same moment can't block each other. Within 15 minutes of the 8-hour
   limit, `elevate` asks for a new window. `--minutes` stays for unattended work.
 - **Asking for several workspaces** asks only for those without an open window. Unattended
   work still covers one workspace at a time.

@@ -1,7 +1,7 @@
 import type { CliNoticeEvent, CliNoticePresentation, WorkspaceRole } from '@retainer/shared';
 import { AppError, forbidden } from '../errors.js';
 import {
-  finishAtCommit,
+  followCommit,
   lockMemberShared,
   lockWhatsAppAuthorization,
   type Tx,
@@ -148,15 +148,20 @@ export async function recheckWindow(
   }
   if (!cli) return;
   if (!(await hasElevation(tx, cli, requiredRole))) throw elevationRequired();
-  keepWindowOpen(tx, cli);
+  await keepWindowOpen(tx, cli);
 }
 
 /** Using a window moves its end to an hour from now, up to its limit (agent-trust spec 8). */
-function keepWindowOpen(tx: Tx, cli: CliDecision) {
-  finishAtCommit(tx, async () => {
-    await tx`select retainer_cli_window_used(${cli.loginId}::uuid,
-      ${cli.windowId ?? cli.elevationId ?? null}::uuid)`;
-  });
+async function keepWindowOpen(tx: Tx, cli: CliDecision) {
+  const [scope] = await tx<{ id: string }[]>`select current_setting('app.workspace_id') as id`;
+  // Decisions share the window's row until they commit, so none could move it before then.
+  if (scope)
+    followCommit(
+      tx,
+      scope.id,
+      (after) => after`select retainer_cli_window_used(${cli.loginId}::uuid,
+        ${cli.windowId ?? cli.elevationId ?? null}::uuid)`,
+    );
 }
 
 /** Whether the CLI may decide this now, by trust or by an open window. */
@@ -196,7 +201,7 @@ export async function recheckCliDecisionWrite(
   const deadline = approval?.deadline;
   if (!deadline) throw elevationRequired();
   if (notice !== false) await recordUnattended(tx, cli, requiredRole, notice);
-  keepWindowOpen(tx, cli);
+  await keepWindowOpen(tx, cli);
   validateAtCommit(tx, async () => {
     const [current] = await tx<{ allowed: boolean }[]>`
       select clock_timestamp() < ${deadline}::timestamptz and exists(

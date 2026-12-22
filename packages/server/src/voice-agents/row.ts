@@ -69,14 +69,26 @@ export async function lockConversation(tx: Tx, id: string) {
   return row;
 }
 
-export function conversationVersion(tx: Tx, row: ConversationRow) {
+/** What this conversation's agent does, and the accounts it may use on the line it came in on. */
+export async function conversationVersion(
+  tx: Tx,
+  row: ConversationRow,
+): Promise<{ definition: VoiceAgentDefinition; contracts: CustomerAuthority }> {
   if (row.preview_definition)
-    return Promise.resolve({
-      definition: row.preview_definition,
-      contracts: { tools: {}, owners: {} } satisfies CustomerAuthority,
-    });
+    return { definition: row.preview_definition, contracts: { tools: {}, owners: {} } };
   if (!row.version_id) throw new Error('Conversation has no version');
-  return loadCustomerVersion(tx, row.version_id);
+  const version = await loadCustomerVersion(tx, row.version_id);
+  const { line_id: lineId } = row;
+  const limited = Object.values(version.contracts.owners ?? {}).filter(
+    ({ inboundLines }) => lineId && inboundLines && !inboundLines.includes(lineId),
+  );
+  if (!lineId || !limited.length) return version;
+  const [line] = await tx<{ account_owners: string[] }[]>`select account_owners
+    from voice_agent_lines where workspace_id=${row.workspace_id} and id=${lineId}`;
+  for (const owner of limited)
+    if (line?.account_owners.includes(owner.id))
+      owner.inboundLines = [...(owner.inboundLines ?? []), lineId];
+  return version;
 }
 
 /** Whether recording maintenance owns the call's event logging. */

@@ -54,13 +54,43 @@ export async function numberLine(tx: Tx, workspaceId: string, numberId: string) 
 }
 
 /**
+ * Lets the agent use accounts on a line it was just given. The member who gives
+ * it the line allows their own. An owner who allowed the agent before it had a
+ * number allowed its first one; any later line waits for them.
+ */
+async function allowAccounts(
+  tx: Tx,
+  { workspaceId, agentId, memberId }: { workspaceId: string; agentId: string; memberId?: string },
+  lineId: string,
+) {
+  await tx`update voice_agent_lines l set account_owners=array(
+      select unnest(l.account_owners)
+      union select ${memberId ?? null}::text where ${memberId ?? null}::text is not null
+      union select o.value->>'id' from voice_agents a
+        join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id
+        cross join lateral jsonb_each(v.contracts->'owners') o
+        where a.workspace_id=l.workspace_id and a.id=l.agent_id and o.value->'inboundLines'='[]'::jsonb
+          and not exists(select 1 from voice_agent_lines other where other.workspace_id=l.workspace_id
+            and other.agent_id=l.agent_id and other.id<>l.id and other.number_id is not null
+            and o.value->>'id'=any(other.account_owners)))
+    where l.workspace_id=${workspaceId} and l.agent_id=${agentId} and l.id=${lineId}`;
+}
+
+/**
  * Makes one voice agent answer a number, moving it from any other. Going back
  * to an agent that answered it before reopens that line, and the call
  * follow-up that the move had blocked.
  */
 export async function attachNumber(
   tx: Tx,
-  input: { workspaceId: string; agentId: string; numberId: string; actor: Actor },
+  input: {
+    workspaceId: string;
+    agentId: string;
+    numberId: string;
+    actor: Actor;
+    /** The member who decided this, whose own accounts the agent may then use on the line. */
+    memberId?: string;
+  },
 ) {
   const { workspaceId, agentId, numberId, actor } = input;
   await lockPhoneBudget(tx);
@@ -68,8 +98,10 @@ export async function attachNumber(
     where workspace_id=${workspaceId} and id=${numberId} and provider='twilio' and unassigned_at is null`;
   if (!number) throw notFound('workspace phone number', { numberId });
   const current = await numberLine(tx, workspaceId, numberId);
-  if (current?.agent_id === agentId)
+  if (current?.agent_id === agentId) {
+    await allowAccounts(tx, input, current.id);
     return { lineId: current.id, number: number.number, previous: null, changed: false };
+  }
   const [agent] = await tx<
     { active_version_id: string | null; pause_reason: string | null; voice: boolean }[]
   >`select a.active_version_id,a.pause_reason,
@@ -102,6 +134,7 @@ export async function attachNumber(
     await tx`insert into voice_agent_lines(id,workspace_id,agent_id,number_id,created_by)
       values(${lineId},${workspaceId},${agentId},${numberId},${tx.json(actor)})`;
   }
+  await allowAccounts(tx, input, lineId);
   await wakeNumberWaits(tx, workspaceId);
   return { lineId, number: number.number, previous, changed: true };
 }

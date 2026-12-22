@@ -1,7 +1,7 @@
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.saved_item_undos TO retainer_app;
 --> statement-breakpoint
--- Moves the end of the window that allowed a decision (agent-trust spec 8). Skips
--- one that another transaction holds: that decision moves it.
+-- Moves the end of the window that allowed a decision (agent-trust spec 8). Runs
+-- after that decision commits, so it can wait for others that still use the window.
 CREATE FUNCTION retainer_cli_window_used(login uuid, approval uuid)
 RETURNS void
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -15,7 +15,7 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND a.expires_at < least(a.ends_at, clock_timestamp() + interval '59 minutes')
     ORDER BY a.expires_at DESC, a.id
     LIMIT 1
-    FOR UPDATE SKIP LOCKED);
+    FOR UPDATE);
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION retainer_cli_window_used(uuid, uuid) FROM PUBLIC;

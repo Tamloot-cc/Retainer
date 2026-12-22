@@ -14,6 +14,7 @@ import { readJobPreview } from '../jobs/previews.js';
 import type { Jobs } from '../jobs/service.js';
 import { log } from '../log.js';
 import { readTrust, trustedCaller } from '../trust.js';
+import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import { voiceAutomationImpact } from '../voice-agents/automation-impact.js';
 import { attachNumber, workspaceNumbers } from '../voice-agents/numbers.js';
 import type { VoiceAgents } from '../voice-agents/service.js';
@@ -60,8 +61,16 @@ export class GoLive {
     const [due] = await inWorkspace(
       this.sql,
       workspaceId,
-      (tx) => tx<{ id: string; owner_id: string; job_draft_id: string | null }[]>`
-        select id,owner_id,job_draft_id from automation_requests where workspace_id=${workspaceId}
+      (tx) => tx<
+        {
+          id: string;
+          owner_id: string;
+          job_draft_id: string | null;
+          revision: string;
+          due_at: string;
+        }[]
+      >`
+        select id,owner_id,job_draft_id,revision,advance_at::text as due_at from automation_requests where workspace_id=${workspaceId}
           and advance_at<=clock_timestamp() and cancelled_at is null order by advance_at,id limit 1`,
     );
     if (!due) return false;
@@ -77,6 +86,7 @@ export class GoLive {
       });
     } catch (error) {
       // Nothing was published. Try later, and leave it to the agent if it keeps failing.
+      // A request that was changed or taken forward since is no longer this pass's to mark.
       log.warn('automation could not go live', { requestId: due.id });
       await inWorkspace(
         this.sql,
@@ -87,7 +97,8 @@ export class GoLive {
           progress=case when advance_attempts+1<${MAX_ATTEMPTS} then progress else ${tx.json(
             stopped('go_live_failed', 'Retainer could not turn this on. Prepare it again.'),
           )} end
-          where workspace_id=${workspaceId} and id=${due.id} and cancelled_at is null`,
+          where workspace_id=${workspaceId} and id=${due.id} and cancelled_at is null
+            and revision=${due.revision} and advance_at=${due.due_at}::timestamptz`,
       );
       if (error instanceof AppError) return true;
       throw error;
@@ -135,6 +146,9 @@ export class GoLive {
   ): Promise<RequestProgress | null> {
     const { workspaceId } = person;
     const combined = !!row.job_setup?.combined;
+    const answers = combined || !!row.parts?.phone;
+    // Before the voice agent's row, in the order an incoming call takes them.
+    if (answers) await lockPhoneBudget(tx);
     let draft = row.job_draft_id
       ? await findJobDraft(tx, workspaceId, { id: row.job_draft_id })
       : undefined;
@@ -169,7 +183,6 @@ export class GoLive {
     }
     const voiceId = row.voice_receipt?.savedId;
 
-    const answers = combined || !!row.parts?.phone;
     let phone: RequestProgress | null = null;
     if (answers && voiceId) {
       const attached = await this.answerNumber(tx, person, row, voiceId, draft);
@@ -234,8 +247,8 @@ export class GoLive {
         : { ...voiceUndo(voiceId, after, after), beforeStatus: 'admin' }),
       ...(number && { number }),
     };
-    // Stopping a new voice agent also stops the calls that start its follow-up.
-    const undo = plan && !row.job_setup?.combined ? { ...plan, voice } : voice;
+    // A call that already started can still deliver its follow-up, so undo stops the plan too.
+    const undo = plan ? { ...plan, voice } : voice;
     await tx`update automation_requests set undo=${tx.json(jsonValue(undo))}
       where workspace_id=${workspaceId} and id=${row.id}`;
   }
@@ -362,6 +375,7 @@ export class GoLive {
       agentId,
       numberId: number.id,
       actor: person.actor,
+      ...(person.userId && { memberId: person.userId }),
     });
     return { id: number.id, number: number.number, from: previous };
   }

@@ -31,7 +31,8 @@ import { recheckElevation, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { admitStaff } from '../db/platform-admin.js';
 import {
-  afterCommit,
+  type Committed,
+  deferToCommit,
   inWorkspace,
   inWorkspaceTransaction,
   jsonValue,
@@ -1796,7 +1797,7 @@ export class Extensions {
       settings,
     };
     try {
-      const committed: (() => void)[] = [];
+      const committed: Committed[] = [];
       await tx.savepoint((savepoint) =>
         inWorkspaceTransaction(
           savepoint,
@@ -1817,7 +1818,7 @@ export class Extensions {
           committed,
         ),
       );
-      for (const callback of committed) afterCommit(tx, callback);
+      deferToCommit(tx, committed);
     } catch (error) {
       if (
         !(

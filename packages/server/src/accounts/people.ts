@@ -196,7 +196,7 @@ export async function createWorkspaceFor(
       'invalid_request',
       'Choose an organization. Create your first workspace in the web app.',
     );
-  const id = await sql.begin(async (tx) => {
+  const id = await cliDecisionTransaction(sql, async (tx) => {
     await tx`select pg_advisory_xact_lock(${FIRST_WORKSPACE_LOCK}, hashtext(${person.id}))`;
     const organizationId = input.organizationId ?? (await organizationForPerson(tx, person));
     return insertWorkspace(tx, person, organizationId, { ...input, name }, onboardingOrigin);

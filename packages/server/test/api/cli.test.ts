@@ -1671,6 +1671,23 @@ it('keeps a window open while it is used, up to eight hours', async () => {
   expect(added.status, await added.clone().text()).toBeLessThan(300);
   expect(await left()).toBeCloseTo(60, 0);
 
+  // Decisions made at the same moment share the window's row. They still keep it open.
+  for (const decide of [
+    () => change(name),
+    () => t.request(`/account/workspaces/${t.workspace.id}`, 'PATCH', { name: 'Same moment' }),
+  ]) {
+    await db.owner`update cli_approvals set expires_at=now()+interval '5 minutes' where id=${window.id}`;
+    const other = await holdLock(
+      db,
+      (tx) => tx`select id from cli_approvals where id=${window.id} for share`,
+    );
+    const decision = decide();
+    await lockWaiters(db, 1);
+    await other.release();
+    expect((await decision).status).toBe(200);
+    expect(await left()).toBeCloseTo(60, 0);
+  }
+
   // The eight hours are the limit, however much it is used.
   await db.owner`update cli_approvals set expires_at=now()+interval '5 minutes',
     ends_at=now()+interval '20 minutes' where id=${window.id}`;

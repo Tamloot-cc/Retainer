@@ -45,6 +45,7 @@ import { admin, editor, getAssignedQuestion, JobReads, member } from '../reads/j
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { actForPerson, trustConnection } from '../trust.js';
+import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import { type VoiceEditTarget, voiceAutomationImpact } from '../voice-agents/automation-impact.js';
 import { attachNumber, workspaceNumbers } from '../voice-agents/numbers.js';
 import type { VoiceAgents } from '../voice-agents/service.js';
@@ -1249,6 +1250,9 @@ export class Automations {
       if (!row.undo) throw invalid('There is no reversible change.');
       if (row.undone_at) return { applied: true as const, summary: 'Already undone.' };
       const undo = row.undo;
+      const voice = 'voiceId' in undo ? undo : undo.voice;
+      // Before any voice agent's row, in the order an incoming call takes them.
+      if (voice?.number?.from) await lockPhoneBudget(tx);
       if ('voiceId' in undo) {
         await this.requireUndoableVoice(tx, workspace, undo, row, access.role);
         await this.undoVoice(tx, caller, undo);

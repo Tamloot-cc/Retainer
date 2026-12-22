@@ -7,6 +7,7 @@ import { type ActionNotice, type CliIdentity, noticeValues } from '../db/cli.js'
 import type { Sql } from '../db/client.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
+import { log } from '../log.js';
 import { stableJson } from '../stable-json.js';
 import { type PersonReason, personRequired } from '../trust.js';
 import { lockCliLogin } from './cli-logins.js';
@@ -427,6 +428,8 @@ export async function decideApproval(
 
 // Approval and login locks fence revocation. Check the clock again after the final account write.
 const accountDeadlines = new WeakMap<Tx, string>();
+/** The window each decision used, kept open once it commits. */
+const windowsUsed = new WeakMap<Tx, string>();
 
 async function useUnattended(
   tx: Tx,
@@ -485,12 +488,22 @@ export async function accountElevation(
   >`select ${row?.expires_at ?? null}::timestamptz > clock_timestamp() as allowed`;
   if (!checked?.allowed || !row)
     throw new AppError(403, 'elevation_required', 'Ask your person to elevate for this decision.');
-  // Using the window keeps it open. One that another request is using is moved by that request.
-  await tx`update cli_approvals set
-      expires_at = least(ends_at, clock_timestamp() + make_interval(mins => ${WINDOW_IDLE_MINUTES}))
-    where id in (select id from cli_approvals where id = ${row.id} and ends_at is not null
-        and expires_at < least(ends_at, clock_timestamp() + make_interval(mins => ${WINDOW_IDLE_MINUTES - 1}))
-      for update skip locked)`;
+  windowsUsed.set(tx, row.id);
+}
+
+/**
+ * Using a window keeps it open. Decisions share its row until they commit, so
+ * it moves after that. The decision is made: a failure here is only logged.
+ */
+async function keepWindowOpen(sql: Sql, id: string) {
+  try {
+    await sql`update cli_approvals set
+        expires_at = least(ends_at, clock_timestamp() + make_interval(mins => ${WINDOW_IDLE_MINUTES}))
+      where id = ${id} and status = 'approved' and ends_at is not null and expires_at > clock_timestamp()
+        and expires_at < least(ends_at, clock_timestamp() + make_interval(mins => ${WINDOW_IDLE_MINUTES - 1}))`;
+  } catch (error) {
+    log.warn('a CLI window was not kept open', { error: String(error) });
+  }
 }
 
 /** The answer for the fixed list (agent-trust spec 4), with the approval page already made. */
@@ -511,13 +524,14 @@ export async function cliDecisionTransaction<T>(sql: Sql, run: (tx: Tx) => Promi
         const [valid] = await tx`select 1 where clock_timestamp() < ${deadline}::timestamptz`;
         if (!valid) throw windowEnded();
       }
-      return { value };
+      return { value, window: windowsUsed.get(tx) };
     } catch (error) {
       if (error instanceof PersonRequired) return { error };
       throw error;
     }
   });
   if ('error' in result && result.error) throw result.error;
+  if ('window' in result && result.window) await keepWindowOpen(sql, result.window);
   return result.value as T;
 }
 

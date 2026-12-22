@@ -4762,6 +4762,8 @@ export const voiceAgentLines = pgTable(
     createdBy: jsonb('created_by').$type<Actor>(),
     detachedBy: jsonb('detached_by').$type<Actor>(),
     detachedAt: timestamptz('detached_at'),
+    /** Members whose accounts the agent may use on this line, beyond those its version names. */
+    accountOwners: text('account_owners').array().notNull().default(sql`'{}'::text[]`),
     createdAt: createdAt(),
   },
   (t) => [

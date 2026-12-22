@@ -5,11 +5,18 @@ import type {
   AutomationPrepareInput,
   AutomationPreviewResult,
   AutomationStatus,
+  VoicePublicationReview,
 } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { googleCalendarManifest } from '../../../runner/src/google-calendar-contract.js';
 import { previewJobPlan } from '../../../runner/src/job-preview.js';
+import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { processJobPreview } from '../../src/jobs/previews.js';
 import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
+import { lockPhoneBudget } from '../../src/voice-agent-runtime/phone-lock.js';
+import { CustomerActions } from '../../src/voice-agents/actions.js';
+import { CustomerConversations } from '../../src/voice-agents/conversation.js';
+import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { callTool } from '../helpers/app.js';
 import { authoringHelpers, type Fixture } from '../helpers/automation-authoring.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
@@ -414,6 +421,227 @@ it('gives a moved number back on undo, and says who answered it before', async (
   await call('undo_change', { id: taken.requestId });
   expect(await answering(numberId)).toEqual([owner]);
   expect(await paused(ref(taken, 'voice_agent'))).toBe('admin');
+  await client.close();
+});
+
+it('undoes a phone agent and the work after its calls together', async () => {
+  const f = await fixture();
+  await addNumber(f);
+  const { client, call } = await trusted(f);
+  const prepared = await call(
+    'prepare_automation',
+    create({
+      kind: 'voice_agent',
+      definition: await reception(f),
+      followUp: callFollowUp(f.admin.userId),
+    }),
+  );
+  await settle(f);
+  const status = await call('get_automation_status', { requestId: prepared.requestId });
+  expect(status).toMatchObject({ applied: true, complete: true });
+  await call('undo_change', { id: prepared.requestId });
+  expect(await paused(ref(status, 'voice_agent'))).toBe('admin');
+  // A call that had already started would otherwise still start the follow-up.
+  expect(await db.owner`select status from job_plans where id=${ref(status, 'job')}`).toEqual([
+    { status: 'paused' },
+  ]);
+  await client.close();
+});
+
+it('takes the phone lock before a voice agent on undo, as an incoming call does', async () => {
+  const f = await fixture();
+  const { client, call } = await trusted(f);
+  const first = await call(
+    'prepare_automation',
+    create({ kind: 'voice_agent', definition: await reception(f) }),
+  );
+  const numberId = await addNumber(f, ref(first, 'voice_agent'));
+  const taken = await call(
+    'prepare_automation',
+    create({
+      kind: 'voice_agent',
+      definition: await reception(f, 'Second'),
+      phone: { numberId },
+    }),
+  );
+  const incoming = await holdLock(db, lockPhoneBudget, async (tx) => {
+    await tx`set local lock_timeout to '1s'`;
+    await tx`select id from voice_agents where workspace_id=${f.workspace.id} for update`;
+  });
+  const undone = call('undo_change', { id: taken.requestId });
+  await lockWaiters(db, 1);
+  await incoming.release();
+  await undone;
+  expect(await answering(numberId)).toEqual([ref(first, 'voice_agent')]);
+  await client.close();
+});
+
+/** Two members with a connected calendar that is up to date and free. */
+async function withCalendars() {
+  const manifest = googleCalendarManifest({
+    packageDigest: 'a'.repeat(64),
+    handlerDigest: 'b'.repeat(64),
+    runtimeContract: 1,
+    version: '1.0.0',
+  });
+  const extensions = new ExtensionCatalog([
+    { manifest, actorCeiling: 'integration', runtimeEnabled: true },
+  ]);
+  const f = await fixture(extensions);
+  const workspace = f.workspace.id;
+  const installation = randomUUID();
+  await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,
+    release_digest,state,connection_health,granted_actor,granted_scopes,granted_uses,created_by)
+    values(${installation},${workspace},${manifest.universalId},${manifest.version},
+      ${extensions.list()[0]?.digest ?? ''},'active','ok','integration','["read","write"]',
+      '["calendar_guests"]','{"type":"user","id":"fixture"}')`;
+  for (const [userId, name] of [
+    [f.admin.userId, 'Author'],
+    [f.named.userId, 'Named'],
+  ] as const) {
+    const account = randomUUID();
+    await db.owner`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
+      values(${account},${workspace},${manifest.universalId},'google-calendar',${name},${name})`;
+    await db.owner`insert into extension_connections(workspace_id,installation_id,owner,owner_id,state,health,source_account_id)
+      values(${workspace},${installation},${db.owner.json({ type: 'user', id: userId, name })},${userId},'active','ok',${account})`;
+  }
+  await db.owner`insert into calendars(workspace_id,kind,owner_id,owner_email,name,installation_id,connection_id,source_account_id,sync_interval,state,synced_at,covered_from,covered_to)
+    select workspace_id,'member',owner_id,owner_id || '@example.test','Calendar',installation_id,id,source_account_id,300,'active',now(),now()-interval '1 day',now()+interval '8 days'
+    from extension_connections where installation_id=${installation}`;
+  const secret = 'line-calendar-secret';
+  const calls = new CustomerConversations(
+    new VoiceAgents(f.sql, {
+      accounts: true,
+      catalog: extensions.runtime,
+      voice: {
+        secret,
+        origin: 'https://voice.example.test',
+        model: { provider: 'fake', model: 'fixture' },
+      },
+    }),
+  );
+  /** What the agent finds when a customer calls this number. */
+  const availability = async (agentId: string, numberId: string) => {
+    const [line] = await db.owner<{ id: string }[]>`select id from voice_agent_lines
+      where number_id=${numberId} and agent_id=${agentId} and detached_at is null`;
+    const from = `+1202555${1000 + next++}`;
+    const open = await calls.admitPublished(workspace, agentId, 'voice', from, line?.id);
+    const { token } = await calls.claim(open.id, open.admission, secret);
+    return new CustomerActions(calls).run(open.id, token, 'availability', 'times', {});
+  };
+  const findTimes = (accounts: Record<string, unknown>) => ({
+    kind: 'find_times',
+    name: 'availability',
+    description: 'Read visit availability',
+    channels: ['voice'],
+    ...accounts,
+    timeZone: 'UTC',
+    hours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: 0, end: 1440 }],
+    durationMinutes: 30,
+    stepMinutes: 30,
+    noticeMinutes: 60,
+    daysAhead: 7,
+  });
+  return { f, availability, findTimes };
+}
+
+it('finds times on a number that was added after the agent went live', async () => {
+  const { f, availability, findTimes } = await withCalendars();
+  const { client, call } = await trusted(f);
+  const prepared = await call(
+    'prepare_automation',
+    create({
+      kind: 'voice_agent',
+      definition: {
+        ...(await reception(f)),
+        actions: [findTimes({ accountOwner: f.admin.userId })],
+      },
+      phone: {},
+    }),
+  );
+  expect(prepared.waitingFor, JSON.stringify(prepared)).toBe('phone_number');
+  const numberId = await addNumber(f);
+  await settle(f);
+  const agentId = ref(prepared, 'voice_agent');
+  expect(await availability(agentId, numberId)).toMatchObject({ outcome: 'done' });
+  // Their own trusted agent can move it to another number too.
+  const other = await addNumber(f);
+  await call('set_voice_line', { line: { kind: 'phone', numberId: other, agentId } });
+  expect(await availability(agentId, other)).toMatchObject({ outcome: 'done' });
+  await client.close();
+});
+
+it('uses another member’s calendar on the agent’s first number, and no later one', async () => {
+  const { f, availability, findTimes } = await withCalendars();
+  const numberId = await addNumber(f);
+  const { client, call } = await trusted(f);
+  const prepared = await call(
+    'prepare_automation',
+    create({
+      kind: 'voice_agent',
+      definition: {
+        ...(await reception(f)),
+        actions: [
+          findTimes({
+            members: [f.admin.userId, f.named.userId].map((member) => ({ member, calendar: true })),
+          }),
+        ],
+      },
+      phone: {},
+    }),
+  );
+  await settle(f);
+  const waiting = await call('get_automation_status', { requestId: prepared.requestId });
+  expect(waiting.waitingFor, JSON.stringify(waiting)).toMatchObject({ userId: f.named.userId });
+  expect(await answering(numberId)).toEqual([]);
+  const agentId = ref(waiting, 'voice_agent');
+  const read = (await (
+    await f.browser(`/v1/voice-agents/${agentId}`, undefined, f.named.cookie)
+  ).json()) as { proposals: { id: string; review: VoicePublicationReview }[] };
+  const allowed = await f.browser(
+    `/v1/voice-agents/${agentId}/access`,
+    {
+      action: 'allow',
+      digest: read.proposals[0]?.review.accessDigest,
+      proposalId: read.proposals[0]?.id,
+    },
+    f.named.cookie,
+  );
+  expect(allowed.ok, await allowed.text()).toBe(true);
+  await settle(f);
+  expect(await answering(numberId)).toEqual([agentId]);
+  expect(await availability(agentId, numberId)).toMatchObject({
+    outcome: 'done',
+    output: { unavailable: [] },
+  });
+  const other = await addNumber(f);
+  await call('set_voice_line', { line: { kind: 'phone', numberId: other, agentId } });
+  const moved = await availability(agentId, other);
+  expect(moved).toMatchObject({ outcome: 'done' });
+  expect(moved.output?.unavailable).toHaveLength(1);
+  await client.close();
+});
+
+it.each([
+  ['was taken forward', { advance_at: null, revision: null }],
+  ['was changed', { advance_at: null, revision: randomUUID() }],
+])('leaves a request that %s alone when an older pass fails', async (_name, now) => {
+  const f = await fixture();
+  const { client, call } = await trusted(f);
+  const { requestId } = await call('prepare_automation', create(callFollowUp(f.named.userId)));
+  await settle(f);
+  await db.owner`update automation_requests set advance_at=now() where id=${requestId}`;
+  // Another pass commits between this one's read of the request and its failure.
+  const lock = vi.spyOn(f.jobs, 'lockAutomationGrant').mockImplementationOnce(async () => {
+    await db.owner`update automation_requests set advance_at=${now.advance_at},
+      revision=coalesce(${now.revision}::text::uuid,revision),progress=null where id=${requestId}`;
+    throw new Error('connection lost');
+  });
+  await expect(f.goLive.advance(f.workspace.id)).rejects.toThrow('connection lost');
+  lock.mockRestore();
+  expect(
+    await db.owner`select advance_attempts,advance_at,progress from automation_requests where id=${requestId}`,
+  ).toEqual([{ advance_attempts: 0, advance_at: null, progress: null }]);
   await client.close();
 });
 
