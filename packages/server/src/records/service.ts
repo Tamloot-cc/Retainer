@@ -35,7 +35,6 @@ import {
 import type { FieldState } from '../schema/types.js';
 import { type AggregateInput, aggregateRecords } from './aggregate.js';
 import { identifiersFor, lookupValue } from './derive.js';
-import { withMembers } from './members.js';
 import {
   dismissMergeSuggestion,
   type MergeInput,
@@ -45,7 +44,7 @@ import {
 } from './merge.js';
 import { MAX_MERGE_HOPS } from './participant-matches.js';
 import { EVENT_QUERY_OBJECT, type QueryInput, queryEvents, queryRecords } from './query.js';
-import { getRecord, type PresentedRecord } from './read.js';
+import { getRecord, type PresentedRecord, writtenRecord } from './read.js';
 import { acceptAssertion, type DecisionResult, rejectAssertion } from './review.js';
 import { normalizeFieldValue, prepareValues } from './values.js';
 import {
@@ -383,11 +382,6 @@ function valuesWithMatch(
     });
   }
   return values;
-}
-
-/** A record as its write leaves it, with the names of the members it holds. */
-async function writtenRecord(tx: Tx, { workspaceId, schema }: WriteContext, id: string) {
-  return withMembers(tx, schema, await getRecord(tx, workspaceId, schema, id));
 }
 
 /**

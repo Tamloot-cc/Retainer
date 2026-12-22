@@ -15,8 +15,8 @@ import {
   microsToDecimal,
   PICKERS,
   pickerFor,
-  relationIds,
 } from './common.js';
+import { idsIn } from './ids.js';
 import { fields } from './index.js';
 
 describe('pickers', () => {
@@ -199,10 +199,10 @@ describe('many-to-many relations', () => {
     expect(pickerFor(f('text'))).toBeUndefined();
   });
   it('reads a value as record IDs, whether one, a set or none', () => {
-    expect(relationIds([A, B])).toEqual([A, B]);
-    expect(relationIds(A)).toEqual([A]);
-    expect(relationIds(null)).toEqual([]);
-    expect(relationIds('')).toEqual([]);
+    expect(idsIn([A, B])).toEqual([A, B]);
+    expect(idsIn(A)).toEqual([A]);
+    expect(idsIn(null)).toEqual([]);
+    expect(idsIn('')).toEqual([]);
   });
   it('shows a set in full, or its first two and a count in a list cell', () => {
     const { unmount } = render(<FieldDisplay field={contacts} value={[A, B, C]} />);

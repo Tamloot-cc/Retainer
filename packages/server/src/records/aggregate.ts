@@ -276,26 +276,24 @@ export async function aggregateRecords(
     const labels = await references(tx, schema, ids);
     for (const id of ids) options.set(id, labels[id]?.label ?? 'Unnamed record');
   }
-  if (grouping.kind === 'member')
-    return memberGroups(tx, {
-      requests,
-      rows: groups,
-      overall,
-      overflow,
-      viewGroups,
-      input,
-      limit,
-    });
-  const visible = groups.slice(0, limit ?? undefined).map((group) => ({
-    ...group,
-    label:
-      date && group.value
-        ? periodLabel(group.value, new Date(`${group.value}T00:00:00Z`), granularity)
-        : group.value === null
-          ? group.label
-          : (options.get(group.value) ?? group.label),
-  }));
-  const tooManyGroups = limit !== null && groups.length > limit;
+  // Groups come by size, so a cut keeps the ones with most records.
+  const kept = groups.slice(0, limit ?? undefined);
+  const member = grouping.kind === 'member';
+  const people = member
+    ? await memberGroups(tx, kept, requests, viewGroups ? (limit ?? AGGREGATE_MAX_GROUPS) : null)
+    : undefined;
+  const visible =
+    people?.groups ??
+    kept.map((group) => ({
+      ...group,
+      label:
+        date && group.value
+          ? periodLabel(group.value, new Date(`${group.value}T00:00:00Z`), granularity)
+          : group.value === null
+            ? group.label
+            : (options.get(group.value) ?? group.label),
+    }));
+  const tooManyGroups = (limit !== null && groups.length > limit) || !!people?.cut;
   if (viewGroups && input.groupBy !== undefined) {
     const fieldName = input.groupBy;
     const match = { field: fieldName, ...(date ? { granularity } : {}) };
@@ -310,12 +308,17 @@ export async function aggregateRecords(
         overflow: true,
         match: {
           ...match,
-          values: [...new Set([...visible.map((group) => group.value), ...hidden])],
+          values: [...new Set([...kept.map((group) => group.value), ...hidden])],
           exclude: true,
         },
         ...totals,
       });
-    return { ...valuesOf(requests, overall), groups: sections };
+    return {
+      ...valuesOf(requests, overall),
+      groups: sections,
+      // A member view leaves members out past the limit, and says so.
+      ...(member && tooManyGroups ? { tooManyGroups: true as const } : {}),
+    };
   }
   return {
     ...valuesOf(requests, overall),
@@ -327,48 +330,32 @@ export async function aggregateRecords(
 /**
  * A member field's groups (member-field spec §7.2): current members by name,
  * then those without access who still hold matching records, then no one. A
- * view gets every current member, so work can move to someone who has none.
- * Past the limit, groups that hold records come first and the rest are cut.
+ * view gets every current member, up to `max` groups, so work can move to
+ * someone who has none; `max` is null outside a view.
  */
 async function memberGroups(
   tx: Tx,
-  {
-    requests,
-    rows,
-    overall,
-    overflow,
-    viewGroups,
-    input,
-    limit,
-  }: {
-    requests: AggregateRequest[];
-    rows: AggregateGroup[];
-    overall: AggregateRow | undefined;
-    overflow: AggregateRow | undefined;
-    viewGroups: { hidden?: (string | null)[] | undefined } | undefined;
-    input: AggregateInput;
-    limit: number | null;
-  },
-): Promise<AggregateResult> {
-  const max = limit ?? AGGREGATE_MAX_GROUPS;
-  // The query orders groups by size, so a cut keeps the ones with most records.
-  const kept = rows.slice(0, max);
+  kept: AggregateGroup[],
+  requests: AggregateRequest[],
+  max: number | null,
+): Promise<{ groups: AggregateGroup[]; cut: boolean }> {
   const known = await memberReferences(
     tx,
     kept.flatMap((group) => group.value ?? []),
   );
   const shown = new Set(kept.map((group) => group.value));
-  const empty: AggregateGroup[] = viewGroups
-    ? (await currentMembers(tx))
-        .filter((member) => !member.disabled && !shown.has(member.user_id))
-        .map((member) => ({
-          value: member.user_id,
-          label: member.name,
-          memberStatus: 'active',
-          ...emptyValues(requests),
-        }))
-    : [];
-  const room = max - kept.length;
+  const empty: AggregateGroup[] =
+    max === null
+      ? []
+      : (await currentMembers(tx))
+          .filter((member) => !member.disabled && !shown.has(member.user_id))
+          .map((member) => ({
+            value: member.user_id,
+            label: member.name,
+            memberStatus: 'active',
+            ...emptyValues(requests),
+          }));
+  const room = Math.max(0, (max ?? 0) - kept.length);
   const rank = (group: AggregateGroup) =>
     group.value === null ? 2 : group.memberStatus === 'active' ? 0 : 1;
   const groups = [
@@ -385,31 +372,7 @@ async function memberGroups(
       a.label.localeCompare(b.label) ||
       (a.value ?? '').localeCompare(b.value ?? ''),
   );
-  const cut = rows.length > max || empty.length > room;
-  const result = {
-    ...valuesOf(requests, overall),
-    ...(cut ? { tooManyGroups: true as const } : {}),
-  };
-  if (!viewGroups || input.groupBy === undefined) return { ...result, groups };
-  const field = input.groupBy;
-  const hidden = viewGroups.hidden ?? [];
-  const sections: AggregateGroup[] = groups
-    .filter((group) => !hidden.includes(group.value))
-    .map((group) => ({ ...group, match: { field, values: [group.value] } }));
-  const rest = valuesOf(requests, overflow);
-  if (rest.total)
-    sections.push({
-      value: null,
-      label: 'Other',
-      overflow: true,
-      match: {
-        field,
-        values: [...new Set([...kept.map((group) => group.value), ...hidden])],
-        exclude: true,
-      },
-      ...rest,
-    });
-  return { ...result, groups: sections };
+  return { groups, cut: empty.length > room };
 }
 
 /** What a group with no records reports: zero counts and nothing to compute over. */

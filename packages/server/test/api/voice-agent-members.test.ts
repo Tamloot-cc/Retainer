@@ -349,7 +349,7 @@ describe('checking', () => {
         }),
       ]);
       expect(read.memberFields).toEqual({
-        [practitioner()]: { label: 'Practitioner', multiple: false },
+        [practitioner()]: 'Practitioner',
       });
       expect(read.members[levi.id]).toMatchObject({ name: 'Dr Levi', status: 'left' });
 

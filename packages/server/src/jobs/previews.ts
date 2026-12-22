@@ -19,7 +19,7 @@ import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { resolveFamilyScope, restrictFamily } from '../job-runtime/family-fence.js';
 import { type JobInput, type JobVersion, jsonSchema } from '../job-runtime/types.js';
-import { memberIdsIn } from '../records/members.js';
+import { recordMemberIds } from '../records/members.js';
 import { keyed } from '../records/plan-data.js';
 import { getRecord } from '../records/read.js';
 import { getSchema } from '../schema/compiled.js';
@@ -220,9 +220,7 @@ async function sample(tx: Tx, workspaceId: string, row: PreviewRow, version: Job
   if (!readable) return { context };
   const value = jsonSchema.parse(keyed(schema, record));
   if (Buffer.byteLength(JSON.stringify(value)) > 32 * 1024) return { context };
-  const ids = (object?.activeFields ?? [])
-    .filter((field) => field.type === 'member')
-    .flatMap((field) => memberIdsIn(record.fields[field.name]));
+  const ids = recordMemberIds(schema, [record]);
   return {
     context,
     record: { object: record.object, id: focus, value },

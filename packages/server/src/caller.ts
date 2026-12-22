@@ -154,6 +154,6 @@ export function viewReader(caller: Caller): Actor | undefined {
 }
 
 /** Members' emails go to the workspace's people and agents, never to an extension (member-field spec §11). */
-export function seesMemberEmails(caller: Caller): boolean {
+export function seesMemberEmails(caller: Pick<Caller, 'run' | 'installation'>): boolean {
   return !caller.run && !caller.installation;
 }

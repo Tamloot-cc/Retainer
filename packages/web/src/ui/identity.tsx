@@ -94,13 +94,7 @@ export function MemberAvatar({
       className="size-5 shrink-0 rounded-full object-cover"
     />
   ) : (
-    <span
-      aria-hidden
-      data-color={categoryColor(`record:${id}`)}
-      className="category-tag inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold"
-    >
-      <span data-initials={initials(name)} className="record-initials" />
-    </span>
+    <RecordAvatar id={id} name={name} object="person" />
   );
 }
 

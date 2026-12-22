@@ -3,7 +3,7 @@ import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { holdsMember } from '../records/members.js';
+import { holdsMember, memberFields } from '../records/members.js';
 import { withRead } from '../records/service.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 
@@ -29,18 +29,14 @@ export async function assignedTo(
   schema: CompiledSchema,
   userId: string,
 ): Promise<AssignedList> {
-  const fields = schema.visibleObjectIds.flatMap((objectId) => {
-    const object = schema.objectsById.get(objectId);
-    return object
-      ? object.activeFields
-          .filter((field) => field.type === 'member')
-          .map((field) => ({ object, field, id: field.id as string }))
-      : [];
-  });
+  const fields = memberFields(schema);
   if (fields.length === 0) return { items: [] };
   const holds = fields
     .map(
-      ({ field, object, id }) => tx`(r.object_type_id = ${object.id} and a.field_id = ${id}
+      ({
+        field,
+        object,
+      }) => tx`(r.object_type_id = ${object.id} and a.field_id = ${field.id as string}
         and ${holdsMember(tx, field, tx`${userId}::text`)})`,
     )
     .reduce((a, b) => tx`${a} or ${b}`);
@@ -76,7 +72,7 @@ export async function assignedTo(
       where s.holds and s.breaks = 0
       order by s.created_at, s.id limit 1
     ) since
-    where a.status = 'active' and a.field_id = any(${fields.map(({ id }) => id)}::uuid[])
+    where a.status = 'active' and a.field_id = any(${fields.map(({ field }) => field.id as string)}::uuid[])
       and (${holds})
       and a.created_at > now() - make_interval(days => ${ASSIGNED_DAYS})
       and since.created_at > now() - make_interval(days => ${ASSIGNED_DAYS})
@@ -88,7 +84,7 @@ export async function assignedTo(
     order by since.created_at desc, since.id desc
     limit ${ASSIGNED_LIMIT + 1}`;
   const items = rows.slice(0, ASSIGNED_LIMIT).flatMap((row): AssignedItem[] => {
-    const entry = fields.find(({ id }) => id === row.field_id);
+    const entry = fields.find(({ field }) => field.id === row.field_id);
     if (!entry) return [];
     return [
       {

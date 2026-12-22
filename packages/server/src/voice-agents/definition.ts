@@ -79,30 +79,42 @@ export function actionBindings(action: CustomerAction) {
   }
 }
 
-/** Every member a definition names, to list or to always assign. */
-export function definitionMembers(schema: CompiledSchema, definition: VoiceAgentDefinition) {
+/** Each member field a definition fills with someone it names, and who. */
+export function memberBindings(schema: CompiledSchema, definition: VoiceAgentDefinition) {
   return definition.actions.flatMap((action) =>
     action.kind === 'create' || action.kind === 'update'
-      ? Object.entries(action.values).flatMap(([id, binding]) => boundMembers(schema, id, binding))
+      ? Object.entries(action.values).flatMap(([fieldId, binding]) => {
+          const field = activeField(schema, fieldId)?.field;
+          const ids = field ? boundMembers(field, binding) : [];
+          return field && ids.length ? [{ action, fieldId, label: field.label, ids }] : [];
+        })
       : [],
   );
 }
 
-/** The member fields these definitions fill with someone they name. */
-export function definitionMemberFields(
+/** Every member a definition names, to list or to always assign. */
+export const definitionMembers = (schema: CompiledSchema, definition: VoiceAgentDefinition) =>
+  memberBindings(schema, definition).flatMap(({ ids }) => ids);
+
+/** What a version in use can no longer do because someone it names lost access. */
+export function memberWarnings(
   schema: CompiledSchema,
-  definitions: readonly VoiceAgentDefinition[],
-) {
-  const fields: Record<string, { label: string; multiple: boolean }> = {};
-  for (const { actions } of definitions)
-    for (const action of actions)
-      if (action.kind === 'create' || action.kind === 'update')
-        for (const [id, binding] of Object.entries(action.values)) {
-          const field = activeField(schema, id)?.field;
-          if (field && boundMembers(schema, id, binding).length)
-            fields[id] = { label: field.label, multiple: isMemberSet(field) };
-        }
-  return fields;
+  definition: VoiceAgentDefinition,
+  members: MemberReferences,
+): DefinitionProblem[] {
+  return memberBindings(schema, definition).flatMap(({ action, fieldId, label, ids }) =>
+    ids.flatMap((id) => {
+      const member = members[id];
+      return !member || member.status === 'active'
+        ? []
+        : [
+            {
+              path: `actions.${definition.actions.indexOf(action)}.${fieldId}`,
+              message: `${label}: ${member.name} no longer has access, so ${action.name} cannot assign them. Choose someone else and publish a new version`,
+            },
+          ];
+    }),
+  );
 }
 
 /** What tools need to know about the members a definition names. */
@@ -127,9 +139,9 @@ export async function memberChoices(
 }
 
 /** The members one binding of a member field names; none for a record's own member. */
-function boundMembers(schema: CompiledSchema, field: string, binding: CustomerBinding) {
+function boundMembers(field: FieldState, binding: CustomerBinding) {
   if (binding.source === 'member') return binding.members.map((id) => id.toLowerCase());
-  return binding.source === 'fixed' && activeField(schema, field)?.field.type === 'member'
+  return binding.source === 'fixed' && field.type === 'member'
     ? memberIdsIn(binding.value)
         .map((id) => id.toLowerCase())
         .filter(isRecordId)
@@ -359,7 +371,6 @@ export async function checkDefinition(
 ) {
   const problems: DefinitionProblem[] = [];
   const warnings: DefinitionProblem[] = [];
-  const memberWarnings: DefinitionProblem[] = [];
   const problem = (path: string, message: string) => problems.push({ path, message });
   const contracts: CustomerContracts = Object.create(null);
   const templateNames = new Map<string, string>();
@@ -379,7 +390,11 @@ export async function checkDefinition(
     if (!info || !entity(schema, info.object.id) || !displayable(info.field))
       problem('records.brief', 'Choose active entity fields that contain values');
   }
-  const members = await memberReferences(tx, definitionMembers(schema, definition));
+  const bound = memberBindings(schema, definition);
+  const members = await memberReferences(
+    tx,
+    bound.flatMap(({ ids }) => ids),
+  );
   const toolActions = definition.actions.some((action) => action.kind === 'tool');
   const tools = toolActions ? await installedTools(tx, catalog) : [];
   const names = new Set<string>();
@@ -388,6 +403,7 @@ export async function checkDefinition(
   );
   for (const [index, action] of definition.actions.entries()) {
     const path = `actions.${index}`;
+    const assigned = bound.filter((entry) => entry.action === action);
     const at = (field: string, message: string) => problem(`${path}.${field}`, message);
     if (names.has(action.name)) at('name', 'Action names must be unique');
     names.add(action.name);
@@ -431,22 +447,15 @@ export async function checkDefinition(
         }
       } else {
         checkValues(schema, object, action, at);
-        for (const [id, binding] of Object.entries(action.values))
-          for (const memberId of boundMembers(schema, id, binding)) {
+        // A version in use only warns about them (memberWarnings).
+        for (const { fieldId, label, ids } of draft ? assigned : [])
+          for (const memberId of ids) {
             const member = members[memberId];
-            if (!member || member.status === 'active') continue;
-            const label = activeField(schema, id)?.field.label ?? id;
-            const where = { path: `${path}.${id}` };
-            if (draft)
-              problems.push({
-                ...where,
-                message: `${label}: ${member.name} (${memberId}) is not a current member of this workspace. Choose someone from list_members`,
-              });
-            else
-              memberWarnings.push({
-                ...where,
-                message: `${label}: ${member.name} no longer has access, so ${action.name} cannot assign them. Choose someone else and publish a new version`,
-              });
+            if (member && member.status !== 'active')
+              at(
+                fieldId,
+                `${label}: ${member.name} (${memberId}) is not a current member of this workspace. Choose someone from list_members`,
+              );
           }
       }
       // An assignment applies at once, whoever made the last one (member-field spec §5.3).
@@ -569,9 +578,7 @@ export async function checkDefinition(
     problem('handOver', 'Choose a create action');
   return {
     problems,
-    warnings: [...memberWarnings, ...warnings],
-    /** Members a version in use names who can no longer be assigned. */
-    memberWarnings,
+    warnings,
     contracts,
     disclosure: disclosure(schema, definition, templateNames, contracts, members),
   };
@@ -584,6 +591,7 @@ function disclosure(
   contracts: CustomerContracts,
   members: MemberReferences,
 ): CustomerDisclosure {
+  const bound = memberBindings(schema, definition);
   const field = (id: string): VoiceDisclosureField => {
     const info = activeField(schema, id);
     const object = info?.object.state.labelSingular ?? '';
@@ -660,11 +668,13 @@ function disclosure(
       if (action.kind === 'create' || action.kind === 'update') {
         const object = definitionObject(schema, action.object);
         const fields = Object.keys(action.values).map(field);
-        const assigns = Object.entries(action.values).flatMap(([id, binding]) => {
-          const names = boundMembers(schema, id, binding).flatMap((id) => members[id]?.name ?? []);
-          const { fieldId, label } = field(id);
-          return names.length ? [{ fieldId, label, members: names }] : [];
-        });
+        const assigns = bound
+          .filter((entry) => entry.action === action)
+          .map(({ fieldId, label, ids }) => ({
+            fieldId: field(fieldId).fieldId,
+            label,
+            members: ids.flatMap((id) => members[id]?.name ?? []),
+          }));
         return [
           {
             kind: action.kind,

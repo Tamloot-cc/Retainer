@@ -80,20 +80,24 @@ export async function memberReferences(tx: Tx, ids: readonly string[]): Promise<
 export const pickMembers = (members: MemberReferences, ids: readonly string[]): MemberReferences =>
   Object.fromEntries(ids.flatMap((id) => (members[id] ? [[id, members[id]]] : [])));
 
+/** The member IDs these records' fields hold. */
+export const recordMemberIds = (
+  schema: CompiledSchema,
+  records: readonly Pick<PresentedRecord, 'object' | 'fields'>[],
+): string[] =>
+  records.flatMap((record) =>
+    (schema.objectsByName.get(record.object)?.activeFields ?? [])
+      .filter((field) => field.type === 'member')
+      .flatMap((field) => memberIdsIn(record.fields[field.name])),
+  );
+
 /** The members a page of records names, for `include: ["memberReferences"]`. */
 export function recordMembers(
   tx: Tx,
   schema: CompiledSchema,
   records: readonly Pick<PresentedRecord, 'object' | 'fields'>[],
 ): Promise<MemberReferences> {
-  return memberReferences(
-    tx,
-    records.flatMap((record) =>
-      (schema.objectsByName.get(record.object)?.activeFields ?? [])
-        .filter((field) => field.type === 'member')
-        .flatMap((field) => memberIdsIn(record.fields[field.name])),
-    ),
-  );
+  return memberReferences(tx, recordMemberIds(schema, records));
 }
 
 /** A record with the names of the members it holds, when it holds any. */
@@ -335,7 +339,7 @@ export async function listMembers(
 }
 
 /** The visible objects' member fields. */
-const memberFields = (schema: CompiledSchema, only?: CompiledObject) =>
+export const memberFields = (schema: CompiledSchema, only?: CompiledObject) =>
   (only ? [only] : [...schema.objectsByName.values()]).flatMap((object) =>
     object.activeFields
       .filter((field) => field.type === 'member')

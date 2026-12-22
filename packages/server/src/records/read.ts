@@ -4,7 +4,8 @@ import type { Tx } from '../db/tx.js';
 import { AppError, notFound, profileNotSupported } from '../errors.js';
 import { eventDetails, presentLinksByRecord } from '../memory/event-links.js';
 import type { CompiledSchema } from '../schema/compiled.js';
-import { resolveRecordId } from './write.js';
+import { withMembers } from './members.js';
+import { resolveRecordId, type WriteContext } from './write.js';
 
 export type { PresentedRecord } from '@retainer/shared';
 
@@ -185,4 +186,9 @@ export async function findLiveRecord(
     });
   }
   return row;
+}
+
+/** A record as its write leaves it, with the names of the members it holds. */
+export async function writtenRecord(tx: Tx, { workspaceId, schema }: WriteContext, id: string) {
+  return withMembers(tx, schema, await getRecord(tx, workspaceId, schema, id));
 }

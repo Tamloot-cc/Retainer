@@ -17,6 +17,7 @@ import {
 } from '../api/account.js';
 import { canMutate, useWorkspace } from '../api/client.js';
 import { staleRead } from '../api/read-errors.js';
+import { membersKey } from '../fields/member/member.js';
 import { isolate } from '../locales/format.js';
 import { useSimple } from '../routes/developer.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
@@ -226,7 +227,11 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
     [inviting, setInviting] = useState(false),
     [adding, setAdding] = useState(false);
   const change = useSettingsWrite('member');
-  const refresh = () => client.invalidateQueries({ queryKey: key });
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: key }),
+      client.invalidateQueries({ queryKey: membersKey(state.workspace.id) }),
+    ]);
   const changeRole = (userId: string, role: WorkspaceRole) =>
     change.run(async () => {
       await accountApi.setMemberRole(state.workspace.id, userId, role);
@@ -1132,7 +1137,11 @@ function OrganizationTab({ state }: { state: AccountState }) {
   });
   const [inviting, setInviting] = useState(false),
     [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null);
-  const refresh = () => client.invalidateQueries({ queryKey: key });
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: key }),
+      client.invalidateQueries({ queryKey: membersKey(state.workspace.id) }),
+    ]);
   const owner = state.organization.role === 'owner';
   const rename = useSettingsWrite('rename');
   const change = useSettingsWrite('member');

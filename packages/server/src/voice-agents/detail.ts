@@ -1,7 +1,7 @@
 import {
   type CustomerActionResult,
   type CustomerConversationDetail,
-  memberHandle,
+  memberHandleIndex,
   type VoiceAgentDefinition,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
@@ -27,7 +27,7 @@ async function chosenMembers(
       binding.source !== 'member'
         ? []
         : [input[binding.argument]].flat().flatMap((handle) => {
-            const id = binding.members.find((_, index) => memberHandle(index) === handle);
+            const id = binding.members[memberHandleIndex(binding.members, handle)];
             return id ? [[String(handle), id.toLowerCase()] as const] : [];
           }),
     );

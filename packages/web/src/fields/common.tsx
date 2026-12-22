@@ -63,6 +63,7 @@ import {
   Tooltip,
   toggleValue,
 } from '../ui/index.js';
+import { idsIn } from './ids.js';
 import { MemberDisplay, MemberInput, MemberPicker } from './member/member.js';
 export type DisplayProps = {
   field: FieldView;
@@ -164,13 +165,6 @@ function TargetName({
     </span>
   );
 }
-/** A relation value's record IDs: one, a set, or none. */
-export const relationIds = (value: unknown): string[] =>
-  Array.isArray(value)
-    ? value.filter((id): id is string => typeof id === 'string' && !!id)
-    : typeof value === 'string' && value
-      ? [value]
-      : [];
 export function isEmptyFor(type: FieldView['type'], value: unknown): boolean {
   if (value === null || value === undefined || value === '') return true;
   if (Array.isArray(value)) return value.length === 0;
@@ -398,7 +392,7 @@ export function relationItems(
   workspace: ContextType<typeof WorkspaceContext>,
 ): FitItem[] {
   const tagged = isPolymorphic(field);
-  return relationIds(value).map((id) => {
+  return idsIn(value).map((id) => {
     const reference = references[id];
     if (!reference)
       return {
@@ -627,7 +621,7 @@ function useRelationOptions(
       objectByName(workspace.schema, r.object)?.class,
     ),
   );
-  const current = relationIds(value);
+  const current = idsIn(value);
   const optionOf = (id: string): PickerOption => {
     const reference = references?.[id];
     if (reference)
@@ -645,7 +639,7 @@ function useRelationOptions(
   if (!query)
     options.unshift(...current.filter((id) => !options.some((o) => o.value === id)).map(optionOf));
   const remember = (ids: string | string[]) => {
-    const found = options.filter((o) => relationIds(ids).includes(o.value));
+    const found = options.filter((o) => idsIn(ids).includes(o.value));
     if (found.length)
       setSeen((s) => ({ ...s, ...Object.fromEntries(found.map((o) => [o.value, o])) }));
   };
@@ -727,7 +721,7 @@ function RelationPicker({ field, value, onChange, references }: InputProps) {
   const { t, i18n } = useLingui();
   const r = useRelationOptions(field, value, references);
   if (isCollectionRelation(field)) {
-    const members = relationIds(value);
+    const members = idsIn(value);
     return (
       <OptionList
         label={field.label}
@@ -792,7 +786,7 @@ function RelationInput({
         multiple
         placeholder={compactTrigger ? field.label : t`Choose ${isolate(field.label)}`}
         options={r.options}
-        value={relationIds(value)}
+        value={idsIn(value)}
         onOpenChange={openChange}
         onSearchChange={r.setSearch}
         searching={r.searching}
@@ -1175,7 +1169,7 @@ export function FieldFilter({
       <RelationInput
         field={field}
         multiple
-        value={relationIds(value)}
+        value={idsIn(value)}
         onChange={onChange}
         references={references}
       />
@@ -1221,7 +1215,7 @@ export function filterValue(field: FieldView, operator: string, value: unknown):
     operator === 'containsAll' ||
     (isReference(field) && operator === 'in')
   ) {
-    const ids = relationIds(value);
+    const ids = idsIn(value);
     if (!ids.length) throw new Error('Choose at least one record');
     return ids;
   }

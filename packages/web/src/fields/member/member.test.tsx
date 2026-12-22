@@ -36,7 +36,7 @@ const members: MemberReferences = Object.fromEntries(
 );
 
 function renderMember(node: ReactNode, locale: 'en' | 'he' = 'en') {
-  vi.spyOn(api, 'workspaceMembers').mockImplementation(async (params) => ({
+  vi.spyOn(api, 'members').mockImplementation(async (params) => ({
     members: params?.former ? [gone] : people,
     nextCursor: null,
   }));
@@ -143,9 +143,8 @@ describe('picking members', () => {
     expect(onChange).toHaveBeenLastCalledWith(['me']);
     await userEvent.click(await screen.findByRole('option', { name: 'Gil Gone (left)' }));
     expect(onChange).toHaveBeenLastCalledWith(['gone']);
-    expect(api.workspaceMembers).toHaveBeenCalledWith(
+    expect(api.members).toHaveBeenCalledWith(
       expect.objectContaining({ former: true, object: 'task' }),
-      expect.anything(),
     );
   });
 });

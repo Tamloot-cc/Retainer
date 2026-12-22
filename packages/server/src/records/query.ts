@@ -319,9 +319,8 @@ function valueFor(field: Pick<FieldState, 'name' | 'type' | 'settings'>, value: 
 
 /**
  * Records whose member field holds any, or all, of a condition's members.
- * Containment per member uses the GIN index on data. `resolveMemberFilter`
- * turns `me` and emails into IDs before a filter runs; `me` compiles here
- * too, so a saved filter can be checked without a person.
+ * `resolveMemberFilter` turns `me` and emails into IDs before a filter runs;
+ * `me` compiles here too, so a saved filter can be checked without a person.
  */
 function holdsMembers(tx: Tx, field: FieldState, op: Operator, raw: unknown): Fragment {
   if (

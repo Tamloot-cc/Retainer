@@ -96,7 +96,7 @@ import {
 import { pinnedMembers } from './pinned-members.js';
 import {
   describeFilter,
-  hasMemberFilter,
+  filterMemberIds,
   SettingsSummary,
   SimpleFilterSummary,
 } from './settings-summary.js';
@@ -798,7 +798,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       },
     );
   }
-  const memberName = useMemberNames(hasMemberFilter(view.query.filter, object));
+  const memberName = useMemberNames(filterMemberIds(view.query.filter, object));
   const filters = clauses.map((c, i) => ({
     id: JSON.stringify(c),
     ...describeClause(

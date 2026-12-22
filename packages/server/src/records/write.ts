@@ -1,7 +1,12 @@
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import { type Actor, type ActorType, isProfileAlias } from '@retainer/shared';
 import { projectCalendarEntry, refuseManagedEntry } from '../calendars/entry.js';
-import type { CallerPerson, InstallationBinding, RunBinding } from '../caller.js';
+import {
+  type CallerPerson,
+  type InstallationBinding,
+  type RunBinding,
+  seesMemberEmails,
+} from '../caller.js';
 import type { ChangeCollector } from '../changes/collect.js';
 import type { CliDecision } from '../db/cli.js';
 import { isUuid } from '../db/ids.js';
@@ -331,7 +336,7 @@ export async function writeFields(
   await resolveMemberValues(tx, object, record.data, writes, {
     ...(options.heldMembers ? { alsoHeld: options.heldMembers } : {}),
     // An extension credential gets members' IDs and names only (member-field spec §11).
-    emails: !context.run && !context.installation,
+    emails: seesMemberEmails(context),
   });
 
   const [clock] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;

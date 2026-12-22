@@ -7,6 +7,7 @@ import {
   customerPhone,
   isMemberSet,
   memberHandle,
+  memberHandleIndex,
   primaryCopyValue,
   whatsappVariables,
 } from '@retainer/shared';
@@ -165,9 +166,7 @@ async function chosenMembers(
   several: boolean,
 ) {
   const handles = several && Array.isArray(value) ? value : [value];
-  const chosen = handles.map((handle) =>
-    binding.members.findIndex((_, index) => memberHandle(index) === handle),
-  );
+  const chosen = handles.map((handle) => memberHandleIndex(binding.members, handle));
   const ids = binding.members.map((id) => id.toLowerCase());
   const names = await memberReferences(tx, ids);
   const offer = () => {

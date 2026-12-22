@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
 import { joinOr } from '../../fields/common.js';
+import { idsIn } from '../../fields/ids.js';
 import { useMemberNames } from '../../fields/member/member.js';
 import { formatFor } from '../../locales/format.js';
 import { Button } from '../../ui/index.js';
@@ -201,15 +202,16 @@ function relationFilterReads(filter: Record<string, unknown>, object: ObjectView
   });
 }
 
-/** Whether a filter names people, so that their names must be read. */
-export function hasMemberFilter(filter: unknown, object: ObjectView): boolean {
-  if (Array.isArray(filter)) return filter.some((part) => hasMemberFilter(part, object));
-  if (!isPlainObject(filter)) return false;
-  return Object.entries(filter).some(([name, condition]) =>
-    name === 'and' || name === 'or' || name === 'not'
-      ? hasMemberFilter(condition, object)
-      : object.fields.some((f) => f.name === name && f.type === 'member'),
-  );
+/** The member IDs a filter names, whose names must be read. */
+export function filterMemberIds(filter: unknown, object: ObjectView): string[] {
+  if (Array.isArray(filter)) return filter.flatMap((part) => filterMemberIds(part, object));
+  if (!isPlainObject(filter)) return [];
+  return Object.entries(filter).flatMap(([name, condition]) => {
+    if (name === 'and' || name === 'or' || name === 'not')
+      return filterMemberIds(condition, object);
+    if (!object.fields.some((f) => f.name === name && f.type === 'member')) return [];
+    return (isPlainObject(condition) ? Object.values(condition) : [condition]).flatMap(idsIn);
+  });
 }
 
 export function SimpleFilterSummary({
@@ -251,7 +253,7 @@ export function SimpleFilterSummary({
   const incomplete = !!(labels.error || labels.data?.incomplete);
   const recordName = (id: string) =>
     labels.data?.names[id] ?? (incomplete ? t`Couldn't load record name` : t`Unavailable record`);
-  const memberName = useMemberNames(hasMemberFilter(filter, object));
+  const memberName = useMemberNames(filterMemberIds(filter, object));
   return (
     <section
       aria-label={t`Active filters`}
@@ -311,7 +313,7 @@ export function SettingsSummary({
       );
     },
   });
-  const memberName = useMemberNames(field?.type === 'member' && ids.length > 0);
+  const memberName = useMemberNames(field?.type === 'member' ? ids : []);
   const parts: { text: string; remove?: () => void }[] = [];
   function add(text: string, patch: UpdateViewInput) {
     parts.push({ text, remove: change ? () => change(patch) : undefined });

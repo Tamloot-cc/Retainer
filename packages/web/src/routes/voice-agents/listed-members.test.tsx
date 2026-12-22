@@ -33,7 +33,7 @@ const data = {
     [levi]: { id: levi, name: 'Dr Levi', status: 'left' as const },
     [cohen]: { id: cohen, name: 'Dr Cohen', status: 'active' as const },
   },
-  memberFields: { practitioner: { label: 'Practitioner', multiple: false } },
+  memberFields: { practitioner: 'Practitioner' },
   warnings: [],
 };
 const person = (id: string, name: string): WorkspaceMember =>
@@ -52,7 +52,7 @@ const show = (editable = true) =>
   );
 
 it('names who can be assigned and warns about someone who left', () => {
-  vi.spyOn(api, 'workspaceMembers').mockResolvedValue({ members: [], nextCursor: null } as never);
+  vi.spyOn(api, 'members').mockResolvedValue({ members: [], nextCursor: null } as never);
   show(false);
   screen.getByText('Dr Cohen');
   screen.getByText(/can no longer assign.*Dr Levi/);
@@ -61,7 +61,7 @@ it('names who can be assigned and warns about someone who left', () => {
 
 it('lets a person choose other members, as a proposal', async () => {
   const user = userEvent.setup();
-  vi.spyOn(api, 'workspaceMembers').mockResolvedValue({
+  vi.spyOn(api, 'members').mockResolvedValue({
     members: [person(cohen, 'Dr Cohen'), person(third, 'Dr Third')],
     nextCursor: null,
   } as never);

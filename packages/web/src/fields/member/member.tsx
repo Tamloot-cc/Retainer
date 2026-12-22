@@ -11,7 +11,7 @@ import {
   type WorkspaceMember,
 } from '@retainer/shared';
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { type ReactNode, useContext } from 'react';
+import { useContext } from 'react';
 import { api, useWorkspace, WorkspaceContext } from '../../api/client.js';
 import { readErrorMessage } from '../../api/read-errors.js';
 import { isolate } from '../../locales/format.js';
@@ -25,17 +25,12 @@ import {
   toggleValue,
 } from '../../ui/index.js';
 import type { DisplayProps, InputProps } from '../common.js';
+import { idsIn } from '../ids.js';
 
 /** Avatars a cell shows for a field that holds several people, before a count. */
 const CELL_AVATARS = 3;
 /** Pages of members read at most: far more people than one workspace has. */
 const MAX_PAGES = 20;
-
-/** A member value's user IDs: one, a set, or none. */
-export const memberIds = (value: unknown): string[] =>
-  (Array.isArray(value) ? value : [value]).filter(
-    (id): id is string => typeof id === 'string' && !!id,
-  );
 
 /** The filter for records a member field assigns to one person. */
 export const memberFilter = (field: FieldView, id: string) => ({
@@ -49,7 +44,7 @@ async function allMembers(
   const members: WorkspaceMember[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const next = await api.workspaceMembers({ ...params, cursor, limit: 100 }, signal);
+    const next = await api.members({ ...params, cursor, limit: 100, signal });
     members.push(...next.members);
     if (!next.nextCursor) break;
     cursor = next.nextCursor;
@@ -57,12 +52,18 @@ async function allMembers(
   return members;
 }
 
-/** Everyone who can use the workspace now, by name. */
+/**
+ * Everyone who can use the workspace now, by name. Kept outside the
+ * workspace's own keys: a record write can't change who they are, so it
+ * should not read them again. Changing a membership does.
+ */
+export const membersKey = (workspace: string) => ['workspace-members', workspace];
 export const membersQuery = (workspace: string) =>
   queryOptions({
-    queryKey: [workspace, 'members', 'current'],
+    queryKey: membersKey(workspace),
     queryFn: ({ signal }) => allMembers({}, signal),
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 /** People who left and still hold live records, on one object or any. */
 export const formerMembersQuery = (workspace: string, object?: string) =>
@@ -70,6 +71,7 @@ export const formerMembersQuery = (workspace: string, object?: string) =>
     queryKey: [workspace, 'members', 'former', object ?? null],
     queryFn: ({ signal }) => allMembers({ former: true, object }, signal),
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 
 const isUnknown = (member: MemberReference | undefined) =>
@@ -86,17 +88,20 @@ export function memberText(member: MemberReference | undefined, i18n: I18n): str
 
 /**
  * Names for the user IDs a filter or a view holds, where no response carries
- * them. `me` reads as "Me". Reads nothing until `enabled`.
+ * them. `me` reads as "Me" and needs no names. People who left are read only
+ * when an ID belongs to no current member.
  */
-export function useMemberNames(enabled: boolean): (id: string) => string {
+export function useMemberNames(ids: readonly string[]): (id: string) => string {
   const { t, i18n } = useLingui();
   const wid = useWorkspace().session.workspace.id;
-  const current = useQuery({ ...membersQuery(wid), enabled });
-  const former = useQuery({ ...formerMembersQuery(wid), enabled });
+  const wanted = ids.filter((id) => id !== MEMBER_ME);
+  const current = useQuery({ ...membersQuery(wid), enabled: wanted.length > 0 });
+  const missing = !!current.data && wanted.some((id) => !current.data.some((m) => m.id === id));
+  const former = useQuery({ ...formerMembersQuery(wid), enabled: missing });
   return (id) => {
     if (id === MEMBER_ME) return t`Me`;
     const member = [...(current.data ?? []), ...(former.data ?? [])].find((m) => m.id === id);
-    if (!member && (current.isPending || former.isPending)) return t`Loading…`;
+    if (!member && (current.isPending || (missing && former.isPending))) return t`Loading…`;
     return memberText(member, i18n);
   };
 }
@@ -104,15 +109,7 @@ export function useMemberNames(enabled: boolean): (id: string) => string {
 type Known = MemberReference & { image?: string | null; email?: string | null };
 
 /** An avatar and a name; muted, with the reason, when the person can't be assigned. */
-export function MemberName({
-  member,
-  id,
-  children,
-}: {
-  member: Known | undefined;
-  id: string;
-  children?: ReactNode;
-}) {
+export function MemberName({ member, id }: { member: Known | undefined; id: string }) {
   const { t } = useLingui();
   const unknown = isUnknown(member);
   return (
@@ -130,7 +127,6 @@ export function MemberName({
           <> {member?.status === 'left' ? <Trans>(left)</Trans> : <Trans>(no access)</Trans>}</>
         )}
       </span>
-      {children}
     </span>
   );
 }
@@ -138,7 +134,7 @@ export function MemberName({
 /** The people a value holds: names from its response, pictures from the member list. */
 export function MemberDisplay(props: DisplayProps) {
   const workspace = useContext(WorkspaceContext);
-  if (!memberIds(props.value).length) return <Muted>—</Muted>;
+  if (!idsIn(props.value).length) return <Muted>—</Muted>;
   return workspace ? (
     <WithPictures {...props} workspace={workspace.session.workspace.id} />
   ) : (
@@ -160,7 +156,7 @@ function MemberList({
   lookup,
 }: DisplayProps & { lookup: (id: string) => Known | undefined }) {
   const { i18n } = useLingui();
-  const ids = memberIds(value);
+  const ids = idsIn(value);
   if (!compact || ids.length === 1)
     return (
       <Row>
@@ -218,7 +214,7 @@ function useMemberOptions({
   const reader = session.actor.type === 'user' ? session.actor.id : undefined;
   const current = useQuery(membersQuery(wid));
   const former = useQuery({ ...formerMembersQuery(wid, object), enabled: filter });
-  const held = memberIds(value).filter((id) => id !== MEMBER_ME);
+  const held = idsIn(value).filter((id) => id !== MEMBER_ME);
   const people: Known[] = [...(current.data ?? [])];
   const add = (person: Known) => {
     if (!people.some((m) => m.id === person.id)) people.push(person);
@@ -289,7 +285,7 @@ export function MemberPicker({ field, value, onChange, members }: InputProps) {
   const { t, i18n } = useLingui();
   const { me, others, status } = useMemberOptions({ value, members });
   const several = isMemberSet(field);
-  const ids = memberIds(value);
+  const ids = idsIn(value);
   return (
     <OptionList
       label={field.label}
@@ -318,7 +314,7 @@ export function MemberInput({
 }: InputProps & { filter?: boolean; multiple?: boolean }) {
   const { t, i18n } = useLingui();
   const { me, others, status } = useMemberOptions({ value, members, filter, object });
-  const ids = memberIds(value);
+  const ids = idsIn(value);
   const shared = {
     label: field.label,
     fill: !compactTrigger,

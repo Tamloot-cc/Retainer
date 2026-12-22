@@ -85,7 +85,7 @@ export function ListedMembers({
       {shown.map((assignment) => {
         const { action, fieldId, ids, listed } = assignment;
         const key = `${action}:${fieldId}`;
-        const label = data.memberFields[fieldId]?.label ?? '';
+        const label = data.memberFields[fieldId] ?? '';
         return (
           <Fact key={key} label={label}>
             {editing === key ? (

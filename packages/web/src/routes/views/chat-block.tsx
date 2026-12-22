@@ -12,7 +12,7 @@ import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { OperationFailure } from '../automations/failure.js';
 import { objectByName, recordTitle } from '../state.js';
-import { describeFilter, hasMemberFilter, SettingsSummary } from './settings-summary.js';
+import { describeFilter, filterMemberIds, SettingsSummary } from './settings-summary.js';
 import { parseViewDraft, viewSettings } from './view-draft.js';
 import { groupDisplayLabel, viewsKey } from './views-state.js';
 
@@ -213,7 +213,7 @@ export function ViewBuildPreview({
     },
     enabled: !preview.groupBy,
   });
-  const memberName = useMemberNames(!!object && hasMemberFilter(preview.filter, object));
+  const memberName = useMemberNames(object ? filterMemberIds(preview.filter, object) : []);
   if (!object) return null;
   const groupField = object.fields.find((f) => f.name === preview.groupBy);
   return (

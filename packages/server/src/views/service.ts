@@ -26,7 +26,7 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { aggregateRecords, checkAggregateOp } from '../records/aggregate.js';
-import { memberReferences, resolveMemberFilter } from '../records/members.js';
+import { memberReferences, pickMembers, resolveMemberFilter } from '../records/members.js';
 import { builtInNames, compileFilter, compileSort, queryInputSchema } from '../records/query.js';
 import { requireObject, withRead } from '../records/service.js';
 import { relationTargets } from '../records/write.js';
@@ -665,8 +665,8 @@ export function presentView(tx: Tx, object: CompiledObject, row: ViewRow): Saved
   };
 }
 
-/** A view with the names of the members its filter and hidden groups hold (member-field spec §4.3). */
-async function named(tx: Tx, object: CompiledObject, view: SavedView): Promise<SavedView> {
+/** The member IDs a view's filter and hidden groups hold. */
+function viewMemberIds(object: CompiledObject, view: SavedView): string[] {
   const ids = new Set<string>();
   const collect = (node: unknown): void => {
     if (typeof node === 'string') {
@@ -684,7 +684,25 @@ async function named(tx: Tx, object: CompiledObject, view: SavedView): Promise<S
   walk(view.filter);
   if (view.groupBy && object.fieldsByName.get(view.groupBy)?.type === 'member')
     collect(view.hiddenGroups);
-  return ids.size ? { ...view, members: await memberReferences(tx, [...ids]) } : view;
+  return [...ids];
+}
+
+/** Views with the names of the members they hold (member-field spec §4.3), read once for all. */
+async function namedViews(
+  tx: Tx,
+  views: readonly { object: CompiledObject; view: SavedView }[],
+): Promise<SavedView[]> {
+  const held = views.map(({ object, view }) => viewMemberIds(object, view));
+  const members = await memberReferences(tx, held.flat());
+  return views.map(({ view }, index) => {
+    const ids = held[index] ?? [];
+    return ids.length ? { ...view, members: pickMembers(members, ids) } : view;
+  });
+}
+
+async function named(tx: Tx, object: CompiledObject, view: SavedView): Promise<SavedView> {
+  const [result] = await namedViews(tx, [{ object, view }]);
+  return result ?? view;
 }
 
 /** Views the caller may see: the workspace's, and their own private ones (rule 1.4.4). */
@@ -746,12 +764,11 @@ export async function listViews(
       select v.* from views v
       where v.object_type_id = any(${ids}::uuid[]) and ${visibleTo(tx, caller, true)}
       order by v.position, v.created_at, v.id`;
-    const views: SavedView[] = [];
-    for (const row of rows) {
+    const views = rows.flatMap((row) => {
       const object = schema.objectsById.get(row.object_type_id);
-      if (object) views.push(await named(tx, object, presentView(tx, object, row)));
-    }
-    return { views };
+      return object ? [{ object, view: presentView(tx, object, row) }] : [];
+    });
+    return { views: await namedViews(tx, views) };
   });
 }
 

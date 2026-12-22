@@ -8,8 +8,7 @@ import { AppError, notFound, requireUser } from '../errors.js';
 import { moveJobsForRecord } from '../job-runtime/delivery.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { type FieldState, relationTargetIds } from '../schema/types.js';
-import { withMembers } from './members.js';
-import { getRecord } from './read.js';
+import { writtenRecord } from './read.js';
 import { normalizeFieldValue, prepareValues } from './values.js';
 import { pruneHiddenViewGroups } from './view-groups.js';
 import { sameValue } from './winner.js';
@@ -150,11 +149,7 @@ export async function mergeRecords(
       mergedId: input.recordId,
       merged: false,
       recomputedRecordIds: [],
-      record: await withMembers(
-        tx,
-        context.schema,
-        await getRecord(tx, workspaceId, context.schema, a),
-      ),
+      record: await writtenRecord(tx, context, a),
     };
   }
 
@@ -323,11 +318,7 @@ export async function mergeRecords(
     mergedId: b,
     merged: true,
     recomputedRecordIds: inboundIds,
-    record: await withMembers(
-      tx,
-      context.schema,
-      await getRecord(tx, workspaceId, context.schema, a),
-    ),
+    record: await writtenRecord(tx, context, a),
   };
 }
 

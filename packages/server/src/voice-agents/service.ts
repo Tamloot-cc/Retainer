@@ -34,7 +34,7 @@ import {
 import { whatsappLines, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
-import { listMembers, memberReferences } from '../records/members.js';
+import { describeMembers, memberReferences } from '../records/members.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import {
@@ -46,8 +46,8 @@ import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js
 import {
   type CustomerContracts,
   checkDefinition,
-  definitionMemberFields,
-  definitionMembers,
+  memberBindings,
+  memberWarnings,
   requireDefinition,
 } from './definition.js';
 import { sameVoiceAccountUse, voiceAccessScope } from './publication-scope.js';
@@ -315,19 +315,20 @@ export async function availableWhatsAppLines(
   return checked.filter((line) => line !== null);
 }
 
-/** Current members for `capabilities`, like describe_schema: up to 100, then list_members. */
+/** Whom an action can assign, for `capabilities`, when a member field exists. */
 async function assignable(tx: Tx, schema: CompiledSchema) {
-  const holdsMembers = [...schema.objectsByName.values()].some((object) =>
-    object.activeFields.some(({ type }) => type === 'member'),
-  );
-  if (!holdsMembers) return {};
-  const { members, nextCursor } = await listMembers(tx, schema);
-  return {
-    members: members
-      .filter(({ status }) => status === 'active')
-      .map(({ id, name, email }) => ({ id, name, email })),
-    ...(nextCursor ? { membersTruncated: true as const } : {}),
-  };
+  const { members, ...rest } = await describeMembers(tx, schema, {
+    emails: true,
+    person: undefined,
+  });
+  return members
+    ? {
+        ...rest,
+        members: members
+          .filter(({ status }) => status === 'active')
+          .map(({ id, name, email }) => ({ id, name, email })),
+      }
+    : {};
 }
 
 export class VoiceAgents {
@@ -466,31 +467,17 @@ export class VoiceAgents {
         where workspace_id=${caller.workspaceId} and agent_id=${id} and preview_by is null`;
       const schema = await getSchema(tx, caller.workspaceId);
       const active = versions.find((version) => version.id === agent.active_version_id);
-      // Only what its members changed: a tool or a schema that changed pauses the agent instead.
-      const usesMembers = active && definitionMembers(schema, active.definition).length > 0;
+      const bound = [...versions, ...proposals].flatMap(({ definition }) =>
+        memberBindings(schema, definition),
+      );
+      const members = await memberReferences(
+        tx,
+        bound.flatMap(({ ids }) => ids),
+      );
       const listed: VoiceAgentMembers = {
-        memberFields: definitionMemberFields(
-          schema,
-          [...versions, ...proposals].map(({ definition }) => definition),
-        ),
-        members: await memberReferences(
-          tx,
-          [...versions, ...proposals].flatMap(({ definition }) =>
-            definitionMembers(schema, definition),
-          ),
-        ),
-        warnings: usesMembers
-          ? (
-              await checkDefinition(
-                tx,
-                caller.workspaceId,
-                schema,
-                active.definition,
-                this.options.catalog,
-                false,
-              )
-            ).memberWarnings
-          : [],
+        memberFields: Object.fromEntries(bound.map(({ fieldId, label }) => [fieldId, label])),
+        members,
+        warnings: active ? memberWarnings(schema, active.definition, members) : [],
       };
       return {
         ...listed,

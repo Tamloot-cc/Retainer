@@ -40,6 +40,9 @@ export const customerBinding = z.discriminatedUnion('source', [
 ]);
 /** What the model calls the members a binding lists: `m1` for the first. */
 export const memberHandle = (index: number) => `m${index + 1}`;
+/** Which listed member a handle means, or -1. */
+export const memberHandleIndex = (members: readonly string[], handle: unknown) =>
+  members.findIndex((_, index) => memberHandle(index) === handle);
 const bindings = z
   .record(z.string().min(1).max(100), customerBinding)
   .refine((value) => Object.keys(value).length <= 30, 'An action can bind up to 30 inputs');
@@ -396,8 +399,8 @@ export type CustomerDisclosure = {
 /** Beside a voice agent's versions: the members they list, and what stopped working since. */
 export type VoiceAgentMembers = {
   members: MemberReferences;
-  /** The member fields its versions fill with a fixed or listed member, by field ID. */
-  memberFields: Record<string, { label: string; multiple: boolean }>;
+  /** The labels of the member fields its versions fill with a fixed or listed member, by field ID. */
+  memberFields: Record<string, string>;
   /** The active version lists people who can no longer be assigned. */
   warnings: { path: string; message: string }[];
 };

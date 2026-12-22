@@ -348,10 +348,9 @@ describe('members', () => {
   });
 
   it('gives an extension no emails', async () => {
-    const caller = { workspaceId: ws, actor: { type: 'agent' as const, id: 'x' }, scopes: [] };
-    expect(seesMemberEmails(caller)).toBe(true);
-    expect(seesMemberEmails({ ...caller, installation: {} as never })).toBe(false);
-    expect(seesMemberEmails({ ...caller, run: {} as never })).toBe(false);
+    expect(seesMemberEmails({})).toBe(true);
+    expect(seesMemberEmails({ installation: {} as never })).toBe(false);
+    expect(seesMemberEmails({ run: {} as never })).toBe(false);
     const page = await inWorkspace(t.sql, ws, async (tx) =>
       listMembers(tx, await getSchema(tx, ws), { search: 'dana' }, { emails: false }),
     );
