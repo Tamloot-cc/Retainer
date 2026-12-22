@@ -39,6 +39,7 @@ it('records what each existing request still has to do', async () => {
           setup = null,
           progress = null,
           line = false,
+          due = true,
         }: {
           voice?: 'published' | 'proposed';
           plan?: 'approved' | 'activating' | 'started' | 'checking';
@@ -46,6 +47,7 @@ it('records what each existing request still has to do', async () => {
           setup?: unknown;
           progress?: unknown;
           line?: boolean;
+          due?: boolean;
         },
       ) {
         const [id, agent, proposal, version, draft] = Array.from({ length: 5 }, () =>
@@ -73,7 +75,7 @@ it('records what each existing request still has to do', async () => {
           values(${id},${ws},${randomUUID()},${actor},${label},'create',${randomUUID()},true,
             ${voice ? randomUUID() : null},${voice ? json({ revision: proposal, savedId: agent }) : null},
             ${plan ? draft : null},${json(parts)},${json(setup)},
-            ${json(progress)},now())`;
+            ${json(progress)},${due ? new Date().toISOString() : null})`;
       }
       const both = { phone: {}, outbound: {} };
       await request('finished', { voice: 'published', plan: 'approved', parts: both, line: true });
@@ -90,6 +92,7 @@ it('records what each existing request still has to do', async () => {
         voice: 'published',
         parts: { phone: {} },
         progress: { state: 'waiting', waitingFor: 'phone_number' },
+        due: false,
       });
       await request('number removed', {
         voice: 'published',
@@ -97,6 +100,11 @@ it('records what each existing request still has to do', async () => {
         parts: both,
         progress: { state: 'working' },
         line: true,
+      });
+      await request('stopped', {
+        plan: 'checking',
+        progress: { state: 'stopped', problem: { code: 'x', message: 'X' } },
+        due: false,
       });
       await request('proposed', { voice: 'proposed', parts: both });
       await request('control', {});
@@ -121,6 +129,7 @@ it('records what each existing request still has to do', async () => {
       activating: { plan: 'open', due: true },
       'no number': { voice: 'live', phone: 'open', due: true },
       'number removed': { voice: 'live', phone: 'live', plan: 'open', due: true },
+      stopped: { plan: 'open', due: false },
       proposed: { voice: 'open', phone: 'open', plan: 'open', due: true },
       control: { due: false },
     });

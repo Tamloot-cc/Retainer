@@ -1,10 +1,12 @@
 -- Custom data migration, scaffolded through drizzle-kit generate --custom.
 -- `progress` held one state for a whole request. It now holds one for each part:
 -- voice, phone and plan (src/db/automation-parts.ts). A finished setup becomes live
--- in every part and leaves the checker's queue. Anything else is open.
+-- in every part and leaves the checker's queue. Anything else is open, and one that
+-- waited gets a pass that finds out again what it waits for.
 UPDATE "automation_requests" a SET
   "progress" = s."progress",
-  "advance_at" = CASE WHEN jsonb_path_exists(s."progress", '$.* ? (@.state != "live")') THEN a."advance_at" END
+  "advance_at" = CASE WHEN jsonb_path_exists(s."progress", '$.* ? (@.state != "live")') 
+    THEN CASE WHEN a."progress"->>'state' = 'waiting' THEN now() ELSE a."advance_at" END END
 FROM (
   SELECT r."id", jsonb_strip_nulls(jsonb_build_object(
     'voice', CASE WHEN r."voice_draft_id" IS NOT NULL
