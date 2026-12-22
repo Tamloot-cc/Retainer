@@ -21,6 +21,14 @@ export const publicOriginSchema = z
   }, 'use an http(s) origin without credentials, a path, query or fragment')
   .transform((value) => new URL(value).origin);
 
+const LOOPBACK = /^(?:localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/;
+
+/** An origin that serves other people's HTML: HTTPS, except on this machine. */
+export const pagesOriginSchema = publicOriginSchema.refine(
+  (value) => value.startsWith('https:') || LOOPBACK.test(new URL(value).hostname),
+  'use https, or http on localhost',
+);
+
 /**
  * The role the API and workers run as (created by drizzle/0001_security.sql).
  * It owns no tables and has no BYPASSRLS, so row-level security applies.
@@ -96,6 +104,8 @@ const recallWebhookSecret = z.preprocess(
 const configSchema = z
   .object({
     RETAINER_PUBLIC_ORIGIN: z.preprocess(emptyToUndefined, publicOriginSchema.optional()),
+    /** Where Pages serves author HTML (docs/specs/pages.md §9). Unset, Pages stays offline. */
+    RETAINER_PAGES_ORIGIN: z.preprocess(emptyToUndefined, pagesOriginSchema.optional()),
     RETAINER_SMTP_URL: z.preprocess(emptyToUndefined, z.url({ protocol: /^smtps?$/ }).optional()),
     RETAINER_MAIL_FROM: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
     RETAINER_WEB_DIR: z.string().optional(),
@@ -561,6 +571,16 @@ const configSchema = z
     {
       path: ['RETAINER_MICROSOFT_CLIENT_ID'],
       message: 'set RETAINER_MICROSOFT_CLIENT_ID and RETAINER_MICROSOFT_CLIENT_SECRET together',
+    },
+  )
+  .refine(
+    (config) =>
+      !config.RETAINER_PAGES_ORIGIN ||
+      !config.RETAINER_PUBLIC_ORIGIN ||
+      new URL(config.RETAINER_PAGES_ORIGIN).host !== new URL(config.RETAINER_PUBLIC_ORIGIN).host,
+    {
+      path: ['RETAINER_PAGES_ORIGIN'],
+      message: 'use a host of its own: author HTML must never share the app origin',
     },
   )
   .refine((config) => !config.RETAINER_MICROSOFT_CLIENT_ID || config.RETAINER_AUTH_SECRET, {

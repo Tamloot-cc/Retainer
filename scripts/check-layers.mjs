@@ -36,7 +36,7 @@ const LAYERS = [
     ],
   ],
   ['core', ['calendars', 'recordings', 'records', 'memory', 'files', 'sources', 'changes']],
-  ['features', ['views', 'dashboards', 'comments', 'retrieval', 'reads']],
+  ['features', ['views', 'dashboards', 'pages', 'comments', 'retrieval', 'reads']],
   [
     'admin',
     [
