@@ -170,7 +170,10 @@ export function calendarItems(
   i18n = englishI18n(),
   records: CalendarObjectItem[] = [],
   members: MemberReferences = {},
-  display: { hidden?: ReadonlySet<string>; selectedMembers?: readonly string[] } = {},
+  {
+    hidden,
+    selectedMembers,
+  }: { hidden?: ReadonlySet<string>; selectedMembers?: readonly string[] } = {},
 ): Meeting[] {
   const meetings = new Map<string, Meeting>();
   const busy: Meeting[] = [];
@@ -179,7 +182,7 @@ export function calendarItems(
     (a, b) => Number(b.owner === member) - Number(a.owner === member) || a.id.localeCompare(b.id),
   );
   for (const calendar of ordered) {
-    if (display.hidden?.has(calendarLayer(calendar.id))) continue;
+    if (hidden?.has(calendarLayer(calendar.id))) continue;
     for (const entry of calendar.entries ?? []) {
       const existing = meetings.get(entry.id);
       if (existing) {
@@ -220,10 +223,10 @@ export function calendarItems(
     .filter(
       (record) =>
         (!record.linkedEntryId || !meetings.has(record.linkedEntryId)) &&
-        !display.hidden?.has(objectLayer(record.object)) &&
-        (!display.selectedMembers ||
+        !hidden?.has(objectLayer(record.object)) &&
+        (!selectedMembers ||
           !record.assignedMembers?.length ||
-          record.assignedMembers.some((id) => display.selectedMembers?.includes(id))),
+          record.assignedMembers.some((id) => selectedMembers.includes(id))),
     )
     .map((record) => ({
       key: record.id,

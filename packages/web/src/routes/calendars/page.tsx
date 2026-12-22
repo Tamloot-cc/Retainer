@@ -190,6 +190,11 @@ export function CalendarsPage() {
     [calendars],
   );
   const zones = [...new Set([browserZone, zone, ...availableZones])];
+  const calendarObjects = schema.objects.filter((object) => object.calendar);
+  // Ignore remembered layers that are no longer on this page.
+  const anyHidden =
+    calendars.some((item) => hidden.has(calendarLayer(item.id))) ||
+    calendarObjects.some((object) => hidden.has(objectLayer(object.nameSingular)));
   const items = useMemo(
     () =>
       calendarItems(calendars, member, i18n, calendar.data?.objectItems, calendar.data?.members, {
@@ -491,31 +496,26 @@ export function CalendarsPage() {
               ))}
             </ul>
           ) : null}
-          {schema.objects.some((object) => object.calendar) ? (
+          {calendarObjects.length ? (
             <ul
               // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics on flex lists.
               role="list"
               aria-label={t`Objects on calendar`}
               className="flex max-h-[18dvh] shrink-0 flex-wrap gap-1.5 overflow-auto border-b border-border px-3 py-2 text-xs md:px-5"
             >
-              {schema.objects
-                .filter((object) => object.calendar)
-                .map((object) => (
-                  <li key={object.nameSingular} className="min-w-0 max-w-full">
-                    <LayerToggle
-                      label={object.labelPlural}
-                      color={objectColor(object.nameSingular)}
-                      shown={!hidden.has(objectLayer(object.nameSingular))}
-                      toggle={() => toggle(objectLayer(object.nameSingular))}
-                    />
-                  </li>
-                ))}
+              {calendarObjects.map((object) => (
+                <li key={object.nameSingular} className="min-w-0 max-w-full">
+                  <LayerToggle
+                    label={object.labelPlural}
+                    color={objectColor(object.nameSingular)}
+                    shown={!hidden.has(objectLayer(object.nameSingular))}
+                    toggle={() => toggle(objectLayer(object.nameSingular))}
+                  />
+                </li>
+              ))}
             </ul>
           ) : null}
-          {calendars.some((item) => hidden.has(calendarLayer(item.id))) ||
-          schema.objects.some(
-            (object) => object.calendar && hidden.has(objectLayer(object.nameSingular)),
-          ) ? (
+          {anyHidden ? (
             <p className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5">
               <Trans>Hidden layers still count toward availability.</Trans>
             </p>
