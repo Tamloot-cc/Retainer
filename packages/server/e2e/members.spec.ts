@@ -4,11 +4,13 @@ import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { createApiKey } from '../src/auth/keys.js';
+import { createRecord } from '../src/records/service.js';
 import { endLostMemberships } from '../src/workspaces/leaving.js';
 import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { addMember } from '../test/helpers/members.js';
 import { type test as accountsTest, expect, test } from './accounts-fixtures.js';
+import { selectCalendarView } from './helpers.js';
 import { chooseAccountLanguage } from './localization-helpers.js';
 
 /** Member fields in the web app (member-field spec §8 and §15), in English and Hebrew. */
@@ -104,6 +106,7 @@ async function connectCalendar(a: Accounts, s: Awaited<ReturnType<typeof seed>>)
     values (${connection},${s.workspace.id},${installation},${sql.json(actor)},${s.dana},'active',${account})`;
   await sql`insert into calendars(id,workspace_id,kind,owner_id,owner_email,name,time_zone,installation_id,connection_id,source_account_id,sync_interval,synced_at,covered_from,covered_to,state)
     values (${calendar},${s.workspace.id},'member',${s.dana},${s.profile.email},'Calendar','UTC',${installation},${connection},${account},300,now(),'2030-03-15','2030-03-30','active')`;
+  return calendar;
 }
 
 const enter = async (page: Page, s: Awaited<ReturnType<typeof seed>>) => {
@@ -637,4 +640,168 @@ test('configures and displays a blocking record and closes its Agenda gap in Eng
   await expect(fixed).toHaveValue('member:' + s.omer.id);
   await expect(fixed.getByRole('option', { name: /Omer Katz/ })).toBeDisabled();
   await shot(page, 'calendar-blocking-member-left-he');
+});
+
+test('calendar layers follow the people on the page and hide without changing availability', async ({
+  page,
+  accounts: a,
+  browser,
+}) => {
+  const s = await seed(a, page.context());
+  const date = '2030-03-20';
+  await page.clock.setFixedTime(new Date(`${date}T07:00:00Z`));
+  await s.call('/schema/changes', {
+    operations: [
+      {
+        op: 'update_object',
+        object: 'task',
+        calendar: { start: 'dueDate', blocks: { field: 'assignee' } },
+      },
+      {
+        op: 'create_object',
+        object: {
+          nameSingular: 'deadline',
+          namePlural: 'deadlines',
+          labelSingular: 'Deadline',
+          labelPlural: 'Deadlines',
+          labelField: 'title',
+          fields: [
+            { name: 'title', label: 'Title', type: 'text' },
+            { name: 'day', label: 'Day', type: 'date' },
+          ],
+          calendar: { start: 'day' },
+        },
+      },
+    ],
+  });
+  await s.task('My day off', { dueDate: date, assignee: s.dana });
+  await s.task('Omer day off', { dueDate: date, assignee: s.omer.id });
+  await s.task('Unassigned reminder', { dueDate: date });
+  await s.call('/objects/deadline/records', { values: { title: 'Open deadline', day: date } });
+  const url = `${s.app}/calendar?date=${date}&period=agenda&zone=UTC`;
+  await page.goto(url);
+  const own = page.getByRole('button', { name: /My day off/ });
+  const other = page.getByRole('button', { name: /Omer day off/ });
+  const unassigned = page.getByRole('button', { name: /Unassigned reminder/ });
+  const deadline = page.getByRole('button', { name: /Open deadline/ });
+  const warning = page.getByText(/Availability incomplete for/);
+  await expect(own).toBeVisible();
+  await expect(other).toHaveCount(0);
+  await expect(unassigned).toBeVisible();
+  await expect(deadline).toBeVisible();
+  await expect(page.getByText('Connect Google Calendar to see your meetings here')).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByText(/Free ·/)).toHaveCount(0);
+  await page.getByLabel('Add teammate calendar').selectOption(s.omer.id);
+  await expect(other).toBeVisible();
+  await expect(warning).toContainText('Omer Katz');
+  await expect(warning).not.toContainText('My calendar');
+  await expect(page.getByText(/Free ·/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove Omer Katz calendar' }).click();
+  await expect(other).toHaveCount(0);
+
+  const calendar = await connectCalendar(a, s);
+  const entry = await createRecord(
+    a.owner,
+    {
+      workspaceId: s.workspace.id,
+      actor: { type: 'user', id: s.dana },
+      scopes: ['admin'],
+    },
+    'calendarEntry',
+    {
+      title: 'Planning tomorrow',
+      startsAt: '2030-03-21T12:00:00Z',
+      endsAt: '2030-03-21T13:00:00Z',
+    },
+  );
+  await a.owner`insert into calendar_entry_calendars(workspace_id,calendar_id,record_id)
+    values (${s.workspace.id},${calendar},${entry.id})`;
+  await page.reload();
+  const tasks = page.getByRole('button', { name: 'Tasks', exact: true });
+  const mine = page.getByRole('button', { name: 'My calendar', exact: true });
+  const agenda = page.getByRole('region', { name: 'Agenda' });
+  const meeting = page.getByRole('button', { name: /Planning tomorrow/ });
+  const day = (name: string) =>
+    agenda.locator('section').filter({ has: page.getByRole('button', { name: new RegExp(name) }) });
+  await expect(mine).toHaveAttribute('aria-pressed', 'true');
+  await expect(tasks).toHaveAttribute('aria-pressed', 'true');
+  await expect(own).toBeVisible();
+  await expect(meeting).toBeVisible();
+  await expect(day('Wednesday').getByText(/Free ·/)).toHaveCount(0);
+  await expect(day('Thursday').getByText(/Free ·/)).toHaveText(['Free · 4 hr', 'Free · 7 hr']);
+  await tasks.press('Space');
+  await mine.click();
+  await expect(tasks).toHaveAttribute('aria-pressed', 'false');
+  await expect(mine).toHaveAttribute('aria-pressed', 'false');
+  await expect(own).toHaveCount(0);
+  await expect(unassigned).toHaveCount(0);
+  await expect(meeting).toHaveCount(0);
+  await expect(deadline).toBeVisible();
+  await expect(day('Wednesday').getByText(/Free ·/)).toHaveCount(0);
+  await expect(day('Thursday').getByText(/Free ·/)).toHaveText(['Free · 4 hr', 'Free · 7 hr']);
+  await shot(page, 'calendar-layers-hidden');
+
+  for (const period of ['Week', 'Month', 'Day', 'Agenda'] as const) {
+    await selectCalendarView(page, period);
+    await expect(deadline).toBeVisible();
+    await expect(own).toHaveCount(0);
+    await expect(meeting).toHaveCount(0);
+  }
+  await page.reload();
+  await expect(tasks).toHaveAttribute('aria-pressed', 'false');
+  await expect(mine).toHaveAttribute('aria-pressed', 'false');
+  await expect(own).toHaveCount(0);
+  await expect(meeting).toHaveCount(0);
+  await tasks.click();
+  await mine.click();
+  await expect(own).toBeVisible();
+  await expect(meeting).toBeVisible();
+  await shot(page, 'calendar-layers-shown');
+
+  // The connection prompt does not silence other unknown-coverage reasons.
+  for (const [update, message] of [
+    [a.owner`update calendars set synced_at=null where id=${calendar}`, 'syncing'],
+    [
+      a.owner`update calendars set synced_at=now()-interval '2 hours' where id=${calendar}`,
+      'out of date',
+    ],
+    [
+      a.owner`update calendars set synced_at=now(),covered_to='2030-03-21' where id=${calendar}`,
+      'outside its synced dates',
+    ],
+  ] as const) {
+    await update;
+    await page.reload();
+    await expect(warning).toContainText(message);
+    await expect(page.getByText(/Free ·/)).toHaveCount(0);
+  }
+  await a.owner`update calendars set covered_to='2030-03-30' where id=${calendar}`;
+  // The choices belong to this browser. The account's other browser starts with every layer shown.
+  await tasks.click();
+  await mine.click();
+  await page.goto(`${a.url}/app/account`);
+  await chooseAccountLanguage(page, 'he');
+  const mobile = await phone(browser);
+  try {
+    await a.signIn(mobile.context, s.profile);
+    await mobile.page.clock.setFixedTime(new Date(`${date}T07:00:00Z`));
+    await mobile.page.goto(url);
+    await expect(mobile.page.locator('html')).toHaveAttribute('dir', 'rtl');
+    const layer = mobile.page.getByRole('button', { name: 'Tasks', exact: true });
+    const ownCalendar = mobile.page.getByRole('button', { name: 'היומן שלי', exact: true });
+    await expect(layer).toHaveAttribute('aria-pressed', 'true');
+    await expect(ownCalendar).toHaveAttribute('aria-pressed', 'true');
+    await layer.tap();
+    await ownCalendar.tap();
+    await expect(layer).toHaveAttribute('aria-pressed', 'false');
+    await expect(ownCalendar).toHaveAttribute('aria-pressed', 'false');
+    await expect(mobile.page.getByRole('button', { name: /My day off/ })).toHaveCount(0);
+    await expect(
+      mobile.page.getByText('שכבות מוסתרות עדיין נלקחות בחשבון בחישוב הזמינות.'),
+    ).toBeVisible();
+    await shot(mobile.page, 'calendar-layers-hidden-he-phone');
+  } finally {
+    await mobile.context.close();
+  }
 });

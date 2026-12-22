@@ -240,14 +240,20 @@ doesn't block time: the booking will not hold it.
   assigned, the person left, or it has no end. This shows only on objects that
   block time.
 - **Free gaps in Agenda** use `availability[].busy` for the calendars on the
-  page.
+  page, including hidden layers. Unknown coverage always prevents free gaps.
 - `objectItems[]` gains `blocks`, the member IDs whose time it takes, and
   `notBlocking`: `no_member`, `member_left` or `no_length`. The response adds
   the `members` name map ([member-field.md](member-field.md) §4.3). When a
   linked meeting decides for a member (§4.3), that member is not in `blocks`.
+  `assignedMembers` contains current assigned member IDs independently of
+  `blocks`, even for markers and linked records. Objects without a blocks
+  setting omit this field. An empty list means no current member.
 
-The page still shows every configured record, not only those of the selected
-members. Home's Today still lists synced meetings only.
+The page displays blocking objects' records for the signed-in person
+(including without a synced calendar) and added teammates, plus records
+without current members. Objects with no blocks setting and key mode display
+all records. Personal layer toggles change what is drawn and preserve busy
+intervals. Home's Today still lists synced meetings only.
 
 ## 7. Templates and existing workspaces
 

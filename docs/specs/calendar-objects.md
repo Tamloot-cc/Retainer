@@ -50,8 +50,20 @@ grant includes the busy intervals of records without their details.
 The Calendar page requests the overlays in its display zone, including in key
 mode and without a connected calendar. It shows configured records in Day,
 Week, Month and Agenda in the object's colour, with its name as the source.
-Opening one opens its existing record sheet. The schema setting enables or
-disables the layer for the workspace. The saved calendar views are unchanged.
+Opening one opens its existing record sheet. Each object label toggles its
+layer in all four periods. Visibility defaults to on and is remembered in
+this browser for the current person and workspace. The schema setting enables
+or disables the layer for the workspace. Display choices do not change busy
+intervals or free gaps.
+
+For objects with `calendar.blocks`, `assignedMembers` contains the current
+assigned member IDs, including when the record has no usable length or a
+linked meeting decides its time. Within an enabled layer, the page shows a
+record when this list is empty or includes the signed-in person or an added
+teammate. Objects without
+`blocks` omit `assignedMembers` and show all records. Key mode shows all
+records regardless of assignment. These rules also apply without synced
+calendars.
 Agents can read the same display through MCP, REST, SDK and CLI. For example,
 `retainer calendar --file calendar.json` takes a JSON file with `from`, `to`,
 and `objectTimeZone`, just as `get_calendar` does. The existing

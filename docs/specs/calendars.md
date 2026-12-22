@@ -440,7 +440,9 @@ agent's and MCP's read tools:
   [blocking records](calendar-blocking.md), even without a synced calendar.
   It holds times only. A free time requires complete coverage and no overlap
   with busy intervals. With objectTimeZone, the response includes objectItems
-  and their member names in members.
+  and their member names in members. `objectItems[].assignedMembers` lists
+  current assigned members for blocking objects, independently of actual
+  blockers in `blocks`. It is omitted for objects without a blocks setting.
 - **Entries** are left out with `busyOnly`. A member's busy blocks never
   carry details, so reading a colleague's calendar shows their meetings
   and plain busy time for busy-only sources.
@@ -496,6 +498,12 @@ go through the agent ("move my call with Dana to 4").
   calendars show blocking time as "Busy".
 - **Teammates.** A picker adds members' calendars beside mine, each in its
   own colour: their imported events, and busy time for busy-only sources.
+  Each synced calendar and mapped object layer can be shown or hidden, with
+  all layers visible by default. Display choices are saved per person,
+  workspace and browser. Hidden layers still count toward availability.
+  Blocking object records follow the selected members, including the
+  signed-in person without a connected calendar, plus records without any
+  current member. Objects with no blocks setting and key mode show every record.
 - **An entry** opens in the side sheet, as a record does: title, time,
   status, participants with matched records linked and their responses,
   `about` records, summary, location, the join link and "Open in Google
@@ -505,6 +513,9 @@ go through the agent ("move my call with Dana to 4").
   failed or lost access: then it says to reconnect, with a link to the
   Connections tab. If the
   range returns unknown coverage, show whose availability is incomplete.
+  Omit the missing-coverage warning for the signed-in person when no
+  calendar has been connected, since the connection prompt already explains
+  it. All unknown coverage still prevents free gaps.
 - **Scheduling.** Select a slot in Day or Week or use Ask agent to schedule.
   The selected start, end and time zone go into an editable Chat draft.
   The person sends the draft from Chat.

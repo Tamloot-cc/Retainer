@@ -14,6 +14,8 @@ import {
   ChevronRight,
   CircleAlert,
   Clock,
+  Eye,
+  EyeOff,
   List,
   X,
 } from 'lucide-react';
@@ -22,7 +24,7 @@ import { account as accountApi } from '../../api/account.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isolate } from '../../locales/format.js';
 import { CalendarHeader } from '../../ui/calendar.js';
-import { objectColor } from '../../ui/colors.js';
+import { type CalendarColor, objectColor } from '../../ui/colors.js';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Inset, Loading, Notice, Page, Truncate } from '../../ui/index.js';
 import { isPageKey, usePageKeys } from '../../ui/keyboard.js';
@@ -35,6 +37,7 @@ import { QueryError } from '../state.js';
 import { Agenda } from './agenda.js';
 import { TimedGrid } from './calendar-grid.js';
 import {
+  availabilityWarnings,
   browserZone,
   type Calendar,
   type CalendarPeriod,
@@ -49,6 +52,7 @@ import {
   type Slot,
   visibleDates,
 } from './calendar-model.js';
+import { calendarLayer, objectLayer, useHiddenLayers } from './layers.js';
 import { PhoneLayout } from './meeting-card.js';
 import { MonthView } from './month.js';
 import { ScheduleDialog } from './schedule-dialog.js';
@@ -89,7 +93,7 @@ type CalendarPosition = { date: string; period: CalendarPeriod; zone: string };
 
 export function CalendarsPage() {
   const { t, i18n } = useLingui();
-  const { session, schema } = useWorkspace();
+  const { session, schema, accounts, staff } = useWorkspace();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as Partial<CalendarPosition>;
@@ -136,6 +140,8 @@ export function CalendarsPage() {
     [member, teammates],
   );
   const workspace = session.workspace.id;
+  const signedInMember = accounts && !staff ? member : undefined;
+  const { hidden, toggle } = useHiddenLayers(session);
   const team = useQuery({
     queryKey: [workspace, 'calendar-members'],
     queryFn: () => accountApi.members(workspace),
@@ -169,7 +175,7 @@ export function CalendarsPage() {
     (item) => item.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID,
   );
   const calendars = calendar.data?.calendars ?? emptyCalendars;
-  const own = calendars.filter((item) => item.owner === member);
+  const own = member ? calendars.filter((item) => item.owner === member) : [];
   const ownConnected = own.some((item) => item.connected && !item.needsReconnect);
   const ownNeedsReconnect = own.some((item) => item.needsReconnect);
   const availableZones = useMemo(
@@ -185,8 +191,21 @@ export function CalendarsPage() {
   const zones = [...new Set([browserZone, zone, ...availableZones])];
   const items = useMemo(
     () =>
-      calendarItems(calendars, member, i18n, calendar.data?.objectItems, calendar.data?.members),
-    [calendars, member, i18n.locale, i18n, calendar.data?.objectItems, calendar.data?.members],
+      calendarItems(calendars, member, i18n, calendar.data?.objectItems, calendar.data?.members, {
+        hidden,
+        selectedMembers: signedInMember ? members : undefined,
+      }),
+    [
+      calendars,
+      member,
+      i18n.locale,
+      i18n,
+      calendar.data?.objectItems,
+      calendar.data?.members,
+      hidden,
+      signedInMember,
+      members,
+    ],
   );
   const colors = useMemo(() => calendarColors(calendars, member), [calendars, member]);
   const openEntry = (id: string) =>
@@ -217,8 +236,9 @@ export function CalendarsPage() {
     [calendar.data?.availability],
   );
   const blocking = items.find((item) => item.id === entry?.id)?.blocking;
-  const unknown = availability.filter((item) => item.coverage === 'unknown');
-  const coverageLabel = unknown
+  const complete =
+    availability.length > 0 && availability.every((item) => item.coverage === 'complete');
+  const coverageLabel = availabilityWarnings(availability, signedInMember)
     .map(({ id, reason }) => {
       const name =
         id === member
@@ -371,9 +391,11 @@ export function CalendarsPage() {
             </Menu>
           </CalendarHeader>
           <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3 py-2 text-xs md:px-5">
-            <span className="font-semibold">
-              <Trans>My calendar</Trans>
-            </span>
+            {!own.length ? (
+              <span className="font-semibold">
+                <Trans>My calendar</Trans>
+              </span>
+            ) : null}
             {teammates.map((id) => {
               const name = others.find((item) => item.userId === id)?.name ?? t`Teammate`;
               const teammateCalendar = calendars.find((item) => item.owner === id);
@@ -443,9 +465,16 @@ export function CalendarsPage() {
               className="flex max-h-[18dvh] shrink-0 flex-wrap gap-x-4 gap-y-1 overflow-auto border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
             >
               {calendars.map((item) => (
-                <li key={item.id} className="flex items-center gap-1.5">
-                  <ColorDot color={colors.get(item.id)} />
-                  <strong className="font-medium text-foreground">{item.name}</strong>
+                <li
+                  key={item.id}
+                  className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5"
+                >
+                  <LayerToggle
+                    label={own.length === 1 && own[0]?.id === item.id ? t`My calendar` : item.name}
+                    color={colors.get(item.id)}
+                    shown={!hidden.has(calendarLayer(item.id))}
+                    toggle={() => toggle(calendarLayer(item.id))}
+                  />
                   {item.freshness === 'fresh' ? (
                     <Check size={12} aria-hidden />
                   ) : (
@@ -459,17 +488,29 @@ export function CalendarsPage() {
           {schema.objects.some((object) => object.calendar) ? (
             <ul
               aria-label={t`Objects on calendar`}
-              className="flex max-h-[18dvh] shrink-0 flex-wrap gap-x-4 gap-y-1 overflow-auto border-b border-border px-3 py-2 text-xs md:px-5"
+              className="flex max-h-[18dvh] shrink-0 flex-wrap gap-1.5 overflow-auto border-b border-border px-3 py-2 text-xs md:px-5"
             >
               {schema.objects
                 .filter((object) => object.calendar)
                 .map((object) => (
-                  <li key={object.nameSingular} className="flex items-center gap-1.5">
-                    <ColorDot color={objectColor(object.nameSingular)} />
-                    {object.labelPlural}
+                  <li key={object.nameSingular} className="min-w-0 max-w-full">
+                    <LayerToggle
+                      label={object.labelPlural}
+                      color={objectColor(object.nameSingular)}
+                      shown={!hidden.has(objectLayer(object.nameSingular))}
+                      toggle={() => toggle(objectLayer(object.nameSingular))}
+                    />
                   </li>
                 ))}
             </ul>
+          ) : null}
+          {calendars.some((item) => hidden.has(calendarLayer(item.id))) ||
+          schema.objects.some(
+            (object) => object.calendar && hidden.has(objectLayer(object.nameSingular)),
+          ) ? (
+            <p className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5">
+              <Trans>Hidden layers still count toward availability.</Trans>
+            </p>
           ) : null}
           {calendar.isError ? (
             <Inset>
@@ -524,7 +565,7 @@ export function CalendarsPage() {
               zone={zone}
               today={today}
               open={openEntry}
-              complete={availability.length > 0 && !unknown.length}
+              complete={complete}
               colors={colors}
               showDay={showDay}
               busy={busy}
@@ -585,5 +626,32 @@ export function CalendarsPage() {
         />
       ) : null}
     </Page>
+  );
+}
+
+function LayerToggle({
+  label,
+  color,
+  shown,
+  toggle,
+}: {
+  label: string;
+  color?: CalendarColor;
+  shown: boolean;
+  toggle: () => void;
+}) {
+  const Visibility = shown ? Eye : EyeOff;
+  return (
+    <Button
+      size="small"
+      touch
+      aria-pressed={shown}
+      onClick={toggle}
+      className={`min-w-0 max-w-full ${shown ? 'text-foreground' : 'text-muted-foreground'}`}
+    >
+      <ColorDot color={color} />
+      <Truncate>{label}</Truncate>
+      <Visibility size={14} aria-hidden className="shrink-0" />
+    </Button>
   );
 }

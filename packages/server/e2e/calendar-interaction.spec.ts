@@ -207,3 +207,26 @@ test('drag over free time, the date picker and free time in Agenda', async ({
   await expect(dialog.getByLabel('Start')).toHaveValue('2030-03-20T10:00');
   await expect(dialog.getByLabel('End')).toHaveValue('2030-03-20T10:30');
 });
+
+test('a synced calendar layer remembers its display choice in every view', async ({
+  page,
+  retainer: r,
+}) => {
+  await seed(r);
+  await page.clock.setFixedTime(NOW);
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/calendar`);
+  const toggle = page.getByRole('button', { name: 'My calendar', exact: true });
+  const meeting = page.getByRole('button', { name: /^Planning,/ });
+  for (const view of ['Week', 'Day', 'Month', 'Agenda'] as const) {
+    await selectCalendarView(page, view);
+    await expect(meeting).toBeVisible();
+    await toggle.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(meeting).toHaveCount(0);
+    await page.reload();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(meeting).toHaveCount(0);
+    await toggle.click();
+  }
+});

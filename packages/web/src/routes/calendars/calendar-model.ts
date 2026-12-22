@@ -1,5 +1,6 @@
 import { msg, t } from '@lingui/core/macro';
 import {
+  type CalendarAvailability,
   type CalendarObjectItem,
   type CalendarQuery,
   type CalendarResponse,
@@ -14,6 +15,7 @@ import { formatFor, uiLocaleOf, wordsLocale } from '../../locales/format.js';
 import { calendarEntryLabel } from '../../ui/calendar.js';
 import { CALENDAR_COLORS, type CalendarColor, identityHash, objectColor } from '../../ui/colors.js';
 import { englishI18n } from '../records/words.js';
+import { calendarLayer, objectLayer } from './layers.js';
 
 export type CalendarPeriod = 'month' | 'week' | 'day' | 'agenda';
 export type Calendar = CalendarResult['calendars'][number];
@@ -168,6 +170,7 @@ export function calendarItems(
   i18n = englishI18n(),
   records: CalendarObjectItem[] = [],
   members: MemberReferences = {},
+  display: { hidden?: ReadonlySet<string>; selectedMembers?: readonly string[] } = {},
 ): Meeting[] {
   const meetings = new Map<string, Meeting>();
   const busy: Meeting[] = [];
@@ -176,6 +179,7 @@ export function calendarItems(
     (a, b) => Number(b.owner === member) - Number(a.owner === member) || a.id.localeCompare(b.id),
   );
   for (const calendar of ordered) {
+    if (display.hidden?.has(calendarLayer(calendar.id))) continue;
     for (const entry of calendar.entries ?? []) {
       const existing = meetings.get(entry.id);
       if (existing) {
@@ -212,21 +216,36 @@ export function calendarItems(
       });
     }
   }
-  const overlays: Meeting[] = records.map((record) => ({
-    key: record.id,
-    id: record.id,
-    label: record.title,
-    calendars: [],
-    objectLabel: record.objectLabel,
-    ...(record.blocks && { blocking: blockingLabel(record, members, i18n) }),
-    color: objectColor(record.object),
-    from: record.startsAt,
-    to: record.endsAt,
-    ...(record.dates && { allDay: true, dates: record.dates }),
-  }));
+  const overlays: Meeting[] = records
+    .filter(
+      (record) =>
+        !display.hidden?.has(objectLayer(record.object)) &&
+        (!display.selectedMembers ||
+          !record.assignedMembers?.length ||
+          record.assignedMembers.some((id) => display.selectedMembers?.includes(id))),
+    )
+    .map((record) => ({
+      key: record.id,
+      id: record.id,
+      label: record.title,
+      calendars: [],
+      objectLabel: record.objectLabel,
+      ...(record.blocks && { blocking: blockingLabel(record, members, i18n) }),
+      color: objectColor(record.object),
+      from: record.startsAt,
+      to: record.endsAt,
+      ...(record.dates && { allDay: true, dates: record.dates }),
+    }));
   return [...meetings.values(), ...busy, ...overlays].sort(
     (a, b) => Number(!!b.allDay) - Number(!!a.allDay) || Date.parse(a.from) - Date.parse(b.from),
   );
+}
+
+/** The connection prompt already explains missing coverage for the signed-in person. */
+export function availabilityWarnings(availability: CalendarAvailability[], member?: string) {
+  return availability
+    .filter((item) => item.coverage === 'unknown')
+    .filter((item) => !(item.kind === 'member' && item.id === member && item.reason === 'missing'));
 }
 
 export function calendarDays(dates: string[], zone: string, items: Meeting[]): CalendarDayData[] {
