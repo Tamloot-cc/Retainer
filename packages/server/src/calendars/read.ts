@@ -15,7 +15,7 @@ import { withRead } from '../records/service.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { entryColumns } from './attachments.js';
 import { scheduleDetails } from './details.js';
-import { readObjectItems } from './object-items.js';
+import { readBlockedIntervals, readObjectItems } from './object-items.js';
 
 type CalendarRow = {
   id: string;
@@ -84,6 +84,7 @@ export async function queryCalendarInTransaction(
   schema: CompiledSchema,
   caller: Caller,
   input: CalendarQuery,
+  ignoreRecords: readonly string[] = [],
 ): Promise<CalendarResult> {
   const from = new Date(input.from);
   const to = new Date(input.to);
@@ -125,11 +126,11 @@ export async function queryCalendarInTransaction(
     id: string,
     matches: CalendarRow[],
   ): CalendarAvailability => {
-    if (!matches.length) return { kind, id, coverage: 'unknown', reason: 'missing' };
+    if (!matches.length) return { kind, id, busy: [], coverage: 'unknown', reason: 'missing' };
     if (matches.some((row) => row.freshness === 'not_ready'))
-      return { kind, id, coverage: 'unknown', reason: 'not_ready' };
+      return { kind, id, busy: [], coverage: 'unknown', reason: 'not_ready' };
     if (matches.some((row) => row.freshness === 'stale'))
-      return { kind, id, coverage: 'unknown', reason: 'stale' };
+      return { kind, id, busy: [], coverage: 'unknown', reason: 'stale' };
     if (
       matches.some(
         (row) =>
@@ -137,9 +138,9 @@ export async function queryCalendarInTransaction(
           (!row.covered_from || !row.covered_to || from < row.covered_from || to > row.covered_to),
       )
     ) {
-      return { kind, id, coverage: 'unknown', reason: 'outside_window' };
+      return { kind, id, busy: [], coverage: 'unknown', reason: 'outside_window' };
     }
-    return { kind, id, coverage: 'complete' };
+    return { kind, id, busy: [], coverage: 'complete' };
   };
   const availability = [
     ...members.map((id) =>
@@ -211,13 +212,43 @@ export async function queryCalendarInTransaction(
     start: new Date(Math.max(+interval.starts_at, +from)).toISOString(),
     end: new Date(Math.min(+interval.ends_at, +to)).toISOString(),
   });
+  const blocked = await readBlockedIntervals(
+    tx,
+    schema,
+    workspace,
+    from,
+    to,
+    members,
+    caller.staff ? [] : members,
+    ignoreRecords,
+  );
+  for (const item of availability) {
+    const matching = rows.filter((row) =>
+      item.kind === 'member' ? row.owner_id === item.id : row.id === item.id,
+    );
+    item.busy = mergeCalendarBusy([
+      ...intervals
+        .filter((interval) => matching.some((row) => row.id === interval.calendar_id))
+        .map(intervalOf),
+      ...(item.kind === 'member' ? (blocked.get(item.id) ?? []) : []),
+    ]);
+  }
   const readable = new Set(entries.map((entry) => entry.id));
   const objectItems =
     input.objectTimeZone && !input.busyOnly && !caller.recorder
-      ? await readObjectItems(tx, schema, workspace, from, to, input.objectTimeZone, readable)
+      ? await readObjectItems(
+          tx,
+          schema,
+          workspace,
+          from,
+          to,
+          input.objectTimeZone,
+          readable,
+          caller.staff ? [] : undefined,
+        )
       : undefined;
   return {
-    ...(objectItems && { objectItems }),
+    ...objectItems,
     availability,
     calendars: rows.map((row) => ({
       id: row.id,
@@ -231,9 +262,6 @@ export async function queryCalendarInTransaction(
       syncedAt: row.synced_at?.toISOString() ?? null,
       coveredFrom: row.covered_from?.toISOString() ?? null,
       coveredTo: row.covered_to?.toISOString() ?? null,
-      busy: mergeCalendarBusy(
-        intervals.filter((interval) => interval.calendar_id === row.id).map(intervalOf),
-      ),
       ...(!input.busyOnly && {
         busyBlocks: mergeCalendarBusy(
           intervals

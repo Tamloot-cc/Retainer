@@ -185,7 +185,7 @@ it('admits only the signed connection, imports unknown attendees, and freezes co
   expect(initial.status, JSON.stringify(initial.body)).toBe(200);
   // Dana is not in the workspace yet; the event is imported all the same.
   expect((await send(initial.body)).body.entries).toHaveProperty('appointment-1');
-  expect((await query()).body.calendars[0].busy).toHaveLength(1);
+  expect((await query()).body.availability[0].busy).toHaveLength(1);
   await app.request(`/v1/calendar/calendars/${calendar}/synced`, {
     key: token,
     body: initial.body,
@@ -221,8 +221,8 @@ it('admits only the signed connection, imports unknown attendees, and freezes co
     method: 'DELETE',
   });
   expect((await query()).body).toMatchObject({
-    availability: [{ reason: 'not_ready' }],
-    calendars: [{ busy: [], entries: [] }],
+    availability: [{ reason: 'not_ready', busy: [] }],
+    calendars: [{ entries: [] }],
   });
   expect((await app.request(`/v1/records/${entry}`, { key: keys.admin })).body.fields.title).toBe(
     copy.entry.title,
@@ -551,19 +551,17 @@ it('blocks a private restoration without losing the prior cancellation fence', a
       body: { ...span, members: [owner, attendee] },
     });
     expect(reply.status).toBe(200);
-    return reply.body.calendars as { owner: string; entries: unknown[]; busy: unknown[] }[];
+    return reply.body.availability as { id: string; busy: unknown[] }[];
   };
   await send(guest, initial);
   expect((await app.request(`/v1/records/${entry}`, { key: keys.admin })).status).toBe(404);
   const calendars = await query();
-  expect(calendars.find((calendar) => calendar.owner === owner)).toMatchObject({
-    entries: [],
+  expect(calendars.find((calendar) => calendar.id === owner)).toMatchObject({
     busy: [{ start: '2030-04-03T10:00:00.000Z', end: '2030-04-03T11:00:00.000Z' }],
   });
-  expect(calendars.find((calendar) => calendar.owner === attendee)).toMatchObject({
-    entries: [],
+  expect(calendars.find((calendar) => calendar.id === attendee)).toMatchObject({
     busy: [],
   });
   await send(member, { change: 'cancel' });
-  expect((await query()).find((calendar) => calendar.owner === owner)?.busy).toEqual([]);
+  expect((await query()).find((calendar) => calendar.id === owner)?.busy).toEqual([]);
 });

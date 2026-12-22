@@ -21,7 +21,7 @@ export const clinic: Template = {
       description: 'The patient the task is about.',
     },
   },
-  version: 6,
+  version: 7,
   label: 'Clinic',
   description:
     'Clinics, therapists and wellness practices: appointments with patients or clients, each ' +
@@ -38,6 +38,12 @@ export const clinic: Template = {
         description: 'A scheduled visit or session.',
         labelField: 'title',
         summaryFields: ['status', 'startsAt', 'patient'],
+        calendar: {
+          start: 'startsAt',
+          end: 'endsAt',
+          hide: { field: 'status', values: ['cancelled'] },
+          blocks: { field: 'practitioner' },
+        },
         fields: [
           {
             universalId: '3f245e38-3f19-4c4c-a298-9f24b7b9f28d',
@@ -50,6 +56,12 @@ export const clinic: Template = {
             universalId: 'ecce0ffe-5ec6-447f-9343-2be697c8435a',
             name: 'startsAt',
             label: 'Date and time',
+            type: 'date_time',
+          },
+          {
+            universalId: 'd9949ba5-7071-48fe-b785-1f5393c444ba',
+            name: 'endsAt',
+            label: 'End date and time',
             type: 'date_time',
           },
           {

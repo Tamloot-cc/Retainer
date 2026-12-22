@@ -22,7 +22,11 @@ export const MAX_LISTED_MEMBERS = 20;
 export const customerBinding = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('fixed'), value: z.json() }),
   z.strictObject({ source: z.literal('record'), argument: name, field: z.uuid().optional() }),
-  z.strictObject({ source: z.literal('slot'), argument: name, part: z.enum(['start', 'end']) }),
+  z.strictObject({
+    source: z.literal('slot'),
+    argument: name,
+    part: z.enum(['start', 'end', 'member']),
+  }),
   z.strictObject({ source: z.literal('caller'), argument: name, type: customerCallerValue }),
   /** For a member field: one of these members, chosen in the conversation by handle. */
   z.strictObject({
@@ -62,20 +66,35 @@ export const customerAction = z.discriminatedUnion('kind', [
   baseAction.extend({ kind: z.literal('read'), object: z.uuid(), fields: ids.min(1) }),
   baseAction.extend({ kind: z.literal('update'), object: z.uuid(), values: bindings }),
   baseAction.extend({ kind: z.literal('create'), object: z.uuid(), values: bindings }),
-  baseAction.extend({
-    kind: z.literal('find_times'),
-    accountOwner: z.string().min(1).max(100),
-    timeZone: z.string().max(100),
-    hours: z.array(hours).min(1).max(7),
-    durationMinutes: z.number().int().min(5).max(480),
-    stepMinutes: z.number().int().min(5).max(480),
-    noticeMinutes: z
-      .number()
-      .int()
-      .min(0)
-      .max(1440 * 31),
-    daysAhead: z.number().int().min(1).max(31),
-  }),
+  baseAction
+    .extend({
+      kind: z.literal('find_times'),
+      accountOwner: z.string().min(1).max(100).optional(),
+      members: z
+        .array(z.strictObject({ member: z.string().min(1).max(100), calendar: z.boolean() }))
+        .min(1)
+        .max(MAX_LISTED_MEMBERS)
+        .refine(
+          (list) => new Set(list.map(({ member }) => member.toLowerCase())).size === list.length,
+          'List each member once',
+        )
+        .optional(),
+      timeZone: z.string().max(100),
+      hours: z.array(hours).min(1).max(7),
+      durationMinutes: z.number().int().min(5).max(480),
+      stepMinutes: z.number().int().min(5).max(480),
+      noticeMinutes: z
+        .number()
+        .int()
+        .min(0)
+        .max(1440 * 31),
+      daysAhead: z.number().int().min(1).max(31),
+    })
+    .refine(
+      (action) => !!action.accountOwner !== !!action.members,
+      'Choose exactly one of accountOwner or members',
+    )
+    .meta({ oneOf: [{ required: ['accountOwner'] }, { required: ['members'] }] }),
   baseAction.extend({
     kind: z.literal('tool'),
     tool: z.string().min(1).max(200),
@@ -133,6 +152,18 @@ export const voiceAgentDefinition = z.strictObject({
 
 export type VoiceAgentDefinition = z.infer<typeof voiceAgentDefinition>;
 export type CustomerAction = z.infer<typeof customerAction>;
+export const customerTimeMembers = (action: Extract<CustomerAction, { kind: 'find_times' }>) =>
+  action.members ?? (action.accountOwner ? [{ member: action.accountOwner, calendar: true }] : []);
+
+/** Account consent and Job restrictions apply only to synced calendars and member tools. */
+export function customerAccountIds(action: CustomerAction): string[] {
+  if (action.kind === 'find_times')
+    return customerTimeMembers(action)
+      .filter((m) => m.calendar)
+      .map((m) => m.member);
+  return action.kind === 'tool' && action.accountOwner ? [action.accountOwner] : [];
+}
+
 export type CustomerBinding = z.infer<typeof customerBinding>;
 export type CustomerChannel = z.infer<typeof customerChannel>;
 
@@ -319,6 +350,7 @@ export type CustomerActionResult = {
   output?: Record<string, unknown>;
   example?: true;
   reason?: string;
+  code?: 'slot_unavailable';
 };
 
 export const customerHandlePattern = handle.source;
@@ -372,7 +404,8 @@ export type CustomerDisclosure = {
   hear: ({ text: string } & (
     | ({ kind: 'field' } & VoiceDisclosureField)
     | { kind: 'record_history'; linked: boolean }
-    | { kind: 'family_history' | 'conversation_history' | 'text_history' | 'calendar_times' }
+    | { kind: 'family_history' | 'conversation_history' | 'text_history' }
+    | { kind: 'calendar_times'; memberName?: string; calendar?: boolean }
     | { kind: 'tool_output'; registrationId: string | null; operation: string; output: string }
   ))[];
   change: ({ text: string } & (

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   type Actor,
+  customerAccountIds,
   sameActor,
   type VoiceAgentDefinition,
   voiceAgentDefinition,
@@ -553,12 +554,7 @@ export class FeatureBuilds {
     )
       return;
     const definition = draft.definition;
-    if (
-      definition.actions.some(
-        (action) =>
-          'accountOwner' in action && action.accountOwner && action.accountOwner !== userId,
-      )
-    )
+    if (definition.actions.some((action) => customerAccountIds(action).some((id) => id !== userId)))
       return;
     const saved = await this.customerService().propose(
       tx,

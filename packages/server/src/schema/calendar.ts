@@ -11,6 +11,10 @@ export function mapCalendarFields(
     ...(calendar.duration && {
       duration: { ...calendar.duration, field: resolve(calendar.duration.field) },
     }),
+    ...(calendar.blocks && {
+      blocks:
+        'field' in calendar.blocks ? { field: resolve(calendar.blocks.field) } : calendar.blocks,
+    }),
     ...(calendar.entry && { entry: resolve(calendar.entry) }),
     ...(calendar.hide && { hide: { ...calendar.hide, field: resolve(calendar.hide.field) } }),
   };

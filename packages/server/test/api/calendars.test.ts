@@ -513,7 +513,9 @@ describe('workspace calendars', () => {
       rooms.map((item) => item.id),
       { busyOnly: true },
     );
-    expect(after.calendars.every((item: { busy: unknown[] }) => item.busy.length === 0)).toBe(true);
+    expect(after.availability.every((item: { busy: unknown[] }) => item.busy.length === 0)).toBe(
+      true,
+    );
     expect(after.calendars[0]).not.toHaveProperty('entries');
 
     const restore = await observe(room);
@@ -566,7 +568,7 @@ describe('workspace calendars', () => {
     const after = await query([room.id]);
     expect(after.availability[0]).toMatchObject({ coverage: 'complete' });
     expect(after.calendars[0].entries).toEqual([]);
-    expect(after.calendars[0].busy).toEqual([
+    expect(after.availability[0].busy).toEqual([
       { start: '2030-02-14T12:00:00.000Z', end: '2030-02-14T13:00:00.000Z' },
     ]);
     const [leak] = await db.owner`select count(*)::int as count
@@ -579,7 +581,7 @@ describe('workspace calendars', () => {
     expect(search.body.records).toEqual([]);
     const nextScan = await observe(room, true);
     await close(room.id, nextScan);
-    expect((await query([room.id])).calendars[0].busy).toEqual([]);
+    expect((await query([room.id])).availability[0].busy).toEqual([]);
   });
 
   it('freezes resource calendar entries and removes busy blocks when the provider is uninstalled', async () => {

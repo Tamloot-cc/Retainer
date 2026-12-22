@@ -159,7 +159,8 @@ export type SchemaDescription = {
   valueFormats: Partial<Record<FieldType, string>>;
   /**
    * Who a member field can hold, when any object has one: at most 100, by
-   * name. `membersTruncated` when there are more; `list_members` searches them.
+   * name, plus any fixed calendar-blocking members (including former ones).
+   * `membersTruncated` when there are more; `list_members` searches them.
    */
   members?: WorkspaceMember[];
   membersTruncated?: true;

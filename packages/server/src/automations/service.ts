@@ -18,7 +18,7 @@ import type {
   JobCapabilities,
   JobDraftInput,
 } from '@retainer/shared';
-import { hasRoutingWork } from '@retainer/shared';
+import { customerAccountIds, hasRoutingWork } from '@retainer/shared';
 import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
@@ -1817,8 +1817,8 @@ export class Automations {
     // member's account requires an independent consent decision.
     if (
       followUp.version.grantCeiling.triggerMember?.userId !== request.owner_id ||
-      candidate.definition.actions.some(
-        (action) => 'accountOwner' in action && action.accountOwner !== request.owner_id,
+      candidate.definition.actions.some((action) =>
+        customerAccountIds(action).some((id) => id !== request.owner_id),
       )
     )
       throw invalid(

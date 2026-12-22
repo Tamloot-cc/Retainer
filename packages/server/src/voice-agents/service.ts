@@ -2,12 +2,16 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   type Actor,
   type Allowed,
+  type CustomerAction,
   type CustomerModel,
+  customerAccountIds,
+  customerTimeMembers,
   isMemberSet,
   type VoiceAgentDefinition,
   type VoiceAgentMembers,
   type VoicePublicationReview,
 } from '@retainer/shared';
+import { queryCalendarInTransaction } from '../calendars/read.js';
 import type { Caller } from '../caller.js';
 import type { VerifyCustomerChallenge } from '../config.js';
 import { requestAccessNotice } from '../db/automation-access.js';
@@ -46,6 +50,7 @@ import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js
 import {
   type CustomerContracts,
   checkDefinition,
+  definitionMembers,
   memberBindings,
   memberWarnings,
   requireDefinition,
@@ -105,6 +110,51 @@ export type CustomerAuthority = {
 };
 
 type CustomerOwner = CustomerAuthority['owners'][string];
+
+/** Keep the original action key for published single-owner versions. */
+export const timeOwnerKey = (
+  action: Extract<CustomerAction, { kind: 'find_times' }>,
+  member: string,
+) => (action.members ? `${action.name}:${member}` : action.name);
+
+export async function usableTimeMembers(
+  tx: Tx,
+  workspace: string,
+  action: Extract<CustomerAction, { kind: 'find_times' }>,
+  authority: CustomerAuthority,
+  preview?: { tester: string | null },
+  line?: string | null,
+) {
+  const candidates = customerTimeMembers(action);
+  const names = await memberReferences(
+    tx,
+    candidates.map((m) => m.member),
+  );
+  const hasBlockingObjects =
+    !candidates.some((m) => !m.calendar) ||
+    [...(await getSchema(tx, workspace)).objectsByName.values()].some(
+      (o) => o.state.calendar?.blocks,
+    );
+  const usable = [];
+  for (const member of candidates) {
+    if (names[member.member]?.status !== 'active' || (!member.calendar && !hasBlockingObjects))
+      continue;
+    if (member.calendar) {
+      if (preview) {
+        if (preview.tester !== member.member) continue;
+      } else {
+        const owner = authority.owners[timeOwnerKey(action, member.member)];
+        if (
+          (line && owner?.inboundLines && !owner.inboundLines.includes(line)) ||
+          !(await customerOwnerConnection(tx, workspace, owner))
+        )
+          continue;
+      }
+    }
+    usable.push(member);
+  }
+  return usable;
+}
 
 /** The pinned calendar account owner's live connection, still the same Google account. */
 export async function customerOwnerConnection(
@@ -282,10 +332,42 @@ async function invalidCustomerVersion(
   version: VersionRow,
   catalog: RuntimeCatalog,
 ) {
-  for (const owner of Object.values(version.contracts.owners)) {
-    if (!(await customerOwnerConnection(tx, workspace, owner))) return 'account_owner_unavailable';
-  }
   const schema = await getSchema(tx, workspace);
+  for (const action of version.definition.actions) {
+    if (action.kind === 'find_times') {
+      const usable = await usableTimeMembers(tx, workspace, action, version.contracts);
+      if (!usable.length) return 'account_owner_unavailable';
+      if (action.members && !usable.some((m) => !m.calendar)) {
+        const now = Date.now();
+        const start = now + action.noticeMinutes * 60_000;
+        const end = now + action.daysAhead * 86_400_000;
+        if (start < end) {
+          const result = await queryCalendarInTransaction(
+            tx,
+            schema,
+            {
+              workspaceId: workspace,
+              actor: { type: 'system', id: 'retainer' },
+              scopes: ['read'],
+            },
+            {
+              members: usable.map((m) => m.member),
+              from: new Date(start).toISOString(),
+              to: new Date(end).toISOString(),
+              busyOnly: true,
+            },
+          );
+          if (!result.availability.some((a) => a.coverage === 'complete'))
+            return 'account_owner_unavailable';
+        }
+      }
+    } else if (
+      action.kind === 'tool' &&
+      action.accountOwner &&
+      !(await customerOwnerConnection(tx, workspace, version.contracts.owners[action.name]))
+    )
+      return 'account_owner_unavailable';
+  }
   const checked = await checkDefinition(tx, workspace, schema, version.definition, catalog, false);
   if (
     Object.entries(version.contracts.tools).some(
@@ -472,12 +554,28 @@ export class VoiceAgents {
       );
       const members = await memberReferences(
         tx,
-        bound.flatMap(({ ids }) => ids),
+        [...versions, ...proposals].flatMap(({ definition }) =>
+          definitionMembers(schema, definition),
+        ),
       );
       const listed: VoiceAgentMembers = {
         memberFields: Object.fromEntries(bound.map(({ fieldId, label }) => [fieldId, label])),
         members,
-        warnings: active ? memberWarnings(schema, active.definition, members) : [],
+        warnings: active
+          ? [
+              ...memberWarnings(schema, active.definition, members),
+              ...(
+                await checkDefinition(
+                  tx,
+                  caller.workspaceId,
+                  schema,
+                  active.definition,
+                  this.options.catalog,
+                  false,
+                )
+              ).warnings,
+            ]
+          : [],
       };
       return {
         ...listed,
@@ -527,8 +625,8 @@ export class VoiceAgents {
           (!!caller.userId && proposal.automation_owner_id === caller.userId))) ||
       (!!proposal.access_requested_by &&
         !!caller.userId &&
-        proposal.definition.actions.some(
-          (action) => 'accountOwner' in action && action.accountOwner === caller.userId,
+        proposal.definition.actions.some((action) =>
+          customerAccountIds(action).includes(caller.userId ?? ''),
         ))
     );
   }
@@ -1052,27 +1150,25 @@ export class VoiceAgents {
   ) {
     const checked = requireDefinition(await this.checkInTransaction(tx, workspace, definition));
     const owners: CustomerAuthority['owners'] = Object.create(null);
-    const memberActions = definition.actions.filter(
-      (action) => 'accountOwner' in action && action.accountOwner,
+    const memberActions = definition.actions.flatMap((action) =>
+      customerAccountIds(action).map((id) => ({ action, id })),
     );
     const tools = memberActions.length ? await installedTools(tx, this.options.catalog) : [];
-    for (const action of memberActions) {
-      if (!('accountOwner' in action) || !action.accountOwner) continue;
+    for (const { action, id } of memberActions) {
       const tool = tools.find(
         (tool) => calendarOwnerTool(tool) && (action.kind !== 'tool' || action.tool === tool.name),
       );
       const connection =
-        tool &&
-        (await calendarOwnerConnection(tx, workspace, tool.installationId, action.accountOwner));
+        tool && (await calendarOwnerConnection(tx, workspace, tool.installationId, id));
       if (!tool || !connection)
         throw new AppError(
           422,
           'account_owner_unavailable',
           'The calendar account owner must connect their account.',
         );
-      owners[action.name] = {
-        id: action.accountOwner,
-        name: connection.owner.name ?? action.accountOwner,
+      owners[action.kind === 'find_times' ? timeOwnerKey(action, id) : action.name] = {
+        id,
+        name: connection.owner.name ?? id,
         sourceAccountId: connection.source_account_id,
         installationId: tool.installationId,
       };

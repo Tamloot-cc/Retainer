@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { MatchedParticipant, UnmatchedParticipant } from './api.js';
+import type { MatchedParticipant, MemberReferences, UnmatchedParticipant } from './api.js';
 import { isoDateTimeSchema } from './values.js';
 
 export const GOOGLE_CALENDAR_REGISTRATION_ID = '9a57bcb7-ca01-49ba-89b2-0f5971133200';
@@ -15,6 +15,12 @@ export const objectCalendarSchema = z.strictObject({
     .strictObject({ field: z.string().min(1), unit: z.enum(['minutes', 'hours']) })
     .optional(),
   entry: z.string().min(1).optional(),
+  blocks: z
+    .union([
+      z.strictObject({ field: z.string().min(1) }),
+      z.strictObject({ member: z.string().min(1) }),
+    ])
+    .optional(),
   hide: z
     .strictObject({ field: z.string().min(1), values: z.array(z.string().min(1)).min(1) })
     .optional(),
@@ -39,7 +45,7 @@ const calendarDisplaySelectionSchema = calendarSelectionSchema.extend({
     .refine(isIanaTimeZone)
     .optional()
     .describe(
-      'Include configured workspace records in this IANA display time zone. They do not affect availability.',
+      'Include configured workspace records in this IANA display time zone. Blocking time uses the workspace time zone.',
     ),
 });
 export const calendarDisplayQuerySchema =
@@ -53,6 +59,7 @@ export type CalendarInterval = { start: string; end: string };
 export type CalendarAvailability = {
   kind: 'member' | 'calendar';
   id: string;
+  busy: CalendarInterval[];
 } & (
   | { coverage: 'complete' }
   | {
@@ -79,9 +86,12 @@ export type CalendarObjectItem = {
   startsAt: string;
   endsAt: string;
   dates?: [string, string];
+  blocks?: string[];
+  notBlocking?: 'no_member' | 'member_left' | 'no_length';
 };
 export type CalendarResult = {
   objectItems?: CalendarObjectItem[];
+  members?: MemberReferences;
   availability: CalendarAvailability[];
   calendars: {
     id: string;
@@ -96,7 +106,6 @@ export type CalendarResult = {
     syncedAt: string | null;
     coveredFrom: string | null;
     coveredTo: string | null;
-    busy: CalendarInterval[];
     busyBlocks?: CalendarInterval[];
     entries?: ({
       id: string;

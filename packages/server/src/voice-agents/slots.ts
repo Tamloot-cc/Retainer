@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { CustomerAction } from '@retainer/shared';
+import {
+  type CalendarInterval,
+  type CustomerAction,
+  customerTimeMembers,
+  memberHandle,
+} from '@retainer/shared';
 import { z } from 'zod';
+import { readBlockedIntervals } from '../calendars/object-items.js';
 import { queryCalendarInTransaction } from '../calendars/read.js';
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
@@ -11,6 +17,7 @@ type FindTimes = Extract<CustomerAction, { kind: 'find_times' }>;
 
 export const timePreference = z
   .strictObject({
+    member: z.string().optional(),
     fromDate: z.iso.date().optional(),
     toDate: z.iso.date().optional(),
     timeOfDay: z.enum(['morning', 'afternoon', 'evening']).optional(),
@@ -26,26 +33,60 @@ export async function findCustomerTimes(
   settings: FindTimes,
   preference: TimePreference,
   timeZone: string,
+  candidates = customerTimeMembers(settings),
 ) {
   const now = Date.now();
   const start = now + settings.noticeMinutes * 60_000;
   const until = now + settings.daysAhead * 86_400_000;
-  if (start >= until) return { slots: {}, status: 'no_available_times' };
-  const result = await queryCalendarInTransaction(tx, schema, caller, {
-    members: [settings.accountOwner],
-    from: new Date(start).toISOString(),
-    to: new Date(until).toISOString(),
-    busyOnly: true,
+  const unavailable: string[] = [];
+  if (start >= until) return { slots: {}, status: 'no_available_times', unavailable };
+  const from = new Date(start).toISOString();
+  const to = new Date(until).toISOString();
+  const synced = candidates.filter((m) => m.calendar).map((m) => m.member);
+  const local = candidates.filter((m) => !m.calendar).map((m) => m.member);
+  const result = synced.length
+    ? await queryCalendarInTransaction(tx, schema, caller, {
+        members: synced,
+        from,
+        to,
+        busyOnly: true,
+      })
+    : undefined;
+  const records = await readBlockedIntervals(
+    tx,
+    schema,
+    caller.workspaceId,
+    new Date(start),
+    new Date(until),
+    local,
+    [],
+  );
+  const schedules = candidates.flatMap((candidate) => {
+    const coverage = result?.availability.find((a) => a.id === candidate.member);
+    if (candidate.calendar && coverage?.coverage !== 'complete') {
+      unavailable.push(candidate.member);
+      return [];
+    }
+    return [
+      {
+        ...candidate,
+        busy: candidate.calendar ? (coverage?.busy ?? []) : (records.get(candidate.member) ?? []),
+      },
+    ];
   });
-  if (result.availability.some(({ coverage }) => coverage !== 'complete')) return null;
-  return selectCustomerTimes(
+  const selected =
+    preference.member && settings.members
+      ? settings.members.find((_, index) => memberHandle(index) === preference.member)?.member
+      : undefined;
+  const found = selectCustomerTimes(
     settings,
     preference,
     timeZone,
     start,
     until,
-    result.calendars.flatMap(({ busy }) => busy),
+    selected ? schedules.filter((s) => s.member === selected) : schedules,
   );
+  return { ...found, unavailable };
 }
 
 export function selectCustomerTimes(
@@ -54,15 +95,15 @@ export function selectCustomerTimes(
   timeZone: string,
   start: number,
   until: number,
-  busy: { start: string; end: string }[],
-  formatter = new Intl.DateTimeFormat('en-US', {
+  schedules: { member: string; calendar: boolean; busy: CalendarInterval[] }[],
+) {
+  const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone: settings.timeZone,
     hourCycle: 'h23',
     weekday: 'short',
     hour: 'numeric',
     minute: 'numeric',
-  }),
-) {
+  });
   const customerFormatter = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     hourCycle: 'h23',
@@ -73,9 +114,12 @@ export function selectCustomerTimes(
   });
   const days = new Map<string, Slot[]>();
   let anyFree = false;
-  const intervals = busy.map(({ start, end }) => ({
-    start: Date.parse(start),
-    end: Date.parse(end),
+  const available = schedules.map((schedule) => ({
+    ...schedule,
+    intervals: schedule.busy.map(({ start, end }) => ({
+      start: Date.parse(start),
+      end: Date.parse(end),
+    })),
   }));
   const duration = settings.durationMinutes * 60_000;
   const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -98,7 +142,11 @@ export function selectCustomerTimes(
     )
       continue;
     const end = time + duration;
-    if (intervals.some((interval) => interval.start < end && interval.end > time)) continue;
+    const owner = available.find(
+      (schedule) =>
+        !schedule.intervals.some((interval) => interval.start < end && interval.end > time),
+    );
+    if (!owner) continue;
     anyFree = true;
     const customer = Object.fromEntries(
       customerFormatter.formatToParts(time).map(({ type, value }) => [type, value]),
@@ -117,7 +165,9 @@ export function selectCustomerTimes(
     day.push({
       start: new Date(time).toISOString(),
       end: new Date(end).toISOString(),
-      accountOwner: settings.accountOwner,
+      accountOwner: owner.member,
+      calendar: owner.calendar,
+      action: settings.name,
     });
     days.set(date, day);
     if (days.size === 5) break;
@@ -141,16 +191,48 @@ export function selectCustomerTimes(
   };
 }
 
-export async function slotStillFree(tx: Tx, schema: CompiledSchema, caller: Caller, slot: Slot) {
+export async function slotStillFree(
+  tx: Tx,
+  schema: CompiledSchema,
+  caller: Caller,
+  slot: Slot,
+  ignore: readonly string[] = [],
+) {
   if (Date.parse(slot.start) < Date.now()) return false;
-  const result = await queryCalendarInTransaction(tx, schema, caller, {
-    members: [slot.accountOwner],
-    from: slot.start,
-    to: slot.end,
-    busyOnly: true,
-  });
+  if (slot.calendar === false) {
+    if (![...schema.objectsByName.values()].some((object) => object.state.calendar?.blocks))
+      return false;
+    const blocked = await readBlockedIntervals(
+      tx,
+      schema,
+      caller.workspaceId,
+      new Date(slot.start),
+      new Date(slot.end),
+      [slot.accountOwner],
+      [],
+      ignore,
+    );
+    return !blocked.get(slot.accountOwner)?.length;
+  }
+  const result = await queryCalendarInTransaction(
+    tx,
+    schema,
+    caller,
+    {
+      members: [slot.accountOwner],
+      from: slot.start,
+      to: slot.end,
+      busyOnly: true,
+    },
+    ignore,
+  );
   return (
     result.availability.every(({ coverage }) => coverage === 'complete') &&
-    result.calendars.every(({ busy }) => busy.length === 0)
+    result.availability.every(({ busy }) => busy.length === 0)
   );
+}
+
+/** Competing voice bookings for the same member wait until the checked write commits. */
+export async function lockBookingMember(tx: Tx, workspace: string, member: string) {
+  await tx`select pg_advisory_xact_lock(21058::int4, hashtext(${workspace + ':' + member}))`;
 }

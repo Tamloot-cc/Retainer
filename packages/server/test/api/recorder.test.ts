@@ -553,7 +553,12 @@ it('reads only the authenticated member schedule and exposes only their readable
   }
   const schedule = await session.getCalendar(query);
   expect(schedule.availability).toEqual([
-    { kind: 'member', id: owner.userId, coverage: 'complete' },
+    {
+      kind: 'member',
+      id: owner.userId,
+      coverage: 'complete',
+      busy: [{ start: startsAt, end: endsAt }, busy],
+    },
   ]);
   expect(schedule.calendars.map(({ id }) => id)).toEqual([ownCalendar]);
   expect(schedule.calendars[0]).toMatchObject({

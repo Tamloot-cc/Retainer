@@ -1,4 +1,9 @@
-import { type VoiceAgentDefinition, voiceAgentDefinition } from '@retainer/shared';
+import { randomUUID } from 'node:crypto';
+import {
+  GOOGLE_CALENDAR_REGISTRATION_ID,
+  type VoiceAgentDefinition,
+  voiceAgentDefinition,
+} from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
@@ -10,8 +15,9 @@ import { CustomerActions } from '../../src/voice-agents/actions.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
 import { readCustomerConversation } from '../../src/voice-agents/detail.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
+import { lockBookingMember } from '../../src/voice-agents/slots.js';
 import { endLostMemberships } from '../../src/workspaces/leaving.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import {
   addMember,
   agentCaller,
@@ -392,4 +398,110 @@ it('previews with the same choices and refusals, and writes nothing', async () =
     output: { practitioner: 'Dr Levi' },
   });
   expect(await count()).toBe(before);
+});
+
+it('serializes concurrent bookings for one member, and permits using a slot again to update its booking', async () => {
+  const slot = (part: 'start' | 'end' | 'member') => ({
+    source: 'slot' as const,
+    argument: 'slot',
+    part,
+  });
+  const values = {
+    [field('appointment', 'startsAt')]: slot('start'),
+    [field('appointment', 'endsAt')]: slot('end'),
+    [field('appointment', 'practitioner')]: slot('member'),
+  };
+  const date = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
+  // A connected calendar is never consulted when the version uses Retainer records alone.
+  const install = randomUUID();
+  const account = randomUUID();
+  const connection = randomUUID();
+  const calendarId = randomUUID();
+  const actor = db.owner.json({ type: 'user', id: levi.id });
+  await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
+    values(${install},${workspaceId},${GOOGLE_CALENDAR_REGISTRATION_ID},'1.0.0',${'a'.repeat(64)},'active','ok','integration','["read","write"]',${actor})`;
+  await db.owner`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
+    values(${account},${workspaceId},${GOOGLE_CALENDAR_REGISTRATION_ID},'fixture',${account},${account})`;
+  await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,source_account_id)
+    values(${connection},${workspaceId},${install},${actor},${levi.id},'active',${account})`;
+  await db.owner`insert into calendars(id,workspace_id,kind,owner_id,owner_email,name,installation_id,connection_id,source_account_id,sync_interval,synced_at,covered_from,covered_to,state)
+    values(${calendarId},${workspaceId},'member',${levi.id},${levi.email},'Calendar',${install},${connection},${account},300,now(),now()-interval '1 day',now()+interval '8 days','active')`;
+  await db.owner`insert into calendar_busy(workspace_id,calendar_id,source_item_id,starts_at,ends_at)
+    values(${workspaceId},${calendarId},'private',${date + 'T10:00:00Z'},${date + 'T11:00:00Z'})`;
+  const definition = draft(values, [
+    {
+      kind: 'find_times',
+      name: 'times',
+      description: 'Find times',
+      channels: ['voice'],
+      members: [
+        { member: levi.id, calendar: false },
+        { member: cohen.id, calendar: false },
+      ],
+      timeZone: 'UTC',
+      hours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: 600, end: 660 }],
+      durationMinutes: 60,
+      stepMinutes: 60,
+      noticeMinutes: 0,
+      daysAhead: 7,
+    },
+    {
+      kind: 'update',
+      name: 'confirm',
+      description: 'Confirm the booking',
+      channels: ['voice'],
+      object: objectId('appointment'),
+      values,
+    },
+  ]);
+  expect((await agents.check(admin, definition)).warnings).toContainEqual(
+    expect.objectContaining({
+      message: expect.stringContaining('Dr Levi: the connected calendar is not being read'),
+    }),
+  );
+  const agent = await publish(definition);
+  const [first, second] = await Promise.all([call(agent), call(agent)]);
+  const request = { member: 'm1', fromDate: date, toDate: date };
+  const [a, b] = await Promise.all([first.run('times', request), second.run('times', request)]);
+  type OfferedSlot = { slot: string; member: string; start: string };
+  const [offeredA] = (a.output?.slots ?? []) as OfferedSlot[];
+  const [offeredB] = (b.output?.slots ?? []) as OfferedSlot[];
+  if (!offeredA || !offeredB) throw new Error('Both callers must be offered the same time');
+  expect(offeredA.member).toBe('Dr Levi');
+  expect(offeredA.start).toBe(offeredB.start);
+  const lock = await holdLock(db, (tx) => lockBookingMember(tx, workspaceId, levi.id));
+  const attempts = Promise.all([
+    first.run('book', { slot: offeredA.slot }),
+    second.run('book', { slot: offeredB.slot }),
+  ]);
+  try {
+    await lockWaiters(db, 2);
+  } finally {
+    await lock.release();
+  }
+  const replies = await attempts;
+  expect(replies.map((r) => r.outcome).sort()).toEqual(['done', 'refused']);
+  const winnerIndex = replies.findIndex((r) => r.outcome === 'done');
+  const [winner, loser] = winnerIndex === 0 ? [first, second] : [second, first];
+  const winnerSlot = winnerIndex === 0 ? offeredA.slot : offeredB.slot;
+  const [winnerReply, loserReply] = winnerIndex === 0 ? replies : [replies[1], replies[0]];
+  expect(loserReply).toMatchObject({
+    code: 'slot_unavailable',
+    reason: expect.stringContaining('Offer another time'),
+  });
+  expect(await booked(winner.id)).toMatchObject({ practitioner: levi.id });
+  expect(
+    (await winner.run('confirm', { record: winnerReply?.output?.record, slot: winnerSlot }))
+      .outcome,
+  ).toBe('done');
+  expect(await winner.run('book', { slot: winnerSlot })).toMatchObject({
+    outcome: 'refused',
+    reason: expect.stringContaining('Offer another time'),
+  });
+  const others = await loser.run('times', { fromDate: date, toDate: date });
+  expect(others.output?.slots).toEqual([expect.objectContaining({ member: 'Dr Cohen' })]);
+  const [count] = await db.owner<{ count: number }[]>`select count(*)::int as count from records
+    where workspace_id=${workspaceId} and object_type_id in (select id from object_types where workspace_id=${workspaceId} and name_singular='appointment')
+      and data->>'startsAt' like ${date + '%'} and data->>'practitioner'=${levi.id}`;
+  expect(count?.count).toBe(1);
 });
