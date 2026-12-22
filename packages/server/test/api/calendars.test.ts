@@ -367,6 +367,52 @@ describe('object overlays', () => {
       }),
     ]);
   });
+  it('lets an agent configure, read and clear an object overlay through the public tools', async () => {
+    const { keys } = await app.setupWorkspace(
+      { name: 'Calendar agent' },
+      {
+        agent: {
+          actor: { type: 'agent', id: 'calendar-agent' },
+          scopes: ['read', 'write', 'schema:write'],
+        },
+      },
+    );
+    const mcp = await app.mcpClient(keys.agent);
+    const sdk = new RetainerClient({
+      baseUrl: 'https://retainer.test',
+      apiKey: keys.agent,
+      fetch: app.inProcessFetch,
+    });
+    try {
+      const configure = async (calendar: { start: string } | null) => {
+        const result = await mcp.call('propose_schema_change', {
+          operations: [{ op: 'update_object', object: 'task', calendar }],
+        });
+        expect(result.isError, JSON.stringify(result.body)).toBe(false);
+        expect(result.body.status).toBe('applied');
+      };
+      await configure({ start: 'dueDate' });
+      const schema = await mcp.call('describe_schema');
+      expect(schema.body.objects).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ nameSingular: 'task', calendar: { start: 'dueDate' } }),
+        ]),
+      );
+      const created = await sdk.createRecord('task', {
+        values: { title: 'Agent deadline', dueDate: '2030-02-14' },
+      });
+      const input = { ...span, objectTimeZone: 'UTC' };
+      const calendar = await mcp.call('get_calendar', input);
+      expect(calendar.body.objectItems).toEqual([
+        expect.objectContaining({ id: created.record.id, title: 'Agent deadline' }),
+      ]);
+      expect((await sdk.getCalendar(input)).objectItems).toEqual(calendar.body.objectItems);
+      await configure(null);
+      expect((await sdk.getCalendar(input)).objectItems).toEqual([]);
+    } finally {
+      await mcp.close();
+    }
+  });
 });
 
 describe('workspace calendars', () => {
