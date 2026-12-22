@@ -6,12 +6,11 @@ import {
   type JobRecordFilter,
   type JobTriggerSource,
 } from '@retainer/shared';
-import { requestHash } from '../idempotency.js';
+import { sameValue } from '../idempotency.js';
 import type { JobVersion } from '../job-runtime/types.js';
 
-const equal = (a: unknown, b: unknown) => requestHash(a ?? null) === requestHash(b ?? null);
 const subset = (after: readonly unknown[], before: readonly unknown[]) =>
-  after.every((item) => before.some((previous) => equal(item, previous)));
+  after.every((item) => before.some((previous) => sameValue(item, previous)));
 
 /** New plans may use the member's existing CRM access without a decision. */
 export function recordOnlyJob(version: JobVersion): boolean {
@@ -56,7 +55,7 @@ export function jobPowerChanges(live: JobVersion, candidate: JobVersion): JobPow
     changes.push({ code: 'calendar', text: 'Can read calendars' });
   // Publishing a voice version is its own decision, so a new pin alone adds nothing.
   const calling = (calls: typeof after.calls) => calls && [calls.agentId, calls.numberId];
-  if (after.calls && !equal(calling(after.calls), calling(before.calls)))
+  if (after.calls && !sameValue(calling(after.calls), calling(before.calls)))
     changes.push({ code: 'calls', text: 'New phone or Voice access' });
   if (
     after.messages &&
@@ -145,7 +144,7 @@ function inputNarrows(before: InputSchema, after: InputSchema): boolean {
 }
 
 function withinInput(before: unknown, after: unknown) {
-  if (equal(before, after)) return true;
+  if (sameValue(before, after)) return true;
   const old = inputSchema.safeParse(before);
   const next = inputSchema.safeParse(after);
   return old.success && next.success && inputNarrows(old.data, next.data);
@@ -203,7 +202,7 @@ function withinFilter(before: JobRecordFilter | undefined, after: JobRecordFilte
 
 /** Recognize equal-frequency clock moves for simple schedules, and conservative filter narrowing. */
 export function withinTriggerPower(before: JobTriggerSource, after: JobTriggerSource): boolean {
-  if (equal(before, after)) return true;
+  if (sameValue(before, after)) return true;
   if (before.kind === 'schedule' && after.kind === 'schedule') {
     const [bm, bh, ...bd] = before.cron.split(/\s+/);
     const [am, ah, ...ad] = after.cron.split(/\s+/);
@@ -213,13 +212,13 @@ export function withinTriggerPower(before: JobTriggerSource, after: JobTriggerSo
         /^\d+$/.test(bh ?? '') &&
         /^\d+$/.test(am ?? '') &&
         /^\d+$/.test(ah ?? '') &&
-        equal(bd, ad));
+        sameValue(bd, ad));
     if (!sameFrequency) return false;
     if (!before.records || !after.records) return !before.records && !after.records;
     const { filter: bf, maxStarts: bl, ...bs } = before.records;
     const { filter: af, maxStarts: al, ...as } = after.records;
     return (
-      equal(bs, as) &&
+      sameValue(bs, as) &&
       withinFilter(bf, af) &&
       (al ?? JOB_SWEEP_DEFAULT_STARTS) <= (bl ?? JOB_SWEEP_DEFAULT_STARTS)
     );
@@ -227,7 +226,7 @@ export function withinTriggerPower(before: JobTriggerSource, after: JobTriggerSo
   if (before.kind === 'record_change' && after.kind === 'record_change') {
     const { filter: bf, ...bs } = before;
     const { filter: af, ...as } = after;
-    return equal(bs, as) && withinFilter(bf, af);
+    return sameValue(bs, as) && withinFilter(bf, af);
   }
   if (
     before.kind === 'record_event' &&

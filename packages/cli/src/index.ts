@@ -285,10 +285,7 @@ class CommandContext {
       selector ?? flag ?? process.env.RETAINER_WORKSPACE ?? this.savedWorkspace,
       '--workspace <slug|id>',
     );
-    const all = (await this.account()).organizations.flatMap(({ workspaces }) => workspaces);
-    const workspace = all.find((w) => w.id === name || w.slug === name);
-    if (!workspace)
-      throw new Usage(`Workspace "${name}" is not available. Run retainer workspaces.`);
+    const workspace = await this.workspaceNamed(name);
     if (flag && flag !== workspace.id && flag !== workspace.slug)
       throw new Usage('The workspace argument and --workspace refer to different targets.');
     this.target = { type: 'workspace', selector: workspace.slug };

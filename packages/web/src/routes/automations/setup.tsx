@@ -153,7 +153,7 @@ export function AutomationSetup({
         {ref.kind === 'voice_agent' ? t`Open phone agent` : t`Open automation`}
       </AutomationLink>
     ) : null;
-  if (result.goingLive || result.problem || typeof result.waitingFor === 'string')
+  if (onItsWay(result))
     return <SetupProgress result={result} requestId={requestId} inline={inline} onward={onward} />;
   if (result.applied || undo.isSuccess) {
     const undone = undo.isSuccess || result.undone;
@@ -280,61 +280,57 @@ function SetupProgress({
   const name = isolate(result.title);
   const problems = [...new Set(result.steps.flatMap((step) => step.problems ?? []))];
   const start = result.decisions.find(({ kind }) => kind === 'start');
-  const [title, text, resume] = has('cancelled')
-    ? [t`${name} was declined`, t`Nothing changed.`, false]
-    : result.complete
-      ? [t`${name} is set up`, t`There is nothing left to decide.`, false]
-      : result.waitingFor === 'phone_number'
-        ? [
-            t`${name} needs a phone number`,
-            t`This workspace has no free phone number. The phone agent can still get a web link.`,
-            true,
-          ]
-        : result.waitingFor === 'admin'
-          ? [
-              t`${name} is waiting for an Admin`,
-              t`An Admin must choose its phone number, on the phone agent’s page. Then it finishes by itself.`,
-              false,
-            ]
-          : result.waitingFor
-            ? [
-                t`Waiting for ${isolate(result.waitingFor.name)}`,
-                t`${isolate(result.waitingFor.name)} must allow it to use their account.`,
-                false,
-              ]
-            : result.goingLive
-              ? [
-                  t`Turning on ${name}`,
-                  t`Retainer checks it first, then turns it on. You don’t need to do anything.`,
-                  false,
-                ]
-              : result.problem
-                ? [t`${name} isn’t on`, result.problem.message, true]
-                : start
-                  ? [
-                      t`${name} is ready to start`,
-                      t`Check who it starts for, then start it.`,
-                      false,
-                    ]
-                  : has('checking')
-                    ? [t`Checking ${name}`, t`This takes a few seconds.`, false]
-                    : has('expired')
-                      ? [t`${name} is out of date`, t`Ask the agent to prepare it again.`, true]
-                      : has('waiting_for_line')
-                        ? [
-                            t`${name} isn’t ready yet`,
-                            t`It needs a phone number or web link before it can start after calls.`,
-                            true,
-                          ]
-                        : [
-                            t`${name} isn’t ready yet`,
-                            inline
-                              ? t`The agent hasn’t finished setting it up. Tell it here what is missing.`
-                              : own
-                                ? t`The agent stopped before it finished setting it up. Its chat has what was said so far; continue there.`
-                                : t`The person who started it can finish it in its chat.`,
-                            true,
-                          ];
+  /** The title, what happens next, and whether the agent's chat can move it on. */
+  const message = (): [title: string, text: string, resume: boolean] => {
+    if (has('cancelled')) return [t`${name} was declined`, t`Nothing changed.`, false];
+    if (result.complete) return [t`${name} is set up`, t`There is nothing left to decide.`, false];
+    if (result.waitingFor === 'phone_number')
+      return [
+        t`${name} needs a phone number`,
+        t`This workspace has no free phone number. The phone agent can still get a web link.`,
+        true,
+      ];
+    if (result.waitingFor === 'admin')
+      return [
+        t`${name} is waiting for an Admin`,
+        t`An Admin must choose its phone number, on the phone agent’s page. Then it finishes by itself.`,
+        false,
+      ];
+    if (result.waitingFor)
+      return [
+        t`Waiting for ${isolate(result.waitingFor.name)}`,
+        t`${isolate(result.waitingFor.name)} must allow it to use their account.`,
+        false,
+      ];
+    if (result.goingLive)
+      return [
+        t`Turning on ${name}`,
+        t`Retainer checks it first, then turns it on. You don’t need to do anything.`,
+        false,
+      ];
+    if (result.problem) return [t`${name} isn’t on`, result.problem.message, true];
+    if (start)
+      return [t`${name} is ready to start`, t`Check who it starts for, then start it.`, false];
+    if (has('checking')) return [t`Checking ${name}`, t`This takes a few seconds.`, false];
+    if (has('expired'))
+      return [t`${name} is out of date`, t`Ask the agent to prepare it again.`, true];
+    if (has('waiting_for_line'))
+      return [
+        t`${name} isn’t ready yet`,
+        t`It needs a phone number or web link before it can start after calls.`,
+        true,
+      ];
+    return [
+      t`${name} isn’t ready yet`,
+      inline
+        ? t`The agent hasn’t finished setting it up. Tell it here what is missing.`
+        : own
+          ? t`The agent stopped before it finished setting it up. Its chat has what was said so far; continue there.`
+          : t`The person who started it can finish it in its chat.`,
+      true,
+    ];
+  };
+  const [title, text, resume] = message();
   const decision = start?.url ?? start?.path;
   return (
     <DecisionCard
@@ -428,18 +424,14 @@ const combinedOpen = (result: AutomationStatus) =>
     ({ kind, state }) => kind === 'voice_agent' && state === 'waiting_for_publication',
   );
 
+/** Goes live by itself, or stopped for the agent: either way there is nothing to decide. */
+const onItsWay = (result: AutomationStatus) =>
+  !!result.goingLive || !!result.problem || typeof result.waitingFor === 'string';
+
 /** The job draft a setup asks about now: its access, turning it on, or starting it. */
 function jobDecision(result: AutomationStatus | undefined) {
   // One that goes live by itself has nothing to decide on its way there.
-  if (
-    !result ||
-    result.change ||
-    result.applied ||
-    result.goingLive ||
-    result.problem ||
-    typeof result.waitingFor === 'string' ||
-    combinedOpen(result)
-  )
+  if (!result || result.change || result.applied || onItsWay(result) || combinedOpen(result))
     return undefined;
   const voiceFirst = result.steps.some(
     ({ kind, state }) =>

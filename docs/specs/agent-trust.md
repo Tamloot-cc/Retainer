@@ -607,6 +607,8 @@ Step 2:
   limit, `elevate` asks for a new window. `--minutes` stays for unattended work.
 - **Asking for several workspaces** asks only for those without an open window. Unattended
   work still covers one workspace at a time.
+- **An open CLI window decides who answers a number too,** as it does for extensions, so
+  unattended work covers it and records it.
 - **The approval page names more than members** until steps 3 and 4: merges and schema
   changes too, and every decision when **Can act for me** is off.
 

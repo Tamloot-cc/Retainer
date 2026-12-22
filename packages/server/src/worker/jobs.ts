@@ -25,6 +25,8 @@ type Options = {
   preview?: (workspaceId: string, signal: AbortSignal) => Promise<boolean>;
   /** Takes a prepared automation live once its checks are done (agent-trust spec 7). */
   advance?: (workspaceId: string, signal: AbortSignal) => Promise<boolean>;
+  /** Where `advance` has work, so an idle worker does not repeat the wider query. */
+  discoverAdvance?: Options['discover'];
   settle: (lease: JobTokenLease, report: JobReport) => Promise<unknown>;
   fail: (lease: JobTokenLease, code: string, message?: string) => Promise<unknown>;
   tokens: Pick<RunTokens, 'issueJob'>;
@@ -133,7 +135,8 @@ export class JobExecutor {
     let lastWorkAt = Date.now();
     let claimed = 0;
     const runCheck = async (name: Check, check: NonNullable<Options[Check]>) => {
-      const workspaces = await this.options.discover(
+      const { discover, discoverAdvance = discover } = this.options;
+      const workspaces = await (name === 'advance' ? discoverAdvance : discover)(
         this.options.concurrency * 4,
         this.checkAfter[name],
       );

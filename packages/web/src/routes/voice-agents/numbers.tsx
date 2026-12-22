@@ -34,7 +34,6 @@ export function VoiceNumbers({
     mutationFn: (line: VoiceLineInput) => api.setVoiceLine(line),
     onSuccess: () => {
       setChosen(null);
-      void all.refetch();
       onChange();
     },
   });

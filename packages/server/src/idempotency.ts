@@ -83,6 +83,10 @@ export async function claimIdempotencyKey(
   return { kind: 'replay', result: existing.result };
 }
 
+/** Whether two saved values say the same, whatever the order of their keys. */
+export const sameValue = (a: unknown, b: unknown) =>
+  requestHash(a ?? null) === requestHash(b ?? null);
+
 function claimOperation({ run, staff }: Claimant, operation: string) {
   if (staff) return `${operation}:staff:${staff.grantId}`;
   return run ? `${operation}:extension:${run.installationId}:${run.generation}` : operation;

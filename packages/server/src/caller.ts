@@ -54,7 +54,10 @@ export type Caller = {
    * that work for nobody and in key mode.
    */
   person?: CallerPerson;
-  /** Set only by `actForPerson`: this agent decides as its person, in one transaction (agent-trust spec 11). */
+  /**
+   * This transaction has already settled that the caller acts for the person in
+   * `userId`: by their trust, their own yes, or an open CLI window (agent-trust spec 11).
+   */
   trusted?: true;
 };
 

@@ -11,7 +11,7 @@ import {
   updateDashboardSchema,
 } from '../../dashboards/service.js';
 import type { Sql } from '../../db/client.js';
-import { AppError } from '../../errors.js';
+import { invalid } from '../../errors.js';
 import { undoChange } from '../../undo/service.js';
 import {
   createView,
@@ -26,7 +26,6 @@ const updatedAt = z.iso
   .datetime({ offset: true })
   .optional()
   .describe('For an edit: the updatedAt you read. The save fails if someone changed it since.');
-const missing = (message: string) => new AppError(400, 'invalid_request', message);
 const target = z.strictObject({ id: z.uuid() });
 const save = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const remove = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
@@ -53,12 +52,12 @@ export function registerSavedTools(
     ({ id, object, updatedAt: expectedUpdatedAt, ...input }) =>
       run(caller, 'write', () => {
         if (id) {
-          if (object) throw missing('A view keeps its object. Leave object out of an edit.');
-          if (!expectedUpdatedAt) throw missing('Pass the updatedAt you read with list_views.');
+          if (object) throw invalid('A view keeps its object. Leave object out of an edit.');
+          if (!expectedUpdatedAt) throw invalid('Pass the updatedAt you read with list_views.');
           return updateView(sql, caller, id, { ...input, expectedUpdatedAt });
         }
         const { name, kind } = input;
-        if (!object || !name || !kind) throw missing('A new view needs object, name and kind.');
+        if (!object || !name || !kind) throw invalid('A new view needs object, name and kind.');
         return createView(
           sql,
           caller,
@@ -92,11 +91,11 @@ export function registerSavedTools(
     ({ id, updatedAt: expectedUpdatedAt, ...input }) =>
       run(caller, 'write', () => {
         if (id) {
-          if (!expectedUpdatedAt) throw missing('Pass the updatedAt you read with get_dashboard.');
+          if (!expectedUpdatedAt) throw invalid('Pass the updatedAt you read with get_dashboard.');
           return updateDashboard(sql, caller, id, { ...input, expectedUpdatedAt });
         }
         const { name, program, visibility = 'workspace' } = input;
-        if (!name || !program) throw missing('A new dashboard needs name and program.');
+        if (!name || !program) throw invalid('A new dashboard needs name and program.');
         return createDashboard(
           sql,
           caller,

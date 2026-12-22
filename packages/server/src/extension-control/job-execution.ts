@@ -15,7 +15,11 @@ import { createSql, type Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import { MODEL_PROXY_PATH, type RunTokens } from '../extension-runtime/tokens.js';
 import { parseExtensionCatalog } from '../extensions/catalog.js';
-import { discoverJobWorkspaces, JobEngine } from '../job-runtime/engine.js';
+import {
+  discoverAutomationWorkspaces,
+  discoverJobWorkspaces,
+  JobEngine,
+} from '../job-runtime/engine.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { jobAgentWorker, jobFocusContext } from '../jobs/agent-bridge.js';
 import { jobSdkDescription } from '../jobs/check.js';
@@ -220,6 +224,7 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
   return new JobExecutor({
     advance: (workspaceId) => goLive.advance(workspaceId),
     discover: (limit, after) => discoverJobWorkspaces(discovery, limit, after),
+    discoverAdvance: (limit, after) => discoverAutomationWorkspaces(discovery, limit, after),
     validate,
     preview,
     claim: async (workspaceId) => {

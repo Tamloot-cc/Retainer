@@ -355,6 +355,7 @@ describe('SECURITY DEFINER functions', () => {
     retainer_extension_installation_workspace: 'retainer_control',
     retainer_retire_extension_secrets: RUNTIME_ROLE,
     retainer_jobs_due: 'retainer_executor',
+    retainer_automations_due: 'retainer_executor',
     retainer_session_access: RUNTIME_ROLE,
     // Validate a signed browser session's internal reference, and lock an active grant for a write.
     retainer_platform_admin_session: RUNTIME_ROLE,

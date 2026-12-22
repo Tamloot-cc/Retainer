@@ -21,7 +21,7 @@ import type {
   JobDraftInput,
   VoiceAgentDefinition,
 } from '@retainer/shared';
-import { customerAccountIds, hasRoutingWork } from '@retainer/shared';
+import { hasRoutingWork } from '@retainer/shared';
 import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
@@ -448,11 +448,9 @@ export class Automations {
       const access = await this.access(tx, caller, surface);
       const { userId } = access;
       // Only a read that can publish needs the exclusive lock, which holds up deliveries.
-      const candidate = await this.advanceable(tx, caller, access, id);
-      const due = await this.dueDraft(tx, caller, access, id);
-      const locked = candidate?.id ?? due?.job_draft_id;
-      if (locked) await this.jobs.lockAutomationGrant(tx, caller.workspaceId, locked);
-      await lockJobConfiguration(tx, caller.workspaceId, !!candidate || !!due);
+      const own = await this.advanceable(tx, caller, access, id);
+      if (own?.draftId) await this.jobs.lockAutomationGrant(tx, caller.workspaceId, own.draftId);
+      await lockJobConfiguration(tx, caller.workspaceId, !!own);
       const identity = await this.access(tx, caller, surface);
       const [row] = await tx<RequestRow[]>`select a.* from automation_requests a
         where a.workspace_id=${caller.workspaceId} and a.id=${id}
@@ -460,9 +458,9 @@ export class Automations {
       if (!row) throw notFound('automation request');
       if (row.control) return this.controlStatus(tx, caller.workspaceId, row, identity);
       // The checker applies safe drafts. A status read can still preview a decision or use an active unattended window.
-      const draft = candidate && (await this.advanceable(tx, caller, identity, id));
+      const { draft } = (own?.draft && (await this.advanceable(tx, caller, identity, id))) || {};
       if (draft) await this.advanceDraft(tx, caller, surface, row, draft);
-      if (due && row.advance_at) await this.goLive.take(tx, caller.workspaceId, row);
+      if (own?.due && row.advance_at) await this.goLive.take(tx, caller.workspaceId, row);
       const result = await requestStatus(tx, caller.workspaceId, row, this.publicOrigin);
       if (row.owner_id !== userId) {
         // Reviewers can see dry run outcomes, but the author's chat, Undo and
@@ -494,7 +492,10 @@ export class Automations {
     });
   }
 
-  /** The checked draft a status read by its writing owner can move forward. */
+  /**
+   * What a status read by its writing owner can move forward: a checked draft,
+   * or a request the checker would take live next.
+   */
   private async advanceable(
     tx: Tx,
     caller: Caller,
@@ -504,34 +505,20 @@ export class Automations {
     const writes = cli || caller.scopes.some((scope) => scope === 'write' || scope === 'admin');
     if (role === 'viewer' || !writes) return;
     const [request] = await tx<
-      { job_draft_id: string }[]
-    >`select job_draft_id from automation_requests
-      where workspace_id=${caller.workspaceId} and owner_id=${userId} and id=${id} and journey
-        and control is null and cancelled_at is null and job_draft_id is not null`;
-    const draft =
-      request && (await findJobDraft(tx, caller.workspaceId, { id: request.job_draft_id }));
-    if (
-      draft?.validation.status === 'valid' &&
-      jobDraftState(draft) === 'pending' &&
-      !draft.start_request_id
-    )
-      return draft;
-  }
-
-  /** A request the checker would take live next: its owner's read does it now. */
-  private async dueDraft(
-    tx: Tx,
-    caller: Caller,
-    { userId, role, cli }: Awaited<ReturnType<Automations['access']>>,
-    id: string,
-  ) {
-    const writes = cli || caller.scopes.some((scope) => scope === 'write' || scope === 'admin');
-    if (role === 'viewer' || !writes) return;
-    const [due] = await tx<{ job_draft_id: string | null }[]>`select job_draft_id
+      { job_draft_id: string | null; due: boolean }[]
+    >`select job_draft_id,coalesce(advance_at<=clock_timestamp(),false) as due
       from automation_requests where workspace_id=${caller.workspaceId} and owner_id=${userId}
-        and id=${id} and journey and control is null and cancelled_at is null
-        and advance_at<=clock_timestamp()`;
-    return due;
+        and id=${id} and journey and control is null and cancelled_at is null`;
+    if (!request) return;
+    const draftId = request.job_draft_id;
+    const found = draftId ? await findJobDraft(tx, caller.workspaceId, { id: draftId }) : undefined;
+    const draft =
+      found?.validation.status === 'valid' &&
+      jobDraftState(found) === 'pending' &&
+      !found.start_request_id
+        ? found
+        : undefined;
+    return request.due || draft ? { draftId, due: request.due, draft } : undefined;
   }
 
   private mutate<T extends AutomationStatus | AutomationPreviewResult>(
@@ -661,17 +648,6 @@ export class Automations {
           const missing = missingChoices(current.impact, input);
           if (missing.length) throw choiceRequired(current.impact, action, missing);
         }
-        if (person) {
-          current.apply = (
-            await inspectControl(
-              tx,
-              workspace,
-              { userId, role, caller: person },
-              scope,
-              this.resources,
-            )
-          ).apply;
-        }
         if (!asks || person) {
           const live = current.impact.liveChoice ? (input.live ?? 'finish') : undefined;
           const plan = current.planId && (await planTarget(tx, workspace, current.planId));
@@ -691,7 +667,7 @@ export class Automations {
             ...(current.impact.rules && { rules: input.rules ?? [] }),
           };
           requireControlChoices(current.impact, action, decision);
-          const result = await current.apply(decision);
+          const result = await current.apply(decision, person);
           control.receipt = {
             id: randomUUID(),
             actor: person?.actor ?? caller.actor,
@@ -832,23 +808,22 @@ export class Automations {
     if (caller.person?.check.kind !== 'session' || caller.actor.type !== 'user' || caller.staff)
       throw forbidden('A signed-in workspace member must confirm this automation change.');
     return inWorkspace(this.sql, caller.workspaceId, (tx) =>
-      this.decideChangeInTransaction(tx, caller, 'rest', id, input),
+      this.decideChangeInTransaction(tx, caller, id, input),
     );
   }
 
   private async decideChangeInTransaction(
     tx: Tx,
     caller: Caller,
-    surface: 'rest',
     id: string,
     input: AutomationChangeDecision,
   ) {
     const workspace = caller.workspaceId;
-    const { userId } = await this.access(tx, caller, surface, true);
+    const { userId } = await this.access(tx, caller, 'rest', true);
     const pending = await loadRequest(tx, workspace, userId, id);
     if (pending.control) await this.lockControl(tx, workspace, pending.control.scope);
     await lockJobConfiguration(tx, workspace, true);
-    const identity = await this.access(tx, caller, surface, true);
+    const identity = await this.access(tx, caller, 'rest', true);
     const row = await loadRequest(tx, workspace, userId, id);
     if (row.intent !== 'change') throw notFound('automation change');
     const hash = requestHash([id, input]);

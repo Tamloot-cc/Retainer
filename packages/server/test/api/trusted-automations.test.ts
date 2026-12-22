@@ -645,6 +645,32 @@ it.each([
   await client.close();
 });
 
+it('lets a CLI window choose who answers a number, and records what unattended work chose', async () => {
+  const f = await fixture(undefined, true);
+  const { client, call } = await trusted(f);
+  const prepared = await call(
+    'prepare_automation',
+    create({ kind: 'voice_agent', definition: await reception(f) }),
+  );
+  const agentId = ref(prepared, 'voice_agent');
+  const numberId = await addNumber(f);
+  const cli = await cliAccess(f);
+  const choose = (to: string | null) =>
+    cli.client.setVoiceLine({ kind: 'phone', numberId, agentId: to });
+  await expect(choose(agentId)).rejects.toMatchObject({ code: 'elevation_required' });
+  expect(await answering(numberId)).toEqual([]);
+  await cli.elevate();
+  await choose(agentId);
+  expect(await answering(numberId)).toEqual([agentId]);
+  const window = await cli.elevate(true);
+  await choose(null);
+  expect(await answering(numberId)).toEqual([]);
+  expect(await db.owner`select kind from cli_notices where window_id=${window as string}`).toEqual([
+    { kind: 'Workspace decisions' },
+  ]);
+  await client.close();
+});
+
 it('finishes when a number is freed', async () => {
   const f = await fixture();
   const { client, call } = await trusted(f);

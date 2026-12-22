@@ -75,8 +75,8 @@ import { isRuleRefusal, readAction, reserveActionReplacement } from '../job-runt
 import {
   checkJobAccount,
   checkLiveAuthority,
-  jobAccountEffect,
   liveJobMember,
+  lockAuthorities,
   lockAuthority,
   lockJobMember,
 } from '../job-runtime/authority.js';
@@ -1723,7 +1723,6 @@ export class Jobs {
     });
   }
 
-  /** A human has decided the entire phone and after-call setup. */
   /** Called with the authoring or human decision identity, never payload authority. */
   private async publishCandidateInTransaction(
     tx: Tx,
@@ -2481,28 +2480,24 @@ export class Jobs {
             where p.workspace_id=${workspaceId} and p.id=${id}`
         : [];
     const member = version?.grant_ceiling.triggerMember;
-    const users = rows.map(({ authority }) => authority.principalUserId);
-    if (member) users.push(member.userId);
-    for (const userId of [...new Set(users)].sort()) await lockJobMember(tx, workspaceId, userId);
-    const registrations = rows.flatMap(({ authority }) =>
-      authority.accounts.map((account) => account.registrationId),
-    );
+    const authorities = rows.map(({ authority }) => authority);
     if (version && member)
-      registrations.push(
-        ...authorityFor(version, member.userId, true, member.accounts, true).accounts.map(
-          (account) => account.registrationId,
-        ),
-      );
-    for (const registration of [...new Set(registrations)].sort())
-      await lockExtension(tx, workspaceId, registration, true);
+      authorities.push(authorityFor(version, member.userId, true, member.accounts, true));
+    await lockAuthorities(tx, workspaceId, authorities);
   }
 
   /** Whether an enabled schedule could start one job of this plan now. */
   async canRunNow(tx: Tx, workspaceId: string, planId: string) {
-    const [trigger] = await tx<{ sweep: boolean }[]>`select source_spec ? 'records' as sweep
-      from job_triggers where workspace_id=${workspaceId} and plan_id=${planId}
-      and status='enabled' and source_kind='schedule' order by source_spec ? 'records',id limit 1`;
+    const trigger = await this.scheduleTrigger(tx, workspaceId, planId);
     return !!trigger && !trigger.sweep;
+  }
+
+  private async scheduleTrigger(tx: Tx, workspaceId: string, planId: string) {
+    const [trigger] = await tx<{ id: string; sweep: boolean }[]>`
+      select id,source_spec ? 'records' as sweep from job_triggers
+      where workspace_id=${workspaceId} and plan_id=${planId} and status='enabled'
+        and source_kind='schedule' order by source_spec ? 'records',id limit 1`;
+    return trigger;
   }
 
   async runNowInTransaction(
@@ -2567,10 +2562,7 @@ export class Jobs {
     const blocker =
       voiceId && (await this.linkedVoiceBlocker(tx, workspaceId, version, member.userId, voiceId));
     if (blocker) throw forbidden(blocker.text);
-    const [trigger] = await tx<{ id: string; sweep: boolean }[]>`
-        select id,source_spec ? 'records' as sweep from job_triggers where workspace_id=${workspaceId}
-        and plan_id=${planId} and status='enabled' and source_kind='schedule'
-        order by source_spec ? 'records',id limit 1`;
+    const trigger = await this.scheduleTrigger(tx, workspaceId, planId);
     if (!trigger) throw conflict('job_no_schedule', 'this plan has no enabled schedule');
     // A sweep starts one job per record on its own schedule, not one job now.
     if (trigger.sweep)
@@ -3909,15 +3901,11 @@ export class Jobs {
           { authority: JobAuthority }[]
         >`select distinct authority from jobs
           where workspace_id=${workspaceId} and plan_id=${requireUuid.parse(planId)} and state='stuck'`;
-        for (const userId of [
-          ...new Set(authorities.map((row) => row.authority.principalUserId)),
-        ].sort())
-          await lockJobMember(tx, workspaceId, userId);
-        const registrations = authorities.flatMap((row) =>
-          row.authority.accounts.map((account) => account.registrationId),
+        await lockAuthorities(
+          tx,
+          workspaceId,
+          authorities.map(({ authority }) => authority),
         );
-        for (const registration of [...new Set(registrations)].sort())
-          await lockExtension(tx, workspaceId, registration, true);
       }
       await this.adminPlan(tx, caller, planId, expectedVersionId);
       await recheckCliDecisionWrite(tx, workspaceId, cli, 'admin', {
@@ -3926,11 +3914,10 @@ export class Jobs {
         urgent: true,
         detail: `${control} jobs in plan ${planId}`,
       });
-      const jobs = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
-        and plan_id=${planId} and state=any(${control === 'stop' ? [...liveJobStates] : []}::text[])
-        order by id for update`;
       if (control === 'retry')
         return { planId, affectedJobs: await this.retryStuck(tx, workspaceId, planId) };
+      const jobs = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
+        and plan_id=${planId} and state=any(${[...liveJobStates]}::text[]) order by id for update`;
       for (const job of jobs) await closeJob(tx, job, 'stopped', 'person_stopped');
       return { planId, affectedJobs: jobs.length };
     });

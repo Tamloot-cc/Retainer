@@ -77,7 +77,13 @@ import { checkExistingRecords, SchemaCheckError } from '../schema-engine/persist
 import { planWorkspaceBindings } from '../schema-engine/workspace-bindings.js';
 import { detachEditedTasks } from '../sources/task-detach.js';
 import { disconnectWhatsApp, lockWhatsApp, whatsappBindings } from '../sources/whatsapp.js';
-import { actForPerson, decideAs, personRequired, trustConnection } from '../trust.js';
+import {
+  actForPerson,
+  decideAs,
+  personRequired,
+  requirePerson,
+  trustConnection,
+} from '../trust.js';
 import {
   createViewInTransaction,
   type ManagedView,
@@ -1234,7 +1240,7 @@ export class Extensions {
       await admitStaff(tx, by);
       const caller = await decider(tx, by, 'install extensions');
       scope(caller, 'schema:write');
-      if (input.reconnect && by.actor.type !== 'user') throw personRequired('outside_connection');
+      if (input.reconnect) requirePerson(by, 'outside_connection');
       if (input.registrationId === WHATSAPP.registration) {
         if (!caller.userId) throw personRequired('outside_connection');
         await lockWhatsAppAuthorization(tx, caller.workspaceId, caller.userId);
@@ -2397,8 +2403,8 @@ export class Extensions {
     guard?: { authorize: (tx: Tx) => Promise<void>; check: (tx: Tx) => Promise<void> },
   ) {
     // Removing an extension deletes its data for good, so no agent decides it.
-    if (state === 'uninstalled' && by.actor.type !== 'user')
-      throw personRequired('permanent_deletion', { decides: 'A workspace Admin' });
+    if (state === 'uninstalled')
+      requirePerson(by, 'permanent_deletion', { decides: 'A workspace Admin' });
     mayDecide(by);
     return inWorkspace(this.sql, by.workspaceId, async (tx) => {
       await lockSchemaShared(tx, by.workspaceId);

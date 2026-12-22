@@ -26,6 +26,7 @@ import {
 } from '../../voice-agents/conversation.js';
 import { readCustomerConversation } from '../../voice-agents/detail.js';
 import type { CustomerLines } from '../../voice-agents/lines.js';
+import { previewMessage } from '../../voice-agents/typed-test.js';
 
 const runtime = '/v1/voice-agents/runtime/conversations/:id';
 const bodyLimit = 256 * 1024;
@@ -34,8 +35,6 @@ const auth = (header: string | undefined) => {
   if (!token) throw customerUnauthorized();
   return token;
 };
-
-import { previewMessage } from '../../voice-agents/typed-test.js';
 
 export function customerRuntimeRoutes(
   app: Hono<AppEnv>,

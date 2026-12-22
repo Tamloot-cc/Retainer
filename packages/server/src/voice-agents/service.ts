@@ -22,6 +22,7 @@ import {
   automationProposalOwner,
   combinedAutomationRequest,
 } from '../db/automation-decisions.js';
+import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { admitStaff } from '../db/platform-admin.js';
@@ -29,7 +30,7 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx, unlessRefused } from
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { calendarOwnerTool, installedTools, sameContract } from '../extensions/tools.js';
-import { requestHash } from '../idempotency.js';
+import { requestHash, sameValue } from '../idempotency.js';
 import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import {
@@ -68,7 +69,7 @@ import {
   wakeNumberWaits,
   workspaceNumbers,
 } from './numbers.js';
-import { addsVoicePower, same } from './power.js';
+import { addsVoicePower } from './power.js';
 import { sameVoiceAccountUse, voiceAccessScope } from './publication-scope.js';
 
 /** A provider refusal: `retry` when it was only a rate limit, so the stored reply may be sent again. */
@@ -661,15 +662,20 @@ export class VoiceAgents {
       if (caller.staff) await admitStaff(tx, caller);
       else if (this.options.accounts) await lockPerson(tx, caller);
       if (admin && caller.staff) throw forbidden('A workspace admin must confirm this decision.');
+      const required = admin ? 'admin' : 'editor';
+      if (caller.cli && caller.actor.type === 'user') {
+        // The CLI decides through trust or an open window, which records what unattended work did.
+        const result = await run(tx, { ...caller, trusted: true });
+        await recheckElevation(tx, caller.cli, required);
+        return result;
+      }
       if (trustConnection(caller)) {
-        const required = admin ? 'admin' : 'editor';
         const person = await actForPerson(tx, caller, required);
         if (!person) throw trustRequired(required, 'decide this');
         return run(tx, person);
       }
       const result = await run(tx, caller);
-      if (this.options.accounts || caller.apiKey)
-        await recheckBrowserWrite(tx, caller, admin ? 'admin' : 'editor');
+      if (this.options.accounts || caller.apiKey) await recheckBrowserWrite(tx, caller, required);
       return result;
     });
   }
@@ -791,7 +797,7 @@ export class VoiceAgents {
         return;
       if (
         addsVoicePower(previous.definition, definition) ||
-        !same(
+        !sameValue(
           Object.values(previous.contracts.owners).map((owner) => [
             owner.id,
             owner.sourceAccountId,

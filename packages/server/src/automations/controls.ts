@@ -6,6 +6,7 @@ import type {
   AutomationChangeReceipt,
   AutomationChangeReview,
 } from '@retainer/shared';
+import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
@@ -29,7 +30,7 @@ import { loadAgent, type VoiceAgents } from '../voice-agents/service.js';
 import { planDefinition } from './targets.js';
 
 type Scope = Pick<AutomationChangeInput, 'action' | 'component' | 'target'>;
-type Identity = { userId: string; role: string; caller?: import('../caller.js').Caller };
+type Identity = { userId: string; role: string; caller?: Caller };
 type Resources = { jobs: Jobs; voice: VoiceAgents };
 type Preview = {
   title: string;
@@ -38,7 +39,8 @@ type Preview = {
   role: AutomationChangeReview['role'];
   impact: AutomationChangeImpact;
   configuration: string;
-  apply: (decision: Approval) => Promise<{ state: string; stopped: number }>;
+  /** `by` is who it is recorded as, when that is not who asked. */
+  apply: (decision: Approval, by?: Caller) => Promise<{ state: string; stopped: number }>;
 };
 type Approval = Extract<AutomationChangeDecision, { decision: 'approve' }>;
 export type SavedControl = {
@@ -177,9 +179,9 @@ export function controlChanged(saved: SavedControl, current: Preview) {
   );
 }
 
-function asPerson(identity: Identity) {
-  if (!identity.caller) throw forbidden('A workspace member must make this change.');
-  return identity.caller;
+function asPerson(caller: Caller | undefined) {
+  if (!caller) throw forbidden('A workspace member must make this change.');
+  return caller;
 }
 
 /** Changes that only move work forward, so there is nothing to undo. */
@@ -411,7 +413,7 @@ export async function inspectControl(
       out.blockers,
       out.rules,
     ]),
-    apply: async (decision) => {
+    apply: async (decision, by = identity.caller) => {
       let stopped = 0;
       let state: string = out.state;
       if (action === 'stop' && job) {
@@ -432,19 +434,19 @@ export async function inspectControl(
       } else if (action === 'run_now' && plan.active_version_id) {
         await resources.jobs.runNowInTransaction(
           tx,
-          asPerson(identity),
+          asPerson(by),
           planId,
           { expectedVersionId: plan.active_version_id, input: {} },
           randomUUID(),
         );
         state = 'started';
       } else if (action === 'close_missed_start') {
-        await resources.jobs.acknowledgeMissedStartInTransaction(tx, asPerson(identity), target.id);
+        await resources.jobs.acknowledgeMissedStartInTransaction(tx, asPerson(by), target.id);
         state = 'closed';
       } else if (resend) {
         await resources.jobs.authorizeActionRetryInTransaction(
           tx,
-          asPerson(identity),
+          asPerson(by),
           target.id,
           resend.id,
           { acknowledgeUnknown: true, expectedRequestHash: resend.request_hash },

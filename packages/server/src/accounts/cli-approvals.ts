@@ -52,6 +52,7 @@ const digest = (value: unknown) =>
 const actionHash = (target: CliTarget, action: Action) => digest({ target, action });
 const challengeFor = ({ id, action_hash }: Approval) => digest([id, action_hash]);
 /** A window lasts while it is used: an hour after the last decision, 8 hours at most (agent-trust spec 8). */
+/** `retainer_cli_window_used` repeats it for decisions in a workspace. */
 const WINDOW_IDLE_MINUTES = 60;
 const WINDOW_LIMIT_MINUTES = 8 * 60;
 const isUnattended = (action: Action) => action.arguments?.unattended === true;
@@ -195,20 +196,11 @@ export async function startElevation(
     mail,
     bundle,
   );
-  for (const target of rest) {
-    const { id } = await createApproval(
-      tx,
-      identity,
-      target,
-      'elevation',
-      action,
-      origin,
-      undefined,
-      bundle,
-    );
-    // One request: its parts wait as long as the emailed one.
-    await tx`update cli_approvals set expires_at=${request.expiresAt} where id=${id}`;
-  }
+  for (const target of rest)
+    await createApproval(tx, identity, target, 'elevation', action, origin, undefined, bundle);
+  // One request: its parts wait as long as the emailed one.
+  if (bundle)
+    await tx`update cli_approvals set expires_at=${request.expiresAt} where bundle_id=${bundle}`;
   return request;
 }
 

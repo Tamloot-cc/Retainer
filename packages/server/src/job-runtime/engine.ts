@@ -59,6 +59,17 @@ export async function discoverJobWorkspaces(
   return rows.map((row) => row.workspace_id);
 }
 
+/** Workspaces with a prepared automation to take live. */
+export async function discoverAutomationWorkspaces(
+  executor: Sql,
+  limit: number,
+  afterId: string | null = null,
+) {
+  const rows = await executor<{ workspace_id: string }[]>`
+    select workspace_id from retainer_automations_due(${afterId}::uuid,${limit}::integer)`;
+  return rows.map((row) => row.workspace_id);
+}
+
 /** The rules of the version a run is pinned to. */
 async function runRules(tx: Tx, lease: JobLease, run: JobRun, job: JobView) {
   const [version] = await tx<Pick<JobVersion, 'rules'>[]>`select rules from job_plan_versions

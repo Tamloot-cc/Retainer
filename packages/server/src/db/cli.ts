@@ -153,6 +153,8 @@ export async function recheckWindow(
 
 /** Using a window moves its end to an hour from now, up to its limit (agent-trust spec 8). */
 async function keepWindowOpen(tx: Tx, cli: CliDecision) {
+  // Unattended work has its fixed end.
+  if (cli.windowId) return;
   const [scope] = await tx<{ id: string }[]>`select current_setting('app.workspace_id') as id`;
   // Decisions share the window's row until they commit, so none could move it before then.
   if (scope)
@@ -160,7 +162,7 @@ async function keepWindowOpen(tx: Tx, cli: CliDecision) {
       tx,
       scope.id,
       (after) => after`select retainer_cli_window_used(${cli.loginId}::uuid,
-        ${cli.windowId ?? cli.elevationId ?? null}::uuid)`,
+        ${cli.elevationId ?? null}::uuid)`,
     );
 }
 

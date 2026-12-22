@@ -165,12 +165,12 @@ async function finish(
   attemptId: string,
   outcome: PreviewOutcome,
 ) {
-  await tx`update job_previews set status=${outcome.evidence.status},
+  const [preview] = await tx<
+    { version_id: string }[]
+  >`update job_previews set status=${outcome.evidence.status},
     evidence=${tx.json(outcome.evidence)},problems=${tx.json(outcome.problems ?? [])},
     attempt_id=null,input=null,call_sample=null where workspace_id=${workspaceId} and id=${id}
-    and status='running' and attempt_id=${attemptId}`;
-  const [preview] = await tx<{ version_id: string }[]>`select version_id from job_previews
-    where workspace_id=${workspaceId} and id=${id}`;
+    and status='running' and attempt_id=${attemptId} returning version_id`;
   if (preview) await wakeAutomation(tx, workspaceId, preview.version_id);
 }
 

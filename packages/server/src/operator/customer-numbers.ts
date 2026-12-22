@@ -4,7 +4,7 @@ import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
-import { attachNumber, numberLine, wakeNumberWaits } from '../voice-agents/numbers.js';
+import { attachNumber, detachLine, numberLine, wakeNumberWaits } from '../voice-agents/numbers.js';
 import { OPERATOR } from './actor.js';
 
 function phoneNumber(value: string) {
@@ -132,12 +132,8 @@ export async function unassignCustomerNumber(sql: Sql, raw: string) {
       update customer_numbers set unassigned_at = now(), unassigned_by = ${tx.json(OPERATOR)}
       where id=${assignment.id} and unassigned_at is null returning id`;
     if (removed) {
-      const lines = await tx<{ id: string }[]>`update voice_agent_lines set detached_at=now()
-        where workspace_id=${assignment.workspace_id} and number_id=${assignment.id}
-          and detached_at is null returning id`;
-      await tx`update job_triggers set status='blocked',blocked_code='line_detached',updated_at=clock_timestamp()
-        where workspace_id=${assignment.workspace_id} and status='enabled' and source_kind='inbound_call'
-          and source_spec->>'lineId'=any(${lines.map(({ id }) => id)}::text[])`;
+      const line = await numberLine(tx, assignment.workspace_id, assignment.id);
+      if (line) await detachLine(tx, assignment.workspace_id, line.id, OPERATOR);
     }
     return { number, unassigned: !!removed };
   });
