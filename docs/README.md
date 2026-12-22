@@ -94,6 +94,7 @@ feature was built and keep that voice. For current behavior, read
 | [Simple view](specs/simple-view.md) | Proposed | Daily work with fewer configuration controls |
 | [Views](specs/views.md) | Built | Saved tables, boards and calendars |
 | [Dashboards](specs/dashboards.md) | Built | Live dashboards the agent writes |
+| [Pages](specs/pages.md) | Proposed | Publish HTML, personalize links and collect attributed submissions |
 | [Command palette](specs/command-palette.md) | Built | ⌘K search and commands |
 | [Right-click menu](specs/context-menu.md) | Built | Record actions on right-click |
 | [Visual design refresh](specs/web-visual-design.md) | Built | The first refresh; DESIGN.md holds today's rules |
