@@ -320,3 +320,21 @@ describe('calendar colours', () => {
     ]);
   });
 });
+
+it('shows a record marker at its actual time and names its object', () => {
+  const startsAt = '2030-02-14T12:00:00.000Z';
+  const items = calendarItems([], undefined, undefined, [
+    {
+      id: 'record',
+      title: 'Send contract',
+      objectId: 'object',
+      object: 'task',
+      objectLabel: 'Tasks',
+      startsAt,
+      endsAt: startsAt,
+    },
+  ]);
+  const bounds = dayBounds('2030-02-14', 'UTC');
+  expect(meetingsOn('2030-02-14', bounds.start, bounds.end, items)).toEqual(items);
+  expect(meetingTitle(items[0]!, '12:00 PM')).toContain('Tasks');
+});

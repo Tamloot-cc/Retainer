@@ -1,3 +1,4 @@
+import type { ObjectCalendar } from './calendars.js';
 import type { FieldType, TextFieldFormat } from './field-types.js';
 
 /** Who added a piece of the schema. */
@@ -205,6 +206,7 @@ export type ObjectDefinition = {
   labelField?: string;
   /** Up to three ordered field names shown beside the entity title. */
   summaryFields?: string[];
+  calendar?: ObjectCalendar | null;
   /**
    * The object's own fields. An event type gets its core `title` and
    * `summary` fields from the schema engine; list only the others.

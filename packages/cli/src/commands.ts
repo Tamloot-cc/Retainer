@@ -191,6 +191,12 @@ export const commandGroups = [
   {
     title: 'Workspace data',
     commands: [
+      [
+        'calendar',
+        '--file <path|->',
+        'Workspace · read calendar and object overlays',
+        'calendar --file calendar.json',
+      ],
       ['schema', '', 'Workspace · read', 'schema'],
       ['search', '<query>', 'Workspace · read', 'search Acme'],
       [

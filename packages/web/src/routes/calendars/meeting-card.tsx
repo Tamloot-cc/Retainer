@@ -27,6 +27,7 @@ import {
   daySpan,
   isDayItem,
   type Meeting,
+  meetingSource,
   meetingTime,
   responseLabels,
 } from './calendar-model.js';
@@ -53,7 +54,7 @@ export function meetingWhen(item: Meeting, zone: string, i18n = englishI18n()) {
   const to = Date.parse(item.to);
   const time = meetingTime(item.from, item.to, zone, i18n);
   const length = durationLabel(to - from, i18n);
-  if (isDayItem(item) || civil(new Date(to - 1), zone) !== civil(item.from, zone))
+  if (isDayItem(item) || civil(new Date(Math.max(from, to - 1)), zone) !== civil(item.from, zone))
     return `${time} · ${length}`;
   const day = dateLabel(civil(item.from, zone), DAY_OPTIONS, i18n);
   return to > from ? `${day} · ${time} · ${length}` : `${day} · ${time}`;
@@ -73,7 +74,7 @@ export function entryDetails(record: Pick<PresentedRecord, 'fields'> | undefined
 function Details({ item, zone, id }: { item: Meeting & { id: string }; zone: string; id: string }) {
   // The record sheet's query: opening the sheet from the card is then instant.
   const record = useRecord(item.id);
-  const { location, join } = entryDetails(record.data);
+  const { location, join } = entryDetails(item.objectLabel ? undefined : record.data);
   const { i18n } = useLingui();
   const responseLabel = item.response ? i18n._(responseLabels[item.response]) : undefined;
   return (
@@ -83,7 +84,7 @@ function Details({ item, zone, id }: { item: Meeting & { id: string }; zone: str
       aria-busy={record.isPending || undefined}
     >
       <p>{meetingWhen(item, zone, i18n)}</p>
-      <p className="text-muted-foreground">{item.calendars.map(({ name }) => name).join(', ')}</p>
+      <p className="text-muted-foreground">{meetingSource(item)}</p>
       {responseLabel ? <p className="text-muted-foreground">{responseLabel}</p> : null}
       {location ? (
         <p className="flex items-start gap-1.5 wrap-anywhere">
@@ -207,7 +208,7 @@ export function MeetingPeek({
           <BottomSheet
             title={item.label}
             heading={<Heading item={item} />}
-            description={t`Meeting details`}
+            description={item.objectLabel ? t`Record details` : t`Meeting details`}
             onClose={() => setOpen(false)}
             onOpenAutoFocus={focusOpen}
             onCloseAutoFocus={closeSheetFocus}

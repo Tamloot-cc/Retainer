@@ -1,4 +1,9 @@
-import { FIELD_TYPES, OBJECT_CLASSES, TEXT_FIELD_FORMATS } from '@retainer/shared';
+import {
+  FIELD_TYPES,
+  OBJECT_CLASSES,
+  objectCalendarSchema,
+  TEXT_FIELD_FORMATS,
+} from '@retainer/shared';
 import { z } from 'zod';
 
 /**
@@ -50,6 +55,11 @@ export const fieldDefinitionSchema = z.strictObject({
   isSearchable: z.boolean().optional(),
 });
 
+const calendar = objectCalendarSchema
+  .nullable()
+  .optional()
+  .describe('Map the object to the Calendar page by field name; null clears it.');
+
 const summaryFields = z
   .array(z.string().min(1))
   .max(3)
@@ -73,6 +83,7 @@ export const objectDefinitionSchema = z.strictObject({
    */
   labelField: z.string().min(1).optional(),
   summaryFields,
+  calendar,
   fields: z.array(fieldDefinitionSchema).default([]),
 });
 
@@ -89,6 +100,7 @@ export const schemaOperationSchema = z.discriminatedUnion('op', [
     description: z.string().max(2000).nullable().optional(),
     labelField: z.string().min(1).optional(),
     summaryFields,
+    calendar,
   }),
   z.strictObject({
     op: z.literal('rename_object'),

@@ -1,5 +1,6 @@
 import { msg, t } from '@lingui/core/macro';
 import {
+  type CalendarObjectItem,
   type CalendarQuery,
   type CalendarResponse,
   type CalendarResult,
@@ -10,7 +11,7 @@ import { api } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { formatFor, uiLocaleOf, wordsLocale } from '../../locales/format.js';
 import { calendarEntryLabel } from '../../ui/calendar.js';
-import { CALENDAR_COLORS, type CalendarColor, identityHash } from '../../ui/colors.js';
+import { CALENDAR_COLORS, type CalendarColor, identityHash, objectColor } from '../../ui/colors.js';
 import { englishI18n } from '../records/words.js';
 
 export type CalendarPeriod = 'month' | 'week' | 'day' | 'agenda';
@@ -20,6 +21,7 @@ export type Meeting = {
   id?: string;
   label: string;
   calendars: Calendar[];
+  objectLabel?: string;
   from: string;
   to: string;
   allDay?: boolean;
@@ -136,11 +138,18 @@ export function dayBounds(date: string, zone: string) {
   };
 }
 
-export function calendarQuery(workspace: string, days: string[], zone: string, members: string[]) {
+export function calendarQuery(
+  workspace: string,
+  days: string[],
+  zone: string,
+  members: string[],
+  objects = false,
+) {
   const input: CalendarQuery = {
     from: calendarDayStart(days[0] as string, zone),
     to: calendarDayStart(stepDay(days.at(-1) as string, 1), zone),
     ...(members.length ? { members } : {}),
+    ...(objects && { objectTimeZone: zone }),
   };
   return queryOptions({
     queryKey: [workspace, 'calendars', input],
@@ -155,6 +164,7 @@ export function calendarItems(
   calendars: Calendar[],
   member?: string,
   i18n = englishI18n(),
+  records: CalendarObjectItem[] = [],
 ): Meeting[] {
   const meetings = new Map<string, Meeting>();
   const busy: Meeting[] = [];
@@ -199,7 +209,18 @@ export function calendarItems(
       });
     }
   }
-  return [...meetings.values(), ...busy].sort(
+  const overlays: Meeting[] = records.map((record) => ({
+    key: record.id,
+    id: record.id,
+    label: record.title,
+    calendars: [],
+    objectLabel: record.objectLabel,
+    color: objectColor(record.object),
+    from: record.startsAt,
+    to: record.endsAt,
+    ...(record.dates && { allDay: true, dates: record.dates }),
+  }));
+  return [...meetings.values(), ...busy, ...overlays].sort(
     (a, b) => Number(!!b.allDay) - Number(!!a.allDay) || Date.parse(a.from) - Date.parse(b.from),
   );
 }
@@ -216,7 +237,7 @@ export function meetingsOn(day: string, start: number, end: number, items: Meeti
     if (item.dates) return item.dates[0] <= day && item.dates[1] > day;
     const from = Date.parse(item.from);
     const to = Date.parse(item.to);
-    return from < end && (to > start || (from === to && from === start));
+    return from < end && (to > start || (from === to && from >= start));
   });
 }
 
@@ -308,12 +329,12 @@ export const responseLabels = {
   needs_action: msg`No response`,
 } as const;
 
+/** Where an item comes from: its object, or the calendars it is on. */
+export const meetingSource = (item: Meeting) =>
+  item.objectLabel ?? item.calendars.map(({ name }) => name).join(', ');
+
 export function meetingTitle(item: Meeting, time: string, i18n = englishI18n()) {
-  const label = calendarEntryLabel(
-    item.label,
-    time,
-    item.calendars.map(({ name }) => name).join(', '),
-  );
+  const label = calendarEntryLabel(item.label, time, meetingSource(item));
   return item.response ? `${label}, ${i18n._(responseLabels[item.response])}` : label;
 }
 

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { type Actor, emptyArrayIsMissing, type WorkspaceBindingsInput } from '@retainer/shared';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
@@ -232,6 +233,7 @@ export async function persistSchema(
       before.description !== object.description ||
       before.labelFieldId !== object.labelFieldId ||
       before.summaryFieldIds.join() !== object.summaryFieldIds.join() ||
+      !isDeepStrictEqual(before.calendar, object.calendar) ||
       before.isProtected !== object.isProtected ||
       before.status !== object.status
     ) {
@@ -240,6 +242,7 @@ export async function persistSchema(
           name_plural = ${object.namePlural}, label_singular = ${object.labelSingular},
           label_plural = ${object.labelPlural}, description = ${object.description},
           summary_field_ids = ${object.summaryFieldIds}::uuid[],
+          calendar = ${object.calendar ? tx.json(object.calendar) : null},
           label_field_id = ${labelFieldId}, is_protected = ${object.isProtected},
           status = ${object.status}, updated_at = now()
         where id = ${objectId}`;

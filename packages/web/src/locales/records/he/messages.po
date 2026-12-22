@@ -563,6 +563,16 @@ msgstr "תפוס"
 msgid "By"
 msgstr "מאת"
 
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Calendar"
+msgstr "לוח שנה"
+
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Calendar entry"
+msgstr "פריט ביומן"
+
 #: src/routes/records/record-view.tsx
 msgid "Calendar entry details"
 msgstr "פרטי פריט ביומן"
@@ -590,6 +600,7 @@ msgstr "אפשר להשאיר ריק"
 #: src/routes/records/record-actions.tsx
 #: src/routes/records/record-activity.tsx
 #: src/routes/records/record-view.tsx
+#: src/routes/schema/calendar-settings.tsx
 msgid "Cancel"
 msgstr "ביטול"
 
@@ -763,6 +774,10 @@ msgid "Clear {where} record summary"
 msgstr "ניקוי תקציר הרשומה של {where}"
 
 #: src/routes/schema/schema-model.ts
+msgid "Clear calendar for {where}"
+msgstr "הסרת הגדרת לוח שנה עבור {where}"
+
+#: src/routes/schema/schema-model.ts
 msgid "clear description"
 msgstr "ניקוי תיאור"
 
@@ -821,6 +836,10 @@ msgstr "השוואה ומיזוג של {names}"
 #: src/routes/records/record-history.tsx
 msgid "Confidence {0}%"
 msgstr "רמת ביטחון {0}%"
+
+#: src/routes/schema/schema-model.ts
+msgid "Configure calendar for {where}"
+msgstr "הגדרת לוח שנה עבור {where}"
 
 #: src/routes/records/words.ts
 msgid "conflict"
@@ -1237,6 +1256,15 @@ msgstr "תרשים"
 msgid "Direct event links · {0}"
 msgstr "קישורי אירוע ישירים · {0}"
 
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Duration"
+msgstr "משך זמן"
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "Duration unit"
+msgstr "יחידת משך"
+
 #. placeholder {0}: object.labelSingular
 #: src/routes/schema/schema-model.ts
 msgid "Each {0} has {what}"
@@ -1251,6 +1279,10 @@ msgstr "עריכה"
 #: src/routes/records/record-view.tsx
 msgid "Edit {0}"
 msgstr "עריכת {0}"
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "Edit calendar settings"
+msgstr "עריכת הגדרות לוח שנה"
 
 #: src/routes/records/comments.tsx
 msgid "Edit comment"
@@ -1272,6 +1304,11 @@ msgstr "כתובות דוא״ל"
 #: src/routes/schema/field-sheet.tsx
 msgid "Enabled"
 msgstr "מופעל"
+
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "End"
+msgstr "סיום"
 
 #: src/routes/records/words.ts
 msgid "Ended"
@@ -1581,6 +1618,11 @@ msgstr "מכיל"
 #: src/routes/review/review.tsx
 msgid "Home"
 msgstr "בית"
+
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Hours"
+msgstr "שעות"
 
 #: src/routes/schema/objects-tab.tsx
 msgid "How agents use it"
@@ -1928,6 +1970,11 @@ msgstr "השפעת מיזוג הרשומה"
 msgid "Merging…"
 msgstr "מיזוג…"
 
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Minutes"
+msgstr "דקות"
+
 #: src/fields/index.ts
 msgid "Money"
 msgstr "כסף"
@@ -2156,6 +2203,10 @@ msgstr "אין פריטים נוספים ביומן להיום."
 #: src/routes/records/agent-context.tsx
 msgid "No values."
 msgstr "אין ערכים."
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "None"
+msgstr "אין"
 
 #: src/routes/records/merge.tsx
 msgid "Not duplicates"
@@ -2693,6 +2744,11 @@ msgstr "הסרת הקובץ המצורף {0}"
 msgid "Remove email {n}"
 msgstr "הסרת כתובת דוא״ל {n}"
 
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Remove from calendar"
+msgstr "הסרה מלוח השנה"
+
 #: src/fields/common.tsx
 msgid "Remove link {n}"
 msgstr "הסרת קישור {n}"
@@ -2830,6 +2886,7 @@ msgstr "מציג אירועים גם ברשומה המקושרת"
 
 #: src/routes/records/comments.tsx
 #: src/routes/records/record-view.tsx
+#: src/routes/schema/calendar-settings.tsx
 msgid "Save"
 msgstr "שמירה"
 
@@ -2959,6 +3016,10 @@ msgstr "יש להציג סוגי אירועים כדי לראות את האוב�
 msgid "Show more"
 msgstr "הצגת עוד"
 
+#: src/routes/schema/calendar-settings.tsx
+msgid "Show on calendar"
+msgstr "הצגה בלוח השנה"
+
 #: src/routes/records/record-view.tsx
 msgid "Show plain text"
 msgstr "הצגת טקסט רגיל"
@@ -2971,6 +3032,10 @@ msgstr "הצגת טקסט רגיל עבור {0}"
 #: src/routes/records/agent-context.tsx
 msgid "Show raw"
 msgstr "הצגת הנתונים הגולמיים"
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "Show records on the Calendar page."
+msgstr "הצגת רשומות בדף לוח השנה."
 
 #: src/routes/records/agent-context.tsx
 msgid "Show sections"
@@ -3070,6 +3135,11 @@ msgstr "מקור עבור {0}"
 msgid "Standard; part of every workspace"
 msgstr "סטנדרטי; חלק מכל סביבת עבודה"
 
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Start"
+msgstr "התחלה"
+
 #: src/routes/schema/objects-tab.tsx
 msgid "Start from a template"
 msgstr "התחלה מתבנית"
@@ -3085,6 +3155,15 @@ msgstr "מדינה או אזור"
 #: src/routes/schema/history-tab.tsx
 msgid "Status"
 msgstr "מצב"
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "Status field"
+msgstr "שדה סטטוס"
+
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Status values to hide"
+msgstr "ערכי סטטוס להסתרה"
 
 #: src/routes/schema/schema-model.ts
 msgid "stop rolling up events"

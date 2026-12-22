@@ -264,7 +264,9 @@ it('reads the acting member’s calendar by default, and a teammate’s when nam
   const job = await calendarJob({ world, calendar: true });
 
   expect(job.approval.permissions).toContain('Read calendar availability and meetings');
+  await expect(read(job, { objectTimeZone: 'UTC' })).rejects.toThrow();
   const mine = (await read(job, {})) as Result;
+  expect(mine).not.toHaveProperty('objectItems');
   expect(mine.availability).toEqual([
     { kind: 'member', id: world.owner.userId, coverage: 'complete' },
   ]);

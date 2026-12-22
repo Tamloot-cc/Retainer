@@ -15,6 +15,7 @@ import { withRead } from '../records/service.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { entryColumns } from './attachments.js';
 import { scheduleDetails } from './details.js';
+import { readObjectItems } from './object-items.js';
 
 type CalendarRow = {
   id: string;
@@ -211,7 +212,12 @@ export async function queryCalendarInTransaction(
     end: new Date(Math.min(+interval.ends_at, +to)).toISOString(),
   });
   const readable = new Set(entries.map((entry) => entry.id));
+  const objectItems =
+    input.objectTimeZone && !input.busyOnly && !caller.recorder
+      ? await readObjectItems(tx, schema, workspace, from, to, input.objectTimeZone, readable)
+      : undefined;
   return {
+    ...(objectItems && { objectItems }),
     availability,
     calendars: rows.map((row) => ({
       id: row.id,

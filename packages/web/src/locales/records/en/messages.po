@@ -563,6 +563,16 @@ msgstr "Busy"
 msgid "By"
 msgstr "By"
 
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Calendar"
+msgstr "Calendar"
+
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Calendar entry"
+msgstr "Calendar entry"
+
 #: src/routes/records/record-view.tsx
 msgid "Calendar entry details"
 msgstr "Calendar entry details"
@@ -590,6 +600,7 @@ msgstr "Can be empty"
 #: src/routes/records/record-actions.tsx
 #: src/routes/records/record-activity.tsx
 #: src/routes/records/record-view.tsx
+#: src/routes/schema/calendar-settings.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -763,6 +774,10 @@ msgid "Clear {where} record summary"
 msgstr "Clear {where} record summary"
 
 #: src/routes/schema/schema-model.ts
+msgid "Clear calendar for {where}"
+msgstr "Clear calendar for {where}"
+
+#: src/routes/schema/schema-model.ts
 msgid "clear description"
 msgstr "clear description"
 
@@ -821,6 +836,10 @@ msgstr "Compare and merge {names}"
 #: src/routes/records/record-history.tsx
 msgid "Confidence {0}%"
 msgstr "Confidence {0}%"
+
+#: src/routes/schema/schema-model.ts
+msgid "Configure calendar for {where}"
+msgstr "Configure calendar for {where}"
 
 #: src/routes/records/words.ts
 msgid "conflict"
@@ -1237,6 +1256,15 @@ msgstr "Diagram"
 msgid "Direct event links · {0}"
 msgstr "Direct event links · {0}"
 
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Duration"
+msgstr "Duration"
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "Duration unit"
+msgstr "Duration unit"
+
 #. placeholder {0}: object.labelSingular
 #: src/routes/schema/schema-model.ts
 msgid "Each {0} has {what}"
@@ -1251,6 +1279,10 @@ msgstr "Edit"
 #: src/routes/records/record-view.tsx
 msgid "Edit {0}"
 msgstr "Edit {0}"
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "Edit calendar settings"
+msgstr "Edit calendar settings"
 
 #: src/routes/records/comments.tsx
 msgid "Edit comment"
@@ -1272,6 +1304,11 @@ msgstr "Emails"
 #: src/routes/schema/field-sheet.tsx
 msgid "Enabled"
 msgstr "Enabled"
+
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "End"
+msgstr "End"
 
 #: src/routes/records/words.ts
 msgid "Ended"
@@ -1581,6 +1618,11 @@ msgstr "Holds"
 #: src/routes/review/review.tsx
 msgid "Home"
 msgstr "Home"
+
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Hours"
+msgstr "Hours"
 
 #: src/routes/schema/objects-tab.tsx
 msgid "How agents use it"
@@ -1928,6 +1970,11 @@ msgstr "Merged record impact"
 msgid "Merging…"
 msgstr "Merging…"
 
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Minutes"
+msgstr "Minutes"
+
 #: src/fields/index.ts
 msgid "Money"
 msgstr "Money"
@@ -2156,6 +2203,10 @@ msgstr "No upcoming calendar entries today."
 #: src/routes/records/agent-context.tsx
 msgid "No values."
 msgstr "No values."
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "None"
+msgstr "None"
 
 #: src/routes/records/merge.tsx
 msgid "Not duplicates"
@@ -2693,6 +2744,11 @@ msgstr "Remove attachment {0}"
 msgid "Remove email {n}"
 msgstr "Remove email {n}"
 
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Remove from calendar"
+msgstr "Remove from calendar"
+
 #: src/fields/common.tsx
 msgid "Remove link {n}"
 msgstr "Remove link {n}"
@@ -2830,6 +2886,7 @@ msgstr "Rolls up events"
 
 #: src/routes/records/comments.tsx
 #: src/routes/records/record-view.tsx
+#: src/routes/schema/calendar-settings.tsx
 msgid "Save"
 msgstr "Save"
 
@@ -2959,6 +3016,10 @@ msgstr "Show event types to see the objects in this workspace."
 msgid "Show more"
 msgstr "Show more"
 
+#: src/routes/schema/calendar-settings.tsx
+msgid "Show on calendar"
+msgstr "Show on calendar"
+
 #: src/routes/records/record-view.tsx
 msgid "Show plain text"
 msgstr "Show plain text"
@@ -2971,6 +3032,10 @@ msgstr "Show plain text for {0}"
 #: src/routes/records/agent-context.tsx
 msgid "Show raw"
 msgstr "Show raw"
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "Show records on the Calendar page."
+msgstr "Show records on the Calendar page."
 
 #: src/routes/records/agent-context.tsx
 msgid "Show sections"
@@ -3070,6 +3135,11 @@ msgstr "Source for {0}"
 msgid "Standard; part of every workspace"
 msgstr "Standard; part of every workspace"
 
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Start"
+msgstr "Start"
+
 #: src/routes/schema/objects-tab.tsx
 msgid "Start from a template"
 msgstr "Start from a template"
@@ -3085,6 +3155,15 @@ msgstr "State or region"
 #: src/routes/schema/history-tab.tsx
 msgid "Status"
 msgstr "Status"
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "Status field"
+msgstr "Status field"
+
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Status values to hide"
+msgstr "Status values to hide"
 
 #: src/routes/schema/schema-model.ts
 msgid "stop rolling up events"

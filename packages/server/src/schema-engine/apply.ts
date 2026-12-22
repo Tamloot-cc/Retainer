@@ -7,6 +7,7 @@ import {
   PROFILE_TYPE_IDS,
   type SchemaOwner,
 } from '@retainer/shared';
+import { mapCalendarFields } from '../schema/calendar.js';
 import {
   type FieldState,
   type ObjectState,
@@ -114,6 +115,12 @@ export function applyOperations(
       issue(`${object.nameSingular}.${ref}`, `unknown field; fields: ${known}`);
     }
     return field;
+  }
+
+  function setCalendar(object: ObjectState, calendar: ObjectState['calendar'] | undefined) {
+    if (calendar === undefined) return;
+    object.calendar =
+      calendar && mapCalendarFields(calendar, (ref) => findField(object, ref)?.universalId ?? ref);
   }
 
   function setSummary(object: ObjectState, names: string[] | undefined) {
@@ -334,6 +341,7 @@ export function applyOperations(
           description: definition.description ?? null,
           labelFieldId: null,
           summaryFieldIds: [],
+          calendar: null,
           isProtected: PROTECTED_OBJECT_IDS.has(universalId),
           class: objectClass,
           owner: context.owner,
@@ -362,6 +370,7 @@ export function applyOperations(
           }
           for (const field of definition.fields) addField(object, field);
           object.labelFieldId = coreFieldUniversalId(universalId, 'title');
+          setCalendar(object, definition.calendar);
           break;
         }
         // A profile type holds facts only: no fields, and a computed label.
@@ -372,6 +381,7 @@ export function applyOperations(
         }
         for (const field of definition.fields) addField(object, field);
         setSummary(object, definition.summaryFields);
+        setCalendar(object, definition.calendar);
         const labelField = object.fields.find(
           (f) => f.name === definition.labelField && f.status === 'active',
         );
@@ -387,6 +397,7 @@ export function applyOperations(
         const object = findObject(operation.object);
         if (!object) break;
         setSummary(object, operation.summaryFields);
+        setCalendar(object, operation.calendar);
         if (operation.labelSingular !== undefined) object.labelSingular = operation.labelSingular;
         if (operation.labelPlural !== undefined) object.labelPlural = operation.labelPlural;
         if (operation.description !== undefined) object.description = operation.description;

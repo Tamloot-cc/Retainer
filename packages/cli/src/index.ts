@@ -67,6 +67,7 @@ const noArguments = new Set([
   'job capabilities',
   'build prepare',
   'schema',
+  'calendar',
   'dashboards',
   'events query',
   'event log',
@@ -81,6 +82,7 @@ const twoArguments = new Set([
 ]);
 const fileCommands = new Set([
   'schema-changes propose',
+  'calendar',
   'automation prepare',
   'automation change',
   'automation preview',
@@ -693,6 +695,8 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
   switch (command) {
     case 'schema':
       return wrap(await api.schema());
+    case 'calendar':
+      return wrap(await api.getCalendar(await readInput()));
     case 'guide': {
       const { guides } = await api.agentBriefing();
       if (!args[0])

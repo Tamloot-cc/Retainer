@@ -172,6 +172,7 @@ export function validateSchema(state: SchemaState): SchemaIssue[] {
       validateField(object, field, byUniversalId, issue);
     }
 
+    validateCalendar(object, issue);
     const summary = object.summaryFieldIds;
     if (summary.length > 3 || new Set(summary).size !== summary.length)
       issue(path, 'summaryFields must contain at most three distinct fields');
@@ -351,5 +352,38 @@ function validateField(
       }
     }
     if (!field.isNullable) issue(path, 'an inverse relation field cannot be required');
+  }
+}
+
+function validateCalendar(object: ObjectState, issue: (path: string, message: string) => void) {
+  const calendar = object.calendar;
+  if (!calendar) return;
+  const path = `${object.nameSingular}.calendar`;
+  const field = (id: string) =>
+    object.fields.find((f) => f.status === 'active' && f.universalId === id);
+  const start = field(calendar.start);
+  if (object.class === 'calendar' || HIDDEN_TYPE_IDS.has(object.universalId))
+    issue(path, 'calendar mapping is only available on visible entity and event objects');
+  if (!start?.isFilterable || !['date', 'date_time'].includes(start.type))
+    issue(
+      path,
+      'choose an active filterable date or date-time field as calendar.start, or clear calendar',
+    );
+  if (
+    calendar.end &&
+    (calendar.end === calendar.start || field(calendar.end)?.type !== start?.type)
+  )
+    issue(path, 'choose a distinct active calendar.end field of the same type as start');
+  if (calendar.end && calendar.duration)
+    issue(path, 'choose either calendar.end or calendar.duration');
+  if (calendar.duration && field(calendar.duration.field)?.type !== 'number')
+    issue(path, 'choose an active number field for calendar.duration');
+  if (calendar.entry && field(calendar.entry)?.type !== 'text')
+    issue(path, 'choose an active text field for calendar.entry');
+  if (calendar.hide) {
+    const status = field(calendar.hide.field);
+    const values = status?.settings.options?.map((option) => option.value) ?? [];
+    if (status?.type !== 'select' || !calendar.hide.values.every((value) => values.includes(value)))
+      issue(path, 'choose an active select field and existing option values for calendar.hide');
   }
 }

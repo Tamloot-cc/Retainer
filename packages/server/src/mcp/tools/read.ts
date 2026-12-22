@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { calendarQuerySchema, isProfileAlias, PROFILE_ALIASES } from '@retainer/shared';
+import { calendarDisplayQuerySchema, isProfileAlias, PROFILE_ALIASES } from '@retainer/shared';
 import { z } from 'zod';
 import { queryCalendar } from '../../calendars/read.js';
 import type { Caller } from '../../caller.js';
@@ -139,8 +139,8 @@ export function registerReadTools(server: McpServer, sql: Sql, caller: Caller): 
     {
       title: 'Get calendar availability',
       description:
-        'Reads busy intervals and visible meetings for selected members or resource calendars, or for your own calendar by default. A time can be considered free only when availability coverage is complete for every requested schedule.',
-      inputSchema: calendarQuerySchema,
+        'Reads busy intervals and visible meetings for selected members or resource calendars, or for your own calendar by default. A time can be considered free only when availability coverage is complete for every requested schedule. Set objectTimeZone to include records configured to appear on the Calendar page; they do not contribute to busy intervals.',
+      inputSchema: calendarDisplayQuerySchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (input) => run(caller, 'read', () => queryCalendar(sql, caller, input)),

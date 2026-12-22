@@ -1212,3 +1212,72 @@ describe('entity summaries', () => {
     );
   });
 });
+
+describe('calendar mappings', () => {
+  it('stores field IDs, preserves renames and refuses incompatible field changes', () => {
+    const config = { start: 'dueDate' };
+    const mapped = applyValid(base, [{ op: 'update_object', object: 'task', calendar: config }]);
+    expect(mapped.objects.find((o) => o.nameSingular === 'task')?.calendar?.start).toBe(
+      field(base, 'task', 'dueDate')?.universalId,
+    );
+    expect(presentDiff(diffSchemas(base, mapped), mapped)).toEqual([
+      expect.objectContaining({ property: 'calendar', from: null, to: config }),
+    ]);
+    expect(
+      issuesOf(mapped, [{ op: 'delete_field', object: 'task', field: 'dueDate' }]),
+    ).not.toEqual([]);
+    expect(
+      issuesOf(mapped, [
+        { op: 'update_field', object: 'task', field: 'dueDate', isFilterable: false },
+      ]),
+    ).not.toEqual([]);
+    expect(
+      issuesOf(mapped, [{ op: 'update_object', object: 'task', calendar: { start: 'title' } }]),
+    ).not.toEqual([]);
+    const renamed = applyValid(mapped, [
+      { op: 'rename_field', object: 'task', field: 'dueDate', name: 'deadline' },
+    ]);
+    expect(renamed.objects.find((o) => o.nameSingular === 'task')?.calendar).toEqual(
+      mapped.objects.find((o) => o.nameSingular === 'task')?.calendar,
+    );
+    const cleared = applyValid(renamed, [
+      { op: 'update_object', object: 'task', calendar: null },
+      { op: 'delete_field', object: 'task', field: 'deadline' },
+    ]);
+    expect(cleared.objects.find((o) => o.nameSingular === 'task')?.calendar).toBeNull();
+  });
+});
+
+it('checks optional calendar fields and hidden status options against the final schema', () => {
+  const prepared = applyValid(base, [
+    {
+      op: 'create_field',
+      object: 'task',
+      field: { name: 'ends', label: 'Ends', type: 'date_time' },
+    },
+    {
+      op: 'create_field',
+      object: 'task',
+      field: { name: 'length', label: 'Length', type: 'number' },
+    },
+  ]);
+  for (const calendar of [
+    { start: 'dueDate', end: 'ends' },
+    { start: 'dueDate', end: 'ends', duration: { field: 'length', unit: 'minutes' as const } },
+    { start: 'dueDate', duration: { field: 'title', unit: 'minutes' as const } },
+    { start: 'dueDate', hide: { field: 'status', values: ['missing'] } },
+    { start: 'dueDate', entry: 'status' },
+  ]) {
+    expect(issuesOf(prepared, [{ op: 'update_object', object: 'task', calendar }])).not.toEqual([]);
+  }
+  const mapped = applyValid(prepared, [
+    {
+      op: 'update_object',
+      object: 'task',
+      calendar: { start: 'dueDate', hide: { field: 'status', values: ['done'] } },
+    },
+  ]);
+  expect(
+    issuesOf(mapped, [{ op: 'remove_option', object: 'task', field: 'status', value: 'done' }]),
+  ).not.toEqual([]);
+});

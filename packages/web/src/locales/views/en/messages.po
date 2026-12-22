@@ -1326,6 +1326,10 @@ msgstr "Not syncing: reconnect your calendar"
 msgid "Object unavailable"
 msgstr "Object unavailable"
 
+#: src/routes/calendars/page.tsx
+msgid "Objects on calendar"
+msgstr "Objects on calendar"
+
 #: src/routes/views/settings-summary.tsx
 msgid "Occurred at"
 msgstr "Occurred at"
@@ -1468,6 +1472,10 @@ msgstr "Private"
 #: src/routes/views/grouped-table.tsx
 msgid "record"
 msgstr "record"
+
+#: src/routes/calendars/meeting-card.tsx
+msgid "Record details"
+msgstr "Record details"
 
 #: src/routes/views/grouped-table.tsx
 msgid "records"

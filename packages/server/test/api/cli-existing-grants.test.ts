@@ -48,7 +48,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     await db.owner`grant update (workspace_bindings) on workspaces to retainer_app`;
     await db.owner`alter table schema_changes
       add column workspace_bindings jsonb, add column workspace_bindings_review jsonb, add column issues jsonb`;
-    await db.owner`alter table object_types add column summary_field_ids uuid[] default '{}' not null`;
+    await db.owner`alter table object_types add column summary_field_ids uuid[] default '{}' not null, add column calendar jsonb`;
     // The current record writer also looks up Jobs triggers. The pre-CLI
     // database has none. Expose empty read-only relations while seeding it.
     await db.owner`create view job_plans as select null::uuid as workspace_id, null::uuid as id,
@@ -176,7 +176,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     await db.owner`alter table workspaces drop column workspace_bindings`;
     await db.owner`alter table schema_changes
       drop column workspace_bindings, drop column workspace_bindings_review, drop column issues`;
-    await db.owner`alter table object_types drop column summary_field_ids`;
+    await db.owner`alter table object_types drop column summary_field_ids, drop column calendar`;
     await db.owner`drop function retainer_workspace_members()`;
     await db.owner`drop view job_triggers, job_plan_versions, job_plans`;
     await retryingDeadlocks(() => runMigrations(db.url));

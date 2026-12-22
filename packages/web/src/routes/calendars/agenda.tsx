@@ -125,6 +125,11 @@ export function Agenda({
                   startsAt={item.from}
                   details={
                     <>
+                      {item.objectLabel ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <ColorDot color={item.color} /> {item.objectLabel}
+                        </span>
+                      ) : null}
                       {item.calendars.map(({ id: calendarId, name }) => (
                         <span key={calendarId} className="inline-flex items-center gap-1.5">
                           {id ? <ColorDot color={colors.get(calendarId)} /> : null}

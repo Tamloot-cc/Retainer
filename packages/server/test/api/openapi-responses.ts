@@ -64,6 +64,7 @@ import {
   moneyValueSchema,
   OBJECT_CLASSES,
   type ObjectView,
+  objectCalendarSchema,
   type Participants,
   type PresentedComment,
   type PresentedFact,
@@ -373,6 +374,20 @@ const calendarInterval = z.object({ start: timestamp, end: timestamp });
 const calendarAvailabilityKey = { kind: z.enum(['member', 'calendar']), id: text };
 const calendarResult = response<CalendarResult>()(
   z.object({
+    objectItems: z
+      .array(
+        z.object({
+          id,
+          title: text,
+          objectId: id,
+          object: text,
+          objectLabel: text,
+          startsAt: timestamp,
+          endsAt: timestamp,
+          dates: z.tuple([z.iso.date(), z.iso.date()]).optional(),
+        }),
+      )
+      .optional(),
     availability: z.array(
       z.discriminatedUnion('coverage', [
         z.object({ ...calendarAvailabilityKey, coverage: z.literal('complete') }),
@@ -501,6 +516,7 @@ const objectView = response<ObjectView>()(
     description: text.nullable(),
     labelField: text.nullable(),
     summaryFields: z.array(text).max(3).optional(),
+    calendar: objectCalendarSchema.nullable().optional(),
     class: z.enum(OBJECT_CLASSES),
     owner: z.enum(SCHEMA_OWNERS),
     isProtected: z.boolean(),
@@ -680,6 +696,12 @@ const diffSchema = response<SchemaDiffOperation>()(
       property: z.literal('summaryFields'),
       from: z.array(text).max(3),
       to: z.array(text).max(3),
+    }),
+    diffObject.extend({
+      kind: z.literal('update_object'),
+      property: z.literal('calendar'),
+      from: objectCalendarSchema.nullable(),
+      to: objectCalendarSchema.nullable(),
     }),
     diffObject.extend({ kind: z.literal('rename_object'), from: objectNames, to: objectNames }),
     diffObject.extend({ kind: z.enum(['deprecate_object', 'protect_object']) }),

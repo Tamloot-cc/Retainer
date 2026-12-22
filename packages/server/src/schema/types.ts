@@ -1,6 +1,7 @@
 import type {
   CoreRole,
   FieldType,
+  ObjectCalendar,
   ObjectClass,
   OnDeleteBehavior,
   RelationCardinality,
@@ -73,6 +74,7 @@ export type ObjectState = {
   labelFieldId: string | null;
   /** Ordered universal IDs of the fields in the entity header. */
   summaryFieldIds: string[];
+  calendar: ObjectCalendar | null;
   /** Set by the engine for objects server code depends on (protection.ts). */
   isProtected: boolean;
   /** `entity` or `event`; fixed when the object is created. */
@@ -109,6 +111,14 @@ export type DiffOp =
       property: 'summaryFieldIds';
       from: string[];
       to: string[];
+    }
+  | {
+      kind: 'update_object';
+      objectId: string;
+      object: string;
+      property: 'calendar';
+      from: ObjectCalendar | null;
+      to: ObjectCalendar | null;
     }
   | {
       kind: 'rename_object';
