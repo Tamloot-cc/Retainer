@@ -1,7 +1,7 @@
 # Trusting agents: fewer approvals, more undo
 
 **Status** · Accepted, December 22, 2026; decisions in §14.
-Steps 1 and 2 of §12 are built; steps 3 and 4 are not. §16 lists where the build differs.
+Steps 1 and 2 of §12 are built (#490); steps 3 and 4 are not. §16 lists where the build differs.
 What is built wins over
 [the CLI spec](cli.md) §§3 and 5, [the automation journey](automation-journey.md) ("New power") and
 [building with agents](feature-builds.md) (keeping a draft) where they differ.

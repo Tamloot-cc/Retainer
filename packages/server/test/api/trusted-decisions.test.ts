@@ -378,6 +378,41 @@ it('installs, disables and enables an extension, and leaves removing it to a per
   await a.client.close();
 });
 
+it('gives a trusted CLI login the same extension decisions over REST', async () => {
+  const manifest = extensionFixture({
+    scopes: ['read', 'write'],
+    bindings: [testCompanyBinding],
+    execution: 'standalone',
+  });
+  const f = await fixture(new ExtensionCatalog([{ manifest, actorCeiling: 'integration' }]));
+  const { token } = await cliAccess(f, true);
+  const post = async (path: string, body: unknown = {}) => {
+    const response = await f.app.api.request(`${ORIGIN}/v1/extensions${path}`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'x-retainer-workspace': f.workspace.id,
+        'content-type': 'application/json',
+        'idempotency-key': randomUUID(),
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  };
+  const input = { registrationId: manifest.universalId, version: manifest.version, settings: {} };
+  const preview = await post('/preview', input);
+  expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+  const installed = await post('', { ...input, planDigest: preview.body.planDigest });
+  expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+  const disabled = await post(`/${installed.body.id}/disable`);
+  expect(disabled, JSON.stringify(disabled)).toMatchObject({
+    status: 200,
+    body: { state: 'disabled' },
+  });
+  const enabled = await post(`/${installed.body.id}/enable`);
+  expect(enabled.status, JSON.stringify(enabled.body)).toBe(200);
+});
+
 it('decides a value waiting for review, as the person', async () => {
   const f = await fixture();
   const a = await agent(f);
