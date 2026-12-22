@@ -59,5 +59,5 @@ and `objectTimeZone`, just as `get_calendar` does. The existing
 ## 3. Boundary
 
 Nothing here changes busy intervals, calendar coverage, free slots or provider
-sync. The next spec adds whose time a configured object blocks to the same
-setting.
+sync. [Records that block time](calendar-blocking.md) adds whose time a
+configured object blocks to the same setting.

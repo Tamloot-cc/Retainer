@@ -464,7 +464,7 @@ by field ID through the schema engine, says how:
 Retainer never picks these from field names. A person or an agent chooses them,
 and the schema engine checks them.
 
-**Blocking time.** The same setting gains **Whose time**: one fixed member, or
+**Blocking time** ([calendar-blocking.md](calendar-blocking.md)). The same setting gains **Whose time**: one fixed member, or
 a `member` field on the object. The value is a user ID, the same ID
 `calendars.owner_id` holds, so no mapping is needed. With several members, the
 record takes the time of each. A record whose member is

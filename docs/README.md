@@ -54,6 +54,7 @@ feature was built and keep that voice. For current behavior, read
 | [Calendars](specs/calendars.md) | Built | The core calendar: sources, copies, entries and availability |
 | [Calendar display](specs/calendar-display.md) | Built | How the Calendar page draws meetings |
 | [Calendar objects](specs/calendar-objects.md) | Built | Show records alongside synced meetings |
+| [Records that block time](specs/calendar-blocking.md) | Proposed | Appointments make their members busy, and voice agents offer the chosen member’s times |
 | [Recording and transcription](specs/recording.md) | Built | Audio intake, transcription and the event it becomes |
 | [Notes and memory from recordings](specs/recording-notes.md) | Built | AI notes and facts from a transcript |
 | [Companion app](specs/companion-app.md) | Built | The desktop recorder; its code is in a private repository |
