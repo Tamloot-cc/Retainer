@@ -937,6 +937,10 @@ msgstr "מוסתר"
 msgid "Hidden groups: {0}"
 msgstr "קבוצות מוסתרות: {0}"
 
+#: src/routes/calendars/page.tsx
+msgid "Hidden layers still count toward availability."
+msgstr "שכבות מוסתרות עדיין נלקחות בחשבון בחישוב הזמינות."
+
 #: src/routes/views/view-bar.tsx
 msgid "Hide empty groups"
 msgstr "הסתרת קבוצות ריקות"
@@ -1280,10 +1284,6 @@ msgstr "לא נמצאו שדות מתאימים"
 msgid "No groups to display."
 msgstr "אין קבוצות להצגה."
 
-#: src/routes/calendars/agenda.tsx
-msgid "No meetings or busy blocks this week."
-msgstr "אין פגישות או זמנים תפוסים השבוע."
-
 #: src/routes/views/settings-summary.tsx
 #: src/routes/views/views-state.ts
 msgid "No one"
@@ -1320,6 +1320,10 @@ msgstr "אין פגישות קרובות"
 #: src/routes/views/views-state.ts
 msgid "No value"
 msgstr "ללא ערך"
+
+#: src/routes/calendars/agenda.tsx
+msgid "No visible calendar items this week."
+msgstr "אין פריטים מוצגים בלוח השנה השבוע."
 
 #. placeholder {0}: describeFilter(condition, object, recordName, i18n, memberName)
 #: src/routes/views/settings-summary.tsx

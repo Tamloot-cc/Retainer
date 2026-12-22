@@ -1,7 +1,9 @@
+import type { CalendarAvailability, CalendarObjectItem } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import { CALENDAR_COLORS } from '../../ui/colors.js';
 import { layoutDayRow } from './all-day.js';
 import {
+  availabilityWarnings,
   type Calendar,
   calendarColors,
   calendarItems,
@@ -21,6 +23,7 @@ import {
   timedBlocks,
   visibleDates,
 } from './calendar-model.js';
+import { calendarLayer, objectLayer } from './layers.js';
 import { layoutColumns } from './overlap.js';
 
 const ny = 'America/New_York';
@@ -335,4 +338,101 @@ it('shows a record marker at its actual time and names its object', () => {
   const bounds = dayBounds('2030-02-14', 'UTC');
   expect(meetingsOn('2030-02-14', bounds.start, bounds.end, items)).toEqual(items);
   expect(meetingTitle(items[0]!, '12:00 PM')).toContain('Tasks');
+});
+
+describe('calendar layers', () => {
+  const start = '2030-02-14T12:00:00Z';
+  const end = '2030-02-14T13:00:00Z';
+  const record = (id: string, assignedMembers?: string[]): CalendarObjectItem => ({
+    id,
+    title: id,
+    objectId: 'object',
+    object: 'appointment',
+    objectLabel: 'Appointments',
+    startsAt: start,
+    endsAt: end,
+    ...(assignedMembers && { assignedMembers, blocks: [] }),
+  });
+
+  it('scopes record layers by current assignment, including markers and linked records', () => {
+    const records = [
+      record('mine', ['me']),
+      { ...record('linked', ['teammate']), blocks: [] },
+      { ...record('marker', ['teammate']), endsAt: start, notBlocking: 'no_length' as const },
+      record('shared', ['me', 'teammate']),
+      record('unassigned', []),
+      { ...record('former', []), notBlocking: 'member_left' as const },
+      record('no setting'),
+    ];
+    const ids = (selectedMembers?: string[]) =>
+      calendarItems([], 'me', undefined, records, {}, { selectedMembers }).map(({ id }) => id);
+    expect(ids(['me'])).toEqual(['mine', 'shared', 'unassigned', 'former', 'no setting']);
+    expect(ids(['me', 'teammate'])).toEqual(records.map(({ id }) => id));
+    expect(ids()).toEqual(records.map(({ id }) => id));
+  });
+
+  it('hides objects, private busy blocks and calendar entries, preserving shared entries and colors', () => {
+    const shared = meeting('shared', start, end);
+    const calendars = [
+      {
+        ...calendar('mine', [shared, meeting('private to mine', start, end)]),
+        owner: 'me',
+        busyBlocks: [{ start, end }],
+      },
+      calendar('team', [shared]),
+    ];
+    const records = [record('appointment'), { ...record('task'), object: 'task' }];
+    const visible = calendarItems(
+      calendars,
+      'me',
+      undefined,
+      records,
+      {},
+      {
+        hidden: new Set([calendarLayer('mine'), objectLayer('appointment')]),
+      },
+    );
+    expect(visible.map(({ id }) => id)).toEqual(['shared', 'task']);
+    expect(visible[0]?.calendars.map(({ id }) => id)).toEqual(['team']);
+    expect(visible[0]?.color).toBe(calendarColors(calendars, 'me').get('team'));
+  });
+
+  it('restores a linked record only when every calendar carrying the meeting is hidden', () => {
+    const shared = meeting('shared', start, end);
+    const calendars = [calendar('mine', [shared]), calendar('team', [shared])];
+    const records = [{ ...record('linked'), linkedEntryId: shared.id }];
+    const ids = (hidden: string[]) =>
+      calendarItems(calendars, 'me', undefined, records, {}, { hidden: new Set(hidden) }).map(
+        ({ id }) => id,
+      );
+    expect(ids([])).toEqual(['shared']);
+    expect(ids([calendarLayer('mine')])).toEqual(['shared']);
+    expect(ids([calendarLayer('mine'), calendarLayer('team')])).toEqual(['linked']);
+    expect(ids([calendarLayer('mine'), calendarLayer('team'), objectLayer('appointment')])).toEqual(
+      [],
+    );
+  });
+
+  it('suppresses only the signed-in person’s missing coverage warning', () => {
+    const unavailable = (
+      id: string,
+      reason: 'missing' | 'not_ready' | 'stale' | 'outside_window',
+    ): CalendarAvailability => ({
+      id,
+      kind: 'member',
+      busy: [],
+      coverage: 'unknown',
+      reason,
+    });
+    const own = unavailable('me', 'missing');
+    const others = [
+      unavailable('teammate', 'missing'),
+      unavailable('me', 'not_ready'),
+      unavailable('me', 'stale'),
+      unavailable('me', 'outside_window'),
+    ];
+    expect(availabilityWarnings([own], 'me')).toEqual([]);
+    expect(availabilityWarnings([own, ...others], 'me')).toEqual(others);
+    expect(availabilityWarnings([own])).toEqual([own]);
+  });
 });

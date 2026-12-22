@@ -79,7 +79,7 @@ export function Agenda({
         quiet
         title={
           complete
-            ? t`No meetings or busy blocks this week.`
+            ? t`No visible calendar items this week.`
             : t`No calendar items available for this week.`
         }
       />

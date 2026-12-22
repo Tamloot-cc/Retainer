@@ -188,7 +188,9 @@ async function blockingMembers(tx: Tx, items: MappedItem[], calendarMembers?: re
   const decided = new Set(linked.map((link) => `${link.record_id}:${link.owner_id}`));
   return {
     members,
-    blocks(item: MappedItem): Pick<CalendarObjectItem, 'blocks' | 'notBlocking'> {
+    blocks(
+      item: MappedItem,
+    ): Pick<CalendarObjectItem, 'assignedMembers' | 'blocks' | 'notBlocking'> {
       if (!item.assigned) return {};
       const active = item.assigned.filter((id) => members[id]?.status === 'active');
       const notBlocking = !item.assigned.length
@@ -199,6 +201,7 @@ async function blockingMembers(tx: Tx, items: MappedItem[], calendarMembers?: re
             ? ('no_length' as const)
             : undefined;
       return {
+        assignedMembers: active,
         blocks: notBlocking ? [] : active.filter((id) => !decided.has(`${item.entry}:${id}`)),
         ...(notBlocking && { notBlocking }),
       };
@@ -245,15 +248,20 @@ export async function readObjectItems(
   zone: string,
   visibleEntries: Set<string>,
   linkedMeetings: boolean,
+  includeLinkedObjects = false,
 ) {
   const items = (await readMappedItems(tx, schema, workspace, from, to, zone)).filter(
-    (item) => !item.entry || !visibleEntries.has(item.entry),
+    (item) => includeLinkedObjects || !item.entry || !visibleEntries.has(item.entry),
   );
   const owners = await blockingMembers(tx, items, linkedMeetings ? undefined : []);
   return {
     objectItems: items.map((item) => {
-      const { entry: _entry, assigned: _assigned, ...display } = item;
-      return { ...display, ...owners.blocks(item) };
+      const { entry, assigned: _assigned, ...display } = item;
+      return {
+        ...display,
+        ...(entry && visibleEntries.has(entry) && { linkedEntryId: entry }),
+        ...owners.blocks(item),
+      };
     }),
     members: owners.members,
   };

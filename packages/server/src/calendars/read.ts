@@ -249,6 +249,7 @@ export async function queryCalendarInTransaction(
           input.objectTimeZone,
           readable,
           linkedMeetings,
+          input.includeLinkedObjects,
         )
       : undefined;
   return {

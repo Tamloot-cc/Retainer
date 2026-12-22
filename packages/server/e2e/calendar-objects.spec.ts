@@ -1,3 +1,4 @@
+import { addMember } from '../test/helpers/members.js';
 import { expect, test } from './fixtures.js';
 import { openWorkspacePage, selectCalendarView, signIn } from './helpers.js';
 import { chooseKeyLanguage, isolatedName } from './localization-helpers.js';
@@ -82,6 +83,15 @@ test('configures a calendar object and opens its records in both reading directi
   const marker = page.getByRole('button', { name: /Send contract/ });
   const appointment = page.getByRole('button', { name: /Treatment plan/ });
   await expect(appointment).toBeVisible();
+  const appointments = page
+    .getByRole('list', { name: 'Objects on calendar' })
+    .getByRole('button', { name: 'Appointments', exact: true });
+  await expect(appointments).toHaveAttribute('aria-pressed', 'true');
+  await appointments.press('Space');
+  await expect(appointment).toHaveCount(0);
+  await expect(marker).toBeVisible();
+  await appointments.click();
+  await expect(appointment).toBeVisible();
   await expect(page.getByRole('button', { name: /Cancelled visit/ })).toHaveCount(0);
   await appointment.click();
   await page.getByRole('button', { name: 'Open', exact: true }).click();
@@ -130,4 +140,24 @@ test('configures a calendar object and opens its records in both reading directi
   await expect(page.getByRole('combobox', { name: 'התחלה', exact: true })).toHaveValue('dueDate');
   await page.getByRole('button', { name: 'הסרה מלוח השנה' }).click();
   await expect(page.getByRole('button', { name: 'הצגה בלוח השנה' })).toBeVisible();
+});
+
+test('key mode displays records assigned to any current member', async ({ page, retainer: r }) => {
+  const me = await r.request('/me', undefined, r.keys.user);
+  const member = await addMember(r.owner, me.workspace.id, 'Other Member');
+  await r.request('/schema/changes', {
+    operations: [
+      {
+        op: 'update_object',
+        object: 'task',
+        calendar: { start: 'dueDate', blocks: { member: member.id } },
+      },
+    ],
+  });
+  await r.request('/objects/task/records', {
+    values: { title: 'Other member’s task', dueDate: '2030-02-14' },
+  });
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/calendar?date=2030-02-14&period=day`);
+  await expect(page.getByRole('button', { name: /Other member’s task/ })).toBeVisible();
 });

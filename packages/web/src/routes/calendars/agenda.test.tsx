@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderLocalized as render } from '../../test-render.js';
 import { Agenda, agendaRows } from './agenda.js';
 import { type Calendar, calendarDays, calendarItems } from './calendar-model.js';
+import { calendarLayer } from './layers.js';
 
 const ny = 'America/New_York';
 const calendar = (
@@ -79,6 +80,24 @@ describe('Agenda free time', () => {
       expect.stringContaining('Free · 2 hr'), // 11–13
       expect.stringContaining('Free · 5 hr'), // 15–20
     ]);
+  });
+
+  it('keeps the same free gaps when a calendar layer is hidden', () => {
+    const hidden = new Set([calendarLayer('mine')]);
+    renderAgenda({
+      days: calendarDays(
+        dates,
+        ny,
+        calendarItems(calendars, 'mine', undefined, [], {}, { hidden }),
+      ),
+    });
+    const tuesday = screen.getByRole('button', { name: /Tuesday/ }).closest('section');
+    expect(within(tuesday as HTMLElement).queryByRole('button', { name: /Planning/ })).toBeNull();
+    expect(
+      within(tuesday as HTMLElement)
+        .getAllByText(/Free ·/)
+        .map((row) => row.textContent),
+    ).toEqual(['Free · 2 hr', 'Free · 2 hr', 'Free · 5 hr']);
   });
 
   it('opens the schedule dialog with 30 minutes from the gap’s start', async () => {

@@ -389,6 +389,17 @@ const calendarResult = response<CalendarResult>()(
           startsAt: timestamp,
           endsAt: timestamp,
           dates: z.tuple([z.iso.date(), z.iso.date()]).optional(),
+          linkedEntryId: id
+            .optional()
+            .describe(
+              'Linked meeting returned in this response, when includeLinkedObjects is true.',
+            ),
+          assignedMembers: z
+            .array(text)
+            .optional()
+            .describe(
+              'Current assigned member IDs, independent of length and linked meetings. Empty when no current member is assigned; omitted for objects without calendar.blocks.',
+            ),
           blocks: z.array(text).optional(),
           notBlocking: z.enum(['no_member', 'member_left', 'no_length']).optional(),
         }),

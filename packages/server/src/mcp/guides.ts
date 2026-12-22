@@ -319,7 +319,7 @@ anything they have not approved.
    entry (text holding a synced calendarEntry record ID), and optional
    hide: {field, values} (a single-select field and option values). Pass
    calendar: null to remove the mapping. Choose the fields explicitly from the workspace schema. Read the resulting display with get_calendar and objectTimeZone
-   (an IANA time zone). Set calendar.blocks to {field: a member field name} or {member: a member ID or email} to include records in member availability. A date-time start needs end or duration; hidden statuses do not block.
+   (an IANA time zone). Set calendar.blocks to {field: a member field name} or {member: a member ID or email} to include records in member availability. A date-time start needs end or duration; hidden statuses do not block. In objectItems, assignedMembers lists current assigned member IDs independently of blocks (the IDs whose time the record actually takes). An empty assignedMembers means no current member, and an omitted field means the object has no blocks setting. Pass includeLinkedObjects: true with objectTimeZone to include records whose linkedEntryId identifies a meeting in the response. Deduplicate against the meetings actually shown.
 
 \`\`\`json
 {
