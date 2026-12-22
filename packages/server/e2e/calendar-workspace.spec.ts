@@ -191,28 +191,34 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await expect(page.getByRole('button', { name: 'Sam Calendar', exact: true })).toBeVisible();
   const nextWeek = page.waitForResponse((response) => isNextTeamWeek(response.request()));
   // Keep the current response pending to exercise the panel while the query changes.
-  const entered = Promise.withResolvers<void>();
-  const resume = Promise.withResolvers<void>();
+  let entered!: () => void;
+  let resume!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const delayed = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
   const delayGuest = async (route: import('@playwright/test').Route) => {
     const body = route.request().postDataJSON() as { from: string; members?: string[] };
     if (
       body.from === new Date(+nextSunday - 7 * 86400_000).toISOString() &&
       body.members?.includes(guest.userId)
     ) {
-      entered.resolve();
-      await resume.promise;
+      entered();
+      await delayed;
     }
     await route.continue();
   };
   await page.route('**/v1/calendar/query', delayGuest);
   try {
     await page.getByLabel('Add teammate calendar').selectOption(guest.userId);
-    await entered.promise;
+    await started;
     await expect(page.getByRole('button', { name: 'My calendar', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sam Calendar', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /Customer kickoff/ })).toHaveCount(0);
   } finally {
-    resume.resolve();
+    resume();
   }
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: /Partner review/ })).toBeVisible();
