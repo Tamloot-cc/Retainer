@@ -1378,6 +1378,10 @@ msgstr "Choose destination"
 msgid "Choose event types"
 msgstr "Choose event types"
 
+#: src/routes/automations/copy.ts
+msgid "Choose its phone number"
+msgstr "Choose its phone number"
+
 #: src/routes/jobs/input-fields.tsx
 msgid "Choose…"
 msgstr "Choose…"

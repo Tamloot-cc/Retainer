@@ -21,7 +21,9 @@ import {
   automationDecisionAudience,
   automationProposalOwner,
   combinedAutomationRequest,
-  wakeVoiceParts,
+  recordLiveParts,
+  wakeNumberWaits,
+  wakeSetup,
 } from '../db/automation-decisions.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
@@ -63,13 +65,7 @@ import {
   memberWarnings,
   requireDefinition,
 } from './definition.js';
-import {
-  attachNumber,
-  detachLine,
-  numberLine,
-  wakeNumberWaits,
-  workspaceNumbers,
-} from './numbers.js';
+import { attachNumber, detachLine, numberLine, workspaceNumbers } from './numbers.js';
 import { addsVoicePower } from './power.js';
 import { sameVoiceAccountUse, voiceAccessScope } from './publication-scope.js';
 
@@ -973,7 +969,7 @@ export class VoiceAgents {
         owners: voiceOwners(contracts),
       });
     await this.recheckFollowUps(tx, caller.workspaceId, id);
-    await wakeVoiceParts(tx, caller.workspaceId, proposalId);
+    await recordLiveParts(tx, caller.workspaceId, { proposalId });
     return { versionId: version.id };
   }
 
@@ -1570,10 +1566,8 @@ export class VoiceAgents {
         throw forbidden('Only the requested account owner can decide on the exact Voice review.');
       const decision = await this.recordAccess(tx, proposal.id, caller.actor, review, allow);
       // A setup on its way live finishes by itself after the same checks, or reports the refusal.
-      const [waiting] = await tx`update automation_requests set advance_at=clock_timestamp()
-        where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposal.id}
-          and cancelled_at is null and progress->>'waitingFor'='owner' returning id`;
-      if (waiting) return { allowed: allow };
+      if (await wakeSetup(tx, caller.workspaceId, { proposalId: proposal.id }, true))
+        return { allowed: allow };
       if (allow) {
         const [journey] = await tx<
           { owner_id: string; note: string | null }[]

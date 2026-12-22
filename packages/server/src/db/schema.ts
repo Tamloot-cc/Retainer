@@ -45,6 +45,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { SetupProgress } from './automation-parts.js';
 
 // Constraints Drizzle cannot express live in the custom migration
 // drizzle/0001_security.sql: composite foreign keys that SET NULL a single
@@ -5378,8 +5379,8 @@ export const automationRequests = pgTable(
     parts: jsonb('parts'),
     /** The person's own yes to this revision: it goes live without the connection's trust. */
     decision: jsonb('decision'),
-    /** Whether it is on its way live, what it waits for, or why it stopped. */
-    progress: jsonb('progress'),
+    /** What is left to do for each part, and what holds it (db/automation-parts.ts). */
+    progress: jsonb('progress').$type<SetupProgress>().notNull().default({}),
     /** When the checker next tries to take it live. */
     advanceAt: timestamptz('advance_at'),
     advanceAttempts: integer('advance_attempts').notNull().default(0),

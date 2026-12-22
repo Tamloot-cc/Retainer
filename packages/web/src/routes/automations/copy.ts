@@ -51,6 +51,7 @@ export function useAutomationCopy() {
       voice: t`Review Voice draft`,
       publish: t`Review Voice publication`,
       joint: t`Review phone and after-call work`,
+      number: t`Choose its phone number`,
       continue: t`Continue Job setup`,
       checking: t`Checking draft`,
       fix: t`Fix draft`,

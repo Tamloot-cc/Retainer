@@ -26,6 +26,7 @@ import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import { automationDecisionAudience } from '../db/automation-decisions.js';
+import { partsLeft, type SetupProgress } from '../db/automation-parts.js';
 import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, type Tx, unlessRefused } from '../db/tx.js';
@@ -66,6 +67,7 @@ import { recentAutomationChanges } from './live.js';
 import {
   authoredResource,
   loadRequest,
+  openParts,
   type RequestRow,
   requestStatus,
   setupForResource,
@@ -505,8 +507,8 @@ export class Automations {
     const writes = cli || caller.scopes.some((scope) => scope === 'write' || scope === 'admin');
     if (role === 'viewer' || !writes) return;
     const [request] = await tx<
-      { job_draft_id: string | null; due: boolean }[]
-    >`select job_draft_id,coalesce(advance_at<=clock_timestamp(),false) as due
+      { job_draft_id: string | null; progress: SetupProgress; scheduled: boolean }[]
+    >`select job_draft_id,progress,coalesce(advance_at<=clock_timestamp(),false) as scheduled
       from automation_requests where workspace_id=${caller.workspaceId} and owner_id=${userId}
         and id=${id} and journey and control is null and cancelled_at is null`;
     if (!request) return;
@@ -518,7 +520,8 @@ export class Automations {
       !found.start_request_id
         ? found
         : undefined;
-    return request.due || draft ? { draftId, due: request.due, draft } : undefined;
+    const due = request.scheduled && partsLeft(request.progress).length > 0;
+    return due || draft ? { draftId, due, draft } : undefined;
   }
 
   private mutate<T extends AutomationStatus | AutomationPreviewResult>(
@@ -971,7 +974,9 @@ export class Automations {
             voice_receipt: null,
             bulk_review_id: null,
             cancelled_at: null,
+            progress: {},
           } satisfies RequestRow);
+        const previousDraft = automation.job_draft_id;
         if (input.intent === 'cancel') {
           await this.retireComponents(tx, workspace, automation);
           automation.cancelled_at = new Date();
@@ -1059,12 +1064,12 @@ export class Automations {
           (await this.access(tx, caller, surface, true)).cli?.windowId ?? null;
         automation.connection = trustConnection(caller) ?? null;
         automation.decision = null;
-        automation.progress = null;
+        automation.progress = openParts(automation, previousDraft);
         await tx`update automation_requests set note=${automation.note ?? null}, chat_id=${automation.chat_id ?? null},
           unattended_window_id=${automation.unattended_window_id},
           connection=${automation.connection ? tx.json(automation.connection) : null},
           parts=${automation.parts ? tx.json(jsonValue(automation.parts)) : null},
-          decision=null,progress=null,advance_at=null,advance_attempts=0,
+          decision=null,progress=${tx.json(automation.progress)},advance_at=null,advance_attempts=0,
           undo=${automation.undo ? tx.json(jsonValue(automation.undo)) : null} where id=${id}`;
         if (automation.voice_receipt && automation.chat_id) {
           const voiceId = automation.voice_receipt.savedId;
@@ -1195,11 +1200,11 @@ export class Automations {
         await this.goLive.automaticPreview(tx, caller, surface, row, draft);
       return;
     }
-    // Publishing recorded what undo restores.
+    // Publishing recorded what undo restores, and that the plan is live.
     const [published] = await tx<
-      Pick<RequestRow, 'undo'>[]
-    >`select undo from automation_requests where workspace_id=${workspace} and id=${row.id}`;
-    row.undo = published?.undo;
+      Pick<RequestRow, 'undo' | 'progress'>[]
+    >`select undo,progress from automation_requests where workspace_id=${workspace} and id=${row.id}`;
+    Object.assign(row, published);
     await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
       kind: 'Automation applied',
       event: { type: 'automation_applied', name: row.note ?? row.title },

@@ -7,11 +7,13 @@ import type {
   AutomationStatus,
   VoicePublicationReview,
 } from '@retainer/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { googleCalendarManifest } from '../../../runner/src/google-calendar-contract.js';
 import { previewJobPlan } from '../../../runner/src/job-preview.js';
+import type { SetupProgress } from '../../src/db/automation-parts.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { lockJobConfiguration } from '../../src/job-runtime/delivery.js';
 import { plansCallingForOthers } from '../../src/job-runtime/voice-pins.js';
 import { processJobPreview } from '../../src/jobs/previews.js';
 import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
@@ -21,6 +23,7 @@ import { CustomerConversations } from '../../src/voice-agents/conversation.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { callTool } from '../helpers/app.js';
 import { authoringHelpers, type Fixture } from '../helpers/automation-authoring.js';
+import { liveSetupParts } from '../helpers/automation-parts.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 
 // Building automations and voice agents without an approval (docs/specs/agent-trust.md 7).
@@ -120,6 +123,27 @@ const ref = (status: AutomationStatus, kind: 'voice_agent' | 'job') => {
   if (!found) throw new Error(`No ${kind} in ${JSON.stringify(status)}`);
   return found;
 };
+
+const progress = async (requestId: string) =>
+  (
+    await db.owner<{ progress: SetupProgress }[]>`
+      select progress from automation_requests where id=${requestId}`
+  )[0]?.progress;
+const outbound = (grantCeiling: Record<string, unknown> = {}) => ({
+  kind: 'shared',
+  version: {
+    ...version,
+    name: 'Call',
+    limits: { ...version.limits, maxSends: 1 },
+    grantCeiling: { ...version.grantCeiling, ...grantCeiling },
+  },
+});
+
+// Whatever path published a voice agent or a plan, its request must say so, and only then.
+afterEach(async () => {
+  for (const { id, recorded, published } of await liveSetupParts(db.owner))
+    expect(recorded, `request ${id}`).toEqual(published);
+});
 
 const callFollowUp = (userId: string) => ({
   kind: 'shared',
@@ -636,14 +660,14 @@ it.each([
   // Another pass commits between this one's read of the request and its failure.
   const lock = vi.spyOn(f.jobs, 'lockAutomationGrant').mockImplementationOnce(async () => {
     await db.owner`update automation_requests set advance_at=${now.advance_at},
-      revision=coalesce(${now.revision}::text::uuid,revision),progress=null where id=${requestId}`;
+      revision=coalesce(${now.revision}::text::uuid,revision),progress='{}' where id=${requestId}`;
     throw new Error('connection lost');
   });
   await expect(f.goLive.advance(f.workspace.id)).rejects.toThrow('connection lost');
   lock.mockRestore();
   expect(
     await db.owner`select advance_attempts,advance_at,progress from automation_requests where id=${requestId}`,
-  ).toEqual([{ advance_attempts: 0, advance_at: null, progress: null }]);
+  ).toEqual([{ advance_attempts: 0, advance_at: null, progress: {} }]);
   await client.close();
 });
 
@@ -998,4 +1022,430 @@ it('tries a voice agent draft with typed messages before it is prepared', async 
   });
   expect(new Set(f.typed.asked.map(({ conversationId }) => conversationId)).size).toBe(1);
   await client.close();
+});
+
+describe('what is left to do for each part', () => {
+  const live = { state: 'live' };
+
+  /** The other member lets the plan use their account. */
+  async function allow(f: Fixture, { planId, versionId, draftId }: ReturnType<typeof stepDraft>) {
+    const review = (await (
+      await f.browser(`/v1/job-drafts/${draftId}/review`, undefined, f.named.cookie)
+    ).json()) as { version: { consent?: { bindingDigest: string } } };
+    const allowed = await f.browser(
+      `/v1/job-plans/${planId}/versions/${versionId}/consent`,
+      { bindingDigest: review.version.consent?.bindingDigest },
+      f.named.cookie,
+    );
+    expect(allowed.status, await allowed.text()).toBe(200);
+  }
+
+  it('refuses to undo a moved number that someone moved on while the plan was checked', async () => {
+    const f = await fixture();
+    const { client, call } = await trusted(f);
+    const agent = async (name: string) =>
+      ref(
+        await call(
+          'prepare_automation',
+          create({ kind: 'voice_agent', definition: await reception(f, name) }),
+        ),
+        'voice_agent',
+      );
+    const first = await agent('First');
+    const third = await agent('Third');
+    const numberId = await addNumber(f, first);
+    const { requestId } = await call(
+      'prepare_automation',
+      create({
+        kind: 'voice_agent',
+        definition: await reception(f, 'Second'),
+        phone: { numberId },
+        outbound: outbound(),
+      }),
+    );
+    await call('set_voice_line', { line: { kind: 'phone', numberId, agentId: third } });
+    await settle(f);
+    expect(await call('get_automation_status', { requestId })).toMatchObject({ complete: true });
+    const undo = await callTool(client, 'undo_change', { id: requestId });
+    expect(undo.isError).toBe(true);
+    expect(await answering(numberId)).toEqual([third]);
+    await client.close();
+  });
+
+  it('keeps a number given and taken back before the next pass off the voice agent', async () => {
+    const f = await fixture();
+    const { client, call } = await trusted(f);
+    const prepared = await call(
+      'prepare_automation',
+      create({ kind: 'voice_agent', definition: await reception(f), phone: {} }),
+    );
+    const { requestId } = prepared;
+    const numberId = await addNumber(f, ref(prepared, 'voice_agent'));
+    expect(await progress(requestId)).toEqual({ voice: live, phone: live });
+    await call('set_voice_line', { line: { kind: 'phone', numberId, agentId: null } });
+    await settle(f);
+    expect(await answering(numberId)).toEqual([]);
+    expect(await call('get_automation_status', { requestId })).toMatchObject({ complete: true });
+    await client.close();
+  });
+
+  it('still undoes a setup whose missing number an operator attached', async () => {
+    const f = await fixture();
+    const { client, call } = await trusted(f);
+    const prepared = await call(
+      'prepare_automation',
+      create({ kind: 'voice_agent', definition: await reception(f), phone: {} }),
+    );
+    const id = ref(prepared, 'voice_agent');
+    await addNumber(f, id);
+    await settle(f);
+    await call('undo_change', { id: prepared.requestId });
+    expect(await paused(id)).toBe('admin');
+    await client.close();
+  });
+
+  it('lists a setup that only waits for its number, until it has one', async () => {
+    const f = await fixture();
+    const { client, call } = await trusted(f);
+    const { requestId, ...prepared } = await call(
+      'prepare_automation',
+      create({ kind: 'voice_agent', definition: await reception(f), phone: {} }),
+    );
+    const setups = async () =>
+      (
+        await call<{ setups: { requestId: string; next: string }[] }>('list_automations', {
+          filter: 'setups',
+        })
+      ).setups;
+    expect(await setups()).toMatchObject([{ requestId, next: 'Choose its phone number' }]);
+    await addNumber(f, ref({ requestId, ...prepared }, 'voice_agent'));
+    expect(await setups()).toEqual([]);
+    await client.close();
+  });
+
+  it('asks its person about the work after calls when trust ends with the voice agent live', async () => {
+    const f = await fixture();
+    await addNumber(f);
+    const { client, call } = await trusted(f);
+    const { requestId } = await call(
+      'prepare_automation',
+      create({
+        kind: 'voice_agent',
+        definition: await reception(f),
+        followUp: callFollowUp(f.named.userId),
+      }),
+    );
+    await settle(f);
+    const draft = stepDraft(await call('get_automation_status', { requestId }));
+    await db.owner`delete from agent_trust where workspace_id=${f.workspace.id}`;
+    await allow(f, draft);
+    await settle(f);
+    expect(await active('job_plans', draft.planId)).toBeNull();
+    const status = await call('get_automation_status', { requestId });
+    expect(status, JSON.stringify(status)).toMatchObject({ complete: false });
+    expect(status.applied).toBeUndefined();
+    expect(status.needsDecision).toBeTruthy();
+    const published = await f.browser(`/v1/job-drafts/${draft.draftId}/publish`, {});
+    expect(published.status, await published.clone().text()).toBe(200);
+    expect(await progress(requestId)).toEqual({ voice: live, phone: live, plan: live });
+    expect(await call('get_automation_status', { requestId })).toMatchObject({ complete: true });
+    await client.close();
+  });
+
+  it('gives the voice agent its number while its calling plan waits for another member', async () => {
+    const f = await fixture();
+    const { client, call } = await trusted(f);
+    const first = await call(
+      'prepare_automation',
+      create({ kind: 'voice_agent', definition: await reception(f) }),
+    );
+    const numberId = await addNumber(f, ref(first, 'voice_agent'));
+    const { requestId } = await call(
+      'prepare_automation',
+      create({
+        kind: 'voice_agent',
+        definition: await reception(f, 'Second'),
+        phone: {},
+        outbound: outbound({ triggerMember: { userId: f.named.userId } }),
+      }),
+    );
+    await settle(f);
+    expect(await progress(requestId)).toEqual({
+      voice: live,
+      phone: { state: 'waiting', waitingFor: 'phone_number', message: expect.any(String) },
+      plan: { state: 'waiting', waitingFor: 'owner' },
+    });
+    await call('set_voice_line', { line: { kind: 'phone', numberId, agentId: null } });
+    await settle(f);
+    const status = await call('get_automation_status', { requestId });
+    expect(await answering(numberId)).toEqual([ref(status, 'voice_agent')]);
+    expect(await progress(requestId)).toEqual({
+      voice: live,
+      phone: live,
+      plan: { state: 'waiting', waitingFor: 'owner' },
+    });
+    expect(status).toMatchObject({ complete: false, waitingFor: { userId: f.named.userId } });
+    expect(status.applied).toBeUndefined();
+    await client.close();
+  });
+
+  it('stops the work after calls when its number was removed before the other member allowed it', async () => {
+    const f = await fixture();
+    const numberId = await addNumber(f);
+    const { client, call } = await trusted(f);
+    const { requestId } = await call(
+      'prepare_automation',
+      create({
+        kind: 'voice_agent',
+        definition: await reception(f),
+        followUp: callFollowUp(f.named.userId),
+      }),
+    );
+    await settle(f);
+    expect(await progress(requestId)).toEqual({
+      voice: live,
+      phone: live,
+      plan: { state: 'waiting', waitingFor: 'owner' },
+    });
+    const draft = stepDraft(await call('get_automation_status', { requestId }));
+    await call('set_voice_line', { line: { kind: 'phone', numberId, agentId: null } });
+    await allow(f, draft);
+    await settle(f);
+    expect(await answering(numberId)).toEqual([]);
+    expect(await active('job_plans', draft.planId)).toBeNull();
+    expect(await call('get_automation_status', { requestId })).toMatchObject({
+      complete: false,
+      problem: { code: 'line_detached' },
+    });
+    await client.close();
+  });
+
+  it('does not take back a number an Admin removed while the plan was still checked', async () => {
+    const f = await fixture();
+    const numberId = await addNumber(f);
+    const { client, call } = await trusted(f);
+    const { requestId } = await call(
+      'prepare_automation',
+      create({
+        kind: 'voice_agent',
+        definition: await reception(f),
+        phone: {},
+        outbound: outbound(),
+      }),
+    );
+    expect(await progress(requestId)).toEqual({
+      voice: live,
+      phone: live,
+      plan: { state: 'working' },
+    });
+    await call('set_voice_line', { line: { kind: 'phone', numberId, agentId: null } });
+    await settle(f);
+    expect(await answering(numberId)).toEqual([]);
+    expect(await call('get_automation_status', { requestId })).toMatchObject({ complete: true });
+    await client.close();
+  });
+
+  it('does nothing to a finished setup, whatever wakes it', async () => {
+    const f = await fixture();
+    const numberId = await addNumber(f);
+    const { client, call } = await trusted(f);
+    const { requestId } = await call(
+      'prepare_automation',
+      create({
+        kind: 'voice_agent',
+        definition: await reception(f),
+        phone: {},
+        outbound: outbound(),
+      }),
+    );
+    await settle(f);
+    await call('set_voice_line', { line: { kind: 'phone', numberId, agentId: null } });
+    const saved = () => db.owner`select progress,undo,live_at,job_draft_id
+      from automation_requests where id=${requestId}`;
+    const before = await saved();
+    expect(before[0]?.progress).toEqual({ voice: live, phone: live, plan: live });
+    await db.owner`update automation_requests set advance_at=now() where id=${requestId}`;
+    expect(await f.goLive.advance(f.workspace.id)).toBe(true);
+    expect(await saved()).toEqual(before);
+    expect(await answering(numberId)).toEqual([]);
+    expect(await f.goLive.advance(f.workspace.id)).toBe(false);
+    await client.close();
+  });
+
+  it('asks a person about the calling plan while an Admin still has to choose the number', async () => {
+    const f = await fixture();
+    const numberId = await addNumber(f);
+    const { client, call } = await trusted(f, f.admin.cookie, false);
+    const { requestId, steps } = await call(
+      'prepare_automation',
+      create({
+        kind: 'voice_agent',
+        definition: await reception(f),
+        phone: {},
+        outbound: outbound(),
+      }),
+    );
+    expect(await progress(requestId)).toEqual({
+      voice: { state: 'open' },
+      phone: { state: 'open' },
+      plan: { state: 'open' },
+    });
+    const draftId = steps.find(({ kind }) => kind === 'voice_agent')?.draftId;
+    const published = await f.browser(`/v1/builds/${draftId}/keep`, { action: 'publish' });
+    expect(published.status, await published.clone().text()).toBe(200);
+    await settle(f);
+    const status = await call('get_automation_status', { requestId });
+    expect(status, JSON.stringify(status)).toMatchObject({ complete: false, waitingFor: 'admin' });
+    expect(status.needsDecision).toBeTruthy();
+    expect(await answering(numberId)).toEqual([]);
+    const plan = await f.browser(`/v1/job-drafts/${stepDraft(status).draftId}/publish`, {});
+    expect(plan.status, await plan.clone().text()).toBe(200);
+    await settle(f);
+    const waiting = await call('get_automation_status', { requestId });
+    expect(waiting).toMatchObject({ complete: false, waitingFor: 'admin' });
+    expect(waiting.needsDecision).toBeUndefined();
+    const admin = await trusted(f);
+    await admin.call('set_voice_line', {
+      line: { kind: 'phone', numberId, agentId: ref(status, 'voice_agent') },
+    });
+    await settle(f);
+    expect(await call('get_automation_status', { requestId })).toMatchObject({ complete: true });
+    await Promise.all([client.close(), admin.client.close()]);
+  });
+
+  /** Holds the lock every pass and decision takes, queues them in order, then lets them run. */
+  async function inOrder(f: Fixture, ...work: (() => Promise<unknown>)[]) {
+    const held = await holdLock(db, (tx) => lockJobConfiguration(tx, f.workspace.id, true));
+    const running: Promise<unknown>[] = [];
+    for (const start of work) {
+      running.push(start());
+      await lockWaiters(db, running.length);
+    }
+    await held.release();
+    return Promise.all(running);
+  }
+
+  /** A trusted plan whose dry run is done, so the next pass turns it on. */
+  async function ready(f: Fixture, call: Call) {
+    const prepared = await call(
+      'prepare_automation',
+      create({ kind: 'shared', version: reviewedVersion }),
+    );
+    const publish = vi
+      .spyOn(f.jobs, 'publishForPerson')
+      .mockRejectedValueOnce(new Error('connection lost'));
+    await expect(settle(f)).rejects.toThrow('connection lost');
+    publish.mockRestore();
+    await db.owner`update automation_requests set advance_at=now() where id=${prepared.requestId}`;
+    return prepared;
+  }
+
+  it('turns a plan on once when two workers reach it together', async () => {
+    const f = await fixture();
+    const { client, call } = await trusted(f);
+    const { requestId, ...prepared } = await ready(f, call);
+    const publish = vi.spyOn(f.jobs, 'publishForPerson');
+    await inOrder(
+      f,
+      () => f.goLive.advance(f.workspace.id),
+      () => f.goLive.advance(f.workspace.id),
+    );
+    expect(publish).toHaveBeenCalledTimes(1);
+    publish.mockRestore();
+    const { planId, versionId } = stepDraft({ requestId, ...prepared });
+    expect(await active('job_plans', planId)).toBe(versionId);
+    expect(await progress(requestId)).toEqual({ plan: live });
+    expect(await call('get_automation_status', { requestId })).toMatchObject({
+      applied: true,
+      complete: true,
+    });
+    await client.close();
+  });
+
+  it.each(['the person first', 'the worker first'])(
+    'keeps one publication when a person and a worker decide together, %s',
+    async (order) => {
+      const f = await fixture();
+      const { client, call } = await trusted(f);
+      const prepared = await ready(f, call);
+      const { draftId, planId, versionId } = stepDraft(prepared);
+      const person = async () => f.browser(`/v1/job-drafts/${draftId}/publish`, {});
+      const worker = () => f.goLive.advance(f.workspace.id);
+      const work = [person, worker];
+      await inOrder(f, ...(order === 'the person first' ? work : work.reverse()));
+      expect(await progress(prepared.requestId)).toEqual({ plan: live });
+      await settle(f);
+      expect(await active('job_plans', planId)).toBe(versionId);
+      const status = await call('get_automation_status', { requestId: prepared.requestId });
+      expect(status).toMatchObject({ applied: true, complete: true });
+      expect(status.problem).toBeUndefined();
+      await client.close();
+    },
+  );
+
+  it('leaves a plan live when a person published it before the worker gave up', async () => {
+    const f = await fixture();
+    const { client, call } = await trusted(f);
+    const prepared = await ready(f, call);
+    const { requestId } = prepared;
+    await db.owner`update automation_requests set advance_attempts=7 where id=${requestId}`;
+    const lock = vi.spyOn(f.jobs, 'lockAutomationGrant').mockImplementationOnce(async () => {
+      const response = await f.browser(`/v1/job-drafts/${stepDraft(prepared).draftId}/publish`, {});
+      expect(response.status, await response.clone().text()).toBe(200);
+      throw new Error('connection lost');
+    });
+    // The pass holds locks the person needs, so it fails before taking the configuration lock.
+    await expect(f.goLive.advance(f.workspace.id)).rejects.toThrow('connection lost');
+    lock.mockRestore();
+    expect(await progress(requestId)).toEqual({ plan: live });
+    await client.close();
+  });
+
+  it('says which part it gave up on after the last attempt', async () => {
+    const f = await fixture();
+    const { client, call } = await trusted(f);
+    const { requestId } = await ready(f, call);
+    await db.owner`update automation_requests set advance_attempts=7 where id=${requestId}`;
+    const lock = vi
+      .spyOn(f.jobs, 'lockAutomationGrant')
+      .mockRejectedValueOnce(new Error('connection lost'));
+    await expect(f.goLive.advance(f.workspace.id)).rejects.toThrow('connection lost');
+    lock.mockRestore();
+    expect(await progress(requestId)).toMatchObject({
+      plan: { state: 'stopped', problem: { code: 'go_live_failed' } },
+    });
+    await client.close();
+  });
+
+  it('takes only the new revision live when it arrives during a pass', async () => {
+    const f = await fixture();
+    const { client, call } = await trusted(f);
+    const prepared = await ready(f, call);
+    const { requestId, revision } = prepared;
+    const first = stepDraft(prepared);
+    const revise = () =>
+      call('prepare_automation', {
+        request: {
+          intent: 'continue',
+          requestId,
+          expectedRevision: revision,
+          step: 'job',
+          candidate: { kind: 'shared', version: { ...reviewedVersion, goal: 'The second goal' } },
+          idempotencyKey: randomUUID(),
+        },
+      });
+    // The pass read the first revision, and waits behind the one that replaces it.
+    const [revised] = (await inOrder(f, revise, () => f.goLive.advance(f.workspace.id))) as [
+      AutomationStatus,
+      boolean,
+    ];
+    expect(await active('job_plans', first.planId)).toBeNull();
+    expect(await progress(requestId)).toEqual({ plan: { state: 'working' } });
+    await settle(f);
+    const second = stepDraft(revised);
+    expect(second.versionId).not.toBe(first.versionId);
+    expect(await active('job_plans', second.planId)).toBe(second.versionId);
+    expect(await progress(requestId)).toEqual({ plan: live });
+    await client.close();
+  });
 });
