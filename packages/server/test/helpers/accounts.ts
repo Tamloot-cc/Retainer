@@ -159,6 +159,7 @@ export function startAccountsApp(
     sql: db.connect({ role: RUNTIME_ROLE, max: 4 }),
     publicOrigin: ORIGIN,
     accountsSecret: AUTH_SECRET,
+    inboxDomain: 'inbox.example.com',
     ...(options.platformAdmin ? { platformAdmin: true } : {}),
     ...(options.extensionCatalog ? { extensionCatalog: options.extensionCatalog } : {}),
     ...(options.fileStorage ? { fileStorage: options.fileStorage } : {}),

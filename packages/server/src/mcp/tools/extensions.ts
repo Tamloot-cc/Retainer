@@ -6,6 +6,7 @@ import {
   commitInputSchema,
   type Extensions,
   installInputSchema,
+  settingsUpdateSchema,
   upgradeInputSchema,
 } from '../../extensions/service.js';
 import { run } from '../shared.js';
@@ -30,7 +31,7 @@ export function registerExtensionTools(server: McpServer, extensions: Extensions
     'get_extension',
     {
       description:
-        'Read an installed extension, waiting destinations, stopped upgrades and schema/view contributions. No secrets are returned.',
+        'Read an installed extension, its settings (settings.address is the Resend Inbox email address), waiting destinations, stopped upgrades and schema/view contributions. No secrets are returned.',
       inputSchema: z.strictObject({ id: z.uuid() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -70,7 +71,8 @@ export function registerExtensionTools(server: McpServer, extensions: Extensions
         'Use bindings with an existing object from describe_schema, create from the release suggestion, ' +
         'or skip an optional binding. Provide field and select value choices when needed. ' +
         'Keep planDigest from the result: install_extension takes it with the same input. ' +
-        'If this connection cannot act for its person, the choices wait for an Admin to review.',
+        'If this connection cannot act for its person, the choices wait for an Admin to review. ' +
+        'Resend Inbox needs settings.address, a full address from check_inbox_address.',
       inputSchema: installInputSchema,
       annotations: { readOnlyHint: false, openWorldHint: false },
     },
@@ -112,18 +114,37 @@ export function registerExtensionTools(server: McpServer, extensions: Extensions
     'change_extension',
     {
       description:
-        'Disable an installed extension, or enable it again. Disabling stops its work and keeps its data. ' +
+        'Disable an installed extension, enable it again, or change its settings. Disabling stops its work and keeps its data. ' +
+        'To change settings, pass all of them with the settingsRevision get_extension shows as expectedRevision. ' +
+        'When its lastError is address_taken, saving another settings.address starts setup again. ' +
         'Removing one deletes its data for good, so a workspace Admin does that in Retainer.',
       inputSchema: z.strictObject({
         id: z.uuid(),
-        state: z.enum(['enabled', 'disabled', 'removed']),
+        state: z.enum(['enabled', 'disabled', 'removed']).optional(),
+        update: settingsUpdateSchema.optional(),
       }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
-    ({ id, state }) =>
-      run(caller, 'write', () => {
+    ({ id, state, update }) =>
+      run(caller, 'write', async () => {
+        if (!state === !update) throw invalid('Pass state or update, not both.');
+        if (update) return extensions.updateSettings(caller, id, update);
         if (state === 'enabled') return extensions.enable(caller, id);
         return extensions.transition(caller, id, state === 'disabled' ? 'disabled' : 'uninstalled');
       }),
+  );
+  server.registerTool(
+    'check_inbox_address',
+    {
+      description:
+        'Check whether a name is free as the workspace email address before Resend Inbox is installed. ' +
+        'Omit name for the suggested address. Works for a workspace Admin, or when an Admin lets this connection act for them. ' +
+        'The address can never be changed, so have the Admin confirm it before you pass it in settings.address of preview_extension and install_extension.',
+      inputSchema: z.strictObject({
+        name: z.string().max(200).optional().describe('The part before the @, such as acme.'),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ name }) => run(caller, 'read', () => extensions.inboxAddress(caller, name)),
   );
 }

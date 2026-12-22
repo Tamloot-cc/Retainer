@@ -6,6 +6,15 @@ include breaking changes.
 
 ## Unreleased
 
+### Added
+
+- **Choose the workspace's email address.** An admin picks the name when
+  installing Resend Inbox, with a live availability check, and it can't be changed
+  later. Agents check names with `check_inbox_address` and the CLI with
+  `retainer extension address [name]`, and can change an extension's settings
+  with `change_extension` or `retainer extension settings`. Servers that offer Resend Inbox must set
+  `RESEND_INBOX_DOMAIN`.
+
 ### Changed
 
 - Server releases now use the server version independently of the five public

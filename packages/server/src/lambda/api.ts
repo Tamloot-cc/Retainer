@@ -55,6 +55,7 @@ export function createApiHandler(
   const app = createApp({
     sql,
     ...extensions,
+    inboxDomain: config.RESEND_INBOX_DOMAIN,
     jobRuntime: extensions.extensionCatalog
       ? jobRuntimeFrom(
           config,

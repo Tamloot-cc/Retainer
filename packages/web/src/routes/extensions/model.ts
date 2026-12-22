@@ -211,16 +211,18 @@ export const errorText = (code: string, i18n = englishI18n()) =>
     ? t(
         i18n,
       )`Change history expired. This extension needs a catch-up scan before triggers can resume.`
-    : t(i18n)`Needs attention: check the extension’s runs and settings.`;
+    : code === 'address_taken'
+      ? t(i18n)`The email address is already in use at the email provider. Choose another name.`
+      : t(i18n)`Needs attention: check the extension’s runs and settings.`;
 
 /** One installation's detail read, which carries its approved mapping. */
 export const detailKey = (id: string) => [...queryKey, 'detail', id];
 
 /** Whether the release has settings a person fills in for the whole workspace. */
-export const hasInstallationSettings = (release: Release, omitSetting?: string) =>
+export const hasInstallationSettings = (release: Release, omitSettings: readonly string[] = []) =>
   Object.entries(release.manifest.settings).some(
     ([key, d]) =>
-      key !== omitSetting && !d.generated && (d.level ?? 'installation') === 'installation',
+      !omitSettings.includes(key) && !d.generated && (d.level ?? 'installation') === 'installation',
   );
 
 /**

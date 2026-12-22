@@ -1,12 +1,15 @@
-import { GOOGLE_CALENDAR_REGISTRATION_ID, type JobFence, normalizeEmail } from '@retainer/shared';
+import {
+  GOOGLE_CALENDAR_REGISTRATION_ID,
+  type JobFence,
+  normalizeEmail,
+  RESEND_INBOX_REGISTRATION_ID,
+} from '@retainer/shared';
 import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { type FieldState, relationTargetIds } from '../schema/types.js';
 import type { JobAction, JobLease } from './types.js';
-
-const RESEND_INBOX_REGISTRATION_ID = '0ced3312-0fca-40da-aad8-3c0e43e764a7';
 
 export const fenceRefusal = (rule: string) => new AppError(403, 'job_family_fence', rule);
 

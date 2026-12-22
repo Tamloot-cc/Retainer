@@ -29,10 +29,11 @@ type Email = ResendEmail & { thread: string };
 type Seen = { method: string; path: string; query: string; key: string | null; body: unknown };
 
 /** One fake Resend team holding any number of inboxes, and one fake Retainer installation. */
-function harness(options: { slug?: string; name?: string; workspaceId?: string } = {}) {
+function harness(options: { address?: string; name?: string; workspaceId?: string } = {}) {
+  const settings: Record<string, unknown> = { address: options.address ?? `acme@${DOMAIN}` };
   const workspace = {
     id: options.workspaceId ?? randomUUID(),
-    slug: options.slug ?? 'acme',
+    slug: 'acme-x7k2',
     name: options.name ?? 'Acme: <Sales>\nTeam',
   };
   const installationId = randomUUID();
@@ -190,6 +191,7 @@ function harness(options: { slug?: string; name?: string; workspaceId?: string }
     const base = `/v1/extensions/${installationId}`;
     if (path === '/v1/me')
       return json({ workspace, actor: { type: 'integration' }, scopes: ['read', 'write'] });
+    if (path === base) return json({ id: installationId, settings });
     if (path.startsWith(`${base}/runtime/kv/`)) {
       const entry = kv.get(decodeURIComponent(path.slice(`${base}/runtime/kv/`.length)));
       return json(entry ?? null);
@@ -346,6 +348,7 @@ function harness(options: { slug?: string; name?: string; workspaceId?: string }
 
   return {
     workspace,
+    settings,
     inboxes,
     threads,
     emails,
@@ -497,16 +500,26 @@ describe('setup', () => {
     }
   });
 
-  it.each([
-    [{ slug: 'postmaster' }, 'address_reserved'],
-    [{ slug: 'mailer-daemon' }, 'address_reserved'],
-    [{ slug: 'a'.repeat(65) }, 'address_invalid'],
-    [{ slug: 'bad..slug' }, 'address_invalid'],
-  ])('refuses %o with %s and creates nothing', async (options, code) => {
-    const h = harness(options);
-    expect(await h.run(RESEND_INBOX.setup)).toEqual({ status: 'failed', code });
-    expect(h.resendCalls).toEqual([]);
+  it('refuses an address on another domain than the team’s, and creates nothing', async () => {
+    const h = harness({ address: 'acme@inbox.example.org' });
+    expect(await h.run(RESEND_INBOX.setup)).toEqual({
+      status: 'failed',
+      code: 'domain_not_configured',
+    });
+    expect(h.resendCalls.map((c) => c.method)).toEqual(['GET']);
     expect(h.kv.size).toBe(0);
+  });
+
+  it('never moves an installation with an inbox to another address', async () => {
+    const h = await installed();
+    h.settings.address = `other@${DOMAIN}`;
+    h.reset();
+    expect(await h.run(RESEND_INBOX.setup)).toEqual({
+      status: 'failed',
+      code: 'address_permanent',
+    });
+    expect(h.resendCalls).toEqual([]);
+    expect(h.inboxes.size).toBe(1);
   });
 
   it('uses the inbox. domain in a team that also receives its own mail', async () => {

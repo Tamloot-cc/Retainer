@@ -21,6 +21,7 @@ async function createHandler() {
     sql,
     extensionCatalog: services.catalog,
     extensionActivation: services.activationReady,
+    inboxDomain: config.RESEND_INBOX_DOMAIN,
     webhooks: services.webhooks,
     ...(services.tokens ? { runTokens: services.tokens } : {}),
     jobRuntime: jobRuntimeFrom(

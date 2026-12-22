@@ -22,7 +22,7 @@ export function SettingFields({
   connectionSecrets,
   providedLabel = 'Provided for approval',
   omitSecrets = false,
-  omitSetting,
+  omitSettings = [],
   onlyKeys,
 }: {
   release: Release;
@@ -40,7 +40,7 @@ export function SettingFields({
   providedLabel?: string;
   /** Only the non-secret settings, as beside an OAuth connect button. */
   omitSecrets?: boolean;
-  omitSetting?: string;
+  omitSettings?: readonly string[];
   onlyKeys?: string[];
 }) {
   const { t, i18n } = useLingui();
@@ -53,7 +53,7 @@ export function SettingFields({
         .filter(
           ([key, definition]) =>
             (!onlyKeys || onlyKeys.includes(key)) &&
-            key !== omitSetting &&
+            !omitSettings.includes(key) &&
             !definition.generated &&
             !(omitSecrets && definition.secret) &&
             (definition.level ?? 'installation') === level,

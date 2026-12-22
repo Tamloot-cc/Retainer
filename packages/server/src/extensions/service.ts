@@ -103,6 +103,15 @@ import { ExtensionCatalog, hash } from './catalog.js';
 import { MemberConnections, ownerId } from './connections.js';
 import { creationPolicy } from './creation-policy.js';
 import { connectionMethods, type ExtensionOAuthClients } from './oauth-clients.js';
+import {
+  checkInboxAddress,
+  claimInboxAddress,
+  countInboxAddressCheck,
+  dropRefusedInboxAddress,
+  inboxSettings,
+  missingSetting,
+  planInboxAddress,
+} from './resend-inbox-address.js';
 import { getSuggestions } from './suggestions.js';
 import { installationMonthUsage } from './usage.js';
 
@@ -142,6 +151,11 @@ export const bindingUpdateSchema = z
   );
 export const commitInputSchema = installInputSchema.extend({
   planDigest: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+export const settingsUpdateSchema = z.strictObject({
+  expectedRevision: z.number().int().positive(),
+  settings: installInputSchema.shape.settings,
 });
 
 function human(caller: Caller) {
@@ -328,6 +342,8 @@ export class Extensions {
     private readonly deployed?: ReadonlySet<string>,
     /** Operator OAuth clients for member connections (Tamloot connect spec 4.1). */
     readonly oauthClients: ExtensionOAuthClients = new Map(),
+    /** RESEND_INBOX_DOMAIN: the domain admins choose addresses on. */
+    private readonly inboxDomain?: string,
   ) {
     this.activation = deployed ?? new Set();
     this.connections = new MemberConnections(sql, catalog, secrets, oauthClients);
@@ -417,6 +433,19 @@ export class Extensions {
             : release;
         }),
       };
+    });
+  }
+
+  /** Whether a workspace email address is free, or without a name the suggested one. */
+  async inboxAddress(by: Caller, name?: string) {
+    return inWorkspace(this.sql, by.workspaceId, async (tx) => {
+      const caller = by.scopes.includes('admin')
+        ? by
+        : await decideAs(tx, by, 'admin', 'check an email address');
+      if (!caller.scopes.includes('admin'))
+        throw forbidden('Only a workspace Admin can check an email address.');
+      await countInboxAddressCheck(tx, caller);
+      return checkInboxAddress(tx, caller.workspaceId, this.inboxDomain, name);
     });
   }
 
@@ -781,7 +810,7 @@ export class Extensions {
     for (const [key, definition] of Object.entries(manifest.settings)) {
       if (definition.secret || definition.generated || definition.level === 'connection') continue;
       if (definition.required && !Object.hasOwn(input.settings, key))
-        throw new AppError(422, 'invalid_settings', 'required setting missing', { key });
+        throw missingSetting(input.registrationId, key, this.inboxDomain);
     }
     const [workspace] = await tx<
       { schema_version: number }[]
@@ -790,6 +819,13 @@ export class Extensions {
     const [existing] = await tx<
       Row[]
     >`select * from extension_installations where registration_id = ${input.registrationId}`;
+    const inboxClaim = await planInboxAddress(
+      tx,
+      input.registrationId,
+      input.settings,
+      existing,
+      this.inboxDomain,
+    );
     const whatsappSignup =
       input.registrationId === WHATSAPP.registration &&
       (!existing || existing.state === 'uninstalled')
@@ -1193,11 +1229,14 @@ export class Extensions {
       replan,
       views,
       refs,
+      inboxClaim,
     };
   }
 
-  async preview(by: Caller, input: ExtensionInstallInput, propose = false) {
+  async preview(by: Caller, request: ExtensionInstallInput, propose = false) {
     if (!trustConnection(by)) scope(by, 'schema:write');
+    const settings = inboxSettings(request.registrationId, request.settings);
+    const input = { ...request, settings };
     return inWorkspace(this.sql, by.workspaceId, async (tx) => {
       await lockSchemaShared(tx, by.workspaceId);
       await admitStaff(tx, by);
@@ -1227,8 +1266,10 @@ export class Extensions {
     });
   }
 
-  async install(by: Caller, input: ExtensionInstallInput & { planDigest: string }, key: string) {
+  async install(by: Caller, request: ExtensionInstallInput & { planDigest: string }, key: string) {
     mayDecide(by);
+    const settings = inboxSettings(request.registrationId, request.settings);
+    const input = { ...request, settings };
     if (!key || key.length > 200)
       throw new AppError(
         400,
@@ -1323,6 +1364,7 @@ export class Extensions {
           },
         );
     }
+    await claimInboxAddress(tx, caller.workspaceId, plan.inboxClaim);
     if (plan.replan && plan.existing?.bindings) {
       const old = plan.existing.bindings;
       const adopted = plan.bound?.plan;
@@ -1940,6 +1982,9 @@ export class Extensions {
       )
         throw conflict('stale_plan', 'The upgrade changed. Refresh the installation.');
       const { settings } = await storedUpgradeSettings(tx, row, release.manifest);
+      const supplied = inboxSettings(row.registration_id, request.settings);
+      // Another address gets its own refusal, not the general one below.
+      await planInboxAddress(tx, row.registration_id, supplied ?? {}, row, this.inboxDomain);
       if (
         !request.rollback &&
         Object.keys(request.settings ?? {}).some((key) => !held?.inputKeys?.includes(key))
@@ -1953,7 +1998,7 @@ export class Extensions {
         registrationId: row.registration_id,
         installationId: id,
         version: release.manifest.version,
-        settings: { ...settings, ...request.settings },
+        settings: { ...settings, ...supplied },
         secretRefs: request.secretRefs,
       };
       const plan = await this.plan(tx, caller, input);
@@ -2204,17 +2249,19 @@ export class Extensions {
   }
 
   async updateSettings(
-    caller: Caller,
+    by: Caller,
     id: string,
-    input: { expectedRevision: number; settings: ExtensionInstallInput['settings'] },
+    request: { expectedRevision: number; settings: ExtensionInstallInput['settings'] },
   ) {
-    human(caller);
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockSchemaShared(tx, caller.workspaceId);
-      await admitStaff(tx, caller);
+    mayDecide(by);
+    return inWorkspace(this.sql, by.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, by.workspaceId);
+      await admitStaff(tx, by);
       const [candidate] = await tx<Row[]>`select * from extension_installations where id = ${id}`;
       if (!candidate) throw notFound('extension installation');
-      await lockInstallation(tx, caller.workspaceId, candidate.registration_id);
+      await lockInstallation(tx, by.workspaceId, candidate.registration_id);
+      const caller = await decider(tx, by, 'change extension settings');
+      await recheckElevation(tx, caller.cli, 'admin');
       const [current] = await tx<Row[]>`select * from extension_installations where id = ${id}`;
       if (!current) throw notFound('extension installation');
       // Uninstalling has already retired secrets and webhooks; a settings change
@@ -2223,6 +2270,10 @@ export class Extensions {
         throw conflict('installation_disabled', 'uninstall is in progress; reinstall afterward');
       if (current.state === 'uninstalled')
         throw conflict('installation_disabled', 'reinstall before changing settings');
+      const input = {
+        ...request,
+        settings: inboxSettings(current.registration_id, request.settings),
+      };
       if (current.settings_revision !== input.expectedRevision)
         throw conflict('stale_plan', 'settings revision changed');
       const release = this.catalog.get(current.registration_id, current.version);
@@ -2252,7 +2303,7 @@ export class Extensions {
           definition.required &&
           !Object.hasOwn(input.settings, key)
         )
-          throw new AppError(422, 'invalid_settings', 'required setting missing', { key });
+          throw missingSetting(current.registration_id, key, this.inboxDomain);
       }
       if (Buffer.byteLength(JSON.stringify(input.settings)) > 65536)
         throw new AppError(413, 'quota_exceeded', 'settings exceed 64 KiB');
@@ -2273,6 +2324,14 @@ export class Extensions {
             { key },
           );
       }
+      const inboxClaim = await planInboxAddress(
+        tx,
+        current.registration_id,
+        input.settings,
+        current,
+        this.inboxDomain,
+      );
+      await claimInboxAddress(tx, caller.workspaceId, inboxClaim);
       // Ordinary settings update in place: runs started under the old values are
       // fenced (new generation), but the installation stays enabled and its
       // standalone credentials keep their grant.
@@ -2284,13 +2343,16 @@ export class Extensions {
       const standalone = release.manifest.execution === 'standalone';
       // Hosted setup binds the source account and webhooks to a generation, so a
       // running installation re-runs setup at the new one, exactly like an upgrade.
-      const running = !standalone && ['active', 'installing', 'upgrading'].includes(current.state);
+      // Another address after Resend refused the first one starts the failed setup again.
+      const running =
+        !standalone &&
+        (!!inboxClaim || ['active', 'installing', 'upgrading'].includes(current.state));
       const ready = running && this.activation.has(current.release_digest);
       const state: Row['state'] = !running
         ? current.state
         : !ready
           ? 'disabled'
-          : current.state === 'installing'
+          : ['installing', 'setup_failed'].includes(current.state)
             ? 'installing'
             : 'upgrading';
       const [updated] = await tx<
@@ -2470,6 +2532,7 @@ export class Extensions {
         return present(current);
       if (state === 'uninstalled' && current.registration_id === WHATSAPP.registration)
         await disconnectWhatsApp(tx, caller.workspaceId, id);
+      if (state === 'uninstalled') await dropRefusedInboxAddress(tx, caller.workspaceId, current);
       const resolution =
         state === 'uninstalled' ? resolveRelease(this.catalog.runtime, current) : undefined;
       const nextState =
@@ -2481,12 +2544,14 @@ export class Extensions {
       const nextGeneration =
         current.generation + (current.state === nextState && current.last_error === null ? 0 : 1);
       await cancelRuns(tx, id, nextGeneration);
+      // A refused inbox address stays recorded, so the admin can still choose another.
       // Repeating a disable keeps the grant: every path that disables a standalone
       // installation already advanced it, and paths that disable without doing so
       // (hosted setup failures) have no standalone credentials to revoke.
       const [row] = await tx<
         Row[]
-      >`update extension_installations set state = ${nextState},last_error=null,upgrade_setup_failed=false,
+      >`update extension_installations set state = ${nextState},upgrade_setup_failed=false,
+        last_error=case when ${nextState}='disabled' and last_error='address_taken' then last_error end,
         cleanup_deadline=case when ${nextState}='uninstalling' then clock_timestamp()+interval '24 hours' else null end,
         generation = generation + case when state = ${nextState} and last_error is null then 0 else 1 end,
         grant_generation = grant_generation + case when state = ${nextState} then 0 else 1 end, updated_at = now()

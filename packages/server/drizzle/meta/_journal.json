@@ -2101,6 +2101,20 @@
       "when": 1797974730359,
       "tag": "0299_pages_access",
       "breakpoints": true
+    },
+    {
+      "idx": 300,
+      "version": "7",
+      "when": 1797977690697,
+      "tag": "0300_resend_inbox_addresses",
+      "breakpoints": true
+    },
+    {
+      "idx": 301,
+      "version": "7",
+      "when": 1797977693946,
+      "tag": "0301_resend_inbox_addresses_access",
+      "breakpoints": true
     }
   ]
 }
