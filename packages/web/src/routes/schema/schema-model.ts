@@ -7,6 +7,7 @@ import {
   type FieldView,
   isInverseRelation,
   isMemberSet,
+  type ObjectCalendar,
   type ObjectView,
   relationTargets,
   SCHEMA_CHANGE_STATUSES,
@@ -206,6 +207,26 @@ const FLAG_WORDS = Object.fromEntries(Object.entries(FLAGS).map(([k, f]) => [k, 
 const typeLabel = (type: string, i18n: I18n) => fieldTypeLabel(type, i18n);
 export const textFormatLabel = (format: unknown, i18n = englishI18n()) =>
   format === 'markdown' ? t(i18n)`Markdown` : t(i18n)`Plain text`;
+function calendarDescription(calendar: ObjectCalendar, i18n: I18n) {
+  const parts = [t(i18n)`Start` + ' · ' + calendar.start];
+  if (calendar.end) parts.push(t(i18n)`End` + ' · ' + calendar.end);
+  if (calendar.duration) {
+    const unit = calendar.duration.unit === 'hours' ? t(i18n)`Hours` : t(i18n)`Minutes`;
+    parts.push(t(i18n)`Duration` + ' · ' + calendar.duration.field + ' (' + unit + ')');
+  }
+  if (calendar.entry) parts.push(t(i18n)`Calendar entry` + ' · ' + calendar.entry);
+  if (calendar.hide)
+    parts.push(
+      t(i18n)`Status values to hide` +
+        ' · ' +
+        calendar.hide.field +
+        ' (' +
+        calendar.hide.values.join(', ') +
+        ')',
+    );
+  return parts.join(' · ');
+}
+
 /**
  * One schema operation in words, with labels from the current schema where
  * the object or field still exists ("Add option “Collaborator” to Person →
@@ -236,6 +257,8 @@ export function describeOperation(
           (op.summaryFields.length
             ? t(i18n)`record summary ${op.summaryFields.join(', ')}`
             : t(i18n)`clear record summary`),
+        op.calendar !== undefined &&
+          (op.calendar ? calendarDescription(op.calendar, i18n) : t(i18n)`Remove from calendar`),
         op.labelField !== undefined && t(i18n)`label field ${op.labelField}`,
         op.description !== undefined &&
           (op.description
@@ -324,6 +347,10 @@ export function describeDiffOp(
       if (flag) return t(i18n)`Change ${where}: ${i18n._(op.to ? flag[0] : flag[1])}`;
       const descriptor = DIFF_PROPERTY_WORDS[s(op.property)];
       const what = descriptor ? i18n._(descriptor) : s(op.property);
+      if (op.property === 'calendar')
+        return op.to
+          ? t(i18n)`Configure calendar for ${where}`
+          : t(i18n)`Clear calendar for ${where}`;
       if (op.property === 'summaryFields' && Array.isArray(op.to))
         return op.to.length
           ? t(i18n)`Change ${where}: record summary ${op.to.join(', ')}`
@@ -517,6 +544,11 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[], i18n: I18n = english
         if (o.description) g.details.push({ label: t(i18n)`Description`, after: o.description });
         if (o.summaryFields?.length)
           g.details.push({ label: t(i18n)`Record summary`, after: o.summaryFields.join(', ') });
+        if (o.calendar)
+          g.details.push({
+            label: t(i18n)`Calendar`,
+            after: calendarDescription(o.calendar, i18n),
+          });
         if (o.labelField)
           g.details.push({
             label: t(i18n)`Label field`,
@@ -526,6 +558,14 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[], i18n: I18n = english
       }
       case 'update_object': {
         const g = group(op);
+        if (op.property === 'calendar') {
+          g.details.push({
+            label: t(i18n)`Calendar`,
+            before: op.from ? calendarDescription(op.from, i18n) : undefined,
+            after: op.to ? calendarDescription(op.to, i18n) : undefined,
+          });
+          break;
+        }
         if (op.property === 'summaryFields') {
           g.details.push({
             label: t(i18n)`Record summary`,

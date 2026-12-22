@@ -8,6 +8,7 @@ import {
   type SchemaDescription,
   type SchemaDiffOperation,
 } from '@retainer/shared';
+import { mapCalendarFields } from '../schema/calendar.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import {
   type DiffOp,
@@ -114,12 +115,15 @@ export function presentDiff(ops: readonly DiffOp[], state: SchemaState): SchemaD
   return ops.map((op): SchemaDiffOperation => {
     switch (op.kind) {
       case 'create_object': {
-        const { labelFieldId, summaryFieldIds, ...rest } = op.object;
+        const { labelFieldId, summaryFieldIds, calendar, ...rest } = op.object;
         return {
           kind: op.kind,
           object: {
             ...rest,
             labelField: fieldName(labelFieldId),
+            ...(calendar
+              ? { calendar: mapCalendarFields(calendar, (id) => fieldName(id) ?? id) }
+              : {}),
             // Changes stored before record summaries have no list.
             ...(summaryFieldIds?.length ? { summaryFields: summaryNames(summaryFieldIds) } : {}),
             labelFieldLabel: fieldLabel(labelFieldId),
@@ -127,6 +131,15 @@ export function presentDiff(ops: readonly DiffOp[], state: SchemaState): SchemaD
         };
       }
       case 'update_object':
+        if (op.property === 'calendar')
+          return {
+            ...objectRef(op),
+            kind: op.kind,
+            objectId: op.objectId,
+            property: 'calendar',
+            from: op.from && mapCalendarFields(op.from, (id) => fieldName(id) ?? id),
+            to: op.to && mapCalendarFields(op.to, (id) => fieldName(id) ?? id),
+          };
         if (op.property === 'summaryFieldIds')
           return {
             ...objectRef(op),
@@ -213,6 +226,14 @@ export function presentSchema(
     labelPlural: object.state.labelPlural,
     description: object.state.description,
     labelField: object.labelField?.name ?? null,
+    ...(object.state.calendar
+      ? {
+          calendar: mapCalendarFields(
+            object.state.calendar,
+            (id) => object.activeFields.find((f) => f.universalId === id)?.name ?? id,
+          ),
+        }
+      : {}),
     ...(object.state.summaryFieldIds.length
       ? {
           summaryFields: object.state.summaryFieldIds.flatMap(

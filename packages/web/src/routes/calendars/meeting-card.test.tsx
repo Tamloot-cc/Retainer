@@ -29,6 +29,13 @@ describe('meetingWhen', () => {
     expect(meetingWhen(meeting, ny)).toMatch(/^Tue, Dec 8 · 3:00\s?–\s?5:00\sPM · 2 hr$/);
   });
 
+  it('shows the date and time of a midnight marker', () => {
+    const midnight = '2026-12-08T05:00:00Z';
+    expect(meetingWhen({ ...meeting, from: midnight, to: midnight }, ny)).toBe(
+      'Tue, Dec 8 · 12:00 AM',
+    );
+  });
+
   it('says All day, or the dates of an item over several days', () => {
     const allDay = {
       ...meeting,

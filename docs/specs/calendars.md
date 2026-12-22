@@ -517,6 +517,7 @@ go through the agent ("move my call with Dana to 4").
 
 ### 7.3 Agents and routines
 
+Agents can include configured record overlays by passing `objectTimeZone` to `get_calendar` (see [calendar objects](calendar-objects.md)).
 Agents read the calendar with `get_calendar`, `upcoming` and queries, and
 change it through providers' tools. Routines react to entries with ordinary
 `record` triggers, such as "when a meeting with a customer is created,

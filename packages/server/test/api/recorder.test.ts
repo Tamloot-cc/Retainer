@@ -519,7 +519,28 @@ it('reads only the authenticated member schedule and exposes only their readable
   await db.owner`insert into calendar_busy (workspace_id,calendar_id,source_item_id,starts_at,ends_at)
     values (${workspace},${ownCalendar},'private-copy',${busy.start},${busy.end})`;
 
+  const configured = await api.v1('/v1/schema/changes', {
+    ...access,
+    method: 'POST',
+    body: { operations: [{ op: 'update_object', object: 'task', calendar: { start: 'dueDate' } }] },
+  });
+  expect(configured.status, await configured.clone().text()).toBe(200);
+  const task = await api.v1('/v1/objects/task/records', {
+    ...access,
+    method: 'POST',
+    body: { values: { title: 'Internal task', dueDate: startsAt.slice(0, 10) } },
+  });
+  expect(task.status, await task.clone().text()).toBe(201);
+  const normal = await api.v1('/v1/calendar/query', {
+    ...access,
+    method: 'POST',
+    body: { from, to, objectTimeZone: 'UTC' },
+  });
+  expect(await normal.json()).toMatchObject({ objectItems: [{ title: 'Internal task' }] });
   const query = { members: ['me'], from, to, details: true };
+  expect(await session.getCalendar({ ...query, objectTimeZone: 'UTC' })).not.toHaveProperty(
+    'objectItems',
+  );
   const calendar = async () => (await session.getCalendar(query)).calendars[0];
   for (const selectors of [
     { members: ['me', member.userId] },

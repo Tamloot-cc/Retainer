@@ -1326,6 +1326,10 @@ msgstr "לא מסונכרן: יש לחבר מחדש את היומן"
 msgid "Object unavailable"
 msgstr "האובייקט אינו זמין"
 
+#: src/routes/calendars/page.tsx
+msgid "Objects on calendar"
+msgstr "אובייקטים בלוח השנה"
+
 #: src/routes/views/settings-summary.tsx
 msgid "Occurred at"
 msgstr "מועד האירוע"
@@ -1468,6 +1472,10 @@ msgstr "פרטי"
 #: src/routes/views/grouped-table.tsx
 msgid "record"
 msgstr "רשומה"
+
+#: src/routes/calendars/meeting-card.tsx
+msgid "Record details"
+msgstr "פרטי רשומה"
 
 #: src/routes/views/grouped-table.tsx
 msgid "records"

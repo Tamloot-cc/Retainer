@@ -88,6 +88,12 @@ Use plain text, numbers, booleans, dates, times, a single select, money,
 a full name, a primary email, phone or link, or a single owning relation.
 Headers use the record's existing values and resolved relation labels.
 
+A visible object can also set `calendar` through the schema engine. The
+mapping stores universal field IDs for Start, optional End or Duration, a
+synced entry reference and hidden status values. The Calendar page reads
+the resulting record overlays separately from busy intervals
+([calendar objects](docs/specs/calendar-objects.md)).
+
 Workspaces carry a `schema_version` that increments on every applied change.
 API and MCP schemas are cached per `(workspace, schema_version)`.
 
@@ -953,7 +959,7 @@ person or agent). Same pattern as Twenty's migration engine:
 4. **Diff** current against desired into a list of operations.
 5. **Classify** each operation:
    - Additive: create object, create an optional non-unique field, add or
-     relabel a select option, change a label, description, label field or summary fields,
+     relabel a select option, change a label, description, label field, summary fields or calendar mapping,
      mark a field filterable/searchable, turn `rollUpEvents` on or off,
      change a text field's display format, protect an object or field (1.1).
    - Destructive: everything else: rename, remove option, delete field or

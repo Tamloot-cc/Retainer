@@ -5894,6 +5894,10 @@
         "busyOnly": {
           "type": "boolean"
         },
+        "objectTimeZone": {
+          "description": "Include configured workspace records in this IANA display time zone. They do not affect availability.",
+          "type": "string"
+        },
         "details": {
           "type": "boolean"
         }
@@ -6091,6 +6095,67 @@
                           "minLength": 1
                         }
                       },
+                      "calendar": {
+                        "description": "Map the object to the Calendar page by field name; null clears it.",
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "start": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "end": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "duration": {
+                                "type": "object",
+                                "properties": {
+                                  "field": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "unit": {
+                                    "type": "string",
+                                    "enum": ["minutes", "hours"]
+                                  }
+                                },
+                                "required": ["field", "unit"],
+                                "additionalProperties": false
+                              },
+                              "entry": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "hide": {
+                                "type": "object",
+                                "properties": {
+                                  "field": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "values": {
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  }
+                                },
+                                "required": ["field", "values"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["start"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "fields": {
                         "default": [],
                         "type": "array",
@@ -6273,6 +6338,67 @@
                       "type": "string",
                       "minLength": 1
                     }
+                  },
+                  "calendar": {
+                    "description": "Map the object to the Calendar page by field name; null clears it.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "end": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "duration": {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "unit": {
+                                "type": "string",
+                                "enum": ["minutes", "hours"]
+                              }
+                            },
+                            "required": ["field", "unit"],
+                            "additionalProperties": false
+                          },
+                          "entry": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "hide": {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "values": {
+                                "minItems": 1,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              }
+                            },
+                            "required": ["field", "values"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": ["start"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": ["op", "object"],
@@ -14423,6 +14549,66 @@
                     "type": "string"
                   }
                 },
+                "calendar": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "end": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "duration": {
+                          "type": "object",
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "unit": {
+                              "type": "string",
+                              "enum": ["minutes", "hours"]
+                            }
+                          },
+                          "required": ["field", "unit"],
+                          "additionalProperties": false
+                        },
+                        "entry": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "hide": {
+                          "type": "object",
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "values": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          },
+                          "required": ["field", "values"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["start"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "class": {
                   "type": "string",
                   "enum": ["entity", "event", "calendar"]
@@ -14595,6 +14781,164 @@
               "items": {
                 "type": "string"
               }
+            }
+          },
+          "required": [
+            "objectId",
+            "object",
+            "objectLabel",
+            "objectClass",
+            "kind",
+            "property",
+            "from",
+            "to"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "objectId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "object": {
+              "type": "string"
+            },
+            "objectLabel": {
+              "type": "string"
+            },
+            "objectClass": {
+              "type": "string",
+              "enum": ["entity", "event", "calendar"]
+            },
+            "kind": {
+              "type": "string",
+              "const": "update_object"
+            },
+            "property": {
+              "type": "string",
+              "const": "calendar"
+            },
+            "from": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "end": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "duration": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": ["minutes", "hours"]
+                        }
+                      },
+                      "required": ["field", "unit"],
+                      "additionalProperties": false
+                    },
+                    "entry": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "hide": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "values": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      },
+                      "required": ["field", "values"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["start"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "to": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "end": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "duration": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": ["minutes", "hours"]
+                        }
+                      },
+                      "required": ["field", "unit"],
+                      "additionalProperties": false
+                    },
+                    "entry": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "hide": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "values": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      },
+                      "required": ["field", "values"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["start"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -15452,6 +15796,67 @@
                     "minLength": 1
                   }
                 },
+                "calendar": {
+                  "description": "Map the object to the Calendar page by field name; null clears it.",
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "end": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "duration": {
+                          "type": "object",
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "unit": {
+                              "type": "string",
+                              "enum": ["minutes", "hours"]
+                            }
+                          },
+                          "required": ["field", "unit"],
+                          "additionalProperties": false
+                        },
+                        "entry": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "hide": {
+                          "type": "object",
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "values": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          },
+                          "required": ["field", "values"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["start"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "fields": {
                   "default": [],
                   "type": "array",
@@ -15634,6 +16039,67 @@
                 "type": "string",
                 "minLength": 1
               }
+            },
+            "calendar": {
+              "description": "Map the object to the Calendar page by field name; null clears it.",
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "end": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "duration": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": ["minutes", "hours"]
+                        }
+                      },
+                      "required": ["field", "unit"],
+                      "additionalProperties": false
+                    },
+                    "entry": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "hide": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "values": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      },
+                      "required": ["field", "values"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["start"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": ["op", "object"],
@@ -16792,6 +17258,66 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "calendar": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "start": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "end": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "duration": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "unit": {
+                            "type": "string",
+                            "enum": ["minutes", "hours"]
+                          }
+                        },
+                        "required": ["field", "unit"],
+                        "additionalProperties": false
+                      },
+                      "entry": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "hide": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "values": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        },
+                        "required": ["field", "values"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": ["start"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "class": {
                 "type": "string",
@@ -20308,6 +20834,60 @@
     "CalendarResult": {
       "type": "object",
       "properties": {
+        "objectItems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "title": {
+                "type": "string"
+              },
+              "objectId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "object": {
+                "type": "string"
+              },
+              "objectLabel": {
+                "type": "string"
+              },
+              "startsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "endsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dates": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "required": ["id", "title", "objectId", "object", "objectLabel", "startsAt", "endsAt"]
+          }
+        },
         "availability": {
           "type": "array",
           "items": {

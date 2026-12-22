@@ -1,4 +1,5 @@
 import type { Actor } from './actor.js';
+import type { ObjectCalendar } from './calendars.js';
 import type { FieldType, MoneyValue, TextFieldFormat } from './field-types.js';
 import type { JobQuestion } from './jobs-api.js';
 import type { WorkspaceRole } from './roles.js';
@@ -61,6 +62,7 @@ export type ObjectView = {
   description: string | null;
   labelField: string | null;
   summaryFields?: string[];
+  calendar?: ObjectCalendar | null;
   owner: SchemaOwner;
   /** Server behavior depends on the object: it cannot be deleted (1.1). */
   isProtected: boolean;
@@ -838,6 +840,7 @@ export type SchemaDiffObject = {
   description: string | null;
   labelField: string | null;
   summaryFields?: string[];
+  calendar?: ObjectCalendar | null;
   isProtected: boolean;
   class: ObjectClass;
   owner: SchemaOwner;
@@ -904,6 +907,12 @@ export type SchemaDiffOperation =
       property: 'summaryFields';
       from: string[];
       to: string[];
+    })
+  | (DiffObjectRef & {
+      kind: 'update_object';
+      property: 'calendar';
+      from: ObjectCalendar | null;
+      to: ObjectCalendar | null;
     })
   | (DiffObjectRef & {
       kind: 'update_object';
@@ -979,6 +988,7 @@ export type SchemaOperation =
       labelField?: string;
       /** Replace the entity header fields in display order. An empty array clears them. */
       summaryFields?: string[];
+      calendar?: ObjectCalendar | null;
     }
   | { op: 'rename_object'; object: string; nameSingular: string; namePlural: string }
   | { op: 'delete_object'; object: string }

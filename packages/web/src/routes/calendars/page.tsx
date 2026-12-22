@@ -22,6 +22,7 @@ import { account as accountApi } from '../../api/account.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isolate } from '../../locales/format.js';
 import { CalendarHeader } from '../../ui/calendar.js';
+import { objectColor } from '../../ui/colors.js';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Inset, Loading, Notice, Page, Truncate } from '../../ui/index.js';
 import { isPageKey, usePageKeys } from '../../ui/keyboard.js';
@@ -88,7 +89,7 @@ type CalendarPosition = { date: string; period: CalendarPeriod; zone: string };
 
 export function CalendarsPage() {
   const { t, i18n } = useLingui();
-  const { session } = useWorkspace();
+  const { session, schema } = useWorkspace();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as Partial<CalendarPosition>;
@@ -120,7 +121,7 @@ export function CalendarsPage() {
   const setSelected = (date: string) => move((current) => ({ ...current, date }));
   const [now, setNow] = useState(() => new Date());
   const [teammates, setTeammates] = useState<string[]>([]);
-  const [entry, setEntry] = useState<string>();
+  const [entry, setEntry] = useState<{ id: string; readOnly: boolean }>();
   const [slot, setSlot] = useState<Slot>();
   const scheduleOpener = useRef<HTMLElement | null>(null);
   const scroll = useRef<number | undefined>(undefined);
@@ -144,7 +145,7 @@ export function CalendarsPage() {
   const first = dates[0] as string;
   const last = dates.at(-1) as string;
   const query = useMemo(
-    () => calendarQuery(workspace, dates, zone, members),
+    () => calendarQuery(workspace, dates, zone, members, true),
     [workspace, dates, zone, members],
   );
   const calendar = useQuery(query);
@@ -152,7 +153,7 @@ export function CalendarsPage() {
     if ((period !== 'week' && period !== 'agenda') || calendar.isError || !calendar.data) return;
     const neighbors = [-1, 1].map((direction) => {
       const day = moveDate(selected, period, direction);
-      return calendarQuery(workspace, visibleDates(day, period), zone, members);
+      return calendarQuery(workspace, visibleDates(day, period), zone, members, true);
     });
     const timer = window.setTimeout(() => {
       for (const neighbor of neighbors) void queryClient.prefetchQuery(neighbor);
@@ -183,10 +184,15 @@ export function CalendarsPage() {
   );
   const zones = [...new Set([browserZone, zone, ...availableZones])];
   const items = useMemo(
-    () => calendarItems(calendars, member, i18n),
-    [calendars, member, i18n.locale, i18n],
+    () => calendarItems(calendars, member, i18n, calendar.data?.objectItems),
+    [calendars, member, i18n.locale, i18n, calendar.data?.objectItems],
   );
   const colors = useMemo(() => calendarColors(calendars, member), [calendars, member]);
+  const openEntry = (id: string) =>
+    setEntry({
+      id,
+      readOnly: !calendar.data?.objectItems?.some((item) => item.id === id),
+    });
   const showDay = (date: string) => move((current) => ({ ...current, date, period: 'day' }));
   const days = useMemo(() => calendarDays(dates, zone, items), [dates, zone, items]);
   const others = team.data?.members.filter((item) => item.userId !== member) ?? [];
@@ -444,6 +450,21 @@ export function CalendarsPage() {
               ))}
             </ul>
           ) : null}
+          {schema.objects.some((object) => object.calendar) ? (
+            <ul
+              aria-label={t`Objects on calendar`}
+              className="flex max-h-[18dvh] shrink-0 flex-wrap gap-x-4 gap-y-1 overflow-auto border-b border-border px-3 py-2 text-xs md:px-5"
+            >
+              {schema.objects
+                .filter((object) => object.calendar)
+                .map((object) => (
+                  <li key={object.nameSingular} className="flex items-center gap-1.5">
+                    <ColorDot color={objectColor(object.nameSingular)} />
+                    {object.labelPlural}
+                  </li>
+                ))}
+            </ul>
+          ) : null}
           {calendar.isError ? (
             <Inset>
               <QueryError
@@ -496,7 +517,7 @@ export function CalendarsPage() {
               days={days}
               zone={zone}
               today={today}
-              open={setEntry}
+              open={openEntry}
               complete={availability.length > 0 && !unknown.length}
               colors={colors}
               showDay={showDay}
@@ -512,7 +533,7 @@ export function CalendarsPage() {
               month={selected.slice(0, 7)}
               today={today}
               zone={zone}
-              open={setEntry}
+              open={openEntry}
               showDay={showDay}
             />
           ) : null}
@@ -523,7 +544,7 @@ export function CalendarsPage() {
               zone={zone}
               now={now}
               today={today}
-              open={setEntry}
+              open={openEntry}
               schedule={canSchedule ? openSchedule : undefined}
               showDay={showDay}
               scroll={scroll}
@@ -531,7 +552,9 @@ export function CalendarsPage() {
           ) : null}
         </div>
       </PhoneLayout.Provider>
-      {entry ? <RecordSheet id={entry} onClose={() => setEntry(undefined)} readOnly /> : null}
+      {entry ? (
+        <RecordSheet id={entry.id} onClose={() => setEntry(undefined)} readOnly={entry.readOnly} />
+      ) : null}
       {slot ? (
         <ScheduleDialog
           slot={slot}

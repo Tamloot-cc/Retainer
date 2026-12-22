@@ -1,0 +1,63 @@
+# Objects on the Calendar page
+
+Status: **built** December 22, 2026.
+
+An appointment, deadline or task can appear alongside synced meetings on the
+workspace Calendar page. This is the second step of [member fields](member-field.md#12-what-this-unlocks-on-the-calendar).
+
+## 1. Schema
+
+Choose the mapping in Schema, or with `create_object` or `update_object` in a
+schema change. The optional `calendar` object takes these field names:
+
+| Property | Rule |
+| --- | --- |
+| `start` | Required, filterable date or date-time |
+| `end` | Optional, same type as Start |
+| `duration` | Instead of End, `{field, unit}` with a number field and unit `minutes` or `hours` |
+| `entry` | Optional text field holding a Retainer calendar entry record ID |
+| `hide` | Optional `{field, values}`: a single select and the option values to hide |
+
+Use `calendar: null` to clear the mapping. It applies immediately through the
+schema engine, like other presentation settings. The engine stores universal
+field IDs so renaming a field preserves the mapping. A referenced field
+cannot be deleted or made incompatible until the mapping is changed or
+cleared. It checks the final schema, including the options to hide. A select
+provides a list of valid status values. Retainer never infers the mapping
+from names. Visible entity and event objects can participate, other than the
+protected synced calendar entry type itself.
+
+## 2. Reading and display
+
+Only live records with a Start appear. Event objects follow the current
+activity rules of record lists. A timed record without a usable End or
+positive Duration is a marker at its start, drawn with a minimum height.
+Date-only starts are all-day markers, and a date End includes that day (the
+exclusive boundary is capped at the last supported date). A date with Duration starts at midnight in the display zone and lasts that
+elapsed time. A missing or backwards End falls back to the marker. Hidden
+status values are matched exactly, and an empty status stays visible.
+
+The existing calendar read accepts an optional `objectTimeZone` (IANA zone).
+It returns `objectItems` with record ID, label, object ID and name, times,
+and all-day dates when applicable. It selects records overlapping the range
+using their configured fields. If the record's entry ID matches a visible
+synced meeting in the same response, the meeting takes precedence. A meeting
+on an unselected or private calendar cannot suppress a record. Requests for
+busy-only or recorder details keep their existing scope. Jobs' calendar
+grant continues to expose synced calendar data only.
+
+The Calendar page requests the overlays in its display zone, including in key
+mode and without a connected calendar. It shows configured records in Day,
+Week, Month and Agenda in the object's colour, with its name as the source.
+Opening one opens its existing record sheet. The schema setting enables or
+disables the layer for the workspace. The saved calendar views are unchanged.
+Agents can read the same display through MCP, REST, SDK and CLI. For example,
+`retainer calendar --file calendar.json` takes a JSON file with `from`, `to`,
+and `objectTimeZone`, just as `get_calendar` does. The existing
+`schema-changes propose` command takes the same mapping as MCP and REST.
+
+## 3. Boundary
+
+Nothing here changes busy intervals, calendar coverage, free slots or provider
+sync. The next spec adds whose time a configured object blocks to the same
+setting.

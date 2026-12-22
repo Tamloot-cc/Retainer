@@ -1,4 +1,11 @@
-import type { CoreRole, FieldType, ObjectClass, SchemaOwner, SchemaStatus } from '@retainer/shared';
+import type {
+  CoreRole,
+  FieldType,
+  ObjectCalendar,
+  ObjectClass,
+  SchemaOwner,
+  SchemaStatus,
+} from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import type { FieldState, ObjectState, SchemaState, StoredFieldSettings } from './types.js';
 
@@ -12,6 +19,7 @@ type ObjectRow = {
   description: string | null;
   label_field_id: string | null;
   summary_field_ids: string[];
+  calendar: ObjectCalendar | null;
   is_protected: boolean;
   class: ObjectClass;
   owner: SchemaOwner;
@@ -43,7 +51,7 @@ export async function loadSchemaState(tx: Tx, workspaceId: string): Promise<Sche
   const [objectRows, fieldRows] = await Promise.all([
     tx<ObjectRow[]>`
       select id, universal_id, name_singular, name_plural, label_singular, label_plural,
-        description, label_field_id, summary_field_ids, is_protected, class, owner, status
+        description, label_field_id, summary_field_ids, calendar, is_protected, class, owner, status
       from object_types where workspace_id = ${workspaceId}
       order by created_at, id`,
     tx<FieldRow[]>`
@@ -89,6 +97,7 @@ export async function loadSchemaState(tx: Tx, workspaceId: string): Promise<Sche
     labelPlural: row.label_plural,
     description: row.description,
     summaryFieldIds: row.summary_field_ids,
+    calendar: row.calendar,
     labelFieldId: row.label_field_id
       ? (universalIdByFieldId.get(row.label_field_id) ?? null)
       : null,

@@ -47,6 +47,7 @@ import {
 } from '../../ui/index.js';
 import { recordWriteFailure } from '../records/words.js';
 import { objectByName, QueryError, sortObjects, useView } from '../state.js';
+import { CalendarSettings } from './calendar-settings.js';
 import { FieldSheet, FLAGS } from './field-sheet.js';
 import { CORE_ROLE_TEXT, FieldTypeLabel, OwnerBadge } from './schema-labels.js';
 import { matchesField, typeDetail } from './schema-model.js';
@@ -394,6 +395,7 @@ function ObjectDetail({
           </Button>
         }
       />
+      <CalendarSettings key={JSON.stringify(object.calendar)} object={object} />
       <Row>
         <div className="min-w-0 flex-1 sm:max-w-xs pointer-coarse:[&>input]:min-h-11 pointer-coarse:[&>input]:text-base">
           <Input

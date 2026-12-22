@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type {
   Classification,
   DiffOp,
@@ -93,6 +94,17 @@ export function diffSchemas(current: SchemaState, desired: SchemaState): DiffOp[
         property: 'summaryFieldIds',
         from,
         to,
+      });
+    }
+
+    if (!isDeepStrictEqual(before.calendar, object.calendar)) {
+      ops.push({
+        kind: 'update_object',
+        objectId,
+        object: name,
+        property: 'calendar',
+        from: before.calendar,
+        to: object.calendar,
       });
     }
 

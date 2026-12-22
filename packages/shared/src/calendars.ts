@@ -7,6 +7,20 @@ export const GOOGLE_CALENDAR_REGISTRATION_ID = '9a57bcb7-ca01-49ba-89b2-0f597113
 export const calendarResponseSchema = z.enum(['accepted', 'declined', 'tentative', 'needs_action']);
 export type CalendarResponse = z.infer<typeof calendarResponseSchema>;
 
+/** Field references are names on the API, universal IDs in storage. */
+export const objectCalendarSchema = z.strictObject({
+  start: z.string().min(1),
+  end: z.string().min(1).optional(),
+  duration: z
+    .strictObject({ field: z.string().min(1), unit: z.enum(['minutes', 'hours']) })
+    .optional(),
+  entry: z.string().min(1).optional(),
+  hide: z
+    .strictObject({ field: z.string().min(1), values: z.array(z.string().min(1)).min(1) })
+    .optional(),
+});
+export type ObjectCalendar = z.infer<typeof objectCalendarSchema>;
+
 export const calendarWindowSchema = z.strictObject({
   from: isoDateTimeSchema,
   to: isoDateTimeSchema,
@@ -19,7 +33,18 @@ const calendarSelectionSchema = calendarWindowSchema.extend({
 const withinSelectorLimit = (input: z.infer<typeof calendarSelectionSchema>) =>
   (input.members?.length ?? 0) + (input.calendars?.length ?? 0) <= 20;
 export const calendarQuerySchema = calendarSelectionSchema.refine(withinSelectorLimit);
-export const calendarRestQuerySchema = calendarSelectionSchema
+const calendarDisplaySelectionSchema = calendarSelectionSchema.extend({
+  objectTimeZone: z
+    .string()
+    .refine(isIanaTimeZone)
+    .optional()
+    .describe(
+      'Include configured workspace records in this IANA display time zone. They do not affect availability.',
+    ),
+});
+export const calendarDisplayQuerySchema =
+  calendarDisplaySelectionSchema.refine(withinSelectorLimit);
+export const calendarRestQuerySchema = calendarDisplaySelectionSchema
   .extend({ details: z.boolean().optional() })
   .refine(withinSelectorLimit);
 export type CalendarQuery = z.infer<typeof calendarRestQuerySchema>;
@@ -45,7 +70,18 @@ export type CalendarScheduleDetails = {
   recordingId?: string;
   eventId?: string;
 };
+export type CalendarObjectItem = {
+  id: string;
+  title: string;
+  objectId: string;
+  object: string;
+  objectLabel: string;
+  startsAt: string;
+  endsAt: string;
+  dates?: [string, string];
+};
 export type CalendarResult = {
+  objectItems?: CalendarObjectItem[];
   availability: CalendarAvailability[];
   calendars: {
     id: string;
