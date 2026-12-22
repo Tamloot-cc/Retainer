@@ -6,7 +6,6 @@ import { Link } from '@tanstack/react-router';
 import {
   ArrowUpRight,
   Brain,
-  ChevronDown,
   ChevronRight,
   KeyRound,
   Lightbulb,
@@ -45,6 +44,7 @@ import {
   Tooltip,
   Tr,
 } from '../../ui/index.js';
+import { NativeSelect } from '../../ui/native-select.js';
 import { recordWriteFailure } from '../records/words.js';
 import { objectByName, QueryError, sortObjects, useView } from '../state.js';
 import { CalendarSettings } from './calendar-settings.js';
@@ -131,37 +131,30 @@ export function ObjectsTab() {
               {/* Grouped native options keep all objects reachable on touch screens. */}
               <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium md:hidden">
                 <Trans>Schema object</Trans>
-                <span className="relative">
-                  <select
-                    className="min-h-11 w-full min-w-0 appearance-none rounded-md border border-input bg-background ps-3 pe-10 text-base text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                    value={object?.nameSingular ?? builtIn?.name}
-                    onChange={(event) => select(event.currentTarget.value)}
-                  >
-                    {[
-                      { label: t`Records`, items: entities },
-                      { label: t`Events`, items: eventTypes },
-                      { label: t`Built-in`, items: builtIns },
-                    ].map(({ label, items }) =>
-                      items.length ? (
-                        <optgroup key={label} label={label}>
-                          {items.map((item) => {
-                            const name = 'nameSingular' in item ? item.nameSingular : item.name;
-                            return (
-                              <option key={name} value={name}>
-                                {item.labelPlural}
-                              </option>
-                            );
-                          })}
-                        </optgroup>
-                      ) : null,
-                    )}
-                  </select>
-                  <ChevronDown
-                    size={16}
-                    aria-hidden
-                    className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-                  />
-                </span>
+                <NativeSelect
+                  controlSize="large"
+                  value={object?.nameSingular ?? builtIn?.name}
+                  onChange={(event) => select(event.currentTarget.value)}
+                >
+                  {[
+                    { label: t`Records`, items: entities },
+                    { label: t`Events`, items: eventTypes },
+                    { label: t`Built-in`, items: builtIns },
+                  ].map(({ label, items }) =>
+                    items.length ? (
+                      <optgroup key={label} label={label}>
+                        {items.map((item) => {
+                          const name = 'nameSingular' in item ? item.nameSingular : item.name;
+                          return (
+                            <option key={name} value={name}>
+                              {item.labelPlural}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    ) : null,
+                  )}
+                </NativeSelect>
               </label>
               <div className="hidden md:block">
                 {entities.length ? (

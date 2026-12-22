@@ -1164,9 +1164,11 @@ this:
 - The theme defaults to System. Choosing Light or Dark pins the appearance in this browser.
 - Keyboard first on the Standard review inbox: `j`/`k` to move, `a` to accept,
   `r` to reject, `x` to select.
-- No native `<select>`. A choice is a `SelectMenu` (a button opening a
-  searchable `OptionList`); a list of actions or of one-of-many settings is
-  a `Menu`. Lists move with the arrow keys and pick with Enter.
+- No raw `<select>`; lint rejects it. A choice is a `SelectMenu` (a button
+  opening a searchable `OptionList`), or a `NativeSelect` for a few options
+  in a short form or grouped options on touch screens. A list of actions or
+  of one-of-many settings is a `Menu`. Lists move with the arrow keys and
+  pick with Enter.
 - Checkboxes, radios and switches are `Checkbox`, `Radio` and `Switch` from
   `src/ui/choice.tsx`, never an `<input type="checkbox">` or `"radio"` in a
   screen. They draw the control (`ui-checkbox`, `ui-radio`, `ui-switch` in

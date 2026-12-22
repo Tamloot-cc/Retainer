@@ -19,6 +19,7 @@ import { describeOperation } from '../routes/schema/schema-model.js';
 import { QueryError } from '../routes/state.js';
 import { Button, copyText, Input, Label, Muted, Notice, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
+import { NativeSelect } from '../ui/native-select.js';
 import { type AccountState, managed } from './context.js';
 import { type EntryFailure, entryFailure, entryMessages } from './entry-errors.js';
 import { AccountFrame, InvitationDescription, InvitationRow, welcomeTitle } from './screens.js';
@@ -198,7 +199,7 @@ function StaffTemplateSetup({
         <Stack>
           <Label>
             <Trans>Template</Trans>
-            <select className="h-9 rounded-md border bg-background px-2" name="template" required>
+            <NativeSelect name="template" required>
               <option value="">
                 <Trans>Choose a template</Trans>
               </option>
@@ -207,7 +208,7 @@ function StaffTemplateSetup({
                   {template.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Label>
           <div>
             <Button

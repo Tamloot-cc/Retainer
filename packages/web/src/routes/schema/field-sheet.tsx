@@ -26,6 +26,7 @@ import {
   Switch,
   TextButton,
 } from '../../ui/index.js';
+import { NativeSelect } from '../../ui/native-select.js';
 import { recordWriteFailure } from '../records/words.js';
 import { CORE_ROLE_TEXT, FieldTypeLabel, OWNERS, OwnerBadge } from './schema-labels.js';
 import {
@@ -324,9 +325,10 @@ function TextFormatSetting({
   }
   return (
     <Stack gap="small">
-      <select
+      <NativeSelect
         aria-label={t`Format`}
-        className="h-8 w-fit max-w-full rounded-md border border-input bg-background px-2 text-sm"
+        className="w-fit"
+        controlSize="small"
         value={change.isPending ? change.variables : format}
         disabled={change.isPending}
         onChange={(event) => change.mutate(event.target.value as TextFieldFormat)}
@@ -336,7 +338,7 @@ function TextFormatSetting({
             {textFormatLabel(format, i18n)}
           </option>
         ))}
-      </select>
+      </NativeSelect>
       {change.error ? <Notice error>{i18n._(recordWriteFailure(change.error))}</Notice> : null}
     </Stack>
   );

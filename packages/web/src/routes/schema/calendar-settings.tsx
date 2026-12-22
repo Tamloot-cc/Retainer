@@ -6,10 +6,8 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { membersQuery, memberText } from '../../fields/member/member.js';
 import { Checkbox } from '../../ui/choice.js';
 import { Button, Notice, Panel, toggleValue } from '../../ui/index.js';
+import { NativeSelect } from '../../ui/native-select.js';
 import { recordWriteFailure } from '../records/words.js';
-
-const SELECT =
-  'min-w-0 rounded-md border border-input bg-background p-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:text-base';
 
 function FieldPicker({
   label,
@@ -37,8 +35,7 @@ function FieldPicker({
         {label}
         {required ? <span aria-hidden="true"> *</span> : null}
       </label>
-      <select
-        className={`w-full ${SELECT}`}
+      <NativeSelect
         id={id}
         ref={inputRef}
         aria-describedby={describedBy}
@@ -55,7 +52,7 @@ function FieldPicker({
             {field.label}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </div>
   );
 }
@@ -161,8 +158,7 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
             {duration ? (
               <label className="flex flex-col gap-1 text-sm">
                 <Trans>Duration unit</Trans>
-                <select
-                  className={SELECT}
+                <NativeSelect
                   value={duration.unit}
                   disabled={save.isPending}
                   onChange={(event) =>
@@ -181,7 +177,7 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
                   <option value="hours">
                     <Trans>Hours</Trans>
                   </option>
-                </select>
+                </NativeSelect>
               </label>
             ) : null}
             <FieldPicker
@@ -204,8 +200,7 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
           {memberFields.length || members.data?.length || draft.blocks ? (
             <label className="flex flex-col gap-1 text-sm">
               <Trans>Blocks the time of</Trans>
-              <select
-                className={SELECT}
+              <NativeSelect
                 value={selected}
                 disabled={save.isPending}
                 onChange={(event) => {
@@ -237,7 +232,7 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
                     {memberText(member, i18n)}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
           ) : null}
           {needsLength ? (

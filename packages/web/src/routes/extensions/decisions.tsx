@@ -5,6 +5,7 @@ import { ArrowRight } from 'lucide-react';
 import { useId, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, MappingDisclosure, Notice } from '../../ui/index.js';
+import { NativeSelect } from '../../ui/native-select.js';
 import { OperationFailure } from '../automations/failure.js';
 import { objectByName } from '../state.js';
 import { canCreateField } from './bindings.js';
@@ -250,8 +251,7 @@ export function BindingDecisions({
       {!waitingOnly && release.manifest.settings.createPeople?.options ? (
         <label className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
           {release.manifest.settings.createPeople.label}{' '}
-          <select
-            className={selectStyle}
+          <NativeSelect
             value={String(current.settings.createPeople ?? release.manifest.createPeople)}
             disabled={locked}
             onChange={(event) => {
@@ -266,14 +266,12 @@ export function BindingDecisions({
                 {optionLabel('createPeople', value, i18n)}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
       ) : null}
     </div>
   );
 }
-const selectStyle =
-  'h-9 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-ring disabled:opacity-50';
 
 type Destination = {
   binding: string;
@@ -336,8 +334,8 @@ function DestinationRow({
               size={14}
               className="hidden shrink-0 text-muted-foreground sm:block"
             />
-            <select
-              className={`${selectStyle} w-full`}
+            <NativeSelect
+              className="w-full"
               name={path}
               id={id}
               disabled={busy}
@@ -362,7 +360,7 @@ function DestinationRow({
                   <Trans>Stop importing</Trans>
                 </option>
               ) : null}
-            </select>
+            </NativeSelect>
           </div>
           <Button
             aria-describedby={`${id}-label`}

@@ -311,8 +311,9 @@ type SelectMenuProps = {
 
 /**
  * A button that shows the current choice and opens an `OptionList` to change
- * it. Replaces the native `<select>` everywhere. A single choice closes the
- * list; a multiple one stays open to pick more.
+ * it. The default picker; `NativeSelect` is for where a native control is
+ * needed. A single choice closes the list; a multiple one stays open to pick
+ * more.
  */
 export function SelectMenu(props: SelectMenuProps) {
   const { t } = useLingui();

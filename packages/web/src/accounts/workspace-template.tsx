@@ -2,8 +2,8 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
 import { account } from '../api/account.js';
 import { QueryError } from '../routes/state.js';
-import { cn } from '../ui/core.js';
 import { Label } from '../ui/index.js';
+import { NativeSelect } from '../ui/native-select.js';
 
 export function WorkspaceTemplateField() {
   const { t } = useLingui();
@@ -17,10 +17,7 @@ export function WorkspaceTemplateField() {
     <>
       <Label>
         <Trans>Template</Trans>
-        <select
-          className={cn('h-9 rounded-md border bg-background px-2', 'pointer-coarse:min-h-11')}
-          name="template"
-        >
+        <NativeSelect name="template">
           <option value="">
             <Trans>Empty workspace</Trans>
           </option>
@@ -29,7 +26,7 @@ export function WorkspaceTemplateField() {
               {template.label}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </Label>
       {templates.error ? (
         <QueryError
