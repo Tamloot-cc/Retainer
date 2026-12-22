@@ -501,7 +501,13 @@ test('configures and displays a blocking record and closes its Agenda gap in Eng
   const record = await s.task('Day off', { dueDate: date, assignee: s.dana });
   await s.task('Unassigned task', { dueDate: date });
   await page.goto(s.app + '/calendar?date=' + date + '&period=agenda');
-  await expect(page.getByText('Free · 12 hr').first()).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Agenda' })
+      .locator('section')
+      .filter({ has: page.getByRole('button', { name: /Wednesday/ }) })
+      .getByText('Free · 12 hr'),
+  ).toBeVisible();
   await page.goto(s.app + '/schema');
   await page
     .getByRole('navigation', { name: 'Records' })
@@ -532,10 +538,22 @@ test('configures and displays a blocking record and closes its Agenda gap in Eng
   await expect(page.getByRole('combobox', { name: 'חוסם זמן עבור' })).toHaveValue('field:assignee');
   await page.getByRole('combobox', { name: 'חוסם זמן עבור' }).selectOption('');
   await page.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'עריכת הגדרות לוח שנה' })).toBeVisible();
+  const hebrewAgenda = s.app + '/calendar?date=' + date + '&period=agenda';
+  const hebrewDay = page
+    .getByRole('region', { name: 'סדר יום' })
+    .locator('section')
+    .filter({ has: page.getByRole('button', { name: /Day off/ }) });
+  await page.goto(hebrewAgenda);
+  await expect(hebrewDay.getByText(/פנוי ·/)).toBeVisible();
+  await page.goto(schemaUrl);
   await page.getByRole('button', { name: 'עריכת הגדרות לוח שנה' }).click();
   await page.getByRole('combobox', { name: 'חוסם זמן עבור' }).selectOption('field:assignee');
   await page.getByRole('button', { name: 'שמירה', exact: true }).click();
   await expect(page.getByText('חוסם זמן עבור', { exact: false })).toBeVisible();
+  await page.goto(hebrewAgenda);
+  await expect(hebrewDay.getByRole('button', { name: /Day off/ })).toBeVisible();
+  await expect(hebrewDay.getByText(/פנוי ·/)).toHaveCount(0);
   await page.goto(s.app + '/calendar?date=' + date + '&period=week');
   await page.getByRole('button', { name: /Day off/ }).click();
   await expect(page.getByText('חוסם זמן עבור Dana Levi')).toBeVisible();
