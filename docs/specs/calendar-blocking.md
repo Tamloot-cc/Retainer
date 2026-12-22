@@ -330,6 +330,9 @@ them. They fail on that line until then.
   blocking and a non-blocking record, and see the free gap close.
 - An agent does the whole workflow over MCP: sets `blocks`, creates an
   appointment and reads the member as busy.
+- The logged-in `retainer calendar` command reads record blockers without
+  elevation. A CLI viewer can query availability, and recorder-only expanded
+  meeting details stay restricted.
 
 ## 11. Later
 

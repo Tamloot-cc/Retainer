@@ -579,8 +579,8 @@ so and points to `retainer-ops` (§8).
 
 ### 6.4 Workspace data
 
-The CLI and MCP use the same services for records, events, facts, search
-and memory. Use `retainer --help` for the data commands and `schema-changes
+The CLI and MCP use the same services for records, events, facts, search,
+calendar reads and memory. Use `retainer --help` for the data commands and `schema-changes
 propose --file` for schema requests. The schema engine applies additive
 changes and stages destructive changes and template proposals for a person's approval.
 
@@ -694,8 +694,9 @@ writes, and reaches no decision route. Extension sends require elevation.
   dashboards, views, automation list, capabilities, detail and request status.
 - Job reads include record actions, capabilities, plans, plan authoring,
   stats, sweeps, preview status, draft status, job detail, runs and actions.
-- Read-scoped POST routes include search, record and event queries, aggregates,
-  delete impact, view checks, build preparation, record action preparation,
+- Read-scoped POST routes include search, record and event queries,
+  `POST /v1/calendar/query`, aggregates, delete impact, view checks, build
+  preparation, record action preparation,
   deletion requests, bulk job-review preparation and trigger previews.
 - The workspace agent's chats (agent spec §6.1), the person's own only:
   `POST /v1/agent/chats`, `GET /v1/agent/chats`, `GET /v1/agent/chats/:id`,

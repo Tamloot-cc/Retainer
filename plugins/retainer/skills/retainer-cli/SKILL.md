@@ -38,6 +38,11 @@ by `retainer use`. Use `--org` for organization commands, and keep the same
 6. Run `retainer elevate --end` with the same workspace or organization
    when the person's review is done.
 
+Use `retainer calendar --file <path|->` for calendar availability, with
+ISO 8601 `from` and `to` and optional member IDs. Read `availability[].busy`,
+which includes record blockers, and require complete coverage before offering
+a time.
+
 Before writing a Job plan, voice agent, view or dashboard, read its guide with
 `retainer guide <name> --workspace <workspace>`. Without a name, it lists the
 guides. They are the same guides the MCP `get_guide` tool returns.
