@@ -27,6 +27,7 @@ import {
   daySpan,
   isDayItem,
   type Meeting,
+  meetingSource,
   meetingTime,
   responseLabels,
 } from './calendar-model.js';
@@ -83,9 +84,7 @@ function Details({ item, zone, id }: { item: Meeting & { id: string }; zone: str
       aria-busy={record.isPending || undefined}
     >
       <p>{meetingWhen(item, zone, i18n)}</p>
-      <p className="text-muted-foreground">
-        {item.objectLabel ?? item.calendars.map(({ name }) => name).join(', ')}
-      </p>
+      <p className="text-muted-foreground">{meetingSource(item)}</p>
       {responseLabel ? <p className="text-muted-foreground">{responseLabel}</p> : null}
       {location ? (
         <p className="flex items-start gap-1.5 wrap-anywhere">

@@ -329,12 +329,12 @@ export const responseLabels = {
   needs_action: msg`No response`,
 } as const;
 
+/** Where an item comes from: its object, or the calendars it is on. */
+export const meetingSource = (item: Meeting) =>
+  item.objectLabel ?? item.calendars.map(({ name }) => name).join(', ');
+
 export function meetingTitle(item: Meeting, time: string, i18n = englishI18n()) {
-  const label = calendarEntryLabel(
-    item.label,
-    time,
-    item.objectLabel ?? item.calendars.map(({ name }) => name).join(', '),
-  );
+  const label = calendarEntryLabel(item.label, time, meetingSource(item));
   return item.response ? `${label}, ${i18n._(responseLabels[item.response])}` : label;
 }
 

@@ -4,6 +4,7 @@ import {
   FIELD_VALUE_FORMATS,
   type FieldSettings,
   type FieldType,
+  type ObjectCalendar,
   type ObjectView,
   type SchemaDescription,
   type SchemaDiffOperation,
@@ -93,6 +94,8 @@ export function presentDiff(ops: readonly DiffOp[], state: SchemaState): SchemaD
   const field = (id: string) => ({ ...fields.get(id), ...fieldsAfter.get(id) });
   const fieldName = (id: string | null) => (id ? (field(id).name ?? null) : null);
   const summaryNames = (ids: string[]) => ids.flatMap((id) => fieldName(id) ?? []);
+  const calendarNames = (calendar: ObjectCalendar) =>
+    mapCalendarFields(calendar, (id) => fieldName(id) ?? id);
   const fieldLabel = (id: string | null) => (id ? (field(id).label ?? null) : null);
 
   const objectRef = (op: { objectId: string; object: string }) => {
@@ -121,9 +124,7 @@ export function presentDiff(ops: readonly DiffOp[], state: SchemaState): SchemaD
           object: {
             ...rest,
             labelField: fieldName(labelFieldId),
-            ...(calendar
-              ? { calendar: mapCalendarFields(calendar, (id) => fieldName(id) ?? id) }
-              : {}),
+            ...(calendar ? { calendar: calendarNames(calendar) } : {}),
             // Changes stored before record summaries have no list.
             ...(summaryFieldIds?.length ? { summaryFields: summaryNames(summaryFieldIds) } : {}),
             labelFieldLabel: fieldLabel(labelFieldId),
@@ -137,8 +138,8 @@ export function presentDiff(ops: readonly DiffOp[], state: SchemaState): SchemaD
             kind: op.kind,
             objectId: op.objectId,
             property: 'calendar',
-            from: op.from && mapCalendarFields(op.from, (id) => fieldName(id) ?? id),
-            to: op.to && mapCalendarFields(op.to, (id) => fieldName(id) ?? id),
+            from: op.from && calendarNames(op.from),
+            to: op.to && calendarNames(op.to),
           };
         if (op.property === 'summaryFieldIds')
           return {

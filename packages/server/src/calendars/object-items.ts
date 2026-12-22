@@ -1,7 +1,9 @@
 import { type CalendarObjectItem, calendarDayStart } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { currentActivityEvidence } from '../memory/events.js';
+import { typed } from '../records/query.js';
 import type { CompiledSchema } from '../schema/compiled.js';
+import type { FieldState } from '../schema/types.js';
 
 const DAY = 86400_000;
 const LAST_DATE = '9999-12-31';
@@ -30,6 +32,15 @@ export async function readObjectItems(
   visibleEntries: Set<string>,
 ): Promise<CalendarObjectItem[]> {
   const items: CalendarObjectItem[] = [];
+  // Many records share a date, and finding where a day starts is a search.
+  const dayStarts = new Map<string, string>();
+  const dayStart = (date: string) => {
+    const known = dayStarts.get(date);
+    if (known !== undefined) return known;
+    const start = calendarDayStart(date, zone);
+    dayStarts.set(date, start);
+    return start;
+  };
   for (const object of schema.objectsByName.values()) {
     const config = object.state.calendar;
     if (!config) continue;
@@ -44,15 +55,15 @@ export async function readObjectItems(
     const seconds = config.duration?.unit === 'hours' ? 3600 : 60;
     const startValue = tx`r.data->>${start.key}`;
     const endValue = end ? tx`r.data->>${end.key}` : tx`null::text`;
-    const durationValue = duration ? tx`(r.data->>${duration.key})::numeric` : tx`null::numeric`;
+    const durationValue = duration ? typed(tx, duration) : tx`null::numeric`;
     // Date-only values are civil dates. Use a conservative UTC window for
     // candidates, then resolve the exact instants in the display zone below.
     const fromCandidate = dateOnly ? new Date(+from - 2 * DAY) : from;
     const toCandidate = dateOnly ? new Date(+to + 2 * DAY) : to;
-    const instant = (value: typeof startValue) =>
-      dateOnly ? tx`(${value})::date::timestamp at time zone 'UTC'` : tx`(${value})::timestamptz`;
-    const startAt = instant(startValue);
-    const endAt = instant(endValue);
+    const instant = (field: FieldState) =>
+      dateOnly ? tx`${typed(tx, field)}::timestamp at time zone 'UTC'` : typed(tx, field);
+    const startAt = instant(start);
+    const endAt = end ? instant(end) : tx`null::timestamptz`;
     const rows = await tx<ObjectRow[]>`
       select r.id, r.label, ${startValue} as start, ${endValue} as end,
         ${durationValue}::float8 as duration
@@ -68,23 +79,21 @@ export async function readObjectItems(
         ${entry && visibleEntries.size ? tx`and not coalesce((r.data->>${entry.key}) = any(${[...visibleEntries]}::text[]), false)` : tx``}
     `;
     for (const row of rows) {
-      const startsAt = dateOnly ? calendarDayStart(row.start, zone) : row.start;
+      const startsAt = dateOnly ? dayStart(row.start) : row.start;
+      const length = row.duration ?? 0;
       let endsAt = startsAt;
       let dates: [string, string] | undefined;
-      if (dateOnly && (!duration || !(Number(row.duration) > 0))) {
+      if (dateOnly && length <= 0) {
         const last = row.end && row.end >= row.start ? row.end : row.start;
         const endDate = nextDate(last);
         if (endDate > row.start) {
           dates = [row.start, endDate];
-          endsAt = calendarDayStart(endDate, zone);
+          endsAt = dayStart(endDate);
         }
       } else if (row.end && Date.parse(row.end) > Date.parse(startsAt)) {
         endsAt = row.end;
-      } else if (row.duration && row.duration > 0) {
-        const endTime = Math.min(
-          Date.parse(startsAt) + row.duration * seconds * 1000,
-          LAST_INSTANT,
-        );
+      } else if (length > 0) {
+        const endTime = Math.min(Date.parse(startsAt) + length * seconds * 1000, LAST_INSTANT);
         endsAt = new Date(endTime).toISOString();
       }
       const first = Date.parse(startsAt);

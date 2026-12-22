@@ -4,8 +4,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Checkbox } from '../../ui/choice.js';
-import { Button, Notice, Panel } from '../../ui/index.js';
+import { Button, Notice, Panel, toggleValue } from '../../ui/index.js';
 import { recordWriteFailure } from '../records/words.js';
+
+const SELECT =
+  'min-w-0 rounded-md border border-input bg-background p-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:text-base';
 
 function FieldPicker({
   label,
@@ -30,7 +33,7 @@ function FieldPicker({
         {required ? <span aria-hidden="true"> *</span> : null}
       </label>
       <select
-        className="w-full min-w-0 rounded-md border border-input bg-background p-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:text-base"
+        className={`w-full ${SELECT}`}
         id={id}
         required={required}
         value={value}
@@ -124,7 +127,7 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
               <label className="flex flex-col gap-1 text-sm">
                 <Trans>Duration unit</Trans>
                 <select
-                  className="min-w-0 rounded-md border border-input bg-background p-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:text-base"
+                  className={SELECT}
                   value={duration.unit}
                   disabled={save.isPending}
                   onChange={(event) =>
@@ -176,18 +179,15 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
                   key={option.value}
                   label={option.label}
                   checked={draft.hide?.values.includes(option.value) ?? false}
-                  onChange={(event) => {
-                    const values = draft.hide?.values ?? [];
+                  onChange={() =>
                     setDraft({
                       ...draft,
                       hide: {
                         field: status.name,
-                        values: event.target.checked
-                          ? [...values, option.value]
-                          : values.filter((value) => value !== option.value),
+                        values: toggleValue(draft.hide?.values ?? [], option.value),
                       },
-                    });
-                  }}
+                    })
+                  }
                 />
               ))}
             </fieldset>
