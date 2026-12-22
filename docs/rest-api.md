@@ -135,6 +135,7 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `POST /v1/objects/:object/aggregate`                | `read`           | Count, and per-field totals over, the records a filter matches       |
 | `GET` · `POST /v1/dashboards`                      | `read` · `write` | List visible dashboards or pin a validated program                  |
 | `GET` · `PATCH` · `DELETE /v1/dashboards/:id`       | `read` · `write` | Read, update or delete a dashboard                                  |
+| `POST /v1/undo/:id`                                 | `write`          | Undo a change to a view, dashboard or automation, with `undo.id` from its result |
 | `GET` · `POST /v1/objects/:object/views`            | `read` · `write` | List the saved views the caller can see, or save one                 |
 | `GET` · `PATCH` · `DELETE /v1/views/:id`            | `read` · `write` | Read, change or delete a saved view                                  |
 | `GET /v1/records/:id`                               | `read`           | One record; `?include=provenance,relationReferences,memberReferences,counts` |

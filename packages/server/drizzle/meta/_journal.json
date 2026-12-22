@@ -2066,6 +2066,20 @@
       "when": 1797959136043,
       "tag": "0294_agent_trust_access",
       "breakpoints": true
+    },
+    {
+      "idx": 295,
+      "version": "7",
+      "when": 1797963824097,
+      "tag": "0295_agent_trust_undo",
+      "breakpoints": true
+    },
+    {
+      "idx": 296,
+      "version": "7",
+      "when": 1797963826921,
+      "tag": "0296_agent_trust_undo_access",
+      "breakpoints": true
     }
   ]
 }

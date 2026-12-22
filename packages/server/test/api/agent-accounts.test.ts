@@ -250,7 +250,7 @@ it('writes from a CLI chat as the agent without elevation', async () => {
   const started = await t.request(
     '/account/cli/approvals',
     'POST',
-    { workspaceId: t.workspace.id },
+    { workspaceIds: [t.workspace.id] },
     cli,
   );
   expect(started.status).toBe(201);
@@ -339,7 +339,7 @@ it('sends a CLI chat the same tools block before and after an elevation (§8.3)'
   const started = await t.request(
     '/account/cli/approvals',
     'POST',
-    { workspaceId: t.workspace.id },
+    { workspaceIds: [t.workspace.id] },
     cli,
   );
   expect(started.status).toBe(201);

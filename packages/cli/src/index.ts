@@ -21,6 +21,7 @@ import {
   automationPreviewInput,
   automationRef,
   automationVoiceTest,
+  type CreateDashboard,
   jobState,
   jobTriggerPreviewInput,
   pinnedMcpAddress,
@@ -46,7 +47,6 @@ const noArguments = new Set([
   'login',
   'logout',
   'whoami',
-  'elevate',
   'workspaces',
   'members',
   'members former',
@@ -55,6 +55,7 @@ const noArguments = new Set([
   'keys',
   'connections',
   'review',
+  'dashboard create',
   'schema-changes',
   'templates',
   'schema-changes propose',
@@ -106,6 +107,8 @@ const fileCommands = new Set([
   'memory remember',
   'view create',
   'view update',
+  'dashboard create',
+  'dashboard update',
 ]);
 
 const idempotentJobs = new Set(['job note', 'job-plan run-now']);
@@ -123,6 +126,7 @@ function validateArguments(command: string, args: string[], options: Options) {
     command === 'mcp-address' ||
     command === 'agent chat' ||
     command === 'guide' ||
+    command === 'elevate' ||
     command === 'automation preview';
   const many = command === 'record delete' && args.length > 0;
   if (many) required(options.reason, '--reason');
@@ -288,6 +292,14 @@ class CommandContext {
     if (flag && flag !== workspace.id && flag !== workspace.slug)
       throw new Usage('The workspace argument and --workspace refer to different targets.');
     this.target = { type: 'workspace', selector: workspace.slug };
+    return workspace;
+  }
+  /** One of several workspaces a command names. */
+  async workspaceNamed(selector: string) {
+    const all = (await this.account()).organizations.flatMap(({ workspaces }) => workspaces);
+    const workspace = all.find((w) => w.id === selector || w.slug === selector);
+    if (!workspace)
+      throw new Usage(`Workspace "${selector}" is not available. Run retainer workspaces.`);
     return workspace;
   }
   async organization(allowWorkspaceOptions = false): Promise<CliOrganization> {
@@ -563,34 +575,55 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'review show':
       return done(await getReview(ctx, first()));
     case 'elevate': {
+      if (args.length && !options.end)
+        throw new Usage('Only --end takes a window ID. Choose a workspace with --workspace.');
+      const selected = [...new Set(options.workspace ?? [])];
       const organization = options.org ? await ctx.organization() : null;
-      const workspace = organization ? null : await ctx.workspace();
-      const target = organization
-        ? { organizationId: organization.id }
-        : { workspaceId: workspace?.id ?? '' };
-      const api = await ctx.client(workspace ?? undefined);
+      if (organization && selected.length)
+        throw new Usage('Choose workspaces or one organization, not both.');
       if (options.end) {
-        const approvals = ((await ctx.account()).elevations ?? []).filter((e) =>
-          'organizationId' in target
-            ? e.organizationId === target.organizationId
-            : e.workspaceId === target.workspaceId,
+        const api = await ctx.client();
+        const [id] = args;
+        if (id && (organization || selected.length))
+          throw new Usage('Give a window ID, or a workspace or organization, not both.');
+        const chosen = await Promise.all(selected.map((one) => ctx.workspaceNamed(one)));
+        const windows = ((await ctx.account()).elevations ?? []).filter((e) =>
+          id
+            ? e.id === id
+            : organization
+              ? e.organizationId === organization.id
+              : !chosen.length || chosen.some((workspace) => workspace.id === e.workspaceId),
         );
-        await Promise.all(approvals.map((e) => api.endElevation(e.id)));
-        return done({ ...target, ended: approvals.map((e) => e.id) });
+        if (id && !windows.length)
+          throw new Usage(`No open window has the ID ${id}. "retainer whoami" lists them.`);
+        await Promise.all(windows.map((e) => api.endElevation(e.id)));
+        return done({ ended: windows.map((e) => e.id) });
       }
+      const workspaces = organization
+        ? []
+        : selected.length > 1
+          ? await Promise.all(selected.map((one) => ctx.workspaceNamed(one)))
+          : [await ctx.workspace()];
       const unattended = options['dangerously-skip-permissions'];
-      const maximum = unattended ? 720 : 60;
       const minutes = options.minutes === undefined ? undefined : Number(options.minutes);
-      if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 1 || minutes > maximum))
-        throw new Usage(`--minutes must be an integer from 1 to ${maximum}.`);
-      return waiting(
-        await api.startElevation({
-          ...(unattended ? { unattended } : {}),
-          ...target,
-          ...(minutes ? { minutes } : {}),
-          ...(options.reason ? { reason: options.reason } : {}),
-        }),
-      );
+      if (minutes !== undefined && !unattended)
+        throw new Usage(
+          '--minutes is for unattended work. A window ends an hour after its last use, and after 8 hours at most.',
+        );
+      if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 1 || minutes > 720))
+        throw new Usage('--minutes must be an integer from 1 to 720.');
+      if (unattended && workspaces.length !== 1)
+        throw new Usage('Unattended work covers one workspace at a time.');
+      const api = await ctx.client(workspaces.length === 1 ? workspaces[0] : undefined);
+      const result = await api.startElevation({
+        ...(unattended ? { unattended } : {}),
+        ...(organization
+          ? { organizationId: organization.id }
+          : { workspaceIds: workspaces.map(({ id }) => id) }),
+        ...(minutes ? { minutes } : {}),
+        ...(options.reason ? { reason: options.reason } : {}),
+      });
+      return 'status' in result ? done(result) : waiting(result);
     }
     case 'connections':
       if (!ctx.explicitWorkspace()) return done(await (await ctx.client()).connections());
@@ -808,6 +841,19 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.dashboards());
     case 'dashboard show':
       return wrap(await api.dashboard(first()));
+    case 'dashboard create':
+      return wrap(
+        await api.createDashboard({
+          visibility: 'workspace',
+          ...(await readInput<CreateDashboard>()),
+        }),
+      );
+    case 'dashboard update':
+      return wrap(await api.updateDashboard(first(), await readInput()));
+    case 'dashboard delete':
+      return wrap(await api.deleteDashboard(first()));
+    case 'undo':
+      return wrap(await api.undo(first()));
     case 'build prepare': {
       const result = await api.prepareBuild(await readInput<PrepareBuildInput>());
       if (!result.ok) return { data: result, exit: 1 };
@@ -1019,8 +1065,6 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.automationCapabilities());
     case 'automation changes':
       return wrap(await api.agentChanges());
-    case 'automation undo':
-      return wrap(await api.undoAutomationChange(first()));
     case 'automation status': {
       return automationResult(await api.getAutomationStatus(first()));
     }

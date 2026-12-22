@@ -225,7 +225,7 @@ export function authoringHelpers(db: ReturnType<typeof useTestDatabase>) {
           method: 'POST',
           headers: { ...headers, 'content-type': 'application/json' },
           body: JSON.stringify({
-            workspaceId: f.workspace.id,
+            workspaceIds: [f.workspace.id],
             ...(unattended && { unattended: true, reason: 'Test automation publication' }),
           }),
         }),

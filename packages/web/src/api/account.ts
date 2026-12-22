@@ -127,6 +127,8 @@ export type CliBrowserApproval = CliApproval & {
     at: string;
   }[];
   machineName: string;
+  /** The login can already act for its person, so the window adds only what trust leaves out. */
+  canActForYou: boolean;
   connectedAt: string;
   action: { operation: string; arguments: Record<string, unknown> };
   passkey: PublicKeyCredentialRequestOptionsJSON | null;

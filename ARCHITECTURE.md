@@ -772,8 +772,9 @@ Rules:
 4. **Visibility.** A `workspace` view is visible to every key in the
    workspace and editable by any key with `write`. A `private` view is
    visible and editable only by the actor that created it; to anyone else it
-   does not exist (404). An agent acting for the creator can list, read and run
-   their private views. Only the creator can change a view's visibility.
+   does not exist (404). An agent acting for the creator can list, read, run,
+   edit and delete their private views, and a private view it saves belongs to
+   that person. Only the creator, or their agent, can change a view's visibility.
 5. **Card order is not stored.** Cards in a board column and records on a
    calendar day follow the view's `sort`. Manual ordering would need a
    position that is not a fact about the record, so it is not a field value
@@ -786,6 +787,13 @@ Rules:
 
 Deleting a view removes its row; there is nothing to retract. Deleting an
 object deletes its views with it.
+
+**Undo.** Creating, editing or deleting a view or dashboard keeps its previous
+row in `saved_item_undos`, one per item, for 30 days. `POST /v1/undo/:id` puts
+it back: a deleted one returns under its old ID, an edit goes back one version
+and a new one is removed. It refuses when `updated_at` moved since. The `undo`
+folder routes that call to the feature that made the change
+([spec](docs/specs/agent-trust.md) §6).
 
 **Dashboards** are display settings that can query several objects. The
 `dashboards` table holds an OpenUI Lang program, name, visibility, position,
@@ -1708,6 +1716,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `POST /v1/builds` · `GET /v1/builds/:id` · `POST …/keep` | Prepared dashboards, views and voice agents, and keeping one ([spec](docs/specs/feature-builds.md)) |
 | `/v1/agent/chats/*`                               | The caller's private chats with the workspace agent ([spec](docs/specs/agent.md)) |
 | `POST /v1/calendar/query` · `/v1/calendar/sources` | Schedules and availability, and which calendars a member shares ([spec](docs/specs/calendars.md)) |
+| `POST /v1/undo/:id`                               | Undo a change to a view, dashboard or automation (1.4)                                                                              |
 | `/v1/deletion-requests/*`                         | Ask a person to delete records, and their decision |
 | `/v1/record-actions/*`                            | Preview a merge, then confirm it as a person |
 | `POST /v1/events/:id/correction`                  | Correct a synced event's title or summary; a user with `admin` |
@@ -1758,8 +1767,8 @@ the tool list without limit and break clients' tool caching.
 | Reading | `list_members`, `query_records`, `aggregate_records`, `get_record`, `search`, `get_context`, `get_timeline`, `list_facts`, `list_comments`, `get_event_content`, `get_calendar` |
 | Writing | `upsert_record`, `upsert_records`, `log_event`, `remember`, `correct_synced_event`, `name_speakers`, `decide_review` |
 | Asking a person | `request_deletion`, `preview_record_action`, `preview_bulk_delete` |
-| Views, dashboards and voice agents | `list_views`, `get_view`, `check_view`, `list_dashboards`, `get_dashboard`, `check_dashboard`, `get_voice_agent`, `get_voice_agent_capabilities`, `check_voice_agent`, `get_voice_conversation`, `prepare_build`, `get_build_status` |
-| Automations | `list_automations`, `get_automation`, `get_automation_capabilities`, `prepare_automation`, `preview_automation`, `request_automation_change`, `get_automation_status`, `undo_automation_change`, `list_agent_changes`, `set_voice_line` |
+| Views, dashboards and voice agents | `list_views`, `get_view`, `check_view`, `list_dashboards`, `get_dashboard`, `check_dashboard`, `get_voice_agent`, `get_voice_agent_capabilities`, `check_voice_agent`, `get_voice_conversation`, `save_view`, `delete_view`, `save_dashboard`, `delete_dashboard`, `prepare_build`, `get_build_status` |
+| Automations | `list_automations`, `get_automation`, `get_automation_capabilities`, `prepare_automation`, `preview_automation`, `request_automation_change`, `get_automation_status`, `list_agent_changes`, `undo_change`, `set_voice_line` |
 | Jobs | `get_job_capabilities`, `list_job_plans`, `get_job_plan`, `get_job_plan_for_edit`, `prepare_job`, `get_job_draft_status`, `preview_job_plan`, `get_job_preview`, `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions`, `list_job_record_actions`, `prepare_job_bulk_start` |
 | Files, changes and extensions | `create_file_upload`, `finalize_file`, `get_file`, `download_file`, `list_changes`, `get_change`, `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `preview_extension`, `install_extension`, `change_extension` |
 
@@ -2405,7 +2414,7 @@ from its own layer and the ones below it:
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | Entry      | `index`, `cli`, `migrate`, `lambda`, `egress-proxy`, `extension-launcher`, `file-server`                                                                              | Starting the server, the CLI and the Lambda functions                             |
 | Interfaces | `api`, `mcp`, `worker`, `operator`, `auth`, `http`, `accounts`, `egress`, `model`, `launcher`, `extension-control`, `webhooks`                                        | The ways in: REST, MCP, jobs, operators, people signing in, and handling requests |
-| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `agent-sessions`, `voice-agents`, `builds`, `automations`                                                                        | Changing a schema, creating workspaces, extensions, jobs, agent sessions and feature builds |
+| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `agent-sessions`, `voice-agents`, `builds`, `automations`, `undo`                                                                        | Changing a schema, creating workspaces, extensions, jobs, agent sessions and feature builds |
 | Features   | `views`, `dashboards`, `comments`, `retrieval`, `reads`                                                                                                                             | Built on records and memory                                                       |
 | Core       | `calendars`, `recordings`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                      | The write rules                                                                   |
 | Foundation | `db`, `schema`, `caller`, `trust`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `job-runtime`, `agent-runtime`, `voice-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |

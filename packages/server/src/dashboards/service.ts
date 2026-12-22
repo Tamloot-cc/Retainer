@@ -6,14 +6,23 @@ import {
   dashboardRecordData,
   SAVED_VIEW_VISIBILITIES,
   type SavedDashboard,
+  type SavedItemDeleted,
   sameActor,
 } from '@retainer/shared';
 import { z } from 'zod';
 import { agentAccessOf } from '../agent-runtime/access.js';
 import { buildContextSchema, recordBuild } from '../agent-runtime/feature-activity.js';
-import { type Caller, viewReader } from '../caller.js';
+import { type Caller, savedItemOwner, seesSavedItem, viewReader } from '../caller.js';
+import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
+import {
+  claimSavedUndo,
+  type SavedUndo,
+  savedChanged,
+  savedRow,
+  saveUndo,
+} from '../db/saved-undo.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { aggregateInputSchema } from '../records/aggregate.js';
@@ -113,7 +122,9 @@ async function workspace<T>(
   return inWorkspace(sql, caller.workspaceId, async (tx) => {
     if (mode !== 'read') await lockSchemaShared(tx, caller.workspaceId);
     await admitCaller(tx, caller, mode === 'write');
-    return fn(tx);
+    const result = await fn(tx);
+    if (mode === 'write') await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
+    return result;
   });
 }
 
@@ -122,7 +133,7 @@ async function load(
   caller: Caller,
   id: string,
   lock = false,
-  delegated = false,
+  delegated = lock && !(caller.run || caller.installation),
 ): Promise<Row> {
   const [row] = await tx<Row[]>`
     select d.* from dashboards d where d.id = ${id} and ${visible(tx, caller, delegated)}
@@ -196,11 +207,13 @@ export async function createDashboardInTransaction(
     insert into dashboards (workspace_id, name, program, visibility, position, chat_id, created_by, updated_by)
     values (${caller.workspaceId}, ${input.name}, ${program}, ${input.visibility},
       (select coalesce(max(d.position), 0) + 1 from dashboards d where ${visible(tx, caller)}),
-      ${input.chatId ?? null}, ${tx.json(caller.actor)}, ${tx.json(caller.actor)})
+      ${input.chatId ?? null}, ${tx.json(input.visibility === 'private' ? savedItemOwner(caller) : caller.actor)},
+      ${tx.json(caller.actor)})
     returning *`;
   if (!row) throw new Error('Dashboard insert returned no row');
   await recordBuild(tx, caller, 'dashboard', input.build, 'keep', row.id);
-  return present(tx, caller, schema, row);
+  const undo = await saveUndo(tx, caller, 'dashboard', row.id, row.name, null);
+  return { ...(await present(tx, caller, schema, row)), undo };
 }
 
 export function updateDashboard(
@@ -230,9 +243,11 @@ export async function updateDashboardInTransaction(
   if (
     input.visibility &&
     input.visibility !== before.visibility &&
-    !sameActor(before.created_by, caller.actor)
+    !sameActor(before.created_by, caller.actor) &&
+    !sameActor(before.created_by, savedItemOwner(caller))
   )
     throw forbidden('Only the dashboard creator can change visibility');
+  const previous = await savedRow(tx, 'dashboard', id);
   const schema = await getSchema(tx, caller.workspaceId);
   const program =
     input.program === undefined
@@ -242,6 +257,7 @@ export async function updateDashboardInTransaction(
     update dashboards set name = ${input.name ?? before.name}, program = ${program},
       visibility = ${input.visibility ?? before.visibility}, position = ${input.position ?? before.position},
       chat_id = ${input.chatId === undefined ? before.chat_id : input.chatId},
+      created_by = ${tx.json(input.visibility === 'private' ? savedItemOwner(caller) : before.created_by)},
       updated_by = ${tx.json(caller.actor)},
       updated_at = greatest(date_trunc('milliseconds', clock_timestamp()),
         date_trunc('milliseconds', updated_at) + interval '1 millisecond')
@@ -249,14 +265,52 @@ export async function updateDashboardInTransaction(
   if (!row) throw notFound('dashboard');
   if (input.program !== undefined)
     await recordBuild(tx, caller, 'dashboard', input.build, 'keep', row.id);
-  return present(tx, caller, schema, row);
+  const undo = await saveUndo(tx, caller, 'dashboard', id, row.name, previous);
+  return { ...(await present(tx, caller, schema, row)), undo };
 }
 
-export function deleteDashboard(sql: Sql, caller: Caller, id: string) {
+export function deleteDashboard(sql: Sql, caller: Caller, id: string): Promise<SavedItemDeleted> {
   return workspace(sql, caller, 'write', async (tx) => {
-    const rows =
-      await tx`delete from dashboards d where d.id = ${id} and ${visible(tx, caller)} returning id`;
-    if (!rows.length) throw notFound('dashboard');
+    const { name } = await load(tx, caller, id, true);
+    const before = await savedRow(tx, 'dashboard', id);
+    await tx`delete from dashboards where id = ${id}`;
+    const undo = await saveUndo(tx, caller, 'dashboard', id, name, before);
+    return { id, deleted: true, undo };
+  });
+}
+
+/** Takes back the last change to a dashboard, as `undoViewChange` does for a view. */
+export function undoDashboardChange(sql: Sql, caller: Caller, undo: SavedUndo): Promise<boolean> {
+  const id = undo.item_id;
+  return workspace(sql, caller, 'write', async (tx) => {
+    const before = undo.before as (Row & Record<string, unknown>) | null;
+    // Its chat may have been deleted since. Locked first, as chat deletion does.
+    const [chat] = before?.chat_id
+      ? await tx`select id from agent_sessions where id = ${before.chat_id} for share`
+      : [];
+    if (undo.after) {
+      const [exists] = await tx`select id from dashboards where id = ${id} for update`;
+      if (exists) await load(tx, caller, id, true);
+    } else if (before && !seesSavedItem(caller, before)) throw notFound('change', { id: undo.id });
+    if (!(await claimSavedUndo(tx, caller.workspaceId, undo.id))) return false;
+    const actor = tx.json(caller.actor);
+    const row = before && tx.json(jsonValue({ ...before, chat_id: chat ? before.chat_id : null }));
+    const done = !undo.after
+      ? await tx`insert into dashboards select (jsonb_populate_record(null::dashboards,
+          ${row}::jsonb || jsonb_build_object('updated_at', date_trunc('milliseconds', clock_timestamp()),
+            'updated_by', ${actor}::jsonb))).* on conflict (id) do nothing returning id`
+      : before
+        ? await tx`update dashboards d set name = b.name, program = b.program,
+            visibility = b.visibility, position = b.position, chat_id = b.chat_id,
+            created_by = b.created_by, updated_by = ${actor},
+            updated_at = greatest(date_trunc('milliseconds', clock_timestamp()),
+              date_trunc('milliseconds', d.updated_at) + interval '1 millisecond')
+          from jsonb_populate_record(null::dashboards, ${row}::jsonb) b
+          where d.id = ${id} and d.updated_at = ${undo.after}::timestamptz returning d.id`
+        : await tx`delete from dashboards where id = ${id}
+            and updated_at = ${undo.after}::timestamptz returning id`;
+    if (!done.length) throw savedChanged();
+    return true;
   });
 }
 

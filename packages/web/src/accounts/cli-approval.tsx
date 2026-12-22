@@ -154,6 +154,72 @@ function decisionMessage(i18n: I18n, failure: DecisionFailure) {
   return i18n._(writeFailure);
 }
 
+/** What a window lets the CLI decide, and how long it stays open (agent-trust spec 8). */
+function WindowRequest({
+  approval,
+  reason,
+  pending,
+}: {
+  approval: CliBrowserApproval;
+  reason: string;
+  pending: boolean;
+}) {
+  const { t, i18n } = useLingui();
+  const format = useUiFormat();
+  const display = useDisplay();
+  const names = approval.workspaces?.map(({ name }) => name) ?? [approval.targetName];
+  const target = new Intl.ListFormat(i18n.locale).format(names.map(display));
+  const ends = format.timestamp(new Date(approval.expiresAt));
+  return (
+    <>
+      <div className="space-y-1">
+        <p className="font-medium wrap-anywhere">
+          {approval.organizationId
+            ? t`Manage members in ${target}`
+            : approval.canActForYou
+              ? t`Manage members, merge records and approve schema changes in ${target}`
+              : t`Make your decisions in ${target}, including members and roles`}
+        </p>
+        <p className="text-muted-foreground">
+          {approval.status === 'approved' ? (
+            <Trans>
+              Open until <bdi>{ends}</bdi>. Each decision keeps it open for another hour, up to 8
+              hours in all.
+            </Trans>
+          ) : pending ? (
+            <Trans>Ends after an hour without use, and after 8 hours at most.</Trans>
+          ) : null}
+        </p>
+      </div>
+      {reason ? (
+        <div className="rounded-lg border border-border bg-muted/30 px-3 py-2.5">
+          <p className="text-xs text-muted-foreground">
+            <Trans>The agent says</Trans>
+          </p>
+          <p dir="auto" className="wrap-anywhere">
+            {reason}
+          </p>
+        </div>
+      ) : null}
+      {pending ? (
+        <p className="text-muted-foreground">
+          {reason ? (
+            <Trans>
+              This reason doesn’t limit what you allow. Any agent using this login on this device
+              can make these decisions while the window is open.
+            </Trans>
+          ) : (
+            <Trans>
+              Any agent using this login on this device can make these decisions while the window is
+              open.
+            </Trans>
+          )}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 export function CliApprovalPage({ account, id }: { account: Account; id: string }) {
   const { t, i18n } = useLingui();
 
@@ -291,14 +357,14 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                 </p>
               </div>
             </div>
-            {approval.kind === 'elevation' ? (
+            {approval.kind === 'elevation' && !unattended ? (
+              <WindowRequest approval={approval} reason={reason} pending={pending} />
+            ) : approval.kind === 'elevation' ? (
               <>
                 <dl className="divide-y divide-border rounded-lg border border-border bg-muted/30">
                   <div className="grid grid-cols-[6rem_1fr] gap-2 px-3 py-2.5">
                     <dt className="text-muted-foreground">
-                      {approval.organizationId && !approval.workspaceId
-                        ? t`Organization`
-                        : t`Workspace`}
+                      <Trans>Workspace</Trans>
                     </dt>
                     <dd className="font-medium" dir="auto">
                       {approval.targetName}
@@ -314,7 +380,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                         one="# minute"
                         other="# minutes"
                       />
-                      {pending && unattended ? (
+                      {pending ? (
                         <EndTime minutes={Number(approval.action.arguments.minutes)} />
                       ) : null}
                       {approval.status === 'approved' ? (
@@ -336,7 +402,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                     </div>
                   ) : null}
                 </dl>
-                {unattended && (pending || status === 'approved') ? (
+                {pending || status === 'approved' ? (
                   <>
                     <Notice error>
                       <strong>
@@ -383,13 +449,6 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                       </p>
                     </details>
                   </>
-                ) : pending ? (
-                  <p>
-                    <Trans>
-                      Any agent using this login on this device can make decisions on your behalf
-                      during this time.
-                    </Trans>
-                  </p>
                 ) : null}
               </>
             ) : (

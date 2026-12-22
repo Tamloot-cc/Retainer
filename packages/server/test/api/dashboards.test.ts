@@ -118,7 +118,7 @@ it('keeps dashboard and chat visibility separate and clears deleted chat pointer
   ]);
   expect(
     (await app.request(`${dashboards}/${id}`, { key: keys.editor, method: 'DELETE' })).status,
-  ).toBe(204);
+  ).toBe(200);
   expect((await get(keys.owner, id)).status).toBe(404);
 });
 

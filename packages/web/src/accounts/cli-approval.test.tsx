@@ -13,7 +13,7 @@ const account: Account = {
   invitations: [],
   providers: ['google'],
 };
-function mount(status: CliBrowserApproval['status']) {
+function mount(status: CliBrowserApproval['status'], overrides: Partial<CliBrowserApproval> = {}) {
   const approval: CliBrowserApproval = {
     id: 'request',
     loginId: 'login',
@@ -25,8 +25,10 @@ function mount(status: CliBrowserApproval['status']) {
     resultId: null,
     targetName: 'Sales',
     machineName: 'Laptop',
+    canActForYou: false,
     passkey: null,
     action: { operation: 'elevate', arguments: { minutes: 30, reason: 'Review duplicates' } },
+    ...overrides,
   };
   const read = vi.spyOn(api, 'cliApproval').mockResolvedValue(approval);
   const result = render(
@@ -84,4 +86,43 @@ it('rechecks a lost decision response before another decision and translates the
   expect(await screen.findByText('הבקשה הזאת נדחתה.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'דחייה' })).toBeNull();
   expect(decide).toHaveBeenCalledExactlyOnceWith('request', false, undefined);
+});
+
+it('says what a window covers and when it ends, with the reason apart', async () => {
+  mount('pending', {
+    mode: 'present',
+    canActForYou: true,
+    targetName: 'Sales',
+    workspaces: [
+      { id: 'a', name: 'Sales' },
+      { id: 'b', name: 'Support' },
+    ],
+    action: { operation: 'elevate', arguments: { reason: 'Add ten teammates' } },
+  });
+  expect(
+    await screen.findByText(
+      /^Manage members, merge records and approve schema changes in .*Sales.* and .*Support/,
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText('Ends after an hour without use, and after 8 hours at most.'),
+  ).toBeTruthy();
+  expect(screen.getByText('The agent says')).toBeTruthy();
+  expect(screen.getByText('Add ten teammates')).toBeTruthy();
+  expect(screen.getByText(/^This reason doesn’t limit what you allow\./)).toBeTruthy();
+  expect(screen.queryByText('30 minutes')).toBeNull();
+});
+it('names only members for an organization, and every decision for a login that isn’t trusted', async () => {
+  const first = mount('pending', {
+    mode: 'present',
+    organizationId: 'org',
+    targetName: 'Acme',
+    action: { operation: 'elevate', arguments: {} },
+  });
+  expect(await screen.findByText(/^Manage members in .*Acme/)).toBeTruthy();
+  first.unmount();
+  mount('pending', { mode: 'present', action: { operation: 'elevate', arguments: {} } });
+  expect(
+    await screen.findByText(/^Make your decisions in .*Sales.*, including members and roles$/),
+  ).toBeTruthy();
 });

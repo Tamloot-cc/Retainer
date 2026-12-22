@@ -229,7 +229,7 @@ it('holds a CLI login to its own routes and to elevation on extensions', async (
     data: { error: 'elevation_required' },
   });
   const approval = await t.request('/account/cli/approvals', 'POST', {
-    workspaceId: t.workspace.id,
+    workspaceIds: [t.workspace.id],
   });
   const { id: approvalId } = (await approval.json()) as { id: string };
   const decided = await app.account(`/account/cli/approvals/${approvalId}/decide`, {
@@ -368,7 +368,11 @@ it('takes the same workspace from the global flag and elevate, and keeps the lin
   const expiry = Date.parse(elevate.data.expiresAt);
   expect(expiry).toBeGreaterThanOrEqual(before.stamp.getTime() + 30 * 60_000);
   expect(expiry).toBeLessThanOrEqual(after.stamp.getTime() + 30 * 60_000);
+  // A second --workspace asks for both, so one that can't be opened stops the request.
   expect(await t.cli('--workspace', randomUUID(), 'elevate', '--reason', 'review')).toMatchObject({
-    data: { error: 'invalid_usage', message: 'Give one --workspace.' },
+    data: { error: 'invalid_usage', message: expect.stringContaining('is not available') },
+  });
+  expect(await t.cli('elevate', '--minutes', '10')).toMatchObject({
+    data: { error: 'invalid_usage', message: expect.stringContaining('unattended work') },
   });
 });

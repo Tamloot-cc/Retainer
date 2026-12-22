@@ -6,6 +6,8 @@ export type Tx = TransactionSql<Record<string, never>>;
 type CommitStage = {
   publish?: () => Promise<void>;
   validate?: () => Promise<void>;
+  /** Small bookkeeping that needs no lock it could wait for. */
+  last?: () => Promise<void>;
   /** Run once the transaction commits; absent when the caller owns the commit. */
   committed?: (() => void)[];
 };
@@ -23,6 +25,13 @@ export function validateAtCommit(tx: Tx, validate: () => Promise<void>) {
   const stage = publications.get(tx);
   if (!stage || stage.validate) throw new Error('invalid workspace commit validation');
   stage.validate = validate;
+}
+
+/** Runs `fn` as the transaction's last statement, once, so nothing waits on the row it writes. */
+export function finishAtCommit(tx: Tx, fn: () => Promise<void>) {
+  const stage = publications.get(tx);
+  if (!stage) throw new Error('requires an inWorkspace transaction');
+  stage.last = fn;
 }
 
 /**
@@ -91,6 +100,7 @@ export async function inWorkspaceTransaction<T>(
     const result = await fn(tx);
     await stage.publish?.();
     await stage.validate?.();
+    await stage.last?.();
     return result;
   } finally {
     publications.delete(tx);

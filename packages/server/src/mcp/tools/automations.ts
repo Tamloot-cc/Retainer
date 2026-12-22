@@ -95,21 +95,11 @@ export function registerAutomationTools(
     'list_agent_changes',
     {
       description:
-        'List what agents did for your person in the last seven days: what went live and what changed, by which agent, and whether it can still be undone. Undo one with undo_automation_change.',
+        'List what agents did for your person in the last seven days: what went live and what changed, by which agent, and whether it can still be undone. Undo one with undo_change.',
       inputSchema: z.strictObject({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     () => run(caller, 'read', () => service.agentChanges(caller, surface)),
-  );
-  server.registerTool(
-    'undo_automation_change',
-    {
-      description:
-        'Undo a reversible applied automation change using its request ID. Completed effects cannot be undone.',
-      inputSchema: automationStatusInput,
-      annotations: prepare,
-    },
-    ({ requestId }) => run(caller, 'write', () => service.undo(caller, surface, requestId)),
   );
   server.registerTool(
     'preview_automation',

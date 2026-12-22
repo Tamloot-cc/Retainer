@@ -19,8 +19,8 @@ export const commandGroups = [
       ['whoami', '', 'Person · read', 'whoami'],
       [
         'elevate',
-        '[--workspace <w> | --org <o>] [--minutes <n>] [--dangerously-skip-permissions] [--remote] [--reason <text>] | --end',
-        'Workspace or organization · browser approval to start',
+        '[--workspace <w>]... [--org <o>] [--dangerously-skip-permissions [--minutes <n>]] [--remote] [--reason <text>] | --end [<window-id>]',
+        'Workspaces or an organization · browser approval, unless a window is open. It ends after an hour without use, and after 8 hours at most.',
         'elevate --workspace sales --reason "review duplicate deals"',
       ],
       ['workspaces', '', 'Person · read', 'workspaces'],
@@ -338,6 +338,30 @@ export const commandGroups = [
       ['view delete', '<id>', 'Workspace editor/admin · agent write', 'view delete <view>'],
       ['dashboards', '', 'Workspace · read', 'dashboards'],
       ['dashboard show', '<id>', 'Workspace · read', 'dashboard show <dashboard>'],
+      [
+        'dashboard create',
+        '--file <path|->',
+        'Workspace editor/admin · agent write',
+        'dashboard create --file dashboard.json',
+      ],
+      [
+        'dashboard update',
+        '<id> --file <path|->',
+        'Workspace editor/admin · agent write',
+        'dashboard update <dashboard> --file patch.json',
+      ],
+      [
+        'dashboard delete',
+        '<id>',
+        'Workspace editor/admin · agent write',
+        'dashboard delete <dashboard>',
+      ],
+      [
+        'undo',
+        '<undo-id>',
+        'Workspace editor/admin · agent write. Takes undo.id from a view, dashboard or automation change',
+        'undo <undo-id>',
+      ],
     ],
   },
   {
@@ -385,12 +409,6 @@ export const commandGroups = [
         '',
         'Person · read, what your agents did for you in the last seven days',
         'automation changes',
-      ],
-      [
-        'automation undo',
-        '<request-id>',
-        'Workspace editor/admin · agent write',
-        'automation undo <request-id>',
       ],
       [
         'automation status',

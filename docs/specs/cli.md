@@ -265,6 +265,9 @@ Elevated, decisions are made as the person (§5.2).
 
 ## 5. Elevation
 
+> The length, reuse and ending of a window changed on December 22, 2026:
+> [trusting agents](agent-trust.md) §8 wins over this section.
+
 ### 5.1 Starting and ending it
 
 `retainer elevate [--workspace <w> | --org <o>] [--minutes <n>] [--reason <text>]`:
@@ -474,7 +477,7 @@ retainer login [--server <url>]        Connect this machine (§4); returns at on
 retainer wait <id>                     Wait for a login, an elevation or an approval
 retainer logout
 retainer whoami                        Account, server, workspace, elevations and time left
-retainer elevate [--workspace <w> | --org <o>] [--minutes <n>] [--reason <text>] | --end
+retainer elevate [--workspace <w>]... [--org <o>] [--reason <text>] | --end [<id>]
 
 retainer workspaces                    The workspaces you can open
 retainer use <workspace>               Default workspace for later commands
@@ -601,7 +604,7 @@ that teaches an agent:
   pass that as `--reason`;
 - go through decisions one at a time: explain the case, recommend, and act
   only on the person's word;
-- end the window with `elevate --end` when the review is done;
+- leave the window open, since it ends an hour after its last use;
 - never start an elevation in an unattended run, and never open or click an
   approval URL itself.
 
@@ -851,6 +854,7 @@ a schema change, check History shows "through Retainer CLI".
 
 The product owner answered the open questions on 2026-11-23:
 
-1. **Window length.** 30 minutes by default and 60 at most.
+1. **Window length.** An hour after the last use, 8 hours at most
+   ([trusting agents](agent-trust.md) §8).
 2. **Publishing.** `@retainer/cli` is published to npm.
 3. **Device-code login.** Later, not in the first PR (§10).

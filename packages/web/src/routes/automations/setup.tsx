@@ -109,7 +109,7 @@ export function AutomationSetup({
       void navigate({ to: '/automations/decide/$requestId', params: { requestId } });
   }, [redirectDecision, query.data?.needsDecision, navigate, requestId]);
   const undo = useMutation({
-    mutationFn: () => api.undoAutomationChange(requestId),
+    mutationFn: () => api.undo(requestId),
     onSuccess: () =>
       Promise.all([
         refresh(),

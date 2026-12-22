@@ -56,6 +56,10 @@ describe('toolLine', () => {
     expect(toolLine(tool('tool-web_search', { input: { query: 'Acme funding' } }))).toBe(
       'Searching the web for “Acme funding”',
     );
+    expect(toolLine(tool('tool-save_view', {}))).toBe('Saving the view');
+    expect(toolLine(tool('tool-delete_dashboard', { state: 'output-available' }))).toBe(
+      'Deleted the dashboard',
+    );
     expect(toolLine(tool('tool-upsert_record', { state: 'output-available' }))).toBe(
       'Saved a record',
     );

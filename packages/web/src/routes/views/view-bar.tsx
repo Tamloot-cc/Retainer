@@ -70,6 +70,8 @@ import {
 import { SAVE_SHORTCUT } from '../../ui/keyboard.js';
 import { operationFailure } from '../automations/failure.js';
 import { DeveloperContext, useSimple } from '../developer.js';
+import { useReport } from '../state.js';
+import { UndoReport } from '../undo-report.js';
 import type { ColumnPrefs } from './list-state.js';
 import { aggregateLabel, moveColumn as moveTab } from './list-state.js';
 import type { MobilePanel } from './view-tools.js';
@@ -786,14 +788,31 @@ export function DeleteViewDialog({
 }) {
   const { t, i18n } = useLingui();
   const updateViews = useUpdateViews(object);
+  const client = useQueryClient();
+  const { session } = useWorkspace();
+  const report = useReport();
   const [error, setError] = useState<MessageDescriptor>(),
     [busy, setBusy] = useState(false);
   async function remove() {
     setBusy(true);
     try {
-      await api.deleteView(view.id);
+      const { undo } = await api.deleteView(view.id);
       updateViews((views) => views.filter((v) => v.id !== view.id));
       onDeleted();
+      report(
+        <UndoReport
+          id={undo.id}
+          onUndone={() =>
+            client.invalidateQueries({
+              queryKey: viewsKey(session.workspace.id, object.nameSingular),
+            })
+          }
+        >
+          <Trans>
+            Deleted <bdi>{view.name}</bdi>.
+          </Trans>
+        </UndoReport>,
+      );
     } catch (e) {
       setError(operationFailure(e));
       setBusy(false);

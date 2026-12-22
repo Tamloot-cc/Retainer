@@ -49,6 +49,7 @@ const LAYERS = [
       'voice-agents',
       'builds',
       'automations',
+      'undo',
     ],
   ],
   [

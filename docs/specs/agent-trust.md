@@ -1,7 +1,7 @@
 # Trusting agents: fewer approvals, more undo
 
 **Status** · Accepted, December 22, 2026; decisions in §14.
-Step 1 of §12 is built; steps 2 to 4 are not. §16 lists where the build differs.
+Steps 1 and 2 of §12 are built; steps 3 and 4 are not. §16 lists where the build differs.
 What is built wins over
 [the CLI spec](cli.md) §§3 and 5, [the automation journey](automation-journey.md) ("New power") and
 [building with agents](feature-builds.md) (keeping a draft) where they differ.
@@ -460,7 +460,7 @@ In this order. Each step is complete and shippable on its own.
 1. **Trust and building** (built December 22, 2026). The switch, trusted decisions, all of §7, notices,
    and removing the approval forms. Merges and schema approval keep using a
    CLI window until their undo exists.
-2. **Stop the repeated asking.** The window fixes in §8; direct views and
+2. **Stop the repeated asking** (built December 22, 2026). The window fixes in §8; direct views and
    dashboards with restore in MCP and the CLI.
 3. **Records.** Direct delete with restore, then merge undo and trusted merges.
 4. **Bring back removed fields**, then trusted schema approval.
@@ -579,8 +579,29 @@ Step 1:
 - **A plan that can't be dry-run isn't turned on.** The agent gets the reason.
 - **A typed test runs for about 12 seconds.** It returns the answers so far and a
   `conversationId` to go on with, because clients stop waiting at 29 seconds.
-- **`undo_change` and `undo <id>`** come with step 2, when there is more than one thing to
-  undo. Until then it is `undo_automation_change` and `automation undo`.
+
+Step 2:
+
+- **Views and dashboards are still deleted for real.** Instead of `deleted_at` on each,
+  one table keeps the previous row of the last change to each item for 30 days, and
+  restoring puts the row back under its old ID. Reads, limits and the repair of views
+  after a schema change stay as they were.
+- **Only the last change can be undone,** as in §6. An undo is refused when the item
+  changed since, and can't itself be undone.
+- **Every change is kept, also a person's.** The web app offers **Undo** after a person
+  deletes a view or dashboard. Home lists only what agents changed.
+- **Keeping a prepared draft can be undone too.** Its receipt has `undo.id`. Views an
+  extension adds have none: the installation manages them.
+- **An agent can edit its person's private items,** since it can already read them.
+- **`undo <id>` replaces `automation undo`.** One ID works for everything, `undo.id` from
+  the result.
+- **Windows for a person who is there have no `--minutes`.** They end an hour after the last
+  decision or `elevate`. Reading doesn't count as use. Within 15 minutes of the 8-hour
+  limit, `elevate` asks for a new window. `--minutes` stays for unattended work.
+- **Asking for several workspaces** asks only for those without an open window. Unattended
+  work still covers one workspace at a time.
+- **The approval page names more than members** until steps 3 and 4: merges and schema
+  changes too, and every decision when **Can act for me** is off.
 
 [cc1]: https://www.anthropic.com/engineering/claude-code-auto-mode
 [cc2]: https://claude.com/blog/auto-mode-default-in-claude-code

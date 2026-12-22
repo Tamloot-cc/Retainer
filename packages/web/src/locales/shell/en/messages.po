@@ -383,8 +383,8 @@ msgid "Any agent using this login can act within your role, including resolving 
 msgstr "Any agent using this login can act within your role, including resolving duplicates, changing roles, approving or archiving plans and deleting the workspace."
 
 #: src/accounts/cli-approval.tsx
-msgid "Any agent using this login on this device can make decisions on your behalf during this time."
-msgstr "Any agent using this login on this device can make decisions on your behalf during this time."
+msgid "Any agent using this login on this device can make these decisions while the window is open."
+msgstr "Any agent using this login on this device can make these decisions while the window is open."
 
 #: src/accounts/settings.tsx
 msgid "API keys"
@@ -530,6 +530,10 @@ msgstr "Change time zone"
 #: src/accounts/cli-history.ts
 msgid "Changed {member} to {role}"
 msgstr "Changed {member} to {role}"
+
+#: src/accounts/cli-history.ts
+msgid "Changed dashboards"
+msgstr "Changed dashboards"
 
 #: src/accounts/cli-history.ts
 msgid "Changed job plans"
@@ -1192,6 +1196,10 @@ msgstr "End CLI window on {0} for {1}"
 msgid "End now"
 msgstr "End now"
 
+#: src/accounts/cli-approval.tsx
+msgid "Ends after an hour without use, and after 8 hours at most."
+msgstr "Ends after an hour without use, and after 8 hours at most."
+
 #: src/accounts/your-account.tsx
 msgid "Ends every session you have, on every device, including this one."
 msgstr "Ends every session you have, on every device, including this one."
@@ -1478,6 +1486,18 @@ msgstr "Loading…"
 msgid "Looking for more tools? Choose Standard under Account → View."
 msgstr "Looking for more tools? Choose Standard under Account → View."
 
+#: src/accounts/cli-approval.tsx
+msgid "Make your decisions in {target}, including members and roles"
+msgstr "Make your decisions in {target}, including members and roles"
+
+#: src/accounts/cli-approval.tsx
+msgid "Manage members in {target}"
+msgstr "Manage members in {target}"
+
+#: src/accounts/cli-approval.tsx
+msgid "Manage members, merge records and approve schema changes in {target}"
+msgstr "Manage members, merge records and approve schema changes in {target}"
+
 #: src/accounts/platform-admin.tsx
 #: src/accounts/your-account.tsx
 msgid "Manage workspaces"
@@ -1654,6 +1674,10 @@ msgstr "Open in new tab"
 msgid "Open in workspace"
 msgstr "Open in workspace"
 
+#: src/accounts/cli-approval.tsx
+msgid "Open until <0>{ends}</0>. Each decision keeps it open for another hour, up to 8 hours in all."
+msgstr "Open until <0>{ends}</0>. Each decision keeps it open for another hour, up to 8 hours in all."
+
 #: src/accounts/whatsapp.tsx
 msgid "Open WhatsApp chat"
 msgstr "Open WhatsApp chat"
@@ -1685,7 +1709,6 @@ msgstr "Options"
 msgid "Or name your own workspace"
 msgstr "Or name your own workspace"
 
-#: src/accounts/cli-approval.tsx
 #: src/accounts/settings-navigation.tsx
 msgid "Organization"
 msgstr "Organization"
@@ -2021,6 +2044,10 @@ msgstr "Required"
 msgid "Resend code"
 msgstr "Resend code"
 
+#: src/routes/undo-report.tsx
+msgid "Restored."
+msgstr "Restored."
+
 #: src/accounts/cli-history.ts
 msgid "Resumed job plans"
 msgstr "Resumed job plans"
@@ -2045,6 +2072,11 @@ msgstr "Retainer CLI on <0>{0}</0>"
 #: src/accounts/your-account.tsx
 msgid "Retainer CLI on <0>{0}</0> until <1>{time}</1>"
 msgstr "Retainer CLI on <0>{0}</0> until <1>{time}</1>"
+
+#. placeholder {0}: row.machineName
+#: src/accounts/your-account.tsx
+msgid "Retainer CLI on <0>{0}</0>. Ends at <1>{time}</1> if not used before then."
+msgstr "Retainer CLI on <0>{0}</0>. Ends at <1>{time}</1> if not used before then."
 
 #: src/accounts/cli-approval.tsx
 msgid "Retainer CLI request"
@@ -2423,6 +2455,10 @@ msgstr "That account has no verified email address, so it cannot be used to sign
 msgid "That passkey did not work. Use {0} instead, or try another passkey saved for this site."
 msgstr "That passkey did not work. Use {0} instead, or try another passkey saved for this site."
 
+#: src/accounts/cli-approval.tsx
+msgid "The agent says"
+msgstr "The agent says"
+
 #: src/accounts/oauth.tsx
 msgid "The app did not request any permissions. Start the connection again from the app."
 msgstr "The app did not request any permissions. Start the connection again from the app."
@@ -2635,6 +2671,10 @@ msgstr "This person is an admin through the organization. Change their organizat
 msgid "This person must join the organization first. Reload the member list."
 msgstr "This person must join the organization first. Reload the member list."
 
+#: src/accounts/cli-approval.tsx
+msgid "This reason doesn’t limit what you allow. Any agent using this login on this device can make these decisions while the window is open."
+msgstr "This reason doesn’t limit what you allow. Any agent using this login on this device can make these decisions while the window is open."
+
 #: src/accounts/authorization-errors.tsx
 msgid "This request cannot be opened with the current account. Sign in with the account that requested it."
 msgstr "This request cannot be opened with the current account. Sign in with the account that requested it."
@@ -2752,6 +2792,14 @@ msgstr "Type the workspace's name to confirm"
 #: src/accounts/cli-approval.tsx
 msgid "Unattended CLI access"
 msgstr "Unattended CLI access"
+
+#: src/accounts/cli-history.ts
+msgid "Undid a change"
+msgstr "Undid a change"
+
+#: src/routes/undo-report.tsx
+msgid "Undo"
+msgstr "Undo"
 
 #: src/routes/developer.tsx
 msgid "Unknown"

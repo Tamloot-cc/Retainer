@@ -281,7 +281,12 @@ export type DashboardSummary = {
   createdAt: string;
   updatedAt: string;
 };
-export type SavedDashboard = DashboardSummary & { program: string; issues: DashboardIssue[] };
+export type SavedDashboard = DashboardSummary & {
+  program: string;
+  issues: DashboardIssue[];
+  /** Right after a change: how to take it back. */
+  undo?: { id: string };
+};
 export type CreateDashboard = {
   name: string;
   program: string;

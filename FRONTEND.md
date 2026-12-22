@@ -918,7 +918,8 @@ saved dashboard and revision and offers **Update** or **Save as new**.
 Charts also offer their data in a table.
 
 The saved dashboard detail offers rename, sharing, deletion and access to
-the source chat when available. **Edit with the agent** opens a new chat
+the source chat when available. After a deletion, a report offers **Undo**,
+as it does for a saved view (`ARCHITECTURE.md` 1.4). **Edit with the agent** opens a new chat
 with the saved ID, revision, program and any issues.
 
 ### 5.12 Reviewing prepared builds

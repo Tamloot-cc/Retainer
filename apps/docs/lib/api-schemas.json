@@ -10931,13 +10931,13 @@
         "undo": {
           "type": "object",
           "properties": {
-            "requestId": {
+            "id": {
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           },
-          "required": ["requestId"],
+          "required": ["id"],
           "additionalProperties": false
         },
         "movedNumber": {
@@ -11051,19 +11051,53 @@
       ],
       "additionalProperties": false
     },
-    "AutomationUndoResult": {
+    "Undone": {
       "type": "object",
       "properties": {
-        "applied": {
+        "undone": {
           "type": "boolean",
           "const": true
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["automation", "view", "dashboard"]
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         },
         "summary": {
           "type": "string"
         }
       },
-      "required": ["applied", "summary"],
-      "additionalProperties": false
+      "required": ["undone", "kind", "id", "summary"]
+    },
+    "SavedItemDeleted": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "deleted": {
+          "type": "boolean",
+          "const": true
+        },
+        "undo": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": ["id"]
+        }
+      },
+      "required": ["id", "deleted", "undo"]
     },
     "AutomationPreviewResult": {
       "type": "object",
@@ -18705,6 +18739,17 @@
             "required": ["id", "name", "status"]
           },
           "description": "The members the member fields hold, by user ID."
+        },
+        "undo": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": ["id"]
         }
       },
       "required": [
@@ -19112,6 +19157,17 @@
                     "required": ["id", "name", "status"]
                   },
                   "description": "The members the member fields hold, by user ID."
+                },
+                "undo": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": ["id"]
                 }
               },
               "required": [
@@ -19442,6 +19498,17 @@
             },
             "required": ["statement", "message"]
           }
+        },
+        "undo": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": ["id"]
         }
       },
       "required": [

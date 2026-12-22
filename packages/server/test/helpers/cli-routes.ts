@@ -21,7 +21,7 @@ export async function expectOtherCredentialDenied(
     ['GET', `${w}/keys`],
     ['GET', `${w}/connections`],
     ['GET', '/account/connections'],
-    ['POST', '/account/cli/approvals', { workspaceId: workspace }],
+    ['POST', '/account/cli/approvals', { workspaceIds: [workspace] }],
     ['GET', `/account/cli/approvals/${sample}`],
     ['POST', `/account/cli/approvals/${sample}/end`],
     ['POST', `/account/cli/approvals/${sample}/decide`, { allow: true }],

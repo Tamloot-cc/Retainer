@@ -1006,9 +1006,25 @@ msgstr "למחוק את שיחת ה־LinkedIn הזו?"
 msgid "Deleted record"
 msgstr "רשומה שנמחקה"
 
+#: src/routes/agent/model.ts
+msgid "Deleted the dashboard"
+msgstr "לוח המחוונים נמחק"
+
+#: src/routes/agent/model.ts
+msgid "Deleted the view"
+msgstr "התצוגה נמחקה"
+
 #: src/routes/recordings/settings.tsx
 msgid "Deleting a recording's event also deletes its audio."
 msgstr "מחיקת האירוע של ההקלטה מוחקת גם את השמע שלה."
+
+#: src/routes/agent/model.ts
+msgid "Deleting the dashboard"
+msgstr "מוחק את לוח המחוונים"
+
+#: src/routes/agent/model.ts
+msgid "Deleting the view"
+msgstr "מוחק את התצוגה"
 
 #: src/routes/events/event.tsx
 msgid "Deleting this event removes its contributions to linked records. Facts without another source will be hidden."
@@ -2247,6 +2263,14 @@ msgstr "נשמרו {savedCount}, {failed} נכשלו"
 msgid "Saved a record"
 msgstr "נשמרה רשומה"
 
+#: src/routes/agent/model.ts
+msgid "Saved the dashboard"
+msgstr "לוח המחוונים נשמר"
+
+#: src/routes/agent/model.ts
+msgid "Saved the view"
+msgstr "התצוגה נשמרה"
+
 #: src/routes/recordings/parts.ts
 msgctxt "recording status"
 msgid "Saving"
@@ -2264,6 +2288,14 @@ msgstr "שמירת רשומה"
 #: src/routes/recordings/page.tsx
 msgid "Saving the audio on this device failed. The first {0} was saved. Finish or discard it below."
 msgstr "שמירת השמע במכשיר הזה נכשלה. נשמרו {0} הראשונות. אפשר לסיים או למחוק את ההקלטה למטה."
+
+#: src/routes/agent/model.ts
+msgid "Saving the dashboard"
+msgstr "שומר את לוח המחוונים"
+
+#: src/routes/agent/model.ts
+msgid "Saving the view"
+msgstr "שומר את התצוגה"
 
 #: src/routes/agent/model.ts
 msgid "Saving to your workspace…"
@@ -3007,10 +3039,18 @@ msgstr "הקלדה של / למיומנויות · "
 msgid "Type / for skills or @ for contacts · "
 msgstr "הקלדה של / למיומנויות או @ לאנשי קשר · "
 
+#: src/routes/agent/model.ts
+msgid "Undid the change"
+msgstr "השינוי בוטל"
+
 #: src/routes/voice-agents/numbers.tsx
 #: src/routes/voice-agents/page.tsx
 msgid "Undo"
 msgstr "ביטול פעולה"
+
+#: src/routes/agent/model.ts
+msgid "Undoing the change"
+msgstr "מבטל את השינוי"
 
 #: src/routes/events/event-list.tsx
 msgid "Unknown"

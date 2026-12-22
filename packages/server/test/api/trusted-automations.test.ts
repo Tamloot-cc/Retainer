@@ -385,7 +385,7 @@ it('undoes the voice agent together with the plan that calls with it', async () 
   expect(prepared.undo, JSON.stringify(prepared)).toBeTruthy();
   await settle(f);
   const status = await call('get_automation_status', { requestId: prepared.requestId });
-  await call('undo_automation_change', { requestId: prepared.requestId });
+  await call('undo_change', { id: prepared.requestId });
   expect(await paused(voiceId)).toBe('admin');
   const [plan] = await db.owner<{ status: string }[]>`
     select status from job_plans where id=${ref(status, 'job')}`;
@@ -411,7 +411,7 @@ it('gives a moved number back on undo, and says who answered it before', async (
     }),
   );
   expect(taken.movedNumber).toMatchObject({ from: { agentId: owner, name: 'Reception' } });
-  await call('undo_automation_change', { requestId: taken.requestId });
+  await call('undo_change', { id: taken.requestId });
   expect(await answering(numberId)).toEqual([owner]);
   expect(await paused(ref(taken, 'voice_agent'))).toBe('admin');
   await client.close();
@@ -451,7 +451,7 @@ it('waits for an Admin to choose an Editor’s number, and can still be undone a
   await settle(f);
   const status = await call('get_automation_status', { requestId: prepared.requestId });
   expect(status).toMatchObject({ applied: true, complete: true });
-  await call('undo_automation_change', { requestId: prepared.requestId });
+  await call('undo_change', { id: prepared.requestId });
   expect(await paused(id)).toBe('admin');
   await Promise.all([client.close(), admin.client.close()]);
 });

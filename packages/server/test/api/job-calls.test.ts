@@ -2779,7 +2779,7 @@ it('rechecks call follow-up when undoing a Voice edit brings back a version that
       },
     }),
   );
-  expect(edit).toMatchObject({ applied: true, undo: { requestId: edit.requestId } });
+  expect(edit).toMatchObject({ applied: true, undo: { id: edit.requestId } });
   const rule = () => db.owner`select status,blocked_code from job_triggers where id=${trigger.id}`;
   expect(await rule()).toEqual([{ status: 'enabled', blocked_code: null }]);
   await automation.undo(world.owner, 'rest', edit.requestId);

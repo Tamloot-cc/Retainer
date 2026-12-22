@@ -292,12 +292,18 @@ export const cliApprovals = pgTable(
     actionHash: text('action_hash').notNull(),
     resultId: uuid('result_id'),
     status: text('status').notNull().default('pending'),
+    /** An approved window ends an hour after its last use: each use moves this (agent-trust spec 8). */
     expiresAt: timestamptz('expires_at').notNull(),
+    /** The latest a used window can last. Null for one with a fixed length. */
+    endsAt: timestamptz('ends_at'),
+    /** Windows asked for together, one per workspace, and decided together. */
+    bundleId: uuid('bundle_id'),
     decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'set null' }),
     decidedAt: timestamptz('decided_at'),
     createdAt: createdAt(),
   },
   (t) => [
+    index('cli_approvals_bundle_idx').on(t.bundleId).where(sql`${t.bundleId} is not null`),
     check('cli_approvals_kind', sql`${t.kind} in ('elevation', 'action')`),
     check(
       'cli_approvals_status',
@@ -3532,6 +3538,34 @@ export const dashboards = pgTable(
     index('dashboards_workspace_position_idx').on(t.workspaceId, t.position),
     index('dashboards_chat_idx').on(t.chatId),
     tenantPolicy('dashboards_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** How the last change to a view or dashboard is undone, for 30 days (agent-trust spec 6). */
+export const savedItemUndos = pgTable(
+  'saved_item_undos',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    kind: text('kind').notNull(),
+    itemId: uuid('item_id').notNull(),
+    name: text('name').notNull(),
+    /** The item's row before the change; null when the change created it. */
+    before: jsonb('before'),
+    /** The item's updated_at after the change; null when the change deleted it. */
+    after: timestamptz('after'),
+    actor: jsonb('actor').$type<Actor>().notNull(),
+    /** The person whose agent made the change, for Home. */
+    personId: uuid('person_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    undoneAt: timestamptz('undone_at'),
+  },
+  (t) => [
+    check('saved_item_undos_kind', sql`${t.kind} in ('view', 'dashboard')`),
+    uniqueIndex('saved_item_undos_item_idx').on(t.workspaceId, t.kind, t.itemId),
+    index('saved_item_undos_created_idx').on(t.workspaceId, t.createdAt),
+    index('saved_item_undos_person_idx').on(t.personId),
+    tenantPolicy('saved_item_undos_workspace', t.workspaceId),
   ],
 ).enableRLS();
 

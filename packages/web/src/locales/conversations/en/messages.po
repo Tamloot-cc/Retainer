@@ -1006,9 +1006,25 @@ msgstr "Delete this LinkedIn conversation?"
 msgid "Deleted record"
 msgstr "Deleted record"
 
+#: src/routes/agent/model.ts
+msgid "Deleted the dashboard"
+msgstr "Deleted the dashboard"
+
+#: src/routes/agent/model.ts
+msgid "Deleted the view"
+msgstr "Deleted the view"
+
 #: src/routes/recordings/settings.tsx
 msgid "Deleting a recording's event also deletes its audio."
 msgstr "Deleting a recording's event also deletes its audio."
+
+#: src/routes/agent/model.ts
+msgid "Deleting the dashboard"
+msgstr "Deleting the dashboard"
+
+#: src/routes/agent/model.ts
+msgid "Deleting the view"
+msgstr "Deleting the view"
 
 #: src/routes/events/event.tsx
 msgid "Deleting this event removes its contributions to linked records. Facts without another source will be hidden."
@@ -2247,6 +2263,14 @@ msgstr "Saved {savedCount}, {failed} failed"
 msgid "Saved a record"
 msgstr "Saved a record"
 
+#: src/routes/agent/model.ts
+msgid "Saved the dashboard"
+msgstr "Saved the dashboard"
+
+#: src/routes/agent/model.ts
+msgid "Saved the view"
+msgstr "Saved the view"
+
 #: src/routes/recordings/parts.ts
 msgctxt "recording status"
 msgid "Saving"
@@ -2264,6 +2288,14 @@ msgstr "Saving a record"
 #: src/routes/recordings/page.tsx
 msgid "Saving the audio on this device failed. The first {0} was saved. Finish or discard it below."
 msgstr "Saving the audio on this device failed. The first {0} was saved. Finish or discard it below."
+
+#: src/routes/agent/model.ts
+msgid "Saving the dashboard"
+msgstr "Saving the dashboard"
+
+#: src/routes/agent/model.ts
+msgid "Saving the view"
+msgstr "Saving the view"
 
 #: src/routes/agent/model.ts
 msgid "Saving to your workspace…"
@@ -3007,10 +3039,18 @@ msgstr "Type / for skills · "
 msgid "Type / for skills or @ for contacts · "
 msgstr "Type / for skills or @ for contacts · "
 
+#: src/routes/agent/model.ts
+msgid "Undid the change"
+msgstr "Undid the change"
+
 #: src/routes/voice-agents/numbers.tsx
 #: src/routes/voice-agents/page.tsx
 msgid "Undo"
 msgstr "Undo"
+
+#: src/routes/agent/model.ts
+msgid "Undoing the change"
+msgstr "Undoing the change"
 
 #: src/routes/events/event-list.tsx
 msgid "Unknown"

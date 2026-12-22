@@ -5,6 +5,7 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, EntryTime, Notice } from '../../ui/index.js';
+import { dashboardKey } from '../dashboards/keys.js';
 import { useRefreshJobs } from '../jobs/model.js';
 import { voiceAgentsKey } from '../voice-agents/preview.js';
 import { OperationFailure } from './failure.js';
@@ -23,7 +24,7 @@ export function AgentChangesSection() {
   const query = useQuery({
     queryKey: [session.workspace.id, 'automations', 'agent-changes'],
     queryFn: ({ signal }) => api.agentChanges(signal),
-    enabled: !!accounts && !staff && session.jobsAvailable === true,
+    enabled: !!accounts && !staff,
   });
   const changes = query.data?.changes ?? [];
   if (!changes.length) return null;
@@ -52,10 +53,14 @@ function ChangeRow({ change }: { change: AgentChange }) {
   const client = useQueryClient();
   const refresh = useRefreshJobs();
   const undo = useMutation({
-    mutationFn: () => api.undoAutomationChange(change.id),
+    mutationFn: () => api.undo(change.undo?.id ?? change.id),
     onSuccess: () =>
       Promise.all([
         refresh(),
+        change.kind === 'dashboard' &&
+          client.invalidateQueries({ queryKey: dashboardKey(session.workspace.id) }),
+        change.kind === 'view' &&
+          client.invalidateQueries({ queryKey: [session.workspace.id, 'views'] }),
         client.invalidateQueries({ queryKey: voiceAgentsKey(session.workspace.id) }),
       ]),
   });
@@ -65,18 +70,37 @@ function ChangeRow({ change }: { change: AgentChange }) {
     <li className="space-y-2 px-3 py-2 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
-          <Link
-            to="/automations/decide/$requestId"
-            params={{ requestId: change.id }}
-            className="font-medium hover:underline"
-          >
-            <bdi>{change.title}</bdi>
-          </Link>
+          {change.kind === 'automation' ? (
+            <Link
+              to="/automations/decide/$requestId"
+              params={{ requestId: change.id }}
+              className="font-medium hover:underline"
+            >
+              <bdi>{change.title}</bdi>
+            </Link>
+          ) : (
+            <span className="font-medium">
+              <bdi>{change.title}</bdi>
+            </span>
+          )}
           <p className="text-muted-foreground">
+            {change.kind === 'view' ? (
+              <>
+                <Trans>View</Trans> ·{' '}
+              </>
+            ) : change.kind === 'dashboard' ? (
+              <>
+                <Trans>Dashboard</Trans> ·{' '}
+              </>
+            ) : null}
             {undone ? (
               <Trans>Undone</Trans>
             ) : change.live ? (
               <Trans>Turned on by {agent}</Trans>
+            ) : change.change === 'created' ? (
+              <Trans>Created by {agent}</Trans>
+            ) : change.change === 'deleted' ? (
+              <Trans>Deleted by {agent}</Trans>
             ) : (
               <Trans>Changed by {agent}</Trans>
             )}{' '}

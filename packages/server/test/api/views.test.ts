@@ -71,7 +71,9 @@ describe('saved views', () => {
 
     const fetched = await t.request(`/v1/views/${res.body.id}`, { key: keys.reader });
     expect(fetched.status).toBe(200);
-    expect(fetched.body).toEqual(res.body);
+    const { undo, ...saved } = res.body;
+    expect(undo).toEqual({ id: expect.any(String) });
+    expect(fetched.body).toEqual(saved);
     expect((await list(keys.reader)).map((v) => v.id)).toContain(res.body.id);
   });
 
@@ -197,7 +199,11 @@ describe('saved views', () => {
   it('deletes a view', async () => {
     const view = await create({ name: 'Gone soon', kind: 'table' });
     const res = await t.request(`/v1/views/${view.body.id}`, { key: keys.dana, method: 'DELETE' });
-    expect(res.body).toEqual({ id: view.body.id, deleted: true });
+    expect(res.body).toEqual({
+      id: view.body.id,
+      deleted: true,
+      undo: { id: expect.any(String) },
+    });
     expect((await t.request(`/v1/views/${view.body.id}`, { key: keys.dana })).status).toBe(404);
     expect((await t.request('/v1/views/not-an-id', { key: keys.dana })).status).toBe(404);
   });

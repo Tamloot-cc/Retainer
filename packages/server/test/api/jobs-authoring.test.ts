@@ -1183,7 +1183,7 @@ it('recovers a combined setup across OAuth, CLI and Chat and stages only one fol
     const newVoice = await cli.client.prepareAutomation(edit);
     expect(newVoice).toMatchObject({
       applied: true,
-      undo: { requestId: newVoice.requestId },
+      undo: { id: newVoice.requestId },
       steps: [{ state: 'active' }],
     });
     expect((await cli.client.getAutomationStatus(newVoice.requestId)).steps[0]?.state).toBe(
@@ -1250,12 +1250,12 @@ it('starts an approved record action directly, deduplicates concurrent requests 
   expect(first).toEqual(second);
   expect(first).toMatchObject({
     applied: true,
-    undo: { requestId: first.requestId },
+    undo: { id: first.requestId },
     decisions: [],
   });
   expect(await db.owner`select id from jobs where workspace_id=${f.workspace.id}`).toHaveLength(1);
-  await cli.client.undoAutomationChange(first.requestId);
-  await cli.client.undoAutomationChange(first.requestId);
+  await cli.client.undo(first.requestId);
+  await cli.client.undo(first.requestId);
   expect(await db.owner`select state from jobs where workspace_id=${f.workspace.id}`).toEqual([
     { state: 'stopped' },
   ]);
@@ -1267,8 +1267,8 @@ it('starts an approved record action directly, deduplicates concurrent requests 
     expectedRevision: current.revision,
     idempotencyKey: randomUUID(),
   });
-  expect(paused).toMatchObject({ applied: true, undo: { requestId: paused.requestId } });
-  await cli.client.undoAutomationChange(paused.requestId);
+  expect(paused).toMatchObject({ applied: true, undo: { id: paused.requestId } });
+  await cli.client.undo(paused.requestId);
   expect(await db.owner`select status from job_plans where id=${draft.planId}`).toEqual([
     { status: 'active' },
   ]);
@@ -1729,7 +1729,7 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
   };
   const a = await journeyEdit('Offer a consultation and answer scheduling questions.');
   expect(a.applied).toBe(true);
-  await json(f.browser(`/v1/automations/requests/${a.requestId}/undo`, {}, f.named.cookie));
+  await json(f.browser(`/v1/undo/${a.requestId}`, {}, f.named.cookie));
   expect(await db.owner`select active_version_id from voice_agents where id=${target.id}`).toEqual([
     { active_version_id: updated },
   ]);
@@ -1746,7 +1746,7 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
       workspace: f.workspace.id,
     }),
   );
-  await json(f.browser(`/v1/automations/requests/${b.requestId}/undo`, {}, f.named.cookie), 409);
+  await json(f.browser(`/v1/undo/${b.requestId}`, {}, f.named.cookie), 409);
   const revoked = await journeyEdit('Offer a consultation in the mornings.');
   expect(revoked.applied).toBeUndefined();
   expect(revoked.needsDecision).toBeDefined();
@@ -1993,7 +1993,7 @@ it('applies only no-new-power edits against the current live version and restore
     });
     expect(pending.body).toMatchObject({
       applied: true,
-      undo: { requestId: initial.body.requestId },
+      undo: { id: initial.body.requestId },
     });
     const edit = async (runs: number, note: string) => {
       const detail = await json<AutomationDetail>(f.browser(`/v1/automations/plan/${planId}`));
@@ -2033,7 +2033,7 @@ it('applies only no-new-power edits against the current live version and restore
     const lowered = await edit(4, 'Send it 48 hours before instead');
     expect(lowered.outcome).toMatchObject({
       applied: true,
-      undo: { requestId: lowered.outcome.requestId },
+      undo: { id: lowered.outcome.requestId },
     });
     const loweredAgain = await edit(3, 'Reduce the number of runs');
     expect(loweredAgain.outcome.applied).toBe(true);
@@ -2045,8 +2045,8 @@ it('applies only no-new-power edits against the current live version and restore
     expect(await db.owner`select active_version_id from job_plans where id=${planId}`).toEqual([
       { active_version_id: loweredAgain.step.revisionId },
     ]);
-    const undo = await callTool(agent.client, 'undo_automation_change', {
-      requestId: loweredAgain.outcome.requestId,
+    const undo = await callTool(agent.client, 'undo_change', {
+      id: loweredAgain.outcome.requestId,
     });
     expect(undo.isError, JSON.stringify(undo.body)).toBe(false);
     expect(await db.owner`select active_version_id from job_plans where id=${planId}`).toEqual([
@@ -2063,9 +2063,9 @@ it('applies only no-new-power edits against the current live version and restore
     const request = `/v1/automations/requests/${clicked.outcome.requestId}`;
     expect(await json<AutomationStatus>(f.browser(`${request}/status`))).toMatchObject({
       applied: true,
-      undo: { requestId: clicked.outcome.requestId },
+      undo: { id: clicked.outcome.requestId },
     });
-    await json(f.browser(`${request}/undo`, {}));
+    await json(f.browser(`/v1/undo/${clicked.outcome.requestId}`, {}));
     expect(await db.owner`select active_version_id from job_plans where id=${planId}`).toEqual([
       { active_version_id: lowered.step.revisionId },
     ]);
@@ -2133,7 +2133,7 @@ it('starts eighteen approved record actions, pauses and resumes through MCP, and
     expect(result.isError, JSON.stringify(result.body)).toBe(false);
     expect(result.body).toMatchObject({
       applied: true,
-      undo: { requestId: result.body.requestId },
+      undo: { id: result.body.requestId },
     });
     expect(await db.owner`select id from jobs where plan_id=${draft.planId}`).toHaveLength(18);
     expect((await change('pause')).body).toMatchObject({ applied: true });
@@ -2449,14 +2449,12 @@ it('reenables a previously live start rule without a decision and asks before ex
       workspace: f.workspace.id,
     });
     expect(revoke.status).toBe(204);
-    const undo = await callTool(agent.client, 'undo_automation_change', {
-      requestId: wording.requestId,
-    });
+    const undo = await callTool(agent.client, 'undo_change', { id: wording.requestId });
     expect(undo.isError).toBe(true);
     expect((await read()).plan?.plan.activeVersionId).toBe(live);
     const archived = await control('archive');
     expect(archived.applied).toBe(true);
-    await json(f.browser(`/v1/automations/requests/${archived.requestId}/undo`, {}), 409);
+    await json(f.browser(`/v1/undo/${archived.requestId}`, {}), 409);
     expect((await read()).plan?.plan.status).toBe('archived');
   } finally {
     await agent.client.close();
@@ -2869,7 +2867,7 @@ it('asks before stopping every live job of a plan, and stops one job directly', 
     error: { code: 'automation_impact_changed' },
   });
   expect(await live()).toHaveLength(3);
-  await json(f.browser(`/v1/automations/requests/${started.requestId}/undo`, {}));
+  await json(f.browser(`/v1/undo/${started.requestId}`, {}));
   const [first] = await live();
   if (!first) throw new Error('Nothing was started');
   expect(await live()).toHaveLength(2);
@@ -2936,7 +2934,7 @@ it('asks which start rules to turn on when an archive has no record of them, and
   });
   expect(await state()).toEqual({ status: 'active', rules: 1 });
 
-  await json(f.browser(`/v1/automations/requests/${restore.requestId}/undo`, {}));
+  await json(f.browser(`/v1/undo/${restore.requestId}`, {}));
   expect(await state()).toEqual({ status: 'archived', rules: 0 });
 
   // An archive that recorded its rules restores them without asking.
@@ -2950,12 +2948,12 @@ it('asks which start rules to turn on when an archive has no record of them, and
   await db.owner`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,focus_record_id,key_mode,cause,cause_depth)
     select workspace_id,plan_id,${draft.versionId},id,${f.record},'occurrence','[]',0 from job_triggers
     where plan_id=${draft.planId} and status='enabled'`;
-  expect(
-    await json(f.browser(`/v1/automations/requests/${direct.requestId}/undo`, {}), 409),
-  ).toMatchObject({ error: { code: 'job_routing_work_pending' } });
+  expect(await json(f.browser(`/v1/undo/${direct.requestId}`, {}), 409)).toMatchObject({
+    error: { code: 'job_routing_work_pending' },
+  });
   expect(await state()).toEqual({ status: 'active', rules: 1 });
   await db.owner`delete from job_trigger_occurrences where plan_id=${draft.planId}`;
-  await json(f.browser(`/v1/automations/requests/${direct.requestId}/undo`, {}));
+  await json(f.browser(`/v1/undo/${direct.requestId}`, {}));
   expect(await state()).toEqual({ status: 'archived', rules: 0 });
 });
 
@@ -3190,9 +3188,9 @@ it('turns on a record-only plan after validation and undoes it by pausing, even 
   const statusPath = `/v1/automations/requests/${prepared.requestId}/status`;
   expect(await json<AutomationStatus>(f.browser(statusPath))).toMatchObject({
     applied: true,
-    undo: { requestId: prepared.requestId },
+    undo: { id: prepared.requestId },
   });
-  const undo = () => f.browser(`/v1/automations/requests/${prepared.requestId}/undo`, {});
+  const undo = () => f.browser(`/v1/undo/${prepared.requestId}`, {});
   expect((await Promise.all([undo(), undo()])).map((r) => r.status)).toEqual([200, 200]);
   expect(
     await db.owner`select status,active_version_id from job_plans where id=${draft.planId}`,
@@ -3253,11 +3251,11 @@ it.each([false, true])(
     expect(await prepareOnce()).toMatchObject({ applied: true, requestId: first.requestId });
     expect(status).toMatchObject({
       applied: true,
-      undo: { requestId: first.requestId },
+      undo: { id: first.requestId },
       target: { kind: 'job', id: jobs[0]?.id },
       decisions: [],
     });
-    await json(f.browser(`/v1/automations/requests/${first.requestId}/undo`, {}));
+    await json(f.browser(`/v1/undo/${first.requestId}`, {}));
     expect(await db.owner`select state from jobs where plan_id=${draft.planId}`).toEqual([
       { state: 'stopped' },
     ]);
@@ -3372,7 +3370,7 @@ it('reuses another member’s consent for wording and code, and serializes compe
     await db.owner`select consent_source_id from job_plan_versions where id=${winner?.active_version_id ?? null}`,
   ).toEqual([{ consent_source_id: initialDraft.versionId }]);
   const applied = winner?.active_version_id === stepDraft(left).versionId ? left : right;
-  const undone = () => f.browser(`/v1/automations/requests/${applied.requestId}/undo`, {});
+  const undone = () => f.browser(`/v1/undo/${applied.requestId}`, {});
   await json(undone());
   expect((await live()).plan?.plan.activeVersionId).toBe(initialDraft.versionId);
 
@@ -3434,7 +3432,7 @@ it('reuses another member’s consent for wording and code, and serializes compe
   ).toEqual([]);
   const undoRequest =
     active?.id === pendingDraft.versionId ? pendingEdit.requestId : lastApplied.requestId;
-  await json(f.browser(`/v1/automations/requests/${undoRequest}/undo`, {}), 409);
+  await json(f.browser(`/v1/undo/${undoRequest}`, {}), 409);
   const afterWithdrawal = await edit((await live()).revision, 9, 6);
   const afterDraft = stepDraft(afterWithdrawal);
   await validate(f, afterDraft);
@@ -3823,7 +3821,7 @@ it.each(['failures', 'admin'] as const)(
         failed_streak: reason === 'failures' ? 0 : 5,
       },
     ]);
-    const undo = () => f.browser(`/v1/automations/requests/${prepared.requestId}/undo`, {});
+    const undo = () => f.browser(`/v1/undo/${prepared.requestId}`, {});
     expect((await Promise.all([undo(), undo()])).map((response) => response.status)).toEqual([
       200, 200,
     ]);

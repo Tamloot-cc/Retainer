@@ -11,7 +11,10 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 | Read the calendar | `get_calendar` (pass `objectTimeZone` to include configured object records) |
 | Inspect saved features | `list_views`, `get_view`, `list_dashboards`, `get_dashboard`, `get_voice_agent` |
 | Find out why a voice agent's conversation went as it did | `get_voice_conversation` |
-| Prepare a dashboard, view, or voice agent | `check_view`, `check_dashboard`, `get_voice_agent_capabilities`, `check_voice_agent`, `prepare_build`, `get_build_status` |
+| Save or delete a view or dashboard | `check_view`, `save_view`, `delete_view`, `check_dashboard`, `save_dashboard`, `delete_dashboard` |
+| Undo a saved view, dashboard or automation change | `undo_change` |
+| Prepare a draft for the person to look at first | `prepare_build`, `get_build_status` |
+| Check a voice agent | `get_voice_agent_capabilities`, `check_voice_agent` |
 | Preview a merge or a bulk delete | `preview_record_action`, `preview_bulk_delete` |
 | Ask a person to delete records | `request_deletion` |
 | Write records and their evidence | `upsert_record`, `upsert_records`, `log_event`, `remember` |
@@ -45,7 +48,7 @@ Jobs tools below when you need a plan's code.
 | See what is live, what it waits for and why it stopped | `get_automation_status` |
 | Pause, resume, stop, archive, retry or run one now | `request_automation_change` |
 | Choose who answers a phone number, or add a web link | `set_voice_line` |
-| See what agents changed in the last seven days, and undo it | `list_agent_changes`, `undo_automation_change` |
+| See what agents changed in the last seven days, and undo it | `list_agent_changes`, `undo_change` |
 | Inspect live work | `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions` |
 
 With **Can act for me** on, `prepare_automation` goes all the way to live by

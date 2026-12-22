@@ -1,4 +1,5 @@
 import type { Actor, AgentChange, VoiceAgentDefinition } from '@retainer/shared';
+import { recentSavedChanges } from '../db/saved-undo.js';
 import type { Tx } from '../db/tx.js';
 import { liveJobMember } from '../job-runtime/authority.js';
 import { jobExternalAccess } from '../job-runtime/calls.js';
@@ -138,17 +139,41 @@ export async function recentAutomationChanges(
       and (r.cancelled_at is null or r.undo is not null)
       and coalesce(r.live_at,r.updated_at)>now()-interval '7 days'
     order by at desc,r.id limit 50`;
-  const person = rows.length ? await personName(tx, workspaceId, ownerId) : null;
-  return rows.map((row) => ({
-    kind: 'automation',
-    id: row.id,
-    title: row.title,
-    summary: row.note,
-    agent: agentName(row.origin, person),
-    at: row.at.toISOString(),
-    live: row.live,
-    undo: row.undoable ? { requestId: row.id } : null,
-    undone: row.undone,
-    path: decidePath(row.slug, row.id),
-  }));
+  const saved = await recentSavedChanges(tx, workspaceId, ownerId);
+  if (!rows.length && !saved.length) return [];
+  const person = await personName(tx, workspaceId, ownerId);
+  const [ws] = await tx<{ slug: string }[]>`select slug from workspaces where id=${workspaceId}`;
+  const automations = rows.map(
+    (row): AgentChange => ({
+      kind: 'automation',
+      id: row.id,
+      title: row.title,
+      summary: row.note,
+      agent: agentName(row.origin, person),
+      at: row.at.toISOString(),
+      live: row.live,
+      undo: row.undoable ? { id: row.id } : null,
+      undone: row.undone,
+      path: decidePath(row.slug, row.id),
+    }),
+  );
+  const items = saved.map(
+    (row): AgentChange => ({
+      kind: row.kind,
+      id: row.id,
+      title: row.name,
+      summary: null,
+      agent: agentName(row.actor, person),
+      at: row.at.toISOString(),
+      live: false,
+      change: row.created ? 'created' : row.deleted ? 'deleted' : 'edited',
+      undo: row.undone ? null : { id: row.id },
+      undone: row.undone,
+      path:
+        row.kind === 'dashboard' && !row.deleted !== row.undone
+          ? `/app/w/${encodeURIComponent(ws?.slug ?? '')}/dashboards/${row.item_id}`
+          : null,
+    }),
+  );
+  return [...automations, ...items].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 50);
 }

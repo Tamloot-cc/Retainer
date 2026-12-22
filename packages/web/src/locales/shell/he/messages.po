@@ -383,8 +383,8 @@ msgid "Any agent using this login can act within your role, including resolving 
 msgstr "כל סוכן שמשתמש בחיבור הזה יכול לפעול במסגרת ההרשאות שלך, כולל טיפול בכפילויות, שינוי תפקידים, אישור או העברה לארכיון של תוכניות ומחיקת סביבת העבודה."
 
 #: src/accounts/cli-approval.tsx
-msgid "Any agent using this login on this device can make decisions on your behalf during this time."
-msgstr "במהלך פרק הזמן הזה, כל סוכן שמשתמש בחיבור הזה במכשיר הנוכחי יכול לקבל החלטות בשמך."
+msgid "Any agent using this login on this device can make these decisions while the window is open."
+msgstr "כל סוכן שמשתמש בהתחברות הזו במכשיר הזה יכול לקבל את ההחלטות האלה כל עוד החלון פתוח."
 
 #: src/accounts/settings.tsx
 msgid "API keys"
@@ -530,6 +530,10 @@ msgstr "שינוי אזור זמן"
 #: src/accounts/cli-history.ts
 msgid "Changed {member} to {role}"
 msgstr "התפקיד של {member} שונה ל־{role}"
+
+#: src/accounts/cli-history.ts
+msgid "Changed dashboards"
+msgstr "לוחות מחוונים ששונו"
 
 #: src/accounts/cli-history.ts
 msgid "Changed job plans"
@@ -1192,6 +1196,10 @@ msgstr "סיום חלון גישה של CLI במכשיר {0} עבור {1}"
 msgid "End now"
 msgstr "סיום עכשיו"
 
+#: src/accounts/cli-approval.tsx
+msgid "Ends after an hour without use, and after 8 hours at most."
+msgstr "נסגר אחרי שעה ללא שימוש, ולכל היותר אחרי 8 שעות."
+
 #: src/accounts/your-account.tsx
 msgid "Ends every session you have, on every device, including this one."
 msgstr "יציאה מהחשבון בכל המכשירים, כולל המכשיר הזה."
@@ -1478,6 +1486,18 @@ msgstr "בטעינה…"
 msgid "Looking for more tools? Choose Standard under Account → View."
 msgstr "כלים נוספים זמינים בבחירת רגילה בתפריט חשבון ← תצוגה."
 
+#: src/accounts/cli-approval.tsx
+msgid "Make your decisions in {target}, including members and roles"
+msgstr "לקבל את ההחלטות שלך ב־{target}, כולל חברים ותפקידים"
+
+#: src/accounts/cli-approval.tsx
+msgid "Manage members in {target}"
+msgstr "לנהל חברים ב־{target}"
+
+#: src/accounts/cli-approval.tsx
+msgid "Manage members, merge records and approve schema changes in {target}"
+msgstr "לנהל חברים, למזג רשומות ולאשר שינויי סכימה ב־{target}"
+
 #: src/accounts/platform-admin.tsx
 #: src/accounts/your-account.tsx
 msgid "Manage workspaces"
@@ -1654,6 +1674,10 @@ msgstr "פתיחה בכרטיסייה חדשה"
 msgid "Open in workspace"
 msgstr "פתיחה בסביבת העבודה"
 
+#: src/accounts/cli-approval.tsx
+msgid "Open until <0>{ends}</0>. Each decision keeps it open for another hour, up to 8 hours in all."
+msgstr "פתוח עד <0>{ends}</0>. כל החלטה משאירה אותו פתוח לשעה נוספת, עד 8 שעות בסך הכול."
+
 #: src/accounts/whatsapp.tsx
 msgid "Open WhatsApp chat"
 msgstr "פתיחת צ׳אט ב־WhatsApp"
@@ -1685,7 +1709,6 @@ msgstr "אפשרויות"
 msgid "Or name your own workspace"
 msgstr "או לבחור שם לסביבת עבודה משלך"
 
-#: src/accounts/cli-approval.tsx
 #: src/accounts/settings-navigation.tsx
 msgid "Organization"
 msgstr "ארגון"
@@ -2021,6 +2044,10 @@ msgstr "חובה"
 msgid "Resend code"
 msgstr "שליחה חוזרת של הקוד"
 
+#: src/routes/undo-report.tsx
+msgid "Restored."
+msgstr "שוחזר."
+
 #: src/accounts/cli-history.ts
 msgid "Resumed job plans"
 msgstr "תוכניות משימות חודשו"
@@ -2045,6 +2072,11 @@ msgstr "Retainer CLI במכשיר <0>{0}</0>"
 #: src/accounts/your-account.tsx
 msgid "Retainer CLI on <0>{0}</0> until <1>{time}</1>"
 msgstr "Retainer CLI במכשיר <0>{0}</0> עד <1>{time}</1>"
+
+#. placeholder {0}: row.machineName
+#: src/accounts/your-account.tsx
+msgid "Retainer CLI on <0>{0}</0>. Ends at <1>{time}</1> if not used before then."
+msgstr "Retainer CLI על <0>{0}</0>. נסגר ב־<1>{time}</1> אם לא ייעשה בו שימוש עד אז."
 
 #: src/accounts/cli-approval.tsx
 msgid "Retainer CLI request"
@@ -2423,6 +2455,10 @@ msgstr "אין לחשבון הזה כתובת דוא״ל מאומתת ולכן �
 msgid "That passkey did not work. Use {0} instead, or try another passkey saved for this site."
 msgstr "מפתח הגישה לא פעל. אפשר להתחבר דרך {0} או לנסות מפתח גישה אחר שנשמר לאתר הזה."
 
+#: src/accounts/cli-approval.tsx
+msgid "The agent says"
+msgstr "הסוכן אומר"
+
 #: src/accounts/oauth.tsx
 msgid "The app did not request any permissions. Start the connection again from the app."
 msgstr "האפליקציה לא ביקשה הרשאות. יש להתחיל את החיבור מחדש מהאפליקציה."
@@ -2635,6 +2671,10 @@ msgstr "לאדם הזה יש הרשאות מנהל מערכת דרך הארגו�
 msgid "This person must join the organization first. Reload the member list."
 msgstr "האדם הזה צריך להצטרף תחילה לארגון. יש לטעון מחדש את רשימת החברים."
 
+#: src/accounts/cli-approval.tsx
+msgid "This reason doesn’t limit what you allow. Any agent using this login on this device can make these decisions while the window is open."
+msgstr "הסיבה הזו לא מגבילה את מה שאישרת. כל סוכן שמשתמש בהתחברות הזו במכשיר הזה יכול לקבל את ההחלטות האלה כל עוד החלון פתוח."
+
 #: src/accounts/authorization-errors.tsx
 msgid "This request cannot be opened with the current account. Sign in with the account that requested it."
 msgstr "לא ניתן לפתוח את הבקשה עם החשבון הנוכחי. יש להתחבר עם החשבון ששלח אותה."
@@ -2752,6 +2792,14 @@ msgstr "יש להקליד את שם סביבת העבודה לאישור"
 #: src/accounts/cli-approval.tsx
 msgid "Unattended CLI access"
 msgstr "גישת CLI ללא השגחה"
+
+#: src/accounts/cli-history.ts
+msgid "Undid a change"
+msgstr "שינוי בוטל"
+
+#: src/routes/undo-report.tsx
+msgid "Undo"
+msgstr "ביטול פעולה"
 
 #: src/routes/developer.tsx
 msgid "Unknown"

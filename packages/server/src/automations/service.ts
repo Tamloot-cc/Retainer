@@ -595,11 +595,11 @@ export class Automations {
           name: row.note ?? row.title,
         },
         detail: row.note ?? row.title,
-        ...('undo' in result && result.undo && { undo: `retainer automation undo ${row.id}` }),
+        ...('undo' in result && result.undo && { undo: `retainer undo ${row.id}` }),
         ...(operation === 'prepare' &&
           'steps' in result &&
           result.steps.some(({ state }) => state === 'checking') && {
-            undoPresentation: { kind: 'if_applied', command: `retainer automation undo ${row.id}` },
+            undoPresentation: { kind: 'if_applied', command: `retainer undo ${row.id}` },
           }),
       });
       await tx`insert into automation_request_steps(workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
@@ -1228,7 +1228,7 @@ export class Automations {
       kind: 'Automation applied',
       event: { type: 'automation_applied', name: row.note ?? row.title },
       detail: row.note ?? row.title,
-      ...(row.undo && { undo: `retainer automation undo ${row.id}` }),
+      ...(row.undo && { undo: `retainer undo ${row.id}` }),
     });
   }
 

@@ -609,7 +609,7 @@ export async function requestStatus(
     ...(row.undo &&
       !row.undone_at && {
         ...(!progress && !partial && { applied: true as const }),
-        undo: { requestId: row.id },
+        undo: { id: row.id },
       }),
     ...(moved?.from &&
       !row.undone_at && { movedNumber: { number: moved.number, from: moved.from } }),

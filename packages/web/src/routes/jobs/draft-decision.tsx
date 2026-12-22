@@ -167,7 +167,7 @@ export function useDraftDecision(
     onSettled: refresh,
   });
   const undo = useMutation({
-    mutationFn: (requestId: string) => api.undoAutomationChange(requestId),
+    mutationFn: (requestId: string) => api.undo(requestId),
     onSettled: refresh,
   });
   const access = useMutation({

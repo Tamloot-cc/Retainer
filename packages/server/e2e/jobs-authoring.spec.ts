@@ -1472,7 +1472,7 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     const started = JSON.parse(
       await run(['automation', 'status', setup.requestId, ...sequence]),
     ).result;
-    expect(started).toMatchObject({ applied: true, undo: { requestId: setup.requestId } });
+    expect(started).toMatchObject({ applied: true, undo: { id: setup.requestId } });
 
     const stage = async (input: object) =>
       JSON.parse(
@@ -1587,9 +1587,9 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     expect(
       JSON.parse(await run(['automation', 'status', prepared.requestId, ...sequence])).result,
     ).toMatchObject({ change: { state: 'applied', receipt: { state: 'paused' } }, decisions: [] });
-    expect(
-      JSON.parse(await run(['automation', 'undo', prepared.requestId, ...sequence])).result,
-    ).toMatchObject({ applied: true });
+    expect(JSON.parse(await run(['undo', prepared.requestId, ...sequence])).result).toMatchObject({
+      undone: true,
+    });
     expect(
       JSON.parse(await run(['automation', 'status', prepared.requestId, ...sequence])).result,
     ).toMatchObject({ undone: true });

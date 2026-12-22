@@ -24,6 +24,7 @@ type Approval = {
   login_id: string;
   user_id: string;
   machine_name: string;
+  trusted: boolean;
   connected_at: Date;
   workspace_id: string | null;
   organization_id: string | null;
@@ -34,6 +35,9 @@ type Approval = {
   action_hash: string;
   result_id: string | null;
   expires_at: Date;
+  ends_at: Date | null;
+  bundle_id: string | null;
+  workspaces: { id: string; name: string }[] | null;
   server_time: Date;
 };
 
@@ -46,6 +50,9 @@ const digest = (value: unknown) =>
   createHash('sha256').update(stableJson(value)).digest('base64url');
 const actionHash = (target: CliTarget, action: Action) => digest({ target, action });
 const challengeFor = ({ id, action_hash }: Approval) => digest([id, action_hash]);
+/** A window lasts while it is used: an hour after the last decision, 8 hours at most (agent-trust spec 8). */
+const WINDOW_IDLE_MINUTES = 60;
+const WINDOW_LIMIT_MINUTES = 8 * 60;
 const isUnattended = (action: Action) => action.arguments?.unattended === true;
 const windowEnded = () =>
   new AppError(403, 'elevation_required', 'The unattended window has ended.');
@@ -71,14 +78,17 @@ function present(row: Approval) {
     mode: isUnattended(row.action) ? 'unattended' : 'present',
     status: expired && ['pending', 'approved'].includes(row.status) ? 'expired' : row.status,
     expiresAt: row.expires_at.toISOString(),
+    ...(row.ends_at && { endsAt: row.ends_at.toISOString() }),
     action: row.action,
     resultId: row.result_id,
     ...(row.workspace_id
       ? { workspaceId: row.workspace_id }
       : { organizationId: row.organization_id }),
     targetName: row.target_name,
+    ...(row.workspaces && { workspaces: row.workspaces }),
     loginId: row.login_id,
     machineName: row.machine_name,
+    canActForYou: row.trusted,
     connectedAt: row.connected_at.toISOString(),
   };
 }
@@ -91,13 +101,15 @@ export async function createApproval(
   action: Action,
   origin: string,
   remote?: RemoteRequest,
+  bundle?: string,
 ) {
   const { workspace, organization } = targetValues(target);
   const id = randomUUID();
   const [row] = await tx<{ expires_at: Date }[]>`
-    insert into cli_approvals (id, login_id, kind, workspace_id, organization_id, action, action_hash, expires_at)
+    insert into cli_approvals (id, login_id, kind, workspace_id, organization_id, action, action_hash, bundle_id, expires_at)
     values (${id}, ${identity.loginId}, ${kind}, ${workspace}, ${organization},
-      ${tx.json(jsonValue(action))}, ${actionHash(target, action)}, clock_timestamp() + make_interval(mins => ${remote ? 720 : 30}))
+      ${tx.json(jsonValue(action))}, ${actionHash(target, action)}, ${bundle ?? null},
+      clock_timestamp() + make_interval(mins => ${remote ? 720 : 30}))
     returning expires_at`;
   if (!row) throw new Error('approval was not created');
   const request = {
@@ -111,7 +123,9 @@ export async function createApproval(
       origin,
       operation:
         kind === 'elevation'
-          ? `allow ${action.arguments.unattended ? 'unattended ' : ''}decisions for ${action.arguments.minutes} minutes`
+          ? isUnattended(action)
+            ? `allow unattended decisions for ${action.arguments.minutes} minutes`
+            : 'allow decisions that end after an hour without use'
           : [
               action.operation,
               ...Object.values(action.arguments).filter((value) => typeof value === 'string'),
@@ -123,8 +137,9 @@ export async function createApproval(
 export async function startElevation(
   tx: Tx,
   identity: CliIdentity,
-  target: CliTarget,
-  minutes: number,
+  targets: CliTarget[],
+  /** For unattended work only. A window with the person present lasts while it is used. */
+  minutes: number | undefined,
   reason: string | undefined,
   origin: string,
   remote?: RemoteRequest,
@@ -132,29 +147,96 @@ export async function startElevation(
 ) {
   await lockCliLogin(tx, identity);
   if (unattended) await verifiedEmail(tx, identity.userId, 'starting');
-  return createApproval(
+  // Only ask for what no open window covers.
+  const asked: CliTarget[] = [];
+  const open: ReturnType<typeof present>[] = [];
+  // Asking counts as using a window, so one returned here doesn't end moments later.
+  if (!unattended)
+    await tx`
+      with used as (
+        select id from cli_approvals where login_id=${identity.loginId} and kind='elevation'
+          and status='approved' and expires_at>clock_timestamp()
+          and ends_at>clock_timestamp()+${RENEW_BEFORE}::interval order by id for update)
+      update cli_approvals a set expires_at=least(a.ends_at,
+          clock_timestamp()+make_interval(mins=>${WINDOW_IDLE_MINUTES}))
+      from used where a.id=used.id
+        and (a.workspace_id=any(${targets.map((target) => targetValues(target).workspace)}::uuid[])
+          or a.organization_id=any(${targets.map((target) => targetValues(target).organization)}::uuid[]))`;
+  for (const target of targets) {
+    const [window] = unattended ? [] : await openWindow(tx, identity, target);
+    if (window) open.push(present(window));
+    else asked.push(target);
+  }
+  const [first, ...rest] = asked;
+  if (!first) {
+    const [window, ...others] = open;
+    if (!window) throw new Error('an elevation needs a target');
+    return others.length ? { ...window, windows: open } : window;
+  }
+  const action = {
+    operation: 'elevate',
+    arguments: {
+      ...(unattended ? { minutes, unattended: true } : {}),
+      ...(reason ? { reason } : {}),
+      ...(rest.length ? { workspaces: asked.map((target) => targetValues(target).workspace) } : {}),
+    },
+  };
+  const bundle = rest.length ? randomUUID() : undefined;
+  // The elevation's own reason is the one emailed, once, for the whole request.
+  const mail = remote && { ...remote, reason, others: rest.length };
+  const request = await createApproval(
     tx,
     identity,
-    target,
+    first,
     'elevation',
-    {
-      operation: 'elevate',
-      arguments: {
-        minutes,
-        ...(unattended ? { unattended: true } : {}),
-        ...(reason ? { reason } : {}),
-      },
-    },
+    action,
     origin,
-    // The elevation's own reason is the one emailed.
-    remote && { ...remote, reason },
+    mail,
+    bundle,
+  );
+  for (const target of rest) {
+    const { id } = await createApproval(
+      tx,
+      identity,
+      target,
+      'elevation',
+      action,
+      origin,
+      undefined,
+      bundle,
+    );
+    // One request: its parts wait as long as the emailed one.
+    await tx`update cli_approvals set expires_at=${request.expiresAt} where id=${id}`;
+  }
+  return request;
+}
+
+/** Closer than this to its limit, a window is no longer offered: the agent asks for the next one. */
+const RENEW_BEFORE = '15 minutes';
+
+/** An open window with the person present that covers this target. */
+function openWindow(sql: Tx, identity: CliIdentity, target: CliTarget) {
+  const { workspace, organization } = targetValues(target);
+  return approvals(
+    sql,
+    sql`a.login_id = ${identity.loginId} and l.user_id = ${identity.userId}
+    and l.revoked_at is null and a.kind = 'elevation' and a.status = 'approved'
+    and a.expires_at > clock_timestamp()
+    and (a.ends_at is null or a.ends_at > clock_timestamp() + ${RENEW_BEFORE}::interval)
+    and not (a.action @> '{"arguments":{"unattended":true}}')
+    and a.workspace_id is not distinct from ${workspace}::uuid
+    and a.organization_id is not distinct from ${organization}::uuid`,
   );
 }
 
 function approvals(sql: Sql | Tx, condition: ReturnType<Sql>) {
   return sql<Approval[]>`
-    select a.*, l.user_id, l.machine_name, l.created_at as connected_at, clock_timestamp() as server_time,
-      coalesce(w.name, o.name) as target_name
+    select a.*, l.user_id, l.machine_name, l.trusted_at is not null as trusted, l.created_at as connected_at, clock_timestamp() as server_time,
+      coalesce(w.name, o.name) as target_name,
+      case when a.bundle_id is not null then (
+        select jsonb_agg(jsonb_build_object('id', bw.id, 'name', bw.name) order by bw.name, bw.id)
+        from cli_approvals b join workspaces bw on bw.id=b.workspace_id
+        where b.bundle_id=a.bundle_id and b.login_id=a.login_id) end as workspaces
     from cli_approvals a join cli_logins l on l.id=a.login_id
     left join workspaces w on w.id=a.workspace_id
     left join organizations o on o.id=a.organization_id
@@ -293,7 +375,8 @@ export async function decideApproval(
     await lockCliLogin(tx, { loginId: row.login_id, userId: subject });
     // A row whose lock is released without a write need not have its UPDATE
     // predicate re-evaluated by Postgres. Take the lock before checking time.
-    await tx`select id from cli_approvals where id=${id} for update`;
+    await tx`select id from cli_approvals where id=${id}
+      or (bundle_id=${row.bundle_id} and login_id=${row.login_id}) order by id for update`;
     if (allow) {
       await tx`select id from users where id = ${subject} for update`;
       const keys = await enrolledPasskeys(tx, subject);
@@ -318,11 +401,18 @@ export async function decideApproval(
           throw new AppError(403, 'sign_in_required', 'Sign in again to approve this request.');
       }
     }
-    const minutes = row.kind === 'elevation' ? Number(row.action.arguments.minutes) : 10;
+    const window = row.kind === 'elevation' && !unattended;
+    const minutes = window
+      ? WINDOW_IDLE_MINUTES
+      : unattended
+        ? Number(row.action.arguments.minutes)
+        : 10;
     const [written] = await tx`update cli_approvals set
       status = ${allow ? 'approved' : 'denied'}, decided_at = clock_timestamp(), decided_by = ${subject},
-      expires_at = case when ${allow} then clock_timestamp() + make_interval(mins => ${minutes}) else expires_at end
-      where id = ${row.id} and status = 'pending' and expires_at > clock_timestamp()
+      expires_at = case when ${allow} then clock_timestamp() + make_interval(mins => ${minutes}) else expires_at end,
+      ends_at = case when ${allow && window} then clock_timestamp() + make_interval(mins => ${WINDOW_LIMIT_MINUTES}) end
+      where (id = ${row.id} or (bundle_id = ${row.bundle_id} and login_id = ${row.login_id}))
+        and status = 'pending' and expires_at > clock_timestamp()
       returning id`;
     if (!written)
       throw new AppError(409, 'approval_closed', 'This request was already decided or expired.');
@@ -384,8 +474,8 @@ export async function accountElevation(
       await tx`select 1 from cli_logins where id=${binding.loginId} and trusted_at is not null`;
     if (login) return;
   }
-  const [row] = await tx<{ expires_at: Date }[]>`
-    select expires_at from cli_approvals where login_id = ${binding.loginId}
+  const [row] = await tx<{ id: string; expires_at: Date }[]>`
+    select id, expires_at from cli_approvals where login_id = ${binding.loginId}
       and workspace_id is not distinct from ${workspace}::uuid
       and organization_id is not distinct from ${organization}::uuid
       and kind = 'elevation' and not (action @> '{"arguments":{"unattended":true}}') and status = 'approved' and expires_at > clock_timestamp()
@@ -393,8 +483,14 @@ export async function accountElevation(
   const [checked] = await tx<
     { allowed: boolean }[]
   >`select ${row?.expires_at ?? null}::timestamptz > clock_timestamp() as allowed`;
-  if (!checked?.allowed)
+  if (!checked?.allowed || !row)
     throw new AppError(403, 'elevation_required', 'Ask your person to elevate for this decision.');
+  // Using the window keeps it open. One that another request is using is moved by that request.
+  await tx`update cli_approvals set
+      expires_at = least(ends_at, clock_timestamp() + make_interval(mins => ${WINDOW_IDLE_MINUTES}))
+    where id in (select id from cli_approvals where id = ${row.id} and ends_at is not null
+        and expires_at < least(ends_at, clock_timestamp() + make_interval(mins => ${WINDOW_IDLE_MINUTES - 1}))
+      for update skip locked)`;
 }
 
 /** The answer for the fixed list (agent-trust spec 4), with the approval page already made. */

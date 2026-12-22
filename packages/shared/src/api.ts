@@ -1345,7 +1345,11 @@ export type SavedView = Pick<
   issues: string[];
   /** The members its filter and hidden groups name. */
   members?: MemberReferences;
+  /** Right after a change: how to take it back. */
+  undo?: { id: string };
 };
+
+export type SavedItemDeleted = { id: string; deleted: true; undo: { id: string } };
 export type ViewCheckResult =
   | { ok: false; problems: { path: string; message: string }[] }
   | { ok: true; problems: []; count: number; groups?: AggregateGroup[]; preview: SavedView };

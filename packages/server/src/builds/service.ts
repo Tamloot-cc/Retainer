@@ -31,8 +31,8 @@ import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
 import {
+  createUndoableView,
   createViewBuildSchema,
-  createViewInTransaction,
   editViewBuildSchema,
   inspectViewBuild,
   loadView,
@@ -847,7 +847,7 @@ export class FeatureBuilds {
       if (!allowed)
         throw new AppError(422, 'invalid_build_action', 'This action is unavailable for the draft');
       const schema = await getSchema(tx, caller.workspaceId);
-      let saved: { id: string; updatedAt: string };
+      let saved: { id: string; updatedAt: string; undo?: { id: string } };
       const build = draft.chat_id ? { chatId: draft.chat_id, draftKey: `${id}:0:0` } : undefined;
       if ('voice' in draft.definition) {
         if (draft.target && 'expectedVersionId' in draft.target && action !== 'propose') {
@@ -924,7 +924,7 @@ export class FeatureBuilds {
               { ...input, expectedUpdatedAt: target.expectedUpdatedAt },
               build,
             )
-          : await createViewInTransaction(
+          : await createUndoableView(
               tx,
               caller,
               view.preview.object,
@@ -943,6 +943,7 @@ export class FeatureBuilds {
         action,
         savedId: saved.id,
         revision: saved.updatedAt,
+        ...(saved.undo && { undo: saved.undo }),
         reviewer: caller.actor,
         keptAt: new Date().toISOString(),
       };

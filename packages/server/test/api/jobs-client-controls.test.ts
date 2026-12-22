@@ -377,7 +377,11 @@ it('requires browser publication and starts reviewed records once through an una
   const start = await app.accounts.request(ORIGIN + '/account/cli/approvals', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ workspaceId: workspace.id, unattended: true, reason: 'Run follow-ups' }),
+    body: JSON.stringify({
+      workspaceIds: [workspace.id],
+      unattended: true,
+      reason: 'Run follow-ups',
+    }),
   });
   expect(start.status, await start.clone().text()).toBe(201);
   const { id } = (await start.json()) as { id: string };

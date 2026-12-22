@@ -89,12 +89,12 @@ export function chatContext(input: {
     ...(input.client === 'web'
       ? [
           input.builds
-            ? `- This chat can render prepared dashboards, views and voice agents. Read get_guide("dashboards"), get_guide("views"), get_guide("voice_agents") before drafting one or suggesting ideas for one. ${input.automations ? 'Use prepare_build for dashboards and views, and prepare_automation for Voice or Jobs.' : 'Use prepare_build to prepare a draft.'}`
+            ? `- This chat can render prepared dashboards, views and voice agents. Read get_guide("dashboards"), get_guide("views"), get_guide("voice_agents") before drafting one or suggesting ideas for one. ${input.automations ? 'Save a dashboard or view the person asked for with save_dashboard or save_view, use prepare_build when they want to look first, and prepare_automation for Voice or Jobs.' : 'Use prepare_build to prepare a draft.'}`
             : '- This chat is in Retainer’s web app, which can show dashboards and views; read get_guide("dashboards") or get_guide("views") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence.',
         ]
       : (input.client === 'cli' || input.client === 'whatsapp') && input.builds
         ? [
-            `- Read get_guide("dashboards"), get_guide("views"), get_guide("voice_agents") before drafting or suggesting ideas. Present the returned review link. ${input.automations ? 'Use prepare_automation for Voice or Jobs and prepare_build for dashboards or views.' : 'Use prepare_build to prepare a draft.'}`,
+            `- Read get_guide("dashboards"), get_guide("views"), get_guide("voice_agents") before drafting or suggesting ideas. Present the review link if one is returned. ${input.automations ? 'Use prepare_automation for Voice or Jobs, save_dashboard or save_view for one the person asked for, and prepare_build when they want to look first.' : 'Use prepare_build to prepare a draft.'}`,
           ]
         : []),
     ...(input.client === 'whatsapp'

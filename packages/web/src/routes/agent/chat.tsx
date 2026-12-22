@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Dialog, Loading, LogoMark, Notice, Page, RelativeTime } from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
+import { dashboardKey } from '../dashboards/keys.js';
 import { useSimple } from '../developer.js';
 import { useDraft } from '../draft.js';
 import { jobsKey } from '../jobs/model.js';
@@ -406,6 +407,8 @@ function Conversation({
       refresh(),
       client.invalidateQueries({ queryKey: [...jobsKey(session.workspace.id), 'draft'] }),
       client.invalidateQueries({ queryKey: [session.workspace.id, 'automations'] }),
+      client.invalidateQueries({ queryKey: [session.workspace.id, 'views'] }),
+      client.invalidateQueries({ queryKey: dashboardKey(session.workspace.id) }),
     ]);
   };
   useEffect(() => {

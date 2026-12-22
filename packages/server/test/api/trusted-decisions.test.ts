@@ -167,7 +167,7 @@ it('says a plan with no new power is live once the checker applied it', async ()
       : await a.call('prepare_automation', create(candidate));
     await settle(f);
     const status = await a.call('get_automation_status', { requestId });
-    expect(status).toMatchObject({ applied: true, complete: true, undo: { requestId } });
+    expect(status).toMatchObject({ applied: true, complete: true, undo: { id: requestId } });
     expect(status.goingLive).toBeUndefined();
     await a.client.close();
   }
@@ -462,7 +462,7 @@ it('emails the person once when their agent took something new live, and lists i
   expect(mails).toHaveLength(1);
   const { changes } = await a.call<AgentChanges>('list_agent_changes', {});
   expect(changes.map(({ id }) => id)).toEqual([edit.requestId, requestId]);
-  expect(changes[1]).toMatchObject({ agent: 'Claude', live: true, undo: { requestId } });
+  expect(changes[1]).toMatchObject({ agent: 'Claude', live: true, undo: { id: requestId } });
   const browser = (await (
     await f.browser('/v1/automations/agent-changes', undefined, f.named.cookie)
   ).json()) as AgentChanges;

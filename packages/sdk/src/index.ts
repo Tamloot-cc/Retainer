@@ -11,8 +11,8 @@ import type {
   AutomationRef,
   AutomationSetupDecision,
   AutomationStatus,
-  AutomationUndoResult,
   AutomationVoiceTest,
+  Undone,
 } from '@retainer/shared';
 
 export type {
@@ -31,10 +31,10 @@ export type {
   AutomationRef,
   AutomationSetupDecision,
   AutomationStatus,
-  AutomationUndoResult,
   AutomationVoiceTest,
   JobPlanVersionInput,
   JobTriggerInput,
+  Undone,
 } from '@retainer/shared';
 
 import type {
@@ -66,6 +66,7 @@ import type {
   MemberCalendarSources,
   OrganizationRole,
   SavedDashboard,
+  SavedItemDeleted,
   UpdateDashboard,
   WorkspaceRole,
 } from '@retainer/shared';
@@ -381,6 +382,8 @@ export type FeatureBuildReceipt = {
   action: FeatureBuildAction;
   savedId?: string;
   revision?: string;
+  /** Takes the save back, for a view or dashboard. */
+  undo?: { id: string };
   keptAt: string;
 };
 export type FeatureBuildProblem = {
@@ -937,12 +940,9 @@ export class RetainerClient {
   agentChanges(signal?: AbortSignal) {
     return this.get<AgentChanges>('/v1/automations/agent-changes', {}, signal);
   }
-  undoAutomationChange(id: string, signal?: AbortSignal) {
-    return this.post<AutomationUndoResult>(
-      `/v1/automations/requests/${encodeURIComponent(id)}/undo`,
-      {},
-      signal,
-    );
+  /** Undoes a change to a view, dashboard or automation, with `undo.id` from its result. */
+  undo(id: string, signal?: AbortSignal) {
+    return this.post<Undone>(`/v1/undo/${encodeURIComponent(id)}`, {}, signal);
   }
 
   getAutomationStatus(id: string, signal?: AbortSignal): Promise<AutomationStatus> {
@@ -1099,7 +1099,7 @@ export class RetainerClient {
     });
   }
   deleteView(id: string) {
-    return this.request<{ id: string; deleted: true }>(`/v1/views/${encodeURIComponent(id)}`, {
+    return this.request<SavedItemDeleted>(`/v1/views/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   }
@@ -2593,7 +2593,7 @@ export class RetainerClient {
     });
   }
   deleteDashboard(id: string) {
-    return this.send<void>('DELETE', `/v1/dashboards/${encodeURIComponent(id)}`);
+    return this.send<SavedItemDeleted>('DELETE', `/v1/dashboards/${encodeURIComponent(id)}`);
   }
 
   createAgentChat(signal?: AbortSignal, client?: 'web' | 'cli') {
@@ -2703,16 +2703,23 @@ export type AgentChatDetail = {
 };
 export type AgentStreamToken = { token: string; expiresAt: string; streamUrl: string };
 export type CliApprovalRequest = { id: string; url: string; expiresAt: string };
+/** A window that is already open, so there is nothing to approve. */
+export type OpenCliWindow = CliApproval & { status: 'approved'; windows?: CliApproval[] };
 export type CliApproval = {
   mode?: 'present' | 'unattended';
   id: string;
   kind: 'elevation' | 'action';
   status: 'pending' | 'approved' | 'denied' | 'used' | 'ended' | 'expired';
+  /** A window ends here unless it is used before, which moves it. */
   expiresAt: string;
+  /** The latest a used window can last. Absent when its length is fixed. */
+  endsAt?: string;
   resultId: string | null;
   workspaceId?: string;
   organizationId?: string;
   targetName: string;
+  /** Every workspace, when one request covers several. */
+  workspaces?: { id: string; name: string }[];
 };
 export type CliWorkspace = { id: string; slug: string; name: string; role: WorkspaceRole };
 export type CliOrganization = {
@@ -2833,12 +2840,13 @@ export class RetainerAccountClient extends RetainerClient {
   }
   startElevation(input: {
     unattended?: boolean;
-    workspaceId?: string;
+    workspaceIds?: string[];
     organizationId?: string;
+    /** Only for unattended work. */
     minutes?: number;
     reason?: string;
   }) {
-    return this.send<CliApprovalRequest>('POST', '/account/cli/approvals', input);
+    return this.send<CliApprovalRequest | OpenCliWindow>('POST', '/account/cli/approvals', input);
   }
   approval(id: string) {
     return this.get<CliApproval>(approval(id));

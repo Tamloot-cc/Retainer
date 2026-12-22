@@ -370,6 +370,7 @@ describe('SECURITY DEFINER functions', () => {
     retainer_cli_redeem: RUNTIME_ROLE,
     retainer_cli_elevation: RUNTIME_ROLE,
     retainer_cli_elevation_deadline: RUNTIME_ROLE,
+    retainer_cli_window_used: RUNTIME_ROLE,
     retainer_token_keys: RUNTIME_ROLE,
     retainer_token_workspaces: RUNTIME_ROLE,
     retainer_workspaces_due: RUNTIME_ROLE,

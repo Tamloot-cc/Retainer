@@ -750,6 +750,13 @@ msgstr "Delete view…"
 msgid "Delete…"
 msgstr "Delete…"
 
+#. placeholder {0}: dashboard.name
+#. placeholder {0}: view.name
+#: src/routes/dashboards/pages.tsx
+#: src/routes/views/view-bar.tsx
+msgid "Deleted <0>{0}</0>."
+msgstr "Deleted <0>{0}</0>."
+
 #: src/routes/views/view-bar.tsx
 msgid "Deleting…"
 msgstr "Deleting…"

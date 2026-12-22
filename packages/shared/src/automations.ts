@@ -498,11 +498,6 @@ export const automationVoiceTest = z.strictObject({
   conversationId: automationPreviewInput.shape.conversationId,
 });
 export type AutomationVoiceTest = z.infer<typeof automationVoiceTest>;
-export const automationUndoResult = z.strictObject({
-  applied: z.literal(true),
-  summary: z.string(),
-});
-export type AutomationUndoResult = z.infer<typeof automationUndoResult>;
 export const automationStatusInput = z.strictObject({ requestId: z.uuid() });
 export const automationDetailInput = z.strictObject({
   target: automationRef,
@@ -519,7 +514,6 @@ export const AUTOMATION_TOOLS = [
   'get_automation_status',
   'preview_automation',
   'get_automation_capabilities',
-  'undo_automation_change',
   'list_agent_changes',
 ] as const;
 
@@ -618,7 +612,7 @@ export const automationStatus = automationSetupSummary.extend({
   change: automationChangeReview.optional(),
   applied: z.literal(true).optional(),
   undone: z.literal(true).optional(),
-  undo: z.strictObject({ requestId: z.uuid() }).optional(),
+  undo: z.strictObject({ id: z.uuid() }).optional(),
   /** The phone number this setup took over, and who answered it before. Undo gives it back. */
   movedNumber: z
     .strictObject({
@@ -769,7 +763,7 @@ export type AutomationCapabilities = {
 
 /** One thing a person's agent did for them, as Home lists it (agent-trust spec 9). */
 export type AgentChange = {
-  kind: 'automation';
+  kind: 'automation' | 'view' | 'dashboard';
   id: string;
   title: string;
   summary: string | null;
@@ -777,8 +771,20 @@ export type AgentChange = {
   at: string;
   /** It went live, rather than changed something already there. */
   live: boolean;
-  undo: { requestId: string } | null;
+  /** For a view or dashboard. */
+  change?: 'created' | 'edited' | 'deleted';
+  undo: { id: string } | null;
   undone: boolean;
-  path: string;
+  /** Where it is now; null for one that was deleted. */
+  path: string | null;
+};
+
+/** What undoing a change did, whatever made it. */
+export type Undone = {
+  undone: true;
+  kind: AgentChange['kind'];
+  /** The automation request, or the view or dashboard. */
+  id: string;
+  summary: string;
 };
 export type AgentChanges = { changes: AgentChange[] };

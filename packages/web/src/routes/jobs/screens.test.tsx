@@ -780,7 +780,7 @@ it('shows a proposed version read-only and applies it from its decision card wit
     Object.assign(review, { state: 'approved', activeVersionId: second.id, canUndo: true });
     return {} as never;
   });
-  const undo = vi.spyOn(api, 'undoAutomationChange').mockResolvedValue({} as never);
+  const undo = vi.spyOn(api, 'undo').mockResolvedValue({} as never);
   const details = show(<JobPlanPage />);
   const readOnly = within(await screen.findByRole('region', { name: 'Changes to approve' }));
   expect(readOnly.getByRole('link', { name: 'Review changes' }).getAttribute('href')).toBe(

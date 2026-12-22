@@ -1667,6 +1667,10 @@ msgstr "Create a key"
 msgid "Create installation key"
 msgstr "Create installation key"
 
+#: src/routes/automations/agent-changes.tsx
+msgid "Created by {agent}"
+msgstr "Created by {agent}"
+
 #: src/routes/extensions/detail.tsx
 msgid "Creating key…"
 msgstr "Creating key…"
@@ -1674,6 +1678,10 @@ msgstr "Creating key…"
 #: src/routes/jobs/detail.tsx
 msgid "Cut short when the job was stopped or changed"
 msgstr "Cut short when the job was stopped or changed"
+
+#: src/routes/automations/agent-changes.tsx
+msgid "Dashboard"
+msgstr "Dashboard"
 
 #: src/routes/extensions/connections.tsx
 msgid "Data synced from this account is shared with the workspace."
@@ -1726,6 +1734,10 @@ msgstr "Declined. Nothing started."
 #: src/routes/automations/change.tsx
 msgid "Delete permanently"
 msgstr "Delete permanently"
+
+#: src/routes/automations/agent-changes.tsx
+msgid "Deleted by {agent}"
+msgstr "Deleted by {agent}"
 
 #: src/routes/automations/copy.ts
 msgid "Describe what you want Retainer to do in Chat."
@@ -5772,6 +5784,10 @@ msgstr "Version {0}, {1}"
 #: src/routes/jobs/version-page.tsx
 msgid "Versions"
 msgstr "Versions"
+
+#: src/routes/automations/agent-changes.tsx
+msgid "View"
+msgstr "View"
 
 #: src/routes/automations/page.tsx
 msgid "View activity"

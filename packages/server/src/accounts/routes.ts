@@ -457,29 +457,33 @@ export function createAccountsApp(deps: AccountsDeps) {
     const body = await readBody(
       c,
       z.strictObject({
-        workspaceId: z.uuid().optional(),
+        workspaceIds: z.array(z.uuid()).min(1).max(50).optional(),
         organizationId: z.uuid().optional(),
         minutes: z.number().int().min(1).max(720).optional(),
         unattended: z.boolean().optional(),
         reason: z.string().trim().max(1000).optional(),
       }),
     );
-    const { workspaceId, organizationId } = body;
-    const minutes = body.minutes ?? (body.unattended ? 120 : 30);
-    if (!body.unattended && minutes > 60)
-      throw new AppError(400, 'invalid_request', 'Standard elevation lasts at most 60 minutes.');
+    const { organizationId } = body;
+    const workspaceIds = body.workspaceIds && [...new Set(body.workspaceIds)].sort();
+    if (!body.unattended && body.minutes)
+      throw new AppError(
+        400,
+        'invalid_request',
+        'Only unattended work has a length. A window ends an hour after its last use, and after 8 hours at most.',
+      );
     if (body.unattended) {
       requireMail(deps.mailEnabled);
-      if (!workspaceId || organizationId || !body.reason)
+      if (workspaceIds?.length !== 1 || organizationId || !body.reason)
         throw new AppError(
           400,
           'invalid_request',
           'Unattended work requires one workspace and a reason.',
         );
     }
-    if ((!workspaceId && !organizationId) || (workspaceId && organizationId))
-      throw new AppError(400, 'invalid_request', 'Choose one workspace or organization.');
-    if (person.cli.workspace && person.cli.workspace !== workspaceId)
+    if (!workspaceIds === !organizationId)
+      throw new AppError(400, 'invalid_request', 'Choose workspaces or one organization.');
+    if (person.cli.workspace && !workspaceIds?.includes(person.cli.workspace))
       throw new AppError(
         400,
         'wrong_workspace',
@@ -488,14 +492,20 @@ export function createAccountsApp(deps: AccountsDeps) {
     const identity = person.cli;
     return c.json(
       await sql.begin(async (tx) => {
-        if (workspaceId) {
-          await lockWorkspaceOrganization(tx, workspaceId);
-          await people.workspaceAccess(tx, person, workspaceId);
+        if (workspaceIds) {
+          // Organizations are locked in one order, so two requests can't wait on each other.
+          const found = await tx<{ id: string }[]>`
+            select id from workspaces where id = any(${workspaceIds}) order by organization_id, id`;
+          if (found.length !== workspaceIds.length) throw notFound('workspace');
+          for (const { id } of found) {
+            await lockWorkspaceOrganization(tx, id);
+            await people.workspaceAccess(tx, person, id);
+          }
           return startElevation(
             tx,
             identity,
-            { workspaceId },
-            minutes,
+            workspaceIds.map((workspaceId) => ({ workspaceId })),
+            body.unattended ? (body.minutes ?? 120) : undefined,
             body.reason,
             deps.publicOrigin,
             identity.remote,
@@ -508,8 +518,8 @@ export function createAccountsApp(deps: AccountsDeps) {
         return startElevation(
           tx,
           identity,
-          { organizationId },
-          minutes,
+          [{ organizationId }],
+          undefined,
           body.reason,
           deps.publicOrigin,
           identity.remote,
