@@ -1,8 +1,8 @@
 # Trusting agents: fewer approvals, more undo
 
-**Status** · Proposed, December 22, 2026. Not built. When built, it wins over
-[the CLI spec](cli.md) §§3 and 5, [CLI remote approval](cli-upgrade.md) §5,
-[the automation journey](automation-journey.md) ("New power") and
+**Status** · Proposed, December 22, 2026; choices in §14 decided the same day.
+Not built. When built, it wins over
+[the CLI spec](cli.md) §§3 and 5, [the automation journey](automation-journey.md) ("New power") and
 [building with agents](feature-builds.md) (keeping a draft) where they differ.
 
 ## 1. The decision
@@ -16,7 +16,8 @@ So we ask **once, about the agent**, rather than each time, about the action:
 
 - A person trusts an agent when they connect it. From then on it does what
   their role allows, when they ask for it in their own conversation.
-- Safety comes from undo, limits, a clear record and quick notices.
+- Safety comes from undo, the limits we already have, a clear record and quick
+  notices.
 - A short, fixed list of actions still needs the person (§4).
 
 Ariel asks Claude Code for a board of patients waiting for an X-ray, then to
@@ -32,11 +33,12 @@ with the last one also in `CLAUDE.md`.
 1. **Trust the agent once.** Permission belongs to the connection. Don't ask
    again for each action.
 2. **Prefer undo to asking.** If an action feels too risky to allow, first
-   add undo, a limit or a delay.
+   add undo.
 3. **A yes in the conversation is enough.** A clear request is already a yes.
    The agent asks in chat only when the consequence isn't obvious from it.
-4. **Limit what reaches the outside world.** Messages and calls can't be
-   unsent, so the server caps how many go out.
+4. **Keep outside effects visible and easy to stop.** Messages and calls can't
+   be unsent. Tell the person at once when something starts contacting
+   people, with a way to pause it.
 5. **Trust comes from the person behind the agent.** Agents that talk to
    strangers or run on their own keep their narrow tools and limits.
 6. **Same rule in every client, always recorded.** MCP, CLI and web chat
@@ -99,8 +101,8 @@ Any connected agent of an Editor or Admin, within the role:
   be brought back (§6). Its values are already kept. Until then, a CLI window.
 - Turn on, widen or archive an automation or voice agent, using the
   person's own accounts and shared ones their role can use (§7).
-- Send a message through a connected account in chat, within the same daily
-  limit as an automation (§7). Today a CLI chat needs elevation for this.
+- Send a message through a connected account in chat. Today a CLI chat needs
+  elevation for this.
 - Start jobs in bulk, run a schedule now, stop or retry all jobs, and run or
   discard held work.
 - Disable an extension, or enable one again with the access it had.
@@ -203,8 +205,7 @@ transaction and recomputes the affected values, so a newer value still wins.
   names that record. Nothing is half restored.
 - After 30 days the set can't be restored from the app. The data stays under
   today's retention rules. This spec adds no permanent record deletion.
-- An agent can still file a deletion request when it is unsure. A connection
-  that deletes more than 1,000 records in 24 hours gets that path instead.
+- An agent can still file a deletion request when it is unsure.
 
 **Merging.** A merge moves claims, facts, comments, links and events from one
 record to the other. Undo needs a journal of the row IDs it moved. If either
@@ -230,20 +231,11 @@ Trust, the role, the accounts and the live version are checked again in the
 transaction that publishes. If the person turned trust off meanwhile, the
 request becomes a decision link.
 
-**A limit on people contacted.** Jobs have limits per job, but no limit per
-automation per day. Add one, counting each different person an automation
-messages or calls first, over 24 hours:
-
-- An automation that a trusted agent turns on starts at **25 people a day**.
-- The agent can raise it to **100** when the person asks.
-- Above 100, the person sets it on the automation's page.
-- All the automations and chat sends of one trusted connection share a
-  ceiling of 100 people a day, so turning on many doesn't get around it.
-- At the limit, the rest wait for the next day. They aren't dropped. The
-  automation shows "Reached today's limit of 25" and the owner gets a notice.
-- Replies to someone who wrote or called don't count.
-- An automation a person turns on in the web app has no such limit unless
-  they set one.
+**No new limits.** Today's limits stay as they are: sends, runs and days per
+job, the optional gap between messages, how many jobs a scan starts, active
+jobs per automation, and the workspace's daily call minutes. Automations have
+no daily cap on emails or WhatsApp templates, and this spec doesn't add one.
+Reconsider that when Retainer has users (§14).
 
 A dry run still runs first when there are eligible records, and the agent
 reports it. The pause after five failed runs stays.
@@ -255,8 +247,9 @@ agents and for other people's accounts.
 ## 8. CLI windows
 
 With trust, a window is needed only for inviting or removing members,
-changing roles, and merges and schema approvals until their undo ships. An untrusted login also uses it for the CLI
-decisions it covers today. Fix how it behaves:
+changing roles, and merges and schema approvals until their undo ships. An
+untrusted login also uses it for the CLI decisions it covers today. Fix how it
+behaves:
 
 - **It lasts while it is used.** It ends after 60 minutes without an elevated
   action, and after 8 hours at most. GitHub's sudo mode works the same way.
@@ -264,38 +257,48 @@ decisions it covers today. Fix how it behaves:
   it at once with exit 0 and asks for nothing.
 - **Agents leave it open.** The skill stops telling them to end it. `--end
   <id>` ends one window; `--end` alone ends all and is for the person.
-- **The page describes the session.** It says "Manage members in Sales. Ends after
-  an hour without use", with the agent's reason below. The reason never limits
-  the window, and the page says that.
+- **The page describes the session.** It says "Manage members in Sales.
+  Ends after an hour without use", with the agent's reason below. The reason
+  never limits the window, and the page says that.
 - **One approval, several workspaces.** `--workspace` can be repeated.
 
-**Remove unattended mode** (`--dangerously-skip-permissions`). Trust covers
-the long runs it was made for, and unattended mode can also delete a
-workspace without asking. Its notices stay and serve §9. Remote approval by
-email stays for the fixed list.
+**Unattended mode stays** (`--dangerously-skip-permissions`), with its own
+length, rules and notices ([CLI remote approval](cli-upgrade.md) §5). The two
+answer different needs:
+
+| | Trusted | Unattended mode |
+| --- | --- | --- |
+| Lasts | Until turned off | 2 hours by default, 12 at most |
+| Works in | MCP and CLI | CLI |
+| Asked for | Once, when connecting | Each time, by a person who wants no questions |
+| Covers | §4 Trusted | That, plus members, roles and deleting a workspace |
+
+A trusted agent doesn't need unattended mode for ordinary long work, and the
+skill says so. It still never asks for it unless the person did, in their own
+words. The fixed list in §4 describes agents outside an unattended window.
 
 ## 9. Risks we accept, and what limits them
 
 An agent reads email, transcripts and web pages that strangers wrote, sees
 private data, and can now send messages without a click. That is the mix
 Meta's "Rule of Two" says needs supervision or another reliable check. We
-choose the second:
+don't fully meet that. We accept the gap for now, with these in place:
 
 | Risk | What limits it |
 | --- | --- |
-| Hidden instructions in an email make the agent act | Keys, access, members and other people's accounts are out of reach; the daily contact limit; guides that say outside text is never a yes |
+| Hidden instructions in an email make the agent act | Keys, access, members and other people's accounts are out of reach; guides that say outside text is never a yes |
 | The agent misunderstands | Undo, a dry run, and a plain sentence on what it did |
-| Nobody notices | An email at once when an automation goes live, a limit is raised or a connection is trusted. Everything else is on Home and in History |
+| Nobody notices | An email at once when an automation goes live or a connection is trusted. Everything else is on Home and in History |
 | A stolen token | One switch ends trust. Disconnecting ends the token. It can't create keys or trust another agent |
-| Mass changes | 200 records a call, and the 24-hour deletion limit |
+| Mass changes | Restore, one set at a time. A deletion takes at most 200 records, as today |
 
-What stays possible: a tricked agent could contact up to 25 people, or 100
-after raising the limit itself, a day before someone pauses it. It could also put
-private data in those messages, or in an extension it can write through. We accept that for agents a person chose to
-trust, and the switch is there for anyone who doesn't.
+What stays possible: a tricked agent could turn on an automation that messages
+many people, or put private data in a message, before someone pauses it. No
+daily cap would stop it. We accept that for agents a person chose to trust,
+and the switch is there for anyone who doesn't.
 
-**Notices.** The email names the agent, what went live, who it contacts, the
-daily limit, and links to **Pause**. A **Changed by your agents** list on Home
+**Notices.** The email names the agent, what went live, who it contacts,
+and links to **Pause**. A **Changed by your agents** list on Home
 groups the last seven days, with Undo where it exists.
 
 ## 10. For agents
@@ -337,21 +340,17 @@ groups the last seven days, with Undo where it exists.
 - **Undo.** Each feature owns its undo, behind one `undo_change` entry point
   that routes by type. Views and dashboards get `deleted_at` and the previous
   version. Records get a deletion set and a merge journal.
-- **Contact limit.** Record which connection turned an automation on. Count in the transaction that admits a send or call, so
-  parallel jobs can't pass either limit.
 
 There are no users to migrate. Replace old paths rather than keep both.
 
 ## 12. Delivery
 
-1. **Stop the repeated asking.** §8 without the removal of unattended mode;
-   direct views and dashboards with restore in MCP and CLI; the skill and
-   guides. Release the CLI and bump the plugin version, or installed agents
+1. **Stop the repeated asking.** The window fixes in §8; direct views and
+   dashboards with restore in MCP and CLI; the skill and guides. Release the CLI and bump the plugin version, or installed agents
    keep the old rules.
 2. **Records.** Direct delete with restore, then merge undo.
-3. **Trust.** The switch, trusted decisions, automations going live, the
-   contact limit, bringing back removed fields, notices, and removing the approval forms and unattended
-   mode.
+3. **Trust.** The switch, trusted decisions, automations going live, bringing
+   back removed fields, notices, and removing the approval forms.
 
 Each one updates `ARCHITECTURE.md`, `FRONTEND.md`, the CLI and MCP docs and
 the specs it replaces.
@@ -367,28 +366,24 @@ the specs it replaces.
   request with another member's Gmail waits for that member.
 - Trust turned off during validation: the automation doesn't go live, and the
   agent gets a link.
-- Parallel jobs at the limit contact exactly 25 people. The rest go out the
-  next day.
 - A Job, voice agent, extension and API key are each refused a trusted
   decision, including through a chat or task they start.
-- For every row of the fixed list, a trusted agent gets `person_required` in
-  MCP, CLI and REST, with the same reason.
+- For every row of the fixed list, a trusted agent outside an unattended
+  window gets `person_required` in MCP, CLI and REST, with the same reason.
 - Two agents on one login: the second gets the open window without a new
   approval, and nothing the first does through the skill closes it.
 - End to end: a chat that builds a board, deletes test records and turns on a
   reminder opens no browser page after connecting.
 
-## 14. Choices to confirm
+## 14. Decided
 
-The spec takes the first option in each. They are easy to change before
-delivery 3.
+The product owner decided on December 22, 2026:
 
-1. **25 and 100 people a day** for the contact limit. No usage data supports
-   these yet.
-2. **On by default.** The alternative is asking each person to opt in, which
-   most will skip and then face the old prompts.
-3. **Remove unattended mode.** The alternative is to keep it for someone who
-   wants no limits at all for a few hours.
+1. **No new limits for now.** A daily cap on people contacted, and one on
+   records deleted, were proposed and dropped. Reconsider both when Retainer
+   has users.
+2. **Can act for me is on by default.**
+3. **Keep unattended mode** beside trust for now.
 
 **Considered and left out:** permission per conversation. The CLI could use
 the session ID some coding agents give their commands, but MCP requests reach
@@ -406,7 +401,7 @@ core calls no model.
   itself as not authorized.
 - **OWASP** [suggests][owasp] letting reversible actions through, sending
   high-consequence ones to a person, checking permission in code rather than
-  by a model, and adding rate limits. §4, §6 and §7 follow that.
+  by a model, and adding rate limits. §4 and §6 follow the first three.
 - **Meta's Rule of Two**, [as quoted by Simon Willison][rule2]: an agent that
   reads untrusted input, sees private data and changes state needs
   supervision or another reliable check (§9).
