@@ -101,6 +101,10 @@ export type RequestRow = {
   control_plan_id?: string | null;
 };
 
+/** The voice agent's undo, alone or beside the plan's. */
+export const savedVoiceUndo = ({ undo }: RequestRow) =>
+  undo && 'voiceId' in undo ? undo : undo?.voice;
+
 /**
  * What a new revision has to do. A part that is live stays so, unless the
  * revision replaces it: an Admin's later choice of number is not taken back.
@@ -173,7 +177,7 @@ export async function requestStatus(
   let target = row.target;
   const closed = !!row.cancelled_at || !!row.undone_at;
   const parts = closed ? {} : row.progress;
-  const open = (part: SetupPart) => !closed && parts[part]?.state === 'open';
+  const open = (part: SetupPart) => parts[part]?.state === 'open';
   let next: string | undefined;
   let startOpen = false;
   let voiceWaiting: { userId: string; name: string } | undefined;
@@ -627,8 +631,7 @@ export async function requestStatus(
   const published = receipts.some(
     (receipt) => receipt.kind === 'approve' || receipt.kind === 'publish_voice',
   );
-  const voicePart = row.undo && ('voiceId' in row.undo ? row.undo : row.undo.voice);
-  const moved = voicePart?.number;
+  const moved = savedVoiceUndo(row)?.number;
   const owner =
     voiceWaiting ??
     (waiting && pendingOwner ? { userId: pendingOwner, name: waiting.user_name } : undefined);

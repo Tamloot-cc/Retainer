@@ -31,6 +31,10 @@ export function automationDecisionAudience(tx: Tx, memberId: string | null, admi
 export const openCombinedSetup = (tx: Tx) =>
   tx`a.journey and a.job_setup->>'combined'='true' and a.cancelled_at is null`;
 
+/** An automation request, aliased as a, with a part that is not live yet: `partsLeft` in SQL. */
+export const setupLeft = (tx: Tx) =>
+  tx`(a.undone_at is null and jsonb_path_exists(a.progress,'$.* ? (@.state != "live")'))`;
+
 /** Who owns the journey request that staged a Voice proposal, aliased as p. */
 export const automationProposalOwner = (tx: Tx) => tx`(
   select a.owner_id from automation_requests a where a.workspace_id=p.workspace_id
@@ -101,9 +105,7 @@ export async function recordLiveParts(tx: Tx, workspaceId: string, published: Pu
     where a.workspace_id=${workspaceId} and a.journey and a.cancelled_at is null
       and ${about(tx, published)} for update of a`;
   for (const { id, progress, prepared, ...live } of rows) {
-    const done = (['voice', 'plan'] as const).filter(
-      (part) => live[part] && progress[part] && progress[part].state !== 'live',
-    );
+    const done = partsLeft(progress).filter((part) => part !== 'phone' && live[part]);
     if (!done.length) continue;
     for (const part of done) progress[part] = { state: 'live' };
     // An agent still has to write the plan it only announced.
@@ -118,7 +120,8 @@ export async function recordLiveParts(tx: Tx, workspaceId: string, published: Pu
 
 /**
  * Has the checker go on with the request behind this proposal or plan version,
- * if it has anything left to do. `ownerDecided` wakes only one that waits for
+ * if it has anything left to do and someone's yes or a live voice agent to
+ * build on. `ownerDecided` wakes only one that waits for
  * an account's owner, and says whether there was one.
  */
 export async function wakeSetup(
@@ -130,9 +133,9 @@ export async function wakeSetup(
   const rows = await tx`update automation_requests a set advance_at=clock_timestamp()
     where a.workspace_id=${workspaceId} and a.journey and a.cancelled_at is null
       and ${about(tx, published)}
-      and jsonb_path_exists(a.progress,${
-        ownerDecided ? '$.* ? (@.waitingFor == "owner")' : '$.* ? (@.state != "live")'
-      }::text::jsonpath)
+      and ${setupLeft(tx)}
+      and (a.connection is not null or a.decision is not null or a.progress#>>'{voice,state}'='live')
+      ${ownerDecided ? tx`and jsonb_path_exists(a.progress,'$.* ? (@.waitingFor == "owner")')` : tx``}
     returning a.id`;
   return rows.length > 0;
 }
@@ -156,14 +159,14 @@ export async function recordNumber(
         when a.undo#>>'{voice,expectedRevision}'=${impact.before}
           then jsonb_set(a.undo,'{voice,expectedRevision}',to_jsonb(${impact.after}::text))
         else a.undo end
-    where a.workspace_id=${workspaceId} and a.journey and a.cancelled_at is null
+    where a.workspace_id=${workspaceId} and a.journey and a.cancelled_at is null and a.undone_at is null
       and a.voice_receipt->>'savedId'=${agentId} and a.progress#>>'{phone,state}'<>'live'`;
 }
 
 /** Setups whose live voice agent still needs a phone number, to answer or to call from, go on. */
 export async function wakeNumberWaits(tx: Tx, workspaceId: string) {
   await tx`update automation_requests set advance_at=clock_timestamp()
-    where workspace_id=${workspaceId} and journey and cancelled_at is null
+    where workspace_id=${workspaceId} and journey and cancelled_at is null and undone_at is null
       and progress#>>'{voice,state}'='live'
       and (progress#>>'{phone,state}'<>'live' or progress#>>'{plan,waitingFor}'='phone_number')`;
 }

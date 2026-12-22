@@ -7,7 +7,7 @@
  * Whoever writes `progress` also writes `advance_at`, so a background pass
  * that failed can tell that the request moved on.
  */
-export const SETUP_PARTS = ['voice', 'phone', 'plan'] as const;
+const SETUP_PARTS = ['voice', 'phone', 'plan'] as const;
 export type SetupPart = (typeof SETUP_PARTS)[number];
 export type PartState =
   /** Done for good: what a person changes afterwards is theirs. */
@@ -23,21 +23,15 @@ export type SetupProgress = Partial<Record<SetupPart, PartState>>;
 export const partsLeft = (progress: SetupProgress) =>
   SETUP_PARTS.filter((part) => progress[part] && progress[part].state !== 'live');
 
-const urgency = (state: PartState) =>
-  state.state === 'stopped'
-    ? 0
-    : state.state === 'working'
-      ? 1
-      : state.state === 'waiting'
-        ? state.waitingFor === 'owner'
-          ? 2
-          : 3
-        : 4;
-
 /** The one part to report for the whole request, or null when none is held or on its way. */
 export function headline(progress: SetupProgress) {
-  const [first] = partsLeft(progress)
-    .map((part) => progress[part] as PartState)
-    .sort((a, b) => urgency(a) - urgency(b));
-  return first && first.state !== 'open' && first.state !== 'live' ? first : null;
+  const left = partsLeft(progress).map((part) => progress[part]);
+  const waiting = left.filter((part) => part?.state === 'waiting');
+  return (
+    left.find((part) => part?.state === 'stopped') ??
+    left.find((part) => part?.state === 'working') ??
+    waiting.find((part) => part.waitingFor === 'owner') ??
+    waiting[0] ??
+    null
+  );
 }

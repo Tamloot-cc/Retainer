@@ -145,6 +145,19 @@ afterEach(async () => {
     expect(recorded, `request ${id}`).toEqual(published);
 });
 
+/** The other member lets the plan use their account. */
+async function allow(f: Fixture, { planId, versionId, draftId }: ReturnType<typeof stepDraft>) {
+  const review = (await (
+    await f.browser(`/v1/job-drafts/${draftId}/review`, undefined, f.named.cookie)
+  ).json()) as { version: { consent?: { bindingDigest: string } } };
+  const allowed = await f.browser(
+    `/v1/job-plans/${planId}/versions/${versionId}/consent`,
+    { bindingDigest: review.version.consent?.bindingDigest },
+    f.named.cookie,
+  );
+  expect(allowed.status, await allowed.text()).toBe(200);
+}
+
 const callFollowUp = (userId: string) => ({
   kind: 'shared',
   version: {
@@ -264,19 +277,11 @@ it('waits for another member’s account, and goes live when they allow it', asy
   const { client, call } = await trusted(f);
   const prepared = await call('prepare_automation', create(callFollowUp(f.named.userId)));
   await settle(f);
-  const { planId, versionId, draftId } = stepDraft(prepared);
+  const { planId, versionId } = stepDraft(prepared);
   const status = await call('get_automation_status', { requestId: prepared.requestId });
   expect(status.waitingFor).toMatchObject({ userId: f.named.userId });
   expect(await active('job_plans', planId)).toBeNull();
-  const review = (await (
-    await f.browser(`/v1/job-drafts/${draftId}/review`, undefined, f.named.cookie)
-  ).json()) as { version: { consent?: { bindingDigest: string } } };
-  const allowed = await f.browser(
-    `/v1/job-plans/${planId}/versions/${versionId}/consent`,
-    { bindingDigest: review.version.consent?.bindingDigest },
-    f.named.cookie,
-  );
-  expect(allowed.status, await allowed.text()).toBe(200);
+  await allow(f, stepDraft(prepared));
   await settle(f);
   expect(await active('job_plans', planId)).toBe(versionId);
   await client.close();
@@ -360,10 +365,7 @@ it('writes and turns on the plan that calls with a new voice agent, and repins i
       kind: 'voice_agent',
       definition,
       phone: {},
-      outbound: {
-        kind: 'shared',
-        version: { ...version, name: 'Call', limits: { ...version.limits, maxSends: 1 } },
-      },
+      outbound: outbound(),
     }),
   );
   await settle(f);
@@ -407,10 +409,7 @@ it('undoes the voice agent together with the plan that calls with it', async () 
       kind: 'voice_agent',
       definition: await reception(f),
       phone: {},
-      outbound: {
-        kind: 'shared',
-        version: { ...version, name: 'Call', limits: { ...version.limits, maxSends: 1 } },
-      },
+      outbound: outbound(),
     }),
   );
   const voiceId = ref(prepared, 'voice_agent');
@@ -707,10 +706,7 @@ it('leaves a finished setup alone when its live plan is tried again', async () =
       kind: 'voice_agent',
       definition: await reception(f),
       phone: {},
-      outbound: {
-        kind: 'shared',
-        version: { ...version, name: 'Call', limits: { ...version.limits, maxSends: 1 } },
-      },
+      outbound: outbound(),
     }),
   );
   await settle(f);
@@ -773,10 +769,7 @@ it('prepares the calling plan for a decision after a person publishes the voice 
     create({
       kind: 'voice_agent',
       definition: await reception(f),
-      outbound: {
-        kind: 'shared',
-        version: { ...version, name: 'Call', limits: { ...version.limits, maxSends: 1 } },
-      },
+      outbound: outbound(),
     }),
   );
   const draftId = steps.find(({ kind }) => kind === 'voice_agent')?.draftId;
@@ -1026,19 +1019,6 @@ it('tries a voice agent draft with typed messages before it is prepared', async 
 
 describe('what is left to do for each part', () => {
   const live = { state: 'live' };
-
-  /** The other member lets the plan use their account. */
-  async function allow(f: Fixture, { planId, versionId, draftId }: ReturnType<typeof stepDraft>) {
-    const review = (await (
-      await f.browser(`/v1/job-drafts/${draftId}/review`, undefined, f.named.cookie)
-    ).json()) as { version: { consent?: { bindingDigest: string } } };
-    const allowed = await f.browser(
-      `/v1/job-plans/${planId}/versions/${versionId}/consent`,
-      { bindingDigest: review.version.consent?.bindingDigest },
-      f.named.cookie,
-    );
-    expect(allowed.status, await allowed.text()).toBe(200);
-  }
 
   it('refuses to undo a moved number that someone moved on while the plan was checked', async () => {
     const f = await fixture();

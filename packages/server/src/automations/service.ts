@@ -25,8 +25,7 @@ import { hasRoutingWork } from '@retainer/shared';
 import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
-import { automationDecisionAudience } from '../db/automation-decisions.js';
-import { partsLeft, type SetupProgress } from '../db/automation-parts.js';
+import { automationDecisionAudience, setupLeft } from '../db/automation-decisions.js';
 import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, type Tx, unlessRefused } from '../db/tx.js';
@@ -70,6 +69,7 @@ import {
   openParts,
   type RequestRow,
   requestStatus,
+  savedVoiceUndo,
   setupForResource,
   type VoiceUndo,
   voiceStep,
@@ -507,10 +507,10 @@ export class Automations {
     const writes = cli || caller.scopes.some((scope) => scope === 'write' || scope === 'admin');
     if (role === 'viewer' || !writes) return;
     const [request] = await tx<
-      { job_draft_id: string | null; progress: SetupProgress; scheduled: boolean }[]
-    >`select job_draft_id,progress,coalesce(advance_at<=clock_timestamp(),false) as scheduled
-      from automation_requests where workspace_id=${caller.workspaceId} and owner_id=${userId}
-        and id=${id} and journey and control is null and cancelled_at is null`;
+      { job_draft_id: string | null; due: boolean }[]
+    >`select a.job_draft_id,coalesce(a.advance_at<=clock_timestamp(),false) and ${setupLeft(tx)} as due
+      from automation_requests a where a.workspace_id=${caller.workspaceId} and a.owner_id=${userId}
+        and a.id=${id} and a.journey and a.control is null and a.cancelled_at is null`;
     if (!request) return;
     const draftId = request.job_draft_id;
     const found = draftId ? await findJobDraft(tx, caller.workspaceId, { id: draftId }) : undefined;
@@ -520,8 +520,7 @@ export class Automations {
       !found.start_request_id
         ? found
         : undefined;
-    const due = request.scheduled && partsLeft(request.progress).length > 0;
-    return due || draft ? { draftId, due, draft } : undefined;
+    return request.due || draft ? { draftId, due: request.due, draft } : undefined;
   }
 
   private mutate<T extends AutomationStatus | AutomationPreviewResult>(
@@ -1230,7 +1229,7 @@ export class Automations {
       if (!row.undo) throw invalid('There is no reversible change.');
       if (row.undone_at) return { applied: true as const, summary: 'Already undone.' };
       const undo = row.undo;
-      const voice = 'voiceId' in undo ? undo : undo.voice;
+      const voice = savedVoiceUndo(row);
       // Before any voice agent's row, in the order an incoming call takes them.
       if (voice?.number?.from) await lockPhoneBudget(tx);
       if (voice) await this.requireUndoableVoice(tx, workspace, voice, row, access.role);

@@ -7,7 +7,11 @@ import type {
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
-import { automationDecisionAudience, openCombinedSetup } from '../db/automation-decisions.js';
+import {
+  automationDecisionAudience,
+  openCombinedSetup,
+  setupLeft,
+} from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { stampSchema } from '../db/pagination.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -741,9 +745,10 @@ function setupOwner(caller: Caller) {
   return caller.staff || caller.apiKey || caller.agent?.task ? null : (caller.person?.id ?? null);
 }
 
-/** Only the number is left: the voice agent is live, and so is any plan. */
+/** The number comes next: the voice agent is live, and no plan can go on without it. */
 const numberLeft = (tx: Tx) => tx`(a.progress#>>'{phone,state}'<>'live'
-  and a.progress#>>'{voice,state}'='live' and coalesce(a.progress#>>'{plan,state}','live')='live')`;
+  and a.progress#>>'{voice,state}'='live' 
+  and (coalesce(a.progress#>>'{plan,state}','live')='live' or a.job_setup->>'combined'='true'))`;
 
 /** The caller's unfinished setups. Their drafts may since have been replaced or gone stale. */
 export function setupSources(tx: Tx, caller: Caller, workspace = false) {
@@ -759,7 +764,7 @@ export function setupSources(tx: Tx, caller: Caller, workspace = false) {
           and (${admin(caller)} or ${editor(caller)} and a.control->>'role'<>'admin'))
         or
         exists (select 1 from job_bulk_reviews br where br.workspace_id=a.workspace_id and br.id=a.bulk_review_id and br.receipt is null)
-        or (a.undone_at is null and jsonb_path_exists(a.progress,'$.* ? (@.state != "live")'))
+        or ${setupLeft(tx)}
       )`;
 }
 

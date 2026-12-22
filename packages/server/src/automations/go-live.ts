@@ -24,7 +24,14 @@ import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import { voiceAutomationImpact } from '../voice-agents/automation-impact.js';
 import { attachNumber, workspaceNumbers } from '../voice-agents/numbers.js';
 import type { VoiceAgents } from '../voice-agents/service.js';
-import { loadRequest, type RequestRow, type VoiceUndo, voiceStep, voiceUndo } from './status.js';
+import {
+  loadRequest,
+  type RequestRow,
+  savedVoiceUndo,
+  type VoiceUndo,
+  voiceStep,
+  voiceUndo,
+} from './status.js';
 
 /** What a person saw on the decision page. Their yes covers exactly this. */
 type Reviewed = { voiceAccess: string; voiceImpact: string; jobAccess: string };
@@ -40,8 +47,6 @@ const stopped = (code: string, message: string): PartState => ({
   state: 'stopped',
   problem: { code, message },
 });
-
-const savedVoiceUndo = ({ undo }: RequestRow) => (undo && 'voiceId' in undo ? undo : undo?.voice);
 
 /**
  * Takes a saved request live without anyone reading its status (agent-trust
@@ -93,10 +98,12 @@ export class GoLive {
       // A request that was changed or taken forward since is no longer this pass's to mark.
       log.warn('automation could not go live', { requestId: due.id });
       const [part] = partsLeft(due.progress);
-      const given = part && {
-        ...due.progress,
-        [part]: stopped('go_live_failed', 'Retainer could not turn this on. Prepare it again.'),
-      };
+      const given = { ...due.progress };
+      if (part)
+        given[part] = stopped(
+          'go_live_failed',
+          'Retainer could not turn this on. Prepare it again.',
+        );
       await inWorkspace(
         this.sql,
         workspaceId,
@@ -104,7 +111,7 @@ export class GoLive {
           advance_at=case when advance_attempts+1<${MAX_ATTEMPTS}
             then clock_timestamp()+least(power(2,advance_attempts),60)*interval '15 seconds' end,
           progress=case when advance_attempts+1<${MAX_ATTEMPTS} then progress
-            else ${tx.json(given ?? due.progress)} end
+            else ${tx.json(given)} end
           where workspace_id=${workspaceId} and id=${due.id} and cancelled_at is null
             and revision=${due.revision} and advance_at=${due.due_at}::timestamptz`,
       );
@@ -190,14 +197,14 @@ export class GoLive {
       if (dryRun) return { plan: dryRun };
     }
     // What someone else changed in the voice agent since is not this request's to undo.
+    const publishing = left.has('voice');
     const known = savedVoiceUndo(row);
     const untouched =
+      !publishing &&
       !!known &&
       (await voiceAutomationImpact(tx, workspaceId, known.voiceId)).revision ===
         known.expectedRevision;
     let live = false;
-    let voiceLive = false;
-    let lineHeld = false;
     let moved: VoiceUndo['number'];
 
     if (left.has('voice')) {
@@ -205,7 +212,6 @@ export class GoLive {
       if ((await this.publishVoice(tx, person, row, reviewed)) === 'waiting')
         return { voice: { state: 'waiting', waitingFor: 'owner' } };
       live = true;
-      voiceLive = true;
     }
     const voiceId = row.voice_receipt?.savedId;
 
@@ -215,7 +221,6 @@ export class GoLive {
       const attached = await this.answerNumber(tx, person, row, voiceId, draft);
       if (attached !== 'already' && 'state' in attached) {
         found[at.part] = attached;
-        lineHeld = true;
       } else {
         if (left.has('phone')) found.phone = { state: 'live' };
         if (attached !== 'already') {
@@ -229,7 +234,11 @@ export class GoLive {
     if (left.has('plan') && row.parts?.outbound && voiceId && !row.job_draft_id) {
       const prepared = await this.prepareOutbound(tx, person, row, voiceId);
       if (prepared) found.plan = prepared;
-    } else if (draft && jobDraftState(draft) === 'pending' && !(combined && lineHeld)) {
+    } else if (
+      draft &&
+      jobDraftState(draft) === 'pending' &&
+      !(combined && partsLeft(found).length)
+    ) {
       const plan = await this.jobs.publishForPerson(tx, person, draft, {
         ...(combined && { combinedRequestId: row.id }),
         ...(reviewed && { reviewed: reviewed.jobAccess }),
@@ -238,9 +247,9 @@ export class GoLive {
       else live = true;
     }
 
-    if (voiceId)
+    if (voiceId && live)
       await this.saveVoiceUndo(tx, workspaceId, row, voiceId, {
-        follows: voiceLive || (known ? untouched : !!moved),
+        follows: publishing || (known ? untouched : !!moved),
         moved,
       });
     if (live)
@@ -266,7 +275,7 @@ export class GoLive {
     const [saved] = await tx<Pick<RequestRow, 'undo'>[]>`select undo from automation_requests
       where workspace_id=${workspaceId} and id=${row.id}`;
     const plan = saved?.undo && 'planId' in saved.undo ? saved.undo : undefined;
-    const known = savedVoiceUndo(row) ?? plan?.voice;
+    const known = savedVoiceUndo(row);
     if (!follows && !known) return;
     const after = await voiceAutomationImpact(tx, workspaceId, voiceId);
     const number = moved ?? known?.number;
@@ -507,8 +516,7 @@ export class GoLive {
     if (phone) {
       // Without the Admin scope this only says what is missing, and attaches nothing.
       const number = await this.answerNumber(tx, author, row, agentId, undefined);
-      found.phone =
-        number !== 'already' && 'state' in number ? number : ({ state: 'live' } as const);
+      found.phone = number !== 'already' && 'state' in number ? number : { state: 'live' };
     }
     if (!outbound) return found;
     try {
