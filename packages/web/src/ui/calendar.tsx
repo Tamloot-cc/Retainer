@@ -45,7 +45,7 @@ export function CalendarHeader({
   return (
     <div className="@container/period shrink-0">
       {/* A short month and a long month need the same space for repeated Next clicks. */}
-      <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5 md:px-5 @[32rem]/period:grid-cols-[12rem_auto_minmax(0,1fr)]">
+      <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5 md:px-5 @[38rem]/period:grid-cols-[12rem_auto_minmax(0,1fr)]">
         {/* With a picker, the title's button pads out; the heading's margin keeps the text aligned. */}
         <h2
           className={cn('min-w-0 truncate text-sm font-semibold', picker && '-ms-1.5')}
@@ -79,7 +79,7 @@ export function CalendarHeader({
           </Button>
         </div>
         {children ? (
-          <div className="col-span-2 flex min-w-0 items-center justify-end gap-2 text-xs text-muted-foreground empty:hidden @[32rem]/period:col-span-1">
+          <div className="col-span-2 flex min-w-0 flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground empty:hidden @[38rem]/period:col-span-1">
             {children}
           </div>
         ) : null}

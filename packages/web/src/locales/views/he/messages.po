@@ -415,10 +415,6 @@ msgid "Calendar options"
 msgstr "אפשרויות לוח שנה"
 
 #: src/routes/calendars/page.tsx
-msgid "Calendar sync status"
-msgstr "מצב סנכרון היומן"
-
-#: src/routes/calendars/page.tsx
 msgid "Calendar time zone"
 msgstr "אזור הזמן של היומן"
 
@@ -429,6 +425,10 @@ msgstr "תצוגת יומן"
 #: src/routes/calendars/page.tsx
 msgid "Calendar view: {periodLabel}"
 msgstr "תצוגת יומן: {periodLabel}"
+
+#: src/routes/calendars/page.tsx
+msgid "Calendars"
+msgstr "יומנים"
 
 #: src/routes/calendars/schedule-dialog.tsx
 #: src/routes/dashboards/pages.tsx
@@ -687,10 +687,6 @@ msgstr "נוצר ב־"
 #: src/routes/dashboards/pages.tsx
 msgid "Created by"
 msgstr "נוצר על ידי"
-
-#: src/routes/calendars/page.tsx
-msgid "Current"
-msgstr "עדכני"
 
 #: src/routes/calendars/calendar-grid.tsx
 msgid "Current time"
@@ -1016,10 +1012,6 @@ msgstr "בחודש שעבר"
 #: src/routes/views/settings-summary.tsx
 msgid "last quarter"
 msgstr "ברבעון שעבר"
-
-#: src/routes/calendars/page.tsx
-msgid "Last synced {last}"
-msgstr "סונכרן לאחרונה {last}"
 
 #: src/routes/calendars/page.tsx
 msgid "Last synced {last} · Calendar needs to sync"
@@ -1522,6 +1514,10 @@ msgid "Refreshing…"
 msgstr "מרענן…"
 
 #: src/routes/calendars/page.tsx
+msgid "Remove"
+msgstr "הסרה"
+
+#: src/routes/calendars/page.tsx
 msgid "Remove {name} calendar"
 msgstr "הסרת היומן של {name}"
 
@@ -1751,6 +1747,10 @@ msgstr "מוצג"
 msgid "smallest first"
 msgstr "מהקטן לגדול"
 
+#: src/routes/calendars/page.tsx
+msgid "Some calendar layers are hidden"
+msgstr "חלק משכבות לוח השנה מוסתרות"
+
 #: src/routes/dashboards/dashboard-view.tsx
 msgid "Some dashboard data is unavailable"
 msgstr "חלק מנתוני לוח המחוונים אינם זמינים"
@@ -1809,6 +1809,10 @@ msgstr "טבלה"
 #: src/routes/calendars/page.tsx
 msgid "Teammate"
 msgstr "חבר צוות"
+
+#: src/routes/calendars/page.tsx
+msgid "Teammates"
+msgstr "חברי צוות"
 
 #: src/routes/views/chat-block.tsx
 msgid "Technical details"

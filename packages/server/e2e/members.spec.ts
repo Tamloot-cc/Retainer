@@ -692,12 +692,14 @@ test('calendar layers follow the people on the page and hide without changing av
   await expect(page.getByText('Connect Google Calendar to see your meetings here')).toBeVisible();
   await expect(warning).toHaveCount(0);
   await expect(page.getByText(/Free ·/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Calendars', exact: true }).click();
   await page.getByLabel('Add teammate calendar').selectOption(s.omer.id);
   await expect(other).toBeVisible();
   await expect(warning).toContainText('Omer Katz');
   await expect(warning).not.toContainText('My calendar');
   await expect(page.getByText(/Free ·/)).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove Omer Katz calendar' }).click();
+  await page.keyboard.press('Escape');
   await expect(other).toHaveCount(0);
   await unassigned.click();
   const sheet = page.getByRole('dialog');
@@ -743,6 +745,7 @@ test('calendar layers follow the people on the page and hide without changing av
   await a.owner`insert into calendar_entry_calendars(workspace_id,calendar_id,record_id)
     values (${s.workspace.id},${calendar},${entry.id})`;
   await page.reload();
+  await page.getByRole('button', { name: 'Calendars', exact: true }).click();
   const tasks = page.getByRole('button', { name: 'Tasks', exact: true });
   const mine = page.getByRole('button', { name: 'My calendar', exact: true });
   const agenda = page.getByRole('region', { name: 'Agenda' });
@@ -765,6 +768,7 @@ test('calendar layers follow the people on the page and hide without changing av
   await expect(deadline).toBeVisible();
   await expect(day('Wednesday').getByText(/Free ·/)).toHaveCount(0);
   await expect(day('Thursday').getByText(/Free ·/)).toHaveText(['Free · 4 hr', 'Free · 7 hr']);
+  await page.keyboard.press('Escape');
   await shot(page, 'calendar-layers-hidden');
 
   for (const period of ['Week', 'Month', 'Day', 'Agenda'] as const) {
@@ -774,6 +778,7 @@ test('calendar layers follow the people on the page and hide without changing av
     await expect(meeting).toHaveCount(0);
   }
   await page.reload();
+  await page.getByRole('button', { name: 'Calendars', exact: true }).click();
   await expect(tasks).toHaveAttribute('aria-pressed', 'false');
   await expect(mine).toHaveAttribute('aria-pressed', 'false');
   await expect(own).toHaveCount(0);
@@ -782,6 +787,7 @@ test('calendar layers follow the people on the page and hide without changing av
   await mine.click();
   await expect(own).toBeVisible();
   await expect(meeting).toBeVisible();
+  await page.keyboard.press('Escape');
   await shot(page, 'calendar-layers-shown');
 
   // The connection prompt does not silence other unknown-coverage reasons.
@@ -803,6 +809,7 @@ test('calendar layers follow the people on the page and hide without changing av
   }
   await a.owner`update calendars set covered_to='2030-03-30' where id=${calendar}`;
   // The choices belong to this browser. The account's other browser starts with every layer shown.
+  await page.getByRole('button', { name: 'Calendars', exact: true }).click();
   await tasks.click();
   await mine.click();
   await page.goto(`${a.url}/app/account`);
@@ -813,6 +820,7 @@ test('calendar layers follow the people on the page and hide without changing av
     await mobile.page.clock.setFixedTime(new Date(`${date}T07:00:00Z`));
     await mobile.page.goto(url);
     await expect(mobile.page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await mobile.page.getByRole('button', { name: 'יומנים', exact: true }).tap();
     const layer = mobile.page.getByRole('button', { name: 'Tasks', exact: true });
     const ownCalendar = mobile.page.getByRole('button', { name: 'היומן שלי', exact: true });
     await expect(layer).toHaveAttribute('aria-pressed', 'true');

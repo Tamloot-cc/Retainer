@@ -249,14 +249,19 @@ test('a synced calendar layer remembers its display choice in every view', async
     await expect(appointment).toHaveCount(0);
     // Wait for the menu to restore focus before moving to the layer control.
     await expect(page.getByRole('button', { name: `Calendar view: ${view}` })).toBeFocused();
+    await page.getByRole('button', { name: 'Calendars', exact: true }).click();
     await toggle.press('Enter');
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await expect(meeting).toHaveCount(0);
     await expect(appointment).toBeVisible();
     await page.reload();
+    const calendars = page.getByRole('button', { name: 'Calendars', exact: true });
+    await expect(calendars).toHaveAccessibleDescription('Some calendar layers are hidden');
+    await calendars.click();
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await expect(meeting).toHaveCount(0);
     await expect(appointment).toBeVisible();
     await toggle.click();
+    await page.keyboard.press('Escape');
   }
 });

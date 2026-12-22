@@ -83,9 +83,8 @@ test('configures a calendar object and opens its records in both reading directi
   const marker = page.getByRole('button', { name: /Send contract/ });
   const appointment = page.getByRole('button', { name: /Treatment plan/ });
   await expect(appointment).toBeVisible();
-  const appointments = page
-    .getByRole('list', { name: 'Objects on calendar' })
-    .getByRole('button', { name: 'Appointments', exact: true });
+  await page.getByRole('button', { name: 'Calendars', exact: true }).click();
+  const appointments = page.getByRole('button', { name: 'Appointments', exact: true });
   await expect(appointments).toHaveAttribute('aria-pressed', 'true');
   await appointments.press('Space');
   await expect(appointment).toHaveCount(0);
@@ -93,6 +92,7 @@ test('configures a calendar object and opens its records in both reading directi
   await appointments.click();
   await expect(appointment).toBeVisible();
   await expect(page.getByRole('button', { name: /Cancelled visit/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await appointment.click();
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   const editStatus = page.getByRole('button', {
@@ -128,7 +128,9 @@ test('configures a calendar object and opens its records in both reading directi
   await expect(marker).toBeVisible();
   await chooseKeyLanguage(page, 'he');
   await expect(marker).toBeVisible();
-  await expect(page.getByRole('list', { name: 'אובייקטים בלוח השנה' })).toBeVisible();
+  await page.getByRole('button', { name: 'יומנים', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'אובייקטים בלוח השנה' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(marker).toBeInViewport();
   await marker.click();
