@@ -71,7 +71,9 @@ test('tries the draft by typing and talking, then publishes it', async ({ page, 
   await page.unroute(agentDetails);
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(says).toBeVisible();
-  await expect(page.getByText('No number yet. An operator assigns one.')).toBeVisible();
+  await expect(
+    page.getByText('No number yet. An operator adds numbers to the workspace.'),
+  ).toBeVisible();
 
   const [agent] = await retainer.owner<{ id: string; workspace_id: string }[]>`
     select id, workspace_id from voice_agents where name = 'Help desk'`;
@@ -80,11 +82,23 @@ test('tries the draft by typing and talking, then publishes it', async ({ page, 
   await assignCustomerNumber(retainer.owner, {
     number,
     workspace: agent.workspace_id,
-    agent: agent.id,
     providerId: `PN${'a'.repeat(32)}`,
     confirmWorkspace: agent.workspace_id,
   });
   await page.reload();
+  // The number belongs to the workspace. An Admin chooses who answers it, and can undo that.
+  const answer = async () => {
+    await page.getByRole('button', { name: 'Another phone number' }).click();
+    await page.getByRole('option', { name: number }).click();
+    if (process.env.RETAINER_SCREENSHOT_DIR)
+      await page.screenshot({ path: `${process.env.RETAINER_SCREENSHOT_DIR}/number-choose.png` });
+    await page.getByRole('button', { name: 'Answer this number' }).click();
+    await expect(page.getByRole('button', { name: 'Stop answering' })).toBeVisible();
+  };
+  await answer();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('button', { name: 'Stop answering' })).toHaveCount(0);
+  await answer();
   await expect(page.getByRole('link', { name: number })).toHaveAttribute('href', `tel:${number}`);
   // WhatsApp, web links and the Conversations list (seeded, synthetic data).
   await setCustomerNumberWhatsApp(retainer.owner, number, true);

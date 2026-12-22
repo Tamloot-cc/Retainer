@@ -12,6 +12,7 @@ import {
   jobReadRequestSchema,
 } from '@retainer/shared';
 import { isOAuthActorFor } from '../caller.js';
+import { wakeAutomation } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
@@ -168,6 +169,9 @@ async function finish(
     evidence=${tx.json(outcome.evidence)},problems=${tx.json(outcome.problems ?? [])},
     attempt_id=null,input=null,call_sample=null where workspace_id=${workspaceId} and id=${id}
     and status='running' and attempt_id=${attemptId}`;
+  const [preview] = await tx<{ version_id: string }[]>`select version_id from job_previews
+    where workspace_id=${workspaceId} and id=${id}`;
+  if (preview) await wakeAutomation(tx, workspaceId, preview.version_id);
 }
 
 async function sample(tx: Tx, workspaceId: string, row: PreviewRow, version: JobVersion) {

@@ -9,7 +9,7 @@ import {
   type ActionNotice,
   type CliDecision,
   recheckCliDataWrite,
-  recheckElevation,
+  recheckWindow,
 } from '../db/cli.js';
 import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
 import type {
@@ -402,7 +402,7 @@ export async function decideSchemaChange(
   const [row] = await tx<ChangeRow[]>`
     select * from schema_changes where id = ${changeId} and workspace_id = ${workspaceId}
     for update`;
-  await recheckElevation(tx, input.cli, 'admin', false);
+  await recheckWindow(tx, input.cli, 'admin', false);
   if (!row) throw notFound('schema change');
   if (row.status !== 'proposed') {
     throw new AppError(409, 'already_decided', `this change is already ${row.status}`);
@@ -667,7 +667,7 @@ async function updateChange(
 ): Promise<SchemaChangeView> {
   if (cli?.windowId) {
     const outcome = update.status === 'applied' ? 'approved' : update.status;
-    await recheckElevation(tx, cli, 'admin', schemaNotice(outcome, { id, error: update.error }));
+    await recheckWindow(tx, cli, 'admin', schemaNotice(outcome, { id, error: update.error }));
   }
   const [row] = await tx<ChangeRow[]>`
     update schema_changes set status = ${update.status}, decided_by = ${tx.json(update.decidedBy)},

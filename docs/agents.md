@@ -122,9 +122,9 @@ missing one returns `forbidden` with the scope it needs.
 | Write           | Log events, create and update records, remember facts, name a recording's speakers, change the schema            | `write`, `schema:write` for schema changes |
 | Files           | Upload a file through a signed URL, read a file's details, get a short-lived download link                       | `read`, `write`                            |
 | Change feed     | Record changes in commit order, for agents that keep a copy in sync                                              | `read`                                     |
-| Extensions      | Installed extensions, their connections and runs; preview a mapping for an admin                                 | `read`, `schema:write` to preview          |
+| Extensions      | Installed extensions, their connections and runs; preview, install and disable one from the catalogue            | `read`, `schema:write` to preview          |
 | Builds          | Read saved views, dashboards and voice agents; check and prepare a draft for a person to review                  | `read`                                     |
-| Automations     | Find, prepare and preview Jobs and voice agents; inspect jobs and their runs; request a change for a person to confirm | `read`, `write` to prepare |
+| Automations     | Find, test, turn on, edit and control Jobs and voice agents; inspect jobs and their runs                          | `read`, `write` to prepare                 |
 | Record actions  | Preview a merge or bulk delete, or ask for a deletion, for a person to confirm in the browser                    | `read`                                     |
 
 `describe_schema` returns `valueFormats`: how to write a value of each field

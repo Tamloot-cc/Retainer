@@ -54,6 +54,8 @@ export type Caller = {
    * that work for nobody and in key mode.
    */
   person?: CallerPerson;
+  /** Set only by `actForPerson`: this agent decides as its person, in one transaction (agent-trust spec 11). */
+  trusted?: true;
 };
 
 export type CallerPerson = {
@@ -72,8 +74,12 @@ export type PersonCheck =
   | { kind: 'oauth'; subject: string; workspace: string; client: string }
   | ({ kind: 'cli' } & CliIdentity)
   | { kind: 'key'; hash: string }
-  /** A workspace agent chat's person (agent spec §7.1): their membership, through `retainer_agent_access`. */
-  | { kind: 'agent'; userId: string };
+  /**
+   * A workspace agent chat's person (agent spec §7.1): their membership,
+   * through `retainer_agent_access`. `surface` is where they type; without it
+   * the chat can never act for them (agent-trust spec 5).
+   */
+  | { kind: 'agent'; userId: string; surface?: 'chat' | { whatsapp: string } };
 
 /**
  * One claimed turn of a workspace agent session (agent spec §6.3). Writes

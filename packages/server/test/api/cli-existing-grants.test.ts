@@ -64,6 +64,10 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     await db.owner`create function retainer_workspace_members() returns table(user_id uuid)
       language sql stable as 'select null::uuid where false'`;
 
+    // Connecting an app clears an earlier trust choice for it.
+    await db.owner`create table agent_trust (workspace_id uuid, user_id uuid, client_id text)`;
+    await db.owner`grant select, insert, delete on agent_trust to retainer_control`;
+
     const registration = startAccountsApp(db);
     const redirectUri = 'https://legacy.example/callback';
     const registered = await registration.accounts.request(`${oauthBase}/register`, {
@@ -177,6 +181,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     await db.owner`alter table schema_changes
       drop column workspace_bindings, drop column workspace_bindings_review, drop column issues`;
     await db.owner`alter table object_types drop column summary_field_ids, drop column calendar`;
+    await db.owner`drop table agent_trust`;
     await db.owner`drop function retainer_workspace_members()`;
     await db.owner`drop view job_triggers, job_plan_versions, job_plans`;
     await retryingDeadlocks(() => runMigrations(db.url));

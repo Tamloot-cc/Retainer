@@ -8,7 +8,9 @@ import {
   jobRunnerArtifactSchema,
 } from '@retainer/shared';
 import { agentTaskDriver } from '../agent-sessions/dispatch.js';
-import { type Config, EXECUTOR_ROLE, ownerDatabaseUrl } from '../config.js';
+import { GoLive } from '../automations/go-live.js';
+import { FeatureBuilds } from '../builds/service.js';
+import { type Config, customerApiConfig, EXECUTOR_ROLE, ownerDatabaseUrl } from '../config.js';
 import { createSql, type Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import { MODEL_PROXY_PATH, type RunTokens } from '../extension-runtime/tokens.js';
@@ -23,6 +25,7 @@ import { jobRules } from '../jobs/rules.js';
 import { Jobs } from '../jobs/service.js';
 import { JobSources } from '../jobs/sources.js';
 import { log } from '../log.js';
+import { VoiceAgents } from '../voice-agents/service.js';
 import { type Executable, ExecutionRegistry } from '../worker/extensions.js';
 import { JobExecutor } from '../worker/jobs.js';
 import { LambdaDriver } from '../worker/lambda-driver.js';
@@ -206,7 +209,16 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
         return previewFailure('preview_runner_unavailable');
       }
     });
+  const accounts = !!config.RETAINER_AUTH_SECRET;
+  const voiceAgents = new VoiceAgents(sql, { ...customerApiConfig(config), catalog, accounts });
+  const goLive = new GoLive(
+    sql,
+    plans,
+    voiceAgents,
+    new FeatureBuilds(sql, accounts, config.RETAINER_PUBLIC_ORIGIN, voiceAgents),
+  );
   return new JobExecutor({
+    advance: (workspaceId) => goLive.advance(workspaceId),
     discover: (limit, after) => discoverJobWorkspaces(discovery, limit, after),
     validate,
     preview,

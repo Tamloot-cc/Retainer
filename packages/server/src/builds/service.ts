@@ -107,7 +107,7 @@ export type BuildReceipt = {
   revision: string;
   reviewer: Actor;
   keptAt: string;
-  clientStaged?: true;
+  staged?: true;
 };
 const receiptWithoutSavedItem = ({ draftId, action, keptAt }: BuildReceipt) => ({
   draftId,
@@ -540,30 +540,21 @@ export class FeatureBuilds {
     return id;
   }
 
-  /** Materialize a pending Voice for a client decision, without publishing it. */
-  async stageClientAutomationVoice(tx: Tx, caller: Caller, id: string, userId: string) {
+  /** Saves a request's voice draft as a proposal, ready to publish. Nothing goes live here. */
+  async stageAutomationVoice(tx: Tx, person: Caller, id: string, userId: string) {
     await lockSeries(tx, id);
-    const draft = await visibleDraft(tx, id, `user:${userId}`, caller);
-    if (
-      draft.expired ||
-      draft.receipt ||
-      draft.preparing_actor.id !== caller.actor.id ||
-      !draft.definition ||
-      !('voice' in draft.definition)
-    )
-      return;
-    const definition = draft.definition;
-    if (
-      definition.actions.some(
-        (action) =>
-          'accountOwner' in action && action.accountOwner && action.accountOwner !== userId,
-      )
-    )
-      return;
+    const draft = await visibleDraft(tx, id, `user:${userId}`, person);
+    if (draft.receipt) return draft.receipt;
+    if (draft.expired || !draft.definition || !('voice' in draft.definition))
+      throw new AppError(
+        409,
+        'automation_step_closed',
+        'The voice agent draft expired. Prepare it again.',
+      );
     const saved = await this.customerService().propose(
       tx,
-      caller,
-      definition,
+      person,
+      draft.definition,
       draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
     );
     const receipt: BuildReceipt = {
@@ -571,9 +562,9 @@ export class FeatureBuilds {
       action: 'propose',
       savedId: saved.id,
       revision: saved.updatedAt,
-      reviewer: caller.actor,
+      reviewer: person.actor,
       keptAt: new Date().toISOString(),
-      clientStaged: true,
+      staged: true,
     };
     await tx`update feature_build_drafts set receipt=${tx.json(receipt)} where id=${draft.series_id}`;
     return receipt;
@@ -591,7 +582,7 @@ export class FeatureBuilds {
       select receipt from feature_build_drafts where workspace_id=${workspaceId} and id=${id}`;
     const receipt = savedReceipt ?? draft?.receipt;
     if (receipt) {
-      if (!cancel && !receipt.clientStaged)
+      if (!cancel && !receipt.staged)
         throw new AppError(409, 'build_kept', 'Continue from this proposal or its publication.');
       const [withdrawn] =
         await tx`update voice_agent_proposals set withdrawn_at=coalesce(withdrawn_at,clock_timestamp())

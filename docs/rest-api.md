@@ -341,8 +341,8 @@ before this rule still read and can be removed.
 In the web app, workspace admins can open the current synced event and
 select **Correct synced event**. For API clients, use the current event ID with
 `POST /v1/events/:id/correction`, the MCP tool `correct_synced_event`, or
-`retainer event correct <event> --file correction.json` after an admin elevates in
-the CLI. Supply a JSON object with `title`, `summary`, or both. Tamloot imports
+`retainer event correct <event> --file correction.json`. An agent needs an admin who
+turned on **Can act for me**, or an elevated CLI. Supply a JSON object with `title`, `summary`, or both. Tamloot imports
 AI notes into `summary`. Omit a field to keep it as it is, or pass `null` to
 restore the current source value for that field. Submitting the current source
 value also clears a correction. A superseded event ID returns

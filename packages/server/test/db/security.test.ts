@@ -313,6 +313,8 @@ describe('SECURITY DEFINER functions', () => {
   const ALLOWED: Record<string, string | string[] | null> = {
     // Who can be assigned in the transaction's own workspace (member-field spec 4.1).
     retainer_workspace_members: RUNTIME_ROLE,
+    // One connection's trust switch and today's role, locked until commit (agent-trust spec 5).
+    retainer_agent_trust: RUNTIME_ROLE,
     retainer_adopt_extension_secret: RUNTIME_ROLE,
     retainer_member_pending_secrets: RUNTIME_ROLE,
     retainer_connection_secret_names: RUNTIME_ROLE,

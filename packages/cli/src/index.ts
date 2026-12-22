@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { text } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -19,6 +20,7 @@ import {
   automationPrepareInput,
   automationPreviewInput,
   automationRef,
+  automationVoiceTest,
   jobState,
   jobTriggerPreviewInput,
   pinnedMcpAddress,
@@ -60,6 +62,8 @@ const noArguments = new Set([
   'jobs',
   'automation list',
   'automation capabilities',
+  'automation changes',
+  'voice-agent numbers',
   'automation prepare',
   'automation change',
   'job-plans',
@@ -115,7 +119,11 @@ function validateArguments(command: string, args: string[], options: Options) {
         : twoArguments.has(command)
           ? 2
           : 1;
-  const optional = command === 'mcp-address' || command === 'agent chat' || command === 'guide';
+  const optional =
+    command === 'mcp-address' ||
+    command === 'agent chat' ||
+    command === 'guide' ||
+    command === 'automation preview';
   const many = command === 'record delete' && args.length > 0;
   if (many) required(options.reason, '--reason');
   if (!many && (args.length > expected || (args.length !== expected && !optional)))
@@ -189,6 +197,8 @@ function parse(argv: string[]) {
       cursor: { type: 'string' },
       'expected-version': { type: 'string' },
       'idempotency-key': { type: 'string' },
+      number: { type: 'string' },
+      'remove-link': { type: 'string' },
     },
   });
 }
@@ -661,7 +671,10 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     ['workspace delete', 'mcp-address', 'use'].includes(command) ? args[0] : undefined,
   );
   const api = await ctx.client(workspace);
-  const unattended = unattendedIn(await ctx.account(), workspace.id);
+  const account = await ctx.account();
+  const unattended = unattendedIn(account, workspace.id);
+  /** Acts at once; otherwise the person decides on a page. */
+  const direct = !!options.approval || unattended || !!account.canActForYou;
   const wrap = (value: unknown) => done({ workspace, result: value });
   const readInput = async <Input>(fallback?: Input): Promise<Input> => {
     if (!options.file && fallback !== undefined) return fallback;
@@ -907,13 +920,16 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'extension show':
       return wrap(await api.extension(first()));
     case 'extension enable':
-      return options.approval || unattended
+      return direct
         ? wrap(await api.enableExtension(first()))
         : waiting(await api.requestAction('enable extension', first()));
     case 'extension disable':
       return wrap(await api.disableExtension(first()));
     case 'extension remove':
-      return wrap(await api.uninstallExtension(first()));
+      // Its data goes for good, so the person approves it even when the login acts for them.
+      return options.approval || unattended
+        ? wrap(await api.uninstallExtension(first()))
+        : waiting(await api.requestAction('remove extension', first()));
     case 'extension install': {
       const name = first();
       const catalog = await api.extensionCatalog();
@@ -922,6 +938,22 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
           manifest.universalId === name || manifest.name.toLowerCase() === name.toLowerCase(),
       );
       if (!release) throw new Usage('This extension is not in the workspace catalog.');
+      if (direct && !options.remote) {
+        const input = {
+          settings: {},
+          ...(await readInput<Partial<Parameters<typeof api.previewExtension>[0]>>({})),
+          registrationId: release.manifest.universalId,
+          version: release.manifest.version,
+        };
+        const preview = await api.previewExtension(input);
+        return wrap({
+          preview,
+          installation: await api.installExtension(
+            { ...input, planDigest: preview.planDigest },
+            options['idempotency-key'] ?? randomUUID(),
+          ),
+        });
+      }
       return waiting({
         url: await screenLink(
           'extension install',
@@ -936,6 +968,16 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'extension configure':
       return waiting({ url: await screenLink(command, first(), extensionPath('/bindings')) });
     case 'extension upgrade':
+      if (direct && !options.remote) {
+        const { availableUpgrade: upgrade } = await api.extension(first());
+        if (!upgrade) throw new Usage('No update waits for this extension.');
+        return wrap(
+          await api.upgradeExtension(first(), {
+            ...(await readInput<object>({})),
+            releaseDigest: upgrade.digest,
+          }),
+        );
+      }
       return waiting({ url: await screenLink(command, first(), extensionPath('/upgrade')) });
     case 'automation list':
       return wrap(
@@ -951,8 +993,32 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       if (!target.success) throw new Usage('Use an exact kind:id reference from automation list.');
       return wrap(await api.getAutomation(target.data, { cursor: options.cursor }));
     }
+    case 'voice-agent numbers':
+      return wrap(await api.voiceNumbers());
+    case 'voice-agent line': {
+      const agentId = first() === 'none' ? null : first();
+      if (!options.number) {
+        if (!agentId) throw new Usage('Give --number <number> to stop answering it.');
+        return wrap(
+          await api.setVoiceLine({
+            kind: 'web_link',
+            agentId,
+            ...(options['remove-link'] ? { removeLineId: options['remove-link'] } : {}),
+          }),
+        );
+      }
+      const { numbers } = await api.voiceNumbers();
+      const number = numbers.find((n) => n.id === options.number || n.number === options.number);
+      if (!number)
+        throw new Usage(
+          'This workspace does not have that number. Run retainer voice-agent numbers.',
+        );
+      return wrap(await api.setVoiceLine({ kind: 'phone', numberId: number.id, agentId }));
+    }
     case 'automation capabilities':
       return wrap(await api.automationCapabilities());
+    case 'automation changes':
+      return wrap(await api.agentChanges());
     case 'automation undo':
       return wrap(await api.undoAutomationChange(first()));
     case 'automation status': {
@@ -980,6 +1046,8 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         }
         return automationResult(result);
       }
+      // Nothing is saved, so there is no key to repeat.
+      if (!args[0]) return wrap(await api.testAutomationVoice(automationVoiceTest.parse(input)));
       return wrap(await api.previewAutomation(first(), automationPreviewInput.parse(payload)));
     }
     case 'jobs':
@@ -1093,7 +1161,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'job-plan held':
       return wrap(await api.releaseHeldJobs(first(), await readInput()));
     case 'job-plan archive':
-      return options.approval || unattended
+      return direct
         ? wrap(await api.archiveJobPlan(first()))
         : waiting(await api.requestAction('archive job plan', first()));
     default:
@@ -1192,13 +1260,9 @@ async function main(argv: string[]) {
       print({ error: error.code, message, feature: error.feature }, json);
       return 1;
     }
-    if (
-      error instanceof RetainerApiError &&
-      error.code === 'confirmation_required' &&
-      error.details
-    ) {
-      const { id, url, expiresAt } = error.details;
-      print({ id, url, expiresAt }, json);
+    if (error instanceof RetainerApiError && error.code === 'person_required' && error.details) {
+      // The reason and who decides, with a page that waits for them when there is one.
+      print({ ...error.details, message }, json);
       return 6;
     }
     const loginNeeded =

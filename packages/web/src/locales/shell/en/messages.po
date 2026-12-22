@@ -78,6 +78,10 @@ msgid "{0} invited {1}."
 msgstr "{0} invited {1}."
 
 #: src/accounts/oauth.tsx
+msgid "{appName} can make decisions I ask for, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time."
+msgstr "{appName} can make decisions I ask for, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time."
+
+#: src/accounts/oauth.tsx
 msgid "{appName} will work in one workspace, as {personName}."
 msgstr "{appName} will work in one workspace, as {personName}."
 
@@ -486,6 +490,15 @@ msgstr "Call the REST API"
 msgid "Can"
 msgstr "Can"
 
+#: src/accounts/oauth.tsx
+#: src/accounts/trust.tsx
+msgid "Can act for me"
+msgstr "Can act for me"
+
+#: src/accounts/trust.tsx
+msgid "Can act for me: {name}"
+msgstr "Can act for me: {name}"
+
 #: src/accounts/format.ts
 msgid "Can also add and change records, comment and review"
 msgstr "Can also add and change records, comment and review"
@@ -783,6 +796,10 @@ msgstr "Could not confirm that the workspace was created. Reload the page to che
 #: src/accounts/settings-errors.tsx
 msgid "Could not confirm that the workspace was deleted. Open your workspace list to check whether it still exists."
 msgstr "Could not confirm that the workspace was deleted. Open your workspace list to check whether it still exists."
+
+#: src/accounts/trust.tsx
+msgid "Could not confirm the change. Reload the page to check it."
+msgstr "Could not confirm the change. Reload the page to check it."
 
 #: src/accounts/authorization-errors.tsx
 msgid "Could not confirm the connection. Check Connected apps in Your account and the terminal before starting another connection."
@@ -1303,6 +1320,10 @@ msgstr "Inputs of {0}"
 msgid "Installation"
 msgstr "Installation"
 
+#: src/accounts/cli-history.ts
+msgid "Installed extensions"
+msgstr "Installed extensions"
+
 #: src/accounts/settings-navigation.tsx
 msgid "Installed extensions and available services"
 msgstr "Installed extensions and available services"
@@ -1382,10 +1403,6 @@ msgstr "Language"
 #: src/accounts/screens.tsx
 msgid "Last used"
 msgstr "Last used"
-
-#: src/accounts/oauth.tsx
-msgid "Let this app ask you to approve automations"
-msgstr "Let this app ask you to approve automations"
 
 #: src/accounts/cli-history.ts
 msgid "Linked events"
@@ -1932,6 +1949,10 @@ msgstr "Remove {label}"
 msgid "Remove access for everyone. An operator can restore the workspace within 7 days."
 msgstr "Remove access for everyone. An operator can restore the workspace within 7 days."
 
+#: src/accounts/cli-approval.tsx
+msgid "Remove extension “{name}” ({id}) from {targetName}. This cannot be undone."
+msgstr "Remove extension “{name}” ({id}) from {targetName}. This cannot be undone."
+
 #: src/accounts/memory.tsx
 msgid "Remove this?"
 msgstr "Remove this?"
@@ -2214,10 +2235,6 @@ msgstr "Select and copy the prompt below."
 msgid "Send code via WhatsApp"
 msgstr "Send code via WhatsApp"
 
-#: src/accounts/oauth.tsx
-msgid "Separate approval for decisions"
-msgstr "Separate approval for decisions"
-
 #: src/accounts/onboarding.tsx
 msgid "Set up your workspace with your agent."
 msgstr "Set up your workspace with your agent."
@@ -2256,6 +2273,7 @@ msgid "Sign in"
 msgstr "Sign in"
 
 #: src/accounts/cli-approval.tsx
+#: src/accounts/trust.tsx
 msgid "Sign in again"
 msgstr "Sign in again"
 
@@ -2417,6 +2435,10 @@ msgstr "The app or workspace is no longer available. Check your access and start
 msgid "The CLI can read and make ordinary changes as an agent in every workspace you can open, within the limits of your role."
 msgstr "The CLI can read and make ordinary changes as an agent in every workspace you can open, within the limits of your role."
 
+#: src/accounts/oauth.tsx
+msgid "The CLI, and any agent using it on this device, can make decisions I ask for in every workspace I can open, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time."
+msgstr "The CLI, and any agent using it on this device, can make decisions I ask for in every workspace I can open, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time."
+
 #: src/accounts/settings-errors.tsx
 msgid "The code is invalid or expired. Check the code or request a new one."
 msgstr "The code is invalid or expired. Check the code or request a new one."
@@ -2448,6 +2470,10 @@ msgstr "The passkey change could not be started. Try again or use another device
 #: src/accounts/oauth.tsx
 msgid "The requested permissions exceed this installation's approved access. Ask the app for a connection with the approved permissions, or review the installation in Extensions."
 msgstr "The requested permissions exceed this installation's approved access. Ask the app for a connection with the approved permissions, or review the installation in Extensions."
+
+#: src/accounts/whatsapp.tsx
+msgid "The Retainer agent on WhatsApp can make decisions I ask for, such as turning on automations and accepting changes. Anyone who can use your WhatsApp can ask it too."
+msgstr "The Retainer agent on WhatsApp can make decisions I ask for, such as turning on automations and accepting changes. Anyone who can use your WhatsApp can ask it too."
 
 #: src/accounts/onboarding.tsx
 msgid "The schema could not be applied. Review the proposal with your agent."
@@ -2482,6 +2508,10 @@ msgstr "This access belongs to the workspace and continues if you leave. It cann
 #: src/accounts/settings-errors.tsx
 msgid "This action could not be authorized. Reload the page to check your access before trying again."
 msgstr "This action could not be authorized. Reload the page to check your access before trying again."
+
+#: src/accounts/trust.tsx
+msgid "This agent can’t act for you with your current role."
+msgstr "This agent can’t act for you with your current role."
 
 #: src/accounts/settings.tsx
 msgid "This agent works for me"
@@ -2534,6 +2564,10 @@ msgstr "This connection request is invalid. Start a new connection from the requ
 #: src/accounts/authorization-errors.tsx
 msgid "This connection request is invalid. Start again in the terminal with retainer login."
 msgstr "This connection request is invalid. Start again in the terminal with retainer login."
+
+#: src/accounts/trust.tsx
+msgid "This connection was already removed. Reload the page."
+msgstr "This connection was already removed. Reload the page."
 
 #: src/accounts/account-errors.tsx
 msgid "This device does not support the required passkey features. Use another device."
@@ -2695,10 +2729,6 @@ msgstr "Too many requests. Wait before requesting another code."
 msgid "Tools"
 msgstr "Tools"
 
-#: src/accounts/oauth.tsx
-msgid "Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer."
-msgstr "Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer."
-
 #: src/routes/command.tsx
 msgid "Try a name, email, keyword, or page name."
 msgstr "Try a name, email, keyword, or page name."
@@ -2750,10 +2780,6 @@ msgstr "Upserted records"
 #: src/accounts/cli-approval.tsx
 msgid "Urgent alerts arrive immediately, with a digest every 15 minutes."
 msgstr "Urgent alerts arrive immediately, with a digest every 15 minutes."
-
-#: src/accounts/oauth.tsx
-msgid "Use <0>retainer elevate</0> to let the CLI make decisions on your behalf for a limited time."
-msgstr "Use <0>retainer elevate</0> to let the CLI make decisions on your behalf for a limited time."
 
 #: src/accounts/screens.tsx
 msgid "Use a passkey"
@@ -3051,6 +3077,10 @@ msgstr "You have no workspace yet. <0>Create one</0>, then connect <1>{name}</1>
 msgid "You no longer have permission to manage this workspace's schema. Ask a workspace admin for help."
 msgstr "You no longer have permission to manage this workspace's schema. Ask a workspace admin for help."
 
+#: src/accounts/trust.tsx
+msgid "You signed in a while ago. Sign in again to let an agent act for you."
+msgstr "You signed in a while ago. Sign in again to let an agent act for you."
+
 #: src/accounts/your-account.tsx
 msgid "You'll need to sign in again on every device. Agent keys keep working."
 msgstr "You'll need to sign in again on every device. Agent keys keep working."
@@ -3102,6 +3132,10 @@ msgstr "Your operator manages workspace members and API keys from the command li
 #: src/accounts/your-account.tsx
 msgid "Your other sessions ended. Reload the page to check this session."
 msgstr "Your other sessions ended. Reload the page to check this session."
+
+#: src/accounts/trust.tsx
+msgid "Your passkey was not confirmed. Try again, or turn off “Can act for me”."
+msgstr "Your passkey was not confirmed. Try again, or turn off “Can act for me”."
 
 #: src/accounts/account-errors.tsx
 msgid "Your passkeys could not be loaded."

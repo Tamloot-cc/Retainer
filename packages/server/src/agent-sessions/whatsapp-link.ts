@@ -96,8 +96,9 @@ export class WhatsAppLinks {
     const { userId } = webIdentity(caller);
     return inWhatsAppRegistry(this.sql, async (tx) => {
       await setScope(tx, caller.workspaceId);
-      const [link] = await tx<{ current: boolean; masked: string }[]>`
-      select workspace_id = ${caller.workspaceId} as current, right(phone, 4) as masked
+      const [link] = await tx<{ current: boolean; masked: string; trusted: boolean }[]>`
+      select workspace_id = ${caller.workspaceId} as current, right(phone, 4) as masked,
+        trusted_at is not null as trusted
       from agent_whatsapp_links where user_id = ${userId}
         and last_used_at > clock_timestamp() - ${WHATSAPP_IDLE}::interval`;
       const [blocked] = await tx`select 1 from agent_whatsapp_blocks
@@ -107,6 +108,7 @@ export class WhatsAppLinks {
       return {
         connected: link?.current ?? false,
         connectedElsewhere: !!link && !link.current,
+        trusted: !!link?.current && link.trusted,
         masked: link ? `•••• ${link.masked}` : null,
         blocked: !!blocked,
         replaced: !!replaced,
@@ -245,7 +247,7 @@ export class WhatsAppLinks {
         return;
       }
       await tx`update agent_whatsapp_links set workspace_id = ${caller.workspaceId},
-        session_id = null, generation = generation + 1, activated_at = clock_timestamp(),
+        session_id = null, generation = generation + 1, trusted_at = null, activated_at = clock_timestamp(),
         last_used_at = clock_timestamp(), announce_workspace = true, dispatch_hash = null, dispatch_until = null where id = ${link.id}`;
     });
   }

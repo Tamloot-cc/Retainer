@@ -19,6 +19,7 @@ const LAYERS = [
     'foundation',
     [
       'caller',
+      'trust',
       'config',
       'errors',
       'log',

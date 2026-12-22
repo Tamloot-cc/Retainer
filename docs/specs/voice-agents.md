@@ -809,6 +809,10 @@ Handing a live call to a person is later (§14).
 
 ## 9. Lines and numbers
 
+> Numbers belong to the workspace since [Trusting agents](agent-trust.md) §7:
+> the operator adds one once, and an Admin or their trusted agent chooses who
+> answers it. `--agent` below is optional.
+
 An agent is published on one or more lines. A line belongs to one agent.
 
 - **A number.** It takes phone calls. When the operator has registered it
@@ -831,7 +835,7 @@ before publication. The line does not answer until the single decision
 publishes the Voice and enables the checked Job.
 
 ```
-retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> --agent <id> --confirm-workspace <id>
+retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> [--agent <id>] --confirm-workspace <id>
 retainer-ops number list
 retainer-ops number unassign <+E.164>
 ```
@@ -843,8 +847,9 @@ retainer-ops number unassign <+E.164>
 - **`unassign`** frees the Retainer assignment for reuse and lets started
   calls finish. Later calls hear that the line is unavailable. The operator
   keeps control of the number and its webhook in Twilio Console.
-- **The workspace's side.** The published agent page shows its assigned
-  numbers as dial links. The operator handles assignment and reassignment.
+- **The workspace's side.** The published agent page shows its numbers as
+  dial links. An Admin attaches, moves or detaches a number there, or their
+  trusted agent does with `set_voice_line`.
 - **Self-hosted** is the same: the operator is whoever runs Retainer, with
   their own Twilio account.
 

@@ -79,6 +79,8 @@ export type AgentWhatsAppStatus =
       blocked: boolean;
       replaced: boolean;
       chatUrl: string | null;
+      /** "Can act for me" for this link. */
+      trusted: boolean;
     };
 
 class WebClient extends RetainerClient {

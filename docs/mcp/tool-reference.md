@@ -21,11 +21,13 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 | Update the schema | `propose_schema_change`, `move_events` |
 | Follow changes to keep a copy in sync | `list_changes`, `get_change` |
 | Inspect extensions | `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `preview_extension` |
+| Install, update, disable or enable a catalogue extension | `install_extension`, `change_extension` |
+| Decide a pending value or dismiss a duplicate | `decide_review` |
 | Find workspace-specific connection URLs | `list_workspaces` |
 
-Tool availability depends on server features and scopes such as `write` and `schema:write`. Some decisions require a signed-in person.
+Tool availability depends on server features and scopes such as `write` and `schema:write`.
 
-Share the review link for builds, jobs, and individual record actions. The person confirms in their browser.
+`describe_schema` returns `canActForYourPerson`. When the person turned on **Can act for me** for this connection, the agent makes the decisions they ask for. Without it, builds, jobs and decisions return a link for the person. A few things always take a person: keys, connected apps and accounts, members and roles, another member's account, and permanent deletion. Those answer `person_required`, with the reason, who decides and where.
 
 The [agent guide](../agents.md#tools) covers additional tools and their behavior. Use [the API reference](../api/index.mdx) for HTTP clients.
 
@@ -38,12 +40,19 @@ Jobs tools below when you need a plan's code.
 | --- | --- |
 | Find what exists | `list_automations`, `get_automation` |
 | See what can be built here | `get_automation_capabilities` |
-| Prepare a draft, with its voice setup when it needs one | `prepare_automation` |
-| Check progress and try it | `get_automation_status`, `preview_automation` |
-| Ask to pause, resume, stop, archive or delete one | `request_automation_change` |
+| Try a voice agent by typing, or a plan on a sample | `preview_automation` |
+| Create, edit, restore or start one, and turn it on | `prepare_automation` |
+| See what is live, what it waits for and why it stopped | `get_automation_status` |
+| Pause, resume, stop, archive, retry or run one now | `request_automation_change` |
+| Choose who answers a phone number, or add a web link | `set_voice_line` |
+| See what agents changed in the last seven days, and undo it | `list_agent_changes`, `undo_automation_change` |
 | Inspect live work | `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions` |
 
-A person confirms every change in Retainer. An agent can't publish.
+With **Can act for me** on, `prepare_automation` goes all the way to live by
+itself, including sends, calls and phone agents. It keeps going after the chat
+ends. The person gets an email with a link to pause it. Another member's account
+always waits for that member. Without the switch, a change with new power returns
+`needsDecision` with a link.
 
 ## Jobs authoring
 
@@ -74,7 +83,8 @@ matching record without a live one), a `record_change` with a `filter`, or a
 (`stopWhen`, a filter on the job's record) and how far apart sends to one
 record must be (`sendGapHours`). `get_guide("jobs")` teaches the pattern.
 
-Share the returned browser review link. Say the plan is ready once validation
+Prefer `prepare_automation`, which can turn the plan on by itself. After
+`prepare_job`, share the returned browser review link. Say the plan is ready once validation
 passes. The signed-in owner starts a one-off in Retainer. An editor or admin
 publishes a shared version and the start rules its review shows. A member
 whose account it uses allows access through the same review.

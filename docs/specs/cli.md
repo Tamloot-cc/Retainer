@@ -5,8 +5,9 @@
 
 Current automation authoring uses `retainer automation list|show|capabilities|prepare|status|preview`.
 Discovery, preparation, preview, safe changes and undo work with an ordinary
-CLI login within the member’s role. New power follows the automation decision
-flow. The same member can use the saved request from another authorized client. See the [command reference](../cli/commands.mdx#automations).
+CLI login within the member’s role. A login its person trusts (**Can act for me**,
+[Trusting agents](agent-trust.md) §5) makes their decisions without elevation. That
+spec wins over §§3 and 5 here. The same member can use the saved request from another authorized client. See the [command reference](../cli/commands.mdx#automations).
 
 Status: **built**, 2026-11-23 (#168), and extended since: the
 [command reference](../cli/commands.mdx) lists today's commands, and

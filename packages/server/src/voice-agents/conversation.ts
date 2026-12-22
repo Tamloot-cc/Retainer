@@ -129,7 +129,9 @@ export class CustomerConversations {
     },
   ) {
     requireCustomerWrite(caller);
-    if (caller.actor.type !== 'user') throw forbidden('A person must start the preview');
+    // An agent may try the typed test for the member it works for. Only a person can speak.
+    if (caller.actor.type !== 'user' && (channel === 'voice' || !caller.person || caller.apiKey))
+      throw forbidden('A person must start the preview');
     return inWorkspace(
       this.agents.sql,
       caller.workspaceId,

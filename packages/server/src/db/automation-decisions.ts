@@ -55,7 +55,7 @@ export async function combinedAutomationRequest(
   return request;
 }
 
-/** The line an undecided combined setup reserved for an agent that is not live yet. */
+/** The line a combined setup reserved for its voice agent's first number. */
 export async function reservedVoiceLine(tx: Tx, workspaceId: string, agentId: string) {
   const [reserved] = await tx<{ line_id: string | null }[]>`
     select d.proposed_triggers->0->'source'->>'lineId' as line_id
@@ -64,7 +64,22 @@ export async function reservedVoiceLine(tx: Tx, workspaceId: string, agentId: st
     join voice_agent_proposals p on p.workspace_id=a.workspace_id and p.id::text=a.voice_receipt->>'revision'
     where a.workspace_id=${workspaceId} and ${openCombinedSetup(tx)}
       and d.cancelled_at is null and p.withdrawn_at is null
-      and p.published_version_id is null and p.agent_id=${agentId}
+      and p.agent_id=${agentId}
       and d.proposed_triggers->0->'source'->>'agentId'=${agentId}`;
   return reserved?.line_id ?? undefined;
+}
+
+/** Has the checker try again to take the request behind this plan version live. */
+export async function wakeAutomation(
+  tx: Tx,
+  workspaceId: string,
+  versionId: string,
+  ownerDecided = false,
+) {
+  const rows = await tx`update automation_requests a set advance_at=clock_timestamp()
+    from job_drafts d where a.workspace_id=${workspaceId} and d.workspace_id=a.workspace_id
+      and d.id=a.job_draft_id and d.version_id=${versionId} and a.journey and a.cancelled_at is null
+      and (a.connection is not null or a.decision is not null)
+      and (${!ownerDecided} or a.progress->>'waitingFor'='owner') returning a.id`;
+  return rows.length > 0;
 }

@@ -9,6 +9,7 @@ import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
 import { describeMembers } from '../records/members.js';
 import { getSchema } from '../schema/compiled.js';
 import { presentWorkspaceBindings, readWorkspaceBindings } from '../schema/workspace-bindings.js';
+import { readTrust, trustConnection } from '../trust.js';
 import { BUILT_INS, memoryBuiltIn } from './built-ins.js';
 import { recheckSchemaRequest, runSchemaChange, type SchemaChangeResult } from './engine.js';
 import { schemaOperationSchema, stripUniversalIds } from './operations.js';
@@ -37,7 +38,20 @@ export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDe
       emails: seesMemberEmails(caller),
       person: readPerson(caller)?.id,
     });
+    const connection = trustConnection(caller);
+    // Reading trust locks its row, which a read-only (maintenance) database refuses.
+    const [mode] = connection
+      ? await tx<{ readonly: boolean }[]>`
+        select current_setting('transaction_read_only') = 'on' as readonly`
+      : [];
+    const trust = connection && !mode?.readonly ? await readTrust(tx, connection) : undefined;
     return {
+      ...(connection &&
+        !mode?.readonly && {
+          canActForYourPerson: trust
+            ? { allowed: true as const, role: trust.role }
+            : { allowed: false as const },
+        }),
       workspace: {
         id: workspace.id,
         name: workspace.name,

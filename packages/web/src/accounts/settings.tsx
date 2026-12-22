@@ -166,7 +166,10 @@ export function SettingsPage() {
                 title={t`Connected apps`}
                 description={t`An app can only do what its permissions and the connected person’s role allow.`}
               >
-                <WorkspaceConnectedApps workspaceId={state.workspace.id} />
+                <WorkspaceConnectedApps
+                  workspaceId={state.workspace.id}
+                  me={state.account.user.id}
+                />
               </SettingsSection>
             </>
           ) : null}
@@ -812,13 +815,13 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
   );
 }
 
-function WorkspaceConnectedApps({ workspaceId }: { workspaceId: string }) {
+function WorkspaceConnectedApps({ workspaceId, me }: { workspaceId: string; me: string }) {
   const { t } = useLingui();
   const simple = useSimple();
   const pinnedAddress = pinnedMcpAddress(window.location.origin, workspaceId);
   return (
     <Stack>
-      <ConnectedApps workspaceId={workspaceId} />
+      <ConnectedApps workspaceId={workspaceId} me={me} />
       {!simple && (
         <Stack gap="small">
           <h3 className="text-sm font-medium">

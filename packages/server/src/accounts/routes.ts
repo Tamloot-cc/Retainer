@@ -82,6 +82,15 @@ import {
   staffDirectory,
 } from './platform-admin.js';
 import { ensureRecorderClient, recorderConsent } from './recorder.js';
+import {
+  mailTrusted,
+  requirePresence,
+  setConnectionTrust,
+  setWhatsAppTrust,
+  trustChange,
+  trustOptions,
+  trustTarget,
+} from './trust.js';
 
 /**
  * /account (accounts spec 4.5): Better Auth's routes, and the routes people
@@ -129,7 +138,7 @@ async function inWorkspaceApp<T>(tx: Tx, workspaceId: string, read: () => Promis
 async function actionTargetName(
   tx: Tx,
   catalog: ExtensionCatalog,
-  operation: 'archive job plan' | 'enable extension',
+  operation: 'archive job plan' | 'enable extension' | 'remove extension',
   id: string,
   personId: string,
   admin: boolean,
@@ -142,7 +151,8 @@ async function actionTargetName(
         from job_plans p where id=${id} and (kind='one_off' and owner_user_id=${personId} or ${admin})`;
       return plan?.name;
     }
-    case 'enable extension': {
+    case 'enable extension':
+    case 'remove extension': {
       const [installation] = await tx<
         { registration_id: string; version: string }[]
       >`select registration_id,version from extension_installations where id=${id}`;
@@ -377,7 +387,7 @@ export function createAccountsApp(deps: AccountsDeps) {
     const { operation, id } = await readBody(
       c,
       z.strictObject({
-        operation: z.enum(['archive job plan', 'enable extension']),
+        operation: z.enum(['archive job plan', 'enable extension', 'remove extension']),
         id: z.uuid(),
       }),
     );
@@ -553,15 +563,20 @@ export function createAccountsApp(deps: AccountsDeps) {
   account.get('/', async (c) => {
     const person = c.get('person');
     const session = c.get('session');
-    const [account, elevations, staffGrant] = await Promise.all([
+    const [account, elevations, staffGrant, login] = await Promise.all([
       describeAccount(sql, person),
       openElevations(sql, person.id, person.cli?.loginId),
       deps.platformAdmin && !deps.restricted && session
         ? currentStaffGrant(sql, { userId: person.id, sessionId: session.session.id })
         : undefined,
+      person.cli
+        ? sql<{ trusted: boolean }[]>`
+            select trusted_at is not null as trusted from cli_logins where id=${person.cli.loginId}`
+        : undefined,
     ]);
     return c.json({
       ...account,
+      ...(login ? { canActForYou: !!login[0]?.trusted } : {}),
       providers: deps.auth.providers,
       ...(person.cli || elevations.length ? { elevations } : {}),
       ...(deps.hostedOnboarding ? { hostedOnboarding: true } : {}),
@@ -817,12 +832,23 @@ export function createAccountsApp(deps: AccountsDeps) {
         expectedGeneration: z.number().int().positive().optional(),
         recorderSchedule: z.literal(true).optional(),
         recorderLinkedIn: z.literal(true).optional(),
-        clientDecisions: z.boolean().optional(),
+        /** "Can act for me" (agent-trust spec 5), with the passkey proof if they have one. */
+        trust: z.boolean().optional(),
+        proof: proofSchema.optional(),
       }),
     );
+    const session = browserSession(c);
+    const present = (tx: Tx, { oauth_query, workspaceId, proof }: typeof body) =>
+      requirePresence(
+        tx,
+        session,
+        { kind: 'consent', oauth_query, ...(workspaceId ? { workspaceId } : {}) },
+        deps.publicOrigin,
+        proof,
+      );
     const cli = cliConsent(body.oauth_query, deps.publicOrigin);
     const recorder = recorderConsent(new URLSearchParams(body.oauth_query), deps.publicOrigin);
-    if (cli || recorder || deps.hostedOnboarding || body.clientDecisions !== undefined)
+    if (cli || recorder || deps.hostedOnboarding || body.trust !== undefined)
       await requireCurrentAuthorization(deps.auth, body.oauth_query);
     const { accept, workspaceId } = body;
     if (accept && !workspaceId && !cli) {
@@ -840,8 +866,25 @@ export function createAccountsApp(deps: AccountsDeps) {
       if (workspaceId || body.installationId || body.expectedGeneration)
         throw new AppError(400, 'invalid_request', 'CLI consent belongs to the account.');
       if (!accept) return deps.auth.handler(request);
-      return recordCliLogin(sql, c.get('person').id, cli.machineName, (id) =>
-        deps.auth.forWorkspace(request, id),
+      const userId = c.get('person').id;
+      return recordCliLogin(
+        sql,
+        userId,
+        cli.machineName,
+        (id) => deps.auth.forWorkspace(request, id),
+        body.trust
+          ? {
+              present: (tx) => present(tx, body),
+              recorded: (tx) =>
+                mailTrusted(
+                  tx,
+                  userId,
+                  `Retainer CLI on ${cli.machineName}`,
+                  null,
+                  deps.publicOrigin,
+                ),
+            }
+          : undefined,
       );
     }
     if (!accept || !workspaceId) return deps.auth.handler(request);
@@ -909,16 +952,21 @@ export function createAccountsApp(deps: AccountsDeps) {
     }
     const query = new URLSearchParams(body.oauth_query);
     const scopes = query.get('scope')?.split(' ') ?? AGENT_OAUTH_SCOPES;
-    if (body.clientDecisions && (!clientId || !scopes.includes('write')))
-      throw forbidden('A write-enabled MCP connection is required for client decisions.');
+    if (body.trust && (!clientId || !scopes.includes('write')))
+      throw forbidden('Only an app that can write can act for you.');
     return connections.recordConsent(
       sql,
       c.get('person'),
       workspaceId,
       () => deps.auth.forWorkspace(request, workspaceId),
       false,
-      clientId && body.clientDecisions !== undefined
-        ? { clientId, allow: body.clientDecisions }
+      clientId
+        ? {
+            clientId,
+            on: body.trust === true,
+            origin: deps.publicOrigin,
+            present: (tx) => present(tx, body),
+          }
         : undefined,
     );
   });
@@ -927,6 +975,35 @@ export function createAccountsApp(deps: AccountsDeps) {
   account.get('/connections', async (c) =>
     c.json({ connections: await connections.listMyConnections(sql, c.get('person')) }),
   );
+  account.post('/trust/options', async (c) =>
+    c.json(
+      await trustOptions(sql, browserSession(c), await readBody(c, trustTarget), deps.publicOrigin),
+    ),
+  );
+  account.put('/connections/:connectionId/trust', async (c) => {
+    const change = await readBody(c, trustChange);
+    await setConnectionTrust(
+      sql,
+      c.get('person'),
+      browserSession(c),
+      idParam(c, 'connectionId'),
+      change,
+      deps.publicOrigin,
+    );
+    return c.body(null, 204);
+  });
+  account.put('/workspaces/:id/whatsapp/trust', async (c) => {
+    const change = await readBody(c, trustChange);
+    await setWhatsAppTrust(
+      sql,
+      c.get('person'),
+      browserSession(c),
+      idParam(c),
+      change,
+      deps.publicOrigin,
+    );
+    return c.body(null, 204);
+  });
   account.delete('/connections/:connectionId', async (c) => {
     await connections.disconnect(sql, c.get('person'), idParam(c, 'connectionId'));
     return c.body(null, 204);
@@ -942,6 +1019,13 @@ export function createAccountsApp(deps: AccountsDeps) {
 
   app.route('/account', account);
   return app;
+}
+
+/** Only the person's own browser turns trust on, never a CLI login. */
+function browserSession(c: Context<AccountsEnv>) {
+  const session = c.get('session');
+  if (!session) throw forbidden('Open Your account in your browser.');
+  return { userId: session.user.id, sessionId: session.session.id };
 }
 
 async function requireCurrentAuthorization(auth: Auth, query: string) {

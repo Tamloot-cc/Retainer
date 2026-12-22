@@ -139,13 +139,19 @@ describe('inert extension control with real RLS Postgres', () => {
     const rows = await t.sql`select * from extension_installations`;
     expect(rows).toHaveLength(0); // no workspace context means no rows
   });
-  it('exposes read/preview MCP tools without an approval tool', async () => {
+  it('lets an API key preview over MCP but never install, change or remove', async () => {
     const client = await t.mcpClient(keys.agent);
     try {
       expect((await client.call('get_extension', { id })).body.id).toBe(id);
       const tools = (await client.listTools()).tools.map((t) => t.name);
       expect(tools).toContain('preview_extension');
-      expect(tools).not.toContain('install_extension');
+      for (const state of ['enabled', 'disabled'] as const)
+        expect((await client.call('change_extension', { id, state })).body.error.code).toBe(
+          'forbidden',
+        );
+      expect((await client.call('change_extension', { id, state: 'removed' })).body).toMatchObject({
+        error: { code: 'person_required', details: { reason: 'permanent_deletion' } },
+      });
     } finally {
       await client.close();
     }

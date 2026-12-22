@@ -25,6 +25,7 @@ const eventLabels = {
   revoked_api_key: msg`Revoked API keys`,
   disconnected_workspace_app: msg`Disconnected workspace apps`,
   enabled_extension: msg`Enabled extension`,
+  installed_extension: msg`Installed extensions`,
   disabled_extension: msg`Disabled extensions`,
   removed_extension: msg`Removed extensions`,
   accepted_assertion: msg`Accepted pending values`,

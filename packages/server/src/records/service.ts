@@ -33,6 +33,7 @@ import {
   objectNamed,
 } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
+import { decideAs } from '../trust.js';
 import { type AggregateInput, aggregateRecords } from './aggregate.js';
 import { identifiersFor, lookupValue } from './derive.js';
 import {
@@ -96,6 +97,8 @@ export type TransactionOptions = {
    * memory spec 4.2).
    */
   asPerson?: boolean;
+  /** A decision a trusted agent may make as its person (agent-trust spec 4): the role, and what it is. */
+  decision?: { role: 'admin' | 'editor'; what: string };
   /** Trusted effect transport. The action broker rechecks the fence after the CRM locks. */
   jobLease?: JobLease;
 };
@@ -104,7 +107,7 @@ export async function withWrite<T>(
   sql: Sql,
   caller: Caller,
   fn: (tx: Tx, context: WriteContext) => Promise<T>,
-  { schema: schemaLock = 'shared', asPerson = true, jobLease }: TransactionOptions = {},
+  { schema: schemaLock = 'shared', asPerson = true, jobLease, decision }: TransactionOptions = {},
 ): Promise<T> {
   const person =
     !jobLease && !caller.run && !caller.installation && asPerson ? caller.person : undefined;
@@ -122,6 +125,9 @@ export async function withWrite<T>(
           if (extensionParent) await lockJobAdmission(tx, extensionParent.lease);
           else await admitCaller(tx, caller, !caller.agent?.cli);
           if (jobLease) await lockJobAdmission(tx, jobLease);
+          const actor = decision
+            ? (await decideAs(tx, caller, decision.role, decision.what)).actor
+            : caller.actor;
           const schema = await getSchema(tx, caller.workspaceId);
           const [workspace] = await tx<{ settings: WorkspaceSettings }[]>`
             select settings from workspaces where id = ${caller.workspaceId}`;
@@ -129,7 +135,7 @@ export async function withWrite<T>(
           const result = await fn(tx, {
             ...(caller.cli ? { cli: caller.cli } : {}),
             workspaceId: caller.workspaceId,
-            actor: caller.actor,
+            actor,
             ...(caller.run ? { run: caller.run } : {}),
             ...(caller.installation ? { installation: caller.installation } : {}),
             ...(caller.staff ? { staff: caller.staff } : {}),
@@ -725,10 +731,14 @@ export async function decideAssertion(
   assertionId: string,
   decision: 'accept' | 'reject',
 ): Promise<DecisionResult> {
-  return withWrite(sql, caller, (tx, context) =>
-    decision === 'accept'
-      ? acceptAssertion(tx, context, assertionId)
-      : rejectAssertion(tx, context, assertionId),
+  return withWrite(
+    sql,
+    caller,
+    (tx, context) =>
+      decision === 'accept'
+        ? acceptAssertion(tx, context, assertionId)
+        : rejectAssertion(tx, context, assertionId),
+    { decision: { role: 'editor', what: 'decide this value' } },
   );
 }
 
@@ -800,5 +810,7 @@ export async function dismissSuggestion(
   caller: Caller,
   id: string,
 ): Promise<MergeSuggestionDecision> {
-  return withWrite(sql, caller, (tx, context) => dismissMergeSuggestion(tx, context, id));
+  return withWrite(sql, caller, (tx, context) => dismissMergeSuggestion(tx, context, id), {
+    decision: { role: 'editor', what: 'dismiss this duplicate' },
+  });
 }

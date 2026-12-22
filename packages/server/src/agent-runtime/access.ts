@@ -197,7 +197,13 @@ export async function agentCaller(
     person: {
       id: access.userId,
       name: row.user_name,
-      check: cli ? { kind: 'cli', ...cli } : { kind: 'agent', userId: access.userId },
+      check: cli
+        ? { kind: 'cli', ...cli }
+        : {
+            kind: 'agent',
+            userId: access.userId,
+            surface: access.kind === 'whatsapp' ? { whatsapp: access.linkId } : 'chat',
+          },
     },
     ...(binding ? { agent: { ...binding, ...(agentCli ? { cli: agentCli } : {}) } } : {}),
   };

@@ -12,6 +12,14 @@ import { useAutomationCopy } from './copy.js';
 import { OperationFailure } from './failure.js';
 import { AutomationSetup } from './setup.js';
 
+/** Agents ask for these here; the job and plan pages have their own buttons for them. */
+const WORK_ACTIONS: ReadonlySet<string> = new Set([
+  'retry',
+  'run_now',
+  'send_again',
+  'close_missed_start',
+]);
+
 /**
  * The changes a person may make to an automation here, such as Pause or Delete.
  * One that adds no power applies at once, with its Undo in `feedback`; the rest
@@ -61,7 +69,8 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
     enabled: !!accounts && !staff && canMutate(session),
     details: query.data,
     controls: (query.data?.controls ?? []).filter(
-      ({ action }) => !simple || (action !== 'archive' && action !== 'delete'),
+      ({ action }) =>
+        !WORK_ACTIONS.has(action) && (!simple || (action !== 'archive' && action !== 'delete')),
     ),
     run: (option: AutomationControlOption) => {
       if (simple && (option.action === 'pause' || option.action === 'resume')) {

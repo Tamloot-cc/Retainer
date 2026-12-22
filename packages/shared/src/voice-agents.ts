@@ -323,6 +323,38 @@ export type CustomerActionResult = {
 
 export const customerHandlePattern = handle.source;
 
+/** Where a voice agent answers: a workspace phone number, or a public web link. */
+export const voiceLineInput = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('phone'),
+    numberId: z.uuid(),
+    agentId: z.uuid().nullable().describe('Who answers the number now. null: nobody does.'),
+  }),
+  z.strictObject({
+    kind: z.literal('web_link'),
+    agentId: z.uuid(),
+    removeLineId: z.uuid().optional().describe('Remove this link instead of adding one.'),
+  }),
+]);
+export type VoiceLineInput = z.infer<typeof voiceLineInput>;
+export type VoiceNumber = {
+  id: string;
+  number: string;
+  whatsapp: boolean;
+  answeredBy: { agentId: string; name: string } | null;
+};
+export type VoiceLineResult =
+  | {
+      kind: 'phone';
+      number: string;
+      lineId: string | null;
+      /** Who answered before, when it changed hands. */
+      previous: { agentId: string; name: string } | null;
+      /** Send this back to undo it. null: nothing changed. */
+      undo: VoiceLineInput | null;
+    }
+  | { kind: 'web_link'; lineId: string; slug?: string; removed?: true };
+
 /** One conversation and what the agent did in it, as `GET /v1/customer-conversations/:id` returns it. */
 export type CustomerConversationDetail = {
   id: string;

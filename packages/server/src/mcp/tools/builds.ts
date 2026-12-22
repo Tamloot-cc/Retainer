@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { voiceAgentDefinition } from '@retainer/shared';
+import { voiceAgentDefinition, voiceLineInput } from '@retainer/shared';
 import { z } from 'zod';
 import {
   type BuildSurface,
@@ -70,6 +70,20 @@ export function registerBuildTools(
           const { problems, warnings, disclosure } = await voiceAgents.check(caller, draft);
           return { valid: problems.length === 0, problems, warnings, disclosure };
         }),
+    );
+    server.registerTool(
+      'set_voice_line',
+      {
+        description:
+          'Choose who answers a phone number, or add or remove a web call link, for a voice agent that is live. ' +
+          'get_automation_capabilities lists the numbers and who answers each. Works when your person lets this ' +
+          'connection act for them and is a workspace Admin. If the number already answers another agent, name that ' +
+          'agent to your person before you move it, unless they already asked for the move. The result says who ' +
+          'answered before; send undo back as line to reverse it.',
+        inputSchema: z.strictObject({ line: voiceLineInput }),
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+      },
+      ({ line }) => run(caller, 'write', () => voiceAgents.setLine(caller, line)),
     );
     server.registerTool(
       'get_voice_agent',

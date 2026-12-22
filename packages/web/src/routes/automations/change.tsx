@@ -25,6 +25,10 @@ export const changeLabels: Record<AutomationControlAction, MessageDescriptor> = 
   archive: msg`Archive`,
   restore_archive: msg`Restore`,
   delete: msg`Delete permanently`,
+  retry: msg`Try again`,
+  run_now: msg`Run now`,
+  send_again: msg`Send again`,
+  close_missed_start: msg`Close without starting`,
 };
 
 export function AutomationChangeCard({

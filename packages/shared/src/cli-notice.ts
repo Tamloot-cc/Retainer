@@ -27,6 +27,7 @@ export type CliNoticeEvent =
         | 'revoked_api_key'
         | 'disconnected_workspace_app'
         | 'enabled_extension'
+        | 'installed_extension'
         | 'disabled_extension'
         | 'removed_extension'
         | 'accepted_assertion'

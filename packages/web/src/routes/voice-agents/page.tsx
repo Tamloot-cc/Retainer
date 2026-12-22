@@ -46,6 +46,7 @@ import { dayText, whenText } from '../jobs/plain.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { LoadedTrace } from './conversation-trace.js';
 import { ListedMembers, MemberWarnings } from './listed-members.js';
+import { VoiceNumbers } from './numbers.js';
 import {
   CustomerPreview,
   VoiceDefinition,
@@ -544,24 +545,13 @@ function HowItWorks({
       <ListedMembers id={id} definition={active.definition} data={data} editable={restorable} />
       <Group title={t`Where it answers`}>
         <Fact label={t`Phone`}>
-          {phoneNumbers.length ? (
-            <ul className="flex flex-col gap-1">
-              {phoneNumbers.map((number) => (
-                <li key={number} className="flex flex-wrap items-center gap-2">
-                  <a className="hover:underline focus-visible:underline" href={`tel:${number}`}>
-                    <bdi dir="ltr">{number}</bdi>
-                  </a>
-                  {whatsappNumbers.includes(number) && (
-                    <Badge>
-                      <Trans>WhatsApp</Trans>
-                    </Badge>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            t`No number yet. An operator assigns one.`
-          )}
+          <VoiceNumbers
+            id={id}
+            numbers={phoneNumbers}
+            whatsapp={whatsappNumbers}
+            admin={admin}
+            onChange={refresh}
+          />
         </Fact>
         <Fact label={t`Web link`}>
           <WebLinks

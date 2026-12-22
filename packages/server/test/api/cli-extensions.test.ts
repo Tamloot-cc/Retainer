@@ -74,7 +74,7 @@ async function gateway(publicOrigin = ORIGIN) {
 }
 
 /** A workspace admin with one installed extension and a real CLI login. */
-async function fixture(publicOrigin?: string) {
+async function fixture(publicOrigin?: string, trust = false) {
   const person = await app.signIn();
   const created = await app.account('/account/workspaces', {
     cookie: person.cookie,
@@ -101,6 +101,7 @@ async function fixture(publicOrigin?: string) {
   const login = await connect(app.accounts, {
     cookie: person.cookie,
     clientId: CLI_CLIENT_ID,
+    trust,
     redirectUri: 'http://127.0.0.1:58374/callback',
     scope: 'read offline_access',
     resource: `${ORIGIN}/cli`,
@@ -257,9 +258,39 @@ it('holds a CLI login to its own routes and to elevation on extensions', async (
     code: 0,
     data: { result: { id } },
   });
-  expect(await t.cli('extension', 'remove', id)).toMatchObject({
+  // Its data goes for good, so an elevated login still needs the person for this one action.
+  expect((await t.request(`/v1/extensions/${id}/uninstall`, 'POST', {})).status).toBe(409);
+  const removal = await t.cli('extension', 'remove', id);
+  expect(removal.code).toBe(6);
+  expect(
+    (
+      await app.account(`/account/cli/approvals/${removal.data.id}/decide`, {
+        cookie: t.person.cookie,
+        method: 'POST',
+        body: { allow: true },
+      })
+    ).ok,
+  ).toBe(true);
+  expect(await t.cli('extension', 'remove', id, '--approval', removal.data.id)).toMatchObject({
     code: 0,
     data: { result: { id, state: 'uninstalling' } },
+  });
+});
+
+it('lets a login that acts for its person install, disable and enable, and never remove', async () => {
+  const t = await fixture(undefined, true);
+  const { id } = t.installation;
+  expect(await t.cli('whoami')).toMatchObject({ data: { canActForYou: true } });
+  expect(await t.cli('extension', 'disable', id)).toMatchObject({ code: 0 });
+  expect(await t.cli('extension', 'enable', id)).toMatchObject({ code: 0 });
+  expect((await t.cli('extension', 'remove', id)).code).toBe(6);
+  const [kept] = await db.owner`select state from extension_installations where id=${id}`;
+  expect(kept?.state).not.toMatch(/^uninstall/);
+  await db.owner`update extension_installations set state='uninstalled' where id=${id}`;
+  const installed = await t.cli('extension', 'install', manifest.name);
+  expect(installed, JSON.stringify(installed)).toMatchObject({
+    code: 0,
+    data: { result: { installation: { registrationId: manifest.universalId } } },
   });
 });
 

@@ -247,7 +247,7 @@ async function insertWorkspace(
   await lockOrganization(tx, organizationId);
   await requireOrganizationManager(tx, person, organizationId);
   await assertWithinLimit(tx, organizationId, 'workspaces');
-  await accountElevation(tx, person.cli, { organizationId });
+  await accountElevation(tx, person.cli, { organizationId }, undefined, true);
 
   let workspaceId: string | undefined;
   for (let attempt = 0; !workspaceId && attempt < 5; attempt++) {
@@ -323,6 +323,7 @@ export async function renameWorkspace(
           detail: `Renamed ${current.name} to ${trimmed}`,
           undo: `retainer workspace rename ${shellArgument(current.name)} --workspace ${workspace.id}`,
         },
+        true,
       );
     }
     // The slug stays, so links and agents keep working (5.1).
@@ -370,6 +371,7 @@ export async function deleteWorkspace(
       person.cli,
       { workspaceId },
       { operation: 'delete workspace', arguments: { name: confirmName } },
+      'permanent_deletion',
       {
         kind: 'Deleted workspace',
         event: { type: 'deleted_workspace', name: confirmName },
@@ -604,6 +606,7 @@ export async function createWorkspaceKey(
         operation: 'create API key',
         arguments: { name, access: input.access, worksForMe: !!input.worksForMe },
       },
+      'access_outlives_agent',
     );
     const key = await createApiKey(tx, {
       workspace: workspace.id,
@@ -675,6 +678,7 @@ export async function revokeWorkspaceKey(
         detail: `Revoked key ${keyId}`,
         urgent: true,
       },
+      true,
     );
     const rows = await tx`
       update api_keys set revoked_at = coalesce(revoked_at, now())
@@ -815,6 +819,7 @@ export async function setOrganizationRole(
           operation: 'change owner role',
           arguments: { userId, email: target?.email ?? userId, from: current, role },
         },
+        'workspace_control',
       );
     } else await accountElevation(tx, person.cli, { organizationId });
     if (current === 'owner' && role !== 'owner')
@@ -860,6 +865,7 @@ export async function removeFromOrganization(
         person.cli,
         { organizationId },
         { operation: 'remove owner', arguments: { userId, email: target?.email ?? userId } },
+        'workspace_control',
       );
     } else await accountElevation(tx, person.cli, { organizationId });
     await endTargetApprovals(tx, userId, { organizationId });
@@ -968,6 +974,7 @@ export async function createInvitation(
           operation: 'invite owner',
           arguments: { email, role, workspaces },
         },
+        'workspace_control',
       );
     } else await accountElevation(tx, person.cli, { organizationId });
     const token = randomBytes(32).toString('base64url');

@@ -1,7 +1,8 @@
 # Trusting agents: fewer approvals, more undo
 
 **Status** · Accepted, December 22, 2026; decisions in §14.
-Not built. When built, it wins over
+Step 1 of §12 is built; steps 2 to 4 are not. §16 lists where the build differs.
+What is built wins over
 [the CLI spec](cli.md) §§3 and 5, [the automation journey](automation-journey.md) ("New power") and
 [building with agents](feature-builds.md) (keeping a draft) where they differ.
 
@@ -456,7 +457,7 @@ There are no users to migrate. Replace old paths rather than keep both.
 
 In this order. Each step is complete and shippable on its own.
 
-1. **Trust and building.** The switch, trusted decisions, all of §7, notices,
+1. **Trust and building** (built December 22, 2026). The switch, trusted decisions, all of §7, notices,
    and removing the approval forms. Merges and schema approval keep using a
    CLI window until their undo exists.
 2. **Stop the repeated asking.** The window fixes in §8; direct views and
@@ -548,6 +549,38 @@ core calls no model.
   client may prompt, and our server must enforce its own rules.
 - **GitHub sudo mode** lasts [two hours, and each sensitive action resets
   it][sudo].
+
+## 16. Where the build differs
+
+Step 1:
+
+- **A decision the agent can't make has its own error.** `person_required` is for the
+  fixed list only. When trust would be enough, the error is `trust_required`, and
+  it says to ask the person or turn the switch on.
+- **`needsDecision.reason`** is `permanent_deletion` when a trusted agent asks to delete
+  an automation for good. It still prepares the decision and returns the link,
+  which is more useful than a refusal.
+- **Emails cover what goes live.** An edit with no new power is on Home, with Undo, and
+  sends no email.
+- **A one-off that sends or calls** isn't undone but stopped, as today.
+- **A person's own click** on Pause or Archive keeps the harmless default for running
+  work: jobs finish and waiting starts run. An agent has to say.
+- **Call follow-ups have no dry run.** There is nothing to run on until someone calls.
+- **`set_voice_line`, `install_extension` and `decide_review`** exist in MCP, with matching
+  CLI commands. `change_extension` disables or enables one. `list_agent_changes` reads
+  Home's list.
+- **One undo for the whole request.** When a request turned on a voice agent and the
+  plan that calls with it, undo pauses both. A number it took from another agent
+  goes back to that agent. A free number stays with the paused agent.
+- **A number the request names** is taken only from the agent that answered it when
+  the request was made. If someone moved it since, the setup waits.
+- **`waitingFor: admin`** is separate from `phone_number`: a number exists, and an
+  Editor's setup needs an Admin to choose it.
+- **A plan that can't be dry-run isn't turned on.** The agent gets the reason.
+- **A typed test runs for about 12 seconds.** It returns the answers so far and a
+  `conversationId` to go on with, because clients stop waiting at 29 seconds.
+- **`undo_change` and `undo <id>`** come with step 2, when there is more than one thing to
+  undo. Until then it is `undo_automation_change` and `automation undo`.
 
 [cc1]: https://www.anthropic.com/engineering/claude-code-auto-mode
 [cc2]: https://claude.com/blog/auto-mode-default-in-claude-code

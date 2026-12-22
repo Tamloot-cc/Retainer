@@ -1,11 +1,13 @@
 import { OAUTH_SCOPES } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { RECORDER_SCOPE } from '../db/recorder.js';
+import type { Tx } from '../db/tx.js';
 import { forbidden, notFound } from '../errors.js';
 import { endGrants, lockWorkspaceOrganization } from '../workspaces/organizations.js';
 import { accountElevation, cliDecisionTransaction } from './cli-approvals.js';
 import { revokeCliLogin } from './cli-logins.js';
 import { type Person, workspaceAccess } from './people.js';
+import { setAppTrust } from './trust.js';
 
 /**
  * Connected apps (accounts spec 4.7, 5.1): apps people connected to a
@@ -24,6 +26,8 @@ export type Connection = {
   cliMachineName?: string;
   recorderSchedule?: boolean;
   recorderLinkedIn?: boolean;
+  /** "Can act for me". Absent for a connection that can never have it. */
+  trusted?: boolean;
   connectedAt: string;
 };
 
@@ -40,6 +44,7 @@ type ConnectionRow = {
   scopes: string[];
   recorder_schedule: boolean | null;
   recorder_linkedin: boolean | null;
+  trusted: boolean;
   created_at: Date;
 };
 
@@ -53,6 +58,7 @@ const toConnection = (row: ConnectionRow): Connection => ({
   scopes: row.scopes.filter((s) => connectionScopes.includes(s)),
   ...(row.recorder_schedule && { recorderSchedule: true }),
   ...(row.recorder_linkedin && { recorderLinkedIn: true }),
+  ...(row.scopes.some((s) => s === 'write' || s === 'admin') && { trusted: row.trusted }),
   connectedAt: row.created_at.toISOString(),
 });
 
@@ -61,7 +67,9 @@ function connections(sql: Sql, where: ReturnType<Sql>) {
     select oc.id, coalesce(c.name, c.client_id) as app_name, c.uri as app_uri,
       w.id as workspace_id, w.slug as workspace_slug, w.name as workspace_name,
       u.id as user_id, u.name as user_name, u.email as user_email,
-      oc.scopes, rr.recorder_schedule, rr.recorder_linkedin, oc.created_at
+      oc.scopes, rr.recorder_schedule, rr.recorder_linkedin, oc.created_at,
+      exists(select 1 from agent_trust t where t.workspace_id = oc.reference_id
+        and t.user_id = oc.user_id and t.client_id = oc.client_id) as trusted
     from oauth_consents oc
     join oauth_clients c on c.client_id = oc.client_id
     left join oauth_grant_references rr on rr.id=oc.reference_id and rr.kind='recorder'
@@ -93,8 +101,8 @@ export async function listWorkspaceConnections(
 export async function listMyConnections(sql: Sql, person: Person): Promise<Connection[]> {
   const [apps, logins] = await Promise.all([
     connections(sql, sql`oc.user_id = ${person.id}`),
-    sql<{ id: string; machine_name: string; created_at: Date }[]>`
-      select id, machine_name, created_at from cli_logins where user_id=${person.id} and revoked_at is null`,
+    sql<{ id: string; machine_name: string; created_at: Date; trusted: boolean }[]>`
+      select id, machine_name, created_at, trusted_at is not null as trusted from cli_logins where user_id=${person.id} and revoked_at is null`,
   ]);
   return [
     ...apps.map(toConnection),
@@ -105,6 +113,7 @@ export async function listMyConnections(sql: Sql, person: Person): Promise<Conne
       cliMachineName: login.machine_name,
       person: { id: person.id, name: person.name, email: person.email },
       scopes: ['read'],
+      trusted: login.trusted,
       connectedAt: login.created_at.toISOString(),
     })),
   ].sort((a, b) => b.connectedAt.localeCompare(a.connectedAt) || a.id.localeCompare(b.id));
@@ -125,31 +134,27 @@ export async function recordConsent(
   record: () => Promise<Response>,
   /** LinkedIn sync writes events, so a viewer cannot allow it. */
   linkedIn = false,
-  clientApproval?: { clientId: string; allow: boolean },
+  /** "Can act for me" for this app; `present` checks that the person is there. */
+  trust?: { clientId: string; on: boolean; origin: string; present: (tx: Tx) => Promise<void> },
 ): Promise<Response> {
   return (await sql.begin(async (tx) => {
     await lockWorkspaceOrganization(tx, workspaceId);
     const access = await workspaceAccess(tx, person, workspaceId);
     if (linkedIn && access.role === 'viewer')
       throw forbidden('Viewers cannot allow LinkedIn message sync.');
-    if (clientApproval?.allow && access.role === 'viewer')
-      throw forbidden('Viewers cannot delegate automation decisions.');
+    if (trust?.on && access.role === 'viewer') throw forbidden('A viewer’s agent can only read.');
+    if (trust?.on) await trust.present(tx);
     const response = await record();
-    if (clientApproval && response.ok) {
-      // Only a successful, signed OAuth consent may change the separate decision grant.
+    if (trust && response.ok) {
+      // Only a stored, signed consent may change the switch.
       const result = (await response.clone().json()) as { url?: string };
-      if (result.url && new URL(result.url).searchParams.has('code')) {
-        if (clientApproval.allow) {
-          const [consent] = await tx<{ scopes: string[] }[]>`select scopes from oauth_consents
-            where reference_id=${workspaceId} and user_id=${person.id} and client_id=${clientApproval.clientId}`;
-          if (!consent?.scopes.includes('write'))
-            throw forbidden('A write-enabled MCP connection is required for client decisions.');
-          await tx`insert into automation_client_approvals(workspace_id,user_id,client_id)
-            values(${workspaceId},${person.id},${clientApproval.clientId}) on conflict do nothing`;
-        } else
-          await tx`delete from automation_client_approvals where workspace_id=${workspaceId}
-            and user_id=${person.id} and client_id=${clientApproval.clientId}`;
-      }
+      if (result.url && new URL(result.url).searchParams.has('code'))
+        await setAppTrust(
+          tx,
+          { workspaceId, userId: person.id, clientId: trust.clientId },
+          trust.on,
+          trust.origin,
+        );
     }
     return response;
   })) as Response;
@@ -207,6 +212,7 @@ export async function disconnect(
               urgent: true,
             }
           : undefined,
+        true,
       );
     }
     await endGrants(tx, tx`oc.id = ${connectionId}`);

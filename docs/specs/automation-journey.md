@@ -4,7 +4,9 @@
 owner notifications implemented. Changes
 [Simpler automation publishing](automation-publishing.md) and
 [Authoring and managing Automations](automation-authoring.md). Where they
-differ, this spec wins. The journey map it starts from is on the
+differ, this spec wins. [Trusting agents](agent-trust.md) (2026-12-22) replaces
+"New power" and the MCP client decisions for trusted agents, and removed the MCP
+approval forms. The journey map it starts from is on the
 [building journey board](https://claude.ai/artifact/WwyF6fTjkbsfczkANYzJ5v).
 
 ## The decision

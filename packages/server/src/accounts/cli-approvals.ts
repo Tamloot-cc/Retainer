@@ -8,6 +8,7 @@ import type { Sql } from '../db/client.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { stableJson } from '../stable-json.js';
+import { type PersonReason, personRequired } from '../trust.js';
 import { lockCliLogin } from './cli-logins.js';
 import { type CliTarget, queueCliRequest, type RemoteRequest, requireMail } from './cli-mail.js';
 
@@ -256,7 +257,8 @@ export async function verifyStepUp(
   keys: Passkey[],
 ) {
   const credential = keys.find((key) => key.credential_id === assertion.id);
-  if (!credential) throw forbidden('Use a passkey enrolled on this account.');
+  if (!credential)
+    throw new AppError(403, 'passkey_failed', 'Use a passkey enrolled on this account.');
   const result = await verifyAuthenticationResponse({
     response: assertion,
     expectedChallenge: challenge,
@@ -269,7 +271,8 @@ export async function verifyStepUp(
       counter: credential.counter,
     },
   }).catch(() => null);
-  if (!result?.verified) throw forbidden('The passkey could not verify this request.');
+  if (!result?.verified)
+    throw new AppError(403, 'passkey_failed', 'The passkey could not verify this request.');
   await tx`update passkeys set counter = greatest(counter, ${result.authenticationInfo.newCounter})
     where id = ${credential.id} and user_id = ${userId}`;
 }
@@ -363,6 +366,8 @@ export async function accountElevation(
   binding: CliAccountDecision | undefined,
   target: CliTarget,
   notice?: ActionNotice,
+  /** A login that can act for its person needs no window for this (agent-trust spec 4). */
+  trusted = false,
 ) {
   if (!binding) return;
   const { workspace, organization } = targetValues(target);
@@ -374,6 +379,11 @@ export async function accountElevation(
     );
   await lockCliLogin(tx, binding);
   if (notice && (await useUnattended(tx, binding, target, notice))) return;
+  if (trusted) {
+    const [login] =
+      await tx`select 1 from cli_logins where id=${binding.loginId} and trusted_at is not null`;
+    if (login) return;
+  }
   const [row] = await tx<{ expires_at: Date }[]>`
     select expires_at from cli_approvals where login_id = ${binding.loginId}
       and workspace_id is not distinct from ${workspace}::uuid
@@ -387,9 +397,11 @@ export async function accountElevation(
     throw new AppError(403, 'elevation_required', 'Ask your person to elevate for this decision.');
 }
 
-class ConfirmationRequired extends AppError {
-  constructor(approval: Record<string, unknown>) {
-    super(409, 'confirmation_required', 'Ask your person to approve this action.', approval);
+/** The answer for the fixed list (agent-trust spec 4), with the approval page already made. */
+class PersonRequired extends AppError {
+  constructor(reason: PersonReason, approval: { id: string; url: string; expiresAt: string }) {
+    const { status, code, message, details } = personRequired(reason, { url: approval.url });
+    super(status, code, message, { ...(details as object), ...approval });
   }
 }
 
@@ -405,7 +417,7 @@ export async function cliDecisionTransaction<T>(sql: Sql, run: (tx: Tx) => Promi
       }
       return { value };
     } catch (error) {
-      if (error instanceof ConfirmationRequired) return { error };
+      if (error instanceof PersonRequired) return { error };
       throw error;
     }
   });
@@ -418,6 +430,7 @@ export async function confirmAction(
   binding: CliAccountDecision | undefined,
   target: CliTarget,
   action: Action,
+  reason: PersonReason,
   /** Given only for an action that an unattended window may take without asking (spec 5.4). */
   unattended?: ActionNotice,
 ) {
@@ -433,7 +446,8 @@ export async function confirmAction(
   if (unattended && (await useUnattended(tx, binding, target, unattended)) && !binding.approvalId)
     return;
   if (!binding.approvalId)
-    throw new ConfirmationRequired(
+    throw new PersonRequired(
+      reason,
       await createApproval(tx, binding, target, 'action', action, binding.origin, binding.remote),
     );
   await tx`select id from cli_approvals where id=${binding.approvalId} and login_id=${binding.loginId} for update`;

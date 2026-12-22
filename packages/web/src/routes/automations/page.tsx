@@ -982,11 +982,14 @@ function AutomationRow({
 export function AutomationLink({
   target,
   origin,
+  chatId,
   className,
   children,
 }: {
   target: AutomationRef;
   origin?: AutomationsSearch;
+  /** The chat that goes on beside the automation once it opens. */
+  chatId?: string | undefined;
   className?: string;
   children: ReactNode;
 }) {
@@ -995,6 +998,7 @@ export function AutomationLink({
   const state = {
     automationsSearch: origin ?? previous?.automationsSearch,
     automationItem: id ?? previous?.automationItem,
+    ...(chatId && { automationChatId: chatId }),
   };
   switch (target.kind) {
     case 'job':

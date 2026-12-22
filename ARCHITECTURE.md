@@ -317,8 +317,9 @@ limits, the brief the agent was given, and the result with a call's trace.
 against that conversation. Published conversations use
 the `voice_agent` event channel and the conversation ID as the external
 identity. Previews log no event and simulate writes and extension tools.
-`customer_numbers` and `voice_agent_lines` bind an operator's Twilio
-number to a published agent. Assignment is serialized with admission.
+`customer_numbers` holds the operator's Twilio numbers, each owned by a
+workspace. `voice_agent_lines` binds one to the published agent that answers it.
+Both changes are serialized with admission.
 Each inbound call binds the line and provider Call SID to one conversation,
 including calls the API could not admit. Admission uses the line lock
 independently of Jobs configuration. A missed call is stored before the
@@ -1755,19 +1756,20 @@ the tool list without limit and break clients' tool caching.
 | --- | --- |
 | Setup and schema | `describe_schema`, `list_workspaces`, `list_templates`, `apply_template`, `get_guide`, `propose_schema_change`, `move_events` |
 | Reading | `list_members`, `query_records`, `aggregate_records`, `get_record`, `search`, `get_context`, `get_timeline`, `list_facts`, `list_comments`, `get_event_content`, `get_calendar` |
-| Writing | `upsert_record`, `upsert_records`, `log_event`, `remember`, `correct_synced_event`, `name_speakers` |
+| Writing | `upsert_record`, `upsert_records`, `log_event`, `remember`, `correct_synced_event`, `name_speakers`, `decide_review` |
 | Asking a person | `request_deletion`, `preview_record_action`, `preview_bulk_delete` |
 | Views, dashboards and voice agents | `list_views`, `get_view`, `check_view`, `list_dashboards`, `get_dashboard`, `check_dashboard`, `get_voice_agent`, `get_voice_agent_capabilities`, `check_voice_agent`, `get_voice_conversation`, `prepare_build`, `get_build_status` |
-| Automations | `list_automations`, `get_automation`, `get_automation_capabilities`, `prepare_automation`, `preview_automation`, `request_automation_change`, `get_automation_status` |
+| Automations | `list_automations`, `get_automation`, `get_automation_capabilities`, `prepare_automation`, `preview_automation`, `request_automation_change`, `get_automation_status`, `undo_automation_change`, `list_agent_changes`, `set_voice_line` |
 | Jobs | `get_job_capabilities`, `list_job_plans`, `get_job_plan`, `get_job_plan_for_edit`, `prepare_job`, `get_job_draft_status`, `preview_job_plan`, `get_job_preview`, `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions`, `list_job_record_actions`, `prepare_job_bulk_start` |
-| Files, changes and extensions | `create_file_upload`, `finalize_file`, `get_file`, `download_file`, `list_changes`, `get_change`, `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `preview_extension` |
+| Files, changes and extensions | `create_file_upload`, `finalize_file`, `get_file`, `download_file`, `list_changes`, `get_change`, `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `preview_extension`, `install_extension`, `change_extension` |
 
 Which tools a connection sees depends on the server's features, the surface
 and the caller's permissions
 ([workspace capabilities](docs/specs/workspace-capabilities.md)). Events are
 listed with `query_records` on their type, or on `event` for every type at
-once, so no tool is needed per event type. A tool that prepares something
-consequential returns a review link, and a person decides in their browser.
+once, so no tool is needed per event type. An agent its person trusts (7.3)
+decides for them. Otherwise a tool that prepares something consequential
+returns a review link, and a person decides in their browser.
 
 Pass a saved view ID as `view` to `query_records` or `aggregate_records`
 to run its filter and search. Additional filter and search conditions also
@@ -2160,9 +2162,9 @@ manages organizations and members (`org create`, `org list`, `member add`,
 deleted workspaces (`workspace restore`, `workspace purge`). `model usage`
 reports daily model calls and `extension connections` reports member
 connection health. Operators also use `number assign`, `number list` and
-`number unassign` for voice agent phone lines. Assignment requires
-confirmation of the workspace UUID and an existing published agent. The
-operator sets the provider's incoming call webhook in Twilio Console.
+`number unassign` for voice agent phone lines. Assignment gives the number to
+a workspace and requires confirmation of its UUID. `--agent` is optional: an
+Admin or their trusted agent chooses who answers. The operator sets the provider's incoming call webhook in Twilio Console.
 There is no instance-wide admin HTTP API.
 
 ### 7.2 Per-record access
@@ -2314,20 +2316,43 @@ public signing keys through `retainer_token_keys`, verifies the token, then call
 `retainer_token_access` for the person's current role and consent. The request's
 scopes are the token's scopes intersected with that role's and the consent's, so a
 downgrade, removal or revoked consent applies at the next request. The actor is always an `agent`, with an
-ID made from the client and the person. Human-only REST decisions remain browser-only; a separate, explicit per-connection grant can let an MCP host present eligible automation decisions through a server-bound form challenge.
+ID made from the client and the person.
 Removing a person from a workspace or organization deletes their person-bound MCP consents there,
 and a consent is the connection people see and disconnect in Settings.
 
 **The CLI, the recorder and staff.** The `retainer` CLI signs in through the browser
 and acts with the person's role. Ordinary writes retain the CLI agent's attribution and
-need no elevation. Person-attributed decisions need an elevation the person
-approves in the browser, or from an emailed link
+need no elevation. Person-attributed decisions need the login's trust (below), or
+an elevation the person approves in the browser, or from an emailed link
 ([CLI](docs/specs/cli.md), [remote approval](docs/specs/cli-upgrade.md)). The desktop
 Companion gets its own OAuth grant, limited to the recorder routes
 ([recording spec](docs/specs/recording.md) §10.2). On the hosted service, a person an
 operator granted platform admin can enter any active workspace without becoming a
 member. They never reach members' private memory, chats or connections, and entries
 are audited ([platform admin](docs/specs/platform-admin.md)).
+
+**Trusted agents.** A person turns on **Can act for me** once per connection, and
+that agent then makes the decisions they ask for, within their role
+([spec](docs/specs/agent-trust.md)). The switch is a row in `agent_trust` for an MCP
+client, person and workspace (deleted with its consent), `trusted_at` on
+`cli_logins`, or `trusted_at` on `agent_whatsapp_links`. The web chat always has it.
+Turning it on takes a passkey, or a recent sign-in without one. `src/trust.ts` is
+the only check. `actForPerson(tx, caller, role)` returns the caller as its person,
+with `via` naming the agent, after the action's own locks. It asks
+`retainer_agent_trust`, a `SECURITY DEFINER` function that holds the switch's row
+until commit, so turning it off cannot race with a decision. Jobs, agent tasks,
+voice agents, extensions, API keys, staff and the recorder have no connection to
+trust, so they are refused. `requirePerson` and `personRequired` cover what no trust
+allows, and take one of five reasons (`PERSON_REASONS`).
+
+**Automations going live.** `automation_requests` keeps the connection a request came
+from. When its checks finish, `automations/go-live.ts` runs from the jobs worker:
+it reads that connection's trust, or the person's own yes to that revision, and
+publishes every part in one transaction. `progress` says whether it is working,
+waits for an account's owner or a phone number, or stopped for the agent to fix.
+A part that only waits for its owner does not hold back the rest. `live_at`
+queues the email (`worker/automation-live-mail.ts`) and Home's list of
+changes.
 
 **Personal memory.** A caller has a person when its credential names one: a
 session, a person-bound MCP OAuth token (the person who connected the app), or an API key
@@ -2383,7 +2408,7 @@ from its own layer and the ones below it:
 | Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `agent-sessions`, `voice-agents`, `builds`, `automations`                                                                        | Changing a schema, creating workspaces, extensions, jobs, agent sessions and feature builds |
 | Features   | `views`, `dashboards`, `comments`, `retrieval`, `reads`                                                                                                                             | Built on records and memory                                                       |
 | Core       | `calendars`, `recordings`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                      | The write rules                                                                   |
-| Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `job-runtime`, `agent-runtime`, `voice-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |
+| Foundation | `db`, `schema`, `caller`, `trust`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `job-runtime`, `agent-runtime`, `voice-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |
 
 The schema engine sits above the records because a schema change rewrites
 records and views, while records only need to read a schema: `schema` holds the

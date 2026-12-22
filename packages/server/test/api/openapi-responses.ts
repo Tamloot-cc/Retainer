@@ -1033,6 +1033,12 @@ const responses = {
   ),
   SchemaDescription: response<SchemaDescription>()(
     z.object({
+      canActForYourPerson: z
+        .union([
+          z.object({ allowed: z.literal(true), role: z.enum(['admin', 'editor']) }),
+          z.object({ allowed: z.literal(false) }),
+        ])
+        .optional(),
       workspace: workspace.extend({
         schemaVersion: z.int(),
         initialized: z.boolean(),

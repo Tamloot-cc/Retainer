@@ -37,6 +37,9 @@ code. Apply these rules to new features and when refactoring existing ones.
   expose it, names beside IDs, errors that say how to fix the call, and an
   updated guide. Decisions reserved for a person are the exception: the agent
   can still see them and say where to decide.
+- Don't add approvals. A new feature ships with direct agent actions and undo.
+  A gate that needs a person must name the row of the fixed list it falls
+  under (`docs/specs/agent-trust.md` §4). If none fits, there is no gate.
 - Apply the same permissions and limits across interfaces. A trusted Editor
   should generally be able to automate actions they can perform manually
   (`DESIGN.md`).

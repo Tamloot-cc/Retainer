@@ -103,8 +103,17 @@ export type Connection = {
   cliMachineName?: string;
   recorderSchedule?: boolean;
   recorderLinkedIn?: boolean;
+  /** "Can act for me". Missing when the connection cannot write at all. */
+  trusted?: boolean;
   connectedAt: string;
 };
+
+/** What "Can act for me" is being turned on for; the passkey proof names it. */
+export type TrustTarget =
+  | { kind: 'consent'; oauth_query: string; workspaceId?: string }
+  | { kind: 'connection'; id: string }
+  | { kind: 'whatsapp'; workspaceId: string };
+export type TrustProof = { id: string; assertion: AuthenticationResponseJSON };
 
 export type CliBrowserApproval = CliApproval & {
   loginId: string;
@@ -280,6 +289,21 @@ export const account = {
     call<{ connections: Connection[] }>(`${ws(id)}/connections`),
   disconnect: (connectionId: string) =>
     call<void>(`/account/connections/${encodeURIComponent(connectionId)}`, { method: 'DELETE' }),
+  trustOptions: (target: TrustTarget) =>
+    call<{ passkey: { id: string; options: PublicKeyCredentialRequestOptionsJSON } | null }>(
+      '/account/trust/options',
+      { method: 'POST', body: target },
+    ),
+  trustConnection: (id: string, on: boolean, proof?: TrustProof) =>
+    call<void>(`/account/connections/${encodeURIComponent(id)}/trust`, {
+      method: 'PUT',
+      body: { on, ...(proof ? { proof } : {}) },
+    }),
+  trustWhatsApp: (workspaceId: string, on: boolean, proof?: TrustProof) =>
+    call<void>(`${ws(workspaceId)}/whatsapp/trust`, {
+      method: 'PUT',
+      body: { on, ...(proof ? { proof } : {}) },
+    }),
   /** The app asking to connect, for the consent page. */
   oauthClient: (clientId: string) =>
     call<{ clientId: string; name: string; uri: string | null; workspaceId?: string }>(
@@ -298,7 +322,8 @@ export const account = {
     expectedGeneration?: number;
     recorderSchedule?: true;
     recorderLinkedIn?: true;
-    clientDecisions?: boolean;
+    trust?: boolean;
+    proof?: TrustProof;
   }) =>
     call<{ url: string }>('/account/oauth/consent', {
       method: 'POST',
@@ -310,7 +335,8 @@ export const account = {
         ...(input.expectedGeneration ? { expectedGeneration: input.expectedGeneration } : {}),
         ...(input.recorderSchedule ? { recorderSchedule: true } : {}),
         ...(input.recorderLinkedIn ? { recorderLinkedIn: true } : {}),
-        ...(input.clientDecisions !== undefined ? { clientDecisions: input.clientDecisions } : {}),
+        ...(input.trust !== undefined ? { trust: input.trust } : {}),
+        ...(input.proof ? { proof: input.proof } : {}),
       },
     }),
   invitation: (tokenOrId: string) =>

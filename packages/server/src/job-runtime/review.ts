@@ -9,14 +9,14 @@ import {
   type ToolRole,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
-import { currentCliRole, hasElevation } from '../db/cli.js';
+import { canDecide, currentCliRole } from '../db/cli.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { jobCliIdentity } from './cli-access.js';
 import { missedStart, startTimePassed } from './start-time.js';
-import type { JobGrantCeiling, JobView, PlanKind } from './types.js';
+import type { JobGrantCeiling, JobVersion, JobView, PlanKind } from './types.js';
 
 export function canEditJobPlan(
   plan: { kind: PlanKind; owner_user_id: string | null },
@@ -165,6 +165,22 @@ export function jobReviewDigest(version: ReviewVersion) {
   });
 }
 
+/** What an owner's consent to a plan covers, apart from its limits and start rules. */
+export function jobConsentUse(
+  version: Pick<
+    JobVersion,
+    'input_schema' | 'intent_steps' | 'grant_ceiling' | 'record_action' | 'rules'
+  >,
+) {
+  return requestHash({
+    input: version.input_schema,
+    intent: Object.values(version.intent_steps).map(requestHash).sort(),
+    authority: version.grant_ceiling,
+    action: version.record_action?.objectTypeId ?? null,
+    rules: version.rules,
+  });
+}
+
 export const allowed = (error?: AppError): Allowed =>
   error ? { ok: false, code: error.code } : { ok: true };
 
@@ -172,7 +188,7 @@ export async function jobControlRole(tx: Tx, caller: Caller, scope: 'write' | 'a
   const cli = jobCliIdentity(caller);
   if (cli) {
     const role = await currentCliRole(tx, caller.workspaceId, cli);
-    const elevated = scope === 'admin' && (await hasElevation(tx, cli, 'admin'));
+    const elevated = scope === 'admin' && (await canDecide(tx, cli, 'admin'));
     return {
       canWrite: (scope === 'write' || elevated) && (role === 'editor' || role === 'admin'),
       // Just as controlMember, job-level CLI controls act on its own jobs.
@@ -180,6 +196,12 @@ export async function jobControlRole(tx: Tx, caller: Caller, scope: 'write' | 'a
       userId: cli.userId,
     };
   }
+  if (caller.trusted)
+    return {
+      canWrite: caller.scopes.includes('write') || caller.scopes.includes('admin'),
+      admin: caller.scopes.includes('admin'),
+      userId: caller.userId ?? null,
+    };
   const human =
     !caller.staff &&
     !caller.agent &&

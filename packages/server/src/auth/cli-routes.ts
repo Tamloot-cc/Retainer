@@ -9,7 +9,7 @@ const id = '[0-9a-fA-F-]{36}';
 const object = '[A-Za-z][A-Za-z0-9_]*';
 const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
-  `^/v1/(automations(?:/capabilities|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
+  `^/v1/(automations(?:/capabilities|/agent-changes|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|voice-numbers|voice-agents(?:/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
 const jobReads = new RegExp(
   `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/stats|/sweeps|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
@@ -19,7 +19,7 @@ const v1ReadPosts = new RegExp(
   `^/v1/(builds|record-actions|deletion-requests|search|events/query|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check)$`,
 );
 const v1Decisions = new RegExp(
-  `^/v1/(assertions/${id}/(?:accept|reject)|review/merges/${id}/(?:merge|dismiss)|schema/changes/${id}/(?:approve|reject)|extensions/${id}/(?:disable|uninstall|enable)|events/${id}/correction)$`,
+  `^/v1/(assertions/${id}/(?:accept|reject)|review/merges/${id}/(?:merge|dismiss)|schema/changes/${id}/(?:approve|reject)|extensions(?:/${id}/(?:disable|uninstall|enable|upgrade))?|events/${id}/correction)$`,
 );
 // Browser-session review routes stay outside CLI decision admission.
 const jobDecisions = new RegExp(
@@ -27,9 +27,11 @@ const jobDecisions = new RegExp(
 );
 const unattendedJobs = new RegExp(`^/v1/job-plans/${id}/jobs/bulk-reviews/${id}/start$`);
 const v1WritePosts = new RegExp(
-  `^/v1/(automations/(?:prepare|changes|requests/${id}/(?:preview|undo))|job-drafts|job-plans/${id}/(?:versions/${id}/preview|pause|resume)|jobs/${id}/(?:stop|retry|deliveries)|objects/${object}/(?:records|upsert|views)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
+  `^/v1/(automations/(?:prepare|changes|voice-test|requests/${id}/(?:preview|undo))|job-drafts|job-plans/${id}/(?:versions/${id}/preview|pause|resume)|jobs/${id}/(?:stop|retry|deliveries)|objects/${object}/(?:records|upsert|views)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
 );
-const schemaPosts = new RegExp(`^/v1/(schema/changes|templates/${object}/apply)$`);
+const schemaPosts = new RegExp(
+  `^/v1/(schema/changes|extensions/preview|templates/${object}/apply)$`,
+);
 const v1WritePatches = new RegExp(`^/v1/(?:records|views)/${id}$`);
 const v1WriteDeletes = new RegExp(`^/v1/views/${id}$`);
 
@@ -133,10 +135,11 @@ export function admitCliRoutes() {
     }
     if (agentChatRoute(method, path)) return next();
     if (
-      method !== 'POST' ||
-      (!(cli.windowId && unattendedJobs.test(path)) &&
-        !v1Decisions.test(path) &&
-        !jobDecisions.test(path))
+      !(method === 'PUT' && path === '/v1/voice-lines') &&
+      (method !== 'POST' ||
+        (!(cli.windowId && unattendedJobs.test(path)) &&
+          !v1Decisions.test(path) &&
+          !jobDecisions.test(path)))
     ) {
       throw forbidden('The Retainer CLI cannot call this route.');
     }

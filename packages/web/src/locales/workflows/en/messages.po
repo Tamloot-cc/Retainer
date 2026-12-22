@@ -427,8 +427,20 @@ msgid "{name} is set up"
 msgstr "{name} is set up"
 
 #: src/routes/automations/setup.tsx
+msgid "{name} is waiting for an Admin"
+msgstr "{name} is waiting for an Admin"
+
+#: src/routes/automations/setup.tsx
+msgid "{name} isn’t on"
+msgstr "{name} isn’t on"
+
+#: src/routes/automations/setup.tsx
 msgid "{name} isn’t ready yet"
 msgstr "{name} isn’t ready yet"
+
+#: src/routes/automations/setup.tsx
+msgid "{name} needs a phone number"
+msgstr "{name} needs a phone number"
 
 #: src/routes/automations/copy.ts
 msgid "{name} needs attention"
@@ -759,6 +771,10 @@ msgstr "An admin discarded held work."
 #: src/routes/jobs/plain.ts
 msgid "An admin discarded its held work."
 msgstr "An admin discarded its held work."
+
+#: src/routes/automations/setup.tsx
+msgid "An Admin must choose its phone number, on the phone agent’s page. Then it finishes by itself."
+msgstr "An Admin must choose its phone number, on the phone agent’s page. Then it finishes by itself."
 
 #: src/routes/extensions/connections.tsx
 msgid "An admin must enable this extension before you connect."
@@ -1195,6 +1211,14 @@ msgstr "Changed"
 msgid "Changed by"
 msgstr "Changed by"
 
+#: src/routes/automations/agent-changes.tsx
+msgid "Changed by {agent}"
+msgstr "Changed by {agent}"
+
+#: src/routes/automations/agent-changes.tsx
+msgid "Changed by your agents"
+msgstr "Changed by your agents"
+
 #: src/routes/extensions/run-inspection.tsx
 msgid "Changed fields"
 msgstr "Changed fields"
@@ -1370,6 +1394,10 @@ msgstr "Close chat"
 #: src/routes/jobs/plan-controls.tsx
 msgid "Close for now"
 msgstr "Close for now"
+
+#: src/routes/automations/change.tsx
+msgid "Close without starting"
+msgstr "Close without starting"
 
 #: src/routes/extensions/connections.tsx
 msgid "Complete Google authorization to connect Gmail."
@@ -2476,6 +2504,10 @@ msgstr "It needs a phone number or web link before it can start after calls."
 #: src/routes/jobs/detail.tsx
 msgid "It never started"
 msgstr "It never started"
+
+#: src/routes/automations/setup.tsx
+msgid "It now answers {number}, which {from} answered before. Undo gives it back."
+msgstr "It now answers {number}, which {from} answered before. Undo gives it back."
 
 #: src/routes/jobs/plain.ts
 msgid "It reached its run limit."
@@ -3664,6 +3696,7 @@ msgstr "Pause follow-up"
 
 #: src/routes/automations/copy.ts
 #: src/routes/automations/page.tsx
+#: src/routes/automations/setup.tsx
 #: src/routes/jobs/state.tsx
 msgid "Paused"
 msgstr "Paused"
@@ -4066,6 +4099,10 @@ msgstr "Resume follow-up"
 msgid "Resume the existing jobs so they can finish."
 msgstr "Resume the existing jobs so they can finish."
 
+#: src/routes/automations/setup.tsx
+msgid "Retainer checks it first, then turns it on. You don’t need to do anything."
+msgstr "Retainer checks it first, then turns it on. You don’t need to do anything."
+
 #: src/routes/extensions/connections.tsx
 msgid "Retainer couldn't confirm it ended its access in"
 msgstr "Retainer couldn't confirm it ended its access in"
@@ -4261,6 +4298,7 @@ msgstr "Run history"
 msgid "Run ID"
 msgstr "Run ID"
 
+#: src/routes/automations/change.tsx
 #: src/routes/jobs/plan-controls.tsx
 msgid "Run now"
 msgstr "Run now"
@@ -4443,6 +4481,10 @@ msgstr "Send a note"
 msgid "Send a WhatsApp template"
 msgstr "Send a WhatsApp template"
 
+#: src/routes/automations/change.tsx
+msgid "Send again"
+msgstr "Send again"
+
 #: src/routes/jobs/plain.ts
 msgid "Send an email"
 msgstr "Send an email"
@@ -4543,6 +4585,11 @@ msgstr "Show {n} more"
 #: src/routes/jobs/how.tsx
 msgid "Show all"
 msgstr "Show all"
+
+#. placeholder {0}: changes.length
+#: src/routes/automations/agent-changes.tsx
+msgid "Show all {0}"
+msgstr "Show all {0}"
 
 #: src/routes/extensions/run-history.tsx
 msgid "Show all connections"
@@ -5405,6 +5452,10 @@ msgstr "This version is live."
 msgid "This version is no longer available."
 msgstr "This version is no longer available."
 
+#: src/routes/automations/setup.tsx
+msgid "This workspace has no free phone number. The phone agent can still get a web link."
+msgstr "This workspace has no free phone number. The phone agent can still get a web link."
+
 #: src/routes/extensions/detail.tsx
 msgid "To use additional scopes, issue a new installation key or reconnect the app with OAuth."
 msgstr "To use additional scopes, issue a new installation key or reconnect the app with OAuth."
@@ -5435,6 +5486,7 @@ msgstr "Tried"
 msgid "Trigger"
 msgstr "Trigger"
 
+#: src/routes/automations/change.tsx
 #: src/routes/extensions/connections.tsx
 #: src/routes/jobs/plan-controls.tsx
 #: src/routes/jobs/record-start.tsx
@@ -5479,6 +5531,14 @@ msgstr "Turn on both"
 msgid "Turn on its start rules?"
 msgstr "Turn on its start rules?"
 
+#: src/routes/automations/agent-changes.tsx
+msgid "Turned on by {agent}"
+msgstr "Turned on by {agent}"
+
+#: src/routes/automations/setup.tsx
+msgid "Turning on {name}"
+msgstr "Turning on {name}"
+
 #: src/routes/automations/copy.ts
 msgid "Two runs failed in a row for each. Retry once the cause is fixed."
 msgstr "Two runs failed in a row for each. Retry once the cause is fixed."
@@ -5501,11 +5561,18 @@ msgstr "Unavailable extension"
 msgid "Unavailable WhatsApp template"
 msgstr "Unavailable WhatsApp template"
 
+#: src/routes/automations/agent-changes.tsx
 #: src/routes/jobs/decision.tsx
 #: src/routes/jobs/plan-overview.tsx
 msgid "Undo"
 msgstr "Undo"
 
+#. placeholder {0}: change.title
+#: src/routes/automations/agent-changes.tsx
+msgid "Undo: {0}"
+msgstr "Undo: {0}"
+
+#: src/routes/automations/agent-changes.tsx
 #: src/routes/automations/setup.tsx
 msgid "Undone"
 msgstr "Undone"

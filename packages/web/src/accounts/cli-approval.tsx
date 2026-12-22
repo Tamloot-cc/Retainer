@@ -82,6 +82,10 @@ function describeAction(
       return i18n._(
         msg`Enable extension “${name}” (${id}) in ${targetName} and restore its access.`,
       );
+    case 'remove extension':
+      return i18n._(
+        msg`Remove extension “${name}” (${id}) from ${targetName}. This cannot be undone.`,
+      );
     case 'delete workspace':
       return i18n._(
         msg`Delete the workspace ${targetName} and everything in it. It can be restored for 7 days.`,

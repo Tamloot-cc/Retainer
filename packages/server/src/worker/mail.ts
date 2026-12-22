@@ -4,6 +4,7 @@ import type { Sql } from '../db/client.js';
 import type { Mail } from '../db/mail.js';
 import { log } from '../log.js';
 import { prepareAutomationAccessMail } from './automation-access-mail.js';
+import { prepareAutomationLiveMail } from './automation-live-mail.js';
 import { prepareNotices } from './notices.js';
 
 type Settings = Pick<
@@ -104,12 +105,11 @@ export async function deliverMail(
   until: number,
   origin?: string,
 ) {
-  if (origin)
-    await prepareAutomationAccessMail(
-      sql,
-      origin,
-      Date.now() + Math.max(0, (until - Date.now()) / 4),
-    );
+  if (origin) {
+    const share = () => Date.now() + Math.max(0, (until - Date.now()) / 4);
+    await prepareAutomationAccessMail(sql, origin, share());
+    await prepareAutomationLiveMail(sql, origin, share());
+  }
   await prepareNotices(sql, Date.now() + Math.max(0, (until - Date.now()) / 2));
   let sent = 0;
   while (Date.now() < until) {

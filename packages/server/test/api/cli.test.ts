@@ -825,7 +825,7 @@ it('consumes each API key confirmation once and retains only the result ID', asy
   const input = { name: 'Test key', access: 'read' };
   const started = await t.request(path, 'POST', input);
   const body = (await started.json()) as { error: { code: string; details: { id: string } } };
-  expect(body.error.code).toBe('confirmation_required');
+  expect(body.error.code).toBe('person_required');
   const approval = `/account/cli/approvals/${body.error.details.id}`;
   expect((await t.request(`${approval}/decide`, 'POST', { allow: true }, t.userHeaders)).ok).toBe(
     true,
@@ -1080,7 +1080,7 @@ it('requires action-specific confirmation for owner invitations and workspace de
   ] as const) {
     const result = await t.request(path, method, args, headers);
     const { error } = (await result.json()) as { error: { code: string; details: { id: string } } };
-    expect(error.code).toBe('confirmation_required');
+    expect(error.code).toBe('person_required');
     expect(
       (
         await t.request(
@@ -1119,8 +1119,6 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
     ['POST', `/v1/deletion-requests/${id}/approve`],
     ['POST', `/v1/deletion-requests/${id}/decline`],
     ['POST', '/v1/views'],
-    ['POST', '/v1/extensions'],
-    ['POST', `${extension}/upgrade`],
     ['POST', `${extension}/configure`],
     ['POST', `${extension}/bindings`],
   ] as const;
@@ -1261,7 +1259,7 @@ it('rolls back remote approvals without mail and expires emailed requests after 
     { name: t.workspace.name },
     headers,
   );
-  expect(await click.json()).toMatchObject({ error: { code: 'confirmation_required' } });
+  expect(await click.json()).toMatchObject({ error: { code: 'person_required' } });
   const mail = await db.owner<
     { body: string }[]
   >`select body from cli_mail where recipient=${t.email} order by due_at`;
@@ -1334,14 +1332,14 @@ it('requires separate approval for durable credentials, ownership, service conse
   const orgHeaders = { authorization: t.cliHeaders.authorization };
   expect(
     await (await t.request(target, 'PATCH', { role: 'owner' }, orgHeaders)).json(),
-  ).toMatchObject({ error: { code: 'confirmation_required' } });
+  ).toMatchObject({ error: { code: 'person_required' } });
   await setOrganizationMember(db.owner, {
     organization: t.workspace.organizationId,
     email: otherEmail,
     role: 'owner',
   });
   expect(await (await t.request(target, 'DELETE', undefined, orgHeaders)).json()).toMatchObject({
-    error: { code: 'confirmation_required' },
+    error: { code: 'person_required' },
   });
 
   for (const [path, body] of [
@@ -1352,7 +1350,7 @@ it('requires separate approval for durable credentials, ownership, service conse
       await (
         await t.request(path, 'POST', body, { authorization: t.cliHeaders.authorization })
       ).json(),
-    ).toMatchObject({ error: { code: 'confirmation_required' } });
+    ).toMatchObject({ error: { code: 'person_required' } });
   expect(
     await (
       await t.request('/account/cli/approvals', 'POST', {

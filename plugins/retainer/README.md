@@ -30,7 +30,9 @@ work.
 
 With a Retainer 3 server, ask Claude to read the Automations guide and find
 the right workspace and existing setup. Claude can prepare reception and Job
-follow-up, or review the impact of pausing or retiring a component. When you trust Claude Code to present your automation decisions, opt in when connecting it. A client supporting the latest MCP form protocol can ask you directly; otherwise open the returned link in Retainer. Your same-member
+follow-up, or pause and retire a component. The connect page has a switch, **Can act
+for me**, on by default: with it on, Claude turns things on when you ask, and you get
+an email with a link to pause them. With it off, Claude gives you a link to decide. Your same-member
 OAuth connection can recover the saved request in Codex or Retainer Chat.
 
 ### Fewer permission prompts

@@ -1,5 +1,5 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { AutomationStatus } from '@retainer/shared';
+import type { AutomationRef, AutomationStatus } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -23,6 +23,7 @@ import { VoiceDecisionButtons, VoiceDecisionCard } from '../voice-agents/decisio
 import { missingVoiceOwners, voiceAgentsKey } from '../voice-agents/preview.js';
 import { AutomationChangeCard } from './change.js';
 import { OperationFailure } from './failure.js';
+import { useAutomationChanges, useChangeLabel } from './manage.js';
 import { AutomationLink, ContinueAutomation } from './page.js';
 
 export function AutomationDecisionPage() {
@@ -133,7 +134,7 @@ export function AutomationSetup({
       </Loading>
     );
   // A draft's card stays through the decision made on it, with what it did and its Undo.
-  if (deciding && !result.jobSetup?.combined)
+  if (deciding && !result.problem && !combinedOpen(result))
     return <JobDecision result={result} draftId={deciding} inline={inline} />;
   if (
     result.change &&
@@ -144,31 +145,56 @@ export function AutomationSetup({
   const ref = result.steps.find((step) => step.ref)?.ref ?? result.target;
   const onward =
     (inline || standalone) && ref ? (
-      <AutomationLink target={ref} className={linkClass}>
+      <AutomationLink
+        target={ref}
+        className={linkClass}
+        chatId={inline ? result.chatId : undefined}
+      >
         {ref.kind === 'voice_agent' ? t`Open phone agent` : t`Open automation`}
       </AutomationLink>
     ) : null;
+  if (result.goingLive || result.problem || typeof result.waitingFor === 'string')
+    return <SetupProgress result={result} requestId={requestId} inline={inline} onward={onward} />;
   if (result.applied || undo.isSuccess) {
     const undone = undo.isSuccess || result.undone;
+    const number = result.movedNumber && isolate(result.movedNumber.number);
+    const from = result.movedNumber && isolate(result.movedNumber.from.name);
+    const live = !result.change && !undone;
+    const paused = live && result.steps.some(({ state }) => state === 'paused');
+    const turnedOn = live && result.intent !== 'edit' && result.intent !== 'restore';
     return (
       <section aria-label={t`Automation change applied`}>
         <DoneStrip
-          after={onward}
+          after={
+            <>
+              {live && ref ? <PauseAutomation target={ref} /> : null}
+              {onward}
+            </>
+          }
           undo={
             result.undo && !undone
               ? { run: () => undo.mutate(), pending: undo.isPending, error: undo.error }
               : undefined
           }
         >
-          <strong className="font-semibold">{undone ? t`Undone` : t`Applied`}</strong> ·{' '}
-          <bdi>{result.note ?? result.title}</bdi>
+          <strong className="font-semibold">
+            {undone ? t`Undone` : paused ? t`Paused` : turnedOn ? t`On` : t`Applied`}
+          </strong>{' '}
+          · <bdi>{result.note ?? result.title}</bdi>
+          {number && from && !undone ? (
+            <span className="block text-muted-foreground">
+              <Trans>
+                It now answers {number}, which {from} answered before. Undo gives it back.
+              </Trans>
+            </span>
+          ) : null}
         </DoneStrip>
       </section>
     );
   }
   if (result.change)
     return <AutomationChangeCard key={result.revision} setup={result} review={result.change} />;
-  if (result.jobSetup?.combined && !result.complete) {
+  if (combinedOpen(result)) {
     const voice = result.steps.find((step) => step.kind === 'voice_agent');
     const job = result.steps.find((step) => step.kind === 'job');
     if (voice?.ref && voice.proposalId && job?.draftId)
@@ -212,6 +238,29 @@ export function AutomationSetup({
   return <SetupProgress result={result} requestId={requestId} inline={inline} onward={onward} />;
 }
 
+/** Pause, right where the person learns that something went live. */
+function PauseAutomation({ target }: { target: AutomationRef }) {
+  const changes = useAutomationChanges(target);
+  const pause = changes.controls.find(({ action }) => action === 'pause');
+  const label = useChangeLabel();
+  return (
+    <>
+      {pause ? (
+        <button
+          type="button"
+          className={linkClass}
+          disabled={changes.pending}
+          onClick={() => changes.run(pause)}
+        >
+          {label(pause)}
+        </button>
+      ) : null}
+      {changes.confirmation}
+      {changes.failure ? <div className="basis-full">{changes.failure}</div> : null}
+    </>
+  );
+}
+
 /** A setup with nothing to decide yet: what it waits for, in words, and where to continue. */
 function SetupProgress({
   result,
@@ -235,33 +284,57 @@ function SetupProgress({
     ? [t`${name} was declined`, t`Nothing changed.`, false]
     : result.complete
       ? [t`${name} is set up`, t`There is nothing left to decide.`, false]
-      : result.waitingFor
+      : result.waitingFor === 'phone_number'
         ? [
-            t`Waiting for ${isolate(result.waitingFor.name)}`,
-            t`${isolate(result.waitingFor.name)} must allow it to use their account.`,
-            false,
+            t`${name} needs a phone number`,
+            t`This workspace has no free phone number. The phone agent can still get a web link.`,
+            true,
           ]
-        : start
-          ? [t`${name} is ready to start`, t`Check who it starts for, then start it.`, false]
-          : has('checking')
-            ? [t`Checking ${name}`, t`This takes a few seconds.`, false]
-            : has('expired')
-              ? [t`${name} is out of date`, t`Ask the agent to prepare it again.`, true]
-              : has('waiting_for_line')
-                ? [
-                    t`${name} isn’t ready yet`,
-                    t`It needs a phone number or web link before it can start after calls.`,
-                    true,
-                  ]
-                : [
-                    t`${name} isn’t ready yet`,
-                    inline
-                      ? t`The agent hasn’t finished setting it up. Tell it here what is missing.`
-                      : own
-                        ? t`The agent stopped before it finished setting it up. Its chat has what was said so far; continue there.`
-                        : t`The person who started it can finish it in its chat.`,
-                    true,
-                  ];
+        : result.waitingFor === 'admin'
+          ? [
+              t`${name} is waiting for an Admin`,
+              t`An Admin must choose its phone number, on the phone agent’s page. Then it finishes by itself.`,
+              false,
+            ]
+          : result.waitingFor
+            ? [
+                t`Waiting for ${isolate(result.waitingFor.name)}`,
+                t`${isolate(result.waitingFor.name)} must allow it to use their account.`,
+                false,
+              ]
+            : result.goingLive
+              ? [
+                  t`Turning on ${name}`,
+                  t`Retainer checks it first, then turns it on. You don’t need to do anything.`,
+                  false,
+                ]
+              : result.problem
+                ? [t`${name} isn’t on`, result.problem.message, true]
+                : start
+                  ? [
+                      t`${name} is ready to start`,
+                      t`Check who it starts for, then start it.`,
+                      false,
+                    ]
+                  : has('checking')
+                    ? [t`Checking ${name}`, t`This takes a few seconds.`, false]
+                    : has('expired')
+                      ? [t`${name} is out of date`, t`Ask the agent to prepare it again.`, true]
+                      : has('waiting_for_line')
+                        ? [
+                            t`${name} isn’t ready yet`,
+                            t`It needs a phone number or web link before it can start after calls.`,
+                            true,
+                          ]
+                        : [
+                            t`${name} isn’t ready yet`,
+                            inline
+                              ? t`The agent hasn’t finished setting it up. Tell it here what is missing.`
+                              : own
+                                ? t`The agent stopped before it finished setting it up. Its chat has what was said so far; continue there.`
+                                : t`The person who started it can finish it in its chat.`,
+                            true,
+                          ];
   const decision = start?.url ?? start?.path;
   return (
     <DecisionCard
@@ -347,9 +420,27 @@ function JobDecision({
   );
 }
 
+/** Whether both parts of a combined setup are still decided together. Trust can publish one first. */
+const combinedOpen = (result: AutomationStatus) =>
+  !!result.jobSetup?.combined &&
+  !result.complete &&
+  result.steps.some(
+    ({ kind, state }) => kind === 'voice_agent' && state === 'waiting_for_publication',
+  );
+
 /** The job draft a setup asks about now: its access, turning it on, or starting it. */
 function jobDecision(result: AutomationStatus | undefined) {
-  if (!result || result.change || result.applied || result.jobSetup?.combined) return undefined;
+  // One that goes live by itself has nothing to decide on its way there.
+  if (
+    !result ||
+    result.change ||
+    result.applied ||
+    result.goingLive ||
+    result.problem ||
+    typeof result.waitingFor === 'string' ||
+    combinedOpen(result)
+  )
+    return undefined;
   const voiceFirst = result.steps.some(
     ({ kind, state }) =>
       kind === 'voice_agent' &&

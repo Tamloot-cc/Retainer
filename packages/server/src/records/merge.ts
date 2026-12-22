@@ -2,7 +2,7 @@ import { bindingWriteStampSchema } from '@retainer/extension';
 import type { MergeResult, MergeSuggestionDecision } from '@retainer/shared';
 import { FieldValueError, MULTI_VALUE_TYPES } from '@retainer/shared';
 import { z } from 'zod';
-import { recheckElevation } from '../db/cli.js';
+import { recheckElevation, recheckWindow } from '../db/cli.js';
 import { lockCalendarParticipants, type Tx } from '../db/tx.js';
 import { AppError, notFound, requireUser } from '../errors.js';
 import { moveJobsForRecord } from '../job-runtime/delivery.js';
@@ -209,7 +209,7 @@ export async function mergeRecords(
       for update`;
     if (!suggestion)
       throw new AppError(409, 'not_pending', 'This suggestion has already been decided.');
-    await recheckElevation(tx, context.cli, 'editor', {
+    await recheckWindow(tx, context.cli, 'editor', {
       kind: 'Merged records',
       event: { type: 'merged_records', from: b, into: a },
       detail: `Merged ${b} into ${a}`,

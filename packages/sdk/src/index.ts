@@ -1,4 +1,5 @@
 import type {
+  AgentChanges,
   AutomationCapabilities,
   AutomationChangeDecision,
   AutomationChangeInput,
@@ -11,9 +12,12 @@ import type {
   AutomationSetupDecision,
   AutomationStatus,
   AutomationUndoResult,
+  AutomationVoiceTest,
 } from '@retainer/shared';
 
 export type {
+  AgentChange,
+  AgentChanges,
   AutomationCapabilities,
   AutomationChangeDecision,
   AutomationChangeImpact,
@@ -28,6 +32,7 @@ export type {
   AutomationSetupDecision,
   AutomationStatus,
   AutomationUndoResult,
+  AutomationVoiceTest,
   JobPlanVersionInput,
   JobTriggerInput,
 } from '@retainer/shared';
@@ -176,6 +181,9 @@ import type {
   UpsertRecordsResponse,
   ViewCheckResult,
   VoiceAgentMembers,
+  VoiceLineInput,
+  VoiceLineResult,
+  VoiceNumber,
   VoicePublicationReview,
   WorkspaceBindingsInput,
   WorkspaceFeedInput,
@@ -925,6 +933,10 @@ export class RetainerClient {
     );
   }
 
+  /** What this person's agents did for them in the last seven days. */
+  agentChanges(signal?: AbortSignal) {
+    return this.get<AgentChanges>('/v1/automations/agent-changes', {}, signal);
+  }
   undoAutomationChange(id: string, signal?: AbortSignal) {
     return this.post<AutomationUndoResult>(
       `/v1/automations/requests/${encodeURIComponent(id)}/undo`,
@@ -946,6 +958,18 @@ export class RetainerClient {
       input,
       signal,
     );
+  }
+  /** Tries a voice agent draft with what a caller would say, before anything is prepared. */
+  testAutomationVoice(input: AutomationVoiceTest, signal?: AbortSignal) {
+    return this.post<AutomationPreviewResult>('/v1/automations/voice-test', input, signal);
+  }
+  /** The workspace's phone numbers, and who answers each. */
+  voiceNumbers(signal?: AbortSignal) {
+    return this.get<{ numbers: VoiceNumber[] }>('/v1/voice-numbers', {}, signal);
+  }
+  /** Chooses who answers a number, or adds or removes a web link. Send `undo` back to reverse it. */
+  setVoiceLine(line: VoiceLineInput, signal?: AbortSignal) {
+    return this.send<VoiceLineResult>('PUT', '/v1/voice-lines', line, signal);
   }
   voiceUsedBy(id: string, { signal, ...params }: PageOptions = {}) {
     return this.get<AutomationPage>(
@@ -2701,6 +2725,8 @@ export type CliAccount = {
   user: { id: string; email: string; name: string };
   organizations: CliOrganization[];
   elevations: CliApproval[];
+  /** This login makes the decisions its person asks for (agent-trust spec 5). */
+  canActForYou?: boolean;
 };
 type Member = {
   userId: string;
@@ -2799,7 +2825,10 @@ export class RetainerAccountClient extends RetainerClient {
   ) {
     return this.send<{ url: string }>('POST', '/account/cli/remote-links', { screen, reason });
   }
-  requestAction(operation: 'archive job plan' | 'enable extension', id: string) {
+  requestAction(
+    operation: 'archive job plan' | 'enable extension' | 'remove extension',
+    id: string,
+  ) {
     return this.send<CliApprovalRequest>('POST', '/account/cli/actions', { operation, id });
   }
   startElevation(input: {

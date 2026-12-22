@@ -78,6 +78,10 @@ msgid "{0} invited {1}."
 msgstr "ההזמנה לכתובת {1} נשלחה על ידי {0}."
 
 #: src/accounts/oauth.tsx
+msgid "{appName} can make decisions I ask for, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time."
+msgstr "{appName} יכול לקבל החלטות לבקשתי, כמו הפעלת אוטומציות ואישור שינויים. אפשר לבטל את רובן, ואפשר לכבות את ההרשאה בכל עת."
+
+#: src/accounts/oauth.tsx
 msgid "{appName} will work in one workspace, as {personName}."
 msgstr "ל־{appName} תהיה גישה לסביבת עבודה אחת בשם {personName}."
 
@@ -486,6 +490,15 @@ msgstr "קריאה ל־REST API"
 msgid "Can"
 msgstr "הרשאות"
 
+#: src/accounts/oauth.tsx
+#: src/accounts/trust.tsx
+msgid "Can act for me"
+msgstr "יכול לפעול בשמי"
+
+#: src/accounts/trust.tsx
+msgid "Can act for me: {name}"
+msgstr "יכול לפעול בשמי: {name}"
+
 #: src/accounts/format.ts
 msgid "Can also add and change records, comment and review"
 msgstr "אפשר גם להוסיף ולשנות רשומות, להגיב ולבצע בדיקות"
@@ -783,6 +796,10 @@ msgstr "לא ניתן לוודא שסביבת העבודה נוצרה. יש לר
 #: src/accounts/settings-errors.tsx
 msgid "Could not confirm that the workspace was deleted. Open your workspace list to check whether it still exists."
 msgstr "לא ניתן לוודא שסביבת העבודה נמחקה. יש לפתוח את רשימת סביבות העבודה ולבדוק אם היא עדיין קיימת."
+
+#: src/accounts/trust.tsx
+msgid "Could not confirm the change. Reload the page to check it."
+msgstr "לא ניתן לוודא שהשינוי נשמר. יש לטעון מחדש את הדף ולבדוק."
 
 #: src/accounts/authorization-errors.tsx
 msgid "Could not confirm the connection. Check Connected apps in Your account and the terminal before starting another connection."
@@ -1303,6 +1320,10 @@ msgstr "קלטים של {0}"
 msgid "Installation"
 msgstr "התקנה"
 
+#: src/accounts/cli-history.ts
+msgid "Installed extensions"
+msgstr "הרחבות שהותקנו"
+
 #: src/accounts/settings-navigation.tsx
 msgid "Installed extensions and available services"
 msgstr "הרחבות מותקנות ושירותים זמינים"
@@ -1382,10 +1403,6 @@ msgstr "שפה"
 #: src/accounts/screens.tsx
 msgid "Last used"
 msgstr "שימוש אחרון"
-
-#: src/accounts/oauth.tsx
-msgid "Let this app ask you to approve automations"
-msgstr "לאפשר לאפליקציה לבקש ממך אישור לאוטומציות"
 
 #: src/accounts/cli-history.ts
 msgid "Linked events"
@@ -1932,6 +1949,10 @@ msgstr "הסרת {label}"
 msgid "Remove access for everyone. An operator can restore the workspace within 7 days."
 msgstr "ביטול הגישה לכולם. מפעיל המערכת יכול לשחזר את סביבת העבודה תוך 7 ימים."
 
+#: src/accounts/cli-approval.tsx
+msgid "Remove extension “{name}” ({id}) from {targetName}. This cannot be undone."
+msgstr "הסרת ההרחבה “{name}” ({id}) מ־{targetName}. לא ניתן לבטל את הפעולה."
+
 #: src/accounts/memory.tsx
 msgid "Remove this?"
 msgstr "להסיר את המידע הזה?"
@@ -2214,10 +2235,6 @@ msgstr "יש לסמן ולהעתיק את ההנחיה שלהלן."
 msgid "Send code via WhatsApp"
 msgstr "שליחת קוד ב־WhatsApp"
 
-#: src/accounts/oauth.tsx
-msgid "Separate approval for decisions"
-msgstr "אישור נפרד להחלטות"
-
 #: src/accounts/onboarding.tsx
 msgid "Set up your workspace with your agent."
 msgstr "אפשר להגדיר את סביבת העבודה בעזרת הסוכן שלך."
@@ -2256,6 +2273,7 @@ msgid "Sign in"
 msgstr "כניסה"
 
 #: src/accounts/cli-approval.tsx
+#: src/accounts/trust.tsx
 msgid "Sign in again"
 msgstr "התחברות מחדש"
 
@@ -2417,6 +2435,10 @@ msgstr "האפליקציה או סביבת העבודה אינן זמינות ע
 msgid "The CLI can read and make ordinary changes as an agent in every workspace you can open, within the limits of your role."
 msgstr "ה־CLI יכול לקרוא מידע ולבצע שינויים רגילים כסוכן בכל סביבת עבודה שנגישה לך, במסגרת הרשאות התפקיד שלך."
 
+#: src/accounts/oauth.tsx
+msgid "The CLI, and any agent using it on this device, can make decisions I ask for in every workspace I can open, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time."
+msgstr "ה־CLI, וכל סוכן שמשתמש בו במכשיר הזה, יכולים לקבל החלטות לבקשתי בכל סביבת עבודה שפתוחה בפניי, כמו הפעלת אוטומציות ואישור שינויים. אפשר לבטל את רובן, ואפשר לכבות את ההרשאה בכל עת."
+
 #: src/accounts/settings-errors.tsx
 msgid "The code is invalid or expired. Check the code or request a new one."
 msgstr "הקוד שגוי או שפג תוקפו. יש לבדוק אותו או לבקש קוד חדש."
@@ -2448,6 +2470,10 @@ msgstr "לא ניתן להתחיל את השינוי במפתח הגישה. אפ
 #: src/accounts/oauth.tsx
 msgid "The requested permissions exceed this installation's approved access. Ask the app for a connection with the approved permissions, or review the installation in Extensions."
 msgstr "ההרשאות המבוקשות חורגות מהגישה שאושרה להתקנה. יש לבקש מהאפליקציה חיבור עם ההרשאות המאושרות, או לבדוק את ההתקנה בהרחבות."
+
+#: src/accounts/whatsapp.tsx
+msgid "The Retainer agent on WhatsApp can make decisions I ask for, such as turning on automations and accepting changes. Anyone who can use your WhatsApp can ask it too."
+msgstr "הסוכן של Retainer ב־WhatsApp יכול לקבל החלטות לבקשתי, כמו הפעלת אוטומציות ואישור שינויים. גם מי שיש לו גישה ל־WhatsApp שלך יכול לבקש ממנו."
 
 #: src/accounts/onboarding.tsx
 msgid "The schema could not be applied. Review the proposal with your agent."
@@ -2482,6 +2508,10 @@ msgstr "הגישה שייכת לסביבת העבודה ותישאר בתוקף 
 #: src/accounts/settings-errors.tsx
 msgid "This action could not be authorized. Reload the page to check your access before trying again."
 msgstr "לא ניתן לאשר את הפעולה. יש לטעון את הדף מחדש ולבדוק את הרשאות הגישה לפני ניסיון נוסף."
+
+#: src/accounts/trust.tsx
+msgid "This agent can’t act for you with your current role."
+msgstr "התפקיד הנוכחי שלך לא מאפשר לסוכן הזה לפעול בשמך."
 
 #: src/accounts/settings.tsx
 msgid "This agent works for me"
@@ -2534,6 +2564,10 @@ msgstr "בקשת החיבור אינה תקינה. יש להתחיל חיבור 
 #: src/accounts/authorization-errors.tsx
 msgid "This connection request is invalid. Start again in the terminal with retainer login."
 msgstr "בקשת החיבור אינה תקינה. יש להתחיל מחדש במסוף באמצעות retainer login."
+
+#: src/accounts/trust.tsx
+msgid "This connection was already removed. Reload the page."
+msgstr "החיבור הזה כבר הוסר. יש לטעון מחדש את הדף."
 
 #: src/accounts/account-errors.tsx
 msgid "This device does not support the required passkey features. Use another device."
@@ -2695,10 +2729,6 @@ msgstr "נשלחו יותר מדי בקשות. יש להמתין לפני בקש
 msgid "Tools"
 msgstr "כלים"
 
-#: src/accounts/oauth.tsx
-msgid "Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer."
-msgstr "האפליקציה תציג לך טופס אישור ותשלח את תשובתך ל־Retainer. יש לאפשר זאת רק לאפליקציה שאפשר לסמוך עליה שתמתין לתשובה שלך."
-
 #: src/routes/command.tsx
 msgid "Try a name, email, keyword, or page name."
 msgstr "אפשר לחפש שם, כתובת דוא״ל, מילת מפתח או שם של עמוד."
@@ -2750,10 +2780,6 @@ msgstr "רשומות נוצרו או עודכנו"
 #: src/accounts/cli-approval.tsx
 msgid "Urgent alerts arrive immediately, with a digest every 15 minutes."
 msgstr "התראות דחופות יגיעו מיד, וסיכום יישלח כל 15 דקות."
-
-#: src/accounts/oauth.tsx
-msgid "Use <0>retainer elevate</0> to let the CLI make decisions on your behalf for a limited time."
-msgstr "באמצעות <0>retainer elevate</0> אפשר לתת ל־CLI הרשאה לקבל החלטות בשמך לזמן מוגבל."
 
 #: src/accounts/screens.tsx
 msgid "Use a passkey"
@@ -3051,6 +3077,10 @@ msgstr "עדיין אין לך סביבת עבודה. יש <0>ליצור אחת<
 msgid "You no longer have permission to manage this workspace's schema. Ask a workspace admin for help."
 msgstr "אין לך עוד הרשאה לנהל את מבנה הנתונים של סביבת העבודה. אפשר לפנות למנהל סביבת העבודה."
 
+#: src/accounts/trust.tsx
+msgid "You signed in a while ago. Sign in again to let an agent act for you."
+msgstr "עבר זמן מאז הכניסה לחשבון. כדי לאפשר לסוכן לפעול בשמך יש להיכנס שוב."
+
 #: src/accounts/your-account.tsx
 msgid "You'll need to sign in again on every device. Agent keys keep working."
 msgstr "יהיה צורך להתחבר מחדש בכל מכשיר. מפתחות הסוכנים ימשיכו לפעול."
@@ -3102,6 +3132,10 @@ msgstr "מפעיל המערכת מנהל חברים ומפתחות API של סב
 #: src/accounts/your-account.tsx
 msgid "Your other sessions ended. Reload the page to check this session."
 msgstr "החיבורים האחרים לחשבון הסתיימו. יש לטעון מחדש את הדף כדי לבדוק את החיבור הנוכחי."
+
+#: src/accounts/trust.tsx
+msgid "Your passkey was not confirmed. Try again, or turn off “Can act for me”."
+msgstr "מפתח הגישה לא אומת. אפשר לנסות שוב, או לכבות את “יכול לפעול בשמי”."
 
 #: src/accounts/account-errors.tsx
 msgid "Your passkeys could not be loaded."

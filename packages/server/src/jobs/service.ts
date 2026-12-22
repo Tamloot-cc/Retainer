@@ -47,6 +47,7 @@ import { requestAccessNotice } from '../db/automation-access.js';
 import {
   automationDecisionAudience,
   combinedAutomationRequest,
+  wakeAutomation,
 } from '../db/automation-decisions.js';
 import {
   currentCliRole,
@@ -461,6 +462,7 @@ export class Jobs {
   }
 
   private async human(tx: Tx, caller: Caller, scope: 'read' | 'write' | 'admin') {
+    if (caller.trusted) return this.trustedMember(tx, caller, scope);
     const check = caller.person?.check;
     if (
       caller.actor.type !== 'user' ||
@@ -490,6 +492,19 @@ export class Jobs {
     };
   }
 
+  /** A trusted agent's person, for this transaction only (agent-trust spec 11). */
+  private async trustedMember(tx: Tx, caller: Caller, scope: 'read' | 'write' | 'admin') {
+    const member = caller.userId && (await liveJobMember(tx, caller.workspaceId, caller.userId));
+    if (!member || !caller.userId || (scope === 'admin' && member.role !== 'admin'))
+      throw forbidden('the workspace role cannot make this job control decision');
+    return {
+      userId: caller.userId,
+      admin: member.role === 'admin',
+      canWrite: member.role !== 'viewer',
+      credential: requestHash(['member', caller.userId]),
+    };
+  }
+
   /** Browser review stays on human(). Only explicitly opted-in controls use this admission. */
   private async controlMember(
     tx: Tx,
@@ -497,7 +512,7 @@ export class Jobs {
     scope: 'read' | 'write' | 'admin',
     ordinary = false,
   ) {
-    const cli = jobCliIdentity(caller);
+    const cli = caller.trusted ? undefined : jobCliIdentity(caller);
     if (!cli) return { ...(await this.human(tx, caller, scope)), cli: undefined, role: undefined };
     const agentWrite =
       ordinary &&
@@ -717,6 +732,13 @@ export class Jobs {
     const memberIdentity = `member:${userId}`;
     await lockSchemaShared(tx, workspaceId);
     await lockJobMember(tx, workspaceId, userId);
+    // Trust was read in this transaction, which holds the switch until it commits.
+    if (caller.trusted) {
+      const member = await liveJobMember(tx, workspaceId, userId);
+      if (!member || member.role === 'viewer')
+        throw forbidden('the workspace role cannot author jobs');
+      return { userId, role: member.role, identity: memberIdentity };
+    }
     if (surface === 'mcp' && person.check.kind === 'oauth') {
       const { subject, workspace, client } = person.check;
       if (
@@ -1349,6 +1371,8 @@ export class Jobs {
       if (row) {
         const applied =
           draft && journey && (await this.applyCheckedDraft(tx, workspaceId, draft.id));
+        // Also after it was applied here: the request still has to say that it is live.
+        await wakeAutomation(tx, workspaceId, versionId);
         return applied ? this.version(tx, workspaceId, planId, versionId) : row;
       }
       const prior = await this.version(tx, workspaceId, planId, versionId);
@@ -1536,7 +1560,9 @@ export class Jobs {
         )
           throw staleVersion();
         await this.saveConsent(tx, caller.workspaceId, current, userId, scope, null);
-        if (review && current.consent_requested_by) {
+        // A setup already on its way live finishes by itself, after the same checks.
+        const waiting = review && (await wakeAutomation(tx, caller.workspaceId, versionId, true));
+        if (review && !waiting && current.consent_requested_by) {
           const [journey] =
             await tx`select id from automation_requests where workspace_id=${caller.workspaceId}
             and job_draft_id=${review.id} and journey and cancelled_at is null`;
@@ -1647,6 +1673,7 @@ export class Jobs {
           throw forbidden('The requested account owner can decline access.');
         await tx`update job_plan_versions set consent_declined_at=coalesce(consent_declined_at,clock_timestamp())
           where workspace_id=${workspace} and id=${version.id}`;
+        await wakeAutomation(tx, workspace, version.id, true);
       }
       return { status: action === 'request' ? 'requested' : 'declined' };
     });
@@ -1697,33 +1724,6 @@ export class Jobs {
   }
 
   /** A human has decided the entire phone and after-call setup. */
-  async publishCombinedDraft(
-    tx: Tx,
-    caller: Caller,
-    draftId: string,
-    requestId: string,
-    allowAccess: string,
-  ) {
-    const publisher = await this.human(tx, caller, 'write');
-    const draft = await findJobDraft(tx, caller.workspaceId, { id: draftId });
-    if (!draft || draft.member_id !== publisher.userId) throw notFound('combined Job draft');
-    const version = await this.version(tx, caller.workspaceId, draft.plan_id, draft.version_id);
-    const scope = await jobConsentScope(
-      tx,
-      caller.workspaceId,
-      version,
-      await jobPublicationRules(tx, caller.workspaceId, draft.plan_id, draft),
-    );
-    if (allowAccess !== scopedJobDigest(jobReviewDigest(version), scope)) throw staleVersion();
-    return this.publishCandidateInTransaction(
-      tx,
-      caller,
-      publisher,
-      { draftId },
-      { allowAccess, pendingWork: 'drain', combinedRequestId: requestId },
-    );
-  }
-
   /** Called with the authoring or human decision identity, never payload authority. */
   private async publishCandidateInTransaction(
     tx: Tx,
@@ -1809,7 +1809,9 @@ export class Jobs {
     this.requireValidated(version);
     await requireReviewedVoice(tx, workspaceId, version);
     const proposedInbound = inboundSource(review?.proposed_triggers);
-    if (proposedInbound) await requireInboundLine(tx, workspaceId, proposedInbound);
+    // A setup can wait for its number while its voice agent is edited; the line itself decides.
+    if (proposedInbound)
+      await requireInboundLine(tx, workspaceId, proposedInbound, !publication?.combinedRequestId);
     if (existingInbound && binding?.kind === 'preserve') {
       if (routing.triggers.some((trigger) => trigger.status !== 'enabled'))
         throw conflict(
@@ -1909,7 +1911,11 @@ export class Jobs {
     draftId: string,
     undo: ReturnType<typeof planUndo> & { jobs?: string[] },
   ) {
-    await tx`update automation_requests set undo=${tx.json(undo)},updated_at=clock_timestamp()
+    // A voice agent the request turned on earlier stays part of its undo.
+    await tx`update automation_requests set undo=${tx.json(undo)}::jsonb||case
+        when undo ? 'voiceId' then jsonb_build_object('voice',undo)
+        when undo ? 'voice' then jsonb_build_object('voice',undo->'voice')
+        else '{}'::jsonb end,updated_at=clock_timestamp()
       where workspace_id=${workspaceId} and job_draft_id=${draftId} and journey and cancelled_at is null`;
   }
 
@@ -2038,149 +2044,85 @@ export class Jobs {
     return credential?.kind === 'member';
   }
 
-  /** Review only the exact pending candidate for the member who authored the request.
-   * The orchestration service admits the opted-in client and holds the grant/configuration locks.
+  /**
+   * Takes a request's checked plan live as its person, who asked for it or
+   * whose agent they trust (agent-trust spec 7). The checks that a person's
+   * click passes all still run. Their own accounts are allowed by this
+   * publication; another member's account waits for that member.
    */
-  async clientAutomationReview(tx: Tx, caller: Caller, draft: JobDraftRow, userId: string) {
-    const workspace = caller.workspaceId;
-    if (draft.member_id !== userId || jobDraftState(draft) !== 'pending') return;
-    const version = await this.version(tx, workspace, draft.plan_id, draft.version_id);
-    if (
-      version.validation.status !== 'valid' ||
-      !(await this.automationAuthorAvailable(tx, workspace, draft))
-    )
-      return;
-    const plan = await this.plan(tx, caller, draft.plan_id, false, userId);
-    if (
-      plan.active_version_id !== draft.base_version_id ||
-      (await routingReviewStale(tx, workspace, draft, plan.active_version_id)) ||
-      draft.routing_review?.pending === 'discard'
-    )
-      return;
-    const named = version.grant_ceiling.triggerMember;
-    // Another member must review first or wider account access themselves in Retainer.
-    if (named) {
-      if (named.userId !== userId || version.consent_withdrawn_at) return;
-      for (const binding of named.accounts) {
-        if (
-          !(await checkJobAccount(
-            tx,
-            workspace,
-            binding,
-            jobAccountEffect(version.grant_ceiling.tools, binding),
-          ))
-        )
-          return;
-      }
-    }
-    await requireReviewedVoice(tx, workspace, version);
-    if (await this.linkedVoiceBlocker(tx, workspace, version, userId)) return;
-    const rules = await jobPublicationRules(tx, workspace, plan.id, draft);
-    const scope = await jobConsentScope(tx, workspace, version, rules);
-    const schema = await getSchema(tx, workspace);
-    const access = jobAccess(
-      schema,
-      version.grant_ceiling,
-      undefined,
-      await jobExternalAccess(tx, workspace, version.grant_ceiling),
-    ).map(({ text }) => text);
-    const start = draft.start_request_id
-      ? await this.prepare(tx, caller, plan, draftStartInput(draft), {
-          userId,
-          credential: requestHash(['automation', draft.id]),
-        })
-      : undefined;
-    const accounts = start?.accounts ?? named?.accounts ?? [];
-    const labels = await tx<
-      { label: string | null; id: string }[]
-    >`select c.id, coalesce(c.settings->>'gmailAddress',a.identity) as label
-      from extension_connections c left join source_accounts a on a.workspace_id=c.workspace_id and a.id=c.source_account_id
-      where c.workspace_id=${workspace} and c.id=any(${accounts.flatMap((account) => (account.connectionId ? [account.connectionId] : []))}::uuid[])`;
-    const accountText = accounts.map(
-      ({ provider, connectionId }) =>
-        `${provider}${connectionId ? ` (${labels.find(({ id }) => id === connectionId)?.label ?? connectionId})` : ' (workspace account)'}`,
-    );
-    const objectName = (id: string) => schema.objectsById.get(id)?.state.labelPlural ?? id;
-    const startRules = rules.rules.map((rule) => {
-      const source = normalizeTrigger(rule);
-      const verb = rule.mode === 'start' ? 'Start' : 'Wake';
-      switch (source.kind) {
-        case 'record_change':
-          return `${verb} when ${objectName(source.objectTypeId)} ${source.operation === 'create' ? 'are created' : 'change'}${source.fieldKey ? ` (${source.fieldKey} becomes ${JSON.stringify(source.enteredValue)})` : ''}${source.filter ? `, matching ${JSON.stringify(source.filter)}` : ''}`;
-        case 'record_event':
-          return `${verb} on ${objectName(source.objectTypeId)} events${source.focus ? ` for ${objectName(source.focus.objectTypeId)}${source.focus.filter ? ` matching ${JSON.stringify(source.focus.filter)}` : ''}` : ''}`;
-        case 'inbound_call':
-          return `${verb} after answered calls for ${objectName(source.focus.objectTypeId)} (Voice ${source.agentId}, line ${source.lineId})`;
-        case 'schedule':
-          return `${verb} on schedule ${source.cron}${source.records ? ` for ${objectName(source.records.objectTypeId)} (${JSON.stringify(source.records)})` : ''}`;
-      }
-      return `${verb}: ${JSON.stringify(source)}`;
-    });
-    const { maxSends, maxRuns, maxDays, runSeconds } = version.limits;
-    const message = [
-      `${start ? 'Start' : plan.active_version_id ? 'Apply changes to' : 'Turn on'} ${version.name}?`,
-      version.goal,
-      ...(version.description && version.description !== version.goal ? [version.description] : []),
-      `Complete when: ${version.completion_criteria}`,
-      `Uses: ${access.join(', ') || 'No external tools'}.`,
-      `Accounts: ${accountText.join(', ') || 'Your workspace access'}.`,
-      `Limits per job: ${maxSends} sends or calls, ${maxRuns} runs, ${maxDays} days, ${runSeconds} seconds per run.`,
-      ...(version.rules?.stopWhen
-        ? [
-            `Stop when ${objectName(version.rules.stopWhen.objectTypeId)} match ${JSON.stringify(version.rules.stopWhen.filter)}.`,
-          ]
-        : []),
-      ...(version.rules?.sendGapHours
-        ? [`Minimum interval between automatic messages: ${version.rules.sendGapHours} hours.`]
-        : []),
-      ...(start
-        ? [
-            `Focus: ${start.focusLabel ?? 'No focus record'}.`,
-            `Input: ${JSON.stringify(start.input)}.`,
-            `Start: ${start.startAt ? `${start.startAt.at} (${start.startAt.timeZone})` : 'Now'}.`,
-          ]
-        : [
-            `Start rules: ${startRules.join('; ') || 'Manual only'}.${scope.zone ? ` Time zone: ${scope.zone}.` : ''}`,
-          ]),
-    ].join('\n');
-    return {
-      message,
-      access: scopedJobDigest(jobReviewDigest(version), scope),
-      digest: requestHash([
-        draft.id,
-        jobReviewDigest(version),
-        scope,
-        plan.active_version_id,
-        accounts,
-        accountText,
-        access,
-        startRules,
-        start && {
-          focus: start.focusRecordId,
-          input: start.input,
-          at: start.startAt,
-          voice: start.voiceVersionId,
-        },
-      ]),
-    };
-  }
-
-  /** Only invoked after the orchestration service verifies a saved client decision. */
-  async publishClientAutomationJob(
+  async publishForPerson(
     tx: Tx,
-    caller: Caller,
+    person: Caller,
     draft: JobDraftRow,
-    access: string,
-    combinedRequestId?: string,
-  ) {
-    if (draft.start_request_id) return this.startAutomationOneOff(tx, caller, draft);
+    {
+      combinedRequestId,
+      reviewed,
+    }: {
+      combinedRequestId?: string | undefined;
+      /** The access a person saw on the decision page. */
+      reviewed?: string | undefined;
+    } = {},
+  ): Promise<'live' | 'waiting'> {
+    const { workspaceId } = person;
+    const userId = draft.member_id;
+    if (person.userId !== userId) throw forbidden('The draft belongs to another member.');
+    if (jobDraftState(draft) !== 'pending') throw staleVersion();
+    const version = await this.version(tx, workspaceId, draft.plan_id, draft.version_id);
+    this.requireValidated(version);
+    const plan = await this.plan(tx, person, draft.plan_id, false, userId);
+    if (draft.start_request_id) {
+      await this.startAutomationOneOff(tx, person, draft);
+      return 'live';
+    }
+    if (
+      draft.base_version_id !== plan.active_version_id ||
+      (await routingReviewStale(tx, workspaceId, draft, plan.active_version_id))
+    )
+      throw staleEditBase();
+    const scope = await jobConsentScope(
+      tx,
+      workspaceId,
+      version,
+      await jobPublicationRules(tx, workspaceId, draft.plan_id, draft),
+    );
+    const access = scopedJobDigest(jobReviewDigest(version), scope);
+    if (reviewed && reviewed !== access) throw staleVersion();
+    const named = version.grant_ceiling.triggerMember;
+    if (
+      named &&
+      named.userId !== userId &&
+      !version.consented_by &&
+      !(await reusableJobConsent(tx, workspaceId, version, scope))
+    ) {
+      if (version.consent_declined_at)
+        throw conflict('job_access_declined', 'The account owner declined access.');
+      if (!version.consent_requested_by)
+        await this.requestOwnerConsent(tx, person, draft, named.userId);
+      return 'waiting';
+    }
     await this.publishCandidateInTransaction(
       tx,
-      caller,
-      { userId: draft.member_id, admin: false },
+      person,
+      { userId, admin: false },
       { draftId: draft.id },
-      { allowAccess: access, pendingWork: 'drain', combinedRequestId },
+      {
+        allowAccess: access,
+        pendingWork: draft.routing_review?.pending ?? 'drain',
+        ...(combinedRequestId && { combinedRequestId }),
+      },
     );
+    await this.saveFirstUndo(tx, workspaceId, draft, plan);
+    return 'live';
+  }
+
+  /** A first version has nothing to go back to, so its undo pauses it. */
+  private async saveFirstUndo(tx: Tx, workspaceId: string, draft: JobDraftRow, before: Plan) {
+    if (before.active_version_id) return;
+    const after = await planTarget(tx, workspaceId, before.id);
+    await this.saveAutomationUndo(tx, workspaceId, draft.id, {
+      ...planUndo(after, after),
+      beforeStatus: 'paused',
+    });
   }
 
   /** The saved prepare request authorizes its exact candidate. Validation may
@@ -2249,13 +2191,7 @@ export class Jobs {
       { draftId: draft.id },
       { allowAccess: scopedJobDigest(jobReviewDigest(version), scope), pendingWork: 'drain' },
     );
-    if (!plan.active_version_id) {
-      const after = await planTarget(tx, caller.workspaceId, plan.id);
-      await this.saveAutomationUndo(tx, caller.workspaceId, draft.id, {
-        ...planUndo(after, after),
-        beforeStatus: 'paused',
-      });
-    }
+    await this.saveFirstUndo(tx, caller.workspaceId, draft, plan);
     return true;
   }
 
@@ -2522,87 +2458,138 @@ export class Jobs {
   }
 
   async runNow(caller: Caller, planId: string, input: JobRunNowInput, key: string) {
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.controlMember(tx, caller, caller.cli ? 'admin' : 'write');
-      const { workspaceId } = caller;
-      await this.plan(tx, caller, planId, true);
-      const receiptKey = {
-        planId,
-        sourceKind: 'manual_schedule',
-        sourceScope: identity.userId,
-        sourceId: keySchema.parse(key),
-      };
-      const hash = requestHash(input);
-      const saved = await findReceipt(tx, workspaceId, receiptKey, hash);
-      if (saved) {
-        await recheckCliDecisionWrite(tx, workspaceId, identity.cli, 'admin', false);
-        return saved;
-      }
-      const version = await this.version(tx, workspaceId, planId, input.expectedVersionId);
-      this.requireValidated(version);
-      const member = version.grant_ceiling.triggerMember;
-      if (!member) throw conflict('job_consent_required', 'the schedule needs a consenting member');
-      const data = normalizedStartInput(version, input.input);
-      if (
-        identity.userId !== member.userId &&
-        (!identity.admin ||
-          Object.keys(data).length ||
-          member.accounts.some(({ ownerId }) => ownerId))
-      )
-        throw forbidden('Only the acting member can run this schedule immediately.');
-      const authority = authorityFor(version, member.userId, true, member.accounts, true);
-      await lockAuthority(tx, workspaceId, authority);
-      await lockJobConfiguration(tx, workspaceId);
-      await lockPlanRouting(tx, workspaceId, planId);
-      const replay = await findReceipt(tx, workspaceId, receiptKey, hash);
-      await recheckCliDecisionWrite(
-        tx,
-        workspaceId,
-        identity.cli,
-        'admin',
-        replay
-          ? false
-          : {
-              kind: 'Started scheduled jobs',
-              event: { type: 'started_scheduled_jobs', id: planId },
-              detail: `Started plan ${planId}`,
-              urgent: true,
-            },
+    return inWorkspace(this.sql, caller.workspaceId, (tx) =>
+      this.runNowInTransaction(tx, caller, planId, input, key),
+    );
+  }
+
+  /**
+   * The locks a retry, a new send or a run now needs, for a caller that takes
+   * the configuration lock itself afterwards.
+   */
+  async lockAutomationControl(tx: Tx, workspaceId: string, kind: 'job' | 'plan', id: string) {
+    const rows =
+      kind === 'job'
+        ? await tx<{ authority: JobAuthority }[]>`select authority from jobs
+            where workspace_id=${workspaceId} and id=${id}`
+        : await tx<{ authority: JobAuthority }[]>`select distinct authority from jobs
+            where workspace_id=${workspaceId} and plan_id=${id} and state='stuck'`;
+    const [version] =
+      kind === 'plan'
+        ? await tx<JobVersion[]>`select v.* from job_plans p join job_plan_versions v
+            on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+            where p.workspace_id=${workspaceId} and p.id=${id}`
+        : [];
+    const member = version?.grant_ceiling.triggerMember;
+    const users = rows.map(({ authority }) => authority.principalUserId);
+    if (member) users.push(member.userId);
+    for (const userId of [...new Set(users)].sort()) await lockJobMember(tx, workspaceId, userId);
+    const registrations = rows.flatMap(({ authority }) =>
+      authority.accounts.map((account) => account.registrationId),
+    );
+    if (version && member)
+      registrations.push(
+        ...authorityFor(version, member.userId, true, member.accounts, true).accounts.map(
+          (account) => account.registrationId,
+        ),
       );
-      if (replay) return replay;
-      const plan = await this.plan(tx, caller, planId, true);
-      requireSharedVersion(plan, version.id, ['active']);
-      const voiceId =
-        version.grant_ceiling.calls &&
-        (await currentJobVoice(tx, workspaceId, version.grant_ceiling.calls));
-      const blocker =
-        voiceId &&
-        (await this.linkedVoiceBlocker(tx, workspaceId, version, member.userId, voiceId));
-      if (blocker) throw forbidden(blocker.text);
-      const [trigger] = await tx<{ id: string; sweep: boolean }[]>`
+    for (const registration of [...new Set(registrations)].sort())
+      await lockExtension(tx, workspaceId, registration, true);
+  }
+
+  /** Whether an enabled schedule could start one job of this plan now. */
+  async canRunNow(tx: Tx, workspaceId: string, planId: string) {
+    const [trigger] = await tx<{ sweep: boolean }[]>`select source_spec ? 'records' as sweep
+      from job_triggers where workspace_id=${workspaceId} and plan_id=${planId}
+      and status='enabled' and source_kind='schedule' order by source_spec ? 'records',id limit 1`;
+    return !!trigger && !trigger.sweep;
+  }
+
+  async runNowInTransaction(
+    tx: Tx,
+    caller: Caller,
+    planId: string,
+    input: JobRunNowInput,
+    key: string,
+  ) {
+    const identity = await this.controlMember(tx, caller, caller.cli ? 'admin' : 'write');
+    const { workspaceId } = caller;
+    await this.plan(tx, caller, planId, true);
+    const receiptKey = {
+      planId,
+      sourceKind: 'manual_schedule',
+      sourceScope: identity.userId,
+      sourceId: keySchema.parse(key),
+    };
+    const hash = requestHash(input);
+    const saved = await findReceipt(tx, workspaceId, receiptKey, hash);
+    if (saved) {
+      await recheckCliDecisionWrite(tx, workspaceId, identity.cli, 'admin', false);
+      return saved;
+    }
+    const version = await this.version(tx, workspaceId, planId, input.expectedVersionId);
+    this.requireValidated(version);
+    const member = version.grant_ceiling.triggerMember;
+    if (!member) throw conflict('job_consent_required', 'the schedule needs a consenting member');
+    const data = normalizedStartInput(version, input.input);
+    if (
+      identity.userId !== member.userId &&
+      (!identity.admin ||
+        Object.keys(data).length ||
+        member.accounts.some(({ ownerId }) => ownerId))
+    )
+      throw forbidden('Only the acting member can run this schedule immediately.');
+    const authority = authorityFor(version, member.userId, true, member.accounts, true);
+    await lockAuthority(tx, workspaceId, authority);
+    await lockJobConfiguration(tx, workspaceId);
+    await lockPlanRouting(tx, workspaceId, planId);
+    const replay = await findReceipt(tx, workspaceId, receiptKey, hash);
+    await recheckCliDecisionWrite(
+      tx,
+      workspaceId,
+      identity.cli,
+      'admin',
+      replay
+        ? false
+        : {
+            kind: 'Started scheduled jobs',
+            event: { type: 'started_scheduled_jobs', id: planId },
+            detail: `Started plan ${planId}`,
+            urgent: true,
+          },
+    );
+    if (replay) return replay;
+    const plan = await this.plan(tx, caller, planId, true);
+    requireSharedVersion(plan, version.id, ['active']);
+    const voiceId =
+      version.grant_ceiling.calls &&
+      (await currentJobVoice(tx, workspaceId, version.grant_ceiling.calls));
+    const blocker =
+      voiceId && (await this.linkedVoiceBlocker(tx, workspaceId, version, member.userId, voiceId));
+    if (blocker) throw forbidden(blocker.text);
+    const [trigger] = await tx<{ id: string; sweep: boolean }[]>`
         select id,source_spec ? 'records' as sweep from job_triggers where workspace_id=${workspaceId}
         and plan_id=${planId} and status='enabled' and source_kind='schedule'
         order by source_spec ? 'records',id limit 1`;
-      if (!trigger) throw conflict('job_no_schedule', 'this plan has no enabled schedule');
-      // A sweep starts one job per record on its own schedule, not one job now.
-      if (trigger.sweep)
-        throw conflict('job_run_now_sweep', 'a sweep starts its jobs at its next scheduled time');
-      const job = await createJob(tx, workspaceId, {
-        planId,
-        planKind: 'shared',
-        versionId: version.id,
-        keyMode: 'occurrence',
-        focusRecordId: null,
-        input: data,
-        limits: version.limits,
-        authority,
-        startedBy: caller.actor,
-      });
-      await checkLiveAuthority(tx, workspaceId, job);
-      const accepted = await saveReceipt(tx, workspaceId, receiptKey, hash, 'started', job.id);
-      await appendJobInbox(tx, workspaceId, job, accepted, 'start', { triggerId: trigger.id });
-      return accepted;
+    if (!trigger) throw conflict('job_no_schedule', 'this plan has no enabled schedule');
+    // A sweep starts one job per record on its own schedule, not one job now.
+    if (trigger.sweep)
+      throw conflict('job_run_now_sweep', 'a sweep starts its jobs at its next scheduled time');
+    const job = await createJob(tx, workspaceId, {
+      planId,
+      planKind: 'shared',
+      versionId: version.id,
+      keyMode: 'occurrence',
+      focusRecordId: null,
+      input: data,
+      limits: version.limits,
+      authority,
+      startedBy: caller.actor,
     });
+    await checkLiveAuthority(tx, workspaceId, job);
+    const accepted = await saveReceipt(tx, workspaceId, receiptKey, hash, 'started', job.id);
+    await appendJobInbox(tx, workspaceId, job, accepted, 'start', { triggerId: trigger.id });
+    return accepted;
   }
 
   async withdrawVersion(caller: Caller, planId: string, versionId: string) {
@@ -3916,7 +3903,6 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { workspaceId } = caller;
       const { cli } = await this.controlMember(tx, caller, 'admin');
-      const states = control === 'stop' ? [...liveJobStates] : ['stuck'];
       if (control === 'retry') {
         // Authority locks come before the configuration lock, as a single retry takes them.
         const authorities = await tx<
@@ -3941,28 +3927,29 @@ export class Jobs {
         detail: `${control} jobs in plan ${planId}`,
       });
       const jobs = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
-        and plan_id=${planId} and state=any(${states}::text[]) order by id for update`;
-      let affectedJobs = 0;
-      const now = await jobClock(tx);
-      for (const job of jobs) {
-        if (control === 'stop') {
-          await closeJob(tx, job, 'stopped', 'person_stopped');
-          affectedJobs++;
-          continue;
-        }
-        if (jobRetryError(job, now, !!(await openRun(tx, job)))) continue;
-        try {
-          await checkLiveAuthority(tx, workspaceId, job);
-        } catch (error) {
-          if (error instanceof AppError) continue;
-          throw error;
-        }
-        await tx`update jobs set state='waiting',state_reason=null,failure_streak=0,
-          retry_after=null,next_run_at=clock_timestamp() where id=${job.id}`;
-        affectedJobs++;
-      }
-      return { planId, affectedJobs };
+        and plan_id=${planId} and state=any(${control === 'stop' ? [...liveJobStates] : []}::text[])
+        order by id for update`;
+      if (control === 'retry')
+        return { planId, affectedJobs: await this.retryStuck(tx, workspaceId, planId) };
+      for (const job of jobs) await closeJob(tx, job, 'stopped', 'person_stopped');
+      return { planId, affectedJobs: jobs.length };
     });
+  }
+
+  /** Puts a plan's stuck jobs back in line. Ones a retry can't restart stay stuck. */
+  async retryStuck(tx: Tx, workspaceId: string, planId: string) {
+    const jobs = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
+      and plan_id=${planId} and state='stuck' order by id for update`;
+    let retried = 0;
+    for (const job of jobs) {
+      try {
+        await this.retryLockedJob(tx, workspaceId, job);
+        retried++;
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+      }
+    }
+    return retried;
   }
 
   /** A plan an admin or its owner reads. A CLI read reports the login's role; a browser session reports admin directly. */
@@ -4180,33 +4167,41 @@ export class Jobs {
         urgent: true,
         detail: `Retried job ${jobId}`,
       });
-      const run = await openRun(tx, job);
-      const error = jobRetryError(job, await jobClock(tx), !!run);
-      if (error) throw error;
-      await checkLiveAuthority(tx, caller.workspaceId, job);
-      const [saved] = await tx<
-        JobView[]
-      >`update jobs set state='waiting',state_reason=null,failure_streak=0,
-        retry_after=null,next_run_at=clock_timestamp() where id=${jobId} returning *`;
-      if (!saved) throw notFound('job');
-      return saved;
+      return this.retryLockedJob(tx, caller.workspaceId, job);
     });
   }
 
+  /** The caller holds the job's grant, configuration, routing and row locks. */
+  async retryLockedJob(tx: Tx, workspaceId: string, job: JobView): Promise<JobView> {
+    const error = jobRetryError(job, await jobClock(tx), !!(await openRun(tx, job)));
+    if (error) throw error;
+    await checkLiveAuthority(tx, workspaceId, job);
+    const [saved] = await tx<
+      JobView[]
+    >`update jobs set state='waiting',state_reason=null,failure_streak=0,
+      retry_after=null,next_run_at=clock_timestamp() where id=${job.id} returning *`;
+    if (!saved) throw notFound('job');
+    return saved;
+  }
+
   async acknowledgeMissedStart(caller: Caller, jobId: string) {
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.human(tx, caller, 'write');
-      const job = await this.jobForControl(tx, caller, jobId, identity);
-      if (job.plan_kind !== 'one_off' || job.authority.principalUserId !== identity.userId)
-        throw notFound('job');
-      if (job.state_reason !== 'missed_start') {
-        if (!missedStart(job, await jobClock(tx)))
-          throw conflict('job_start_not_missed', 'Only a missed start can be acknowledged.');
-        await closeMissedStart(tx, job);
-      }
-      await tx`update jobs set missed_start_acknowledged_at=clock_timestamp()
+    return inWorkspace(this.sql, caller.workspaceId, (tx) =>
+      this.acknowledgeMissedStartInTransaction(tx, caller, jobId),
+    );
+  }
+
+  async acknowledgeMissedStartInTransaction(tx: Tx, caller: Caller, jobId: string) {
+    const identity = await this.human(tx, caller, 'write');
+    const job = await this.jobForControl(tx, caller, jobId, identity);
+    if (job.plan_kind !== 'one_off' || job.authority.principalUserId !== identity.userId)
+      throw notFound('job');
+    if (job.state_reason !== 'missed_start') {
+      if (!missedStart(job, await jobClock(tx)))
+        throw conflict('job_start_not_missed', 'Only a missed start can be acknowledged.');
+      await closeMissedStart(tx, job);
+    }
+    await tx`update jobs set missed_start_acknowledged_at=clock_timestamp()
         where id=${jobId} and missed_start_acknowledged_at is null`;
-    });
   }
 
   async authorizeActionRetry(
@@ -4216,56 +4211,75 @@ export class Jobs {
     input: ActionRetry,
     key: string,
   ): Promise<JobAction> {
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.human(tx, caller, 'write');
-      const job = await this.jobForControl(tx, caller, jobId, identity, true);
-      if (job.authority.principalUserId !== identity.userId)
-        throw forbidden('the sending member must authorize another send');
-      const source = {
-        planId: job.plan_id,
-        sourceKind: 'action_retry',
-        sourceScope: `${jobId}/${identity.userId}`,
-        sourceId: keySchema.parse(key),
-      };
-      const hash = requestHash({ actionId, input });
-      const prior = await findReceipt(tx, caller.workspaceId, source, hash);
-      if (prior?.actionId) return readAction(tx, caller.workspaceId, jobId, prior.actionId);
-      if (!isLiveJob(job.state) || job.expires_at <= (await jobClock(tx))) throw terminalConflict();
-      await checkLiveAuthority(tx, caller.workspaceId, job);
-      const action = await readAction(tx, caller.workspaceId, jobId, actionId, true);
-      const [existing] = await tx<
-        JobAction[]
-      >`select * from job_actions where job_id=${jobId} and retry_of=${actionId}`;
-      if (
-        !input.acknowledgeUnknown ||
-        action.status !== 'unknown' ||
-        action.effect_class !== 'send' ||
-        action.retry_of ||
-        input.expectedRequestHash !== action.request_hash ||
-        (existing && !isRuleRefusal(existing))
-      )
-        throw conflict('job_action_not_retryable', 'this unknown send cannot be authorized again');
-      const replacement = await reserveActionReplacement(
-        tx,
-        action,
-        caller.workspaceId,
-        job.limits.maxSends,
-        { ...caller.actor },
-      );
-      const accepted = await saveReceipt(
-        tx,
-        caller.workspaceId,
-        source,
-        hash,
-        'delivered',
-        job.id,
-        replacement.id,
-      );
-      await appendJobInbox(tx, caller.workspaceId, job, accepted, 'action_retry', {
-        actionId: replacement.id,
-      });
-      return replacement;
+    return inWorkspace(this.sql, caller.workspaceId, (tx) =>
+      this.authorizeActionRetryInTransaction(tx, caller, jobId, actionId, input, key),
+    );
+  }
+
+  /** A send whose first result is unknown, for a review of sending it again. */
+  async unknownSend(tx: Tx, workspaceId: string, jobId: string, actionId: string) {
+    const action = await readAction(tx, workspaceId, jobId, actionId);
+    return action.status === 'unknown' && action.effect_class === 'send' && !action.retry_of
+      ? action
+      : undefined;
+  }
+
+  async authorizeActionRetryInTransaction(
+    tx: Tx,
+    caller: Caller,
+    jobId: string,
+    actionId: string,
+    input: ActionRetry,
+    key: string,
+  ): Promise<JobAction> {
+    const identity = await this.human(tx, caller, 'write');
+    const job = await this.jobForControl(tx, caller, jobId, identity, true);
+    if (job.authority.principalUserId !== identity.userId)
+      throw forbidden('the sending member must authorize another send');
+    const source = {
+      planId: job.plan_id,
+      sourceKind: 'action_retry',
+      sourceScope: `${jobId}/${identity.userId}`,
+      sourceId: keySchema.parse(key),
+    };
+    const hash = requestHash({ actionId, input });
+    const prior = await findReceipt(tx, caller.workspaceId, source, hash);
+    if (prior?.actionId) return readAction(tx, caller.workspaceId, jobId, prior.actionId);
+    if (!isLiveJob(job.state) || job.expires_at <= (await jobClock(tx))) throw terminalConflict();
+    await checkLiveAuthority(tx, caller.workspaceId, job);
+    const action = await readAction(tx, caller.workspaceId, jobId, actionId, true);
+    const [existing] = await tx<
+      JobAction[]
+    >`select * from job_actions where job_id=${jobId} and retry_of=${actionId}`;
+    if (
+      !input.acknowledgeUnknown ||
+      action.status !== 'unknown' ||
+      action.effect_class !== 'send' ||
+      action.retry_of ||
+      input.expectedRequestHash !== action.request_hash ||
+      (existing && !isRuleRefusal(existing))
+    )
+      throw conflict('job_action_not_retryable', 'this unknown send cannot be authorized again');
+    const replacement = await reserveActionReplacement(
+      tx,
+      action,
+      caller.workspaceId,
+      job.limits.maxSends,
+      { ...caller.actor },
+    );
+    const accepted = await saveReceipt(
+      tx,
+      caller.workspaceId,
+      source,
+      hash,
+      'delivered',
+      job.id,
+      replacement.id,
+    );
+    await appendJobInbox(tx, caller.workspaceId, job, accepted, 'action_retry', {
+      actionId: replacement.id,
     });
+    return replacement;
   }
 
   async plans(caller: Caller, options: JobPage = {}) {

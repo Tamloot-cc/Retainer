@@ -1,5 +1,6 @@
 import type { Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
+import { jobConsentUse } from '../job-runtime/review.js';
 import {
   type JobVersion,
   type KeyMode,
@@ -91,13 +92,7 @@ export async function jobConsentScope(
         where w.id=${workspace}`
     : [];
   return {
-    use: requestHash({
-      input: version.input_schema,
-      intent: Object.values(version.intent_steps).map(requestHash).sort(),
-      authority: version.grant_ceiling,
-      action: version.record_action?.objectTypeId ?? null,
-      rules: version.rules,
-    }),
+    use: jobConsentUse(version),
     zone: settings?.zone ?? null,
     limits: version.limits,
     rules: [...new Set(rules.map(ruleScope))].sort(),

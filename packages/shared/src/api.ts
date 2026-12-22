@@ -142,6 +142,8 @@ export type WorkspaceBindingsDiff = {
 export type SchemaIssue = { path: string; message: string; requirement?: string };
 
 export type SchemaDescription = {
+  /** For an agent that works for a person: whether they let it make decisions for them. */
+  canActForYourPerson?: { allowed: true; role: 'admin' | 'editor' } | { allowed: false };
   workspace: Session['workspace'] & {
     schemaVersion: number;
     initialized: boolean;

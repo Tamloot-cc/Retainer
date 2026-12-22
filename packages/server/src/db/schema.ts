@@ -270,6 +270,8 @@ export const cliLogins = pgTable(
     machineName: text('machine_name').notNull(),
     createdAt: createdAt(),
     revokedAt: timestamptz('revoked_at'),
+    /** "Can act for me", in every workspace the person can open (agent-trust spec 5). */
+    trustedAt: timestamptz('trusted_at'),
   },
   (t) => [index('cli_logins_user_idx').on(t.userId)],
 ).enableRLS();
@@ -4993,12 +4995,19 @@ export const agentWhatsAppLinks = pgTable(
     phoneMatch: boolean('phone_match').notNull().default(true),
     dispatchHash: text('dispatch_hash'),
     dispatchUntil: timestamptz('dispatch_until'),
+    /** "Can act for me" on the member's own WhatsApp, off by default (agent-trust spec 5). */
+    trustedAt: timestamptz('trusted_at'),
   },
   (t) => [
     unique('agent_whatsapp_links_user_uq').on(t.userId),
     index('agent_whatsapp_links_workspace_idx').on(t.workspaceId),
     tenantPolicy('agent_whatsapp_links_workspace', t.workspaceId),
     agentWhatsAppRegistryPolicy('agent_whatsapp_links_registry'),
+    pgPolicy('agent_whatsapp_links_control', {
+      to: 'retainer_control',
+      using: sql`true`,
+      withCheck: sql`true`,
+    }),
   ],
 ).enableRLS();
 
@@ -5326,6 +5335,20 @@ export const automationRequests = pgTable(
     voiceReceipt: jsonb('voice_receipt'),
     jobDraftId: uuid('job_draft_id'),
     bulkReviewId: uuid('bulk_review_id'),
+    /** The connection it came from, whose trust can take it live (agent-trust spec 11). */
+    connection: jsonb('connection'),
+    /** A phone number to answer, and a plan that calls with this voice agent, for once it is live. */
+    parts: jsonb('parts'),
+    /** The person's own yes to this revision: it goes live without the connection's trust. */
+    decision: jsonb('decision'),
+    /** Whether it is on its way live, what it waits for, or why it stopped. */
+    progress: jsonb('progress'),
+    /** When the checker next tries to take it live. */
+    advanceAt: timestamptz('advance_at'),
+    advanceAttempts: integer('advance_attempts').notNull().default(0),
+    /** When a trusted connection took it live, and when its person was emailed. */
+    liveAt: timestamptz('live_at'),
+    notifiedAt: timestamptz('notified_at'),
     cancelledAt: timestamptz('cancelled_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -5333,38 +5356,39 @@ export const automationRequests = pgTable(
   (t) => [
     unique().on(t.workspaceId, t.id, t.ownerId),
     index('automation_requests_owner_idx').on(t.workspaceId, t.ownerId, t.updatedAt, t.id),
+    index('automation_requests_advance_idx')
+      .on(t.advanceAt)
+      .where(sql`${t.advanceAt} is not null and ${t.cancelledAt} is null`),
+    index('automation_requests_notify_idx')
+      .on(t.liveAt)
+      .where(sql`${t.liveAt} is not null and ${t.notifiedAt} is null`),
     tenantPolicy('automation_requests_workspace', t.workspaceId),
+    pgPolicy('automation_requests_control', {
+      for: 'select',
+      to: 'retainer_control',
+      using: sql`${t.liveAt} is not null`,
+    }),
   ],
 ).enableRLS();
 
-/** The member has explicitly trusted this OAuth client to present automation decisions. */
-export const automationClientApprovals = pgTable(
-  'automation_client_approvals',
+/** "Can act for me" for one connected app, person and workspace (agent-trust spec 5). */
+export const agentTrust = pgTable(
+  'agent_trust',
   {
     workspaceId: workspaceId(),
     userId: uuid('user_id').notNull(),
     clientId: text('client_id').notNull(),
+    trustedAt: timestamptz('trusted_at').notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.userId, t.clientId] }),
     foreignKey({
-      name: 'automation_client_approvals_consent_fk',
+      name: 'agent_trust_consent_fk',
       columns: [t.clientId, t.userId, t.workspaceId],
       foreignColumns: [oauthConsents.clientId, oauthConsents.userId, oauthConsents.referenceId],
     }).onDelete('cascade'),
-    pgPolicy('automation_client_approvals_read', {
-      for: 'select',
-      to: 'retainer_app',
-      using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
-    }),
-    // FOR SHARE needs an UPDATE privilege; the runtime may lock a grant but cannot change it.
-    pgPolicy('automation_client_approvals_lock', {
-      for: 'update',
-      to: 'retainer_app',
-      using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
-      withCheck: sql`false`,
-    }),
-    pgPolicy('automation_client_approvals_control', {
+    // The runtime asks `retainer_agent_trust`, which also locks the row; it never reads this table.
+    pgPolicy('agent_trust_control', {
       to: 'retainer_control',
       using: sql`true`,
       withCheck: sql`true`,

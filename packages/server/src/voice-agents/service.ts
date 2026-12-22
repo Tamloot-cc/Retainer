@@ -6,6 +6,8 @@ import {
   isMemberSet,
   type VoiceAgentDefinition,
   type VoiceAgentMembers,
+  type VoiceLineInput,
+  type VoiceLineResult,
   type VoicePublicationReview,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
@@ -31,12 +33,15 @@ import {
   type InboundTrigger,
   inboundLineProblem,
 } from '../job-runtime/inbound-calls.js';
+import { plansCallingForOthers, repinJobVoice } from '../job-runtime/voice-pins.js';
 import { whatsappLines, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { describeMembers, memberReferences } from '../records/members.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
+import { actForPerson, trustConnection, trustRequired } from '../trust.js';
+import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import {
   requireVoiceImpact,
   type VoiceEditTarget,
@@ -50,6 +55,14 @@ import {
   memberWarnings,
   requireDefinition,
 } from './definition.js';
+import {
+  attachNumber,
+  detachLine,
+  numberLine,
+  wakeNumberWaits,
+  workspaceNumbers,
+} from './numbers.js';
+import { addsVoicePower, same } from './power.js';
 import { sameVoiceAccountUse, voiceAccessScope } from './publication-scope.js';
 
 /** A provider refusal: `retry` when it was only a rate limit, so the stored reply may be sent again. */
@@ -105,6 +118,11 @@ export type CustomerAuthority = {
 };
 
 type CustomerOwner = CustomerAuthority['owners'][string];
+
+/** The members whose private accounts a voice agent version uses. */
+const voiceOwners = ({ owners }: Pick<CustomerAuthority, 'owners'>) => [
+  ...new Set(Object.values(owners).map(({ id }) => id)),
+];
 
 /** The pinned calendar account owner's live connection, still the same Google account. */
 export async function customerOwnerConnection(
@@ -217,8 +235,7 @@ function requireDecision(caller: Caller, admin = false) {
   requireCustomerWrite(caller);
   if (
     caller.actor.type !== 'user' ||
-    caller.agent ||
-    caller.cli ||
+    (!caller.trusted && (caller.agent || caller.cli)) ||
     (admin && !caller.scopes.includes('admin'))
   )
     throw forbidden('A workspace member must confirm this decision.');
@@ -533,28 +550,29 @@ export class VoiceAgents {
     );
   }
 
-  private decision<T>(caller: Caller, admin: boolean, run: (tx: Tx) => Promise<T>) {
-    requireDecision(caller, admin);
+  /** A member's decision, or a trusted agent's for its person. `run` gets the one who decides. */
+  private decision<T>(caller: Caller, admin: boolean, run: (tx: Tx, person: Caller) => Promise<T>) {
+    if (!trustConnection(caller)) requireDecision(caller, admin);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
       if (caller.staff) await admitStaff(tx, caller);
       else if (this.options.accounts) await lockPerson(tx, caller);
       if (admin && caller.staff) throw forbidden('A workspace admin must confirm this decision.');
-      const result = await run(tx);
+      if (trustConnection(caller)) {
+        const required = admin ? 'admin' : 'editor';
+        const person = await actForPerson(tx, caller, required);
+        if (!person) throw trustRequired(required, 'decide this');
+        return run(tx, person);
+      }
+      const result = await run(tx, caller);
       if (this.options.accounts || caller.apiKey)
         await recheckBrowserWrite(tx, caller, admin ? 'admin' : 'editor');
       return result;
     });
   }
 
-  publish(
-    caller: Caller,
-    id: string,
-    proposalId: string,
-    allowAccess?: string,
-    reviewImpact?: string,
-  ) {
-    return this.decision(caller, false, (tx) =>
+  publish(by: Caller, id: string, proposalId: string, allowAccess?: string, reviewImpact?: string) {
+    return this.decision(by, false, (tx, caller) =>
       this.publishInTransaction(tx, caller, id, proposalId, allowAccess, reviewImpact),
     );
   }
@@ -602,108 +620,47 @@ export class VoiceAgents {
     return this.commitPublication(tx, caller, id, proposalId, { allowAccess, reviewImpact, note });
   }
 
-  async publishCombinedVoice(
+  /**
+   * Publishes a request's proposal as its person (agent-trust spec 7). Their
+   * own accounts are allowed by this publication; another member's account
+   * waits for that member.
+   */
+  async publishForPerson(
     tx: Tx,
-    caller: Caller,
+    person: Caller,
     id: string,
     proposalId: string,
-    requestId: string,
-    allowAccess: string,
-    reviewImpact: string,
-    note?: string | null,
-  ) {
-    requireDecision(caller);
-    const review = await this.proposalReview(tx, caller, id, proposalId);
-    if (!review || review.impactDigest !== reviewImpact || review.accessDigest !== allowAccess)
-      throw new AppError(409, 'voice_uses_changed', 'Read the current phone agent review.');
-    return this.commitPublication(tx, caller, id, proposalId, {
-      allowAccess,
-      reviewImpact,
-      note,
-      combinedRequestId: requestId,
-    });
-  }
-
-  /** The opted-in MCP client can present a proposal its member authored, with only that member's accounts. */
-  async clientProposalReview(
-    tx: Tx,
-    caller: Caller,
-    id: string,
-    proposalId: string,
-    userId: string,
-  ) {
-    const proposal = await this.loadProposal(tx, id, proposalId);
-    if (!proposal || proposal.published_version_id || proposal.proposed_by.id !== caller.actor.id)
-      return;
-    const agent = await loadAgent(tx, id);
-    const definition = proposal.definition;
-    const review = await this.accessFor(tx, caller.workspaceId, definition, id, proposal);
-    if (Object.values(review.contracts.owners).some(({ id }) => id !== userId)) return;
-    const errors = await this.publicationActions(tx, caller, review, agent, proposal, {
-      authoringMember: userId,
-    });
-    if (errors.publish) return;
-    const disclosure = review.disclosure;
-    const message = [
-      `${agent.active_version_id ? 'Apply changes to' : 'Turn on'} ${definition.name}?`,
-      `Instructions: ${definition.instructions}`,
-      `Says first: ${definition.voice.greeting}`,
-      `Outbound calls: ${definition.voice.outboundGreeting ?? 'Disabled'}.`,
-      `Records calls: ${definition.voice.record ? 'Yes' : 'No'}.`,
-      `Matches records by: ${disclosure.match.map(({ text }) => text).join(', ') || 'No fields'}.`,
-      `Can hear: ${disclosure.hear.map(({ text }) => text).join('; ')}.`,
-      `Can change: ${disclosure.change.map(({ text }) => text).join('; ') || 'Nothing'}.`,
-      ...(definition.handOver ? [`Handover: ${definition.handOver}`] : []),
-      ...(definition.knowledge ? [`Knowledge: ${definition.knowledge}`] : []),
-      `Actions: ${definition.actions.map((action) => `${action.name} (${action.kind})`).join(', ') || 'None'}.`,
-      `Accounts: ${
-        Object.values(review.contracts.owners)
-          .map(({ name }) => name)
-          .join(', ') || 'Workspace access'
-      }.`,
-      `Phone lines: ${
-        review.impact?.lines
-          .map(({ number }) => number)
-          .filter(Boolean)
-          .join(', ') || 'None assigned'
-      }.`,
-      `Linked follow-ups: ${review.impact?.bindings.length ?? 0}; outbound plans: ${review.impact?.outboundCount ?? 0}.`,
-      `Each call up to ${definition.voice.maxSeconds} seconds.`,
-    ].join('\n');
-    return {
-      message,
-      access: review.scope,
-      impact: review.impact?.revision ?? null,
-      digest: requestHash([
-        proposal.id,
-        definition,
-        review.scope,
-        review.impact?.revision,
-        review.contracts,
-        message,
-      ]),
-    };
-  }
-
-  /** Publication uses the original authenticated actor and the exact reviewed grant. */
-  publishClientAutomationVoice(
-    tx: Tx,
-    caller: Caller,
-    id: string,
-    proposalId: string,
-    memberId: string,
-    access: string,
-    impact: string | null,
-    note?: string | null,
-    combinedRequestId?: string,
-  ) {
-    return this.commitPublication(tx, caller, id, proposalId, {
-      authoringMember: memberId,
-      allowAccess: access,
-      reviewImpact: impact ?? undefined,
+    {
       note,
       combinedRequestId,
+      reviewed,
+    }: {
+      note?: string | null | undefined;
+      combinedRequestId?: string | undefined;
+      /** What a person saw on the decision page; anything else needs a new look. */
+      reviewed?: { access: string; impact: string } | undefined;
+    },
+  ): Promise<'live' | 'waiting'> {
+    requireDecision(person);
+    if (reviewed) {
+      const shown = await this.proposalReview(tx, person, id, proposalId);
+      if (shown?.accessDigest !== reviewed.access || shown.impactDigest !== reviewed.impact)
+        throw new AppError(409, 'voice_uses_changed', 'Read the current phone agent review.');
+    }
+    const { proposal } = await this.publicationCandidate(tx, person, id, proposalId);
+    const review = await this.accessFor(tx, person.workspaceId, proposal.definition, id, proposal);
+    if (!review.declined.length && review.missing.some((owner) => owner.id !== person.userId)) {
+      if (!proposal.access_requested_by)
+        await this.requestAccessInTransaction(tx, person, id, proposalId, review.scope);
+      return 'waiting';
+    }
+    await this.commitPublication(tx, person, id, proposalId, {
+      allowAccess: review.scope,
+      ...(review.impact && { reviewImpact: review.impact.revision }),
+      ...(note !== undefined && { note }),
+      ...(combinedRequestId && { combinedRequestId }),
     });
+    return 'live';
   }
 
   /** The portable authoring service has already admitted the member and locked configuration. */
@@ -729,27 +686,8 @@ export class VoiceAgents {
     if (!unattended) {
       if (!previous || !(await this.hasVoiceAccountAccess(tx, caller.workspaceId, previous)))
         return;
-      const current = previous.definition;
-      const same = (a: unknown, b: unknown) => requestHash(a ?? null) === requestHash(b ?? null);
-      const subset = (before: string[], after: string[]) =>
-        after.every((item) => before.includes(item));
-      const power = (action: VoiceAgentDefinition['actions'][number]) => {
-        const { description: _description, ...rest } = action;
-        return rest;
-      };
       if (
-        definition.actions.some(
-          (action) => !current.actions.some((prior) => same(power(action), power(prior))),
-        ) ||
-        !subset(current.records.match, definition.records.match) ||
-        !subset(current.records.links, definition.records.links) ||
-        !subset(current.records.brief, definition.records.brief) ||
-        current.event !== definition.event ||
-        !same(current.handOver, definition.handOver) ||
-        definition.voice.maxSeconds > current.voice.maxSeconds ||
-        definition.voice.silenceSeconds > current.voice.silenceSeconds ||
-        (definition.voice.record && !current.voice.record) ||
-        (!!definition.voice.outboundGreeting && !current.voice.outboundGreeting) ||
+        addsVoicePower(previous.definition, definition) ||
         !same(
           Object.values(previous.contracts.owners).map((owner) => [
             owner.id,
@@ -812,6 +750,13 @@ export class VoiceAgents {
           'The previous Voice account authorization is no longer available.',
         );
       await tx`update voice_agents set active_version_id=${versionId},name=${version.definition.name} where id=${id}`;
+      if (agent.active_version_id)
+        await repinJobVoice(tx, caller.workspaceId, {
+          agentId: id,
+          from: agent.active_version_id,
+          to: versionId,
+          owners: voiceOwners(version.contracts),
+        });
     }
     await tx`update voice_agents set pause_reason=${status === 'active' ? null : status},updated_at=clock_timestamp() where id=${id}`;
     await this.recheckFollowUps(tx, caller.workspaceId, id);
@@ -910,19 +855,30 @@ export class VoiceAgents {
         name = ${proposal.definition.name}, pause_reason = case when pause_reason is not null then 'admin' end,
         updated_at = now() where id = ${id}`;
     await tx`update voice_agent_proposals set published_version_id = ${version.id} where id = ${proposalId}`;
+    if (agent.active_version_id)
+      await repinJobVoice(tx, caller.workspaceId, {
+        agentId: id,
+        from: agent.active_version_id,
+        to: version.id,
+        owners: voiceOwners(contracts),
+      });
     await this.recheckFollowUps(tx, caller.workspaceId, id);
+    // The plan that calls with this agent can be prepared now.
+    await tx`update automation_requests set advance_at=clock_timestamp()
+      where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposalId}
+        and parts ? 'outbound' and job_draft_id is null and cancelled_at is null`;
     return { versionId: version.id };
   }
 
   /** A public web link for a published agent (spec §9). */
-  addWebLink(caller: Caller, id: string) {
+  addWebLink(by: Caller, id: string) {
     if (!this.options.turnstile || !this.options.voice)
       throw new AppError(
         503,
         'customer_links_unavailable',
         'Web links need a voice runtime and Turnstile keys',
       );
-    return this.decision(caller, true, async (tx) => {
+    return this.decision(by, true, async (tx, caller) => {
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const agent = await loadAgent(tx, id, true);
       if (!agent.active_version_id)
@@ -937,8 +893,8 @@ export class VoiceAgents {
   }
 
   /** Detaching ends later starts; a call already started finishes. */
-  removeWebLink(caller: Caller, id: string, lineId: string) {
-    return this.decision(caller, true, async (tx) => {
+  removeWebLink(by: Caller, id: string, lineId: string) {
+    return this.decision(by, true, async (tx, caller) => {
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const [line] = await tx<{ id: string }[]>`update voice_agent_lines set detached_at = now(),
           detached_by = ${tx.json(caller.actor)}
@@ -947,6 +903,66 @@ export class VoiceAgents {
       if (!line) throw notFound('web link');
       return { removed: true };
     });
+  }
+
+  /**
+   * Which agent answers a phone number, or nobody. A number that answers for
+   * another agent moves, and the result says how to put it back.
+   */
+  setNumber(by: Caller, { numberId, agentId }: { numberId: string; agentId: string | null }) {
+    return this.decision(by, true, async (tx, caller) => {
+      const { workspaceId, actor } = caller;
+      await lockJobConfiguration(tx, workspaceId, true);
+      if (agentId) {
+        const { number, previous, lineId, changed } = await attachNumber(tx, {
+          workspaceId,
+          agentId,
+          numberId,
+          actor,
+        });
+        return {
+          number,
+          lineId,
+          previous,
+          undo: changed ? { numberId, agentId: previous?.agentId ?? null } : null,
+        };
+      }
+      await lockPhoneBudget(tx);
+      const number = (await workspaceNumbers(tx, workspaceId)).find(({ id }) => id === numberId);
+      if (!number) throw notFound('workspace phone number', { numberId });
+      const line = await numberLine(tx, workspaceId, numberId);
+      if (line) {
+        await detachLine(tx, workspaceId, line.id, actor);
+        await wakeNumberWaits(tx, workspaceId);
+      }
+      return {
+        number: number.number,
+        lineId: null,
+        previous: number.answeredBy,
+        undo: line ? { numberId, agentId: line.agent_id } : null,
+      };
+    });
+  }
+
+  /** One operation for every line, as agents use it. */
+  async setLine(caller: Caller, input: VoiceLineInput): Promise<VoiceLineResult> {
+    if (input.kind === 'phone') {
+      const { undo, ...line } = await this.setNumber(caller, input);
+      return { kind: 'phone', ...line, undo: undo && { kind: 'phone', ...undo } };
+    }
+    if (input.removeLineId) {
+      await this.removeWebLink(caller, input.agentId, input.removeLineId);
+      return { kind: 'web_link', lineId: input.removeLineId, removed: true };
+    }
+    const { id, slug } = await this.addWebLink(caller, input.agentId);
+    return { kind: 'web_link', lineId: id, slug };
+  }
+
+  /** The workspace's phone numbers, and who answers each. */
+  numbers(caller: Caller) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => ({
+      numbers: await workspaceNumbers(tx, caller.workspaceId),
+    }));
   }
 
   /** Customer conversations, newest first; previews are excluded (spec §11). */
@@ -1025,8 +1041,8 @@ export class VoiceAgents {
     });
   }
 
-  pause(caller: Caller, id: string, paused: boolean) {
-    return this.decision(caller, false, async (tx) => {
+  pause(by: Caller, id: string, paused: boolean) {
+    return this.decision(by, false, async (tx, caller) => {
       await lockJobConfiguration(tx, caller.workspaceId, true);
       return this.setPause(tx, id, paused);
     });
@@ -1230,20 +1246,25 @@ export class VoiceAgents {
       );
     if (agent?.active_version_id && review.impact?.outbound) {
       const previous = await loadCustomerVersion(tx, agent.active_version_id);
-      if (
-        (Object.keys(previous.contracts.owners).length ||
-          Object.keys(review.contracts.owners).length) &&
-        !sameVoiceAccountUse(previous, {
-          definition: proposal?.definition ?? previous.definition,
-          contracts: review.contracts,
-        })
-      )
+      const others = sameVoiceAccountUse(previous, {
+        definition: proposal?.definition ?? previous.definition,
+        contracts: review.contracts,
+      })
+        ? []
+        : await plansCallingForOthers(
+            tx,
+            caller.workspaceId,
+            agent.id,
+            voiceOwners(review.contracts),
+          );
+      if (others.length)
         deny(
           'publish',
           new AppError(
             409,
             'voice_linked_access_changed',
-            'The linked outbound plans use this Voice. Review their account access before changing these actions.',
+            `These plans call with this voice agent for another member, and would stop calling: ${others.map(({ name }) => name).join(', ')}. Change who they act for first, or use a separate voice agent.`,
+            { plans: others },
           ),
         );
     }
@@ -1410,8 +1431,8 @@ export class VoiceAgents {
     return { status: 'requested' };
   }
 
-  decideAccess(caller: Caller, id: string, proposalId: string, scope: string, allow: boolean) {
-    return this.decision(caller, false, async (tx) => {
+  decideAccess(by: Caller, id: string, proposalId: string, scope: string, allow: boolean) {
+    return this.decision(by, false, async (tx, caller) => {
       const [request] = await tx<{ owner_id: string }[]>`select owner_id from automation_requests
         where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposalId} and journey and cancelled_at is null`;
       if (request) await lockJobMember(tx, caller.workspaceId, request.owner_id);
@@ -1441,6 +1462,11 @@ export class VoiceAgents {
       if (!member || review.scope !== scope)
         throw forbidden('Only the requested account owner can decide on the exact Voice review.');
       const decision = await this.recordAccess(tx, proposal.id, caller.actor, review, allow);
+      // A setup on its way live finishes by itself after the same checks, or reports the refusal.
+      const [waiting] = await tx`update automation_requests set advance_at=clock_timestamp()
+        where workspace_id=${caller.workspaceId} and voice_receipt->>'revision'=${proposal.id}
+          and cancelled_at is null and progress->>'waitingFor'='owner' returning id`;
+      if (waiting) return { allowed: allow };
       if (allow) {
         const [journey] = await tx<
           { owner_id: string; note: string | null }[]
@@ -1475,14 +1501,14 @@ export class VoiceAgents {
     });
   }
 
-  requestAccess(caller: Caller, id: string, proposalId: string, digest?: string) {
-    return this.decision(caller, false, (tx) =>
+  requestAccess(by: Caller, id: string, proposalId: string, digest?: string) {
+    return this.decision(by, false, (tx, caller) =>
       this.requestAccessInTransaction(tx, caller, id, proposalId, digest),
     );
   }
 
-  revokeAccess(caller: Caller, id: string, versionId: string) {
-    return this.decision(caller, false, async (tx) => {
+  revokeAccess(by: Caller, id: string, versionId: string) {
+    return this.decision(by, false, async (tx, caller) => {
       const member = caller.userId;
       if (!member) throw forbidden('The account owner must withdraw access.');
       await lockJobConfiguration(tx, caller.workspaceId, true);
@@ -1499,8 +1525,8 @@ export class VoiceAgents {
     });
   }
 
-  restore(caller: Caller, id: string, versionId: string, baseVersionId: string) {
-    return this.decision(caller, false, async (tx) => {
+  restore(by: Caller, id: string, versionId: string, baseVersionId: string) {
+    return this.decision(by, false, async (tx, caller) => {
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const [previous] = await tx<{ definition: VoiceAgentDefinition }[]>`
         select definition from voice_agent_versions

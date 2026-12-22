@@ -240,6 +240,7 @@ export const automationComponent = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.enum(['plan', 'voice_agent']) }),
   z.strictObject({ kind: z.literal('follow_up'), lineId: z.uuid(), triggerId: z.uuid() }),
 ]);
+const automationPhone = z.strictObject({ numberId: z.uuid().optional() });
 const requestKey = z.string().trim().min(1).max(200);
 const changeNote = z.string().trim().min(1).max(1000).optional();
 const targetRevision = z.string().regex(/^[a-f0-9]{64}$/);
@@ -253,6 +254,17 @@ export const automationPrepareInput = z.discriminatedUnion('intent', [
       voice.extend({
         jobSetup: automationJobSetup.omit({ combined: true }).optional(),
         followUp: sharedPlan.omit({ triggers: true }).optional(),
+        phone: automationPhone
+          .optional()
+          .describe(
+            'Answer calls on a phone number once it is live. Leave out numberId to use a free one; name a number that answers for another agent only when your person asked to move it. followUp already includes this.',
+          ),
+        outbound: z
+          .discriminatedUnion('kind', [sharedPlan, oneOff])
+          .optional()
+          .describe(
+            'A plan, or a one-off, that phones people with this voice agent. Retainer adds grantCeiling.calls itself. Leave calls out.',
+          ),
       }),
     ]),
     idempotencyKey: requestKey,
@@ -322,6 +334,8 @@ export const automationSetupDecision = z.strictObject({
 });
 export type AutomationSetupDecision = z.infer<typeof automationSetupDecision>;
 
+const liveDisposition = z.enum(['finish', 'stop']);
+const heldDisposition = z.enum(['run', 'discard']);
 export const automationControlAction = z.enum([
   'pause',
   'resume',
@@ -331,24 +345,39 @@ export const automationControlAction = z.enum([
   'archive',
   'restore_archive',
   'delete',
+  'retry',
+  'run_now',
+  'send_again',
+  'close_missed_start',
 ]);
 export type AutomationControlAction = z.infer<typeof automationControlAction>;
 export const automationControlComponent = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.enum(['job', 'plan', 'voice_agent']) }),
   z.strictObject({ kind: z.literal('follow_up'), lineId: z.uuid(), triggerId: z.uuid() }),
   z.strictObject({ kind: z.literal('rule'), triggerId: z.uuid() }),
+  /** One send of a job whose result never came back, for send_again. */
+  z.strictObject({ kind: z.literal('job_action'), actionId: z.uuid() }),
 ]);
 export const automationChangeInput = z.strictObject({
   target: automationRef,
   component: automationControlComponent,
   expectedRevision: targetRevision,
   action: automationControlAction,
+  live: liveDisposition
+    .optional()
+    .describe('What happens to jobs already running: finish or stop. Needed when some are.'),
+  held: heldDisposition
+    .optional()
+    .describe('What happens to starts still waiting: run or discard. Needed when some are.'),
+  rules: z
+    .array(z.uuid())
+    .max(50)
+    .optional()
+    .describe('For restore_archive: the start rules to turn back on, from the choices returned.'),
   note: changeNote,
   idempotencyKey: requestKey,
 });
 export type AutomationChangeInput = z.infer<typeof automationChangeInput>;
-const liveDisposition = z.enum(['finish', 'stop']);
-const heldDisposition = z.enum(['run', 'discard']);
 export const automationChangeDecision = z.discriminatedUnion('decision', [
   z.strictObject({
     decision: z.literal('approve'),
@@ -441,9 +470,34 @@ export const automationPreviewInput = z.strictObject({
   sample: jobPreviewInput.optional(),
   callSample: automationCallSample.optional(),
   triggerIndex: z.int().min(0).max(9).optional(),
+  messages: z
+    .array(z.string().trim().min(1).max(4000))
+    .min(1)
+    .max(12)
+    .optional()
+    .describe(
+      'For voice_agent: what a caller would say, in order. Returns the agent’s replies and the actions it would have taken. Nothing is sent or saved.',
+    ),
+  callerNumber: z
+    .string()
+    .max(20)
+    .optional()
+    .describe('For voice_agent messages: test as this known caller, in international format.'),
+  conversationId: z
+    .uuid()
+    .optional()
+    .describe('For voice_agent messages: go on with an earlier test, which returned this ID.'),
   idempotencyKey: requestKey,
 });
 export type AutomationPreviewInput = z.infer<typeof automationPreviewInput>;
+/** Tries a voice agent's draft before it is prepared. */
+export const automationVoiceTest = z.strictObject({
+  definition: voiceAgentDefinition,
+  messages: automationPreviewInput.shape.messages.unwrap(),
+  callerNumber: automationPreviewInput.shape.callerNumber,
+  conversationId: automationPreviewInput.shape.conversationId,
+});
+export type AutomationVoiceTest = z.infer<typeof automationVoiceTest>;
 export const automationUndoResult = z.strictObject({
   applied: z.literal(true),
   summary: z.string(),
@@ -466,6 +520,7 @@ export const AUTOMATION_TOOLS = [
   'preview_automation',
   'get_automation_capabilities',
   'undo_automation_change',
+  'list_agent_changes',
 ] as const;
 
 const decision = z.strictObject({
@@ -517,6 +572,18 @@ export const automationPreviewResult = z.strictObject({
   reports: z.array(z.custom<JobPreviewReport>()).optional(),
   report: z.custom<JobPreviewReport>().optional(),
   match: z.custom<JobTriggerPreview>().optional(),
+  /** Send it back to go on with a typed test. */
+  conversationId: z.uuid().optional(),
+  /** The typed test of a voice agent: each message with the agent's simulated answer. */
+  turns: z
+    .array(
+      z.strictObject({
+        message: z.string(),
+        reply: z.string(),
+        actions: z.array(z.strictObject({ name: z.string(), summary: z.string() })),
+      }),
+    )
+    .optional(),
 });
 export type AutomationPreviewResult = z.infer<typeof automationPreviewResult>;
 export const automationStatus = automationSetupSummary.extend({
@@ -552,10 +619,36 @@ export const automationStatus = automationSetupSummary.extend({
   applied: z.literal(true).optional(),
   undone: z.literal(true).optional(),
   undo: z.strictObject({ requestId: z.uuid() }).optional(),
-  needsDecision: z
-    .strictObject({ path: z.string(), url: z.url().optional(), summary: z.string() })
+  /** The phone number this setup took over, and who answered it before. Undo gives it back. */
+  movedNumber: z
+    .strictObject({
+      number: z.string(),
+      from: z.strictObject({ agentId: z.uuid(), name: z.string() }),
+    })
     .optional(),
-  waitingFor: z.strictObject({ userId: z.uuid(), name: z.string() }).optional(),
+  needsDecision: z
+    .strictObject({
+      path: z.string(),
+      url: z.url().optional(),
+      summary: z.string(),
+      /** Set when no trust covers it: a person always decides this one. */
+      reason: z.literal('permanent_deletion').optional(),
+    })
+    .optional(),
+  /**
+   * The account owner who must decide, a phone number the workspace does not
+   * have yet, or an Admin who must choose one of its numbers.
+   */
+  waitingFor: z
+    .union([
+      z.strictObject({ userId: z.uuid(), name: z.string() }),
+      z.enum(['phone_number', 'admin']),
+    ])
+    .optional(),
+  /** A trusted connection's request goes live by itself. Nobody has to decide. */
+  goingLive: z.literal(true).optional(),
+  /** Why it did not go live, for the agent to fix. It is not a question for the person. */
+  problem: z.strictObject({ code: z.string(), message: z.string() }).optional(),
   summary: z.string().optional(),
   note: z.string().optional(),
 });
@@ -673,3 +766,19 @@ export type AutomationCapabilities = {
     text: boolean;
   } | null;
 };
+
+/** One thing a person's agent did for them, as Home lists it (agent-trust spec 9). */
+export type AgentChange = {
+  kind: 'automation';
+  id: string;
+  title: string;
+  summary: string | null;
+  agent: string;
+  at: string;
+  /** It went live, rather than changed something already there. */
+  live: boolean;
+  undo: { requestId: string } | null;
+  undone: boolean;
+  path: string;
+};
+export type AgentChanges = { changes: AgentChange[] };

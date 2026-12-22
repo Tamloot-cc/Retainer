@@ -54,7 +54,9 @@ export function jobPowerChanges(live: JobVersion, candidate: JobVersion): JobPow
   if (after.model && !before.model) changes.push({ code: 'model', text: 'Can use AI models' });
   if (after.calendar && !before.calendar)
     changes.push({ code: 'calendar', text: 'Can read calendars' });
-  if (after.calls && !equal(after.calls, before.calls))
+  // Publishing a voice version is its own decision, so a new pin alone adds nothing.
+  const calling = (calls: typeof after.calls) => calls && [calls.agentId, calls.numberId];
+  if (after.calls && !equal(calling(after.calls), calling(before.calls)))
     changes.push({ code: 'calls', text: 'New phone or Voice access' });
   if (
     after.messages &&

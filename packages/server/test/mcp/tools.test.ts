@@ -47,11 +47,13 @@ const JOB_GUIDE_TOOLS = [
 const TOOLS = [
   'aggregate_records',
   'apply_template',
-  'check_voice_agent',
+  'change_extension',
   'check_dashboard',
   'check_view',
+  'check_voice_agent',
   'correct_synced_event',
   'create_file_upload',
+  'decide_review',
   'describe_schema',
   'download_file',
   'finalize_file',
@@ -61,9 +63,6 @@ const TOOLS = [
   'get_calendar',
   'get_change',
   'get_context',
-  'get_voice_agent',
-  'get_voice_agent_capabilities',
-  'get_voice_conversation',
   'get_dashboard',
   'get_event_content',
   'get_extension',
@@ -72,6 +71,10 @@ const TOOLS = [
   'get_record',
   'get_timeline',
   'get_view',
+  'get_voice_agent',
+  'get_voice_agent_capabilities',
+  'get_voice_conversation',
+  'install_extension',
   'list_automations',
   'list_changes',
   'list_comments',
@@ -96,6 +99,7 @@ const TOOLS = [
   'remember',
   'request_deletion',
   'search',
+  'set_voice_line',
   'upsert_record',
   'upsert_records',
 ].sort();
@@ -415,7 +419,16 @@ describe('the discover_schema guide', () => {
         'voice_agent',
         ...customerAction.options.map((action) => action.shape.kind.value),
         ...(name === 'automations'
-          ? ['inbound_call', 'one_off', 'voice_agent', ...automationControlAction.options]
+          ? [
+              'inbound_call',
+              'one_off',
+              'voice_agent',
+              ...automationControlAction.options,
+              'get_job_capabilities',
+              'set_voice_line',
+              'phone_number',
+              'choice_required',
+            ]
           : []),
         ...(name === 'jobs'
           ? [
@@ -429,6 +442,7 @@ describe('the discover_schema guide', () => {
               'send_whatsapp_template',
               'whatsapp_failure',
               ...CUSTOMER_UNANSWERED,
+              'send_again',
               'no_person',
               'calls_busy',
               'call_too_soon',

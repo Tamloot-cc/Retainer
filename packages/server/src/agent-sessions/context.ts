@@ -60,7 +60,7 @@ export function chatContext(input: {
     `- ${datePart(input.date)}`,
     ...(input.automations
       ? [
-          '- For automation authoring, read get_guide("automations"). Use get_automation_capabilities and prepare_automation. Find saved setups with list_automations and check their progress with get_automation_status. For pause, resume and retirement, use request_automation_change when available and report applied changes in a sentence, with undo. Poll status while validation is pending. New power needs the decision card. Include a short note explaining changes.',
+          '- For automation authoring, read get_guide("automations"). Use get_automation_capabilities and prepare_automation. Find saved setups with list_automations and check their progress with get_automation_status. For pause, resume and retirement, use request_automation_change when available and report applied changes in a sentence, with undo. What you prepare goes live by itself after its checks when the person trusts this chat, as describe_schema says. Read the status once to report it: goingLive needs nothing from anyone. Point to a decision only when the result has needsDecision. Include a short note explaining changes.',
         ]
       : input.jobs
         ? [
@@ -73,8 +73,8 @@ export function chatContext(input: {
             ? '- Resume from the saved request ID and exact revision. Use preview_automation for previews.'
             : '- Find plans with list_job_plans and open the edit base with get_job_plan_for_edit.',
           input.client === 'cli'
-            ? '- Relay the applied result or named person and decision link in a sentence.'
-            : '- Retainer renders the decision card inline when new power is needed.',
+            ? '- Relay what is live, or the needsDecision link when there is one, in a sentence.'
+            : '- Retainer shows what went live with Pause and Undo, or a decision card when the result has needsDecision.',
         ]
       : []),
     ...(input.automations

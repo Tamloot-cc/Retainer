@@ -1446,7 +1446,7 @@ async function republishAnsweringVoice(world: World) {
   return world.agents.publish(world.owner, world.agentId, proposal.updatedAt);
 }
 
-it('requires a fresh voice review before an outbound start, trigger or bulk confirmation', async () => {
+it('requires a fresh voice review before an outbound start or bulk confirmation', async () => {
   const world = await clinicWorkspace();
   const contact = await world.person('Dana', dana);
   const one = await plan(
@@ -1477,13 +1477,14 @@ it('requires a fresh voice review before an outbound start, trigger or bulk conf
       start.requestId,
     ),
   ).rejects.toMatchObject({ code: 'job_voice_changed' });
+  // The live plan moved to the new voice with the publication, so its trigger needs no review.
   await expect(
     world.jobs.createTrigger(world.owner, schedule.planId, {
       expectedVersionId: schedule.version.id,
       mode: 'start',
       source: { kind: 'schedule', cron: '0 9 * * *' },
     }),
-  ).rejects.toMatchObject({ code: 'job_voice_changed' });
+  ).resolves.toBeDefined();
   await expect(
     world.jobs.startBulk(
       world.owner,

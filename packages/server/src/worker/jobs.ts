@@ -23,6 +23,8 @@ type Options = {
   claim: (workspaceId: string, signal: AbortSignal) => Promise<JobExecution | null>;
   validate?: (workspaceId: string, signal: AbortSignal) => Promise<boolean>;
   preview?: (workspaceId: string, signal: AbortSignal) => Promise<boolean>;
+  /** Takes a prepared automation live once its checks are done (agent-trust spec 7). */
+  advance?: (workspaceId: string, signal: AbortSignal) => Promise<boolean>;
   settle: (lease: JobTokenLease, report: JobReport) => Promise<unknown>;
   fail: (lease: JobTokenLease, code: string, message?: string) => Promise<unknown>;
   tokens: Pick<RunTokens, 'issueJob'>;
@@ -42,13 +44,17 @@ type Options = {
 
 const outputSchema = z.strictObject({ report: jobReportSchema, logs: z.array(z.string()) });
 const alreadyFenced = (error: unknown) => error instanceof AppError && error.code === 'stale_lease';
-const checks = ['validate', 'preview'] as const;
+const checks = ['validate', 'preview', 'advance'] as const;
 type Check = (typeof checks)[number];
 
 /** Claims durable work and drives sandboxes outside any database transaction. */
 export class JobExecutor {
   private after: string | null = null;
-  private readonly checkAfter: Record<Check, string | null> = { validate: null, preview: null };
+  private readonly checkAfter: Record<Check, string | null> = {
+    validate: null,
+    preview: null,
+    advance: null,
+  };
 
   constructor(private readonly options: Options) {}
 

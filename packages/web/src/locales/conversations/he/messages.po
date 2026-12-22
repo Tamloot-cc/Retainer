@@ -229,6 +229,10 @@ msgstr "{review} בהמתנה לבדיקה"
 msgid "{seconds, plural, one {# second} other {# seconds}}"
 msgstr "{seconds, plural, one {שנייה אחת} two {שתי שניות} other {# שניות}}"
 
+#: src/routes/voice-agents/numbers.tsx
+msgid "{shown}, answered by {current}"
+msgstr "{shown}, עונה בו {current}"
+
 #: src/routes/voice-agents/page.tsx
 msgid "{uncertain} replies may not have arrived"
 msgstr "ייתכן ש־{uncertain} תשובות לא הגיעו ליעדן"
@@ -389,9 +393,17 @@ msgstr "תחילה נדרשת הגדרת שירות הקול וההגנה מבו
 msgid "An optional text field is needed for AI notes. Ask your agent to check the recording schema."
 msgstr "נדרש שדה טקסט אופציונלי לסיכום AI. יש לבקש מהסוכן לבדוק את סכמת ההקלטה."
 
+#: src/routes/voice-agents/numbers.tsx
+msgid "Another phone number"
+msgstr "מספר טלפון אחר"
+
 #: src/routes/agent/chat.tsx
 msgid "Answer customer calls"
 msgstr "מענה לשיחות לקוחות"
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "Answer this number"
+msgstr "מענה במספר הזה"
 
 #: src/routes/voice-agents/page.tsx
 msgid "Answering"
@@ -652,6 +664,10 @@ msgstr "בדיקת התצוגה"
 msgid "Checking…"
 msgstr "בבדיקה…"
 
+#: src/routes/voice-agents/numbers.tsx
+msgid "Choose a number…"
+msgstr "בחירת מספר…"
+
 #: src/routes/events/feed-filters.tsx
 msgid "Choose another filter"
 msgstr "בחירת סינון אחר"
@@ -748,6 +764,10 @@ msgstr "לא ניתן לאשר את עדכון האירוע. יש לבדוק א�
 #: src/routes/recordings/event-notes.tsx
 msgid "Couldn’t confirm the fact was retracted. Reload and check whether it is still visible."
 msgstr "לא ניתן לאשר את ביטול העובדה. יש לטעון מחדש ולבדוק אם היא עדיין מופיעה."
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "Couldn’t confirm the phone number. Reload to check who answers it."
+msgstr "לא ניתן לאשר את שינוי המספר. טענו מחדש את הדף כדי לבדוק מי עונה בו."
 
 #: src/routes/recordings/settings.tsx
 msgid "Couldn’t confirm the recording settings update. Reload and check the current settings before trying again."
@@ -1603,9 +1623,17 @@ msgstr "ללא סיכום"
 msgid "No notes destination"
 msgstr "אין יעד לסיכום"
 
-#: src/routes/voice-agents/page.tsx
-msgid "No number yet. An operator assigns one."
-msgstr "עדיין אין מספר. מפעיל יכול להקצות אחד."
+#: src/routes/voice-agents/numbers.tsx
+msgid "No number yet."
+msgstr "אין מספר עדיין."
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "No number yet. An Admin chooses one."
+msgstr "אין מספר עדיין. מנהל מערכת בוחר אותו."
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "No number yet. An operator adds numbers to the workspace."
+msgstr "אין מספר עדיין. מפעיל המערכת מוסיף מספרים לסביבת העבודה."
 
 #: src/routes/events/event-details.tsx
 msgid "No participants"
@@ -1688,6 +1716,10 @@ msgstr "לא מתבצעת פעולה לאחר שיחה."
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Nothing to show yet. A call shows here once it ends."
 msgstr "עדיין אין מה להציג. שיחה תופיע כאן לאחר שתסתיים."
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "Number updated."
+msgstr "המספר עודכן."
 
 #: src/routes/events/event-details.tsx
 #: src/routes/events/event-list.tsx
@@ -2466,6 +2498,10 @@ msgstr "עדיין עובד על ההודעה האחרונה שלך…"
 msgid "Stop"
 msgstr "עצירה"
 
+#: src/routes/voice-agents/numbers.tsx
+msgid "Stop answering"
+msgstr "הפסקת המענה"
+
 #: src/routes/recordings/page.tsx
 msgid "Stop recording"
 msgstr "עצירת הקלטה"
@@ -2971,6 +3007,7 @@ msgstr "הקלדה של / למיומנויות · "
 msgid "Type / for skills or @ for contacts · "
 msgstr "הקלדה של / למיומנויות או @ לאנשי קשר · "
 
+#: src/routes/voice-agents/numbers.tsx
 #: src/routes/voice-agents/page.tsx
 msgid "Undo"
 msgstr "ביטול פעולה"
@@ -3166,7 +3203,7 @@ msgid "What this meeting added"
 msgstr "מה נוסף מהפגישה"
 
 #: src/routes/agent/chat.tsx
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/numbers.tsx
 msgid "WhatsApp"
 msgstr "WhatsApp"
 
