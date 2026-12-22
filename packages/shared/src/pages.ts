@@ -44,7 +44,7 @@ const common = {
   required: z.boolean().optional(),
 };
 
-export const pageParameterSchema = z.discriminatedUnion('type', [
+const pageParameterSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...common, type: z.literal('text') }),
   z.strictObject({ ...common, type: z.literal('number') }),
   z.strictObject({ ...common, type: z.literal('boolean') }),

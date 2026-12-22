@@ -2,11 +2,10 @@ import { type Actor, PAGE_LIMITS, type PageDeletion } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 
+export type DeletionRow = { deleted_at: Date | null; deleted_by: Actor | null };
+
 /** What was deleted, and until when it can be put back. */
-export function deletionOf(row: {
-  deleted_at: Date | null;
-  deleted_by: Actor | null;
-}): PageDeletion | undefined {
+export function deletionOf(row: DeletionRow): PageDeletion | undefined {
   if (!row.deleted_at || !row.deleted_by) return undefined;
   return {
     deletedAt: row.deleted_at.toISOString(),
@@ -32,3 +31,10 @@ export function requireRestorable(deletion: PageDeletion, what: string) {
       deletion,
     );
 }
+
+/** Links that can still open once their page is published. */
+export const openLink = (tx: Tx, alias: string) => {
+  const link = tx.unsafe(alias);
+  return tx`${link}.revoked_at is null
+    and (${link}.expires_at is null or ${link}.expires_at > clock_timestamp())`;
+};

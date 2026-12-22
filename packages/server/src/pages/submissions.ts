@@ -10,9 +10,9 @@ import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { invalid, notFound } from '../errors.js';
 import { inPages, type PagesHost, type PagesScope } from './access.js';
-import { pageOf, readCursor } from './cursor.js';
-import { deletedFilter, deletionOf, requireRestorable } from './deletion.js';
+import { before, pageOf, readCursor } from './cursor.js';
 import { issuedIds, type LinkRecords, linkRecords } from './records.js';
+import { type DeletionRow, deletedFilter, deletionOf, requireRestorable } from './state.js';
 
 const PREVIEW_ANSWERS = 3;
 const PREVIEW_CHARACTERS = 200;
@@ -78,17 +78,17 @@ export function listPageSubmissions(
   if (filters.version !== undefined && filters.page === undefined)
     throw invalid('version filters within one page; send page too');
   return inPages(host, caller, 'read', async (scope) => {
-    const { tx, schema } = scope;
+    const { tx } = scope;
     const bound = { list: 'submissions', ...filters, deleted: !!filters.deleted };
     const after = readCursor(options.cursor, bound);
     const records = filters.record ? await issuedIds(scope, filters.record) : undefined;
     const rows = await tx<(SubmissionRow & { stamp: string; preview: PageAnswer[] })[]>`
       select ${submissionColumns(tx)}, s.received_at::text as stamp,
         (select coalesce(jsonb_agg(jsonb_build_object(
-            'name', left(a.value ->> 'name', ${PREVIEW_CHARACTERS}),
-            'value', left(a.value ->> 'value', ${PREVIEW_CHARACTERS})) order by a.position), '[]')
-          from jsonb_array_elements(s.answers) with ordinality a(value, position)
-          where a.position <= ${PREVIEW_ANSWERS}) as preview
+            'name', left(v.value ->> 'name', ${PREVIEW_CHARACTERS}),
+            'value', left(v.value ->> 'value', ${PREVIEW_CHARACTERS})) order by a.position), '[]')
+          from generate_series(1, least(${PREVIEW_ANSWERS}, jsonb_array_length(s.answers))) a(position),
+            lateral (select s.answers -> (a.position - 1)) v(value)) as preview
       from ${submissionTables(tx)}
       where ${deletedFilter(tx, 's', bound.deleted)}
         ${filters.page ? tx`and s.page_id = ${filters.page}` : tx``}
@@ -100,9 +100,9 @@ export function listPageSubmissions(
                 where r.record_id = any(${records}::uuid[]))`
             : tx``
         }
-        ${after ? tx`and (s.received_at, s.id) < (${after.stamp}::timestamptz, ${after.id}::uuid)` : tx``}
+        ${before(tx, 's.received_at', 's.id', after)}
       order by s.received_at desc, s.id desc limit ${options.limit + 1}`;
-    const linked = await linkRecords(tx, schema, [...new Set(rows.map((row) => row.link_id))]);
+    const linked = await linkRecords(scope, [...new Set(rows.map((row) => row.link_id))]);
     return pageOf(rows, options.limit, bound, (row) => ({
       ...present(row, linked(row.link_id)),
       preview: row.preview,
@@ -110,12 +110,13 @@ export function listPageSubmissions(
   });
 }
 
-async function load({ tx, schema }: PagesScope, id: string): Promise<PageSubmissionDetail> {
+async function load(scope: PagesScope, id: string): Promise<PageSubmissionDetail> {
+  const { tx } = scope;
   const [row] = await tx<(SubmissionRow & { answers: PageAnswer[] })[]>`
     select ${submissionColumns(tx)}, s.answers from ${submissionTables(tx)}
     where s.id = ${id} and s.deleted_at is null`;
   if (!row) throw notFound('page submission', { id });
-  const linked = await linkRecords(tx, schema, [row.link_id]);
+  const linked = await linkRecords(scope, [row.link_id]);
   return { ...present(row, linked(row.link_id)), answers: row.answers };
 }
 
@@ -124,8 +125,6 @@ export const getPageSubmission = (
   caller: Caller,
   id: string,
 ): Promise<PageSubmissionDetail> => inPages(host, caller, 'read', (scope) => load(scope, id));
-
-type DeletionRow = { deleted_at: Date | null; deleted_by: Actor | null };
 
 async function lockSubmission(tx: Tx, id: string): Promise<DeletionRow> {
   const [row] = await tx<DeletionRow[]>`
@@ -141,7 +140,7 @@ export function deletePageSubmission(
   host: PagesHost,
   caller: Caller,
   id: string,
-): Promise<DeletedPageSubmission> {
+): Promise<Omit<DeletedPageSubmission, 'undo'>> {
   return inPages(host, caller, 'write', async ({ tx }) => {
     let row: DeletionRow | undefined = await lockSubmission(tx, id);
     if (!row.deleted_at)
@@ -154,7 +153,6 @@ export function deletePageSubmission(
     return {
       id,
       ...deletion,
-      undo: `POST /v1/page-submissions/${id}/restore before ${deletion.restoreBy}`,
     };
   });
 }

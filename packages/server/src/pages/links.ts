@@ -8,6 +8,7 @@ import type {
   PagesPage,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
+import type { StoredPageParameter } from '../db/schema.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, invalid, notFound } from '../errors.js';
 import {
@@ -17,8 +18,8 @@ import {
   requireOrigin,
   requirePublisher,
 } from './access.js';
-import { pageOf, readCursor } from './cursor.js';
-import { loadVersion, lockPage, once } from './pages.js';
+import { before, pageOf, readCursor } from './cursor.js';
+import { lockPage, once } from './pages.js';
 import { personalize } from './parameters.js';
 import { type LinkRecords, linkRecords } from './records.js';
 import { newSubmitRef, newToken } from './tokens.js';
@@ -66,17 +67,18 @@ function present(row: LinkRow, { recipient, context }: LinkRecords): PageLink {
 }
 
 async function loadLink(
-  { tx, schema }: PagesScope,
+  scope: PagesScope,
   id: string,
   /** Set to include the visitor's address. */
   origin?: string,
 ): Promise<PageLinkDetail> {
+  const { tx } = scope;
   const [row] = await tx<(LinkRow & { data: Record<string, unknown>; token: string })[]>`
     select ${linkColumns(tx)}, l.data, l.token
     from page_links l join pages p on p.id = l.page_id
     where l.id = ${id} and p.deleted_at is null`;
   if (!row) throw notFound('page link', { id });
-  const link = present(row, (await linkRecords(tx, schema, [id]))(id));
+  const link = present(row, (await linkRecords(scope, [id]))(id));
   const opens = link.status === 'active' || link.status === 'paused';
   return {
     ...link,
@@ -117,7 +119,10 @@ export function createPageLink(
         );
       if (input.expiresAt !== undefined && Date.parse(input.expiresAt) <= Date.now())
         throw invalid('expiresAt must be in the future');
-      const version = await loadVersion(tx, pageId, page.version);
+      const [version] = await tx<{ parameters: StoredPageParameter[] }[]>`
+        select parameters from page_versions
+        where page_id = ${pageId} and version = ${page.version}`;
+      if (!version) throw new Error('the published version is missing');
       const { data, records } = await personalize(scope, version.parameters, input);
       const [link] = await tx<{ id: string }[]>`
         insert into page_links (workspace_id, page_id, version, token, submit_ref, submit_key,
@@ -152,7 +157,8 @@ export function listPageLinks(
   pageId: string,
   options: { cursor?: string | undefined; limit: number },
 ): Promise<PagesPage<PageLink>> {
-  return inPages(host, caller, 'read', async ({ tx, schema }) => {
+  return inPages(host, caller, 'read', async (scope) => {
+    const { tx } = scope;
     const [page] = await tx`select 1 from pages where id = ${pageId} and deleted_at is null`;
     if (!page) throw notFound('page', { id: pageId });
     const filters = { list: 'links', pageId };
@@ -161,11 +167,10 @@ export function listPageLinks(
       select ${linkColumns(tx)}, l.created_at::text as stamp
       from page_links l join pages p on p.id = l.page_id
       where l.page_id = ${pageId}
-        ${after ? tx`and (l.created_at, l.id) < (${after.stamp}::timestamptz, ${after.id}::uuid)` : tx``}
+        ${before(tx, 'l.created_at', 'l.id', after)}
       order by l.created_at desc, l.id desc limit ${options.limit + 1}`;
     const records = await linkRecords(
-      tx,
-      schema,
+      scope,
       rows.map((row) => row.id),
     );
     return pageOf(rows, options.limit, filters, (row) => present(row, records(row.id)));

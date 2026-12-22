@@ -12,7 +12,13 @@ import { inWorkspace } from '../../src/db/tx.js';
 import { createPage as createPageFor } from '../../src/pages/service.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
-import { INTAKE_HTML, INTAKE_PARAMETERS, pagesServer } from '../helpers/pages.js';
+import {
+  INTAKE_HTML,
+  INTAKE_PARAMETERS,
+  type PagesRequest,
+  pagesRequest,
+  pagesServer,
+} from '../helpers/pages.js';
 
 const db = useTestDatabase();
 const APP = 'https://app.test';
@@ -25,21 +31,9 @@ let keys: Record<'owner' | 'editor' | 'agent' | 'viewer' | 'outside', string>;
 let dana: string;
 let appointment: string;
 
-type Options = { key?: string; method?: string; body?: unknown; headers?: Record<string, string> };
-async function api<T = any>(path: string, options: Options = {}, server = serve) {
-  const response = await server(
-    new Request(`${APP}/v1${path}`, {
-      method: options.method ?? (options.body === undefined ? 'GET' : 'POST'),
-      headers: {
-        authorization: `Bearer ${options.key ?? keys.editor}`,
-        'content-type': 'application/json',
-        ...options.headers,
-      },
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-    }),
-  );
-  return { status: response.status, body: (await response.json()) as T };
-}
+type Options = Partial<PagesRequest>;
+const api = <T = any>(path: string, options: Options = {}, server = serve) =>
+  pagesRequest<T>(server, `${APP}/v1${path}`, { key: keys.editor, ...options });
 const post = <T = any>(path: string, body: unknown = {}, options: Options = {}) =>
   api<T>(path, { ...options, body });
 

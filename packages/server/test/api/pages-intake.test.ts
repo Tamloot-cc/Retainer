@@ -11,7 +11,13 @@ import { createPagesApp } from '../../src/api/pages-host.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
-import { INTAKE_HTML, INTAKE_PARAMETERS, pagesServer } from '../helpers/pages.js';
+import {
+  INTAKE_HTML,
+  INTAKE_PARAMETERS,
+  type PagesRequest,
+  pagesRequest,
+  pagesServer,
+} from '../helpers/pages.js';
 
 const db = useTestDatabase();
 const APP = 'https://app.test';
@@ -23,22 +29,8 @@ let keys: Record<'editor' | 'viewer' | 'outside', string>;
 let dana: string;
 let noa: string;
 
-async function api<T = any>(
-  path: string,
-  options: { key?: string; method?: string; body?: unknown } = {},
-) {
-  const response = await serve(
-    new Request(`${APP}/v1${path}`, {
-      method: options.method ?? (options.body === undefined ? 'GET' : 'POST'),
-      headers: {
-        authorization: `Bearer ${options.key ?? keys.editor}`,
-        'content-type': 'application/json',
-      },
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-    }),
-  );
-  return { status: response.status, body: (await response.json()) as T };
-}
+const api = <T = any>(path: string, options: Partial<PagesRequest> = {}) =>
+  pagesRequest<T>(serve, `${APP}/v1${path}`, { key: keys.editor, ...options });
 
 async function publish(body: Record<string, unknown> = {}) {
   const { body: page } = await api<SavedPage>('/pages', {

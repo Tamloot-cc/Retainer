@@ -1,6 +1,6 @@
 import { PAGE_LIMITS } from '@retainer/shared';
 import { AppError } from '../errors.js';
-import { unstorable } from './parameters.js';
+import { unstorable } from './text.js';
 
 /** Refuses a source that cannot be stored or served. */
 export function checkSource(html: string): void {
@@ -62,12 +62,10 @@ function prologueEnd(html: string): number {
     while (/\s/.test(html[at] ?? '')) at++;
     if (html.startsWith('<!--', at)) {
       // `<!-->` and `<!--->` are whole comments.
-      const short = /^-?>/.exec(html.slice(at + 4, at + 6));
-      const end = short ? null : /--!?>/g;
-      if (end) end.lastIndex = at + 4;
-      const close = end?.exec(html);
-      if (!short && !close) return 0;
-      at = short ? at + 4 + short[0].length : (end?.lastIndex ?? 0);
+      const end = /-?>|[\s\S]*?--!?>/y;
+      end.lastIndex = at + 4;
+      if (!end.test(html)) return 0;
+      at = end.lastIndex;
     } else if (/^<!doctype/i.test(html.slice(at, at + 9))) {
       const close = html.indexOf('>', at);
       return close === -1 ? 0 : close + 1;

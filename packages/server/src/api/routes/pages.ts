@@ -1,6 +1,8 @@
 import {
   createPageLinkSchema,
   createPageSchema,
+  type DeletedPage,
+  type DeletedPageSubmission,
   PAGE_LIMITS,
   previewPageSchema,
   publishPageSchema,
@@ -69,6 +71,10 @@ function query<T extends z.ZodType>(c: Context, schema: T): z.infer<T> {
 const pageSize = (c: Context) => limitParam(c, 50, 100);
 const key = (c: Context) => c.req.header('idempotency-key');
 
+/** The service leaves the wording to each client, since each has its own call. */
+const undo = (path: string, { id, restoreBy }: { id: string; restoreBy: string }) =>
+  `POST /v1/${path}/${id}/restore before ${restoreBy}`;
+
 /** Pages' management routes under /v1 (docs/specs/pages.md §8). */
 export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
   const read = requireScope('read');
@@ -103,9 +109,10 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
       ),
     ),
   );
-  app.delete('/pages/:id', write, async (c) =>
-    c.json(await deletePage(host, c.get('caller'), idParam(c))),
-  );
+  app.delete('/pages/:id', write, async (c) => {
+    const deleted = await deletePage(host, c.get('caller'), idParam(c));
+    return c.json({ ...deleted, undo: undo('pages', deleted) } satisfies DeletedPage);
+  });
   app.post('/pages/:id/restore', write, async (c) =>
     c.json(await restorePage(host, c.get('caller'), idParam(c))),
   );
@@ -164,9 +171,13 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
   app.get('/page-submissions/:id', read, async (c) =>
     c.json(await getPageSubmission(host, c.get('caller'), idParam(c))),
   );
-  app.delete('/page-submissions/:id', write, async (c) =>
-    c.json(await deletePageSubmission(host, c.get('caller'), idParam(c))),
-  );
+  app.delete('/page-submissions/:id', write, async (c) => {
+    const deleted = await deletePageSubmission(host, c.get('caller'), idParam(c));
+    return c.json({
+      ...deleted,
+      undo: undo('page-submissions', deleted),
+    } satisfies DeletedPageSubmission);
+  });
   app.post('/page-submissions/:id/restore', write, async (c) =>
     c.json(await restorePageSubmission(host, c.get('caller'), idParam(c))),
   );

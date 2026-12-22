@@ -27,8 +27,7 @@ import {
   requireOrigin,
   requirePublisher,
 } from './access.js';
-import { pageOf, readCursor } from './cursor.js';
-import { deletedFilter, deletionOf, requireRestorable } from './deletion.js';
+import { before, pageOf, readCursor } from './cursor.js';
 import { checkSource, sourceWarnings } from './document.js';
 import {
   boundedData,
@@ -38,15 +37,21 @@ import {
   requireParameters,
   storeParameters,
 } from './parameters.js';
+import {
+  type DeletionRow,
+  deletedFilter,
+  deletionOf,
+  openLink,
+  requireRestorable,
+} from './state.js';
 import { newToken } from './tokens.js';
 
 const VERSIONS_SHOWN = 100;
 
-export type PageRow = {
+/** A page without its source, which can be half a megabyte. */
+type PageRow = {
   id: string;
   title: string;
-  html: string;
-  parameters: StoredPageParameter[];
   revision: number;
   version: number | null;
   published: boolean;
@@ -57,7 +62,8 @@ export type PageRow = {
   deleted_at: Date | null;
   deleted_by: Actor | null;
 };
-type SummaryRow = Omit<PageRow, 'html' | 'parameters'> & { published_revision: number | null };
+type SummaryRow = PageRow & { published_revision: number | null };
+type Source = { title: string; html: string; parameters: StoredPageParameter[]; revision: number };
 
 function summary(row: SummaryRow): PageSummary {
   const deleted = deletionOf(row);
@@ -91,17 +97,13 @@ export async function lockPage(
   id: string,
   options: { deleted?: boolean } = {},
 ): Promise<PageRow> {
-  const [row] = await tx<PageRow[]>`select * from pages where id = ${id} for no key update`;
+  const [row] = await tx<PageRow[]>`
+    select id, title, revision, version, published, created_by, updated_by, created_at, updated_at,
+      deleted_at, deleted_by
+    from pages where id = ${id} for no key update`;
   if (!row || (row.deleted_at && !options.deleted)) throw notFound('page', { id });
   return row;
 }
-
-/** Links that can still open once their page is published. */
-export const openLink = (tx: Tx, alias: string) => {
-  const link = tx.unsafe(alias);
-  return tx`${link}.revoked_at is null
-    and (${link}.expires_at is null or ${link}.expires_at > clock_timestamp())`;
-};
 
 async function detail(tx: Tx, id: string): Promise<PageDetail> {
   const [row] = await tx<(SummaryRow & { version_count: number; submission_count: number })[]>`
@@ -147,13 +149,16 @@ const warningsFor = (
   ...parameterProblems(schema, row.parameters).map((issue) => issue.message),
 ];
 
-export type VersionRow = Pick<PageRow, 'title' | 'html' | 'parameters' | 'revision'> & {
-  version: number;
-};
+async function loadDraft(tx: Tx, id: string): Promise<Source> {
+  const [row] = await tx<Source[]>`
+    select title, html, parameters, revision from pages where id = ${id}`;
+  if (!row) throw notFound('page', { id });
+  return row;
+}
 
-export async function loadVersion(tx: Tx, page: string, version: number): Promise<VersionRow> {
-  const [row] = await tx<VersionRow[]>`
-    select version, title, html, parameters, revision from page_versions
+async function loadVersion(tx: Tx, page: string, version: number): Promise<Source> {
+  const [row] = await tx<Source[]>`
+    select title, html, parameters, revision from page_versions
     where page_id = ${page} and version = ${version}`;
   if (!row) throw notFound(`version ${version} of this page`, { id: page, version });
   return row;
@@ -196,7 +201,7 @@ export function listPages(
     const rows = await tx<(SummaryRow & { stamp: string })[]>`
       select ${summaryColumns(tx)}, p.created_at::text as stamp from pages p
       where ${deletedFilter(tx, 'p', filters.deleted)}
-        ${after ? tx`and (p.created_at, p.id) < (${after.stamp}::timestamptz, ${after.id}::uuid)` : tx``}
+        ${before(tx, 'p.created_at', 'p.id', after)}
       order by p.created_at desc, p.id desc limit ${options.limit + 1}`;
     return pageOf(rows, options.limit, filters, summary);
   });
@@ -213,12 +218,10 @@ export function getPage(
     const page = await detail(tx, id);
     if (page.deleted) throw notFound('page', { id });
     if (!options.source) return page;
-    let row: Omit<VersionRow, 'version'>;
-    if (options.version === undefined) {
-      const [draft] = await tx<PageRow[]>`select * from pages where id = ${id}`;
-      if (!draft) throw notFound('page', { id });
-      row = draft;
-    } else row = await loadVersion(tx, id, options.version);
+    const row =
+      options.version === undefined
+        ? await loadDraft(tx, id)
+        : await loadVersion(tx, id, options.version);
     const source: PageSource = {
       title: row.title,
       html: row.html,
@@ -249,8 +252,9 @@ export function createPage(
       if (!row) throw new Error('the page insert returned no row');
       return row.id;
     });
-    const page = await lockPage(tx, id);
-    return { ...(await detail(tx, id)), warnings: warningsFor(schema, page) };
+    // Also refuses a replay whose page has been deleted since.
+    await lockPage(tx, id);
+    return { ...(await detail(tx, id)), warnings: warningsFor(schema, await loadDraft(tx, id)) };
   });
 }
 
@@ -264,18 +268,20 @@ export function updatePage(
     const page = await lockPage(tx, id);
     if (page.revision !== input.revision) throw staleRevision(page, input.revision);
     if (input.html !== undefined) checkSource(input.html);
+    const draft = await loadDraft(tx, id);
     const next = {
-      title: input.title ?? page.title,
-      html: input.html ?? page.html,
-      parameters: input.parameters ? storeParameters(schema, input.parameters) : page.parameters,
+      title: input.title ?? draft.title,
+      html: input.html ?? draft.html,
+      parameters: input.parameters ? storeParameters(schema, input.parameters) : draft.parameters,
     };
     // Saving the same draft again is not an edit waiting to be published.
     const changed =
-      next.title !== page.title ||
-      next.html !== page.html ||
-      stableJson(next.parameters) !== stableJson(page.parameters);
+      next.title !== draft.title ||
+      next.html !== draft.html ||
+      stableJson(next.parameters) !== stableJson(draft.parameters);
     if (changed)
-      await tx`update pages set title = ${next.title}, html = ${next.html},
+      await tx`update pages set title = ${next.title},
+        ${next.html === draft.html ? tx`` : tx`html = ${next.html},`}
         parameters = ${tx.json(jsonValue(next.parameters))}, revision = revision + 1,
         updated_by = ${tx.json(caller.actor)}, updated_at = clock_timestamp() where id = ${id}`;
     return { ...(await detail(tx, id)), warnings: warningsFor(schema, next) };
@@ -296,7 +302,10 @@ export function previewPage(
     const page = await lockPage(tx, id);
     if (input.revision !== undefined && input.revision !== page.revision)
       throw staleRevision(page, input.revision);
-    const shown = input.version === undefined ? page : await loadVersion(tx, id, input.version);
+    const shown =
+      input.version === undefined
+        ? await loadDraft(tx, id)
+        : await loadVersion(tx, id, input.version);
     const personal = input.inputs ?? input.recipient ?? input.context;
     const data = personal
       ? (await personalize(scope, shown.parameters, input)).data
@@ -341,21 +350,23 @@ export function publishPage(
     const page = await lockPage(tx, id);
     if (page.revision !== revision) throw staleRevision(page, revision);
     const publisher = await requirePublisher(scope, 'publish a page');
-    requireParameters(schema, page.parameters);
-    const newest = page.version === null ? undefined : await loadVersion(tx, id, page.version);
+    const draft = await loadDraft(tx, id);
+    requireParameters(schema, draft.parameters);
+    const [newest] = await tx<{ revision: number }[]>`
+      select revision from page_versions where page_id = ${id} and version = ${page.version}`;
     let version = page.version;
     if (newest?.revision !== revision) {
       version = (version ?? 0) + 1;
       await tx`insert into page_versions
           (workspace_id, page_id, version, title, html, parameters, revision, published_by)
-        values (${caller.workspaceId}, ${id}, ${version}, ${page.title}, ${page.html},
-          ${tx.json(jsonValue(page.parameters))}, ${revision}, ${tx.json(publisher)})`;
+        values (${caller.workspaceId}, ${id}, ${version}, ${draft.title}, ${draft.html},
+          ${tx.json(jsonValue(draft.parameters))}, ${revision}, ${tx.json(publisher)})`;
     }
     if (!page.published || version !== page.version)
       await tx`update pages set published = true, version = ${version} where id = ${id}`;
     return {
       ...(await detail(tx, id)),
-      warnings: warningsFor(schema, page),
+      warnings: warningsFor(schema, draft),
       resumedLinks: page.published ? [] : [...(await openLinksByVersion(tx, id))],
     };
   });
@@ -371,18 +382,20 @@ export function unpublishPage(host: PagesHost, caller: Caller, id: string): Prom
 }
 
 /** Hides a page with its history and answers. Deleting it again returns the first deletion. */
-export function deletePage(host: PagesHost, caller: Caller, id: string): Promise<DeletedPage> {
+export function deletePage(
+  host: PagesHost,
+  caller: Caller,
+  id: string,
+): Promise<Omit<DeletedPage, 'undo'>> {
   return inPages(host, caller, 'write', async ({ tx }) => {
-    const page = await lockPage(tx, id, { deleted: true });
-    if (!page.deleted_at) {
-      const [row] = await tx<{ deleted_at: Date }[]>`
+    let row: DeletionRow | undefined = await lockPage(tx, id, { deleted: true });
+    if (!row.deleted_at) {
+      [row] = await tx<DeletionRow[]>`
         update pages set published = false, deleted_at = clock_timestamp(),
-          deleted_by = ${tx.json(caller.actor)} where id = ${id} returning deleted_at`;
-      page.deleted_at = row?.deleted_at ?? null;
-      page.deleted_by = caller.actor;
+          deleted_by = ${tx.json(caller.actor)} where id = ${id} returning deleted_at, deleted_by`;
       await tx`delete from page_previews where page_id = ${id}`;
     }
-    const deletion = deletionOf(page);
+    const deletion = row && deletionOf(row);
     if (!deletion) throw new Error('the page was not deleted');
     const [affected] = await tx<{ links: number; submissions: number }[]>`
       select (select count(*)::int from page_links where page_id = ${id}) as links,
@@ -392,7 +405,6 @@ export function deletePage(host: PagesHost, caller: Caller, id: string): Promise
       id,
       ...deletion,
       affected: affected ?? { links: 0, submissions: 0 },
-      undo: `POST /v1/pages/${id}/restore before ${deletion.restoreBy}. The page comes back unpublished.`,
     };
   });
 }

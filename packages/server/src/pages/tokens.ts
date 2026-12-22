@@ -2,7 +2,6 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const REF_BYTES = 16;
 const ATTEMPT_BYTES = 16;
-const MAC_BYTES = 32;
 const HANDLE = /^[A-Za-z0-9_-]{86}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -31,8 +30,7 @@ export function parseHandle(raw: string): Handle | undefined {
   if (!HANDLE.test(raw)) return undefined;
   const bytes = Buffer.from(raw, 'base64url');
   // The last character has spare bits: only one spelling of a handle is valid.
-  if (bytes.length !== REF_BYTES + ATTEMPT_BYTES + MAC_BYTES || bytes.toString('base64url') !== raw)
-    return undefined;
+  if (bytes.toString('base64url') !== raw) return undefined;
   const body = bytes.subarray(0, REF_BYTES + ATTEMPT_BYTES);
   return {
     ref: body.subarray(0, REF_BYTES).toString('base64url'),

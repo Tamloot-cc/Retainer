@@ -58,3 +58,26 @@ export function pagesServer(sql: Sql, options: { origin?: string; appOrigin: str
   const pages = createPagesApp({ sql, origin: options.origin, appOrigin: options.appOrigin });
   return separateHosts(options.origin, pages.fetch, app.fetch);
 }
+
+export type PagesRequest = {
+  key: string;
+  method?: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+};
+
+/** A JSON request to the management routes. */
+export async function pagesRequest<T>(
+  serve: ReturnType<typeof pagesServer>,
+  url: string,
+  { key, method, body, headers }: PagesRequest,
+) {
+  const response = await serve(
+    new Request(url, {
+      method: method ?? (body === undefined ? 'GET' : 'POST'),
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', ...headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+  );
+  return { status: response.status, body: (await response.json()) as T };
+}

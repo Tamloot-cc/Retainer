@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { PAGE_LIMITS, type PageAnswer } from '@retainer/shared';
 import { AppError, invalid } from '../errors.js';
-import { unstorable } from './parameters.js';
+import { unstorable } from './text.js';
 
 const malformed = () => invalid('The form data could not be read.');
 

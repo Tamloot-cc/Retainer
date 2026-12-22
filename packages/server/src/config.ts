@@ -24,7 +24,7 @@ export const publicOriginSchema = z
 const LOOPBACK = /^(?:localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/;
 
 /** An origin that serves other people's HTML: HTTPS, except on this machine. */
-export const pagesOriginSchema = publicOriginSchema.refine(
+const pagesOriginSchema = publicOriginSchema.refine(
   (value) => value.startsWith('https:') || LOOPBACK.test(new URL(value).hostname),
   'use https, or http on localhost',
 );

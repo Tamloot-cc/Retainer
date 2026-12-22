@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { PagesPage } from '@retainer/shared';
 import { z } from 'zod';
 import { stampSchema } from '../db/pagination.js';
+import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { stableJson } from '../stable-json.js';
 
@@ -26,6 +27,12 @@ export function readCursor(raw: string | undefined, filters: unknown) {
     );
   return { stamp: cursor[0], id: cursor[1] };
 }
+
+/** The newest-first condition of the page after `cursor`. */
+export const before = (tx: Tx, stamp: string, id: string, cursor: ReturnType<typeof readCursor>) =>
+  cursor
+    ? tx`and (${tx.unsafe(stamp)}, ${tx.unsafe(id)}) < (${cursor.stamp}::timestamptz, ${cursor.id}::uuid)`
+    : tx``;
 
 /** `rows` holds one more than `limit` when there is a next page. */
 export function pageOf<Row extends { id: string; stamp: string }, T>(

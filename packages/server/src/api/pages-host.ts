@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { PAGE_LIMITS, type PageAnswer, type PageReceipt } from '@retainer/shared';
 import { type Context, Hono } from 'hono';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { Sql } from '../db/client.js';
 import { isWriterAdmissionDenied } from '../db/writer-lease.js';
 import { AppError } from '../errors.js';
@@ -9,14 +8,15 @@ import { MAINTENANCE_RETRY_SECONDS, readOnlyViolation } from '../http/maintenanc
 import { readCapped } from '../http/request.js';
 import { errorBody } from '../http/response.js';
 import { log } from '../log.js';
-import { answersTooLarge, parseAnswers } from '../pages/answers.js';
+import { answersTooLarge } from '../pages/answers.js';
 import {
   openPage,
   openPreview,
   pageUnavailable,
+  parseAnswers,
   requirePreview,
   submitAnswers,
-} from '../pages/intake.js';
+} from '../pages/service.js';
 import { IngressLimiter } from '../webhooks/limiter.js';
 
 /** Requests one address may make a minute, before any database access. */
@@ -117,6 +117,11 @@ const isNative = (request: Request) => {
   return accept.includes('text/html') && !accept.includes('application/json');
 };
 
+const retryAfter = ({ details }: AppError): Record<string, string> =>
+  typeof details?.retryAfterSeconds === 'number'
+    ? { 'retry-after': String(details.retryAfterSeconds) }
+    : {};
+
 /** What the visitor should do about a refused submission. */
 const nextStep = (error: AppError): 'reopen' | 'retry' | 'change' =>
   error.code === 'page_unavailable'
@@ -135,10 +140,9 @@ export function submissionFailure(
   frameAncestors?: string,
 ): Response {
   const step = nextStep(error);
-  const seconds = error.details?.retryAfterSeconds;
   const headers: Record<string, string> = {
     ...OPEN_CORS,
-    ...(typeof seconds === 'number' ? { 'retry-after': String(seconds) } : {}),
+    ...retryAfter(error),
     // Nothing was saved: Postgres refused the write, or the switch answered first.
     ...(error.code === 'maintenance' ? { 'x-retainer-maintenance': 'not-executed' } : {}),
   };
@@ -153,13 +157,13 @@ export function submissionFailure(
   if (step === 'reopen')
     return notice(request, error.status, text.unavailable, {
       headers,
-      ...(frameAncestors ? { frameAncestors } : {}),
+      frameAncestors,
     });
   const advice = step === 'retry' ? text.retry : error.status === 413 ? text.large : text.invalid;
   return notice(request, error.status, [text.unsaved, advice], {
     back: true,
     headers,
-    ...(frameAncestors ? { frameAncestors } : {}),
+    frameAncestors,
   });
 }
 
@@ -249,23 +253,13 @@ export function createPagesApp(options: PagesAppOptions) {
   app.onError((thrown, c) => {
     const error = safeError(thrown);
     const { raw } = c.req;
-    if (isSubmission(c))
-      return submissionFailure(
-        raw,
-        error,
-        c.req.path.startsWith('/preview/') ? previewFrame : undefined,
-      );
+    const frameAncestors = c.req.path.startsWith('/preview/') ? previewFrame : undefined;
+    if (isSubmission(c)) return submissionFailure(raw, error, frameAncestors);
     const text = TEXT[languageOf(raw)];
-    const seconds = error.details?.retryAfterSeconds;
-    return notice(
-      raw,
-      error.status as ContentfulStatusCode,
-      nextStep(error) === 'retry' ? text.busy : text.unavailable,
-      {
-        ...(typeof seconds === 'number' ? { headers: { 'retry-after': String(seconds) } } : {}),
-        ...(c.req.path.startsWith('/preview/') ? { frameAncestors: previewFrame } : {}),
-      },
-    );
+    return notice(raw, error.status, nextStep(error) === 'retry' ? text.busy : text.unavailable, {
+      headers: retryAfter(error),
+      frameAncestors,
+    });
   });
   app.notFound(() => {
     throw pageUnavailable();

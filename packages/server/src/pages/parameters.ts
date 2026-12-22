@@ -3,7 +3,6 @@ import {
   type FieldType,
   FieldValueError,
   type FullNameValue,
-  isStorableText,
   type MoneyValue,
   normalizeFieldValue,
   PAGE_LIMITS,
@@ -11,13 +10,14 @@ import {
   type PhonesValue,
 } from '@retainer/shared';
 import type { StoredPageParameter } from '../db/schema.js';
-import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { fieldFor } from '../records/plan-data.js';
 import { findLiveRecord, type RecordRow } from '../records/read.js';
+import { workspaceTimeZone } from '../records/relative-date.js';
 import { type CompiledObject, type CompiledSchema, objectNamed } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 import type { PagesScope } from './access.js';
+import { unstorable } from './text.js';
 
 /** Field types a page can show. Anything else is refused, never serialized whole. */
 const PROJECTED = [
@@ -73,14 +73,18 @@ export function storeParameters(
     const fields: Record<string, string> = {};
     for (const [output, ref] of Object.entries(parameter.fields ?? {})) {
       const field = fieldFor(object, ref);
-      const problem = !field
-        ? `${object.name} has no field "${ref}"`
-        : isProjected(field.type)
-          ? undefined
-          : `a page cannot show ${object.name}.${field.name} (${field.type})`;
-      if (problem)
-        issues.push({ input: key, field: ref, message: problem, allowed: fieldNames(object) });
-      else if (field) fields[output] = field.key;
+      if (field && isProjected(field.type)) {
+        fields[output] = field.key;
+        continue;
+      }
+      issues.push({
+        input: key,
+        field: ref,
+        message: field
+          ? `a page cannot show ${object.name}.${field.name} (${field.type})`
+          : `${object.name} has no field "${ref}"`,
+        allowed: fieldNames(object),
+      });
     }
     return {
       ...base,
@@ -227,13 +231,6 @@ export function projectValue(
   }
 }
 
-/** Whether any text in `value` is something Postgres cannot store. */
-export function unstorable(value: unknown): boolean {
-  if (typeof value === 'string') return !isStorableText(value);
-  if (typeof value !== 'object' || value === null) return false;
-  return Object.entries(value).some(([key, item]) => !isStorableText(key) || unstorable(item));
-}
-
 /** Refuses display data over the limit; returns it unchanged. */
 export function boundedData(data: Record<string, unknown>): Record<string, unknown> {
   if (unstorable(data))
@@ -253,14 +250,8 @@ export function boundedData(data: Record<string, unknown>): Record<string, unkno
   return data;
 }
 
-export type IssuedRecord = { id: string; parameter?: string; isRecipient: boolean };
-export type Personalization = { data: Record<string, unknown>; records: IssuedRecord[] };
-
-async function timeZoneOf(tx: Tx, workspaceId: string) {
-  const [row] = await tx<{ zone: string }[]>`
-    select coalesce(settings->>'timeZone', 'UTC') as zone from workspaces where id = ${workspaceId}`;
-  return row?.zone ?? 'UTC';
-}
+type IssuedRecord = { id: string; parameter?: string; isRecipient: boolean };
+type Personalization = { data: Record<string, unknown>; records: IssuedRecord[] };
 
 /**
  * Turns a link's inputs into the exact data its visitor sees, and the records
@@ -293,15 +284,16 @@ export async function personalize(
   };
 
   if (parameters.length) {
-    const declared = new Map(parameters.map((parameter) => [parameter.key, parameter]));
+    const declared = new Set(parameters.map((parameter) => parameter.key));
     for (const key of Object.keys(inputs))
       if (!declared.has(key))
         issues.push({
           input: key,
           message: `"${key}" is not a parameter of this page`,
-          allowed: [...declared.keys()],
+          allowed: [...declared],
         });
-    const zone = await timeZoneOf(tx, caller.workspaceId);
+    const [workspace] = await tx<{ zone: string }[]>`select ${workspaceTimeZone(tx)} as zone`;
+    const zone = workspace?.zone ?? 'UTC';
     for (const parameter of parameters) {
       const { key, type } = parameter;
       const value = Object.hasOwn(inputs, key) ? inputs[key] : undefined;

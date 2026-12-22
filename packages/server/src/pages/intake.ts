@@ -5,7 +5,7 @@ import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { answersDigest } from './answers.js';
 import { renderDocument } from './document.js';
-import { openLink } from './pages.js';
+import { openLink } from './state.js';
 import { type Handle, isToken, mintHandle, parseHandle, verifyHandle } from './tokens.js';
 
 /** Who writes an answer set: the server. Never the visitor, the recipient or the publisher. */
@@ -46,12 +46,6 @@ export async function openPreview(
   sql: Sql,
   token: string,
 ): Promise<{ html: string; base: string }> {
-  const row = await livePreview(sql, token);
-  const base = `/preview/${token}/`;
-  return { base, html: renderDocument(row.html, { base, data: row.data, preview: true }) };
-}
-
-async function livePreview(sql: Sql, token: string) {
   if (!isToken(token)) throw pageUnavailable();
   const [row] = await inWorkspace(
     sql,
@@ -61,15 +55,24 @@ async function livePreview(sql: Sql, token: string) {
       where token = ${token} and expires_at > clock_timestamp()`,
   );
   if (!row) throw pageUnavailable();
-  return row;
+  const base = `/preview/${token}/`;
+  return { base, html: renderDocument(row.html, { base, data: row.data, preview: true }) };
 }
 
+/** Refuses a preview that is unknown, expired or gone. */
 export async function requirePreview(sql: Sql, token: string): Promise<void> {
-  await livePreview(sql, token);
+  if (!isToken(token)) throw pageUnavailable();
+  const [row] = await inWorkspace(
+    sql,
+    await workspaceOf(sql, token),
+    (tx) => tx`
+      select 1 from page_previews where token = ${token} and expires_at > clock_timestamp()`,
+  );
+  if (!row) throw pageUnavailable();
 }
 
 /** Derived from the attempt and its answers, so a retry gets the same one and it names nothing. */
-export const receiptFor = (attempt: string, digest: string) =>
+const receiptFor = (attempt: string, digest: string) =>
   createHash('sha256').update(`${attempt}.${digest}`).digest('base64url').slice(0, 22);
 
 /**
