@@ -419,10 +419,6 @@ msgid "Questions"
 msgstr "Questions"
 
 #: src/ui/shell.tsx
-msgid "Record"
-msgstr "Record"
-
-#: src/ui/shell.tsx
 msgctxt "recording status"
 msgid "Recording"
 msgstr "Recording"
@@ -430,6 +426,10 @@ msgstr "Recording"
 #: src/ui/shell.tsx
 msgid "Recording now"
 msgstr "Recording now"
+
+#: src/ui/shell.tsx
+msgid "Recordings"
+msgstr "Recordings"
 
 #: src/ui/shell.tsx
 msgid "Records"

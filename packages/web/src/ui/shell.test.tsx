@@ -172,15 +172,12 @@ describe('the sidebar', () => {
     }
   });
 
-  it('keeps the Record button label visible while showing the recording state', () => {
-    shell(false, {
-      recorder: { mark: 'busy', open: false, onOpenChange: vi.fn(), panel: null },
+  it('keeps the Recordings link label visible while showing the recording state', () => {
+    shell(false, { recorder: { mark: 'busy' } });
+    const record = screen.getByRole('link', {
+      name: 'Recordings: A recording is being processed',
     });
-    const record = screen.getByRole('button', {
-      name: 'Record',
-      description: 'A recording is being processed',
-    });
-    expect(within(record).getByText('Record').classList.contains('sr-only')).toBe(false);
+    expect(within(record).getByText('Recordings').classList.contains('sr-only')).toBe(false);
     expect(within(record).getByText('Processing')).toBeTruthy();
   });
 

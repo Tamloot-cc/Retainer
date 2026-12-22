@@ -6,8 +6,8 @@ import { api, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Input, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import { QueryError } from '../state.js';
-import { useRecordingConfig } from './panel.js';
 import { clock, speakerLabel, speakerName } from './parts.js';
+import { useRecordingConfig } from './use-recorder.js';
 
 /**
  * A recorded meeting on its event page (recording spec §12): the player,

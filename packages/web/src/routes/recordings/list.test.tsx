@@ -37,7 +37,7 @@ const row: RecordingView = {
 it('rerenders the same list and exact accessible name when the locale changes', () => {
   const action = vi.fn();
   const { i18n } = renderLocalized(
-    <RecordingList recordings={[row]} more={undefined} stale={false} busy={false} act={action} />,
+    <RecordingList recordings={[row]} stale={false} busy={false} act={action} />,
   );
   const button = screen.getByRole('button', { name: `Retry: ${isolatedName(title)}` });
   expect(screen.getByText('1 recording')).toBeTruthy();
@@ -49,7 +49,6 @@ it('rerenders the same list and exact accessible name when the locale changes', 
 });
 
 it.each([
-  [0, 'אין הקלטות'],
   [1, 'הקלטה אחת'],
   [2, 'שתי הקלטות'],
   [3, '3 הקלטות'],
@@ -57,7 +56,6 @@ it.each([
   renderLocalized(
     <RecordingList
       recordings={Array.from({ length: count }, (_, i) => ({ ...row, id: String(i) }))}
-      more={undefined}
       stale={false}
       busy={false}
       act={vi.fn()}
@@ -67,27 +65,32 @@ it.each([
   expect(screen.getByRole('status').textContent).toBe(label);
 });
 
-it('distinguishes the loaded subset and preserves the default empty presentation', () => {
+it('distinguishes the loaded subset and shows an empty state without a count', () => {
   const { rerender } = renderLocalized(
     <RecordingList
       recordings={[row]}
-      more={{ loading: false, load: vi.fn() }}
+      more={<button type="button">Show more</button>}
+      partial
       stale={false}
       busy={false}
       act={vi.fn()}
     />,
   );
   expect(screen.getByRole('status').textContent).toBe('1 recording shown');
+  // Rows further back may still hold recordings: offer them, and do not say there are none.
   rerender(
     <RecordingList
       recordings={[]}
-      more={undefined}
+      more={<button type="button">Show more</button>}
+      partial
       stale={false}
       busy={false}
       act={vi.fn()}
-      showCount={false}
     />,
   );
+  expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
+  expect(screen.queryByText('Nothing recorded yet')).toBeNull();
+  rerender(<RecordingList recordings={[]} stale={false} busy={false} act={vi.fn()} />);
   expect(screen.queryByRole('status')).toBeNull();
-  expect(screen.getByText('Nothing recorded yet.')).toBeTruthy();
+  expect(screen.getByText('Nothing recorded yet')).toBeTruthy();
 });

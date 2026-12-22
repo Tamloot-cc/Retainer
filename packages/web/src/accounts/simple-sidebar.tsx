@@ -4,7 +4,7 @@ import { SIMPLE_SIDEBAR_TOOLS, type SimpleSidebarSelection } from '@retainer/sha
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useWorkspace } from '../api/client.js';
-import { useRecordingConfig } from '../routes/recordings/panel.js';
+import { recordingOn, useRecordingConfig } from '../routes/recordings/use-recorder.js';
 import { failedToLoad, QueryError } from '../routes/state.js';
 import { Button, Checkbox, Muted, Notice, Stack } from '../ui/index.js';
 import { SettingsSection } from '../ui/settings-section.js';
@@ -22,7 +22,7 @@ const toolLabels = {
   calendar: msg`Calendar`,
   dashboards: msg`Dashboards`,
   automations: msg`Automations`,
-  record: msg`Record`,
+  record: msg`Recordings`,
 };
 
 function toggled<T>(items: T[], item: T, checked: boolean) {
@@ -39,7 +39,7 @@ export function SimpleSidebarSetting() {
   const recording = useRecordingConfig(session.workspace.id);
   const tools = SIMPLE_SIDEBAR_TOOLS.filter((tool) => {
     if (tool === 'chat' || tool === 'dashboards') return session.agentAvailable;
-    if (tool === 'record') return recording.data?.available && recording.data.enabled;
+    if (tool === 'record') return recordingOn(recording.data);
     return true;
   });
   const [draft, setDraft] = useState<SimpleSidebarSelection | null>(null);

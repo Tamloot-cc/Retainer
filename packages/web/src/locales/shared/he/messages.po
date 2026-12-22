@@ -419,10 +419,6 @@ msgid "Questions"
 msgstr "שאלות"
 
 #: src/ui/shell.tsx
-msgid "Record"
-msgstr "הקלטה"
-
-#: src/ui/shell.tsx
 msgctxt "recording status"
 msgid "Recording"
 msgstr "בהקלטה"
@@ -430,6 +426,10 @@ msgstr "בהקלטה"
 #: src/ui/shell.tsx
 msgid "Recording now"
 msgstr "מתבצעת הקלטה"
+
+#: src/ui/shell.tsx
+msgid "Recordings"
+msgstr "הקלטות"
 
 #: src/ui/shell.tsx
 msgid "Records"

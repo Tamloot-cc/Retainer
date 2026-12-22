@@ -31,17 +31,16 @@ test('key language switches in place with a busy recording, mixed title and port
   await signIn(page, r.url, r.keys.user);
   await chooseKeyLanguage(page, 'en');
   expect(await page.evaluate("localStorage.getItem('retainer:key:ui-language')")).toBe('en');
+  await page.getByRole('link', { name: /^Recordings/ }).click();
+  await expect(page.getByRole('heading', { name: 'Recordings', exact: true })).toBeVisible();
   const bootUrl = page.url();
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
-  const english = page.getByRole('dialog', { name: 'Record' });
-  await expect(english.getByRole('list', { name: 'Recordings' })).toBeVisible();
+  const english = page.getByRole('main');
+  await expect(english.getByRole('list', { name: 'All recordings' })).toBeVisible();
   await expect(
     english.getByRole('button', { name: `Finish now: ${isolatedName(title)}`, exact: true }),
   ).toBeVisible();
-  await page.keyboard.press('Escape');
 
   // An actual capture stays live while a locale preference is changed.
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
   await english.getByRole('button', { name: 'Start recording' }).click();
   await expect(english.getByLabel('Recording time')).toBeVisible();
   await page.screenshot({ path: info.outputPath('recordings-en-desktop.png') });
@@ -49,11 +48,10 @@ test('key language switches in place with a busy recording, mixed title and port
     path: info.outputPath('recordings-en-desktop.png'),
     contentType: 'image/png',
   });
-  await page.keyboard.press('Escape');
   await chooseKeyLanguage(page, 'he');
   expect(page.url()).toBe(bootUrl);
-  await page.getByRole('button', { name: 'הקלטה', exact: true }).click();
-  const hebrew = page.getByRole('dialog', { name: 'הקלטה' });
+  const hebrew = page.getByRole('main');
+  await expect(page.getByRole('heading', { name: 'הקלטות', exact: true })).toBeVisible();
   await expect(hebrew.getByLabel('משך ההקלטה')).toBeVisible();
   await expect(
     hebrew.getByRole('button', { name: `סיום כעת: ${isolatedName(title)}`, exact: true }),
@@ -152,12 +150,8 @@ test.describe('phone', () => {
     for (const locale of ['en', 'he'] as const) {
       await page.getByRole('button', { name: 'Open navigation' }).tap();
       if (locale === 'he') await chooseKeyLanguage(page, locale);
-      const record = page.getByRole('button', {
-        name: locale === 'en' ? 'Record' : 'הקלטה',
-        exact: true,
-      });
-      await record.tap();
-      const panel = page.getByRole('dialog', { name: locale === 'en' ? 'Record' : 'הקלטה' });
+      await page.getByRole('link', { name: locale === 'en' ? /^Recordings/ : /^הקלטות/ }).tap();
+      const panel = page.getByRole('main');
       const action = panel.getByRole('button', {
         name: `${locale === 'en' ? 'Finish now' : 'סיום כעת'}: ${isolatedName(title)}`,
         exact: true,
@@ -178,9 +172,6 @@ test.describe('phone', () => {
       const path = info.outputPath(`recordings-${locale}-phone.png`);
       await page.screenshot({ path });
       await info.attach(`recordings-${locale}-phone`, { path, contentType: 'image/png' });
-      await page.keyboard.press('Escape');
-      await expect(record).toBeFocused();
-      await page.keyboard.press('Escape');
     }
   });
 });

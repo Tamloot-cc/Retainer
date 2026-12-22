@@ -1832,7 +1832,6 @@ msgstr "Reason from CLI: <0>{reason}</0>"
 msgid "Recent"
 msgstr "Recent"
 
-#: src/accounts/simple-sidebar.tsx
 #: src/routes/state.tsx
 msgid "Record"
 msgstr "Record"
@@ -1852,6 +1851,11 @@ msgstr "Recording"
 #: src/accounts/settings-navigation.tsx
 msgid "Recording meetings, and how long their audio is kept"
 msgstr "Recording meetings, and how long their audio is kept"
+
+#: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
+msgid "Recordings"
+msgstr "Recordings"
 
 #: src/routes/command.tsx
 msgid "Records"

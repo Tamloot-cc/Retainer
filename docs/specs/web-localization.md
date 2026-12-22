@@ -8,7 +8,7 @@ workspaces. English is the source language. Hebrew reads right to left.
 follow the [recipe](#3-recipe-for-every-screen), use the [glossary](#4-hebrew-writing-guide)
 and submit the [evidence](#6-hand-off-a-migrated-area). The foundation PR (§1) must land first. Its
 production example is the Recordings list in
-[panel.tsx](../../packages/web/src/routes/recordings/panel.tsx),
+[page.tsx](../../packages/web/src/routes/recordings/page.tsx),
 [list.tsx](../../packages/web/src/routes/recordings/list.tsx) and its
 [status and error helpers](../../packages/web/src/routes/recordings/parts.ts).
 The commands and helpers below are contracts for that PR. The foundation
