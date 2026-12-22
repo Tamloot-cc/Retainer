@@ -100,7 +100,6 @@ const RECORDING_STATUS = {
   failed: msg({ message: 'Failed', context: 'recording status' }),
 };
 const TRANSCRIBING = msg`Writing out the text`;
-export const RECORDINGS_TITLE = msg`Recordings`;
 
 /** A status a member understands (§12): no "transcribing", no "sealed". */
 export function statusWords(recording: Pick<RecordingView, 'status' | 'transcript' | 'error'>) {

@@ -1,12 +1,10 @@
-import { msg } from '@lingui/core/macro';
-import { useLingui } from '@lingui/react/macro';
-import type { Session as WebSession } from '@retainer/shared';
+import type { RecordingConfig, Session as WebSession } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { useAccount } from '../../accounts/context.js';
 import { api, canMutate } from '../../api/client.js';
 import type { ShellRecorder } from '../../ui/shell.js';
-import { outstandingRecordings, RECORDINGS_TITLE, recordingsMark } from './parts.js';
+import { outstandingRecordings, recordingsMark } from './parts.js';
 import { existingRecorder, isCapturing, recorderFor } from './recorder.js';
 
 /**
@@ -20,15 +18,6 @@ export const recordingMineKey = (workspace: string) => [workspace, 'recordings',
 /** Whose recordings these are on this browser (§12): never another member's. */
 export const recordingOwner = (session: WebSession) => `${session.actor.type}:${session.actor.id}`;
 
-const MARK_WORDS = {
-  recording: {
-    label: msg({ message: 'Recording', context: 'recording status' }),
-    description: msg`Recording now`,
-  },
-  busy: { label: msg`Processing`, description: msg`A recording is being processed` },
-  failed: { label: msg`Needs attention`, description: msg`A recording needs attention` },
-};
-
 /** Whether the workspace records, read once a session; shared by Settings. */
 export function useRecordingConfig(workspace: string, enabled = true) {
   return useQuery({
@@ -39,6 +28,10 @@ export function useRecordingConfig(workspace: string, enabled = true) {
     staleTime: 60_000,
   });
 }
+
+/** Whether new recordings can be made: the server can store them and the workspace wants them. */
+export const recordingOn = (config: RecordingConfig | undefined) =>
+  !!config?.available && config.enabled;
 
 const noSubscribe = () => () => {};
 /** One object, so the snapshot stays equal between renders. */
@@ -56,7 +49,7 @@ export function useRecorder(session: WebSession) {
   const staff = !!useAccount()?.staff;
   const allowed = canMutate(session) && !staff;
   const config = useRecordingConfig(workspace, allowed);
-  const usable = allowed && !!config.data?.available && !!config.data.enabled;
+  const usable = allowed && recordingOn(config.data);
   // Turning Recording off blocks new starts. A recording under way keeps its
   // Stop, and recordings saved on this device are still sent and finished.
   const kept =
@@ -72,7 +65,6 @@ export function useRecorder(session: WebSession) {
 
 /** What the shell needs for the Recordings link, or undefined when the member cannot record here. */
 export function useRecorderLink(session: WebSession): ShellRecorder | undefined {
-  const { i18n } = useLingui();
   const client = useQueryClient();
   const workspace = session.workspace.id;
   const { kept, recorder, live, finishing } = useRecorder(session);
@@ -101,11 +93,5 @@ export function useRecorderLink(session: WebSession): ShellRecorder | undefined 
   const mark = isCapturing(live)
     ? 'recording'
     : (recordingsMark(mine.data?.recordings ?? []) ?? (finishing ? 'busy' : null));
-  const words = mark ? MARK_WORDS[mark] : undefined;
-  return {
-    mark,
-    label: i18n._(RECORDINGS_TITLE),
-    markLabel: words && i18n._(words.label),
-    markDescription: words && i18n._(words.description),
-  };
+  return { mark };
 }

@@ -155,9 +155,6 @@ type ShellProps = {
 };
 
 export type ShellRecorder = {
-  label?: string;
-  markLabel?: string;
-  markDescription?: string;
   /** The recording state shown beside the label. */
   mark: 'recording' | 'busy' | 'failed' | null;
 };
@@ -1041,13 +1038,11 @@ function RecordLink({
 }: {
   recorder: ShellRecorder;
   collapsed: boolean;
-  onNavigate?: (() => void) | undefined;
+  onNavigate?: () => void;
 }) {
   const { t, i18n } = useLingui();
-  const label = recorder.label ?? t`Recordings`;
+  const label = t`Recordings`;
   const mark = recorder.mark ? RECORD_MARK[recorder.mark] : null;
-  const markLabel = mark ? (recorder.markLabel ?? i18n._(mark.label)) : undefined;
-  const description = mark ? (recorder.markDescription ?? i18n._(mark.description)) : undefined;
   return (
     <NavLink
       to="/recordings"
@@ -1055,12 +1050,12 @@ function RecordLink({
       icon={discAnimation}
       label={label}
       collapsed={collapsed}
-      accessibleLabel={description ? `${label}: ${description}` : undefined}
-      {...(onNavigate ? { onNavigate } : {})}
+      accessibleLabel={mark ? `${label}: ${i18n._(mark.description)}` : undefined}
+      onNavigate={onNavigate}
     >
       {mark && !collapsed ? (
         <span aria-hidden className={cn('ms-auto truncate text-xs', mark.tone)}>
-          {markLabel}
+          {i18n._(mark.label)}
         </span>
       ) : null}
       {mark && collapsed ? (

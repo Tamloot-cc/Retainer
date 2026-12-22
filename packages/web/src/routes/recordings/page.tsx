@@ -8,23 +8,27 @@ import {
 } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Disc, Eye, Mic, Square, Upload } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { isolate, useUiFormat } from '../../locales/format.js';
 import { cn } from '../../ui/core.js';
-import { ActionGroup, Button, Empty, Loading, Muted, Notice, Page, Radio } from '../../ui/index.js';
-import { QueryError, useReport } from '../state.js';
-import { RecordingList } from './list.js';
 import {
-  clock,
-  RECORDINGS_TITLE,
-  RecordingLocalError,
-  recordingActionMessage,
-  uploadMediaType,
-} from './parts.js';
+  ActionGroup,
+  Button,
+  Empty,
+  Loading,
+  Muted,
+  Notice,
+  Page,
+  Panel,
+  Radio,
+} from '../../ui/index.js';
+import { QueryError, ReadMore, useReport } from '../state.js';
+import { RecordingList } from './list.js';
+import { clock, RecordingLocalError, recordingActionMessage, uploadMediaType } from './parts.js';
 import type { Session } from './queue.js';
-import { isCapturing, type Recorder, type RecorderNotice } from './recorder.js';
+import { type Capture, isCapturing, type Recorder, type RecorderNotice } from './recorder.js';
 import { recordingListKey, recordingMineKey, recordingOwner, useRecorder } from './use-recorder.js';
 
 /**
@@ -38,7 +42,7 @@ const CARD = 'rounded-lg border border-border bg-card p-4 md:p-5';
 type Act = (run: () => Promise<unknown>) => Promise<void>;
 
 export function RecordingsPage() {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const { session } = useWorkspace();
   const workspace = session.workspace.id;
   const { allowed, config, usable, recorder, live, waiting, finishing } = useRecorder(session);
@@ -90,10 +94,9 @@ export function RecordingsPage() {
     !list.error || isTransientReadError(list.error)
       ? list.data?.pages.flatMap((page) => page.recordings)
       : undefined;
-  const recording = isCapturing(live);
-  const liveId = isCapturing(live) ? live.id : undefined;
+  const capture = isCapturing(live) ? live : undefined;
   return (
-    <Page title={i18n._(RECORDINGS_TITLE)} icon={<Disc size={16} aria-hidden />}>
+    <Page title={t`Recordings`} icon={<Disc size={16} aria-hidden />}>
       {!recorder ? (
         allowed && config.isPending ? (
           <Loading>
@@ -143,8 +146,12 @@ export function RecordingsPage() {
                 <RecorderNoticeText notice={recorder.notice} />
               </Notice>
             ) : null}
-            {recording ? (
-              <LiveRecording recorder={recorder} workspaceName={session.workspace.name} />
+            {capture ? (
+              <LiveRecording
+                live={capture}
+                recorder={recorder}
+                workspaceName={session.workspace.name}
+              />
             ) : usable && config.data ? (
               <StartRecording
                 recorder={recorder}
@@ -154,11 +161,11 @@ export function RecordingsPage() {
                 act={act}
               />
             ) : (
-              <section className={CARD}>
+              <Panel>
                 <Muted small>
                   <Trans>Recording is turned off in this workspace.</Trans>
                 </Muted>
-              </section>
+              </Panel>
             )}
           </div>
           {waiting.length ? (
@@ -192,24 +199,12 @@ export function RecordingsPage() {
             </section>
           ) : null}
           <div className="flex flex-col gap-3">
-            {list.error ? (
+            {list.error && !list.isFetchNextPageError ? (
               <QueryError
                 error={list.error}
-                title={
-                  list.isFetchNextPageError
-                    ? t`Couldn’t load more recordings`
-                    : recordings
-                      ? t`Couldn’t refresh recordings`
-                      : t`Couldn’t load recordings`
-                }
-                stale={
-                  recordings && !list.isFetchNextPageError
-                    ? t`Showing the last loaded recording statuses.`
-                    : undefined
-                }
-                retry={() =>
-                  void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())
-                }
+                title={recordings ? t`Couldn’t refresh recordings` : t`Couldn’t load recordings`}
+                stale={recordings ? t`Showing the last loaded recording statuses.` : undefined}
+                retry={() => void list.refetch()}
                 retrying={list.isFetching}
               />
             ) : list.isPending ? (
@@ -220,17 +215,23 @@ export function RecordingsPage() {
             <RecordingList
               // The recording under way has its card above; saved ones have their own list.
               recordings={recordings?.filter(
-                (r) => r.id !== liveId && !waiting.some((s) => s.id === r.id),
+                (r) => r.id !== capture?.id && !waiting.some((s) => s.id === r.id),
               )}
               everyone={admin}
               more={
-                recordings && list.hasNextPage && !list.isFetchNextPageError
-                  ? { loading: list.isFetchingNextPage, load: () => void list.fetchNextPage() }
-                  : undefined
+                recordings || list.isFetchNextPageError ? (
+                  <ReadMore
+                    // The list polls: that must not hold the button.
+                    query={{ ...list, isFetching: list.isFetchingNextPage }}
+                    label={t`Show more`}
+                    failure={t`Couldn’t load more recordings`}
+                    compact
+                  />
+                ) : undefined
               }
               stale={!!list.error && !list.isFetchNextPageError}
               partial={
-                list.hasNextPage || !!list.error || recording || finishing || waiting.length > 0
+                list.hasNextPage || !!list.error || !!capture || finishing || waiting.length > 0
               }
               busy={busy}
               act={act}
@@ -478,15 +479,26 @@ function StartRecording({
   );
 }
 
-function LiveRecording({ recorder, workspaceName }: { recorder: Recorder; workspaceName: string }) {
-  const { t } = useLingui();
-  const live = useSyncExternalStore(recorder.subscribe, recorder.snapshot);
-  const [now, setNow] = useState(Date.now());
+/** Its own component, so the clock alone renders as time passes. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(timer);
   }, []);
-  if (live.phase !== 'recording' && live.phase !== 'stopping') return null;
+  return clock(now - since);
+}
+
+function LiveRecording({
+  live,
+  recorder,
+  workspaceName,
+}: {
+  live: Capture;
+  recorder: Recorder;
+  workspaceName: string;
+}) {
+  const { t } = useLingui();
   return (
     <section
       className={cn(CARD, 'flex flex-col gap-4 border-destructive/30 bg-destructive/5')}
@@ -501,7 +513,7 @@ function LiveRecording({ recorder, workspaceName }: { recorder: Recorder; worksp
               className="text-4xl font-semibold tabular-nums tracking-tight"
               aria-label={t`Recording time`}
             >
-              {clock(now - live.startedAt)}
+              <Elapsed since={live.startedAt} />
             </span>
           ) : (
             <span className="text-2xl font-semibold text-muted-foreground">

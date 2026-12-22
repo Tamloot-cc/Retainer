@@ -16,7 +16,6 @@ export function Popover({
   onOpenChange,
   align = 'start',
   side,
-  portalContainer,
   className,
   onOpenAutoFocus,
   children,
@@ -26,8 +25,7 @@ export function Popover({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   align?: 'start' | 'end';
-  side?: 'right' | 'left' | 'bottom';
-  portalContainer?: HTMLElement | null | undefined;
+  side?: 'right' | 'left';
   className?: string;
   onOpenAutoFocus?: (event: Event) => void;
   children: ReactNode;
@@ -35,7 +33,7 @@ export function Popover({
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
-      <PopoverPrimitive.Portal container={portalContainer}>
+      <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
           data-shortcut-layer=""
           aria-label={label}

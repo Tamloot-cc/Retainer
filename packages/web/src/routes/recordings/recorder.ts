@@ -70,9 +70,8 @@ function discardSettled(error: unknown): 'gone' | 'moved_on' | null {
 }
 
 /** Whether the microphone is on, or is just being turned off. */
-export const isCapturing = (
-  state: LiveState,
-): state is Extract<LiveState, { phase: 'recording' | 'stopping' }> =>
+export type Capture = Extract<LiveState, { phase: 'recording' | 'stopping' }>;
+export const isCapturing = (state: LiveState): state is Capture =>
   state.phase === 'recording' || state.phase === 'stopping';
 
 export class Recorder {
@@ -149,7 +148,9 @@ export class Recorder {
     const all = await this.store.sessions(this.workspace, this.owner);
     const held = await heldLocks(this.locks);
     const live = this.liveId();
-    this.waiting = all.filter((s) => s.id !== live && !held.has(captureLock(s.id)));
+    const waiting = all.filter((s) => s.id !== live && !held.has(captureLock(s.id)));
+    // Still nothing: keep the same list, so an idle page does not render at each pass.
+    if (waiting.length || this.waiting.length) this.waiting = waiting;
     this.emit();
   }
 

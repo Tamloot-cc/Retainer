@@ -2,9 +2,10 @@ import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import type { RecordingView } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import { ArrowRight } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { api } from '../../api/client.js';
 import { isolate, useUiFormat } from '../../locales/format.js';
-import { ActionGroup, Badge, Button, Empty, Muted } from '../../ui/index.js';
+import { ActionGroup, Badge, Button, Empty, EventLink, Muted } from '../../ui/index.js';
 import { commonMessages } from '../../ui/messages.js';
 import { clock, ERROR_WORDS, statusWords } from './parts.js';
 
@@ -13,14 +14,15 @@ export function RecordingList({
   everyone = false,
   more,
   stale,
-  partial = !!more,
+  partial = false,
   busy,
   act,
 }: {
   recordings: RecordingView[] | undefined;
   /** An admin's list holds every member's recordings. */
   everyone?: boolean;
-  more: { loading: boolean; load: () => void } | undefined;
+  /** Reads further back, below the rows. */
+  more?: ReactNode;
   stale: boolean;
   /** Some recordings are not in these rows: unread pages, or shown elsewhere on the page. */
   partial?: boolean;
@@ -33,7 +35,7 @@ export function RecordingList({
     format.timestamp(new Date(value), { dateStyle: 'medium' }, { timeStyle: 'short' });
   const shown = recordings?.filter((r) => r.status !== 'discarded');
   // "Nothing recorded yet" is only said when the whole list is known to be empty.
-  if (!shown || (!shown.length && (stale || partial))) return null;
+  if (!shown || (!shown.length && (stale || partial))) return <>{more}</>;
   const count = shown.length;
   const heading = everyone ? t`All recordings` : t`Your recordings`;
   // An untitled recording already shows its date as the title.
@@ -76,6 +78,7 @@ export function RecordingList({
         <ul aria-label={heading} className="divide-y divide-border rounded-lg border border-border">
           {shown.map((r) => {
             const title = r.title ?? date(r.startedAt);
+            const parts = details(r);
             return (
               <li
                 key={r.id}
@@ -83,21 +86,19 @@ export function RecordingList({
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   {r.eventId && r.status === 'done' ? (
-                    <Link
-                      to="/e/$id"
-                      params={{ id: r.eventId }}
-                      className="self-start wrap-anywhere text-sm font-medium hover:underline focus-visible:underline"
-                    >
-                      <bdi dir="auto">{title}</bdi>
-                    </Link>
+                    <span className="self-start text-sm">
+                      <EventLink id={r.eventId} title>
+                        <bdi dir="auto">{title}</bdi>
+                      </EventLink>
+                    </span>
                   ) : (
                     <span className="wrap-anywhere text-sm font-medium">
                       <bdi dir="auto">{title}</bdi>
                     </span>
                   )}
-                  {details(r).length ? (
+                  {parts.length ? (
                     <Muted small>
-                      {details(r).flatMap((part, index) => (index ? [' · ', part] : [part]))}
+                      {parts.flatMap((part, index) => (index ? [' · ', part] : [part]))}
                     </Muted>
                   ) : null}
                   {r.error ? (
@@ -140,13 +141,7 @@ export function RecordingList({
           description={t`Recordings appear here. When one is done, it opens as an event with its text.`}
         />
       )}
-      {more ? (
-        <div>
-          <Button size="small" variant="ghost" disabled={more.loading} onClick={more.load}>
-            {more.loading ? t`Loading…` : t`Show more`}
-          </Button>
-        </div>
-      ) : null}
+      {more}
     </section>
   );
 }
