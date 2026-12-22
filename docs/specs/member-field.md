@@ -406,12 +406,13 @@ must be able to set a member field. It can, within what its version lists.
 This adds to [voice-agents.md](voice-agents.md) §8.
 
 **Writing.** In a `create` or `update` action, a member field takes one of
-three bindings:
+four bindings:
 
 | Source | Means | Example |
 | --- | --- | --- |
 | `fixed` | A member written in the version | Every appointment is with Dr. Kuperman |
 | `record` | The member field of a record in scope | The appointment takes the patient's own practitioner |
+| `slot` | The member whose time was offered | Use part `member` to assign the practitioner |
 | `member` | One of the members the version lists, chosen in the conversation | "With Dr. Levi or Dr. Cohen?" |
 
 - `member` is a new source. The version lists up to 20 members. The model gets
@@ -432,11 +433,9 @@ member. If a listed member leaves later, an action that would assign them is
 refused, the agent offers another member or takes a message, and
 `check_voice_agent` and the agent's page show the warning.
 
-**Times.** `find_times` still reads the account owner's calendar. With one
-practitioner who is also the account owner, booking works end to end now.
-Offering the free times of whichever listed member the customer chose arrives
-with blocking time (§12). Until then, an agent that offers a choice of members
-can assign the appointment but cannot check each member's calendar.
+**Times.** [Records that block time](calendar-blocking.md) allows
+`find_times` to offer the chosen member's free times, including a records-only
+schedule. The legacy account owner also includes blocking records.
 
 ### 11.2 Older clients
 
@@ -464,14 +463,14 @@ by field ID through the schema engine, says how:
 Retainer never picks these from field names. A person or an agent chooses them,
 and the schema engine checks them.
 
-**Blocking time.** The same setting gains **Whose time**: one fixed member, or
+**Blocking time** ([calendar-blocking.md](calendar-blocking.md)). The same setting gains **Whose time**: one fixed member, or
 a `member` field on the object. The value is a user ID, the same ID
 `calendars.owner_id` holds, so no mapping is needed. With several members, the
 record takes the time of each. A record whose member is
 empty or has left blocks nobody, and the page says so.
 
 That spec also lets a voice agent's `find_times` read the calendar of the
-member the customer chose (§11.1), in place of the account owner's.
+member the customer chose (§11.1), as well as the existing account-owner option.
 
 ## 13. Deferred
 

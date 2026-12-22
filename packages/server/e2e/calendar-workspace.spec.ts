@@ -200,6 +200,16 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await expect(
     page.getByText(/Availability incomplete for \u2068Eli Calendar\u2069/),
   ).toBeVisible();
+  const eliLayer = page
+    .getByRole('list', { name: 'Calendar sync status' })
+    .getByRole('button', { name: 'Eli Calendar' });
+  await expect(eliLayer).toHaveAttribute('aria-pressed', 'true');
+  await eliLayer.click();
+  await expect(eliLayer).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: /Partner review/ })).toHaveCount(0);
+  await expect(page.getByText(/Availability incomplete for/)).toBeVisible();
+  await eliLayer.click();
+  await expect(page.getByRole('button', { name: /Partner review/ })).toBeVisible();
   const kickoff = page.getByRole('button', { name: /Customer kickoff/ });
   await kickoff.focus();
   const scrollTop = await grid.evaluate((element) => element.scrollTop);

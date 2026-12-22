@@ -4,6 +4,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { type InputSchema, type JobPrepareInput, jobPrepareInput } from '@retainer/shared';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { Checkbox, Input, Label, Notice, Textarea } from '../../ui/index.js';
+import { NativeSelect } from '../../ui/native-select.js';
 import { InfoHint } from '../../ui/tooltip.js';
 import { englishI18n } from '../records/words.js';
 
@@ -229,12 +230,7 @@ function JobInputControl({
 }) {
   if (field.type === 'boolean')
     return (
-      <select
-        {...props}
-        required
-        defaultValue=""
-        className="w-full rounded-md border bg-background p-2 text-sm"
-      >
+      <NativeSelect {...props} required defaultValue="">
         <option value="">
           <Trans>Choose…</Trans>
         </option>
@@ -244,7 +240,7 @@ function JobInputControl({
         <option value="false">
           <Trans>No</Trans>
         </option>
-      </select>
+      </NativeSelect>
     );
   if (field.type === 'number' || field.type === 'integer')
     return <Input {...props} required type="number" step={field.type === 'integer' ? 1 : 'any'} />;

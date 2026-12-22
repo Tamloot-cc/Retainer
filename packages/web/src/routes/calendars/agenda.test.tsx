@@ -1,16 +1,18 @@
+import type { CalendarInterval } from '@retainer/shared';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderLocalized as render } from '../../test-render.js';
 import { Agenda, agendaRows } from './agenda.js';
 import { type Calendar, calendarDays, calendarItems } from './calendar-model.js';
+import { calendarLayer } from './layers.js';
 
 const ny = 'America/New_York';
 const calendar = (
   id: string,
-  busy: Calendar['busy'],
+  busy: CalendarInterval[],
   entries: Calendar['entries'] = [],
-): Calendar => ({
+): Calendar & { busy: CalendarInterval[] } => ({
   id,
   name: id,
   kind: 'member',
@@ -56,7 +58,7 @@ function renderAgenda(props: Partial<Parameters<typeof Agenda>[0]> = {}) {
       showDay={vi.fn()}
       complete
       colors={new Map()}
-      calendars={calendars}
+      busy={calendars.flatMap((c) => c.busy)}
       now={now}
       {...props}
     />,
@@ -78,6 +80,24 @@ describe('Agenda free time', () => {
       expect.stringContaining('Free · 2 hr'), // 11–13
       expect.stringContaining('Free · 5 hr'), // 15–20
     ]);
+  });
+
+  it('keeps the same free gaps when a calendar layer is hidden', () => {
+    const hidden = new Set([calendarLayer('mine')]);
+    renderAgenda({
+      days: calendarDays(
+        dates,
+        ny,
+        calendarItems(calendars, 'mine', undefined, [], {}, { hidden }),
+      ),
+    });
+    const tuesday = screen.getByRole('button', { name: /Tuesday/ }).closest('section');
+    expect(within(tuesday as HTMLElement).queryByRole('button', { name: /Planning/ })).toBeNull();
+    expect(
+      within(tuesday as HTMLElement)
+        .getAllByText(/Free ·/)
+        .map((row) => row.textContent),
+    ).toEqual(['Free · 2 hr', 'Free · 2 hr', 'Free · 5 hr']);
   });
 
   it('opens the schedule dialog with 30 minutes from the gap’s start', async () => {
@@ -108,7 +128,7 @@ describe('Agenda free time', () => {
       calendar('mine', [{ start: '2026-12-08T16:15:00Z', end: '2026-12-09T01:00:00Z' }]),
     ];
     renderAgenda({
-      calendars: busy,
+      busy: busy.flatMap((c) => c.busy),
       days: calendarDays(['2026-12-08'], ny, []),
       today: '2026-12-08',
       now: new Date('2026-12-08T15:15:45Z'),
@@ -116,7 +136,7 @@ describe('Agenda free time', () => {
     });
     expect(screen.queryByRole('button', { name: /^Schedule at/ })).toBeNull();
     renderAgenda({
-      calendars: busy,
+      busy: busy.flatMap((c) => c.busy),
       days: calendarDays(['2026-12-08'], ny, []),
       today: '2026-12-08',
       now: new Date('2026-12-08T15:14:45Z'),

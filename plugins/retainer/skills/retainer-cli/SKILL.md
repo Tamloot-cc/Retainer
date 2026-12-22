@@ -61,6 +61,11 @@ too. The person can turn it on in Your account.
    and after 8 hours at most, and another agent on this login may be using it.
    Run `retainer elevate --end` only if the person asks.
 
+Use `retainer calendar --file <path|->` for calendar availability, with
+ISO 8601 `from` and `to` and optional member IDs. Read `availability[].busy`,
+which includes record blockers, and require complete coverage before offering
+a time.
+
 Before writing a Job plan, voice agent, view or dashboard, read its guide with
 `retainer guide <name> --workspace <workspace>`. Without a name, it lists the
 guides. They are the same guides the MCP `get_guide` tool returns.

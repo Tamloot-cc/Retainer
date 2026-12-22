@@ -63,6 +63,7 @@ function withoutField(
   const object = {
     ...create.object,
     summaryFields: create.object.summaryFields?.filter((name) => name !== field.name),
+    calendar: undefined, // Older template predates the Calendar mapping.
     fields: create.object.fields.filter((f) => f !== field),
   };
   return {

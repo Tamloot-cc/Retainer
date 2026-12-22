@@ -16,6 +16,7 @@ schema change. The optional `calendar` object takes these field names:
 | `end` | Optional, same type as Start |
 | `duration` | Instead of End, `{field, unit}` with a number field and unit `minutes` or `hours` |
 | `entry` | Optional text field holding a Retainer calendar entry record ID |
+| `blocks` | Optional member field or fixed member ID/email, see [blocking time](calendar-blocking.md) |
 | `hide` | Optional `{field, values}`: a single select and the option values to hide |
 
 Use `calendar: null` to clear the mapping. It applies immediately through the
@@ -42,22 +43,39 @@ It returns `objectItems` with record ID, label, object ID and name, times,
 and all-day dates when applicable. It selects records overlapping the range
 using their configured fields. If the record's entry ID matches a visible
 synced meeting in the same response, the meeting takes precedence. A meeting
-on an unselected or private calendar cannot suppress a record. Requests for
+on an unselected or private calendar cannot suppress a record. By default,
+linked records are omitted when the response includes their meeting. With
+`includeLinkedObjects: true`, they are returned with `linkedEntryId` identifying
+the returned meeting, so the caller can deduplicate after applying layer visibility.
+Requests for
 busy-only or recorder details keep their existing scope. Jobs' calendar
-grant continues to expose synced calendar data only.
+grant includes the busy intervals of records without their details.
 
-The Calendar page requests the overlays in its display zone, including in key
+The Calendar page requests the overlays with `includeLinkedObjects: true` in
+its display zone, including in key
 mode and without a connected calendar. It shows configured records in Day,
 Week, Month and Agenda in the object's colour, with its name as the source.
-Opening one opens its existing record sheet. The schema setting enables or
-disables the layer for the workspace. The saved calendar views are unchanged.
+Opening one opens its existing record sheet. Each object label toggles its
+layer in all four periods. Visibility defaults to on and is remembered in
+this browser for the current person and workspace. The schema setting enables
+or disables the layer for the workspace. Display choices do not change busy
+intervals or free gaps. A linked record appears if its layer is enabled and
+its linked synced meeting is hidden.
+
+For objects with `calendar.blocks`, `assignedMembers` contains the current
+assigned member IDs, including when the record has no usable length or a
+linked meeting decides its time. Within an enabled layer, the page shows a
+record when this list is empty or includes the signed-in person or an added
+teammate. Objects without `blocks` omit `assignedMembers` and show all records. Key mode shows all
+records regardless of assignment. These rules also apply without synced
+calendars.
 Agents can read the same display through MCP, REST, SDK and CLI. For example,
 `retainer calendar --file calendar.json` takes a JSON file with `from`, `to`,
-and `objectTimeZone`, just as `get_calendar` does. The existing
+and `objectTimeZone` (optionally `includeLinkedObjects`), just as `get_calendar` does. The existing
 `schema-changes propose` command takes the same mapping as MCP and REST.
 
 ## 3. Boundary
 
-Nothing here changes busy intervals, calendar coverage, free slots or provider
-sync. The next spec adds whose time a configured object blocks to the same
-setting.
+[Records that block time](calendar-blocking.md) adds whose time a
+configured object blocks to the same setting. Busy calculations use the workspace's
+time zone; display uses the requested zone.

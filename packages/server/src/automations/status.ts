@@ -230,7 +230,7 @@ export async function requestStatus(
       state = 'waiting_for_publication';
       const [pending] = await tx<
         { owner_id: string }[]
-      >`select action->>'accountOwner' as owner_id from voice_agent_proposals p cross join lateral jsonb_array_elements(p.definition->'actions') action where p.workspace_id=${workspaceId} and p.id=${kept.revision} and p.access_requested_by is not null and action ? 'accountOwner' and not (p.account_decisions ? (action->>'accountOwner')) limit 1`;
+      >`select owner_id from voice_agent_proposals p cross join lateral jsonb_array_elements(p.definition->'actions') action cross join lateral (select action->>'accountOwner' as owner_id where action ? 'accountOwner' union select member->>'member' from jsonb_array_elements(coalesce(action->'members','[]'::jsonb)) member where member->>'calendar'='true') owners where p.workspace_id=${workspaceId} and p.id=${kept.revision} and p.access_requested_by is not null and not (p.account_decisions ? owner_id) limit 1`;
       if (pending) {
         const owner = await liveJobMember(tx, workspaceId, pending.owner_id);
         if (owner) voiceWaiting = { userId: pending.owner_id, name: owner.user_name };

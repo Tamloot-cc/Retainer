@@ -35,6 +35,8 @@ import {
   assignCustomerNumber,
   unassignCustomerNumber,
 } from '../../src/operator/customer-numbers.js';
+import { CustomerActions } from '../../src/voice-agents/actions.js';
+import { CustomerConversations } from '../../src/voice-agents/conversation.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { deliverMail } from '../../src/worker/mail.js';
 import { setWorkspaceMember } from '../../src/workspaces/organizations.js';
@@ -1759,7 +1761,7 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
     values(${secondAccount},${workspace},${manifest.universalId},'google-calendar','second-fixture','second')`;
   await db.owner`insert into extension_connections(workspace_id,installation_id,owner,owner_id,state,health,source_account_id)
     values(${workspace},${installation},${db.owner.json({ type: 'user', id: f.admin.userId, name: 'Author' })},${f.admin.userId},'active','ok',${secondAccount})`;
-  const twoCalendars = (name: string) =>
+  const twoCalendars = (name: string, listed = false) =>
     json<AutomationStatus>(
       f.browser('/v1/automations/prepare', {
         intent: 'create',
@@ -1769,10 +1771,31 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
           definition: {
             ...definition,
             name,
-            actions: [
-              ...definition.actions,
-              { ...definition.actions[0], name: 'second_calendar', accountOwner: f.admin.userId },
-            ],
+            actions: listed
+              ? [
+                  {
+                    ...definition.actions[0],
+                    accountOwner: undefined,
+                    members: [
+                      { member: f.named.userId, calendar: true },
+                      { member: f.admin.userId, calendar: true },
+                    ],
+                  },
+                  {
+                    ...definition.actions[0],
+                    name: 'named_times',
+                    accountOwner: undefined,
+                    members: [{ member: f.named.userId, calendar: true }],
+                  },
+                ]
+              : [
+                  ...definition.actions,
+                  {
+                    ...definition.actions[0],
+                    name: 'second_calendar',
+                    accountOwner: f.admin.userId,
+                  },
+                ],
           },
         },
       }),
@@ -1829,6 +1852,265 @@ it('reuses explicit Voice consent for greeting edits and asks the owner before c
   expect(
     await json<AutomationStatus>(f.browser(`/v1/automations/requests/${both.requestId}/status`)),
   ).toMatchObject({ applied: true });
+
+  // One time-search action can list both accounts, each needing its own owner.
+  const multi = await twoCalendars('Choose a practitioner', true);
+  const multiDraft = multi.steps[0]?.draftId;
+  const multiReview = await json<typeof bothReview>(f.browser(`/v1/builds/${multiDraft}`));
+  expect(multiReview.publicationReview.missingOwners.map(({ id }) => id).sort()).toEqual(
+    [f.admin.userId, f.named.userId].sort(),
+  );
+  const multiRequest = await json<Saved>(
+    f.browser(`/v1/builds/${multiDraft}/keep`, {
+      action: 'request_access',
+      allowAccess: multiReview.publicationReview.accessDigest,
+    }),
+  );
+  expect(
+    (await db.owner`select active_version_id from voice_agents where id=${multiRequest.savedId}`)[0]
+      ?.active_version_id,
+  ).toBeNull();
+  await json(
+    f.browser(
+      `/v1/voice-agents/${multiRequest.savedId}/access`,
+      {
+        action: 'allow',
+        digest: multiReview.publicationReview.accessDigest,
+        proposalId: multiRequest.revision,
+      },
+      f.named.cookie,
+    ),
+  );
+  expect(
+    await json<AutomationStatus>(f.browser(`/v1/automations/requests/${multi.requestId}/status`)),
+  ).toMatchObject({ applied: true });
+  await db.owner`insert into calendars(workspace_id,kind,owner_id,owner_email,name,installation_id,connection_id,source_account_id,sync_interval,state,synced_at,covered_from,covered_to)
+    select workspace_id,'member',owner_id,owner_id || '@example.test','Calendar',installation_id,id,source_account_id,300,'active',now(),now()-interval '1 day',now()+interval '8 days'
+    from extension_connections where workspace_id=${workspace} and installation_id=${installation}`;
+  const voiceSecret = 'calendar-list-secret';
+  const voice = new VoiceAgents(f.sql, {
+    accounts: true,
+    catalog: extensions.runtime,
+    voice: {
+      secret: voiceSecret,
+      origin: 'https://voice.example.test',
+      model: { provider: 'fake', model: 'fixture' },
+    },
+  });
+  const calls = new CustomerConversations(voice);
+  const actions = new CustomerActions(calls);
+  await db.owner`update calendars set synced_at=now()-interval '2 hours' where workspace_id=${workspace}`;
+  const staleCall = await calls.admitPublished(
+    workspace,
+    multiRequest.savedId,
+    'voice',
+    '+12025551011',
+  );
+  const staleClaim = await calls.claim(staleCall.id, staleCall.admission, voiceSecret);
+  expect(
+    await actions.run(staleCall.id, staleClaim.token, 'availability', 'stale', {}),
+  ).toMatchObject({
+    outcome: 'refused',
+    output: { unavailable: ['Named Member', 'Author'] },
+  });
+  expect(
+    await db.owner`select pause_reason from voice_agents where id=${multiRequest.savedId}`,
+  ).toEqual([{ pause_reason: null }]);
+  await db.owner`update calendars set synced_at=now() where workspace_id=${workspace}`;
+  expect(
+    await actions.run(staleCall.id, staleClaim.token, 'availability', 'fresh', {}),
+  ).toMatchObject({
+    outcome: 'done',
+    output: {
+      unavailable: [],
+      slots: expect.arrayContaining([expect.objectContaining({ member: expect.any(String) })]),
+    },
+  });
+  await db.owner`update extension_connections set state='disconnected' where workspace_id=${workspace} and owner_id=${f.named.userId}`;
+  try {
+    const call = await calls.admitPublished(
+      workspace,
+      multiRequest.savedId,
+      'voice',
+      '+12025551012',
+    );
+    const claim = await calls.claim(call.id, call.admission, voiceSecret);
+    expect(await actions.run(call.id, claim.token, 'named_times', 'named', {})).toMatchObject({
+      outcome: 'refused',
+      output: { unavailable: ['Named Member'] },
+    });
+    const found = await actions.run(call.id, claim.token, 'availability', 'times', {});
+    expect(found.output?.unavailable).toEqual(['Named Member']);
+    expect(
+      await actions.run(call.id, claim.token, 'availability', 'chosen', { member: 'm1' }),
+    ).toMatchObject({ outcome: 'refused', reason: expect.stringContaining('Offer Author') });
+    expect(found.output?.slots).toEqual(
+      expect.arrayContaining([expect.objectContaining({ member: 'Author' })]),
+    );
+    expect(
+      await db.owner`select pause_reason from voice_agents where id=${multiRequest.savedId}`,
+    ).toEqual([{ pause_reason: null }]);
+    await db.owner`update extension_connections set state='disconnected' where workspace_id=${workspace} and owner_id=${f.admin.userId}`;
+    await expect(
+      calls.admitPublished(workspace, multiRequest.savedId, 'voice', '+12025551013'),
+    ).rejects.toMatchObject({ code: 'voice_agent_paused' });
+    expect(
+      await db.owner`select pause_reason from voice_agents where id=${multiRequest.savedId}`,
+    ).toEqual([{ pause_reason: 'account_owner_unavailable' }]);
+  } finally {
+    await db.owner`update extension_connections set state='active' where workspace_id=${workspace} and installation_id=${installation}`;
+  }
+
+  // The original accountOwner shape continues working and reads a newly configured blocking mapping.
+  await json(
+    f.browser('/v1/schema/changes', {
+      operations: [
+        {
+          op: 'create_field',
+          object: 'task',
+          field: { name: 'startsAt', label: 'Start', type: 'date_time' },
+        },
+        {
+          op: 'create_field',
+          object: 'task',
+          field: { name: 'endsAt', label: 'End', type: 'date_time' },
+        },
+        {
+          op: 'create_field',
+          object: 'task',
+          field: { name: 'practitioner', label: 'Practitioner', type: 'member' },
+        },
+      ],
+    }),
+  );
+  const task = (
+    await voice.capabilities({
+      workspaceId: workspace,
+      actor: { type: 'user', id: f.admin.userId },
+      scopes: ['admin'],
+    })
+  ).objects.find((o) => o.name === 'task');
+  if (!task) throw new Error('Missing task type');
+  const taskField = (name: string) => {
+    const id = task.fields.find((field) => field.name === name)?.id;
+    if (!id) throw new Error('Missing ' + name);
+    return id;
+  };
+  const bindSlot = (part: 'start' | 'end' | 'member') => ({
+    source: 'slot',
+    argument: 'slot',
+    part,
+  });
+  const bookValues = {
+    [taskField('startsAt')]: bindSlot('start'),
+    [taskField('endsAt')]: bindSlot('end'),
+    [taskField('practitioner')]: bindSlot('member'),
+  };
+  const bookingDefinition = voiceAgentDefinition.parse({
+    ...definition,
+    name: 'Book and invite',
+    actions: [
+      {
+        ...definition.actions[0],
+        accountOwner: f.admin.userId,
+        hours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: 540, end: 1020 }],
+      },
+      {
+        kind: 'create',
+        name: 'book',
+        description: 'Create appointment',
+        channels: ['voice'],
+        object: task.id,
+        values: { ...bookValues, [taskField('title')]: { source: 'fixed', value: 'Appointment' } },
+      },
+      {
+        kind: 'update',
+        name: 'confirm',
+        description: 'Confirm appointment',
+        channels: ['voice'],
+        object: task.id,
+        values: bookValues,
+      },
+      {
+        kind: 'tool',
+        name: 'invite',
+        description: 'Create meeting',
+        channels: ['voice'],
+        tool: 'google_calendar_create_event',
+        accountOwner: f.admin.userId,
+        inputs: {
+          title: { source: 'fixed', value: 'Appointment' },
+          start: bindSlot('start'),
+          end: bindSlot('end'),
+          timeZone: { source: 'fixed', value: 'UTC' },
+          guests: { source: 'fixed', value: [] },
+          notify: { source: 'fixed', value: 'none' },
+        },
+        example: {
+          entry: null,
+          eventId: 'example',
+          googleLink: 'https://example.test/meeting',
+          meetingLink: null,
+        },
+      },
+    ],
+  });
+  const preparedBooking = await json<{ draftId: string }>(
+    f.browser('/v1/builds', { feature: 'voice_agent', definition: bookingDefinition }),
+  );
+  expect(preparedBooking, JSON.stringify(preparedBooking)).toHaveProperty('draftId');
+  const bookingDraft = preparedBooking.draftId;
+  const bookingReview = await json<typeof bothReview>(f.browser(`/v1/builds/${bookingDraft}`));
+  const booking = await json<Saved>(
+    f.browser(`/v1/builds/${bookingDraft}/keep`, {
+      action: 'publish',
+      allowAccess: bookingReview.publicationReview.accessDigest,
+    }),
+  );
+  await json(
+    f.browser('/v1/schema/changes', {
+      operations: [
+        {
+          op: 'update_object',
+          object: 'task',
+          calendar: { start: 'startsAt', end: 'endsAt', blocks: { field: 'practitioner' } },
+        },
+      ],
+    }),
+  );
+  const date = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
+  await json(
+    f.browser('/v1/objects/task/records', {
+      values: {
+        title: 'Existing booking',
+        startsAt: date + 'T09:00:00Z',
+        endsAt: date + 'T09:30:00Z',
+        practitioner: f.admin.userId,
+      },
+    }),
+    201,
+  );
+  const liveCall = await calls.admitPublished(workspace, booking.savedId, 'voice', '+12025551014');
+  const claim = await calls.claim(liveCall.id, liveCall.admission, voiceSecret);
+  const bookingActions = new CustomerActions(calls, async () => {
+    await db.owner`update extension_jobs set status='succeeded',output='{}' where workspace_id=${workspace} and status='queued'`;
+  });
+  const run = (name: string, key: string, input: Record<string, unknown>) =>
+    bookingActions.run(liveCall.id, claim.token, name, key, input);
+  const offer = await run('availability', 'find', { fromDate: date, toDate: date });
+  const [slot] = (offer.output?.slots ?? []) as { slot: string; start: string; member: string }[];
+  expect(slot).toMatchObject({ start: expect.stringContaining('09:30') });
+  expect(slot).not.toHaveProperty('member');
+  const made = await run('book', 'book', { slot: slot?.slot });
+  expect(made.outcome).toBe('done');
+  expect(
+    (await run('confirm', 'confirm', { slot: slot?.slot, record: made.output?.record })).outcome,
+  ).toBe('done');
+  expect((await run('invite', 'invite', { slot: slot?.slot })).outcome).toBe('done');
+  expect(await run('book', 'again', { slot: slot?.slot })).toMatchObject({
+    outcome: 'refused',
+    reason: expect.stringContaining('Offer another time'),
+  });
 
   // Publishing can still be refused; the owner's decision is kept for when it can go ahead.
   const held = await twoCalendars('Held back');

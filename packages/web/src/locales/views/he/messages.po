@@ -352,6 +352,10 @@ msgstr "נתוני הזמינות אינם מלאים עבור {coverageLabel}."
 msgid "Average"
 msgstr "ממוצע"
 
+#: src/routes/calendars/calendar-model.ts
+msgid "Blocks {names}'s time"
+msgstr "חוסם זמן עבור {names}"
+
 #: src/routes/views/views-state.ts
 msgid "Board"
 msgstr "לוח"
@@ -774,6 +778,18 @@ msgstr "סדר יורד"
 msgid "Description"
 msgstr "תיאור"
 
+#: src/routes/calendars/calendar-model.ts
+msgid "Does not block time: it has no end or duration."
+msgstr "אינו חוסם זמן: לא הוגדר מועד סיום או משך."
+
+#: src/routes/calendars/calendar-model.ts
+msgid "Does not block time: nobody is assigned."
+msgstr "אינו חוסם זמן: לא הוקצה לאף אחד."
+
+#: src/routes/calendars/calendar-model.ts
+msgid "Does not block time: the assigned member has no access."
+msgstr "אינו חוסם זמן: למשתמש שהוקצה אין גישה."
+
 #: src/routes/views/chat-block.tsx
 msgid "Drafting view…"
 msgstr "מכין טיוטת תצוגה…"
@@ -927,6 +943,10 @@ msgstr "מוסתר"
 #: src/routes/views/settings-summary.tsx
 msgid "Hidden groups: {0}"
 msgstr "קבוצות מוסתרות: {0}"
+
+#: src/routes/calendars/page.tsx
+msgid "Hidden layers still count toward availability."
+msgstr "שכבות מוסתרות עדיין נלקחות בחשבון בחישוב הזמינות."
 
 #: src/routes/views/view-bar.tsx
 msgid "Hide empty groups"
@@ -1271,10 +1291,6 @@ msgstr "לא נמצאו שדות מתאימים"
 msgid "No groups to display."
 msgstr "אין קבוצות להצגה."
 
-#: src/routes/calendars/agenda.tsx
-msgid "No meetings or busy blocks this week."
-msgstr "אין פגישות או זמנים תפוסים השבוע."
-
 #: src/routes/views/settings-summary.tsx
 #: src/routes/views/views-state.ts
 msgid "No one"
@@ -1311,6 +1327,10 @@ msgstr "אין פגישות קרובות"
 #: src/routes/views/views-state.ts
 msgid "No value"
 msgstr "ללא ערך"
+
+#: src/routes/calendars/agenda.tsx
+msgid "No visible calendar items this week."
+msgstr "אין פריטים מוצגים בלוח השנה השבוע."
 
 #. placeholder {0}: describeFilter(condition, object, recordName, i18n, memberName)
 #: src/routes/views/settings-summary.tsx
@@ -1905,6 +1925,10 @@ msgstr "השנה"
 msgid "Through"
 msgstr "עד"
 
+#: src/routes/calendars/calendar-model.ts
+msgid "Time is determined by the linked meeting."
+msgstr "הזמן נקבע לפי הפגישה המקושרת."
+
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "Times are in {zone}. You can edit the draft in Chat before sending it."
 msgstr "השעות לפי {zone}. אפשר לערוך את הטיוטה בצ׳אט לפני השליחה."
@@ -1937,6 +1961,10 @@ msgstr "רשומה לא זמינה"
 #: src/routes/views/list-state.ts
 msgid "Unique values"
 msgstr "ערכים ייחודיים"
+
+#: src/routes/calendars/calendar-model.ts
+msgid "Unknown member"
+msgstr "חבר לא ידוע"
 
 #: src/routes/views/view-bar.tsx
 msgid "Unpin default view"

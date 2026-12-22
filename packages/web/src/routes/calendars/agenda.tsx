@@ -1,11 +1,11 @@
 import { Trans, useLingui } from '@lingui/react/macro';
+import type { CalendarInterval } from '@retainer/shared';
 import { CalendarPlus } from 'lucide-react';
 import { useMemo } from 'react';
 import type { CalendarColor } from '../../ui/colors.js';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Empty } from '../../ui/index.js';
 import {
-  type Calendar,
   type CalendarDayData,
   dateLabel,
   type Meeting,
@@ -38,7 +38,7 @@ export function Agenda({
   showDay,
   complete,
   colors,
-  calendars,
+  busy,
   now,
   schedule,
 }: {
@@ -52,7 +52,7 @@ export function Agenda({
   /** Each calendar's colour, from `calendarColors`. */
   colors: Map<string, CalendarColor>;
   /** The calendars on the page, whose busy intervals decide the free gaps. */
-  calendars?: Calendar[];
+  busy?: CalendarInterval[];
   now?: Date;
   /** Opens "Ask agent to schedule"; without it, free gaps have no Schedule button. */
   schedule?: (slot: Slot) => void;
@@ -62,15 +62,15 @@ export function Agenda({
   // An unknown calendar is never shown as free, so no gaps unless availability is complete.
   const gaps = useMemo(
     () =>
-      complete && calendars && instant !== undefined
+      complete && busy && instant !== undefined
         ? freeGaps(
             days.map(({ date }) => date),
-            calendars.flatMap(({ busy }) => busy),
+            busy,
             zone,
             instant,
           )
         : undefined,
-    [complete, calendars, instant, days, zone],
+    [complete, busy, instant, days, zone],
   );
   const occupied = days.filter(({ date, items }) => items.length || gaps?.get(date)?.length);
   if (!occupied.length)
@@ -79,7 +79,7 @@ export function Agenda({
         quiet
         title={
           complete
-            ? t`No meetings or busy blocks this week.`
+            ? t`No visible calendar items this week.`
             : t`No calendar items available for this week.`
         }
       />

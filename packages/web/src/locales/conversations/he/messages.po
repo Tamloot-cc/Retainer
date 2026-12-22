@@ -134,6 +134,16 @@ msgstr "{0} סוגים"
 msgid "{0} wait for a reply"
 msgstr "המתנה לתשובה במשך {0}"
 
+#. placeholder {0}: item.memberName
+#: src/routes/voice-agents/preview.tsx
+msgid "{0}: Calendar and Retainer records"
+msgstr "{0}: לוח השנה ורשומות Retainer"
+
+#. placeholder {0}: item.memberName
+#: src/routes/voice-agents/preview.tsx
+msgid "{0}: Retainer records only"
+msgstr "{0}: רשומות Retainer בלבד"
+
 #. placeholder {0}: summary.slice(0, 220)
 #: src/routes/events/activity.tsx
 msgid "{0}…"
@@ -208,6 +218,18 @@ msgstr "הפגישה כבר מוקלטת על ידי {name}."
 #: src/routes/recordings/page.tsx
 msgid "{name} is also recording this meeting."
 msgstr "הפגישה מוקלטת גם על ידי {name}."
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "{name}: can no longer be offered for appointments."
+msgstr "לא ניתן יותר להציע תורים אצל {name}."
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "{name}: the calendar connection is unavailable."
+msgstr "{name}: החיבור ליומן אינו זמין."
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "{name}: the connected calendar is not being read."
+msgstr "{name}: היומן המחובר אינו נקרא."
 
 #: src/routes/voice-agents/preview.tsx
 msgid "{path} ·"

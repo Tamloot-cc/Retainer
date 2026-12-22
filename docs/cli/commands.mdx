@@ -48,6 +48,17 @@ To assign a record, find the person with `retainer members search <text>` and
 write their ID or email, or `me`, in the member field. `retainer members former`
 lists people who left and still hold records.
 
+Read calendar availability with `retainer calendar --file calendar.json`. The
+file takes ISO 8601 `from` and `to` times, optional member or calendar IDs,
+and `objectTimeZone` to include mapped records. The response's
+`availability[].busy` includes the records that block members' time. Check
+that coverage is complete before offering a free time. In `objectItems`,
+`assignedMembers` lists the current assigned member IDs independently of
+`blocks`; an empty list means no current member, and omission means the
+object has no blocks setting. Pass `includeLinkedObjects: true` to also
+include records whose `linkedEntryId` identifies a meeting in the response.
+Viewers can use this command without elevation.
+
 Record creation, upsert and update, event logging and linking, and memory
 writes use the logged-in agent within the editor or admin role. Synced event
 corrections, pending values and duplicate review need an admin or editor login

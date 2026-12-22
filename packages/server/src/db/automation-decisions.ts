@@ -20,7 +20,7 @@ export function automationDecisionAudience(tx: Tx, memberId: string | null, admi
         where p.workspace_id=a.workspace_id and p.id::text=a.voice_receipt->>'revision'
           and (${admin} or (p.access_requested_by is not null and exists(
             select 1 from jsonb_array_elements(p.definition->'actions') action
-            where action->>'accountOwner'=${memberId})))
+            where action->>'accountOwner'=${memberId} or action->'members' @> jsonb_build_array(jsonb_build_object('member',${memberId}::text,'calendar',true)))))
       )
     ))
   )`;

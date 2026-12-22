@@ -13,6 +13,7 @@ import { staleRead } from '../api/read-errors.js';
 import { BrandMark } from '../ui/brand.js';
 import { Button, Checkbox, Notice, Radio, Stack, Switch } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
+import { NativeSelect } from '../ui/native-select.js';
 import { focusOpener } from './account-errors.js';
 import { ApprovalActions, ApprovalCard } from './approval-card.js';
 import {
@@ -531,7 +532,6 @@ function InstallationConsent({ account }: { account: Account }) {
   const name = display(client.data?.name ?? t`This app`),
     returnsTo = hostOf(query.get('redirect_uri'));
   const installationName = display(choice?.name ?? '');
-  const selectClass = `mt-1 block w-full rounded-md border border-border bg-background p-2 ${'pointer-coarse:min-h-11'}`;
   const canAllow =
     choice &&
     asked.length > 0 &&
@@ -570,14 +570,14 @@ function InstallationConsent({ account }: { account: Account }) {
         ) : (
           <label className="block text-sm font-medium">
             <Trans>Workspace</Trans>
-            <select
+            <NativeSelect
               disabled={busy}
               value={workspace}
               onChange={(e) => {
                 setWorkspace(e.target.value);
                 setPicked('');
               }}
-              className={selectClass}
+              className="mt-1"
             >
               <option value="">{t`Choose a workspace`}</option>
               {reachable.map(({ workspace: w, organization }) => (
@@ -587,7 +587,7 @@ function InstallationConsent({ account }: { account: Account }) {
                     : display(w.name)}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
         )}
         {options.isLoading ? (
@@ -606,11 +606,11 @@ function InstallationConsent({ account }: { account: Account }) {
         {installations.length > 1 ? (
           <label className="block text-sm font-medium">
             <Trans>Installation</Trans>
-            <select
+            <NativeSelect
               disabled={busy}
               value={choice?.id ?? ''}
               onChange={(e) => setPicked(e.target.value)}
-              className={selectClass}
+              className="mt-1"
             >
               <option value="">{t`Choose an installation`}</option>
               {installations.map((i) => (
@@ -618,7 +618,7 @@ function InstallationConsent({ account }: { account: Account }) {
                   {t`${display(i.name)} · ${display(i.version)}`}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
         ) : null}
         {choice ? (

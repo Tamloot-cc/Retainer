@@ -21,7 +21,7 @@ import type { SchemaOperation } from '../../src/schema-engine/operations.js';
 import { describeSchema } from '../../src/schema-engine/service.js';
 import { createView } from '../../src/views/service.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { addNoteType } from '../helpers/note-type.js';
 
 /**
@@ -130,27 +130,20 @@ describe('storage invariants', () => {
   it('refuses a retry that waited on a delete of the same event', async () => {
     const id = externalId();
     const call = await log({ externalId: id });
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
+    // Hold the deletion until Postgres shows that the retry is waiting on it.
+    const deleting = await holdLock(
+      db,
+      (tx) => tx`update records set deleted_at = clock_timestamp() where id = ${call.id}`,
+    );
+    const retry = expect(log({ externalId: id })).rejects.toMatchObject({
+      code: 'event_retracted',
     });
-    let locked!: () => void;
-    const lockTaken = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    // A delete that holds the row while the retry starts, then commits.
-    const deleting = db.owner.begin(async (tx) => {
-      await tx`select id from records where id = ${call.id} for update`;
-      await tx`update records set deleted_at = clock_timestamp() where id = ${call.id}`;
-      locked();
-      await held;
-    });
-    await lockTaken;
-    const retry = log({ externalId: id });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    release();
-    await deleting;
-    await expect(retry).rejects.toMatchObject({ code: 'event_retracted' });
+    try {
+      await lockWaiters(db, 1);
+    } finally {
+      await deleting.release();
+    }
+    await retry;
   });
 
   it('keeps an identity reserved after the event is deleted', async () => {

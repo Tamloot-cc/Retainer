@@ -414,12 +414,14 @@ agent's and MCP's read tools:
 ```ts
 // request
 { members?: string[]; calendars?: string[]; from: string; to: string;
-  busyOnly?: boolean; details?: boolean }   // at most 20 members or calendars, at most 62 days
+  busyOnly?: boolean; details?: boolean; objectTimeZone?: string;
+  includeLinkedObjects?: boolean }   // at most 20 members or calendars, at most 62 days
 // response
 { availability: Array<{
     kind: 'member' | 'calendar'; id: string;
     coverage: 'complete' | 'unknown';
     reason?: 'missing' | 'not_ready' | 'stale' | 'outside_window';
+    busy: Array<{ start: string; end: string }>; // merged, clipped
   }>;
   calendars: Array<{
     id: string; kind: 'member' | 'resource'; owner?: string; name: string;
@@ -427,7 +429,6 @@ agent's and MCP's read tools:
     needsReconnect?: true; // its member connection failed or lost access
     freshness: 'fresh' | 'stale' | 'not_ready'; syncedAt: string | null;
     coveredFrom: string | null; coveredTo: string | null;
-    busy: Array<{ start: string; end: string }>;   // merged
     busyBlocks?: Array<{ start: string; end: string }>; // UI, intervals without readable entry details
     entries?: Array<{ id: string; title: string; startsAt: string; endsAt: string;
                       allDay: boolean; timeZone: string | null; status: string; response?: Response }>;
@@ -436,7 +437,15 @@ agent's and MCP's read tools:
 
 - **Busy** is the calendar's busy blocks plus its entries that have
   `showAs: busy`, are not `cancelled`, and that its owner has not declined,
-  merged. It holds times only.
+  merged in availability[].busy. For member selectors this also includes
+  [blocking records](calendar-blocking.md), even without a synced calendar.
+  It holds times only. A free time requires complete coverage and no overlap
+  with busy intervals. With objectTimeZone, the response includes objectItems
+  and their member names in members. `objectItems[].assignedMembers` lists
+  current assigned members for blocking objects, independently of actual
+  blockers in `blocks`. It is omitted for objects without a blocks setting.
+  With `includeLinkedObjects: true`, linked records also appear with
+  `linkedEntryId` identifying their meeting in the response.
 - **Entries** are left out with `busyOnly`. A member's busy blocks never
   carry details, so reading a colleague's calendar shows their meetings
   and plain busy time for busy-only sources.
@@ -451,7 +460,7 @@ agent's and MCP's read tools:
   disconnected or stale, or the requested range falls outside its covered
   window. Return any known busy intervals, but a caller may infer a free
   slot only from complete coverage. A disconnected calendar contributes no
-  intervals. A resource with direct provider writes and no sync schedule
+  calendar intervals; blocking records still contribute. A resource with direct provider writes and no sync schedule
   has complete coverage while active.
 
 Every workspace member and agent with read access can read every member
@@ -492,6 +501,12 @@ go through the agent ("move my call with Dana to 4").
   calendars show blocking time as "Busy".
 - **Teammates.** A picker adds members' calendars beside mine, each in its
   own colour: their imported events, and busy time for busy-only sources.
+  Each synced calendar and mapped object layer can be shown or hidden, with
+  all layers visible by default. Display choices are saved per person,
+  workspace and browser. Hidden layers still count toward availability.
+  Blocking object records follow the selected members, including the
+  signed-in person without a connected calendar, plus records without any
+  current member. Objects with no blocks setting and key mode show every record.
 - **An entry** opens in the side sheet, as a record does: title, time,
   status, participants with matched records linked and their responses,
   `about` records, summary, location, the join link and "Open in Google
@@ -501,6 +516,9 @@ go through the agent ("move my call with Dana to 4").
   failed or lost access: then it says to reconnect, with a link to the
   Connections tab. If the
   range returns unknown coverage, show whose availability is incomplete.
+  Omit the missing-coverage warning for the signed-in person when no
+  calendar has been connected, since the connection prompt already explains
+  it. All unknown coverage still prevents free gaps.
 - **Scheduling.** Select a slot in Day or Week or use Ask agent to schedule.
   The selected start, end and time zone go into an editable Chat draft.
   The person sends the draft from Chat.

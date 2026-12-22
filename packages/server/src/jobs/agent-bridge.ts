@@ -213,7 +213,7 @@ const calendarTool = {
   name: 'get_calendar',
   operation: 'calendar.get' as const,
   description:
-    'Read busy intervals and visible meetings for selected members or resource calendars, or for the calendar of the member this job acts for by default. A time can be considered free only when availability coverage is complete for every requested schedule.',
+    'Read busy intervals and visible meetings for selected members or resource calendars, or for the calendar of the member this job acts for by default. A time can be considered free only when availability coverage is complete for every requested schedule and no interval in availability[].busy overlaps it.',
   inputSchema: calendarInput,
 };
 /** Offered when the job's grant has an object with a member field. */

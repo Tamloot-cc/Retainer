@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   type Actor,
+  customerAccountIds,
   sameActor,
   type VoiceAgentDefinition,
   voiceAgentDefinition,

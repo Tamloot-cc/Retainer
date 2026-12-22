@@ -352,6 +352,10 @@ msgstr "Availability incomplete for {coverageLabel}."
 msgid "Average"
 msgstr "Average"
 
+#: src/routes/calendars/calendar-model.ts
+msgid "Blocks {names}'s time"
+msgstr "Blocks {names}'s time"
+
 #: src/routes/views/views-state.ts
 msgid "Board"
 msgstr "Board"
@@ -774,6 +778,18 @@ msgstr "Descending"
 msgid "Description"
 msgstr "Description"
 
+#: src/routes/calendars/calendar-model.ts
+msgid "Does not block time: it has no end or duration."
+msgstr "Does not block time: it has no end or duration."
+
+#: src/routes/calendars/calendar-model.ts
+msgid "Does not block time: nobody is assigned."
+msgstr "Does not block time: nobody is assigned."
+
+#: src/routes/calendars/calendar-model.ts
+msgid "Does not block time: the assigned member has no access."
+msgstr "Does not block time: the assigned member has no access."
+
 #: src/routes/views/chat-block.tsx
 msgid "Drafting view…"
 msgstr "Drafting view…"
@@ -927,6 +943,10 @@ msgstr "Hidden"
 #: src/routes/views/settings-summary.tsx
 msgid "Hidden groups: {0}"
 msgstr "Hidden groups: {0}"
+
+#: src/routes/calendars/page.tsx
+msgid "Hidden layers still count toward availability."
+msgstr "Hidden layers still count toward availability."
 
 #: src/routes/views/view-bar.tsx
 msgid "Hide empty groups"
@@ -1271,10 +1291,6 @@ msgstr "No fields match"
 msgid "No groups to display."
 msgstr "No groups to display."
 
-#: src/routes/calendars/agenda.tsx
-msgid "No meetings or busy blocks this week."
-msgstr "No meetings or busy blocks this week."
-
 #: src/routes/views/settings-summary.tsx
 #: src/routes/views/views-state.ts
 msgid "No one"
@@ -1311,6 +1327,10 @@ msgstr "No upcoming meetings"
 #: src/routes/views/views-state.ts
 msgid "No value"
 msgstr "No value"
+
+#: src/routes/calendars/agenda.tsx
+msgid "No visible calendar items this week."
+msgstr "No visible calendar items this week."
 
 #. placeholder {0}: describeFilter(condition, object, recordName, i18n, memberName)
 #: src/routes/views/settings-summary.tsx
@@ -1905,6 +1925,10 @@ msgstr "this year"
 msgid "Through"
 msgstr "Through"
 
+#: src/routes/calendars/calendar-model.ts
+msgid "Time is determined by the linked meeting."
+msgstr "Time is determined by the linked meeting."
+
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "Times are in {zone}. You can edit the draft in Chat before sending it."
 msgstr "Times are in {zone}. You can edit the draft in Chat before sending it."
@@ -1937,6 +1961,10 @@ msgstr "Unavailable record"
 #: src/routes/views/list-state.ts
 msgid "Unique values"
 msgstr "Unique values"
+
+#: src/routes/calendars/calendar-model.ts
+msgid "Unknown member"
+msgstr "Unknown member"
 
 #: src/routes/views/view-bar.tsx
 msgid "Unpin default view"

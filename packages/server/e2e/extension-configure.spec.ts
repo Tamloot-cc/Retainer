@@ -21,9 +21,10 @@ test('installs immediately, then approves a suggested field on the active instal
   await page.goto(`${r.url}/app/extensions`);
   await expect(page.getByText(/Headquarters.*waiting/)).toBeVisible();
   const select = page.getByLabel('Headquarters', { exact: true });
-  const row = select.locator('../..');
   await expect(select.locator('option:checked')).toHaveText('Address');
-  await row.getByRole('button', { name: 'Approve', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Approve', exact: true, description: 'Headquarters' })
+    .click();
   await expect
     .poll(
       async () =>

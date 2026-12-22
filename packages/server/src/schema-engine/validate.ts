@@ -380,6 +380,12 @@ function validateCalendar(object: ObjectState, issue: (path: string, message: st
     issue(path, 'choose an active number field for calendar.duration');
   if (calendar.entry && field(calendar.entry)?.type !== 'text')
     issue(path, 'choose an active text field for calendar.entry');
+  if (calendar.blocks) {
+    if ('field' in calendar.blocks && field(calendar.blocks.field)?.type !== 'member')
+      issue(path, 'choose an active member field for calendar.blocks');
+    if (start?.type === 'date_time' && !calendar.end && !calendar.duration)
+      issue(path, 'calendar.blocks requires an end or duration for a date-time start');
+  }
   if (calendar.hide) {
     const status = field(calendar.hide.field);
     const values = status?.settings.options?.map((option) => option.value) ?? [];

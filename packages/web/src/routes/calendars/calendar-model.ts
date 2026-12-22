@@ -1,10 +1,12 @@
 import { msg, t } from '@lingui/core/macro';
 import {
+  type CalendarAvailability,
   type CalendarObjectItem,
   type CalendarQuery,
   type CalendarResponse,
   type CalendarResult,
   calendarDayStart,
+  type MemberReferences,
 } from '@retainer/shared';
 import { queryOptions } from '@tanstack/react-query';
 import { api } from '../../api/client.js';
@@ -13,6 +15,7 @@ import { formatFor, uiLocaleOf, wordsLocale } from '../../locales/format.js';
 import { calendarEntryLabel } from '../../ui/calendar.js';
 import { CALENDAR_COLORS, type CalendarColor, identityHash, objectColor } from '../../ui/colors.js';
 import { englishI18n } from '../records/words.js';
+import { calendarLayer, objectLayer } from './layers.js';
 
 export type CalendarPeriod = 'month' | 'week' | 'day' | 'agenda';
 export type Calendar = CalendarResult['calendars'][number];
@@ -22,6 +25,7 @@ export type Meeting = {
   label: string;
   calendars: Calendar[];
   objectLabel?: string;
+  blocking?: string;
   from: string;
   to: string;
   allDay?: boolean;
@@ -149,7 +153,7 @@ export function calendarQuery(
     from: calendarDayStart(days[0] as string, zone),
     to: calendarDayStart(stepDay(days.at(-1) as string, 1), zone),
     ...(members.length ? { members } : {}),
-    ...(objects && { objectTimeZone: zone }),
+    ...(objects && { objectTimeZone: zone, includeLinkedObjects: true }),
   };
   return queryOptions({
     queryKey: [workspace, 'calendars', input],
@@ -165,6 +169,11 @@ export function calendarItems(
   member?: string,
   i18n = englishI18n(),
   records: CalendarObjectItem[] = [],
+  members: MemberReferences = {},
+  {
+    hidden,
+    selectedMembers,
+  }: { hidden?: ReadonlySet<string>; selectedMembers?: readonly string[] } = {},
 ): Meeting[] {
   const meetings = new Map<string, Meeting>();
   const busy: Meeting[] = [];
@@ -173,6 +182,7 @@ export function calendarItems(
     (a, b) => Number(b.owner === member) - Number(a.owner === member) || a.id.localeCompare(b.id),
   );
   for (const calendar of ordered) {
+    if (hidden?.has(calendarLayer(calendar.id))) continue;
     for (const entry of calendar.entries ?? []) {
       const existing = meetings.get(entry.id);
       if (existing) {
@@ -209,20 +219,37 @@ export function calendarItems(
       });
     }
   }
-  const overlays: Meeting[] = records.map((record) => ({
-    key: record.id,
-    id: record.id,
-    label: record.title,
-    calendars: [],
-    objectLabel: record.objectLabel,
-    color: objectColor(record.object),
-    from: record.startsAt,
-    to: record.endsAt,
-    ...(record.dates && { allDay: true, dates: record.dates }),
-  }));
+  const overlays: Meeting[] = records
+    .filter(
+      (record) =>
+        (!record.linkedEntryId || !meetings.has(record.linkedEntryId)) &&
+        !hidden?.has(objectLayer(record.object)) &&
+        (!selectedMembers ||
+          !record.assignedMembers?.length ||
+          record.assignedMembers.some((id) => selectedMembers.includes(id))),
+    )
+    .map((record) => ({
+      key: record.id,
+      id: record.id,
+      label: record.title,
+      calendars: [],
+      objectLabel: record.objectLabel,
+      ...(record.blocks && { blocking: blockingLabel(record, members, i18n) }),
+      color: objectColor(record.object),
+      from: record.startsAt,
+      to: record.endsAt,
+      ...(record.dates && { allDay: true, dates: record.dates }),
+    }));
   return [...meetings.values(), ...busy, ...overlays].sort(
     (a, b) => Number(!!b.allDay) - Number(!!a.allDay) || Date.parse(a.from) - Date.parse(b.from),
   );
+}
+
+/** The connection prompt already explains missing coverage for the signed-in person. */
+export function availabilityWarnings(availability: CalendarAvailability[], member?: string) {
+  return availability
+    .filter((item) => item.coverage === 'unknown')
+    .filter((item) => !(item.kind === 'member' && item.id === member && item.reason === 'missing'));
 }
 
 export function calendarDays(dates: string[], zone: string, items: Meeting[]): CalendarDayData[] {
@@ -426,4 +453,19 @@ export function scheduleDraft(start: string, end: string, zone: string, i18n = e
   return {
     text: `Help me schedule a meeting from ${start.replace('T', ' ')} to ${end.replace('T', ' ')} (${zone}).`,
   };
+}
+
+export function blockingLabel(
+  item: CalendarObjectItem,
+  members: MemberReferences,
+  i18n = englishI18n(),
+) {
+  const names = item.blocks?.map((id) => members[id]?.name ?? t(i18n)`Unknown member`).join(', ');
+  if (names) return t(i18n)`Blocks ${names}'s time`;
+  if (item.notBlocking === 'no_member') return t(i18n)`Does not block time: nobody is assigned.`;
+  if (item.notBlocking === 'member_left')
+    return t(i18n)`Does not block time: the assigned member has no access.`;
+  if (item.notBlocking === 'no_length')
+    return t(i18n)`Does not block time: it has no end or duration.`;
+  if (item.blocks) return t(i18n)`Time is determined by the linked meeting.`;
 }

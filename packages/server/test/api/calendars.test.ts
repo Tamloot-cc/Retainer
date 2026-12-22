@@ -279,14 +279,38 @@ describe('object overlays', () => {
         expect.objectContaining({ id: openEnded, dates: ['2030-02-14', '9999-12-31'] }),
       ]),
     );
+    expect(read.body.objectItems.every((item: object) => !('assignedMembers' in item))).toBe(true);
     expect(read.body.calendars).toEqual((await query([calendar.id])).calendars);
+    const withLinked = await app.request('/v1/calendar/query', {
+      key: admin,
+      body: { ...input, includeLinkedObjects: true },
+    });
+    expect(withLinked.status).toBe(200);
+    expect(withLinked.body.objectItems).toEqual(
+      expect.arrayContaining([
+        ...read.body.objectItems,
+        expect.objectContaining({ id: linked, linkedEntryId: synced }),
+      ]),
+    );
+    expect(withLinked.body.objectItems).toHaveLength(read.body.objectItems.length + 1);
+    expect(withLinked.body.availability).toEqual(read.body.availability);
     const client = await app.mcpClient(admin);
     try {
-      const other = await client.call('get_calendar', { ...input, calendars: [] });
+      const included = await client.call('get_calendar', { ...input, includeLinkedObjects: true });
+      expect(included.isError).toBe(false);
+      expect(included.body.objectItems).toEqual(withLinked.body.objectItems);
+      const other = await client.call('get_calendar', {
+        ...input,
+        calendars: [],
+        includeLinkedObjects: true,
+      });
       expect(other.isError).toBe(false);
       expect(other.body.objectItems).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: linked })]),
       );
+      expect(
+        other.body.objectItems.find((item: { id: string }) => item.id === linked),
+      ).not.toHaveProperty('linkedEntryId');
     } finally {
       await client.close();
     }
@@ -513,7 +537,9 @@ describe('workspace calendars', () => {
       rooms.map((item) => item.id),
       { busyOnly: true },
     );
-    expect(after.calendars.every((item: { busy: unknown[] }) => item.busy.length === 0)).toBe(true);
+    expect(after.availability.every((item: { busy: unknown[] }) => item.busy.length === 0)).toBe(
+      true,
+    );
     expect(after.calendars[0]).not.toHaveProperty('entries');
 
     const restore = await observe(room);
@@ -566,7 +592,7 @@ describe('workspace calendars', () => {
     const after = await query([room.id]);
     expect(after.availability[0]).toMatchObject({ coverage: 'complete' });
     expect(after.calendars[0].entries).toEqual([]);
-    expect(after.calendars[0].busy).toEqual([
+    expect(after.availability[0].busy).toEqual([
       { start: '2030-02-14T12:00:00.000Z', end: '2030-02-14T13:00:00.000Z' },
     ]);
     const [leak] = await db.owner`select count(*)::int as count
@@ -579,7 +605,7 @@ describe('workspace calendars', () => {
     expect(search.body.records).toEqual([]);
     const nextScan = await observe(room, true);
     await close(room.id, nextScan);
-    expect((await query([room.id])).calendars[0].busy).toEqual([]);
+    expect((await query([room.id])).availability[0].busy).toEqual([]);
   });
 
   it('freezes resource calendar entries and removes busy blocks when the provider is uninstalled', async () => {

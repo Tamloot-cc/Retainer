@@ -54,6 +54,7 @@ feature was built and keep that voice. For current behavior, read
 | [Calendars](specs/calendars.md) | Built | The core calendar: sources, copies, entries and availability |
 | [Calendar display](specs/calendar-display.md) | Built | How the Calendar page draws meetings |
 | [Calendar objects](specs/calendar-objects.md) | Built | Show records alongside synced meetings |
+| [Records that block time](specs/calendar-blocking.md) | Built | Appointments make their members busy, and voice agents offer the chosen member’s times |
 | [Recording and transcription](specs/recording.md) | Built | Audio intake, transcription and the event it becomes |
 | [Notes and memory from recordings](specs/recording-notes.md) | Built | AI notes and facts from a transcript |
 | [Companion app](specs/companion-app.md) | Built | The desktop recorder; its code is in a private repository |
@@ -93,6 +94,7 @@ feature was built and keep that voice. For current behavior, read
 | [Simple view](specs/simple-view.md) | Proposed | Daily work with fewer configuration controls |
 | [Views](specs/views.md) | Built | Saved tables, boards and calendars |
 | [Dashboards](specs/dashboards.md) | Built | Live dashboards the agent writes |
+| [Pages](specs/pages.md) | Proposed | Publish HTML, personalize links and collect attributed submissions |
 | [Command palette](specs/command-palette.md) | Built | ⌘K search and commands |
 | [Right-click menu](specs/context-menu.md) | Built | Record actions on right-click |
 | [Visual design refresh](specs/web-visual-design.md) | Built | The first refresh; DESIGN.md holds today's rules |

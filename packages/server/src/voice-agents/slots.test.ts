@@ -20,7 +20,10 @@ const to = Date.parse('2031-01-11T00:00:00Z');
 const search = (
   preference: Parameters<typeof selectCustomerTimes>[1],
   busy: { start: string; end: string }[] = [],
-) => selectCustomerTimes(action, preference, 'Europe/London', from, to, busy);
+) =>
+  selectCustomerTimes(action, preference, 'Europe/London', from, to, [
+    { member: action.accountOwner, calendar: true, busy },
+  ]);
 
 describe('customer calendar times', () => {
   it('offers one slot per day when enough days are free', () => {
@@ -42,6 +45,30 @@ describe('customer calendar times', () => {
     expect(Object.values(found.slots).map(({ start }) => start)).toEqual(
       ['13:00', '13:30', '14:00', '14:30', '15:00'].map((time) => `2031-01-08T${time}:00.000Z`),
     );
+  });
+  it('uses the first available member at each time in listed order', () => {
+    const found = selectCustomerTimes(
+      action,
+      { fromDate: '2031-01-08', toDate: '2031-01-08', timeOfDay: 'afternoon' },
+      'Europe/London',
+      from,
+      to,
+      [
+        {
+          member: 'first',
+          calendar: true,
+          busy: [{ start: '2031-01-08T12:00:00Z', end: '2031-01-08T13:00:00Z' }],
+        },
+        { member: 'second', calendar: false, busy: [] },
+      ],
+    );
+    expect(Object.values(found.slots).map((slot) => slot.accountOwner)).toEqual([
+      'second',
+      'second',
+      'first',
+      'first',
+      'first',
+    ]);
   });
   it('distinguishes a missed preference from a fully busy booking window', () => {
     expect(search({ timeOfDay: 'evening' })).toEqual({ slots: {}, status: 'no_matching_times' });

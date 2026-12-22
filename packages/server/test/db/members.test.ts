@@ -416,6 +416,24 @@ describe('without accounts', () => {
       const schema = await getSchema(tx, id);
       expect(schema.objectsByName.get('task')?.fieldsByName.get('assignee')?.type).toBe('text');
       expect(schema.objectsByName.get('appointment')?.fieldsByName.has('practitioner')).toBe(false);
+      expect(schema.objectsByName.get('appointment')?.state.calendar).toBeDefined();
+      expect(schema.objectsByName.get('appointment')?.state.calendar?.blocks).toBeUndefined();
+      await expect(
+        runSchemaChange(tx, {
+          workspaceId: id,
+          actor: SYSTEM_ACTOR,
+          scopes: [],
+          trusted: true,
+          operations: [
+            {
+              op: 'update_object',
+              object: 'task',
+              calendar: { start: 'dueDate', blocks: { member: 'me' } },
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({ code: 'members_unavailable' });
+
       await expect(
         runSchemaChange(tx, {
           workspaceId: id,
@@ -438,6 +456,10 @@ describe('without accounts', () => {
       expect(schema.objectsByName.get('appointment')?.fieldsByName.get('practitioner')?.type).toBe(
         'member',
       );
+      const appointment = schema.objectsByName.get('appointment');
+      expect(appointment?.state.calendar?.blocks).toEqual({
+        field: appointment?.fieldsByName.get('practitioner')?.universalId,
+      });
     });
   });
 });

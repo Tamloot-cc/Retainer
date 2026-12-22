@@ -363,7 +363,7 @@ agent to schedule" with 30 minutes from the gap's start. **Schedule** shows
 only when `canSchedule`.
 
 - A gap is time when nobody on the page is busy: the member and every teammate
-  added. Busy times come from each calendar's `busy` intervals, which include
+  added. Busy times come from the requested `availability[].busy` intervals, which include
   private Busy blocks and leave out meetings marked free in their source
   (`show_as = 'free'`), so those don't block a gap.
 - Only gaps of at least an hour, between 8:00 and 20:00 in the display zone,
@@ -593,7 +593,7 @@ What PR 2 built (§7 and §9), and the choices made while building it.
   Home and End to the week's ends, Page Up and Page Down by month. Picking
   keeps the period.
 - **Free time in Agenda** comes from `freeGaps` (`free-gaps.ts`, ported from
-  `selectFlowDay`), over every calendar's `busy` intervals. A gap already
+  `selectFlowDay`), over every requested `availability[].busy` interval. A gap already
   under way starts at the next quarter hour, so **Schedule** offers a clean
   start time. The 8:00 and 20:00 limits are wall times in the display zone,
   corrected on daylight-saving days.

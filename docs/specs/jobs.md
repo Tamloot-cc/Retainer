@@ -785,7 +785,8 @@ The SDK calls are in [jobs-contract.md](jobs-contract.md) §6.
   `details` is not offered. Each call checks the grant, the member's access
   and role again, so a member who lost access stops the job with
   `job_authority_lost`. A time is free only when `availability` says
-  `complete` for every schedule asked about. The grant is a version field:
+  `complete` for every schedule asked about and no interval in
+  `availability[].busy` overlaps it. Member availability includes blocking records. The grant is a version field:
   versions and jobs from before it have none, and a job moved to a new
   version takes that version's value. Approval lists it as "Read calendar
   availability and meetings".

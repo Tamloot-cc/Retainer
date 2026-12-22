@@ -2195,7 +2195,7 @@
                                             },
                                             "part": {
                                               "type": "string",
-                                              "enum": ["start", "end"]
+                                              "enum": ["start", "end", "member"]
                                             }
                                           },
                                           "required": ["source", "argument", "part"],
@@ -2354,7 +2354,7 @@
                                             },
                                             "part": {
                                               "type": "string",
-                                              "enum": ["start", "end"]
+                                              "enum": ["start", "end", "member"]
                                             }
                                           },
                                           "required": ["source", "argument", "part"],
@@ -2457,6 +2457,26 @@
                                     "minLength": 1,
                                     "maxLength": 100
                                   },
+                                  "members": {
+                                    "minItems": 1,
+                                    "maxItems": 20,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "member": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 100
+                                        },
+                                        "calendar": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": ["member", "calendar"],
+                                      "additionalProperties": false
+                                    }
+                                  },
                                   "timeZone": {
                                     "type": "string",
                                     "maxLength": 100
@@ -2519,7 +2539,6 @@
                                   "description",
                                   "channels",
                                   "kind",
-                                  "accountOwner",
                                   "timeZone",
                                   "hours",
                                   "durationMinutes",
@@ -2527,7 +2546,15 @@
                                   "noticeMinutes",
                                   "daysAhead"
                                 ],
-                                "additionalProperties": false
+                                "additionalProperties": false,
+                                "oneOf": [
+                                  {
+                                    "required": ["accountOwner"]
+                                  },
+                                  {
+                                    "required": ["members"]
+                                  }
+                                ]
                               },
                               {
                                 "type": "object",
@@ -2620,7 +2647,7 @@
                                             },
                                             "part": {
                                               "type": "string",
-                                              "enum": ["start", "end"]
+                                              "enum": ["start", "end", "member"]
                                             }
                                           },
                                           "required": ["source", "argument", "part"],
@@ -3370,7 +3397,7 @@
                                             },
                                             "part": {
                                               "type": "string",
-                                              "enum": ["start", "end"]
+                                              "enum": ["start", "end", "member"]
                                             }
                                           },
                                           "required": ["source", "argument", "part"],
@@ -3529,7 +3556,7 @@
                                             },
                                             "part": {
                                               "type": "string",
-                                              "enum": ["start", "end"]
+                                              "enum": ["start", "end", "member"]
                                             }
                                           },
                                           "required": ["source", "argument", "part"],
@@ -3632,6 +3659,26 @@
                                     "minLength": 1,
                                     "maxLength": 100
                                   },
+                                  "members": {
+                                    "minItems": 1,
+                                    "maxItems": 20,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "member": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 100
+                                        },
+                                        "calendar": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": ["member", "calendar"],
+                                      "additionalProperties": false
+                                    }
+                                  },
                                   "timeZone": {
                                     "type": "string",
                                     "maxLength": 100
@@ -3694,7 +3741,6 @@
                                   "description",
                                   "channels",
                                   "kind",
-                                  "accountOwner",
                                   "timeZone",
                                   "hours",
                                   "durationMinutes",
@@ -3702,7 +3748,15 @@
                                   "noticeMinutes",
                                   "daysAhead"
                                 ],
-                                "additionalProperties": false
+                                "additionalProperties": false,
+                                "oneOf": [
+                                  {
+                                    "required": ["accountOwner"]
+                                  },
+                                  {
+                                    "required": ["members"]
+                                  }
+                                ]
                               },
                               {
                                 "type": "object",
@@ -3795,7 +3849,7 @@
                                             },
                                             "part": {
                                               "type": "string",
-                                              "enum": ["start", "end"]
+                                              "enum": ["start", "end", "member"]
                                             }
                                           },
                                           "required": ["source", "argument", "part"],
@@ -4435,7 +4489,7 @@
                                             },
                                             "part": {
                                               "type": "string",
-                                              "enum": ["start", "end"]
+                                              "enum": ["start", "end", "member"]
                                             }
                                           },
                                           "required": ["source", "argument", "part"],
@@ -4594,7 +4648,7 @@
                                             },
                                             "part": {
                                               "type": "string",
-                                              "enum": ["start", "end"]
+                                              "enum": ["start", "end", "member"]
                                             }
                                           },
                                           "required": ["source", "argument", "part"],
@@ -4697,6 +4751,26 @@
                                     "minLength": 1,
                                     "maxLength": 100
                                   },
+                                  "members": {
+                                    "minItems": 1,
+                                    "maxItems": 20,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "member": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 100
+                                        },
+                                        "calendar": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": ["member", "calendar"],
+                                      "additionalProperties": false
+                                    }
+                                  },
                                   "timeZone": {
                                     "type": "string",
                                     "maxLength": 100
@@ -4759,7 +4833,6 @@
                                   "description",
                                   "channels",
                                   "kind",
-                                  "accountOwner",
                                   "timeZone",
                                   "hours",
                                   "durationMinutes",
@@ -4767,7 +4840,15 @@
                                   "noticeMinutes",
                                   "daysAhead"
                                 ],
-                                "additionalProperties": false
+                                "additionalProperties": false,
+                                "oneOf": [
+                                  {
+                                    "required": ["accountOwner"]
+                                  },
+                                  {
+                                    "required": ["members"]
+                                  }
+                                ]
                               },
                               {
                                 "type": "object",
@@ -4860,7 +4941,7 @@
                                             },
                                             "part": {
                                               "type": "string",
-                                              "enum": ["start", "end"]
+                                              "enum": ["start", "end", "member"]
                                             }
                                           },
                                           "required": ["source", "argument", "part"],
@@ -6039,8 +6120,12 @@
           "type": "boolean"
         },
         "objectTimeZone": {
-          "description": "Include configured workspace records in this IANA display time zone. They do not affect availability.",
+          "description": "Include configured workspace records in this IANA display time zone. Blocking time uses the workspace time zone.",
           "type": "string"
+        },
+        "includeLinkedObjects": {
+          "description": "With objectTimeZone, include records linked to a meeting in the response; linkedEntryId identifies that meeting for display deduplication.",
+          "type": "boolean"
         },
         "details": {
           "type": "boolean"
@@ -6240,7 +6325,7 @@
                         }
                       },
                       "calendar": {
-                        "description": "Map the object to the Calendar page by field name; null clears it.",
+                        "description": "Map the object to the Calendar page by field name. Set blocks to a member field or fixed member ID/email to reserve their time; null clears the mapping.",
                         "anyOf": [
                           {
                             "type": "object",
@@ -6271,6 +6356,32 @@
                               "entry": {
                                 "type": "string",
                                 "minLength": 1
+                              },
+                              "blocks": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "field": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "required": ["field"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "member": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "required": ["member"],
+                                    "additionalProperties": false
+                                  }
+                                ]
                               },
                               "hide": {
                                 "type": "object",
@@ -6484,7 +6595,7 @@
                     }
                   },
                   "calendar": {
-                    "description": "Map the object to the Calendar page by field name; null clears it.",
+                    "description": "Map the object to the Calendar page by field name. Set blocks to a member field or fixed member ID/email to reserve their time; null clears the mapping.",
                     "anyOf": [
                       {
                         "type": "object",
@@ -6515,6 +6626,32 @@
                           "entry": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "blocks": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "field": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": ["field"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "member": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": ["member"],
+                                "additionalProperties": false
+                              }
+                            ]
                           },
                           "hide": {
                             "type": "object",
@@ -9550,7 +9687,7 @@
                                     },
                                     "part": {
                                       "type": "string",
-                                      "enum": ["start", "end"]
+                                      "enum": ["start", "end", "member"]
                                     }
                                   },
                                   "required": ["source", "argument", "part"],
@@ -9702,7 +9839,7 @@
                                     },
                                     "part": {
                                       "type": "string",
-                                      "enum": ["start", "end"]
+                                      "enum": ["start", "end", "member"]
                                     }
                                   },
                                   "required": ["source", "argument", "part"],
@@ -9798,6 +9935,26 @@
                             "minLength": 1,
                             "maxLength": 100
                           },
+                          "members": {
+                            "minItems": 1,
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "member": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100
+                                },
+                                "calendar": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": ["member", "calendar"],
+                              "additionalProperties": false
+                            }
+                          },
                           "timeZone": {
                             "type": "string",
                             "maxLength": 100
@@ -9860,7 +10017,6 @@
                           "description",
                           "channels",
                           "kind",
-                          "accountOwner",
                           "timeZone",
                           "hours",
                           "durationMinutes",
@@ -9868,7 +10024,15 @@
                           "noticeMinutes",
                           "daysAhead"
                         ],
-                        "additionalProperties": false
+                        "additionalProperties": false,
+                        "oneOf": [
+                          {
+                            "required": ["accountOwner"]
+                          },
+                          {
+                            "required": ["members"]
+                          }
+                        ]
                       },
                       {
                         "type": "object",
@@ -9961,7 +10125,7 @@
                                     },
                                     "part": {
                                       "type": "string",
-                                      "enum": ["start", "end"]
+                                      "enum": ["start", "end", "member"]
                                     }
                                   },
                                   "required": ["source", "argument", "part"],
@@ -14910,6 +15074,32 @@
                           "type": "string",
                           "minLength": 1
                         },
+                        "blocks": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "field": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": ["field"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "member": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": ["member"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
                         "hide": {
                           "type": "object",
                           "properties": {
@@ -15181,6 +15371,32 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "blocks": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": ["field"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "member": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": ["member"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
                     "hide": {
                       "type": "object",
                       "properties": {
@@ -15240,6 +15456,32 @@
                     "entry": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "blocks": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": ["field"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "member": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": ["member"],
+                          "additionalProperties": false
+                        }
+                      ]
                     },
                     "hide": {
                       "type": "object",
@@ -16126,7 +16368,7 @@
                   }
                 },
                 "calendar": {
-                  "description": "Map the object to the Calendar page by field name; null clears it.",
+                  "description": "Map the object to the Calendar page by field name. Set blocks to a member field or fixed member ID/email to reserve their time; null clears the mapping.",
                   "anyOf": [
                     {
                       "type": "object",
@@ -16157,6 +16399,32 @@
                         "entry": {
                           "type": "string",
                           "minLength": 1
+                        },
+                        "blocks": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "field": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": ["field"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "member": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": ["member"],
+                              "additionalProperties": false
+                            }
+                          ]
                         },
                         "hide": {
                           "type": "object",
@@ -16370,7 +16638,7 @@
               }
             },
             "calendar": {
-              "description": "Map the object to the Calendar page by field name; null clears it.",
+              "description": "Map the object to the Calendar page by field name. Set blocks to a member field or fixed member ID/email to reserve their time; null clears the mapping.",
               "anyOf": [
                 {
                   "type": "object",
@@ -16401,6 +16669,32 @@
                     "entry": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "blocks": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": ["field"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "member": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": ["member"],
+                          "additionalProperties": false
+                        }
+                      ]
                     },
                     "hide": {
                       "type": "object",
@@ -17647,6 +17941,32 @@
                       "entry": {
                         "type": "string",
                         "minLength": 1
+                      },
+                      "blocks": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": ["field"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "member": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": ["member"],
+                            "additionalProperties": false
+                          }
+                        ]
                       },
                       "hide": {
                         "type": "object",
@@ -21273,9 +21593,56 @@
                 "items": false,
                 "minItems": 2,
                 "maxItems": 2
+              },
+              "linkedEntryId": {
+                "description": "Linked meeting returned in this response, when includeLinkedObjects is true.",
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "assignedMembers": {
+                "description": "Current assigned member IDs, independent of length and linked meetings. Empty when no current member is assigned; omitted for objects without calendar.blocks.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "notBlocking": {
+                "type": "string",
+                "enum": ["no_member", "member_left", "no_length"]
               }
             },
             "required": ["id", "title", "objectId", "object", "objectLabel", "startsAt", "endsAt"]
+          }
+        },
+        "members": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              }
+            },
+            "required": ["id", "name", "status"]
           }
         },
         "availability": {
@@ -21292,12 +21659,29 @@
                   "id": {
                     "type": "string"
                   },
+                  "busy": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "end": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": ["start", "end"]
+                    }
+                  },
                   "coverage": {
                     "type": "string",
                     "const": "complete"
                   }
                 },
-                "required": ["kind", "id", "coverage"]
+                "required": ["kind", "id", "busy", "coverage"]
               },
               {
                 "type": "object",
@@ -21309,6 +21693,23 @@
                   "id": {
                     "type": "string"
                   },
+                  "busy": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "end": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": ["start", "end"]
+                    }
+                  },
                   "coverage": {
                     "type": "string",
                     "const": "unknown"
@@ -21318,7 +21719,7 @@
                     "enum": ["missing", "not_ready", "stale", "outside_window"]
                   }
                 },
-                "required": ["kind", "id", "coverage", "reason"]
+                "required": ["kind", "id", "busy", "coverage", "reason"]
               }
             ]
           }
@@ -21389,23 +21790,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "busy": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "start": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "end": {
-                      "type": "string",
-                      "format": "date-time"
-                    }
-                  },
-                  "required": ["start", "end"]
-                }
               },
               "busyBlocks": {
                 "type": "array",
@@ -21565,8 +21949,7 @@
               "freshness",
               "syncedAt",
               "coveredFrom",
-              "coveredTo",
-              "busy"
+              "coveredTo"
             ]
           }
         }

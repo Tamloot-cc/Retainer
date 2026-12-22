@@ -111,6 +111,28 @@ async function fixture(role: 'owner' | 'editor' | 'viewer' = 'owner', empty = fa
   return { workspace, email, person, signIn, login, request, userHeaders, cliHeaders };
 }
 
+it('admits a CLI viewer to calendar reads while preserving route and recorder restrictions', async () => {
+  const t = await fixture('viewer');
+  const range = { from: '2031-03-03T00:00:00Z', to: '2031-03-04T00:00:00Z' };
+  const response = await t.request('/v1/calendar/query', 'POST', { ...range, busyOnly: true });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    availability: [{ kind: 'member', id: t.person.userId, coverage: 'unknown', busy: [] }],
+  });
+  expect((await t.request('/v1/calendar/query', 'POST', { ...range, details: true })).status).toBe(
+    403,
+  );
+  expect((await t.request('/v1/calendar/sources')).status).toBe(403);
+  expect(
+    (
+      await t.request('/v1/calendar/query', 'POST', range, {
+        ...t.cliHeaders,
+        'x-retainer-workspace': randomUUID(),
+      })
+    ).status,
+  ).toBe(404);
+});
+
 it('lets CLI logins prepare and poll builds and requires the owner’s browser to keep them', async () => {
   const t = await fixture();
   const res = await t.request('/v1/builds', 'POST', {

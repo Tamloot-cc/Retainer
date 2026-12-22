@@ -21,7 +21,7 @@ import type {
 import { jsonValue, lockSchemaExclusive, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { type StoredBindingPlan, validateBindingPlan } from '../extension-runtime/bindings.js';
-import { hasMembers } from '../records/members.js';
+import { currentMembers, hasMembers } from '../records/members.js';
 import { sameValue } from '../records/winner.js';
 import { getSchema } from '../schema/compiled.js';
 import { loadSchemaState } from '../schema/load.js';
@@ -190,6 +190,39 @@ async function requireMembers(tx: Tx, ops: readonly DiffOp[]) {
   );
 }
 
+/** Resolve fixed members when a mapping is explicitly written, keeping IDs in proposals. */
+async function resolveCalendarMembers(tx: Tx, operations: SchemaOperation[]) {
+  const mappings = operations.flatMap((operation) => {
+    const calendar =
+      operation.op === 'create_object'
+        ? operation.object.calendar
+        : operation.op === 'update_object'
+          ? operation.calendar
+          : undefined;
+    return calendar?.blocks ? [calendar.blocks] : [];
+  });
+  if (!mappings.length) return;
+  const members = await currentMembers(tx);
+  if (!members.length)
+    throw new AppError(422, 'members_unavailable', 'Calendar blocking requires accounts mode.');
+  for (const blocks of mappings) {
+    if ('member' in blocks) {
+      const ref = blocks.member.toLowerCase();
+      const member = members.find(
+        (m) => !m.disabled && (m.user_id === ref || m.email.toLowerCase() === ref),
+      );
+      if (ref === 'me' || !member)
+        throw new SchemaValidationError([
+          {
+            path: 'calendar.blocks.member',
+            message: 'Choose a current member ID or email from list_members; me is not allowed.',
+          },
+        ]);
+      blocks.member = member.user_id;
+    }
+  }
+}
+
 /** Runs under the same exclusive lock as installation approvals. */
 async function validateInstalledBindings(
   tx: Tx,
@@ -282,9 +315,11 @@ export async function runSchemaChange(
   const current = await loadSchemaState(tx, workspaceId);
   if (request.template)
     await requireTemplateDestination(tx, current, workspaceId, request.operations);
+  const operations = structuredClone(request.operations);
+  await resolveCalendarMembers(tx, operations);
   const { desired, ops } = planSchemaChange(
     current,
-    request.operations,
+    operations,
     request.owner ?? ownerFor(actor),
     request.trusted,
   );
@@ -323,7 +358,7 @@ export async function runSchemaChange(
     );
   const row = {
     workspaceId,
-    request: request.operations,
+    request: operations,
     workspaceBindings: request.workspaceBindings,
     bindingReview,
     operations: ops,
@@ -425,6 +460,7 @@ export async function decideSchemaChange(
   let bindings: Awaited<ReturnType<typeof planWorkspaceBindings>>;
   let planned: ReturnType<typeof planSchemaChange>;
   try {
+    await resolveCalendarMembers(tx, operations);
     planned = planSchemaChange(
       current,
       operations,

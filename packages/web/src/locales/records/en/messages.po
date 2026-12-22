@@ -539,6 +539,11 @@ msgstr "Behavior"
 msgid "Behaviour"
 msgstr "Behaviour"
 
+#: src/routes/schema/calendar-settings.tsx
+#: src/routes/schema/schema-model.ts
+msgid "Blocks the time of"
+msgstr "Blocks the time of"
+
 #: src/routes/schema/objects-tab.tsx
 msgid "Browse records"
 msgstr "Browse records"
@@ -728,6 +733,10 @@ msgstr "Choose a member of this workspace."
 #: src/routes/records/words.ts
 msgid "Choose an available record."
 msgstr "Choose an available record."
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "Choose an End or Duration to block time."
+msgstr "Choose an End or Duration to block time."
 
 #: src/fields/common.tsx
 msgid "Choose an option"
@@ -1591,6 +1600,10 @@ msgstr "Go to "
 msgid "Go to the first page to see what still needs review."
 msgstr "Go to the first page to see what still needs review."
 
+#: src/routes/schema/calendar-settings.tsx
+msgid "Hidden records do not block time."
+msgstr "Hidden records do not block time."
+
 #: src/routes/records/record-view.tsx
 msgid "Hide empty details"
 msgstr "Hide empty details"
@@ -2203,6 +2216,10 @@ msgstr "No upcoming calendar entries today."
 #: src/routes/records/agent-context.tsx
 msgid "No values."
 msgstr "No values."
+
+#: src/routes/schema/calendar-settings.tsx
+msgid "Nobody"
+msgstr "Nobody"
 
 #: src/routes/schema/calendar-settings.tsx
 msgid "None"

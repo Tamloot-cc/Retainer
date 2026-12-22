@@ -63,7 +63,7 @@ type ContextPack = {
 };
 type CalendarQuery = { from: string; to: string; members?: string[]; calendars?: string[]; busyOnly?: boolean };
 type CalendarInterval = { start: string; end: string };
-type CalendarAvailability = { kind: 'member' | 'calendar'; id: string } & (
+type CalendarAvailability = { kind: 'member' | 'calendar'; id: string; busy: CalendarInterval[] } & (
   | { coverage: 'complete' }
   | { coverage: 'unknown'; reason: 'missing' | 'not_ready' | 'stale' | 'outside_window' }
 );
@@ -81,7 +81,6 @@ type CalendarResult = {
     syncedAt: string | null;
     coveredFrom: string | null;
     coveredTo: string | null;
-    busy: CalendarInterval[];
     busyBlocks?: CalendarInterval[];
     entries?: { id: string; title: string; startsAt: string; endsAt: string; allDay: boolean; timeZone: string | null; status: string; response?: 'accepted' | 'declined' | 'tentative' | 'needs_action' }[];
   }[];

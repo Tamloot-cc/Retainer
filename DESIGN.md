@@ -107,8 +107,9 @@
 - Center dropdown chevrons vertically. Leave 8–12 px between the icon
   and the trailing border, and at least 8 px between the label and icon.
   Reserve that space when long labels truncate. Mirror the inset in RTL.
-  Prefer the shared picker. For native selects, check the rendered arrow
-  since text padding alone may leave it flush against the border.
+- Never ship the browser's own select arrow: it sits against the border and
+  ignores padding. Use the shared `SelectMenu` or `NativeSelect`, never a raw
+  `<select>` (`FRONTEND.md` says when to use which).
 - Keep actions in a stable order and position as their state changes.
   Show progress on the action itself and prevent duplicate submissions.
 - Hide actions the user lacks permission to perform. For a temporarily

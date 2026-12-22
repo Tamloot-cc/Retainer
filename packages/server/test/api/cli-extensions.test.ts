@@ -189,6 +189,64 @@ it('updates a phone using the logged-in CLI and proposes a schema change without
   });
 });
 
+it('reads record blockers through the logged-in calendar command without elevation', async () => {
+  const t = await fixture();
+  const file = join(t.config, 'calendar.json');
+  await writeFile(
+    file,
+    JSON.stringify({
+      operations: [
+        {
+          op: 'update_object',
+          object: 'task',
+          calendar: { start: 'dueDate', blocks: { member: t.person.userId } },
+        },
+      ],
+    }),
+  );
+  expect(await t.cli('schema-changes', 'propose', '--file', file)).toMatchObject({
+    code: 0,
+    data: { result: { status: 'applied' } },
+  });
+  await writeFile(file, JSON.stringify({ values: { title: 'Day off', dueDate: '2031-03-03' } }));
+  const created = await t.cli('record', 'create', 'task', '--file', file);
+  expect(created).toMatchObject({ code: 0, data: { result: { id: expect.any(String) } } });
+  await writeFile(
+    file,
+    JSON.stringify({
+      from: '2031-03-03T00:00:00Z',
+      to: '2031-03-04T00:00:00Z',
+      objectTimeZone: 'UTC',
+      includeLinkedObjects: true,
+    }),
+  );
+  expect(await t.cli('calendar', '--file', file)).toMatchObject({
+    code: 0,
+    data: {
+      result: {
+        calendars: [],
+        availability: [
+          {
+            kind: 'member',
+            id: t.person.userId,
+            coverage: 'unknown',
+            reason: 'missing',
+            busy: [{ start: '2031-03-03T00:00:00.000Z', end: '2031-03-04T00:00:00.000Z' }],
+          },
+        ],
+        objectItems: [
+          expect.objectContaining({
+            id: created.data.result.id,
+            title: 'Day off',
+            assignedMembers: [t.person.userId],
+            blocks: [t.person.userId],
+          }),
+        ],
+      },
+    },
+  });
+});
+
 it('reads extensions with a CLI login', async () => {
   const t = await fixture();
   const { id } = t.installation;

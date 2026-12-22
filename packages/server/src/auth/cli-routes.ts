@@ -16,7 +16,7 @@ const jobReads = new RegExp(
 );
 const jobReadPosts = new RegExp(`^/v1/job-plans/${id}/(?:jobs/bulk-reviews|triggers/preview)$`);
 const v1ReadPosts = new RegExp(
-  `^/v1/(builds|record-actions|deletion-requests|search|events/query|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check)$`,
+  `^/v1/(builds|record-actions|deletion-requests|search|events/query|calendar/query|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check)$`,
 );
 const v1Decisions = new RegExp(
   `^/v1/(assertions/${id}/(?:accept|reject)|review/merges/${id}/(?:merge|dismiss)|schema/changes/${id}/(?:approve|reject)|extensions(?:/${id}/(?:disable|uninstall|enable|upgrade))?|events/${id}/correction)$`,
