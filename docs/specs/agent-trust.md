@@ -1,6 +1,6 @@
 # Trusting agents: fewer approvals, more undo
 
-**Status** · Proposed, December 22, 2026; choices in §14 decided the same day.
+**Status** · Accepted, December 22, 2026; decisions in §14.
 Not built. When built, it wins over
 [the CLI spec](cli.md) §§3 and 5, [the automation journey](automation-journey.md) ("New power") and
 [building with agents](feature-builds.md) (keeping a draft) where they differ.
@@ -454,14 +454,19 @@ There are no users to migrate. Replace old paths rather than keep both.
 
 ## 12. Delivery
 
-1. **Stop the repeated asking.** The window fixes in §8; direct views and
-   dashboards with restore in MCP and CLI; the skill and guides. Release the CLI and bump the plugin version, or installed agents
-   keep the old rules.
-2. **Records.** Direct delete with restore, then merge undo.
-3. **Trust and building.** The switch, trusted decisions, all of §7, notices,
-   and removing the approval forms. This removes the most clicks and depends
-   on neither step above, so it can go first.
+In this order. Each step is complete and shippable on its own.
+
+1. **Trust and building.** The switch, trusted decisions, all of §7, notices,
+   and removing the approval forms. Merges and schema approval keep using a
+   CLI window until their undo exists.
+2. **Stop the repeated asking.** The window fixes in §8; direct views and
+   dashboards with restore in MCP and the CLI.
+3. **Records.** Direct delete with restore, then merge undo and trusted merges.
 4. **Bring back removed fields**, then trusted schema approval.
+
+The skill and guides change with the step that makes them true. Release the
+CLI and bump the plugin version after steps 1 and 2, or installed agents keep
+the old rules.
 
 Each one updates `ARCHITECTURE.md`, `FRONTEND.md`, the CLI and MCP docs and
 the specs it replaces.
@@ -506,6 +511,10 @@ The product owner decided on December 22, 2026:
 3. **Keep unattended mode** beside trust for now.
 4. **No approval in any step of building an automation or voice agent.** §7
    lists each step and what is left for the account's owner and the operator.
+5. **Phone numbers belong to the workspace.** An Admin or their trusted agent
+   attaches them. Moving one that already answers is asked in chat first.
+6. **A trusted agent of an Admin installs catalogue extensions.** Provider
+   sign-in and keys stay with the person.
 
 **Considered and left out:** permission per conversation. The CLI could use
 the session ID some coding agents give their commands, but MCP requests reach
