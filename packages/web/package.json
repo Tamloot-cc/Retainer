@@ -63,7 +63,7 @@
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
-    "@babel/parser": "7.29.21",
+    "@babel/parser": "8.1.9",
     "@lingui/cli": "6.13.0",
     "@lingui/format-po": "6.13.0",
     "@lingui/vite-plugin": "6.13.0",
