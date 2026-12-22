@@ -464,8 +464,8 @@ export function CalendarsPage() {
             )}
           </div>
           {calendars.length ? (
-            // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics on flex lists.
             <ul
+              // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics on flex lists.
               role="list"
               aria-label={t`Calendar sync status`}
               className="flex max-h-[18dvh] shrink-0 flex-wrap gap-x-4 gap-y-1 overflow-auto border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
@@ -492,8 +492,8 @@ export function CalendarsPage() {
             </ul>
           ) : null}
           {schema.objects.some((object) => object.calendar) ? (
-            // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics on flex lists.
             <ul
+              // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics on flex lists.
               role="list"
               aria-label={t`Objects on calendar`}
               className="flex max-h-[18dvh] shrink-0 flex-wrap gap-1.5 overflow-auto border-b border-border px-3 py-2 text-xs md:px-5"
