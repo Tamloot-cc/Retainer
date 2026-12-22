@@ -200,8 +200,7 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
           {memberFields.length || members.data?.length || draft.blocks ? (
             <label className="flex flex-col gap-1 text-sm">
               <Trans>Blocks the time of</Trans>
-              <select
-                className={SELECT}
+              <NativeSelect
                 value={selected}
                 disabled={save.isPending}
                 onChange={(event) => {
@@ -233,7 +232,7 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
                     {memberText(member, i18n)}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
           ) : null}
           {needsLength ? (

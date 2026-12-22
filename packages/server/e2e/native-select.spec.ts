@@ -12,7 +12,9 @@ async function expectInsetChevron(select: Locator, dir: 'ltr' | 'rtl') {
     const box = element.getBoundingClientRect();
     const arrow = icon.getBoundingClientRect();
     const inset = direction === 'rtl' ? arrow.left - box.left : box.right - arrow.right;
-    const padding = Number.parseFloat(getComputedStyle(element).paddingInlineEnd);
+    const padding = Number.parseFloat(
+      element.ownerDocument.defaultView?.getComputedStyle(element).paddingInlineEnd ?? '0',
+    );
     return {
       inset,
       offCentre: Math.abs(arrow.top + arrow.height / 2 - (box.top + box.height / 2)),
