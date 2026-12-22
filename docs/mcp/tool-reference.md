@@ -23,8 +23,8 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 | Name the speakers of a recorded meeting | `name_speakers` (after reading it with `get_event_content`) |
 | Update the schema | `propose_schema_change`, `move_events` |
 | Follow changes to keep a copy in sync | `list_changes`, `get_change` |
-| Inspect extensions | `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `preview_extension` |
-| Install, update, disable or enable a catalogue extension | `install_extension`, `change_extension` |
+| Inspect extensions | `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `check_inbox_address`, `preview_extension` |
+| Install, update, disable or enable a catalogue extension, or change its settings | `install_extension`, `change_extension` |
 | Decide a pending value or dismiss a duplicate | `decide_review` |
 | Find workspace-specific connection URLs | `list_workspaces` |
 

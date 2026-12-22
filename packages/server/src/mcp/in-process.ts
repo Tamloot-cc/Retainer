@@ -13,6 +13,8 @@ import type { JobDraftTools } from './tools/jobs.js';
 export type InProcessMcpOptions = {
   extensionCatalog?: ExtensionCatalog | undefined;
   extensionActivation?: ReadonlySet<string> | undefined;
+  /** RESEND_INBOX_DOMAIN, for check_inbox_address. */
+  inboxDomain?: string | undefined;
   fileStorage?: FileStorage | undefined;
   fileQuota?: number | undefined;
   jobs?: JobDraftTools | undefined;

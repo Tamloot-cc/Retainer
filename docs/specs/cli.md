@@ -502,8 +502,9 @@ retainer pending accept <id> | reject <id>
 retainer schema-changes | propose --file <path|-> | approve <id> | reject <id>
 retainer templates | retainer template apply <name>
 
-retainer extensions | extension show <id>
+retainer extensions | extension show <id> | extension address [name]
 retainer extension install <name> | configure <id> | upgrade <id>   In the web app
+retainer extension settings <id> --file <path|->                       Changes non-secret settings
 retainer extension disable <id> | remove <id>
 retainer job-plans | job-plan show <plan> | job-plan approve <plan> <version>
 retainer jobs [--plan <id>] [--record <id>] [--state <state>]

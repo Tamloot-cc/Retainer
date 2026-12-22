@@ -55,6 +55,7 @@ async function gateway(publicOrigin = ORIGIN) {
     accountsSecret: AUTH_SECRET,
     extensionCatalog: catalog,
     extensionActivation: new Set([catalog.get(manifest.universalId, manifest.version).digest]),
+    inboxDomain: 'inbox.example.com',
   });
   const route = (request: Request) => {
     const { pathname } = new URL(request.url);
@@ -274,6 +275,50 @@ it('reads extensions with a CLI login', async () => {
     code: 0,
     data: { extension: { id } },
   });
+});
+
+it('checks an inbox address for an admin without elevation, and for nobody else', async () => {
+  const t = await fixture();
+  expect(await t.cli('extension', 'address', 'dana-clinic')).toMatchObject({
+    code: 0,
+    data: {
+      result: {
+        domain: 'inbox.example.com',
+        address: 'dana-clinic@inbox.example.com',
+        available: true,
+      },
+    },
+  });
+  expect(await t.cli('extension', 'address', 'billing')).toMatchObject({
+    code: 0,
+    data: { result: { available: false, reason: 'unavailable' } },
+  });
+  expect(await t.cli('extension', 'address')).toMatchObject({
+    code: 0,
+    data: { result: { domain: 'inbox.example.com' } },
+  });
+  // An organization owner is always an admin, so take that away too.
+  await db.owner`update organization_members set role='member' where user_id=${t.person.userId}`;
+  await db.owner`insert into workspace_members (organization_id,workspace_id,user_id,role)
+    select organization_id,id,${t.person.userId},'editor' from workspaces where id=${t.workspace.id}
+    on conflict (workspace_id,user_id) do update set role='editor'`;
+  expect(await t.cli('extension', 'address', 'dana-clinic')).toMatchObject({
+    code: 1,
+    data: { error: 'forbidden' },
+  });
+});
+
+it('changes settings for a login that acts for its person, and asks another for elevation', async () => {
+  const change = async (trust: boolean) => {
+    const t = await fixture(undefined, trust);
+    const directory = await mkdtemp(join(tmpdir(), 'retainer-cli-settings-'));
+    directories.push(directory);
+    const file = join(directory, 'settings.json');
+    await writeFile(file, '{}');
+    return t.cli('extension', 'settings', t.installation.id, '--file', file);
+  };
+  expect(await change(true)).toMatchObject({ code: 0, data: { result: { settings: {} } } });
+  expect(await change(false)).toMatchObject({ code: 4, data: { error: 'elevation_required' } });
 });
 
 it('holds a CLI login to its own routes and to elevation on extensions', async () => {

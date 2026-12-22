@@ -50,6 +50,7 @@ export function createExtensionControlApp(deps: AppDeps) {
     deps.extensionSecrets,
     deps.extensionActivation,
     deps.extensionOAuthClients,
+    deps.inboxDomain,
   );
   extensionRoutes(v1, extensions, !deps.accountsSecret);
   // Task staging pins the agent's Retainer read/write tools. The main API

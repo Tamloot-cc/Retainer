@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { resendInboxManifest } from '@retainer/runner/resend-inbox-contract';
 import type {
   AgentChanges,
   AutomationChangeInput,
   AutomationDetail,
   AutomationStatus,
+  InboxAddressCheck,
   SchemaDescription,
   VoiceLineResult,
 } from '@retainer/shared';
@@ -375,6 +377,89 @@ it('installs, disables and enables an extension, and leaves removing it to a per
     code: 'person_required',
     details: { reason: 'permanent_deletion', decides: 'A workspace Admin' },
   });
+  await a.client.close();
+});
+
+it('installs Resend Inbox at the address its Admin confirmed', async () => {
+  const manifest = resendInboxManifest({
+    packageDigest: 'a'.repeat(64),
+    handlerDigest: 'b'.repeat(64),
+    runtimeContract: 1,
+  });
+  const f = await fixture(new ExtensionCatalog([{ manifest, actorCeiling: 'integration' }]));
+  const plain = await agent(f, false);
+  expect((await plain.refused('check_inbox_address', { name: 'dana-clinic' })).code).toBe(
+    'trust_required',
+  );
+  await plain.client.close();
+  const a = await agent(f);
+  const { address, available } = await a.call<InboxAddressCheck>('check_inbox_address', {
+    name: 'dana-clinic',
+  });
+  expect(available).toBe(true);
+  const input = {
+    registrationId: manifest.universalId,
+    version: manifest.version,
+    settings: { createPeople: 'never', address },
+  };
+  const { planDigest } = await a.call<{ planDigest: string }>('preview_extension', input);
+  const { id } = await a.call<{ id: string }>('install_extension', {
+    install: { ...input, planDigest, idempotencyKey: randomUUID() },
+  });
+  expect(await a.call('get_extension', { id })).toMatchObject({ settings: { address } });
+
+  // Resend refused it: the agents choose another with their person, over MCP and REST.
+  const refuse = () =>
+    db.owner`update extension_installations set state='setup_failed',last_error='address_taken' where id=${id}`;
+  const update = async (name: string) => {
+    const [row] = await db.owner<{ settings_revision: number }[]>`
+      select settings_revision from extension_installations where id=${id}`;
+    const settings = { createPeople: 'never', address: `${name}@inbox.example.com` };
+    return { expectedRevision: row?.settings_revision, settings };
+  };
+  await refuse();
+  const untrusted = await agent(f, false);
+  const second = await update('dana-clinic-two');
+  expect((await untrusted.refused('change_extension', { id, update: second })).code).toBe(
+    'trust_required',
+  );
+  await untrusted.client.close();
+  // Connecting the same app again set its trust, so turn it back on.
+  const trusted = await agent(f);
+  expect(await trusted.call('change_extension', { id, update: second })).toMatchObject({
+    settings: second.settings,
+    lastError: null,
+  });
+  await refuse();
+  const { token } = await cliAccess(f, true);
+  const headers = {
+    authorization: `Bearer ${token}`,
+    'x-retainer-workspace': f.workspace.id,
+    'content-type': 'application/json',
+  };
+  const third = await update('dana-clinic-three');
+  const patched = await f.app.api.request(`${ORIGIN}/v1/extensions/${id}/settings`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(third),
+  });
+  expect(patched.status).toBe(200);
+  expect(await patched.json()).toMatchObject({ settings: third.settings });
+
+  // The person's checks count together, whichever connection makes them.
+  await db.owner`update resend_inbox_address_checks set count=30,
+    window_start=date_trunc('minute',now())+interval '1 hour' where workspace_id=${f.workspace.id}`;
+  const path = `${ORIGIN}/v1/extensions/resend-inbox/address?name=acme`;
+  expect((await f.app.api.request(path, { headers })).status).toBe(429);
+  const signedIn = { cookie: f.admin.cookie, 'x-retainer-workspace': f.workspace.id };
+  expect((await f.app.api.request(path, { headers: signedIn })).status).toBe(429);
+  expect((await trusted.refused('check_inbox_address', { name: 'acme' })).code).toBe(
+    'rate_limited',
+  );
+  expect(
+    await db.owner`select actor_id from resend_inbox_address_checks where workspace_id=${f.workspace.id}`,
+  ).toEqual([{ actor_id: f.admin.userId }]);
+  await trusted.client.close();
   await a.client.close();
 });
 

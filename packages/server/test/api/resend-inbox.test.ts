@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Extensions } from '../../src/extensions/service.js';
 import { installedTools } from '../../src/extensions/tools.js';
 import {
   appendJobInbox,
@@ -191,22 +192,34 @@ function meetingPoint() {
 }
 
 /** `overlapSetup` runs each setup twice at once, both seeing no stored inbox. */
-async function deployment(options: { overlapSetup?: boolean } = {}) {
+async function deployment(options: { overlapSetup?: boolean; newer?: string } = {}) {
   const manifest = resendInboxManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
     runtimeContract: 1,
   });
-  const catalog = new ExtensionCatalog([
-    { manifest, actorCeiling: 'integration', runtimeEnabled: true },
-  ]);
-  const release = catalog.get(manifest.universalId, manifest.version);
-  const activation = new Set([release.digest]);
+  const manifests = [
+    manifest,
+    ...(options.newer
+      ? [{ ...manifest, version: options.newer, packageDigest: 'c'.repeat(64) }]
+      : []),
+  ];
+  const catalog = new ExtensionCatalog(
+    manifests.map((entry) => ({
+      manifest: entry,
+      actorCeiling: 'integration',
+      runtimeEnabled: true,
+    })),
+  );
+  const activation = new Set(
+    manifests.map((entry) => catalog.get(entry.universalId, entry.version).digest),
+  );
   const { tokens } = await testRunTokens();
   const app = startTestApp(db, {
     extensionCatalog: catalog,
     extensionActivation: activation,
     runTokens: tokens,
+    inboxDomain: DOMAIN,
   });
   const resend = fakeResend();
   const bothRead = meetingPoint();
@@ -230,15 +243,17 @@ async function deployment(options: { overlapSetup?: boolean } = {}) {
     apiOrigin: ORIGIN,
     owner: 'resend-inbox-test',
     registry: new ExecutionRegistry(
-      manifest.functions.map((fn) => ({
-        registrationId: manifest.universalId,
-        releaseDigest: release.digest,
-        functionId: fn.universalId,
-        handlerDigest: fn.handlerDigest,
-        packageDigest: manifest.packageDigest,
-        runtimeVersion: 'node24',
-        driverTarget: 'resend-inbox',
-      })),
+      manifests.flatMap((entry) =>
+        entry.functions.map((fn) => ({
+          registrationId: entry.universalId,
+          releaseDigest: catalog.get(entry.universalId, entry.version).digest,
+          functionId: fn.universalId,
+          handlerDigest: fn.handlerDigest,
+          packageDigest: entry.packageDigest,
+          runtimeVersion: 'node24',
+          driverTarget: 'resend-inbox',
+        })),
+      ),
     ),
     driver: {
       invoke: async (_executable, invocation, signal) => {
@@ -252,23 +267,28 @@ async function deployment(options: { overlapSetup?: boolean } = {}) {
   });
   const queue = executor.queue;
 
-  async function workspace(name: string) {
+  /** Installs with `address`, or with the workspace's unique slug as the name. */
+  async function workspace(name: string, address?: string) {
     const { workspace, keys } = await app.setupWorkspace(
       { name },
       { admin: { actor: { type: 'user', id: `admin-${randomUUID()}` }, scopes: ['admin'] } },
     );
-    const install = {
-      registrationId: manifest.universalId,
-      version: manifest.version,
-      settings: { createPeople: 'never' },
-    };
-    const preview = await app.request('/v1/extensions/preview', { key: keys.admin, body: install });
-    expect(preview.status).toBe(200);
-    const installed = await app.request<{ id: string }>('/v1/extensions', {
-      key: keys.admin,
-      body: { ...install, planDigest: preview.body.planDigest },
-      headers: { 'Idempotency-Key': randomUUID() },
-    });
+    /** The two calls a person's install makes; the last answer, whatever it is. */
+    async function install(chosen: string) {
+      const body = {
+        registrationId: manifest.universalId,
+        version: manifest.version,
+        settings: { createPeople: 'never', address: chosen },
+      };
+      const preview = await app.request('/v1/extensions/preview', { key: keys.admin, body });
+      if (preview.status !== 200) return preview;
+      return app.request('/v1/extensions', {
+        key: keys.admin,
+        body: { ...body, planDigest: preview.body.planDigest },
+        headers: { 'Idempotency-Key': randomUUID() },
+      });
+    }
+    const installed = await install(address ?? `${workspace.slug}@${DOMAIN}`);
     expect(installed.status).toBe(201);
     const id = installed.body.id;
     const results: { functionId: string; status: string; code: string | null }[] = [];
@@ -353,7 +373,36 @@ async function deployment(options: { overlapSetup?: boolean } = {}) {
       if (!claimed) throw new Error('missing claim');
       await executor.execute(claimed);
     }
-    return { workspace, keys, id, drain, poll, pollOnly, run, tool, events, content, kvInbox };
+    const detail = async () =>
+      (await app.request(`/v1/extensions/${id}`, { key: keys.admin })).body;
+    /** Saves settings with another address, as the extension page does. */
+    async function rename(chosen: string) {
+      const { settings, settingsRevision } = await detail();
+      return app.request(`/v1/extensions/${id}/settings`, {
+        method: 'PATCH',
+        key: keys.admin,
+        body: { expectedRevision: settingsRevision, settings: { ...settings, address: chosen } },
+      });
+    }
+    const change = (action: 'disable' | 'enable' | 'uninstall') =>
+      app.request(`/v1/extensions/${id}/${action}`, { key: keys.admin, body: {} });
+    return {
+      workspace,
+      keys,
+      id,
+      install,
+      detail,
+      rename,
+      change,
+      drain,
+      poll,
+      pollOnly,
+      run,
+      tool,
+      events,
+      content,
+      kvInbox,
+    };
   }
   return { app, catalog, queue, resend, setups, workspace };
 }
@@ -362,7 +411,7 @@ describe('Resend Inbox through the real API, queue and RLS Postgres', () => {
   it('keeps two workspaces on one Resend key out of each other’s mail', async () => {
     const { app, resend, workspace } = await deployment();
     const a = await workspace(`Acme ${randomUUID().slice(0, 8)}`);
-    const b = await workspace(`Beta ${randomUUID().slice(0, 8)}`);
+    const b = await workspace(`Bravo ${randomUUID().slice(0, 8)}`);
     for (const w of [a, b])
       expect(await w.drain()).toEqual([
         { functionId: RESEND_INBOX.setup, status: 'succeeded', code: null },
@@ -539,21 +588,7 @@ describe('Resend Inbox through the real API, queue and RLS Postgres', () => {
       html: null,
       attachments: [],
     });
-    const install = {
-      registrationId: RESEND_INBOX.registration,
-      version: '1.0.0',
-      settings: { createPeople: 'never' },
-    };
-    const preview = await app.request('/v1/extensions/preview', {
-      key: a.keys.admin,
-      body: install,
-    });
-    expect(preview.status).toBe(200);
-    const again = await app.request<{ id: string }>('/v1/extensions', {
-      key: a.keys.admin,
-      body: { ...install, planDigest: preview.body.planDigest },
-      headers: { 'Idempotency-Key': randomUUID() },
-    });
+    const again = await a.install(inbox.address);
     expect(again.status).toBe(201);
     expect(again.body.id).toBe(a.id);
     resend.calls.length = 0;
@@ -658,6 +693,212 @@ describe('Resend Inbox through the real API, queue and RLS Postgres', () => {
       (await db.owner`select last_error from extension_installations where id=${a.id}`)[0]
         ?.last_error,
     ).toBe('provider_not_configured');
+  });
+});
+
+describe('The address an admin chooses (spec §11)', () => {
+  const claims = () =>
+    db.owner<{ workspace_id: string; name: string }[]>`
+      select workspace_id,name from resend_inbox_addresses`;
+  const nameOf = (address: string) => address.split('@')[0];
+
+  it('creates the inbox at the chosen address and shows it everywhere', async () => {
+    const { app, resend, workspace } = await deployment();
+    const name = `clinic.${randomUUID().slice(0, 8)}`;
+    // Input is lowercased.
+    const a = await workspace(
+      `Acme ${randomUUID().slice(0, 8)}`,
+      `${name.toUpperCase()}@${DOMAIN}`,
+    );
+    await a.drain();
+    const address = `${name}@${DOMAIN}`;
+    expect([...resend.inboxes.values()].map((i) => i.address)).toEqual([address]);
+    expect((await a.kvInbox())?.address).toBe(address);
+    expect(await a.detail()).toMatchObject({ state: 'active', settings: { address } });
+    const mcp = await app.mcpClient(a.keys.admin);
+    const read = await mcp.call('get_extension', { id: a.id });
+    expect(read.body.settings.address).toBe(address);
+    await mcp.close();
+    expect(await a.tool(RESEND_INBOX.info, {})).toMatchObject({ output: { address } });
+  });
+
+  it('asks for another name when Resend has the first, and frees the first', async () => {
+    const { app, resend, workspace } = await deployment();
+    const taken = `taken-${randomUUID().slice(0, 8)}@${DOMAIN}`;
+    resend.inboxes.set('x', { id: randomUUID(), name: 'someone else', address: taken });
+    const a = await workspace(`Acme ${randomUUID().slice(0, 8)}`, taken);
+    expect(await a.drain()).toMatchObject([{ status: 'failed', code: 'address_taken' }]);
+    expect(await a.detail()).toMatchObject({ state: 'setup_failed', lastError: 'address_taken' });
+    // Its own refused name is not offered back.
+    const check = await app.request(`/v1/extensions/resend-inbox/address?name=${nameOf(taken)}`, {
+      key: a.keys.admin,
+    });
+    expect(check.body).toMatchObject({ available: false, reason: 'unavailable' });
+
+    // A blocked name is refused and leaves the claim alone.
+    expect(await a.rename(`billing@${DOMAIN}`)).toMatchObject({
+      status: 409,
+      body: { error: { code: 'address_unavailable' } },
+    });
+    expect((await claims()).map((c) => c.name)).toContain(nameOf(taken));
+
+    const second = `second-${randomUUID().slice(0, 8)}@${DOMAIN}`;
+    const renamed = await a.rename(second);
+    expect(renamed).toMatchObject({ status: 200, body: { state: 'installing', lastError: null } });
+    expect(await a.drain()).toMatchObject([{ status: 'succeeded' }]);
+    expect(await a.detail()).toMatchObject({ state: 'active', settings: { address: second } });
+    expect((await a.kvInbox())?.address).toBe(second);
+    const names = (await claims()).map((c) => c.name);
+    expect(names).toContain(nameOf(second));
+    expect(names).not.toContain(nameOf(taken));
+    // Once it has an inbox, the exception is over.
+    expect(await a.rename(taken)).toMatchObject({
+      status: 409,
+      body: { error: { code: 'address_permanent' } },
+    });
+  });
+
+  it('drops the claim when uninstalled after Resend refused the address', async () => {
+    const { resend, workspace } = await deployment();
+    const taken = `taken-${randomUUID().slice(0, 8)}@${DOMAIN}`;
+    resend.inboxes.set('x', { id: randomUUID(), name: 'someone else', address: taken });
+    const a = await workspace(`Acme ${randomUUID().slice(0, 8)}`, taken);
+    await a.drain();
+    expect((await a.change('uninstall')).status).toBe(200);
+    await a.drain();
+    expect((await claims()).map((c) => c.name)).not.toContain(nameOf(taken));
+    expect((await a.detail()).settings).not.toHaveProperty('address');
+    const other = `other-${randomUUID().slice(0, 8)}@${DOMAIN}`;
+    expect((await a.install(other)).status).toBe(201);
+    expect(await a.drain()).toMatchObject([{ status: 'succeeded' }]);
+    expect((await a.kvInbox())?.address).toBe(other);
+  });
+
+  it('still lets the admin choose another name, or start over, after disabling a refused setup', async () => {
+    const { resend, workspace } = await deployment();
+    const refused = async () => {
+      const taken = `taken-${randomUUID().slice(0, 8)}@${DOMAIN}`;
+      resend.inboxes.set(taken, { id: randomUUID(), name: 'someone else', address: taken });
+      const w = await workspace(`Acme ${randomUUID().slice(0, 8)}`, taken);
+      await w.drain();
+      expect((await w.change('disable')).status).toBe(200);
+      expect(await w.detail()).toMatchObject({ state: 'disabled', lastError: 'address_taken' });
+      return w;
+    };
+    const next = () => `other-${randomUUID().slice(0, 8)}@${DOMAIN}`;
+    const a = await refused();
+    const first = next();
+    expect((await a.rename(first)).status).toBe(200);
+    expect(await a.drain()).toMatchObject([{ status: 'succeeded' }]);
+    expect((await a.kvInbox())?.address).toBe(first);
+
+    const b = await refused();
+    expect((await b.change('uninstall')).status).toBe(200);
+    await b.drain();
+    const second = next();
+    expect((await b.install(second)).status).toBe(201);
+    expect(await b.drain()).toMatchObject([{ status: 'succeeded' }]);
+    expect((await b.kvInbox())?.address).toBe(second);
+  });
+
+  it('keeps the name after any other setup failure', async () => {
+    vi.stubEnv('RESEND_INBOX_API_KEY', '');
+    const { workspace } = await deployment();
+    const a = await workspace(`Acme ${randomUUID().slice(0, 8)}`);
+    await a.drain();
+    expect(await a.detail()).toMatchObject({ lastError: 'provider_not_configured' });
+    expect(await a.rename(`other-${randomUUID().slice(0, 8)}@${DOMAIN}`)).toMatchObject({
+      status: 409,
+      body: { error: { code: 'address_permanent' } },
+    });
+  });
+
+  it('keeps the address and its inbox through an upgrade, and refuses another in one', async () => {
+    const { app, catalog, resend, workspace } = await deployment({ newer: '1.1.0' });
+    const a = await workspace(`Acme ${randomUUID().slice(0, 8)}`);
+    await a.drain();
+    const inbox = await a.kvInbox();
+    if (!inbox) throw new Error('missing inbox');
+    const all = catalog.list().map((release) => release.digest);
+    // Without a domain, as in a worker: an unchanged address needs none.
+    const extensions = new Extensions(app.sql, catalog, undefined, new Set(all));
+    expect(await extensions.autoUpgrade(a.workspace.id, a.id)).toBe('upgraded');
+    expect(await a.drain()).toMatchObject([{ status: 'succeeded' }]);
+    expect(await a.detail()).toMatchObject({
+      version: '1.1.0',
+      state: 'active',
+      settings: { address: inbox.address },
+    });
+
+    const back = (settings: object) =>
+      app.request(`/v1/extensions/${a.id}/upgrade`, {
+        key: a.keys.admin,
+        body: {
+          releaseDigest: catalog.get(RESEND_INBOX.registration, '1.0.0').digest,
+          rollback: true,
+          settings,
+        },
+      });
+    expect(await back({ address: `other-${randomUUID().slice(0, 8)}@${DOMAIN}` })).toMatchObject({
+      status: 409,
+      body: { error: { code: 'address_permanent' } },
+    });
+    expect((await back({})).status).toBe(200);
+    await a.drain();
+    expect((await a.detail()).settings.address).toBe(inbox.address);
+    expect(await a.kvInbox()).toEqual(inbox);
+    expect(resend.inboxes.size).toBe(1);
+  });
+
+  it('refuses another address on every path, and keeps the first with its inbox', async () => {
+    const { app, resend, workspace } = await deployment();
+    const a = await workspace(`Acme ${randomUUID().slice(0, 8)}`);
+    await a.drain();
+    const inbox = await a.kvInbox();
+    if (!inbox) throw new Error('missing inbox');
+    const other = `other-${randomUUID().slice(0, 8)}@${DOMAIN}`;
+    const permanent = { status: 409, body: { error: { code: 'address_permanent' } } };
+    expect(await a.rename(other)).toMatchObject(permanent);
+    const reconnect = {
+      registrationId: RESEND_INBOX.registration,
+      version: '1.0.0',
+      settings: { createPeople: 'never', address: other },
+      reconnect: true,
+      installationId: a.id,
+    };
+    expect(
+      await app.request('/v1/extensions/preview', { key: a.keys.admin, body: reconnect }),
+    ).toMatchObject(permanent);
+    // A preview of the address it has does not let another one through.
+    const reviewed = await app.request('/v1/extensions/preview', {
+      key: a.keys.admin,
+      body: { ...reconnect, settings: { createPeople: 'never', address: inbox.address } },
+    });
+    expect(reviewed.status).toBe(200);
+    expect(
+      await app.request(`/v1/extensions/${a.id}/reconnect`, {
+        key: a.keys.admin,
+        body: { ...reconnect, planDigest: reviewed.body.planDigest },
+        headers: { 'Idempotency-Key': randomUUID() },
+      }),
+    ).toMatchObject(permanent);
+
+    expect((await a.change('disable')).status).toBe(200);
+    expect(await a.rename(other)).toMatchObject(permanent);
+    expect((await a.change('enable')).status).toBe(200);
+    await a.drain();
+    expect((await a.change('uninstall')).status).toBe(200);
+    await a.drain();
+    expect(await a.install(other)).toMatchObject(permanent);
+    // The check offers the workspace its own address.
+    const suggested = await app.request('/v1/extensions/resend-inbox/address', {
+      key: a.keys.admin,
+    });
+    expect(suggested.body).toEqual({ domain: DOMAIN, address: inbox.address, available: true });
+    expect((await a.install(inbox.address)).status).toBe(201);
+    await a.drain();
+    expect(await a.kvInbox()).toEqual(inbox);
+    expect(resend.inboxes.size).toBe(1);
   });
 });
 

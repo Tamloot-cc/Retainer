@@ -28,7 +28,6 @@ const SEND_REPLAY_DELAYS_MS = [500, 2_000];
 const SEND_REPLAY_ROOM_MS = 25_000;
 /** Resend keeps idempotency keys for 24 hours; a send older than this has an unknown outcome. */
 export const SEND_KEY_WINDOW_MS = 23 * 3_600_000;
-const RESERVED = new Set(['postmaster', 'abuse', 'hostmaster', 'webmaster', 'mailer-daemon']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A fixed reason. Never carries Resend's message, a response body, a header or the key. */
@@ -392,23 +391,18 @@ async function storedInbox(sdk: RetainerClient, id: string): Promise<InboxBindin
   return inbox.data;
 }
 
-/** A valid local part per Resend: letters, digits and `. _ % -`, no leading, trailing or double dot. */
-function validLocalPart(local: string) {
-  return (
-    local.length >= 1 &&
-    local.length <= 64 &&
-    /^[a-z0-9._%-]+$/.test(local) &&
-    !local.startsWith('.') &&
-    !local.endsWith('.') &&
-    !local.includes('..')
-  );
-}
-
 /** Creates or resumes the inbox, stores it once, then verifies the source account (spec §4.2). */
 async function setup(sdk: RetainerClient, id: string, resend: Resend) {
-  const stored = await sdk.extensionKv(id, INBOX_KEY);
+  const [{ settings }, stored] = await Promise.all([
+    sdk.extension(id),
+    sdk.extensionKv(id, INBOX_KEY),
+  ]);
+  const { address } = settings;
+  if (typeof address !== 'string') throw new Refusal('invalid_settings');
   if (stored) {
     const inbox = inboxBinding.parse(stored.value);
+    // The page and tools show the setting, so it must be the address that gets the mail.
+    if (inbox.address !== address) throw new Refusal('address_permanent');
     await sdk.verifySource(id, { accountId: inbox.id, sharing: 'workspace' });
     // Disable, upgrade and uninstall cancel queued imports, and the scan has already
     // moved past their emails. The next polls queue them again.
@@ -424,11 +418,8 @@ async function setup(sdk: RetainerClient, id: string, resend: Resend) {
     return;
   }
   const { workspace } = await sdk.me();
-  const local = workspace.slug.toLowerCase();
-  if (!validLocalPart(local)) throw new Refusal('address_invalid');
-  if (RESERVED.has(local)) throw new Refusal('address_reserved');
-  const domain = await resend.receivingDomain();
-  const address = `${local}@${domain}`;
+  if (address.split('@')[1] !== (await resend.receivingDomain()))
+    throw new Refusal('domain_not_configured');
   const name = `retainer:${workspace.id}`;
   const fromName = cut(
     workspace.name
@@ -469,7 +460,8 @@ async function setup(sdk: RetainerClient, id: string, resend: Resend) {
   } catch (error) {
     if (!(error instanceof RetainerApiError && error.code === 'revision_conflict')) throw error;
     const winner = await storedInbox(sdk, id);
-    if (winner.id !== inboxId) throw new Refusal('address_taken');
+    // Not address_taken: this installation has an inbox, so its address must stay.
+    if (winner.id !== inboxId) throw new Refusal('address_permanent');
   }
   await sdk.verifySource(id, { accountId: inboxId, sharing: 'workspace' });
 }
