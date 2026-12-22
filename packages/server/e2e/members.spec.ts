@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { createApiKey } from '../src/auth/keys.js';
+import { endLostMemberships } from '../src/workspaces/leaving.js';
 import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { addMember } from '../test/helpers/members.js';
@@ -366,4 +367,105 @@ test('works in Hebrew, right to left, on a computer and a phone', async ({
   await expect(mobile.page.getByRole('option', { name: 'Omer Katz' })).toBeVisible();
   await shot(mobile.page, 'phone-picker-he');
   await mobile.context.close();
+});
+
+test.describe('who a voice agent can assign', () => {
+  test.use({ phoneFixture: true });
+
+  test('shows the listed people, proposes others and warns when one leaves', async ({
+    page,
+    accounts: a,
+  }) => {
+    const s = await seed(a, page.context());
+    const ids = await a.owner<{ object: string; id: string; field: string; field_id: string }[]>`
+      select o.name_singular as object, o.universal_id as id, f.name as field, f.universal_id as field_id
+      from object_types o join fields f on f.object_type_id = o.id
+      where o.workspace_id = ${s.workspace.id}`;
+    const object = (name: string) => ids.find((row) => row.object === name)?.id as string;
+    const taskField = (name: string) =>
+      ids.find((row) => row.object === 'task' && row.field === name)?.field_id as string;
+    // A build is a person's, so it goes through the browser's own session.
+    const asDana = async (path: string, data: unknown) => {
+      const response = await page.request.post(`${a.url}/v1${path}`, {
+        headers: {
+          origin: a.url,
+          'x-retainer-client': 'web',
+          'x-retainer-workspace': s.workspace.id,
+        },
+        data,
+      });
+      const body = await response.json();
+      expect(response.ok(), JSON.stringify(body)).toBe(true);
+      return body;
+    };
+    const draft = await asDana('/builds', {
+      feature: 'voice_agent',
+      definition: {
+        name: 'Front desk',
+        language: 'English',
+        instructions: 'Take requests and give them to the right person.',
+        event: object('conversation'),
+        voice: { greeting: 'Hello, how can I help?' },
+        actions: [
+          {
+            kind: 'create',
+            name: 'take_request',
+            description: 'Save the request as a task',
+            channels: ['voice'],
+            object: object('task'),
+            values: {
+              [taskField('title')]: { source: 'caller', argument: 'title', type: 'string' },
+              [taskField('assignee')]: {
+                source: 'member',
+                argument: 'person',
+                members: [s.omer.id, s.noam.id],
+              },
+            },
+          },
+        ],
+        handOver: 'take_request',
+      },
+    });
+    expect(draft.ok, JSON.stringify(draft.problems)).toBe(true);
+    const kept = await asDana(`/builds/${draft.draftId}/keep`, { action: 'propose' });
+    const [agent] = await a.owner<{ id: string }[]>`
+      select id from voice_agents where name = 'Front desk'`;
+    const url = `${s.app}/voice-agents/${agent?.id}`;
+    await page.goto(`${url}?proposal=${kept.revision}`);
+    const who = page.getByRole('region', { name: 'Who it can assign' });
+    await expect(who.getByText('Omer Katz')).toBeVisible();
+    await page.getByRole('link', { name: 'Open decision' }).click();
+    await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+    await page.getByRole('link', { name: 'Open phone agent' }).click();
+    await page.getByRole('button', { name: 'How it works' }).click();
+    await expect(who.getByText('Omer Katz')).toBeVisible();
+    await shot(page, 'voice-agent-en');
+
+    // Choosing others is a proposal: the running version keeps its own list.
+    await who.getByRole('button', { name: 'Change who: Assignee' }).click();
+    await who.getByRole('checkbox', { name: 'Vera Viewer' }).check();
+    await shot(page, 'voice-agent-choose-en');
+    await who.getByRole('button', { name: 'Save as a proposal' }).click();
+    await expect(page).toHaveURL(/proposal=/);
+    await expect(who.getByText('Vera Viewer')).toBeVisible();
+    await page.goto(`${url}?tab=how`);
+    await expect(who.getByText('Omer Katz')).toBeVisible();
+    await expect(who.getByText('Vera Viewer')).toHaveCount(0);
+
+    // When someone listed leaves, the page says so and keeps their name.
+    await a.owner.begin(async (tx) => {
+      await tx`delete from workspace_members where user_id = ${s.omer.id}`;
+      await endLostMemberships(tx as never, [{ workspaceId: s.workspace.id, userId: s.omer.id }]);
+    });
+    await page.reload();
+    await expect(page.getByText(/can no longer assign .*Omer Katz/)).toBeVisible();
+    await expect(who.getByText('(left)')).toBeVisible();
+    await shot(page, 'voice-agent-left-en');
+
+    await page.goto(`${a.url}/app/account`);
+    await chooseAccountLanguage(page, 'he');
+    await page.goto(`${url}?tab=how`);
+    await expect(page.getByText('Omer Katz').first()).toBeVisible();
+    await shot(page, 'voice-agent-left-he');
+  });
 });
