@@ -377,7 +377,7 @@ function checkMemberBinding(
       : undefined;
   if (source?.type !== 'member')
     return problem(
-      'Bind a member field to a fixed member, a list of members, a record member field or a slot with part member',
+      'Bind a member field to a fixed member, a list of members (source "member"), a record member field or a slot with part member',
     );
   if (isMemberSet(source) && !isMemberSet(field))
     problem('This field holds one member, and the record’s field holds several');

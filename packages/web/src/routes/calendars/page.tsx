@@ -184,8 +184,9 @@ export function CalendarsPage() {
   );
   const zones = [...new Set([browserZone, zone, ...availableZones])];
   const items = useMemo(
-    () => calendarItems(calendars, member, i18n, calendar.data?.objectItems),
-    [calendars, member, i18n.locale, i18n, calendar.data?.objectItems],
+    () =>
+      calendarItems(calendars, member, i18n, calendar.data?.objectItems, calendar.data?.members),
+    [calendars, member, i18n.locale, i18n, calendar.data?.objectItems, calendar.data?.members],
   );
   const colors = useMemo(() => calendarColors(calendars, member), [calendars, member]);
   const openEntry = (id: string) =>
@@ -211,6 +212,7 @@ export function CalendarsPage() {
     setSlot(draft);
   };
   const availability = calendar.data?.availability ?? [];
+  const blocking = items.find((item) => item.id === entry?.id)?.blocking;
   const unknown = availability.filter((item) => item.coverage === 'unknown');
   const coverageLabel = unknown
     .map(({ id, reason }) => {
@@ -521,7 +523,7 @@ export function CalendarsPage() {
               complete={availability.length > 0 && !unknown.length}
               colors={colors}
               showDay={showDay}
-              calendars={calendars}
+              busy={availability.flatMap((item) => item.busy)}
               now={now}
               schedule={canSchedule ? openSchedule : undefined}
             />
@@ -553,7 +555,12 @@ export function CalendarsPage() {
         </div>
       </PhoneLayout.Provider>
       {entry ? (
-        <RecordSheet id={entry.id} onClose={() => setEntry(undefined)} readOnly={entry.readOnly} />
+        <RecordSheet
+          id={entry.id}
+          onClose={() => setEntry(undefined)}
+          readOnly={entry.readOnly}
+          calendarBlocking={blocking}
+        />
       ) : null}
       {slot ? (
         <ScheduleDialog

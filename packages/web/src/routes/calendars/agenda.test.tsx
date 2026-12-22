@@ -1,3 +1,4 @@
+import type { CalendarInterval } from '@retainer/shared';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,9 +9,9 @@ import { type Calendar, calendarDays, calendarItems } from './calendar-model.js'
 const ny = 'America/New_York';
 const calendar = (
   id: string,
-  busy: Calendar['busy'],
+  busy: CalendarInterval[],
   entries: Calendar['entries'] = [],
-): Calendar => ({
+): Calendar & { busy: CalendarInterval[] } => ({
   id,
   name: id,
   kind: 'member',
@@ -56,7 +57,7 @@ function renderAgenda(props: Partial<Parameters<typeof Agenda>[0]> = {}) {
       showDay={vi.fn()}
       complete
       colors={new Map()}
-      calendars={calendars}
+      busy={calendars.flatMap((c) => c.busy)}
       now={now}
       {...props}
     />,
@@ -108,7 +109,7 @@ describe('Agenda free time', () => {
       calendar('mine', [{ start: '2026-12-08T16:15:00Z', end: '2026-12-09T01:00:00Z' }]),
     ];
     renderAgenda({
-      calendars: busy,
+      busy: busy.flatMap((c) => c.busy),
       days: calendarDays(['2026-12-08'], ny, []),
       today: '2026-12-08',
       now: new Date('2026-12-08T15:15:45Z'),
@@ -116,7 +117,7 @@ describe('Agenda free time', () => {
     });
     expect(screen.queryByRole('button', { name: /^Schedule at/ })).toBeNull();
     renderAgenda({
-      calendars: busy,
+      busy: busy.flatMap((c) => c.busy),
       days: calendarDays(['2026-12-08'], ny, []),
       today: '2026-12-08',
       now: new Date('2026-12-08T15:14:45Z'),

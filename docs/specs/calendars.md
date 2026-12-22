@@ -414,12 +414,13 @@ agent's and MCP's read tools:
 ```ts
 // request
 { members?: string[]; calendars?: string[]; from: string; to: string;
-  busyOnly?: boolean; details?: boolean }   // at most 20 members or calendars, at most 62 days
+  busyOnly?: boolean; details?: boolean; objectTimeZone?: string }   // at most 20 members or calendars, at most 62 days
 // response
 { availability: Array<{
     kind: 'member' | 'calendar'; id: string;
     coverage: 'complete' | 'unknown';
     reason?: 'missing' | 'not_ready' | 'stale' | 'outside_window';
+    busy: Array<{ start: string; end: string }>; // merged, clipped
   }>;
   calendars: Array<{
     id: string; kind: 'member' | 'resource'; owner?: string; name: string;
@@ -427,7 +428,6 @@ agent's and MCP's read tools:
     needsReconnect?: true; // its member connection failed or lost access
     freshness: 'fresh' | 'stale' | 'not_ready'; syncedAt: string | null;
     coveredFrom: string | null; coveredTo: string | null;
-    busy: Array<{ start: string; end: string }>;   // merged
     busyBlocks?: Array<{ start: string; end: string }>; // UI, intervals without readable entry details
     entries?: Array<{ id: string; title: string; startsAt: string; endsAt: string;
                       allDay: boolean; timeZone: string | null; status: string; response?: Response }>;
@@ -436,7 +436,11 @@ agent's and MCP's read tools:
 
 - **Busy** is the calendar's busy blocks plus its entries that have
   `showAs: busy`, are not `cancelled`, and that its owner has not declined,
-  merged. It holds times only.
+  merged in availability[].busy. For member selectors this also includes
+  [blocking records](calendar-blocking.md), even without a synced calendar.
+  It holds times only. A free time requires complete coverage and no overlap
+  with busy intervals. With objectTimeZone, the response includes objectItems
+  and their member names in members.
 - **Entries** are left out with `busyOnly`. A member's busy blocks never
   carry details, so reading a colleague's calendar shows their meetings
   and plain busy time for busy-only sources.
@@ -451,7 +455,7 @@ agent's and MCP's read tools:
   disconnected or stale, or the requested range falls outside its covered
   window. Return any known busy intervals, but a caller may infer a free
   slot only from complete coverage. A disconnected calendar contributes no
-  intervals. A resource with direct provider writes and no sync schedule
+  calendar intervals; blocking records still contribute. A resource with direct provider writes and no sync schedule
   has complete coverage while active.
 
 Every workspace member and agent with read access can read every member

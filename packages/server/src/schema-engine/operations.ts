@@ -58,7 +58,9 @@ export const fieldDefinitionSchema = z.strictObject({
 const calendar = objectCalendarSchema
   .nullable()
   .optional()
-  .describe('Map the object to the Calendar page by field name. Set blocks to a member field or fixed member ID/email to reserve their time; null clears the mapping.');
+  .describe(
+    'Map the object to the Calendar page by field name. Set blocks to a member field or fixed member ID/email to reserve their time; null clears the mapping.',
+  );
 
 const summaryFields = z
   .array(z.string().min(1))

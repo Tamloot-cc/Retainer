@@ -45,7 +45,6 @@ const calendar = (id: string, entries: Calendar['entries']): Calendar => ({
   syncedAt: null,
   coveredFrom: null,
   coveredTo: null,
-  busy: [],
 });
 
 describe('workspace calendar', () => {
@@ -133,10 +132,9 @@ describe('workspace calendar', () => {
     const items = calendarItems([
       {
         ...calendar('Mine', [first, second, third]),
-        busy: [privateBlock],
         busyBlocks: [privateBlock],
       },
-      { ...calendar('Theirs', [first]), busy: [privateBlock] },
+      calendar('Theirs', [first]),
     ]);
     expect(
       items.filter((item) => item.id === 'First').map((item) => item.calendars.map(({ id }) => id)),

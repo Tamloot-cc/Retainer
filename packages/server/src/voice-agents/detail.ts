@@ -1,8 +1,8 @@
 import {
   type CustomerActionResult,
   type CustomerConversationDetail,
-  memberHandleIndex,
   memberHandle,
+  memberHandleIndex,
   type VoiceAgentDefinition,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';

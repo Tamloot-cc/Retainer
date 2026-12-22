@@ -1,6 +1,6 @@
 # Records that block time
 
-Status: **proposed** December 22, 2026. Not built.
+Status: **built** December 22, 2026.
 
 An appointment in Retainer should make its practitioner busy, so nobody books
 over it. This is the third step of

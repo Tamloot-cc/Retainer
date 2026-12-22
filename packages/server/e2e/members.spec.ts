@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { createApiKey } from '../src/auth/keys.js';
 import { endLostMemberships } from '../src/workspaces/leaving.js';
 import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
@@ -473,4 +475,76 @@ test.describe('who a voice agent can assign', () => {
     await expect(page.getByText('Omer Katz').first()).toBeVisible();
     await shot(page, 'voice-agent-left-he');
   });
+});
+
+test('configures and displays a blocking record and closes its Agenda gap in English and Hebrew', async ({
+  page,
+  accounts: a,
+}) => {
+  const s = await seed(a, page.context());
+  const sql = a.owner;
+  const installation = randomUUID();
+  const account = randomUUID();
+  const connection = randomUUID();
+  const calendar = randomUUID();
+  const actor = { type: 'user', id: s.dana };
+  const date = '2030-03-20';
+  await page.clock.setFixedTime(new Date(date + 'T07:00:00Z'));
+  await sql`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
+    values (${installation},${s.workspace.id},${GOOGLE_CALENDAR_REGISTRATION_ID},'1.0.0',${'a'.repeat(64)},'active','ok','integration','["read","write"]',${sql.json(actor)})`;
+  await sql`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
+    values (${account},${s.workspace.id},${GOOGLE_CALENDAR_REGISTRATION_ID},'google-calendar',${account},${account})`;
+  await sql`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,source_account_id)
+    values (${connection},${s.workspace.id},${installation},${sql.json(actor)},${s.dana},'active',${account})`;
+  await sql`insert into calendars(id,workspace_id,kind,owner_id,owner_email,name,time_zone,installation_id,connection_id,source_account_id,sync_interval,synced_at,covered_from,covered_to,state)
+    values (${calendar},${s.workspace.id},'member',${s.dana},${s.profile.email},'Calendar','UTC',${installation},${connection},${account},300,now(),'2030-03-15','2030-03-30','active')`;
+  const record = await s.task('Day off', { dueDate: date, assignee: s.dana });
+  await s.task('Unassigned task', { dueDate: date });
+  await page.goto(s.app + '/calendar?date=' + date + '&period=agenda');
+  await expect(page.getByText('Free · 12 hr').first()).toBeVisible();
+  await page.goto(s.app + '/schema');
+  await page
+    .getByRole('navigation', { name: 'Records' })
+    .getByRole('button', { name: /^Tasks/ })
+    .click();
+  await page.getByRole('button', { name: 'Show on calendar' }).click();
+  await page.getByRole('combobox', { name: 'Start', exact: true }).selectOption('dueDate');
+  await page.getByRole('combobox', { name: 'Blocks the time of' }).selectOption('field:assignee');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Blocks the time of', { exact: false })).toBeVisible();
+  const schemaUrl = page.url();
+  await page.goto(s.app + '/calendar?date=' + date + '&period=agenda');
+  const day = page
+    .getByRole('region', { name: 'Agenda' })
+    .locator('section')
+    .filter({ has: page.getByRole('button', { name: /Wednesday/ }) });
+  await expect(day.getByText(/Free ·/)).toHaveCount(0);
+  await day.getByRole('button', { name: /Day off/ }).click();
+  await expect(page.getByText("Blocks Dana Levi's time")).toBeVisible();
+  await page.keyboard.press('Escape');
+  await day.getByRole('button', { name: /Unassigned task/ }).click();
+  await expect(page.getByText('Does not block time: nobody is assigned.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.goto(a.url + '/app/account');
+  await chooseAccountLanguage(page, 'he');
+  await page.goto(schemaUrl);
+  await page.getByRole('button', { name: 'עריכת הגדרות לוח שנה' }).click();
+  await expect(page.getByRole('combobox', { name: 'חוסם זמן עבור' })).toHaveValue('field:assignee');
+  await page.getByRole('combobox', { name: 'חוסם זמן עבור' }).selectOption('');
+  await page.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await page.getByRole('button', { name: 'עריכת הגדרות לוח שנה' }).click();
+  await page.getByRole('combobox', { name: 'חוסם זמן עבור' }).selectOption('field:assignee');
+  await page.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await expect(page.getByText('חוסם זמן עבור', { exact: false })).toBeVisible();
+  await page.goto(s.app + '/calendar?date=' + date + '&period=week');
+  await page.getByRole('button', { name: /Day off/ }).click();
+  await expect(page.getByText('חוסם זמן עבור Dana Levi')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /Unassigned task/ }).click();
+  await expect(page.getByText('אינו חוסם זמן: לא הוקצה לאף אחד.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await s.call('/records/' + record, { values: { assignee: null } }, 'PATCH');
+  await page.reload();
+  await page.getByRole('button', { name: /Day off/ }).click();
+  await expect(page.getByText('אינו חוסם זמן: לא הוקצה לאף אחד.')).toBeVisible();
 });

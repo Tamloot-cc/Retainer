@@ -646,7 +646,7 @@ name and a description the builder writes for the model.
 | `read`       | read       | Returns the listed fields of records in scope, fresh                      |
 | `update`     | write      | Sets the listed fields on one record in scope                             |
 | `create`     | write      | Creates a record of a listed type, optionally linked to a record in scope |
-| `find_times` | read       | Open times on the account owner's calendar, from core's calendar          |
+| `find_times` | read       | Open times for listed members or the account owner, including blocking records          |
 | `tool`       | the tool's | Calls one extension tool with bound inputs                                |
 | `end`        | none       | Ends a call after the goodbye. Voice only. Runs in the runtime            |
 
@@ -657,7 +657,7 @@ name and a description the builder writes for the model.
 - **`find_times`** reads core's calendar, as `get_calendar` does
   ([calendars.md](calendars.md) §6). Its settings are the hours, the
   length, the step, the notice and how far ahead. It answers only inside
-  fresh coverage of the account owner's calendar. It returns a few times,
+  fresh coverage of a synced calendar or a configured records-only schedule. It returns a few times,
   each with a slot ID, and nothing about what fills the other times.
   The model can pass optional `fromDate` and `toDate` (inclusive
   YYYY-MM-DD dates), and `timeOfDay` (`morning`, `afternoon`, or `evening`).
@@ -670,10 +670,17 @@ name and a description the builder writes for the model.
   (no times in the configured window).
 - **A time is not held** while the customer decides. If it is gone when
   the booking runs, the agent offers another.
-- **`find_times` reads one calendar**, the account owner's, whichever member
-  the customer chose. One practitioner who also owns the account works end
-  to end. Checking each member's calendar comes later
-  ([member-field.md](member-field.md) §12).
+- **`find_times`** takes either the legacy `accountOwner` or 1–20
+  `members: [{member, calendar}]` entries. A member handle selects one,
+  and omitting it searches in listed order at each candidate time. A slot
+  names its member. Unavailable members are reported and the others can
+  still be offered. A records-only member (`calendar: false`) requires a
+  configured blocking object and no calendar consent, even if connected.
+  See [records that block time](calendar-blocking.md).
+- A booking that creates or updates a blocking record locks the workspace
+  and slot member until commit, checks again, then writes. Later updates
+  and tools can reuse the slot and ignore its own booking. Create the
+  blocking record before calling the calendar tool.
 - An action lists the channels it applies to. `end` is voice only.
 
 ### 8.2 Inputs and outputs
@@ -698,9 +705,10 @@ Every input of an action is bound in the version to one source:
   the remaining words go in `last` in the order supplied. A single-word
   name has an empty `last`.
 - **Member fields** ([member-field.md](member-field.md) §11.1) take one of
-  three sources: `fixed`, a member's ID, always that person; `record`, the
+  four sources: `fixed`, a member's ID, always that person; `record`, the
   member field of a record in scope, such as the patient's own
-  practitioner; or `member`, a list the customer chooses from. For a list
+  practitioner; `slot` with part `member` for the person whose time was offered;
+  or `member`, a list the customer chooses from. For a list
   the model gets a handle (`m1`, `m2`) and a name for each member, and
   nothing else about them. It passes a handle, and any other value is
   refused. A field that holds several members takes several handles or a
@@ -789,8 +797,9 @@ fields people usually set.
 The consenting member and the service appear at publish time. For a
 Calendar workflow this identifies whose calendar is read and receives the
 meeting ([extensions-google-calendar.md](extensions-google-calendar.md)
-§8.2). If that connection becomes unavailable, the agent pauses with
-`account_owner_unavailable`. An agent using only workspace capabilities
+§8.2). If a legacy owner or a member tool becomes unavailable, the agent pauses with
+`account_owner_unavailable`. A multi-member time search pauses only when none
+of its members can be read. Each calendar-enabled member must consent. An agent using only workspace capabilities
 can be published without a member connection.
 
 ### 8.7 Taking a message

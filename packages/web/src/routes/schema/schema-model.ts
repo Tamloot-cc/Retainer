@@ -215,6 +215,12 @@ function calendarDescription(calendar: ObjectCalendar, i18n: I18n) {
     parts.push(t(i18n)`Duration` + ' · ' + calendar.duration.field + ' (' + unit + ')');
   }
   if (calendar.entry) parts.push(t(i18n)`Calendar entry` + ' · ' + calendar.entry);
+  if (calendar.blocks)
+    parts.push(
+      t(i18n)`Blocks the time of` +
+        ' · ' +
+        ('field' in calendar.blocks ? calendar.blocks.field : calendar.blocks.member),
+    );
   if (calendar.hide)
     parts.push(
       t(i18n)`Status values to hide` +

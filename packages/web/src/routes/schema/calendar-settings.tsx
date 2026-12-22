@@ -1,6 +1,6 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { FieldView, ObjectCalendar, ObjectView } from '@retainer/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Checkbox } from '../../ui/choice.js';
@@ -55,11 +55,32 @@ function FieldPicker({
 
 export function CalendarSettings({ object }: { object: ObjectView }) {
   const { t, i18n } = useLingui();
-  const { session } = useWorkspace();
+  const { session, schema } = useWorkspace();
   const client = useQueryClient();
   const existing = object.calendar;
   const [draft, setDraft] = useState<ObjectCalendar>(existing ?? { start: '' });
   const [editing, setEditing] = useState(false);
+  const members = useQuery({
+    queryKey: [session.workspace.id, 'calendar-blocking-members'],
+    queryFn: async () => {
+      const all = [];
+      let cursor: string | undefined;
+      do {
+        const page = await api.members({ limit: 100, cursor });
+        all.push(...page.members);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      return all;
+    },
+    enabled: editing,
+  });
+  const memberFields = object.fields.filter((field) => field.type === 'member');
+  const selected = draft.blocks
+    ? 'field' in draft.blocks
+      ? 'field:' + draft.blocks.field
+      : 'member:' + draft.blocks.member
+    : '';
+  const needsLength = !!draft.blocks && !draft.end && !draft.duration;
   const dates = object.fields.filter(
     (field) => field.isFilterable && ['date', 'date_time'].includes(field.type),
   );
@@ -166,6 +187,50 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
               }
             />
           </div>
+          {memberFields.length || members.data?.length || draft.blocks ? (
+            <label className="flex flex-col gap-1 text-sm">
+              <Trans>Blocks the time of</Trans>
+              <select
+                className={SELECT}
+                value={selected}
+                disabled={save.isPending}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setDraft({
+                    ...draft,
+                    blocks: value.startsWith('field:')
+                      ? { field: value.slice(6) }
+                      : value.startsWith('member:')
+                        ? { member: value.slice(7) }
+                        : undefined,
+                  });
+                }}
+              >
+                <option value="">
+                  <Trans>Nobody</Trans>
+                </option>
+                {memberFields.map((field) => (
+                  <option key={field.name} value={'field:' + field.name}>
+                    {field.label}
+                  </option>
+                ))}
+                {(members.data ?? schema.members ?? []).map((member) => (
+                  <option
+                    key={member.id}
+                    value={'member:' + member.id}
+                    disabled={member.status !== 'active'}
+                  >
+                    {member.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {needsLength && start?.type === 'date_time' ? (
+            <Notice>
+              <Trans>Choose an End or Duration to block time.</Trans>
+            </Notice>
+          ) : null}
           {status ? (
             <fieldset
               className="flex flex-wrap gap-3 pointer-coarse:[&>label]:min-h-11"
@@ -174,6 +239,9 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
               <legend className="mb-1 text-sm">
                 <Trans>Status values to hide</Trans>
               </legend>
+              <span className="w-full text-sm text-muted-foreground">
+                <Trans>Hidden records do not block time.</Trans>
+              </span>
               {status.settings.options?.map((option) => (
                 <Checkbox
                   key={option.value}
@@ -193,7 +261,12 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
             </fieldset>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="small" touch disabled={save.isPending}>
+            <Button
+              type="submit"
+              size="small"
+              touch
+              disabled={save.isPending || (needsLength && start?.type === 'date_time')}
+            >
               <Trans>Save</Trans>
             </Button>
             <Button
@@ -244,6 +317,20 @@ export function CalendarSettings({ object }: { object: ObjectView }) {
               {existing.entry ? (
                 <span>
                   <Trans>Calendar entry</Trans> · {name(existing.entry)}
+                </span>
+              ) : null}
+              {existing.blocks ? (
+                <span>
+                  <Trans>Blocks the time of</Trans> ·{' '}
+                  {'field' in existing.blocks
+                    ? name(existing.blocks.field)
+                    : (schema.members?.find(
+                        (member) =>
+                          member.id ===
+                          (existing.blocks && 'member' in existing.blocks
+                            ? existing.blocks.member
+                            : ''),
+                      )?.name ?? t`Unknown member`)}
                 </span>
               ) : null}
               {existing.hide ? (

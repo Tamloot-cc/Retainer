@@ -134,6 +134,16 @@ msgstr "{0} סוגים"
 msgid "{0} wait for a reply"
 msgstr "המתנה לתשובה במשך {0}"
 
+#. placeholder {0}: item.memberName
+#: src/routes/voice-agents/preview.tsx
+msgid "{0}: Calendar and Retainer records"
+msgstr "{0}: לוח השנה ורשומות Retainer"
+
+#. placeholder {0}: item.memberName
+#: src/routes/voice-agents/preview.tsx
+msgid "{0}: Retainer records only"
+msgstr "{0}: רשומות Retainer בלבד"
+
 #. placeholder {0}: summary.slice(0, 220)
 #: src/routes/events/activity.tsx
 msgid "{0}…"

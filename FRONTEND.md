@@ -929,6 +929,10 @@ See [Building with agents](docs/specs/feature-builds.md).
 
 ### 5.13 Calendar — `/app/calendar`
 
+Schema's Calendar panel can configure whose time an object blocks. Calendar
+record cards show the assigned members or why the record blocks nobody. Agenda
+calculates free gaps from `availability[].busy` for the selected schedules.
+
 Calendar in the sidebar opens the current week in the browser's time zone.
 On narrow screens it opens Agenda, a chronological list of that week.
 Day, Week, Month, and Agenda share a selected date. Members can add teammates'

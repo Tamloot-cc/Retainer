@@ -70,7 +70,11 @@ function hearText(item: CustomerDisclosure['hear'][number], i18n: I18n) {
         i18n,
       )`Up to 12 turns of a previous text conversation from the same number within 48 hours`;
     case 'calendar_times':
-      return translate(i18n)`Available calendar times`;
+      return item.memberName
+        ? item.calendar
+          ? translate(i18n)`${item.memberName}: Calendar and Retainer records`
+          : translate(i18n)`${item.memberName}: Retainer records only`
+        : translate(i18n)`Available calendar times`;
     case 'tool_output':
       return `${item.operation} · ${item.output}`;
   }
