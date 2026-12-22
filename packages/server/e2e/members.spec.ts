@@ -540,6 +540,7 @@ test('configures and displays a blocking record and closes its Agenda gap in Eng
       .filter({ has: page.getByRole('button', { name: /Wednesday/ }) })
       .getByText('Free · 12 hr'),
   ).toBeVisible();
+  await shot(page, 'calendar-blocking-agenda-free');
   await page.goto(s.app + '/schema');
   await page
     .getByRole('navigation', { name: 'Records' })
@@ -557,14 +558,17 @@ test('configures and displays a blocking record and closes its Agenda gap in Eng
     .getByRole('region', { name: 'Agenda' })
     .locator('section')
     .filter({ has: page.getByRole('button', { name: /Wednesday/ }) });
+  await expect(day.getByRole('button', { name: /Day off/ })).toBeVisible();
   await expect(day.getByText(/Free ·/)).toHaveCount(0);
   await shot(page, 'calendar-blocking-agenda');
   await day.getByRole('button', { name: /Day off/ }).click();
   await expect(page.getByText("Blocks Dana Levi's time")).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Day off', exact: true })).toBeVisible();
   await shot(page, 'calendar-blocking-card');
   await page.keyboard.press('Escape');
   await day.getByRole('button', { name: /Unassigned task/ }).click();
   await expect(page.getByText('Does not block time: nobody is assigned.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Unassigned task', exact: true })).toBeVisible();
   await shot(page, 'calendar-blocking-empty-card');
   await page.keyboard.press('Escape');
   await page.goto(a.url + '/app/account');
@@ -609,6 +613,28 @@ test('configures and displays a blocking record and closes its Agenda gap in Eng
     await page.goto(hebrewAgenda);
     await hebrewDay.getByRole('button', { name: /Day off/ }).click();
     await expect(page.getByText('אינו חוסם זמן: לא הוקצה לאף אחד.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Day off', exact: true })).toBeVisible();
     await shot(page, 'calendar-blocking-card-he-phone');
+    await page.setViewportSize({ width: 1440, height: 1000 });
   }
+  await s.call('/schema/changes', {
+    operations: [
+      {
+        op: 'update_object',
+        object: 'task',
+        calendar: { start: 'dueDate', blocks: { member: s.omer.id } },
+      },
+    ],
+  });
+  await a.owner.begin(async (tx) => {
+    await tx`delete from workspace_members where user_id = ${s.omer.id}`;
+    await endLostMemberships(tx as never, [{ workspaceId: s.workspace.id, userId: s.omer.id }]);
+  });
+  await page.goto(schemaUrl);
+  await page.getByRole('button', { name: 'עריכת הגדרות לוח שנה' }).click();
+  const fixed = page.getByRole('combobox', { name: 'חוסם זמן עבור' });
+  await expect(fixed.getByRole('option', { name: /Vera Viewer/ })).toBeAttached();
+  await expect(fixed).toHaveValue('member:' + s.omer.id);
+  await expect(fixed.getByRole('option', { name: /Omer Katz/ })).toBeDisabled();
+  await shot(page, 'calendar-blocking-member-left-he');
 });

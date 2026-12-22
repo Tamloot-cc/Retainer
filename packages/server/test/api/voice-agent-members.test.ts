@@ -459,6 +459,45 @@ it('serializes concurrent bookings for one member, and permits using a slot agai
       message: expect.stringContaining('Dr Levi: the connected calendar is not being read'),
     }),
   );
+  // A preview can read the tester's calendar and any listed records-only member,
+  // but cannot read a colleague's calendar or write a booking.
+  const mixed = voiceAgentDefinition.parse({
+    ...definition,
+    actions: definition.actions.map((action) =>
+      action.kind === 'find_times'
+        ? {
+            ...action,
+            members: [
+              { member: levi.id, calendar: true },
+              { member: cohen.id, calendar: false },
+              { member: outsider.id, calendar: true },
+            ],
+          }
+        : action,
+    ),
+  });
+  const tester: Caller = {
+    ...admin,
+    actor: { type: 'user', id: levi.id },
+    person: { id: levi.id, name: levi.name, check: { kind: 'session', token: 'unused' } },
+  };
+  const preview = await conversations.preview(tester, mixed, 'voice', {});
+  const previewClaim = await conversations.claim(preview.id, preview.admission, secret);
+  const previewResult = await actions.run(preview.id, previewClaim.token, 'times', 'mixed', {
+    fromDate: date,
+    toDate: date,
+  });
+  expect(previewResult).toMatchObject({
+    outcome: 'done',
+    output: { unavailable: ['Dr Third'], slots: [expect.objectContaining({ member: 'Dr Cohen' })] },
+  });
+  // The tester's busy calendar is still respected in a preview.
+  const busyTester = await actions.run(preview.id, previewClaim.token, 'times', 'tester', {
+    member: 'm1',
+    fromDate: date,
+    toDate: date,
+  });
+  expect(busyTester.output?.slots).toEqual([]);
   const agent = await publish(definition);
   const [first, second] = await Promise.all([call(agent), call(agent)]);
   const request = { member: 'm1', fromDate: date, toDate: date };
