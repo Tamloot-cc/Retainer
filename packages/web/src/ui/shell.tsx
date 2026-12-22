@@ -148,7 +148,7 @@ type ShellProps = {
   onSignOut: () => void;
   onSearch: (opener: HTMLElement | null) => void;
   searchAvailable?: boolean;
-  /** The Record button and the panel it opens (recording spec §12). */
+  /** The Recordings link and its mark (recording spec §12). */
   recorder?: ShellRecorder | undefined;
   keyLanguageMenu?: ReactNode;
   children: ReactNode;
@@ -158,11 +158,8 @@ export type ShellRecorder = {
   label?: string;
   markLabel?: string;
   markDescription?: string;
-  /** The recording state shown beside the Record label. */
+  /** The recording state shown beside the label. */
   mark: 'recording' | 'busy' | 'failed' | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  panel: ReactNode;
 };
 
 export type ShellApp = Pick<ExtensionAppLink, 'installationId' | 'label' | 'icon' | 'url'>;
@@ -231,7 +228,6 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
     setShortcutPages([...groups.values()]);
   }, []);
   const drawerClose = useRef<HTMLButtonElement>(null);
-  const [drawerContent, setDrawerContent] = useState<HTMLDivElement | null>(null);
   const toggle = () => setCollapsed((c) => !c);
   useEffect(() => {
     try {
@@ -292,7 +288,6 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
               onClick={() => setDrawer(false)}
             />
             <DialogPrimitive.Content
-              ref={setDrawerContent}
               className="fixed inset-y-0 start-0 z-50 flex w-64 max-w-[85vw] flex-col border-e border-border bg-sidebar shadow-xl md:hidden"
               onOpenAutoFocus={(event) => {
                 event.preventDefault();
@@ -311,7 +306,6 @@ export function Shell({ children, searchAvailable = true, ...props }: ShellProps
               </DialogPrimitive.Description>
               <Sidebar
                 {...props}
-                recordPortal={drawerContent}
                 searchAvailable={searchAvailable}
                 onShortcuts={() => {
                   setDrawer(false);
@@ -465,7 +459,6 @@ function Sidebar({
   onToggle,
   headerAction,
   onNavigate,
-  recordPortal,
 }: Omit<ShellProps, 'children'> & {
   onShortcuts: (opener: HTMLElement | null) => void;
   searchAvailable: boolean;
@@ -473,7 +466,6 @@ function Sidebar({
   onToggle?: () => void;
   headerAction?: ReactNode;
   onNavigate?: () => void;
-  recordPortal?: HTMLElement | null | undefined;
 }) {
   const { t, i18n } = useLingui();
 
@@ -688,8 +680,8 @@ function Sidebar({
             onNavigate={onNavigate}
           />
         ) : null}
-        {recorder && (showTool('record') || recorder.mark || recorder.open) ? (
-          <RecordButton recorder={recorder} collapsed={collapsed} portalContainer={recordPortal} />
+        {recorder && (showTool('record') || recorder.mark) ? (
+          <RecordLink recorder={recorder} collapsed={collapsed} onNavigate={onNavigate} />
         ) : null}
         {simple ? (
           <div className="mt-3 flex flex-col gap-0.5">
@@ -1041,71 +1033,47 @@ const RECORD_MARK = {
   },
 } as const;
 
-/** Record: opens the recorder and the member's recordings, beside the sidebar. */
-function RecordButton({
+/** Recordings: the recorder and the member's recordings, with a mark while one needs watching. */
+function RecordLink({
   recorder,
   collapsed,
-  portalContainer,
+  onNavigate,
 }: {
   recorder: ShellRecorder;
   collapsed: boolean;
-  portalContainer?: HTMLElement | null | undefined;
+  onNavigate?: (() => void) | undefined;
 }) {
   const { t, i18n } = useLingui();
-  const description = useId();
-  const rtl = useDirection() === 'rtl';
-  const label = recorder.label ?? t`Record`;
+  const label = recorder.label ?? t`Recordings`;
   const mark = recorder.mark ? RECORD_MARK[recorder.mark] : null;
+  const markLabel = mark ? (recorder.markLabel ?? i18n._(mark.label)) : undefined;
+  const description = mark ? (recorder.markDescription ?? i18n._(mark.description)) : undefined;
   return (
-    <>
-      {mark ? (
-        <span id={description} className="sr-only">
-          {recorder.markDescription ?? i18n._(mark.description)}
+    <NavLink
+      to="/recordings"
+      // A ring and a dot: the record symbol at sidebar size.
+      icon={discAnimation}
+      label={label}
+      collapsed={collapsed}
+      accessibleLabel={description ? `${label}: ${description}` : undefined}
+      {...(onNavigate ? { onNavigate } : {})}
+    >
+      {mark && !collapsed ? (
+        <span aria-hidden className={cn('ms-auto truncate text-xs', mark.tone)}>
+          {markLabel}
         </span>
       ) : null}
-      <Popover
-        label={label}
-        open={recorder.open}
-        onOpenChange={recorder.onOpenChange}
-        side={portalContainer ? 'bottom' : rtl ? 'left' : 'right'}
-        portalContainer={portalContainer}
-        className="w-[min(92vw,24rem)]"
-        trigger={
-          <SidebarIconButton
-            // A ring and a dot: the record symbol at sidebar size.
-            icon={discAnimation}
-            aria-label={collapsed ? label : undefined}
-            aria-describedby={mark ? description : undefined}
-            title={mark ? (recorder.markDescription ?? i18n._(mark.description)) : label}
-            className={navItem(collapsed)}
-          >
-            {(icon) => (
-              <>
-                {icon}
-                <span className={collapsed ? 'sr-only' : 'flex-1 text-start'}>{label}</span>
-                {mark && !collapsed ? (
-                  <span aria-hidden className={cn('truncate text-xs', mark.tone)}>
-                    {recorder.markLabel ?? i18n._(mark.label)}
-                  </span>
-                ) : null}
-                {mark && collapsed ? (
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'absolute end-1 top-1 h-2 w-2 rounded-full bg-current',
-                      mark.tone,
-                      recorder.mark === 'recording' && 'motion-safe:animate-pulse',
-                    )}
-                  />
-                ) : null}
-              </>
-            )}
-          </SidebarIconButton>
-        }
-      >
-        {recorder.panel}
-      </Popover>
-    </>
+      {mark && collapsed ? (
+        <span
+          aria-hidden
+          className={cn(
+            'absolute end-1 top-1 h-2 w-2 rounded-full bg-current',
+            mark.tone,
+            recorder.mark === 'recording' && 'motion-safe:animate-pulse',
+          )}
+        />
+      ) : null}
+    </NavLink>
   );
 }
 
@@ -1158,6 +1126,7 @@ function NavLink({
     | '/automations'
     | '/chat'
     | '/dashboards'
+    | '/recordings'
     | '/settings';
   params?: { object: string };
   icon: Animation;

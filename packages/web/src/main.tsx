@@ -93,7 +93,7 @@ import {
 } from './routes/developer.js';
 import { clearDrafts } from './routes/draft.js';
 import { appLinksKey } from './routes/extensions/model.js';
-import { useRecorderButton } from './routes/recordings/panel.js';
+import { useRecorderLink } from './routes/recordings/use-recorder.js';
 import { PREVIEW_LIMIT, reviewPreviewQuery, schemaChangesQuery } from './routes/review/queries.js';
 import {
   AppErrorBoundary,
@@ -362,8 +362,8 @@ function Layout() {
     ...simpleSidebarQuery(session.workspace.id, schema.data?.workspace.schemaVersion ?? 0),
     enabled: viewLevel === 'simple' && !!schema.data && !settingUp,
   });
-  // Record (recording spec §12): for members who can write, once Recording is on.
-  const recorder = useRecorderButton(session);
+  // Recordings (recording spec §12): for members who can write, once Recording is on.
+  const recorder = useRecorderLink(session);
   const inbox = useQuery({
     ...reviewPreviewQuery(session.workspace.id),
     enabled: !settingUp,
@@ -558,7 +558,7 @@ function Layout() {
               setCommand(true);
             }}
             searchAvailable={!settingUp}
-            recorder={settingUp || accountState?.staff ? undefined : recorder}
+            recorder={settingUp ? undefined : recorder}
             keyLanguageMenu={accountState ? undefined : <KeyLanguageMenu />}
           >
             {staffBanner}
@@ -865,6 +865,11 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: '/e/$id',
     component: lazyRouteComponent(() => import('./routes/events/event.js'), 'EventPage'),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/recordings',
+    component: lazyRouteComponent(() => import('./routes/recordings/page.js'), 'RecordingsPage'),
   }),
   createRoute({
     getParentRoute: () => rootRoute,

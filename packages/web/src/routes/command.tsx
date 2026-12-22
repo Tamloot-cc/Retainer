@@ -9,6 +9,7 @@ import {
   CalendarDays,
   Clock3,
   CornerDownLeft,
+  Disc,
   Home,
   Layers,
   LayoutDashboard,
@@ -61,6 +62,7 @@ import {
   recentCommandsKey,
   rememberCommand,
 } from './command-recents.js';
+import { useRecorder } from './recordings/use-recorder.js';
 import {
   eventTitle,
   objectLabel,
@@ -180,6 +182,7 @@ function PaletteContents({
   const display = useDisplay();
   const format = useUiFormat();
   const { session, schema } = useWorkspace();
+  const { recorder } = useRecorder(session);
   const titleOf = (record: { label: string | null }) => recordTitle(record, t`Untitled record`);
   const account = useAccount();
   const router = useRouter();
@@ -253,6 +256,10 @@ function PaletteContents({
     },
     { id: 'calendar', title: t`Calendar`, icon: <CalendarDays size={17} />, to: '/calendar' },
     { id: 'automations', title: t`Automations`, icon: <Workflow size={17} />, to: '/automations' },
+    // The same test as the sidebar's link.
+    ...(recorder
+      ? [{ id: 'recordings', title: t`Recordings`, icon: <Disc size={17} />, to: '/recordings' }]
+      : []),
     ...(session.agentAvailable
       ? [
           { id: 'chat', title: t`Chat`, icon: <MessageSquare size={17} />, to: '/chat' },

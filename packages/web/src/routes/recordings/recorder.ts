@@ -69,6 +69,12 @@ function discardSettled(error: unknown): 'gone' | 'moved_on' | null {
   return null;
 }
 
+/** Whether the microphone is on, or is just being turned off. */
+export const isCapturing = (
+  state: LiveState,
+): state is Extract<LiveState, { phase: 'recording' | 'stopping' }> =>
+  state.phase === 'recording' || state.phase === 'stopping';
+
 export class Recorder {
   private state: LiveState = { phase: 'idle' };
   private listeners = new Set<() => void>();
@@ -78,6 +84,8 @@ export class Recorder {
   private releaseCapture: (() => void) | undefined;
   /** Sessions saved on this device that this tab may recover, for the panel. */
   private waiting: Session[] = [];
+  /** A capture that ended is being sent and sealed. */
+  private sealing = false;
   readonly store: PartStore;
   readonly queue: RecordingQueue;
   /** The last error a background step met; cleared when one succeeds. */
@@ -116,12 +124,14 @@ export class Recorder {
   };
   snapshot = () => this.state;
   sessions = () => this.waiting;
+  /** Between Stop and the server's answer: the recording is no longer live, nor listed yet. */
+  finishing = () => this.sealing;
+  /** The microphone while recording, for showing its level. */
+  input = () => this.stream;
   /** Whether this tab is capturing now. */
-  live = () => this.state.phase === 'recording' || this.state.phase === 'stopping';
+  live = () => isCapturing(this.state);
   private liveId() {
-    return this.state.phase === 'recording' || this.state.phase === 'stopping'
-      ? this.state.id
-      : null;
+    return isCapturing(this.state) ? this.state.id : null;
   }
   private set(state: LiveState) {
     this.state = state;
@@ -300,14 +310,17 @@ export class Recorder {
     } finally {
       this.releaseCapture?.();
       this.releaseCapture = undefined;
+      this.sealing = seal;
       this.set({ phase: 'idle' });
     }
     if (!seal) return this.refresh();
     try {
       await withLock(this.locks, sendLock(id), () => this.queue.finish(id));
     } catch {
-      // It waits on this device; the panel offers Finish again.
+      // It waits on this device; the page offers Finish again.
       this.error = 'send_waiting';
+    } finally {
+      this.sealing = false;
     }
     await this.refresh();
   }

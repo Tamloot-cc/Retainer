@@ -100,10 +100,7 @@ const RECORDING_STATUS = {
   failed: msg({ message: 'Failed', context: 'recording status' }),
 };
 const TRANSCRIBING = msg`Writing out the text`;
-export const RECORD_ACTION = msg({
-  message: 'Record',
-  context: 'start or manage audio recordings',
-});
+export const RECORDINGS_TITLE = msg`Recordings`;
 
 /** A status a member understands (§12): no "transcribing", no "sealed". */
 export function statusWords(recording: Pick<RecordingView, 'status' | 'transcript' | 'error'>) {
@@ -210,7 +207,7 @@ export function recordingActionMessage(error: Error): MessageDescriptor {
   return RECORDING_BROWSER_ERRORS.get(error.name) ?? RECORDING_UNCERTAIN;
 }
 
-/** Whether the Record button shows a mark: something still in progress, or failed. */
+/** Whether the Recordings link shows a mark: something still in progress, or failed. */
 export function recordingsMark(
   recordings: Pick<RecordingView, 'status' | 'transcript' | 'mine'>[],
 ) {

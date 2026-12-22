@@ -862,7 +862,7 @@ is offered to self-hosted servers stays open, as recording.md §17 question
 - **Updates**: §11.1.
 - **Errors** are reported with an allow-list: no meeting titles, addresses
   or names leave the machine in an error report.
-- **Download**: a link in the web app, beside the Record button, and in
+- **Download**: a link in the web app, beside the Recordings link, and in
   Settings → Recording. It gives the DMG on macOS and opens the Store's
   page on Windows.
 

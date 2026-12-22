@@ -49,7 +49,6 @@ it('rerenders the same list and exact accessible name when the locale changes', 
 });
 
 it.each([
-  [0, 'אין הקלטות'],
   [1, 'הקלטה אחת'],
   [2, 'שתי הקלטות'],
   [3, '3 הקלטות'],
@@ -67,7 +66,7 @@ it.each([
   expect(screen.getByRole('status').textContent).toBe(label);
 });
 
-it('distinguishes the loaded subset and preserves the default empty presentation', () => {
+it('distinguishes the loaded subset and shows an empty state without a count', () => {
   const { rerender } = renderLocalized(
     <RecordingList
       recordings={[row]}
@@ -79,15 +78,8 @@ it('distinguishes the loaded subset and preserves the default empty presentation
   );
   expect(screen.getByRole('status').textContent).toBe('1 recording shown');
   rerender(
-    <RecordingList
-      recordings={[]}
-      more={undefined}
-      stale={false}
-      busy={false}
-      act={vi.fn()}
-      showCount={false}
-    />,
+    <RecordingList recordings={[]} more={undefined} stale={false} busy={false} act={vi.fn()} />,
   );
   expect(screen.queryByRole('status')).toBeNull();
-  expect(screen.getByText('Nothing recorded yet.')).toBeTruthy();
+  expect(screen.getByText('Nothing recorded yet')).toBeTruthy();
 });

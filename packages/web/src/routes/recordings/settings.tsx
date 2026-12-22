@@ -8,7 +8,7 @@ import { Muted, Notice, Segmented, Stack, Switch } from '../../ui/index.js';
 import { SettingsSection } from '../../ui/settings-section.js';
 import { QueryError } from '../state.js';
 import { NotesSettings } from './notes-settings.js';
-import { useRecordingConfig } from './panel.js';
+import { useRecordingConfig } from './use-recorder.js';
 
 /**
  * Settings → Recording (recording spec §6.3, §7, §11): on or off with what

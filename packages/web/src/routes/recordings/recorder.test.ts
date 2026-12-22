@@ -131,5 +131,27 @@ describe('the recorder (§12)', () => {
       expect(sealed).toEqual([]);
       expect(r.notice).toEqual({ kind: 'local_save_failed', savedMs: 0 });
     });
+
+    it('says it is finishing from Stop until the server has the recording', async () => {
+      vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+      vi.stubGlobal('navigator', {
+        mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) },
+      });
+      sealed.length = 0;
+      const r = new Recorder('w1', 'user:u1', limits, new MemoryStore(), new FakeLocks());
+      vi.spyOn(r.queue, 'finish').mockImplementation(async (id) => {
+        sealed.push(id);
+        return {} as never;
+      });
+      await r.start({});
+      const seen: string[] = [];
+      r.subscribe(() => {
+        if (r.snapshot().phase === 'idle')
+          seen.push(`${r.finishing() ? 'finishing' : 'finished'}, sealed ${sealed.length}`);
+      });
+      r.stop();
+      await vi.waitFor(() => expect(seen.at(-1)).toBe('finished, sealed 1'));
+      expect(seen[0]).toBe('finishing, sealed 0');
+    });
   });
 });

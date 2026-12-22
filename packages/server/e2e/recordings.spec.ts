@@ -23,10 +23,12 @@ test('records the microphone, survives a closed tab, finishes, and plays from th
   test.setTimeout(90_000);
   await r.request('/recordings/settings', { enabled: true }, r.keys.user, 'PUT');
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Record' });
+  await page.getByRole('link', { name: 'Recordings', exact: true }).click();
+  const panel = page.getByRole('main');
   // No speech key on this server: the notice says the recording, not its text, is shared.
   await expect(panel.getByText('This recording will be visible to your workspace.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recordings', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/recordings$/);
   await expect(panel.getByText('Acme')).toBeVisible();
   await panel.getByRole('button', { name: 'Start recording' }).click();
   await expect(panel.getByLabel('Recording time')).toBeVisible();
@@ -38,8 +40,8 @@ test('records the microphone, survives a closed tab, finishes, and plays from th
   const again = await context.newPage();
   await again.goto(`${r.url}/app/`);
   await expect(again.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
-  await again.getByRole('button', { name: 'Record', exact: true }).click();
-  const back = again.getByRole('dialog', { name: 'Record' });
+  await again.getByRole('link', { name: 'Recordings', exact: true }).click();
+  const back = again.getByRole('main');
   await expect(back.getByText('Not sent yet')).toBeVisible();
   await back.getByRole('button', { name: 'Finish', exact: true }).click();
   await expect(back.getByText('Not sent yet')).toHaveCount(0);
@@ -50,7 +52,8 @@ test('records the microphone, survives a closed tab, finishes, and plays from th
   const done = await r.request(`/recordings/${id}`, undefined, r.keys.user);
   expect(done).toMatchObject({ status: 'done', partial: false });
   expect(done.durationMs).toBeGreaterThan(2000);
-  const completed = back.getByRole('link', { name: done.title ?? /./ });
+  // The row's title and its Open link both lead to the event.
+  const completed = back.getByRole('link', { name: /^Open: / });
   await expect(completed).toBeVisible({
     timeout: 10_000,
   });
@@ -92,8 +95,8 @@ test('finishes a recording saved on this device after Recording is turned off', 
   test.setTimeout(90_000);
   await r.request('/recordings/settings', { enabled: true }, r.keys.user, 'PUT');
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('button', { name: 'Record', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Record' });
+  await page.getByRole('link', { name: 'Recordings', exact: true }).click();
+  const panel = page.getByRole('main');
   await panel.getByRole('button', { name: 'Start recording' }).click();
   await expect(panel.getByLabel('Recording time')).toBeVisible();
   await page.waitForTimeout(3000);
@@ -103,8 +106,8 @@ test('finishes a recording saved on this device after Recording is turned off', 
 
   const again = await context.newPage();
   await again.goto(`${r.url}/app/`);
-  await again.getByRole('button', { name: 'Record', exact: true }).click();
-  const back = again.getByRole('dialog', { name: 'Record' });
+  await again.getByRole('link', { name: 'Recordings', exact: true }).click();
+  const back = again.getByRole('main');
   await expect(back.getByText('Recording is turned off in this workspace.')).toBeVisible();
   await expect(back.getByText('Not sent yet')).toBeVisible();
   await back.getByRole('button', { name: 'Finish', exact: true }).click();

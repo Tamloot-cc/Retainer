@@ -140,12 +140,12 @@ msgid "{0}…"
 msgstr "{0}…"
 
 #: src/routes/recordings/list.tsx
-msgid "{count, plural, =0 {No recordings shown} one {# recording shown} other {# recordings shown}}"
-msgstr "{count, plural, =0 {אין הקלטות בתצוגה} one {מוצגת הקלטה אחת} two {מוצגות שתי הקלטות} other {מוצגות # הקלטות}}"
+msgid "{count, plural, one {# recording shown} other {# recordings shown}}"
+msgstr "{count, plural, one {מוצגת הקלטה אחת} two {מוצגות שתי הקלטות} other {מוצגות # הקלטות}}"
 
 #: src/routes/recordings/list.tsx
-msgid "{count, plural, =0 {No recordings} one {# recording} other {# recordings}}"
-msgstr "{count, plural, =0 {אין הקלטות} one {הקלטה אחת} two {שתי הקלטות} other {# הקלטות}}"
+msgid "{count, plural, one {# recording} other {# recordings}}"
+msgstr "{count, plural, one {הקלטה אחת} two {שתי הקלטות} other {# הקלטות}}"
 
 #: src/routes/agent/model.ts
 msgid "{count} records"
@@ -201,11 +201,11 @@ msgstr "{n, plural, one {שיחה אחת ב־30 הימים האחרונים} two
 msgid "{name} ·"
 msgstr "{name} ·"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "{name} is already recording this meeting."
 msgstr "הפגישה כבר מוקלטת על ידי {name}."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "{name} is also recording this meeting."
 msgstr "הפגישה מוקלטת גם על ידי {name}."
 
@@ -265,21 +265,25 @@ msgstr "90 ימים"
 msgid "A previous send is unresolved. Check the Business App."
 msgstr "השליחה הקודמת טרם הוכרעה. יש לבדוק באפליקציית Business."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/use-recorder.ts
 msgid "A recording is being processed"
 msgstr "הקלטה נמצאת בעיבוד"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/use-recorder.ts
 msgid "A recording needs attention"
 msgstr "הקלטה דורשת טיפול"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "A second recording becomes a second event."
 msgstr "הקלטה נוספת תיצור אירוע נוסף."
 
 #: src/routes/voice-agents/page.tsx
 msgid "A tool it uses changed. Review the proposed change and turn it on."
 msgstr "כלי שהסוכן משתמש בו השתנה. יש לבדוק את השינוי המוצע ולהפעיל אותו."
+
+#: src/routes/recordings/page.tsx
+msgid "A workspace admin can turn it on in Settings."
+msgstr "מנהל של סביבת העבודה יכול להפעיל אותה בהגדרות."
 
 #: src/routes/events/activity.tsx
 #: src/routes/events/event-details.tsx
@@ -364,6 +368,10 @@ msgstr "כל האירועים"
 #: src/routes/events/feed-filters.tsx
 msgid "All record changes"
 msgstr "כל שינויי הרשומות"
+
+#: src/routes/recordings/list.tsx
+msgid "All recordings"
+msgstr "כל ההקלטות"
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Allow"
@@ -459,7 +467,7 @@ msgstr "יש לבקש מהסוכן להציע יעדים לאנשי קשר ול�
 msgid "Ask your workspace agent to set up recording destinations before recording."
 msgstr "יש לבקש מסוכן סביבת העבודה להגדיר את יעדי ההקלטה לפני שמתחילים להקליט."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Audio file to upload"
 msgstr "קובץ שמע להעלאה"
 
@@ -800,7 +808,7 @@ msgstr "טעינת אוטומציות נוספות נכשלה"
 msgid "Couldn’t load more of the transcript"
 msgstr "לא ניתן לטעון תמלול נוסף"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Couldn’t load more recordings"
 msgstr "לא ניתן לטעון הקלטות נוספות"
 
@@ -816,7 +824,7 @@ msgstr "לא ניתן לטעון את זמינות ההקלטה"
 msgid "Couldn’t load recording settings"
 msgstr "לא ניתן לטעון את הגדרות ההקלטה"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Couldn’t load recordings"
 msgstr "לא ניתן לטעון את ההקלטות"
 
@@ -869,7 +877,7 @@ msgstr "לא ניתן לפתוח את צ׳אט העריכה. יש לבדוק א�
 msgid "Couldn’t refresh activity"
 msgstr "לא ניתן לרענן את הפעילות"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Couldn’t refresh recordings"
 msgstr "לא ניתן לרענן את ההקלטות"
 
@@ -885,7 +893,7 @@ msgstr "לא ניתן לרענן את הסוכן הטלפוני"
 msgid "Couldn’t refresh what the agent did"
 msgstr "לא ניתן לרענן את פעולות הסוכן"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Couldn’t save the recording status on this device. Check the recordings below before finishing or discarding."
 msgstr "לא ניתן לשמור את מצב ההקלטה במכשיר הזה. יש לבדוק את ההקלטות שלמטה לפני סיום או מחיקה."
 
@@ -1027,7 +1035,7 @@ msgid "Details"
 msgstr "פרטים"
 
 #: src/routes/recordings/list.tsx
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Discard"
 msgstr "מחיקה"
 
@@ -1040,7 +1048,7 @@ msgctxt "recording status"
 msgid "Discarded"
 msgstr "נמחקה"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Discarding: Retainer has not confirmed it yet, and sends nothing more of it."
 msgstr "המחיקה טרם אושרה, ולא יישלחו עוד חלקים מההקלטה."
 
@@ -1197,7 +1205,7 @@ msgstr "חיפוש תצוגות שמורות"
 msgid "Finds people by"
 msgstr "מאתר אנשים לפי"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Finish"
 msgstr "סיום"
 
@@ -1239,9 +1247,9 @@ msgstr "טקסט מלא"
 msgid "gmail, zoom, web…"
 msgstr "gmail, zoom, web…"
 
-#: src/routes/recordings/panel.tsx
-msgid "Going to <0><1>{workspaceName}</1></0>. You can close this panel; the recording goes on."
-msgstr "ההקלטה נשמרת ב־<0><1>{workspaceName}</1></0>. אפשר לסגור את החלונית וההקלטה תימשך."
+#: src/routes/recordings/page.tsx
+msgid "Going to <0><1>{workspaceName}</1></0>. You can leave this page; the recording goes on."
+msgstr "ההקלטה נשמרת ב־<0><1>{workspaceName}</1></0>. אפשר לעזוב את העמוד וההקלטה תימשך."
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Greeting"
@@ -1395,7 +1403,7 @@ msgstr "טעינת תצוגה מקדימה…"
 msgid "Loading record…"
 msgstr "טעינת רשומה…"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Loading recordings…"
 msgstr "ההקלטות בטעינה…"
 
@@ -1501,7 +1509,7 @@ msgstr "מתן שם ל־{0}"
 msgid "Name for {0}"
 msgstr "שם עבור {0}"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/use-recorder.ts
 msgid "Needs attention"
 msgstr "דרוש טיפול"
 
@@ -1631,11 +1639,11 @@ msgstr "לא נמצא"
 msgid "Not named"
 msgstr "ללא שם"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Not on the calendar"
 msgstr "לא מופיעה ביומן"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Not sent yet"
 msgstr "טרם נשלח"
 
@@ -1657,8 +1665,8 @@ msgid "Notes for {0}"
 msgstr "סיכום עבור {0}"
 
 #: src/routes/recordings/list.tsx
-msgid "Nothing recorded yet."
-msgstr "עדיין אין הקלטות."
+msgid "Nothing recorded yet"
+msgstr "עדיין אין הקלטות"
 
 #: src/routes/voice-agents/page.tsx
 msgid "Nothing starts after a call."
@@ -1691,6 +1699,10 @@ msgstr "כבוי. "
 msgid "Only you can see your chats."
 msgstr "רק לך יש גישה לצ׳אטים שלך."
 
+#: src/routes/recordings/list.tsx
+msgid "Open"
+msgstr "פתיחה"
+
 #: src/routes/events/event.tsx
 msgid "Open as record"
 msgstr "פתיחה כרשומה"
@@ -1715,6 +1727,15 @@ msgstr "פתיחת הפעילות המסומנת"
 #: src/routes/events/activity.tsx
 msgid "Open record"
 msgstr "פתיחת רשומה"
+
+#: src/routes/recordings/page.tsx
+msgid "Open settings"
+msgstr "פתיחת ההגדרות"
+
+#. placeholder {0}: isolate(title)
+#: src/routes/recordings/list.tsx
+msgid "Open: {0}"
+msgstr "פתיחה: {0}"
 
 #: src/routes/agent/model.ts
 msgid "Opened a record"
@@ -1766,7 +1787,7 @@ msgstr "חלק מהשמע"
 msgid "Part of the audio never arrived."
 msgstr "חלק מהשמע לא התקבל."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Part of this file has not been sent."
 msgstr "חלק מהקובץ טרם נשלח."
 
@@ -1861,7 +1882,7 @@ msgstr "הכנת טיוטה"
 msgid "Preparing preview…"
 msgstr "הכנת תצוגה מקדימה…"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/use-recorder.ts
 msgid "Processing"
 msgstr "בעיבוד"
 
@@ -1939,10 +1960,9 @@ msgctxt "CRM entry"
 msgid "Record"
 msgstr "רשומה"
 
-#: src/routes/recordings/parts.ts
-msgctxt "start or manage audio recordings"
-msgid "Record"
-msgstr "הקלטה"
+#: src/routes/recordings/page.tsx
+msgid "Record a meeting"
+msgstr "הקלטת פגישה"
 
 #: src/routes/events/activity-state.ts
 msgid "Record changes"
@@ -1973,13 +1993,17 @@ msgstr "נרשם כ־"
 msgid "Recording"
 msgstr "הקלטה"
 
-#: src/routes/recordings/panel.tsx
 #: src/routes/recordings/parts.ts
+#: src/routes/recordings/use-recorder.ts
 msgctxt "recording status"
 msgid "Recording"
 msgstr "בהקלטה"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
+msgid "Recording is for workspace members who can make changes."
+msgstr "הקלטה זמינה לחברי סביבת העבודה שיכולים לבצע שינויים."
+
+#: src/routes/recordings/page.tsx
 msgid "Recording is turned off in this workspace."
 msgstr "ההקלטה אינה פעילה בסביבת העבודה הזו."
 
@@ -1991,17 +2015,26 @@ msgstr "ההקלטה אינה פעילה בסביבת העבודה הזו. מנ�
 msgid "Recording is unavailable. Ask an admin to check the recording settings."
 msgstr "הקלטה אינה זמינה. אפשר לפנות למנהל מערכת לבדיקת הגדרות ההקלטה."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
+msgid "Recording isn’t available on this server."
+msgstr "הקלטה אינה זמינה בשרת הזה."
+
+#: src/routes/recordings/page.tsx
+#: src/routes/recordings/use-recorder.ts
 msgid "Recording now"
 msgstr "מתבצעת הקלטה"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Recording time"
 msgstr "משך ההקלטה"
 
-#: src/routes/recordings/list.tsx
+#: src/routes/recordings/parts.ts
 msgid "Recordings"
 msgstr "הקלטות"
+
+#: src/routes/recordings/list.tsx
+msgid "Recordings appear here. When one is done, it opens as an event with its text."
+msgstr "ההקלטות יופיעו כאן. כשהקלטה מוכנה, היא נפתחת כאירוע עם הטקסט שלה."
 
 #: src/routes/recordings/settings.tsx
 msgid "Recordings are stored as audio only."
@@ -2019,7 +2052,7 @@ msgstr "רשומות"
 msgid "Records the event concerns"
 msgstr "הרשומות שהאירוע נוגע להן"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Records the microphone, for a meeting in the room. The recording goes to <0><1>{workspaceName}</1></0>."
 msgstr "הקלטה מהמיקרופון לפגישה בחדר. ההקלטה נשמרת ב־<0><1>{workspaceName}</1></0>."
 
@@ -2069,7 +2102,7 @@ msgstr "שחזור גרסה"
 msgid "Result"
 msgstr "תוצאה"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Retainer is trying to send the saved recording again."
 msgstr "מתבצע ניסיון נוסף לשליחת ההקלטה שנשמרה."
 
@@ -2077,7 +2110,7 @@ msgstr "מתבצע ניסיון נוסף לשליחת ההקלטה שנשמרה.
 msgid "Retract fact"
 msgstr "ביטול עובדה"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Retry discard"
 msgstr "ניסיון מחיקה נוסף"
 
@@ -2185,7 +2218,7 @@ msgid "Saving a record"
 msgstr "שמירת רשומה"
 
 #. placeholder {0}: clock(notice.savedMs)
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Saving the audio on this device failed. The first {0} was saved. Finish or discard it below."
 msgstr "שמירת השמע במכשיר הזה נכשלה. נשמרו {0} הראשונות. אפשר לסיים או למחוק את ההקלטה למטה."
 
@@ -2194,7 +2227,7 @@ msgid "Saving to your workspace…"
 msgstr "שמירה בסביבת העבודה שלך…"
 
 #: src/routes/events/event-details.tsx
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Saving…"
 msgstr "בשמירה…"
 
@@ -2298,6 +2331,7 @@ msgstr "נשלח"
 msgid "Sent to WhatsApp"
 msgstr "נשלח ל־WhatsApp"
 
+#: src/routes/recordings/page.tsx
 #: src/routes/recordings/settings.tsx
 msgid "Set up file storage with RETAINER_FILE_STORAGE to enable recording."
 msgstr "יש להגדיר אחסון קבצים עם RETAINER_FILE_STORAGE כדי לאפשר הקלטה."
@@ -2339,7 +2373,7 @@ msgstr "מוצגת הפעילות האחרונה שנטענה."
 msgid "Showing the last loaded calls."
 msgstr "מוצגות השיחות האחרונות שנטענו."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Showing the last loaded recording statuses."
 msgstr "מוצגים מצבי ההקלטות מהטעינה האחרונה."
 
@@ -2361,7 +2395,7 @@ msgid "Skip company"
 msgstr "דילוג על חברה"
 
 #: src/routes/recordings/list.tsx
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Someone"
 msgstr "משתמש לא ידוע"
 
@@ -2405,7 +2439,7 @@ msgstr "שירות התמלול"
 msgid "Start a new chat"
 msgstr "פתיחת צ׳אט חדש"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Start recording"
 msgstr "התחלת הקלטה"
 
@@ -2421,7 +2455,7 @@ msgstr "עדיין עובד על ההודעה האחרונה שלך…"
 msgid "Stop"
 msgstr "עצירה"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Stop recording"
 msgstr "עצירת הקלטה"
 
@@ -2651,20 +2685,20 @@ msgstr "הנמען כבר אינו משויך באופן חד־משמעי לאד
 msgid "The recording could not be discarded yet. Retainer keeps trying, and sends nothing more of it."
 msgstr "ההקלטה טרם נמחקה. Retainer ממשיכה לנסות למחוק אותה, ולא שולחת חלקים נוספים ממנה."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The recording reached the server’s size limit. The recording stopped and the audio already sent is kept."
 msgstr "ההקלטה הגיעה להגבלת הגודל של השרת ונעצרה. השמע שכבר נשלח נשמר."
 
 #. placeholder {0}: clock(notice.durationMs)
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The recording stopped at the {0} duration limit."
 msgstr "ההקלטה נעצרה לאחר שהגיעה להגבלת משך ההקלטה של {0}."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The recording stopped at the limit on audio parts for one recording."
 msgstr "ההקלטה נעצרה לאחר שהגיעה למספר מקטעי השמע המרבי להקלטה אחת."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The recording stopped at the size limit for one recording."
 msgstr "ההקלטה נעצרה לאחר שהגיעה להגבלת הגודל להקלטה אחת."
 
@@ -2709,7 +2743,7 @@ msgstr "לא ניתן לאשר את תשובת הבדיקה. יש לבדוק א�
 msgid "The text could not be written out."
 msgstr "לא ניתן היה לתמלל את ההקלטה."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The text of this meeting will be visible to your workspace."
 msgstr "התמלול של הפגישה יהיה גלוי בסביבת העבודה."
 
@@ -2721,7 +2755,7 @@ msgstr "טיוטת הגדרות הקול אינה JSON תקין."
 msgid "The voice runtime could not connect."
 msgstr "לא ניתן להתחבר לשירות הקול."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The workspace audio storage limit was reached. The recording stopped and the audio already sent is kept."
 msgstr "סביבת העבודה הגיעה להגבלת אחסון השמע. ההקלטה נעצרה והשמע שכבר נשלח נשמר."
 
@@ -2821,11 +2855,11 @@ msgstr "ההקלטה כבר אינה זמינה לך."
 msgid "This recording is still going in another tab. Switch to that tab to finish it."
 msgstr "ההקלטה עדיין מתבצעת בכרטיסייה אחרת. יש לעבור אליה כדי לסיים את ההקלטה."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "This recording stopped before it was all sent. It is saved on this device."
 msgstr "ההקלטה הופסקה לפני שנשלחה במלואה. היא שמורה במכשיר הזה."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "This recording will be visible to your workspace."
 msgstr "ההקלטה תהיה גלויה בסביבת העבודה."
 
@@ -2889,6 +2923,10 @@ msgstr "אפשר לנסות חיפוש אחר או להסיר סינון."
 msgid "Try it"
 msgstr "ניסיון"
 
+#: src/routes/recordings/page.tsx
+msgid "Turn it on in Settings to record meetings and upload audio."
+msgstr "אפשר להפעיל אותה בהגדרות כדי להקליט פגישות ולהעלות קובצי שמע."
+
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Turn on"
 msgstr "הפעלה"
@@ -2944,7 +2982,7 @@ msgstr "צ׳אט ללא שם"
 msgid "Untitled event"
 msgstr "אירוע ללא שם"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Untitled meeting"
 msgstr "פגישה ללא כותרת"
 
@@ -2973,7 +3011,7 @@ msgstr "עודכן"
 msgid "Updates {fields}"
 msgstr "עדכון {fields}"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Upload audio"
 msgstr "העלאת שמע"
 
@@ -3145,7 +3183,7 @@ msgstr "היכן הסוכן עונה"
 msgid "Where it was logged from, e.g. gmail or zoom"
 msgstr "מאין האירוע נרשם, למשל gmail או zoom"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Which meeting is this?"
 msgstr "איזו פגישה זו?"
 
@@ -3222,9 +3260,13 @@ msgstr "אתמול"
 msgid "You"
 msgstr "פרטי החשבון"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "You are already recording this meeting."
 msgstr "כבר מתבצעת הקלטה של הפגישה שלך."
+
+#: src/routes/recordings/page.tsx
+msgid "You can’t record in this workspace."
+msgstr "לא ניתן להקליט בסביבת העבודה הזו."
 
 #: src/routes/recordings/parts.ts
 msgid "You don’t have permission to change this recording."
@@ -3241,6 +3283,10 @@ msgstr "הגעת למגבלת השימוש בסוכן להיום. אפשר לנ�
 #: src/routes/agent/chat.tsx
 msgid "Your chats"
 msgstr "הצ׳אטים שלך"
+
+#: src/routes/recordings/list.tsx
+msgid "Your recordings"
+msgstr "ההקלטות שלך"
 
 #: src/routes/agent/model.ts
 msgid "your role doesn't allow it"

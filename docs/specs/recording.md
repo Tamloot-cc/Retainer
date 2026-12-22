@@ -763,18 +763,22 @@ Recordings that stay private for good are not in this spec.
   recordings become (§7), and how long audio is kept (§11). The workspace
   destination is read-only here. AI notes settings control enablement,
   voice-agent overrides, guest creation and instructions.
-- **Record.** A button that records the microphone, for a meeting in a room,
-  and **Upload audio**. Both use the parts API; parts wait in IndexedDB until
-  they are sent, so a closed tab loses nothing that was recorded. Before it
-  starts, the recorder names the workspace that will receive the recording,
-  offers the calendar entry that is on now (§7.1) and says when someone is
-  already recording the meeting (§5.4).
-- **Recordings.** A list that opens from the Record button, not a screen of
-  its own: once a recording is done its page is the event, and the row
-  links there. The button shows a mark while one is being processed or has
-  failed. It lists the member's own recordings, and for admins everyone's:
-  Recording, Uploading, Writing out the text, Done, Failed. Actions: Finish
-  now (live recordings only, §5.3), Discard, Try again, Add without text.
+- **Recordings.** A page of its own (`/recordings`), linked from the sidebar
+  and the command menu. At the top, **Start recording** records the
+  microphone, for a meeting in a room, and **Upload audio** takes a file.
+  Both use the parts API; parts wait in IndexedDB until they are sent, so a
+  closed tab loses nothing that was recorded. Before it starts, the recorder
+  names the workspace that will receive the recording, offers the calendar
+  entry that is on now (§7.1) and says when someone is already recording the
+  meeting (§5.4). While recording, the same place shows the time, the
+  microphone level and **Stop recording**; leaving the page does not stop
+  it.
+- **The list.** Below the recorder: the member's own recordings, and for
+  admins everyone's: Recording, Uploading, Writing out the text, Done,
+  Failed. Once a recording is done its page is the event, and the row opens
+  it. Actions: Finish now (live recordings only, §5.3), Discard, Try again,
+  Add without text. The sidebar link shows a mark while a recording is under
+  way, being processed or has failed.
 - **Event page.** A player, the transcript with a click on a line jumping to
   that moment, and speaker names that can be edited. The player plays what
   the browser can; an uploaded file in another format is offered as a
@@ -1213,7 +1217,7 @@ What the first pull request changed or added, against the text above.
     answer was lost; the removal waits for it and keeps it.
   - `GET /v1/recordings?outstanding=true` lists only recordings still under
     way or failed (`sealed`, `joined`, `failed`, or `done` with text
-    pending); the Record button's mark reads it, so it counts every one,
+    pending); the Recordings link's mark reads it, so it counts every one,
     however old.
   - The files Compose test transcribes through a fake provider on the host:
     the audio address, the signed delivery, the result and the delete.

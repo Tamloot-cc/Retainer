@@ -140,12 +140,12 @@ msgid "{0}…"
 msgstr "{0}…"
 
 #: src/routes/recordings/list.tsx
-msgid "{count, plural, =0 {No recordings shown} one {# recording shown} other {# recordings shown}}"
-msgstr "{count, plural, =0 {No recordings shown} one {# recording shown} other {# recordings shown}}"
+msgid "{count, plural, one {# recording shown} other {# recordings shown}}"
+msgstr "{count, plural, one {# recording shown} other {# recordings shown}}"
 
 #: src/routes/recordings/list.tsx
-msgid "{count, plural, =0 {No recordings} one {# recording} other {# recordings}}"
-msgstr "{count, plural, =0 {No recordings} one {# recording} other {# recordings}}"
+msgid "{count, plural, one {# recording} other {# recordings}}"
+msgstr "{count, plural, one {# recording} other {# recordings}}"
 
 #: src/routes/agent/model.ts
 msgid "{count} records"
@@ -201,11 +201,11 @@ msgstr "{n, plural, one {# conversation in the last 30 days} other {# conversati
 msgid "{name} ·"
 msgstr "{name} ·"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "{name} is already recording this meeting."
 msgstr "{name} is already recording this meeting."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "{name} is also recording this meeting."
 msgstr "{name} is also recording this meeting."
 
@@ -265,21 +265,25 @@ msgstr "90 days"
 msgid "A previous send is unresolved. Check the Business App."
 msgstr "A previous send is unresolved. Check the Business App."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/use-recorder.ts
 msgid "A recording is being processed"
 msgstr "A recording is being processed"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/use-recorder.ts
 msgid "A recording needs attention"
 msgstr "A recording needs attention"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "A second recording becomes a second event."
 msgstr "A second recording becomes a second event."
 
 #: src/routes/voice-agents/page.tsx
 msgid "A tool it uses changed. Review the proposed change and turn it on."
 msgstr "A tool it uses changed. Review the proposed change and turn it on."
+
+#: src/routes/recordings/page.tsx
+msgid "A workspace admin can turn it on in Settings."
+msgstr "A workspace admin can turn it on in Settings."
 
 #: src/routes/events/activity.tsx
 #: src/routes/events/event-details.tsx
@@ -364,6 +368,10 @@ msgstr "All events"
 #: src/routes/events/feed-filters.tsx
 msgid "All record changes"
 msgstr "All record changes"
+
+#: src/routes/recordings/list.tsx
+msgid "All recordings"
+msgstr "All recordings"
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Allow"
@@ -459,7 +467,7 @@ msgstr "Ask your agent to propose contact and conversation destinations for an a
 msgid "Ask your workspace agent to set up recording destinations before recording."
 msgstr "Ask your workspace agent to set up recording destinations before recording."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Audio file to upload"
 msgstr "Audio file to upload"
 
@@ -800,7 +808,7 @@ msgstr "Couldn’t load more automations"
 msgid "Couldn’t load more of the transcript"
 msgstr "Couldn’t load more of the transcript"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Couldn’t load more recordings"
 msgstr "Couldn’t load more recordings"
 
@@ -816,7 +824,7 @@ msgstr "Couldn’t load recording availability"
 msgid "Couldn’t load recording settings"
 msgstr "Couldn’t load recording settings"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Couldn’t load recordings"
 msgstr "Couldn’t load recordings"
 
@@ -869,7 +877,7 @@ msgstr "Couldn’t open the edit chat. Check your connection and try again."
 msgid "Couldn’t refresh activity"
 msgstr "Couldn’t refresh activity"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Couldn’t refresh recordings"
 msgstr "Couldn’t refresh recordings"
 
@@ -885,7 +893,7 @@ msgstr "Couldn’t refresh this phone agent"
 msgid "Couldn’t refresh what the agent did"
 msgstr "Couldn’t refresh what the agent did"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Couldn’t save the recording status on this device. Check the recordings below before finishing or discarding."
 msgstr "Couldn’t save the recording status on this device. Check the recordings below before finishing or discarding."
 
@@ -1027,7 +1035,7 @@ msgid "Details"
 msgstr "Details"
 
 #: src/routes/recordings/list.tsx
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Discard"
 msgstr "Discard"
 
@@ -1040,7 +1048,7 @@ msgctxt "recording status"
 msgid "Discarded"
 msgstr "Discarded"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Discarding: Retainer has not confirmed it yet, and sends nothing more of it."
 msgstr "Discarding: Retainer has not confirmed it yet, and sends nothing more of it."
 
@@ -1197,7 +1205,7 @@ msgstr "Finding saved views"
 msgid "Finds people by"
 msgstr "Finds people by"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Finish"
 msgstr "Finish"
 
@@ -1239,9 +1247,9 @@ msgstr "Full text"
 msgid "gmail, zoom, web…"
 msgstr "gmail, zoom, web…"
 
-#: src/routes/recordings/panel.tsx
-msgid "Going to <0><1>{workspaceName}</1></0>. You can close this panel; the recording goes on."
-msgstr "Going to <0><1>{workspaceName}</1></0>. You can close this panel; the recording goes on."
+#: src/routes/recordings/page.tsx
+msgid "Going to <0><1>{workspaceName}</1></0>. You can leave this page; the recording goes on."
+msgstr "Going to <0><1>{workspaceName}</1></0>. You can leave this page; the recording goes on."
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Greeting"
@@ -1395,7 +1403,7 @@ msgstr "Loading preview…"
 msgid "Loading record…"
 msgstr "Loading record…"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Loading recordings…"
 msgstr "Loading recordings…"
 
@@ -1501,7 +1509,7 @@ msgstr "Name {0}"
 msgid "Name for {0}"
 msgstr "Name for {0}"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/use-recorder.ts
 msgid "Needs attention"
 msgstr "Needs attention"
 
@@ -1631,11 +1639,11 @@ msgstr "not found"
 msgid "Not named"
 msgstr "Not named"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Not on the calendar"
 msgstr "Not on the calendar"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Not sent yet"
 msgstr "Not sent yet"
 
@@ -1657,8 +1665,8 @@ msgid "Notes for {0}"
 msgstr "Notes for {0}"
 
 #: src/routes/recordings/list.tsx
-msgid "Nothing recorded yet."
-msgstr "Nothing recorded yet."
+msgid "Nothing recorded yet"
+msgstr "Nothing recorded yet"
 
 #: src/routes/voice-agents/page.tsx
 msgid "Nothing starts after a call."
@@ -1691,6 +1699,10 @@ msgstr "Off. "
 msgid "Only you can see your chats."
 msgstr "Only you can see your chats."
 
+#: src/routes/recordings/list.tsx
+msgid "Open"
+msgstr "Open"
+
 #: src/routes/events/event.tsx
 msgid "Open as record"
 msgstr "Open as record"
@@ -1715,6 +1727,15 @@ msgstr "Open focused activity"
 #: src/routes/events/activity.tsx
 msgid "Open record"
 msgstr "Open record"
+
+#: src/routes/recordings/page.tsx
+msgid "Open settings"
+msgstr "Open settings"
+
+#. placeholder {0}: isolate(title)
+#: src/routes/recordings/list.tsx
+msgid "Open: {0}"
+msgstr "Open: {0}"
 
 #: src/routes/agent/model.ts
 msgid "Opened a record"
@@ -1766,7 +1787,7 @@ msgstr "Part of the audio"
 msgid "Part of the audio never arrived."
 msgstr "Part of the audio never arrived."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Part of this file has not been sent."
 msgstr "Part of this file has not been sent."
 
@@ -1861,7 +1882,7 @@ msgstr "Preparing draft"
 msgid "Preparing preview…"
 msgstr "Preparing preview…"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/use-recorder.ts
 msgid "Processing"
 msgstr "Processing"
 
@@ -1939,10 +1960,9 @@ msgctxt "CRM entry"
 msgid "Record"
 msgstr "Record"
 
-#: src/routes/recordings/parts.ts
-msgctxt "start or manage audio recordings"
-msgid "Record"
-msgstr "Record"
+#: src/routes/recordings/page.tsx
+msgid "Record a meeting"
+msgstr "Record a meeting"
 
 #: src/routes/events/activity-state.ts
 msgid "Record changes"
@@ -1973,13 +1993,17 @@ msgstr "recorded as"
 msgid "Recording"
 msgstr "Recording"
 
-#: src/routes/recordings/panel.tsx
 #: src/routes/recordings/parts.ts
+#: src/routes/recordings/use-recorder.ts
 msgctxt "recording status"
 msgid "Recording"
 msgstr "Recording"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
+msgid "Recording is for workspace members who can make changes."
+msgstr "Recording is for workspace members who can make changes."
+
+#: src/routes/recordings/page.tsx
 msgid "Recording is turned off in this workspace."
 msgstr "Recording is turned off in this workspace."
 
@@ -1991,17 +2015,26 @@ msgstr "Recording is turned off in this workspace. An admin can enable it in Set
 msgid "Recording is unavailable. Ask an admin to check the recording settings."
 msgstr "Recording is unavailable. Ask an admin to check the recording settings."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
+msgid "Recording isn’t available on this server."
+msgstr "Recording isn’t available on this server."
+
+#: src/routes/recordings/page.tsx
+#: src/routes/recordings/use-recorder.ts
 msgid "Recording now"
 msgstr "Recording now"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Recording time"
 msgstr "Recording time"
 
-#: src/routes/recordings/list.tsx
+#: src/routes/recordings/parts.ts
 msgid "Recordings"
 msgstr "Recordings"
+
+#: src/routes/recordings/list.tsx
+msgid "Recordings appear here. When one is done, it opens as an event with its text."
+msgstr "Recordings appear here. When one is done, it opens as an event with its text."
 
 #: src/routes/recordings/settings.tsx
 msgid "Recordings are stored as audio only."
@@ -2019,7 +2052,7 @@ msgstr "records"
 msgid "Records the event concerns"
 msgstr "Records the event concerns"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Records the microphone, for a meeting in the room. The recording goes to <0><1>{workspaceName}</1></0>."
 msgstr "Records the microphone, for a meeting in the room. The recording goes to <0><1>{workspaceName}</1></0>."
 
@@ -2069,7 +2102,7 @@ msgstr "Restore version"
 msgid "Result"
 msgstr "Result"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Retainer is trying to send the saved recording again."
 msgstr "Retainer is trying to send the saved recording again."
 
@@ -2077,7 +2110,7 @@ msgstr "Retainer is trying to send the saved recording again."
 msgid "Retract fact"
 msgstr "Retract fact"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Retry discard"
 msgstr "Retry discard"
 
@@ -2185,7 +2218,7 @@ msgid "Saving a record"
 msgstr "Saving a record"
 
 #. placeholder {0}: clock(notice.savedMs)
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Saving the audio on this device failed. The first {0} was saved. Finish or discard it below."
 msgstr "Saving the audio on this device failed. The first {0} was saved. Finish or discard it below."
 
@@ -2194,7 +2227,7 @@ msgid "Saving to your workspace…"
 msgstr "Saving to your workspace…"
 
 #: src/routes/events/event-details.tsx
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Saving…"
 msgstr "Saving…"
 
@@ -2298,6 +2331,7 @@ msgstr "Sent"
 msgid "Sent to WhatsApp"
 msgstr "Sent to WhatsApp"
 
+#: src/routes/recordings/page.tsx
 #: src/routes/recordings/settings.tsx
 msgid "Set up file storage with RETAINER_FILE_STORAGE to enable recording."
 msgstr "Set up file storage with RETAINER_FILE_STORAGE to enable recording."
@@ -2339,7 +2373,7 @@ msgstr "Showing the last loaded activity."
 msgid "Showing the last loaded calls."
 msgstr "Showing the last loaded calls."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Showing the last loaded recording statuses."
 msgstr "Showing the last loaded recording statuses."
 
@@ -2361,7 +2395,7 @@ msgid "Skip company"
 msgstr "Skip company"
 
 #: src/routes/recordings/list.tsx
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Someone"
 msgstr "Someone"
 
@@ -2405,7 +2439,7 @@ msgstr "speech service"
 msgid "Start a new chat"
 msgstr "Start a new chat"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Start recording"
 msgstr "Start recording"
 
@@ -2421,7 +2455,7 @@ msgstr "Still working on your last message…"
 msgid "Stop"
 msgstr "Stop"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Stop recording"
 msgstr "Stop recording"
 
@@ -2651,20 +2685,20 @@ msgstr "The recipient is no longer uniquely associated with this Person."
 msgid "The recording could not be discarded yet. Retainer keeps trying, and sends nothing more of it."
 msgstr "The recording could not be discarded yet. Retainer keeps trying, and sends nothing more of it."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The recording reached the server’s size limit. The recording stopped and the audio already sent is kept."
 msgstr "The recording reached the server’s size limit. The recording stopped and the audio already sent is kept."
 
 #. placeholder {0}: clock(notice.durationMs)
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The recording stopped at the {0} duration limit."
 msgstr "The recording stopped at the {0} duration limit."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The recording stopped at the limit on audio parts for one recording."
 msgstr "The recording stopped at the limit on audio parts for one recording."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The recording stopped at the size limit for one recording."
 msgstr "The recording stopped at the size limit for one recording."
 
@@ -2709,7 +2743,7 @@ msgstr "The test reply could not be confirmed. Check the conversation before try
 msgid "The text could not be written out."
 msgstr "The text could not be written out."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The text of this meeting will be visible to your workspace."
 msgstr "The text of this meeting will be visible to your workspace."
 
@@ -2721,7 +2755,7 @@ msgstr "The voice draft is not valid JSON."
 msgid "The voice runtime could not connect."
 msgstr "The voice runtime could not connect."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "The workspace audio storage limit was reached. The recording stopped and the audio already sent is kept."
 msgstr "The workspace audio storage limit was reached. The recording stopped and the audio already sent is kept."
 
@@ -2821,11 +2855,11 @@ msgstr "This recording is no longer available to you."
 msgid "This recording is still going in another tab. Switch to that tab to finish it."
 msgstr "This recording is still going in another tab. Switch to that tab to finish it."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "This recording stopped before it was all sent. It is saved on this device."
 msgstr "This recording stopped before it was all sent. It is saved on this device."
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "This recording will be visible to your workspace."
 msgstr "This recording will be visible to your workspace."
 
@@ -2889,6 +2923,10 @@ msgstr "Try another search or remove a filter."
 msgid "Try it"
 msgstr "Try it"
 
+#: src/routes/recordings/page.tsx
+msgid "Turn it on in Settings to record meetings and upload audio."
+msgstr "Turn it on in Settings to record meetings and upload audio."
+
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Turn on"
 msgstr "Turn on"
@@ -2944,7 +2982,7 @@ msgstr "Untitled chat"
 msgid "Untitled event"
 msgstr "Untitled event"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Untitled meeting"
 msgstr "Untitled meeting"
 
@@ -2973,7 +3011,7 @@ msgstr "Updated"
 msgid "Updates {fields}"
 msgstr "Updates {fields}"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Upload audio"
 msgstr "Upload audio"
 
@@ -3145,7 +3183,7 @@ msgstr "Where it answers"
 msgid "Where it was logged from, e.g. gmail or zoom"
 msgstr "Where it was logged from, e.g. gmail or zoom"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "Which meeting is this?"
 msgstr "Which meeting is this?"
 
@@ -3222,9 +3260,13 @@ msgstr "Yesterday"
 msgid "You"
 msgstr "You"
 
-#: src/routes/recordings/panel.tsx
+#: src/routes/recordings/page.tsx
 msgid "You are already recording this meeting."
 msgstr "You are already recording this meeting."
+
+#: src/routes/recordings/page.tsx
+msgid "You can’t record in this workspace."
+msgstr "You can’t record in this workspace."
 
 #: src/routes/recordings/parts.ts
 msgid "You don’t have permission to change this recording."
@@ -3241,6 +3283,10 @@ msgstr "You've reached today's limit for the agent. Try again tomorrow."
 #: src/routes/agent/chat.tsx
 msgid "Your chats"
 msgstr "Your chats"
+
+#: src/routes/recordings/list.tsx
+msgid "Your recordings"
+msgstr "Your recordings"
 
 #: src/routes/agent/model.ts
 msgid "your role doesn't allow it"
