@@ -66,6 +66,19 @@ code. Apply these rules to new features and when refactoring existing ones.
   `docs/specs/recording-notes.md` §6).
 - No embeddings or semantic search: search is Postgres full-text only.
 
+### Reliability and consistency
+
+- **Fail safely.** If a filter or constraint cannot be applied, report the
+  failure. Never silently broaden the scope of a read or write.
+- **Isolate failures.** Keep independent operations available when one fails.
+  Make partial results explicit so callers can distinguish missing data from
+  an empty result.
+- **Make retries safe.** Prevent duplicate submissions. Before retrying a
+  write or external action, ensure repeating it cannot duplicate its effects.
+- **Apply the same rules at every entry point.** Route equivalent actions
+  through the same validation, permission checks and required approvals,
+  whether invoked from the UI, CLI, API, MCP or an automation.
+
 ### Testing
 
 See `ARCHITECTURE.md` section 11 for the test layers and CI.
