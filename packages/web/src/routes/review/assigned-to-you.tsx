@@ -27,7 +27,10 @@ export function AssignedToYou() {
     const [first, ...rest] = fields.map((field) => memberFilter(field, MEMBER_ME));
     return first ? [{ object, filter: rest.length ? { or: [first, ...rest] } : first }] : [];
   });
-  const shown = session.actor.type === 'user' && lists.length > 0;
+  // A field nobody can filter by has no list to open, but is still news.
+  const shown =
+    session.actor.type === 'user' &&
+    schema.objects.some((object) => object.fields.some((f) => f.type === 'member'));
   const assigned = useQuery({
     queryKey: [session.workspace.id, 'assigned'],
     queryFn: ({ signal }) => api.assigned(signal),
