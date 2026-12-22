@@ -153,7 +153,7 @@ export function calendarQuery(
     from: calendarDayStart(days[0] as string, zone),
     to: calendarDayStart(stepDay(days.at(-1) as string, 1), zone),
     ...(members.length ? { members } : {}),
-    ...(objects && { objectTimeZone: zone }),
+    ...(objects && { objectTimeZone: zone, includeLinkedObjects: true }),
   };
   return queryOptions({
     queryKey: [workspace, 'calendars', input],
@@ -219,6 +219,7 @@ export function calendarItems(
   const overlays: Meeting[] = records
     .filter(
       (record) =>
+        (!record.linkedEntryId || !meetings.has(record.linkedEntryId)) &&
         !display.hidden?.has(objectLayer(record.object)) &&
         (!display.selectedMembers ||
           !record.assignedMembers?.length ||

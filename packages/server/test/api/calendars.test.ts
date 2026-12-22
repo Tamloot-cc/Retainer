@@ -281,13 +281,36 @@ describe('object overlays', () => {
     );
     expect(read.body.objectItems.every((item: object) => !('assignedMembers' in item))).toBe(true);
     expect(read.body.calendars).toEqual((await query([calendar.id])).calendars);
+    const withLinked = await app.request('/v1/calendar/query', {
+      key: admin,
+      body: { ...input, includeLinkedObjects: true },
+    });
+    expect(withLinked.status).toBe(200);
+    expect(withLinked.body.objectItems).toEqual(
+      expect.arrayContaining([
+        ...read.body.objectItems,
+        expect.objectContaining({ id: linked, linkedEntryId: synced }),
+      ]),
+    );
+    expect(withLinked.body.objectItems).toHaveLength(read.body.objectItems.length + 1);
+    expect(withLinked.body.availability).toEqual(read.body.availability);
     const client = await app.mcpClient(admin);
     try {
-      const other = await client.call('get_calendar', { ...input, calendars: [] });
+      const included = await client.call('get_calendar', { ...input, includeLinkedObjects: true });
+      expect(included.isError).toBe(false);
+      expect(included.body.objectItems).toEqual(withLinked.body.objectItems);
+      const other = await client.call('get_calendar', {
+        ...input,
+        calendars: [],
+        includeLinkedObjects: true,
+      });
       expect(other.isError).toBe(false);
       expect(other.body.objectItems).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: linked })]),
       );
+      expect(
+        other.body.objectItems.find((item: { id: string }) => item.id === linked),
+      ).not.toHaveProperty('linkedEntryId');
     } finally {
       await client.close();
     }

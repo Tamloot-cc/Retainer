@@ -43,30 +43,35 @@ It returns `objectItems` with record ID, label, object ID and name, times,
 and all-day dates when applicable. It selects records overlapping the range
 using their configured fields. If the record's entry ID matches a visible
 synced meeting in the same response, the meeting takes precedence. A meeting
-on an unselected or private calendar cannot suppress a record. Requests for
+on an unselected or private calendar cannot suppress a record. By default,
+linked records are omitted when the response includes their meeting. With
+`includeLinkedObjects: true`, they are returned with `linkedEntryId` identifying
+the returned meeting, so the caller can deduplicate after applying layer visibility.
+Requests for
 busy-only or recorder details keep their existing scope. Jobs' calendar
 grant includes the busy intervals of records without their details.
 
-The Calendar page requests the overlays in its display zone, including in key
+The Calendar page requests the overlays with `includeLinkedObjects: true` in
+its display zone, including in key
 mode and without a connected calendar. It shows configured records in Day,
 Week, Month and Agenda in the object's colour, with its name as the source.
 Opening one opens its existing record sheet. Each object label toggles its
 layer in all four periods. Visibility defaults to on and is remembered in
 this browser for the current person and workspace. The schema setting enables
 or disables the layer for the workspace. Display choices do not change busy
-intervals or free gaps.
+intervals or free gaps. A linked record appears if its layer is enabled and
+its linked synced meeting is hidden.
 
 For objects with `calendar.blocks`, `assignedMembers` contains the current
 assigned member IDs, including when the record has no usable length or a
 linked meeting decides its time. Within an enabled layer, the page shows a
 record when this list is empty or includes the signed-in person or an added
-teammate. Objects without
-`blocks` omit `assignedMembers` and show all records. Key mode shows all
+teammate. Objects without `blocks` omit `assignedMembers` and show all records. Key mode shows all
 records regardless of assignment. These rules also apply without synced
 calendars.
 Agents can read the same display through MCP, REST, SDK and CLI. For example,
 `retainer calendar --file calendar.json` takes a JSON file with `from`, `to`,
-and `objectTimeZone`, just as `get_calendar` does. The existing
+and `objectTimeZone` (optionally `includeLinkedObjects`), just as `get_calendar` does. The existing
 `schema-changes propose` command takes the same mapping as MCP and REST.
 
 ## 3. Boundary

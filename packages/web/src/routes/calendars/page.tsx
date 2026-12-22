@@ -38,6 +38,7 @@ import { Agenda } from './agenda.js';
 import { TimedGrid } from './calendar-grid.js';
 import {
   availabilityWarnings,
+  blockingLabel,
   browserZone,
   type Calendar,
   type CalendarPeriod,
@@ -235,7 +236,10 @@ export function CalendarsPage() {
     () => calendar.data?.availability.flatMap((item) => item.busy),
     [calendar.data?.availability],
   );
-  const blocking = items.find((item) => item.id === entry?.id)?.blocking;
+  const openObject = calendar.data?.objectItems?.find((item) => item.id === entry?.id);
+  const blocking = openObject
+    ? blockingLabel(openObject, calendar.data?.members ?? {}, i18n)
+    : undefined;
   const complete =
     availability.length > 0 && availability.every((item) => item.coverage === 'complete');
   const coverageLabel = availabilityWarnings(availability, signedInMember)
@@ -460,7 +464,9 @@ export function CalendarsPage() {
             )}
           </div>
           {calendars.length ? (
+            // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics on flex lists.
             <ul
+              role="list"
               aria-label={t`Calendar sync status`}
               className="flex max-h-[18dvh] shrink-0 flex-wrap gap-x-4 gap-y-1 overflow-auto border-b border-border px-3 py-2 text-xs text-muted-foreground md:px-5"
             >
@@ -486,7 +492,9 @@ export function CalendarsPage() {
             </ul>
           ) : null}
           {schema.objects.some((object) => object.calendar) ? (
+            // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics on flex lists.
             <ul
+              role="list"
               aria-label={t`Objects on calendar`}
               className="flex max-h-[18dvh] shrink-0 flex-wrap gap-1.5 overflow-auto border-b border-border px-3 py-2 text-xs md:px-5"
             >

@@ -699,6 +699,29 @@ test('calendar layers follow the people on the page and hide without changing av
   await expect(page.getByText(/Free ·/)).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove Omer Katz calendar' }).click();
   await expect(other).toHaveCount(0);
+  await unassigned.click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: /^Edit .*Assignee/ }).click();
+  const assignee = sheet.getByRole('combobox', { name: 'Assignee' });
+  await assignee.fill('Omer Katz');
+  await expect(sheet.getByRole('option', { name: 'Omer Katz', exact: true })).toBeAttached();
+  await expect(assignee).toHaveAttribute('aria-activedescendant', /-0$/);
+  await assignee.press('Enter');
+  await expect(sheet.getByText("Blocks Omer Katz's time")).toBeVisible();
+  await sheet.getByRole('button', { name: /^Edit .*Assignee/ }).click();
+  // The second unfiltered option is No one, after Me.
+  const noOne = sheet.getByRole('option', { name: 'No one' });
+  await expect(noOne).toBeAttached();
+  await assignee.press('ArrowDown');
+  await assignee.press('ArrowDown');
+  await expect(assignee).toHaveAttribute(
+    'aria-activedescendant',
+    (await noOne.getAttribute('id')) as string,
+  );
+  await assignee.press('Enter');
+  await expect(sheet.getByText('Does not block time: nobody is assigned.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(unassigned).toBeVisible();
 
   const calendar = await connectCalendar(a, s);
   const entry = await createRecord(

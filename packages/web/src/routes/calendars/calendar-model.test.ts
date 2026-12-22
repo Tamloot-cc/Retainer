@@ -397,6 +397,22 @@ describe('calendar layers', () => {
     expect(visible[0]?.color).toBe(calendarColors(calendars, 'me').get('team'));
   });
 
+  it('restores a linked record only when every calendar carrying the meeting is hidden', () => {
+    const shared = meeting('shared', start, end);
+    const calendars = [calendar('mine', [shared]), calendar('team', [shared])];
+    const records = [{ ...record('linked'), linkedEntryId: shared.id }];
+    const ids = (hidden: string[]) =>
+      calendarItems(calendars, 'me', undefined, records, {}, { hidden: new Set(hidden) }).map(
+        ({ id }) => id,
+      );
+    expect(ids([])).toEqual(['shared']);
+    expect(ids([calendarLayer('mine')])).toEqual(['shared']);
+    expect(ids([calendarLayer('mine'), calendarLayer('team')])).toEqual(['linked']);
+    expect(ids([calendarLayer('mine'), calendarLayer('team'), objectLayer('appointment')])).toEqual(
+      [],
+    );
+  });
+
   it('suppresses only the signed-in person’s missing coverage warning', () => {
     const unavailable = (
       id: string,

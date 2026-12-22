@@ -8,31 +8,34 @@ function preferenceKey(session: Session) {
   return `retainer:calendar-layers:v1:${JSON.stringify([session.workspace.id, session.actor.type, session.actor.id])}`;
 }
 
-function readHidden(key: string): Set<string> {
+function readHidden(key: string): Set<string> | undefined {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
     if (Array.isArray(stored)) return new Set(stored.filter((value) => typeof value === 'string'));
   } catch {
     // Storage is optional.
   }
-  return new Set();
+  return undefined;
 }
 
 export function useHiddenLayers(session: Session) {
   const key = preferenceKey(session);
-  const [stored, setStored] = useState(() => ({ key, hidden: readHidden(key) }));
-  const current = stored.key === key ? stored : { key, hidden: readHidden(key) };
+  const load = () => ({ key, hidden: readHidden(key) ?? new Set<string>(), saved: true });
+  const [stored, setStored] = useState(load);
+  const current = stored.key === key ? stored : load();
   if (current !== stored) setStored(current);
   const { hidden } = current;
   function toggle(layer: string) {
-    const next = new Set(hidden);
-    if (next.has(layer)) next.delete(layer);
+    // Preserve unrelated changes made in another tab since this one opened.
+    const next = new Set((current.saved ? readHidden(key) : undefined) ?? hidden);
+    if (hidden.has(layer)) next.delete(layer);
     else next.add(layer);
-    setStored({ key, hidden: next });
     try {
       localStorage.setItem(key, JSON.stringify([...next]));
+      setStored({ key, hidden: next, saved: true });
     } catch {
       // The choice still works until the page is closed.
+      setStored({ key, hidden: next, saved: false });
     }
   }
   return { hidden, toggle };

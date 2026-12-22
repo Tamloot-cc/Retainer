@@ -414,7 +414,8 @@ agent's and MCP's read tools:
 ```ts
 // request
 { members?: string[]; calendars?: string[]; from: string; to: string;
-  busyOnly?: boolean; details?: boolean; objectTimeZone?: string }   // at most 20 members or calendars, at most 62 days
+  busyOnly?: boolean; details?: boolean; objectTimeZone?: string;
+  includeLinkedObjects?: boolean }   // at most 20 members or calendars, at most 62 days
 // response
 { availability: Array<{
     kind: 'member' | 'calendar'; id: string;
@@ -443,6 +444,8 @@ agent's and MCP's read tools:
   and their member names in members. `objectItems[].assignedMembers` lists
   current assigned members for blocking objects, independently of actual
   blockers in `blocks`. It is omitted for objects without a blocks setting.
+  With `includeLinkedObjects: true`, linked records also appear with
+  `linkedEntryId` identifying their meeting in the response.
 - **Entries** are left out with `busyOnly`. A member's busy blocks never
   carry details, so reading a colleague's calendar shows their meetings
   and plain busy time for busy-only sources.

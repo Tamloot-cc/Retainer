@@ -47,6 +47,12 @@ const calendarDisplaySelectionSchema = calendarSelectionSchema.extend({
     .describe(
       'Include configured workspace records in this IANA display time zone. Blocking time uses the workspace time zone.',
     ),
+  includeLinkedObjects: z
+    .boolean()
+    .optional()
+    .describe(
+      'With objectTimeZone, include records linked to a meeting in the response; linkedEntryId identifies that meeting for display deduplication.',
+    ),
 });
 export const calendarDisplayQuerySchema =
   calendarDisplaySelectionSchema.refine(withinSelectorLimit);
@@ -86,6 +92,8 @@ export type CalendarObjectItem = {
   startsAt: string;
   endsAt: string;
   dates?: [string, string];
+  /** Linked meeting returned in this response, when includeLinkedObjects is true. */
+  linkedEntryId?: string;
   /** Current assigned member IDs, independent of length and linked meetings. Omitted for objects without calendar.blocks. */
   assignedMembers?: string[];
   blocks?: string[];

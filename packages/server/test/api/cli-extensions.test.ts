@@ -216,6 +216,7 @@ it('reads record blockers through the logged-in calendar command without elevati
       from: '2031-03-03T00:00:00Z',
       to: '2031-03-04T00:00:00Z',
       objectTimeZone: 'UTC',
+      includeLinkedObjects: true,
     }),
   );
   expect(await t.cli('calendar', '--file', file)).toMatchObject({

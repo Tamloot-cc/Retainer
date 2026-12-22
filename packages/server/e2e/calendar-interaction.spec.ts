@@ -64,6 +64,7 @@ async function seed(r: Parameters<Parameters<typeof test>[2]>[0]['retainer']) {
   ).record;
   await sql`insert into calendar_entry_calendars(workspace_id,calendar_id,record_id)
     values (${workspace},${calendar},${entry.id})`;
+  return entry.id as string;
 }
 
 test('the meeting card opens and closes from the keyboard, and as a bottom sheet on a phone', async ({
@@ -212,21 +213,50 @@ test('a synced calendar layer remembers its display choice in every view', async
   page,
   retainer: r,
 }) => {
-  await seed(r);
+  const entryId = await seed(r);
+  await r.request('/schema/changes', {
+    operations: [
+      {
+        op: 'create_object',
+        object: {
+          nameSingular: 'appointment',
+          namePlural: 'appointments',
+          labelSingular: 'Appointment',
+          labelPlural: 'Appointments',
+          labelField: 'title',
+          fields: [
+            { name: 'title', label: 'Title', type: 'text' },
+            { name: 'start', label: 'Start', type: 'date_time' },
+            { name: 'entry', label: 'Meeting', type: 'text' },
+          ],
+          calendar: { start: 'start', entry: 'entry' },
+        },
+      },
+    ],
+  });
+  await r.request('/objects/appointment/records', {
+    values: { title: 'Linked appointment', start: '2030-03-20T19:00:00Z', entry: entryId },
+  });
   await page.clock.setFixedTime(NOW);
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/calendar`);
   const toggle = page.getByRole('button', { name: 'My calendar', exact: true });
   const meeting = page.getByRole('button', { name: /^Planning,/ });
+  const appointment = page.getByRole('button', { name: /^Linked appointment,/ });
   for (const view of ['Week', 'Day', 'Month', 'Agenda'] as const) {
     await selectCalendarView(page, view);
     await expect(meeting).toBeVisible();
+    await expect(appointment).toHaveCount(0);
+    // Wait for the menu to restore focus before moving to the layer control.
+    await expect(page.getByRole('button', { name: `Calendar view: ${view}` })).toBeFocused();
     await toggle.press('Enter');
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await expect(meeting).toHaveCount(0);
+    await expect(appointment).toBeVisible();
     await page.reload();
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await expect(meeting).toHaveCount(0);
+    await expect(appointment).toBeVisible();
     await toggle.click();
   }
 });

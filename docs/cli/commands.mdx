@@ -55,8 +55,9 @@ and `objectTimeZone` to include mapped records. The response's
 that coverage is complete before offering a free time. In `objectItems`,
 `assignedMembers` lists the current assigned member IDs independently of
 `blocks`; an empty list means no current member, and omission means the
-object has no blocks setting. Viewers can use this
-command without elevation.
+object has no blocks setting. Pass `includeLinkedObjects: true` to also
+include records whose `linkedEntryId` identifies a meeting in the response.
+Viewers can use this command without elevation.
 
 Record creation, upsert and update, event logging and linking, and memory
 writes use the logged-in agent within the editor or admin role. Synced event
