@@ -295,7 +295,7 @@ export async function mergeRecords(
   if (combined.size > 0) await writeFields(tx, context, object, survivor, combined);
   if (overrides.size > 0)
     await writeFields(tx, context, object, survivor, overrides, {
-      heldMembers: merged.data,
+      heldMembers: [before, merged.data],
     });
 
   await tx`

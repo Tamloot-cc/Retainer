@@ -328,6 +328,37 @@ describe('several members', () => {
     const { record } = await mergeRecord(app, asDana, a.id, { recordId: b.id });
     expect(record.fields.reviewers).toEqual([boss.id, omer.id].sort());
   });
+
+  it('lets a merge keep someone without access whom either record held', async () => {
+    const gone = await addMember(db.owner, ws, 'Gone Soon');
+    const pairs = [];
+    for (const keep of ['survivor', 'merged'] as const) {
+      const held = { assignee: gone.id, reviewers: [gone.id, dana.id] };
+      const now = { assignee: omer.id, reviewers: [omer.id] };
+      // The other record's claim is newer, so it wins unless the merge says otherwise.
+      const [a, b] =
+        keep === 'survivor'
+          ? [await task(bot, held), await task(bot, now)]
+          : [await task(bot, now), await task(bot, held)];
+      pairs.push({ a: a.id, b: b.id, held });
+    }
+    const outsider = await task(bot, { assignee: dana.id });
+    const other = await task(bot, { assignee: dana.id });
+    await remove(gone);
+    for (const { a, b, held } of pairs) {
+      const { record } = await mergeRecord(app, asDana, a, { recordId: b, values: held });
+      expect(record.fields.assignee).toBe(gone.id);
+      expect(record.fields.reviewers).toEqual([gone.id, dana.id].sort());
+      // Boards below list everyone who still holds a task.
+      await patch(asDana, a, { assignee: null });
+    }
+    await expect(
+      mergeRecord(app, asDana, outsider.id, {
+        recordId: other.id,
+        values: { assignee: gone.id },
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_values' });
+  });
 });
 
 describe('me, filters and groups', () => {

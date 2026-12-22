@@ -151,7 +151,10 @@ export async function resolveMemberValues(
   object: CompiledObject,
   data: Record<string, unknown>,
   writes: Map<FieldState, unknown>,
-  { alsoHeld = {}, emails = true }: { alsoHeld?: Record<string, unknown>; emails?: boolean } = {},
+  {
+    alsoHeld = [],
+    emails = true,
+  }: { alsoHeld?: readonly Record<string, unknown>[]; emails?: boolean } = {},
 ): Promise<void> {
   const fields = [...writes].filter(
     ([field, value]) => field.type === 'member' && memberIdsIn(value).length > 0,
@@ -165,7 +168,7 @@ export async function resolveMemberValues(
     : undefined;
   const errors: ValueError[] = [];
   for (const [field, value] of fields) {
-    const held = new Set([...memberIdsIn(data[field.key]), ...memberIdsIn(alsoHeld[field.key])]);
+    const held = new Set([data, ...alsoHeld].flatMap((values) => memberIdsIn(values[field.key])));
     const resolved: string[] = [];
     for (const ref of memberIdsIn(value)) {
       if (held.has(ref)) {

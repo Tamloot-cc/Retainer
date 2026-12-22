@@ -74,8 +74,8 @@ export type WriteOptions = {
   confidence?: number;
   /** Rejects the write if the record changed since (rule 2.5). */
   expectedUpdatedAt?: string;
-  /** Members a merge may keep though they left: those the merged record held, by field key. */
-  heldMembers?: Record<string, unknown>;
+  /** Members a merge may keep though they left: those either record held before it, by field key. */
+  heldMembers?: readonly Record<string, unknown>[];
 };
 
 /** What happened to each written field (6.2). */
