@@ -5,6 +5,80 @@ in `packages/web`, plus a REST API, MCP endpoint and background workers on Postg
 `ARCHITECTURE.md` before changing the data model, the schema engine, or write
 rules.
 
+## Engineering principles
+
+### Feature boundaries
+
+Design features so we can change or remove them without rewriting unrelated
+code. Apply these rules to new features and when refactoring existing ones.
+
+1. **Each feature owns its data.** Other features call the owner's operations
+   to change that data. Operations can share a Postgres transaction.
+2. **Each feature exposes an explicit public interface.** Keep implementation
+   details private. Callers should know which operations they can use without
+   knowing how the feature stores or processes data.
+3. **Dependencies flow in one direction.** Higher-level features compose
+   lower-level capabilities. Keep the lower layers independent of their callers.
+4. **Keep feature-specific behavior inside the feature.** Shared infrastructure
+   provides general-purpose capabilities. For example, a publishing feature
+   decides when to publish a file. File storage handles the bytes.
+
+- Server folders import only from their own layer and those below it
+  (`ARCHITECTURE.md` section 8); `pnpm lint` checks this.
+- `packages/server`, `docker/` and `docs/` are AGPL-3.0; every other package
+  (`shared`, `sdk`, `mcp`, `web`, `extension`, `runner`, `cli`, `agent`, `voice`) and
+  `plugins/retainer` are MIT. Don't import server code into the MIT packages.
+
+### Agents and people
+
+- Agents must always be able to work with Retainer. Whatever a person can see
+  or do in the web app, their agent can do through MCP, with the REST API and
+  CLI to match. A feature isn't done until it has that: tools and schema that
+  expose it, names beside IDs, errors that say how to fix the call, and an
+  updated guide. Decisions reserved for a person are the exception: the agent
+  can still see them and say where to decide.
+- Apply the same permissions and limits across interfaces. A trusted Editor
+  should generally be able to automate actions they can perform manually
+  (`DESIGN.md`).
+- The web app uses `@retainer/sdk` over REST. Build CRM lists, forms and
+  filters from the workspace schema so they work with custom objects and
+  fields (`FRONTEND.md` section 1).
+
+### Data integrity and access
+
+- Run ordinary workspace reads and writes as `retainer_app` under Postgres
+  row-level security (`ARCHITECTURE.md` section 7).
+- Every write carries an `Actor`, taken from the credential (an API key, a
+  person's session or an app's OAuth token), never from the payload.
+- `records.data` is keyed by `fields.key`, never by field name.
+- `records.data` is derived from `field_assertions`; write assertions, not data.
+- All schema changes go through the schema engine; never write to
+  `object_types` or `fields` directly.
+
+### Deterministic core
+
+- Retainer's core (writes, conflict resolution, search, consolidation) stays
+  deterministic and calls no model or embedding provider. Agents decide what
+  to write; the server validates, stores and retrieves. Extensions, jobs, and
+  the transcription and notes of recordings may call one, through the model
+  proxy (`docs/specs/extensions-model-calls.md`,
+  `docs/specs/jobs.md`, `docs/specs/recording.md` §6,
+  `docs/specs/recording-notes.md` §6).
+- No embeddings or semantic search: search is Postgres full-text only.
+
+### Testing
+
+See `ARCHITECTURE.md` section 11 for the test layers and CI.
+
+- Every feature lands with unit tests and, if it touches the database,
+  integration tests against real Postgres. Never mock the database.
+- Each test file gets its own fresh database cloned from a migrated
+  template; never share rows between test files.
+- Rules described as serialized, atomic or idempotent need a test that runs
+  the competing operations concurrently.
+- Test documented agent workflows end to end. Update the scenario when the
+  workflow changes.
+
 ## Commands
 
 - `pnpm install`, `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm lint`
@@ -33,50 +107,17 @@ rules.
   (`git worktree remove .worktrees/<name>`). Leave other worktrees alone;
   they may belong to another session.
 
-## Testing
+## CI
 
-See `ARCHITECTURE.md` section 11 for the test layers and CI.
-
-- Every feature lands with unit tests and, if it touches the database,
-  integration tests against real Postgres. Never mock the database.
-- Each test file gets its own fresh database cloned from a migrated
-  template; never share rows between test files.
-- Rules described as serialized, atomic or idempotent need a test that runs
-  the competing operations concurrently.
 - PR CI (every workflow but the review bots) skips its jobs until the PR has
   the `ci:go` label, and the `CI Gate` check fails until then. Settle the
   review bots first, then `gh pr edit <PR> --add-label ci:go` to run the full
   suite (`.github/workflows/ci-gate.yml`).
 
-## Rules
+## TypeScript
 
-- Agents must always be able to work with Retainer. Whatever a person can see
-  or do in the web app, their agent can do through MCP, with the REST API and
-  CLI to match. A feature isn't done until it has that: tools and schema that
-  expose it, names beside IDs, errors that say how to fix the call, and an
-  updated guide. Decisions reserved for a person are the exception: the agent
-  can still see them and say where to decide.
-- Every write carries an `Actor`, taken from the credential (an API key, a
-  person's session or an app's OAuth token), never from the payload.
-- `records.data` is keyed by `fields.key`, never by field name.
-- `records.data` is derived from `field_assertions`; write assertions, not data.
-- All schema changes go through the schema engine; never write to
-  `object_types` or `fields` directly.
-- Retainer's core (writes, conflict resolution, search, consolidation) stays
-  deterministic and calls no model or embedding provider. Agents decide what
-  to write; the server validates, stores and retrieves. Extensions, jobs, and
-  the transcription and notes of recordings may call one, through the model
-  proxy (`docs/specs/extensions-model-calls.md`,
-  `docs/specs/jobs.md`, `docs/specs/recording.md` §6,
-  `docs/specs/recording-notes.md` §6).
-- No embeddings or semantic search: search is Postgres full-text only.
-- Server folders import only from their own layer and those below it
-  (`ARCHITECTURE.md` section 8); `pnpm lint` checks this.
-- `packages/server`, `docker/` and `docs/` are AGPL-3.0; every other package
-  (`shared`, `sdk`, `mcp`, `web`, `extension`, `runner`, `cli`, `agent`, `voice`) and
-  `plugins/retainer` are MIT. Don't import server code into the MIT packages.
-- TypeScript 7: `types: ["node"]` is set in `tsconfig.base.json` because TS no
-  longer includes `@types/*` by default.
+In TypeScript 7, `types: ["node"]` is set in `tsconfig.base.json` because TS no
+longer includes `@types/*` by default.
 
 ## Deployment
 
