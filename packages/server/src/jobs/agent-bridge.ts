@@ -40,6 +40,7 @@ import type {
 import { DEFAULT_TOKEN_BUDGET, MAX_TOKEN_BUDGET } from '../retrieval/context.js';
 import { getSchema } from '../schema/compiled.js';
 import { type JobActionBroker, readGrant } from './action-broker.js';
+import { readsMembers } from './members.js';
 import { jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 const turnOperation = 'agent.turn';
@@ -215,6 +216,19 @@ const calendarTool = {
     'Read busy intervals and visible meetings for selected members or resource calendars, or for the calendar of the member this job acts for by default. A time can be considered free only when availability coverage is complete for every requested schedule.',
   inputSchema: calendarInput,
 };
+/** Offered when the job's grant has an object with a member field. */
+const membersTool = {
+  kind: 'retainer',
+  name: 'list_members',
+  operation: 'members' as const,
+  description:
+    'Names, emails and status of workspace members, for the IDs a member field holds, or of everyone with access when ids is left out. To assign someone, write their ID or email. Never pick between two similar names: end with a question instead.',
+  inputSchema: {
+    type: 'object',
+    additionalProperties: false,
+    properties: { ids: { type: 'array', items: { type: 'string' }, maxItems: 100 } },
+  },
+};
 const { $schema: _callDraft, ...callInput } = z.toJSONSchema(jobCallRequestSchema);
 /** Offered when the job's grant has `calls` and the plan supplied a slot for it. */
 const callTool = {
@@ -290,6 +304,7 @@ const recordMutationInput = {
 const reservedToolNames = new Set([
   historyTool.name,
   calendarTool.name,
+  membersTool.name,
   ...outboundTools.map(({ name }) => name),
   ...recordReadTools.map(({ name }) => name),
   ...mutations.map(({ name }) => name),
@@ -300,6 +315,7 @@ function availableTools(
   steps: IntentSteps,
   slots: NonNullable<z.infer<typeof jobAgentRequestSchema>['slots']>,
   extensionTools: InstalledTool[],
+  members: boolean,
 ) {
   const reads = recordReadTools.filter(({ operation }) =>
     authority.records.some((grant) => grant.operation === readGrant(operation)),
@@ -360,6 +376,7 @@ function availableTools(
       inputSchema: readInputs[name],
     })),
     ...(authority.calendar === true ? [calendarTool] : []),
+    ...(members ? [membersTool] : []),
     ...effects,
   ];
 }
@@ -415,6 +432,7 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
       data.intent_steps,
       request.slots ?? [],
       await installedTools(tx, options.catalog),
+      readsMembers(await getSchema(tx, lease.workspaceId), data.authority.records),
     );
     await createTask(tx, lease.workspaceId, {
       key: `job-action:${action.id}:${lease.fence}`,
@@ -539,9 +557,8 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
         ),
       };
     const read =
-      name === calendarTool.name
-        ? calendarTool
-        : recordReadTools.find((tool) => tool.name === name);
+      [calendarTool, membersTool].find((tool) => tool.name === name) ??
+      recordReadTools.find((tool) => tool.name === name);
     if (read)
       return {
         ok: true,

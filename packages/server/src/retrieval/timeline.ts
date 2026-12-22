@@ -20,6 +20,7 @@ import { AppError } from '../errors.js';
 import { eventHistory, presentSource, supportedFact, viaOf } from '../memory/events.js';
 import type { Profile } from '../memory/profiles.js';
 import { factsPage } from '../reads/review.js';
+import { memberIdsIn, memberReferences, pickMembers } from '../records/members.js';
 import { findLiveRecord } from '../records/read.js';
 import { references } from '../records/references.js';
 import { type CompiledObject, type CompiledSchema, eventText } from '../schema/compiled.js';
@@ -372,8 +373,12 @@ export async function presentValues(tx: Tx, schema: CompiledSchema, ids: string[
       ? [row.value].flat().filter((v): v is string => typeof v === 'string')
       : [];
   const refs = await references(tx, schema, [...new Set(rows.flatMap(targetsOf))]);
+  const membersOf = (row: (typeof rows)[number]) =>
+    fieldOf(row.field_id)?.type === 'member' ? memberIdsIn(row.value) : [];
+  const members = await memberReferences(tx, rows.flatMap(membersOf));
   for (const row of rows) {
     const targets = targetsOf(row);
+    const named = membersOf(row);
     result.set(row.id, {
       kind: 'field_change',
       id: row.id,
@@ -392,6 +397,7 @@ export async function presentValues(tx: Tx, schema: CompiledSchema, ids: string[
             ),
           }
         : {}),
+      ...(named.length > 0 ? { members: pickMembers(members, named) } : {}),
     });
   }
   return result;

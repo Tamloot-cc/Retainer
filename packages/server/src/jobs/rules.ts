@@ -1,10 +1,12 @@
-import type { JobRecordFilter } from '@retainer/shared';
+import { isMemberSet, type JobRecordFilter } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { JobRules } from '../job-runtime/types.js';
+import { resolveMemberFilter } from '../records/members.js';
 import { mapFilter } from '../records/plan-data.js';
 import { matchingRecords } from '../records/query.js';
 import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
+import type { JobTriggerSpec } from './consent.js';
 
 /** A trigger or rule filter that no longer fits the schema (jobs-upgrade §7.1). */
 export const invalidJobFilter = (message: string) => new AppError(422, 'invalid_filter', message);
@@ -24,6 +26,69 @@ export function jobFilterObject(schema: CompiledSchema, objectTypeId: string): C
   if (!object || !schema.visibleObjectIds.includes(object.id))
     throw invalidJobFilter('the filter names an unavailable record type');
   return object;
+}
+
+/**
+ * A filter as it is stored: member emails become IDs, so a changed address or
+ * a removed member does not break it, and `me` is refused with `no_person`
+ * whoever saves it, since nobody asks when it runs (member-field spec §6).
+ * A filter that does not fit the object is returned as it is, for
+ * `checkJobFilter` to refuse.
+ */
+export async function resolveJobFilter<T extends JobRecordFilter | undefined>(
+  tx: Tx,
+  schema: CompiledSchema,
+  objectTypeId: string,
+  filter: T,
+): Promise<T> {
+  const object = schema.objectsById.get(objectTypeId);
+  if (!filter || !object?.activeFields.some((field) => field.type === 'member')) return filter;
+  let named: ReturnType<typeof mapFilter>;
+  try {
+    named = mapFilter(object, filter, 'name');
+  } catch (error) {
+    if (error instanceof AppError) return filter;
+    throw error;
+  }
+  const resolved = await resolveMemberFilter(tx, object, named, 'refuse');
+  return mapFilter(object, resolved, 'key') as T;
+}
+
+/** A trigger's source with the members its filter, or the value it waits for, names resolved. */
+export const resolveTriggerMembers = async <T extends JobTriggerSpec>(
+  tx: Tx,
+  schema: CompiledSchema,
+  source: T,
+): Promise<T> => (await resolvedSource(tx, schema, source)) as T;
+
+async function resolvedSource(
+  tx: Tx,
+  schema: CompiledSchema,
+  source: JobTriggerSpec,
+): Promise<JobTriggerSpec> {
+  const within = async (part: { objectTypeId: string; filter?: JobRecordFilter | undefined }) => {
+    const filter = await resolveJobFilter(tx, schema, part.objectTypeId, part.filter);
+    return filter ? { filter } : {};
+  };
+  if ('objectId' in source) return source;
+  if (source.kind === 'record_event' && source.focus)
+    return { ...source, focus: { ...source.focus, ...(await within(source.focus)) } };
+  if (source.kind === 'schedule' && source.records)
+    return { ...source, records: { ...source.records, ...(await within(source.records)) } };
+  if (source.kind !== 'record_change') return source;
+  const resolved = { ...source, ...(await within(source)) };
+  const field = schema.objectsById
+    .get(source.objectTypeId)
+    ?.activeFields.find(({ key }) => key === source.fieldKey);
+  if (field?.type !== 'member' || typeof source.enteredValue !== 'string') return resolved;
+  if (isMemberSet(field))
+    throw invalidJobFilter(
+      `${field.name} holds several members, so no single value enters it; use a filter with containsAny`,
+    );
+  const { [field.key]: entered } = (await resolveJobFilter(tx, schema, source.objectTypeId, {
+    [field.key]: source.enteredValue,
+  })) as Record<string, unknown>;
+  return { ...resolved, enteredValue: entered as string };
 }
 
 /**

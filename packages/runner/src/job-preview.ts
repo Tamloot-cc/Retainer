@@ -37,12 +37,19 @@ export async function previewJobPlan(
           if (path !== 'read') return requireLive('runtime');
           const { operation, args } = body as {
             operation: string;
-            args: { id?: string; object?: string };
+            args: { id?: string; object?: string; ids?: string[] };
           };
           if (operations.length >= budget) return requireLive(operation);
           if (operation === 'history') {
             operations.push({ operation, disposition: 'sample_read' });
             return { result: { items: [], nextCursor: null } };
+          }
+          if (operation === 'members' && args.ids) {
+            const members = args.ids.map((id) => sample.members?.find((entry) => entry.id === id));
+            if (members.every((member) => member)) {
+              operations.push({ operation, disposition: 'sample_read' });
+              return { result: members };
+            }
           }
           const record = sample.record;
           if (

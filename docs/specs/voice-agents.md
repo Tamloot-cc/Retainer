@@ -670,6 +670,10 @@ name and a description the builder writes for the model.
   (no times in the configured window).
 - **A time is not held** while the customer decides. If it is gone when
   the booking runs, the agent offers another.
+- **`find_times` reads one calendar**, the account owner's, whichever member
+  the customer chose. One practitioner who also owns the account works end
+  to end. Checking each member's calendar comes later
+  ([member-field.md](member-field.md) §12).
 - An action lists the channels it applies to. `end` is voice only.
 
 ### 8.2 Inputs and outputs
@@ -682,6 +686,7 @@ Every input of an action is bound in the version to one source:
 | `record` | A field of a record in scope, or the record itself, named by its handle      |
 | `slot`   | A time `find_times` returned in this conversation                            |
 | `caller` | What the customer said or wrote: typed, bounded in length, never a record ID |
+| `member` | One of up to 20 members the version lists, for a member field                |
 
 - **Scoped by the token, not by the model.** The model names a record by
   its handle from this conversation's brief or a successful create result.
@@ -692,6 +697,20 @@ Every input of an action is bound in the version to one source:
   Pass the full name as one string. The first word goes in `first`, and
   the remaining words go in `last` in the order supplied. A single-word
   name has an empty `last`.
+- **Member fields** ([member-field.md](member-field.md) §11.1) take one of
+  three sources: `fixed`, a member's ID, always that person; `record`, the
+  member field of a record in scope, such as the patient's own
+  practitioner; or `member`, a list the customer chooses from. For a list
+  the model gets a handle (`m1`, `m2`) and a name for each member, and
+  nothing else about them. It passes a handle, and any other value is
+  refused. A field that holds several members takes several handles or a
+  fixed set. `me` is refused: the caller is not a member.
+- **A person decides who is listed.** The builder proposes the members, and
+  the publish screen names them. The check refuses anyone who isn't a
+  current member. If one leaves later, the agent keeps answering and stops
+  offering them. An action that would assign them is refused with who else
+  is available, so the agent offers another member or takes a message. The
+  agent's page and `get_voice_agent` show a warning.
 - **Phone numbers** use a caller binding of type `phone` and must be in
   international format with `+`, country code, and digits only.
 - **Dates and times** said by the customer reach the server in ISO form: a
@@ -709,6 +728,8 @@ Every input of an action is bound in the version to one source:
   none. This is how a tool's answer about other people stays out of the
   conversation: the server drops what the version did not ask for, and the
   publish screen shows what it did ask for.
+- **A member field reads as a name**, in a `read` action and in the brief,
+  never as an ID or an email.
 - **Creating a record** needs a `create` action for that type. A
   conversation with no matching record does not create a contact on its
   own. A create that returns `done` includes its handle in `output.record`.
@@ -753,6 +774,9 @@ A voice agent writes as an agent that names it, as a routine does
 (routines.md (retired) §6.4). Each write records the version and the
 conversation. Write rule 3 is unchanged: where a person set a value, the
 agent's value waits for review, and the action returns `pending_review`.
+
+A member field is the exception: an assignment takes effect at once,
+whoever made the last one ([member-field.md](member-field.md) §5.3).
 
 So a workflow that must take effect during the conversation should create
 a record, such as a callback request, a message or a task. Nothing

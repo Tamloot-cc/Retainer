@@ -104,6 +104,7 @@ API and MCP schemas are cached per `(workspace, schema_version)`.
 | `full_name`                                              | `{ first, last }`                                                   |
 | `address`                                                | `{ street1, street2, city, state, postcode, country, lat, lng }`    |
 | `relation`                                               | Not in `records.data`; see `record_links`                           |
+| `member`                                                 | A user ID, or an array of them with `settings.multiple`             |
 | `files`                                                  | Immutable opaque file ID list; bytes in authorized external storage |
 
 Composite shapes are defined once in `@retainer/shared`, so every object that
@@ -112,6 +113,23 @@ has emails stores them the same way.
 A text field's optional `settings.format` controls its display in the web
 app. The default is `plain`. A `markdown` field still stores the source
 string and uses the same search and filter rules.
+
+#### Members
+
+A `member` field holds people who sign in to the workspace: a task's
+assignee, an appointment's practitioner
+([member fields](docs/specs/member-field.md)). It stores user IDs. A write or
+a filter also takes the email of a current member, or `me` for the person the
+credential works for, which a saved view keeps as the word. A credential that
+works for nobody gets `422 no_person`. With `multiple`, fixed at creation, the
+value is a set that follows the rules of a many-to-many relation below, and
+the field cannot group records.
+
+People who leave stay on their records. `endLostMemberships` keeps their name
+in `workspace_former_members`, in the transaction that ends their access, and
+they can no longer be assigned. Names are read on each request and are never
+copied into records or the search index. Workspaces nobody signs in to (key
+mode) refuse the type with `members_unavailable`.
 
 #### Built-in columns on every record
 
@@ -711,10 +729,10 @@ not go through the schema engine; changing one never changes a record.
 | `filter`         | A query filter (5), as `POST /v1/objects/:object/query` takes it                |
 | `sort`           | Up to three sort keys                                                           |
 | `columns`        | Visible fields in order, their widths and each column's footer calculation      |
-| `groupBy`        | Board or table: a filterable select or single relation. Tables also take filterable dates and built-in timestamps. |
+| `groupBy`        | Board or table: a filterable select, single relation or single member. Tables also take filterable dates and built-in timestamps. |
 | `granularity`    | Date grouping period: day, week, month (default), quarter or year |
 | `groupOrder`     | Default, ascending or descending group order |
-| `hideEmptyGroups` | Omit select options with no matching records |
+| `hideEmptyGroups` | Omit select options or members with no matching records. On by default for a member field |
 | `search`        | Saved full-text keywords within the object |
 | `hiddenGroups`   | Option values, related record IDs, period starts, or `null` for the hidden empty group        |
 | `groupAggregate` | One calculation shown in every group's header, e.g. the sum of `amount` |
@@ -756,7 +774,7 @@ Rules:
 6. **Moving a card is a record write.** Dropping a card on another column
    (or a calendar day) is a normal `PATCH /v1/records/:id` of the group (or
    date) field by the person who moved it. A relation board sets the target
-   record ID. Overflow columns cannot accept drops. It follows every write rule (2),
+   record ID, a member board the member. Overflow columns and former members cannot accept drops. It follows every write rule (2),
    so it can come back `pending_review` or `superseded` rather than applied.
 
 Deleting a view removes its row; there is nothing to retract. Deleting an
@@ -799,6 +817,9 @@ running its reads with the viewer's credential in the browser. See the
    `observed_at` is set by the server: the cited event's `occurred_at`,
    or the write time when no event is cited. Callers cannot set it
    directly.
+   **Member fields have no precedence.** Every actor ranks the same, so the
+   latest assertion wins: an assignment is a decision about who does the work,
+   not a fact learned from a source.
 3. **Agents never silently overwrite people, and are never silently
    ignored.** If the winning assertion is a `user` or `integration` one and
    an agent asserts a different value with a newer `observed_at`, the agent's
@@ -810,7 +831,8 @@ running its reads with the viewer's credential in the browser. See the
    assertion re-asserts it with the reviewing user as actor and retaining its source provenance
    and `observed_at`, so a value a person set after the source still stands. Acceptance
    requires a `user` actor with write permission, not an agent choosing a
-   reviewer identity.
+   reviewer identity. An assertion on a member field never waits for review,
+   whatever its confidence.
 4. **The value is always recomputable.** For each field, the winner among
    `active` and `superseded` assertions is `active`, the rest `superseded`;
    `records.data[key]` is the winner's value (relation winners instead produce
@@ -1011,6 +1033,8 @@ Conversation, with its Medium, Notes and Transcript fields and both workspace bi
 `clinic`, `real_estate` and `recruiting` each extend Starter with
 industry-specific objects and fields. `clinic` and `real_estate` leave out
 Company and the fields that link to it, and `clinic` calls Person Patient.
+Task's Assignee and the clinic Appointment's Practitioner are member fields;
+in a workspace without members, Assignee is text and Practitioner is left out.
 
 A template is a one-time copy into an empty workspace. A person or operator
 can choose one when creating a workspace, when it applies in the creation
@@ -1667,6 +1691,8 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `POST /v1/events/:id/links`                       | Add participants and `about` records (1.3)                                                                                              |
 | `DELETE /v1/events/:id/participants/:pid`         | Remove a participant (a person only)                                                                                                    |
 | `DELETE /v1/events/:id/about/:recordId`           | Remove an `about` record (a person only)                                                                                                |
+| `GET /v1/members` · `/:id/assignments`            | People who can be assigned, or with `former` those who left and still hold records; how many records one person is assigned |
+| `GET /v1/assigned`                                | Records others assigned to the caller's person in the last 14 days, still untouched by them |
 | `POST /v1/search`                                 | Keyword search (5.1)                                                                                                                    |
 | `POST /v1/feed/query`                             | The workspace's Home feed, a read projection of recent changes (FRONTEND.md 5.3c)                                                       |
 | `GET /v1/changes` · `/:position`                  | The change feed: committed changes in order, for extensions, jobs and outside agents (extensions spec §9.4)                         |
@@ -1722,7 +1748,7 @@ the tool list without limit and break clients' tool caching.
 | For | Tools |
 | --- | --- |
 | Setup and schema | `describe_schema`, `list_workspaces`, `list_templates`, `apply_template`, `get_guide`, `propose_schema_change`, `move_events` |
-| Reading | `query_records`, `aggregate_records`, `get_record`, `search`, `get_context`, `get_timeline`, `list_facts`, `list_comments`, `get_event_content`, `get_calendar` |
+| Reading | `list_members`, `query_records`, `aggregate_records`, `get_record`, `search`, `get_context`, `get_timeline`, `list_facts`, `list_comments`, `get_event_content`, `get_calendar` |
 | Writing | `upsert_record`, `upsert_records`, `log_event`, `remember`, `correct_synced_event`, `name_speakers` |
 | Asking a person | `request_deletion`, `preview_record_action`, `preview_bulk_delete` |
 | Views, dashboards and voice agents | `list_views`, `get_view`, `check_view`, `list_dashboards`, `get_dashboard`, `check_dashboard`, `get_voice_agent`, `get_voice_agent_capabilities`, `check_voice_agent`, `get_voice_conversation`, `prepare_build`, `get_build_status` |
@@ -2158,6 +2184,8 @@ enforcement. Until then, new code keeps that path open:
    return the public signing keys and a connected app's person, role and
    workspace, and `retainer_workspaces_due` (4.2), which returns workspace
    IDs only.
+   Member fields add `retainer_workspace_members`, which takes no argument and
+   returns the people of the transaction's own workspace.
    Jobs add `retainer_set_workspace_time_zone`; standalone installations add
    `retainer_lookup_extension_key` and `retainer_oauth_reference` (4.6).
    Discovery functions that return due IDs (extension jobs and changes,
@@ -2182,7 +2210,8 @@ enforcement. Until then, new code keeps that path open:
    relation labels, review items, context) only through one shared
    function, `references()`, so a visibility check can be added there
    later. The records a response is about, such as search hits or the
-   record under review, come from their own RLS-bound queries.
+   record under review, come from their own RLS-bound queries. Members'
+   names go through `memberReferences()` in the same way.
 4. Identifier claims are unique per workspace. If audiences arrive, claims
    become per audience and promoting a record becomes a merge. That cost is
    accepted.

@@ -400,7 +400,7 @@ export class FeatureBuilds {
         if (input.feature === 'dashboard') {
           definition = {
             ...input.definition,
-            program: storedDashboardProgram(tx, input.definition.program, schema),
+            program: await storedDashboardProgram(tx, input.definition.program, schema),
           };
           summary = dashboard ? { queries: dashboard.queries, warnings: dashboard.problems } : {};
         } else if (input.feature === 'voice_agent') {
@@ -740,10 +740,10 @@ export class FeatureBuilds {
         };
       }
       if ('program' in draft.definition) {
-        const resolved = translateDashboard(tx, draft.definition.program, schema, 'read');
+        const resolved = await translateDashboard(tx, draft.definition.program, schema, 'read');
         const issues = [
           ...resolved.issues,
-          ...translateDashboard(tx, resolved.program, schema, 'store').issues,
+          ...(await translateDashboard(tx, resolved.program, schema, 'store')).issues,
         ];
         return {
           ...previewBase,
@@ -868,7 +868,7 @@ export class FeatureBuilds {
             allowAccess,
           );
       } else if ('program' in draft.definition) {
-        const { program, issues } = translateDashboard(
+        const { program, issues } = await translateDashboard(
           tx,
           draft.definition.program,
           schema,

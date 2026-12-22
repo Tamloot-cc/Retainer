@@ -137,7 +137,10 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `GET` · `PATCH` · `DELETE /v1/dashboards/:id`       | `read` · `write` | Read, update or delete a dashboard                                  |
 | `GET` · `POST /v1/objects/:object/views`            | `read` · `write` | List the saved views the caller can see, or save one                 |
 | `GET` · `PATCH` · `DELETE /v1/views/:id`            | `read` · `write` | Read, change or delete a saved view                                  |
-| `GET /v1/records/:id`                               | `read`           | One record; `?include=provenance,relationReferences,counts`          |
+| `GET /v1/records/:id`                               | `read`           | One record; `?include=provenance,relationReferences,memberReferences,counts` |
+| `GET /v1/members`                                   | `read`           | Who a member field can hold; `?search=`, `?former=true`, `?object=`, cursor |
+| `GET /v1/members/:id/assignments`                   | `read`           | How many live records each member field assigns to someone           |
+| `GET /v1/assigned`                                  | `read`, person   | What others assigned to you in the last 14 days                      |
 | `PATCH /v1/records/:id`                             | `write`          | Update fields; optional `source` and `expectedUpdatedAt`             |
 | `GET /v1/records/:id/delete-impact`                 | `read`           | What a delete would take with it through cascades, counted by object |
 | `POST /v1/records/delete-impact`                    | `read`           | The same for `{ "ids": [...] }` (at most 200) deleted together       |
@@ -228,7 +231,7 @@ Money totals are `{ amountMicros, currency }`, or `null` with
 `"mixedCurrencies": true` when the matching records use several currencies.
 Each aggregate can include an `as` alias, which the result echoes. A
 `groupBy` returns `groups: [{ "value", "label", "total", "values" }]`. It
-accepts a filterable select, date, date-time or single relation field, or a
+accepts a filterable select, date, date-time, single relation or single member field, or a
 built-in timestamp such as `createdAt` or an event's `occurredAt`. Use
 `/v1/objects/event/aggregate` to aggregate across event types. Date groups use
 the workspace time zone and fill empty periods. `granularity` accepts
@@ -237,6 +240,9 @@ Date and relation groupings default to 50 groups, and a select grouping
 returns every option; `limit` accepts up to 200. `tooManyGroups` marks
 truncation. Date groups keep the latest periods, and select or relation
 groups keep the largest groups. Missing values have the label “No value”.
+Member groups come by name with a `memberStatus`: current members, then people
+who left and still hold matching records, then “No one”. They keep up to 200
+groups by default.
 
 Every filter value is checked against its column or field before it
 reaches the database: `id` takes a record ID, `createdAt`, `updatedAt` and
@@ -254,7 +260,7 @@ last `updatedAt` in `expectedUpdatedAt`. A concurrent edit returns
 `409 dashboard_changed`. See the [dashboards spec](specs/dashboards.md).
 
 A saved view is a named filter, sort and column set for one object, shown
-as a `table`, a `board` (needs `groupBy`, a select or single relation) or a
+as a `table`, a `board` (needs `groupBy`, a select, single relation or single member) or a
 `calendar` (needs `dateField`, a date or date-time field):
 
 ```json
@@ -388,7 +394,8 @@ summary, and `linked` works as above; rollups are not included. A type's own
 fields, such as `medium`, come back on each event but are filterable only
 with that type's own query. Each event carries `type` beside its fields and
 `event` details, and `include: ["relationReferences"]` adds labels for
-relation values, participants and `about` records.
+relation values, participants and `about` records. `memberReferences` adds
+`members`: the name and status of every member the records' member fields hold.
 
 ```json
 {

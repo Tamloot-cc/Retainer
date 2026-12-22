@@ -1,10 +1,12 @@
-import type {
-  AggregateResult,
-  AggregateValue,
-  FieldView,
-  PresentedRecord,
-  RecordPage,
-  RecordReference,
+import {
+  type AggregateResult,
+  type AggregateValue,
+  type FieldView,
+  type MemberReferences,
+  type PresentedRecord,
+  type RecordPage,
+  type RecordReference,
+  UNKNOWN_MEMBER,
 } from '../api.js';
 import { primaryCopyValue } from '../values.js';
 
@@ -16,6 +18,7 @@ export function dashboardValue(
   value: unknown,
   field?: DashboardField,
   references?: Record<string, RecordReference>,
+  members?: MemberReferences,
 ): unknown {
   if (value === null || value === undefined) return null;
   const option = (name: unknown) =>
@@ -28,6 +31,12 @@ export function dashboardValue(
     return Array.isArray(value)
       ? value.map(label).filter(Boolean).join(', ') || null
       : label(value);
+  }
+  if (field?.type === 'member') {
+    const names = (Array.isArray(value) ? value : [value]).map(
+      (id) => members?.[String(id)]?.name ?? UNKNOWN_MEMBER,
+    );
+    return names.sort((a, b) => a.localeCompare(b)).join(', ') || null;
   }
   if (field?.type === 'emails' || field?.type === 'phones' || field?.type === 'links')
     return primaryCopyValue(field.type, value) ?? null;
@@ -88,6 +97,7 @@ export function dashboardRecordData(
             readField(record, name, object === 'event'),
             fieldOf(record.object, name),
             page.relationReferences,
+            page.members,
           ),
         ]),
       ),

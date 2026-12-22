@@ -6,6 +6,8 @@ const sharedTypes = `
 type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject;
 type JsonObject = { [key: string]: JsonValue };
 type RecordId = string;
+type MemberId = string;
+type Member = { id: MemberId; name: string; email: string | null; status: 'active' | 'disabled' | 'left' };
 type FileId = string;
 type Money = { amountMicros: number; currency: string };
 type Emails = { primary: string | null; additional?: string[] };
@@ -107,6 +109,12 @@ type Output<S> = S extends { type: 'object'; properties: infer P; required?: inf
   : S extends { type: 'string' } ? string : never;
 `;
 
+/** A set of members reads as `[]` when empty; other optional values read as null. */
+const readsNull = (field: { type: string; nullable: boolean; many?: boolean | undefined }) =>
+  field.type === 'member' && field.many
+    ? false
+    : field.nullable || field.type === 'files' || field.type === 'relation';
+
 /** Types include only operations and tool contracts exposed by this version. */
 export function jobSdkDeclarations(description: JobSdkDescription): string {
   const aliases: string[] = [];
@@ -127,7 +135,7 @@ export function jobSdkDeclarations(description: JobSdkDescription): string {
     const values = `JobValues${index}`;
     const read = object.schema.fields.map(
       (field) =>
-        `${JSON.stringify(field.key)}: ${jobFieldTypeScript(field)}${field.nullable || field.type === 'files' || field.type === 'relation' ? ' | null' : ''}`,
+        `${JSON.stringify(field.key)}: ${jobFieldTypeScript(field)}${readsNull(field) ? ' | null' : ''}`,
     );
     const write = object.schema.fields
       .filter((field) => !field.readOnly)
@@ -199,6 +207,7 @@ type JobContext = {
     records: { ${methods.join('\n')} };
     ${evidence.length ? `events: { content: { ${evidence.join('; ')} } };` : ''}
     ${description.calendar ? 'calendar: { get(query: CalendarQuery): Promise<CalendarResult> };' : ''}
+    ${description.members ? 'members(ids?: MemberId[]): Promise<Member[]>;' : ''}
     ${description.whatsapp?.length && messageable.length ? `whatsapp: { send(intent: Intent & { scope: 'job' }, request: { object: ${messageable.join(' | ')}; id: string; template: ${description.whatsapp.map((id) => JSON.stringify(id)).join(' | ')}; variables: Record<string, string> }): Promise<EffectResult<{ status: string; eventId: string | null; reason: string | null }>> };` : ''}
     ${description.calls && callable.length ? `calls: { place(intent: Intent & { scope: 'job' }, request: { object: ${callable.join(' | ')}; id: string; goal: string; opening?: string; number?: string }): Promise<EffectResult<{ conversationId: string }>> };` : ''}
     tools: {

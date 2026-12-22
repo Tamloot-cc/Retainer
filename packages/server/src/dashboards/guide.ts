@@ -27,6 +27,7 @@ export const dashboardGuide = dashboardLibrary.prompt({
     'Read all data from Query. Never copy record values or computed totals into a program.',
     'For a headline count, use aggregate_records and bind the Metric to the query’s .total. A query_records page has at most 200 rows and its selection fields contain display labels. When using @Filter on dashboard rows for a display calculation, compare against the displayed values.',
     'Use the stored option values from describe_schema in Query filters. A select uses equality, e.g. {stage: "won"}. A multi_select uses contains for membership, e.g. {tags: {contains: "competitor"}}.',
+    'Filter a member field by {assignee: "me"} for the person viewing the dashboard, or by a member ID or email. Grouping by a field with one member labels groups with names.',
     'For a category breakdown, query with groupBy and read groups.label and groups.total or groups.<alias>. Never enumerate options or issue a query per option.',
     'For time charts, group on a date such as createdAt or occurredAt, and choose day, week, month, quarter or year. A Series takes one value per label.',
     'Money carries its currency. Use the optional percent format only for values from 0 to 100.',

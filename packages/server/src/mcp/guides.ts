@@ -127,6 +127,12 @@ Ask where something stands now, or what happened:
   owning side; the inverse (isInverse) is read-only. Put these options in
   field.settings, for example {"name":"client","label":"Client","type":"relation",
   "settings":{"targetObject":"person","inverseField":"projects"}}.
+  Who does the work or owns the record (an assignee, a deal's owner, an
+  appointment's practitioner) is a member field: it holds workspace members,
+  so "assigned to me" works. Set settings.multiple to true for several
+  people; it cannot be changed later. Customers and other contacts are
+  relations to person records, never members. Without accounts nobody signs
+  in, so creating one is refused: use text there.
   Select choices also go in settings, for example
   "settings":{"options":[{"label":"Inquiry","value":"inquiry"}]}. Avoid json.
 - For text fields that hold formatted notes, set settings.format to
@@ -153,6 +159,22 @@ Ask where something stands now, or what happened:
 - Set isSearchable on text fields people will look records up by.
 - The bound contact email field must be unique. Add other uniqueness or
   required-field rules only when the data and the business justify them.`;
+
+const TEXT_TO_MEMBER = `### A text field that names colleagues
+
+Older workspaces have a text Assignee on tasks, and others keep an owner's
+name as text. A member field can replace it, when your user agrees. A field's
+type cannot change, so:
+1. Propose a new member field with propose_schema_change. While the text one
+   exists it needs a name of its own, such as assignedTo.
+2. Read the records that have a text value with query_records, and the
+   members with list_members.
+3. Write the member field where the text fits exactly one member. List the
+   values that fit nobody or several people for your user to decide; never
+   guess.
+4. Check the counts with your user, then propose deleting the text field.
+   A person with admin access approves that. Saved views, dashboards and
+   jobs that use the old field need the new one first.`;
 
 const DISCOVER_SCHEMA = `# Discover the schema from the user's data
 
@@ -257,6 +279,8 @@ linkedin field: Retainer Companion matches LinkedIn conversations to contacts
 through it.
 
 ${DESIGN_RULES}
+
+${TEXT_TO_MEMBER}
 
 ## 5. Propose and wait
 
@@ -373,6 +397,62 @@ When your user asks whether the schema still fits:
   replace.
 Propose additions as usual. Renames and removals wait for a person with
 admin access, so list them separately and say why each is worth it.`;
+
+const MEMBERS = `# Assign work to members
+
+Member fields hold the people who sign in to this workspace: a task's
+assignee, a deal's owner, an appointment's practitioner. Members are not
+person records; those are the contacts the business tracks.
+
+## Find the member
+
+describe_schema lists up to 100 members when any object has a member field,
+with you: true on the person you work for. When it says membersTruncated, or
+to look someone up, use list_members with part of a name or email.
+
+If two members fit the name you were given, or one only nearly fits, ask your
+user which one they mean. Never guess: assigning the wrong person tells them
+the work is theirs.
+
+## Assign
+
+Write the field with upsert_record or upsert_records:
+- { "assignee": "dana@example.com" } or the member's ID. A name is refused.
+- { "assignee": "me" } for the person you work for. If your credential works
+  for nobody, "me" is refused: use an ID or email.
+- null for no one. A field with several members (settings.multiple) takes the
+  whole list, for example ["me", "omer@example.com"], and [] clears it. To add
+  someone, read the record and send everyone who should be on it.
+- It applies at once, also over a choice a person made, and never waits for
+  review. So change an assignment when your user asked for it or a rule of the
+  business says so. The history shows who changed it.
+- "superseded" means the event you cited is older than the current
+  assignment. Leave out source when the assignment is a decision made now.
+- Someone who left or whose access is disabled cannot be assigned. An invited
+  person can be, once they accept.
+
+## Read
+
+Fields hold IDs. Beside the records, members gives each one's name and
+status: active, disabled or left. Tell your user names, never IDs.
+
+- Someone's work: query_records with { "assignee": "me" }, an email or an ID.
+  For a field with several members, { "reviewers": { "containsAny": ["me"] } }.
+- Nobody's work: { "assignee": { "isNull": true } }, or { "isEmpty": true } for
+  a field with several members.
+- Work per person: aggregate_records with groupBy on a field with one member.
+- What is new for your user: assigned in get_context("me") lists what others
+  assigned to them in the last 14 days that they have not changed since.
+- search does not find a member's name in these fields; filter instead.
+
+## Move the work of someone who left
+
+Their records keep them. list_members with former: true lists people who left
+and still hold records, and their ID works in a filter. Query their open
+records, ask your user who takes them, and write the new assignee with
+upsert_records.
+
+${TEXT_TO_MEMBER}`;
 
 const LOG_FROM_CHAT = `# Log what your user tells you
 
@@ -545,6 +625,14 @@ export const GUIDES = {
     text: SCHEMA_DESIGN,
     promptIntro: "Review this Retainer workspace's schema with me.",
   },
+  members: {
+    title: 'Assign work to members',
+    description:
+      'How to assign records to the people in the workspace, find what is assigned to ' +
+      'someone, reassign the work of someone who left, and replace a text assignee.',
+    text: MEMBERS,
+    promptIntro: 'Help me assign work in Retainer.',
+  },
   memory: {
     title: 'Workspace and personal memory',
     description:
@@ -567,7 +655,8 @@ export const GUIDES = {
       'For an empty field use { "isNull": true }, including dates. Use { "or": [...] } for alternatives, for example { "or": [{ "stage": "proposal" }, { "closeDate": { "isNull": true } }] }.',
       'Apply the conditions the person asked for. For example, "deals closing this quarter" only needs the close date filter unless the person also asked for open deals.',
       'Draft settings with object, name, description (its purpose), kind (table, board or calendar), and the desired settings: filter, sort, columns, search, groupBy, groupAggregate, granularity, groupOrder, hideEmptyGroups, hiddenGroups or dateField.',
-      'A table can group by a filterable select, single relation or date; a board by a select or single relation; a calendar needs dateField. Dates group by day, week, month (default), quarter or year. Use groupOrder default, asc or desc.',
+      'A table can group by a filterable select, single relation, single member or date; a board by a select, single relation or single member; a calendar needs dateField. Dates group by day, week, month (default), quarter or year. Use groupOrder default, asc or desc.',
+      'Filter a member field by "me" to show each viewer their own records, as in {"assignee":"me"}, or by a member ID or email. Grouping by a member starts with empty groups hidden; set hideEmptyGroups to false to show every member.',
       'Use within for named periods such as this_quarter or rolling periods such as {last:30,unit:"day"}. For overdue use {lt:"today"}. For records untouched for 30 days use {lt:{ago:30,unit:"day"}}.',
       'For a saved view call list_views to read the exact view and send target: {id, expectedUpdatedAt: updatedAt}. Send changed settings or the full definition. Null clears a setting. Omit visibility and position.',
       'Without prepare_build, call check_view with {draft: ...}; for a legacy web chat put the checked JSON in a retainer-view fence (for edits, name the saved view with view: ID).',
@@ -619,6 +708,7 @@ export const GUIDES = {
       'Each effect takes an intent {scope, step, item} as its first argument. For example, retainer.tools.call(intent, operation, toolInputs) uses the operation and inputSchema returned by get_job_capabilities. Check result.status before reading result.result: it is "done", "failed" or "unknown". Only "done" means the effect happened. Declare each step and allowed operation in intentSteps. Use batch scope for per-delivery work and job scope plus a logical item for effects that must happen once across batches. Treat an unknown send as unresolved.',
       'Include a records.get grant for an event type to read its events with retainer.events.content, and for a record type to read its context and timeline.',
       'To check whether a time is free, set calendar: true in grantCeiling (get_job_capabilities says calendar is available). The code then has retainer.calendar.get({from, to, members?, calendars?, busyOnly?}), the same read and inputs as the get_calendar tool, and a job\'s agent gets a get_calendar tool. With no members it reads the calendar of the member the job acts for; it may name any member or calendar of the workspace, as that member could. Calendars set to only block booking show as busy time only. A time is free only when every requested schedule has availability coverage "complete" and no busy interval overlaps it: "unknown" coverage (a calendar that is missing, still syncing, stale or outside its covered window) means ask or wait, never book. A plan without calendar: true has no such call.',
+      'A member field holds a workspace member: MemberId, or MemberId[] when it takes several. Write or filter by a member ID or email, never a name. "me" is refused with no_person, because nobody is asking when a job runs: put the member\'s ID in the plan or its input. When the plan is granted an object with a member field, the code has retainer.members(ids?), which returns {id, name, email, status} for those IDs, or for everyone with access when ids is left out, so it can message the person it assigned. email is null once someone left. A job\'s agent gets a list_members tool. Assigning takes effect at once, also over a choice a person made. To run when someone is assigned, use a record_change filter on the field.',
       'To send WhatsApp, grant messages: {numberId, templates} using the line and registered Utility template IDs from get_job_capabilities.messages. Declare a job-scope step for whatsapp.send. Call retainer.whatsapp.send({scope: "job", step, item}, {object, id, template, variables}) or give the job agent a slot for send_whatsapp_template. Grant records.get for that entity. The recipient must have exactly one distinct valid phone in the line agent’s matching fields. Supply all placeholder values on one line each. For a link, supply only its URL-encoded suffix. Check consent and opt-out, including on the person separately when the focus is an appointment. Choose a sensible time in the person’s time zone. Done means Twilio accepted the message. A later whatsapp_failure delivery carries actionId and reason and does not count toward sendGapHours, but the attempt counts toward maxSends. A lost response is Unknown and needs explicit resend approval.',
       'To phone a person, set calls: {agentId, voiceVersionId, numberId} in grantCeiling, all three from get_job_capabilities.calls (prepare_automation refuses a grant without voiceVersionId, or with one that is no longer published; a changed Voice version requires review of the plan grant): a published voice agent with an outbound greeting speaks, from that number (it may be a number another agent answers). The code then has retainer.calls.place({scope: "job", step, item}, {object, id, goal, opening?, number?}), whose step declares operation calls.place, and a job\'s agent gets a place_call tool when a slot names such a step. The plan needs records.get on the object it calls. The goal (24,000 characters at most) tells the calling agent what to achieve and everything it needs to know, such as the times to offer. Optional opening (2,000 characters, 480 estimated tokens) replaces the published greeting for this call. Name the business and ask for the person without revealing the purpose. On call_prompt_too_long shorten the opening, goal or voice instructions. number is needed only when the record has several. A call counts as a send for maxSends.',
       'result.status "done" for a call means it was placed, not answered: end the run waiting, with a later look as a fallback. The result wakes the job as a delivery of kind "call" with {conversationId, actionId, direction, outcome, summary, eventId}; read what was said with retainer.events.content on eventId. outcome is answered, abandoned (picked up, said nothing), no_answer, busy, voicemail, canceled or failed. direction "inbound" with actionId null means the person called back, so finish the matter there instead of calling again. Use a new item for each attempt, such as "reminder-2", and stop after two or three.',
@@ -737,6 +827,9 @@ export const GUIDES = {
       'records.match lists phone field IDs. records.links lists relation field IDs to follow one hop. When a person calls, linked records of the same type as theirs are followed one hop more, so a parent’s number reaches their children and the children’s appointments. A call the agent places follows one hop only. records.brief lists field IDs the agent may read aloud.',
       'Each action has a unique name, description, and channels (voice and/or text). read names an object ID and field IDs. update and create name an object ID and values keyed by field ID.',
       'Bind values to fixed (value), record (argument and optional field ID), slot (argument and start/end part), or caller (typed argument). For a relation use a record handle. For a tool input, a record’s emails or phones field passes its primary address or number as text. Caller types are string, number, integer, boolean, datetime, date, phone, and full_name.',
+      'A member field says who on the team a record is for, such as an appointment’s practitioner. On create or update, bind it one of three ways: fixed with a member ID as value when it is always the same person; {source: "member", argument, members} to let the customer choose from up to 20 member IDs; or record with the member field of a record in scope, such as the patient’s own practitioner. Member IDs come from capabilities.members or list_members. A field with several members takes an array of IDs as its fixed value. "me" is refused: nobody on the team is asking.',
+      'The person decides who is listed. Propose the members, name them to the person and never guess between two similar names: ask. The agent offers the listed names, cannot assign anyone else, and the assignment applies during the conversation without review. A read or brief member field gives the customer the name only. find_times reads the account owner’s calendar and not each listed member’s, so say so when the customer can choose who to see.',
+      'If a listed member leaves, assigning them is refused and the agent offers the others or takes a message. get_voice_agent shows this in warnings, and members gives the name behind each ID. Prepare an edit that lists someone else.',
       'For a full_name field on create or update, bind a caller argument with type full_name. The action takes the name as one string in the order given, such as "Dana Bat Levi", and stores { first: "Dana", last: "Bat Levi" }. A one-word name has an empty last part.',
       'A phone binding takes an international number in E.164 form. Ask for the country code if it is unclear, and pass + followed by the country code and digits.',
       'To book for a new customer, explicitly list a create action for the contact. On done, pass its output.record handle to the booking action’s record binding (leave field unset for a relation). Handles from creates work through the rest of the same conversation on voice and text, including in previews. A stated name or phone cannot bring an existing record into scope.',

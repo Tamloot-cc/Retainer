@@ -647,6 +647,14 @@ function checkBindings(manifest: ExtensionManifest): void {
       if (!match?.required || match.types.length !== 1 || match.types[0] !== 'emails')
         throw new Error(`unsupported_manifest: ${binding.key} needs a required emails match field`);
     }
+    const member =
+      binding.fields.find(
+        (field) => field.types.includes('member') || field.create?.type === 'member',
+      )?.key ?? binding.create?.fields.find((field) => field.type === 'member')?.name;
+    if (member)
+      throw new Error(
+        `unsupported_manifest: ${binding.key}.${member} cannot be a member field; extensions read and write existing ones through record access`,
+      );
     for (const field of binding.fields) {
       if (
         (field.target && (!keys.has(field.target) || field.types.join() !== 'relation')) ||

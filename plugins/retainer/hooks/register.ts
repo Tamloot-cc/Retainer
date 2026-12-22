@@ -42,6 +42,7 @@ const READ_TOOLS = [
   'list_comments',
   'list_facts',
   'get_event_content',
+  'list_members',
   'get_calendar',
   'list_views',
   'get_view',

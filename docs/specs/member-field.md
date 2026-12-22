@@ -1,6 +1,6 @@
 # Member fields
 
-Status: **proposed** December 22, 2026. Not built.
+Status: **built** December 22, 2026, on the `member-field` branch.
 
 A **member** field holds one or more people from the workspace: a task's
 assignees, a deal's owner, an appointment's doctor. This spec adds it as a field type.

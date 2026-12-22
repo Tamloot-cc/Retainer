@@ -75,6 +75,7 @@ import type {
   AggregateInput,
   AggregateResult,
   AssertionView,
+  AssignedList,
   AttachedEventPage,
   AutomationFilter,
   AutomationPage,
@@ -138,6 +139,8 @@ import type {
   JobView,
   LinkedRecordPage,
   LogEventResult,
+  MemberAssignments,
+  MemberPage,
   MergeInput,
   MergeResult,
   MergeSuggestionDecision,
@@ -172,6 +175,7 @@ import type {
   UpdateViewInput,
   UpsertRecordsResponse,
   ViewCheckResult,
+  VoiceAgentMembers,
   VoicePublicationReview,
   WorkspaceBindingsInput,
   WorkspaceFeedInput,
@@ -287,7 +291,7 @@ export type VoiceAgentList = {
   availability: { voice: boolean; text: boolean };
 };
 export type CustomerWebLink = { id: string; slug: string; created_at: string };
-export type VoiceAgentDetail = {
+export type VoiceAgentDetail = VoiceAgentMembers & {
   agent: VoiceAgentItem;
   /** Conversations with customers, without tests: all of them, and the last 30 days'. */
   calls: { total: number; last30Days: number };
@@ -699,7 +703,7 @@ export class RetainerClient {
   }
   record(
     id: string,
-    include: string[] = ['provenance', 'relationReferences'],
+    include: string[] = ['provenance', 'relationReferences', 'memberReferences'],
     signal?: AbortSignal,
   ) {
     return this.get<PresentedRecord>(
@@ -707,6 +711,28 @@ export class RetainerClient {
       { include: include.join(',') },
       signal,
     );
+  }
+  /**
+   * Who a member field can hold, by name; `former` lists the people who left
+   * and still hold records, optionally only of one `object`.
+   */
+  members(
+    options: PageOptions & { search?: string; former?: boolean; object?: string } = {},
+  ): Promise<MemberPage> {
+    const { signal, ...query } = options;
+    return this.get<MemberPage>('/v1/members', query, signal);
+  }
+  /** How many live records each member field assigns to someone. */
+  memberAssignments(id: string, signal?: AbortSignal) {
+    return this.get<MemberAssignments>(
+      `/v1/members/${encodeURIComponent(id)}/assignments`,
+      {},
+      signal,
+    );
+  }
+  /** What others assigned to the person this credential works for in the last 14 days. */
+  assigned(signal?: AbortSignal) {
+    return this.get<AssignedList>('/v1/assigned', {}, signal);
   }
   linkedRecords(id: string, options: PageOptions & { object?: string } = {}) {
     const { signal, ...query } = options;
@@ -2710,8 +2736,15 @@ export class RetainerAccountClient extends RetainerClient {
   revokeInvitation(id: string, invitationId: string) {
     return this.send<void>('DELETE', `${org(id)}/invitations/${encodeURIComponent(invitationId)}`);
   }
-  members(id: string) {
-    return this.get<{ members: Member[] }>(`${ws(id)}/members`);
+  /** A workspace's people and roles, as its settings show them; without an ID, as on `RetainerClient`. */
+  override members(workspaceId: string): Promise<{ members: Member[] }>;
+  override members(options?: Parameters<RetainerClient['members']>[0]): Promise<MemberPage>;
+  override members(
+    input: string | Parameters<RetainerClient['members']>[0] = {},
+  ): Promise<{ members: Member[] } | MemberPage> {
+    return typeof input === 'string'
+      ? this.get<{ members: Member[] }>(`${ws(input)}/members`)
+      : super.members(input);
   }
   setMemberRole(
     target: { workspaceId: string } | { organizationId: string },

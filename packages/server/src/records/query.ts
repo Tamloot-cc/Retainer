@@ -318,24 +318,28 @@ function valueFor(field: Pick<FieldState, 'name' | 'type' | 'settings'>, value: 
 }
 
 /**
- * A member condition's IDs as a text array. `resolveMemberFilter` turns `me`
- * and emails into IDs before a filter runs; `me` compiles here too, so a
- * saved filter can be checked without a person.
+ * Records whose member field holds any, or all, of a condition's members.
+ * Containment per member uses the GIN index on data. `resolveMemberFilter`
+ * turns `me` and emails into IDs before a filter runs; `me` compiles here
+ * too, so a saved filter can be checked without a person.
  */
-function memberParams(tx: Tx, field: FieldState, op: string, raw: unknown): Fragment {
+function holdsMembers(tx: Tx, field: FieldState, op: Operator, raw: unknown): Fragment {
   if (
     !Array.isArray(raw) ||
     raw.length === 0 ||
     !raw.every((id) => id === MEMBER_ME || isRecordId(id))
   )
-    throw invalidFilter(`${field.name}.${op} takes a member's ID or email, or "me"`, {
-      field: field.name,
-    });
-  const ids = [...new Set((raw as string[]).map((id) => id.toLowerCase()))];
-  const known = ids.filter((id) => id !== MEMBER_ME);
-  return ids.includes(MEMBER_ME)
-    ? tx`(${known}::text[] || coalesce(current_setting('app.user_id', true), ''))`
-    : tx`${known}::text[]`;
+    throw invalidFilter(
+      `${field.name}.${op} takes ${isMemberSet(field) || op === 'in' ? 'a non-empty array of members: IDs or emails' : "a member's ID or email"}, or "me"`,
+      { field: field.name },
+    );
+  const each = [...new Set((raw as string[]).map((id) => id.toLowerCase()))].map((id) => {
+    const member =
+      id === MEMBER_ME ? tx`coalesce(current_setting('app.user_id', true), '')` : tx`${id}::text`;
+    const value = isMemberSet(field) ? tx`jsonb_build_array(${member})` : member;
+    return tx`r.data @> jsonb_build_object(${field.key}::text, ${value})`;
+  });
+  return op === 'containsAll' ? and(tx, each) : or(tx, each);
 }
 
 function compileOperator(tx: Tx, field: FieldState, op: Operator, raw: unknown): Fragment {
@@ -354,12 +358,7 @@ function compileOperator(tx: Tx, field: FieldState, op: Operator, raw: unknown):
       const empty = emptyValue(tx, field);
       return raw ? empty : tx`not ${empty}`;
     }
-    if (isMemberSet(field)) {
-      const ids = memberParams(tx, field, op, raw);
-      return op === 'containsAny'
-        ? tx`coalesce((r.data -> ${key}) ?| ${ids}, false)`
-        : tx`coalesce((r.data -> ${key}) ?& ${ids}, false)`;
-    }
+    if (isMemberSet(field)) return holdsMembers(tx, field, op, raw);
     if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isRecordId)) {
       throw invalidFilter(`${field.name}.${op} takes a non-empty array of record IDs`, {
         field: field.name,
@@ -374,8 +373,7 @@ function compileOperator(tx: Tx, field: FieldState, op: Operator, raw: unknown):
   }
 
   if (field.type === 'member') {
-    const ids = memberParams(tx, field, op, op === 'in' ? raw : [raw]);
-    const matches = tx`coalesce((r.data ->> ${key}) = any(${ids}), false)`;
+    const matches = holdsMembers(tx, field, op, op === 'in' ? raw : [raw]);
     return op === 'neq' ? tx`not ${matches}` : matches;
   }
 

@@ -13,6 +13,7 @@ import type { Tx } from '../db/tx.js';
 import { notFound } from '../errors.js';
 import { currentFact, presentSource } from '../memory/events.js';
 import { identifiersFor } from '../records/derive.js';
+import { memberIdsIn, memberReferences, pickMembers, recordMembers } from '../records/members.js';
 import { getRecord, type PresentedRecord } from '../records/read.js';
 import { references, relationReferences } from '../records/references.js';
 import { normalizeFieldValue } from '../records/values.js';
@@ -89,6 +90,14 @@ export async function assertions(
       : [];
   });
   const refs = await references(tx, schema, [...holders.map((h) => h.record_id), ...targetIds]);
+  /** The members an assertion's value and its record's current one name; none on other fields. */
+  const membersOf = (r: AssertionRow) => {
+    const field = schema.fieldOwners.get(r.field_id)?.fieldsById.get(r.field_id);
+    return field?.type === 'member'
+      ? [...memberIdsIn(r.value), ...memberIdsIn(r.data[field.key])]
+      : [];
+  };
+  const members = await memberReferences(tx, result.items.flatMap(membersOf));
   return {
     items: result.items.map((r): AssertionView => {
       const object = schema.objectsById.get(r.object_type_id);
@@ -125,6 +134,7 @@ export async function assertions(
         source: presentSource(schema, r),
         conflictingRecord: holder ? (refs[holder.record_id] ?? null) : null,
         ...(field?.type === 'relation' ? { relationReferences: refs } : {}),
+        ...(field?.type === 'member' ? { members: pickMembers(members, membersOf(r)) } : {}),
         reviewedBy: r.reviewed_by,
         reviewedAt: r.reviewed_at?.toISOString() ?? null,
       };
@@ -183,6 +193,8 @@ export async function enrichedRecord(
     result.counts = await recordCounts(tx, workspaceId, schema, record);
   if (includes.includes('relationReferences'))
     result.relationReferences = await relationReferences(tx, schema, [record]);
+  if (includes.includes('memberReferences'))
+    result.members = await recordMembers(tx, schema, [record]);
   if (includes.includes('provenance')) {
     // Active assertions are unique per field after recomputation; pending IDs are fetched without a page cap.
     const rows = await tx<

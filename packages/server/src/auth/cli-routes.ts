@@ -9,7 +9,7 @@ const id = '[0-9a-fA-F-]{36}';
 const object = '[A-Za-z][A-Za-z0-9_]*';
 const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
-  `^/v1/(automations(?:/capabilities|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
+  `^/v1/(automations(?:/capabilities|/(?:job|plan|voice_agent|question)/${id}|/requests/${id}/status)?|agent-briefing|templates|review|assigned|members(?:/${id}/assignments)?|deletion-requests/${id}|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
 const jobReads = new RegExp(
   `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/stats|/sweeps|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,

@@ -156,6 +156,12 @@ export type SchemaDescription = {
    */
   valueFormats: Partial<Record<FieldType, string>>;
   /**
+   * Who a member field can hold, when any object has one: at most 100, by
+   * name. `membersTruncated` when there are more; `list_members` searches them.
+   */
+  members?: WorkspaceMember[];
+  membersTruncated?: true;
+  /**
    * What Retainer stores besides records (1.3): facts. Fixed by Retainer and
    * written only through their own tools, never upsert_record.
    */
@@ -710,6 +716,7 @@ export type AttachedEventPage = Page<AttachedEvent> & {
   /** All available sources on the first unfiltered page. */
   channels?: string[];
   references: Record<string, RecordReference>;
+  members?: MemberReferences;
 };
 /** Record page activity is a view for people. Comments and job reports stay outside evidence. */
 export const RECORD_ACTIVITY_KINDS = ['event', 'entry', 'job', 'field_change', 'comment'] as const;
@@ -1117,20 +1124,24 @@ export type ContextPack = {
   facts: ContextFact[];
   /** Events attached to the record, newest first, each with how (`via`). */
   recentEvents: EventItem[];
+  /** Every member the record's fields name. */
+  members?: MemberReferences;
   /** Items of each section left out to fit the budget. */
   omitted: { linkedRecords: number; facts: number; recentEvents: number };
   tokenEstimate: number;
 };
 /**
  * `get_context("workspace")` and `get_context("me")` (personal memory spec
- * 4.4): a profile's current facts, newest first, fitted to the budget. It
- * contains facts only.
+ * 4.4): a profile's current facts, newest first, fitted to the budget. `me`
+ * adds what others assigned to the person lately (member-field spec §8.5).
  */
 export type ProfileContextPack = {
   profile: ProfileAlias;
   /** The workspace's name, or the person's. */
   label: string | null;
   facts: ContextFact[];
+  /** `me` only, when something was assigned. */
+  assigned?: AssignedList;
   omitted: { facts: number };
   tokenEstimate: number;
 };
@@ -1320,6 +1331,8 @@ export type SavedView = Pick<
   updatedAt: string;
   /** References to fields that are no longer active, dropped from what is returned. */
   issues: string[];
+  /** The members its filter and hidden groups name. */
+  members?: MemberReferences;
 };
 export type ViewCheckResult =
   | { ok: false; problems: { path: string; message: string }[] }

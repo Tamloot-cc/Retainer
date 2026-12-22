@@ -758,6 +758,11 @@ the member the job acts for by default. It is admitted only by
 `calendar: true` in `grantCeiling`, which is optional and absent from versions
 and jobs that never had it. `details` is not accepted. The agent's tool is
 `get_calendar` with the same inputs.
+`retainer.members(ids?)` is the runtime read `members`: `{ id, name, email,
+status }` for up to 100 member IDs, or for everyone with access when `ids` is
+left out. `email` is null for someone who left. It is admitted when the grant
+names an object with a member field. The agent's tool is `list_members`. `me`
+is refused in every filter and write (`no_person`).
 `retainer.calls.place(intent, { object, id, goal, number? })` has the
 workspace's voice agent phone the record. It is admitted only by `calls` in
 `grantCeiling` plus `records.get` on the object, needs job scope, and is an

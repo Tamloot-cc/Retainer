@@ -4,6 +4,7 @@ import {
   type JobEffectRequest,
   type JobEnding,
   type JobRuntimeContext,
+  jobMembersRequestSchema,
   type jobReadRequestSchema,
   jobRuntimeContextSchema,
 } from '@retainer/shared';
@@ -26,6 +27,7 @@ import { contextInputSchema, contextPack } from '../retrieval/context.js';
 import { timelineInputSchema, timelinePage } from '../retrieval/timeline.js';
 import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readJobEventContent } from './evidence.js';
+import { jobMembers, readsMembers } from './members.js';
 import { jobRules } from './rules.js';
 
 type ReadRequest = z.infer<typeof jobReadRequestSchema>;
@@ -255,6 +257,18 @@ export class JobActionBroker {
               fenced ? { ...query, busyOnly: true } : query,
             ),
           );
+        }
+        if (operation === 'members') {
+          const { ids } = jobMembersRequestSchema.parse(args);
+          const { authority, scopes } = await admitJob(tx, lease);
+          await guard?.(tx);
+          if (!scopes.includes('read') || !readsMembers(schema, authority.records))
+            throw new AppError(
+              403,
+              'job_operation_forbidden',
+              'the approved job grant has no object with a member field',
+            );
+          return z.json().parse(await jobMembers(tx, ids));
         }
         const object = requireObject(schema, z.string().min(1).parse(args.object));
         const { authority } = await admitJob(tx, lease, {

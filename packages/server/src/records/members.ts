@@ -10,6 +10,7 @@ import {
   type WorkspaceMember,
   type WorkspaceRole,
 } from '@retainer/shared';
+import type { Fragment } from 'postgres';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
@@ -75,6 +76,10 @@ export async function memberReferences(tx: Tx, ids: readonly string[]): Promise<
   );
 }
 
+/** The entries of a page's names that one of its items mentions. */
+export const pickMembers = (members: MemberReferences, ids: readonly string[]): MemberReferences =>
+  Object.fromEntries(ids.flatMap((id) => (members[id] ? [[id, members[id]]] : [])));
+
 /** The members a page of records names, for `include: ["memberReferences"]`. */
 export function recordMembers(
   tx: Tx,
@@ -90,6 +95,22 @@ export function recordMembers(
     ),
   );
 }
+
+/** A record with the names of the members it holds, when it holds any. */
+export async function withMembers<T extends PresentedRecord>(
+  tx: Tx,
+  schema: CompiledSchema,
+  record: T,
+): Promise<T> {
+  const members = await recordMembers(tx, schema, [record]);
+  return Object.keys(members).length > 0 ? { ...record, members } : record;
+}
+
+/** The names of the member IDs in a set of rows with a text `value`, as one searchable text. */
+export const memberNames = (tx: Tx, values: Fragment): Fragment => tx`(
+  select string_agg(coalesce(m.name, f.name), ' ') from ${values} v
+  left join retainer_workspace_members() m on m.user_id::text = v.value
+  left join workspace_former_members f on f.user_id::text = v.value)`;
 
 /** The person this transaction's credential works for; none for jobs, extensions, voice agents and staff. */
 async function currentPerson(tx: Tx): Promise<string | undefined> {
@@ -202,7 +223,6 @@ export async function resolveMemberFilter<T extends Record<string, unknown> | un
   object: CompiledObject,
   filter: T,
   me: MeInFilter = 'resolve',
-  { emails = true }: { emails?: boolean } = {},
 ): Promise<T> {
   if (!filter || !object.activeFields.some((field) => field.type === 'member')) return filter;
   let members: MemberRow[] | undefined;
@@ -222,7 +242,8 @@ export async function resolveMemberFilter<T extends Record<string, unknown> | un
     members ??= await currentMembers(tx);
     const member = members.find((entry) => entry.email.toLowerCase() === ref);
     if (member) return member.user_id;
-    const { hint, ...rest } = choices(members, emails);
+    // Anyone may ask, extensions included, so the choices leave emails out (§11).
+    const { hint, ...rest } = choices(members, false);
     throw new AppError(
       422,
       'invalid_filter',
@@ -283,14 +304,14 @@ export async function listMembers(
   tx: Tx,
   schema: CompiledSchema,
   input: MemberListInput = {},
-  { emails = true }: { emails?: boolean } = {},
+  { emails = true, person }: { emails?: boolean; person?: string | undefined } = {},
 ): Promise<MemberPage> {
   const offset = input.cursor ? Number(input.cursor) : 0;
   if (!Number.isSafeInteger(offset) || offset < 0)
     throw new AppError(422, 'invalid_cursor', 'invalid cursor; pass nextCursor from the last page');
   const limit = Math.min(input.limit ?? LIST_LIMIT, LIST_LIMIT);
   const search = input.search?.trim().toLowerCase();
-  const person = await currentPerson(tx);
+  const reader = person ?? (await currentPerson(tx));
   const all: WorkspaceMember[] = input.former
     ? (await formerHolders(tx, schema, input.object)).map((row) => ({ ...row, status: 'left' }))
     : (await currentMembers(tx)).map((member) => ({
@@ -298,7 +319,7 @@ export async function listMembers(
         name: member.name,
         status: member.disabled ? ('disabled' as const) : ('active' as const),
         ...(emails ? { email: member.email, image: member.image, role: member.role } : {}),
-        ...(member.user_id === person ? { you: true as const } : {}),
+        ...(member.user_id === reader ? { you: true as const } : {}),
       }));
   const matching = search
     ? all.filter(
@@ -340,6 +361,21 @@ async function formerHolders(tx: Tx, schema: CompiledSchema, object?: CompiledOb
       and exists (select 1 from records r where r.deleted_at is null
         and (${holding.reduce((a, b) => tx`${a} or ${b}`)}))
     order by lower(f.name), f.user_id`;
+}
+
+/**
+ * `members` in `describe_schema` (§11): who a member field can hold, when a
+ * visible object has one. Cut at a page; `list_members` finds the others.
+ * `person` marks the reader, as this read's transaction isn't theirs.
+ */
+export async function describeMembers(
+  tx: Tx,
+  schema: CompiledSchema,
+  options: { emails: boolean; person: string | undefined },
+): Promise<{ members?: WorkspaceMember[]; membersTruncated?: true }> {
+  if (memberFields(schema).length === 0) return {};
+  const { members, nextCursor } = await listMembers(tx, schema, {}, options);
+  return { members, ...(nextCursor ? { membersTruncated: true } : {}) };
 }
 
 /** How many live records each object's member field assigns to one person (§8.4). */

@@ -20,6 +20,7 @@ import type { Tx } from '../db/tx.js';
 import { eventDetails } from '../memory/event-links.js';
 import { eventHistory, eventReferences, viaOf } from '../memory/events.js';
 import { jobRows } from '../reads/jobs.js';
+import { memberNames, recordMembers } from '../records/members.js';
 import { findLiveRecord } from '../records/read.js';
 import { referenceRows } from '../records/references.js';
 import type { CompiledSchema } from '../schema/compiled.js';
@@ -52,11 +53,15 @@ type Row = { id: string; at: Date; stamp: string } & (
 
 /** Match schema labels and values without indexing the keys of composite values. */
 function assertionSearchText(tx: Tx, schema: CompiledSchema) {
+  const hasMembers = [...schema.fieldOwners].some(
+    ([id, object]) => object.fieldsById.get(id)?.type === 'member',
+  );
   const values = tx`jsonb_array_elements_text(case when jsonb_typeof(a.value)='array'
     then a.value else jsonb_build_array(a.value) end)`;
   const targets = referenceRows(tx, schema, tx`array(select value::uuid from ${values})`);
   return tx`concat_ws(' ',f.label,a.actor->>'name',case f.type
     when 'relation' then (select string_agg(label,' ') from (${targets}) target)
+    ${hasMembers ? tx`when 'member' then ${memberNames(tx, values)}` : tx``}
     when 'select' then coalesce((select option->>'label'
       from jsonb_array_elements(f.settings->'options') option where option->>'value'=a.value#>>'{}'),
       a.value#>>'{}')

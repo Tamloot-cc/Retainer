@@ -189,7 +189,14 @@ import {
   withinTriggerPower,
 } from './power.js';
 import { createJobPreview, jobPreviewAccess, readJobPreview } from './previews.js';
-import { checkJobFilter, jobFilterClause, jobFilterObject, jobRules } from './rules.js';
+import {
+  checkJobFilter,
+  jobFilterClause,
+  jobFilterObject,
+  jobRules,
+  resolveJobFilter,
+  resolveTriggerMembers,
+} from './rules.js';
 import {
   authorityFor,
   dueWithJitter,
@@ -633,7 +640,11 @@ export class Jobs {
           'messages needs an available WhatsApp line and registered workspace templates',
         );
     }
-    const stop = version.rules?.stopWhen;
+    const stopWhen = version.rules?.stopWhen;
+    const stop = stopWhen && {
+      ...stopWhen,
+      filter: await resolveJobFilter(tx, schema, stopWhen.objectTypeId, stopWhen.filter),
+    };
     if (stop) await checkJobFilter(tx, caller.workspaceId, schema, stop.objectTypeId, stop.filter);
     // The named member's accounts come from their connections now, not from the payload.
     const { triggerMember: named, ...grant } = version.grantCeiling;
@@ -653,7 +664,10 @@ export class Jobs {
         }
       : grant;
     if (calls && voiceVersionId) grantCeiling.calls = { ...calls, voiceVersionId };
-    const rules = version.rules && Object.keys(version.rules).length ? version.rules : null;
+    const rules =
+      version.rules && Object.keys(version.rules).length
+        ? { ...version.rules, ...(stop ? { stopWhen: stop } : {}) }
+        : null;
     const [saved] = await tx<
       JobVersion[]
     >`insert into job_plan_versions(workspace_id,plan_id,number,name,description,goal,completion_criteria,
@@ -962,12 +976,17 @@ export class Jobs {
       current?.digest !== predecessor.routing_review.digest
     )
       throw staleRouting();
-    const triggers =
+    const proposed =
       draft.kind !== 'shared' || routing?.kind === 'preserve'
         ? []
         : routing?.kind === 'replace'
           ? routing.triggers
           : (draft.triggers ?? predecessor?.proposed_triggers ?? []);
+    // Stored with member IDs, so what is approved is what the rule later matches.
+    const schema = await getSchema(tx, workspaceId);
+    const triggers: typeof proposed = [];
+    for (const rule of proposed)
+      triggers.push({ ...rule, source: await resolveTriggerMembers(tx, schema, rule.source) });
     if (routingReview?.kind === 'replace' && !triggers.length)
       throw fieldError('a routing replacement needs at least one proposed rule');
     const preserved = routingReview?.kind === 'preserve' ? current?.triggers : undefined;
@@ -2654,7 +2673,12 @@ export class Jobs {
       await this.human(tx, caller, 'write');
       await lockSchemaShared(tx, caller.workspaceId);
       await lockJobConfiguration(tx, caller.workspaceId, true);
-      return this.insertTrigger(tx, caller, planId, input);
+      const source = await resolveTriggerMembers(
+        tx,
+        await getSchema(tx, caller.workspaceId),
+        input.source,
+      );
+      return this.insertTrigger(tx, caller, planId, { ...input, source });
     });
   }
 

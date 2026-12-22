@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { actorSchema } from './actor.js';
 import { agentOutputSchemaSchema } from './agent-tasks.js';
+import type { MemberReference } from './api.js';
 import { FIELD_TYPES } from './field-types.js';
 import { inputSchema } from './input-schema.js';
 import { reviewAnswerOptionSchema } from './job-answers.js';
@@ -243,10 +244,18 @@ export const jobReadRequestSchema = z.strictObject({
     'records.timeline',
     'events.content',
     'calendar.get',
+    'members',
     'history',
   ]),
   args: jsonObject,
 });
+
+/** `retainer.members`: the members to name, or everyone with access when left out. */
+export const jobMembersRequestSchema = z.strictObject({
+  ids: z.array(z.uuid()).max(100).optional(),
+});
+/** Who a member field's ID is, for a job. `email` is null for people without access. */
+export type JobMember = MemberReference & { email: string | null };
 
 export const jobEffectRequestSchema = z.strictObject({
   intent: jobIntentSchema,
@@ -359,6 +368,8 @@ export const jobSdkDescriptionSchema = z.strictObject({
   agent: z.boolean().optional(),
   /** `retainer.calendar.get`: availability and meetings, as `get_calendar` reads them. */
   calendar: z.boolean().optional(),
+  /** `retainer.members`: present when an approved object has a member field. */
+  members: z.boolean().optional(),
   /** `retainer.calls.place`: a voice agent phones a person. */
   calls: z.boolean().optional(),
   whatsapp: z.array(z.uuid()).max(50).optional(),
@@ -382,6 +393,17 @@ export type JobPreviewEvidence = z.infer<typeof jobPreviewEvidenceSchema>;
 export const jobPreviewSampleSchema = z.strictObject({
   context: jobRuntimeContextSchema,
   record: z.strictObject({ id: z.uuid(), object: z.string(), value: z.json() }).optional(),
+  /** The members the sample record holds, as `retainer.members` returns them. */
+  members: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        name: z.string(),
+        status: z.enum(['active', 'disabled', 'left']),
+        email: z.string().nullable(),
+      }),
+    )
+    .optional(),
 });
 export type JobPreviewSample = z.infer<typeof jobPreviewSampleSchema>;
 

@@ -35,6 +35,7 @@ import {
 import type { FieldState } from '../schema/types.js';
 import { type AggregateInput, aggregateRecords } from './aggregate.js';
 import { identifiersFor, lookupValue } from './derive.js';
+import { withMembers } from './members.js';
 import {
   dismissMergeSuggestion,
   type MergeInput,
@@ -305,7 +306,7 @@ export async function createRecord(
       id: record.id,
       created: true,
       fields,
-      record: await getRecord(tx, caller.workspaceId, context.schema, record.id),
+      record: await writtenRecord(tx, context, record.id),
     };
     if (claimId) await storeIdempotentResult(tx, claimId, response);
     return response;
@@ -384,6 +385,11 @@ function valuesWithMatch(
   return values;
 }
 
+/** A record as its write leaves it, with the names of the members it holds. */
+async function writtenRecord(tx: Tx, { workspaceId, schema }: WriteContext, id: string) {
+  return withMembers(tx, schema, await getRecord(tx, workspaceId, schema, id));
+}
+
 /**
  * Updates the record found by `id` or `match`, or creates one (6.2). With
  * `ifMissing: "fail"` (the default) a miss is an error, so "update Dana's
@@ -446,7 +452,7 @@ export async function upsertRecord(
             id: record.id,
             created: false,
             fields,
-            record: await getRecord(tx, caller.workspaceId, context.schema, record.id),
+            record: await writtenRecord(tx, context, record.id),
           };
         }
 
@@ -469,7 +475,7 @@ export async function upsertRecord(
           id: record.id,
           created: true,
           fields,
-          record: await getRecord(tx, caller.workspaceId, context.schema, record.id),
+          record: await writtenRecord(tx, context, record.id),
         };
       });
     } catch (error) {
@@ -508,7 +514,7 @@ export async function patchRecord(
       id: record.id,
       created: false,
       fields,
-      record: await getRecord(tx, caller.workspaceId, context.schema, record.id),
+      record: await writtenRecord(tx, context, record.id),
     };
   });
 }

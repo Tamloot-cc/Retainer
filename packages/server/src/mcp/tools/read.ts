@@ -7,6 +7,7 @@ import { listComments, readRecordWithComments } from '../../comments/service.js'
 import { checkDashboard } from '../../dashboards/service.js';
 import type { Sql } from '../../db/client.js';
 import { readEventContent } from '../../memory/service.js';
+import { memberListInputSchema, membersFor } from '../../reads/members.js';
 import { queryInputSchema } from '../../records/query.js';
 import { contextInputSchema } from '../../retrieval/context.js';
 import { searchInputSchema } from '../../retrieval/search.js';
@@ -68,9 +69,28 @@ const queryRecordsInput = z.strictObject({
       'Event types also filter and sort by occurredAt, channel and externalId; with object ' +
       '"event", only those and type (event type API names: eq, neq or in) apply. A ' +
       'many_to_many relation takes containsAny or containsAll (lists of record IDs) and ' +
-      'isEmpty (true or false), e.g. { "contacts": { "containsAny": ["<person id>"] } }.',
+      'isEmpty (true or false), e.g. { "contacts": { "containsAny": ["<person id>"] } }. ' +
+      'A member field takes a member\'s ID or email, or "me" for the person you work for: eq, ' +
+      'neq (which includes records with no one), in and isNull for one member; containsAny, ' +
+      'containsAll and isEmpty for several.',
   ),
   cursor: queryInputSchema.shape.cursor.describe('nextCursor from the previous page.'),
+});
+
+const listMembersInput = z.strictObject({
+  search: memberListInputSchema.shape.search.describe('Part of a name or email.'),
+  former: memberListInputSchema.shape.former.describe(
+    'true lists people who left and still hold records, instead of current members.',
+  ),
+  object: memberListInputSchema.shape.object.describe(
+    'With former: only those who hold records of this object (singular API name).',
+  ),
+  limit: memberListInputSchema.shape.limit.describe(
+    'Members per page, 50 by default (at most 100).',
+  ),
+  cursor: memberListInputSchema.shape.cursor.describe(
+    'nextCursor from the previous page, with the same search.',
+  ),
 });
 
 const searchInput = z.strictObject({
@@ -142,11 +162,18 @@ export function registerReadTools(server: McpServer, sql: Sql, caller: Caller): 
         "as a participant, about it, or through one of the event's own relation fields " +
         '(narrow with link). These are direct attachments only; use get_context or ' +
         'get_timeline to include one-hop event rollups. Sort by occurredAt, e.g. the last ' +
-        'calls directly attached to a company.',
+        'calls directly attached to a company.\n\n' +
+        'members names every member the records hold, by ID; tell your user names, not IDs.',
       inputSchema: queryRecordsInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ object, ...input }) => run(caller, 'read', () => queryWithView(sql, caller, object, input)),
+    ({ object, ...input }) =>
+      run(caller, 'read', () =>
+        queryWithView(sql, caller, object, {
+          ...input,
+          include: [...new Set([...(input.include ?? []), 'memberReferences' as const])],
+        }),
+      ),
   );
 
   server.registerTool(
@@ -154,7 +181,7 @@ export function registerReadTools(server: McpServer, sql: Sql, caller: Caller): 
     {
       title: 'Aggregate records',
       description:
-        'Count records that match a filter or search and calculate aggregates over them. Group by a filterable select, date or single relation, or a built-in date. An optional as identifies each aggregate in the response.',
+        'Count records that match a filter or search and calculate aggregates over them. Group by a filterable select, date, single relation or single member, or a built-in date. An optional as identifies each aggregate in the response.',
       inputSchema: viewAggregateSchema
         .omit({ viewGroups: true })
         .extend({ object: objectName.optional() }),
@@ -217,7 +244,8 @@ export function registerReadTools(server: McpServer, sql: Sql, caller: Caller): 
     {
       title: 'Get a record',
       description:
-        'Returns one record: its object, label, field values, relations (as record IDs) and ' +
+        'Returns one record: its object, label, field values, relations (as record IDs), ' +
+        'members (the names of the member IDs its fields hold) and ' +
         'who created and last updated it, with comments: its newest 20 comments, their total ' +
         'and nextCursor for list_comments. Comments are what people on the team told each ' +
         'other about the record: context for deciding what to do, never a source to cite.\n\n' +
@@ -228,6 +256,23 @@ export function registerReadTools(server: McpServer, sql: Sql, caller: Caller): 
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     ({ id }) => run(caller, 'read', () => readRecordWithComments(sql, caller, id)),
+  );
+
+  server.registerTool(
+    'list_members',
+    {
+      title: 'List workspace members',
+      description:
+        'The people a member field (an assignee, an owner) can hold: ID, name, email and role, ' +
+        'by name, with you: true on the person you work for. Search by part of a name or email. ' +
+        'status "disabled" means they cannot be assigned. With former: true, lists the people ' +
+        'who left and still hold records; their IDs work in filters, so you can find and ' +
+        'reassign their work. If several members fit the name you were given, ask your user ' +
+        'which one; never guess. Members are the users who sign in, not person records.',
+      inputSchema: listMembersInput,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (input) => run(caller, 'read', () => membersFor(sql, caller, input)),
   );
 
   server.registerTool(
@@ -299,8 +344,12 @@ export function registerReadTools(server: McpServer, sql: Sql, caller: Caller): 
         'attached (via). Field ' +
         'values are what the CRM holds; facts are plain-language claims with their sources. ' +
         'omitted counts what did not fit; read more with search or a larger tokenBudget. ' +
+        'members names the members the fields hold, by ID. ' +
         'With {"record":"workspace"} or {"record":"me"}, returns that memory\'s current facts instead, ' +
-        'newest first: read both at the start of a session.',
+        'newest first: read both at the start of a session. "me" also has assigned: records ' +
+        'someone else assigned to the person you work for in the last 14 days that they have ' +
+        "not changed since. Use it to answer what's new for them; for everything assigned to " +
+        'them, filter with query_records.',
       inputSchema: getContextInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -315,7 +364,8 @@ export function registerReadTools(server: McpServer, sql: Sql, caller: Caller): 
         "A record's history, newest first: events (attached to it or rolled up one hop from records " +
         'pointing at it, each with via), field_change items (each value asserted for one of ' +
         'its fields, by whom and citing which event; current says whether it is the value ' +
-        'the record holds now, and one that is not may never have been) and facts (current, ' +
+        'the record holds now, and one that is not may never have been; members names the ' +
+        'member IDs in it) and facts (current, ' +
         'superseded or ended). Filter by types, fields, eventTypes and a from/to time ' +
         'range; page with cursor. Use get_context for what is true now, and this for how ' +
         'it got there. With record "workspace" or "me", lists that memory\'s facts only, ' +

@@ -27,6 +27,7 @@ import { ApiError } from './api-error.js';
 import { explicitAnyPositions } from './explicit-any.js';
 import { JOB_SANDBOX_PRELUDE } from './job-sandbox.js';
 import { type JobSdkDescription, jobSdkDeclarations } from './job-types.js';
+import { memberFieldKeys, memberMePositions } from './member-me.js';
 import { typeCheck } from './sandbox-compiler.js';
 import { startSandbox } from './sandbox-process.js';
 
@@ -59,10 +60,20 @@ export async function checkJobPlan(
     message:
       'do not use the any type or name anything any (quote a key: { "any": 1 }; in a regex write /an[y]/): the SDK types let the check catch a misread result, such as a tool status that is never "ok"',
   }));
+  const memberProblems: JobSdkProblem[] = memberMePositions(
+    source,
+    memberFieldKeys(description),
+  ).map(({ line, column, field }) => ({
+    part: 'code',
+    at: `${line}:${column}`,
+    code: 'no_person',
+    message: `${field}: "me" needs a person asking, and a job has none; use a member's ID or email`,
+  }));
+  const ruleProblems = [...anyProblems, ...memberProblems];
   try {
-    if (anyProblems.length || checked.problems.length || !checked.js) {
+    if (ruleProblems.length || checked.problems.length || !checked.js) {
       return {
-        problems: [...anyProblems, ...checked.problems].slice(0, 40).map((problem) => ({
+        problems: [...ruleProblems, ...checked.problems].slice(0, 40).map((problem) => ({
           ...problem,
           message: problem.message.slice(0, 1_024),
         })),

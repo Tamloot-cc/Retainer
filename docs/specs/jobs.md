@@ -761,6 +761,7 @@ The SDK calls are in [jobs-contract.md](jobs-contract.md) §6.
 | `retainer.events.content`                  | An event's text, up to 16,000 characters: one delivered to the job, or any event linked to its focus record   | `records.get` on the event type  |
 | `retainer.records.get` on a calendar entry | The entry's fields, its `participants` and the records it is `about`                                          | `records.get` on the object      |
 | `retainer.calendar.get`                    | What `get_calendar` returns: busy intervals, meetings and availability coverage for members and calendars     | `calendar: true` in the grant    |
+| `retainer.members`                         | Name, email and status for member IDs, or for everyone with access ([member-field.md](member-field.md) §11)   | Any grant on an object with one  |
 | `retainer.records.remember`                | A fact on a record, with the job's agent as the actor. Returns `{ factId }`. Not on an event type             | `records.remember` on the object |
 
 - **A call is a send, not a read:** `retainer.calls.place`, granted by `calls`

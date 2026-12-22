@@ -273,7 +273,12 @@ endpoint({
   operationId: 'get-record',
   summary: 'Read a record',
   access: 'read',
-  parameters: [query('include', 'Comma-separated provenance, relationReferences, or counts.')],
+  parameters: [
+    query(
+      'include',
+      'Comma-separated provenance, relationReferences, memberReferences, or counts.',
+    ),
+  ],
   response: {
     schema: ref('Record'),
     example: {
@@ -745,6 +750,48 @@ endpoint({
   },
 });
 
+endpoint({
+  tag: 'Members',
+  method: 'get',
+  path: '/v1/members',
+  operationId: 'list-members',
+  summary: 'List workspace members',
+  access: 'read',
+  description:
+    'List who a member field can hold, by name. Extension credentials get no email, image, or role.',
+  parameters: [
+    query('search', 'Part of a name or email.'),
+    query(
+      'former',
+      'Pass true to list people who left and still hold records, instead of current members.',
+      boolean,
+    ),
+    query('object', 'With former, an object API name: only people who hold its records.'),
+    ...pageParams(50, 100),
+  ],
+  response: { schema: ref('MemberPage') },
+});
+endpoint({
+  tag: 'Members',
+  method: 'get',
+  path: '/v1/members/{id}/assignments',
+  operationId: 'list-member-assignments',
+  summary: "Count a member's assigned records",
+  access: 'read',
+  description: 'Count the live records each member field assigns to a current or former member.',
+  response: { schema: ref('MemberAssignments') },
+});
+endpoint({
+  tag: 'Members',
+  method: 'get',
+  path: '/v1/assigned',
+  operationId: 'list-assigned',
+  summary: 'List records newly assigned to you',
+  access: 'read',
+  description:
+    'List records someone else assigned in the last 14 days to the person this credential works for, newest first, until that person changes the record. A credential that works for no person gets 422 no_person. For everything assigned to someone, filter a member field instead.',
+  response: { schema: ref('AssignedList') },
+});
 endpoint({
   tag: 'Retrieval',
   method: 'get',

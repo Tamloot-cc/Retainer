@@ -1,10 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import type {
-  Actor,
-  Allowed,
-  CustomerModel,
-  VoiceAgentDefinition,
-  VoicePublicationReview,
+import {
+  type Actor,
+  type Allowed,
+  type CustomerModel,
+  isMemberSet,
+  type VoiceAgentDefinition,
+  type VoiceAgentMembers,
+  type VoicePublicationReview,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { VerifyCustomerChallenge } from '../config.js';
@@ -32,7 +34,8 @@ import {
 import { whatsappLines, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
-import { getSchema } from '../schema/compiled.js';
+import { listMembers, memberReferences } from '../records/members.js';
+import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import {
   requireVoiceImpact,
@@ -40,7 +43,13 @@ import {
   voiceAutomationImpact,
 } from './automation-impact.js';
 import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js';
-import { type CustomerContracts, checkDefinition, requireDefinition } from './definition.js';
+import {
+  type CustomerContracts,
+  checkDefinition,
+  definitionMemberFields,
+  definitionMembers,
+  requireDefinition,
+} from './definition.js';
 import { sameVoiceAccountUse, voiceAccessScope } from './publication-scope.js';
 
 /** A provider refusal: `retry` when it was only a rate limit, so the stored reply may be sent again. */
@@ -306,6 +315,21 @@ export async function availableWhatsAppLines(
   return checked.filter((line) => line !== null);
 }
 
+/** Current members for `capabilities`, like describe_schema: up to 100, then list_members. */
+async function assignable(tx: Tx, schema: CompiledSchema) {
+  const holdsMembers = [...schema.objectsByName.values()].some((object) =>
+    object.activeFields.some(({ type }) => type === 'member'),
+  );
+  if (!holdsMembers) return {};
+  const { members, nextCursor } = await listMembers(tx, schema);
+  return {
+    members: members
+      .filter(({ status }) => status === 'active')
+      .map(({ id, name, email }) => ({ id, name, email })),
+    ...(nextCursor ? { membersTruncated: true as const } : {}),
+  };
+}
+
 export class VoiceAgents {
   constructor(
     readonly sql: Sql,
@@ -337,8 +361,11 @@ export class VoiceAgents {
               id: field.universalId,
               name: field.name,
               type: field.type,
+              ...(isMemberSet(field) ? { multiple: true as const } : {}),
             })),
           })),
+        // Whom a create or update action can assign, when a member field exists.
+        ...(await assignable(tx, schema)),
         tools: await installedTools(tx, this.options.catalog),
         whatsappTemplates:
           this.options.templateSender || this.options.twilio
@@ -437,7 +464,36 @@ export class VoiceAgents {
           count(*) filter (where created_at>now()-interval '30 days')::int as "last30Days"
         from customer_conversations
         where workspace_id=${caller.workspaceId} and agent_id=${id} and preview_by is null`;
+      const schema = await getSchema(tx, caller.workspaceId);
+      const active = versions.find((version) => version.id === agent.active_version_id);
+      // Only what its members changed: a tool or a schema that changed pauses the agent instead.
+      const usesMembers = active && definitionMembers(schema, active.definition).length > 0;
+      const listed: VoiceAgentMembers = {
+        memberFields: definitionMemberFields(
+          schema,
+          [...versions, ...proposals].map(({ definition }) => definition),
+        ),
+        members: await memberReferences(
+          tx,
+          [...versions, ...proposals].flatMap(({ definition }) =>
+            definitionMembers(schema, definition),
+          ),
+        ),
+        warnings: usesMembers
+          ? (
+              await checkDefinition(
+                tx,
+                caller.workspaceId,
+                schema,
+                active.definition,
+                this.options.catalog,
+                false,
+              )
+            ).memberWarnings
+          : [],
+      };
       return {
+        ...listed,
         agent,
         calls: calls ?? { total: 0, last30Days: 0 },
         phoneNumbers: numbers.map(({ number }) => number),

@@ -152,3 +152,8 @@ export type InstallationBinding = {
 export function viewReader(caller: Caller): Actor | undefined {
   return caller.viewReader ?? (caller.person && { type: 'user', id: caller.person.id });
 }
+
+/** Members' emails go to the workspace's people and agents, never to an extension (member-field spec §11). */
+export function seesMemberEmails(caller: Caller): boolean {
+  return !caller.run && !caller.installation;
+}

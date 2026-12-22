@@ -5,6 +5,10 @@ import {
   type CustomerTool,
   customerHandlePattern,
   customerPhone,
+  isMemberSet,
+  isRecordId,
+  type MemberReferences,
+  memberHandle,
   type ToolContract,
   type VoiceAgentDefinition,
   type VoiceDisclosureField,
@@ -17,6 +21,7 @@ import { calendarOwnerTool, installedTools, toolContract } from '../extensions/t
 import { validTimeZone } from '../job-runtime/cron.js';
 import { toolRole } from '../job-runtime/review.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
+import { memberIdsIn, memberReferences } from '../records/members.js';
 import { normalizeFieldValue } from '../records/values.js';
 import { relationTargets } from '../records/write.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
@@ -74,6 +79,63 @@ export function actionBindings(action: CustomerAction) {
   }
 }
 
+/** Every member a definition names, to list or to always assign. */
+export function definitionMembers(schema: CompiledSchema, definition: VoiceAgentDefinition) {
+  return definition.actions.flatMap((action) =>
+    action.kind === 'create' || action.kind === 'update'
+      ? Object.entries(action.values).flatMap(([id, binding]) => boundMembers(schema, id, binding))
+      : [],
+  );
+}
+
+/** The member fields these definitions fill with someone they name. */
+export function definitionMemberFields(
+  schema: CompiledSchema,
+  definitions: readonly VoiceAgentDefinition[],
+) {
+  const fields: Record<string, { label: string; multiple: boolean }> = {};
+  for (const { actions } of definitions)
+    for (const action of actions)
+      if (action.kind === 'create' || action.kind === 'update')
+        for (const [id, binding] of Object.entries(action.values)) {
+          const field = activeField(schema, id)?.field;
+          if (field && boundMembers(schema, id, binding).length)
+            fields[id] = { label: field.label, multiple: isMemberSet(field) };
+        }
+  return fields;
+}
+
+/** What tools need to know about the members a definition names. */
+export type MemberChoices = {
+  names: MemberReferences;
+  /** Whether the member field a binding fills holds several members. */
+  several: (fieldId: string) => boolean;
+};
+
+export async function memberChoices(
+  tx: Tx,
+  schema: CompiledSchema,
+  definition: VoiceAgentDefinition,
+): Promise<MemberChoices> {
+  return {
+    names: await memberReferences(tx, definitionMembers(schema, definition)),
+    several: (id) => {
+      const field = activeField(schema, id)?.field;
+      return !!field && isMemberSet(field);
+    },
+  };
+}
+
+/** The members one binding of a member field names; none for a record's own member. */
+function boundMembers(schema: CompiledSchema, field: string, binding: CustomerBinding) {
+  if (binding.source === 'member') return binding.members.map((id) => id.toLowerCase());
+  return binding.source === 'fixed' && activeField(schema, field)?.field.type === 'member'
+    ? memberIdsIn(binding.value)
+        .map((id) => id.toLowerCase())
+        .filter(isRecordId)
+    : [];
+}
+
 export function takesMessage(definition: VoiceAgentDefinition, action: CustomerAction) {
   const handOver = definition.actions.find(({ name }) => name === definition.handOver);
   return (
@@ -81,12 +143,48 @@ export function takesMessage(definition: VoiceAgentDefinition, action: CustomerA
   );
 }
 
-export function customerTool(action: CustomerAction, contracts: CustomerContracts): CustomerTool {
+/** The listed members the model may offer: a handle and a name each, without those who left. */
+function offeredMembers(
+  binding: Extract<CustomerBinding, { source: 'member' }>,
+  members: MemberReferences,
+) {
+  return binding.members.flatMap((id, index) => {
+    const member = members[id.toLowerCase()];
+    return member?.status === 'active'
+      ? [{ handle: memberHandle(index), name: member.name.slice(0, 100) }]
+      : [];
+  });
+}
+
+export function customerTool(
+  action: CustomerAction,
+  contracts: CustomerContracts,
+  members: MemberChoices = { names: {}, several: () => false },
+): CustomerTool {
+  const offered = new Set<string>();
   const properties: CustomerTool['parameters']['properties'] = Object.create(null);
   const record = { type: 'string' as const, pattern: customerHandlePattern };
   if (action.kind === 'read' || action.kind === 'update') properties.record = record;
   if (action.kind === 'whatsapp_template') properties.booking = record;
-  for (const binding of Object.values(actionBindings(action))) {
+  for (const [key, binding] of Object.entries(actionBindings(action))) {
+    if (binding.source === 'member') {
+      const choices = offeredMembers(binding, members.names);
+      const handles = choices.length ? { enum: choices.map(({ handle }) => handle) } : {};
+      const list = choices.map(({ handle, name }) => `${handle} is ${name}`).join(', ');
+      for (const { name } of choices) offered.add(name);
+      properties[binding.argument] = members.several(key)
+        ? {
+            type: 'array',
+            items: { type: 'string', ...handles },
+            maxItems: binding.members.length,
+            description: `Handles of one or more of these people: ${list || 'nobody is available'}.`,
+          }
+        : {
+            type: 'string',
+            ...handles,
+            description: `The handle of one of these people: ${list || 'nobody is available'}.`,
+          };
+    }
     if (binding.source === 'record') properties[binding.argument] = record;
     if (binding.source === 'slot') properties[binding.argument] = { type: 'string', maxLength: 64 };
     if (binding.source === 'caller') {
@@ -126,6 +224,8 @@ export function customerTool(action: CustomerAction, contracts: CustomerContract
         'Optional: morning (before noon), afternoon (noon to 5 PM), or evening (5 PM onward).',
     };
   }
+  // The model that speaks sees only descriptions, so it learns here whom it can offer.
+  const people = offered.size ? ` People to choose from: ${[...offered].join(', ')}.` : '';
   const effect =
     action.kind === 'whatsapp_template'
       ? 'send'
@@ -141,7 +241,7 @@ export function customerTool(action: CustomerAction, contracts: CustomerContract
     description:
       action.kind === 'find_times'
         ? `${action.description} Search with a date range and time of day when requested. No matching times means other times are free; no available times means the configured booking window is full.`
-        : action.description,
+        : `${action.description}${people}`,
     parameters: {
       type: 'object',
       properties,
@@ -156,6 +256,7 @@ export function customerTool(action: CustomerAction, contracts: CustomerContract
 function bindingKind(binding: CustomerBinding, schema: CompiledSchema) {
   if (binding.source === 'record')
     return binding.field ? activeField(schema, binding.field)?.field.type : 'relation';
+  if (binding.source === 'member') return 'member';
   if (binding.source === 'slot') return 'datetime';
   if (binding.source === 'caller') return binding.type;
 }
@@ -181,6 +282,10 @@ function checkValues(
     if (field.type === 'relation') {
       if (binding.source !== 'record' || binding.field)
         problem(id, 'A relation must be bound to a record handle');
+      continue;
+    }
+    if (field.type === 'member') {
+      checkMemberBinding(schema, field, binding, (message) => problem(id, message));
       continue;
     }
     if (binding.source === 'fixed') {
@@ -211,16 +316,50 @@ function checkValues(
         problem(field.id, 'Bind this required field');
 }
 
+/** Whether the binding fits a member field. Who the members are is checked for the whole draft. */
+function checkMemberBinding(
+  schema: CompiledSchema,
+  field: FieldState,
+  binding: CustomerBinding,
+  problem: (message: string) => void,
+) {
+  if (binding.source === 'member') return;
+  if (binding.source === 'fixed') {
+    try {
+      if (memberIdsIn(normalizeFieldValue(field, binding.value)).every(isRecordId)) return;
+    } catch {
+      // The value has the wrong shape, which the same message explains.
+    }
+    return problem(
+      isMemberSet(field)
+        ? 'Give an array of member IDs from list_members. "me" is nobody here'
+        : 'Give one member ID from list_members. "me" is nobody here',
+    );
+  }
+  const source =
+    binding.source === 'record' && binding.field
+      ? activeField(schema, binding.field)?.field
+      : undefined;
+  if (source?.type !== 'member')
+    return problem(
+      'Bind a member field to a fixed member, to a list of members (source "member"), or to the member field of a record',
+    );
+  if (isMemberSet(source) && !isMemberSet(field))
+    problem('This field holds one member, and the record’s field holds several');
+}
+
 export async function checkDefinition(
   tx: Tx,
   workspace: string,
   schema: CompiledSchema,
   definition: VoiceAgentDefinition,
   catalog: RuntimeCatalog,
-  validateTemplates = true,
+  /** False for a version already in use: what changed around it warns and does not stop it. */
+  draft = true,
 ) {
   const problems: DefinitionProblem[] = [];
   const warnings: DefinitionProblem[] = [];
+  const memberWarnings: DefinitionProblem[] = [];
   const problem = (path: string, message: string) => problems.push({ path, message });
   const contracts: CustomerContracts = Object.create(null);
   const templateNames = new Map<string, string>();
@@ -240,6 +379,7 @@ export async function checkDefinition(
     if (!info || !entity(schema, info.object.id) || !displayable(info.field))
       problem('records.brief', 'Choose active entity fields that contain values');
   }
+  const members = await memberReferences(tx, definitionMembers(schema, definition));
   const toolActions = definition.actions.some((action) => action.kind === 'tool');
   const tools = toolActions ? await installedTools(tx, catalog) : [];
   const names = new Set<string>();
@@ -258,7 +398,14 @@ export async function checkDefinition(
     if (action.kind === 'update') argumentsUsed.set('record', 'record');
     for (const [key, binding] of Object.entries(actionBindings(action))) {
       if (binding.source === 'fixed') continue;
-      const use = binding.source === 'caller' ? binding.type : binding.source;
+      const target = activeField(schema, key)?.field;
+      const use =
+        binding.source === 'caller'
+          ? binding.type
+          : // One argument offers one list, and takes one handle or several.
+            binding.source === 'member'
+            ? JSON.stringify([binding.members, !!target && isMemberSet(target)])
+            : binding.source;
       const prior = argumentsUsed.get(binding.argument);
       if (prior && prior !== use) at(key, 'An argument must have one type');
       argumentsUsed.set(binding.argument, use);
@@ -282,8 +429,31 @@ export async function checkDefinition(
           if (!info || info.object.id !== object.id || !displayable(info.field))
             at('fields', 'Choose active value fields of this object');
         }
-      } else checkValues(schema, object, action, at);
-      if (action.kind === 'update')
+      } else {
+        checkValues(schema, object, action, at);
+        for (const [id, binding] of Object.entries(action.values))
+          for (const memberId of boundMembers(schema, id, binding)) {
+            const member = members[memberId];
+            if (!member || member.status === 'active') continue;
+            const label = activeField(schema, id)?.field.label ?? id;
+            const where = { path: `${path}.${id}` };
+            if (draft)
+              problems.push({
+                ...where,
+                message: `${label}: ${member.name} (${memberId}) is not a current member of this workspace. Choose someone from list_members`,
+              });
+            else
+              memberWarnings.push({
+                ...where,
+                message: `${label}: ${member.name} no longer has access, so ${action.name} cannot assign them. Choose someone else and publish a new version`,
+              });
+          }
+      }
+      // An assignment applies at once, whoever made the last one (member-field spec §5.3).
+      if (
+        action.kind === 'update' &&
+        Object.keys(action.values).some((id) => activeField(schema, id)?.field.type !== 'member')
+      )
         warnings.push({ path, message: 'Values set by people or integrations require review.' });
     }
     if (action.kind === 'find_times' && !validTimeZone(action.timeZone))
@@ -329,7 +499,7 @@ export async function checkDefinition(
             at('variables', 'Use fixed text or a text, date, or select field on the booking');
         }
       }
-      if (validateTemplates) {
+      if (draft) {
         const [template] = await workspaceTemplates(tx, workspace, [action.template]);
         if (template) templateNames.set(action.template, template.content.name);
         if (
@@ -361,6 +531,8 @@ export async function checkDefinition(
         at(key, 'Bind an input declared by the tool');
         continue;
       }
+      if (binding.source === 'member' || bindingKind(binding, schema) === 'member')
+        at(key, 'Members can be bound only in create and update actions');
       if (binding.source === 'fixed') {
         try {
           validateInput(expected, binding.value);
@@ -397,9 +569,11 @@ export async function checkDefinition(
     problem('handOver', 'Choose a create action');
   return {
     problems,
-    warnings,
+    warnings: [...memberWarnings, ...warnings],
+    /** Members a version in use names who can no longer be assigned. */
+    memberWarnings,
     contracts,
-    disclosure: disclosure(schema, definition, templateNames, contracts),
+    disclosure: disclosure(schema, definition, templateNames, contracts, members),
   };
 }
 
@@ -408,6 +582,7 @@ function disclosure(
   definition: VoiceAgentDefinition,
   templateNames: ReadonlyMap<string, string>,
   contracts: CustomerContracts,
+  members: MemberReferences,
 ): CustomerDisclosure {
   const field = (id: string): VoiceDisclosureField => {
     const info = activeField(schema, id);
@@ -485,13 +660,24 @@ function disclosure(
       if (action.kind === 'create' || action.kind === 'update') {
         const object = definitionObject(schema, action.object);
         const fields = Object.keys(action.values).map(field);
+        const assigns = Object.entries(action.values).flatMap(([id, binding]) => {
+          const names = boundMembers(schema, id, binding).flatMap((id) => members[id]?.name ?? []);
+          const { fieldId, label } = field(id);
+          return names.length ? [{ fieldId, label, members: names }] : [];
+        });
         return [
           {
             kind: action.kind,
             objectTypeId: object?.id ?? action.object,
             object: object?.state.labelSingular ?? action.object,
             fields: fields.map(({ fieldId, label }) => ({ id: fieldId, label })),
-            text: `${action.kind}: ${fields.map(({ text }) => text).join(', ')}`,
+            ...(assigns.length && { assigns }),
+            text: `${action.kind}: ${fields
+              .map(({ fieldId, text }) => {
+                const assigned = assigns.find((entry) => entry.fieldId === fieldId);
+                return assigned ? `${text} (${assigned.members.join(', ')})` : text;
+              })
+              .join(', ')}`,
           },
         ];
       }

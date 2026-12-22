@@ -8,6 +8,7 @@
     "workspace",
     "schema",
     "records",
+    "members",
     "events",
     "facts",
     "retrieval",
