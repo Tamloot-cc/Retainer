@@ -720,7 +720,9 @@ test('calendar layers follow the people on the page and hide without changing av
   );
   await assignee.press('Enter');
   await expect(sheet.getByText('Does not block time: nobody is assigned.')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(assignee).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
   await expect(unassigned).toBeVisible();
 
   const calendar = await connectCalendar(a, s);
