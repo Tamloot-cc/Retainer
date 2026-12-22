@@ -1,4 +1,4 @@
-import type { MessageDescriptor } from '@lingui/core';
+import type { I18n, MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
 import type {
   AggregateOp,
@@ -10,7 +10,13 @@ import type {
   QueryInput,
   RecordReference,
 } from '@retainer/shared';
-import { AGGREGATE_OPS, aggregateOps, isPolymorphic, SORTABLE_TYPES } from '@retainer/shared';
+import {
+  AGGREGATE_OPS,
+  aggregateOps,
+  isPolymorphic,
+  MEMBER_ME,
+  SORTABLE_TYPES,
+} from '@retainer/shared';
 import { dateText, microsToDecimal, moneyText } from '../../fields/common.js';
 import { clampWidth } from '../../ui/data-grid.js';
 import { eventColumnOrder } from '../events/event-list.js';
@@ -247,6 +253,8 @@ export function describeClause(
   /** Names the object of each record a polymorphic relation filter holds. */
   objects?: ObjectView[],
   i18n = englishI18n(),
+  /** Names the people a member filter holds. */
+  memberName?: (id: string) => string,
 ): { field: string; operator: string; value?: string } {
   const name = field?.label ?? clause.field;
   if (clause.operator === 'isNull' || clause.operator === 'isEmpty')
@@ -257,9 +265,13 @@ export function describeClause(
   return {
     field: name,
     operator: operatorLabel(clause.operator, i18n),
-    value: formatFilterValue(clause.value, field, references, objects, i18n),
+    value: formatFilterValue(clause.value, field, references, objects, i18n, memberName),
   };
 }
+
+/** What a member filter's value reads as where no names are at hand: never an ID. */
+export const plainMemberName = (id: string, i18n: I18n) =>
+  id === MEMBER_ME ? t(i18n)`Me` : t(i18n)`a member`;
 
 function formatFilterValue(
   value: unknown,
@@ -267,9 +279,13 @@ function formatFilterValue(
   references?: Record<string, RecordReference>,
   objects?: ObjectView[],
   i18n = englishI18n(),
+  memberName = (id: string) => plainMemberName(id, i18n),
 ): string {
   if (Array.isArray(value))
-    return value.map((v) => formatFilterValue(v, field, references, objects, i18n)).join(', ');
+    return value
+      .map((v) => formatFilterValue(v, field, references, objects, i18n, memberName))
+      .join(', ');
+  if (field?.type === 'member' && typeof value === 'string') return memberName(value);
   const reference = typeof value === 'string' ? references?.[value] : undefined;
   if (field?.type === 'relation' && reference) {
     const name = recordTitle(reference);

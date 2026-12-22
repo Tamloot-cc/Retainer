@@ -7,6 +7,7 @@ import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
+import { addMember } from '../helpers/members.js';
 
 const db = useTestDatabase();
 const manifest = extensionFixture({
@@ -572,5 +573,72 @@ describe('confidence (model calls spec 5)', () => {
     expect((await h.write(token, { ...input, confidence: 1 })).body.fields).toEqual({
       employee_count: 'applied',
     });
+  });
+});
+
+describe('member fields (member-field spec 11)', () => {
+  it('reads and writes an existing one by ID, without emails, and has no me', async () => {
+    const h = await setup();
+    const dana = await addMember(db.owner, h.workspace.id, 'Dana Levi');
+    const omer = await addMember(db.owner, h.workspace.id, 'Omer Katz');
+    const change = await h.app.request('/v1/schema/changes', {
+      key: h.keys.admin,
+      body: {
+        reason: 'Owners',
+        operations: [
+          {
+            op: 'create_field',
+            object: 'company',
+            field: { name: 'accountOwner', label: 'Account owner', type: 'member' },
+          },
+        ],
+      },
+    });
+    expect(change.body).toMatchObject({ status: 'applied' });
+    const acme = await h.company({
+      name: 'Acme',
+      domain: 'https://acme.com',
+      accountOwner: dana.id,
+    });
+    const { token } = await h.run(acme);
+
+    // The mapped write leaves it alone, and record access changes it at once.
+    expect((await h.write(token, { recordId: acme, lookup: 'acme.com', values })).status).toBe(200);
+    expect((await h.read(acme)).fields.accountOwner).toBe(dana.id);
+    const moved = await h.patch(token, acme, { accountOwner: omer.id });
+    expect(moved.body.fields).toEqual({ accountOwner: 'applied' });
+
+    const query = (filter: Record<string, unknown>) =>
+      h.app.request('/v1/objects/company/query', {
+        key: token,
+        body: { filter, include: ['memberReferences'] },
+      });
+    const found = await query({ accountOwner: omer.id });
+    expect(found.body.records.map((record: { id: string }) => record.id)).toEqual([acme]);
+    expect(found.body.members).toEqual({
+      [omer.id]: { id: omer.id, name: 'Omer Katz', status: 'active' },
+    });
+
+    const mine = await query({ accountOwner: 'me' });
+    expect([mine.status, mine.body.error.code]).toEqual([422, 'no_person']);
+    const me = await h.patch(token, acme, { accountOwner: 'me' });
+    expect(me.body.error.details.errors[0].message).toContain('does not work for a person');
+    const outsider = await h.patch(token, acme, { accountOwner: 'Dana' });
+    expect(outsider.body.error.details.errors[0].allowed).toContainEqual({
+      id: dana.id,
+      name: 'Dana Levi',
+    });
+    const wrong = await query({ accountOwner: 'Dana' });
+    expect(wrong.status).toBe(422);
+    const people = await h.app.request('/v1/members', { key: token });
+    expect(people.body.members).toContainEqual({
+      id: dana.id,
+      name: 'Dana Levi',
+      status: 'active',
+    });
+    const schema = await h.app.request('/v1/schema', { key: token });
+    expect(schema.body.members).toHaveLength(people.body.members.length);
+    for (const body of [found.body, outsider.body, wrong.body, people.body, schema.body])
+      expect(JSON.stringify(body)).not.toContain('@example.com');
   });
 });

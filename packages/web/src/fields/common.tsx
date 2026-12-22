@@ -7,6 +7,7 @@ import type {
   FieldView,
   FullNameValue,
   LinksValue,
+  MemberReferences,
   MoneyValue,
   ObjectView,
   PhonesValue,
@@ -15,6 +16,7 @@ import type {
 } from '@retainer/shared';
 import {
   isCollectionRelation,
+  isIdSet,
   isPolymorphic,
   normalizeFieldValue,
   relationTargets,
@@ -61,6 +63,8 @@ import {
   Tooltip,
   toggleValue,
 } from '../ui/index.js';
+import { idsIn } from './ids.js';
+import { MemberDisplay, MemberInput, MemberPicker } from './member/member.js';
 export type DisplayProps = {
   field: FieldView;
   value: unknown;
@@ -70,6 +74,8 @@ export type DisplayProps = {
   /** Grid hosts clip by width; other compact hosts keep their short preview. */
   textLines?: 1 | 2 | 3;
   references?: Record<string, RecordReference>;
+  /** Names of the users a member value holds. */
+  members?: MemberReferences;
 };
 export type InputProps = {
   onBusyChange?: (busy: boolean) => void;
@@ -81,6 +87,10 @@ export type InputProps = {
   controlState?: ComponentProps<typeof SelectMenu>['controlState'];
   /** Labels for relation IDs the value already holds. */
   references?: Record<string, RecordReference>;
+  /** Names of the users a member value already holds. */
+  members?: MemberReferences;
+  /** The object a filter is on: former members who hold its records are offered. */
+  object?: string;
 };
 export type FieldModule = {
   /** The type's name where the schema itself is shown, e.g. "Single select". */
@@ -100,11 +110,12 @@ export const PICKERS: Partial<Record<FieldView['type'], 'one' | 'many'>> = {
   select: 'one',
   multi_select: 'many',
   relation: 'one',
+  member: 'one',
   boolean: 'one',
 };
-/** How a field is picked in place, if it is: a many_to_many relation takes a set. */
+/** How a field is picked in place, if it is; some relations and members take a set. */
 export const pickerFor = (field: Pick<FieldView, 'type' | 'settings'>) =>
-  isCollectionRelation(field) ? 'many' : PICKERS[field.type];
+  isIdSet(field) ? 'many' : PICKERS[field.type];
 /** "Company", "Company or Person", "Company, Person or Deal" (or with "and"). */
 export function joinWords(words: string[], conjunction: 'and' | 'or', locale?: string) {
   if (locale)
@@ -154,13 +165,6 @@ function TargetName({
     </span>
   );
 }
-/** A relation value's record IDs: one, a set, or none. */
-export const relationIds = (value: unknown): string[] =>
-  Array.isArray(value)
-    ? value.filter((id): id is string => typeof id === 'string' && !!id)
-    : typeof value === 'string' && value
-      ? [value]
-      : [];
 export function isEmptyFor(type: FieldView['type'], value: unknown): boolean {
   if (value === null || value === undefined || value === '') return true;
   if (Array.isArray(value)) return value.length === 0;
@@ -201,6 +205,7 @@ export function FieldDisplay({
   compact = false,
   textLines,
   references = {},
+  members,
 }: DisplayProps) {
   const { t, i18n } = useLingui();
   if (isEmptyFor(field.type, value)) return <Muted>—</Muted>;
@@ -296,6 +301,8 @@ export function FieldDisplay({
       return (
         <RelationDisplay field={field} value={value} compact={compact} references={references} />
       );
+    case 'member':
+      return <MemberDisplay field={field} value={value} compact={compact} members={members} />;
     case 'json':
       return compact ? (
         <Tooltip content={JSON.stringify(value, null, 2)}>
@@ -385,7 +392,7 @@ export function relationItems(
   workspace: ContextType<typeof WorkspaceContext>,
 ): FitItem[] {
   const tagged = isPolymorphic(field);
-  return relationIds(value).map((id) => {
+  return idsIn(value).map((id) => {
     const reference = references[id];
     if (!reference)
       return {
@@ -614,7 +621,7 @@ function useRelationOptions(
       objectByName(workspace.schema, r.object)?.class,
     ),
   );
-  const current = relationIds(value);
+  const current = idsIn(value);
   const optionOf = (id: string): PickerOption => {
     const reference = references?.[id];
     if (reference)
@@ -632,7 +639,7 @@ function useRelationOptions(
   if (!query)
     options.unshift(...current.filter((id) => !options.some((o) => o.value === id)).map(optionOf));
   const remember = (ids: string | string[]) => {
-    const found = options.filter((o) => relationIds(ids).includes(o.value));
+    const found = options.filter((o) => idsIn(ids).includes(o.value));
     if (found.length)
       setSeen((s) => ({ ...s, ...Object.fromEntries(found.map((o) => [o.value, o])) }));
   };
@@ -704,6 +711,8 @@ export function FieldPicker(props: InputProps) {
       );
     case 'relation':
       return <RelationPicker {...props} />;
+    case 'member':
+      return <MemberPicker {...props} />;
     default:
       return <FieldInput {...props} />;
   }
@@ -712,7 +721,7 @@ function RelationPicker({ field, value, onChange, references }: InputProps) {
   const { t, i18n } = useLingui();
   const r = useRelationOptions(field, value, references);
   if (isCollectionRelation(field)) {
-    const members = relationIds(value);
+    const members = idsIn(value);
     return (
       <OptionList
         label={field.label}
@@ -777,7 +786,7 @@ function RelationInput({
         multiple
         placeholder={compactTrigger ? field.label : t`Choose ${isolate(field.label)}`}
         options={r.options}
-        value={relationIds(value)}
+        value={idsIn(value)}
         onOpenChange={openChange}
         onSearchChange={r.setSearch}
         searching={r.searching}
@@ -1111,6 +1120,8 @@ export function FieldInput(props: InputProps) {
       return <ListInput {...props} />;
     case 'relation':
       return <RelationInput {...props} />;
+    case 'member':
+      return <MemberInput {...props} />;
   }
 }
 export function FieldFilter({
@@ -1119,6 +1130,8 @@ export function FieldFilter({
   onChange,
   operator,
   references,
+  members,
+  object,
 }: InputProps & { operator: string }) {
   const { t, i18n } = useLingui();
   if (operator === 'isNull' || operator === 'isEmpty')
@@ -1134,6 +1147,18 @@ export function FieldFilter({
         onChange={(v) => onChange(v === 'true')}
       />
     );
+  if (field.type === 'member')
+    return (
+      <MemberInput
+        field={field}
+        filter
+        multiple={operator !== 'eq' && operator !== 'neq'}
+        value={value}
+        onChange={onChange}
+        members={members}
+        object={object}
+      />
+    );
   // Records a set holds any or all of; or, for one record, any of several.
   if (
     operator === 'containsAny' ||
@@ -1144,7 +1169,7 @@ export function FieldFilter({
       <RelationInput
         field={field}
         multiple
-        value={relationIds(value)}
+        value={idsIn(value)}
         onChange={onChange}
         references={references}
       />
@@ -1181,14 +1206,16 @@ export function FieldFilter({
     );
   return <FieldInput field={field} value={value} onChange={onChange} />;
 }
+/** Whether a field's values are the IDs of records or of members. */
+const isReference = (field: FieldView) => field.type === 'relation' || field.type === 'member';
 export function filterValue(field: FieldView, operator: string, value: unknown): unknown {
   if (operator === 'isNull' || operator === 'isEmpty') return value !== false;
   if (
     operator === 'containsAny' ||
     operator === 'containsAll' ||
-    (field.type === 'relation' && operator === 'in')
+    (isReference(field) && operator === 'in')
   ) {
-    const ids = relationIds(value);
+    const ids = idsIn(value);
     if (!ids.length) throw new Error('Choose at least one record');
     return ids;
   }
@@ -1216,9 +1243,11 @@ export function filterValueErrorMessage(_error: unknown, field: FieldView, opera
   if (
     operator === 'containsAny' ||
     operator === 'containsAll' ||
-    (field.type === 'relation' && operator === 'in')
+    (isReference(field) && operator === 'in')
   ) {
-    return msg`Choose at least one record`;
+    return field.type === 'member'
+      ? msg`Choose at least one member`
+      : msg`Choose at least one record`;
   }
   if (field.type === 'money') {
     return msg`Enter a decimal amount with at most six fractional digits and within range.`;

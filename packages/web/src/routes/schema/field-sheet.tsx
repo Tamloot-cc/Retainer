@@ -3,6 +3,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type FieldView,
   isInverseRelation,
+  isMemberSet,
   type ObjectView,
   TEXT_FIELD_FORMATS,
   type TextFieldFormat,
@@ -137,6 +138,14 @@ export function FieldDetails({
           <Property label={t`Type`}>
             <FieldTypeLabel field={field} />
           </Property>
+          {field.type === 'member' ? (
+            <Property label={t`Holds`}>
+              {isMemberSet(field) ? t`Several members` : t`One member`}{' '}
+              <Muted>
+                <Trans>Someone in this workspace</Trans>
+              </Muted>
+            </Property>
+          ) : null}
           {field.type === 'text' ? (
             <Property label={t`Format`}>
               <TextFormatSetting object={object} field={field} editable={editable} />

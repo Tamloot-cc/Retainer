@@ -9,7 +9,7 @@ import {
 import { z } from 'zod';
 import { agentAccessOf } from '../agent-runtime/access.js';
 import { turnCancelled } from '../agent-runtime/turns.js';
-import type { Caller } from '../caller.js';
+import { type Caller, readPerson } from '../caller.js';
 import {
   checkDashboard,
   checkDashboardForBuild,
@@ -358,98 +358,116 @@ export class FeatureBuilds {
           : undefined;
       if (dashboard?.blocking.length) return { ok: false as const, problems: dashboard.blocking };
       const id = randomUUID();
-      const result = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-        await lockSchemaShared(tx, caller.workspaceId);
-        // Resolve the binding before using any existing draft, then recheck it
-        // after validation and waits immediately before persisting.
-        const access = await prepareAccess(tx, caller, surface, this.accounts);
-        let series: string = id;
-        if (input.revisesDraftId) {
-          const prior = await load(tx, input.revisesDraftId);
-          if (!matches(prior, access, caller.actor)) throw notFound('build draft');
-          await lockSeries(tx, prior.series_id);
-          const draft = await load(tx, prior.id);
-          if (draft.receipt)
-            throw new AppError(409, 'build_kept', 'Read the kept instance and prepare an edit');
-          if (
-            draft.feature !== input.feature ||
-            draft.target?.id !== input.target?.id ||
-            (draft.target &&
-              input.target &&
-              targetRevision(draft.target) !== targetRevision(input.target))
-          )
-            throw new AppError(
-              409,
-              'build_revision_mismatch',
-              'A revision must keep the original feature and target',
+      const result = await inWorkspace(
+        this.sql,
+        caller.workspaceId,
+        async (tx) => {
+          await lockSchemaShared(tx, caller.workspaceId);
+          // Resolve the binding before using any existing draft, then recheck it
+          // after validation and waits immediately before persisting.
+          const access = await prepareAccess(tx, caller, surface, this.accounts);
+          let series: string = id;
+          if (input.revisesDraftId) {
+            const prior = await load(tx, input.revisesDraftId);
+            if (!matches(prior, access, caller.actor)) throw notFound('build draft');
+            await lockSeries(tx, prior.series_id);
+            const draft = await load(tx, prior.id);
+            if (draft.receipt)
+              throw new AppError(409, 'build_kept', 'Read the kept instance and prepare an edit');
+            if (
+              draft.feature !== input.feature ||
+              draft.target?.id !== input.target?.id ||
+              (draft.target &&
+                input.target &&
+                targetRevision(draft.target) !== targetRevision(input.target))
+            )
+              throw new AppError(
+                409,
+                'build_revision_mismatch',
+                'A revision must keep the original feature and target',
+              );
+            series = draft.series_id;
+          }
+          if (input.target) {
+            const saved = await this.targetDetails(
+              tx,
+              caller,
+              input.feature,
+              input.target.id,
+              true,
             );
-          series = draft.series_id;
-        }
-        if (input.target) {
-          const saved = await this.targetDetails(tx, caller, input.feature, input.target.id, true);
-          if (saved.revision !== targetRevision(input.target))
-            throw new AppError(
-              409,
-              'build_target_changed',
-              'Read the latest target before preparing an edit',
+            if (saved.revision !== targetRevision(input.target))
+              throw new AppError(
+                409,
+                'build_target_changed',
+                'Read the latest target before preparing an edit',
+              );
+          }
+          const schema = await getSchema(tx, caller.workspaceId);
+          let definition: Definition;
+          let summary: object;
+          if (input.feature === 'dashboard') {
+            definition = {
+              ...input.definition,
+              program: await storedDashboardProgram(tx, input.definition.program, schema),
+            };
+            summary = dashboard ? { queries: dashboard.queries, warnings: dashboard.problems } : {};
+          } else if (input.feature === 'voice_agent') {
+            // A CLI login holds only `read`. Storing a draft changes nothing until a person
+            // keeps it, so its person's current role decides and no elevation is needed.
+            const role =
+              surface === 'rest' && caller.cli
+                ? await currentCliRole(tx, caller.workspaceId, caller.cli)
+                : undefined;
+            requireCustomerWrite(
+              role ? { ...caller, scopes: WORKSPACE_ROLE_SCOPES[role] } : caller,
             );
-        }
-        const schema = await getSchema(tx, caller.workspaceId);
-        let definition: Definition;
-        let summary: object;
-        if (input.feature === 'dashboard') {
-          definition = {
-            ...input.definition,
-            program: storedDashboardProgram(tx, input.definition.program, schema),
-          };
-          summary = dashboard ? { queries: dashboard.queries, warnings: dashboard.problems } : {};
-        } else if (input.feature === 'voice_agent') {
-          // A CLI login holds only `read`. Storing a draft changes nothing until a person
-          // keeps it, so its person's current role decides and no elevation is needed.
-          const role =
-            surface === 'rest' && caller.cli
-              ? await currentCliRole(tx, caller.workspaceId, caller.cli)
-              : undefined;
-          requireCustomerWrite(role ? { ...caller, scopes: WORKSPACE_ROLE_SCOPES[role] } : caller);
-          definition = input.definition;
-          const checked = requireDefinition(
-            await this.customerService().checkInTransaction(tx, caller.workspaceId, definition),
+            definition = input.definition;
+            const checked = requireDefinition(
+              await this.customerService().checkInTransaction(tx, caller.workspaceId, definition),
+            );
+            summary = { warnings: checked.warnings, disclosure: checked.disclosure };
+          } else {
+            if (!input.target && !('object' in input.definition))
+              throw new AppError(
+                422,
+                'invalid_view',
+                'A new draft requires an object, name, and layout',
+              );
+            const view = await prepareViewBuild(tx, caller, schema, input.definition, input.target);
+            definition = view.definition;
+            summary = { count: view.count };
+          }
+          // Recheck the deadline after validation and any wait on the series lock.
+          await prepareAccess(tx, caller, surface, this.accounts);
+          const target =
+            input.feature === 'voice_agent' && input.target
+              ? {
+                  ...input.target,
+                  expectedImpact: (
+                    await voiceAutomationImpact(tx, caller.workspaceId, input.target.id)
+                  ).revision,
+                }
+              : input.target;
+          const row = await this.insertDraft(
+            tx,
+            caller,
+            access,
+            id,
+            series,
+            input.feature,
+            definition,
+            target,
           );
-          summary = { warnings: checked.warnings, disclosure: checked.disclosure };
-        } else {
-          if (!input.target && !('object' in input.definition))
-            throw new AppError(
-              422,
-              'invalid_view',
-              'A new draft requires an object, name, and layout',
-            );
-          const view = await prepareViewBuild(tx, caller, schema, input.definition, input.target);
-          definition = view.definition;
-          summary = { count: view.count };
-        }
-        // Recheck the deadline after validation and any wait on the series lock.
-        await prepareAccess(tx, caller, surface, this.accounts);
-        const target =
-          input.feature === 'voice_agent' && input.target
-            ? {
-                ...input.target,
-                expectedImpact: (
-                  await voiceAutomationImpact(tx, caller.workspaceId, input.target.id)
-                ).revision,
-              }
-            : input.target;
-        const row = await this.insertDraft(
-          tx,
-          caller,
-          access,
-          id,
-          series,
-          input.feature,
-          definition,
-          target,
-        );
-        return { title: definition.name, expiresAt: row.expires_at.toISOString(), summary, access };
-      });
+          return {
+            title: definition.name,
+            expiresAt: row.expires_at.toISOString(),
+            summary,
+            access,
+          };
+        },
+        readPerson(caller)?.id,
+      );
       return {
         ok: true as const,
         draftId: id,
@@ -633,138 +651,148 @@ export class FeatureBuilds {
 
   async review(caller: Caller, id: string, browser: boolean) {
     const scope = reviewScope(caller, this.accounts, browser);
-    const result = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockSchemaShared(tx, caller.workspaceId);
-      await admitStaff(tx, caller, false);
-      const draft = await visibleDraft(tx, id, scope, caller);
-      const [journey] =
-        draft.feature === 'voice_agent'
-          ? await tx<
-              { id: string }[]
-            >`select a.id from automation_requests a where a.workspace_id=${caller.workspaceId}
+    // A draft filtered by `me` counts the reviewer's own records.
+    const person = readPerson(caller);
+    const result = await inWorkspace(
+      this.sql,
+      caller.workspaceId,
+      async (tx) => {
+        await lockSchemaShared(tx, caller.workspaceId);
+        await admitStaff(tx, caller, false);
+        if (person) await lockPerson(tx, caller);
+        const draft = await visibleDraft(tx, id, scope, caller);
+        const [journey] =
+          draft.feature === 'voice_agent'
+            ? await tx<
+                { id: string }[]
+              >`select a.id from automation_requests a where a.workspace_id=${caller.workspaceId}
               and a.voice_draft_id=${id} and a.cancelled_at is null
               and ${automationDecisionAudience(tx, caller.staff || caller.apiKey ? null : (caller.person?.id ?? null), caller.scopes.includes('admin'))}`
-          : [];
-      const base = {
-        ...(journey && { automationRequestId: journey.id }),
-        draftId: id,
-        title: draft.title,
-        feature: draft.feature,
-        expiresAt: draft.expires_at.toISOString(),
-      };
-      const receipt = await this.receipt(tx, caller, draft, false);
-      if (receipt) {
-        const publicationReview =
-          draft.feature === 'voice_agent' &&
-          'savedId' in receipt &&
-          'revision' in receipt &&
-          typeof receipt.savedId === 'string' &&
-          typeof receipt.revision === 'string'
-            ? await this.customerService().proposalReview(
-                tx,
-                caller,
-                receipt.savedId,
-                receipt.revision,
-              )
-            : undefined;
-        return {
+            : [];
+        const base = {
+          ...(journey && { automationRequestId: journey.id }),
+          draftId: id,
+          title: draft.title,
+          feature: draft.feature,
+          expiresAt: draft.expires_at.toISOString(),
+        };
+        const receipt = await this.receipt(tx, caller, draft, false);
+        if (receipt) {
+          const publicationReview =
+            draft.feature === 'voice_agent' &&
+            'savedId' in receipt &&
+            'revision' in receipt &&
+            typeof receipt.savedId === 'string' &&
+            typeof receipt.revision === 'string'
+              ? await this.customerService().proposalReview(
+                  tx,
+                  caller,
+                  receipt.savedId,
+                  receipt.revision,
+                )
+              : undefined;
+          return {
+            ...base,
+            status: 'kept' as const,
+            receipt,
+            ...(await this.publication(tx, draft, receipt)),
+            ...(publicationReview && { publicationReview }),
+          };
+        }
+        if (!draft.definition || (draft.expired && !draft.chat_id))
+          return { ...base, status: 'expired' as const };
+        const schema = await getSchema(tx, caller.workspaceId);
+        const saved =
+          draft.target &&
+          (await this.readTarget(tx, caller, draft.feature, draft.target.id, false));
+        const target = draft.target && {
+          name: saved?.name,
+          visibility: saved?.visibility,
+          stale:
+            saved?.revision !== targetRevision(draft.target) ||
+            ('expectedVersionId' in draft.target &&
+              !!draft.target.expectedImpact &&
+              draft.target.expectedImpact !==
+                (await voiceAutomationImpact(tx, caller.workspaceId, draft.target.id)).revision),
+        };
+        const editable =
+          saved &&
+          (saved.visibility === 'workspace' ||
+            (saved.createdBy && sameActor(saved.createdBy, caller.actor)));
+        const actions: Action[] = [];
+        if (canWrite(caller) && !draft.expired) {
+          if (draft.feature === 'voice_agent') {
+            if (!target?.stale) actions.push('publish');
+          } else if (target) {
+            if (!target.stale && editable) actions.push('update');
+            actions.push('save_as_new');
+          } else actions.push(draft.feature === 'dashboard' ? 'pin' : 'save_view');
+        }
+        const previewBase = {
           ...base,
-          status: 'kept' as const,
-          receipt,
-          ...(await this.publication(tx, draft, receipt)),
-          ...(publicationReview && { publicationReview }),
+          status: draft.expired ? ('expired' as const) : ('pending' as const),
+          target,
         };
-      }
-      if (!draft.definition || (draft.expired && !draft.chat_id))
-        return { ...base, status: 'expired' as const };
-      const schema = await getSchema(tx, caller.workspaceId);
-      const saved =
-        draft.target && (await this.readTarget(tx, caller, draft.feature, draft.target.id, false));
-      const target = draft.target && {
-        name: saved?.name,
-        visibility: saved?.visibility,
-        stale:
-          saved?.revision !== targetRevision(draft.target) ||
-          ('expectedVersionId' in draft.target &&
-            !!draft.target.expectedImpact &&
-            draft.target.expectedImpact !==
-              (await voiceAutomationImpact(tx, caller.workspaceId, draft.target.id)).revision),
-      };
-      const editable =
-        saved &&
-        (saved.visibility === 'workspace' ||
-          (saved.createdBy && sameActor(saved.createdBy, caller.actor)));
-      const actions: Action[] = [];
-      if (canWrite(caller) && !draft.expired) {
-        if (draft.feature === 'voice_agent') {
-          if (!target?.stale) actions.push('publish');
-        } else if (target) {
-          if (!target.stale && editable) actions.push('update');
-          actions.push('save_as_new');
-        } else actions.push(draft.feature === 'dashboard' ? 'pin' : 'save_view');
-      }
-      const previewBase = {
-        ...base,
-        status: draft.expired ? ('expired' as const) : ('pending' as const),
-        target,
-      };
-      if ('voice' in draft.definition) {
-        const checked = await this.customerService().checkInTransaction(
-          tx,
-          caller.workspaceId,
-          draft.definition,
-        );
-        const publicationReview = await this.customerService().publicationReview(
-          tx,
-          caller,
-          draft.definition,
-          draft.target?.id,
-          {
-            target: draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
-            requestId: journey?.id,
-            unavailable: draft.expired
-              ? 'build_expired'
-              : target?.stale
-                ? 'build_target_changed'
-                : undefined,
-          },
-        );
-        return {
-          ...previewBase,
-          voiceAgent: draft.definition,
-          disclosure: checked.disclosure,
-          warnings: checked.warnings,
-          publicationReview,
-          problems: checked.problems,
-          actions: checked.problems.length ? [] : actions,
-        };
-      }
-      if ('program' in draft.definition) {
-        const resolved = translateDashboard(tx, draft.definition.program, schema, 'read');
-        const issues = [
-          ...resolved.issues,
-          ...translateDashboard(tx, resolved.program, schema, 'store').issues,
-        ];
-        return {
-          ...previewBase,
-          program: resolved.program,
-          problems: issues,
-          actions: issues.length ? [] : actions,
-        };
-      }
-      try {
-        const view = await inspectViewBuild(tx, caller, schema, draft.definition);
-        return {
-          ...previewBase,
-          view,
-          problems: view.problems,
-          actions: view.problems.length ? [] : actions,
-        };
-      } catch (error) {
-        if (!(error instanceof AppError) || error.status !== 422) throw error;
-        return { ...previewBase, problems: problems(error), actions: [] };
-      }
-    });
+        if ('voice' in draft.definition) {
+          const checked = await this.customerService().checkInTransaction(
+            tx,
+            caller.workspaceId,
+            draft.definition,
+          );
+          const publicationReview = await this.customerService().publicationReview(
+            tx,
+            caller,
+            draft.definition,
+            draft.target?.id,
+            {
+              target:
+                draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
+              requestId: journey?.id,
+              unavailable: draft.expired
+                ? 'build_expired'
+                : target?.stale
+                  ? 'build_target_changed'
+                  : undefined,
+            },
+          );
+          return {
+            ...previewBase,
+            voiceAgent: draft.definition,
+            disclosure: checked.disclosure,
+            warnings: checked.warnings,
+            publicationReview,
+            problems: checked.problems,
+            actions: checked.problems.length ? [] : actions,
+          };
+        }
+        if ('program' in draft.definition) {
+          const resolved = await translateDashboard(tx, draft.definition.program, schema, 'read');
+          const issues = [
+            ...resolved.issues,
+            ...(await translateDashboard(tx, resolved.program, schema, 'store')).issues,
+          ];
+          return {
+            ...previewBase,
+            program: resolved.program,
+            problems: issues,
+            actions: issues.length ? [] : actions,
+          };
+        }
+        try {
+          const view = await inspectViewBuild(tx, caller, schema, draft.definition);
+          return {
+            ...previewBase,
+            view,
+            problems: view.problems,
+            actions: view.problems.length ? [] : actions,
+          };
+        } catch (error) {
+          if (!(error instanceof AppError) || error.status !== 422) throw error;
+          return { ...previewBase, problems: problems(error), actions: [] };
+        }
+      },
+      person?.id,
+    );
     if ('program' in result && typeof result.program === 'string' && !result.problems.length) {
       const checked = await checkDashboard(this.sql, caller, result.program);
       return { ...result, warnings: checked.problems };
@@ -868,7 +896,7 @@ export class FeatureBuilds {
             allowAccess,
           );
       } else if ('program' in draft.definition) {
-        const { program, issues } = translateDashboard(
+        const { program, issues } = await translateDashboard(
           tx,
           draft.definition.program,
           schema,

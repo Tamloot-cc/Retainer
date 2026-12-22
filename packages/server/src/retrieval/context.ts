@@ -1,5 +1,6 @@
 import type {
   Actor,
+  AssignedList,
   ContextFact,
   ContextField,
   ContextPack,
@@ -17,7 +18,9 @@ import {
   viaOf,
 } from '../memory/events.js';
 import { type Profile, type ProfileContext, profileLabel } from '../memory/profiles.js';
+import { assignedTo } from '../reads/assigned.js';
 import { linkedRecordPage } from '../reads/linked.js';
+import { recordMembers } from '../records/members.js';
 import { getRecord } from '../records/read.js';
 import { type CompiledSchema, eventText } from '../schema/compiled.js';
 import {
@@ -75,10 +78,13 @@ export async function contextPack(
   // `omitted` and `tokenEstimate` at their largest (every item omitted, an
   // estimate as long as the budget). So a pack whose values fit never
   // serializes to more than the budget.
+  const members = await recordMembers(tx, schema, [record]);
+  const named = Object.keys(members).length > 0 ? { members } : {};
   const head = { id: record.id, object: record.object, label: record.label, fields };
   const linkedTotal = Object.values(linked.totals).reduce((sum, total) => sum + total, 0);
   const frame: ContextPack = {
     record: head,
+    ...named,
     linkedRecords: [],
     facts: [],
     recentEvents: [],
@@ -100,6 +106,7 @@ export async function contextPack(
 
   const pack: ContextPack = {
     record: head,
+    ...named,
     ...(frame.upcoming ? { upcoming: frame.upcoming } : {}),
     ...included,
     linkedRecords: groupLinkedRecords(included.linkedRecords, linked.totals),
@@ -116,7 +123,8 @@ export async function contextPack(
 /**
  * A profile's context pack (personal memory spec 4.4): its current facts,
  * newest first, fitted to the budget, each with who wrote it and its
- * sources. `me` before any write is empty.
+ * sources. `me` before any write has no facts, and also lists what others
+ * assigned to the person lately (member-field spec §8.5).
  */
 export async function profileContextPack(
   tx: Tx,
@@ -126,8 +134,12 @@ export async function profileContextPack(
 ): Promise<ProfileContextPack> {
   const budgetChars = input.tokenBudget * CHARS_PER_TOKEN;
   const rows = Math.floor(budgetChars / MIN_ITEM_CHARS) + 1;
-  const [label, facts] = await Promise.all([
+  const noneAssigned: AssignedList = { items: [] };
+  const [label, assigned, facts] = await Promise.all([
     profileLabel(tx, context, profile),
+    profile.alias === 'me' && context.person
+      ? assignedTo(tx, context.schema, context.person.id)
+      : noneAssigned,
     profile.id ? currentFacts(tx, context.workspaceId, profile.id, rows) : { items: [], total: 0 },
   ]);
   const frame: ProfileContextPack = {
@@ -137,6 +149,16 @@ export async function profileContextPack(
     omitted: { facts: facts.total },
     tokenEstimate: input.tokenBudget,
   };
+  for (let count = assigned.items.length; count > 0; count--) {
+    const list: AssignedList = {
+      items: assigned.items.slice(0, count),
+      ...(count < assigned.items.length || assigned.truncated ? { truncated: true } : {}),
+    };
+    if (jsonLength({ ...frame, assigned: list }) <= budgetChars) {
+      frame.assigned = list;
+      break;
+    }
+  }
   const { included } = fitSections(
     { facts: facts.items },
     Math.max(0, budgetChars - jsonLength(frame)),
@@ -144,6 +166,7 @@ export async function profileContextPack(
   const pack: ProfileContextPack = {
     profile: profile.alias,
     label,
+    ...(frame.assigned ? { assigned: frame.assigned } : {}),
     facts: included.facts,
     omitted: { facts: facts.total - included.facts.length },
     tokenEstimate: input.tokenBudget,

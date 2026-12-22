@@ -6,7 +6,12 @@ import type {
   CustomerTranscript,
   VoiceAgentDefinition,
 } from '@retainer/shared';
-import { type CustomerContracts, customerTool, takesMessage } from './definition.js';
+import {
+  type CustomerContracts,
+  customerTool,
+  type MemberChoices,
+  takesMessage,
+} from './definition.js';
 import { timeContext } from './times.js';
 
 const rules = [
@@ -65,6 +70,7 @@ export type CustomerNumber = { number: string | null; matches: number | null };
 export function compileCustomerSession(
   definition: VoiceAgentDefinition,
   contracts: CustomerContracts,
+  members: MemberChoices,
   channel: CustomerChannel,
   customer: CustomerNumber,
   brief: string,
@@ -111,7 +117,7 @@ export function compileCustomerSession(
       ...definition.actions
         .filter((action) => action.channels.some((entry) => entry === channel))
         .map((action) => ({
-          ...customerTool(action, contracts),
+          ...customerTool(action, contracts, members),
           ...(takesMessage(definition, action) && { message: true as const }),
         })),
       ...(outbound ? [voicemailTool] : []),

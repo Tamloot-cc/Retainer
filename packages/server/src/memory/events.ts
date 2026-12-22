@@ -5,6 +5,7 @@ import type {
   EventAttachment,
   EventRetraction,
   LogEventResult,
+  MemberReferences,
   PresentedRecord,
   RecordReference,
   SourceReference,
@@ -17,6 +18,7 @@ import { refuseManagedEntry } from '../calendars/entry.js';
 import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound, requireUser } from '../errors.js';
+import { recordMembers } from '../records/members.js';
 import { followMerges } from '../records/participant-matches.js';
 import { getRecord, presentRecords, type RecordRow, recordColumns } from '../records/read.js';
 import { references } from '../records/references.js';
@@ -842,6 +844,7 @@ export async function attachedEventPage(
   items: AttachedEvent[];
   nextCursor: string | null;
   references: Record<string, RecordReference>;
+  members: MemberReferences;
 }> {
   const history = eventHistory(tx, schema, workspaceId, recordId, {
     link,
@@ -881,6 +884,7 @@ export async function attachedEventPage(
     nextCursor: result.nextCursor,
     ...(channels ? { channels } : {}),
     references: await eventReferences(tx, schema, items),
+    members: await recordMembers(tx, schema, items),
   };
 }
 

@@ -50,7 +50,8 @@ export function registerBuildTools(
       'get_voice_agent_capabilities',
       {
         description:
-          'List stable object and field IDs and installed tools for a voice agent definition.',
+          'List stable object and field IDs, installed tools and the members a member field can be ' +
+          'bound to, for a voice agent definition.',
         inputSchema: z.strictObject({}),
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
@@ -59,7 +60,8 @@ export function registerBuildTools(
     server.registerTool(
       'check_voice_agent',
       {
-        description: 'Check the definition, actions, and workspace schema of a voice agent draft.',
+        description:
+          'Check the definition, actions, listed members and workspace schema of a voice agent draft.',
         inputSchema: z.strictObject({ draft: voiceAgentDefinition }),
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
@@ -72,7 +74,9 @@ export function registerBuildTools(
     server.registerTool(
       'get_voice_agent',
       {
-        description: 'Read a voice agent and its active version before preparing an edit.',
+        description:
+          'Read a voice agent and its active version before preparing an edit. members names the ' +
+          'member IDs in its versions, and warnings says which of them can no longer be assigned.',
         inputSchema: z.strictObject({ id: z.uuid() }),
         annotations: { readOnlyHint: true, openWorldHint: false },
       },

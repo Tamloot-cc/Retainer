@@ -373,6 +373,8 @@ function Value({ field, value }: { field: FieldView | undefined; value: unknown 
   if (field && kept !== undefined) {
     if (field.type === 'relation')
       return [kept].flat().map((id) => <CandidateRecord key={String(id)} id={String(id)} />);
+    // The agent only ever had members' names, so there is no ID to look a picture up by.
+    if (field.type === 'member') return <Text>{[value].flat().join(', ')}</Text>;
     const { Display } = fieldTypes[field.type];
     return <Display field={field} value={kept} />;
   }

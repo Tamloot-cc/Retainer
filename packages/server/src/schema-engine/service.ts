@@ -1,11 +1,12 @@
 import { type SchemaDescription, WORKSPACE_BINDING_REQUIREMENTS } from '@retainer/shared';
 import { z } from 'zod';
-import type { Caller } from '../caller.js';
+import { type Caller, readPerson, seesMemberEmails } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { readWorkspace } from '../db/workspaces.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
+import { describeMembers } from '../records/members.js';
 import { getSchema } from '../schema/compiled.js';
 import { presentWorkspaceBindings, readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { BUILT_INS, memoryBuiltIn } from './built-ins.js';
@@ -32,6 +33,10 @@ export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDe
       readWorkspaceBindings(tx, workspaceId),
     ]);
     const objects = presentSchema(schema, readOnly);
+    const members = await describeMembers(tx, schema, {
+      emails: seesMemberEmails(caller),
+      person: readPerson(caller)?.id,
+    });
     return {
       workspace: {
         id: workspace.id,
@@ -47,6 +52,7 @@ export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDe
       },
       objects,
       valueFormats: presentValueFormats(objects),
+      ...members,
       builtIns: [
         ...BUILT_INS,
         memoryBuiltIn(

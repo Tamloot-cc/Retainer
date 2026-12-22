@@ -151,8 +151,8 @@ msgid "{plural} have no date field to place on a calendar"
 msgstr "{plural} have no date field to place on a calendar"
 
 #: src/routes/views/views-state.ts
-msgid "{plural} have no select or single relation to group by"
-msgstr "{plural} have no select or single relation to group by"
+msgid "{plural} have no select, member or single relation to group by"
+msgstr "{plural} have no select, member or single relation to group by"
 
 #: src/routes/calendars/free-gaps.ts
 msgid "{rest} min"
@@ -202,6 +202,10 @@ msgstr "2 lines"
 msgid "3 lines"
 msgstr "3 lines"
 
+#: src/routes/views/list-state.ts
+msgid "a member"
+msgstr "a member"
+
 #: src/routes/calendars/record-calendar.tsx
 msgid "About"
 msgstr "About"
@@ -214,6 +218,17 @@ msgstr "Accepted"
 #: src/routes/views/settings-summary.tsx
 msgid "Active filters"
 msgstr "Active filters"
+
+#. placeholder {0}: isolate(object.labelSingular)
+#: src/routes/views/board-view.tsx
+msgid "Add {0}"
+msgstr "Add {0}"
+
+#. placeholder {0}: isolate(object.labelSingular)
+#. placeholder {1}: isolate(group.label)
+#: src/routes/views/board-view.tsx
+msgid "Add {0} to {1}"
+msgstr "Add {0} to {1}"
 
 #: src/routes/views/list-controls.tsx
 msgid "Add a filter"
@@ -455,8 +470,8 @@ msgid "Choose a field"
 msgstr "Choose a field"
 
 #: src/routes/views/views-state.ts
-msgid "Choose a select or single relation to group the board by."
-msgstr "Choose a select or single relation to group the board by."
+msgid "Choose a select, member or single relation to group the board by."
+msgstr "Choose a select, member or single relation to group the board by."
 
 #: src/routes/calendars/calendar-model.ts
 #: src/routes/calendars/schedule-dialog.tsx
@@ -793,6 +808,10 @@ msgstr "Empty"
 msgid "Empty groups hidden"
 msgstr "Empty groups hidden"
 
+#: src/routes/views/settings-summary.tsx
+msgid "Empty groups shown"
+msgstr "Empty groups shown"
+
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "End"
 msgstr "End"
@@ -901,6 +920,10 @@ msgstr "Hidden"
 #: src/routes/views/settings-summary.tsx
 msgid "Hidden groups: {0}"
 msgstr "Hidden groups: {0}"
+
+#: src/routes/views/view-bar.tsx
+msgid "Hide empty groups"
+msgstr "Hide empty groups"
 
 #: src/routes/views/view-bar.tsx
 msgid "Hide view settings"
@@ -1070,6 +1093,10 @@ msgstr "Matching “{0}”"
 msgid "Max"
 msgstr "Max"
 
+#: src/routes/views/list-state.ts
+msgid "Me"
+msgstr "Me"
+
 #: src/routes/calendars/meeting-card.tsx
 msgid "Meeting details"
 msgstr "Meeting details"
@@ -1215,6 +1242,10 @@ msgstr "No {plural} yet"
 msgid "No calendar items available for this week."
 msgstr "No calendar items available for this week."
 
+#: src/routes/views/board-view.tsx
+msgid "No columns have records. To show a column for every member, turn off Hide empty groups in Board options."
+msgstr "No columns have records. To show a column for every member, turn off Hide empty groups in Board options."
+
 #: src/routes/dashboards/pages.tsx
 msgid "No dashboards yet"
 msgstr "No dashboards yet"
@@ -1228,6 +1259,7 @@ msgstr "No data"
 msgid "No fields match"
 msgstr "No fields match"
 
+#: src/routes/views/board-view.tsx
 #: src/routes/views/grouped-table.tsx
 msgid "No groups to display."
 msgstr "No groups to display."
@@ -1235,6 +1267,11 @@ msgstr "No groups to display."
 #: src/routes/calendars/agenda.tsx
 msgid "No meetings or busy blocks this week."
 msgstr "No meetings or busy blocks this week."
+
+#: src/routes/views/settings-summary.tsx
+#: src/routes/views/views-state.ts
+msgid "No one"
+msgstr "No one"
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "No participants"
@@ -1268,7 +1305,7 @@ msgstr "No upcoming meetings"
 msgid "No value"
 msgstr "No value"
 
-#. placeholder {0}: describeFilter(condition, object, recordName, i18n)
+#. placeholder {0}: describeFilter(condition, object, recordName, i18n, memberName)
 #: src/routes/views/settings-summary.tsx
 msgid "Not ({0})"
 msgstr "Not ({0})"

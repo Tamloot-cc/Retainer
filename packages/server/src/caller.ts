@@ -152,3 +152,13 @@ export type InstallationBinding = {
 export function viewReader(caller: Caller): Actor | undefined {
   return caller.viewReader ?? (caller.person && { type: 'user', id: caller.person.id });
 }
+
+/** The person whose personal memory a caller reads, and whom `me` means: none for a run or an extension. */
+export function readPerson(caller: Caller): CallerPerson | undefined {
+  return caller.run || caller.installation ? undefined : caller.person;
+}
+
+/** Members' emails go to the workspace's people and agents, never to an extension (member-field spec §11). */
+export function seesMemberEmails(caller: Pick<Caller, 'run' | 'installation'>): boolean {
+  return !caller.run && !caller.installation;
+}

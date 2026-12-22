@@ -1,11 +1,47 @@
-import type { CustomerActionResult, CustomerConversationDetail } from '@retainer/shared';
+import {
+  type CustomerActionResult,
+  type CustomerConversationDetail,
+  memberHandleIndex,
+  type VoiceAgentDefinition,
+} from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace } from '../db/tx.js';
+import { inWorkspace, type Tx } from '../db/tx.js';
 import { notFound } from '../errors.js';
 import { customerActionOutcome } from '../memory/event-links.js';
+import { memberReferences } from '../records/members.js';
+import { conversationVersion } from './conversation.js';
+import { actionBindings } from './definition.js';
 import { lineTranscript } from './lines.js';
 import { type ConversationRow, isLineText } from './row.js';
+
+/** The people behind the member handles each action was given, such as `m2`. */
+async function chosenMembers(
+  tx: Tx,
+  actions: readonly { name: string; input: Record<string, unknown> }[],
+  definition: VoiceAgentDefinition | null,
+) {
+  const chosen = actions.map(({ name, input }) => {
+    const action = definition?.actions.find((entry) => entry.name === name);
+    return Object.values(action ? actionBindings(action) : {}).flatMap((binding) =>
+      binding.source !== 'member'
+        ? []
+        : [input[binding.argument]].flat().flatMap((handle) => {
+            const id = binding.members[memberHandleIndex(binding.members, handle)];
+            return id ? [[String(handle), id.toLowerCase()] as const] : [];
+          }),
+    );
+  });
+  const names = await memberReferences(
+    tx,
+    chosen.flatMap((entries) => entries.map(([, id]) => id)),
+  );
+  return chosen.map((entries) =>
+    entries.length
+      ? Object.fromEntries(entries.map(([handle, id]) => [handle, names[id]?.name ?? '']))
+      : undefined,
+  );
+}
 
 /**
  * One conversation with what the agent knew, said and did (spec §11). Previews
@@ -52,6 +88,11 @@ export function readCustomerConversation(
     const usage = used?.input
       ? { inputTokens: Number(used.input), outputTokens: Number(used.output) }
       : row.finish?.usage;
+    const chosen = await chosenMembers(
+      tx,
+      actions,
+      actions.length && row.version_id ? (await conversationVersion(tx, row)).definition : null,
+    );
     return {
       id: row.id,
       agent: row.agent_id ? { id: row.agent_id, name: row.agent_name ?? '' } : null,
@@ -69,11 +110,12 @@ export function readCustomerConversation(
       summary: finish?.summary ?? '',
       brief: hidden ? null : row.brief,
       transcript: messages && !hidden ? await lineTranscript(tx, id) : (finish?.transcript ?? []),
-      actions: actions.map(({ key, name, created_at, input, result, outcome }) => ({
+      actions: actions.map(({ key, name, created_at, input, result, outcome }, index) => ({
         key,
         name,
         at: created_at.toISOString(),
         input,
+        ...(chosen[index] && { members: chosen[index] }),
         result: outcome && { ...result, outcome },
       })),
       trace: finish?.trace ?? null,

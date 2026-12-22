@@ -5,6 +5,7 @@ import type { Sql } from '../db/client.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { aggregateInputSchema, aggregateRecords, groupConstraint } from '../records/aggregate.js';
+import { resolveMemberFilter } from '../records/members.js';
 import { compileFilter, queryInputSchema, queryRecords } from '../records/query.js';
 import { plainPrefixQuery } from '../records/search-sql.js';
 import { aggregate, findRecords, requireObject, withRead } from '../records/service.js';
@@ -57,7 +58,10 @@ async function resolveView(
   const object = saved?.object ?? requireObject(schema, objectRequired(name));
   if (saved && name && requireObject(schema, name).id !== object.id)
     throw new AppError(422, 'invalid_view', 'The view belongs to a different object');
-  return { object, view: saved && presentView(tx, object, saved.row) };
+  const view = saved && presentView(tx, object, saved.row);
+  // `me` in a shared view is whoever is reading it (member-field spec §6).
+  if (view?.filter) view.filter = await resolveMemberFilter(tx, object, view.filter);
+  return { object, view };
 }
 
 export async function queryWithView(

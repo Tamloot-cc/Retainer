@@ -80,6 +80,7 @@ const TOOLS = [
   'list_extension_runs',
   'list_extensions',
   'list_facts',
+  'list_members',
   'list_templates',
   'list_views',
   'list_workspaces',
@@ -428,6 +429,7 @@ describe('the discover_schema guide', () => {
               'send_whatsapp_template',
               'whatsapp_failure',
               ...CUSTOMER_UNANSWERED,
+              'no_person',
               'calls_busy',
               'call_too_soon',
               'call_prompt_too_long',
@@ -453,6 +455,7 @@ describe('the discover_schema guide', () => {
         ],
         dashboards: ['check_dashboard'],
         views: ['check_view'],
+        members: ['list_members'],
         jobs: JOB_GUIDE_TOOLS,
         voice_agents: ['check_voice_agent'],
       };
@@ -605,7 +608,7 @@ describe('describe_schema, list_templates and apply_template', () => {
       'viewing',
     ]);
 
-    expect(realEstate.version).toBe(6);
+    expect(realEstate.version).toBe(7);
     const fieldsOf = (name: string) =>
       realEstate.adds.objects.find((o: { name: string }) => o.name === name).fields;
     expect(fieldsOf('property')).toContain('owner');

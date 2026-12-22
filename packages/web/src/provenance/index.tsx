@@ -181,7 +181,12 @@ function PendingPreview({
         <Trans>Proposed value</Trans>
       </Muted>
       {assertion ? (
-        <Display field={field} value={assertion.value} references={assertion.relationReferences} />
+        <Display
+          field={field}
+          value={assertion.value}
+          references={assertion.relationReferences}
+          members={assertion.members}
+        />
       ) : (
         <Muted>
           <Trans>Open the review item to see its proposal.</Trans>

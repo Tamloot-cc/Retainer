@@ -4,6 +4,7 @@ import {
   type AggregateOp,
   aggregateOps,
   type CreateViewInput,
+  hidesEmptyGroupsByDefault,
   type ObjectView,
   SAVED_VIEW_KINDS,
   type SavedView,
@@ -897,6 +898,13 @@ export function ViewOptions({
                 }}
               />
             </FormField>
+            {hidesEmptyGroupsByDefault(group) ? (
+              <Checkbox
+                checked={view.hideEmptyGroups ?? true}
+                onChange={(event) => onChange({ hideEmptyGroups: event.target.checked })}
+                label={t`Hide empty groups`}
+              />
+            ) : null}
           </>
         ) : (
           <FormField label={t`Date field`}>

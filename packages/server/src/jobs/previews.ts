@@ -19,10 +19,12 @@ import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { resolveFamilyScope, restrictFamily } from '../job-runtime/family-fence.js';
 import { type JobInput, type JobVersion, jsonSchema } from '../job-runtime/types.js';
+import { recordMemberIds } from '../records/members.js';
 import { keyed } from '../records/plan-data.js';
 import { getRecord } from '../records/read.js';
 import { getSchema } from '../schema/compiled.js';
 import { findJobDraft, jobDraftState } from './drafts.js';
+import { jobMembers } from './members.js';
 import { lockJobFocus } from './sources.js';
 
 type PreviewRow = {
@@ -218,7 +220,12 @@ async function sample(tx: Tx, workspaceId: string, row: PreviewRow, version: Job
   if (!readable) return { context };
   const value = jsonSchema.parse(keyed(schema, record));
   if (Buffer.byteLength(JSON.stringify(value)) > 32 * 1024) return { context };
-  return { context, record: { object: record.object, id: focus, value } };
+  const ids = recordMemberIds(schema, [record]);
+  return {
+    context,
+    record: { object: record.object, id: focus, value },
+    ...(ids.length ? { members: await jobMembers(tx, [...new Set(ids)]) } : {}),
+  };
 }
 
 /** Claims and settles one bounded preview through the same private runner as validation. */

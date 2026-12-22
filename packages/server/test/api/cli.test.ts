@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import type { MemberPage } from '@retainer/shared';
 import { decodeJwt } from 'jose';
 import { beforeAll, expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
@@ -740,6 +741,11 @@ it('issues distinct CLI grants and fences their audiences and lifecycle', async 
   expect(firstClaims.cli_login).not.toBe(decodeJwt(second.access_token).cli_login);
   expect((await t.request('/account')).status).toBe(200);
   expect((await t.request('/v1/schema')).status).toBe(200);
+  const members = (await (await t.request('/v1/members')).json()) as MemberPage;
+  const me = members.members.find((member) => member.you);
+  expect(me).toBeDefined();
+  expect((await t.request(`/v1/members/${me?.id}/assignments`)).status).toBe(200);
+  expect(await (await t.request('/v1/assigned')).json()).toEqual({ items: [] });
   expect((await t.request('/account/auth/get-session')).status).toBe(403);
   expect((await t.request('/mcp', 'POST', {})).ok).toBe(false);
   const headers = { authorization: `Bearer ${t.login.access_token}` };

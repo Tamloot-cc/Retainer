@@ -12,6 +12,7 @@ import type { Tx } from '../db/tx.js';
 import { AppError, requireUser } from '../errors.js';
 import { readOnlyFieldsFor, refuseOwnedWrite } from '../extension-runtime/owned-fields.js';
 import { currentActivityEvidence, currentFact, presentSource } from '../memory/events.js';
+import { recordMembers } from '../records/members.js';
 import { presentRecords, type RecordRow, recordColumns } from '../records/read.js';
 import { relationReferences } from '../records/references.js';
 import { withRead, withWrite } from '../records/service.js';
@@ -274,6 +275,7 @@ export async function workspaceFeed(
     return {
       items,
       references: await relationReferences(tx, schema, records),
+      members: await recordMembers(tx, schema, records),
       nextCursor:
         rows.length > input.limit && last
           ? Buffer.from(JSON.stringify({ at: last.stamp, id: last.id, binding })).toString(

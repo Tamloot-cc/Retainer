@@ -113,7 +113,7 @@
           }
         },
         "groupBy": {
-          "description": "Group by a filterable select, date or single relation, or by createdAt, updatedAt or occurredAt.",
+          "description": "Group by a filterable select, date, single relation or single member, or by createdAt, updatedAt or occurredAt.",
           "type": "string"
         },
         "granularity": {
@@ -1883,7 +1883,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "enum": ["relationReferences"]
+            "enum": ["relationReferences", "memberReferences"]
           }
         },
         "linked": {
@@ -2228,6 +2228,31 @@
                                           },
                                           "required": ["source", "argument", "type"],
                                           "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "const": "member"
+                                            },
+                                            "argument": {
+                                              "type": "string",
+                                              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                            },
+                                            "members": {
+                                              "minItems": 1,
+                                              "maxItems": 20,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "format": "uuid",
+                                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                              }
+                                            }
+                                          },
+                                          "required": ["source", "argument", "members"],
+                                          "additionalProperties": false
                                         }
                                       ]
                                     }
@@ -2361,6 +2386,31 @@
                                             }
                                           },
                                           "required": ["source", "argument", "type"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "const": "member"
+                                            },
+                                            "argument": {
+                                              "type": "string",
+                                              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                            },
+                                            "members": {
+                                              "minItems": 1,
+                                              "maxItems": 20,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "format": "uuid",
+                                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                              }
+                                            }
+                                          },
+                                          "required": ["source", "argument", "members"],
                                           "additionalProperties": false
                                         }
                                       ]
@@ -2602,6 +2652,31 @@
                                             }
                                           },
                                           "required": ["source", "argument", "type"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "const": "member"
+                                            },
+                                            "argument": {
+                                              "type": "string",
+                                              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                            },
+                                            "members": {
+                                              "minItems": 1,
+                                              "maxItems": 20,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "format": "uuid",
+                                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                              }
+                                            }
+                                          },
+                                          "required": ["source", "argument", "members"],
                                           "additionalProperties": false
                                         }
                                       ]
@@ -3246,6 +3321,31 @@
                                           },
                                           "required": ["source", "argument", "type"],
                                           "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "const": "member"
+                                            },
+                                            "argument": {
+                                              "type": "string",
+                                              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                            },
+                                            "members": {
+                                              "minItems": 1,
+                                              "maxItems": 20,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "format": "uuid",
+                                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                              }
+                                            }
+                                          },
+                                          "required": ["source", "argument", "members"],
+                                          "additionalProperties": false
                                         }
                                       ]
                                     }
@@ -3379,6 +3479,31 @@
                                             }
                                           },
                                           "required": ["source", "argument", "type"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "const": "member"
+                                            },
+                                            "argument": {
+                                              "type": "string",
+                                              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                            },
+                                            "members": {
+                                              "minItems": 1,
+                                              "maxItems": 20,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "format": "uuid",
+                                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                              }
+                                            }
+                                          },
+                                          "required": ["source", "argument", "members"],
                                           "additionalProperties": false
                                         }
                                       ]
@@ -3620,6 +3745,31 @@
                                             }
                                           },
                                           "required": ["source", "argument", "type"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "const": "member"
+                                            },
+                                            "argument": {
+                                              "type": "string",
+                                              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                            },
+                                            "members": {
+                                              "minItems": 1,
+                                              "maxItems": 20,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "format": "uuid",
+                                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                              }
+                                            }
+                                          },
+                                          "required": ["source", "argument", "members"],
                                           "additionalProperties": false
                                         }
                                       ]
@@ -4236,6 +4386,31 @@
                                           },
                                           "required": ["source", "argument", "type"],
                                           "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "const": "member"
+                                            },
+                                            "argument": {
+                                              "type": "string",
+                                              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                            },
+                                            "members": {
+                                              "minItems": 1,
+                                              "maxItems": 20,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "format": "uuid",
+                                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                              }
+                                            }
+                                          },
+                                          "required": ["source", "argument", "members"],
+                                          "additionalProperties": false
                                         }
                                       ]
                                     }
@@ -4369,6 +4544,31 @@
                                             }
                                           },
                                           "required": ["source", "argument", "type"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "const": "member"
+                                            },
+                                            "argument": {
+                                              "type": "string",
+                                              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                            },
+                                            "members": {
+                                              "minItems": 1,
+                                              "maxItems": 20,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "format": "uuid",
+                                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                              }
+                                            }
+                                          },
+                                          "required": ["source", "argument", "members"],
                                           "additionalProperties": false
                                         }
                                       ]
@@ -4610,6 +4810,31 @@
                                             }
                                           },
                                           "required": ["source", "argument", "type"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "const": "member"
+                                            },
+                                            "argument": {
+                                              "type": "string",
+                                              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                            },
+                                            "members": {
+                                              "minItems": 1,
+                                              "maxItems": 20,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "format": "uuid",
+                                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                              }
+                                            }
+                                          },
+                                          "required": ["source", "argument", "members"],
                                           "additionalProperties": false
                                         }
                                       ]
@@ -5724,7 +5949,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "enum": ["relationReferences"]
+            "enum": ["relationReferences", "memberReferences"]
           }
         },
         "linked": {
@@ -5907,6 +6132,7 @@
                                 "full_name",
                                 "address",
                                 "relation",
+                                "member",
                                 "json",
                                 "files"
                               ]
@@ -5971,6 +6197,9 @@
                                   "type": "integer",
                                   "exclusiveMinimum": 0,
                                   "maximum": 100
+                                },
+                                "multiple": {
+                                  "type": "boolean"
                                 }
                               },
                               "additionalProperties": false
@@ -6136,6 +6365,7 @@
                           "full_name",
                           "address",
                           "relation",
+                          "member",
                           "json",
                           "files"
                         ]
@@ -6200,6 +6430,9 @@
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 100
+                          },
+                          "multiple": {
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -6292,6 +6525,7 @@
                       "full_name",
                       "address",
                       "relation",
+                      "member",
                       "json",
                       "files"
                     ]
@@ -9039,6 +9273,31 @@
                                   },
                                   "required": ["source", "argument", "type"],
                                   "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "const": "member"
+                                    },
+                                    "argument": {
+                                      "type": "string",
+                                      "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                    },
+                                    "members": {
+                                      "minItems": 1,
+                                      "maxItems": 20,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      }
+                                    }
+                                  },
+                                  "required": ["source", "argument", "members"],
+                                  "additionalProperties": false
                                 }
                               ]
                             }
@@ -9165,6 +9424,31 @@
                                     }
                                   },
                                   "required": ["source", "argument", "type"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "const": "member"
+                                    },
+                                    "argument": {
+                                      "type": "string",
+                                      "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                    },
+                                    "members": {
+                                      "minItems": 1,
+                                      "maxItems": 20,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      }
+                                    }
+                                  },
+                                  "required": ["source", "argument", "members"],
                                   "additionalProperties": false
                                 }
                               ]
@@ -9399,6 +9683,31 @@
                                     }
                                   },
                                   "required": ["source", "argument", "type"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "const": "member"
+                                    },
+                                    "argument": {
+                                      "type": "string",
+                                      "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+                                    },
+                                    "members": {
+                                      "minItems": 1,
+                                      "maxItems": 20,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      }
+                                    }
+                                  },
+                                  "required": ["source", "argument", "members"],
                                   "additionalProperties": false
                                 }
                               ]
@@ -12966,6 +13275,31 @@
             "$ref": "#/components/schemas/RecordReference"
           }
         },
+        "members": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              }
+            },
+            "required": ["id", "name", "status"]
+          },
+          "description": "The members the member fields hold, by user ID."
+        },
         "counts": {
           "type": "object",
           "properties": {
@@ -13108,6 +13442,31 @@
             "$ref": "#/components/schemas/RecordReference"
           }
         },
+        "members": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              }
+            },
+            "required": ["id", "name", "status"]
+          },
+          "description": "The members the member fields hold, by user ID."
+        },
         "records": {
           "type": "array",
           "items": {
@@ -13194,6 +13553,31 @@
           "additionalProperties": {
             "$ref": "#/components/schemas/RecordReference"
           }
+        },
+        "members": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              }
+            },
+            "required": ["id", "name", "status"]
+          },
+          "description": "The members the member fields hold, by user ID."
         },
         "records": {
           "type": "array",
@@ -13288,6 +13672,31 @@
           "additionalProperties": {
             "$ref": "#/components/schemas/RecordReference"
           }
+        },
+        "members": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              }
+            },
+            "required": ["id", "name", "status"]
+          },
+          "description": "The members the member fields hold, by user ID."
         },
         "counts": {
           "type": "object",
@@ -13488,6 +13897,31 @@
           "additionalProperties": {
             "$ref": "#/components/schemas/RecordReference"
           }
+        },
+        "members": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              }
+            },
+            "required": ["id", "name", "status"]
+          },
+          "description": "The members the member fields hold, by user ID."
         },
         "counts": {
           "type": "object",
@@ -14307,6 +14741,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14371,6 +14806,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 100
+                    },
+                    "multiple": {
+                      "type": "boolean"
                     },
                     "isInverse": {
                       "type": "boolean"
@@ -14491,6 +14929,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14587,6 +15026,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14669,6 +15109,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14743,6 +15184,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14830,6 +15272,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -14916,6 +15359,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -15049,6 +15493,7 @@
                           "full_name",
                           "address",
                           "relation",
+                          "member",
                           "json",
                           "files"
                         ]
@@ -15113,6 +15558,9 @@
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 100
+                          },
+                          "multiple": {
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -15278,6 +15726,7 @@
                     "full_name",
                     "address",
                     "relation",
+                    "member",
                     "json",
                     "files"
                   ]
@@ -15342,6 +15791,9 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 100
+                    },
+                    "multiple": {
+                      "type": "boolean"
                     }
                   },
                   "additionalProperties": false
@@ -15434,6 +15886,7 @@
                 "full_name",
                 "address",
                 "relation",
+                "member",
                 "json",
                 "files"
               ]
@@ -16390,6 +16843,7 @@
                         "full_name",
                         "address",
                         "relation",
+                        "member",
                         "json",
                         "files"
                       ]
@@ -16454,6 +16908,9 @@
                           "type": "integer",
                           "exclusiveMinimum": 0,
                           "maximum": 100
+                        },
+                        "multiple": {
+                          "type": "boolean"
                         },
                         "isInverse": {
                           "type": "boolean"
@@ -16551,6 +17008,7 @@
               "full_name",
               "address",
               "relation",
+              "member",
               "json",
               "files"
             ]
@@ -16558,6 +17016,45 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              },
+              "email": {
+                "type": "string"
+              },
+              "image": {
+                "type": ["string", "null"]
+              },
+              "role": {
+                "type": "string",
+                "enum": ["viewer", "editor", "admin"]
+              },
+              "you": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["id", "name", "status"]
+          }
+        },
+        "membersTruncated": {
+          "type": "boolean",
+          "const": true
         },
         "builtIns": {
           "type": "array",
@@ -16628,6 +17125,117 @@
         }
       },
       "required": ["workspace", "workspaceBindings", "objects", "valueFormats", "builtIns"]
+    },
+    "MemberPage": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              },
+              "email": {
+                "type": "string"
+              },
+              "image": {
+                "type": ["string", "null"]
+              },
+              "role": {
+                "type": "string",
+                "enum": ["viewer", "editor", "admin"]
+              },
+              "you": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["id", "name", "status"]
+          }
+        },
+        "nextCursor": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["members", "nextCursor"]
+    },
+    "MemberAssignments": {
+      "type": "object",
+      "properties": {
+        "assignments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "object": {
+                "type": "string"
+              },
+              "field": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["object", "field", "count"]
+          }
+        }
+      },
+      "required": ["assignments"]
+    },
+    "AssignedList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "record": {
+                "$ref": "#/components/schemas/RecordReference"
+              },
+              "field": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                },
+                "required": ["name", "label"]
+              },
+              "assignedBy": {
+                "$ref": "#/components/schemas/Actor"
+              },
+              "assignedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": ["record", "field", "assignedBy", "assignedAt"]
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": ["items"]
     },
     "Fact": {
       "allOf": [
@@ -17223,6 +17831,31 @@
           "items": {
             "type": "string"
           }
+        },
+        "members": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              }
+            },
+            "required": ["id", "name", "status"]
+          },
+          "description": "The members the member fields hold, by user ID."
         }
       },
       "required": [
@@ -17327,6 +17960,10 @@
                   },
                   "label": {
                     "type": "string"
+                  },
+                  "memberStatus": {
+                    "type": "string",
+                    "enum": ["active", "disabled", "left"]
                   },
                   "total": {
                     "type": "integer",
@@ -17601,6 +18238,31 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "members": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": ["active", "disabled", "left"]
+                      }
+                    },
+                    "required": ["id", "name", "status"]
+                  },
+                  "description": "The members the member fields hold, by user ID."
                 }
               },
               "required": [
@@ -17743,6 +18405,31 @@
           "additionalProperties": {
             "$ref": "#/components/schemas/RecordReference"
           }
+        },
+        "members": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              }
+            },
+            "required": ["id", "name", "status"]
+          },
+          "description": "The members the member fields hold, by user ID."
         },
         "reviewedBy": {
           "anyOf": [
@@ -18038,6 +18725,10 @@
               },
               "label": {
                 "type": "string"
+              },
+              "memberStatus": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
               },
               "total": {
                 "type": "integer",
@@ -18348,6 +19039,31 @@
                     "additionalProperties": {
                       "$ref": "#/components/schemas/RecordReference"
                     }
+                  },
+                  "members": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": ["active", "disabled", "left"]
+                        }
+                      },
+                      "required": ["id", "name", "status"]
+                    },
+                    "description": "The members the member fields hold, by user ID."
                   }
                 },
                 "required": [
@@ -18550,6 +19266,31 @@
                   "$ref": "#/components/schemas/RecordReference"
                 }
               },
+              "members": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "disabled", "left"]
+                    }
+                  },
+                  "required": ["id", "name", "status"]
+                },
+                "description": "The members the member fields hold, by user ID."
+              },
               "counts": {
                 "type": "object",
                 "properties": {
@@ -18744,6 +19485,31 @@
           "additionalProperties": {
             "$ref": "#/components/schemas/RecordReference"
           }
+        },
+        "members": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              }
+            },
+            "required": ["id", "name", "status"]
+          },
+          "description": "The members the member fields hold, by user ID."
         }
       },
       "required": ["items", "nextCursor", "references"]
@@ -19031,6 +19797,31 @@
               "additionalProperties": {
                 "$ref": "#/components/schemas/RecordReference"
               }
+            },
+            "members": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": ["active", "disabled", "left"]
+                  }
+                },
+                "required": ["id", "name", "status"]
+              },
+              "description": "The members the member fields hold, by user ID."
             }
           },
           "required": [
@@ -20127,6 +20918,31 @@
             "required": ["id", "title", "startsAt", "endsAt", "allDay", "timeZone", "status", "via"]
           }
         },
+        "members": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "disabled", "left"]
+              }
+            },
+            "required": ["id", "name", "status"]
+          },
+          "description": "The members the member fields hold, by user ID."
+        },
         "omitted": {
           "type": "object",
           "properties": {
@@ -20165,6 +20981,9 @@
         },
         "label": {
           "type": ["string", "null"]
+        },
+        "assigned": {
+          "$ref": "#/components/schemas/AssignedList"
         },
         "facts": {
           "type": "array",

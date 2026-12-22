@@ -3,6 +3,7 @@ import {
   AGGREGATE_OPS,
   type AggregateResult,
   type AssertionView,
+  type AssignedList,
   type AttachedEventPage,
   accessItemSchema,
   actorSchema,
@@ -53,6 +54,9 @@ import {
   type LinkedRecordPage,
   type LogEventResult,
   type MatchedParticipant,
+  type MemberAssignments,
+  type MemberPage,
+  type MemberReference,
   type MergeResult,
   type MergeSuggestion,
   type MergeSuggestionDecision,
@@ -104,6 +108,8 @@ import {
   type Via,
   type ViewCheckResult,
   WORKSPACE_BINDING_REQUIREMENTS,
+  WORKSPACE_ROLES,
+  type WorkspaceMember,
   type WriteResponse,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -144,6 +150,33 @@ const recordReference = response<RecordReference>()(
   z.object({ id, object: text, label: text.nullable() }),
 );
 const references = z.record(text, recordReference);
+const memberFields = { id, name: text, status: z.enum(['active', 'disabled', 'left']) };
+const memberReference = response<MemberReference>()(z.object(memberFields));
+const members = z
+  .record(text, memberReference)
+  .describe('The members the member fields hold, by user ID.');
+const workspaceMember = response<WorkspaceMember>()(
+  z.object({
+    ...memberFields,
+    email: text.optional(),
+    image: text.nullable().optional(),
+    role: z.enum(WORKSPACE_ROLES).optional(),
+    you: z.literal(true).optional(),
+  }),
+);
+const assignedList = response<AssignedList>()(
+  z.object({
+    items: z.array(
+      z.object({
+        record: recordReference,
+        field: z.object({ name: text, label: text }),
+        assignedBy: actorSchema,
+        assignedAt: timestamp,
+      }),
+    ),
+    truncated: z.literal(true).optional(),
+  }),
+);
 const sourceReference = z.object({ id, type: text, title: text.nullable(), occurredAt: timestamp });
 const assertion = response<AssertionView>()(
   z.object({
@@ -165,6 +198,7 @@ const assertion = response<AssertionView>()(
     source: sourceReference.nullable(),
     conflictingRecord: recordReference.nullable(),
     relationReferences: references.optional(),
+    members: members.optional(),
     reviewedBy: actorSchema.nullable(),
     reviewedAt: timestamp.nullable(),
   }),
@@ -406,6 +440,7 @@ const record = response<PresentedRecord>()(
       )
       .optional(),
     relationReferences: references.optional(),
+    members: members.optional(),
     counts: z
       .object({ comments: z.int(), facts: z.int(), linked: z.int(), claims: z.int() })
       .optional(),
@@ -415,7 +450,11 @@ const record = response<PresentedRecord>()(
   }),
 );
 const eventRecord = response<EventRecord>()(record.extend({ type: text, event: eventDetails }));
-const page = { nextCursor: text.nullable(), relationReferences: references.optional() };
+const page = {
+  nextCursor: text.nullable(),
+  relationReferences: references.optional(),
+  members: members.optional(),
+};
 const factPlace = z.union([
   z.object({ record: id }).meta({ not: { required: ['profile'] } }),
   z.object({ profile }).meta({ not: { required: ['record'] } }),
@@ -528,6 +567,7 @@ const activityChange = z.object({
   confidence: z.number(),
   source: sourceReference.nullable(),
   relationReferences: references.optional(),
+  members: members.optional(),
 });
 const timelineItem = response<TimelineItem>()(
   z.discriminatedUnion('kind', [
@@ -752,6 +792,7 @@ const savedView = response<SavedView>()(
     createdAt: timestamp,
     updatedAt: timestamp,
     issues: z.array(text),
+    members: members.optional(),
   }),
 );
 const aggregateGroup = z.object({
@@ -766,6 +807,7 @@ const aggregateGroup = z.object({
     })
     .optional(),
   label: text,
+  memberStatus: memberFields.status.optional(),
   total: z.int(),
   values: z.array(aggregateValue),
 });
@@ -1044,6 +1086,8 @@ const responses = {
       }),
       objects: z.array(objectView),
       valueFormats: z.partialRecord(z.enum(FIELD_TYPES), text),
+      members: z.array(workspaceMember).optional(),
+      membersTruncated: z.literal(true).optional(),
       builtIns: z.array(
         z.object({
           name: z.enum(['fact', 'comment', 'memory']),
@@ -1058,6 +1102,15 @@ const responses = {
       ),
     }),
   ),
+  MemberPage: response<MemberPage>()(
+    z.object({ members: z.array(workspaceMember), nextCursor: text.nullable() }),
+  ),
+  MemberAssignments: response<MemberAssignments>()(
+    z.object({
+      assignments: z.array(z.object({ object: text, field: text, count: z.int() })),
+    }),
+  ),
+  AssignedList: assignedList,
   Fact: fact,
   FactsPage: response<FactPlace & { facts: PresentedFact[]; nextCursor: string | null }>()(
     z.intersection(factPlace, z.object({ facts: z.array(fact), nextCursor: text.nullable() })),
@@ -1155,6 +1208,7 @@ const responses = {
       channels: z.array(text).optional(),
       nextCursor: text.nullable(),
       references,
+      members: members.optional(),
     }),
   ),
   EventContentPage: response<EventContentPage>()(
@@ -1232,6 +1286,7 @@ const responses = {
       facts: z.array(contextFact),
       recentEvents: z.array(eventItem),
       upcoming: z.array(calendarEntry).optional(),
+      members: members.optional(),
       omitted: z.object({ linkedRecords: z.int(), facts: z.int(), recentEvents: z.int() }),
       tokenEstimate: z.int(),
     }),
@@ -1240,6 +1295,7 @@ const responses = {
     z.object({
       profile,
       label: text.nullable(),
+      assigned: assignedList.optional(),
       facts: z.array(contextFact),
       omitted: z.object({ facts: z.int() }),
       tokenEstimate: z.int(),

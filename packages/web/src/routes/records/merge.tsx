@@ -196,6 +196,7 @@ export function MergeDialog({
                             field={row.field}
                             value={row.keep}
                             references={keep.relationReferences}
+                            members={keep.members}
                           />
                         </div>
                         <div className="min-w-0 space-y-2 border-t border-border p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] sm:border-s sm:border-t-0 [&_a]:whitespace-normal [&_a]:[overflow-wrap:anywhere]">
@@ -206,6 +207,7 @@ export function MergeDialog({
                             field={row.field}
                             value={row.merge}
                             references={away.relationReferences}
+                            members={away.members}
                           />
                         </div>
                       </div>

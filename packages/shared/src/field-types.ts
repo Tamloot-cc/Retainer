@@ -19,6 +19,7 @@ export const FIELD_TYPES = [
   'full_name',
   'address',
   'relation',
+  'member',
   'json',
   'files',
 ] as const;

@@ -153,6 +153,7 @@ export function applyOperations(
       relationCardinality,
       onDelete,
       rollUpEvents,
+      multiple,
       ...rest
     } = definition.settings ?? {};
 
@@ -164,7 +165,11 @@ export function applyOperations(
       description: definition.description ?? null,
       type: definition.type,
       // Stored only when on, so off is one state (7.2).
-      settings: rollUpEvents ? { ...rest, rollUpEvents } : { ...rest },
+      settings: {
+        ...rest,
+        ...(rollUpEvents ? { rollUpEvents } : {}),
+        ...(multiple ? { multiple } : {}),
+      },
       isNullable: definition.isNullable ?? true,
       isUnique: definition.isUnique ?? false,
       isFilterable: definition.isFilterable ?? !NOT_FILTERABLE_BY_DEFAULT.has(definition.type),
@@ -175,6 +180,8 @@ export function applyOperations(
       status: 'active',
     };
 
+    if (multiple !== undefined && definition.type !== 'member')
+      issue(path, 'multiple applies only to member fields');
     if (definition.type !== 'relation') {
       if (
         targetObject ||

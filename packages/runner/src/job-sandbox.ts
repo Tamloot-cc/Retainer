@@ -37,6 +37,7 @@ const retainer = Object.freeze({
   }),
   model: (intent, request) => effect(intent, 'model', 'model.generate', request),
   agent: (intent, request) => effect(intent, 'agent_call', 'agent.turn', request),
+  members: (ids) => read('members', { ids }),
   history: (cursor) => read('history', { cursor }),
   validateEnding: (ending) => ask({ kind: 'validate-ending', ending: plain(ending) }),
 });

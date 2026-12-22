@@ -24,6 +24,9 @@ it('checks the exact saved proposal before reporting an agent as published', asy
     webLinksAvailable: true,
     versions: [],
     proposals: [],
+    members: {},
+    memberFields: {},
+    warnings: [],
   };
   client.setQueryData(['workspace', 'voice-agents', 'agent'], cached);
   const keptAt = '2026-12-12T00:00:00Z';

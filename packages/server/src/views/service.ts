@@ -3,9 +3,11 @@ import {
   AGGREGATE_GRANULARITIES,
   AGGREGATE_OPS,
   canGroupBy,
+  canGroupByMember,
   canGroupByRelation,
   canPlaceBy,
   displayViewGroups,
+  hidesEmptyGroupsByDefault,
   isRecordId,
   SAVED_VIEW_KINDS,
   SAVED_VIEW_VISIBILITIES,
@@ -24,6 +26,7 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { aggregateRecords, checkAggregateOp } from '../records/aggregate.js';
+import { memberReferences, pickMembers, resolveMemberFilter } from '../records/members.js';
 import { builtInNames, compileFilter, compileSort, queryInputSchema } from '../records/query.js';
 import { requireObject, withRead } from '../records/service.js';
 import { relationTargets } from '../records/write.js';
@@ -370,6 +373,7 @@ function groupingKind(object: CompiledObject, name: string) {
   if (canGroupBy(field)) return 'select';
   if (canPlaceBy(field)) return 'date';
   if (canGroupByRelation(field)) return 'relation';
+  if (canGroupByMember(field)) return 'member';
 }
 
 function isPeriodStart(value: string, granularity: NonNullable<StoredViewConfig['granularity']>) {
@@ -441,11 +445,14 @@ function validateGrouping(
     config.groupBy &&
     (!grouping || kind === 'calendar' || (kind === 'board' && grouping === 'date'))
   )
-    fail('groupBy', 'Choose a filterable select, single relation, or (for a table) a date field');
+    fail(
+      'groupBy',
+      'Choose a filterable select, single relation, single member, or (for a table) a date field',
+    );
   if (config.granularity && grouping !== 'date')
     fail('granularity', 'Granularity requires a date grouping');
-  if (config.hideEmptyGroups !== undefined && grouping !== 'select')
-    fail('hideEmptyGroups', 'Hiding empty groups requires a select grouping');
+  if (config.hideEmptyGroups !== undefined && grouping !== 'select' && grouping !== 'member')
+    fail('hideEmptyGroups', 'Hiding empty groups requires a select or member grouping');
   if ((config.groupOrder || config.groupAggregate || config.hiddenGroups?.length) && !grouping)
     fail('groupBy', 'Group settings require groupBy');
   const options = name && object.fieldsByName.get(name)?.settings.options;
@@ -454,21 +461,23 @@ function validateGrouping(
     const valid =
       grouping === 'select'
         ? !!options && options.some((option) => option.value === value)
-        : grouping === 'relation'
+        : grouping === 'relation' || grouping === 'member'
           ? isRecordId(value)
           : isPeriodStart(value, config.granularity ?? 'month');
     if (!valid) fail('hiddenGroups', `Invalid hidden group "${value}"`);
   }
 }
 
-function nextConfig(
+async function nextConfig(
   tx: Tx,
   object: CompiledObject,
   before: StoredViewConfig,
   kind: SavedView['kind'],
   input: ConfigInput,
 ) {
-  const changes = toStored(tx, object, input);
+  // A shared view keeps `me` as the word, so each reader sees their own (member-field spec §6).
+  const filter = input.filter && (await resolveMemberFilter(tx, object, input.filter, 'keep'));
+  const changes = toStored(tx, object, filter ? { ...input, filter } : input);
   if (Object.hasOwn(changes, 'groupBy') && changes.groupBy !== before.groupBy) {
     for (const key of ['granularity', 'hiddenGroups', 'hideEmptyGroups'] as const)
       if (!Object.hasOwn(changes, key)) changes[key] = undefined;
@@ -602,7 +611,10 @@ export function presentView(tx: Tx, object: CompiledObject, row: ViewRow): Saved
     search: config.search ?? null,
     granularity: groupBy && grouping === 'date' ? (config.granularity ?? null) : null,
     groupOrder: groupBy ? (config.groupOrder ?? null) : null,
-    hideEmptyGroups: groupBy && grouping === 'select' ? (config.hideEmptyGroups ?? null) : null,
+    hideEmptyGroups:
+      groupBy && (grouping === 'select' || grouping === 'member')
+        ? (config.hideEmptyGroups ?? (hidesEmptyGroupsByDefault(groupField) || null))
+        : null,
     kind: row.kind,
     visibility: row.visibility,
     position: row.position,
@@ -651,6 +663,46 @@ export function presentView(tx: Tx, object: CompiledObject, row: ViewRow): Saved
     updatedAt: row.updated_at.toISOString(),
     issues: [...new Set([...(config.issues ?? []), ...fields.issues])],
   };
+}
+
+/** The member IDs a view's filter and hidden groups hold. */
+function viewMemberIds(object: CompiledObject, view: SavedView): string[] {
+  const ids = new Set<string>();
+  const collect = (node: unknown): void => {
+    if (typeof node === 'string') {
+      if (isRecordId(node)) ids.add(node);
+    } else if (node && typeof node === 'object') Object.values(node).forEach(collect);
+  };
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(walk);
+    else if (isPlainObject(node))
+      for (const [name, condition] of Object.entries(node)) {
+        if (name === 'and' || name === 'or' || name === 'not') walk(condition);
+        else if (object.fieldsByName.get(name)?.type === 'member') collect(condition);
+      }
+  };
+  walk(view.filter);
+  if (view.groupBy && object.fieldsByName.get(view.groupBy)?.type === 'member')
+    collect(view.hiddenGroups);
+  return [...ids];
+}
+
+/** Views with the names of the members they hold (member-field spec §4.3), read once for all. */
+async function namedViews(
+  tx: Tx,
+  views: readonly { object: CompiledObject; view: SavedView }[],
+): Promise<SavedView[]> {
+  const held = views.map(({ object, view }) => viewMemberIds(object, view));
+  const members = await memberReferences(tx, held.flat());
+  return views.map(({ view }, index) => {
+    const ids = held[index] ?? [];
+    return ids.length ? { ...view, members: pickMembers(members, ids) } : view;
+  });
+}
+
+async function named(tx: Tx, object: CompiledObject, view: SavedView): Promise<SavedView> {
+  const [result] = await namedViews(tx, [{ object, view }]);
+  return result ?? view;
 }
 
 /** Views the caller may see: the workspace's, and their own private ones (rule 1.4.4). */
@@ -712,19 +764,18 @@ export async function listViews(
       select v.* from views v
       where v.object_type_id = any(${ids}::uuid[]) and ${visibleTo(tx, caller, true)}
       order by v.position, v.created_at, v.id`;
-    return {
-      views: rows.flatMap((row) => {
-        const object = schema.objectsById.get(row.object_type_id);
-        return object ? [presentView(tx, object, row)] : [];
-      }),
-    };
+    const views = rows.flatMap((row) => {
+      const object = schema.objectsById.get(row.object_type_id);
+      return object ? [{ object, view: presentView(tx, object, row) }] : [];
+    });
+    return { views: await namedViews(tx, views) };
   });
 }
 
 export async function readView(sql: Sql, caller: Caller, id: string): Promise<SavedView> {
   return withViews(sql, caller, async (tx, schema) => {
     const { row, object } = await loadView(tx, schema, caller, id);
-    return presentView(tx, object, row);
+    return named(tx, object, presentView(tx, object, row));
   });
 }
 
@@ -765,7 +816,7 @@ export async function createViewInTransaction(
   if (object.state.class === 'calendar') {
     throw new AppError(422, 'invalid_view', 'use the Calendar page for calendar entries');
   }
-  const config = nextConfig(tx, object, {}, input.kind, input);
+  const config = await nextConfig(tx, object, {}, input.kind, input);
   requireKindField(input.kind, config);
   await checkRelationGroups(tx, schema, object, config, true);
   let { position } = input;
@@ -784,7 +835,7 @@ export async function createViewInTransaction(
       returning *`;
   if (!row) throw new Error('view insert returned no row');
   await recordBuild(tx, caller, 'view', build, 'keep', row.id);
-  return presentView(tx, object, row);
+  return named(tx, object, presentView(tx, object, row));
 }
 
 /**
@@ -900,7 +951,7 @@ export async function updateViewInTransaction(
       'This view changed. Review the latest version and try again.',
     );
   const kind = input.kind ?? row.kind;
-  const config = nextConfig(tx, object, row.config, kind, input);
+  const config = await nextConfig(tx, object, row.config, kind, input);
   delete config.issues;
   await checkRelationGroups(tx, schema, object, config, true);
   // Check the kind's field when the request changes either, so a view
@@ -921,7 +972,7 @@ export async function updateViewInTransaction(
   returning *`;
   if (!updated) throw notFound(`view ${id}`);
   await recordBuild(tx, caller, 'view', build, 'keep', updated.id);
-  return presentView(tx, object, updated);
+  return named(tx, object, presentView(tx, object, updated));
 }
 
 export async function deleteView(
@@ -1035,7 +1086,7 @@ export async function checkView(
         const kind = input.kind ?? saved?.row.kind;
         if (!kind) throw invalidView('A draft requires a layout', { path: 'kind' });
         const before = saved?.row;
-        const config = nextConfig(tx, object, before?.config ?? {}, kind, input);
+        const config = await nextConfig(tx, object, before?.config ?? {}, kind, input);
         const unchanged = 'view' in input && Object.keys(input).length === 1;
         if (!unchanged) requireKindField(kind, config);
         await checkRelationGroups(tx, schema, object, config);
@@ -1101,7 +1152,7 @@ async function previewViewInTransaction(
     groups:
       result.groups &&
       displayViewGroups(result.groups, preview, object.fieldsByName.get(preview.groupBy ?? '')),
-    preview,
+    preview: await named(tx, object, preview),
   };
 }
 
@@ -1134,7 +1185,7 @@ export async function prepareViewBuild(
   const kind = input.kind ?? before?.kind;
   const name = input.name ?? before?.name;
   if (!kind || !name) throw invalidView('A view requires a name and layout');
-  const config = nextConfig(tx, object, named ? {} : (before?.config ?? {}), kind, input);
+  const config = await nextConfig(tx, object, named ? {} : (before?.config ?? {}), kind, input);
   delete config.issues;
   const definition: StoredViewBuild = {
     objectId: object.id,
@@ -1181,7 +1232,7 @@ export async function resolveViewBuild(
   const problems = preview.issues.map((message) => ({ path: 'view', message }));
   try {
     requireKindField(draft.kind, preview);
-    const config = nextConfig(tx, object, {}, draft.kind, preview);
+    const config = await nextConfig(tx, object, {}, draft.kind, preview);
     await checkRelationGroups(tx, schema, object, config, true);
   } catch (error) {
     if (!(error instanceof AppError) || error.status >= 500) throw error;

@@ -15,8 +15,8 @@ import {
   microsToDecimal,
   PICKERS,
   pickerFor,
-  relationIds,
 } from './common.js';
+import { idsIn } from './ids.js';
 import { fields } from './index.js';
 
 describe('pickers', () => {
@@ -32,7 +32,9 @@ describe('pickers', () => {
   };
   it('gives every type edited from a list a list, not the form fallback', () => {
     // Relation lists load records through the workspace; its own e2e covers it.
-    const types = (Object.keys(PICKERS) as FieldView['type'][]).filter((t) => t !== 'relation');
+    const types = (Object.keys(PICKERS) as FieldView['type'][]).filter(
+      (t) => t !== 'relation' && t !== 'member',
+    );
     expect(types.sort()).toEqual(['boolean', 'multi_select', 'select']);
     for (const type of types) {
       const { unmount } = render(
@@ -138,6 +140,7 @@ describe('field registry and numeric precision', () => {
       full_name: { first: 'Dana', last: 'Levi' },
       address: { city: 'Tel Aviv' },
       relation: '10000000-0000-4000-8000-000000000001',
+      member: 'user_1',
       json: { a: 1 },
       files: [],
     };
@@ -196,10 +199,10 @@ describe('many-to-many relations', () => {
     expect(pickerFor(f('text'))).toBeUndefined();
   });
   it('reads a value as record IDs, whether one, a set or none', () => {
-    expect(relationIds([A, B])).toEqual([A, B]);
-    expect(relationIds(A)).toEqual([A]);
-    expect(relationIds(null)).toEqual([]);
-    expect(relationIds('')).toEqual([]);
+    expect(idsIn([A, B])).toEqual([A, B]);
+    expect(idsIn(A)).toEqual([A]);
+    expect(idsIn(null)).toEqual([]);
+    expect(idsIn('')).toEqual([]);
   });
   it('shows a set in full, or its first two and a count in a list cell', () => {
     const { unmount } = render(<FieldDisplay field={contacts} value={[A, B, C]} />);

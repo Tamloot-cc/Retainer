@@ -35,6 +35,8 @@ export type StoredFieldSettings = {
   /** Owning relation of an entity: attached events roll up to the target (7.2). */
   rollUpEvents?: boolean;
   maxValues?: number;
+  /** `member`: stored only when true. */
+  multiple?: boolean;
 };
 
 export type FieldState = {

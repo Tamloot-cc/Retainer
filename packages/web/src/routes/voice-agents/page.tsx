@@ -45,6 +45,7 @@ import { Fact, Group } from '../jobs/how.js';
 import { dayText, whenText } from '../jobs/plain.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { LoadedTrace } from './conversation-trace.js';
+import { ListedMembers, MemberWarnings } from './listed-members.js';
 import {
   CustomerPreview,
   VoiceDefinition,
@@ -301,6 +302,7 @@ export function VoiceAgentPage() {
               error
             >{t`Couldn’t open the edit chat. Check your connection and try again.`}</Notice>
           )}
+          {active && !archived ? <MemberWarnings data={data} active={active.definition} /> : null}
           {selected && !shown.length ? (
             <DoneStrip>
               <Trans>This change is already decided, or is out of date.</Trans>
@@ -312,7 +314,14 @@ export function VoiceAgentPage() {
               ))
             : null}
           {shown.map((proposal) => (
-            <ProposalReview key={proposal.id} id={id} proposal={proposal} edit={!!active} />
+            <ProposalReview
+              key={proposal.id}
+              id={id}
+              data={data}
+              proposal={proposal}
+              edit={!!active}
+              changeable={!failure && !archived && !proposal.automationRequestId}
+            />
           ))}
           {active && !shown.length ? (
             <div className="flex flex-col gap-4">
@@ -403,7 +412,19 @@ function ProposalLink({ id, proposal }: { id: string; proposal: Proposal }) {
 }
 
 /** One proposal: its decision, then what it says, what callers can reach, and a test. */
-function ProposalReview({ id, proposal, edit }: { id: string; proposal: Proposal; edit: boolean }) {
+function ProposalReview({
+  id,
+  data,
+  proposal,
+  edit,
+  changeable,
+}: {
+  id: string;
+  data: VoiceAgentDetail;
+  proposal: Proposal;
+  edit: boolean;
+  changeable: boolean;
+}) {
   const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const { review, definition, check } = proposal;
@@ -442,6 +463,12 @@ function ProposalReview({ id, proposal, edit }: { id: string; proposal: Proposal
           definition={definition}
           disclosure={check.disclosure}
           warnings={check.warnings}
+        />
+        <ListedMembers
+          id={id}
+          definition={definition}
+          data={data}
+          editable={changeable && canMutate(session)}
         />
         {job?.draftId && (
           <Group title={t`After-call automation`}>
@@ -514,6 +541,7 @@ function HowItWorks({
   return (
     <div className="flex max-w-[860px] flex-col gap-8">
       <VoiceSays definition={active.definition} />
+      <ListedMembers id={id} definition={active.definition} data={data} editable={restorable} />
       <Group title={t`Where it answers`}>
         <Fact label={t`Phone`}>
           {phoneNumbers.length ? (

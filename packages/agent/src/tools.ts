@@ -19,6 +19,7 @@ export const RETAINER_READ_TOOL_NAMES = [
   'get_timeline',
   'get_calendar',
   'get_event_content',
+  'list_members',
   'get_guide',
 ] as const;
 export const RETAINER_WRITE_TOOL_NAMES = [

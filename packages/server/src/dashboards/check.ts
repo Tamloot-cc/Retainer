@@ -9,7 +9,12 @@ import {
   tokenize,
   walkAST,
 } from '@openuidev/lang-core';
-import type { DashboardIssue, dashboardRecordsSchema } from '@retainer/shared';
+import {
+  type DashboardIssue,
+  type dashboardRecordsSchema,
+  isRecordId,
+  MEMBER_ME,
+} from '@retainer/shared';
 import type { z } from 'zod';
 import { type CompiledSchema, objectNamed } from '../schema/compiled.js';
 import { dashboardLibrary } from './program.js';
@@ -66,6 +71,10 @@ export function checkDashboardMetrics(
           const field = fieldName
             ? objectNamed(schema, read.args.object)?.fieldsByName.get(fieldName)
             : undefined;
+          if (field?.type === 'member' && (isRecordId(value.v) || value.v === MEMBER_ME))
+            report(
+              `The filter on "${alias.v}" compares a member's ID, but the dashboard rows display names. Use a filtered aggregate_records query for this count.`,
+            );
           if (field?.type === 'select' || field?.type === 'multi_select') {
             const options = field.settings.options ?? [];
             const option = options.find(({ value: key }) => key === value.v);

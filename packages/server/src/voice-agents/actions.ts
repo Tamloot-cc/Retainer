@@ -5,6 +5,9 @@ import {
   type CustomerActionResult,
   type CustomerBinding,
   customerPhone,
+  isMemberSet,
+  memberHandle,
+  memberHandleIndex,
   primaryCopyValue,
   whatsappVariables,
 } from '@retainer/shared';
@@ -17,6 +20,7 @@ import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools, sameContract, toolContract } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { lockWorkspaceTemplates, workspaceTemplates } from '../job-runtime/whatsapp.js';
+import { memberIdsIn, memberReferences } from '../records/members.js';
 import { prepareValues } from '../records/values.js';
 import {
   insertRecord,
@@ -43,7 +47,7 @@ import {
   definitionObject,
   takesMessage,
 } from './definition.js';
-import { callableNumbers, resolveScope, type ScopedRecord } from './scope.js';
+import { callableNumbers, memberNames, resolveScope, type ScopedRecord } from './scope.js';
 import { type CustomerAuthority, CustomerSendRefused, customerOwnerConnection } from './service.js';
 import { findCustomerTimes, slotStillFree, timePreference } from './slots.js';
 import { localTime, workspaceZone } from './times.js';
@@ -148,6 +152,67 @@ function filterOutputs(action: Extract<CustomerAction, { kind: 'tool' }>, output
   );
 }
 
+/** Whether a value names anyone: a set may be empty, and a single member may be missing. */
+const namesNobody = (value: unknown) => memberIdsIn(value).length === 0;
+
+/**
+ * The listed members a customer chose, by handle. Only the version's own list
+ * is accepted. One who has left since is refused by name, with who is left.
+ */
+async function chosenMembers(
+  tx: Tx,
+  binding: Extract<CustomerBinding, { source: 'member' }>,
+  value: unknown,
+  several: boolean,
+) {
+  const handles = several && Array.isArray(value) ? value : [value];
+  const chosen = handles.map((handle) => memberHandleIndex(binding.members, handle));
+  const ids = binding.members.map((id) => id.toLowerCase());
+  const names = await memberReferences(tx, ids);
+  const offer = () => {
+    const left = ids.flatMap((id, index) =>
+      names[id]?.status === 'active' ? [`${memberHandle(index)} (${names[id].name})`] : [],
+    );
+    return left.length
+      ? `Offer ${left.join(' or ')}, or take a message`
+      : 'Offer to take a message';
+  };
+  if (!handles.length || chosen.includes(-1))
+    throw new RefusedInput(422, 'unknown_member', `Choose from the listed people only. ${offer()}`);
+  for (const index of chosen) {
+    const member = names[ids[index] ?? ''];
+    if (member?.status !== 'active')
+      throw new RefusedInput(
+        422,
+        'member_unavailable',
+        `${member?.name ?? 'That person'} is no longer available. ${offer()}`,
+      );
+  }
+  const members = [...new Set(chosen.map((index) => ids[index] as string))].sort();
+  return several ? members : members[0];
+}
+
+/**
+ * A fixed member, or the one a record holds, who can no longer be assigned.
+ * `held` is what the updated record has now, which it may keep.
+ */
+async function requireAssignable(tx: Tx, label: string, value: unknown, held: unknown) {
+  const kept = memberIdsIn(held);
+  const members = await memberReferences(
+    tx,
+    memberIdsIn(value)
+      .map((id) => id.toLowerCase())
+      .filter((id) => !kept.includes(id)),
+  );
+  for (const { name, status } of Object.values(members))
+    if (status !== 'active')
+      throw new RefusedInput(
+        422,
+        'member_unavailable',
+        `${label}: ${name} is no longer available. Offer to take a message`,
+      );
+}
+
 function requireHandle(scope: ScopedRecord[], handle: unknown, object?: string) {
   const record = scope.find(
     (entry) => entry.handle === handle && (!object || entry.object === object),
@@ -238,6 +303,11 @@ async function resolveInputs(
           );
         slotsChecked.add(id);
         values[key] = slot[binding.part];
+        break;
+      }
+      case 'member': {
+        const field = activeField(schema, key)?.field;
+        values[key] = await chosenMembers(tx, binding, value, !!field && isMemberSet(field));
         break;
       }
       case 'caller':
@@ -477,11 +547,13 @@ export class CustomerActions {
       const data = (await scopedData(tx, [record])).get(record.id)?.data;
       if (!data) return refused('This record is no longer available');
       const timeZone = await workspaceZone(tx, row.workspace_id);
+      const fields = action.fields.flatMap((id) => activeField(schema, id)?.field ?? []);
+      const nameOf = await memberNames(tx, fields, [data]);
       const output = Object.fromEntries(
-        action.fields.flatMap((fieldId) => {
-          const field = activeField(schema, fieldId)?.field;
-          if (!field || field.type === 'relation' || field.type === 'files') return [];
+        fields.flatMap((field) => {
+          if (field.type === 'relation' || field.type === 'files') return [];
           const value = data[field.key] ?? null;
+          if (field.type === 'member') return [[field.name, nameOf(field, value)]];
           return [
             [
               field.name,
@@ -556,6 +628,14 @@ export class CustomerActions {
     const { values, referenced } = await resolveInputs(context, action, input, scope);
     if (action.kind === 'tool') return this.callTool(context, action, values, referenced);
     if (!object) return refused('This object is unavailable');
+    const stored = locked?.data ?? target?.example;
+    for (const [id, binding] of Object.entries(action.values)) {
+      const field = activeField(schema, id)?.field;
+      if (field?.type !== 'member' || binding.source === 'member') continue;
+      if (action.kind === 'create' && !field.isNullable && namesNobody(values[id]))
+        return refused(`${field.label}: nobody is set on this record. Offer to take a message`);
+      await requireAssignable(tx, field.label, values[id], stored?.[field.key]);
+    }
     const fieldValues = Object.fromEntries(
       Object.entries(values).map(([id, value]) => {
         const info = activeField(schema, id);
@@ -577,7 +657,10 @@ export class CustomerActions {
             : info.field.type === 'relation' &&
                 info.field.settings.relationCardinality === 'many_to_many'
               ? [value]
-              : value;
+              : // A record's one member, or none, for a field that holds several.
+                isMemberSet(info.field) && !Array.isArray(value)
+                ? memberIdsIn(value)
+                : value;
         return [info.field.name, converted];
       }),
     );

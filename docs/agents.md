@@ -215,6 +215,13 @@ Things worth knowing:
   other side of a relation (`readOnly`, `isInverse` in `describe_schema`) is
   written from its owning side. A relation with `targetObjects` takes records of any
   of those objects; find the records pointing at one by filtering on it.
+- **Assigning work.** A `member` field holds the workspace's own people. Write
+  a member's ID or email, or `"me"` for the person the agent works for, and
+  filter by the same. `describe_schema` lists up to 100 members and
+  `list_members` finds the rest, including people who left and still hold
+  records. Reassigning applies at once, without review. Answers name members
+  beside their IDs, and `get_context("me")` has `assigned`: what others
+  assigned to that person in the last 14 days. The `members` guide covers it.
 - **Rolled-up events.** A relation with `rollUpEvents` (shown in
   `describe_schema`) also lists the events of the records pointing at a record
   in its history: a company sees the calls about its deals, with

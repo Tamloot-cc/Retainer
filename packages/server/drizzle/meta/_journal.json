@@ -2031,6 +2031,20 @@
       "when": 1797839391077,
       "tag": "0289_cli_notice_presentation_access",
       "breakpoints": true
+    },
+    {
+      "idx": 290,
+      "version": "7",
+      "when": 1797910996865,
+      "tag": "0290_workspace_former_members",
+      "breakpoints": true
+    },
+    {
+      "idx": 291,
+      "version": "7",
+      "when": 1797910999825,
+      "tag": "0291_workspace_members_access",
+      "breakpoints": true
     }
   ]
 }

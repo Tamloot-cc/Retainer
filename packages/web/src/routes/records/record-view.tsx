@@ -5,7 +5,7 @@ import { RetainerApiError } from '@retainer/sdk';
 import type { AssertionView, FieldView, ObjectView, PresentedRecord } from '@retainer/shared';
 import {
   FieldValueError,
-  isCollectionRelation,
+  isIdSet,
   isInverseRelation,
   isPolymorphic,
   validateFieldValue,
@@ -87,6 +87,7 @@ function AssertionCard({ assertion }: { assertion: AssertionView }) {
             field={field}
             value={assertion.value}
             references={assertion.relationReferences}
+            members={assertion.members}
           />
         ) : (
           <Muted>
@@ -103,7 +104,8 @@ export function useRecord(id: string) {
   const { session } = useWorkspace();
   return useQuery({
     queryKey: [session.workspace.id, 'record', id],
-    queryFn: ({ signal }) => api.record(id, ['provenance', 'relationReferences', 'counts'], signal),
+    queryFn: ({ signal }) =>
+      api.record(id, ['provenance', 'relationReferences', 'memberReferences', 'counts'], signal),
   });
 }
 
@@ -602,6 +604,7 @@ export function FieldProperty({
           field={field}
           value={value}
           references={record.relationReferences}
+          members={record.members}
           renderMarkdown={markdown}
         />
       </SourcedValue>
@@ -616,7 +619,7 @@ export function FieldProperty({
  */
 export function sameValue(field: FieldView, draft: unknown, current: unknown) {
   const shape = (v: unknown) =>
-    isCollectionRelation(field) && Array.isArray(v) ? [...new Set(v)].sort() : (v ?? null);
+    isIdSet(field) && Array.isArray(v) ? [...new Set(v)].sort() : (v ?? null);
   return JSON.stringify(shape(draft)) === JSON.stringify(shape(current));
 }
 
@@ -694,7 +697,12 @@ export function InlineEditor({
         {error ? <Notice error>{i18n._(error)}</Notice> : null}
         {stale ? (
           <Panel title={t`Current value`}>
-            <Display field={field} value={current} references={record.relationReferences} />
+            <Display
+              field={field}
+              value={current}
+              references={record.relationReferences}
+              members={record.members}
+            />
           </Panel>
         ) : null}
       </>
@@ -758,6 +766,7 @@ export function InlineEditor({
             field={field}
             value={draft}
             references={record.relationReferences}
+            members={record.members}
             onChange={(next) => {
               // One save at a time: a pick while one is in flight would show
               // as chosen but never be written.
@@ -775,6 +784,7 @@ export function InlineEditor({
             field={field}
             value={draft}
             references={record.relationReferences}
+            members={record.members}
             onChange={setDraft}
           />
         </>

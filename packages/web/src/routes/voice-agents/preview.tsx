@@ -12,6 +12,7 @@ import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
 import { MessageSquare, Phone, PhoneOff } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { englishI18n } from '../../locales/i18n.js';
 import { Button, Checkbox, Muted, Notice } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
@@ -79,7 +80,13 @@ function changeText(item: CustomerDisclosure['change'][number], i18n: I18n) {
   switch (item.kind) {
     case 'create':
     case 'update': {
-      const fields = item.fields.map((field) => `${item.object} · ${field.label}`).join(', ');
+      const fields = item.fields
+        .map(({ id, label }) => {
+          const assigned = item.assigns?.find(({ fieldId }) => fieldId === id);
+          const field = `${item.object} · ${label}`;
+          return assigned ? `${field} (${assigned.members.map(isolate).join(', ')})` : field;
+        })
+        .join(', ');
       return item.kind === 'create'
         ? translate(i18n)`Adds ${fields}`
         : translate(i18n)`Updates ${fields}`;

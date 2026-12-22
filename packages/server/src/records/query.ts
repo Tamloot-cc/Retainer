@@ -7,7 +7,11 @@ import {
   type FilterOperator,
   filterOperatorsFor,
   isCollectionRelation,
+  isIdSet,
+  isMemberSet,
   isRecordId,
+  MEMBER_ME,
+  type MemberReferences,
   type PresentedRecord,
   type RecordPage,
   type RecordReference,
@@ -27,6 +31,7 @@ import {
 import { type CompiledObject, type CompiledSchema, objectNamed } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 import { normalizeDomain, normalizeEmail, normalizePhone } from './derive.js';
+import { recordMembers, resolveMemberFilter } from './members.js';
 import { presentRecords, type RecordRow, recordColumns } from './read.js';
 import { relationReferences } from './references.js';
 import { relativeDate } from './relative-date.js';
@@ -62,7 +67,7 @@ export const queryInputSchema = z.strictObject({
     .optional(),
   limit: z.number().int().min(1).max(200).default(50),
   cursor: z.string().optional(),
-  include: z.array(z.enum(['relationReferences'])).optional(),
+  include: z.array(z.enum(['relationReferences', 'memberReferences'])).optional(),
   linked: z
     .strictObject({
       record: z.uuid(),
@@ -312,6 +317,30 @@ function valueFor(field: Pick<FieldState, 'name' | 'type' | 'settings'>, value: 
   }
 }
 
+/**
+ * Records whose member field holds any, or all, of a condition's members.
+ * `resolveMemberFilter` turns `me` and emails into IDs before a filter runs;
+ * `me` compiles here too, so a saved filter can be checked without a person.
+ */
+function holdsMembers(tx: Tx, field: FieldState, op: Operator, raw: unknown): Fragment {
+  if (
+    !Array.isArray(raw) ||
+    raw.length === 0 ||
+    !raw.every((id) => id === MEMBER_ME || isRecordId(id))
+  )
+    throw invalidFilter(
+      `${field.name}.${op} takes ${isMemberSet(field) || op === 'in' ? 'a non-empty array of members: IDs or emails' : "a member's ID or email"}, or "me"`,
+      { field: field.name },
+    );
+  const each = [...new Set((raw as string[]).map((id) => id.toLowerCase()))].map((id) => {
+    const member =
+      id === MEMBER_ME ? tx`coalesce(current_setting('app.user_id', true), '')` : tx`${id}::text`;
+    const value = isMemberSet(field) ? tx`jsonb_build_array(${member})` : member;
+    return tx`r.data @> jsonb_build_object(${field.key}::text, ${value})`;
+  });
+  return op === 'containsAll' ? and(tx, each) : or(tx, each);
+}
+
 function compileOperator(tx: Tx, field: FieldState, op: Operator, raw: unknown): Fragment {
   const key = field.key;
 
@@ -321,13 +350,14 @@ function compileOperator(tx: Tx, field: FieldState, op: Operator, raw: unknown):
     return raw ? empty : tx`not ${empty}`;
   }
 
-  if (isCollectionRelation(field)) {
+  if (isIdSet(field)) {
     if (op === 'isEmpty') {
       if (typeof raw !== 'boolean')
         throw invalidFilter(`${field.name}.isEmpty takes true or false`);
       const empty = emptyValue(tx, field);
       return raw ? empty : tx`not ${empty}`;
     }
+    if (isMemberSet(field)) return holdsMembers(tx, field, op, raw);
     if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isRecordId)) {
       throw invalidFilter(`${field.name}.${op} takes a non-empty array of record IDs`, {
         field: field.name,
@@ -339,6 +369,11 @@ function compileOperator(tx: Tx, field: FieldState, op: Operator, raw: unknown):
     }
     return tx`(select count(distinct l.target_record_id) ${liveLinks(tx, field)}
       and l.target_record_id = any(${ids}::uuid[])) = ${ids.length}`;
+  }
+
+  if (field.type === 'member') {
+    const matches = holdsMembers(tx, field, op, op === 'in' ? raw : [raw]);
+    return op === 'neq' ? tx`not ${matches}` : matches;
   }
 
   if (field.type === 'relation') {
@@ -575,7 +610,10 @@ export function liveLinks(tx: Tx, field: FieldState): Fragment {
 /** Whether a field has no value, as the `isNull` filter decides it. */
 export function emptyValue(tx: Tx, field: FieldState): Fragment {
   if (field.type === 'relation') return tx`not exists (select 1 ${liveLinks(tx, field)})`;
-  return tx`coalesce(r.data -> ${field.key}, 'null'::jsonb) = 'null'::jsonb`;
+  const value = tx`coalesce(r.data -> ${field.key}, 'null'::jsonb)`;
+  return isMemberSet(field)
+    ? tx`${value} in ('null'::jsonb, '[]'::jsonb)`
+    : tx`${value} = 'null'::jsonb`;
 }
 
 /** Filters, sorts and pages live records of one object. */
@@ -588,9 +626,10 @@ export async function queryRecords(
   extra = tx`true`,
 ): Promise<RecordPage> {
   const offset = decodeCursor(input.cursor);
+  const filter = await resolveMemberFilter(tx, object, input.filter);
   const rows = await tx<RecordRow[]>`
     select ${recordColumns(tx, 'r')} from records r
-    where ${matchingRecords(tx, workspaceId, schema, object, input)} and ${extra}
+    where ${matchingRecords(tx, workspaceId, schema, object, { ...input, filter })} and ${extra}
     order by ${compileSort(tx, object, input.sort)}
     limit ${input.limit + 1} offset ${offset}`;
   return pageOf(tx, schema, rows, input, offset, (records) => records);
@@ -612,14 +651,19 @@ async function pageOf<T extends PresentedRecord>(
   records: T[];
   nextCursor: string | null;
   relationReferences?: Record<string, RecordReference>;
+  members?: MemberReferences;
 }> {
   const records = shape(await presentRecords(tx, schema, rows.slice(0, input.limit)));
   const refs = input.include?.includes('relationReferences')
     ? await relationReferences(tx, schema, records)
     : undefined;
+  const members = input.include?.includes('memberReferences')
+    ? await recordMembers(tx, schema, records)
+    : undefined;
   return {
     records,
     ...(refs ? { relationReferences: refs } : {}),
+    ...(members ? { members } : {}),
     nextCursor: rows.length > input.limit ? encodeCursor(offset + input.limit) : null,
   };
 }

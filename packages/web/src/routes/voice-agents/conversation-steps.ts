@@ -42,6 +42,19 @@ export type ConversationStep = { key: string; at: string } & (
  */
 const LONG_WAIT_MS = 3000;
 
+/** An action's input with the names of the people its member handles stand for. */
+function withNames(input: Record<string, unknown>, members: Record<string, string> | undefined) {
+  if (!members) return input;
+  const name = (value: unknown) =>
+    typeof value === 'string' && Object.hasOwn(members, value) ? members[value] : value;
+  return Object.fromEntries(
+    Object.entries(input).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? value.map(name).join(', ') : name(value),
+    ]),
+  );
+}
+
 const time = (at: string) => Date.parse(at);
 const lasted = ({ at, endedAt }: { at: string; endedAt?: string | undefined }) =>
   endedAt ? Math.max(0, time(endedAt) - time(at)) : undefined;
@@ -121,7 +134,7 @@ export function conversationSteps({
           // The server's result can arrive after the call stopped waiting for it.
           outcome: call?.result?.outcome ?? ran?.outcome ?? null,
           reason: call?.result?.reason,
-          input: call?.input ?? {},
+          input: withNames(call?.input ?? {}, call?.members),
           output: call?.result?.output ?? {},
           ms: ran && lasted(ran),
           afterCall: ran?.afterCall ?? false,

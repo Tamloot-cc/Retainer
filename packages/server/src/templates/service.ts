@@ -2,6 +2,7 @@ import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { admitCaller } from '../extension-runtime/admission.js';
+import { hasMembers } from '../records/members.js';
 import { recheckSchemaRequest, type SchemaChangeResult } from '../schema-engine/engine.js';
 import { applyTemplate } from './apply.js';
 import { listTemplates, type TemplateView } from './catalog.js';
@@ -12,14 +13,15 @@ export async function templatesFor(
   caller: Caller,
 ): Promise<{ templates: TemplateView[] }> {
   const { workspaceId } = caller;
-  const [workspace] = await inWorkspace(sql, workspaceId, async (tx) => {
+  const { workspace, members } = await inWorkspace(sql, workspaceId, async (tx) => {
     await lockSchemaShared(tx, workspaceId);
     await admitCaller(tx, caller, false, 'runtime');
-    return tx<
+    const [workspace] = await tx<
       { templates: { name: string }[] }[]
     >`select templates from workspaces where id = ${workspaceId}`;
+    return { workspace, members: await hasMembers(tx) };
   });
-  return { templates: listTemplates(workspace?.templates.map((t) => t.name) ?? []) };
+  return { templates: listTemplates(workspace?.templates.map((t) => t.name) ?? [], members) };
 }
 
 /** apply_template and POST /v1/templates/:name/apply. */

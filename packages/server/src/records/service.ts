@@ -12,7 +12,7 @@ import type {
 import { isoDateTimeSchema } from '@retainer/shared';
 import { z } from 'zod';
 import { upcomingEntries } from '../calendars/attachments.js';
-import type { Caller } from '../caller.js';
+import { type Caller, readPerson } from '../caller.js';
 import { ChangeCollector } from '../changes/collect.js';
 import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
@@ -44,7 +44,7 @@ import {
 } from './merge.js';
 import { MAX_MERGE_HOPS } from './participant-matches.js';
 import { EVENT_QUERY_OBJECT, type QueryInput, queryEvents, queryRecords } from './query.js';
-import { getRecord, type PresentedRecord } from './read.js';
+import { getRecord, type PresentedRecord, writtenRecord } from './read.js';
 import { acceptAssertion, type DecisionResult, rejectAssertion } from './review.js';
 import { normalizeFieldValue, prepareValues } from './values.js';
 import {
@@ -168,7 +168,7 @@ export async function withRead<T>(
 ): Promise<T> {
   const { workspaceId } = caller;
   const machine = caller.run || caller.installation;
-  const person = machine ? undefined : caller.person;
+  const person = readPerson(caller);
   return inWorkspace(
     sql,
     workspaceId,
@@ -305,7 +305,7 @@ export async function createRecord(
       id: record.id,
       created: true,
       fields,
-      record: await getRecord(tx, caller.workspaceId, context.schema, record.id),
+      record: await writtenRecord(tx, context, record.id),
     };
     if (claimId) await storeIdempotentResult(tx, claimId, response);
     return response;
@@ -446,7 +446,7 @@ export async function upsertRecord(
             id: record.id,
             created: false,
             fields,
-            record: await getRecord(tx, caller.workspaceId, context.schema, record.id),
+            record: await writtenRecord(tx, context, record.id),
           };
         }
 
@@ -469,7 +469,7 @@ export async function upsertRecord(
           id: record.id,
           created: true,
           fields,
-          record: await getRecord(tx, caller.workspaceId, context.schema, record.id),
+          record: await writtenRecord(tx, context, record.id),
         };
       });
     } catch (error) {
@@ -508,7 +508,7 @@ export async function patchRecord(
       id: record.id,
       created: false,
       fields,
-      record: await getRecord(tx, caller.workspaceId, context.schema, record.id),
+      record: await writtenRecord(tx, context, record.id),
     };
   });
 }

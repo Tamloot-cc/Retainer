@@ -8,7 +8,7 @@ import { AppError, notFound, requireUser } from '../errors.js';
 import { moveJobsForRecord } from '../job-runtime/delivery.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { type FieldState, relationTargetIds } from '../schema/types.js';
-import { getRecord } from './read.js';
+import { writtenRecord } from './read.js';
 import { normalizeFieldValue, prepareValues } from './values.js';
 import { pruneHiddenViewGroups } from './view-groups.js';
 import { sameValue } from './winner.js';
@@ -149,7 +149,7 @@ export async function mergeRecords(
       mergedId: input.recordId,
       merged: false,
       recomputedRecordIds: [],
-      record: await getRecord(tx, workspaceId, context.schema, a),
+      record: await writtenRecord(tx, context, a),
     };
   }
 
@@ -293,7 +293,10 @@ export async function mergeRecords(
     if (!sameValue(value, survivor.data[field.key] ?? null)) combined.set(field, value);
   }
   if (combined.size > 0) await writeFields(tx, context, object, survivor, combined);
-  if (overrides.size > 0) await writeFields(tx, context, object, survivor, overrides);
+  if (overrides.size > 0)
+    await writeFields(tx, context, object, survivor, overrides, {
+      heldMembers: [before, merged.data],
+    });
 
   await tx`
     update records set merged_into_id = ${a}, deleted_at = clock_timestamp(),
@@ -315,7 +318,7 @@ export async function mergeRecords(
     mergedId: b,
     merged: true,
     recomputedRecordIds: inboundIds,
-    record: await getRecord(tx, workspaceId, context.schema, a),
+    record: await writtenRecord(tx, context, a),
   };
 }
 

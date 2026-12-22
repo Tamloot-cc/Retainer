@@ -19,11 +19,7 @@ import {
 import type { SchemaOperation } from '../../src/schema-engine/operations.js';
 import { applyTemplate } from '../../src/templates/apply.js';
 import { STARTER_WORKSPACE_BINDINGS } from '../../src/templates/base.js';
-import {
-  STARTER_ENTITY_OPERATIONS,
-  STARTER_EVENT_OPERATIONS,
-  STARTER_OBJECT_IDS,
-} from '../../src/templates/index.js';
+import { STARTER_OBJECT_IDS, TEMPLATES, templateOperations } from '../../src/templates/index.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { useTestDatabase } from '../helpers/db.js';
 
@@ -211,7 +207,7 @@ describe('workspace creation', () => {
   it('applies a template and records it', async () => {
     const workspace = await newWorkspace('clinic');
     expect(workspace.templates).toEqual([
-      { name: 'clinic', version: 5, appliedAt: expect.any(String) },
+      { name: 'clinic', version: 6, appliedAt: expect.any(String) },
     ]);
     expect(workspace.initializedAt).not.toBeNull();
     expect(await fieldNames(workspace.id, 'appointment')).toEqual([
@@ -495,7 +491,7 @@ describe('templates', () => {
         actor: admin,
         scopes: ALL,
         workspaceBindings: STARTER_WORKSPACE_BINDINGS,
-        operations: [...STARTER_ENTITY_OPERATIONS, ...STARTER_EVENT_OPERATIONS],
+        operations: templateOperations(TEMPLATES.starter, false),
       });
     });
     await locked;

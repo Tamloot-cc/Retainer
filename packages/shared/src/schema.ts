@@ -96,6 +96,19 @@ export const isCollectionRelation = (field: {
   settings: { relationCardinality?: string };
 }) => field.type === 'relation' && field.settings.relationCardinality === 'many_to_many';
 
+/** Whether a member field holds a set of members rather than one (member-field spec §3.1). */
+export const isMemberSet = (field: { type: string; settings: { multiple?: boolean } }) =>
+  field.type === 'member' && field.settings.multiple === true;
+
+/**
+ * Whether a field's value is a set of IDs, stored whole, ordered by ID and
+ * cleared with `[]`: a many_to_many relation, or several members.
+ */
+export const isIdSet = (field: {
+  type: string;
+  settings: { relationCardinality?: string; multiple?: boolean };
+}) => isCollectionRelation(field) || isMemberSet(field);
+
 /**
  * The objects (singular API names) a relation may point at: its one
  * `targetObject`, or each of a polymorphic relation's `targetObjects`.
@@ -153,6 +166,8 @@ export type FieldSettings = {
   rollUpEvents?: boolean;
   /** `emails`, `phones`, `links`: cap on total primary plus additional values. */
   maxValues?: number;
+  /** `member`: holds several members instead of one. Fixed when the field is created. */
+  multiple?: boolean;
 };
 
 /** A field as defined in code (standard objects) or requested by a client. */

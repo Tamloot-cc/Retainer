@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  RetainerAccountClient,
   RetainerApiError,
   RetainerClient,
   RetainerNetworkError,
@@ -354,5 +355,43 @@ it('reverts a Home card with the record and exact assertion IDs shown', async ()
   expect(await client.revertFeedUpdate('card/id', input)).toEqual({
     id: 'card/id',
     retractedAssertions: 2,
+  });
+});
+
+describe('members', () => {
+  const setup = () => {
+    const paths: string[] = [];
+    const client = new RetainerAccountClient({
+      baseUrl: 'http://localhost',
+      accessToken: 'token',
+      workspace: 'sales',
+      fetch: async (url) => {
+        const { pathname, search } = new URL(String(url));
+        paths.push(pathname + search);
+        return Response.json({ members: [], assignments: [], items: [], nextCursor: null });
+      },
+    });
+    return { client, paths };
+  };
+
+  it('reads who a member field can hold, and keeps account members by workspace ID', async () => {
+    const { client, paths } = setup();
+    await client.members({ search: 'dana', limit: 5 });
+    await client.members({ former: true, object: 'task' });
+    await client.members();
+    await client.members('w1');
+    expect(paths).toEqual([
+      '/v1/members?search=dana&limit=5',
+      '/v1/members?former=true&object=task',
+      '/v1/members',
+      '/account/workspaces/w1/members',
+    ]);
+  });
+
+  it('reads assignments and what is assigned to the person', async () => {
+    const { client, paths } = setup();
+    await client.memberAssignments('u1');
+    await client.assigned();
+    expect(paths).toEqual(['/v1/members/u1/assignments', '/v1/assigned']);
   });
 });

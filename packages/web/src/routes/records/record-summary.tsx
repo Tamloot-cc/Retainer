@@ -4,12 +4,14 @@ import { useLingui } from '@lingui/react/macro';
 import {
   type FieldView,
   type FullNameValue,
+  isMemberSet,
   type MoneyValue,
   type ObjectView,
   type PresentedRecord,
   primaryCopyValue,
 } from '@retainer/shared';
 import { moneyText } from '../../fields/common.js';
+import { memberText } from '../../fields/member/member.js';
 import { formatFor } from '../../locales/format.js';
 import { CategoryTag } from '../../ui/index.js';
 import { englishI18n } from './words.js';
@@ -20,6 +22,11 @@ function summaryValue(field: FieldView, record: PresentedRecord, i18n: I18n) {
   switch (field.type) {
     case 'relation':
       return record.relationReferences?.[String(value)]?.label;
+    case 'member':
+      // Several people are too many for one line of a summary.
+      return isMemberSet(field) || !record.members?.[String(value)]
+        ? undefined
+        : memberText(record.members[String(value)], i18n);
     case 'select':
       return field.settings.options?.find((option) => option.value === value)?.label;
     case 'money':

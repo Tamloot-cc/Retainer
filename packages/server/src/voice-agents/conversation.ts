@@ -31,7 +31,7 @@ import {
   verifyCustomerSecret,
 } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
-import { requireDefinition } from './definition.js';
+import { memberChoices, requireDefinition } from './definition.js';
 import { closeLineConversation, lineJob, lineTranscript } from './lines.js';
 import { tryLogMissedCustomerEvent } from './missed.js';
 import { forgetMailbox, isUnanswered, jobStopped, unansweredSummary } from './outbound.js';
@@ -452,10 +452,12 @@ export class CustomerConversations {
       const tools = row.preview_by
         ? (await this.agents.checkInTransaction(tx, row.workspace_id, definition)).contracts
         : contracts.tools;
+      const members = await memberChoices(tx, schema, definition);
       const compile = (brief: string) =>
         compileCustomerSession(
           definition,
           tools,
+          members,
           row.channel,
           { number: row.caller_number, matches: prepared.matches },
           brief,

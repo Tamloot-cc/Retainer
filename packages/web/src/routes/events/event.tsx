@@ -286,6 +286,7 @@ function EventView({ id }: { id: string }) {
                     field={f}
                     value={r.fields[f.name]}
                     references={r.relationReferences}
+                    members={r.members}
                     renderMarkdown={f.settings.format === 'markdown'}
                   />
                 </Property>

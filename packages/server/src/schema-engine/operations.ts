@@ -33,6 +33,8 @@ const fieldSettingsSchema = z.strictObject({
   /** Events attached to the source also show on the target (7.2). */
   rollUpEvents: z.boolean().optional(),
   maxValues: z.number().int().positive().max(100).optional(),
+  /** `member`: several members instead of one. Fixed when the field is created. */
+  multiple: z.boolean().optional(),
 });
 
 export const fieldDefinitionSchema = z.strictObject({

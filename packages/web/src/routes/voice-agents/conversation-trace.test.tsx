@@ -116,6 +116,7 @@ const patient = {
       settings: { options: [{ value: 'new', label: 'New patient' }] },
     },
     { name: 'nextVisit', label: 'Next visit', type: 'date_time', settings: {} },
+    { name: 'doctor', label: 'Doctor', type: 'member', settings: {} },
   ],
 };
 
@@ -154,6 +155,26 @@ const rows = async () =>
 afterEach(() => vi.restoreAllMocks());
 
 describe('ConversationTrace', () => {
+  it('names the members behind the handles, and those the agent knew', async () => {
+    const [step] = conversationSteps({
+      ...call,
+      transcript: [],
+      trace: [],
+      actions: [
+        {
+          ...(call.actions[0] as (typeof call.actions)[number]),
+          input: { who: ['m2', 'm1'], note: 'm9' },
+          members: { m1: 'Dr Levi', m2: 'Dr Cohen' },
+        },
+      ],
+    }).filter(({ type }) => type === 'action');
+    expect(step).toMatchObject({ input: { who: 'Dr Cohen, Dr Levi', note: 'm9' } });
+
+    await open({ brief: [{ record: 'r1', type: 'patient', fields: { doctor: 'Dr Levi' } }] });
+    await userEvent.click(await screen.findByRole('button', { name: /knew/ }));
+    screen.getByText('Dr Levi');
+  });
+
   it('loads a call when opened and tells it in order, with waits and hand-offs', async () => {
     const read = await open();
     expect(await rows()).toEqual([

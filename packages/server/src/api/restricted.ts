@@ -11,12 +11,15 @@ const memory = /^\/v1\/records\/(me|workspace)\/(context|timeline)$/;
 const view = new RegExp(`^/v1/(?:views/${uuid}|objects/[a-z0-9_-]+/views)$`);
 const dashboard = new RegExp(`^/v1/dashboards(?:/${uuid})?$`);
 const recordQuery = /^\/v1\/objects\/[a-z0-9_-]+\/(query|aggregate)$/;
+const memberAssignments = new RegExp(`^/v1/members/${uuid}/assignments$`);
 const mcp = new RegExp(`^/mcp(?:/w/${uuid})?$`);
 const restReads = new Set([
   '/v1/me',
   '/v1/schema',
   '/v1/agent-briefing',
   '/v1/review',
+  '/v1/members',
+  '/v1/assigned',
   '/v1/schema/changes',
 ]);
 const restPostReads = new Set([
@@ -39,6 +42,7 @@ const mcpTools = new Set([
   'get_timeline',
   'get_calendar',
   'get_event_content',
+  'list_members',
 ]);
 
 /** Only audited paths reach their usual auth, validation and services. */
@@ -53,7 +57,8 @@ export const admitRestrictedApi = createMiddleware<AppEnv>(async (c, next) => {
       memory.test(path) ||
       view.test(path) ||
       dashboard.test(path) ||
-      event.test(path)
+      event.test(path) ||
+      memberAssignments.test(path)
     )
       return next();
     // With no account server configured, the normal 404 selects key mode.

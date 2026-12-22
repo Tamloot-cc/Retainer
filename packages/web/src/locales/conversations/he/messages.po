@@ -377,6 +377,10 @@ msgstr "יש לאפשר גישה למיקרופון כדי לדבר דרך הד�
 msgid "Also affects"
 msgstr "משפיע גם על"
 
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Always assigned."
+msgstr "משויכים תמיד."
+
 #: src/routes/voice-agents/page.tsx
 msgid "An operator must set up voice and bot protection first."
 msgstr "תחילה נדרשת הגדרת שירות הקול וההגנה מבוטים על ידי מפעיל."
@@ -567,6 +571,7 @@ msgstr "יכול לשמוע"
 #: src/routes/events/event-details.tsx
 #: src/routes/events/whatsapp-reply.tsx
 #: src/routes/recordings/event-recording.tsx
+#: src/routes/voice-agents/listed-members.tsx
 msgid "Cancel"
 msgstr "ביטול"
 
@@ -577,6 +582,14 @@ msgstr "בוטלה לפני החיבור"
 #: src/routes/voice-agents/preview.tsx
 msgid "Cancels calendar events"
 msgstr "ביטול אירועים ביומן"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Change"
+msgstr "שינוי"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Change who: {label}"
+msgstr "שינוי האנשים: {label}"
 
 #: src/routes/voice-agents/page.tsx
 msgid "Changes to approve"
@@ -642,6 +655,10 @@ msgstr "בבדיקה…"
 #: src/routes/events/feed-filters.tsx
 msgid "Choose another filter"
 msgstr "בחירת סינון אחר"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Choose up to {MAX_LISTED_MEMBERS}. The change waits for approval."
+msgstr "אפשר לבחור עד {MAX_LISTED_MEMBERS}. השינוי ימתין לאישור."
 
 #: src/routes/events/activity.tsx
 msgid "cleared"
@@ -828,6 +845,10 @@ msgstr "לא ניתן לטעון את השיחות"
 msgid "Couldn’t load the full text. Try again."
 msgstr "לא ניתן לטעון את הטקסט המלא. אפשר לנסות שוב."
 
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Couldn’t load the members. Try again."
+msgstr "לא ניתן לטעון את החברים. כדאי לנסות שוב."
+
 #: src/routes/recordings/notes-settings.tsx
 msgid "Couldn’t load the notes plan"
 msgstr "לא ניתן לטעון את תוכנית הסיכום"
@@ -884,6 +905,10 @@ msgstr "לא ניתן לרענן את הסוכן הטלפוני"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Couldn’t refresh what the agent did"
 msgstr "לא ניתן לרענן את פעולות הסוכן"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Couldn’t save the change. Reload the page and try again."
+msgstr "לא ניתן לשמור את השינוי. יש לטעון את הדף מחדש ולנסות שוב."
 
 #: src/routes/recordings/page.tsx
 msgid "Couldn’t save the recording status on this device. Check the recordings below before finishing or discarding."
@@ -1424,6 +1449,7 @@ msgid "Loading your chats…"
 msgstr "טעינת הצ׳אטים שלך…"
 
 #: src/routes/recordings/settings.tsx
+#: src/routes/voice-agents/listed-members.tsx
 #: src/routes/voice-agents/public-call.tsx
 msgid "Loading…"
 msgstr "בטעינה…"
@@ -2156,6 +2182,10 @@ msgstr "שמירת סיכום AI"
 msgid "Save an event correction"
 msgstr "שמירת תיקון אירוע"
 
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Save as a proposal"
+msgstr "שמירה כהצעה"
+
 #: src/routes/events/event-details.tsx
 msgid "Save correction"
 msgstr "שמירת תיקון"
@@ -2590,6 +2620,10 @@ msgstr "השיחה הסתיימה."
 msgid "The call failed"
 msgstr "השיחה נכשלה"
 
+#: src/routes/voice-agents/listed-members.tsx
+msgid "The caller chooses. The agent can’t assign anyone else."
+msgstr "הבחירה היא של מי שמתקשר. הסוכן לא יכול לשייך לאף אחד אחר."
+
 #: src/routes/voice-agents/words.ts
 msgid "The caller hung up early"
 msgstr "המתקשר ניתק מוקדם"
@@ -2767,6 +2801,10 @@ msgstr "בחשיבה"
 #: src/routes/agent/model.ts
 msgid "Thinking…"
 msgstr "בחשיבה…"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "This agent can no longer assign {names}. Edit it to choose someone else."
+msgstr "הסוכן כבר לא יכול לשייך ל{names}. יש לערוך אותו ולבחור מישהו אחר."
 
 #: src/routes/recordings/event-recording.tsx
 msgid "This browser cannot play this audio file."
@@ -3167,6 +3205,10 @@ msgstr "מאין האירוע נרשם, למשל gmail או zoom"
 #: src/routes/recordings/page.tsx
 msgid "Which meeting is this?"
 msgstr "איזו פגישה זו?"
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Who it can assign"
+msgstr "למי אפשר לשייך"
 
 #: src/routes/events/event-list.tsx
 msgid "Who took part: matched records and other handles"

@@ -4,7 +4,11 @@ import type { Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { runSchemaChange, SYSTEM_ACTOR } from '../../src/schema-engine/engine.js';
 import type { SchemaOperation } from '../../src/schema-engine/operations.js';
-import { STARTER_ENTITY_OPERATIONS, STARTER_EVENT_OPERATIONS } from '../../src/templates/index.js';
+import {
+  STARTER_ENTITY_OPERATIONS,
+  STARTER_EVENT_OPERATIONS,
+  withoutMembers,
+} from '../../src/templates/index.js';
 import { definitionsFor, upgradeWorkspaces } from '../../src/workspaces/upgrade.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
@@ -37,7 +41,7 @@ async function legacyWorkspace(slug: string, extra: SchemaOperation[] = []) {
       workspaceId,
       actor: SYSTEM_ACTOR,
       scopes: [],
-      operations: STARTER_ENTITY_OPERATIONS,
+      operations: withoutMembers(STARTER_ENTITY_OPERATIONS),
       owner: 'system',
       trusted: true,
     });

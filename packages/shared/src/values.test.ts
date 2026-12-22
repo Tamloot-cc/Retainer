@@ -137,6 +137,10 @@ describe('value formats (accounts spec 9.3)', () => {
     files: [[{}, ['8b6c5882-7c8d-4d99-85e9-53d7bf06aa21']]],
     text: [[{}, 'Dana']],
     number: [[{}, 3.5]],
+    member: [
+      [{}, 'dana@acme.com'],
+      [{ multiple: true }, ['me', '8b6c5882-7c8d-4d99-85e9-53d7bf06aa21']],
+    ],
     boolean: [[{}, true]],
     date: [[{}, '2026-11-02']],
     date_time: [[{}, '2026-11-02T09:30:00Z']],
@@ -236,5 +240,18 @@ describe('value formats (accounts spec 9.3)', () => {
     const error = valueError('due', 'date', failure('date', '02/11/2026'));
     expect(error.message).toContain('YYYY-MM-DD');
     expect(error).not.toHaveProperty('expected');
+  });
+
+  it('normalizes one member and a set of members', () => {
+    const one = f('member');
+    const several = f('member', { multiple: true });
+    expect(validateFieldValue(one, ' Dana@Acme.com ')).toBe('dana@acme.com');
+    expect(validateFieldValue(several, ['b', 'ME', 'b'])).toEqual(['b', 'me']);
+    expect(validateFieldValue(several, [])).toEqual([]);
+    expect(() => validateFieldValue(one, ['me'])).toThrow(FieldValueError);
+    expect(() => validateFieldValue(several, 'me')).toThrow('expected an array of members');
+    expect(() => validateFieldValue(several, null)).toThrow('[] clears it');
+    const many = Array.from({ length: 51 }, (_, n) => `m${n}@acme.com`);
+    expect(() => validateFieldValue(several, many)).toThrow('at most 50');
   });
 });

@@ -28,6 +28,7 @@ import { requireObject } from '../records/service.js';
 import { getSchema } from '../schema/compiled.js';
 import { mintAdmission } from '../voice-agent-runtime/credentials.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
+import { memberChoices } from './definition.js';
 import { fitsOutboundPrompt } from './prompt-budget.js';
 import { sameVoiceAccountUse } from './publication-scope.js';
 import {
@@ -275,6 +276,7 @@ export class OutboundCalls {
     const prompt = compileCustomerSession(
       definition,
       version.contracts.tools,
+      await memberChoices(tx, schema, definition),
       'voice',
       { number: to, matches: 1 },
       '[]',

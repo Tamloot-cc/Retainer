@@ -100,7 +100,7 @@ async function present(
   row: Row,
 ): Promise<SavedDashboard> {
   const chat = row.chat_id && (await ownedChat(tx, caller, row.chat_id)) ? row.chat_id : null;
-  const { program, issues } = translateDashboard(tx, row.program, schema, 'read');
+  const { program, issues } = await translateDashboard(tx, row.program, schema, 'read');
   return { ...summary(row, chat), program, issues };
 }
 
@@ -131,8 +131,8 @@ async function load(
   return row;
 }
 
-export function storedDashboardProgram(tx: Tx, program: string, schema: CompiledSchema) {
-  const result = translateDashboard(tx, program, schema, 'store');
+export async function storedDashboardProgram(tx: Tx, program: string, schema: CompiledSchema) {
+  const result = await translateDashboard(tx, program, schema, 'store');
   if (result.issues.length)
     throw new AppError(422, 'invalid_dashboard', 'Dashboard program is invalid', {
       problems: result.issues,
@@ -191,7 +191,7 @@ export async function createDashboardInTransaction(
     throw forbidden('Staff can save workspace dashboards without a linked chat');
   await validateChat(tx, caller, input.chatId);
   const schema = await getSchema(tx, caller.workspaceId);
-  const program = storedDashboardProgram(tx, input.program, schema);
+  const program = await storedDashboardProgram(tx, input.program, schema);
   const [row] = await tx<Row[]>`
     insert into dashboards (workspace_id, name, program, visibility, position, chat_id, created_by, updated_by)
     values (${caller.workspaceId}, ${input.name}, ${program}, ${input.visibility},
@@ -237,7 +237,7 @@ export async function updateDashboardInTransaction(
   const program =
     input.program === undefined
       ? before.program
-      : storedDashboardProgram(tx, input.program, schema);
+      : await storedDashboardProgram(tx, input.program, schema);
   const [row] = await tx<Row[]>`
     update dashboards set name = ${input.name ?? before.name}, program = ${program},
       visibility = ${input.visibility ?? before.visibility}, position = ${input.position ?? before.position},
@@ -273,7 +273,7 @@ export async function checkDashboardForBuild(sql: Sql, caller: Caller, program: 
     schema,
   } = await workspace(sql, caller, 'readSchema', async (tx) => {
     const schema = await getSchema(tx, caller.workspaceId);
-    return { ...translateDashboard(tx, program, schema, 'store'), schema };
+    return { ...(await translateDashboard(tx, program, schema, 'store')), schema };
   });
   const checked: { statement: string; rows: number }[] = [];
   if (problems.length) return { ok: false, problems, blocking: problems, queries: checked };
@@ -291,7 +291,7 @@ export async function checkDashboardForBuild(sql: Sql, caller: Caller, program: 
           object,
           queryInputSchema.parse({
             ...input,
-            include: ['relationReferences'],
+            include: ['relationReferences', 'memberReferences'],
           }),
         );
         results.set(

@@ -7,6 +7,7 @@ import { installedTools } from '../extensions/tools.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { describeObjects } from '../records/plan-data.js';
 import { getSchema } from '../schema/compiled.js';
+import { readsMembers } from './members.js';
 import { matchesJobTool } from './tool-contracts.js';
 
 export function jobSdkDescription(
@@ -69,6 +70,7 @@ export function jobSdkDescription(
       model: grant.model && available.model,
       agent,
       ...(grant.calendar ? { calendar: true } : {}),
+      ...(readsMembers(schema, grant.records) ? { members: true } : {}),
       ...(grant.calls ? { calls: true } : {}),
       ...(grant.messages ? { whatsapp: grant.messages.templates } : {}),
     });

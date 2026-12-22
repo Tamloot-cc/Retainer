@@ -1,6 +1,7 @@
 import type { Actor } from './actor.js';
 import type { FieldType, MoneyValue, TextFieldFormat } from './field-types.js';
 import type { JobQuestion } from './jobs-api.js';
+import type { WorkspaceRole } from './roles.js';
 import type {
   CoreRole,
   EventColumn,
@@ -13,7 +14,7 @@ import type {
   SchemaOwner,
   SelectOption,
 } from './schema.js';
-import { isCollectionRelation, isInverseRelation } from './schema.js';
+import { isIdSet, isInverseRelation, isMemberSet } from './schema.js';
 export type Scope = 'read' | 'write' | 'schema:write' | 'admin';
 export type Session = {
   workspace: { id: string; name: string; slug: string };
@@ -155,6 +156,12 @@ export type SchemaDescription = {
    */
   valueFormats: Partial<Record<FieldType, string>>;
   /**
+   * Who a member field can hold, when any object has one: at most 100, by
+   * name. `membersTruncated` when there are more; `list_members` searches them.
+   */
+  members?: WorkspaceMember[];
+  membersTruncated?: true;
+  /**
    * What Retainer stores besides records (1.3): facts. Fixed by Retainer and
    * written only through their own tools, never upsert_record.
    */
@@ -179,6 +186,48 @@ export type BuiltInView = {
   profiles?: ProfileAlias[];
 };
 export type RecordReference = { id: string; object: string; label: string | null };
+
+/**
+ * Whether a member can be assigned now: `disabled` and `left` have no access
+ * (member-field spec §4.3). Both keep their name on records.
+ */
+export type MemberStatus = 'active' | 'disabled' | 'left';
+/** A member a response mentions, beside the ID its fields hold. */
+export type MemberReference = { id: string; name: string; status: MemberStatus };
+/** Shown for an ID with no name left anywhere. */
+export const UNKNOWN_MEMBER = 'Unknown member';
+/**
+ * Someone a member field can hold, as `GET /v1/members` and `list_members`
+ * return them. `email` is absent for extension credentials, and `email`,
+ * `image` and `role` for people who left.
+ */
+export type WorkspaceMember = MemberReference & {
+  email?: string;
+  image?: string | null;
+  role?: WorkspaceRole;
+  /** The person the credential works for. */
+  you?: true;
+};
+export type MemberPage = { members: WorkspaceMember[]; nextCursor: string | null };
+/** `GET /v1/members/:id/assignments`: the live records each member field gives someone. */
+export type MemberAssignments = {
+  assignments: { object: string; field: string; count: number }[];
+};
+/** A record someone else assigned to the reader lately (member-field spec §8.5). */
+export type AssignedItem = {
+  record: RecordReference;
+  /** The member field's API name and label. */
+  field: { name: string; label: string };
+  assignedBy: Actor;
+  assignedAt: string;
+};
+/**
+ * `GET /v1/assigned`, and `assigned` in `get_context("me")`: news for the
+ * person asking, newest first. `truncated` when there are more than fit.
+ */
+export type AssignedList = { items: AssignedItem[]; truncated?: true };
+/** Members a response mentions, by user ID. */
+export type MemberReferences = Record<string, MemberReference>;
 
 export type ExtensionRunFieldStatus = 'applied' | 'pending_review' | 'populated' | 'cleared';
 
@@ -226,6 +275,7 @@ export type AssertionView = {
   source: SourceReference | null;
   conflictingRecord: RecordReference | null;
   relationReferences?: Record<string, RecordReference>;
+  members?: MemberReferences;
   reviewedBy: Actor | null;
   reviewedAt: string | null;
 };
@@ -255,6 +305,8 @@ export type PresentedRecord = {
   updatedBy: Actor;
   provenance?: Record<string, Provenance>;
   relationReferences?: Record<string, RecordReference>;
+  /** With `include: ["memberReferences"]`: every member the fields name. */
+  members?: MemberReferences;
   /** Event records only: their built-in columns and links. */
   event?: EventDetails;
   calendar?: { participants: Participants; about: string[]; managed: boolean };
@@ -338,6 +390,7 @@ export type RecordPage = {
   records: PresentedRecord[];
   nextCursor: string | null;
   relationReferences?: Record<string, RecordReference>;
+  members?: MemberReferences;
 };
 /**
  * The columns every event type shares, which `POST /v1/events/query` filters
@@ -373,6 +426,7 @@ export type EventPage = {
   records: EventRecord[];
   nextCursor: string | null;
   relationReferences?: Record<string, RecordReference>;
+  members?: MemberReferences;
 };
 export type DecisionResult = {
   assertionId: string;
@@ -637,6 +691,7 @@ export type TimelineItem =
       /** The event it cites, if that is live and visible. */
       source: SourceReference | null;
       relationReferences?: Record<string, RecordReference>;
+      members?: MemberReferences;
     }
   | {
       kind: 'fact';
@@ -661,6 +716,7 @@ export type AttachedEventPage = Page<AttachedEvent> & {
   /** All available sources on the first unfiltered page. */
   channels?: string[];
   references: Record<string, RecordReference>;
+  members?: MemberReferences;
 };
 /** Record page activity is a view for people. Comments and job reports stay outside evidence. */
 export const RECORD_ACTIVITY_KINDS = ['event', 'entry', 'job', 'field_change', 'comment'] as const;
@@ -1068,20 +1124,24 @@ export type ContextPack = {
   facts: ContextFact[];
   /** Events attached to the record, newest first, each with how (`via`). */
   recentEvents: EventItem[];
+  /** Every member the record's fields name. */
+  members?: MemberReferences;
   /** Items of each section left out to fit the budget. */
   omitted: { linkedRecords: number; facts: number; recentEvents: number };
   tokenEstimate: number;
 };
 /**
  * `get_context("workspace")` and `get_context("me")` (personal memory spec
- * 4.4): a profile's current facts, newest first, fitted to the budget. It
- * contains facts only.
+ * 4.4): a profile's current facts, newest first, fitted to the budget. `me`
+ * adds what others assigned to the person lately (member-field spec §8.5).
  */
 export type ProfileContextPack = {
   profile: ProfileAlias;
   /** The workspace's name, or the person's. */
   label: string | null;
   facts: ContextFact[];
+  /** `me` only, when something was assigned. */
+  assigned?: AssignedList;
   omitted: { facts: number };
   tokenEstimate: number;
 };
@@ -1122,17 +1182,18 @@ export type AggregateOp = (typeof AGGREGATE_OPS)[number];
 const EMPTINESS: AggregateOp[] = ['countEmpty', 'countNotEmpty', 'percentEmpty', 'percentNotEmpty'];
 /**
  * The aggregates a field supports: none for an inverse relation, only
- * emptiness for a many_to_many one (a set has no single value to compare).
+ * emptiness for a set of records or members (it has no single value to compare).
  */
 export function aggregateOps(field: {
   type: FieldType;
-  settings: { relationCardinality?: string; isInverse?: boolean };
+  settings: { relationCardinality?: string; isInverse?: boolean; multiple?: boolean };
 }): AggregateOp[] {
   if (isInverseRelation(field)) return [];
   const ops = [...EMPTINESS];
-  if (isCollectionRelation(field)) return ops;
+  if (isIdSet(field)) return ops;
   // Count distinct stored values, including both the amount and currency for money.
-  if (field.type === 'relation' || SORTABLE_TYPES.includes(field.type)) ops.push('countUnique');
+  if (['relation', 'member'].includes(field.type) || SORTABLE_TYPES.includes(field.type))
+    ops.push('countUnique');
   if (field.type === 'number' || field.type === 'money') ops.push('sum', 'avg');
   // The ordered types, which take `gt` and `lt` filters.
   if (FILTER_OPERATORS[field.type].includes('gt')) ops.push('min', 'max');
@@ -1170,6 +1231,8 @@ export type AggregateValue = {
 /** One option's share of a grouped aggregate; `value` is null for records with no value. */
 export type AggregateGroup = {
   overflow?: true;
+  /** Grouped by a member field: whether the group's member can be assigned now. */
+  memberStatus?: MemberStatus;
   match?: GroupMatch;
   value: string | null;
   label: string;
@@ -1212,6 +1275,11 @@ export const canGroupByRelation = (
   field.isFilterable &&
   field.settings.relationCardinality === 'many_to_one' &&
   !isInverseRelation(field);
+
+/** Records also group by a filterable field with one member; the members are the groups. */
+export const canGroupByMember = (
+  field: KindFieldCandidate & { settings: { multiple?: boolean } },
+) => field.type === 'member' && field.isFilterable && !isMemberSet(field);
 
 export type ViewColumns = {
   /** Visible fields after the label field, in order. */
@@ -1263,10 +1331,20 @@ export type SavedView = Pick<
   updatedAt: string;
   /** References to fields that are no longer active, dropped from what is returned. */
   issues: string[];
+  /** The members its filter and hidden groups name. */
+  members?: MemberReferences;
 };
 export type ViewCheckResult =
   | { ok: false; problems: { path: string; message: string }[] }
   | { ok: true; problems: []; count: number; groups?: AggregateGroup[]; preview: SavedView };
+
+/**
+ * A member field's groups are every current member, viewers and the
+ * organization's admins included, so empty ones start hidden (member-field
+ * spec §7.2). Applies while a view's `hideEmptyGroups` is unset.
+ */
+export const hidesEmptyGroupsByDefault = (field: { type: FieldType } | undefined) =>
+  field?.type === 'member';
 
 export function displayViewGroups(
   groups: AggregateGroup[],
@@ -1278,7 +1356,9 @@ export function displayViewGroups(
   const byValue = new Map(
     groups.filter((group) => !group.overflow).map((group) => [group.value, group]),
   );
-  const emptyLabel = field ? `No ${field.label.toLowerCase()}` : 'No value';
+  const emptyLabel =
+    field?.type === 'member' ? 'No one' : field ? `No ${field.label.toLowerCase()}` : 'No value';
+  const hideEmpty = view.hideEmptyGroups ?? hidesEmptyGroupsByDefault(field);
   const selected =
     field?.type === 'select'
       ? [
@@ -1291,7 +1371,7 @@ export function displayViewGroups(
         ]
       : [...byValue.values()];
   if (
-    field?.type === 'relation' &&
+    (field?.type === 'relation' || field?.type === 'member') &&
     view.kind === 'board' &&
     field.isNullable &&
     !byValue.has(null) &&
@@ -1305,10 +1385,7 @@ export function displayViewGroups(
       match: { field: view.groupBy, values: [null] },
     });
   const visible = selected
-    .filter(
-      (group) =>
-        !view.hiddenGroups.includes(group.value) && (!view.hideEmptyGroups || group.total > 0),
-    )
+    .filter((group) => !view.hiddenGroups.includes(group.value) && (!hideEmpty || group.total > 0))
     .map((group) => (group.value === null ? { ...group, label: emptyLabel } : group));
   const date = !field || field.type === 'date' || field.type === 'date_time';
   if (date || field?.type === 'relation' || (view.groupOrder && view.groupOrder !== 'default')) {
@@ -1379,12 +1456,13 @@ export const FILTER_OPERATORS: Record<FieldType, readonly FilterOperator[]> = {
   full_name: ['contains'],
   address: ['contains'],
   relation: ['eq', 'in'],
+  member: ['eq', 'neq', 'in'],
   json: [],
   files: [],
 };
 /**
- * Filters on a many_to_many relation: whether its set holds any or all of
- * some record IDs, or is empty. Sets have no order, so no comparisons.
+ * Filters on a set of records or members: whether it holds any or all of
+ * some IDs, or is empty. Sets have no order, so no comparisons.
  */
 const COLLECTION_FILTER_OPERATORS: readonly FilterOperator[] = [
   'containsAny',
@@ -1394,9 +1472,9 @@ const COLLECTION_FILTER_OPERATORS: readonly FilterOperator[] = [
 /** The filter operators a field takes, including `isNull` where it applies. */
 export function filterOperatorsFor(field: {
   type: FieldType;
-  settings: { relationCardinality?: string };
+  settings: { relationCardinality?: string; multiple?: boolean };
 }): readonly FilterOperator[] {
-  if (isCollectionRelation(field)) {
+  if (isIdSet(field)) {
     return COLLECTION_FILTER_OPERATORS;
   }
   return [...FILTER_OPERATORS[field.type], 'isNull'];
@@ -1448,5 +1526,6 @@ export type FeedFact = {
 export type WorkspaceFeedPage = {
   items: WorkspaceFeedItem[];
   references: Record<string, RecordReference>;
+  members?: MemberReferences;
   nextCursor: string | null;
 };

@@ -1,10 +1,11 @@
-import { type Actor, isCollectionRelation, type PresentedRecord } from '@retainer/shared';
+import { type Actor, isCollectionRelation, isIdSet, type PresentedRecord } from '@retainer/shared';
 import { preciseTimestamp } from '../db/timestamps.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound, profileNotSupported } from '../errors.js';
 import { eventDetails, presentLinksByRecord } from '../memory/event-links.js';
 import type { CompiledSchema } from '../schema/compiled.js';
-import { resolveRecordId } from './write.js';
+import { withMembers } from './members.js';
+import { resolveRecordId, type WriteContext } from './write.js';
 
 export type { PresentedRecord } from '@retainer/shared';
 
@@ -123,11 +124,11 @@ export async function presentRecords(
     const calendar = calendarLinks?.get(row.id);
     const fields: Record<string, unknown> = {};
     for (const field of object?.activeFields ?? []) {
+      // An empty set reads as [], not as a missing value.
+      if (isIdSet(field) && !field.settings.isInverse) fields[field.name] = [];
       if (field.type !== 'relation' && Object.hasOwn(row.data, field.key)) {
         fields[field.name] = row.data[field.key];
       }
-      // An empty set reads as [], not as a missing value.
-      if (isCollectionRelation(field) && !field.settings.isInverse) fields[field.name] = [];
     }
     Object.assign(fields, values.get(row.id));
     const event = events.get(row.id);
@@ -185,4 +186,9 @@ export async function findLiveRecord(
     });
   }
   return row;
+}
+
+/** A record as its write leaves it, with the names of the members it holds. */
+export async function writtenRecord(tx: Tx, { workspaceId, schema }: WriteContext, id: string) {
+  return withMembers(tx, schema, await getRecord(tx, workspaceId, schema, id));
 }

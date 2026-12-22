@@ -6,14 +6,15 @@ import { useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { useDraftPreview } from '../../api/feature-activity.js';
+import { useMemberNames } from '../../fields/member/member.js';
 import { useUiFormat } from '../../locales/format.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { OperationFailure } from '../automations/failure.js';
 import { objectByName, recordTitle } from '../state.js';
-import { describeFilter, SettingsSummary } from './settings-summary.js';
+import { describeFilter, filterMemberIds, SettingsSummary } from './settings-summary.js';
 import { parseViewDraft, viewSettings } from './view-draft.js';
-import { viewsKey } from './views-state.js';
+import { groupDisplayLabel, viewsKey } from './views-state.js';
 
 export default function ViewChatBlock({
   code,
@@ -212,7 +213,9 @@ export function ViewBuildPreview({
     },
     enabled: !preview.groupBy,
   });
+  const memberName = useMemberNames(object ? filterMemberIds(preview.filter, object) : []);
   if (!object) return null;
+  const groupField = object.fields.find((f) => f.name === preview.groupBy);
   return (
     <>
       {preview.issues.length > 0 && <Notice>{preview.issues.join(' ')}</Notice>}
@@ -220,7 +223,9 @@ export function ViewBuildPreview({
         view={preview}
         object={object}
         filters={
-          preview.filter ? [{ text: describeFilter(preview.filter, object, undefined, i18n) }] : []
+          preview.filter
+            ? [{ text: describeFilter(preview.filter, object, undefined, i18n, memberName) }]
+            : []
         }
       />
       {count !== undefined && (
@@ -233,7 +238,7 @@ export function ViewBuildPreview({
         {preview.groupBy
           ? groups?.slice(0, 5).map((group) => (
               <li key={group.overflow ? 'overflow' : (group.value ?? 'empty')}>
-                {group.label} · {uiFormat.number(group.total)}
+                {groupDisplayLabel(group, groupField, i18n)} · {uiFormat.number(group.total)}
               </li>
             ))
           : records.data?.records.map((record) => <li key={record.id}>{recordTitle(record)}</li>)}

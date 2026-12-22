@@ -47,6 +47,8 @@ const noArguments = new Set([
   'elevate',
   'workspaces',
   'members',
+  'members former',
+  'assigned',
   'invitations',
   'keys',
   'connections',
@@ -706,6 +708,19 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.queryRecords(first(), await readInput({})));
     case 'records aggregate':
       return wrap(await api.aggregate(first(), await readInput({})));
+    case 'members search':
+      return wrap(
+        await api.members({
+          search: first(),
+          ...(options.cursor ? { cursor: options.cursor } : {}),
+        }),
+      );
+    case 'members former':
+      return wrap(
+        await api.members({ former: true, ...(options.cursor ? { cursor: options.cursor } : {}) }),
+      );
+    case 'assigned':
+      return wrap(await api.assigned());
     case 'record show':
       return wrap(await api.record(first()));
     case 'record context':

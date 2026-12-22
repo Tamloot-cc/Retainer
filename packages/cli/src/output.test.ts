@@ -524,3 +524,36 @@ it('keeps a filed deletion request when its link cannot be emailed', async () =>
     );
   }
 });
+
+it.each([
+  [['members', 'search', 'dana'], '/v1/members?search=dana'],
+  [['members', 'former', '--cursor', '100'], '/v1/members?former=true&cursor=100'],
+  [['assigned'], '/v1/assigned'],
+])('reads %j from the workspace', async (args, expected) => {
+  const paths: string[] = [];
+  const server = createServer((request, response) => {
+    paths.push(request.url ?? '');
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(
+      JSON.stringify({
+        organizations: [{ workspaces: [{ id: 'w1', slug: 'sales' }] }],
+        members: [],
+        items: [],
+        nextCursor: null,
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing test address');
+    const origin = `http://127.0.0.1:${address.port}`;
+    await saveFixtureLogin(origin, 'sales');
+    await expect(command(...args, '--server', origin)).resolves.toMatchObject({ code: 0 });
+    expect(paths).toContain(expected);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});

@@ -15,6 +15,7 @@ import type { Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { lockLinkTargets } from '../memory/event-links.js';
+import { withMembers } from '../records/members.js';
 import { findLiveRecord, getRecord } from '../records/read.js';
 import { withRead, withWrite } from '../records/service.js';
 import type { WriteContext } from '../records/write.js';
@@ -126,7 +127,7 @@ export async function readRecordWithComments(
       COMMENTS_ON_RECORD,
     );
     const upcoming = await upcomingEntries(tx, schema, caller.workspaceId, record.id);
-    return { ...record, comments, ...upcoming };
+    return { ...(await withMembers(tx, schema, record)), comments, ...upcoming };
   });
 }
 

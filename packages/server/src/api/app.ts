@@ -80,6 +80,7 @@ import { fileRoutes } from './routes/files.js';
 import { type JobRuntime, jobRuntimeRoutes } from './routes/job-runtime.js';
 import { type JobsApi, jobRoutes, reviewAnswerRoutes } from './routes/jobs.js';
 import { createJobsApi } from './routes/jobs-service.js';
+import { memberRoutes } from './routes/members.js';
 import { memoryRoutes } from './routes/memory.js';
 import { recordActionRoutes } from './routes/record-actions.js';
 import { recallDeliveryRoute, recordingRoutes, speechDeliveryRoute } from './routes/recordings.js';
@@ -492,6 +493,7 @@ export function createApp(deps: AppDeps) {
   schemaRoutes(v1, deps.sql);
   templateRoutes(v1, deps.sql);
   recordRoutes(v1, deps.sql);
+  memberRoutes(v1, deps.sql);
   recordActionRoutes(v1, deps.sql, publicOrigin);
   deletionRequestRoutes(v1, deps.sql, publicOrigin);
   memoryRoutes(v1, deps.sql);

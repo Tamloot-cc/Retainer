@@ -11,6 +11,7 @@ import * as files from './files/index.js';
 import * as full_name from './full_name/index.js';
 import * as json from './json/index.js';
 import * as links from './links/index.js';
+import * as member from './member/index.js';
 import * as money from './money/index.js';
 import * as multi_select from './multi_select/index.js';
 import * as number from './number/index.js';
@@ -33,12 +34,14 @@ export const fields = {
   full_name,
   address,
   relation,
+  member,
   json,
   files,
 } satisfies Record<FieldType, FieldModule>;
 
 const typeMessages = {
   relation: msg`Relation`,
+  member: msg`Member`,
   emails: msg`Emails`,
   date: msg`Date`,
   phones: msg`Phones`,

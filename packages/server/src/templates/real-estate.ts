@@ -8,7 +8,7 @@ export const realEstate: Template = {
   name: 'real_estate',
   extends: 'starter',
   omits: [STARTER_OBJECT_IDS.company],
-  version: 6,
+  version: 7,
   label: 'Real estate',
   description:
     'Real-estate agents and brokers: properties for sale or rent, their owners, and viewings ' +

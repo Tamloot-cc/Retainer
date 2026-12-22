@@ -1,7 +1,7 @@
 import {
   type FieldType,
   HIDDEN_TYPE_IDS,
-  isCollectionRelation,
+  isIdSet,
   isInverseRelation,
   MULTI_VALUE_TYPES,
   PROFILE_TYPE_IDS,
@@ -183,7 +183,7 @@ export function validateSchema(state: SchemaState): SchemaIssue[] {
         ['json', 'files', 'multi_select', 'address'].includes(field.type) ||
         field.settings.format === 'markdown' ||
         isInverseRelation(field) ||
-        isCollectionRelation(field)
+        isIdSet(field)
       ) {
         issue(
           path,
@@ -295,6 +295,8 @@ function validateField(
 
   if (field.type === 'files' && (field.isFilterable || field.isSearchable))
     issue(path, 'files cannot be filtered or searched');
+  if (field.type === 'member' && field.isSearchable)
+    issue(path, 'member fields are not searchable: filter by the member instead');
   if (field.type !== 'relation') return;
 
   const targetIds = relationTargetIds(settings);

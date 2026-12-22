@@ -17,6 +17,7 @@ import {
 } from '../api/account.js';
 import { canMutate, useWorkspace } from '../api/client.js';
 import { staleRead } from '../api/read-errors.js';
+import { membersKey } from '../fields/member/member.js';
 import { isolate } from '../locales/format.js';
 import { useSimple } from '../routes/developer.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
@@ -57,6 +58,7 @@ import {
   workspaceRoleHint,
   workspaceRoleOptions,
 } from './format.js';
+import { MemberAssignmentsNotice } from './member-assignments.js';
 import { MemoryTab } from './memory.js';
 import { SettingsDialog } from './settings-dialog.js';
 import { type SettingsFailure, SettingsWriteError, useSettingsWrite } from './settings-errors.js';
@@ -225,7 +227,11 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
     [inviting, setInviting] = useState(false),
     [adding, setAdding] = useState(false);
   const change = useSettingsWrite('member');
-  const refresh = () => client.invalidateQueries({ queryKey: key });
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: key }),
+      client.invalidateQueries({ queryKey: membersKey(state.workspace.id) }),
+    ]);
   const changeRole = (userId: string, role: WorkspaceRole) =>
     change.run(async () => {
       await accountApi.setMemberRole(state.workspace.id, userId, role);
@@ -375,6 +381,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
         title={t`Remove ${display(removing?.name ?? '')} from ${display(state.workspace.name)}?`}
         description={t`They lose access at their next request. Agent keys they created keep working, and their past changes keep their name.`}
       >
+        {removing ? <MemberAssignmentsNotice userId={removing.userId} /> : null}
         <Button
           touch={true}
           variant="destructive"
@@ -1130,7 +1137,11 @@ function OrganizationTab({ state }: { state: AccountState }) {
   });
   const [inviting, setInviting] = useState(false),
     [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null);
-  const refresh = () => client.invalidateQueries({ queryKey: key });
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: key }),
+      client.invalidateQueries({ queryKey: membersKey(state.workspace.id) }),
+    ]);
   const owner = state.organization.role === 'owner';
   const rename = useSettingsWrite('rename');
   const change = useSettingsWrite('member');
@@ -1347,6 +1358,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
         title={t`Remove ${display(removing?.name ?? '')} from ${display(org.name)}?`}
         description={t`This ends their role in every workspace at their next request. Agent keys they created keep working, and their past changes keep their name.`}
       >
+        {removing ? <MemberAssignmentsNotice userId={removing.userId} /> : null}
         <Button
           touch={true}
           variant="destructive"

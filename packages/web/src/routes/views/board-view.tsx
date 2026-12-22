@@ -4,6 +4,7 @@ import type {
   AggregateInput,
   FieldView,
   GroupMatch,
+  MemberReferences,
   ObjectView,
   PresentedRecord,
   QueryInput,
@@ -12,6 +13,7 @@ import type {
 } from '@retainer/shared';
 import { displayViewGroups } from '@retainer/shared';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Plus } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
@@ -21,6 +23,7 @@ import {
   Board,
   BoardCard,
   BoardColumn,
+  Button,
   type CardField,
   CardPreview,
   ColumnNote,
@@ -47,8 +50,12 @@ const PAGE_SIZE = 25;
 /** How many of the view's fields a card shows under its title. */
 const CARD_FIELDS = 4;
 
-/** A card's record, with the labels of the records it links to. */
-type Card = { record: PresentedRecord; references: Record<string, RecordReference> | undefined };
+/** A card's record, with the labels of the records and members it links to. */
+type Card = {
+  record: PresentedRecord;
+  references: Record<string, RecordReference> | undefined;
+  members: MemberReferences | undefined;
+};
 /** Records on the move: the value each is moving to, and its card. */
 type Moving = Record<string, { value: unknown; item: Card }>;
 
@@ -67,6 +74,7 @@ export function BoardView({
   writable,
   selected,
   onOpen,
+  onAdd,
   onChangeView,
 }: {
   object: ObjectView;
@@ -80,6 +88,8 @@ export function BoardView({
   writable: boolean;
   selected: string | undefined;
   onOpen: (id: string) => void;
+  /** Opens the create form with a column's value filled in; absent when nobody creates here. */
+  onAdd?: (values: Record<string, unknown>, trigger: HTMLElement) => void;
   onChangeView: (change: { groupBy: string }) => void;
 }) {
   const { t, i18n } = useLingui();
@@ -127,7 +137,7 @@ export function BoardView({
     : undefined;
   const draggable = writable && isWritable(field);
 
-  const toCard = ({ record, references }: Card) => ({
+  const toCard = ({ record, references, members }: Card) => ({
     title: recordTitle(record),
     fields: cardFields
       .filter((f) => !fields[f.type].isEmpty(record.fields[f.name]))
@@ -138,11 +148,20 @@ export function BoardView({
           name: f.name,
           label: f.label,
           value: (
-            <Display field={f} value={record.fields[f.name]} compact references={references} />
+            <Display
+              field={f}
+              value={record.fields[f.name]}
+              compact
+              references={references}
+              members={members}
+            />
           ),
         };
       }),
   });
+  // Records can't be moved to "Other", or to someone who can't be assigned.
+  const isLocked = (group: (typeof groups)[number]) =>
+    !!group.overflow || (!!group.memberStatus && group.memberStatus !== 'active');
   const groupOf = (key: string) => groups.find((g) => g.key === key);
 
   return (
@@ -158,11 +177,25 @@ export function BoardView({
           />
         </Inset>
       ) : null}
-      {!totals.data && field.type === 'relation' && !totals.error && (
+      {!totals.data && field.type !== 'select' && !totals.error && (
         <Notice>
           <Trans>Loading groups…</Trans>
         </Notice>
       )}
+      {totals.data && !groups.length ? (
+        <Inset>
+          <Notice>
+            {view.hideEmptyGroups === false || field.type !== 'member' ? (
+              <Trans>No groups to display.</Trans>
+            ) : (
+              <Trans>
+                No columns have records. To show a column for every member, turn off Hide empty
+                groups in Board options.
+              </Trans>
+            )}
+          </Notice>
+        </Inset>
+      ) : null}
       <DragArea<Card>
         names={{
           item: (card) => recordTitle(card.record),
@@ -171,7 +204,7 @@ export function BoardView({
         overlay={(card) => <CardPreview {...toCard(card)} />}
         onMove={(card, key) => {
           const group = groupOf(key);
-          if (group && !group.overflow) void moves.move(card, field, group.value, group.label);
+          if (group && !isLocked(group)) void moves.move(card, field, group.value, group.label);
         }}
       >
         <Board label={t`${isolate(object.labelPlural)} by ${isolate(field.label)}`}>
@@ -192,7 +225,13 @@ export function BoardView({
               }
               moving={moves.moving}
               draggable={draggable}
-              locked={!!group.overflow}
+              locked={isLocked(group)}
+              onAdd={
+                draggable && onAdd && !isLocked(group)
+                  ? (trigger) =>
+                      onAdd(group.value === null ? {} : { [field.name]: group.value }, trigger)
+                  : undefined
+              }
               selected={selected}
               onOpen={onOpen}
               toCard={toCard}
@@ -235,6 +274,7 @@ function Column({
   locked,
   selected,
   onOpen,
+  onAdd,
   toCard,
 }: {
   object: ObjectView;
@@ -250,6 +290,7 @@ function Column({
   locked: boolean;
   selected: string | undefined;
   onOpen: (id: string) => void;
+  onAdd?: (trigger: HTMLElement) => void;
   toCard: (card: Card) => { title: string; fields: CardField[] };
 }) {
   const { t } = useLingui();
@@ -261,7 +302,7 @@ function Column({
     groupMatch: group.match,
     ...(sort ? { sort } : {}),
     limit: PAGE_SIZE,
-    include: ['relationReferences'],
+    include: ['relationReferences', 'memberReferences'],
   };
   const query = useInfiniteQuery({
     queryKey: [session.workspace.id, 'records', name, 'board', input],
@@ -278,6 +319,7 @@ function Column({
     page.records.map((record) => ({
       record: withEventValues(record),
       references: page.relationReferences,
+      members: page.members,
     })),
   );
   const here = new Set(cards.map((c) => c.record.id));
@@ -298,6 +340,20 @@ function Column({
       count={count}
       meta={meta}
       locked={locked || !draggable}
+      action={
+        onAdd ? (
+          <Button
+            variant="ghost"
+            size="iconSmall"
+            touch
+            aria-label={t`Add ${isolate(object.labelSingular)} to ${isolate(group.label)}`}
+            title={t`Add ${isolate(object.labelSingular)}`}
+            onClick={(event) => onAdd(event.currentTarget)}
+          >
+            <Plus size={14} aria-hidden />
+          </Button>
+        ) : undefined
+      }
       footer={
         <ReadMore
           compact

@@ -5,7 +5,7 @@ import {
   type WorkspaceBindingsInput,
 } from '@retainer/shared';
 import { CALENDAR_FIELDS } from '../calendars/fields.js';
-import type { SchemaOperation } from '../schema-engine/operations.js';
+import type { FieldDefinitionInput, SchemaOperation } from '../schema-engine/operations.js';
 
 export const STARTER_OBJECT_IDS = {
   company: '1f24f94d-6bc5-4955-b6ab-ac946e2b140a',
@@ -18,9 +18,22 @@ export const STARTER_FIELD_IDS = {
   taskStatus: '107158ae-ba0f-482e-afe1-5e45bd6ccfd6',
   taskDueDate: '368276ea-604d-4dcd-b6ad-796431a84a06',
   taskPerson: '3d66fcfe-2e9c-4aeb-a88a-7d6b3c2194ba',
+  taskAssignee: '9729a3de-b3ca-4f6b-b992-ddc79587aaf6',
   /** The company website in the Starter template. */
   companyDomain: 'bf87f1cd-b6f4-4c93-9ac7-df7a1b6bf641',
 } as const;
+
+/**
+ * Task's Assignee as text: what workspaces had before member fields, and what
+ * an install without accounts still gets (member-field spec §10).
+ */
+export const TEXT_ASSIGNEE: FieldDefinitionInput = {
+  universalId: 'b13c51c0-5902-47f2-9e5f-5582f9f311d1',
+  name: 'assignee',
+  label: 'Assignee',
+  description: 'Who on the team owns the task.',
+  type: 'text',
+};
 
 export const STARTER_EVENT_TYPE_IDS = {
   conversation: '564ad764-a57c-4741-ad63-61604fa4cf5a',
@@ -280,11 +293,11 @@ export const STARTER_ENTITY_OPERATIONS: SchemaOperation[] = [
           type: 'date',
         },
         {
-          universalId: 'b13c51c0-5902-47f2-9e5f-5582f9f311d1',
+          universalId: STARTER_FIELD_IDS.taskAssignee,
           name: 'assignee',
           label: 'Assignee',
           description: 'Who on the team owns the task.',
-          type: 'text',
+          type: 'member',
         },
         {
           universalId: STARTER_FIELD_IDS.taskPerson,

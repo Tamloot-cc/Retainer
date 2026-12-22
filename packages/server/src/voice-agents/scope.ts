@@ -1,12 +1,15 @@
 import {
   type CustomerTranscript,
   customerPhone,
+  isMemberSet,
   type VoiceAgentDefinition,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Tx } from '../db/tx.js';
 import { normalizePhone } from '../records/derive.js';
+import { memberIdsIn, memberReferences } from '../records/members.js';
 import type { CompiledSchema } from '../schema/compiled.js';
+import type { FieldState } from '../schema/types.js';
 import { activeField, relationEdge } from './definition.js';
 import { localTime } from './times.js';
 
@@ -189,6 +192,26 @@ export function boundedBrief(
   return `[${result.join(',')}]`;
 }
 
+/**
+ * How member fields read to a customer: names only, never an ID or an email
+ * (member-field spec §11.1). Several are listed, and nobody reads as null.
+ */
+export async function memberNames(
+  tx: Tx,
+  fields: readonly FieldState[],
+  rows: readonly Record<string, unknown>[],
+) {
+  const keys = fields.filter(({ type }) => type === 'member').map(({ key }) => key);
+  const names = await memberReferences(
+    tx,
+    rows.flatMap((data) => keys.flatMap((key) => memberIdsIn(data[key]))),
+  );
+  return (field: FieldState, value: unknown) => {
+    const held = memberIdsIn(value).flatMap((id) => names[id]?.name ?? []);
+    return isMemberSet(field) ? held : (held[0] ?? null);
+  };
+}
+
 /** Leaves no half of a surrogate pair on the cut: the stored brief is jsonb, which refuses one. */
 const cut = (text: string, max: number) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 
@@ -234,6 +257,11 @@ export async function prepareBrief(
       : [],
   ]);
   const data = new Map(records.map((row) => [row.id, row.data]));
+  const nameOf = await memberNames(
+    tx,
+    definition.records.brief.flatMap((id) => activeField(schema, id)?.field ?? []),
+    scope.map(({ id, example }) => example ?? data.get(id) ?? {}),
+  );
   const entries = scope.flatMap(({ id, handle, object, matched, linkedTo, created, example }) => {
     const values = example ?? data.get(id);
     if (!values) return [];
@@ -256,7 +284,7 @@ export async function prepareBrief(
                 info.field.name,
                 info.field.type === 'date_time' && typeof value === 'string'
                   ? localTime(value, timeZone)
-                  : boundedValue(value),
+                  : boundedValue(info.field.type === 'member' ? nameOf(info.field, value) : value),
               ],
             ];
           }),

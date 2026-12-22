@@ -225,9 +225,22 @@ A filter maps field names to a value (equality) or to operators, and nests
 with `and`, `or` and `not`: `{ or: [{ stage: 'won' }, { amount: { gte: 10000 } }] }`.
 Operators are `eq`, `neq`, `in`, `gt`, `gte`, `lt`, `lte`, `contains` and
 `isNull`, depending on the field type, and `containsAny`, `containsAll` and
-`isEmpty` for a many-to-many relation (`filterOperatorsFor` in
-`@retainer/shared`). Only fields with `isFilterable` in `retainer.schema()` can
+`isEmpty` for a many-to-many relation or a field with several members
+(`filterOperatorsFor` in `@retainer/shared`). Only fields with `isFilterable` in `retainer.schema()` can
 be filtered or sorted; the error for any other field lists the allowed ones.
+
+A `member` field takes a member's ID or email, or `"me"` for the person the
+credential works for, in filters and in writes. `include: ['memberReferences']`
+adds `members`, their names by ID:
+
+```ts
+const { members } = await retainer.members({ search: 'dana' });
+const mine = await retainer.queryRecords('task', {
+  filter: { assignee: 'me' },
+  include: ['memberReferences'],
+});
+const news = await retainer.assigned(); // what others assigned to you in the last 14 days
+```
 
 `search` takes Postgres `websearch_to_tsquery` syntax: quoted phrases, `OR`,
 and `-word` to exclude. Each word also matches longer words that start with

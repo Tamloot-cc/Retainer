@@ -1,6 +1,6 @@
 # Member fields
 
-Status: **proposed** December 22, 2026. Not built.
+Status: **built** December 22, 2026, on the `member-field` branch.
 
 A **member** field holds one or more people from the workspace: a task's
 assignees, a deal's owner, an appointment's doctor. This spec adds it as a field type.
@@ -306,6 +306,10 @@ in the view. This is the table's version of **Add** in a board column (§7.2).
 **Member** appears in the list of field types, described as "Someone in this
 workspace", with one choice: **Allow several members**. On an install without accounts it is
 not listed.
+
+The web app has no screen for creating fields yet, so this waits for one. Until
+then an agent or the CLI proposes the field, and the web app shows the type and
+whether it holds several people in the proposal and in the field's settings.
 
 ### 8.4 Removing a member
 

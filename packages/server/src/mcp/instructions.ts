@@ -55,6 +55,12 @@ Each record write commits on its own, so you can stop and resume. Logging the sa
 externalId again returns the same event, adding any participants and about
 records it did not have yet.
 
+Member fields (an assignee, an owner) hold the workspace's own people. Assign
+with a member's ID or email, or "me" for the person you work for, and filter
+by the same. If two members fit a name, ask which one. Answers name members
+beside the IDs: tell your user names. Read get_guide("members") the first time
+you assign or reassign work.
+
 Not everything is about a record. "workspace" is shared memory of how the
 business works; "me" is private memory of the person you work for (their
 preferences, style and goals). Pass either instead of a record ID to

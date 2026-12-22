@@ -162,7 +162,10 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
         'The response reports each field: "applied" (it is now the value), "pending_review" ' +
         '(a person set a different value; yours waits for their approval, so say so) or ' +
         '"superseded" (kept in history; a newer or higher-precedence value stands). ' +
-        'Validation errors name the field and the allowed values or expected format.',
+        'Validation errors name the field and the allowed values or expected format.\n\n' +
+        'Assign someone by writing a member field: a member\'s ID or email, or "me" for the ' +
+        "person you work for, never a name. It applies at once, also over a person's choice. " +
+        'Find members with describe_schema or list_members; if two fit, ask your user.',
       inputSchema: upsertRecordInput,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },

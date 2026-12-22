@@ -2,6 +2,7 @@ import type { DashboardIssue } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { checkAggregate } from '../records/aggregate.js';
+import { resolveMemberFilter } from '../records/members.js';
 import {
   builtInNames,
   checkQuery,
@@ -17,7 +18,31 @@ function asObject(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-export function translateDashboard(
+/**
+ * Member emails in a program's filters as user IDs, so a stored dashboard
+ * keeps working when an address changes; `me` stays the word (member-field
+ * spec §6). A reference that names nobody comes back as the message to show.
+ */
+async function resolveMembers(
+  tx: Tx,
+  queries: ReturnType<typeof inspectDashboard>['queries'],
+  schema: CompiledSchema,
+) {
+  const refused = new Map<string, string>();
+  for (const query of queries) {
+    const object = objectNamed(schema, query.args.object);
+    if (!object || !query.args.filter) continue;
+    try {
+      query.args.filter = await resolveMemberFilter(tx, object, query.args.filter, 'keep');
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== 'invalid_filter') throw error;
+      refused.set(query.statement, error.message);
+    }
+  }
+  return refused;
+}
+
+export async function translateDashboard(
   tx: Tx,
   program: string,
   schema: CompiledSchema,
@@ -25,6 +50,8 @@ export function translateDashboard(
 ) {
   const { queries, problems, parsed } = inspectDashboard(program, mode === 'read');
   const issues: DashboardIssue[] = [...problems];
+  const refused =
+    mode === 'store' ? await resolveMembers(tx, queries, schema) : new Map<string, string>();
   const rewritten = rewriteQueries(program, queries, (query) => {
     const name = query.args.object;
     const events = name === EVENT_QUERY_OBJECT;
@@ -35,6 +62,8 @@ export function translateDashboard(
       messages.add(message);
       issues.push({ statement: query.statement, message });
     };
+    const refusal = refused.get(query.statement);
+    if (refusal) issue(refusal);
     const validate = (check: () => void) => {
       // A stale reference already has a more useful diagnostic.
       if (messages.size) return;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { MemberReferences } from './api.js';
 import type { Allowed, Blocker, ToolRole } from './jobs-api.js';
 
 const ids = z.array(z.uuid()).max(30);
@@ -16,12 +17,32 @@ export const customerCallerValue = z.enum([
   'phone',
   'full_name',
 ]);
+/** The most members one binding lists for the customer to choose from. */
+export const MAX_LISTED_MEMBERS = 20;
 export const customerBinding = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('fixed'), value: z.json() }),
   z.strictObject({ source: z.literal('record'), argument: name, field: z.uuid().optional() }),
   z.strictObject({ source: z.literal('slot'), argument: name, part: z.enum(['start', 'end']) }),
   z.strictObject({ source: z.literal('caller'), argument: name, type: customerCallerValue }),
+  /** For a member field: one of these members, chosen in the conversation by handle. */
+  z.strictObject({
+    source: z.literal('member'),
+    argument: name,
+    members: z
+      .array(z.uuid())
+      .min(1)
+      .max(MAX_LISTED_MEMBERS)
+      .refine(
+        (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length,
+        'List each member once',
+      ),
+  }),
 ]);
+/** What the model calls the members a binding lists: `m1` for the first. */
+export const memberHandle = (index: number) => `m${index + 1}`;
+/** Which listed member a handle means, or -1. */
+export const memberHandleIndex = (members: readonly string[], handle: unknown) =>
+  members.findIndex((_, index) => memberHandle(index) === handle);
 const bindings = z
   .record(z.string().min(1).max(100), customerBinding)
   .refine((value) => Object.keys(value).length <= 30, 'An action can bind up to 30 inputs');
@@ -210,10 +231,14 @@ export type CustomerTool = {
     properties: Record<
       string,
       {
-        type: 'string' | 'number' | 'integer' | 'boolean';
+        type: 'string' | 'number' | 'integer' | 'boolean' | 'array';
         description?: string;
         pattern?: string;
         maxLength?: number;
+        enum?: string[];
+        /** `array` only: several listed members. */
+        items?: { type: 'string'; enum?: string[] };
+        maxItems?: number;
       }
     >;
     required: string[];
@@ -326,6 +351,8 @@ export type CustomerConversationDetail = {
     at: string;
     input: Record<string, unknown>;
     result: CustomerActionResult | null;
+    /** Who the member handles in `input` stand for, by handle. */
+    members?: Record<string, string>;
   }>;
   /** Null when the runtime sent none: a message conversation, or an older call. */
   trace: CustomerTrace | null;
@@ -354,6 +381,8 @@ export type CustomerDisclosure = {
         objectTypeId: string;
         object: string;
         fields: { id: string; label: string }[];
+        /** Who it can assign, for each member field with a fixed or listed member. */
+        assigns?: { fieldId: string; label: string; members: string[] }[];
       }
     | {
         kind: 'tool';
@@ -366,6 +395,14 @@ export type CustomerDisclosure = {
   ))[];
   accounts: string[];
   calls?: boolean;
+};
+/** Beside a voice agent's versions: the members they list, and what stopped working since. */
+export type VoiceAgentMembers = {
+  members: MemberReferences;
+  /** The labels of the member fields its versions fill with a fixed or listed member, by field ID. */
+  memberFields: Record<string, string>;
+  /** The active version lists people who can no longer be assigned. */
+  warnings: { path: string; message: string }[];
 };
 export type VoicePublicationReview = {
   accessDigest: string | null;

@@ -21,7 +21,7 @@ export const clinic: Template = {
       description: 'The patient the task is about.',
     },
   },
-  version: 5,
+  version: 6,
   label: 'Clinic',
   description:
     'Clinics, therapists and wellness practices: appointments with patients or clients, each ' +
@@ -91,6 +91,13 @@ export const clinic: Template = {
               inverseField: 'appointments',
               rollUpEvents: true,
             },
+          },
+          {
+            universalId: 'ac199ea8-0801-4cdc-a9fc-e3a8569a2e05',
+            name: 'practitioner',
+            label: 'Practitioner',
+            description: 'Who the appointment is with.',
+            type: 'member',
           },
         ],
       },

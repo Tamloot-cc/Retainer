@@ -21,6 +21,7 @@ import type {
 import { jsonValue, lockSchemaExclusive, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { type StoredBindingPlan, validateBindingPlan } from '../extension-runtime/bindings.js';
+import { hasMembers } from '../records/members.js';
 import { sameValue } from '../records/winner.js';
 import { getSchema } from '../schema/compiled.js';
 import { loadSchemaState } from '../schema/load.js';
@@ -176,6 +177,19 @@ async function refuseContributedDeletes(tx: Tx, current: SchemaState, desired: S
   );
 }
 
+/** A member field needs people to pick; an install without accounts has none (member-field spec §10). */
+async function requireMembers(tx: Tx, ops: readonly DiffOp[]) {
+  const op = ops.find((o) => o.kind === 'create_field' && o.field.type === 'member');
+  if (op?.kind !== 'create_field' || (await hasMembers(tx))) return;
+  throw new AppError(
+    422,
+    'members_unavailable',
+    `${op.object}.${op.field.name} is a member field, which needs accounts mode: nobody signs in ` +
+      'to this workspace, so there are no members to pick. Use a text field instead',
+    { field: op.field.name },
+  );
+}
+
 /** Runs under the same exclusive lock as installation approvals. */
 async function validateInstalledBindings(
   tx: Tx,
@@ -275,6 +289,7 @@ export async function runSchemaChange(
     request.trusted,
   );
 
+  await requireMembers(tx, ops);
   await validateInstalledBindings(tx, workspaceId, desired, request.replacingBindingPlan);
   await refuseContributedDeletes(tx, current, desired);
   const { saved, resolved, readOnly, legacy } = await planWorkspaceBindings(

@@ -1093,6 +1093,48 @@ describe('standalone apps (spec 8)', () => {
     ).toThrow('invalid field order.orderId');
   });
 
+  it('refuses a binding that declares, creates or binds a member field', () => {
+    const field = {
+      key: 'owner',
+      label: 'Owner',
+      description: 'Who owns the order.',
+      types: ['text', 'member'],
+      required: false,
+    };
+    const binding = {
+      key: 'order',
+      label: 'Orders',
+      description: 'Tracks orders.',
+      class: 'entity',
+      access: 'write',
+      required: true,
+      fields: [field],
+    };
+    expect(() => defineExtension(standalone({ bindings: [binding] }))).toThrow(
+      'order.owner cannot be a member field',
+    );
+    const create = {
+      universalId: randomUUID(),
+      nameSingular: 'order',
+      namePlural: 'orders',
+      labelSingular: 'Order',
+      labelPlural: 'Orders',
+      description: 'An order.',
+      fields: [
+        {
+          universalId: randomUUID(),
+          name: 'handler',
+          label: 'Handler',
+          type: 'member',
+          description: 'Who handles it.',
+        },
+      ],
+    };
+    expect(() =>
+      defineExtension(standalone({ bindings: [{ ...binding, fields: [], create }] })),
+    ).toThrow('order.handler cannot be a member field');
+  });
+
   it('requires a description on every binding field and on the objects and fields it creates', () => {
     const field = {
       key: 'orderId',

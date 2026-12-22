@@ -3,6 +3,7 @@ import { msg, t } from '@lingui/core/macro';
 import {
   type AggregateGroup,
   canGroupBy,
+  canGroupByMember,
   canGroupByRelation,
   canPlaceBy,
   type FieldView,
@@ -22,6 +23,7 @@ import {
   startOfMonth,
   startOfWeek,
 } from 'date-fns';
+import { memberText } from '../../fields/member/member.js';
 import { isolate } from '../../locales/format.js';
 import { englishI18n } from '../records/words.js';
 import { encodeFilter, parseColumnPrefs, parseListSearch } from './list-state.js';
@@ -135,12 +137,13 @@ export const LAYOUT_FIELDS = {
     setting: 'groupBy',
     label: msg`Group by`,
     hint: msg`Each group becomes a column`,
-    fits: (field: FieldView) => canGroupBy(field) || canGroupByRelation(field),
+    fits: (field: FieldView) =>
+      canGroupBy(field) || canGroupByRelation(field) || canGroupByMember(field),
     choose: msg`Choose the field whose options become columns`,
     none: (plural: string, i18n = englishI18n()) =>
-      t(i18n)`${plural} have no select or single relation to group by`,
+      t(i18n)`${plural} have no select, member or single relation to group by`,
     removed: msg`The field this board was grouped by was removed, or can no longer group it. `,
-    prompt: msg`Choose a select or single relation to group the board by.`,
+    prompt: msg`Choose a select, member or single relation to group the board by.`,
   },
   calendar: {
     setting: 'dateField',
@@ -176,7 +179,7 @@ export function andFilter(
 export type BoardGroup = { key: string; value: string | null; label: string };
 
 export function groupDisplayLabel(
-  group: Pick<AggregateGroup, 'value' | 'label' | 'overflow' | 'match'>,
+  group: Pick<AggregateGroup, 'value' | 'label' | 'overflow' | 'match' | 'memberStatus'>,
   field: FieldView | undefined,
   i18n = englishI18n(),
 ) {
@@ -185,6 +188,11 @@ export function groupDisplayLabel(
     return group.match?.granularity || field?.type === 'date' || field?.type === 'date_time'
       ? t(i18n)`Earlier`
       : t(i18n)`Other`;
+  if (field?.type === 'member') {
+    if (group.value === null) return t(i18n)`No one`;
+    if (!group.memberStatus || group.memberStatus === 'active') return group.label;
+    return memberText({ id: group.value, name: group.label, status: group.memberStatus }, i18n);
+  }
   if (group.value === null) return field ? t(i18n)`No ${isolate(field.label)}` : t(i18n)`No value`;
   return group.label;
 }
