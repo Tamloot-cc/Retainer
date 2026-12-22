@@ -27,6 +27,7 @@ import { ColorDot } from '../../ui/identity.js';
 import { Button, Inset, Loading, Notice, Page, Truncate } from '../../ui/index.js';
 import { isPageKey, usePageKeys } from '../../ui/keyboard.js';
 import { Menu, MenuAction, MenuChoice, MenuChoices, MenuSeparator } from '../../ui/menu.js';
+import { NativeSelect } from '../../ui/native-select.js';
 import { PHONE_QUERY, usePhoneLayout } from '../../ui/phone-layout.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { RecordSheet } from '../records/record-view.js';
@@ -395,10 +396,10 @@ export function CalendarsPage() {
               );
             })}
             {addable.length ? (
-              <select
+              <NativeSelect
                 aria-label={t`Add teammate calendar`}
                 value=""
-                className="max-w-full rounded border border-border bg-card p-1 pointer-coarse:min-h-11"
+                controlSize="small"
                 onChange={(event) => {
                   const id = event.currentTarget.value;
                   if (id) setTeammates((list) => [...list, id]);
@@ -412,13 +413,13 @@ export function CalendarsPage() {
                     {item.name}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             ) : null}
             {zones.length > 1 ? (
-              <select
+              <NativeSelect
                 aria-label={t`Calendar time zone`}
                 value={zone}
-                className="max-w-full rounded border border-border bg-card p-1 pointer-coarse:min-h-11"
+                controlSize="small"
                 onChange={(event) => {
                   const next = event.currentTarget.value;
                   move((current) => ({
@@ -432,7 +433,7 @@ export function CalendarsPage() {
                 {zones.map((item) => (
                   <option key={item}>{item}</option>
                 ))}
-              </select>
+              </NativeSelect>
             ) : (
               <span className="text-muted-foreground">{zone}</span>
             )}

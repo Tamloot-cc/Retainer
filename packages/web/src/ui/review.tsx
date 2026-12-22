@@ -1,10 +1,11 @@
 import type { I18n } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { ArrowRight, ChevronDown, type LucideIcon } from 'lucide-react';
+import { ArrowRight, type LucideIcon } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useId } from 'react';
 import { Badge, cn } from './core.js';
 import { EntryQuote } from './entry.js';
+import { NativeSelect } from './native-select.js';
 
 export const REVIEW_CATEGORIES = [
   {
@@ -69,11 +70,11 @@ export function ReviewQueueFilter({
   );
   if (!total && value === 'all') return null;
   return (
-    <div className="relative self-start">
+    <div className="max-w-full self-start">
       <label htmlFor={id} className="sr-only">
         <Trans>Review queue</Trans>
       </label>
-      <select
+      <NativeSelect
         id={id}
         name="queue"
         value={value}
@@ -81,7 +82,7 @@ export function ReviewQueueFilter({
           const next = options.find((item) => item.value === event.target.value);
           onChange(next?.value ?? 'all');
         }}
-        className="min-h-11 appearance-none rounded-lg border border-border bg-card py-2 ps-3 pe-9 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        controlSize="large"
       >
         <option value="all">
           <Trans>All ({total})</Trans>
@@ -91,12 +92,7 @@ export function ReviewQueueFilter({
             {item.label} ({counts[item.value] ?? '—'})
           </option>
         ))}
-      </select>
-      <ChevronDown
-        aria-hidden
-        size={16}
-        className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2"
-      />
+      </NativeSelect>
     </div>
   );
 }

@@ -34,6 +34,31 @@
   },
   "overrides": [
     {
+      "includes": ["packages/web/src/**", "!**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noLabelWithoutControl": {
+              "level": "error",
+              "options": {
+                "inputComponents": ["NativeSelect"]
+              }
+            }
+          },
+          "correctness": {
+            "noRestrictedElements": {
+              "level": "error",
+              "options": {
+                "elements": {
+                  "select": "Use SelectMenu (ui/picker.tsx), or NativeSelect (ui/native-select.tsx) where a native control is needed."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["**/test/**", "**/*.test.ts", "**/e2e/**"],
       "linter": {
         "rules": {
