@@ -6,12 +6,12 @@ import {
   RECORDER_CLIENT_ID,
 } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Eye, ShieldCheck, Terminal } from 'lucide-react';
+import { ArrowRight, Eye, Terminal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { type Account, account as accountApi } from '../api/account.js';
 import { staleRead } from '../api/read-errors.js';
 import { BrandMark } from '../ui/brand.js';
-import { Button, Checkbox, Notice, Radio, Stack } from '../ui/index.js';
+import { Button, Checkbox, Notice, Radio, Stack, Switch } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import { NativeSelect } from '../ui/native-select.js';
 import { focusOpener } from './account-errors.js';
@@ -96,6 +96,7 @@ function CliConsent({ account }: { account: Account }) {
       // The server verifies the signed request before recording the login.
     }
   }
+  const [trust, setTrust] = useState(true);
   const submit = useConsentSubmission('cli');
   const { pending, busy } = submit;
   const { name, email } = account.user;
@@ -175,24 +176,15 @@ function CliConsent({ account }: { account: Account }) {
                   </p>
                 </div>
               </li>
-              <li className="flex items-start gap-3">
-                <ShieldCheck size={19} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
-                <div>
-                  <h2 className="font-semibold">
-                    <Trans>Separate approval for decisions</Trans>
-                  </h2>
-                  <p className="mt-0.5 text-muted-foreground">
-                    <Trans>
-                      Use{' '}
-                      <code dir="ltr" className="rounded bg-muted px-1 py-0.5 text-foreground">
-                        retainer elevate
-                      </code>{' '}
-                      to let the CLI make decisions on your behalf for a limited time.
-                    </Trans>
-                  </p>
-                </div>
-              </li>
             </ul>
+            <Switch
+              variant="card"
+              checked={trust}
+              onChange={(event) => setTrust(event.target.checked)}
+              disabled={busy}
+              label={t`Can act for me`}
+              description={t`The CLI, and any agent using it on this device, can make decisions I ask for in every workspace I can open, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time.`}
+            />
             <ConsentError submit={submit} />
           </div>
           <div className="flex flex-wrap justify-end gap-2 border-t border-border bg-muted/30 px-5 py-4 sm:px-8">
@@ -208,7 +200,7 @@ function CliConsent({ account }: { account: Account }) {
               variant="primary"
               className="h-auto min-h-11 grow px-4 py-2 whitespace-normal sm:grow-0"
               disabled={busy}
-              onClick={() => void submit.answer(true)}
+              onClick={() => void submit.answer(true, { trust })}
             >
               {pending === 'allow' ? t`Connecting…` : t`Allow connection`}
               <ArrowRight size={16} aria-hidden="true" className={'rtl:rotate-180'} />
@@ -257,7 +249,7 @@ function PersonConsent({ account }: { account: Account }) {
   );
   const [selected, setSelected] = useState('');
   const [allowLinkedIn, setAllowLinkedIn] = useState(false);
-  const [clientDecisions, setClientDecisions] = useState(false);
+  const [trust, setTrust] = useState(true);
   const picked = reachable.length === 1 ? reachable[0]?.workspace.id : selected;
   const submit = useConsentSubmission('person');
   const firstWorkspace = useRef<HTMLInputElement>(null);
@@ -270,7 +262,7 @@ function PersonConsent({ account }: { account: Account }) {
   const recorder = clientId === RECORDER_CLIENT_ID;
   const offerLinkedIn = Boolean(recorder && choice && choice.workspace.role !== 'viewer');
   const can = choice ? cappedScopes(asked, choice.workspace.role) : [];
-  const offerClientDecisions = !recorder && can.includes('write');
+  const offerTrust = !recorder && can.includes('write');
   const canAccept = !!choice && !client.error;
   const locked = busy || !!client.error;
 
@@ -280,7 +272,7 @@ function PersonConsent({ account }: { account: Account }) {
       ...(accept && picked ? { workspaceId: picked } : {}),
       ...(accept && recorder && { recorderSchedule: true }),
       ...(accept && offerLinkedIn && allowLinkedIn ? { recorderLinkedIn: true } : {}),
-      ...(accept && offerClientDecisions ? { clientDecisions } : {}),
+      ...(accept && offerTrust ? { trust } : {}),
     });
   }
 
@@ -382,7 +374,6 @@ function PersonConsent({ account }: { account: Account }) {
                 onChange={() => {
                   setSelected(workspace.id);
                   setAllowLinkedIn(false);
-                  setClientDecisions(false);
                 }}
                 label={
                   account.organizations.length > 1 ? (
@@ -449,14 +440,14 @@ function PersonConsent({ account }: { account: Account }) {
               description={t`Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact.`}
             />
           ) : null}
-          {offerClientDecisions ? (
-            <Checkbox
+          {offerTrust ? (
+            <Switch
               variant={'card'}
-              checked={clientDecisions}
-              onChange={(event) => setClientDecisions(event.target.checked)}
+              checked={trust}
+              onChange={(event) => setTrust(event.target.checked)}
               disabled={locked}
-              label={t`Let this app ask you to approve automations`}
-              description={t`Trust this app to show your approval form and send your answer to Retainer. Only enable this for a client you trust to wait for your answer.`}
+              label={t`Can act for me`}
+              description={t`${appName} can make decisions I ask for, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time.`}
             />
           ) : null}
           <p className="text-sm text-muted-foreground">

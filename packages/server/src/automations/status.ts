@@ -4,6 +4,7 @@ import type {
   AutomationRef,
   AutomationStatus,
   automationJobSetup,
+  automationPrepareInput,
 } from '@retainer/shared';
 import type { z } from 'zod';
 import { type BuildReceipt, buildPreviewLink } from '../builds/service.js';
@@ -25,8 +26,39 @@ import { readJobPreview } from '../jobs/previews.js';
 import { setupMatches, setupSources } from '../reads/automations.js';
 import { member } from '../reads/jobs.js';
 import { getSchema } from '../schema/compiled.js';
+import type { TrustConnection } from '../trust.js';
 import { voiceAutomationImpact } from '../voice-agents/automation-impact.js';
 import type { SavedControl } from './controls.js';
+
+type VoiceCandidate = Extract<
+  Extract<z.output<typeof automationPrepareInput>, { intent: 'create' }>['candidate'],
+  { kind: 'voice_agent' }
+>;
+/** What a voice agent's request adds once the agent is live. */
+export type RequestParts = {
+  /** `answeredBy` is who answered the named number when it was asked for. */
+  phone?: NonNullable<VoiceCandidate['phone']> & { answeredBy?: string | null };
+  outbound?: NonNullable<VoiceCandidate['outbound']>;
+};
+export type RequestProgress =
+  | { state: 'working' }
+  | { state: 'waiting'; waitingFor: 'owner' | 'phone_number' | 'admin'; message?: string }
+  | { state: 'stopped'; problem: { code: string; message: string } };
+
+type VoiceImpact = Awaited<ReturnType<typeof voiceAutomationImpact>>;
+/** What undo restores, and the revision that must still be current when it runs. */
+export const voiceUndo = (voiceId: string, before: VoiceImpact, after: VoiceImpact) => ({
+  voiceId,
+  beforeVersion: before.active_version_id,
+  afterVersion: after.active_version_id,
+  beforeStatus: before.pause_reason ?? 'active',
+  expectedRevision: after.revision,
+});
+
+export type VoiceUndo = ReturnType<typeof voiceUndo> & {
+  /** A number this request moved: undo gives it back to who answered it before. */
+  number?: { id: string; number: string; from: { agentId: string; name: string } | null };
+};
 
 export type RequestRow = {
   id: string;
@@ -49,13 +81,7 @@ export type RequestRow = {
   unattended_window_id?: string | null;
   journey?: boolean;
   undo?:
-    | {
-        voiceId: string;
-        beforeVersion: string | null;
-        afterVersion: string | null;
-        beforeStatus: string;
-        expectedRevision: string;
-      }
+    | VoiceUndo
     | {
         planId: string;
         beforeVersion: string | null;
@@ -65,9 +91,16 @@ export type RequestRow = {
         expectedRevision: string;
         rules?: string[];
         jobs?: string[];
+        /** The voice agent the same request turned on, undone with the plan. */
+        voice?: VoiceUndo;
       }
     | null;
   undone_at?: Date | null;
+  connection?: TrustConnection | null;
+  parts?: RequestParts | null;
+  decision?: { revision: string; actor: Actor } | null;
+  progress?: RequestProgress | null;
+  advance_at?: Date | null;
   control_plan_id?: string | null;
 };
 
@@ -250,6 +283,11 @@ export async function requestStatus(
           : 'An operator must make a telephone number available before the Job step.',
       );
     }
+  }
+
+  if (row.parts?.outbound && !row.job_draft_id && !row.cancelled_at) {
+    steps.push({ kind: 'job', state: 'ready_to_prepare' });
+    requireStep('Retainer prepares the calling plan once the voice agent is live.');
   }
 
   const draft = row.job_draft_id
@@ -502,30 +540,30 @@ export async function requestStatus(
   const voice = steps.find(({ kind }) => kind === 'voice_agent');
   const job = steps.find(({ kind }) => kind === 'job');
   let jointReady = false;
+  const progress = row.cancelled_at ? null : row.progress;
   if (combined && !row.cancelled_at && voice?.state === 'waiting_for_publication' && draft && job) {
-    const source = inboundSource(draft.proposed_triggers);
-    const [line] = source
-      ? await tx<
-          { assigned: boolean }[]
-        >`select coalesce(l.detached_at is null and n.unassigned_at is null
-        and n.provider='twilio',false) as assigned from voice_agent_lines l
-        join customer_numbers n on n.workspace_id=l.workspace_id and n.id=l.number_id
-        where l.workspace_id=${workspaceId} and l.id=${source.lineId} and l.agent_id=${source.agentId}`
-      : [];
-    jointReady = !!line?.assigned && job.state === 'needs_approval';
-    if (!line?.assigned && job.state === 'needs_approval') {
-      job.state = line ? 'unavailable' : 'waiting_for_line';
-      next = line
-        ? 'The reserved number was removed. Decline this setup and prepare both parts again.'
-        : 'An operator must assign the reserved telephone number before deciding both parts.';
-    } else if (job.state === 'checking') next = 'Wait for Jobs to check the after-call plan.';
+    const [removed] = await tx`select 1 from voice_agent_lines where workspace_id=${workspaceId}
+      and id=${inboundSource(draft.proposed_triggers)?.lineId ?? null} and detached_at is not null`;
+    if (removed && job.state === 'needs_approval') job.state = 'unavailable';
+    jointReady = job.state === 'needs_approval';
+    if (removed)
+      next = 'The reserved number was removed. Decline this setup and prepare both parts again.';
+    else if (job.state === 'checking') next = 'Wait for Jobs to check the after-call plan.';
     else if (jointReady) next = 'Turn on the phone agent and its checked after-call plan together.';
     else next = 'Fix or prepare the after-call plan again before deciding both parts.';
   }
   // One decision for a complete, checked setup, even if one component is stale.
   if (combined) {
     decisions.length = 0;
-    if (jointReady) decide('approve', 'owner', '');
+    if (jointReady && !progress) decide('approve', 'owner', '');
+  }
+  if (progress) {
+    complete = false;
+    decisions.length = 0;
+    if (progress.state === 'working')
+      next = 'Retainer is checking this and turns it on by itself. Nobody has to decide.';
+    else if (progress.state === 'stopped') next = progress.problem.message;
+    else if (progress.message) next = progress.message;
   }
   const publication =
     draft && steps.some(({ state }) => state === 'needs_approval' || state === 'needs_consent');
@@ -551,6 +589,14 @@ export async function requestStatus(
   const published = receipts.some(
     (receipt) => receipt.kind === 'approve' || receipt.kind === 'publish_voice',
   );
+  // A live voice agent whose after-call work is still to come can be undone, but is not done.
+  const partial = !!row.job_setup && !complete;
+  const voicePart = row.undo && ('voiceId' in row.undo ? row.undo : row.undo.voice);
+  const moved = voicePart?.number;
+  const finished = !progress && (complete || (!row.job_setup && !row.parts?.outbound));
+  const owner =
+    voiceWaiting ??
+    (waiting && pendingOwner ? { userId: pendingOwner, name: waiting.user_name } : undefined);
   return {
     requestId: row.id,
     revision: row.revision,
@@ -558,24 +604,31 @@ export async function requestStatus(
     summary,
     ...(row.note && { note: row.note }),
     ...(row.chat_id && { chatId: row.chat_id }),
-    ...((complete || !row.job_setup) && published && { applied: true as const }),
+    ...(finished && published && { applied: true as const }),
     ...(row.undone_at && { undone: true as const, applied: true as const }),
-    ...(row.undo && !row.undone_at && { applied: true as const, undo: { requestId: row.id } }),
-    ...(voiceWaiting
-      ? { waitingFor: voiceWaiting }
-      : waiting
-        ? { waitingFor: { userId: pendingOwner, name: waiting.user_name } }
-        : (
-              combined
-                ? jointReady
-                : publication ||
-                  steps.some(
-                    (step) =>
-                      step.state === 'waiting_for_review' ||
-                      step.state === 'waiting_for_publication' ||
-                      (!!draft?.start_request_id && step.state === 'needs_start'),
-                  )
-            )
+    ...(row.undo &&
+      !row.undone_at && {
+        ...(!progress && !partial && { applied: true as const }),
+        undo: { id: row.id },
+      }),
+    ...(moved?.from &&
+      !row.undone_at && { movedNumber: { number: moved.number, from: moved.from } }),
+    ...(progress?.state === 'working' && { goingLive: true as const }),
+    ...(progress?.state === 'stopped' && { problem: progress.problem }),
+    ...(progress?.state === 'waiting' && progress.waitingFor !== 'owner'
+      ? { waitingFor: progress.waitingFor }
+      : owner
+        ? { waitingFor: owner }
+        : !progress &&
+            (combined
+              ? jointReady
+              : publication ||
+                steps.some(
+                  (step) =>
+                    step.state === 'waiting_for_review' ||
+                    step.state === 'waiting_for_publication' ||
+                    (!!draft?.start_request_id && step.state === 'needs_start'),
+                ))
           ? {
               needsDecision: {
                 path: decisionPath,
@@ -590,11 +643,12 @@ export async function requestStatus(
     intent: row.intent,
     jobSetup: row.job_setup,
     complete:
-      complete ||
       !!row.cancelled_at ||
-      !!row.undo ||
       !!row.undone_at ||
-      (!row.job_setup && published),
+      (!progress &&
+        (complete ||
+          (!!row.undo && !partial) ||
+          (!row.job_setup && !row.parts?.outbound && published))),
     next: row.cancelled_at ? 'Setup cancelled. Live work remains available.' : next,
     steps,
     decisions,

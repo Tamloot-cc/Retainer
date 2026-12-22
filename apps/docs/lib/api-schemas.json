@@ -2993,6 +2993,88 @@
                       },
                       "required": ["kind", "version"],
                       "additionalProperties": false
+                    },
+                    "phone": {
+                      "description": "Answer calls on a phone number once it is live. Leave out numberId to use a free one; name a number that answers for another agent only when your person asked to move it. followUp already includes this.",
+                      "type": "object",
+                      "properties": {
+                        "numberId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "outbound": {
+                      "description": "A plan, or a one-off, that phones people with this voice agent. Retainer adds grantCeiling.calls itself. Leave calls out.",
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "shared"
+                            },
+                            "version": {
+                              "$ref": "#/components/schemas/JobPlanVersionInput"
+                            },
+                            "triggers": {
+                              "maxItems": 10,
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/JobProposedTrigger"
+                              }
+                            }
+                          },
+                          "required": ["kind", "version"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "one_off"
+                            },
+                            "version": {
+                              "$ref": "#/components/schemas/JobPlanVersionInput"
+                            },
+                            "focusRecordId": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "input": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": true
+                            },
+                            "startAt": {
+                              "type": "object",
+                              "properties": {
+                                "at": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                },
+                                "timeZone": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100
+                                }
+                              },
+                              "required": ["at", "timeZone"],
+                              "additionalProperties": false,
+                              "description": "One-off start time with an explicit offset matching the IANA time zone."
+                            }
+                          },
+                          "required": ["kind", "version", "input"],
+                          "additionalProperties": false
+                        }
+                      ]
                     }
                   },
                   "required": ["kind", "definition"],
@@ -5563,6 +5645,22 @@
               },
               "required": ["kind", "triggerId"],
               "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "job_action"
+                },
+                "actionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "required": ["kind", "actionId"],
+              "additionalProperties": false
             }
           ]
         },
@@ -5580,8 +5678,32 @@
             "remove_follow_up",
             "archive",
             "restore_archive",
-            "delete"
+            "delete",
+            "retry",
+            "run_now",
+            "send_again",
+            "close_missed_start"
           ]
+        },
+        "live": {
+          "description": "What happens to jobs already running: finish or stop. Needed when some are.",
+          "type": "string",
+          "enum": ["finish", "stop"]
+        },
+        "held": {
+          "description": "What happens to starts still waiting: run or discard. Needed when some are.",
+          "type": "string",
+          "enum": ["run", "discard"]
+        },
+        "rules": {
+          "description": "For restore_archive: the start rules to turn back on, from the choices returned.",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
         },
         "note": {
           "type": "string",
@@ -5771,6 +5893,28 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9
+        },
+        "messages": {
+          "description": "For voice_agent: what a caller would say, in order. Returns the agent’s replies and the actions it would have taken. Nothing is sent or saved.",
+          "minItems": 1,
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "callerNumber": {
+          "description": "For voice_agent messages: test as this known caller, in international format.",
+          "type": "string",
+          "maxLength": 20
+        },
+        "conversationId": {
+          "description": "For voice_agent messages: go on with an earlier test, which returned this ID.",
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         },
         "idempotencyKey": {
           "type": "string",
@@ -9067,7 +9211,11 @@
                   "remove_follow_up",
                   "archive",
                   "restore_archive",
-                  "delete"
+                  "delete",
+                  "retry",
+                  "run_now",
+                  "send_again",
+                  "close_missed_start"
                 ]
               },
               "component": {
@@ -9119,6 +9267,22 @@
                     },
                     "required": ["kind", "triggerId"],
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "job_action"
+                      },
+                      "actionId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": ["kind", "actionId"],
+                    "additionalProperties": false
                   }
                 ]
               },
@@ -9154,7 +9318,11 @@
                       "remove_follow_up",
                       "archive",
                       "restore_archive",
-                      "delete"
+                      "delete",
+                      "retry",
+                      "run_now",
+                      "send_again",
+                      "close_missed_start"
                     ]
                   },
                   "component": {
@@ -9205,6 +9373,22 @@
                           }
                         },
                         "required": ["kind", "triggerId"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "job_action"
+                          },
+                          "actionId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": ["kind", "actionId"],
                         "additionalProperties": false
                       }
                     ]
@@ -10646,7 +10830,11 @@
                 "remove_follow_up",
                 "archive",
                 "restore_archive",
-                "delete"
+                "delete",
+                "retry",
+                "run_now",
+                "send_again",
+                "close_missed_start"
               ]
             },
             "component": {
@@ -10697,6 +10885,22 @@
                     }
                   },
                   "required": ["kind", "triggerId"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "job_action"
+                    },
+                    "actionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": ["kind", "actionId"],
                   "additionalProperties": false
                 }
               ]
@@ -10891,13 +11095,38 @@
         "undo": {
           "type": "object",
           "properties": {
-            "requestId": {
+            "id": {
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           },
-          "required": ["requestId"],
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "movedNumber": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string"
+            },
+            "from": {
+              "type": "object",
+              "properties": {
+                "agentId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": ["agentId", "name"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["number", "from"],
           "additionalProperties": false
         },
         "needsDecision": {
@@ -10912,24 +11141,53 @@
             },
             "summary": {
               "type": "string"
+            },
+            "reason": {
+              "type": "string",
+              "const": "permanent_deletion"
             }
           },
           "required": ["path", "summary"],
           "additionalProperties": false
         },
         "waitingFor": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": ["userId", "name"],
+              "additionalProperties": false
+            },
+            {
+              "type": "string",
+              "enum": ["phone_number", "admin"]
+            }
+          ]
+        },
+        "goingLive": {
+          "type": "boolean",
+          "const": true
+        },
+        "problem": {
           "type": "object",
           "properties": {
-            "userId": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "code": {
+              "type": "string"
             },
-            "name": {
+            "message": {
               "type": "string"
             }
           },
-          "required": ["userId", "name"],
+          "required": ["code", "message"],
           "additionalProperties": false
         },
         "summary": {
@@ -10957,19 +11215,53 @@
       ],
       "additionalProperties": false
     },
-    "AutomationUndoResult": {
+    "Undone": {
       "type": "object",
       "properties": {
-        "applied": {
+        "undone": {
           "type": "boolean",
           "const": true
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["automation", "view", "dashboard"]
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         },
         "summary": {
           "type": "string"
         }
       },
-      "required": ["applied", "summary"],
-      "additionalProperties": false
+      "required": ["undone", "kind", "id", "summary"]
+    },
+    "SavedItemDeleted": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "deleted": {
+          "type": "boolean",
+          "const": true
+        },
+        "undo": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": ["id"]
+        }
+      },
+      "required": ["id", "deleted", "undo"]
     },
     "AutomationPreviewResult": {
       "type": "object",
@@ -11006,7 +11298,44 @@
           "items": {}
         },
         "report": {},
-        "match": {}
+        "match": {},
+        "conversationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "turns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reply": {
+                "type": "string"
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["name", "summary"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["message", "reply", "actions"],
+            "additionalProperties": false
+          }
+        }
       },
       "required": ["component", "state", "explanation"],
       "additionalProperties": false
@@ -17115,6 +17444,34 @@
     "SchemaDescription": {
       "type": "object",
       "properties": {
+        "canActForYourPerson": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "allowed": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "role": {
+                  "type": "string",
+                  "enum": ["admin", "editor"]
+                }
+              },
+              "required": ["allowed", "role"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "allowed": {
+                  "type": "boolean",
+                  "const": false
+                }
+              },
+              "required": ["allowed"]
+            }
+          ]
+        },
         "workspace": {
           "type": "object",
           "properties": {
@@ -18702,6 +19059,17 @@
             "required": ["id", "name", "status"]
           },
           "description": "The members the member fields hold, by user ID."
+        },
+        "undo": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": ["id"]
         }
       },
       "required": [
@@ -19109,6 +19477,17 @@
                     "required": ["id", "name", "status"]
                   },
                   "description": "The members the member fields hold, by user ID."
+                },
+                "undo": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": ["id"]
                 }
               },
               "required": [
@@ -19439,6 +19818,17 @@
             },
             "required": ["statement", "message"]
           }
+        },
+        "undo": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": ["id"]
         }
       },
       "required": [

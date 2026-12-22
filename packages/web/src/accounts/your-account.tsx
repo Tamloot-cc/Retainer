@@ -239,10 +239,17 @@ function Elevations({
                   <bdi dir="auto">{row.targetName}</bdi>
                 </strong>
                 <Muted>
-                  <Trans>
-                    Retainer CLI on <bdi dir="auto">{row.machineName}</bdi> until{' '}
-                    <bdi dir="ltr">{time}</bdi>
-                  </Trans>
+                  {row.endsAt ? (
+                    <Trans>
+                      Retainer CLI on <bdi dir="auto">{row.machineName}</bdi>. Ends at{' '}
+                      <bdi dir="ltr">{time}</bdi> if not used before then.
+                    </Trans>
+                  ) : (
+                    <Trans>
+                      Retainer CLI on <bdi dir="auto">{row.machineName}</bdi> until{' '}
+                      <bdi dir="ltr">{time}</bdi>
+                    </Trans>
+                  )}
                 </Muted>
               </div>
               <Button

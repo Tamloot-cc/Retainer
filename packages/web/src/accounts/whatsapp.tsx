@@ -11,6 +11,7 @@ import { commonMessages } from '../ui/messages.js';
 import type { AccountState } from './context.js';
 import { useDisplay } from './format.js';
 import { SettingsWriteError, settingsFailureBlocked } from './settings-errors.js';
+import { TrustSwitch } from './trust.js';
 
 type Action = 'send' | 'verify' | 'switch' | 'disconnect';
 
@@ -264,6 +265,16 @@ export function AgentWhatsAppSettings({
             <Trans>Connect WhatsApp</Trans>
           </Button>
         )}
+        {status.connected && workspace.role !== 'viewer' ? (
+          <TrustSwitch
+            trusted={status.trusted}
+            target={{ kind: 'whatsapp', workspaceId: workspace.id }}
+            description={t`The Retainer agent on WhatsApp can make decisions I ask for, such as turning on automations and accepting changes. Anyone who can use your WhatsApp can ask it too.`}
+            disabled={blocked}
+            save={(on, proof) => account.trustWhatsApp(workspace.id, on, proof)}
+            onSaved={refresh}
+          />
+        ) : null}
         {failure ? (
           <div id={errorId}>
             <SettingsWriteError failure={failure} />

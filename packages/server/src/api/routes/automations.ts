@@ -6,6 +6,7 @@ import {
   automationPrepareInput,
   automationPreviewInput,
   automationSetupDecision,
+  automationVoiceTest,
   JOB_RUNTIME_LIMITS,
 } from '@retainer/shared';
 import type { Hono } from 'hono';
@@ -68,6 +69,10 @@ export function automationRoutes(
   app.get('/automations/capabilities', requireScope('read'), async (c) =>
     c.json(await service.capabilities(c.get('caller'), 'rest')),
   );
+  app.get('/automations/agent-changes', requireScope('read'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(await service.agentChanges(c.get('caller'), 'rest'));
+  });
   app.get('/automations/requests/:id/status', requireScope('read'), async (c) => {
     c.header('Cache-Control', 'no-store');
     return c.json(await service.status(c.get('caller'), 'rest', idParam(c)));
@@ -92,9 +97,11 @@ export function automationRoutes(
     c.header('Cache-Control', 'no-store');
     return c.json(await service.prepare(c.get('caller'), 'rest', input), 202);
   });
-  app.post('/automations/requests/:id/undo', requireScope('write'), async (c) =>
-    c.json(await service.undo(c.get('caller'), 'rest', idParam(c))),
-  );
+  app.post('/automations/voice-test', requireScope('write'), async (c) => {
+    const input = await readBody(c, automationVoiceTest, JOB_RUNTIME_LIMITS.planBodyBytes);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await service.testVoice(c.get('caller'), 'rest', input));
+  });
   app.post('/automations/requests/:id/preview', requireScope('write'), async (c) => {
     const input = await readBody(c, automationPreviewInput, 64 * 1024);
     c.header('Cache-Control', 'no-store');

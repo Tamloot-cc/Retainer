@@ -61,7 +61,8 @@ Viewers can use this command without elevation.
 
 Record creation, upsert and update, event logging and linking, and memory
 writes use the logged-in agent within the editor or admin role. Synced event
-corrections still require admin elevation. `record delete <id>… --reason <text>` deletes nothing
+corrections, pending values and duplicate review need an admin or editor login
+with [**Can act for me**](./approvals.mdx) on, or elevation. `record delete <id>… --reason <text>` deletes nothing
 itself: it files one request in the Review inbox and returns its link, for a
 person to approve or decline. `record merge` shows impact and opens a browser
 review flow. Bulk delete impact is available with `records delete-impact`.
@@ -70,14 +71,14 @@ Admins can use `retainer schema-changes propose --file schema.json` to
 request changes with the schema engine. Additive changes apply as the agent;
 destructive changes require admin approval. Use `retainer templates` and
 `retainer template apply <name>` to propose a template for an empty workspace.
-Template application also needs admin approval. Pending values and duplicate
-review still require elevation.
+Template application also needs admin approval.
 
 ### Automations
 
 Find existing work and unfinished setups with an ordinary browser-based CLI
 login. Use exact resource references from the results. Editors and admins
-can prepare, preview, apply safe changes and undo without elevation. Pass `--file -` to read the request from stdin.
+can prepare, preview, apply safe changes and undo. With **Can act for me** on,
+a prepared automation goes live by itself after its checks. Pass `--file -` to read the request from stdin.
 
 ```sh
 retainer automation list --filter setups
@@ -88,7 +89,13 @@ retainer automation status <request-id>
 retainer automation preview <request-id> --file sample.json --idempotency-key sample-1
 ```
 
-Report applied changes directly and open review links for decisions that need new power. Reuse the same key and payload
+`retainer voice-agent numbers` lists the workspace's phone numbers and who
+answers each. `retainer voice-agent line <agent> --number <number>` changes that,
+`none` in place of the agent frees the number, and without `--number` it adds a
+web link. `retainer automation changes` lists what agents did in the last
+seven days, with what to undo.
+
+Report applied changes directly. Open a link only when the result has `needsDecision`. Reuse the same key and payload
 after a lost response. The same authorized member can resume the request from
 another client. Read the [automation guide](../guides/automations.mdx) for
 working with combined setup and live edits.
@@ -117,7 +124,8 @@ report says where.
 Preparation and dry runs need editor or admin access. Prepare accepts a
 complete one-off or shared candidate. Its version needs a `name` of at most 60
 characters and may have a `description`. Add `revisesDraftId` to a complete
-revision of a pending draft. Open the review URL to Start a one-off or
+revision of a pending draft. `automation prepare` can turn it on by itself.
+After `job-plan prepare`, open the review URL to Start a one-off or
 approve a shared version in Retainer. Trigger activation and any named
 account consent are separate decisions in the browser.
 
@@ -140,6 +148,7 @@ in the last 30 days. `sweeps` lists the latest sweeps with what each started
 or skipped. `trigger-preview` takes `{"source": {...}}` and returns how many
 records the trigger matches now, five of them, and how many jobs it would
 start. `stop-all` stops every live job and `retry-all` puts every Stuck job
-back in line. Both need admin elevation and the plan's active version.
+back in line. Both need an Admin and the plan's active version, with **Can act
+for me** on or elevation.
 
 <cli-command-reference />

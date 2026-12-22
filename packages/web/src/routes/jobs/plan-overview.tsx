@@ -100,7 +100,7 @@ export function PlanOverview({
   });
   const recent = detail.data?.recentChange;
   const undo = useMutation({
-    mutationFn: (requestId: string) => api.undoAutomationChange(requestId),
+    mutationFn: (requestId: string) => api.undo(requestId),
     onSuccess: () => client.invalidateQueries({ queryKey: [session.workspace.id] }),
   });
   const shared = plan.kind === 'shared';

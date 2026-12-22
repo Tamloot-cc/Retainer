@@ -6,7 +6,12 @@ import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 
 export type CliTarget = { workspaceId: string } | { organizationId: string };
-export type RemoteRequest = { reason?: string; mailEnabled?: boolean };
+export type RemoteRequest = {
+  reason?: string;
+  mailEnabled?: boolean;
+  /** How many more workspaces the same request covers. */
+  others?: number;
+};
 
 export function requireMail(enabled: boolean | undefined) {
   if (!enabled)
@@ -45,11 +50,15 @@ export async function queueCliRequest(
       'verified_email_required',
       'Verify your account email to receive CLI requests.',
     );
+  const others = request.others;
+  const where = others
+    ? `${login.target} and ${others} other ${others === 1 ? 'workspace' : 'workspaces'}`
+    : login.target;
   await enqueueMail(tx, {
     recipient: login.email,
-    subject: `Retainer approval in ${login.target}`,
+    subject: `Retainer approval in ${where}`,
     body:
-      `Retainer CLI on ${login.machine_name} asks you to ${input.operation} in ${login.target}.\nReason: ${reason}` +
+      `Retainer CLI on ${login.machine_name} asks you to ${input.operation} in ${where}.\nReason: ${reason}` +
       (input.expiresAt ? `\nExpires: ${input.expiresAt}` : ''),
     link: input.url,
     accountLink: `${input.origin}/app/account#cli-${identity.loginId}`,

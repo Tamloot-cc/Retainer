@@ -119,7 +119,7 @@ describe('connecting Claude', () => {
     });
   });
 
-  it('lets the connected app and workspace agent read a private view, without granting writes', async () => {
+  it('lets the connected app and workspace agent use their person’s private view, and nobody else’s', async () => {
     const t = await setup();
     const viewer = { cookie: t.dana.cookie, workspace: t.sales.id };
     const response = await app.v1('/v1/objects/deal/views', {
@@ -145,17 +145,24 @@ describe('connecting Claude', () => {
       ok: true,
       count: 0,
     });
-    const names = await (await mcpCall(app.api, bearer, 'tools/list')).text();
-    expect(names).not.toMatch(/"(create_view|update_view|delete_view)"/);
     const sql = db.connect({ role: RUNTIME_ROLE });
     const chat = await agentCaller(sql, t.sales.id, { kind: 'member', userId: t.dana.userId });
     const other = await agentCaller(sql, t.sales.id, { kind: 'member', userId: t.owner.userId });
     expect((await readView(sql, chat, id)).id).toBe(id);
-    await expect(updateView(sql, chat, id, { name: 'Blocked' })).rejects.toMatchObject({
+    await expect(updateView(sql, other, id, { name: 'Blocked' })).rejects.toMatchObject({
       status: 404,
     });
-    await expect(deleteView(sql, chat, id)).rejects.toMatchObject({ status: 404 });
+    await expect(deleteView(sql, other, id)).rejects.toMatchObject({ status: 404 });
     expect((await listViews(sql, chat, 'deal')).views.map((view) => view.id)).toEqual([id]);
+    expect((await listViews(sql, other, 'deal')).views).toEqual([]);
+    // Dana's agents edit it for Dana, and it stays private.
+    expect((await updateView(sql, chat, id, { name: 'From chat' })).name).toBe('From chat');
+    const edited = await callTool(bearer, 'save_view', {
+      id,
+      updatedAt: (await readView(sql, chat, id)).updatedAt,
+      name: 'Renamed',
+    });
+    expect(edited.isError, edited.text).toBe(false);
     expect((await listViews(sql, other, 'deal')).views).toEqual([]);
   });
 

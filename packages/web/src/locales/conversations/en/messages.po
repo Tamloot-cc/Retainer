@@ -251,6 +251,10 @@ msgstr "{review} awaiting review"
 msgid "{seconds, plural, one {# second} other {# seconds}}"
 msgstr "{seconds, plural, one {# second} other {# seconds}}"
 
+#: src/routes/voice-agents/numbers.tsx
+msgid "{shown}, answered by {current}"
+msgstr "{shown}, answered by {current}"
+
 #: src/routes/voice-agents/page.tsx
 msgid "{uncertain} replies may not have arrived"
 msgstr "{uncertain} replies may not have arrived"
@@ -411,9 +415,17 @@ msgstr "An operator must set up voice and bot protection first."
 msgid "An optional text field is needed for AI notes. Ask your agent to check the recording schema."
 msgstr "An optional text field is needed for AI notes. Ask your agent to check the recording schema."
 
+#: src/routes/voice-agents/numbers.tsx
+msgid "Another phone number"
+msgstr "Another phone number"
+
 #: src/routes/agent/chat.tsx
 msgid "Answer customer calls"
 msgstr "Answer customer calls"
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "Answer this number"
+msgstr "Answer this number"
 
 #: src/routes/voice-agents/page.tsx
 msgid "Answering"
@@ -674,6 +686,10 @@ msgstr "Checking the view"
 msgid "Checking…"
 msgstr "Checking…"
 
+#: src/routes/voice-agents/numbers.tsx
+msgid "Choose a number…"
+msgstr "Choose a number…"
+
 #: src/routes/events/feed-filters.tsx
 msgid "Choose another filter"
 msgstr "Choose another filter"
@@ -770,6 +786,10 @@ msgstr "Couldn’t confirm the event update. Check the event’s current details
 #: src/routes/recordings/event-notes.tsx
 msgid "Couldn’t confirm the fact was retracted. Reload and check whether it is still visible."
 msgstr "Couldn’t confirm the fact was retracted. Reload and check whether it is still visible."
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "Couldn’t confirm the phone number. Reload to check who answers it."
+msgstr "Couldn’t confirm the phone number. Reload to check who answers it."
 
 #: src/routes/recordings/settings.tsx
 msgid "Couldn’t confirm the recording settings update. Reload and check the current settings before trying again."
@@ -1008,9 +1028,25 @@ msgstr "Delete this LinkedIn conversation?"
 msgid "Deleted record"
 msgstr "Deleted record"
 
+#: src/routes/agent/model.ts
+msgid "Deleted the dashboard"
+msgstr "Deleted the dashboard"
+
+#: src/routes/agent/model.ts
+msgid "Deleted the view"
+msgstr "Deleted the view"
+
 #: src/routes/recordings/settings.tsx
 msgid "Deleting a recording's event also deletes its audio."
 msgstr "Deleting a recording's event also deletes its audio."
+
+#: src/routes/agent/model.ts
+msgid "Deleting the dashboard"
+msgstr "Deleting the dashboard"
+
+#: src/routes/agent/model.ts
+msgid "Deleting the view"
+msgstr "Deleting the view"
 
 #: src/routes/events/event.tsx
 msgid "Deleting this event removes its contributions to linked records. Facts without another source will be hidden."
@@ -1625,9 +1661,17 @@ msgstr "No notes"
 msgid "No notes destination"
 msgstr "No notes destination"
 
-#: src/routes/voice-agents/page.tsx
-msgid "No number yet. An operator assigns one."
-msgstr "No number yet. An operator assigns one."
+#: src/routes/voice-agents/numbers.tsx
+msgid "No number yet."
+msgstr "No number yet."
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "No number yet. An Admin chooses one."
+msgstr "No number yet. An Admin chooses one."
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "No number yet. An operator adds numbers to the workspace."
+msgstr "No number yet. An operator adds numbers to the workspace."
 
 #: src/routes/events/event-details.tsx
 msgid "No participants"
@@ -1710,6 +1754,10 @@ msgstr "Nothing starts after a call."
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Nothing to show yet. A call shows here once it ends."
 msgstr "Nothing to show yet. A call shows here once it ends."
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "Number updated."
+msgstr "Number updated."
 
 #: src/routes/events/event-details.tsx
 #: src/routes/events/event-list.tsx
@@ -2237,6 +2285,14 @@ msgstr "Saved {savedCount}, {failed} failed"
 msgid "Saved a record"
 msgstr "Saved a record"
 
+#: src/routes/agent/model.ts
+msgid "Saved the dashboard"
+msgstr "Saved the dashboard"
+
+#: src/routes/agent/model.ts
+msgid "Saved the view"
+msgstr "Saved the view"
+
 #: src/routes/recordings/parts.ts
 msgctxt "recording status"
 msgid "Saving"
@@ -2254,6 +2310,14 @@ msgstr "Saving a record"
 #: src/routes/recordings/page.tsx
 msgid "Saving the audio on this device failed. The first {0} was saved. Finish or discard it below."
 msgstr "Saving the audio on this device failed. The first {0} was saved. Finish or discard it below."
+
+#: src/routes/agent/model.ts
+msgid "Saving the dashboard"
+msgstr "Saving the dashboard"
+
+#: src/routes/agent/model.ts
+msgid "Saving the view"
+msgstr "Saving the view"
 
 #: src/routes/agent/model.ts
 msgid "Saving to your workspace…"
@@ -2487,6 +2551,10 @@ msgstr "Still working on your last message…"
 #: src/routes/agent/composer.tsx
 msgid "Stop"
 msgstr "Stop"
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "Stop answering"
+msgstr "Stop answering"
 
 #: src/routes/recordings/page.tsx
 msgid "Stop recording"
@@ -2993,9 +3061,18 @@ msgstr "Type / for skills · "
 msgid "Type / for skills or @ for contacts · "
 msgstr "Type / for skills or @ for contacts · "
 
+#: src/routes/agent/model.ts
+msgid "Undid the change"
+msgstr "Undid the change"
+
+#: src/routes/voice-agents/numbers.tsx
 #: src/routes/voice-agents/page.tsx
 msgid "Undo"
 msgstr "Undo"
+
+#: src/routes/agent/model.ts
+msgid "Undoing the change"
+msgstr "Undoing the change"
 
 #: src/routes/events/event-list.tsx
 msgid "Unknown"
@@ -3188,7 +3265,7 @@ msgid "What this meeting added"
 msgstr "What this meeting added"
 
 #: src/routes/agent/chat.tsx
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/numbers.tsx
 msgid "WhatsApp"
 msgstr "WhatsApp"
 

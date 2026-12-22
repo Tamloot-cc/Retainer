@@ -270,6 +270,8 @@ export const cliLogins = pgTable(
     machineName: text('machine_name').notNull(),
     createdAt: createdAt(),
     revokedAt: timestamptz('revoked_at'),
+    /** "Can act for me", in every workspace the person can open (agent-trust spec 5). */
+    trustedAt: timestamptz('trusted_at'),
   },
   (t) => [index('cli_logins_user_idx').on(t.userId)],
 ).enableRLS();
@@ -290,12 +292,18 @@ export const cliApprovals = pgTable(
     actionHash: text('action_hash').notNull(),
     resultId: uuid('result_id'),
     status: text('status').notNull().default('pending'),
+    /** An approved window ends an hour after its last use: each use moves this (agent-trust spec 8). */
     expiresAt: timestamptz('expires_at').notNull(),
+    /** The latest a used window can last. Null for one with a fixed length. */
+    endsAt: timestamptz('ends_at'),
+    /** Windows asked for together, one per workspace, and decided together. */
+    bundleId: uuid('bundle_id'),
     decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'set null' }),
     decidedAt: timestamptz('decided_at'),
     createdAt: createdAt(),
   },
   (t) => [
+    index('cli_approvals_bundle_idx').on(t.bundleId).where(sql`${t.bundleId} is not null`),
     check('cli_approvals_kind', sql`${t.kind} in ('elevation', 'action')`),
     check(
       'cli_approvals_status',
@@ -3533,6 +3541,34 @@ export const dashboards = pgTable(
   ],
 ).enableRLS();
 
+/** How the last change to a view or dashboard is undone, for 30 days (agent-trust spec 6). */
+export const savedItemUndos = pgTable(
+  'saved_item_undos',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    kind: text('kind').notNull(),
+    itemId: uuid('item_id').notNull(),
+    name: text('name').notNull(),
+    /** The item's row before the change; null when the change created it. */
+    before: jsonb('before'),
+    /** The item's updated_at after the change; null when the change deleted it. */
+    after: timestamptz('after'),
+    actor: jsonb('actor').$type<Actor>().notNull(),
+    /** The person whose agent made the change, for Home. */
+    personId: uuid('person_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    undoneAt: timestamptz('undone_at'),
+  },
+  (t) => [
+    check('saved_item_undos_kind', sql`${t.kind} in ('view', 'dashboard')`),
+    uniqueIndex('saved_item_undos_item_idx').on(t.workspaceId, t.kind, t.itemId),
+    index('saved_item_undos_created_idx').on(t.workspaceId, t.createdAt),
+    index('saved_item_undos_person_idx').on(t.personId),
+    tenantPolicy('saved_item_undos_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
 /**
  * One claimed turn of a session (§6.3): its lease, its credential's hash and
  * what it used. IDs and counts only, never content.
@@ -4726,6 +4762,8 @@ export const voiceAgentLines = pgTable(
     createdBy: jsonb('created_by').$type<Actor>(),
     detachedBy: jsonb('detached_by').$type<Actor>(),
     detachedAt: timestamptz('detached_at'),
+    /** Members whose accounts the agent may use on this line, beyond those its version names. */
+    accountOwners: text('account_owners').array().notNull().default(sql`'{}'::text[]`),
     createdAt: createdAt(),
   },
   (t) => [
@@ -4993,12 +5031,19 @@ export const agentWhatsAppLinks = pgTable(
     phoneMatch: boolean('phone_match').notNull().default(true),
     dispatchHash: text('dispatch_hash'),
     dispatchUntil: timestamptz('dispatch_until'),
+    /** "Can act for me" on the member's own WhatsApp, off by default (agent-trust spec 5). */
+    trustedAt: timestamptz('trusted_at'),
   },
   (t) => [
     unique('agent_whatsapp_links_user_uq').on(t.userId),
     index('agent_whatsapp_links_workspace_idx').on(t.workspaceId),
     tenantPolicy('agent_whatsapp_links_workspace', t.workspaceId),
     agentWhatsAppRegistryPolicy('agent_whatsapp_links_registry'),
+    pgPolicy('agent_whatsapp_links_control', {
+      to: 'retainer_control',
+      using: sql`true`,
+      withCheck: sql`true`,
+    }),
   ],
 ).enableRLS();
 
@@ -5326,6 +5371,20 @@ export const automationRequests = pgTable(
     voiceReceipt: jsonb('voice_receipt'),
     jobDraftId: uuid('job_draft_id'),
     bulkReviewId: uuid('bulk_review_id'),
+    /** The connection it came from, whose trust can take it live (agent-trust spec 11). */
+    connection: jsonb('connection'),
+    /** A phone number to answer, and a plan that calls with this voice agent, for once it is live. */
+    parts: jsonb('parts'),
+    /** The person's own yes to this revision: it goes live without the connection's trust. */
+    decision: jsonb('decision'),
+    /** Whether it is on its way live, what it waits for, or why it stopped. */
+    progress: jsonb('progress'),
+    /** When the checker next tries to take it live. */
+    advanceAt: timestamptz('advance_at'),
+    advanceAttempts: integer('advance_attempts').notNull().default(0),
+    /** When a trusted connection took it live, and when its person was emailed. */
+    liveAt: timestamptz('live_at'),
+    notifiedAt: timestamptz('notified_at'),
     cancelledAt: timestamptz('cancelled_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -5333,38 +5392,39 @@ export const automationRequests = pgTable(
   (t) => [
     unique().on(t.workspaceId, t.id, t.ownerId),
     index('automation_requests_owner_idx').on(t.workspaceId, t.ownerId, t.updatedAt, t.id),
+    index('automation_requests_advance_idx')
+      .on(t.advanceAt)
+      .where(sql`${t.advanceAt} is not null and ${t.cancelledAt} is null`),
+    index('automation_requests_notify_idx')
+      .on(t.liveAt)
+      .where(sql`${t.liveAt} is not null and ${t.notifiedAt} is null`),
     tenantPolicy('automation_requests_workspace', t.workspaceId),
+    pgPolicy('automation_requests_control', {
+      for: 'select',
+      to: 'retainer_control',
+      using: sql`${t.liveAt} is not null`,
+    }),
   ],
 ).enableRLS();
 
-/** The member has explicitly trusted this OAuth client to present automation decisions. */
-export const automationClientApprovals = pgTable(
-  'automation_client_approvals',
+/** "Can act for me" for one connected app, person and workspace (agent-trust spec 5). */
+export const agentTrust = pgTable(
+  'agent_trust',
   {
     workspaceId: workspaceId(),
     userId: uuid('user_id').notNull(),
     clientId: text('client_id').notNull(),
+    trustedAt: timestamptz('trusted_at').notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.userId, t.clientId] }),
     foreignKey({
-      name: 'automation_client_approvals_consent_fk',
+      name: 'agent_trust_consent_fk',
       columns: [t.clientId, t.userId, t.workspaceId],
       foreignColumns: [oauthConsents.clientId, oauthConsents.userId, oauthConsents.referenceId],
     }).onDelete('cascade'),
-    pgPolicy('automation_client_approvals_read', {
-      for: 'select',
-      to: 'retainer_app',
-      using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
-    }),
-    // FOR SHARE needs an UPDATE privilege; the runtime may lock a grant but cannot change it.
-    pgPolicy('automation_client_approvals_lock', {
-      for: 'update',
-      to: 'retainer_app',
-      using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
-      withCheck: sql`false`,
-    }),
-    pgPolicy('automation_client_approvals_control', {
+    // The runtime asks `retainer_agent_trust`, which also locks the row; it never reads this table.
+    pgPolicy('agent_trust_control', {
       to: 'retainer_control',
       using: sql`true`,
       withCheck: sql`true`,

@@ -6,6 +6,7 @@ import {
   recordingPartSchema,
   sealRecordingSchema,
   twilioCallSid,
+  voiceLineInput,
 } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -25,6 +26,7 @@ import {
 } from '../../voice-agents/conversation.js';
 import { readCustomerConversation } from '../../voice-agents/detail.js';
 import type { CustomerLines } from '../../voice-agents/lines.js';
+import { previewMessage } from '../../voice-agents/typed-test.js';
 
 const runtime = '/v1/voice-agents/runtime/conversations/:id';
 const bodyLimit = 256 * 1024;
@@ -213,6 +215,12 @@ export function voiceAgentRoutes(
       202,
     );
   });
+  app.get('/voice-numbers', requireScope('read'), async (c) =>
+    c.json(await agents.numbers(c.get('caller'))),
+  );
+  app.put('/voice-lines', requireScope('write'), async (c) =>
+    c.json(await agents.setLine(c.get('caller'), await readBody(c, voiceLineInput, 1024))),
+  );
   app.post('/voice-agents/:id/lines', requireScope('admin'), async (c) =>
     c.json(await agents.addWebLink(c.get('caller'), idParam(c)), 201),
   );
@@ -261,20 +269,10 @@ export function voiceAgentRoutes(
     if (!definition) throw notFound('voice agent proposal');
     if (input.channel === 'text' && !input.text)
       throw new AppError(400, 'customer_text_required', 'Enter a message to begin a typed preview');
-    const admission = await conversations.preview(caller, definition, input.channel, input);
-    if (input.channel === 'voice') return c.json(admission);
-    const preview = agents.options.text?.preview;
-    if (!preview)
-      throw new AppError(503, 'customer_runtime_unavailable', 'The text runtime is unavailable');
-    const reply = await preview({
-      conversationId: admission.id,
-      admission: admission.admission,
-      text: input.text as string,
-    });
-    if (!reply.ok)
-      throw reply.reason === 'unavailable'
-        ? new AppError(503, 'customer_runtime_unavailable', 'The text runtime is unavailable')
-        : new AppError(503, 'customer_preview_failed', 'The agent could not complete the preview');
-    return c.json({ ...reply.result, conversationId: admission.id });
+    return c.json(
+      input.channel === 'voice'
+        ? await conversations.preview(caller, definition, 'voice', input)
+        : await previewMessage(agents, caller, definition, { ...input, text: input.text ?? '' }),
+    );
   });
 }

@@ -88,6 +88,7 @@ import { recordRoutes } from './routes/records.js';
 import { retrievalRoutes } from './routes/retrieval.js';
 import { schemaRoutes } from './routes/schema.js';
 import { templateRoutes } from './routes/templates.js';
+import { undoRoutes } from './routes/undo.js';
 import { viewRoutes } from './routes/views.js';
 import { customerRuntimeRoutes, voiceAgentRoutes } from './routes/voice-agents.js';
 import { webReadRoutes } from './routes/web-read.js';
@@ -484,6 +485,7 @@ export function createApp(deps: AppDeps) {
   });
   webReadRoutes(v1, deps.sql, jobsAvailable);
   automationRoutes(v1, deps.sql, { ...automationAvailability, chat: agentAvailable }, automations);
+  undoRoutes(v1, deps.sql, automations);
   workspaceTimeZoneRoutes(v1, deps.sql);
   workspaceSimpleSidebarRoutes(v1, deps.sql);
   if (jobs) {

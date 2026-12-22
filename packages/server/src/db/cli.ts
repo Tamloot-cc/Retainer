@@ -1,6 +1,12 @@
 import type { CliNoticeEvent, CliNoticePresentation, WorkspaceRole } from '@retainer/shared';
 import { AppError, forbidden } from '../errors.js';
-import { lockMemberShared, lockWhatsAppAuthorization, type Tx, validateAtCommit } from './tx.js';
+import {
+  followCommit,
+  lockMemberShared,
+  lockWhatsAppAuthorization,
+  type Tx,
+  validateAtCommit,
+} from './tx.js';
 
 export const CLI_CLIENT_ID = 'retainer-cli';
 export const CLI_LOGIN_CLAIM = 'cli_login';
@@ -77,8 +83,11 @@ export async function redeemCliAction(
   resource: string,
   role: 'admin' | 'editor',
   notice: ActionNotice | false,
+  /** The action always takes the person's own yes: trust does not count. */
+  personOnly = false,
 ) {
   if (!cli) return;
+  if (!personOnly && !cli.approvalId && !cli.windowId && (await cliTrusted(tx, cli, role))) return;
   if (cli.approvalId || !cli.windowId) {
     const [row] = await tx<
       { allowed: boolean }[]
@@ -99,8 +108,32 @@ export async function currentCliRole(tx: Tx, workspaceId: string, cli: CliIdenti
 
 export type CliDecision = CliIdentity & { elevationId?: string };
 
-/** The caller must take the decision's own locks before taking this lock. */
+/**
+ * Whether the login may act for its person now (agent-trust spec 5). It holds
+ * the switch until commit. Unattended windows keep their own rules and notices.
+ */
+async function cliTrusted(tx: Tx, cli: CliIdentity, requiredRole: 'admin' | 'editor') {
+  const [trust] = await tx<{ role: string }[]>`
+    select role from retainer_agent_trust('cli', ${cli.userId}::uuid, ${cli.loginId})`;
+  return trust?.role === 'admin' || trust?.role === requiredRole;
+}
+
+/**
+ * A decision the person makes through the CLI: a trusted login, or an open
+ * window. The caller must take the decision's own locks before these.
+ */
 export async function recheckElevation(
+  tx: Tx,
+  cli: CliDecision | undefined,
+  requiredRole: 'admin' | 'editor',
+  notice?: ActionNotice | false,
+): Promise<void> {
+  if (cli && !cli.windowId && (await cliTrusted(tx, cli, requiredRole))) return;
+  return recheckWindow(tx, cli, requiredRole, notice);
+}
+
+/** For decisions trust does not cover yet: only an open window allows them. */
+export async function recheckWindow(
   tx: Tx,
   cli: CliDecision | undefined,
   requiredRole: 'admin' | 'editor',
@@ -113,10 +146,32 @@ export async function recheckElevation(
     });
     return;
   }
-  if (cli && !(await hasElevation(tx, cli, requiredRole))) throw elevationRequired();
+  if (!cli) return;
+  if (!(await hasElevation(tx, cli, requiredRole))) throw elevationRequired();
+  await keepWindowOpen(tx, cli);
 }
 
-export async function hasElevation(tx: Tx, cli: CliDecision, requiredRole: 'admin' | 'editor') {
+/** Using a window moves its end to an hour from now, up to its limit (agent-trust spec 8). */
+async function keepWindowOpen(tx: Tx, cli: CliDecision) {
+  // Unattended work has its fixed end.
+  if (cli.windowId) return;
+  const [scope] = await tx<{ id: string }[]>`select current_setting('app.workspace_id') as id`;
+  // Decisions share the window's row until they commit, so none could move it before then.
+  if (scope)
+    followCommit(
+      tx,
+      scope.id,
+      (after) => after`select retainer_cli_window_used(${cli.loginId}::uuid,
+        ${cli.elevationId ?? null}::uuid)`,
+    );
+}
+
+/** Whether the CLI may decide this now, by trust or by an open window. */
+export async function canDecide(tx: Tx, cli: CliDecision, requiredRole: 'admin' | 'editor') {
+  return (await cliTrusted(tx, cli, requiredRole)) || hasElevation(tx, cli, requiredRole);
+}
+
+async function hasElevation(tx: Tx, cli: CliDecision, requiredRole: 'admin' | 'editor') {
   const [row] = await tx<{ allowed: boolean }[]>`
     select retainer_cli_elevation(${cli.userId}::uuid, ${cli.loginId}::uuid,
       ${cli.windowId ?? cli.elevationId ?? null}::uuid, ${requiredRole}) as allowed`;
@@ -141,12 +196,14 @@ export async function recheckCliDecisionWrite(
 ) {
   if (!cli) return;
   await lockMemberShared(tx, workspaceId, cli.userId);
+  if (!cli.windowId && (await cliTrusted(tx, cli, requiredRole))) return;
   const [approval] = await tx<{ deadline: string | null }[]>`
     select retainer_cli_elevation_deadline(${cli.userId}::uuid, ${cli.loginId}::uuid,
       ${cli.windowId ?? cli.elevationId ?? null}::uuid, ${requiredRole})::text as deadline`;
   const deadline = approval?.deadline;
   if (!deadline) throw elevationRequired();
   if (notice !== false) await recordUnattended(tx, cli, requiredRole, notice);
+  await keepWindowOpen(tx, cli);
   validateAtCommit(tx, async () => {
     const [current] = await tx<{ allowed: boolean }[]>`
       select clock_timestamp() < ${deadline}::timestamptz and exists(

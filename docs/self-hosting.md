@@ -139,14 +139,14 @@ phone number. Then register the assignment:
 
 ```sh
 retainer-ops number assign <+E.164> --provider-id <PN-SID> \
-  --workspace <workspace-slug> --agent <agent-id>
-# Verify the destination workspace and published agent shown by the command.
+  --workspace <workspace-slug>
+# Verify the destination workspace shown by the command.
 retainer-ops number assign <+E.164> --provider-id <PN-SID> \
-  --workspace <workspace-slug> --agent <agent-id> --confirm-workspace <workspace-id>
+  --workspace <workspace-slug> --confirm-workspace <workspace-id>
 retainer-ops number list
 ```
 
-Find the number on the published agent’s page. To move or retire it, run `retainer-ops number unassign <+E.164>` and update Twilio’s webhook as needed. Active calls can finish. Cap inbound usage per UTC day with `RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES` (default `1200`).
+The number then belongs to the workspace. An Admin, or an agent that can act for them, chooses which voice agent answers it, on the voice agent's page or with `set_voice_line`. Add `--agent <agent-id>` to choose one right away. To retire a number, run `retainer-ops number unassign <+E.164>` and update Twilio’s webhook as needed. Active calls can finish. Cap inbound usage per UTC day with `RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES` (default `1200`).
 
 ### Calls that jobs place
 

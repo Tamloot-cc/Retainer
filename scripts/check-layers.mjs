@@ -19,6 +19,7 @@ const LAYERS = [
     'foundation',
     [
       'caller',
+      'trust',
       'config',
       'errors',
       'log',
@@ -48,6 +49,7 @@ const LAYERS = [
       'voice-agents',
       'builds',
       'automations',
+      'undo',
     ],
   ],
   [

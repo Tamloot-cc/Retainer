@@ -64,6 +64,18 @@ export const CHAT_BUILD_TOOLS = [
   'get_voice_agent',
   'get_voice_conversation',
   'check_voice_agent',
+  'set_voice_line',
+  'save_view',
+  'delete_view',
+  'save_dashboard',
+  'delete_dashboard',
+  'undo_change',
+  'list_extensions',
+  'preview_extension',
+  'install_extension',
+  'change_extension',
+  'decide_review',
+  'correct_synced_event',
 ] as const;
 
 export async function pinnedTools(

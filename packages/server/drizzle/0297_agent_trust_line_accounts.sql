@@ -1,0 +1,1 @@
+ALTER TABLE "voice_agent_lines" ADD COLUMN "account_owners" text[] DEFAULT '{}'::text[] NOT NULL;

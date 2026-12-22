@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { personalAccount } from '../test/helpers/microsoft.js';
 import { CLAUDE_CLIENT_ID, CLAUDE_REDIRECT } from '../test/helpers/oauth.js';
 import { expect, test } from './accounts-fixtures.js';
+import { chooseAccountLanguage } from './localization-helpers.js';
 
 // Connecting Claude in the browser (accounts spec 4.7, 5, 8): Claude opens
 // the authorization page, the person signs in, picks a workspace on the
@@ -69,18 +70,14 @@ test('a person connects Claude to the workspace they pick, then disconnects it',
   await expect(page.getByText('Add and change records, events and notes')).toBeVisible();
   // Any app can call itself Claude; the page names where Allow really goes.
   await expect(page.getByText(/sends you back to claude\.ai/)).toBeVisible();
-  const clientDecisions = page.getByRole('checkbox', {
-    name: 'Let this app ask you to approve automations',
-  });
-  await expect(clientDecisions).not.toBeChecked();
-  await clientDecisions.check();
+  await expect(page.getByRole('switch', { name: 'Can act for me' })).toBeChecked();
   const shots = process.env.RETAINER_AUTOMATION_SCREENSHOTS;
   if (shots) {
     const original = page.viewportSize();
-    await page.screenshot({ path: join(shots, 'oauth-client-decisions.png') });
+    await page.screenshot({ path: join(shots, 'oauth-trust.png') });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({
-      path: join(shots, 'oauth-client-decisions-mobile.png'),
+      path: join(shots, 'oauth-trust-mobile.png'),
       fullPage: true,
     });
     if (original) await page.setViewportSize(original);
@@ -118,19 +115,45 @@ test('a person connects Claude to the workspace they pick, then disconnects it',
   const [workspace] = await a.owner<{ name: string }[]>`
     select w.name from oauth_consents c join workspaces w on w.id = c.reference_id`;
   expect(workspace?.name).toBe('Dana Support');
-  expect(await a.owner`select client_id from automation_client_approvals`).toEqual([
-    { client_id: CLAUDE_CLIENT_ID },
-  ]);
+  const trusted = () => a.owner`select client_id from agent_trust`;
+  expect(await trusted()).toEqual([{ client_id: CLAUDE_CLIENT_ID }]);
 
   // Your account lists it; disconnecting ends its access.
   await page.goto(`${a.url}/app/account`);
   const row = page.getByRole('listitem').filter({ hasText: 'Claude for Dana Cohen' });
   await expect(row).toContainText('Dana Support');
+  // The person can turn it off at any time, and on again after a recent sign-in.
+  const trust = row.getByRole('switch', { name: /Can act for me/ });
+  await expect(trust).toBeChecked();
+  if (shots) {
+    await row.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(shots, 'account-trust.png') });
+    await chooseAccountLanguage(page, 'he');
+    await page.goto(`${a.url}/app/account`);
+    const hebrew = page.getByRole('switch', { name: /יכול לפעול בשמי/ }).first();
+    await hebrew.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(shots, 'account-trust-hebrew.png') });
+    await chooseAccountLanguage(page, 'en');
+    await page.goto(`${a.url}/app/account`);
+  }
+  await trust.click();
+  await expect(trust).not.toBeChecked();
+  await expect.poll(trusted).toEqual([]);
+  await expect(trust).toBeEnabled();
+  await trust.click();
+  await expect.poll(trusted).toEqual([{ client_id: CLAUDE_CLIENT_ID }]);
+  await a.owner`delete from agent_trust`;
+  await a.owner`update sessions set created_at=now()-interval '13 hours'`;
+  await page.reload();
+  await trust.click();
+  await expect(row.getByText(/Sign in again to let an agent act for you/)).toBeVisible();
+  await expect(trust).not.toBeChecked();
+  expect(await trusted()).toEqual([]);
   await row.getByRole('button', { name: 'Disconnect' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByText('No connected apps')).toBeVisible();
   expect((await mcp(access_token)).status).toBe(401);
-  expect(await a.owner`select client_id from automation_client_approvals`).toHaveLength(0);
+  expect(await trusted()).toEqual([]);
 });
 
 test('a failed Google sign-in comes back to the connection, not the home page', async ({

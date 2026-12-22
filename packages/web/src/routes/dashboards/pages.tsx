@@ -30,7 +30,8 @@ import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
 import { OperationFailure } from '../automations/failure.js';
 import { DeveloperContext, useSimple } from '../developer.js';
-import { QueryError } from '../state.js';
+import { QueryError, useReport } from '../state.js';
+import { UndoReport } from '../undo-report.js';
 import { dashboardKey } from './keys.js';
 
 const DashboardView = lazy(() =>
@@ -191,12 +192,21 @@ function DashboardDetail({
       setDialog(undefined);
     },
   });
+  const report = useReport();
   const remove = useMutation({
     mutationFn: () => api.deleteDashboard(dashboard.id),
-    onSuccess: async () => {
-      void client.invalidateQueries({ queryKey: [...base, 'list'] });
+    onSuccess: async ({ undo }) => {
+      const refresh = () => client.invalidateQueries({ queryKey: [...base, 'list'] });
+      void refresh();
       await navigate({ to: '/dashboards' });
       client.removeQueries({ queryKey: detail });
+      report(
+        <UndoReport id={undo.id} onUndone={refresh}>
+          <Trans>
+            Deleted <bdi>{dashboard.name}</bdi>.
+          </Trans>
+        </UndoReport>,
+      );
     },
   });
   const error = openChat.error ?? change.error ?? remove.error;

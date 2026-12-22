@@ -29,6 +29,7 @@ const available = {
   blocked: false,
   replaced: false,
   chatUrl: null,
+  trusted: false,
 } satisfies AgentWhatsAppStatus;
 
 function openSettings(role: WorkspaceRole, tab: string, whatsapp: AgentWhatsAppStatus) {

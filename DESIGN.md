@@ -13,6 +13,28 @@
 - If a trusted Editor can manually perform an action, they should generally
   be able to automate it within the same permissions and limits.
 
+## Agents acting for people
+
+[Trusting agents](docs/specs/agent-trust.md) says how these are applied.
+
+1. **Trust the agent once.** Permission belongs to the connection. Don't ask
+   again for each action.
+2. **Prefer undo to asking.** If an action feels too risky to allow, first
+   add undo.
+3. **A yes in the conversation is enough.** A clear request is already a yes.
+   The agent asks in chat only when the consequence isn't obvious from it.
+4. **Keep outside effects visible and easy to stop.** Messages and calls can't
+   be unsent. Tell the person at once when something starts contacting
+   people, with a way to pause it.
+5. **Trust comes from the person behind the agent.** Agents that talk to
+   strangers or run on their own keep their narrow tools and limits.
+6. **Same rule in every client, always recorded.** MCP, CLI and web chat
+   behave alike, and history names the agent and the person.
+7. **A new approval needs a reason from the list.** A feature ships with
+   direct agent actions and undo. A gate must name the row of the
+   [fixed list](docs/specs/agent-trust.md#person-the-fixed-list) it falls
+   under. If none fits, there is no gate.
+
 ## Steps and disclosure
 
 - Give similar tasks the same entry point, action order and result. Reuse

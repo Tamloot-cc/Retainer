@@ -878,7 +878,24 @@ endpoint({
   operationId: 'delete-dashboard',
   summary: 'Delete a saved dashboard',
   access: 'write',
-  response: { status: 204, description: 'Dashboard deleted.' },
+  description: 'The result has undo.id, which brings it back with its old ID for 30 days.',
+  response: { schema: ref('SavedItemDeleted') },
+});
+
+endpoint({
+  tag: 'Views',
+  method: 'post',
+  path: '/v1/undo/{id}',
+  operationId: 'undo-change',
+  summary: 'Undo a change',
+  access: 'write',
+  description:
+    'Takes undo.id from a change to a view, dashboard or automation. A deleted view or dashboard returns with its old ID, and an edit goes back to the version before it, for 30 days. Completed effects of an automation remain. An identical retry is safe.',
+  response: { schema: ref('Undone') },
+  additionalResponses: {
+    '404': response('Nothing to undo: too old, or changed again since.', ref('Error')),
+    '409': response('The item changed since.', ref('Error')),
+  },
 });
 
 endpoint({
@@ -1536,18 +1553,6 @@ endpoint({
   description:
     'Requires the signed-in setup owner, the exact request revision, the Voice access and impact digests, and the Job access digest. The checked Voice and after-call plan publish together for the assigned line, or neither publishes. An identical retry returns the recorded result.',
   response: { schema: ref('AutomationStatus') },
-});
-endpoint({
-  tag: 'Jobs',
-  method: 'post',
-  path: '/v1/automations/requests/{id}/undo',
-  operationId: 'undo-automation-change',
-  summary: 'Undo an applied automation change',
-  security: jobAuthorSecurity,
-  access: 'write',
-  description:
-    'Restores the preceding version or configuration when still current. Completed effects remain. An identical retry is safe.',
-  response: { schema: ref('AutomationUndoResult') },
 });
 endpoint({
   tag: 'Jobs',

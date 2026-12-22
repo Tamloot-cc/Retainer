@@ -10,6 +10,9 @@ approval and notice reach the person by **email link**; and the spec stays
 lean, since Retainer is early and has no users asking for more controls.
 The answers to the open questions are in §11.
 
+[Trusting agents](agent-trust.md) (2026-12-22) lets a trusted login decide without a
+window. Both modes here stay for what it doesn't cover.
+
 This spec extends [the `retainer` CLI](cli.md). It keeps that spec's login,
 elevation, `cli_approvals` table and exit codes, and changes only what is
 written here.

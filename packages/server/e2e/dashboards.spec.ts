@@ -36,6 +36,39 @@ function prepareDashboard(
 test.describe('saved dashboards', () => {
   test.use({ agentFixture: true, workspaceTemplate: 'sales' });
 
+  test('brings back a dashboard and a view a person deleted', async ({ page, retainer }) => {
+    const key = retainer.keys.user;
+    const dashboard = await retainer.request('/dashboards', { name: 'Pipeline', program }, key);
+    await retainer.request('/objects/company/views', { name: 'Leads', kind: 'table' }, key);
+    await signIn(page, retainer.url, key);
+    await page.getByRole('link', { name: 'Dashboards', exact: true }).click();
+    await page.getByRole('link', { name: /Pipeline/ }).click();
+    await page.getByRole('button', { name: 'Dashboard actions' }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByText('Deleted Pipeline.')).toBeVisible();
+    if (process.env.RETAINER_AUTOMATION_SCREENSHOTS)
+      await page.screenshot({
+        animations: 'disabled',
+        path: `${process.env.RETAINER_AUTOMATION_SCREENSHOTS}/deleted-dashboard.png`,
+      });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(page.getByText('Restored.')).toBeVisible();
+    // The old link works again.
+    await page.getByRole('link', { name: /Pipeline/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/dashboards/${dashboard.id}$`));
+
+    await page.getByRole('link', { name: 'Companies', exact: true }).click();
+    await page.getByRole('button', { name: /^(View: )?Leads$/ }).click();
+    // The open view's own tab is its menu.
+    await page.getByRole('button', { name: /^(View: )?Leads$/ }).click();
+    await page.getByRole('menuitem', { name: /^Delete/ }).click();
+    await page.getByRole('button', { name: 'Delete view' }).click();
+    await expect(page.getByText('Deleted Leads.')).toBeVisible();
+    await page.getByRole('button', { name: 'Undo', exact: true }).last().click();
+    await expect(page.getByRole('button', { name: /^(View: )?Leads$/ })).toBeVisible();
+  });
+
   test('hides a metric default while loading and displays a successful zero', async ({
     page,
     retainer,

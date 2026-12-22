@@ -72,7 +72,17 @@ const READ_TOOLS = new Set([
   'web_search',
 ]);
 /** Tools that write to Retainer. */
-const WRITE_TOOLS = new Set(['upsert_record', 'upsert_records', 'log_event', 'remember']);
+const WRITE_TOOLS = new Set([
+  'upsert_record',
+  'upsert_records',
+  'log_event',
+  'remember',
+  'save_view',
+  'delete_view',
+  'save_dashboard',
+  'delete_dashboard',
+  'undo_change',
+]);
 
 /** Whether the call has been made and its result is in. */
 export function toolFinished(part: ToolPart) {
@@ -243,6 +253,16 @@ export function toolLine(part: ToolPart, i18n: I18n = englishI18n()): string {
       return toolFinished(part) ? t(i18n)`Checked draft status` : t(i18n)`Checking draft status`;
     case 'check_dashboard':
       return verb(t(i18n)`Checking the dashboard`, t(i18n)`Checked the dashboard`);
+    case 'save_view':
+      return verb(t(i18n)`Saving the view`, t(i18n)`Saved the view`);
+    case 'delete_view':
+      return verb(t(i18n)`Deleting the view`, t(i18n)`Deleted the view`);
+    case 'save_dashboard':
+      return verb(t(i18n)`Saving the dashboard`, t(i18n)`Saved the dashboard`);
+    case 'delete_dashboard':
+      return verb(t(i18n)`Deleting the dashboard`, t(i18n)`Deleted the dashboard`);
+    case 'undo_change':
+      return verb(t(i18n)`Undoing the change`, t(i18n)`Undid the change`);
     case 'get_record':
       return verb(t(i18n)`Opening a record`, t(i18n)`Opened a record`);
     case 'get_context':

@@ -110,7 +110,7 @@ feature was built and keep that voice. For current behavior, read
 | [Platform admin](specs/platform-admin.md) | Built | Staff access to hosted workspaces |
 | [The `retainer` CLI](specs/cli.md) | Built | The command line for admins and their agents |
 | [CLI remote approval](specs/cli-upgrade.md) | Built | Approval by email, and unattended mode |
-| [Trusting agents](specs/agent-trust.md) | Accepted | Fewer approvals: trust an agent once, then rely on undo and notices |
+| [Trusting agents](specs/agent-trust.md) | Step 1 built | Fewer approvals: trust an agent once, then rely on undo and notices |
 | [Deployment availability](specs/deployment-availability.md) | Built | Background-first drains and writer admission |
 | [Short deploy pause](specs/deploy-pause.md) | Proposed | Getting a migration's pause down to a minute |
 

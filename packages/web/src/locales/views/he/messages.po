@@ -750,6 +750,13 @@ msgstr "מחיקת תצוגה…"
 msgid "Delete…"
 msgstr "מחיקה…"
 
+#. placeholder {0}: dashboard.name
+#. placeholder {0}: view.name
+#: src/routes/dashboards/pages.tsx
+#: src/routes/views/view-bar.tsx
+msgid "Deleted <0>{0}</0>."
+msgstr "<0>{0}</0> נמחק."
+
 #: src/routes/views/view-bar.tsx
 msgid "Deleting…"
 msgstr "במחיקה…"

@@ -54,15 +54,22 @@ export async function recordCliLogin(
   userId: string,
   machineName: string,
   record: (id: string) => Promise<Response>,
+  /** Present when the person lets the CLI act for them: checks that they are there. */
+  trust?: { present: (tx: Tx) => Promise<void>; recorded: (tx: Tx) => Promise<void> },
 ): Promise<Response> {
   const id = randomUUID();
   await sql.begin(async (tx) => {
-    await tx`insert into cli_logins (id, user_id, machine_name) values (${id}, ${userId}, ${machineName})`;
+    if (trust) await trust.present(tx);
+    await tx`insert into cli_logins (id, user_id, machine_name, trusted_at)
+      values (${id}, ${userId}, ${machineName}, ${trust ? tx`clock_timestamp()` : null})`;
     await tx`insert into oauth_grant_references (id, kind, cli_login_id) values (${id}, 'cli', ${id})`;
   });
   try {
     const response = await record(id);
-    if (response.ok) return response;
+    if (response.ok) {
+      if (trust) await sql.begin(trust.recorded);
+      return response;
+    }
     await revokeCliLogin(sql, { loginId: id, userId });
     return response;
   } catch (error) {

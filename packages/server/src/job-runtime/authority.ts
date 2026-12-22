@@ -28,12 +28,23 @@ export async function liveJobMember(tx: Tx, workspaceId: string, userId: string)
   return row;
 }
 
-export async function lockAuthority(tx: Tx, workspaceId: string, authority: JobAuthority) {
-  await lockJobMember(tx, workspaceId, authority.principalUserId);
-  const registrations = [...new Set(authority.accounts.map((a) => a.registrationId))].sort();
-  for (const registration of registrations)
+/** Every member first, then every extension, each in one order, so two callers cannot deadlock. */
+export async function lockAuthorities(
+  tx: Tx,
+  workspaceId: string,
+  authorities: Pick<JobAuthority, 'principalUserId' | 'accounts'>[],
+) {
+  const sorted = (values: string[]) => [...new Set(values)].sort();
+  for (const userId of sorted(authorities.map((item) => item.principalUserId)))
+    await lockJobMember(tx, workspaceId, userId);
+  for (const registration of sorted(
+    authorities.flatMap(({ accounts }) => accounts.map((account) => account.registrationId)),
+  ))
     await lockExtension(tx, workspaceId, registration, true);
 }
+
+export const lockAuthority = (tx: Tx, workspaceId: string, authority: JobAuthority) =>
+  lockAuthorities(tx, workspaceId, [authority]);
 
 export async function checkJobAccount(
   tx: Tx,

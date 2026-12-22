@@ -7,6 +7,8 @@ Editor permissions, account consent and the publication flow described here.
 Where the two differ, that spec wins.
 [A lighter automation journey](automation-journey.md) (proposed
 2026-12-18) relaxes both again and wins over each.
+[Trusting agents](agent-trust.md) (2026-12-22) then removed approvals for agents a
+person trusts, and wins over all of them.
 
 Start with [PR 1 — Build, resume and edit across clients](#pr-1--build-resume-and-edit-across-clients).
 [PR 2 — Manage, retire and release](#pr-2--manage-retire-and-release)

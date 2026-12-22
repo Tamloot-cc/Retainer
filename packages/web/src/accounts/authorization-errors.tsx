@@ -6,6 +6,7 @@ import { account as accountApi, signOutOfAccount } from '../api/account.js';
 import { QueryError } from '../routes/state.js';
 import { Notice } from '../ui/index.js';
 import { AccountFailureDetails } from './account-errors.js';
+import { proveTrust, TrustError, trustRefused } from './trust.js';
 
 type ConsentKind = 'person' | 'installation' | 'cli';
 type ConsentAction = 'allow' | 'deny' | 'sign-out';
@@ -45,6 +46,13 @@ function consentMessage(kind: ConsentKind, failure: ConsentFailure) {
   return msg`Could not confirm the connection. Check Connected apps in Your account before starting another connection.`;
 }
 
+/** The person was not confirmed for "Can act for me", before anything was saved. */
+class NoTrust extends Error {
+  constructor(cause: unknown) {
+    super('Could not confirm the person', { cause });
+  }
+}
+
 /** A consent response lost after a write must not cause a second submission. */
 export function useConsentSubmission(kind: ConsentKind) {
   const running = useRef(false);
@@ -52,12 +60,15 @@ export function useConsentSubmission(kind: ConsentKind) {
   const [pending, setPending] = useState<ConsentAction | null>(null);
   const [failure, setFailure] = useState<ConsentFailure | null>(null);
   const [signOutFailure, setSignOutFailure] = useState<ConsentFailure | null>(null);
+  // Nothing was saved, so this one does not lock the page.
+  const [trustFailure, setTrustFailure] = useState<unknown>(null);
   const blocked = failure !== null;
   async function run(action: ConsentAction, write: () => Promise<void>) {
     if (running.current || (action !== 'sign-out' && consentLocked.current)) return;
     running.current = true;
     setPending(action);
     setSignOutFailure(null);
+    setTrustFailure(null);
     // Signing out can recover access, but its failure must not unlock an
     // earlier consent with an uncertain outcome.
     if (action !== 'sign-out') setFailure(null);
@@ -66,6 +77,7 @@ export function useConsentSubmission(kind: ConsentKind) {
       // Successful consent/sign-out navigates away; keep the lock until it does.
     } catch (error) {
       if (action === 'sign-out') setSignOutFailure({ error, action });
+      else if (error instanceof NoTrust) setTrustFailure(error.cause);
       else {
         consentLocked.current = true;
         setFailure({ error, action });
@@ -79,11 +91,22 @@ export function useConsentSubmission(kind: ConsentKind) {
     fields: Omit<Parameters<typeof accountApi.oauthConsent>[0], 'oauthQuery' | 'accept'> = {},
   ) {
     return run(accept ? 'allow' : 'deny', async () => {
-      const { url } = await accountApi.oauthConsent({
-        oauthQuery: window.location.search.slice(1),
-        accept,
-        ...fields,
-      });
+      const oauthQuery = window.location.search.slice(1);
+      const { workspaceId, trust } = fields;
+      const proof = trust
+        ? await proveTrust({
+            kind: 'consent',
+            oauth_query: oauthQuery,
+            ...(workspaceId ? { workspaceId } : {}),
+          }).catch((cause) => {
+            throw new NoTrust(cause);
+          })
+        : undefined;
+      const { url } = await accountApi
+        .oauthConsent({ oauthQuery, accept, ...fields, ...(proof ? { proof } : {}) })
+        .catch((error) => {
+          throw trustRefused(error) ? new NoTrust(error) : error;
+        });
       if (typeof url !== 'string' || !url) throw new Error('Invalid consent response');
       window.location.assign(url);
     });
@@ -94,6 +117,7 @@ export function useConsentSubmission(kind: ConsentKind) {
     busy: pending !== null || blocked,
     failure,
     signOutFailure,
+    trustFailure,
     answer,
     signOut: () =>
       run('sign-out', () => signOutOfAccount(window.location.pathname + window.location.search)),
@@ -111,10 +135,15 @@ export function ConsentError({
 
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (submit.failure || submit.signOutFailure) errorRef.current?.focus();
-  }, [submit.failure, submit.signOutFailure]);
+    if (submit.failure || submit.signOutFailure || submit.trustFailure) errorRef.current?.focus();
+  }, [submit.failure, submit.signOutFailure, submit.trustFailure]);
   const latest = submit.signOutFailure ?? submit.failure;
-  if (!latest) return null;
+  if (!latest)
+    return submit.trustFailure ? (
+      <div ref={errorRef} tabIndex={-1}>
+        <TrustError error={submit.trustFailure} />
+      </div>
+    ) : null;
 
   const failures = [submit.failure, submit.signOutFailure].filter((failure) => failure !== null);
   const toExtensions = submit.kind === 'installation' && extensionsHref;

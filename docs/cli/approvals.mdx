@@ -1,18 +1,26 @@
 ---
 title: Access and approvals
-description: Review a schema change from the terminal and understand when Retainer asks for browser approval.
+description: Let your agent act for you, and see what still needs you in the browser.
 ---
 
-Your workspace and organization roles set what you can read and write. Ordinary agent writes need no elevation. Approve an elevation window or confirm individual administrative actions in the browser.
+Your workspace and organization roles set what you can read and write.
+
+## Can act for me
+
+`retainer login` opens a page with a switch, **Can act for me**, on by default. With it on, the CLI makes the decisions you ask your agent for: turning on automations and phone agents, accepting pending values, installing catalogue extensions, and stopping or retrying jobs. It covers every workspace you can open, within your role. Turning it on asks for your passkey, or a recent sign-in if you have none.
+
+Your account lists each login with its switch. Turning it off applies to the next command. You get an email when an automation goes live, with a link to pause it, and Home lists what your agents changed in the last seven days.
+
+## What still opens the browser
 
 | Browser step | When it applies |
 | --- | --- |
-| Temporary elevation | Decisions such as approving schema changes or accepting pending field values. The window covers one workspace or organization, lasts 30 minutes by default, and can last up to 60 minutes. |
+| Temporary elevation | Merging records, approving schema changes, and changing members or roles. With **Can act for me** off, also the other decisions above. The window covers the workspaces or the organization you approve. It ends after an hour without use, and after 8 hours at most. |
 | Individual approval | Actions such as creating an API key, deleting a workspace, or granting or removing owner access. After confirming, rerun the same command with `--approval <id>` when its syntax supports that flag. |
-| Review in the web app | Approving a job plan or installing, configuring, or upgrading an extension. Finish the action on the page the CLI returns. |
+| In the web app | Connecting an account, entering a provider's key, removing an extension, and allowing another member's account. With **Can act for me** off, also automations with new power. Finish the action on the page the CLI returns. |
 
-<Callout type="warn" title="Elevation applies to the local login">
-Any process sharing your local login can use the window. Close it when done, or end it from your account’s active windows. Approval requires passkey verification if you enrolled one, or a recent sign-in otherwise.
+<Callout type="warn" title="Access belongs to the local login">
+Any process sharing your local login can use the switch and the window. Approval requires passkey verification if you enrolled one, or a recent sign-in otherwise.
 </Callout>
 
 ## Review a proposed schema change
@@ -31,13 +39,13 @@ Read the proposal and copy its ID. Use your own workspace slug in the commands b
 </Step>
 <Step>
 
-### Approve a short window
+### Open a window
 
 ```sh
-retainer elevate --workspace sales --minutes 10 --reason "Review the proposed schema change"
+retainer elevate --workspace sales --reason "Review the proposed schema change"
 ```
 
-Open the URL, check the target and duration, and approve. The link stays open for 30 minutes (12 hours with `--remote`). Verify completion with the printed ID.
+Open the URL, check what it covers, and approve. If a window is already open, the command returns it and there is nothing to approve. Repeat `--workspace` to cover several workspaces with one approval. The link stays open for 30 minutes (12 hours with `--remote`). Verify completion with the printed ID.
 
 ```sh
 retainer wait <approval-id>
@@ -46,17 +54,28 @@ retainer wait <approval-id>
 </Step>
 <Step>
 
-### Make the decision and close the window
+### Make the decision
 
 ```sh
 retainer schema-changes approve <change-id> --workspace sales
-retainer elevate --end --workspace sales
 ```
 
 Choose `schema-changes reject` with the same ID if the proposal should be declined.
 
+The window closes by itself. To close it sooner, run `retainer elevate --end <id>`, or `retainer elevate --end` for every open window. Your account lists them too.
+
 </Step>
 </Steps>
+
+## Undo what an agent did
+
+Agents save and delete views and dashboards without asking. Each result has an `undo.id`:
+
+```sh
+retainer undo <undo-id> --workspace sales
+```
+
+A deleted view or dashboard comes back with its old link for 30 days, and an edit goes back to the version before it. Undo refuses when someone changed the item since. The same command undoes an automation change. Home lists what your agents changed in the last seven days, with **Undo**.
 
 <Card title="Check what a command requires" href="/docs/cli/commands/">
   See the target, approval requirements, and an example for every command.

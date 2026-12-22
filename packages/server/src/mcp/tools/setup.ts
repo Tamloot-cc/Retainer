@@ -58,7 +58,8 @@ export function registerSetupTools(
       description:
         'Returns the workspace (id, name, applied templates, initialized, schemaVersion) and ' +
         'every object with its fields: type, options, and whether it is unique, filterable or ' +
-        'required. valueFormats shows how to write a value of each field type they use, ' +
+        'required. canActForYourPerson says whether your person lets this connection make decisions ' +
+        'for them, and their role; without it, what you prepare waits for them. valueFormats shows how to write a value of each field type they use, ' +
         'e.g. full_name as { first, last }. When an object has a member field, members lists ' +
         'who it can hold (ID, name, email, and you on the person you work for); with ' +
         'membersTruncated, find the others with list_members. isProtected marks objects that cannot be deleted and fields that cannot be ' +

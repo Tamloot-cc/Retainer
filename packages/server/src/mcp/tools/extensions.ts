@@ -1,7 +1,13 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { Caller } from '../../caller.js';
-import { type Extensions, installInputSchema } from '../../extensions/service.js';
+import { invalid } from '../../errors.js';
+import {
+  commitInputSchema,
+  type Extensions,
+  installInputSchema,
+  upgradeInputSchema,
+} from '../../extensions/service.js';
 import { run } from '../shared.js';
 
 export function registerExtensionTools(server: McpServer, extensions: Extensions, caller: Caller) {
@@ -9,11 +15,16 @@ export function registerExtensionTools(server: McpServer, extensions: Extensions
     'list_extensions',
     {
       description:
-        'List workspace extension installations, lifecycle state, connection health, waiting destinations and stopped upgrades.',
-      inputSchema: z.strictObject({}),
+        'List workspace extension installations, lifecycle state, connection health, waiting destinations and stopped upgrades. ' +
+        'With catalog, also list the releases this workspace can install, each with its registrationId, version and settings.',
+      inputSchema: z.strictObject({ catalog: z.boolean().optional() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    () => run(caller, 'read', () => extensions.list(caller)),
+    ({ catalog }) =>
+      run(caller, 'read', async () => ({
+        ...(await extensions.list(caller)),
+        ...(catalog ? { catalog: (await extensions.offered(caller)).releases } : {}),
+      })),
   );
   server.registerTool(
     'get_extension',
@@ -55,13 +66,64 @@ export function registerExtensionTools(server: McpServer, extensions: Extensions
     'preview_extension',
     {
       description:
-        'Preview a bundled extension and propose its binding choices for an admin to review. ' +
+        'Preview an extension from the catalog, with the access it asks for, before install_extension. ' +
         'Use bindings with an existing object from describe_schema, create from the release suggestion, ' +
         'or skip an optional binding. Provide field and select value choices when needed. ' +
-        'A human admin approves any change to schema or installation.',
+        'Keep planDigest from the result: install_extension takes it with the same input. ' +
+        'If this connection cannot act for its person, the choices wait for an Admin to review.',
       inputSchema: installInputSchema,
       annotations: { readOnlyHint: false, openWorldHint: false },
     },
-    (input) => run(caller, 'schema:write', () => extensions.preview(caller, input, true)),
+    (input) => run(caller, 'read', () => extensions.preview(caller, input, true)),
+  );
+  server.registerTool(
+    'install_extension',
+    {
+      description:
+        'Install an extension from the catalog, or accept the wider access of an update that waits. ' +
+        'To install, pass install with exactly what preview_extension took, its planDigest and an idempotencyKey. ' +
+        'To accept an update, pass upgrade with the installation id and, as releaseDigest, the availableUpgrade digest get_extension shows. ' +
+        'Works when your person lets this connection act for them and is a workspace Admin. Tell them what ' +
+        'access it got and that change_extension can disable it. Connecting an account and entering a ' +
+        'secret stay with a person: the result says where.',
+      inputSchema: z.strictObject({
+        install: commitInputSchema
+          .omit({ installationId: true, reconnect: true, replaceSourceAccount: true })
+          .extend({ idempotencyKey: z.string().min(1).max(200) })
+          .optional(),
+        upgrade: upgradeInputSchema.extend({ id: z.uuid() }).optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    ({ install, upgrade }) =>
+      run(caller, 'write', async () => {
+        if (install && !upgrade) {
+          const { idempotencyKey, ...input } = install;
+          return extensions.install(caller, input, idempotencyKey);
+        }
+        if (upgrade && !install) {
+          const { id, ...input } = upgrade;
+          return extensions.applyUpgrade(caller, id, input);
+        }
+        throw invalid('Pass install or upgrade, not both.');
+      }),
+  );
+  server.registerTool(
+    'change_extension',
+    {
+      description:
+        'Disable an installed extension, or enable it again. Disabling stops its work and keeps its data. ' +
+        'Removing one deletes its data for good, so a workspace Admin does that in Retainer.',
+      inputSchema: z.strictObject({
+        id: z.uuid(),
+        state: z.enum(['enabled', 'disabled', 'removed']),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    },
+    ({ id, state }) =>
+      run(caller, 'write', () => {
+        if (state === 'enabled') return extensions.enable(caller, id);
+        return extensions.transition(caller, id, state === 'disabled' ? 'disabled' : 'uninstalled');
+      }),
   );
 }

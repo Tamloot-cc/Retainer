@@ -21,6 +21,7 @@ import { registerExtensionTools } from './tools/extensions.js';
 import { registerFileTools } from './tools/files.js';
 import { type JobDraftTools, registerJobTools } from './tools/jobs.js';
 import { registerReadTools } from './tools/read.js';
+import { registerSavedTools } from './tools/saved.js';
 import { registerSetupTools } from './tools/setup.js';
 import { registerWorkspaceTools } from './tools/workspace.js';
 import { registerWriteTools } from './tools/write.js';
@@ -106,6 +107,8 @@ export function createMcpServer(
         catalog: extensions.catalog.runtime,
       }),
     );
+  if (options.buildSurface)
+    registerSavedTools(server, sql, caller, options.buildSurface, options.automations);
   registerChangeTools(server, sql, caller, catalog);
   registerWriteTools(server, sql, caller);
 

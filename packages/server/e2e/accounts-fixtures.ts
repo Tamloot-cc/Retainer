@@ -11,6 +11,8 @@ import { previewJobPlan } from '../../runner/src/job-preview.js';
 import { createAccountsServer } from '../src/accounts/index.js';
 import { createApp } from '../src/api/app.js';
 import { createJobsApi } from '../src/api/routes/jobs-service.js';
+import { GoLive } from '../src/automations/go-live.js';
+import { FeatureBuilds } from '../src/builds/service.js';
 import { CONTROL_ROLE, loadConfig } from '../src/config.js';
 import { createSql, RUNTIME_ROLE } from '../src/db/client.js';
 import { RunTokens } from '../src/extension-runtime/tokens.js';
@@ -262,6 +264,10 @@ export const test = base.extend<
       },
       twilio: { accountSid: `AC${'a'.repeat(32)}`, authToken: 'fake-test-twilio-token' },
     };
+    const liveVoice = new VoiceAgents(runtime, { ...phone, accounts: true, catalog: jobCatalog });
+    const goLive =
+      jobs &&
+      new GoLive(runtime, jobs, liveVoice, new FeatureBuilds(runtime, true, url, liveVoice));
     async function call(workspaceId: string, from: string, to: string) {
       if (!phoneFixture || !jobs) throw new Error('Synthetic calls require the phone fixture');
       const agents = new VoiceAgents(runtime, { ...phone, accounts: true, catalog: jobCatalog });
@@ -381,6 +387,8 @@ export const test = base.extend<
           candidate.validation.attempt,
         );
       }
+      // A trusted agent's setup goes live by itself once it is checked.
+      while (await goLive?.advance(workspaceId));
     }
 
     function runJobPreview(workspaceId: string) {

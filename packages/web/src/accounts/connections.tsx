@@ -14,6 +14,7 @@ import {
   focusOpener,
 } from './account-errors.js';
 import { localizedAppScope, useShortDate } from './format.js';
+import { TrustSwitch } from './trust.js';
 
 function ConnectionName({ connection: c }: { connection: Connection }) {
   if (c.cliMachineName !== undefined) {
@@ -57,11 +58,14 @@ function ConnectionScopes({ connection: c }: { connection: Connection }) {
  */
 export function ConnectedApps({
   workspaceId,
+  me,
   showWorkspace = false,
   onConnectionsLoaded,
 }: {
   /** One workspace's apps; without it, the signed-in person's own everywhere. */
   workspaceId?: string;
+  /** With `workspaceId`: the signed-in person, who alone can let their own apps act for them. */
+  me?: string;
   showWorkspace?: boolean;
   onConnectionsLoaded?: (connections: Connection[]) => void;
 }) {
@@ -125,6 +129,18 @@ export function ConnectedApps({
     const person = isolate(c.person.name || c.person.email);
     return t`Disconnect ${name} for ${person} in ${workspace}`;
   };
+  const trust = (c: Connection) =>
+    c.trusted === undefined ? null : (
+      <TrustSwitch
+        trusted={c.trusted}
+        target={{ kind: 'connection', id: c.id }}
+        name={appName(c)}
+        canTurnOn={!workspaceId || c.person.id === me}
+        disabled={blocked}
+        save={(on, proof) => accountApi.trustConnection(c.id, on, proof)}
+        onSaved={() => client.invalidateQueries({ queryKey: ['account', 'connections'] })}
+      />
+    );
   const action = (c: Connection) => (
     <Button
       size="small"
@@ -193,6 +209,7 @@ export function ConnectedApps({
                 <p className="text-muted-foreground">
                   <Trans>Connected {connectedDate(c)}</Trans>
                 </p>
+                {trust(c)}
               </div>
               {action(c)}
             </li>
@@ -218,7 +235,10 @@ export function ConnectedApps({
               </Td>
               {showWorkspace ? <Td>{workspaceName(c)}</Td> : null}
               <Td mobileLabel={t`Can`}>
-                <ConnectionScopes connection={c} />
+                <div className="space-y-2">
+                  <ConnectionScopes connection={c} />
+                  {trust(c)}
+                </div>
               </Td>
               <Td mobileLabel={t`Connected`}>{connectedDate(c)}</Td>
               <Td>{action(c)}</Td>

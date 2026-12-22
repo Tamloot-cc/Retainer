@@ -380,9 +380,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   );
   await captureState(page, 'list-attention');
   await page.goto(`${accounts.url}${setup.statusPath}`);
-  await expect(page.getByRole('region', { name: 'Automation change applied' })).toContainText(
-    'Applied',
-  );
+  await expect(page.getByRole('region', { name: 'Automation change applied' })).toContainText('On');
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
   await captureState(page, 'one-off-auto-start');
   await page.goto(`${app}/automations?filter=setups`);

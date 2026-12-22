@@ -1,7 +1,8 @@
 # Trusting agents: fewer approvals, more undo
 
 **Status** · Accepted, December 22, 2026; decisions in §14.
-Not built. When built, it wins over
+Steps 1 and 2 of §12 are built (#490); steps 3 and 4 are not. §16 lists where the build differs.
+What is built wins over
 [the CLI spec](cli.md) §§3 and 5, [the automation journey](automation-journey.md) ("New power") and
 [building with agents](feature-builds.md) (keeping a draft) where they differ.
 
@@ -456,10 +457,10 @@ There are no users to migrate. Replace old paths rather than keep both.
 
 In this order. Each step is complete and shippable on its own.
 
-1. **Trust and building.** The switch, trusted decisions, all of §7, notices,
+1. **Trust and building** (built December 22, 2026). The switch, trusted decisions, all of §7, notices,
    and removing the approval forms. Merges and schema approval keep using a
    CLI window until their undo exists.
-2. **Stop the repeated asking.** The window fixes in §8; direct views and
+2. **Stop the repeated asking** (built December 22, 2026). The window fixes in §8; direct views and
    dashboards with restore in MCP and the CLI.
 3. **Records.** Direct delete with restore, then merge undo and trusted merges.
 4. **Bring back removed fields**, then trusted schema approval.
@@ -548,6 +549,68 @@ core calls no model.
   client may prompt, and our server must enforce its own rules.
 - **GitHub sudo mode** lasts [two hours, and each sensitive action resets
   it][sudo].
+
+## 16. Where the build differs
+
+Step 1:
+
+- **A decision the agent can't make has its own error.** `person_required` is for the
+  fixed list only. When trust would be enough, the error is `trust_required`, and
+  it says to ask the person or turn the switch on.
+- **`needsDecision.reason`** is `permanent_deletion` when a trusted agent asks to delete
+  an automation for good. It still prepares the decision and returns the link,
+  which is more useful than a refusal.
+- **Emails cover what goes live.** An edit with no new power is on Home, with Undo, and
+  sends no email.
+- **A one-off that sends or calls** isn't undone but stopped, as today.
+- **A person's own click** on Pause or Archive keeps the harmless default for running
+  work: jobs finish and waiting starts run. An agent has to say.
+- **Call follow-ups have no dry run.** There is nothing to run on until someone calls.
+- **`set_voice_line`, `install_extension` and `decide_review`** exist in MCP, with matching
+  CLI commands. `change_extension` disables or enables one. `list_agent_changes` reads
+  Home's list.
+- **One undo for the whole request.** When a request turned on a voice agent and the
+  plan that calls with it, undo pauses both. A number it took from another agent
+  goes back to that agent. A free number stays with the paused agent. A phone agent
+  and the work after its calls are undone together too, because a call that already
+  started could still start that work.
+- **A line keeps whose accounts the agent may use on it.** Whoever gives the agent a
+  number or web link allows their own accounts there. A member who allowed the agent
+  before it had a number allowed its first number. On a later one, their calendar
+  stays closed until they allow it again.
+- **A number the request names** is taken only from the agent that answered it when
+  the request was made. If someone moved it since, the setup waits.
+- **`waitingFor: admin`** is separate from `phone_number`: a number exists, and an
+  Editor's setup needs an Admin to choose it.
+- **A plan that can't be dry-run isn't turned on.** The agent gets the reason.
+- **A typed test runs for about 12 seconds.** It returns the answers so far and a
+  `conversationId` to go on with, because clients stop waiting at 29 seconds.
+
+Step 2:
+
+- **Views and dashboards are still deleted for real.** Instead of `deleted_at` on each,
+  one table keeps the previous row of the last change to each item for 30 days, and
+  restoring puts the row back under its old ID. Reads, limits and the repair of views
+  after a schema change stay as they were.
+- **Only the last change can be undone,** as in §6. An undo is refused when the item
+  changed since, and can't itself be undone.
+- **Every change is kept, also a person's.** The web app offers **Undo** after a person
+  deletes a view or dashboard. Home lists only what agents changed.
+- **Keeping a prepared draft can be undone too.** Its receipt has `undo.id`. Views an
+  extension adds have none: the installation manages them.
+- **An agent can edit its person's private items,** since it can already read them.
+- **`undo <id>` replaces `automation undo`.** One ID works for everything, `undo.id` from
+  the result.
+- **Windows for a person who is there have no `--minutes`.** They end an hour after the last
+  decision or `elevate`. Reading doesn't count as use. The end moves just after the
+  decision commits, so decisions made at the same moment can't block each other. Within 15 minutes of the 8-hour
+  limit, `elevate` asks for a new window. `--minutes` stays for unattended work.
+- **Asking for several workspaces** asks only for those without an open window. Unattended
+  work still covers one workspace at a time.
+- **An open CLI window decides who answers a number too,** as it does for extensions, so
+  unattended work covers it and records it.
+- **The approval page names more than members** until steps 3 and 4: merges and schema
+  changes too, and every decision when **Can act for me** is off.
 
 [cc1]: https://www.anthropic.com/engineering/claude-code-auto-mode
 [cc2]: https://claude.com/blog/auto-mode-default-in-claude-code

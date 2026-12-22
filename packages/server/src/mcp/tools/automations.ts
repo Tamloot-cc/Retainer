@@ -1,20 +1,24 @@
-import { inputRequired, type McpServer, type ServerContext } from '@modelcontextprotocol/server';
+import type { McpServer } from '@modelcontextprotocol/server';
 import {
-  type AutomationStatus,
   automationChangeInput,
   automationDetailInput,
   automationPrepareInput,
   automationPreviewInput,
   automationStatusInput,
+  automationVoiceTest,
 } from '@retainer/shared';
 import { z } from 'zod';
 import { missingScope } from '../../auth/middleware.js';
 import type { Automations } from '../../automations/service.js';
 import type { BuildSurface } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
-import { AppError } from '../../errors.js';
-import { requestHash } from '../../idempotency.js';
+import { zodError } from '../../http/request.js';
 import { run } from '../shared.js';
+
+function parsed<T>(result: z.ZodSafeParseResult<T>): T {
+  if (!result.success) throw zodError(result.error);
+  return result.data;
+}
 
 export function registerAutomationTools(
   server: McpServer,
@@ -22,98 +26,6 @@ export function registerAutomationTools(
   caller: Caller,
   surface: BuildSurface,
 ) {
-  // Input responses are protocol metadata, never a model-callable tool argument.
-  const answerSchema = z.strictObject({
-    action: z.enum(['accept', 'decline', 'cancel']),
-    content: z.strictObject({}).optional(),
-  });
-  async function decision(
-    name: string,
-    input: unknown,
-    ctx: ServerContext,
-    work: () => Promise<AutomationStatus>,
-    scope: 'read' | 'write' = 'write',
-  ) {
-    const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined;
-    const capabilities = envelope?.['io.modelcontextprotocol/clientCapabilities'] as
-      | { elicitation?: { form?: object; url?: object } }
-      | undefined;
-    const elicit = capabilities?.elicitation;
-    const modern =
-      surface === 'mcp' &&
-      caller.person?.check.kind === 'oauth' &&
-      !missingScope(caller, 'write') &&
-      envelope?.['io.modelcontextprotocol/protocolVersion'] === '2026-07-28';
-    const supportsForm =
-      modern && !!elicit && (elicit.form !== undefined || Object.keys(elicit).length === 0);
-    const supportsUrl = modern && elicit?.url !== undefined;
-    const state = ctx.mcpReq.requestState();
-    const responses = ctx.mcpReq.inputResponses;
-    const digest = requestHash([name, input]);
-    // URL-mode acceptance only means the host opened the decision page. Check
-    // the saved status; it never grants any publication authority.
-    if (
-      state === undefined &&
-      supportsUrl &&
-      Object.keys(responses ?? {}).length === 1 &&
-      answerSchema.safeParse(responses?.review).success
-    ) {
-      return run(caller, scope, async () =>
-        service.status(caller, surface, (await work()).requestId),
-      );
-    }
-    if (state !== undefined || responses) {
-      return run(caller, 'write', async () => {
-        const key = z.uuid().safeParse(state);
-        const parsed = answerSchema.safeParse(responses?.decision);
-        if (
-          !supportsForm ||
-          !key.success ||
-          !parsed.success ||
-          Object.keys(responses ?? {}).length !== 1
-        )
-          throw new AppError(
-            422,
-            'invalid_automation_decision',
-            'Open the automation decision in Retainer.',
-          );
-        return service.answerClientDecision(caller, key.data, digest, parsed.data.action);
-      });
-    }
-    if (!supportsForm && !supportsUrl) return run(caller, scope, work);
-    const held: { prepared?: Awaited<ReturnType<Automations['offerClientDecision']>> } = {};
-    const result = await run(caller, scope, async () => {
-      const status = await work();
-      held.prepared = supportsForm
-        ? await service.offerClientDecision(caller, status, digest)
-        : { status };
-      return held.prepared.status;
-    });
-    const { prepared } = held;
-    if (result.isError || !prepared) return result;
-    if (!prepared.offer) {
-      const url = prepared.status.needsDecision?.url;
-      if (supportsUrl && url)
-        return inputRequired({
-          inputRequests: {
-            review: inputRequired.elicitUrl({
-              message: 'Open Retainer to make this automation decision.',
-              url,
-            }),
-          },
-        });
-      return result;
-    }
-    return inputRequired({
-      requestState: prepared.offer.key,
-      inputRequests: {
-        decision: inputRequired.elicit({
-          message: prepared.offer.message,
-          requestedSchema: { type: 'object', properties: {} },
-        }),
-      },
-    });
-  }
   const readOnly = { readOnlyHint: true, openWorldHint: false };
   server.registerTool(
     'get_automation',
@@ -140,7 +52,7 @@ export function registerAutomationTools(
     'get_automation_status',
     {
       description:
-        'Read the current state and next decision of a saved setup. Jobs that need no decision apply as soon as their checks finish. Read here when you want the outcome, Undo, or the decision link. Any authorized client for the same member can resume a setup. Use list_automations with filter setups if you do not know the request ID.',
+        'Read a saved setup: what went live, what it waits for, why it stopped, and Undo. goingLive means Retainer turns it on by itself, so you can stop here. problem is for you to fix, never a question for your person. waitingFor names an account owner, or phone_number. needsDecision holds the link when a person must decide. Any authorized client for the same member can resume a setup. Use list_automations with filter setups if you do not know the request ID.',
       inputSchema: automationStatusInput,
       annotations: {
         readOnlyHint: false,
@@ -149,14 +61,7 @@ export function registerAutomationTools(
         openWorldHint: false,
       },
     },
-    (input, ctx) =>
-      decision(
-        'get_automation_status',
-        input,
-        ctx,
-        () => service.status(caller, surface, input.requestId),
-        'read',
-      ),
+    ({ requestId }) => run(caller, 'read', () => service.status(caller, surface, requestId)),
   );
   if (surface === 'mcp' && missingScope(caller, 'write')) return;
   const prepare = {
@@ -170,47 +75,59 @@ export function registerAutomationTools(
     'prepare_automation',
     {
       description:
-        'Save an exact create, continue, edit, reuse, repeat, record Start or cancel request. For a new phone agent with after-call work on your own accounts, include followUp: a complete shared Job candidate without triggers, alongside the Voice definition. Retainer reserves the line and checks the Job before a single decision turns both on. If you need a separate account owner’s consent or outbound setup, use jobSetup to continue after publication. Preserve routing by default. Reuse the same idempotency key after a lost response. The checker applies no-new-power edits and resumes an automation paused for failures after a checked fix; it turns on new record-only plans, and starts owned one-offs without sends or calls. You can leave a checking request to finish on its own. Read status once checked to report the actual result and Undo. A supported, member-authorized MCP client may present a decision form. Otherwise relay the decision link. New power, including new send or call access, requires a person’s decision; only an account owner can grant new use of their account. Include a short note explaining the change.',
+        'Create, continue, edit, restore, reuse, repeat, start or cancel an automation or a voice agent. Retainer checks it, tries it on a few records when it can, then turns it on by itself, even after this chat ends. When your person trusts this connection, nothing needs approval, including sends, calls and their own accounts. Otherwise a change with new power returns needsDecision with a link. Another member’s account always waits for that member. For a phone agent, pass phone to attach a number, followUp for work after each call, and outbound for calls it makes, all in one request. Never pass a numberId that answers for another agent unless your person agreed to move it. Check get_automation_capabilities first. Preserve routing by default. Reuse the same idempotency key after a lost response. Include a short note explaining the change.',
       inputSchema: z.strictObject({ request: automationPrepareInput }),
       annotations: prepare,
     },
-    (input, ctx) =>
-      decision('prepare_automation', input, ctx, () =>
-        service.prepare(caller, surface, input.request),
-      ),
+    ({ request }) => run(caller, 'write', () => service.prepare(caller, surface, request)),
   );
   server.registerTool(
     'request_automation_change',
     {
       description:
-        'Prepare a scoped pause, resume, stop, disable, remove_follow_up, archive or permanent deletion. Read the target and exact component revision first. Use the same idempotency key for a retry. Reversible changes apply directly. Stopping a single job also applies at once and cannot be undone, so confirm it with the person first. Permanent deletion and discarding held work require a person’s decision.',
+        'Pause, resume, stop, disable, remove_follow_up, archive, restore_archive or delete an automation, retry stuck work, run_now for a schedule, send_again for a send whose result is unknown, or close_missed_start. Read the target and its component revision first. If jobs are running or starts are waiting and it matters, you get choice_required with the counts: pass live and held from what your person said, or ask them. Stopping, retrying and sending again cannot be undone. Only a person can delete permanently: you get the link. Use the same idempotency key for a retry.',
       inputSchema: automationChangeInput,
-      annotations: prepare,
+      annotations: { ...prepare, destructiveHint: true },
     },
-    (input, ctx) =>
-      decision('request_automation_change', input, ctx, () =>
-        service.requestChange(caller, surface, input),
-      ),
+    (input) => run(caller, 'write', () => service.requestChange(caller, surface, input)),
   );
   server.registerTool(
-    'undo_automation_change',
+    'list_agent_changes',
     {
       description:
-        'Undo a reversible applied automation change using its request ID. Completed effects cannot be undone.',
-      inputSchema: automationStatusInput,
-      annotations: prepare,
+        'List what agents did for your person in the last seven days: what went live and what changed, by which agent, and whether it can still be undone. Undo one with undo_change.',
+      inputSchema: z.strictObject({}),
+      annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ requestId }) => run(caller, 'write', () => service.undo(caller, surface, requestId)),
+    () => run(caller, 'read', () => service.agentChanges(caller, surface)),
   );
   server.registerTool(
     'preview_automation',
     {
       description:
-        'Preview one component of an exact setup revision with safe sample input. Status returns queued sandbox results. No customer calls or sends.',
-      inputSchema: automationPreviewInput.extend({ requestId: z.uuid() }),
+        'Try one component of an exact setup revision with sample input. For a voice agent, pass messages: what a caller would say, in order. You get its replies and the actions it would have taken. Nothing is sent, called or saved. To try a draft before you prepare it, pass definition and messages alone. Otherwise pass requestId, expectedRevision, component and idempotencyKey. Try the main path and one awkward caller before you publish.',
+      inputSchema: automationPreviewInput.partial().extend({
+        requestId: z.uuid().optional(),
+        definition: automationVoiceTest.shape.definition
+          .optional()
+          .describe('A voice agent draft to try with messages, instead of a requestId.'),
+      }),
       annotations: prepare,
     },
-    ({ requestId, ...input }) =>
-      run(caller, 'write', () => service.preview(caller, surface, requestId, input)),
+    ({ requestId, definition, ...input }) =>
+      run(caller, 'write', async () =>
+        definition
+          ? service.testVoice(
+              caller,
+              surface,
+              parsed(automationVoiceTest.safeParse({ definition, ...input })),
+            )
+          : service.preview(
+              caller,
+              surface,
+              parsed(z.uuid().safeParse(requestId)),
+              parsed(automationPreviewInput.safeParse(input)),
+            ),
+      ),
   );
 }

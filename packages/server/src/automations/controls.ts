@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type {
   AutomationChangeDecision,
   AutomationChangeImpact,
@@ -5,11 +6,14 @@ import type {
   AutomationChangeReceipt,
   AutomationChangeReview,
 } from '@retainer/shared';
+import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { lockPlanRouting } from '../job-runtime/delivery.js';
-import { closeJob, isLiveJob, lockJob } from '../job-runtime/state.js';
+import { jobRetryError } from '../job-runtime/review.js';
+import { missedStart } from '../job-runtime/start-time.js';
+import { closeJob, isLiveJob, jobClock, lockJob, openRun } from '../job-runtime/state.js';
 import { type JobView, liveJobStates } from '../job-runtime/types.js';
 import {
   discardPausedAutomationWork,
@@ -26,7 +30,7 @@ import { loadAgent, type VoiceAgents } from '../voice-agents/service.js';
 import { planDefinition } from './targets.js';
 
 type Scope = Pick<AutomationChangeInput, 'action' | 'component' | 'target'>;
-type Identity = { userId: string; role: string; caller?: import('../caller.js').Caller };
+type Identity = { userId: string; role: string; caller?: Caller };
 type Resources = { jobs: Jobs; voice: VoiceAgents };
 type Preview = {
   title: string;
@@ -35,7 +39,8 @@ type Preview = {
   role: AutomationChangeReview['role'];
   impact: AutomationChangeImpact;
   configuration: string;
-  apply: (decision: Approval) => Promise<{ state: string; stopped: number }>;
+  /** `by` is who it is recorded as, when that is not who asked. */
+  apply: (decision: Approval, by?: Caller) => Promise<{ state: string; stopped: number }>;
 };
 type Approval = Extract<AutomationChangeDecision, { decision: 'approve' }>;
 export type SavedControl = {
@@ -107,12 +112,59 @@ export function needsDecision(
   return (
     impact.blockers.length > 0 ||
     action === 'delete' ||
+    ['run_now', 'send_again', 'close_missed_start'].includes(action) ||
+    (action === 'retry' && component.kind === 'plan') ||
     !!impact.rules ||
     impact.finishResumesLive ||
     (action === 'stop' && component.kind === 'plan' && impact.live > 0) ||
     (action === 'remove_follow_up' && impact.live > 0) ||
     (['archive', 'disable', 'remove_follow_up'].includes(action) &&
       (impact.held > 0 || impact.unread || impact.lateCalls > 0))
+  );
+}
+
+/** Choices the person has to make that this request leaves out, with what they are about. */
+export function missingChoices(
+  impact: AutomationChangeImpact,
+  { action, live, held, rules }: Pick<AutomationChangeInput, 'action' | 'live' | 'held' | 'rules'>,
+) {
+  // Archiving a plan drops the starts still waiting, so that needs saying too.
+  const drops =
+    ['archive', 'disable', 'remove_follow_up'].includes(action) &&
+    (impact.held > 0 || impact.lateCalls > 0);
+  return [
+    ...(impact.liveChoice && !live ? ['live' as const] : []),
+    ...((impact.heldChoice && !held) || (drops && held !== 'discard') ? ['held' as const] : []),
+    ...(impact.rules && !rules ? ['rules' as const] : []),
+  ];
+}
+
+export function choiceRequired(
+  impact: AutomationChangeImpact,
+  action: Scope['action'],
+  choices: ReturnType<typeof missingChoices>,
+) {
+  const drops = choices.includes('held') && !impact.heldChoice;
+  const ask = [
+    ...(choices.includes('live')
+      ? [`${impact.live} jobs are still running: pass live "finish" or "stop".`]
+      : []),
+    ...(choices.includes('held')
+      ? [
+          `${impact.held + impact.lateCalls} starts are waiting: ${
+            drops
+              ? `${action} drops them, so pass held "discard", or wait until they have run.`
+              : 'pass held "run" or "discard".'
+          }`,
+        ]
+      : []),
+    ...(choices.includes('rules') ? ['Pass rules: the start rules to turn back on.'] : []),
+  ];
+  return new AppError(
+    409,
+    'choice_required',
+    `Nothing changed. ${ask.join(' ')} Use what your person said, or ask them in chat.`,
+    { choices, impact },
   );
 }
 
@@ -127,6 +179,15 @@ export function controlChanged(saved: SavedControl, current: Preview) {
   );
 }
 
+function asPerson(caller: Caller | undefined) {
+  if (!caller) throw forbidden('A workspace member must make this change.');
+  return caller;
+}
+
+/** Changes that only move work forward, so there is nothing to undo. */
+export const isWorkAction = (action: Scope['action']) =>
+  ['stop', 'retry', 'run_now', 'send_again', 'close_missed_start'].includes(action);
+
 /** Inspect under the Jobs configuration lock; `apply` needs it exclusive. */
 export async function inspectControl(
   tx: Tx,
@@ -140,7 +201,8 @@ export async function inspectControl(
     return inspectVoice(tx, workspace, identity, scope, resources.voice);
 
   const follow = component.kind === 'follow_up' && target.kind === 'voice_agent';
-  const single = target.kind === 'job' && component.kind === 'job';
+  const single = target.kind === 'job' && ['job', 'job_action'].includes(component.kind);
+  if ((component.kind === 'job_action') !== (action === 'send_again')) throw invalidScope();
   if (!follow && !single && !(target.kind === 'plan' && ['plan', 'rule'].includes(component.kind)))
     throw invalidScope();
   if (
@@ -149,8 +211,19 @@ export async function inspectControl(
       : follow
         ? !['pause', 'resume', 'remove_follow_up'].includes(action)
         : single
-          ? !['stop', 'archive', 'delete'].includes(action)
-          : !['pause', 'resume', 'stop', 'archive', 'restore_archive', 'delete'].includes(action)
+          ? !['stop', 'archive', 'delete', 'retry', 'send_again', 'close_missed_start'].includes(
+              action,
+            )
+          : ![
+              'pause',
+              'resume',
+              'stop',
+              'archive',
+              'restore_archive',
+              'delete',
+              'retry',
+              'run_now',
+            ].includes(action)
   )
     throw invalidScope();
 
@@ -188,7 +261,8 @@ export async function inspectControl(
   const role =
     action === 'delete' ||
     (plan.kind === 'shared' &&
-      ['archive', 'remove_follow_up', 'restore_archive', 'stop'].includes(action)) ||
+      ['archive', 'remove_follow_up', 'restore_archive', 'stop', 'retry'].includes(action) &&
+      !single) ||
     (job && job.authority.principalUserId !== identity.userId)
       ? 'admin'
       : plan.kind === 'shared' && !single
@@ -256,6 +330,32 @@ export async function inspectControl(
     block(out, 'job_cannot_archive', 'Archive an ended one-off job, or open the shared plan.');
   if (action === 'stop' && job && !isLiveJob(job.state))
     block(out, 'job_closed', 'This job has already ended.');
+  let resend: Awaited<ReturnType<Jobs['unknownSend']>>;
+  if (action === 'retry' && job) {
+    const error = jobRetryError(job, await jobClock(tx), !!(await openRun(tx, job)));
+    if (error) block(out, error.code, error.message);
+  } else if (action === 'retry') {
+    const [stuck] = await tx<{ count: number }[]>`select count(*)::int as count from jobs
+      where workspace_id=${workspace} and plan_id=${planId} and state='stuck'`;
+    if (!stuck?.count) block(out, 'job_not_stuck', 'No job of this plan is stuck.');
+  } else if (action === 'run_now') {
+    if (plan.status !== 'active' || !(await resources.jobs.canRunNow(tx, workspace, planId)))
+      block(out, 'job_no_schedule', 'Only an active plan with a schedule can run now.');
+  } else if (action === 'close_missed_start' && job) {
+    if (
+      job.plan_kind !== 'one_off' ||
+      (job.state_reason !== 'missed_start' && !missedStart(job, await jobClock(tx)))
+    )
+      block(out, 'job_start_not_missed', 'This job did not miss its start.');
+  } else if (component.kind === 'job_action') {
+    resend = await resources.jobs.unknownSend(tx, workspace, target.id, component.actionId);
+    if (!resend || (job && !isLiveJob(job.state)))
+      block(
+        out,
+        'job_action_not_retryable',
+        'Only a send of a live job whose result is unknown can be sent again.',
+      );
+  }
   if (action === 'resume') {
     out.held += work.heldJobs;
     out.heldChoice = out.held > 0 || out.unread;
@@ -313,7 +413,7 @@ export async function inspectControl(
       out.blockers,
       out.rules,
     ]),
-    apply: async (decision) => {
+    apply: async (decision, by = identity.caller) => {
       let stopped = 0;
       let state: string = out.state;
       if (action === 'stop' && job) {
@@ -326,6 +426,33 @@ export async function inspectControl(
         >`select * from jobs where workspace_id=${workspace} and plan_id=${planId} and state=any(${[...liveJobStates]}::text[]) order by id for update`;
         for (const item of live) await closeJob(tx, item, 'stopped', 'person_stopped');
         stopped = live.length;
+      } else if (action === 'retry' && job) {
+        await resources.jobs.retryLockedJob(tx, workspace, job);
+        state = 'waiting';
+      } else if (action === 'retry') {
+        await resources.jobs.retryStuck(tx, workspace, planId);
+      } else if (action === 'run_now' && plan.active_version_id) {
+        await resources.jobs.runNowInTransaction(
+          tx,
+          asPerson(by),
+          planId,
+          { expectedVersionId: plan.active_version_id, input: {} },
+          randomUUID(),
+        );
+        state = 'started';
+      } else if (action === 'close_missed_start') {
+        await resources.jobs.acknowledgeMissedStartInTransaction(tx, asPerson(by), target.id);
+        state = 'closed';
+      } else if (resend) {
+        await resources.jobs.authorizeActionRetryInTransaction(
+          tx,
+          asPerson(by),
+          target.id,
+          resend.id,
+          { acknowledgeUnknown: true, expectedRequestHash: resend.request_hash },
+          randomUUID(),
+        );
+        state = 'sending';
       } else if (action === 'pause' || action === 'resume') {
         if (decision.held === 'discard')
           stopped = await discardPausedAutomationWork(tx, resources.jobs, workspace, planId);

@@ -11,6 +11,7 @@ import {
   isRecordId,
   SAVED_VIEW_KINDS,
   SAVED_VIEW_VISIBILITIES,
+  type SavedItemDeleted,
   type SavedView,
   sameActor,
   type ViewCheckResult,
@@ -18,9 +19,16 @@ import {
 } from '@retainer/shared';
 import { z } from 'zod';
 import { type buildContextSchema, recordBuild } from '../agent-runtime/feature-activity.js';
-import { type Caller, viewReader } from '../caller.js';
+import { type Caller, savedItemOwner, seesSavedItem, viewReader } from '../caller.js';
 import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
+import {
+  claimSavedUndo,
+  type SavedUndo,
+  savedChanged,
+  savedRow,
+  saveUndo,
+} from '../db/saved-undo.js';
 import type { StoredViewConfig } from '../db/schema.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -745,7 +753,8 @@ export async function loadView(
   forUpdate = false,
 ): Promise<{ row: ViewRow; object: CompiledObject }> {
   const [row] = await tx<ViewRow[]>`
-    select v.* from views v where v.id = ${id} and ${visibleTo(tx, caller, !forUpdate)}
+    select v.* from views v where v.id = ${id}
+      and ${visibleTo(tx, caller, !forUpdate || !(caller.run || caller.installation))}
     ${forUpdate ? tx`for update` : tx``}`;
   const object = row && schema.objectsById.get(row.object_type_id);
   if (!row || !object || object.hidden || object.state.status !== 'active')
@@ -793,9 +802,16 @@ export async function createView(
   return withViews(
     sql,
     caller,
-    (tx) => createViewInTransaction(tx, caller, objectName, input, build),
+    (tx) => createUndoableView(tx, caller, objectName, input, build),
     true,
   );
+}
+
+/** A view someone saves, by itself or from a draft. An extension's own views have no undo. */
+export async function createUndoableView(...args: Parameters<typeof createViewInTransaction>) {
+  const [tx, caller] = args;
+  const view = await createViewInTransaction(...args);
+  return { ...view, undo: await saveUndo(tx, caller, 'view', view.id, view.name, null) };
 }
 
 /** Used by installation control so schema, views and ownership commit together. */
@@ -808,9 +824,7 @@ export async function createViewInTransaction(
 ): Promise<SavedView> {
   if (caller.staff && input.visibility !== 'workspace')
     throw forbidden('Staff can save workspace views');
-  // A CLI actor lasts one login, so a private view of its own would be lost at the next login.
-  if (caller.cli && input.visibility !== 'workspace')
-    throw forbidden('The CLI saves workspace views');
+  const owner = input.visibility === 'private' ? savedItemOwner(caller) : caller.actor;
   const schema = await getSchema(tx, caller.workspaceId);
   const object = requireObject(schema, objectName);
   if (object.state.class === 'calendar') {
@@ -830,7 +844,7 @@ export async function createViewInTransaction(
       insert into views (workspace_id, object_type_id, name, description, kind, visibility, position, config,
         created_by, updated_by)
       values (${caller.workspaceId}, ${object.id}, ${input.name}, ${input.description ?? null}, ${input.kind}, ${input.visibility},
-        ${position}, ${tx.json(jsonValue(config))}, ${tx.json(caller.actor)},
+        ${position}, ${tx.json(jsonValue(config))}, ${tx.json(owner)},
         ${tx.json(caller.actor)})
       returning *`;
   if (!row) throw new Error('view insert returned no row');
@@ -937,19 +951,22 @@ export async function updateViewInTransaction(
 ): Promise<SavedView> {
   if (caller.staff && input.visibility === 'private')
     throw forbidden('Staff can save workspace views');
-  if (caller.cli && input.visibility === 'private')
-    throw forbidden('The CLI saves workspace views');
+  const owner = savedItemOwner(caller);
   const { row, object } = await loadView(tx, schema, caller, id, true);
   if (input.visibility !== undefined && input.visibility !== row.visibility) {
-    if (!sameActor(row.created_by, caller.actor))
+    if (!sameActor(row.created_by, caller.actor) && !sameActor(row.created_by, owner))
       throw forbidden('only the person or agent that created a view can change who sees it');
   }
-  if (input.expectedUpdatedAt && input.expectedUpdatedAt !== row.updated_at.toISOString())
+  if (
+    input.expectedUpdatedAt &&
+    new Date(input.expectedUpdatedAt).getTime() !== row.updated_at.getTime()
+  )
     throw new AppError(
       409,
       'view_changed',
       'This view changed. Review the latest version and try again.',
     );
+  const before = await savedRow(tx, 'view', id);
   const kind = input.kind ?? row.kind;
   const config = await nextConfig(tx, object, row.config, kind, input);
   delete config.issues;
@@ -966,27 +983,73 @@ export async function updateViewInTransaction(
     visibility = ${input.visibility ?? row.visibility},
     position = ${input.position ?? row.position},
     config = ${tx.json(jsonValue(config))},
+    created_by = ${tx.json(input.visibility === 'private' ? owner : row.created_by)},
     updated_by = ${tx.json(caller.actor)},
     updated_at = greatest(clock_timestamp(), updated_at + interval '1 millisecond')
   where id = ${id}
   returning *`;
   if (!updated) throw notFound(`view ${id}`);
   await recordBuild(tx, caller, 'view', build, 'keep', updated.id);
-  return named(tx, object, presentView(tx, object, updated));
+  const undo = await saveUndo(tx, caller, 'view', id, updated.name, before);
+  return { ...(await named(tx, object, presentView(tx, object, updated))), undo };
 }
 
-export async function deleteView(
-  sql: Sql,
-  caller: Caller,
-  id: string,
-): Promise<{ id: string; deleted: true }> {
+export async function deleteView(sql: Sql, caller: Caller, id: string): Promise<SavedItemDeleted> {
   return withViews(
     sql,
     caller,
     async (tx, schema) => {
-      await loadView(tx, schema, caller, id, true);
+      const { row } = await loadView(tx, schema, caller, id, true);
+      const before = await savedRow(tx, 'view', id);
       await tx`delete from views where id = ${id}`;
-      return { id, deleted: true };
+      const undo = await saveUndo(tx, caller, 'view', id, row.name, before);
+      return { id, deleted: true, undo };
+    },
+    true,
+  );
+}
+
+/**
+ * Takes back the last change to a view: deletes one it created, puts back one
+ * it deleted under its old ID, or returns the version before an edit.
+ */
+export async function undoViewChange(sql: Sql, caller: Caller, undo: SavedUndo): Promise<boolean> {
+  const id = undo.item_id;
+  return withViews(
+    sql,
+    caller,
+    async (tx, schema) => {
+      const before = undo.before as (ViewRow & { object_type_id: string }) | null;
+      if (undo.after) {
+        const [exists] = await tx`select id from views where id = ${id} for update`;
+        if (exists) await loadView(tx, schema, caller, id, true);
+      } else if (before) {
+        const object = schema.objectsById.get(before.object_type_id);
+        if (!seesSavedItem(caller, before)) throw notFound('change', { id: undo.id });
+        if (!object || object.hidden || object.state.status !== 'active')
+          throw new AppError(
+            409,
+            'object_removed',
+            'The object this view shows was removed, so the view can’t come back.',
+          );
+      }
+      if (!(await claimSavedUndo(tx, caller.workspaceId, undo.id))) return false;
+      const actor = tx.json(caller.actor);
+      const done = !undo.after
+        ? await tx`insert into views select (jsonb_populate_record(null::views,
+            ${tx.json(jsonValue(before))}::jsonb || jsonb_build_object('updated_at', clock_timestamp(),
+              'updated_by', ${actor}::jsonb))).* on conflict (id) do nothing returning id`
+        : before
+          ? await tx`update views v set name = b.name, description = b.description, kind = b.kind,
+              visibility = b.visibility, position = b.position, config = b.config,
+              created_by = b.created_by, updated_by = ${actor},
+              updated_at = greatest(clock_timestamp(), v.updated_at + interval '1 millisecond')
+            from jsonb_populate_record(null::views, ${tx.json(jsonValue(before))}::jsonb) b
+            where v.id = ${id} and v.updated_at = ${undo.after}::timestamptz returning v.id`
+          : await tx`delete from views where id = ${id}
+              and updated_at = ${undo.after}::timestamptz returning id`;
+      if (!done.length) throw savedChanged();
+      return true;
     },
     true,
   );

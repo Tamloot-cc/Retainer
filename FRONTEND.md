@@ -180,7 +180,9 @@ person otherwise.
   workspace from Settings, Workspace, by typing its name. That tab also lists
   workspace members. Settings, Connections shows the workspace agent's WhatsApp
   connection when offered, plus API keys and connected apps for workspace
-  admins. Your account lists the signed-in person's connected apps.
+  admins. Your account lists the signed-in person's connected apps and CLI
+  logins. Each of their own connections has a **Can act for me** switch; the
+  WhatsApp one is off until they turn it on.
 - **Settings, Recording** (admins; in key mode an admin key's Settings page
   shows the same panel): Record meetings on or off, with where the audio goes
   to be written out (or that this server stores it without text), the event
@@ -194,7 +196,9 @@ person otherwise.
   continues the authorization, then to `/app/oauth/consent`. That page names
   the app, lists the person's workspaces with their role in each, and shows
   what the app could do in the one picked, which is the app's scopes capped by
-  that role. Any app can register under any name, so the page also names the
+  that role. The **Can act for me** switch (`accounts/trust.tsx`) is on by default for an
+  Editor or Admin, there and on the CLI login page. Allowing with it on asks for
+  a passkey, or a recent sign-in. Any app can register under any name, so the page also names the
   site Allow sends the person back to (the signed `redirect_uri`'s host).
   Allow posts the choice to `POST /account/oauth/consent`. No other
   site may frame `/app` (`frame-ancestors 'none'`), so the consent page cannot
@@ -914,7 +918,8 @@ saved dashboard and revision and offers **Update** or **Save as new**.
 Charts also offer their data in a table.
 
 The saved dashboard detail offers rename, sharing, deletion and access to
-the source chat when available. **Edit with the agent** opens a new chat
+the source chat when available. After a deletion, a report offers **Undo**,
+as it does for a saved view (`ARCHITECTURE.md` 1.4). **Edit with the agent** opens a new chat
 with the saved ID, revision, program and any issues.
 
 ### 5.12 Reviewing prepared builds
@@ -979,17 +984,23 @@ Code: `routes/automations/`, `routes/jobs/`, `routes/voice-agents/`.
   voice agent lists its after-call follow-ups under it. Unfinished setups
   offer **Continue setup**. The screen follows the browser's language in
   Hebrew, right to left.
-- **New automation** starts a chat (5.10). The agent prepares a draft; it can
-  never publish one.
-- **One way to decide.** Every decision is a short question, one plain
+- **New automation** starts a chat (5.10). The agent builds it and turns it on.
+  The chat then shows a strip, **On**, with **Undo**, **Pause** and a link, or says
+  that it is turning on, what it waits for or what stopped it
+  (`routes/automations/setup.tsx`). The email's link opens the same strip.
+- **Changed by your agents** sits above Activity on Home: the last seven days,
+  three at first, each with **Undo** where there is one
+  (`routes/automations/agent-changes.tsx`).
+- **One way to decide.** What an agent without trust prepares, and another member's
+  account, still ask. Every decision is a short question, one plain
   sentence, a few rows and one primary button, with Decline beside it
   (`routes/jobs/decision.tsx`, `draft-decision.tsx`). Afterwards a strip says
   what happened, with **Undo** where there is one and a link onward. The chat
   card, the decision page (`/app/automations/decide/:id`) and Details
   (`/app/jobs/drafts/:id`) share it. An editor or admin turns an automation on
   or applies a change. A member whose own account it uses allows that access
-  first ([publishing spec](docs/specs/automation-publishing.md)). After
-  **Turn on** in a chat, the live automation opens with the chat beside it.
+  first ([publishing spec](docs/specs/automation-publishing.md)). **Open automation**
+  in a chat opens it with the chat beside it.
 - **Plan** (`/app/jobs/plans/:id`): a status badge and a facts line (the
   last send and the sends in 30 days, or on a paused plan what is held), with
   Pause or Resume at a fixed width and a ⋯ menu (Dry run, Past versions, Stop

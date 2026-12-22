@@ -313,6 +313,8 @@ describe('SECURITY DEFINER functions', () => {
   const ALLOWED: Record<string, string | string[] | null> = {
     // Who can be assigned in the transaction's own workspace (member-field spec 4.1).
     retainer_workspace_members: RUNTIME_ROLE,
+    // One connection's trust switch and today's role, locked until commit (agent-trust spec 5).
+    retainer_agent_trust: RUNTIME_ROLE,
     retainer_adopt_extension_secret: RUNTIME_ROLE,
     retainer_member_pending_secrets: RUNTIME_ROLE,
     retainer_connection_secret_names: RUNTIME_ROLE,
@@ -353,6 +355,7 @@ describe('SECURITY DEFINER functions', () => {
     retainer_extension_installation_workspace: 'retainer_control',
     retainer_retire_extension_secrets: RUNTIME_ROLE,
     retainer_jobs_due: 'retainer_executor',
+    retainer_automations_due: 'retainer_executor',
     retainer_session_access: RUNTIME_ROLE,
     // Validate a signed browser session's internal reference, and lock an active grant for a write.
     retainer_platform_admin_session: RUNTIME_ROLE,
@@ -368,6 +371,7 @@ describe('SECURITY DEFINER functions', () => {
     retainer_cli_redeem: RUNTIME_ROLE,
     retainer_cli_elevation: RUNTIME_ROLE,
     retainer_cli_elevation_deadline: RUNTIME_ROLE,
+    retainer_cli_window_used: RUNTIME_ROLE,
     retainer_token_keys: RUNTIME_ROLE,
     retainer_token_workspaces: RUNTIME_ROLE,
     retainer_workspaces_due: RUNTIME_ROLE,

@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 import type { Caller } from '../../caller.js';
 import type { Sql } from '../../db/client.js';
+import { invalid } from '../../errors.js';
 import {
   upsertRecordInput,
   upsertRecords,
@@ -20,6 +21,7 @@ import { rememberInputSchema } from '../../memory/facts.js';
 import { moveEventsInputSchema } from '../../memory/move.js';
 import { logEventFor, moveEventsFor, remember } from '../../memory/service.js';
 import { nameEventSpeakers } from '../../recordings/service.js';
+import { decideAssertion, dismissSuggestion } from '../../records/service.js';
 import { requestSchemaChange, schemaChangeRequestSchema } from '../../schema-engine/service.js';
 import { correctSourceEvent } from '../../sources/corrections.js';
 import { run } from '../shared.js';
@@ -192,7 +194,8 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
     {
       title: 'Correct a synced event',
       description:
-        'Requires a workspace admin using a user credential. Correct the title or summary of the current synced event. ' +
+        'Correct the title or summary of the current synced event. Works when your person is a workspace ' +
+        'Admin and lets this connection act for them. ' +
         'Corrections carry forward to later source revisions and the original values remain in history. ' +
         'Pass null to clear a correction and restore the current source value. Omit a field to leave it alone. ' +
         'Tamloot AI notes are included in the summary.',
@@ -200,9 +203,35 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     ({ event, ...input }) =>
-      run(caller, 'admin', () =>
+      run(caller, 'write', () =>
         correctSourceEvent(sql, caller, event, sourceEventCorrectionSchema.parse(input)),
       ),
+  );
+
+  server.registerTool(
+    'decide_review',
+    {
+      title: 'Decide a review item',
+      description:
+        'Decide something that waits in the Review inbox, when your person asked you to. For a value ' +
+        '(an upsert result with pending_review gives its assertionId), accept or reject it. For a suggested ' +
+        'duplicate, dismiss it to keep both records. Works when your person lets this connection act for them. ' +
+        'The earlier value stays in the record history, so accepting can be corrected later.',
+      inputSchema: z.strictObject({
+        kind: z.enum(['value', 'duplicate']),
+        id: z.uuid().describe('The assertion ID of a value, or the ID of the suggested duplicate.'),
+        decision: z.enum(['accept', 'reject', 'dismiss']),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ kind, id, decision }) =>
+      run(caller, 'write', async () => {
+        if (kind === 'value' && decision !== 'dismiss')
+          return decideAssertion(sql, caller, id, decision);
+        if (kind === 'duplicate' && decision === 'dismiss')
+          return dismissSuggestion(sql, caller, id);
+        throw invalid('Accept or reject a value; dismiss a duplicate.');
+      }),
   );
 
   server.registerTool(

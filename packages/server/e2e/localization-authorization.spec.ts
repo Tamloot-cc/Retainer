@@ -126,15 +126,11 @@ for (const width of [1440, 320]) {
           page.getByRole('button', { name: locale === 'he' ? 'אישור' : 'Allow', exact: true }),
         ).toBeDisabled();
         await page.getByRole('radio', { name: mixed, exact: true }).check();
-        const checkbox = page.getByRole('checkbox', {
-          name:
-            locale === 'he'
-              ? 'לאפשר לאפליקציה לבקש ממך אישור לאוטומציות'
-              : 'Let this app ask you to approve automations',
+        const trust = page.getByRole('switch', {
+          name: locale === 'he' ? 'יכול לפעול בשמי' : 'Can act for me',
           exact: true,
         });
-        await expect(checkbox).not.toBeChecked();
-        await checkbox.check();
+        await expect(trust).toBeChecked();
         await expect(page.getByText('claude.ai', { exact: true })).toBeVisible();
         await evidence(page, info, `personal-${locale}-${width}`);
         await consent(page, recorderAddress);
@@ -174,12 +170,8 @@ for (const width of [1440, 320]) {
 
       await consent(page, address);
       await page.getByRole('radio', { name: mixed, exact: true }).check();
-      await page
-        .getByRole('checkbox', { name: 'לאפשר לאפליקציה לבקש ממך אישור לאוטומציות' })
-        .check();
-      const checkbox = page.getByRole('checkbox', {
-        name: 'לאפשר לאפליקציה לבקש ממך אישור לאוטומציות',
-      });
+      const checkbox = page.getByRole('switch', { name: 'יכול לפעול בשמי' });
+      await checkbox.uncheck();
       const original = await checkbox.elementHandle();
       await page.route(
         '**/account/oauth/client?*',
@@ -193,14 +185,14 @@ for (const width of [1440, 320]) {
       await refreshVisiblePage(page);
       await expect(page.getByText('לא ניתן לבדוק את בקשת החיבור')).toBeVisible();
       await expect(page.getByRole('button', { name: 'אישור', exact: true })).toBeDisabled();
-      await expect(checkbox).toBeChecked();
+      await expect(checkbox).not.toBeChecked();
       await evidence(page, info, `consent-refresh-he-${width}`);
       await page.getByRole('button', { name: 'ניסיון נוסף', exact: true }).click();
       await expect(page.getByRole('button', { name: 'אישור', exact: true })).toBeEnabled();
       expect(await checkbox.evaluate((current, previous) => current === previous, original)).toBe(
         true,
       );
-      await expect(checkbox).toBeChecked();
+      await expect(checkbox).not.toBeChecked();
       const query = new URL(page.url()).search.slice(1);
       let writes = 0;
       await page.route('**/account/oauth/consent', async (route) => {
@@ -209,7 +201,7 @@ for (const width of [1440, 320]) {
           oauth_query: query,
           accept: true,
           workspaceId: workspace.id,
-          clientDecisions: true,
+          trust: false,
         });
         const response = await route.fetch();
         expect(response.ok()).toBe(true);
@@ -428,7 +420,11 @@ for (const width of [1440, 320]) {
         (r) => r.method() === 'POST' && r.url().endsWith('/account/oauth/consent'),
       );
       await page.getByRole('button', { name: 'אישור החיבור', exact: true }).click();
-      expect((await write).postDataJSON()).toEqual({ oauth_query: query, accept: true });
+      expect((await write).postDataJSON()).toEqual({
+        oauth_query: query,
+        accept: true,
+        trust: true,
+      });
       await expect(page).toHaveURL(/127\.0\.0\.1:55245\/callback\?/);
       const [login] = await a.owner<
         { id: string }[]

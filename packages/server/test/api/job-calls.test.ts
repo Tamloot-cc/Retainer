@@ -1446,7 +1446,7 @@ async function republishAnsweringVoice(world: World) {
   return world.agents.publish(world.owner, world.agentId, proposal.updatedAt);
 }
 
-it('requires a fresh voice review before an outbound start, trigger or bulk confirmation', async () => {
+it('requires a fresh voice review before an outbound start or bulk confirmation', async () => {
   const world = await clinicWorkspace();
   const contact = await world.person('Dana', dana);
   const one = await plan(
@@ -1477,13 +1477,14 @@ it('requires a fresh voice review before an outbound start, trigger or bulk conf
       start.requestId,
     ),
   ).rejects.toMatchObject({ code: 'job_voice_changed' });
+  // The live plan moved to the new voice with the publication, so its trigger needs no review.
   await expect(
     world.jobs.createTrigger(world.owner, schedule.planId, {
       expectedVersionId: schedule.version.id,
       mode: 'start',
       source: { kind: 'schedule', cron: '0 9 * * *' },
     }),
-  ).rejects.toMatchObject({ code: 'job_voice_changed' });
+  ).resolves.toBeDefined();
   await expect(
     world.jobs.startBulk(
       world.owner,
@@ -2778,7 +2779,7 @@ it('rechecks call follow-up when undoing a Voice edit brings back a version that
       },
     }),
   );
-  expect(edit).toMatchObject({ applied: true, undo: { requestId: edit.requestId } });
+  expect(edit).toMatchObject({ applied: true, undo: { id: edit.requestId } });
   const rule = () => db.owner`select status,blocked_code from job_triggers where id=${trigger.id}`;
   expect(await rule()).toEqual([{ status: 'enabled', blocked_code: null }]);
   await automation.undo(world.owner, 'rest', edit.requestId);

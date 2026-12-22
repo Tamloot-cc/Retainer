@@ -276,15 +276,16 @@ it('recognizes adding a family fence and removing its calendar access, retaining
   ).toBe(true);
 });
 
-it('requires review when a linked outbound Voice version changes', () => {
+it('follows a linked voice agent to its next version, but not to another agent', () => {
   const calls = { agentId: 'voice', numberId: 'line', voiceVersionId: 'first' };
   const before = { ...live, grant_ceiling: { ...live.grant_ceiling, calls } };
-  expect(
+  const change = (next: Partial<typeof calls>) =>
     jobPowerChanges(before, {
       ...before,
-      grant_ceiling: { ...before.grant_ceiling, calls: { ...calls, voiceVersionId: 'second' } },
-    }),
-  ).toMatchObject([{ code: 'calls' }]);
+      grant_ceiling: { ...before.grant_ceiling, calls: { ...calls, ...next } },
+    });
+  expect(change({ voiceVersionId: 'second' })).toEqual([]);
+  expect(change({ agentId: 'other' })).toMatchObject([{ code: 'calls' }]);
 });
 
 it('requires review for a first send or call, workspace tools, and non-record shared authority', () => {

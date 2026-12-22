@@ -1,13 +1,15 @@
 import type { TransactionSql } from 'postgres';
 import { AppError } from '../errors.js';
+import { log } from '../log.js';
 import type { Sql } from './client.js';
 
 export type Tx = TransactionSql<Record<string, never>>;
+export type Committed = (sql: Sql) => void | Promise<void>;
 type CommitStage = {
   publish?: () => Promise<void>;
   validate?: () => Promise<void>;
   /** Run once the transaction commits; absent when the caller owns the commit. */
-  committed?: (() => void)[];
+  committed?: Committed[];
 };
 const publications = new WeakMap<Tx, CommitStage>();
 /** One terminal publication stage, after all workspace work and before COMMIT. No network I/O. */
@@ -38,6 +40,22 @@ export function afterCommit(tx: Tx, fn: () => void) {
 }
 
 /**
+ * Small bookkeeping in a transaction of its own, once the workspace
+ * transaction commits and its locks are gone, so it can wait for a row
+ * without a deadlock. The work is already done: a failure is only logged.
+ */
+export function followCommit(tx: Tx, workspaceId: string, fn: (tx: Tx) => Promise<unknown>) {
+  const stage = publications.get(tx);
+  if (!stage?.committed) throw new Error('requires an inWorkspace transaction');
+  stage.committed.push((sql) =>
+    inWorkspace(sql, workspaceId, fn).then(
+      () => {},
+      (error) => log.warn('follow-up after a commit failed', { error: String(error) }),
+    ),
+  );
+}
+
+/**
  * Runs `fn` in a savepoint and returns its result. A refusal (403, 409 or
  * 422) undoes only what `fn` wrote and returns undefined, so the caller can
  * leave the step for a person to decide. Any other error aborts as usual.
@@ -49,6 +67,13 @@ export async function unlessRefused<T>(tx: Tx, fn: (tx: Tx) => Promise<T>): Prom
     if (!(error instanceof AppError) || ![403, 409, 422].includes(error.status)) throw error;
     return undefined;
   }
+}
+
+/** Hands what a nested workspace stage left for after the commit to the transaction that commits. */
+export function deferToCommit(tx: Tx, callbacks: Committed[]) {
+  const stage = publications.get(tx);
+  if (!stage?.committed) throw new Error('requires an inWorkspace transaction');
+  stage.committed.push(...callbacks);
 }
 
 /** What `sql.json` accepts. */
@@ -67,11 +92,11 @@ export async function inWorkspace<T>(
   fn: (tx: Tx) => Promise<T>,
   userId?: string,
 ): Promise<T> {
-  const committed: (() => void)[] = [];
+  const committed: Committed[] = [];
   const result = await sql.begin((tx) =>
     inWorkspaceTransaction(tx as unknown as Tx, workspaceId, fn, userId, committed),
   );
-  for (const run of committed) run();
+  for (const run of committed) await run(sql);
   return result as T;
 }
 
@@ -81,7 +106,7 @@ export async function inWorkspaceTransaction<T>(
   workspaceId: string,
   fn: (tx: Tx) => Promise<T>,
   userId?: string,
-  committed?: (() => void)[],
+  committed?: Committed[],
 ): Promise<T> {
   if (publications.has(tx)) throw new Error('workspace transaction is already scoped');
   const stage: CommitStage = committed ? { committed } : {};

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Actor, WorkspaceRole } from '@retainer/shared';
+import { type Actor, sameActor, type WorkspaceRole } from '@retainer/shared';
 import type { CliIdentity } from './db/cli.js';
 import type { StaffBinding } from './db/platform-admin.js';
 import type { RecorderIdentity } from './db/recorder.js';
@@ -54,6 +54,11 @@ export type Caller = {
    * that work for nobody and in key mode.
    */
   person?: CallerPerson;
+  /**
+   * This transaction has already settled that the caller acts for the person in
+   * `userId`: by their trust, their own yes, or an open CLI window (agent-trust spec 11).
+   */
+  trusted?: true;
 };
 
 export type CallerPerson = {
@@ -72,8 +77,12 @@ export type PersonCheck =
   | { kind: 'oauth'; subject: string; workspace: string; client: string }
   | ({ kind: 'cli' } & CliIdentity)
   | { kind: 'key'; hash: string }
-  /** A workspace agent chat's person (agent spec §7.1): their membership, through `retainer_agent_access`. */
-  | { kind: 'agent'; userId: string };
+  /**
+   * A workspace agent chat's person (agent spec §7.1): their membership,
+   * through `retainer_agent_access`. `surface` is where they type; without it
+   * the chat can never act for them (agent-trust spec 5).
+   */
+  | { kind: 'agent'; userId: string; surface?: 'chat' | { whatsapp: string } };
 
 /**
  * One claimed turn of a workspace agent session (agent spec §6.3). Writes
@@ -151,6 +160,30 @@ export type InstallationBinding = {
 /** The person whose private views and dashboards the caller also sees: the one an agent acts for, or the signed-in person (rule 1.4.4). */
 export function viewReader(caller: Caller): Actor | undefined {
   return caller.viewReader ?? (caller.person && { type: 'user', id: caller.person.id });
+}
+
+/**
+ * Who owns a private view or dashboard the caller saves (agent-trust spec 10):
+ * the person an agent acts for, so they can see it.
+ */
+export function savedItemOwner(caller: Caller): Actor {
+  const { actor, person } = caller;
+  if (caller.run || caller.installation) return actor;
+  if (caller.viewReader) return caller.viewReader;
+  if (actor.type !== 'agent' || !person) return actor;
+  // The actor's name also says whom it works for: "Claude for Dana".
+  const via = actor.name?.replace(` for ${person.name}`, '');
+  return { type: 'user', id: person.id, name: person.name, ...(via && { via }) };
+}
+
+/** Whether the caller could see a deleted item when it was there. */
+export function seesSavedItem(caller: Caller, row: { visibility: string; created_by: Actor }) {
+  return (
+    row.visibility === 'workspace' ||
+    (!caller.staff &&
+      (sameActor(row.created_by, caller.actor) ||
+        sameActor(row.created_by, savedItemOwner(caller))))
+  );
 }
 
 /** The person whose personal memory a caller reads, and whom `me` means: none for a run or an extension. */

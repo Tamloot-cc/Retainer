@@ -135,6 +135,7 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `POST /v1/objects/:object/aggregate`                | `read`           | Count, and per-field totals over, the records a filter matches       |
 | `GET` · `POST /v1/dashboards`                      | `read` · `write` | List visible dashboards or pin a validated program                  |
 | `GET` · `PATCH` · `DELETE /v1/dashboards/:id`       | `read` · `write` | Read, update or delete a dashboard                                  |
+| `POST /v1/undo/:id`                                 | `write`          | Undo a change to a view, dashboard or automation, with `undo.id` from its result |
 | `GET` · `POST /v1/objects/:object/views`            | `read` · `write` | List the saved views the caller can see, or save one                 |
 | `GET` · `PATCH` · `DELETE /v1/views/:id`            | `read` · `write` | Read, change or delete a saved view                                  |
 | `GET /v1/records/:id`                               | `read`           | One record; `?include=provenance,relationReferences,memberReferences,counts` |
@@ -341,8 +342,8 @@ before this rule still read and can be removed.
 In the web app, workspace admins can open the current synced event and
 select **Correct synced event**. For API clients, use the current event ID with
 `POST /v1/events/:id/correction`, the MCP tool `correct_synced_event`, or
-`retainer event correct <event> --file correction.json` after an admin elevates in
-the CLI. Supply a JSON object with `title`, `summary`, or both. Tamloot imports
+`retainer event correct <event> --file correction.json`. An agent needs an admin who
+turned on **Can act for me**, or an elevated CLI. Supply a JSON object with `title`, `summary`, or both. Tamloot imports
 AI notes into `summary`. Omit a field to keep it as it is, or pass `null` to
 restore the current source value for that field. Submitting the current source
 value also clears a correction. A superseded event ID returns

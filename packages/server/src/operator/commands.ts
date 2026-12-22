@@ -66,7 +66,7 @@ Jobs
 
 
 Customer phone numbers (set up the number and webhook in Twilio first)
-  retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> --agent <id> --confirm-workspace <id>
+  retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> [--agent <id>] --confirm-workspace <id>
   retainer-ops number list
   retainer-ops number unassign <+E.164>
   retainer-ops number whatsapp <+E.164> --on|--off   After Twilio and Meta approve the number as a WhatsApp sender
@@ -452,13 +452,15 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         const assigned = await assignCustomerNumber(io.sql, {
           number: required(rest[0], 'number'),
           workspace: required(values.workspace, 'workspace'),
-          agent: required(values.agent, 'agent'),
+          ...(values.agent && { agent: values.agent }),
           providerId: required(values['provider-id'], 'provider-id'),
           confirmWorkspace: values['confirm-workspace'],
           hosted: io.hosted,
         });
         print(
-          `Assigned ${assigned.number} to "${assigned.agent.name}" in "${assigned.workspace.name}".`,
+          assigned.agent
+            ? `Assigned ${assigned.number} to "${assigned.agent.name}" in "${assigned.workspace.name}".`
+            : `Assigned ${assigned.number} to "${assigned.workspace.name}". No voice agent answers it yet.`,
           assigned,
         );
         return 0;
@@ -469,7 +471,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
           numbers
             .map(
               (row) =>
-                `${row.number}\t${row.workspace}\t${row.workspace_id}\t${row.agent_id}${row.whatsapp ? '\twhatsapp' : ''}`,
+                `${row.number}\t${row.workspace}\t${row.workspace_id}\t${row.agent_id ?? 'no agent'}${row.whatsapp ? '\twhatsapp' : ''}`,
             )
             .join('\n') || 'No assigned phone numbers.',
           numbers,

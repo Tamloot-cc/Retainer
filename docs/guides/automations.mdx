@@ -7,26 +7,32 @@ Describe the goal in Retainer Chat, Codex or Claude Code. The agent finds
 existing work first and asks about choices that affect the outcome, access
 or start time. Scripts can use the `retainer automation` commands or SDK.
 
-For reception and follow-up, the agent prepares the Voice and saves the
-follow-up goal with the same setup. You review the Voice, an editor or admin publishes
-it, and an operator assigns its telephone line. Reception can then answer
-while the follow-up is still in review.
+When the agent [can act for you](../cli/approvals.mdx), one request goes all the
+way to live. It tests the draft, turns it on, and tells you what is live, whom it
+contacts and how to pause it. You also get an email with a link to pause it, and
+Home lists it under **Changed by your agents** with Undo. Otherwise you
+review the change once in Retainer.
+
+For reception and follow-up, the agent prepares both together. Reception
+answers a free phone number your workspace has. If there is none, everything else
+goes live and the rest starts by itself when an operator adds one.
+
+A workspace Admin can change which phone agent answers a number, on the phone
+agent's page under **Where it answers**. They can also ask their trusted agent.
+
+An automation that uses another member's account waits for that member. Signing in
+to a calendar, mailbox or other provider is always yours to do.
 
 Open **Automations → Continue setup** to see what’s left. You can also ask
 another authorized client to find your unfinished setup. The original
-Chat is optional. The member whose account it uses allows access, and an
-editor or admin publishes the follow-up, which turns on the start rules the
-review shows.
+Chat is optional.
 
-To change only follow-up, ask the agent to edit that component. Its review
-shows the current start rule and the new version. The same rule keeps its
-existing call cutoff. A change to who can trigger the follow-up requires
-a separate activation review. Existing wake times stay scheduled.
+To change only follow-up, ask the agent to edit that component. The same rule
+keeps its existing call cutoff. Existing wake times stay scheduled.
 
 To keep answering and remove follow-up, open the Voice under **Automations**
-or ask your agent to remove follow-up from the selected line. The review
-shows held starts that will be discarded and, when jobs have started, asks
-whether they should finish or stop. A stopped job cannot start new work.
+or ask your agent to remove follow-up from the selected line. When jobs have
+started or starts are waiting, it asks whether they should finish or stop. A stopped job cannot start new work.
 An action already admitted to a provider may still settle.
 
 In Simple, open **Automations** to see what needs attention, the current
@@ -38,9 +44,8 @@ Pause and resume answering and follow-up independently. Read the effect
 shown before applying the change. Use Standard for configuration, previous
 versions and detailed change history.
 
-A scoped change stays pending until you confirm it in Retainer. If a review
-is stale, open the current automation and request a fresh review. Read the
-receipt before retrying a decision. The change history is available on the
+If a review is stale, open the current automation and request a fresh one. Read
+the receipt before retrying a decision. The change history is available on the
 automation’s detail screen.
 
 For scripts, use `retainer automation show voice_agent:<id>` to find the
@@ -52,7 +57,7 @@ retainer automation change --file change.json --idempotency-key remove-after-cal
 
 Use the returned link when a decision is needed. `retainer automation status
 <request-id>` shows the current request and receipt. Editors and admins can
-apply safe changes, prepare, preview and undo without elevation.
+apply safe changes, prepare, preview and undo.
 
 For a reception agent that books appointments, configure a Calendar mapping on the
 appointment object and choose whose time it blocks. The agent can offer times

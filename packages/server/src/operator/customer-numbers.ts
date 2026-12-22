@@ -1,11 +1,10 @@
-import { randomUUID } from 'node:crypto';
-import { reservedVoiceLine } from '../db/automation-decisions.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
+import { attachNumber, detachLine, numberLine, wakeNumberWaits } from '../voice-agents/numbers.js';
 import { OPERATOR } from './actor.js';
 
 function phoneNumber(value: string) {
@@ -14,21 +13,25 @@ function phoneNumber(value: string) {
   return value;
 }
 
+const taken = () =>
+  new AppError(409, 'customer_number_assigned', 'This number or Twilio SID is already assigned');
+
 export function listCustomerNumbers(sql: Sql) {
   return sql<
     {
       number: string;
       workspace_id: string;
       workspace: string;
-      agent_id: string;
+      agent_id: string | null;
       whatsapp: boolean;
     }[]
   >`
     select n.number, n.workspace_id, w.name as workspace, l.agent_id, n.whatsapp
     from customer_numbers n
     join workspaces w on w.id = n.workspace_id
-    join voice_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
-    where n.provider = 'twilio' and n.unassigned_at is null and l.detached_at is null
+    left join voice_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
+      and l.detached_at is null
+    where n.provider = 'twilio' and n.unassigned_at is null
     order by n.number`;
 }
 
@@ -37,7 +40,8 @@ export async function assignCustomerNumber(
   input: {
     number: string;
     workspace: string;
-    agent: string;
+    /** Who answers it. Without one, a workspace Admin or their agent decides. */
+    agent?: string;
     providerId: string;
     confirmWorkspace?: string;
     hosted?: boolean;
@@ -49,7 +53,8 @@ export async function assignCustomerNumber(
   if (!/^PN[a-fA-F0-9]{32}$/.test(input.providerId))
     throw new AppError(400, 'invalid_request', 'Use the incoming phone number SID from Twilio');
   const providerId = `PN${input.providerId.slice(2).toLowerCase()}`;
-  if (!isUuid(input.agent)) throw new AppError(400, 'invalid_request', 'Use the agent UUID');
+  if (input.agent !== undefined && !isUuid(input.agent))
+    throw new AppError(400, 'invalid_request', 'Use the agent UUID');
 
   return sql.begin(async (transaction) => {
     const tx = transaction as unknown as Tx;
@@ -63,67 +68,54 @@ export async function assignCustomerNumber(
       where id=${candidate.id} and deletion_scheduled_at is null for share`;
     if (!workspace) throw notFound('workspace');
     await lockPhoneIngress(tx);
-    const [agent] = await tx<{ id: string; name: string; active_version_id: string | null }[]>`
-      select id, name, active_version_id from voice_agents
-      where workspace_id = ${workspace.id} and id = ${input.agent}
-      for share`;
-    // A joint setup reserves its first line before the decision. It cannot
-    // receive calls until its exact Voice and follow-up are both published.
-    const reservedLine =
-      agent && !agent.active_version_id
-        ? await reservedVoiceLine(tx, workspace.id, agent.id)
-        : undefined;
-    if (!agent || (!agent.active_version_id && !reservedLine))
-      throw notFound('published voice agent or pending phone setup in that workspace');
+    const [agent] = input.agent
+      ? await tx<{ id: string; name: string }[]>`
+        select id, name from voice_agents where workspace_id = ${workspace.id} and id = ${input.agent}`
+      : [];
+    if (input.agent && !agent) throw notFound('voice agent in that workspace');
     if (input.confirmWorkspace !== workspace.id) {
       throw new AppError(
         400,
         'customer_number_confirmation_required',
-        `Confirm that ${number} should reach "${agent.name}" in "${workspace.name}". Re-run with --confirm-workspace ${workspace.id}.`,
+        `Confirm that ${number} belongs to "${workspace.name}"${agent ? ` and reaches "${agent.name}"` : ''}. Re-run with --confirm-workspace ${workspace.id}.`,
       );
     }
 
     const [assigned] = await tx<
-      { number: string; workspace_id: string; provider_id: string; agent_id: string | null }[]
+      { id: string; number: string; workspace_id: string; provider_id: string }[]
     >`
-      select n.number, n.workspace_id, n.provider_id, l.agent_id
-      from customer_numbers n
-      left join voice_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
-        and l.detached_at is null
-      where n.unassigned_at is null
-        and (n.number = ${number} or (n.provider = 'twilio' and n.provider_id = ${providerId}))
+      select id, number, workspace_id, provider_id from customer_numbers
+      where unassigned_at is null
+        and (number = ${number} or (provider = 'twilio' and provider_id = ${providerId}))
       limit 1`;
-    if (assigned) {
-      if (
-        assigned.number !== number ||
-        assigned.workspace_id !== workspace.id ||
-        assigned.provider_id !== providerId ||
-        assigned.agent_id !== agent.id
-      )
-        throw new AppError(
-          409,
-          'customer_number_assigned',
-          'This number or Twilio SID is already assigned',
-        );
-      return { number, workspace, agent };
-    }
-
     if (
-      reservedLine &&
-      (await tx`select id from voice_agent_lines where id=${reservedLine}`).length
+      assigned &&
+      (assigned.number !== number ||
+        assigned.workspace_id !== workspace.id ||
+        assigned.provider_id !== providerId)
     )
-      throw new AppError(
-        409,
-        'automation_line_unavailable',
-        'This setup already reserved its line. Prepare a fresh setup if that line was removed.',
-      );
-    const [row] = await tx<{ id: string }[]>`insert into customer_numbers
-      (workspace_id, number, provider, provider_id, assigned_by)
-      values (${workspace.id}, ${number}, 'twilio', ${providerId}, ${tx.json(OPERATOR)}) returning id`;
-    if (!row) throw new Error('Number insertion returned no id');
-    await tx`insert into voice_agent_lines (id, workspace_id, agent_id, number_id)
-      values (${reservedLine ?? randomUUID()}, ${workspace.id}, ${agent.id}, ${row.id})`;
-    return { number, workspace, agent };
+      throw taken();
+    let numberId = assigned?.id;
+    if (!numberId) {
+      const [row] = await tx<{ id: string }[]>`insert into customer_numbers
+        (workspace_id, number, provider, provider_id, assigned_by)
+        values (${workspace.id}, ${number}, 'twilio', ${providerId}, ${tx.json(OPERATOR)}) returning id`;
+      if (!row) throw new Error('Number insertion returned no id');
+      numberId = row.id;
+    }
+    if (agent) {
+      const answers = await numberLine(tx, workspace.id, numberId);
+      // Moving a number is the workspace's own decision.
+      if (answers && answers.agent_id !== agent.id) throw taken();
+      await attachNumber(tx, {
+        workspaceId: workspace.id,
+        agentId: agent.id,
+        numberId,
+        actor: OPERATOR,
+      });
+    }
+    await wakeNumberWaits(tx, workspace.id);
+    return { number, workspace, agent: agent ?? null };
   });
 }
 
@@ -140,12 +132,8 @@ export async function unassignCustomerNumber(sql: Sql, raw: string) {
       update customer_numbers set unassigned_at = now(), unassigned_by = ${tx.json(OPERATOR)}
       where id=${assignment.id} and unassigned_at is null returning id`;
     if (removed) {
-      const lines = await tx<{ id: string }[]>`update voice_agent_lines set detached_at=now()
-        where workspace_id=${assignment.workspace_id} and number_id=${assignment.id}
-          and detached_at is null returning id`;
-      await tx`update job_triggers set status='blocked',blocked_code='line_detached',updated_at=clock_timestamp()
-        where workspace_id=${assignment.workspace_id} and status='enabled' and source_kind='inbound_call'
-          and source_spec->>'lineId'=any(${lines.map(({ id }) => id)}::text[])`;
+      const line = await numberLine(tx, assignment.workspace_id, assignment.id);
+      if (line) await detachLine(tx, assignment.workspace_id, line.id, OPERATOR);
     }
     return { number, unassigned: !!removed };
   });

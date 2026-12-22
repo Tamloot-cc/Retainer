@@ -211,7 +211,7 @@ it.each(['owner', 'editor'] as const)(
 
     // Elevation opens neither route.
     const approval = await t.request('/account/cli/approvals', 'POST', {
-      workspaceId: t.workspace.id,
+      workspaceIds: [t.workspace.id],
     });
     const { id } = (await approval.json()) as { id: string };
     const decided = await t.request(
@@ -369,7 +369,7 @@ it('requires admin elevation for CLI synced corrections and records who approved
     error: { code: 'elevation_required' },
   });
   const approval = await t.request('/account/cli/approvals', 'POST', {
-    workspaceId: t.workspace.id,
+    workspaceIds: [t.workspace.id],
   });
   const approvalId = ((await approval.json()) as { id: string }).id;
   expect(
@@ -446,7 +446,7 @@ it('attributes ordinary CLI data writes to the login and rejects a downgrade whi
   ).toMatchObject([{ actor }, { actor }, { actor }]);
 
   const elevation = await t.request('/account/cli/approvals', 'POST', {
-    workspaceId: t.workspace.id,
+    workspaceIds: [t.workspace.id],
   });
   const { id: approval } = (await elevation.json()) as { id: string };
   expect(
@@ -620,15 +620,16 @@ it('lets CLI logins create, change and delete saved views as ordinary writes', a
   const view = (await created.json()) as { id: string; createdBy: unknown };
   expect(view.createdBy).toMatchObject(actor);
 
+  // A private view belongs to the person, so it outlives the login.
   const privateView = await t.request('/v1/objects/company/views', 'POST', {
-    name: 'Only this login',
+    name: 'Only mine',
     kind: 'table',
     visibility: 'private',
   });
-  expect(privateView.status).toBe(403);
-  expect((await t.request(`/v1/views/${view.id}`, 'PATCH', { visibility: 'private' })).status).toBe(
-    403,
-  );
+  expect(privateView.status).toBe(201);
+  expect(await privateView.json()).toMatchObject({
+    createdBy: { type: 'user', id: t.person.userId, via: 'Retainer CLI' },
+  });
 
   const renamed = await t.request(`/v1/views/${view.id}`, 'PATCH', { name: 'Companies' });
   expect(renamed.status).toBe(200);
@@ -648,11 +649,11 @@ it('lets CLI logins create, change and delete saved views as ordinary writes', a
   expect(own.status).toBe(201);
   const { id: privateId } = (await own.json()) as { id: string };
   expect((await t.request(`/v1/views/${privateId}`)).status).toBe(200);
-  expect((await t.request(`/v1/views/${privateId}`, 'PATCH', { name: 'Taken' })).status).toBe(404);
-  expect((await t.request(`/v1/views/${privateId}`, 'DELETE')).status).toBe(404);
-  expect(await db.owner`select name from views where id=${privateId}`).toMatchObject([
-    { name: 'Mine' },
-  ]);
+  // The person's agent works on their private views, as it can read them.
+  expect((await t.request(`/v1/views/${privateId}`, 'PATCH', { name: 'Tidier' })).status).toBe(200);
+  expect(
+    await db.owner`select name, created_by->>'id' as owner from views where id=${privateId}`,
+  ).toEqual([{ name: 'Tidier', owner: t.person.userId }]);
 
   const shared = await t.request(
     '/v1/objects/company/views',
@@ -660,6 +661,9 @@ it('lets CLI logins create, change and delete saved views as ordinary writes', a
     { name: 'Shared', kind: 'table' },
     userHeaders,
   );
+  // Someone else made this one, so it stays shared.
+  await db.owner`update views set created_by=jsonb_set(created_by,'{id}',to_jsonb(${randomUUID()}::text))
+    where name='Shared'`;
   const { id: sharedId } = (await shared.json()) as { id: string };
   expect((await t.request(`/v1/views/${sharedId}`, 'PATCH', { name: 'Team' })).status).toBe(200);
   expect(
@@ -810,7 +814,7 @@ it('ends an elevation while schema approval is blocked on a lock', async () => {
   const decision = () => t.request(`/v1/schema/changes/${schemaChange}/reject`, 'POST');
   expect(await (await decision()).json()).toMatchObject({ error: { code: 'elevation_required' } });
   const started = await t.request('/account/cli/approvals', 'POST', {
-    workspaceId: t.workspace.id,
+    workspaceIds: [t.workspace.id],
   });
   expect(started.status).toBe(201);
   const { id } = (await started.json()) as { id: string };
@@ -847,7 +851,7 @@ it('consumes each API key confirmation once and retains only the result ID', asy
   const input = { name: 'Test key', access: 'read' };
   const started = await t.request(path, 'POST', input);
   const body = (await started.json()) as { error: { code: string; details: { id: string } } };
-  expect(body.error.code).toBe('confirmation_required');
+  expect(body.error.code).toBe('person_required');
   const approval = `/account/cli/approvals/${body.error.details.id}`;
   expect((await t.request(`${approval}/decide`, 'POST', { allow: true }, t.userHeaders)).ok).toBe(
     true,
@@ -869,7 +873,7 @@ it('consumes each API key confirmation once and retains only the result ID', asy
 it('refuses another login and another person, and checks the expiry after waiting on the approval row', async () => {
   const t = await fixture();
   const started = await t.request('/account/cli/approvals', 'POST', {
-    workspaceId: t.workspace.id,
+    workspaceIds: [t.workspace.id],
   });
   const { id } = (await started.json()) as { id: string };
   const path = `/account/cli/approvals/${id}`;
@@ -969,7 +973,7 @@ it('merges only the pending suggestion and records the CLI identity', async () =
     error: { code: 'elevation_required' },
   });
   const started = await t.request('/account/cli/approvals', 'POST', {
-    workspaceId: t.workspace.id,
+    workspaceIds: [t.workspace.id],
   });
   const { id } = (await started.json()) as { id: string };
   expect(
@@ -1043,7 +1047,7 @@ it('closes workspace windows when roles change and organization windows cannot s
   const headers = { ...t.cliHeaders, authorization: `Bearer ${granted.access_token}` };
   const workspace = `/account/workspaces/${t.workspace.id}`;
   const start = async (
-    target: { workspaceId: string } | { organizationId: string },
+    target: { workspaceIds: string[] } | { organizationId: string },
     owner = false,
   ) => {
     const response = await t.request(
@@ -1071,13 +1075,13 @@ it('closes workspace windows when roles change and organization windows cannot s
     error: { code: 'elevation_required' },
   });
 
-  const approval = await start({ workspaceId: t.workspace.id });
+  const approval = await start({ workspaceIds: [t.workspace.id] });
   expect((await t.request(workspace, 'PATCH', { name: 'Allowed' }, headers)).ok).toBe(true);
   expect((await changeRole('viewer')).status).toBe(204);
   expect(await (await t.request(approval, 'GET', undefined, headers)).json()).toMatchObject({
     status: 'ended',
   });
-  await start({ workspaceId: t.workspace.id });
+  await start({ workspaceIds: [t.workspace.id] });
   expect(
     (await t.request(workspace, 'PATCH', { name: 'Viewer cannot rename' }, headers)).status,
   ).toBe(403);
@@ -1102,7 +1106,7 @@ it('requires action-specific confirmation for owner invitations and workspace de
   ] as const) {
     const result = await t.request(path, method, args, headers);
     const { error } = (await result.json()) as { error: { code: string; details: { id: string } } };
-    expect(error.code).toBe('confirmation_required');
+    expect(error.code).toBe('person_required');
     expect(
       (
         await t.request(
@@ -1141,8 +1145,6 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
     ['POST', `/v1/deletion-requests/${id}/approve`],
     ['POST', `/v1/deletion-requests/${id}/decline`],
     ['POST', '/v1/views'],
-    ['POST', '/v1/extensions'],
-    ['POST', `${extension}/upgrade`],
     ['POST', `${extension}/configure`],
     ['POST', `${extension}/bindings`],
   ] as const;
@@ -1154,7 +1156,7 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
   };
   await assertDenied();
   const response = await t.request('/account/cli/approvals', 'POST', {
-    workspaceId: t.workspace.id,
+    workspaceIds: [t.workspace.id],
   });
   expect(response.status).toBe(201);
   const approval = (await response.json()) as { id: string };
@@ -1249,7 +1251,7 @@ it('queues a server-built remote screen link and rejects an unverified mailbox',
 
 it('rolls back remote approvals without mail and expires emailed requests after twelve hours', async () => {
   const t = await fixture();
-  const body = { workspaceId: t.workspace.id, reason: 'Review outstanding changes' };
+  const body = { workspaceIds: [t.workspace.id], reason: 'Review outstanding changes' };
   const headers = {
     ...t.cliHeaders,
     'content-type': 'application/json',
@@ -1283,7 +1285,7 @@ it('rolls back remote approvals without mail and expires emailed requests after 
     { name: t.workspace.name },
     headers,
   );
-  expect(await click.json()).toMatchObject({ error: { code: 'confirmation_required' } });
+  expect(await click.json()).toMatchObject({ error: { code: 'person_required' } });
   const mail = await db.owner<
     { body: string }[]
   >`select body from cli_mail where recipient=${t.email} order by due_at`;
@@ -1296,7 +1298,7 @@ it('rolls back remote approvals without mail and expires emailed requests after 
 async function unattendedFixture(empty = false) {
   const t = await fixture('owner', empty);
   const start = await t.request('/account/cli/approvals', 'POST', {
-    workspaceId: t.workspace.id,
+    workspaceIds: [t.workspace.id],
     unattended: true,
     reason: 'Review overnight',
   });
@@ -1322,8 +1324,8 @@ it('requires a workspace, a reason and configured email for unattended elevation
   const t = await fixture();
   for (const fields of [
     { organizationId: t.workspace.organizationId, reason: 'Review' },
-    { workspaceId: t.workspace.id },
-    { workspaceId: t.workspace.id, minutes: 721, reason: 'Review' },
+    { workspaceIds: [t.workspace.id] },
+    { workspaceIds: [t.workspace.id], minutes: 721, reason: 'Review' },
   ]) {
     const r = await t.request(
       '/account/cli/approvals',
@@ -1336,7 +1338,7 @@ it('requires a workspace, a reason and configured email for unattended elevation
   const r = await startAccountsApp(db).accounts.request(ORIGIN + '/account/cli/approvals', {
     method: 'POST',
     headers: { ...t.cliHeaders, 'content-type': 'application/json' },
-    body: JSON.stringify({ workspaceId: t.workspace.id, unattended: true, reason: 'No mail' }),
+    body: JSON.stringify({ workspaceIds: [t.workspace.id], unattended: true, reason: 'No mail' }),
   });
   expect(await r.json()).toMatchObject({ error: { code: 'email_not_configured' } });
 });
@@ -1356,14 +1358,14 @@ it('requires separate approval for durable credentials, ownership, service conse
   const orgHeaders = { authorization: t.cliHeaders.authorization };
   expect(
     await (await t.request(target, 'PATCH', { role: 'owner' }, orgHeaders)).json(),
-  ).toMatchObject({ error: { code: 'confirmation_required' } });
+  ).toMatchObject({ error: { code: 'person_required' } });
   await setOrganizationMember(db.owner, {
     organization: t.workspace.organizationId,
     email: otherEmail,
     role: 'owner',
   });
   expect(await (await t.request(target, 'DELETE', undefined, orgHeaders)).json()).toMatchObject({
-    error: { code: 'confirmation_required' },
+    error: { code: 'person_required' },
   });
 
   for (const [path, body] of [
@@ -1374,11 +1376,11 @@ it('requires separate approval for durable credentials, ownership, service conse
       await (
         await t.request(path, 'POST', body, { authorization: t.cliHeaders.authorization })
       ).json(),
-    ).toMatchObject({ error: { code: 'confirmation_required' } });
+    ).toMatchObject({ error: { code: 'person_required' } });
   expect(
     await (
       await t.request('/account/cli/approvals', 'POST', {
-        workspaceId: t.workspace.id,
+        workspaceIds: [t.workspace.id],
         unattended: true,
         reason: 'Another window',
       })
@@ -1605,5 +1607,197 @@ it('groups dismissed duplicates and sends a final summary on expiry, retrying fa
     expect(body).toContain('Dismissed duplicate suggestions: 2');
     expect(body).toContain('Created records: 3');
     expect(body).toContain("This can't be undone");
+  }
+});
+
+type Window = { id: string; status?: string; expiresAt: string; endsAt?: string };
+/** Opens windows for the workspaces the way a person does, and returns the first. */
+async function openWindow(t: Awaited<ReturnType<typeof fixture>>, workspaceIds = [t.workspace.id]) {
+  const started = await t.request('/account/cli/approvals', 'POST', { workspaceIds });
+  expect(started.status, await started.clone().text()).toBe(201);
+  const { id } = (await started.json()) as Window;
+  const path = `/account/cli/approvals/${id}`;
+  const decided = await t.request(`${path}/decide`, 'POST', { allow: true }, t.userHeaders);
+  expect(decided.status, await decided.clone().text()).toBe(200);
+  return (await (await t.request(path)).json()) as Window;
+}
+const minutesUntil = (at: string | Date | 0) => (new Date(at).getTime() - Date.now()) / 60_000;
+
+it('keeps a window open while it is used, up to eight hours', async () => {
+  const t = await fixture();
+  const window = await openWindow(t);
+  expect(minutesUntil(window.expiresAt)).toBeCloseTo(60, 0);
+  expect(minutesUntil(window.endsAt ?? 0)).toBeCloseTo(480, 0);
+  const left = async () => {
+    const [row] = await db.owner<
+      { expires_at: Date }[]
+    >`select expires_at from cli_approvals where id=${window.id}`;
+    return minutesUntil(row?.expires_at ?? 0);
+  };
+  const change = async (name: string) => {
+    const proposed = await t.request(
+      '/v1/schema/changes',
+      'POST',
+      { operations: [{ op: 'delete_field', object: 'deal', field: name }] },
+      t.cliHeaders,
+    );
+    const body = (await proposed.json()) as { change: { id: string } };
+    return t.request(`/v1/schema/changes/${body.change.id}/reject`, 'POST');
+  };
+  const [field] = await db.owner<{ name: string }[]>`select f.name from fields f
+    join object_types o on o.id=f.object_type_id where o.workspace_id=${t.workspace.id}
+    and o.name_singular='deal' and not f.is_protected and f.name='amount'`;
+  const name = field?.name ?? 'amount';
+
+  // A decision in the workspace, and one in the account, each move the end.
+  await db.owner`update cli_approvals set expires_at=now()+interval '5 minutes' where id=${window.id}`;
+  expect((await t.request('/account')).status).toBe(200);
+  expect(await left(), 'reading does not use the window').toBeLessThan(6);
+  expect((await change(name)).status).toBe(200);
+  expect(await left()).toBeCloseTo(60, 0);
+  await db.owner`update cli_approvals set expires_at=now()+interval '5 minutes' where id=${window.id}`;
+  const email = `${randomUUID()}@example.test`;
+  const member = await app.signIn({ email, name: 'New member' });
+  await setOrganizationMember(db.owner, {
+    organization: t.workspace.organizationId,
+    email,
+    role: 'member',
+  });
+  const added = await t.request(
+    `/account/workspaces/${t.workspace.id}/members/${member.userId}`,
+    'PUT',
+    { role: 'viewer' },
+  );
+  expect(added.status, await added.clone().text()).toBeLessThan(300);
+  expect(await left()).toBeCloseTo(60, 0);
+
+  // Decisions made at the same moment share the window's row. They still keep it open.
+  for (const decide of [
+    () => change(name),
+    () => t.request(`/account/workspaces/${t.workspace.id}`, 'PATCH', { name: 'Same moment' }),
+  ]) {
+    await db.owner`update cli_approvals set expires_at=now()+interval '5 minutes' where id=${window.id}`;
+    const other = await holdLock(
+      db,
+      (tx) => tx`select id from cli_approvals where id=${window.id} for share`,
+    );
+    const decision = decide();
+    await lockWaiters(db, 1);
+    await other.release();
+    expect((await decision).status).toBe(200);
+    expect(await left()).toBeCloseTo(60, 0);
+  }
+
+  // The eight hours are the limit, however much it is used.
+  await db.owner`update cli_approvals set expires_at=now()+interval '5 minutes',
+    ends_at=now()+interval '20 minutes' where id=${window.id}`;
+  expect((await change(name)).status).toBe(200);
+  expect(await left()).toBeCloseTo(20, 0);
+  // Not used for an hour: it has ended.
+  await db.owner`update cli_approvals set expires_at=now()-interval '1 second' where id=${window.id}`;
+  expect(await (await change(name)).json()).toMatchObject({
+    error: { code: 'elevation_required' },
+  });
+});
+
+it('returns the open window instead of asking again', async () => {
+  const t = await fixture();
+  const window = await openWindow(t);
+  // A second agent on the same login gets the same window.
+  const again = await t.request('/account/cli/approvals', 'POST', {
+    workspaceIds: [t.workspace.id],
+    reason: 'Another task',
+  });
+  expect(await again.json()).toMatchObject({ id: window.id, status: 'approved' });
+  // Asking again keeps it open for another hour, and one near its limit is not offered.
+  const ends = (idle: string, limit: string) => db.owner`update cli_approvals
+    set expires_at=now()+${idle}::interval, ends_at=now()+${limit}::interval where id=${window.id}`;
+  const ask = async () =>
+    (await (
+      await t.request('/account/cli/approvals', 'POST', { workspaceIds: [t.workspace.id] })
+    ).json()) as Window;
+  await ends('2 minutes', '5 hours');
+  const kept = await ask();
+  expect(kept.id).toBe(window.id);
+  expect(minutesUntil(kept.expiresAt)).toBeCloseTo(60, 0);
+  await ends('5 minutes', '5 minutes');
+  expect((await ask()).id).not.toBe(window.id);
+  await ends('60 minutes', '5 hours');
+  // Another login has none, and an ended window does not count.
+  const other = await t.signIn();
+  const headers = { ...t.cliHeaders, authorization: `Bearer ${other.access_token}` };
+  const body = { workspaceIds: [t.workspace.id] };
+  const asked = await t.request('/account/cli/approvals', 'POST', body, headers);
+  expect(await asked.json()).toMatchObject({ url: expect.any(String) });
+  expect((await t.request(`/account/cli/approvals/${window.id}/end`, 'POST')).status).toBe(204);
+  const fresh = (await (await t.request('/account/cli/approvals', 'POST', body)).json()) as {
+    id: string;
+    url?: string;
+  };
+  expect(fresh.url).toBeDefined();
+  expect(fresh.id).not.toBe(window.id);
+});
+
+it('covers several workspaces with one approval, and only those named', async () => {
+  const t = await fixture();
+  const add = (name: string) =>
+    createWorkspace(db.owner, {
+      name,
+      slug: `extra-${randomUUID().slice(0, 8)}`,
+      organization: t.workspace.organizationId as string,
+      template: 'sales',
+    });
+  const [support, legal] = [await add('Support'), await add('Legal')];
+  const headers = { authorization: t.cliHeaders.authorization };
+  const ids = [t.workspace.id, support.id];
+  const started = await t.request('/account/cli/approvals', 'POST', { workspaceIds: ids }, headers);
+  const { id } = (await started.json()) as Window;
+  const path = `/account/cli/approvals/${id}`;
+  expect(await (await t.request(path, 'GET', undefined, headers)).json()).toMatchObject({
+    workspaces: expect.arrayContaining(ids.map((id) => expect.objectContaining({ id }))),
+  });
+  expect((await t.request(`${path}/decide`, 'POST', { allow: true }, t.userHeaders)).status).toBe(
+    200,
+  );
+  const rename = async (workspace: string) =>
+    (await t.request(`/account/workspaces/${workspace}`, 'PATCH', { name: 'Renamed' }, headers))
+      .status;
+  expect(await rename(t.workspace.id)).toBe(200);
+  expect(await rename(support.id)).toBe(200);
+  expect(await rename(legal.id)).toBe(403);
+  // Only the one without a window is asked for.
+  const more = await t.request(
+    '/account/cli/approvals',
+    'POST',
+    { workspaceIds: [...ids, legal.id] },
+    headers,
+  );
+  const { id: next } = (await more.json()) as Window;
+  expect(await db.owner`select workspace_id from cli_approvals where id=${next}`).toEqual([
+    { workspace_id: legal.id },
+  ]);
+  // Ending one leaves the other.
+  expect((await t.request(`${path}/end`, 'POST', undefined, headers)).status).toBe(204);
+  expect([await rename(t.workspace.id), await rename(support.id)].sort()).toEqual([200, 403]);
+});
+
+it('never lets a decision through after the person ends the window, while others use it', async () => {
+  const t = await fixture();
+  for (let round = 0; round < 3; round++) {
+    const window = await openWindow(t);
+    await db.owner`update cli_approvals set expires_at=now()+interval '5 minutes' where id=${window.id}`;
+    const rename = (name: string) =>
+      t.request(`/account/workspaces/${t.workspace.id}`, 'PATCH', { name });
+    const results = await Promise.all([
+      rename('One'),
+      rename('Two'),
+      t.request(`/account/cli/approvals/${window.id}/end`, 'POST'),
+      rename('Three'),
+    ]);
+    expect(results[2]?.status).toBe(204);
+    for (const at of [0, 1, 3]) expect([200, 403]).toContain(results[at]?.status);
+    const [row] = await db.owner`select status from cli_approvals where id=${window.id}`;
+    expect(row).toEqual({ status: 'ended' });
+    expect((await rename('After')).status).toBe(403);
   }
 });

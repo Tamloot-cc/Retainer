@@ -13,7 +13,6 @@ import {
   automationPage,
   automationPreviewResult,
   automationStatus,
-  automationUndoResult,
   type BulkDeleteImpact,
   blockerSchema,
   type CalendarEntryReference,
@@ -91,6 +90,7 @@ import {
   SAVED_VIEW_KINDS,
   SAVED_VIEW_VISIBILITIES,
   type SavedDashboard,
+  type SavedItemDeleted,
   type SavedView,
   SCHEMA_CHANGE_STATUSES,
   SCHEMA_OWNERS,
@@ -104,6 +104,7 @@ import {
   type TemplateView,
   type TimelineItem,
   type TimelinePage,
+  type Undone,
   type UnmatchedParticipant,
   type UnresolvedParticipant,
   type Via,
@@ -800,6 +801,8 @@ const comment = response<PresentedComment>()(
   }),
 );
 
+/** How to take a change back: `POST /v1/undo/{id}`. */
+const undoReference = z.object({ id });
 const savedView = response<SavedView>()(
   z.object({
     id,
@@ -832,6 +835,7 @@ const savedView = response<SavedView>()(
     updatedAt: timestamp,
     issues: z.array(text),
     members: members.optional(),
+    undo: undoReference.optional(),
   }),
 );
 const aggregateGroup = z.object({
@@ -889,7 +893,17 @@ const responses = {
   AutomationChangeReceipt: automationChangeReceipt,
   AutomationDetail: automationDetail,
   AutomationStatus: automationStatus,
-  AutomationUndoResult: automationUndoResult,
+  Undone: response<Undone>()(
+    z.object({
+      undone: z.literal(true),
+      kind: z.enum(['automation', 'view', 'dashboard']),
+      id,
+      summary: text,
+    }),
+  ),
+  SavedItemDeleted: response<SavedItemDeleted>()(
+    z.object({ id, deleted: z.literal(true), undo: undoReference }),
+  ),
   AutomationPreviewResult: automationPreviewResult,
   AutomationCapabilities: z.object({
     authoring: z.object({ available: z.boolean(), write: z.boolean(), reason: text.optional() }),
@@ -1050,6 +1064,12 @@ const responses = {
   ),
   SchemaDescription: response<SchemaDescription>()(
     z.object({
+      canActForYourPerson: z
+        .union([
+          z.object({ allowed: z.literal(true), role: z.enum(['admin', 'editor']) }),
+          z.object({ allowed: z.literal(false) }),
+        ])
+        .optional(),
       workspace: workspace.extend({
         schemaVersion: z.int(),
         initialized: z.boolean(),
@@ -1193,6 +1213,7 @@ const responses = {
     dashboardSummary.extend({
       program: text,
       issues: z.array(z.object({ statement: text, message: text })),
+      undo: undoReference.optional(),
     }),
   ),
   AggregateResult: response<AggregateResult>()(

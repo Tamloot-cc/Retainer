@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  AgentChanges,
   AutomationCapabilities,
   AutomationChangeDecision,
   AutomationChangeInput,
@@ -13,12 +14,14 @@ import type {
   AutomationRef,
   AutomationSetupDecision,
   AutomationStatus,
+  AutomationVoiceTest,
   automationCandidate,
   automationPrepareInput,
   JobCapabilities,
   JobDraftInput,
+  VoiceAgentDefinition,
 } from '@retainer/shared';
-import { customerAccountIds, hasRoutingWork } from '@retainer/shared';
+import { hasRoutingWork } from '@retainer/shared';
 import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
@@ -41,23 +44,34 @@ import { type AutomationAvailability, listAutomations } from '../reads/automatio
 import { admin, editor, getAssignedQuestion, JobReads, member } from '../reads/jobs.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
+import { actForPerson, trustConnection } from '../trust.js';
+import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import { type VoiceEditTarget, voiceAutomationImpact } from '../voice-agents/automation-impact.js';
+import { attachNumber, workspaceNumbers } from '../voice-agents/numbers.js';
 import type { VoiceAgents } from '../voice-agents/service.js';
+import { testVoiceAgent } from '../voice-agents/typed-test.js';
 import {
+  choiceRequired,
   controlChanged,
   inspectControl,
+  isWorkAction,
+  missingChoices,
   needsDecision,
   requireControlChoices,
   type SavedControl,
   staleControl,
 } from './controls.js';
+import { attachChat, GoLive } from './go-live.js';
+import { recentAutomationChanges } from './live.js';
 import {
   authoredResource,
   loadRequest,
   type RequestRow,
   requestStatus,
   setupForResource,
+  type VoiceUndo,
   voiceStep,
+  voiceUndo,
 } from './status.js';
 import { controlHistory, ownedJob, planDefinition, planWork } from './targets.js';
 
@@ -71,17 +85,6 @@ const stale = (target: AutomationRef) =>
     { target },
   );
 const invalid = (message: string) => new AppError(422, 'invalid_automation', message);
-
-type VoiceImpact = Awaited<ReturnType<typeof voiceAutomationImpact>>;
-
-/** What undo restores, and the revision that must still be current when it runs. */
-const voiceUndo = (voiceId: string, before: VoiceImpact, after: VoiceImpact) => ({
-  voiceId,
-  beforeVersion: before.active_version_id,
-  afterVersion: after.active_version_id,
-  beforeStatus: before.pause_reason ?? 'active',
-  expectedRevision: after.revision,
-});
 
 async function voiceEditTarget(
   tx: Tx,
@@ -124,17 +127,9 @@ async function priorDecision<T>(
   return prior?.result;
 }
 
-/** Irreversible, admin-only and start-rule changes stay on the browser review. */
-const clientDecidable = ({ state, role, action, impact }: AutomationChangeReview) =>
-  state === 'pending' &&
-  !impact.blockers.length &&
-  role !== 'admin' &&
-  action !== 'delete' &&
-  action !== 'stop' &&
-  !impact.rules;
-
 export class Automations {
   private readonly reads: JobReads;
+  private readonly goLive: GoLive;
 
   constructor(
     private readonly sql: Sql,
@@ -147,6 +142,7 @@ export class Automations {
     private readonly publicOrigin?: string,
   ) {
     this.reads = new JobReads(sql);
+    this.goLive = new GoLive(sql, jobs, voice, builds);
   }
 
   private async access(tx: Tx, caller: Caller, surface: BuildSurface, write = false) {
@@ -221,13 +217,18 @@ export class Automations {
         const controls: AutomationControlOption[] = [];
         const revision = requestHash([id, job.versionId]);
         if (access) {
-          const [record] = await tx<{ owner: string; kind: string; plan: string }[]>`
-            select j.authority->>'principalUserId' as owner,j.plan_kind as kind,p.status as plan
+          const [record] = await tx<
+            { owner: string; kind: string; plan: string; missed: boolean }[]
+          >`
+            select j.authority->>'principalUserId' as owner,j.plan_kind as kind,p.status as plan,
+              (j.plan_kind='one_off' and j.state_reason='missed_start' and j.missed_start_acknowledged_at is null) as missed
             from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
             where j.workspace_id=${workspace} and j.id=${id}`;
           if (record && (record.owner === access.userId || access.role === 'admin')) {
             const offer = (action: AutomationControlOption['action']) =>
               controls.push({ action, component: { kind: 'job' }, expectedRevision: revision });
+            if (job.state === 'stuck') offer('retry');
+            if (record.missed && record.owner === access.userId) offer('close_missed_start');
             if (!job.endedAt) offer('stop');
             else if (record.kind === 'one_off') {
               if (record.plan !== 'archived') offer('archive');
@@ -281,7 +282,13 @@ export class Automations {
           )
             option('restore_archive');
           if (sharedEditor) {
-            if (current.status === 'active') option('pause');
+            if (current.status === 'active') {
+              option('pause');
+              if (await this.jobs.canRunNow(tx, workspace, id)) option('run_now');
+            }
+            const [stuck] =
+              await tx`select 1 from jobs where workspace_id=${workspace} and plan_id=${id} and state='stuck' limit 1`;
+            if (stuck && access?.role === 'admin') option('retry');
             if (
               access?.role === 'admin' &&
               (current.status === 'active' || current.status === 'paused')
@@ -441,9 +448,9 @@ export class Automations {
       const access = await this.access(tx, caller, surface);
       const { userId } = access;
       // Only a read that can publish needs the exclusive lock, which holds up deliveries.
-      const candidate = await this.advanceable(tx, caller, access, id);
-      if (candidate) await this.jobs.lockAutomationGrant(tx, caller.workspaceId, candidate.id);
-      await lockJobConfiguration(tx, caller.workspaceId, !!candidate);
+      const own = await this.advanceable(tx, caller, access, id);
+      if (own?.draftId) await this.jobs.lockAutomationGrant(tx, caller.workspaceId, own.draftId);
+      await lockJobConfiguration(tx, caller.workspaceId, !!own);
       const identity = await this.access(tx, caller, surface);
       const [row] = await tx<RequestRow[]>`select a.* from automation_requests a
         where a.workspace_id=${caller.workspaceId} and a.id=${id}
@@ -451,8 +458,9 @@ export class Automations {
       if (!row) throw notFound('automation request');
       if (row.control) return this.controlStatus(tx, caller.workspaceId, row, identity);
       // The checker applies safe drafts. A status read can still preview a decision or use an active unattended window.
-      const draft = candidate && (await this.advanceable(tx, caller, identity, id));
+      const { draft } = (own?.draft && (await this.advanceable(tx, caller, identity, id))) || {};
       if (draft) await this.advanceDraft(tx, caller, surface, row, draft);
+      if (own?.due && row.advance_at) await this.goLive.take(tx, caller.workspaceId, row);
       const result = await requestStatus(tx, caller.workspaceId, row, this.publicOrigin);
       if (row.owner_id !== userId) {
         // Reviewers can see dry run outcomes, but the author's chat, Undo and
@@ -484,7 +492,10 @@ export class Automations {
     });
   }
 
-  /** The checked draft a status read by its writing owner can move forward. */
+  /**
+   * What a status read by its writing owner can move forward: a checked draft,
+   * or a request the checker would take live next.
+   */
   private async advanceable(
     tx: Tx,
     caller: Caller,
@@ -494,18 +505,20 @@ export class Automations {
     const writes = cli || caller.scopes.some((scope) => scope === 'write' || scope === 'admin');
     if (role === 'viewer' || !writes) return;
     const [request] = await tx<
-      { job_draft_id: string }[]
-    >`select job_draft_id from automation_requests
-      where workspace_id=${caller.workspaceId} and owner_id=${userId} and id=${id} and journey
-        and control is null and cancelled_at is null and job_draft_id is not null`;
+      { job_draft_id: string | null; due: boolean }[]
+    >`select job_draft_id,coalesce(advance_at<=clock_timestamp(),false) as due
+      from automation_requests where workspace_id=${caller.workspaceId} and owner_id=${userId}
+        and id=${id} and journey and control is null and cancelled_at is null`;
+    if (!request) return;
+    const draftId = request.job_draft_id;
+    const found = draftId ? await findJobDraft(tx, caller.workspaceId, { id: draftId }) : undefined;
     const draft =
-      request && (await findJobDraft(tx, caller.workspaceId, { id: request.job_draft_id }));
-    if (
-      draft?.validation.status === 'valid' &&
-      jobDraftState(draft) === 'pending' &&
-      !draft.start_request_id
-    )
-      return draft;
+      found?.validation.status === 'valid' &&
+      jobDraftState(found) === 'pending' &&
+      !found.start_request_id
+        ? found
+        : undefined;
+    return request.due || draft ? { draftId, due: request.due, draft } : undefined;
   }
 
   private mutate<T extends AutomationStatus | AutomationPreviewResult>(
@@ -570,11 +583,11 @@ export class Automations {
           name: row.note ?? row.title,
         },
         detail: row.note ?? row.title,
-        ...('undo' in result && result.undo && { undo: `retainer automation undo ${row.id}` }),
+        ...('undo' in result && result.undo && { undo: `retainer undo ${row.id}` }),
         ...(operation === 'prepare' &&
           'steps' in result &&
           result.steps.some(({ state }) => state === 'checking') && {
-            undoPresentation: { kind: 'if_applied', command: `retainer automation undo ${row.id}` },
+            undoPresentation: { kind: 'if_applied', command: `retainer undo ${row.id}` },
           }),
       });
       await tx`insert into automation_request_steps(workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
@@ -618,7 +631,25 @@ export class Automations {
           ${tx.json(target)},${expectedRevision},${tx.json(jsonValue(control))},${current.planId ?? null},${input.note ?? null},true) returning *`;
         if (!row) throw new Error('Automation change insertion returned no row');
         row.note = input.note ?? null;
-        if (!needsDecision(scope, current.impact)) {
+        // Stopping running jobs or dropping waiting ones can't be undone either.
+        const asks =
+          needsDecision(scope, current.impact) ||
+          (current.impact.liveChoice && input.live === 'stop') ||
+          (current.impact.heldChoice && input.held === 'discard');
+        // Trust never covers a permanent deletion, and nothing gets past a blocker.
+        const person =
+          asks && action !== 'delete' && !current.impact.blockers.length
+            ? await actForPerson(tx, caller, current.role === 'admin' ? 'admin' : 'editor')
+            : undefined;
+        // An agent says what happens to running work, from what its person told it. A
+        // person's own click keeps the harmless default: finish what runs, run what waits.
+        const inBrowser = !caller.agent && caller.person?.check.kind === 'session';
+        if ((!asks && !inBrowser) || person) {
+          const missing = missingChoices(current.impact, input);
+          if (missing.length) throw choiceRequired(current.impact, action, missing);
+        }
+        if (!asks || person) {
+          const live = current.impact.liveChoice ? (input.live ?? 'finish') : undefined;
           const plan = current.planId && (await planTarget(tx, workspace, current.planId));
           const voice =
             !plan && target.kind === 'voice_agent'
@@ -629,23 +660,31 @@ export class Automations {
             expectedRevision: row.revision,
             impact: control.digest,
             idempotencyKey: input.idempotencyKey,
-            ...(current.impact.heldChoice && { held: 'run' as const }),
-            ...(current.impact.liveChoice && { live: 'finish' as const }),
+            ...(current.impact.heldChoice && { held: input.held ?? ('run' as const) }),
+            ...(live && { live }),
+            ...(live === 'finish' &&
+              current.impact.finishResumesLive && { resumeLive: true as const }),
+            ...(current.impact.rules && { rules: input.rules ?? [] }),
           };
-          const result = await current.apply(decision);
+          requireControlChoices(current.impact, action, decision);
+          const result = await current.apply(decision, person);
           control.receipt = {
             id: randomUUID(),
-            actor: caller.actor,
+            actor: person?.actor ?? caller.actor,
             at: new Date().toISOString(),
             decision: 'approve',
             impact: current.impact,
+            ...(decision.held && { held: decision.held }),
+            ...(decision.live && { live: decision.live }),
+            ...(decision.resumeLive && { resumeLive: decision.resumeLive }),
+            ...(decision.rules && { rules: decision.rules }),
             ...result,
           };
-          if (plan && action !== 'stop') {
+          if (plan && !isWorkAction(action)) {
             const after = await planTarget(tx, workspace, plan.id);
             row.undo = planUndo(plan, after);
           }
-          if (voice?.active_version_id && action !== 'stop') {
+          if (voice?.active_version_id) {
             const after = await voiceAutomationImpact(tx, workspace, target.id);
             row.undo = voiceUndo(target.id, voice, after);
           }
@@ -657,7 +696,21 @@ export class Automations {
           result: await this.controlStatus(tx, workspace, row, { userId, role }, true),
         };
       },
+      (tx) => this.lockControl(tx, workspace, input),
     );
+  }
+
+  /** Work that starts again takes its accounts' locks before the configuration lock. */
+  private async lockControl(
+    tx: Tx,
+    workspace: string,
+    { action, target }: Pick<AutomationChangeInput, 'action' | 'target'>,
+  ) {
+    if (
+      (target.kind === 'job' || target.kind === 'plan') &&
+      ['retry', 'run_now', 'send_again'].includes(action)
+    )
+      await this.jobs.lockAutomationControl(tx, workspace, target.kind, target.id);
   }
 
   private get resources() {
@@ -712,7 +765,12 @@ export class Automations {
         summary: `${scope.action}: ${row.title}`,
       }),
       ...(state === 'pending' && {
-        needsDecision: { path, ...(url && { url }), summary: `${scope.action}: ${row.title}` },
+        needsDecision: {
+          path,
+          ...(url && { url }),
+          summary: `${scope.action}: ${row.title}`,
+          ...(scope.action === 'delete' && { reason: 'permanent_deletion' as const }),
+        },
       }),
       target: scope.target,
       complete: state !== 'pending' && !cleanup?.remaining,
@@ -750,21 +808,22 @@ export class Automations {
     if (caller.person?.check.kind !== 'session' || caller.actor.type !== 'user' || caller.staff)
       throw forbidden('A signed-in workspace member must confirm this automation change.');
     return inWorkspace(this.sql, caller.workspaceId, (tx) =>
-      this.decideChangeInTransaction(tx, caller, 'rest', id, input),
+      this.decideChangeInTransaction(tx, caller, id, input),
     );
   }
 
   private async decideChangeInTransaction(
     tx: Tx,
     caller: Caller,
-    surface: 'rest' | 'mcp',
     id: string,
     input: AutomationChangeDecision,
   ) {
     const workspace = caller.workspaceId;
-    const { userId } = await this.access(tx, caller, surface, true);
+    const { userId } = await this.access(tx, caller, 'rest', true);
+    const pending = await loadRequest(tx, workspace, userId, id);
+    if (pending.control) await this.lockControl(tx, workspace, pending.control.scope);
     await lockJobConfiguration(tx, workspace, true);
-    const identity = await this.access(tx, caller, surface, true);
+    const identity = await this.access(tx, caller, 'rest', true);
     const row = await loadRequest(tx, workspace, userId, id);
     if (row.intent !== 'change') throw notFound('automation change');
     const hash = requestHash([id, input]);
@@ -998,8 +1057,14 @@ export class Automations {
             : automation.chat_id;
         automation.unattended_window_id =
           (await this.access(tx, caller, surface, true)).cli?.windowId ?? null;
+        automation.connection = trustConnection(caller) ?? null;
+        automation.decision = null;
+        automation.progress = null;
         await tx`update automation_requests set note=${automation.note ?? null}, chat_id=${automation.chat_id ?? null},
           unattended_window_id=${automation.unattended_window_id},
+          connection=${automation.connection ? tx.json(automation.connection) : null},
+          parts=${automation.parts ? tx.json(jsonValue(automation.parts)) : null},
+          decision=null,progress=null,advance_at=null,advance_attempts=0,
           undo=${automation.undo ? tx.json(jsonValue(automation.undo)) : null} where id=${id}`;
         if (automation.voice_receipt && automation.chat_id) {
           const voiceId = automation.voice_receipt.savedId;
@@ -1013,10 +1078,12 @@ export class Automations {
             if (automation.note)
               await tx`update job_plan_versions set note=${automation.note} where workspace_id=${workspace} and id=${draft.version_id}`;
             if (automation.chat_id)
-              await this.attachChat(tx, workspace, draft.plan_id, automation.chat_id);
+              await attachChat(tx, workspace, draft.plan_id, automation.chat_id);
             await this.advanceDraft(tx, caller, surface, automation, draft);
           }
         }
+        if (!automation.cancelled_at && input.intent !== 'start')
+          await this.goLive.take(tx, workspace, automation);
         return {
           row: automation,
           result: await requestStatus(tx, workspace, automation, this.publicOrigin),
@@ -1077,20 +1144,17 @@ export class Automations {
           !input.voiceImpact ||
           !input.jobAccess
         )
-          throw invalid('Wait for the phone number and the exact after-call check.');
-        // No calls can use the Voice until this transaction also publishes the
-        // checked Job and enables its dedicated, exact line rule.
-        await this.voice.publishCombinedVoice(
-          tx,
-          caller,
-          row.voice_receipt.savedId,
-          row.voice_receipt.revision,
-          row.id,
-          input.voiceAccess,
-          input.voiceImpact,
-          row.note,
-        );
-        await this.jobs.publishCombinedDraft(tx, caller, draft.id, row.id, input.jobAccess);
+          throw invalid('Wait for the after-call check, then read the current decision.');
+        // Their yes covers this exact revision, so a part that must wait for an
+        // account owner or a phone number still goes live by itself later.
+        row.decision = { revision: row.revision, actor: caller.actor };
+        await tx`update automation_requests set decision=${tx.json(jsonValue(row.decision))}
+          where workspace_id=${workspace} and id=${row.id}`;
+        await this.goLive.approve(tx, caller, row, {
+          voiceAccess: input.voiceAccess,
+          voiceImpact: input.voiceImpact,
+          jobAccess: input.jobAccess,
+        });
       }
       const result = await requestStatus(tx, workspace, row, this.publicOrigin);
       await tx`insert into automation_request_steps
@@ -1106,256 +1170,6 @@ export class Automations {
     await tx`update automation_requests set cancelled_at=clock_timestamp(),updated_at=clock_timestamp()
       where workspace_id=${workspace} and id=${row.id}`;
     row.cancelled_at = new Date();
-  }
-
-  /** The bearer token is not itself approval authority. The member must have
-   * opted in to trusting this exact OAuth connection to present MCP forms. */
-  private async clientApproval(tx: Tx, caller: Caller) {
-    const identity = await this.access(tx, caller, 'mcp', true);
-    if (!identity.oauth) return;
-    const [grant] = await tx`select 1 from automation_client_approvals
-      where workspace_id=${caller.workspaceId} and user_id=${identity.userId} and client_id=${identity.oauth}
-      for share`;
-    return grant ? identity : undefined;
-  }
-
-  private async clientSnapshot(
-    tx: Tx,
-    caller: Caller,
-    row: RequestRow,
-    identity: Awaited<ReturnType<Automations['access']>>,
-  ) {
-    const workspace = caller.workspaceId;
-    if (row.cancelled_at) return;
-    if (row.intent === 'change') {
-      const status = await this.controlStatus(tx, workspace, row, identity);
-      const change = status.change;
-      if (!change || !clientDecidable(change)) return;
-      const { impact } = change;
-      const message = [
-        `${change.action.replaceAll('_', ' ')} ${row.title}?`,
-        `Live jobs: ${impact.live}. Scheduled: ${impact.scheduled}. Waiting starts: ${impact.held}. Admitted starts: ${impact.admitted}.`,
-        ...(impact.unread || impact.lateCalls
-          ? ['More work may arrive from events or calls not yet processed.']
-          : []),
-        ...(impact.liveChoice
-          ? [
-              impact.finishResumesLive
-                ? 'Resume existing jobs so they can finish.'
-                : 'Let existing jobs finish.',
-            ]
-          : []),
-        ...(impact.heldChoice ? ['Let waiting starts run.'] : []),
-        ...(impact.keepsAnswering ? ['The phone agent keeps answering.'] : []),
-      ].join('\n');
-      return {
-        kind: 'change' as const,
-        status,
-        message,
-        digest: requestHash([row.revision, change]),
-      };
-    }
-    const status = await requestStatus(tx, workspace, row, this.publicOrigin);
-    if (!status.needsDecision || status.waitingFor || status.applied || status.complete) return;
-    const voiceStep = status.steps.find(
-      (step) => step.kind === 'voice_agent' && step.state === 'waiting_for_publication',
-    );
-    const jobStep = status.steps.find(
-      (step) =>
-        step.kind === 'job' &&
-        ['needs_approval', 'needs_start', 'needs_consent'].includes(step.state),
-    );
-    const voice =
-      voiceStep?.ref &&
-      voiceStep.proposalId &&
-      (await this.voice.clientProposalReview(
-        tx,
-        caller,
-        voiceStep.ref.id,
-        voiceStep.proposalId,
-        identity.userId,
-      ));
-    const draft = jobStep?.draftId && (await findJobDraft(tx, workspace, { id: jobStep.draftId }));
-    const job =
-      draft && (await this.jobs.clientAutomationReview(tx, caller, draft, identity.userId));
-    if ((voiceStep && !voice) || (jobStep && !job) || (!voice && !job)) return;
-    if (row.job_setup?.combined && (!voice || !job)) return;
-    const reports =
-      status.preview?.reports ?? (status.preview?.report ? [status.preview.report] : []);
-    const preview = reports.length
-      ? `Dry run: ${reports.map(({ status }) => status).join(', ')}.`
-      : status.preview?.explanation;
-    const message = [voice && voice.message, job && job.message, preview]
-      .filter(Boolean)
-      .join('\n\n');
-    return {
-      kind: 'setup' as const,
-      status,
-      message,
-      digest: requestHash([row.revision, voice && voice.digest, job && job.digest]),
-      ...(voice &&
-        voiceStep?.ref &&
-        voiceStep.proposalId && {
-          voice: { ...voice, id: voiceStep.ref.id, proposalId: voiceStep.proposalId },
-        }),
-      ...(job && draft && { job: { ...job, draft } }),
-    };
-  }
-
-  /** Persist an opaque, short-lived challenge. Its exact candidate and originating
-   * tool arguments stay server-side; an agent cannot submit an approval as a tool argument. */
-  async offerClientDecision(caller: Caller, status: AutomationStatus, callDigest: string) {
-    if (!status.needsDecision || status.ownerId !== caller.person?.id) return { status };
-    // Skip the exclusive configuration lock for changes only the browser can decide.
-    if (status.change && !clientDecidable(status.change)) return { status };
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.clientApproval(tx, caller);
-      if (!identity) return { status };
-      const workspace = caller.workspaceId;
-      let row = await loadRequest(tx, workspace, identity.userId, status.requestId);
-      if (row.job_draft_id) await this.jobs.lockAutomationGrant(tx, workspace, row.job_draft_id);
-      await lockJobConfiguration(tx, workspace, true);
-      row = await loadRequest(tx, workspace, identity.userId, status.requestId);
-      if (row.revision !== status.revision) return { status };
-      if (row.voice_draft_id && !row.voice_receipt && !row.cancelled_at) {
-        const current = await voiceStep(tx, workspace, row);
-        if (!current?.receipt && !current?.expired) {
-          const draftId = row.voice_draft_id;
-          const staged = await unlessRefused(tx, (sp) =>
-            this.builds.stageClientAutomationVoice(sp, caller, draftId, identity.userId),
-          );
-          if (staged) {
-            row.voice_receipt = staged;
-            await tx`update automation_requests set voice_receipt=${tx.json(jsonValue(staged))}
-              where workspace_id=${workspace} and id=${row.id}`;
-          }
-        }
-      }
-      const offer = await unlessRefused(tx, (sp) => this.clientSnapshot(sp, caller, row, identity));
-      if (!offer || offer.message.length > 6000)
-        return {
-          status:
-            row.intent === 'change'
-              ? status
-              : await requestStatus(tx, workspace, row, this.publicOrigin),
-        };
-      const key = randomUUID();
-      await tx`insert into automation_request_steps
-        (workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
-        values(${workspace},${row.id},${identity.userId},'client_question',${key},${callDigest},${row.revision},${tx.json(caller.actor)},
-          ${tx.json({ digest: offer.digest, client: identity.oauth })})`;
-      return {
-        status: offer.status,
-        offer: {
-          key,
-          message: `${offer.message}\n\nDetails: ${offer.status.needsDecision?.url ?? offer.status.statusPath}`,
-        },
-      };
-    });
-  }
-
-  async answerClientDecision(
-    caller: Caller,
-    key: string,
-    callDigest: string,
-    answer: 'accept' | 'decline' | 'cancel',
-  ) {
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.clientApproval(tx, caller);
-      if (!identity)
-        throw forbidden('This connection is not allowed to present automation decisions.');
-      const workspace = caller.workspaceId;
-      const find = () => tx<
-        {
-          request_id: string;
-          revision: string;
-          payload_digest: string;
-          actor: Caller['actor'];
-          result: { digest: string; client: string; answer?: string; status?: AutomationStatus };
-          expired: boolean;
-        }[]
-      >`select request_id,revision,payload_digest,actor,result,created_at < clock_timestamp()-interval '5 minutes' as expired
-        from automation_request_steps where workspace_id=${workspace} and owner_id=${identity.userId}
-          and operation='client_question' and key=${key}`;
-      const [initial] = await find();
-      if (
-        !initial ||
-        initial.payload_digest !== callDigest ||
-        initial.actor.id !== caller.actor.id ||
-        initial.result.client !== identity.oauth
-      )
-        throw invalid('Read the current automation decision.');
-      let row = await loadRequest(tx, workspace, identity.userId, initial.request_id);
-      if (row.job_draft_id) await this.jobs.lockAutomationGrant(tx, workspace, row.job_draft_id);
-      await lockJobConfiguration(tx, workspace, true);
-      const [question] = await find();
-      if (
-        !question ||
-        question.expired ||
-        question.payload_digest !== callDigest ||
-        question.result.client !== identity.oauth
-      )
-        throw invalid('The automation decision has expired. Open its decision link.');
-      if (question.result.status) {
-        if (question.result.answer !== answer) throw invalid('This decision was already answered.');
-        return question.result.status;
-      }
-      row = await loadRequest(tx, workspace, identity.userId, question.request_id);
-      if (row.revision !== question.revision)
-        throw invalid('The automation changed. Read its current decision.');
-      const offer = await this.clientSnapshot(tx, caller, row, identity);
-      if (!offer || offer.digest !== question.result.digest)
-        throw invalid('The automation or its access changed. Read its current decision.');
-      if (answer !== 'cancel') {
-        if (offer.kind === 'change') {
-          const change = offer.status.change;
-          if (!change) throw invalid('Read the current change.');
-          const impact = change.impact;
-          await this.decideChangeInTransaction(tx, caller, 'mcp', row.id, {
-            decision: answer === 'accept' ? 'approve' : 'decline',
-            expectedRevision: row.revision,
-            impact: change.digest,
-            idempotencyKey: key,
-            ...(answer === 'accept' && {
-              ...(impact.liveChoice && { live: 'finish' as const }),
-              ...(impact.heldChoice && { held: 'run' as const }),
-              ...(impact.liveChoice && impact.finishResumesLive && { resumeLive: true as const }),
-            }),
-          });
-        } else if (answer === 'decline') {
-          await this.declineSetup(tx, workspace, row);
-        } else {
-          if (offer.voice)
-            await this.voice.publishClientAutomationVoice(
-              tx,
-              caller,
-              offer.voice.id,
-              offer.voice.proposalId,
-              identity.userId,
-              offer.voice.access,
-              offer.voice.impact,
-              row.note,
-              row.job_setup?.combined ? row.id : undefined,
-            );
-          if (offer.job)
-            await this.jobs.publishClientAutomationJob(
-              tx,
-              caller,
-              offer.job.draft,
-              offer.job.access,
-              row.job_setup?.combined ? row.id : undefined,
-            );
-        }
-      }
-      let result: AutomationStatus = offer.status;
-      if (answer !== 'cancel') {
-        row = await loadRequest(tx, workspace, identity.userId, row.id);
-        result = await this.controlStatus(tx, workspace, row, identity);
-      }
-      await tx`update automation_request_steps set result=${tx.json(jsonValue({ ...question.result, answer, status: result }))}
-        where workspace_id=${workspace} and owner_id=${identity.userId} and operation='client_question' and key=${key}`;
-      return result;
-    });
   }
 
   private async advanceDraft(
@@ -1378,7 +1192,7 @@ export class Automations {
     if (applied === undefined) return;
     if (!applied) {
       if (draft.validation.status === 'valid' && draft.base_version_id === before.active_version_id)
-        await this.automaticPreview(tx, caller, surface, row, draft);
+        await this.goLive.automaticPreview(tx, caller, surface, row, draft);
       return;
     }
     // Publishing recorded what undo restores.
@@ -1390,103 +1204,16 @@ export class Automations {
       kind: 'Automation applied',
       event: { type: 'automation_applied', name: row.note ?? row.title },
       detail: row.note ?? row.title,
-      ...(row.undo && { undo: `retainer automation undo ${row.id}` }),
+      ...(row.undo && { undo: `retainer undo ${row.id}` }),
     });
   }
 
-  private async automaticPreview(
-    tx: Tx,
-    caller: Caller,
-    surface: BuildSurface,
-    row: RequestRow,
-    draft: JobDraftRow,
-  ) {
-    const workspace = caller.workspaceId;
-    const [previous] =
-      await tx`select 1 from automation_request_steps where workspace_id=${workspace} and request_id=${row.id} and revision=${row.revision} and operation='preview' limit 1`;
-    if (previous) return;
-    let result: AutomationPreviewResult;
-    try {
-      result = await tx.savepoint(async (sp) => {
-        const scope = sp as unknown as Tx;
-        const retained =
-          draft.routing_review?.kind !== 'replace'
-            ? (await currentRouting(scope, workspace, draft.plan_id)).triggers
-            : [];
-        const rule = [...draft.proposed_triggers, ...retained].find(
-          (r) =>
-            r.mode === 'start' &&
-            r.source.kind !== 'inbound_call' &&
-            (r.source.kind !== 'schedule' || r.source.records),
-        );
-        let samples: (string | undefined)[] = [undefined];
-        if (rule) {
-          const match = await this.jobs.previewTriggerInTransaction(
-            scope,
-            caller,
-            draft.plan_id,
-            rule.source,
-            row.owner_id,
-            draft.version_id,
-            true,
-          );
-          samples = match.wouldStart
-            ? match.sample.slice(0, Math.min(3, match.wouldStart)).map((record) => record.id)
-            : [];
-        } else {
-          const [version] = await scope<
-            { record_action: { objectTypeId: string } | null }[]
-          >`select record_action from job_plan_versions where workspace_id=${workspace} and id=${draft.version_id}`;
-          if (version?.record_action) {
-            const records = await scope<
-              { id: string }[]
-            >`select id from records where workspace_id=${workspace} and object_type_id=${version.record_action.objectTypeId} and deleted_at is null and merged_into_id is null and private_to_user is null order by id limit 3`;
-            samples = records.map((record) => record.id);
-          }
-        }
-        if (!samples.length)
-          return {
-            component: 'job',
-            state: 'skipped',
-            explanation: 'No eligible records for a dry run.',
-          } as const;
-        const previewIds: string[] = [];
-        for (const id of samples) {
-          const preview = await this.jobs.previewInTransaction(
-            scope,
-            caller,
-            draft.plan_id,
-            draft.version_id,
-            { input: {}, ...(id && { focusRecordId: id }) },
-            surface,
-            true,
-          );
-          previewIds.push(preview.id);
-        }
-        return {
-          component: 'job',
-          state: 'queued',
-          explanation: `Dry run on ${samples.length} sample${samples.length === 1 ? '' : 's'}.`,
-          previewIds,
-        } as const;
-      });
-    } catch (error) {
-      if (!(error instanceof AppError)) throw error;
-      result = {
-        component: 'job',
-        state: 'unavailable',
-        explanation: `Dry run could not complete: ${error.message}`,
-      };
-    }
-    await tx`insert into automation_request_steps(workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
-      values(${workspace},${row.id},${row.owner_id},'preview',${`automatic:${row.revision}`},${requestHash(row.revision)},${row.revision},${tx.json(caller.actor)},${tx.json(jsonValue(result))})`;
-  }
-
-  private async attachChat(tx: Tx, workspace: string, planId: string, chatId: string) {
-    await tx`update job_plans set chat_id=${chatId} where workspace_id=${workspace} and id=${planId} and
-      (chat_id is null or not exists(select 1 from agent_sessions where workspace_id=${workspace} and id=job_plans.chat_id and status='open'))`;
-    await tx`update agent_sessions set automation_plan_ids=array_append(automation_plan_ids,${planId}::uuid)
-      where workspace_id=${workspace} and id=${chatId} and not (${planId}::uuid=any(automation_plan_ids))`;
+  /** What this person's agents did for them in the last seven days. */
+  agentChanges(caller: Caller, surface: BuildSurface): Promise<AgentChanges> {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const access = await this.access(tx, caller, surface, false);
+      return { changes: await recentAutomationChanges(tx, caller.workspaceId, access.userId) };
+    });
   }
 
   undo(caller: Caller, surface: BuildSurface, id: string) {
@@ -1498,19 +1225,12 @@ export class Automations {
       if (!row.undo) throw invalid('There is no reversible change.');
       if (row.undone_at) return { applied: true as const, summary: 'Already undone.' };
       const undo = row.undo;
+      const voice = 'voiceId' in undo ? undo : undo.voice;
+      // Before any voice agent's row, in the order an incoming call takes them.
+      if (voice?.number?.from) await lockPhoneBudget(tx);
+      if (voice) await this.requireUndoableVoice(tx, workspace, voice, row, access.role);
       if ('voiceId' in undo) {
-        const voice = await voiceAutomationImpact(tx, workspace, undo.voiceId);
-        if (voice.revision !== undo.expectedRevision)
-          throw stale({ kind: 'voice_agent', id: undo.voiceId });
-        if (row.control?.role === 'admin' && access.role !== 'admin')
-          throw forbidden('An admin must undo this change.');
-        await this.voice.undoAutomationVoice(
-          tx,
-          caller,
-          undo.voiceId,
-          undo.beforeVersion,
-          undo.beforeStatus,
-        );
+        await this.undoVoice(tx, caller, undo);
       } else {
         const plan = await planTarget(tx, workspace, undo.planId);
         if (undo.jobs) {
@@ -1582,6 +1302,7 @@ export class Automations {
               );
           }
         }
+        if (undo.voice) await this.undoVoice(tx, caller, undo.voice);
       }
       await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
         kind: 'Automation undone',
@@ -1592,6 +1313,39 @@ export class Automations {
       await tx`insert into automation_request_steps(workspace_id,request_id,owner_id,operation,key,payload_digest,revision,actor,result)
         values(${workspace},${id},${access.userId},'undo',${id},${requestHash(id)},${row.revision},${tx.json(caller.actor)},${tx.json({ applied: true })})`;
       return { applied: true as const, summary: 'Change undone. Completed effects remain.' };
+    });
+  }
+
+  private async requireUndoableVoice(
+    tx: Tx,
+    workspaceId: string,
+    undo: VoiceUndo,
+    row: RequestRow,
+    role: string,
+  ) {
+    const voice = await voiceAutomationImpact(tx, workspaceId, undo.voiceId);
+    if (voice.revision !== undo.expectedRevision)
+      throw stale({ kind: 'voice_agent', id: undo.voiceId });
+    if ((row.control?.role === 'admin' || undo.number) && role !== 'admin')
+      throw forbidden('An admin must undo this change.');
+  }
+
+  private async undoVoice(tx: Tx, caller: Caller, undo: VoiceUndo) {
+    const { workspaceId, actor } = caller;
+    await this.voice.undoAutomationVoice(
+      tx,
+      caller,
+      undo.voiceId,
+      undo.beforeVersion,
+      undo.beforeStatus,
+    );
+    // A number nobody answered before stays with the paused agent, for when it resumes.
+    if (!undo.number?.from) return;
+    await attachNumber(tx, {
+      workspaceId,
+      agentId: undo.number.from.agentId,
+      numberId: undo.number.id,
+      actor,
     });
   }
 
@@ -1672,6 +1426,8 @@ export class Automations {
           throw invalid('A combined setup requires an available telephone Voice.');
         request.job_setup = input.candidate.jobSetup;
       }
+      if (input.intent === 'create' && input.candidate.kind === 'voice_agent')
+        request.parts = await this.requestParts(tx, workspace, input.candidate);
       request.voice_draft_id = await this.builds.prepareAutomationVoice(
         tx,
         caller,
@@ -1790,6 +1546,43 @@ export class Automations {
     if (!request.voice_draft_id) request.title = candidate.version.name;
   }
 
+  /** Checked now, so a request never fails late on something it can't have. */
+  private async requestParts(
+    tx: Tx,
+    workspaceId: string,
+    {
+      definition,
+      phone,
+      outbound,
+      followUp,
+      jobSetup,
+    }: Extract<Extract<PrepareRequest, { intent: 'create' }>['candidate'], { kind: 'voice_agent' }>,
+  ): Promise<RequestRow['parts']> {
+    if (!phone && !outbound) return null;
+    if (!definition.voice || !this.availability.phone)
+      throw invalid('A phone number needs an available telephone voice agent.');
+    if (outbound) {
+      this.requireJobs();
+      if (followUp || jobSetup)
+        throw invalid('Prepare the after-call work and the outbound calls as separate requests.');
+      if (outbound.version.grantCeiling.calls)
+        throw invalid('Leave out grantCeiling.calls. Retainer fills in this voice agent.');
+      if (!definition.voice.outboundGreeting)
+        throw invalid('Outbound calls need voice.outboundGreeting: what the agent says first.');
+    }
+    const named =
+      phone?.numberId &&
+      (await workspaceNumbers(tx, workspaceId)).find(({ id }) => id === phone.numberId);
+    if (phone?.numberId && !named)
+      throw notFound('workspace phone number', { numberId: phone.numberId });
+    return {
+      ...(phone && {
+        phone: { ...phone, ...(named && { answeredBy: named.answeredBy?.agentId ?? null }) },
+      }),
+      ...(outbound && { outbound }),
+    };
+  }
+
   private async prepareCombinedFollowUp(
     tx: Tx,
     caller: Caller,
@@ -1813,17 +1606,8 @@ export class Automations {
     this.requireJobs();
     if (followUp.version.grantCeiling.calls && !followUp.version.grantCeiling.calls.voiceVersionId)
       throw invalid('Use the exact published Voice version and number from capabilities.');
-    // The existing separate approval flow remains available when a different
-    // member's account requires an independent consent decision.
-    if (
-      followUp.version.grantCeiling.triggerMember?.userId !== request.owner_id ||
-      candidate.definition.actions.some((action) =>
-        customerAccountIds(action).some((id) => id !== request.owner_id),
-      )
-    )
-      throw invalid(
-        'A combined setup must use your own accounts. Request other owners’ consent in separate reviews.',
-      );
+    if (!followUp.version.grantCeiling.triggerMember)
+      throw invalid('The after-call plan needs a member to act for.');
     const schema = await getSchema(tx, workspace);
     const event =
       schema.objectsById.get(candidate.definition.event) ??
@@ -1900,11 +1684,9 @@ export class Automations {
         !prior ||
         draft.kind !== 'shared' ||
         draft.triggers?.length ||
-        draft.version.grantCeiling.triggerMember?.userId !== request.owner_id
+        !draft.version.grantCeiling.triggerMember
       )
-        throw invalid(
-          'Revise the shared after-call plan with your own account and its reserved line.',
-        );
+        throw invalid('Revise the shared after-call plan with its member and its reserved line.');
       return { ...draft, ...revise, triggers: prior.proposed_triggers };
     }
     const voice = await voiceStep(tx, workspace, request);
@@ -1965,8 +1747,40 @@ export class Automations {
     };
   }
 
-  preview(caller: Caller, surface: BuildSurface, id: string, input: AutomationPreviewInput) {
+  /** Tries a voice agent's draft with typed messages before it is prepared. */
+  async testVoice(caller: Caller, surface: BuildSurface, input: AutomationVoiceTest) {
+    await inWorkspace(this.sql, caller.workspaceId, (tx) => this.access(tx, caller, surface, true));
+    return testVoiceAgent(this.voice, caller, input.definition, input);
+  }
+
+  async preview(
+    caller: Caller,
+    surface: BuildSurface,
+    id: string,
+    input: AutomationPreviewInput,
+  ): Promise<AutomationPreviewResult> {
     const workspace = caller.workspaceId;
+    if (input.component === 'voice_agent' && input.messages) {
+      const { messages, callerNumber, conversationId } = input;
+      const definition = await inWorkspace(this.sql, workspace, async (tx) => {
+        const { userId } = await this.access(tx, caller, surface, true);
+        const row = await this.exactRequest(tx, workspace, userId, id, input.expectedRevision);
+        const [draft] = await tx<{ definition: VoiceAgentDefinition | null }[]>`
+          select coalesce(p.definition,d.definition) as definition from automation_requests r
+          left join feature_build_drafts d on d.workspace_id=r.workspace_id and d.id=r.voice_draft_id
+          left join voice_agent_proposals p on p.workspace_id=r.workspace_id
+            and p.id::text=coalesce(r.voice_receipt,d.receipt)->>'revision'
+          where r.workspace_id=${workspace} and r.id=${row.id}`;
+        return draft?.definition;
+      });
+      if (!definition) throw invalid('This setup has no voice agent to try.');
+      // The model answers outside any transaction. A repeat asks it again and changes nothing.
+      return testVoiceAgent(this.voice, caller, definition, {
+        messages,
+        callerNumber,
+        conversationId,
+      });
+    }
     return this.mutate(
       caller,
       surface,

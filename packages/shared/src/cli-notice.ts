@@ -12,7 +12,9 @@ export type CliNoticeEvent =
         | 'changed_job_plans'
         | 'changed_jobs'
         | 'prepared_job_plans'
-        | 'changed_views';
+        | 'changed_views'
+        | 'changed_dashboards'
+        | 'undid_change';
       target?: string;
     }
   | { type: 'workspace_decision'; method: string; path: string }
@@ -27,6 +29,7 @@ export type CliNoticeEvent =
         | 'revoked_api_key'
         | 'disconnected_workspace_app'
         | 'enabled_extension'
+        | 'installed_extension'
         | 'disabled_extension'
         | 'removed_extension'
         | 'accepted_assertion'

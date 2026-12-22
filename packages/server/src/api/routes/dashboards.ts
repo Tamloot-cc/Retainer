@@ -44,8 +44,7 @@ export function dashboardRoutes(app: Hono<AppEnv>, sql: Sql) {
       ),
     ),
   );
-  app.delete('/dashboards/:id', requireScope('write'), async (c) => {
-    await deleteDashboard(sql, c.get('caller'), idParam(c));
-    return c.body(null, 204);
-  });
+  app.delete('/dashboards/:id', requireScope('write'), async (c) =>
+    c.json(await deleteDashboard(sql, c.get('caller'), idParam(c))),
+  );
 }

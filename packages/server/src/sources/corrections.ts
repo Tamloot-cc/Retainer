@@ -17,6 +17,7 @@ import {
 } from '../records/write.js';
 import { eventText } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
+import { trustConnection } from '../trust.js';
 
 const roles = ['title', 'summary'] as const;
 
@@ -36,7 +37,10 @@ export async function correctSourceEvent(
   eventId: string,
   input: SourceEventCorrection,
 ): Promise<SourceEventCorrectionResult> {
-  if (!canApproveDestructive(caller.actor, caller.scopes) || caller.staff)
+  if (
+    caller.staff ||
+    (!canApproveDestructive(caller.actor, caller.scopes) && !trustConnection(caller))
+  )
     throw forbidden('A workspace admin must apply the correction');
   return withWrite(
     sql,
@@ -64,7 +68,7 @@ export async function correctSourceEvent(
 
       const { record, object, core } = await lockSyncedEvent(tx, context, current.event_id);
       if (caller.cli) await recheckCliDecisionWrite(tx, caller.workspaceId, caller.cli, 'admin');
-      else await recheckBrowserWrite(tx, caller, 'admin');
+      else if (caller.actor.type === 'user') await recheckBrowserWrite(tx, caller, 'admin');
 
       const initial = await tx<{ field_id: string; value: unknown }[]>`
         select field_id, value from field_assertions where record_id = ${record.id} and is_initial
@@ -105,7 +109,7 @@ export async function correctSourceEvent(
 
       return { eventId: record.id, sourceItemId: item.id, ...eventText(object, record.data) };
     },
-    { asPerson: false },
+    { asPerson: false, decision: { role: 'admin', what: 'correct a synced event' } },
   );
 }
 

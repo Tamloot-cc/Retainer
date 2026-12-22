@@ -194,13 +194,51 @@ test('the CLI logs in through loopback, elevates and records schema approval in 
     await expect(page.getByText('Allowed. Return to the terminal.')).toBeVisible();
     await expect(run(['wait', elevation.id])).resolves.toMatchObject({ status: 'approved' });
     await expect(run(approve)).resolves.toMatchObject({ result: { status: 'applied' } });
+    // The window stays open, so asking again opens no page.
+    await expect(
+      run(['elevate', ...sequence, '--reason', 'more of the same']),
+    ).resolves.toMatchObject({ id: elevation.id, status: 'approved' });
+
+    // Dashboards take no browser step at all, and come back after a deletion.
+    const program = 'root = Dashboard("Pipeline", [])';
+    const saved = await run<{ result: { id: string } }>(
+      ['dashboard', 'create', '--file', '-', ...sequence],
+      0,
+      JSON.stringify({ name: 'Pipeline', program }),
+    );
+    const gone = await run<{ result: { undo: { id: string } } }>([
+      'dashboard',
+      'delete',
+      saved.result.id,
+      ...sequence,
+    ]);
+    await expect(run(['undo', gone.result.undo.id, ...sequence])).resolves.toMatchObject({
+      result: { undone: true, id: saved.result.id },
+    });
+    await run(
+      ['view', 'create', 'company', '--file', '-', ...sequence],
+      0,
+      JSON.stringify({ name: 'By agent', kind: 'table' }),
+    );
+    await page.goto(workspaceUrl);
+    const changes = page.getByRole('region', { name: 'Changed by your agents' });
+    await expect(changes.getByText('By agent')).toBeVisible();
+    await expect(changes.getByText(/View · Created by/)).toBeVisible();
+    if (process.env.RETAINER_CLI_SCREENSHOT_DIR)
+      await page.screenshot({
+        path: join(process.env.RETAINER_CLI_SCREENSHOT_DIR, 'home-changes.png'),
+      });
+    await changes.getByRole('button', { name: 'Undo: By agent' }).click();
+    await expect(changes.getByText(/View · Undone/)).toBeVisible();
 
     await page.goto(`${workspaceUrl}schema`);
     await page.getByRole('button', { name: 'History' }).click();
     await expect(
       page.getByText(`${isolatedName('Dana Cohen')}, through ${isolatedName('Retainer CLI')}`),
     ).toBeVisible();
-    await run(['elevate', '--end', ...sequence]);
+    await expect(run(['elevate', '--end', elevation.id])).resolves.toMatchObject({
+      ended: [elevation.id],
+    });
     const unattended = await run<{ id: string; url: string }>(
       [
         'elevate',

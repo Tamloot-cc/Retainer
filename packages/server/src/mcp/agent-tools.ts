@@ -41,6 +41,9 @@ export function agentToolHost(sql: Sql, options: InProcessMcpOptions = {}): Reta
           if (successor.success)
             return { ok: false, error: { code, message, details: { successor: successor.data } } };
         }
+        // These answers are only useful whole: the counts to choose from, or where a person decides.
+        if (code === 'choice_required' || code === 'person_required')
+          return { ok: false, error: { code, message, details: body?.error?.details } };
         return { ok: false, error: { code, message } };
       }
       return { ok: true, output: structured ?? safeJson(text) ?? text };

@@ -1,3 +1,4 @@
+import { RetainerApiError } from '@retainer/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -54,20 +55,18 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.history.replaceState({}, '', '/app/');
 });
-it('requires an explicit opt-in before a write-enabled MCP connection can present decisions', async () => {
+it('lets a connected app act for its person unless they turn it off', async () => {
   const approve = vi
     .spyOn(api, 'oauthConsent')
     .mockRejectedValue(new Error('Test stops before redirect'));
   mount('/mcp');
   await userEvent.click(await screen.findByRole('radio', { name: /Sales/ }));
-  const choice = screen.getByRole('checkbox', {
-    name: 'Let this app ask you to approve automations',
-  });
-  expect((choice as HTMLInputElement).checked).toBe(false);
+  const choice = screen.getByRole('switch', { name: 'Can act for me' });
+  expect((choice as HTMLInputElement).checked).toBe(true);
   await userEvent.click(choice);
   await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
   expect(approve).toHaveBeenCalledWith(
-    expect.objectContaining({ workspaceId: 'workspace', clientDecisions: true }),
+    expect.objectContaining({ workspaceId: 'workspace', trust: false }),
   );
 });
 
@@ -190,22 +189,18 @@ it('translates a mounted consent, preserves the requested workspace and opt-in, 
   const { i18n } = mount('/mcp', account);
   const workspace = await screen.findByRole('radio', { name: 'Sales' });
   await userEvent.click(workspace);
-  const consent = screen.getByRole('checkbox', {
-    name: 'Let this app ask you to approve automations',
-  });
+  const consent = screen.getByRole('switch', { name: 'Can act for me' });
   await userEvent.click(consent);
   await act(async () => i18n.activate('he'));
   expect(screen.getByRole('radio', { name: 'Sales' })).toBe(workspace);
-  expect(screen.getByRole('checkbox', { name: 'לאפשר לאפליקציה לבקש ממך אישור לאוטומציות' })).toBe(
-    consent,
-  );
-  expect((consent as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole('switch', { name: 'יכול לפעול בשמי' })).toBe(consent);
+  expect((consent as HTMLInputElement).checked).toBe(false);
   await userEvent.click(screen.getByRole('button', { name: 'אישור' }));
   expect(approve).toHaveBeenCalledWith({
     oauthQuery: window.location.search.slice(1),
     accept: true,
     workspaceId: 'workspace',
-    clientDecisions: true,
+    trust: false,
   });
   expect(
     await screen.findByText(
@@ -251,6 +246,7 @@ it('keeps an uncertain CLI consent locked even after a failed account switch', a
   const signOut = vi
     .spyOn(accountModule, 'signOutOfAccount')
     .mockRejectedValue(new Error('session was not ended'));
+  vi.spyOn(api, 'trustOptions').mockResolvedValue({ passkey: null });
   mount('/cli', account);
   await userEvent.click(await screen.findByRole('button', { name: 'Allow connection' }));
   const uncertain =
@@ -274,4 +270,36 @@ it('keeps an uncertain CLI consent locked even after a failed account switch', a
   await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
   expect(signOut).toHaveBeenCalledTimes(2);
   expect(approve).toHaveBeenCalledTimes(1);
+});
+
+it('asks for a recent sign-in before a login may act for its person, and saves nothing without one', async () => {
+  vi.spyOn(api, 'trustOptions').mockResolvedValue({ passkey: null });
+  const approve = vi
+    .spyOn(api, 'oauthConsent')
+    .mockRejectedValue(new RetainerApiError(403, 'sign_in_required', 'Sign in again'));
+  mount('/cli', account);
+  expect(await screen.findByText(/in every workspace I can open/)).toBeTruthy();
+  const allow = screen.getByRole('button', { name: 'Allow connection' }) as HTMLButtonElement;
+  await userEvent.click(allow);
+  expect(await screen.findByRole('button', { name: 'Sign in again' })).toBeTruthy();
+  // Nothing was saved, so the person can turn it off and connect.
+  expect(allow.disabled).toBe(false);
+  await userEvent.click(screen.getByRole('switch', { name: 'Can act for me' }));
+  await userEvent.click(allow);
+  expect(approve).toHaveBeenLastCalledWith(expect.objectContaining({ trust: false }));
+});
+
+it('connects nothing when the passkey is not confirmed', async () => {
+  vi.spyOn(api, 'trustOptions').mockResolvedValue({
+    passkey: { id: 'proof', options: { challenge: 'AAAA' } },
+  });
+  const approve = vi.spyOn(api, 'oauthConsent');
+  mount('/cli', account);
+  const allow = (await screen.findByRole('button', {
+    name: 'Allow connection',
+  })) as HTMLButtonElement;
+  await userEvent.click(allow);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(approve).not.toHaveBeenCalled();
+  expect(allow.disabled).toBe(false);
 });

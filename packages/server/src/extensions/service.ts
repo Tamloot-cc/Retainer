@@ -31,7 +31,8 @@ import { recheckElevation, redeemCliAction } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { admitStaff } from '../db/platform-admin.js';
 import {
-  afterCommit,
+  type Committed,
+  deferToCommit,
   inWorkspace,
   inWorkspaceTransaction,
   jsonValue,
@@ -76,6 +77,13 @@ import { checkExistingRecords, SchemaCheckError } from '../schema-engine/persist
 import { planWorkspaceBindings } from '../schema-engine/workspace-bindings.js';
 import { detachEditedTasks } from '../sources/task-detach.js';
 import { disconnectWhatsApp, lockWhatsApp, whatsappBindings } from '../sources/whatsapp.js';
+import {
+  actForPerson,
+  decideAs,
+  personRequired,
+  requirePerson,
+  trustConnection,
+} from '../trust.js';
 import {
   createViewInTransaction,
   type ManagedView,
@@ -139,6 +147,16 @@ export const commitInputSchema = installInputSchema.extend({
 function human(caller: Caller) {
   if (!canApproveDestructive(caller.actor, caller.scopes))
     throw forbidden('only a human admin can approve extension installations');
+}
+/** Refuses early whoever can never decide; a trusted agent is settled by `decider`, in the transaction. */
+function mayDecide(caller: Caller) {
+  if (!trustConnection(caller)) human(caller);
+}
+/** The Admin this change is made as: the caller, or the person a trusted agent works for. */
+async function decider(tx: Tx, caller: Caller, decision: string) {
+  const person = await decideAs(tx, caller, 'admin', decision);
+  human(person);
+  return person;
 }
 function scope(caller: Caller, required: 'read' | 'schema:write') {
   if (!caller.scopes.includes('admin') && !caller.scopes.includes(required))
@@ -911,7 +929,10 @@ export class Extensions {
         !Object.hasOwn(refs, name) &&
         !stored?.names.includes(name)
       )
-        throw conflict('connection_required', `required secret ${name} is missing`);
+        // Only a person can enter a secret, so an agent sends its person there.
+        throw caller.actor.type === 'user' && !caller.trusted && !caller.cli
+          ? conflict('connection_required', `required secret ${name} is missing`)
+          : personRequired('outside_connection', { decides: 'A workspace Admin' });
     const current = schema ?? (await loadSchemaState(tx, caller.workspaceId));
     const owned = existing
       ? await tx<
@@ -1175,11 +1196,13 @@ export class Extensions {
     };
   }
 
-  async preview(caller: Caller, input: ExtensionInstallInput, propose = false) {
-    scope(caller, 'schema:write');
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockSchemaShared(tx, caller.workspaceId);
-      await admitStaff(tx, caller);
+  async preview(by: Caller, input: ExtensionInstallInput, propose = false) {
+    if (!trustConnection(by)) scope(by, 'schema:write');
+    return inWorkspace(this.sql, by.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, by.workspaceId);
+      await admitStaff(tx, by);
+      const caller = (await actForPerson(tx, by, 'admin')) ?? by;
+      scope(caller, 'schema:write');
       await lockInstallation(tx, caller.workspaceId, input.registrationId);
       const plan = await this.plan(tx, caller, input);
       if (propose && caller.actor.type === 'agent' && input.bindings) {
@@ -1204,29 +1227,27 @@ export class Extensions {
     });
   }
 
-  async install(
-    caller: Caller,
-    input: ExtensionInstallInput & { planDigest: string },
-    key: string,
-  ) {
-    human(caller);
-    scope(caller, 'schema:write');
+  async install(by: Caller, input: ExtensionInstallInput & { planDigest: string }, key: string) {
+    mayDecide(by);
     if (!key || key.length > 200)
       throw new AppError(
         400,
         'invalid_request',
         'Idempotency-Key of at most 200 characters required',
       );
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockSchemaExclusive(tx, caller.workspaceId);
-      await admitStaff(tx, caller);
+    return inWorkspace(this.sql, by.workspaceId, async (tx) => {
+      await lockSchemaExclusive(tx, by.workspaceId);
+      await admitStaff(tx, by);
+      const caller = await decider(tx, by, 'install extensions');
+      scope(caller, 'schema:write');
+      if (input.reconnect) requirePerson(by, 'outside_connection');
       if (input.registrationId === WHATSAPP.registration) {
-        if (!caller.userId) throw forbidden('Sign in as a workspace admin to install WhatsApp.');
+        if (!caller.userId) throw personRequired('outside_connection');
         await lockWhatsAppAuthorization(tx, caller.workspaceId, caller.userId);
         if (!caller.staff) {
           const session = caller.person?.check;
           if (session?.kind !== 'session')
-            throw forbidden('Sign in as a workspace admin to install WhatsApp.');
+            throw personRequired('outside_connection', { decides: 'A workspace Admin' });
           await lockMemberShared(tx, caller.workspaceId, caller.userId);
           const [access] = await tx<
             { role: string }[]
@@ -1236,6 +1257,13 @@ export class Extensions {
         }
       }
       await lockInstallation(tx, caller.workspaceId, input.registrationId);
+      await recheckElevation(tx, caller.cli, 'admin', {
+        kind: 'Installed extensions',
+        event: { type: 'installed_extension', id: input.registrationId },
+        detail: `Installed ${input.registrationId}`,
+        urgent: true,
+        workspacePath: 'extensions',
+      });
       const requestHash = hash({ input, actor: caller.actor });
       const [receipt] = await tx<
         {
@@ -1775,7 +1803,7 @@ export class Extensions {
       settings,
     };
     try {
-      const committed: (() => void)[] = [];
+      const committed: Committed[] = [];
       await tx.savepoint((savepoint) =>
         inWorkspaceTransaction(
           savepoint,
@@ -1796,7 +1824,7 @@ export class Extensions {
           committed,
         ),
       );
-      for (const callback of committed) afterCommit(tx, callback);
+      deferToCommit(tx, committed);
     } catch (error) {
       if (
         !(
@@ -1892,10 +1920,11 @@ export class Extensions {
     return row;
   }
 
-  async applyUpgrade(caller: Caller, id: string, request: z.infer<typeof upgradeInputSchema>) {
-    human(caller);
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const row = await this.lockedInstallation(tx, caller, id);
+  async applyUpgrade(by: Caller, id: string, request: z.infer<typeof upgradeInputSchema>) {
+    mayDecide(by);
+    return inWorkspace(this.sql, by.workspaceId, async (tx) => {
+      const row = await this.lockedInstallation(tx, by, id);
+      const caller = await decider(tx, by, 'accept wider access for an extension');
       const release = this.catalog
         .list()
         .find(
@@ -2282,11 +2311,12 @@ export class Extensions {
     });
   }
 
-  async enable(caller: Caller, id: string) {
-    human(caller);
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+  async enable(by: Caller, id: string) {
+    mayDecide(by);
+    return inWorkspace(this.sql, by.workspaceId, async (tx) => {
       // Authorized by the redeemed approval below, as on main: no elevation.
-      const current = await this.lockedInstallation(tx, caller, id, false);
+      const current = await this.lockedInstallation(tx, by, id, false);
+      const caller = await decider(tx, by, 'enable extensions');
       const enabled = ['active', 'installing', 'upgrading'].includes(current.state);
       await redeemCliAction(
         tx,
@@ -2367,15 +2397,19 @@ export class Extensions {
   }
 
   async transition(
-    caller: Caller,
+    by: Caller,
     id: string,
     state: 'disabled' | 'uninstalled',
     guard?: { authorize: (tx: Tx) => Promise<void>; check: (tx: Tx) => Promise<void> },
   ) {
-    human(caller);
-    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockSchemaShared(tx, caller.workspaceId);
-      await admitStaff(tx, caller);
+    // Removing an extension deletes its data for good, so no agent decides it.
+    if (state === 'uninstalled')
+      requirePerson(by, 'permanent_deletion', { decides: 'A workspace Admin' });
+    mayDecide(by);
+    return inWorkspace(this.sql, by.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, by.workspaceId);
+      await admitStaff(tx, by);
+      const caller = state === 'disabled' ? await decider(tx, by, 'disable extensions') : by;
       await guard?.authorize(tx);
       const [candidate] = await tx<Row[]>`select * from extension_installations where id = ${id}`;
       if (!candidate) throw notFound('extension installation');
@@ -2394,14 +2428,29 @@ export class Extensions {
       // since the routing lookup. Disable must never reverse an uninstall.
       const [current] = await tx<Row[]>`select * from extension_installations where id = ${id}`;
       if (!current) throw notFound('extension installation');
-      await recheckElevation(tx, caller.cli, 'admin', {
-        kind: state === 'disabled' ? 'Disabled extensions' : 'Removed extensions',
-        event: { type: state === 'disabled' ? 'disabled_extension' : 'removed_extension', id },
-        detail: `${state}: extension ${id}`,
-        ...(state === 'disabled'
-          ? { undo: `retainer extension enable ${id}`, workspacePath: `extensions/${id}` }
-          : { urgent: true }),
-      });
+      if (state === 'disabled')
+        await recheckElevation(tx, caller.cli, 'admin', {
+          kind: 'Disabled extensions',
+          event: { type: 'disabled_extension', id },
+          detail: `disabled: extension ${id}`,
+          undo: `retainer extension enable ${id}`,
+          workspacePath: `extensions/${id}`,
+        });
+      else
+        await redeemCliAction(
+          tx,
+          caller.cli,
+          'remove extension',
+          id,
+          'admin',
+          {
+            kind: 'Removed extensions',
+            event: { type: 'removed_extension', id },
+            detail: `uninstalled: extension ${id}`,
+            urgent: true,
+          },
+          true,
+        );
       if (session) {
         const [access] = await tx<
           { role: string }[]

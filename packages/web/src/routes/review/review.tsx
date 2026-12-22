@@ -69,6 +69,7 @@ import {
 } from '../../ui/review.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
+import { AgentChangesSection } from '../automations/agent-changes.js';
 import { useSimple } from '../developer.js';
 import { MergeSuggestionCard } from '../records/merge.js';
 import { CandidateRecord } from '../records/record-actions.js';
@@ -773,6 +774,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         {!simple && filter === 'all' && (
           <AccountAccessRequests items={accessRequests.data?.items} />
         )}
+        {!simple && filter === 'all' && <AgentChangesSection />}
         {review.error ? (
           <QueryError
             error={review.error}
@@ -1236,6 +1238,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
             }}
           />
         ) : null}
+        {preview && <AgentChangesSection />}
       </HomeScroll>
     </Page>
   );
