@@ -3,14 +3,19 @@ import {
   type CustomerBinding,
   type CustomerDisclosure,
   type CustomerTool,
+  customerAccountIds,
   customerHandlePattern,
   customerPhone,
+  customerTimeMembers,
+  GOOGLE_CALENDAR_REGISTRATION_ID,
   isMemberSet,
   isRecordId,
   type MemberReferences,
   memberHandle,
   type ToolContract,
+  UNKNOWN_MEMBER,
   type VoiceAgentDefinition,
+  type VoiceDefinitionWarning,
   type VoiceDisclosureField,
 } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
@@ -24,10 +29,11 @@ import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { memberIdsIn, memberReferences } from '../records/members.js';
 import { normalizeFieldValue } from '../records/values.js';
 import { relationTargets } from '../records/write.js';
+import { hasBlockingObjects } from '../schema/calendar.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 
-export type DefinitionProblem = { path: string; message: string };
+export type DefinitionProblem = VoiceDefinitionWarning;
 export type CustomerContracts = Record<string, ToolContract>;
 
 export function activeField(schema: CompiledSchema, id: string) {
@@ -93,8 +99,12 @@ export function memberBindings(schema: CompiledSchema, definition: VoiceAgentDef
 }
 
 /** Every member a definition names, to list or to always assign. */
-export const definitionMembers = (schema: CompiledSchema, definition: VoiceAgentDefinition) =>
-  memberBindings(schema, definition).flatMap(({ ids }) => ids);
+export const definitionMembers = (schema: CompiledSchema, definition: VoiceAgentDefinition) => [
+  ...memberBindings(schema, definition).flatMap(({ ids }) => ids),
+  ...definition.actions.flatMap((action) =>
+    action.kind === 'find_times' ? customerTimeMembers(action).map((m) => m.member) : [],
+  ),
+];
 
 /** What a version in use can no longer do because someone it names lost access. */
 export function memberWarnings(
@@ -222,6 +232,20 @@ export function customerTool(
     }
   }
   if (action.kind === 'find_times') {
+    if (action.members) {
+      const choices = action.members.map(({ member }, index) => ({
+        handle: memberHandle(index),
+        name: members.names[member]?.name ?? UNKNOWN_MEMBER,
+      }));
+      properties.member = {
+        type: 'string',
+        enum: choices.map((c) => c.handle),
+        description:
+          'Optional member: ' +
+          choices.map((c) => c.handle + ' is ' + c.name).join(', ') +
+          '. Omit to search anyone.',
+      };
+    }
     properties.fromDate = {
       type: 'string',
       description: 'Optional first date (inclusive), YYYY-MM-DD in the workspace time zone.',
@@ -269,7 +293,7 @@ function bindingKind(binding: CustomerBinding, schema: CompiledSchema) {
   if (binding.source === 'record')
     return binding.field ? activeField(schema, binding.field)?.field.type : 'relation';
   if (binding.source === 'member') return 'member';
-  if (binding.source === 'slot') return 'datetime';
+  if (binding.source === 'slot') return binding.part === 'member' ? 'member' : 'datetime';
   if (binding.source === 'caller') return binding.type;
 }
 
@@ -335,7 +359,8 @@ function checkMemberBinding(
   binding: CustomerBinding,
   problem: (message: string) => void,
 ) {
-  if (binding.source === 'member') return;
+  if (binding.source === 'member' || (binding.source === 'slot' && binding.part === 'member'))
+    return;
   if (binding.source === 'fixed') {
     try {
       if (memberIdsIn(normalizeFieldValue(field, binding.value)).every(isRecordId)) return;
@@ -354,7 +379,7 @@ function checkMemberBinding(
       : undefined;
   if (source?.type !== 'member')
     return problem(
-      'Bind a member field to a fixed member, to a list of members (source "member"), or to the member field of a record',
+      'Bind a member field to a fixed member, a list of members (source "member"), a record member field or a slot with part member',
     );
   if (isMemberSet(source) && !isMemberSet(field))
     problem('This field holds one member, and the record’s field holds several');
@@ -370,7 +395,7 @@ export async function checkDefinition(
   draft = true,
 ) {
   const problems: DefinitionProblem[] = [];
-  const warnings: DefinitionProblem[] = [];
+  const warnings: VoiceDefinitionWarning[] = [];
   const problem = (path: string, message: string) => problems.push({ path, message });
   const contracts: CustomerContracts = Object.create(null);
   const templateNames = new Map<string, string>();
@@ -391,9 +416,20 @@ export async function checkDefinition(
       problem('records.brief', 'Choose active entity fields that contain values');
   }
   const bound = memberBindings(schema, definition);
-  const members = await memberReferences(
-    tx,
-    bound.flatMap(({ ids }) => ids),
+  const members = await memberReferences(tx, definitionMembers(schema, definition));
+  const timeMemberIds = definition.actions.flatMap((action) =>
+    action.kind === 'find_times' ? (action.members?.map((m) => m.member) ?? []) : [],
+  );
+  const connectedMembers = new Set(
+    timeMemberIds.length
+      ? (
+          await tx<{ owner_id: string }[]>`
+    select distinct conn.owner_id from extension_connections conn
+    join extension_installations i on i.id=conn.installation_id
+    where conn.owner_id=any(${timeMemberIds}::text[]) and conn.state='active' and i.state='active'
+      and i.registration_id=${GOOGLE_CALENDAR_REGISTRATION_ID}`
+        ).map((row) => row.owner_id)
+      : [],
   );
   const toolActions = definition.actions.some((action) => action.kind === 'tool');
   const tools = toolActions ? await installedTools(tx, catalog) : [];
@@ -465,8 +501,73 @@ export async function checkDefinition(
       )
         warnings.push({ path, message: 'Values set by people or integrations require review.' });
     }
-    if (action.kind === 'find_times' && !validTimeZone(action.timeZone))
-      at('timeZone', 'Choose an IANA time zone');
+    if (action.kind === 'find_times') {
+      if (!validTimeZone(action.timeZone)) at('timeZone', 'Choose an IANA time zone');
+      for (const member of action.members ?? []) {
+        const ref = members[member.member];
+        if (ref?.status !== 'active') {
+          (draft ? problems : warnings).push({
+            path,
+            message: `${ref?.name ?? member.member}: no longer has access`,
+            calendar: { member: member.member, reason: 'left' },
+          });
+        }
+        const connected = connectedMembers.has(member.member);
+        if (member.calendar && !connected)
+          warnings.push({
+            path,
+            message: `${ref?.name ?? member.member}: the calendar connection is unavailable.`,
+            calendar: { member: member.member, reason: 'unavailable' },
+          });
+        if (!member.calendar) {
+          if (!hasBlockingObjects(schema))
+            (draft ? problems : warnings).push({
+              path,
+              message: 'Configure an object that blocks time before using Retainer records only.',
+            });
+          if (connected)
+            warnings.push({
+              path,
+              message: `${ref?.name ?? member.member}: the connected calendar is not being read.`,
+              calendar: { member: member.member, reason: 'ignored' },
+            });
+        }
+      }
+    }
+    if (action.kind === 'create' || action.kind === 'update') {
+      const usesSlot = Object.values(action.values).some((b) => b.source === 'slot');
+      const object = entity(schema, action.object);
+      if (usesSlot && action.kind === 'create' && !object?.state.calendar?.blocks)
+        warnings.push({
+          path,
+          message: 'This booking does not block time. Configure calendar.blocks.',
+        });
+      if (usesSlot && definition.actions.some((a) => a.kind === 'find_times' && a.members)) {
+        const blocks = object?.state.calendar?.blocks;
+        if (
+          blocks &&
+          'field' in blocks &&
+          !Object.keys(action.values).some(
+            (id) => activeField(schema, id)?.field.universalId === blocks.field,
+          )
+        )
+          warnings.push({
+            path,
+            message: 'This booking must assign the blocking member field from slot part member.',
+          });
+        for (const [key, binding] of Object.entries(action.values)) {
+          if (
+            activeField(schema, key)?.field.type === 'member' &&
+            !(binding.source === 'slot' && binding.part === 'member')
+          )
+            warnings.push({
+              path,
+              message:
+                'Bind the booking member with slot part member to use the member whose time was offered.',
+            });
+        }
+      }
+    }
     if (action.kind === 'whatsapp_template') {
       const contact = activeField(schema, action.bookingContact);
       const status = activeField(schema, action.bookingStatus);
@@ -656,7 +757,14 @@ function disclosure(
           text: `${action.tool} · ${output}`,
         }));
       if (action.kind === 'find_times')
-        return [{ kind: 'calendar_times', text: 'Available calendar times' }];
+        return action.members
+          ? action.members.map((m) => ({
+              kind: 'calendar_times' as const,
+              memberName: members[m.member]?.name ?? m.member,
+              calendar: m.calendar,
+              text: `${members[m.member]?.name ?? m.member}: ${m.calendar ? 'Calendar and Retainer records' : 'Retainer records only'}`,
+            }))
+          : [{ kind: 'calendar_times', text: 'Available calendar times' }];
       return [];
     }),
   ];
@@ -717,13 +825,7 @@ function disclosure(
       }
       return [];
     }),
-    accounts: [
-      ...new Set(
-        definition.actions.flatMap((action) =>
-          'accountOwner' in action && action.accountOwner ? [action.accountOwner] : [],
-        ),
-      ),
-    ],
+    accounts: [...new Set(definition.actions.flatMap(customerAccountIds))],
   };
 }
 

@@ -91,8 +91,8 @@ Headers use the record's existing values and resolved relation labels.
 A visible object can also set `calendar` through the schema engine. The
 mapping stores universal field IDs for Start, optional End or Duration, a
 synced entry reference and hidden status values. The Calendar page reads
-the resulting record overlays separately from busy intervals
-([calendar objects](docs/specs/calendar-objects.md)).
+the resulting record overlays. A mapping can also name a fixed member or a member
+field whose live records block their time ([calendar blocking](docs/specs/calendar-blocking.md)).
 
 Workspaces carry a `schema_version` that increments on every applied change.
 API and MCP schemas are cached per `(workspace, schema_version)`.
@@ -681,6 +681,9 @@ meetings with no CRM match. A shared unique email claim links an unresolved
 managed participant in the same transaction. Busy-only sources retain
 intervals and sync ordering metadata. Availability
 is complete only when every requested schedule has fresh coverage of the range.
+Each member's availability includes blocking record intervals in the workspace
+time zone and synced busy intervals. The calendar core derives these at read time;
+voice bookings hold a workspace/member transaction lock through check and write.
 The [Calendars design](docs/specs/calendars.md) describes provider reconciliation
 and the REST and MCP contracts.
 

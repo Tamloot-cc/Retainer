@@ -380,8 +380,18 @@ export async function describeMembers(
   schema: CompiledSchema,
   options: { emails: boolean; person: string | undefined },
 ): Promise<{ members?: WorkspaceMember[]; membersTruncated?: true }> {
-  if (memberFields(schema).length === 0) return {};
+  const fixed = [...schema.objectsByName.values()].flatMap(({ state }) =>
+    state.calendar?.blocks && 'member' in state.calendar.blocks
+      ? [state.calendar.blocks.member]
+      : [],
+  );
+  if (memberFields(schema).length === 0 && !fixed.length) return {};
   const { members, nextCursor } = await listMembers(tx, schema, {}, options);
+  const extra = await memberReferences(
+    tx,
+    fixed.filter((id) => !members.some((m) => m.id === id)),
+  );
+  members.push(...Object.values(extra));
   return { members, ...(nextCursor ? { membersTruncated: true } : {}) };
 }
 

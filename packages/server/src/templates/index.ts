@@ -63,7 +63,17 @@ export function withoutMembers(operations: Template['operations']): Template['op
           ? [TEXT_ASSIGNEE]
           : [],
     );
-    return [{ ...operation, object: { ...operation.object, fields } }];
+    const { calendar } = operation.object;
+    return [
+      {
+        ...operation,
+        object: {
+          ...operation.object,
+          fields,
+          ...(calendar?.blocks && { calendar: { ...calendar, blocks: undefined } }),
+        },
+      },
+    ];
   });
 }
 

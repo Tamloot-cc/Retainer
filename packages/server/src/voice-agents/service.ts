@@ -2,8 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   type Actor,
   type Allowed,
+  type CustomerAction,
   type CustomerModel,
+  customerAccountIds,
+  customerTimeMembers,
   isMemberSet,
+  type MemberReferences,
   type VoiceAgentDefinition,
   type VoiceAgentMembers,
   type VoicePublicationReview,
@@ -35,6 +39,7 @@ import { whatsappLines, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { customerActionOutcome } from '../memory/event-links.js';
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { describeMembers, memberReferences } from '../records/members.js';
+import { hasBlockingObjects } from '../schema/calendar.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import {
@@ -46,6 +51,7 @@ import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js
 import {
   type CustomerContracts,
   checkDefinition,
+  definitionMembers,
   memberBindings,
   memberWarnings,
   requireDefinition,
@@ -105,6 +111,75 @@ export type CustomerAuthority = {
 };
 
 type CustomerOwner = CustomerAuthority['owners'][string];
+
+/** Keep the original action key for published single-owner versions. */
+export const timeOwnerKey = (
+  action: Extract<CustomerAction, { kind: 'find_times' }>,
+  member: string,
+) => (action.members ? `${action.name}:${member}` : action.name);
+
+/** The listed members whose schedule this action may read now, in listed order. */
+export async function usableTimeMembers(
+  tx: Tx,
+  workspace: string,
+  schema: CompiledSchema,
+  action: Extract<CustomerAction, { kind: 'find_times' }>,
+  authority: CustomerAuthority,
+  options: {
+    preview?: { tester: string | null };
+    line?: string | null;
+    /** The members' names, when the caller has already read them. */
+    names?: MemberReferences;
+    /** Stop at the first usable member, for callers that only ask whether there is one. */
+    firstOnly?: boolean;
+  } = {},
+) {
+  const { preview, line, firstOnly } = options;
+  const candidates = customerTimeMembers(action);
+  const names =
+    options.names ??
+    (await memberReferences(
+      tx,
+      candidates.map((m) => m.member),
+    ));
+  const recordsBlock = hasBlockingObjects(schema);
+  const usable: typeof candidates = [];
+  for (const member of candidates) {
+    if (names[member.member]?.status !== 'active') continue;
+    if (!member.calendar) {
+      if (!recordsBlock) continue;
+    } else if (preview) {
+      if (preview.tester !== member.member) continue;
+    } else {
+      const owner = authority.owners[timeOwnerKey(action, member.member)];
+      if (line && owner?.inboundLines && !owner.inboundLines.includes(line)) continue;
+      if (!(await customerOwnerConnection(tx, workspace, owner))) continue;
+    }
+    usable.push(member);
+    if (firstOnly) break;
+  }
+  return usable;
+}
+
+/** Listed searches may have different hours. The version can answer while any is usable. */
+export async function hasUsableListedSchedule(
+  tx: Tx,
+  workspace: string,
+  schema: CompiledSchema,
+  definition: VoiceAgentDefinition,
+  authority: CustomerAuthority,
+) {
+  let listed = false;
+  for (const action of definition.actions) {
+    if (action.kind !== 'find_times' || !action.members) continue;
+    listed = true;
+    const usable = await usableTimeMembers(tx, workspace, schema, action, authority, {
+      firstOnly: true,
+    });
+    if (usable.length) return true;
+  }
+  return !listed;
+}
 
 /** The pinned calendar account owner's live connection, still the same Google account. */
 export async function customerOwnerConnection(
@@ -282,10 +357,22 @@ async function invalidCustomerVersion(
   version: VersionRow,
   catalog: RuntimeCatalog,
 ) {
-  for (const owner of Object.values(version.contracts.owners)) {
-    if (!(await customerOwnerConnection(tx, workspace, owner))) return 'account_owner_unavailable';
-  }
   const schema = await getSchema(tx, workspace);
+  if (
+    !(await hasUsableListedSchedule(tx, workspace, schema, version.definition, version.contracts))
+  )
+    return 'account_owner_unavailable';
+  for (const action of version.definition.actions) {
+    if (
+      (action.kind === 'find_times' &&
+        !action.members &&
+        !(await usableTimeMembers(tx, workspace, schema, action, version.contracts)).length) ||
+      (action.kind === 'tool' &&
+        action.accountOwner &&
+        !(await customerOwnerConnection(tx, workspace, version.contracts.owners[action.name])))
+    )
+      return 'account_owner_unavailable';
+  }
   const checked = await checkDefinition(tx, workspace, schema, version.definition, catalog, false);
   if (
     Object.entries(version.contracts.tools).some(
@@ -472,12 +559,28 @@ export class VoiceAgents {
       );
       const members = await memberReferences(
         tx,
-        bound.flatMap(({ ids }) => ids),
+        [...versions, ...proposals].flatMap(({ definition }) =>
+          definitionMembers(schema, definition),
+        ),
       );
       const listed: VoiceAgentMembers = {
         memberFields: Object.fromEntries(bound.map(({ fieldId, label }) => [fieldId, label])),
         members,
-        warnings: active ? memberWarnings(schema, active.definition, members) : [],
+        warnings: active
+          ? [
+              ...memberWarnings(schema, active.definition, members),
+              ...(
+                await checkDefinition(
+                  tx,
+                  caller.workspaceId,
+                  schema,
+                  active.definition,
+                  this.options.catalog,
+                  false,
+                )
+              ).warnings,
+            ]
+          : [],
       };
       return {
         ...listed,
@@ -527,8 +630,8 @@ export class VoiceAgents {
           (!!caller.userId && proposal.automation_owner_id === caller.userId))) ||
       (!!proposal.access_requested_by &&
         !!caller.userId &&
-        proposal.definition.actions.some(
-          (action) => 'accountOwner' in action && action.accountOwner === caller.userId,
+        proposal.definition.actions.some((action) =>
+          customerAccountIds(action).includes(caller.userId ?? ''),
         ))
     );
   }
@@ -1052,27 +1155,25 @@ export class VoiceAgents {
   ) {
     const checked = requireDefinition(await this.checkInTransaction(tx, workspace, definition));
     const owners: CustomerAuthority['owners'] = Object.create(null);
-    const memberActions = definition.actions.filter(
-      (action) => 'accountOwner' in action && action.accountOwner,
+    const memberActions = definition.actions.flatMap((action) =>
+      customerAccountIds(action).map((id) => ({ action, id })),
     );
     const tools = memberActions.length ? await installedTools(tx, this.options.catalog) : [];
-    for (const action of memberActions) {
-      if (!('accountOwner' in action) || !action.accountOwner) continue;
+    for (const { action, id } of memberActions) {
       const tool = tools.find(
         (tool) => calendarOwnerTool(tool) && (action.kind !== 'tool' || action.tool === tool.name),
       );
       const connection =
-        tool &&
-        (await calendarOwnerConnection(tx, workspace, tool.installationId, action.accountOwner));
+        tool && (await calendarOwnerConnection(tx, workspace, tool.installationId, id));
       if (!tool || !connection)
         throw new AppError(
           422,
           'account_owner_unavailable',
           'The calendar account owner must connect their account.',
         );
-      owners[action.name] = {
-        id: action.accountOwner,
-        name: connection.owner.name ?? action.accountOwner,
+      owners[action.kind === 'find_times' ? timeOwnerKey(action, id) : action.name] = {
+        id,
+        name: connection.owner.name ?? id,
         sourceAccountId: connection.source_account_id,
         installationId: tool.installationId,
       };

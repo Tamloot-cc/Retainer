@@ -53,3 +53,11 @@ retainer automation change --file change.json --idempotency-key remove-after-cal
 Use the returned link when a decision is needed. `retainer automation status
 <request-id>` shows the current request and receipt. Editors and admins can
 apply safe changes, prepare, preview and undo without elevation.
+
+For a reception agent that books appointments, configure a Calendar mapping on the
+appointment object and choose whose time it blocks. The agent can offer times
+from several practitioners, using each connected calendar with its owner's
+consent or the practitioner's Retainer records alone. Create the appointment
+first to hold the time, then create the Google Calendar meeting if needed. A
+second appointment cannot use an occupied time. If a practitioner’s calendar
+is waiting for a fresh sync, the agent can still offer the others’ times.

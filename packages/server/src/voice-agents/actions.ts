@@ -5,10 +5,12 @@ import {
   type CustomerActionResult,
   type CustomerBinding,
   customerPhone,
+  customerTimeMembers,
   isMemberSet,
   memberHandle,
   memberHandleIndex,
   primaryCopyValue,
+  type VoiceAgentDefinition,
   whatsappVariables,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -48,8 +50,14 @@ import {
   takesMessage,
 } from './definition.js';
 import { callableNumbers, memberNames, resolveScope, type ScopedRecord } from './scope.js';
-import { type CustomerAuthority, CustomerSendRefused, customerOwnerConnection } from './service.js';
-import { findCustomerTimes, slotStillFree, timePreference } from './slots.js';
+import {
+  type CustomerAuthority,
+  CustomerSendRefused,
+  customerOwnerConnection,
+  hasUsableListedSchedule,
+  usableTimeMembers,
+} from './service.js';
+import { findCustomerTimes, lockBookingMember, slotStillFree, timePreference } from './slots.js';
 import { localTime, workspaceZone } from './times.js';
 import {
   renderWhatsAppTemplate,
@@ -81,13 +89,16 @@ type ActionContext = {
   schema: CompiledSchema;
   caller: Caller;
   authority: CustomerAuthority;
+  definition: VoiceAgentDefinition;
   key: string;
 };
 
 /** A refusal whose message tells the agent what to fix or ask for. */
 class RefusedInput extends AppError {}
 
-const refused = (reason: string): Execution => ({ result: { outcome: 'refused', reason } });
+const refused = (reason: string, code?: CustomerActionResult['code']): Execution => ({
+  result: { outcome: 'refused', ...(code && { code }), reason },
+});
 
 export function callerValue(
   binding: Extract<CustomerBinding, { source: 'caller' }>,
@@ -255,14 +266,27 @@ async function resolveInputs(
   action: CustomerAction,
   input: Args,
   scope: ScopedRecord[],
+  target?: string,
 ) {
-  const { tx, row, schema, caller } = context;
+  const { tx, row, schema, caller, authority } = context;
   const bound = Object.entries(actionBindings(action));
   const referenced = bound.flatMap(([, binding]) =>
     binding.source === 'record' ? [requireHandle(scope, input[binding.argument])] : [],
   );
   const records = await scopedData(tx, referenced);
   const slotsChecked = new Set<string>();
+  const slotIds = [
+    ...new Set(
+      bound.flatMap(([, binding]) =>
+        binding.source === 'slot' ? [String(input[binding.argument])] : [],
+      ),
+    ),
+  ];
+  if (action.kind === 'create' || action.kind === 'update') {
+    // Record locks precede these transaction locks; every competing booking checks after acquiring them.
+    const members = [...new Set(slotIds.flatMap((id) => row.slots[id]?.accountOwner ?? []))].sort();
+    for (const member of members) await lockBookingMember(tx, row.workspace_id, member);
+  }
   const values: Args = Object.create(null);
   for (const [key, binding] of bound) {
     if (binding.source === 'fixed') {
@@ -295,14 +319,26 @@ async function resolveInputs(
             action.accountOwner !== slot.accountOwner)
         )
           throw new RefusedInput(422, 'unknown_slot', 'Choose a slot offered in this conversation');
-        if (!slotsChecked.has(id) && !(await slotStillFree(tx, schema, caller, slot)))
+        const ignore = action.kind === 'tool' ? (slot.records ?? []) : target ? [target] : [];
+        // Every entry for one member pins the same connection and consent.
+        const owner = Object.values(authority.owners).find((o) => o.id === slot.accountOwner);
+        if (
+          !slotsChecked.has(id) &&
+          ((slot.calendar !== false &&
+            (row.preview_by
+              ? row.tester_person_id !== slot.accountOwner
+              : !(await customerOwnerConnection(tx, row.workspace_id, owner)))) ||
+            (await memberReferences(tx, [slot.accountOwner]))[slot.accountOwner]?.status !==
+              'active' ||
+            !(await slotStillFree(tx, schema, caller, slot, ignore)))
+        )
           throw new RefusedInput(
             422,
             'slot_unavailable',
             'The time is unavailable. Offer another time.',
           );
         slotsChecked.add(id);
-        values[key] = slot[binding.part];
+        values[key] = binding.part === 'member' ? slot.accountOwner : slot[binding.part];
         break;
       }
       case 'member': {
@@ -315,7 +351,7 @@ async function resolveInputs(
         break;
     }
   }
-  return { values, referenced: [...new Set(referenced.map(({ id }) => id))] };
+  return { values, slotIds, referenced: [...new Set(referenced.map(({ id }) => id))] };
 }
 
 export class CustomerActions {
@@ -435,7 +471,15 @@ export class CustomerActions {
               try {
                 execution = await tx.savepoint((savepoint) =>
                   this.execute(
-                    { tx: savepoint as unknown as Tx, row, schema, caller, authority, key },
+                    {
+                      tx: savepoint as unknown as Tx,
+                      row,
+                      schema,
+                      caller,
+                      authority,
+                      definition,
+                      key,
+                    },
                     action,
                     input,
                     scope,
@@ -449,11 +493,13 @@ export class CustomerActions {
                   !(error instanceof AppError && error.status < 500)
                 )
                   throw error;
-                execution = refused(
+                execution =
                   error instanceof RefusedInput
-                    ? error.message
-                    : 'The action could not be performed with these arguments',
-                );
+                    ? refused(
+                        error.message,
+                        error.code === 'slot_unavailable' ? error.code : undefined,
+                      )
+                    : refused('The action could not be performed with these arguments');
               }
             }
           }
@@ -570,29 +616,102 @@ export class CustomerActions {
       };
     }
     if (action.kind === 'find_times') {
-      const owner = context.authority.owners[action.name];
-      if (
-        owner?.inboundLines &&
-        row.direction === 'inbound' &&
-        row.line_id &&
-        !owner.inboundLines.includes(row.line_id)
-      )
-        return refused('The account owner must allow use on this line.');
-
-      if (!row.preview_by && !(await customerOwnerConnection(tx, row.workspace_id, owner))) {
-        await this.pause(context, 'account_owner_unavailable');
-        return refused('The calendar connection is unavailable');
-      }
-      if (row.preview_by && row.tester_person_id !== action.accountOwner)
-        return refused('Preview availability on your own calendar');
       const preference = timePreference.safeParse(input);
       if (!preference.success)
         return refused(
           'Give an ordered date range as YYYY-MM-DD and morning, afternoon or evening, or omit the preferences',
         );
+      const candidates = customerTimeMembers(action);
+      const names = await memberReferences(
+        tx,
+        candidates.map((m) => m.member),
+      );
+      const nameOf = (id: string) => names[id]?.name ?? id;
+      const chosen = preference.data.member;
+      const selected =
+        chosen && action.members ? candidates[memberHandleIndex(candidates, chosen)] : undefined;
+      if (chosen && !selected) return refused('Choose a listed member or omit member.');
+      const usable = await usableTimeMembers(
+        tx,
+        row.workspace_id,
+        schema,
+        action,
+        context.authority,
+        {
+          preview: row.preview_by ? { tester: row.tester_person_id } : undefined,
+          line: row.direction === 'inbound' ? row.line_id : null,
+          names,
+        },
+      );
+      if (!usable.length) {
+        if (!action.members && row.preview_by)
+          return refused('Preview availability on your own calendar');
+        if (
+          !action.members &&
+          row.line_id &&
+          row.direction === 'inbound' &&
+          context.authority.owners[action.name]?.inboundLines &&
+          !context.authority.owners[action.name]?.inboundLines?.includes(row.line_id)
+        )
+          return refused('The account owner must allow use on this line.');
+        if (
+          !row.preview_by &&
+          !(action.members
+            ? await hasUsableListedSchedule(
+                tx,
+                row.workspace_id,
+                schema,
+                context.definition,
+                context.authority,
+              )
+            : (await usableTimeMembers(tx, row.workspace_id, schema, action, context.authority))
+                .length)
+        )
+          await this.pause(context, 'account_owner_unavailable');
+        return action.members
+          ? {
+              result: {
+                outcome: 'refused',
+                reason: 'None of the listed members are available.',
+                output: { unavailable: candidates.map((m) => nameOf(m.member)) },
+              },
+            }
+          : refused('The calendar connection is unavailable');
+      }
       const timeZone = await workspaceZone(tx, row.workspace_id);
-      const found = await findCustomerTimes(tx, schema, caller, action, preference.data, timeZone);
-      if (!found) return refused('Calendar coverage is unavailable');
+      const found = await findCustomerTimes(
+        tx,
+        schema,
+        caller,
+        action,
+        preference.data,
+        timeZone,
+        usable,
+      );
+      const unavailable = candidates
+        .filter(
+          (m) =>
+            !usable.some((candidate) => candidate.member === m.member) ||
+            found.unavailable.includes(m.member),
+        )
+        .map((m) => m.member);
+      if (!action.members && unavailable.length) return refused('Calendar coverage is unavailable');
+      if (unavailable.length === candidates.length) {
+        return {
+          result: {
+            outcome: 'refused',
+            reason: 'Calendar coverage is unavailable for all listed members.',
+            output: { unavailable: unavailable.map(nameOf) },
+          },
+        };
+      }
+      if (selected && unavailable.includes(selected.member))
+        return refused(
+          `${nameOf(selected.member)} is unavailable. Offer ${candidates
+            .filter((m) => !unavailable.includes(m.member))
+            .map((m) => nameOf(m.member))
+            .join(', ')}.`,
+        );
       const { slots, status } = found;
       await tx`update customer_conversations set slots = slots || ${tx.json(jsonValue(slots))}::jsonb where id = ${row.id}`;
       // Every time an agent is given is in the workspace's zone, whatever zone the hours use.
@@ -601,10 +720,12 @@ export class CustomerActions {
           outcome: 'done',
           output: {
             status,
-            slots: Object.entries(slots).map(([slot, { start, end }]) => ({
+            ...(action.members && { unavailable: unavailable.map(nameOf) }),
+            slots: Object.entries(slots).map(([slot, { start, end, accountOwner }]) => ({
               slot,
               start: localTime(start, timeZone),
               end: localTime(end, timeZone),
+              ...(action.members && { member: nameOf(accountOwner) }),
             })),
           },
         },
@@ -625,7 +746,13 @@ export class CustomerActions {
       } else if (!(await scopedData(tx, [target])).has(target.id))
         return refused('This record is no longer available');
     }
-    const { values, referenced } = await resolveInputs(context, action, input, scope);
+    const { values, referenced, slotIds } = await resolveInputs(
+      context,
+      action,
+      input,
+      scope,
+      target?.id,
+    );
     if (action.kind === 'tool') return this.callTool(context, action, values, referenced);
     if (!object) return refused('This object is unavailable');
     const stored = locked?.data ?? target?.example;
@@ -693,6 +820,15 @@ export class CustomerActions {
     if (record.object_type_id !== object.id) return refused('This record is unavailable');
     const result = await writeFields(tx, write, object, record, writes);
     const outcome = Object.values(result).includes('pending_review') ? 'pending_review' : 'done';
+    if (slotIds.length) {
+      const slots = { ...row.slots };
+      for (const id of slotIds) {
+        const slot = slots[id];
+        if (slot)
+          slots[id] = { ...slot, records: [...new Set([...(slot.records ?? []), record.id])] };
+      }
+      await tx`update customer_conversations set slots=${tx.json(jsonValue(slots))} where id=${row.id}`;
+    }
     const touched = [...new Set([record.id, ...referenced])];
     if (action.kind === 'create' && outcome === 'done')
       return {

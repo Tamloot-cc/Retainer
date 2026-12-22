@@ -14,7 +14,13 @@ import { customerUnauthorized } from '../voice-agent-runtime/credentials.js';
 import type { CustomerScope } from './scope.js';
 import { type CustomerAuthority, loadCustomerVersion, type VoiceAgents } from './service.js';
 
-export type Slot = { start: string; end: string; accountOwner: string };
+export type Slot = {
+  start: string;
+  end: string;
+  accountOwner: string;
+  calendar?: boolean;
+  records?: string[];
+};
 export type ConversationRow = {
   id: string;
   workspace_id: string;

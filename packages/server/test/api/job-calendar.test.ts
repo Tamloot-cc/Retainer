@@ -9,6 +9,8 @@ import {
 import { generateKeyPair } from 'jose';
 import { expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
+import { createApiKey } from '../../src/auth/keys.js';
+import { queryCalendar } from '../../src/calendars/read.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
@@ -23,10 +25,13 @@ import { jobSdkDescription } from '../../src/jobs/check.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { authorityFor } from '../../src/jobs/sources.js';
-import { createRecord } from '../../src/records/service.js';
+import { createRecord, deleteRecord, patchRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
+import { runSchemaChange } from '../../src/schema-engine/engine.js';
+import { describeSchema } from '../../src/schema-engine/service.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { findCustomerTimes } from '../../src/voice-agents/slots.js';
+import { endLostMemberships } from '../../src/workspaces/leaving.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 
@@ -221,11 +226,16 @@ const read = (job: Awaited<ReturnType<typeof calendarJob>>, args: Record<string,
   job.broker.read(job.lease, { operation: 'calendar.get', args: { ...day, ...args } });
 
 type Result = {
-  availability: { kind: string; id: string; coverage: string; reason?: string }[];
+  availability: {
+    kind: string;
+    id: string;
+    coverage: string;
+    reason?: string;
+    busy: { start: string; end: string }[];
+  }[];
   calendars: {
     id: string;
     owner?: string;
-    busy: { start: string; end: string }[];
     busyBlocks?: { start: string; end: string }[];
     entries?: { title: string }[];
   }[];
@@ -267,11 +277,11 @@ it('reads the acting member’s calendar by default, and a teammate’s when nam
   await expect(read(job, { objectTimeZone: 'UTC' })).rejects.toThrow();
   const mine = (await read(job, {})) as Result;
   expect(mine).not.toHaveProperty('objectItems');
-  expect(mine.availability).toEqual([
+  expect(mine.availability).toMatchObject([
     { kind: 'member', id: world.owner.userId, coverage: 'complete' },
   ]);
   expect(mine.calendars.map(({ id }) => id)).toEqual([own]);
-  expect(mine.calendars[0]?.busy).toEqual([
+  expect(mine.availability[0]?.busy).toEqual([
     { start: '2031-03-03T09:00:00.000Z', end: '2031-03-03T09:30:00.000Z' },
     { start: '2031-03-03T10:00:00.000Z', end: '2031-03-03T11:00:00.000Z' },
   ]);
@@ -285,7 +295,7 @@ it('reads the acting member’s calendar by default, and a teammate’s when nam
     members: [world.owner.userId, world.teammate.userId],
   })) as Result;
   expect(both.availability.map(({ coverage }) => coverage)).toEqual(['complete', 'complete']);
-  expect(both.calendars.find(({ id }) => id === theirs)?.busy).toEqual([
+  expect(both.availability.find(({ id }) => id === world.teammate.userId)?.busy).toEqual([
     { start: '2031-03-03T14:00:00.000Z', end: '2031-03-03T15:00:00.000Z' },
   ]);
   expect(both.calendars.find(({ id }) => id === theirs)?.entries).toEqual([]);
@@ -293,7 +303,7 @@ it('reads the acting member’s calendar by default, and a teammate’s when nam
   // busyOnly leaves meetings out, as it does for the tool.
   const plain = (await read(job, { busyOnly: true })) as Result;
   expect(plain.calendars[0]?.entries).toBeUndefined();
-  expect(plain.calendars[0]?.busy).toHaveLength(2);
+  expect(plain.availability[0]?.busy).toHaveLength(2);
 });
 
 it('reads the default calendar of the member the job acts for, not the member who approved it', async () => {
@@ -305,7 +315,7 @@ it('reads the default calendar of the member the job acts for, not the member wh
     where id=${job.jobId}`;
   const result = (await read(job, {})) as Result;
   expect(result.availability).toEqual([
-    { kind: 'member', id: world.teammate.userId, coverage: 'complete' },
+    { kind: 'member', id: world.teammate.userId, coverage: 'complete', busy: [] },
   ]);
   expect(result.calendars.map(({ id }) => id)).toEqual([theirs]);
 });
@@ -330,16 +340,22 @@ it('reports unknown coverage for a stale, missing or out-of-window calendar, so 
     members: [world.owner.userId, world.teammate.userId, absent],
   })) as Result;
   expect(result.availability).toEqual([
-    { kind: 'member', id: world.owner.userId, coverage: 'complete' },
-    { kind: 'member', id: world.teammate.userId, coverage: 'unknown', reason: 'stale' },
-    { kind: 'member', id: absent, coverage: 'unknown', reason: 'missing' },
+    { kind: 'member', id: world.owner.userId, coverage: 'complete', busy: [] },
+    { kind: 'member', id: world.teammate.userId, coverage: 'unknown', reason: 'stale', busy: [] },
+    { kind: 'member', id: absent, coverage: 'unknown', reason: 'missing', busy: [] },
   ]);
   const late = (await read(job, {
     from: '2031-03-09T00:00:00Z',
     to: '2031-03-12T00:00:00Z',
   })) as Result;
   expect(late.availability).toEqual([
-    { kind: 'member', id: world.owner.userId, coverage: 'unknown', reason: 'outside_window' },
+    {
+      kind: 'member',
+      id: world.owner.userId,
+      coverage: 'unknown',
+      reason: 'outside_window',
+      busy: [],
+    },
   ]);
 });
 
@@ -409,8 +425,8 @@ it('gives fixed code a typed retainer.calendar.get only when the plan has the gr
   const source = `
     export async function main({ retainer }: JobContext): Promise<JobReport> {
       const answer = await retainer.calendar.get({ from: '${day.from}', to: '${day.to}' });
-      const free = answer.availability.every((entry) => entry.coverage === 'complete') && answer.calendars.every((calendar) => calendar.busy.length === 0);
-      return { ending: { kind: 'finish', outcome: 'Free: ' + free }, notes: { busy: answer.calendars.map((calendar) => calendar.busy.length) }, log: '', changed: false };
+      const free = answer.availability.every((entry) => entry.coverage === 'complete') && answer.availability.every((calendar) => calendar.busy.length === 0);
+      return { ending: { kind: 'finish', outcome: 'Free: ' + free }, notes: { busy: answer.availability.map((calendar) => calendar.busy.length) }, log: '', changed: false };
     }
   `;
   const world = await workspace();
@@ -545,9 +561,12 @@ it('offers the job’s agent get_calendar with the same inputs as the tool, when
   expect(answer.body).toMatchObject({
     ok: true,
     output: {
-      availability: [{ kind: 'member', coverage: 'complete' }],
-      calendars: [
-        { busy: [{ start: '2031-03-03T10:00:00.000Z', end: '2031-03-03T11:00:00.000Z' }] },
+      availability: [
+        {
+          kind: 'member',
+          coverage: 'complete',
+          busy: [{ start: '2031-03-03T10:00:00.000Z', end: '2031-03-03T11:00:00.000Z' }],
+        },
       ],
     },
   });
@@ -570,7 +589,7 @@ it('forces calendar availability to busy-only when a focused job has a family fe
   const job = await calendarJob({ world, calendar: true, focus: focus.id });
   const result = (await read(job, { busyOnly: false })) as Result;
   expect(result.calendars[0]?.entries).toBeUndefined();
-  expect(result.calendars[0]?.busy).toHaveLength(2);
+  expect(result.availability[0]?.busy).toHaveLength(2);
   expect(result.availability[0]?.coverage).toBe('complete');
   expect(JSON.stringify(result)).not.toContain('Planning with Dana');
 });
@@ -611,6 +630,293 @@ it('searches real calendar coverage for preferred customer times', async () => {
   expect(Object.values(result.slots).map(({ start }) => start)).toEqual(
     ['13:00', '13:30', '14:00', '14:30', '15:00'].map((time) => `${date}T${time}:00.000Z`),
   );
+  const listed = await inWorkspace(world.sql, world.workspaceId, async (tx) =>
+    findCustomerTimes(
+      tx,
+      await getSchema(tx, world.workspaceId),
+      world.owner,
+      {
+        ...settings,
+        accountOwner: undefined,
+        members: [
+          { member: world.owner.userId, calendar: false },
+          { member: world.teammate.userId, calendar: false },
+        ],
+      },
+      { member: 'm1', fromDate: date, toDate: date, timeOfDay: 'afternoon' },
+      'UTC',
+    ),
+  );
+  expect(Object.values(listed.slots)[0]).toMatchObject({
+    start: `${date}T12:00:00.000Z`,
+    accountOwner: world.owner.userId,
+  });
   await db.owner`update calendars set covered_to=now() where id=${calendar}`;
-  expect(await search()).toBeNull();
+  expect((await search()).unavailable).toEqual([world.owner.userId]);
+});
+
+it('reads record blockers without a synced calendar, uses workspace civil dates and keeps fenced Jobs private', async () => {
+  const world = await workspace();
+  const { sql, owner, teammate, workspaceId } = world;
+  await inWorkspace(sql, workspaceId, async (tx) => {
+    await runSchemaChange(tx, {
+      ...owner,
+      operations: [
+        {
+          op: 'create_object',
+          object: {
+            nameSingular: 'dayOff',
+            namePlural: 'daysOff',
+            labelSingular: 'Day off',
+            labelPlural: 'Days off',
+            fields: [
+              { name: 'title', label: 'Title', type: 'text' },
+              { name: 'day', label: 'Day', type: 'date' },
+              { name: 'people', label: 'People', type: 'member', settings: { multiple: true } },
+            ],
+            labelField: 'title',
+            calendar: { start: 'day', blocks: { field: 'people' } },
+          },
+        },
+      ],
+    });
+  });
+  await db.owner`update workspaces set settings=jsonb_set(settings,'{timeZone}','"America/New_York"'::jsonb) where id=${workspaceId}`;
+  const record = await createRecord(sql, owner, 'dayOff', {
+    title: 'Private patient',
+    day: '2031-03-09',
+    people: [owner.userId, teammate.userId],
+  });
+  const range = {
+    from: '2031-03-08T00:00:00Z',
+    to: '2031-03-11T00:00:00Z',
+    members: [owner.userId, teammate.userId],
+  };
+  // The DST day is 23 elapsed hours in New York, independently of display zone.
+  const expected = [{ start: '2031-03-09T05:00:00.000Z', end: '2031-03-10T04:00:00.000Z' }];
+  for (const objectTimeZone of ['UTC', 'Asia/Jerusalem']) {
+    const result = await queryCalendar(sql, owner, { ...range, objectTimeZone });
+    expect(result.availability.map((a) => a.busy)).toEqual([expected, expected]);
+    expect(result.availability.map((a) => a.coverage)).toEqual(['unknown', 'unknown']);
+    expect(result.objectItems?.find((item) => item.id === record.id)?.blocks?.sort()).toEqual(
+      [owner.userId, teammate.userId].sort(),
+    );
+  }
+  const focus = await createRecord(sql, owner, 'person', { name: 'Focus' });
+  const job = await calendarJob({ world, calendar: true, focus: focus.id });
+  const result = (await read(job, { ...range, busyOnly: false })) as Result;
+  expect(result.availability.map((a) => a.busy)).toEqual([expected, expected]);
+  expect(JSON.stringify(result)).not.toContain('Private patient');
+  expect(JSON.stringify(result)).not.toContain(record.id);
+  expect(result.calendars).toEqual([]);
+  const other = await workspace();
+  expect(
+    (await queryCalendar(other.sql, other.owner, range)).availability.map((a) => a.busy),
+  ).toEqual([[], []]);
+});
+
+it('configures blockers over MCP and follows each member’s linked meeting even outside the window', async () => {
+  const world = await workspace();
+  const { sql, owner, teammate, workspaceId } = world;
+  const own = await memberCalendar(world, owner.userId);
+  const api = startTestApp(db);
+  const { key } = await createApiKey(db.owner, {
+    workspace: workspaceId,
+    name: 'Booking agent',
+    actor: owner.actor,
+    scopes: ['admin'],
+  });
+  const client = await api.mcpClient(key);
+  try {
+    const mapping = {
+      start: 'start',
+      end: 'end',
+      entry: 'meeting',
+      hide: { field: 'status', values: ['cancelled'] },
+      blocks: { field: 'people' },
+    };
+    const change = (operations: unknown[]) => client.call('propose_schema_change', { operations });
+    const object = {
+      nameSingular: 'visit',
+      namePlural: 'visits',
+      labelSingular: 'Visit',
+      labelPlural: 'Visits',
+      labelField: 'title',
+      fields: [
+        { name: 'title', label: 'Title', type: 'text' },
+        { name: 'start', label: 'Start', type: 'date_time' },
+        { name: 'end', label: 'End', type: 'date_time' },
+        { name: 'meeting', label: 'Meeting', type: 'text' },
+        { name: 'people', label: 'People', type: 'member', settings: { multiple: true } },
+        {
+          name: 'status',
+          label: 'Status',
+          type: 'select',
+          settings: {
+            options: [
+              { value: 'cancelled', label: 'Cancelled' },
+              { value: 'confirmed', label: 'Confirmed' },
+            ],
+          },
+        },
+      ],
+    };
+    const created = await change([
+      { op: 'create_object', object: { ...object, calendar: mapping } },
+    ]);
+    expect(created.isError, JSON.stringify(created.body)).toBe(false);
+    for (const calendar of [
+      { ...mapping, blocks: { field: 'title' } },
+      { ...mapping, blocks: { member: 'me' } },
+      { ...mapping, end: undefined },
+    ]) {
+      expect((await change([{ op: 'update_object', object: 'visit', calendar }])).isError).toBe(
+        true,
+      );
+    }
+    const meeting = await createRecord(sql, owner, 'calendarEntry', {
+      title: 'Moved meeting',
+      startsAt: '2031-04-03T09:00:00Z',
+      endsAt: '2031-04-03T10:00:00Z',
+    });
+    await db.owner`insert into calendar_entry_calendars(workspace_id,calendar_id,record_id) values(${workspaceId},${own},${meeting.id})`;
+    const visit = await client.call('upsert_record', {
+      object: 'visit',
+      values: {
+        title: 'Appointment',
+        start: '2031-03-03T09:00:00Z',
+        end: '2031-03-03T10:00:00Z',
+        meeting: meeting.id,
+        people: [owner.userId, teammate.userId],
+      },
+    });
+    expect(visit.isError, JSON.stringify(visit.body)).toBe(false);
+    const id = visit.body.id;
+    const query = async () =>
+      (
+        await client.call('get_calendar', {
+          ...day,
+          members: [owner.userId, teammate.userId],
+          objectTimeZone: 'UTC',
+        })
+      ).body;
+    const block = [{ start: '2031-03-03T09:00:00.000Z', end: '2031-03-03T10:00:00.000Z' }];
+    const result = await query();
+    expect(result.availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([[], block]);
+    expect(result.objectItems).toContainEqual(
+      expect.objectContaining({ id, blocks: [teammate.userId] }),
+    );
+    await db.owner`update calendar_entries set starts_at='2031-03-03T09:00:00Z',ends_at='2031-03-03T10:00:00Z',show_as='free' where record_id=${meeting.id}`;
+    expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([
+      [],
+      block,
+    ]);
+    await db.owner`update calendar_entries set show_as='busy' where record_id=${meeting.id}`;
+    await db.owner`update calendar_entry_calendars set response='declined' where record_id=${meeting.id}`;
+    expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([
+      [],
+      block,
+    ]);
+    await db.owner`update extension_connections set state='disconnected' where workspace_id=${workspaceId} and owner_id=${owner.userId}`;
+    expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([
+      block,
+      block,
+    ]);
+    await db.owner`update extension_connections set state='active' where workspace_id=${workspaceId} and owner_id=${owner.userId}`;
+    await db.owner`update calendar_entries set status='cancelled' where record_id=${meeting.id}`;
+    expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([
+      block,
+      block,
+    ]);
+    // The provider still knows a locally suppressed meeting, outside this window.
+    const meetingKey = 'suppressed-fixture';
+    await db.owner`insert into calendar_meetings(workspace_id,key,record_id,suppressed)
+      values(${workspaceId},${meetingKey},${meeting.id},true)`;
+    await db.owner`insert into calendar_copies(workspace_id,calendar_id,source_item_id,meeting_key,observation,seen_at,state,starts_at,ends_at)
+      values(${workspaceId},${own},'suppressed-copy',${meetingKey},1,now(),'live','2031-04-03T09:00:00Z','2031-04-03T10:00:00Z')`;
+    await db.owner`delete from calendar_entry_calendars where record_id=${meeting.id}`;
+    await db.owner`delete from calendar_entries where record_id=${meeting.id}`;
+    expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([
+      [],
+      block,
+    ]);
+    // A provider cancellation removes its authority over the linked record's time.
+    await db.owner`update calendar_copies set state='cancelled' where meeting_key=${meetingKey}`;
+    expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([
+      block,
+      block,
+    ]);
+    await patchRecord(sql, owner, id, { values: { status: 'cancelled' } });
+    expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([[], []]);
+    await patchRecord(sql, owner, id, { values: { status: 'confirmed', people: [] } });
+    expect((await query()).objectItems).toContainEqual(
+      expect.objectContaining({ id, notBlocking: 'no_member', blocks: [] }),
+    );
+    await patchRecord(sql, owner, id, { values: { people: [owner.userId], end: null } });
+    expect((await query()).objectItems).toContainEqual(
+      expect.objectContaining({ id, notBlocking: 'no_length', blocks: [] }),
+    );
+    await patchRecord(sql, owner, id, { values: { end: '2031-03-03T10:00:00Z' } });
+    expect((await query()).availability[0].busy).toEqual(block);
+    await patchRecord(sql, owner, id, {
+      values: {
+        people: [teammate.userId],
+        start: '2031-03-03T11:00:00Z',
+        end: '2031-03-03T12:00:00Z',
+      },
+    });
+    expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([
+      [],
+      [{ start: '2031-03-03T11:00:00.000Z', end: '2031-03-03T12:00:00.000Z' }],
+    ]);
+    await deleteRecord(sql, owner, id);
+    expect((await query()).availability.map((a: { busy: unknown[] }) => a.busy)).toEqual([[], []]);
+    const renamed = await change([
+      { op: 'rename_field', object: 'visit', field: 'people', name: 'practitioners' },
+    ]);
+    expect(renamed.isError, JSON.stringify(renamed.body)).toBe(false);
+    const presented = await client.call('describe_schema');
+    expect(presented.body.objects).toContainEqual(
+      expect.objectContaining({
+        nameSingular: 'visit',
+        calendar: { ...mapping, blocks: { field: 'practitioners' } },
+      }),
+    );
+  } finally {
+    await client.close();
+  }
+});
+
+it('keeps a former fixed member’s mapping and name through unrelated changes', async () => {
+  const world = await workspace();
+  const { sql, owner, teammate, workspaceId } = world;
+  const calendar = { start: 'dueDate', blocks: { member: teammate.userId + '@example.test' } };
+  const change = (operations: Parameters<typeof runSchemaChange>[1]['operations']) =>
+    inWorkspace(sql, workspaceId, (tx) => runSchemaChange(tx, { ...owner, operations }));
+  await change([{ op: 'update_object', object: 'task', calendar }]);
+  const record = await createRecord(sql, owner, 'task', {
+    title: 'Fixed holder',
+    dueDate: '2031-03-03',
+  });
+  const from = { ...day, members: [teammate.userId], objectTimeZone: 'UTC' };
+  expect((await queryCalendar(sql, owner, from)).availability[0]?.busy).toHaveLength(1);
+  await db.owner.begin(async (tx) => {
+    await tx`delete from workspace_members where workspace_id=${workspaceId} and user_id=${teammate.userId}`;
+    await endLostMemberships(tx as never, [{ workspaceId, userId: teammate.userId }]);
+  });
+  const changed = await change([{ op: 'update_object', object: 'task', description: 'Updated' }]);
+  expect(changed.status).toBe('applied');
+  const schema = await describeSchema(sql, owner);
+  expect(schema.objects.find((o) => o.nameSingular === 'task')?.calendar).toEqual({
+    start: 'dueDate',
+    blocks: { member: teammate.userId },
+  });
+  expect(schema.members).toContainEqual(
+    expect.objectContaining({ id: teammate.userId, status: 'left', name: 'editor' }),
+  );
+  const result = await queryCalendar(sql, owner, from);
+  expect(result.availability[0]?.busy).toEqual([]);
+  expect(result.objectItems).toContainEqual(
+    expect.objectContaining({ id: record.id, notBlocking: 'member_left' }),
+  );
 });

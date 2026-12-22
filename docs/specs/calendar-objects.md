@@ -16,6 +16,7 @@ schema change. The optional `calendar` object takes these field names:
 | `end` | Optional, same type as Start |
 | `duration` | Instead of End, `{field, unit}` with a number field and unit `minutes` or `hours` |
 | `entry` | Optional text field holding a Retainer calendar entry record ID |
+| `blocks` | Optional member field or fixed member ID/email, see [blocking time](calendar-blocking.md) |
 | `hide` | Optional `{field, values}`: a single select and the option values to hide |
 
 Use `calendar: null` to clear the mapping. It applies immediately through the
@@ -44,7 +45,7 @@ using their configured fields. If the record's entry ID matches a visible
 synced meeting in the same response, the meeting takes precedence. A meeting
 on an unselected or private calendar cannot suppress a record. Requests for
 busy-only or recorder details keep their existing scope. Jobs' calendar
-grant continues to expose synced calendar data only.
+grant includes the busy intervals of records without their details.
 
 The Calendar page requests the overlays in its display zone, including in key
 mode and without a connected calendar. It shows configured records in Day,
@@ -58,6 +59,6 @@ and `objectTimeZone`, just as `get_calendar` does. The existing
 
 ## 3. Boundary
 
-Nothing here changes busy intervals, calendar coverage, free slots or provider
-sync. [Records that block time](calendar-blocking.md) adds whose time a
-configured object blocks to the same setting.
+[Records that block time](calendar-blocking.md) adds whose time a
+configured object blocks to the same setting. Busy calculations use the workspace's
+time zone; display uses the requested zone.

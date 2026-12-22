@@ -48,6 +48,13 @@ To assign a record, find the person with `retainer members search <text>` and
 write their ID or email, or `me`, in the member field. `retainer members former`
 lists people who left and still hold records.
 
+Read calendar availability with `retainer calendar --file calendar.json`. The
+file takes ISO 8601 `from` and `to` times, optional member or calendar IDs,
+and `objectTimeZone` to include mapped records. The response's
+`availability[].busy` includes the records that block members' time. Check
+that coverage is complete before offering a free time. Viewers can use this
+command without elevation.
+
 Record creation, upsert and update, event logging and linking, and memory
 writes use the logged-in agent within the editor or admin role. Synced event
 corrections still require admin elevation. `record delete <id>… --reason <text>` deletes nothing

@@ -85,6 +85,7 @@ function Details({ item, zone, id }: { item: Meeting & { id: string }; zone: str
     >
       <p>{meetingWhen(item, zone, i18n)}</p>
       <p className="text-muted-foreground">{meetingSource(item)}</p>
+      {item.blocking ? <p>{item.blocking}</p> : null}
       {responseLabel ? <p className="text-muted-foreground">{responseLabel}</p> : null}
       {location ? (
         <p className="flex items-start gap-1.5 wrap-anywhere">

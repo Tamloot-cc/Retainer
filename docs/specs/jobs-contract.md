@@ -753,7 +753,7 @@ reads (`records.context`, `records.timeline`) admitted by `records.get` on
 the object, and return null for a record of another object.
 `retainer.calendar.get({ from, to, members?, calendars?, busyOnly? })` is the
 runtime read `calendar.get`: the answer of `get_calendar` (`availability` with
-its `coverage`, and per calendar `busy`, `busyBlocks` and `entries`), for
+its `coverage` and `busy`, and per calendar `busyBlocks` and `entries`), for
 the member the job acts for by default. It is admitted only by
 `calendar: true` in `grantCeiling`, which is optional and absent from versions
 and jobs that never had it. `details` is not accepted. The agent's tool is

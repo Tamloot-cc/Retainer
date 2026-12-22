@@ -139,7 +139,7 @@ export function registerReadTools(server: McpServer, sql: Sql, caller: Caller): 
     {
       title: 'Get calendar availability',
       description:
-        'Reads busy intervals and visible meetings for selected members or resource calendars, or for your own calendar by default. A time can be considered free only when availability coverage is complete for every requested schedule. Set objectTimeZone to include records configured to appear on the Calendar page; they do not contribute to busy intervals.',
+        'Reads busy intervals and visible meetings for selected members or resource calendars, or for your own calendar by default. A time can be considered free only when availability coverage is complete for every requested schedule and no interval in availability[].busy overlaps it. Set objectTimeZone to include records configured to appear on the Calendar page; objects with calendar.blocks contribute to member busy intervals.',
       inputSchema: calendarDisplayQuerySchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

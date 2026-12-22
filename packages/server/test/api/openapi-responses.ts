@@ -371,7 +371,11 @@ const calendarEntry = response<CalendarEntryReference>()(
   }),
 );
 const calendarInterval = z.object({ start: timestamp, end: timestamp });
-const calendarAvailabilityKey = { kind: z.enum(['member', 'calendar']), id: text };
+const calendarAvailabilityKey = {
+  kind: z.enum(['member', 'calendar']),
+  id: text,
+  busy: z.array(calendarInterval),
+};
 const calendarResult = response<CalendarResult>()(
   z.object({
     objectItems: z
@@ -385,9 +389,12 @@ const calendarResult = response<CalendarResult>()(
           startsAt: timestamp,
           endsAt: timestamp,
           dates: z.tuple([z.iso.date(), z.iso.date()]).optional(),
+          blocks: z.array(text).optional(),
+          notBlocking: z.enum(['no_member', 'member_left', 'no_length']).optional(),
         }),
       )
       .optional(),
+    members: z.record(text, memberReference).optional(),
     availability: z.array(
       z.discriminatedUnion('coverage', [
         z.object({ ...calendarAvailabilityKey, coverage: z.literal('complete') }),
@@ -411,7 +418,6 @@ const calendarResult = response<CalendarResult>()(
         syncedAt: timestamp.nullable(),
         coveredFrom: timestamp.nullable(),
         coveredTo: timestamp.nullable(),
-        busy: z.array(calendarInterval),
         busyBlocks: z.array(calendarInterval).optional(),
         entries: z
           .array(

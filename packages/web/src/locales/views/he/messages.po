@@ -352,6 +352,10 @@ msgstr "נתוני הזמינות אינם מלאים עבור {coverageLabel}."
 msgid "Average"
 msgstr "ממוצע"
 
+#: src/routes/calendars/calendar-model.ts
+msgid "Blocks {names}'s time"
+msgstr "חוסם זמן עבור {names}"
+
 #: src/routes/views/views-state.ts
 msgid "Board"
 msgstr "לוח"
@@ -766,6 +770,18 @@ msgstr "סדר יורד"
 #: src/routes/views/view-bar.tsx
 msgid "Description"
 msgstr "תיאור"
+
+#: src/routes/calendars/calendar-model.ts
+msgid "Does not block time: it has no end or duration."
+msgstr "אינו חוסם זמן: לא הוגדר מועד סיום או משך."
+
+#: src/routes/calendars/calendar-model.ts
+msgid "Does not block time: nobody is assigned."
+msgstr "אינו חוסם זמן: לא הוקצה לאף אחד."
+
+#: src/routes/calendars/calendar-model.ts
+msgid "Does not block time: the assigned member has no access."
+msgstr "אינו חוסם זמן: למשתמש שהוקצה אין גישה."
 
 #: src/routes/views/chat-block.tsx
 msgid "Drafting view…"
@@ -1898,6 +1914,10 @@ msgstr "השנה"
 msgid "Through"
 msgstr "עד"
 
+#: src/routes/calendars/calendar-model.ts
+msgid "Time is determined by the linked meeting."
+msgstr "הזמן נקבע לפי הפגישה המקושרת."
+
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "Times are in {zone}. You can edit the draft in Chat before sending it."
 msgstr "השעות לפי {zone}. אפשר לערוך את הטיוטה בצ׳אט לפני השליחה."
@@ -1930,6 +1950,10 @@ msgstr "רשומה לא זמינה"
 #: src/routes/views/list-state.ts
 msgid "Unique values"
 msgstr "ערכים ייחודיים"
+
+#: src/routes/calendars/calendar-model.ts
+msgid "Unknown member"
+msgstr "חבר לא ידוע"
 
 #: src/routes/views/view-bar.tsx
 msgid "Unpin default view"

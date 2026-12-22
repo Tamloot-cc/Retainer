@@ -94,7 +94,7 @@ export async function listAutomations(
           and a.journey and a.cancelled_at is null and a.owner_id=${setupOwner(caller)}
           and a.voice_receipt->>'revision'=proposal.id::text)
         or (proposal.access_requested_by is not null and proposal.account_decisions->${caller.userId ?? ''}::text is null
-          and proposal.definition->'actions' @> jsonb_build_array(jsonb_build_object('accountOwner',${caller.userId ?? ''}::text)))
+          and (proposal.definition->'actions' @> jsonb_build_array(jsonb_build_object('accountOwner',${caller.userId ?? ''}::text)) or proposal.definition->'actions' @> jsonb_build_array(jsonb_build_object('members',jsonb_build_array(jsonb_build_object('member',${caller.userId ?? ''}::text,'calendar',true))))))
       )`;
       const reviewingJobAccess = tx`(${editor(caller)} and draft.consent_requested_by is not null
         and draft.consented_by is null and draft.consent_declined_at is null

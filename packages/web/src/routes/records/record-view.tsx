@@ -127,10 +127,12 @@ export function RecordSheet({
   id,
   onClose,
   readOnly = false,
+  calendarBlocking,
 }: {
   id: string;
   onClose: () => void;
   readOnly?: boolean;
+  calendarBlocking?: string;
 }) {
   const { t, i18n } = useLingui();
   const format = useUiFormat();
@@ -199,6 +201,7 @@ export function RecordSheet({
         </>
       }
     >
+      {calendarBlocking ? <Notice>{calendarBlocking}</Notice> : null}
       {r && !readOnly ? (
         <ActionGroup stack>
           <ExtensionRecordButtons object={r.object} recordId={r.id} onReport={reportExtension} />

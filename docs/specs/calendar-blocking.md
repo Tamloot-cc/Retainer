@@ -1,6 +1,6 @@
 # Records that block time
 
-Status: **proposed** December 22, 2026. Not built.
+Status: **built** December 22, 2026.
 
 An appointment in Retainer should make its practitioner busy, so nobody books
 over it. This is the third step of
@@ -119,6 +119,9 @@ entry on one of their connected calendars, whatever its time:
   old time must not stay blocked.
 - **Not found, cancelled, or the calendar is disconnected:** the record blocks.
 
+A locally deleted meeting whose provider copy is still live can still decide
+the time. Copies whose identifying link was removed for privacy cannot be matched.
+
 This lookup must not reuse the display rule, which only knows the entries inside
 the requested range. A meeting moved to next month would otherwise leave its old
 time blocked.
@@ -165,7 +168,7 @@ names in its description, like a listed member binding.
 - **With a member**, it offers that member's times.
 - **Without one**, it searches everyone, for "whoever is free first". When two
   are free at the same time, it offers the one listed first.
-- Each offered slot includes the member's name. The limit stays five slots.
+- For a listed search, each offered slot includes the member's name. Legacy searches keep the original slot result shape. The limit stays five slots.
 - The candidate times are worked out once and tested against each member, so
   twenty members don't cost twenty searches.
 
@@ -173,9 +176,10 @@ names in its description, like a listed member binding.
 consent, lost their connection or has unknown coverage, they are left out, and
 the result names them in `unavailable`. If the member the customer chose is
 one of them, the action is refused and says who else to offer. With `members`,
-the agent pauses only when none of them can be read. `invalidCustomerVersion`
-must follow the same rule, because today it turns away the whole conversation
-when any owner's account is unavailable. `accountOwner` keeps today's pause.
+the agent pauses for account or member loss only when no listed member across
+all its listed searches can be used. `invalidCustomerVersion` follows the same
+rule. Unknown sync coverage refuses that lookup and recovers after a fresh sync
+without requiring a new publication. `accountOwner` keeps today's pause.
 
 ### 5.3 Booking with the chosen member
 
@@ -205,10 +209,11 @@ doesn't block time: the booking will not hold it.
   time. An extension tool alone is queued and calls Google later, so two
   Google-only bookings can still collide, as today.
 - **Its own booking is not a conflict.** A slot remembers the records this
-  conversation wrote with it. Later `update` and `tool` actions with the same
-  slot ignore those records. A second `create` doesn't, so a parent can't book
+  conversation wrote with it. Later `tool` actions with the same slot ignore
+  those records. A `create` still checks all records, so a parent can't book
   two children into one time.
-- **Rescheduling.** An `update` also ignores the record it is changing.
+- **Rescheduling.** An `update` ignores only its own write target, so moving a
+  second appointment onto the first appointment's time is refused.
 - **Create the record first, then the Google meeting.** The other order fails:
   the new meeting syncs at once and makes the slot busy. The guide says this.
 
@@ -325,6 +330,9 @@ them. They fail on that line until then.
   blocking and a non-blocking record, and see the free gap close.
 - An agent does the whole workflow over MCP: sets `blocks`, creates an
   appointment and reads the member as busy.
+- The logged-in `retainer calendar` command reads record blockers without
+  elevation. A CLI viewer can query availability, and recorder-only expanded
+  meeting details stay restricted.
 
 ## 11. Later
 
