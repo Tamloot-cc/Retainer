@@ -1,6 +1,7 @@
 # Resend Inbox extension, v1
 
-Status: built 2026-12-11, enabled on hosted Retainer 2026-12-12 (§7).
+Status: built 2026-12-11, enabled on hosted Retainer 2026-12-12 (§7). Choosing
+the address (§11) is accepted and not built.
 
 Builds on the extension platform ([extensions.md](extensions.md)), extension
 tools ([extensions-tools.md](extensions-tools.md)) and the managed source
@@ -61,7 +62,8 @@ Non-goals (v1):
 - Rich HTML mail out, CC, BCC and reply-all.
 - Drafts, labels, folders, assignment, the spam folder, bounce handling and
   Resend's inbox agent.
-- More than one address per workspace, a custom address or a custom domain.
+- More than one address per workspace or a custom domain. Choosing the address
+  is specified in §11.
 
 ## 3. User-visible behavior
 
@@ -529,6 +531,211 @@ mailbox by hand (§7). Deleting it automatically comes later (§10).
 - Deleting the mailbox automatically when its workspace is permanently deleted.
 - Attachments, CC and reply-all, rich HTML mail.
 
+## 11. Choosing the address
+
+Status: accepted 2026-12-22, not built. Until it ships, the address comes from
+the workspace slug (§3.1, §4.2). It then replaces those rules.
+
+An admin picks the workspace's address while installing, from the names that
+are free. Slugs make poor addresses: they carry a random suffix, and a Hebrew
+workspace name leaves only `workspace-x7k2`.
+
+### 11.1 Behavior
+
+- **Install form:** a required name field followed by the domain,
+  `[ acme ]@inbox.tamloot.cc`. It checks the name shortly after typing stops and
+  shows "Available", "Not available" or what is wrong with the format. The
+  field starts with the workspace name as a slug without its suffix when that
+  name is available, and otherwise empty with an example.
+- **Permanent:** the form says the address can't be changed later. Resend can't
+  rename an inbox, and a new one would stop imports and replies for the old
+  threads. Settings doesn't show the field. Disable, upgrade, uninstall and
+  reinstall keep the address, and a reinstall shows it as fixed.
+- **Extension page:** Overview gets an "Email address" card with the address and
+  a copy button, visible to every member.
+- **Who chooses:** workspace admins, as for installing.
+- **Same answer for taken and blocked names:** "Not available". A taken name can
+  hint that a company uses Retainer. That is accepted, and the check is limited
+  to admins and rate-limited.
+- **Name taken only at Resend:** setup fails with `address_taken`, and the
+  extension page says so and asks for another name. Saving one restarts setup.
+  Other setup failures keep the name and are retried with it.
+
+### 11.2 Names
+
+A name is 3–64 characters: `a-z`, `0-9`, and single `.` or `-` between them.
+Input is lowercased. This is narrower than what Resend accepts (§4.2).
+
+Remove `.` and `-` before comparing with the blocked list, so `no-reply` and
+`no.reply` both match `noreply`. A name is blocked when the result:
+
+- equals an entry below, with or without trailing digits (`support2`);
+- contains `retainer` or `tamloot`; or
+- has only digits.
+
+```text
+# Mail system and RFC 2142 roles
+postmaster hostmaster webmaster mailerdaemon mailer daemon abuse noc security
+usenet news uucp ftp www mail email smtp imap pop pop3 mx dns spf dkim dmarc
+bounce bounces returnpath listserv majordomo mailinglist list lists owner
+request subscribe unsubscribe optout optin spam phishing junk quarantine
+noreply donotreply dontreply notreply nobody null undefined void none unknown
+anonymous autoreply autoresponder automated
+
+# Administration and access
+admin admins administrator administration sysadmin sysop system systems root
+superuser superadmin su sudo operator operators moderator mod mods staff
+employee employees official verified verify verification validate validation
+auth authentication authorize oauth sso saml login logon signin signup signout
+logout register registration password passwords passwd passcode reset recover
+recovery unlock activate activation confirm confirmation account accounts
+myaccount user users username member members guest identity id mfa otp 2fa
+token tokens key keys apikey secret secrets credential credentials session
+
+# Support and company roles
+support supportteam help helpdesk helpcenter service services customerservice
+customersupport customercare customer customers care success desk servicedesk
+it itsupport itdepartment techsupport tech technical engineering dev developer
+developers devops ops operations infra infrastructure contact contactus info
+information hello hi hey welcome team teams office reception frontdesk feedback
+survey complaints sales presales marketing growth partner partners partnership
+partnerships affiliate affiliates press media pr publicrelations investor
+investors ir hr humanresources people jobs job careers career recruiting
+recruitment hiring talent ceo cfo cto coo cmo cio ciso chairman president
+founder founders cofounder director manager management executive board
+secretary company corporate enterprise headquarters hq
+
+# Money
+billing invoice invoices invoicing receipt receipts payment payments pay
+payroll payout payouts refund refunds chargeback chargebacks finance financial
+accounting accountant accountspayable accountsreceivable treasury tax taxes vat
+bank banking wire wiretransfer transfer transfers credit creditcard debit card
+cards loan loans insurance order orders purchase purchases purchasing
+procurement subscription subscriptions renewal renewals checkout wallet crypto
+bitcoin donate donations prize winner lottery giftcard giftcards
+
+# Legal, safety and government
+legal law lawyer compliance privacy gdpr dpo dataprotection hipaa copyright
+dmca trademark ip terms tos policy audit auditor fraud antifraud risk trust
+trustandsafety safety incident incidents cert csirt soc emergency alert alerts
+urgent warning notice police court government gov irs fbi interpol ministry
+health healthcare taxauthority customs embassy immigration
+
+# Product, automation and infrastructure
+api apis app apps web website site blog docs documentation status statuspage
+notification notifications notify notifier reminder reminders update updates
+announcement announcements newsletter digest report reports calendar meeting
+meetings invite invites invitation invitations inbox outbox sent draft drafts
+archive trash message messages chat agent agents assistant ai bot bots robot
+automation automations worker cron webhook webhooks callback integration
+integrations extension extensions workspace workspaces organization org tenant
+dashboard console portal server servers host hosting domain domains network vpn
+proxy gateway cdn cloud backup backups database db monitor monitoring logs log
+error errors debug internal private public localhost local
+
+# Placeholders and tests
+test tests testing tester demo sample example examples default temp tmp dummy
+placeholder foo bar foobar asdf qwerty abc abc123 sandbox staging stage
+production prod development beta alpha preview canary name yourname firstname
+lastname me you everyone everybody all allstaff
+
+# Often impersonated: technology and delivery
+google gmail googleworkspace youtube android microsoft office365 outlook
+hotmail windows azure onedrive sharepoint linkedin github gitlab apple icloud
+itunes appstore amazon aws primevideo meta facebook instagram whatsapp
+messenger threads twitter tiktok snapchat telegram signal discord slack zoom
+dropbox docusign adobe salesforce hubspot shopify wix wordpress godaddy
+cloudflare vercel twilio sendgrid mailchimp resend stripe netflix spotify
+openai chatgpt anthropic claude gemini yahoo aol proton protonmail norton
+mcafee okta lastpass 1password dhl fedex ups usps royalmail ebay aliexpress
+temu booking airbnb uber israelpost
+
+# Often impersonated: money and public bodies
+paypal venmo zelle cashapp wise revolut payoneer visa mastercard amex
+americanexpress discover westernunion moneygram coinbase binance kraken
+metamask chase jpmorgan bankofamerica wellsfargo citi citibank capitalone hsbc
+barclays santander goldmansachs morganstanley hapoalim bankhapoalim leumi
+bankleumi discount discountbank mizrahi mizrahitefahot fibi onezero isracard
+cal max bituachleumi nationalinsurance taxisrael govil clalit maccabi meuhedet
+leumit
+```
+
+The list is a constant beside the claim code. It reduces confusing and
+misleading addresses on a shared domain and can't catch every impersonation.
+Extending it never affects a name already claimed.
+
+### 11.3 Design
+
+The API server can't ask Resend: the key stays with the bundle's runs (§4.5),
+and extension code can't run before installation. Retainer therefore keeps its
+own claims, and Resend has the final say when setup creates the inbox.
+
+1. **Setting.** The manifest gets a required installation setting, `address`,
+   holding the full address. The server checks its name against §11.2 and its
+   domain against configuration. A missing or invalid one fails
+   `invalid_settings`, naming the format and the check endpoint. There is no
+   fallback to the slug.
+2. **Claim.** A new table, `resend_inbox_addresses`, has one row per workspace
+   and a unique `name`. Install inserts the row in its own transaction, so of
+   two workspaces installing with one name, the second gets
+   `409 address_unavailable` and nothing is installed. `whatsapp_number_claims`
+   is the precedent. Row-level security shows a workspace only its own row.
+3. **Check.** `GET /v1/extensions/resend-inbox/address?name=acme` (admin) returns
+   `{ address, available, reason? }`, where `reason` is `invalid` or
+   `unavailable`. It looks across workspaces through a `security definer`
+   function that returns only a boolean. Without `name` it returns the suggested
+   one. Limit: 30 checks a minute per person, with the existing limiter
+   (`packages/server/src/http/rate-limit.ts`). The answer can go stale before
+   install; the claim decides.
+4. **Setup.** §4.2 steps 3–6 use the setting instead of the slug. Setup fails
+   `domain_not_configured` if its domain differs from the one found in the
+   Resend team. The 409 adoption rule and KV binding stay the same.
+5. **No later change.** Every path that saves settings (settings, reconnect,
+   upgrade, reinstall) refuses a different address with `409 address_permanent`.
+   The exception is an installation whose setup failed with `address_taken`:
+   saving another name replaces the claim and queues setup again. Uninstalling
+   from that state drops the claim. Limiting the exception to that code avoids
+   leaving behind an inbox that an interrupted setup created.
+6. **Release of a name.** Uninstall keeps the claim. The permanent purge deletes
+   it with the workspace. Until the operator then deletes the mailbox (§7),
+   Resend refuses the address, so nobody can receive the old holder's mail.
+7. **Web.** A Resend Inbox component supplies the field and the card, chosen by
+   registration ID as `whatsapp-settings.tsx` is. Generic setting fields stay as
+   they are.
+8. **Agents and CLI.** `get_extension` returns the address, and a new read tool,
+   `check_inbox_address`, matches the check, including the admin requirement.
+   `preview_extension` already accepts settings, so an agent can propose the
+   address. The CLI gets `retainer extension address <name>`. A person still
+   approves the install on the web page.
+9. **Configuration.** The API server gets `RESEND_INBOX_DOMAIN`, which isn't
+   secret. Without it the check and install fail `domain_not_configured`.
+
+### 11.4 Acceptance criteria
+
+1. Installing with a free name creates the inbox at that address, and the page,
+   `get_extension` and `inbox_info` all show it.
+2. Two workspaces installing with one name at the same time: one succeeds, the
+   other gets `address_unavailable` with no installation, schema change or
+   Resend request.
+3. Every blocked entry, a separator variant and a trailing-digit variant are
+   refused by the check and by install. The check's answer is identical for a
+   blocked and a taken name.
+4. A name free in Retainer but taken at Resend fails `address_taken`. Another
+   name then completes setup, and the first is free in Retainer again.
+5. Each path in §11.3, step 5 refuses a different address. Disable, upgrade and
+   uninstall then reinstall keep the address and the inbox ID.
+6. A non-admin can't use the check, and one workspace can't read another's
+   claim.
+7. The form works by keyboard and in Hebrew. The address stays left to right.
+
+### 11.5 Rollout
+
+There are no real users, so there is no migration or fallback. Before release,
+the operator resets each test installation: remove its mailbox at Resend, then
+its installation state in Retainer, and install again with a chosen name. This
+deletes the mail stored in those mailboxes at Resend. Set `RESEND_INBOX_DOMAIN`
+in retainer-cloud and Compose first.
+
 ## Decisions
 
 | # | Topic | Claude's draft | Codex's draft | Chosen | Why |
@@ -550,3 +757,4 @@ mailbox by hand (§7). Deleting it automatically comes later (§10).
 | 15 | Egress | Request helper + test | "Restrict to Resend's origin" | Bundle-local helper | A platform egress allowlist would be new machinery. Codex accepted. |
 | 16 | Reserved names | 8 names | postmaster, abuse | RFC 2142 roles + `mailer-daemon` | One line; both accepted. |
 | 17 | Open questions | Seven | One (retention) | One | Defaults settled in the spec; beta checks moved to release. Retention decided 2026-12-12 (§9). |
+| 18 | Address (2026-12-22) | – | – | Chosen by an admin at install, permanent, one per workspace (§11) | Owner decision. Slugs make poor addresses, and Resend can't rename an inbox. |
