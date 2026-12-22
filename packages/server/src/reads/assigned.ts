@@ -15,9 +15,11 @@ const ASSIGNED_LIMIT = 50;
  * Records someone else assigned to a person lately (member-field spec §8.5),
  * newest first. Worked out from field assertions, so nothing is stored:
  *
- * - The current assignment is the unbroken run of assertions that hold the
- *   person, in the order the winner rule ranks them, up to the winner. It
- *   began with the first of them to be written. Adding someone else to a set is then no news for those already in it.
+ * - The current assignment is the unbroken run of values that hold the person,
+ *   up to the winner, among those that won when they were written. It began
+ *   with the first of them. So adding someone else to a set is no news for
+ *   those already in it, and neither is an older claim that arrives late and
+ *   changes nothing.
  * - It leaves the list once the person writes the record after being assigned,
  *   by time written: they have picked it up. What their agents write does not
  *   count, as an agent of theirs may be what assigned them.
@@ -62,9 +64,14 @@ export async function assignedTo(
         select h.id, h.actor, h.created_at, h.observed_at, ${holdsReader} as holds,
           count(*) filter (where not ${holdsReader}) over (
             order by h.observed_at desc, h.created_at desc, h.id desc) as breaks
-        from field_assertions h
-        where h.record_id = a.record_id and h.field_id = a.field_id
-          and h.status in ('active', 'superseded')
+        from (
+          select w.*, max(w.observed_at) over (order by w.created_at, w.id
+            rows between unbounded preceding and 1 preceding) as newest_before
+          from field_assertions w
+          where w.record_id = a.record_id and w.field_id = a.field_id
+            and w.status in ('active', 'superseded')
+        ) h
+        where h.newest_before is null or h.observed_at >= h.newest_before
       ) s
       where s.holds and s.breaks = 0
       order by s.created_at, s.id limit 1

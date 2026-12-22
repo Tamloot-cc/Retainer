@@ -172,6 +172,35 @@ describe('assigned to you', () => {
     expect(await newTo(grown)).toEqual([]);
   });
 
+  it('ignores an older claim that arrives late and changes nothing', async () => {
+    const id = await create(asBoss, { title: 'Backfilled', reviewers: [dana.id] });
+    await db.owner`
+      update field_assertions
+      set created_at = created_at - interval '15 days', observed_at = observed_at - interval '15 days'
+      where record_id = ${id}`;
+    await patch(asBoss, id, { reviewers: [dana.id, omer.id] });
+    const week = await t.request('/v1/events', {
+      key: bot,
+      body: {
+        type: 'conversation',
+        channel: 'api',
+        summary: 'Omer takes the reviews',
+        occurredAt: new Date(Date.now() - 7 * 86_400_000).toISOString(),
+      },
+    });
+    const late = await t.request(`/v1/records/${id}`, {
+      key: bot,
+      method: 'PATCH',
+      body: { values: { reviewers: [omer.id] }, source: week.body.id },
+    });
+    expect(late.body.fields, JSON.stringify(late.body)).toEqual({ reviewers: 'superseded' });
+    expect(await newTo(id)).toEqual([]);
+    // Dropping her for real and adding her back is news.
+    await patch(asBoss, id, { reviewers: [omer.id] });
+    await patch(asBoss, id, { reviewers: [dana.id, omer.id] });
+    expect(await newTo(id)).toHaveLength(1);
+  });
+
   it('gives get_context("me") the same list, and a workspace pack none', async () => {
     const pack = await mcp.call('get_context', { record: 'me', tokenBudget: 16_000 });
     expect(pack.isError).toBe(false);
@@ -273,6 +302,21 @@ describe('names beside IDs', () => {
       fields: { assignee: 'applied' },
       record: { members: { [dana.id]: danaRef() } },
     });
+  });
+
+  it('names them in the record a merge leaves', async () => {
+    const survivor = await create(asBoss, { title: 'Twin', assignee: dana.id });
+    const twin = await create(asBoss, { title: 'Twin' });
+    for (const merged of [true, false]) {
+      const res = await t.request(`/v1/records/${survivor}/merge`, {
+        key: asBoss,
+        body: { recordId: twin },
+      });
+      expect(res.body, JSON.stringify(res.body)).toMatchObject({
+        merged,
+        record: { fields: { assignee: dana.id }, members: { [dana.id]: danaRef() } },
+      });
+    }
   });
 
   it('leaves members out of a record that holds none', async () => {
