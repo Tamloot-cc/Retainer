@@ -1,0 +1,32 @@
+/**
+ * Pages' public interface (docs/specs/pages-interface.md). Every client and
+ * the public host call these operations, which own access, attribution,
+ * versions, intake and restore.
+ */
+export type { PagesHost } from './access.js';
+export { parseAnswers } from './answers.js';
+export {
+  openPage,
+  openPreview,
+  pageUnavailable,
+  requirePreview,
+  submitAnswers,
+} from './intake.js';
+export { createPageLink, getPageLink, listPageLinks, revokePageLink } from './links.js';
+export {
+  createPage,
+  deletePage,
+  getPage,
+  listPages,
+  previewPage,
+  publishPage,
+  restorePage,
+  unpublishPage,
+  updatePage,
+} from './pages.js';
+export {
+  deletePageSubmission,
+  getPageSubmission,
+  listPageSubmissions,
+  restorePageSubmission,
+} from './submissions.js';

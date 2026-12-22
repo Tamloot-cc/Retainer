@@ -1508,6 +1508,32 @@ the existing domain review routes, which bind consent and activation to
 the reviewed version. Status reads the domain rows to distinguish a decision
 receipt from live operation. See [Automation authoring](docs/specs/automation-authoring.md).
 
+### 4.10 Pages
+
+A page is an HTML document a person or agent writes, publishes as immutable
+versions, and shares through links that can collect answers
+([spec](docs/specs/pages.md), [interface](docs/specs/pages-interface.md)).
+`pages` owns its six tables and every rule about them; REST and the public
+host are thin callers. It reads records, and writes none: a submission is not
+an event, and nothing in the CRM or the change feed reacts to one.
+
+- **Two hosts.** Author HTML is served only from `RETAINER_PAGES_ORIGIN`, by an
+  app that knows only the public Pages routes. The main app never serves it.
+  Each document is sandboxed into an origin of its own.
+- **Pinned versions.** A link keeps the version, display data and record IDs it
+  was created with. A submission's foreign key covers its link's page and
+  version together, so neither can be recorded wrongly.
+- **Going public is a decision.** Publishing, issuing a link and revealing its
+  address need a person or their trusted agent
+  ([agent trust](docs/specs/agent-trust.md)).
+- **Opening writes nothing.** Each render carries a new submission handle,
+  authenticated with the link's own key.
+- **Intake is serialized with closure.** It holds the page, then the link,
+  `FOR SHARE`. Pausing, deleting and revoking update those rows. A unique key on
+  link, attempt and content digest makes retries safe.
+
+The routes are not registered on a server yet.
+
 ---
 
 ## 5. Read paths
@@ -2204,6 +2230,8 @@ enforcement. Until then, new code keeps that path open:
    return the public signing keys and a connected app's person, role and
    workspace, and `retainer_workspaces_due` (4.2), which returns workspace
    IDs only.
+   Pages add `retainer_page_workspace` (4.10), which turns one public capability into a
+   workspace ID and returns nothing else.
    Member fields add `retainer_workspace_members`, which takes no argument and
    returns the people of the transaction's own workspace.
    Jobs add `retainer_set_workspace_time_zone`; standalone installations add
@@ -2418,7 +2446,7 @@ from its own layer and the ones below it:
 | Entry      | `index`, `cli`, `migrate`, `lambda`, `egress-proxy`, `extension-launcher`, `file-server`                                                                              | Starting the server, the CLI and the Lambda functions                             |
 | Interfaces | `api`, `mcp`, `worker`, `operator`, `auth`, `http`, `accounts`, `egress`, `model`, `launcher`, `extension-control`, `webhooks`                                        | The ways in: REST, MCP, jobs, operators, people signing in, and handling requests |
 | Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `agent-sessions`, `voice-agents`, `builds`, `automations`, `undo`                                                                        | Changing a schema, creating workspaces, extensions, jobs, agent sessions and feature builds |
-| Features   | `views`, `dashboards`, `comments`, `retrieval`, `reads`                                                                                                                             | Built on records and memory                                                       |
+| Features   | `views`, `dashboards`, `pages`, `comments`, `retrieval`, `reads`                                                                                                                    | Built on records and memory                                                       |
 | Core       | `calendars`, `recordings`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                      | The write rules                                                                   |
 | Foundation | `db`, `schema`, `caller`, `trust`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `job-runtime`, `agent-runtime`, `voice-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |
 

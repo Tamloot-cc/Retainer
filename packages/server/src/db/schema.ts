@@ -11,6 +11,7 @@ import type {
   JobRecordActionConfig,
   ObjectClass,
   OrganizationRole,
+  PageAnswer,
   SchemaChangeStatus,
   SchemaIssue,
   SchemaOwner,
@@ -6047,5 +6048,197 @@ export const jobQuestions = pgTable(
       .on(t.workspaceId, t.recipientUserId, t.createdAt, t.id)
       .where(sql`${t.closedAt} is null`),
     tenantPolicy('job_questions_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+// ---------------------------------------------------------------------------
+// Pages (docs/specs/pages.md): HTML documents, their links and the answers.
+// Only packages/server/src/pages reads or writes these tables.
+// ---------------------------------------------------------------------------
+
+/**
+ * A parameter as stored: a record's object by universal ID and its fields by
+ * `fields.key`, so a rename breaks neither.
+ */
+export type StoredPageParameter = {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'boolean' | 'date' | 'record';
+  required?: boolean;
+  objectId?: string;
+  fields?: Record<string, string>;
+  recipient?: boolean;
+};
+
+export const pages = pgTable(
+  'pages',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    title: text('title').notNull(),
+    html: text('html').notNull(),
+    parameters: jsonb('parameters').$type<StoredPageParameter[]>().notNull(),
+    revision: integer('revision').notNull().default(1),
+    /** The newest version, which new links use; null before the first publish. */
+    version: integer('version'),
+    /** Whether links open. Kept apart from `version`, so a pause forgets nothing. */
+    published: boolean('published').notNull().default(false),
+    createdBy: jsonb('created_by').$type<Actor>().notNull(),
+    updatedBy: jsonb('updated_by').$type<Actor>().notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+    deletedBy: jsonb('deleted_by').$type<Actor>(),
+  },
+  (t) => [
+    unique('pages_workspace_id_key').on(t.workspaceId, t.id),
+    check('pages_published', sql`not ${t.published} or ${t.version} is not null`),
+    check('pages_deleted_offline', sql`${t.deletedAt} is null or not ${t.published}`),
+    index('pages_workspace_created_idx').on(t.workspaceId, t.createdAt, t.id),
+    tenantPolicy('pages_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** An immutable copy of a draft, made by publishing it. */
+export const pageVersions = pgTable(
+  'page_versions',
+  {
+    workspaceId: workspaceId(),
+    pageId: uuid('page_id').notNull(),
+    version: integer('version').notNull(),
+    title: text('title').notNull(),
+    html: text('html').notNull(),
+    parameters: jsonb('parameters').$type<StoredPageParameter[]>().notNull(),
+    /** The draft revision it copies. */
+    revision: integer('revision').notNull(),
+    publishedBy: jsonb('published_by').$type<Actor>().notNull(),
+    publishedAt: timestamptz('published_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'page_versions_pkey', columns: [t.workspaceId, t.pageId, t.version] }),
+    tenantFk('page_versions_page_fk', [t.workspaceId, t.pageId], [pages.workspaceId, pages.id]),
+    index('page_versions_page_idx').on(t.pageId),
+    tenantPolicy('page_versions_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const pageLinks = pgTable(
+  'page_links',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    pageId: uuid('page_id').notNull(),
+    version: integer('version').notNull(),
+    /** The capability in the visitor's URL. Recoverable, so a person can copy the link again. */
+    token: text('token').notNull(),
+    /** Names the link in submission handles without revealing its URL or ID. */
+    submitRef: text('submit_ref').notNull(),
+    /** Authenticates this link's submission handles, so opening a page writes nothing. */
+    submitKey: text('submit_key').notNull(),
+    label: text('label'),
+    data: jsonb('data').$type<Record<string, unknown>>().notNull(),
+    expiresAt: timestamptz('expires_at'),
+    createdBy: jsonb('created_by').$type<Actor>().notNull(),
+    createdAt: createdAt(),
+    revokedAt: timestamptz('revoked_at'),
+    revokedBy: jsonb('revoked_by').$type<Actor>(),
+  },
+  (t) => [
+    uniqueIndex('page_links_token_key').on(t.token),
+    uniqueIndex('page_links_submit_ref_key').on(t.submitRef),
+    unique('page_links_workspace_id_key').on(t.workspaceId, t.id),
+    // The parent of a submission: its page and version are always its link's.
+    unique('page_links_pin_key').on(t.workspaceId, t.pageId, t.version, t.id),
+    foreignKey({
+      name: 'page_links_version_fk',
+      columns: [t.workspaceId, t.pageId, t.version],
+      foreignColumns: [pageVersions.workspaceId, pageVersions.pageId, pageVersions.version],
+    }).onDelete('cascade'),
+    index('page_links_page_created_idx').on(t.pageId, t.createdAt, t.id),
+    tenantPolicy('page_links_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/**
+ * The recipient and context of a link, by the record IDs it was issued with.
+ * No foreign key: records merge and are deleted, and a link keeps what it was
+ * made for.
+ */
+export const pageLinkRecords = pgTable(
+  'page_link_records',
+  {
+    workspaceId: workspaceId(),
+    linkId: uuid('link_id').notNull(),
+    position: integer('position').notNull(),
+    recordId: uuid('record_id').notNull(),
+    parameter: text('parameter'),
+    isRecipient: boolean('is_recipient').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'page_link_records_pkey', columns: [t.linkId, t.position] }),
+    tenantFk(
+      'page_link_records_link_fk',
+      [t.workspaceId, t.linkId],
+      [pageLinks.workspaceId, pageLinks.id],
+    ),
+    uniqueIndex('page_link_records_recipient_key').on(t.linkId).where(sql`${t.isRecipient}`),
+    index('page_link_records_record_idx').on(t.workspaceId, t.recordId),
+    tenantPolicy('page_link_records_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** A short-lived copy of one revision and its data, for the preview URL. */
+export const pagePreviews = pgTable(
+  'page_previews',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    pageId: uuid('page_id').notNull(),
+    token: text('token').notNull(),
+    html: text('html').notNull(),
+    data: jsonb('data').$type<Record<string, unknown>>().notNull(),
+    createdBy: jsonb('created_by').$type<Actor>().notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamptz('expires_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('page_previews_token_key').on(t.token),
+    tenantFk('page_previews_page_fk', [t.workspaceId, t.pageId], [pages.workspaceId, pages.id]),
+    index('page_previews_page_idx').on(t.pageId),
+    index('page_previews_expiry_idx').on(t.workspaceId, t.expiresAt),
+    tenantPolicy('page_previews_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const pageSubmissions = pgTable(
+  'page_submissions',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    pageId: uuid('page_id').notNull(),
+    version: integer('version').notNull(),
+    linkId: uuid('link_id').notNull(),
+    /** One render of the page, from its submission handle. */
+    attempt: text('attempt').notNull(),
+    /** Digest of the ordered name and value pairs: with `attempt`, a retry's identity. */
+    digest: text('digest').notNull(),
+    answers: jsonb('answers').$type<PageAnswer[]>().notNull(),
+    /** The server's intake, never the visitor, the recipient or the publisher. */
+    receivedBy: jsonb('received_by').$type<Actor>().notNull(),
+    receivedAt: timestamptz('received_at').notNull().default(sql`clock_timestamp()`),
+    deletedAt: deletedAt(),
+    deletedBy: jsonb('deleted_by').$type<Actor>(),
+  },
+  (t) => [
+    unique('page_submissions_retry_key').on(t.linkId, t.attempt, t.digest),
+    foreignKey({
+      name: 'page_submissions_link_fk',
+      columns: [t.workspaceId, t.pageId, t.version, t.linkId],
+      foreignColumns: [pageLinks.workspaceId, pageLinks.pageId, pageLinks.version, pageLinks.id],
+    }).onDelete('cascade'),
+    index('page_submissions_received_idx').on(t.workspaceId, t.receivedAt, t.id),
+    index('page_submissions_page_idx').on(t.pageId, t.receivedAt, t.id),
+    index('page_submissions_link_idx').on(t.linkId, t.receivedAt, t.id),
+    tenantPolicy('page_submissions_workspace', t.workspaceId),
   ],
 ).enableRLS();

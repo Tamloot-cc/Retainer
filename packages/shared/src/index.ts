@@ -21,6 +21,7 @@ export * from './job-start-time.js';
 export * from './jobs-api.js';
 export * from './linkedin.js';
 export * from './mcp-address.js';
+export * from './pages.js';
 export * from './recordings.js';
 export * from './roles.js';
 export * from './rtl-email.js';
