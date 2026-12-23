@@ -191,7 +191,7 @@ importers:
         version: 3.1194.0
       '@hono/node-server':
         specifier: ^2.1.13
-        version: 2.1.13(hono@5.0.3)
+        version: 2.1.13(hono@5.0.4)
       '@mastra/ai-sdk':
         specifier: 1.12.4
         version: 1.12.4(@mastra/core@1.91.0(@opentelemetry/api@1.10.0)(ai@7.1.15(zod@4.6.7))(supports-color@7.2.0)(zod@4.6.7))(zod@4.6.7)
@@ -208,8 +208,8 @@ importers:
         specifier: workspace:*
         version: link:../shared
       hono:
-        specifier: ^5.0.3
-        version: 5.0.3
+        specifier: ^5.0.4
+        version: 5.0.4
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -326,10 +326,10 @@ importers:
         version: 4.49.0(@opentelemetry/api@1.10.0)(ai@7.1.15(zod@4.6.7))(supports-color@7.2.0)(zod@4.6.7)
       '@hono/aws-lambda':
         specifier: ^1.0.3
-        version: 1.0.3(hono@5.0.3)
+        version: 1.0.3(hono@5.0.4)
       '@hono/node-server':
         specifier: ^2.1.13
-        version: 2.1.13(hono@5.0.3)
+        version: 2.1.13(hono@5.0.4)
       '@modelcontextprotocol/server':
         specifier: ^2.6.0
         version: 2.6.0
@@ -361,8 +361,8 @@ importers:
         specifier: 4.1.2
         version: 4.1.2
       hono:
-        specifier: ^5.0.3
-        version: 5.0.3
+        specifier: ^5.0.4
+        version: 5.0.4
       jose:
         specifier: 6.3.1
         version: 6.3.1
@@ -3765,8 +3765,8 @@ packages:
     resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
     engines: {node: '>=16.9.0'}
 
-  hono@5.0.3:
-    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
+  hono@5.0.4:
+    resolution: {integrity: sha512-W/f29eDpgufXaNC7fciTRv5kWzK8clsJ5a6iK2qqqFA/z+t+Px7XkzV57TTwwOPLZEi2eCzYBEePyJ/vHQQ4nQ==}
     engines: {node: '>=22.12.0'}
 
   html-encoding-sniffer@7.0.0:
@@ -6079,13 +6079,13 @@ snapshots:
 
   '@hexagon/base64@1.1.28': {}
 
-  '@hono/aws-lambda@1.0.3(hono@5.0.3)':
+  '@hono/aws-lambda@1.0.3(hono@5.0.4)':
     dependencies:
-      hono: 5.0.3
+      hono: 5.0.4
 
-  '@hono/node-server@2.1.13(hono@5.0.3)':
+  '@hono/node-server@2.1.13(hono@5.0.4)':
     dependencies:
-      hono: 5.0.3
+      hono: 5.0.4
 
   '@isaacs/ttlcache@2.1.5': {}
 
@@ -8134,7 +8134,7 @@ snapshots:
 
   hono@4.13.23: {}
 
-  hono@5.0.3: {}
+  hono@5.0.4: {}
 
   html-encoding-sniffer@7.0.0(@noble/hashes@2.4.0):
     dependencies:
