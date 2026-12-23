@@ -559,6 +559,25 @@ describe('setup', () => {
     expect(h.own()).toMatchObject({ address: first.address, account: first.id });
   });
 
+  it('converges on one new inbox when two setups replace it at once', async () => {
+    const h = await installed();
+    const first = h.own();
+    h.inboxes.delete(first.id);
+    h.reset();
+    expect(await Promise.all([h.run(RESEND_INBOX.setup), h.run(RESEND_INBOX.setup)])).toEqual([
+      { status: 'succeeded' },
+      { status: 'succeeded' },
+    ]);
+    // Both tried to create it; the loser adopted the winner's.
+    expect(h.resendCalls.filter((c) => c.method === 'POST')).toHaveLength(2);
+    expect([...h.inboxes.keys()]).toEqual([h.own().id]);
+    expect(h.own().account).toBe(first.id);
+    expect(h.kv.get('inbox')?.revision).toBe(2);
+    expect(h.verified.slice(1)).toEqual(
+      Array(2).fill({ accountId: first.id, sharing: 'workspace' }),
+    );
+  });
+
   it('replaces nothing when Resend does not say the inbox is gone', async () => {
     for (const status of [401, 403, 429, 500]) {
       const h = await installed();
