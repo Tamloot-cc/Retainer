@@ -184,6 +184,8 @@ test.describe('with a Pages address', () => {
       await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Content' }).click();
     await expect(page.getByLabel('Title')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Replace file' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled();
     // A failed load is an error, never “no answers”.
     await page.route('**/v1/page-submissions?**', (route) =>
       route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'No' } } }),

@@ -50,9 +50,12 @@ export function usePageDraft(id: string, source: PageSource | undefined) {
 
 function SourceFields({
   value,
+  disabled = false,
   onChange,
 }: {
   value: PageDraft;
+  /** Read only, though the file can still be downloaded. */
+  disabled?: boolean;
   onChange: (value: PageDraft) => void;
 }) {
   const { t } = useLingui();
@@ -91,6 +94,7 @@ function SourceFields({
           dir="auto"
           required
           maxLength={200}
+          disabled={disabled}
           value={value.title}
           onChange={(event) => onChange({ ...value, title: event.target.value })}
         />
@@ -115,7 +119,7 @@ function SourceFields({
               event.target.value = '';
             }}
           />
-          <Button size="small" touch onClick={() => file.current?.click()}>
+          <Button size="small" touch disabled={disabled} onClick={() => file.current?.click()}>
             {size ? <Trans>Replace file</Trans> : <Trans>Choose an HTML file</Trans>}
           </Button>
           {size ? (
@@ -146,7 +150,9 @@ function SourceFields({
               <code dir="ltr">window.retainer.data</code>, and its visitor can see all of them.
             </Trans>
           </p>
-          <ParameterEditor rows={value.rows} onChange={(rows) => onChange({ ...value, rows })} />
+          <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
+            <ParameterEditor rows={value.rows} onChange={(rows) => onChange({ ...value, rows })} />
+          </fieldset>
         </div>
       </Disclosure>
     </>
@@ -298,12 +304,7 @@ export function ContentTab({
         save.mutate(value);
       }}
     >
-      <fieldset
-        disabled={!editable || save.isPending}
-        className="m-0 grid min-w-0 gap-4 border-0 p-0"
-      >
-        <SourceFields value={value} onChange={draft.write} />
-      </fieldset>
+      <SourceFields value={value} disabled={!editable || save.isPending} onChange={draft.write} />
       {notice}
       {editable ? (
         <ActionGroup>
