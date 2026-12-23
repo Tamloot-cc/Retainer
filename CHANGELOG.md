@@ -4,7 +4,35 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
-## Unreleased
+## 6.0.0
+
+### Breaking changes
+
+- **One undo for everything.**
+  `POST /v1/automations/requests/{id}/undo` is removed. Use
+  `POST /v1/undo/{id}` with the `undo.id` of the change's result, which also
+  takes back changes to views and dashboards. An automation status now
+  returns `undo.id` instead of `undo.requestId`.
+- **Elevation covers several workspaces.** Starting one takes `workspaceIds`
+  instead of `workspaceId`, so CLI 5.0.0 cannot open an elevation on this
+  server.
+- **Calendar results.** `calendars[].busy` is removed. Read
+  `availability[].busy`, which includes records that block time. Change Job
+  plans that read the old field.
+- **Other response changes.** `DELETE /v1/dashboards/{id}` returns what was
+  deleted and its `undo` instead of `204`. `waitingFor` in an automation
+  status can be `phone_number` or `admin` as well as a member.
+- **Approval forms for automations are removed.** A connection either acts
+  for its person or gets a link to where they decide.
+
+### Before you upgrade
+
+- **Upgrade the CLI and SDK** to npm 6.0.0.
+- **Self-hosted extensions.** Deploy the new extension bundles together with
+  the server. Installations upgrade to them by themselves; one that needs
+  input or an admin's decision says so on its extension page. See
+  [extension upgrades](docs/extensions-execution.md#automatic-upgrades).
+- **Resend Inbox.** If you offer it, set `RESEND_INBOX_DOMAIN`.
 
 ### Added
 
@@ -13,23 +41,55 @@ include breaking changes.
   (`retainer page`), the SDK and REST. It needs an address of its own:
   set `RETAINER_PAGES_ORIGIN` ([setup](docs/self-hosting.md#pages)). Without
   it, everything else works as before.
-
+- **Agents that act for you.** With **Can act for me** on, a connected agent
+  builds, tests, publishes and edits automations and voice agents without
+  approvals. Home and email say what changed, and undo takes it back. Another
+  member's account still waits for that member. It is on by default for new
+  connections; existing connections start with it off.
+- **People in records.** A member field assigns records to people in the
+  workspace, with pickers, filters, boards, views of your own work and
+  "Assigned to you" on Home. Agents, Jobs and voice agents can use it.
+- **Calendar.** Objects can appear on the calendar as layers you can show and
+  hide, you can view selected members' records, and records can block time
+  so they count in availability.
+- **Simple view**, now the default: a short sidebar, a daily Home and plain
+  lists. Admins choose its sidebar links. Standard, Developer and Agent views
+  are still there.
+- **Hebrew.** The whole web app is in English and Hebrew, with right-to-left
+  layout. Each person chooses their language.
+- **A Recordings page** with a live microphone level.
 - **Choose the workspace's email address.** An admin picks the name when
-  installing Resend Inbox, with a live availability check, and it can't be changed
-  later. Agents check names with `check_inbox_address` and the CLI with
-  `retainer extension address [name]`, and can change an extension's settings
-  with `change_extension` or `retainer extension settings`. Servers that offer Resend Inbox must set
-  `RESEND_INBOX_DOMAIN`.
+  installing Resend Inbox, with a live availability check, and it can't be
+  changed later.
+- **More for the CLI.** Create, update and delete saved views and
+  dashboards, among other new commands
+  ([npm changelog](CHANGELOG.npm.md)).
+- **Automation usage.** The list shows which automations use a phone, an
+  agent or a model.
+- Database logins can use AWS RDS IAM authentication.
 
 ### Changed
 
-- Server releases now use the server version independently of the five public
-  npm packages. Hosted extension compatibility can follow supported runtime
-  contracts across server releases.
-
+- **A signed-in CLI writes without elevation.** Records, events and memory
+  follow the person's current role, and writes are recorded as the agent's.
+  Access management, destructive actions and pending decisions still need a
+  person.
+- **Fewer questions when building automations.** Changes that give no new
+  power apply at once, and other decisions are asked in the client you are
+  using.
 - **Voice agents wait longer before they answer or say goodbye.** Calls start
   with GPT-Live's `speech_eagerness` at `low`, and every voice agent gets
   rules for interruptions, pauses and when a call is over.
+- **Lists, record pages and messages.** Rows open in a side panel or a full
+  page with a way back, rows can be one to three lines high, and messages
+  appear as toasts instead of banners.
+- Server and npm releases are versioned separately. Extensions now declare a
+  runtime contract, so a later server release does not by itself require new
+  extension releases.
+
+### Fixed
+
+- Extensions can give work to the agent on hosted and split deployments.
 
 ## 5.0.0
 

@@ -218,7 +218,7 @@
           "type": ["string", "array"],
           "items": { "type": "string" },
           "required": false,
-          "note": "identity; a LinkedIn industry name, current (v2) labels ('Software Development', 'IT Services and IT Consulting'), or a list of them, any of which matches; treg sends each provider its own spelling",
+          "note": "identity; a LinkedIn industry name, current (v2) labels ('Software Development', 'IT Services and IT Consulting'), or a list of them, any of which matches; a legacy (v1) label or another case is read too, and treg sends each provider its own spelling. A provider with a closed list is not asked when none of yours is on it",
           "example": "…"
         },
         "keywords": {
@@ -294,7 +294,7 @@
   "treg.companies.similar": {
     "name": "routed: best of 3 providers",
     "summary": "Find companies similar to a seed domain",
-    "from": "$0.0089 per call",
+    "from": "$0.0098 per call",
     "params": {
       "body": {
         "domain": {
@@ -553,9 +553,9 @@
     }
   },
   "treg.linkedin.company.posts": {
-    "name": "routed: best of 2 providers",
+    "name": "routed: best of 3 providers",
     "summary": "A LinkedIn company page's recent posts, by page URL or numeric LinkedIn id — provider-native rows in `posts`",
-    "from": "$0.00188 per call",
+    "from": "$0.00015 per hit",
     "params": {
       "body": {
         "linkedin_url": {
@@ -575,7 +575,7 @@
   "treg.linkedin.post.detail": {
     "name": "routed: best of 3 providers",
     "summary": "One LinkedIn post or article by URL — the provider's own object in `post`, with title/text/likes/comments where known",
-    "from": "$0.001 per call",
+    "from": "$0.00188 per call",
     "params": {
       "body": {
         "url": {
@@ -739,7 +739,7 @@
   "treg.web.map": {
     "name": "routed: best of 7 providers",
     "summary": "Discover the URLs on a website — provider-native map rows in `results`",
-    "from": "$0.00095 per hit",
+    "from": "$0.0008 per row",
     "params": {
       "body": {
         "url": {
@@ -1047,9 +1047,9 @@
     }
   },
   "treg.x.search.posts": {
-    "name": "routed: best of 3 providers",
+    "name": "routed: best of 4 providers",
     "summary": "Search X (Twitter) posts by keyword — provider-native rows in `posts`",
-    "from": "$0.00075 per call",
+    "from": "$0.00065 per hit",
     "params": {
       "body": {
         "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -1134,9 +1134,9 @@
     }
   },
   "treg.instagram.post.comments": {
-    "name": "routed: best of 4 providers",
+    "name": "routed: best of 5 providers",
     "summary": "Comments on an Instagram post by shortcode or URL — provider-native comment rows in `comments`",
-    "from": "$0.00144 per call",
+    "from": "$0.0007 per hit",
     "params": {
       "body": {
         "shortcode": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -1193,7 +1193,7 @@
   "treg.instagram.search.reels": {
     "name": "routed: best of 4 providers",
     "summary": "Search Instagram reels by keyword — provider-native reel objects in `reels`",
-    "from": "$0.0015 per call",
+    "from": "$0.00186 per call",
     "params": {
       "body": {
         "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -1321,9 +1321,9 @@
     }
   },
   "treg.tiktok.search.videos": {
-    "name": "routed: best of 4 providers",
+    "name": "routed: best of 5 providers",
     "summary": "Search TikTok videos by keyword — provider-native video rows in `videos`",
-    "from": "$0.001 per call",
+    "from": "$0.0005 per hit",
     "params": {
       "body": {
         "q": { "type": "string", "required": false, "note": "identity", "example": "…" },
@@ -1343,9 +1343,9 @@
     }
   },
   "treg.facebook.user.profile": {
-    "name": "routed: best of 3 providers",
+    "name": "routed: best of 4 providers",
     "summary": "A public Facebook profile or page by URL or profile id",
-    "from": "$0.0015 per row",
+    "from": "$0.00135 per hit",
     "params": {
       "body": {
         "url": {
