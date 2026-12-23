@@ -565,7 +565,8 @@ export const oauthRefreshTokens = pgTable(
     index('oauth_refresh_tokens_session_idx').on(t.sessionId),
     index('oauth_refresh_tokens_user_idx').on(t.userId),
     index('oauth_refresh_tokens_code_idx').on(t.authorizationCodeId),
-    index('oauth_refresh_tokens_workspace_idx').on(t.referenceId),
+    // Leads with the reference, for its foreign key; finds when a grant was last used.
+    index('oauth_refresh_tokens_grant_idx').on(t.referenceId, t.userId, t.clientId, t.createdAt),
   ],
 );
 

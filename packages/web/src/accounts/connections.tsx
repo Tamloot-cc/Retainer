@@ -16,29 +16,17 @@ import {
 import { localizedAppScope, useShortDate } from './format.js';
 import { TrustSwitch } from './trust.js';
 
+/** In a workspace's list, which holds every member's apps and no CLI logins. */
 function ConnectionName({ connection: c }: { connection: Connection }) {
-  if (c.cliMachineName !== undefined) {
-    return (
-      <Trans>
-        Retainer CLI on <bdi dir="auto">{c.cliMachineName}</bdi>
-      </Trans>
-    );
-  }
-  if (c.deviceName) {
-    return (
-      <Trans>
-        <bdi dir="auto">{c.app.name}</bdi> on <bdi dir="auto">{c.deviceName}</bdi> for{' '}
-        <bdi dir={c.person.name ? 'auto' : 'ltr'}>{c.person.name || c.person.email}</bdi>
-      </Trans>
-    );
-  }
-  return c.workspace ? (
+  const person = <bdi dir={c.person.name ? 'auto' : 'ltr'}>{c.person.name || c.person.email}</bdi>;
+  return c.deviceName ? (
     <Trans>
-      <bdi dir="auto">{c.app.name}</bdi> for{' '}
-      <bdi dir={c.person.name ? 'auto' : 'ltr'}>{c.person.name || c.person.email}</bdi>
+      <bdi dir="auto">{c.app.name}</bdi> on <bdi dir="auto">{c.deviceName}</bdi> for {person}
     </Trans>
   ) : (
-    <bdi dir="auto">{c.app.name}</bdi>
+    <Trans>
+      <bdi dir="auto">{c.app.name}</bdi> for {person}
+    </Trans>
   );
 }
 

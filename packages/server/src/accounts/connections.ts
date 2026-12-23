@@ -1,4 +1,5 @@
 import { OAUTH_SCOPES } from '@retainer/shared';
+import { CLI_CLIENT_ID } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { RECORDER_SCOPE } from '../db/recorder.js';
 import type { Tx } from '../db/tx.js';
@@ -125,7 +126,8 @@ export async function listMyConnections(sql: Sql, person: Person): Promise<Conne
     >`
       select l.id, l.machine_name, l.created_at, l.trusted_at is not null as trusted,
         (select max(t.created_at) from oauth_refresh_tokens t
-          where t.user_id = l.user_id and t.reference_id = l.id) as last_used_at
+          where t.client_id = ${CLI_CLIENT_ID} and t.user_id = l.user_id
+            and t.reference_id = l.id) as last_used_at
       from cli_logins l where l.user_id=${person.id} and l.revoked_at is null`,
   ]);
   return [

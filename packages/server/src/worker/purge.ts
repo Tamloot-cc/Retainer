@@ -23,7 +23,7 @@ const PURGE_INTERVAL_MS = 60 * 60_000;
  */
 export function startPurger(options: {
   sql: Sql;
-  removeEndedConnections: (sql: Sql) => Promise<unknown>;
+  removeEndedConnections: (sql: Sql) => Promise<void>;
 }): { stop: () => Promise<void> } {
   let running: Promise<unknown> = Promise.resolve();
   let stopped = false;

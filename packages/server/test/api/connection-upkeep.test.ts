@@ -263,15 +263,15 @@ it('revoking a token that was just renewed ends that connection only', async () 
   const mine = await connect(app.accounts, input);
   const other = await connect(app.accounts, input);
   await refresh(RECORDER_CLIENT_ID, recorder.resource, mine.refresh_token);
-  await app.accounts.request(`${ORIGIN}/account/auth/oauth2/revoke`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
+  await token(
+    app.accounts,
+    {
       token: mine.refresh_token ?? '',
       token_type_hint: 'refresh_token',
       client_id: RECORDER_CLIENT_ID,
-    }).toString(),
-  });
+    },
+    'revoke',
+  );
   expect((await t.list()).filter((c) => c.lastUsedAt === null)).toHaveLength(1);
   expect((await refresh(RECORDER_CLIENT_ID, recorder.resource, other.refresh_token)).status).toBe(
     200,
@@ -287,4 +287,23 @@ it('keeps connections caught in the middle of renewing', async () => {
   await db.owner`update oauth_refresh_tokens set revoked = now() where user_id = ${t.userId}`;
   await removeEndedConnections(control);
   expect(await t.list()).toHaveLength(2);
+});
+
+it('two installs of an app in one workspace do not sign each other out', async () => {
+  const t = await setup();
+  const input = {
+    cookie: t.cookie,
+    workspaceId: t.sales,
+    scope: 'read write offline_access',
+  };
+  const lost = await connect(app.accounts, input);
+  const other = await connect(app.accounts, input);
+  const again = (refreshToken?: string) => refresh(CLAUDE_CLIENT_ID, `${ORIGIN}/mcp`, refreshToken);
+  const renewed = (await (await again(lost.refresh_token)).json()) as { refresh_token: string };
+  await db.owner`update oauth_refresh_tokens set rotation_replay_expires_at = now() - interval '1 hour'
+    where revoked is not null`;
+  expect((await again(lost.refresh_token)).status).toBe(400);
+  // Whoever renewed with the reused token is out too; the other install is not.
+  expect((await again(renewed.refresh_token)).status).toBe(400);
+  expect((await again(other.refresh_token)).status).toBe(200);
 });

@@ -78,14 +78,12 @@ export function createControlHandler(
 
 async function purge(sql: Sql): Promise<PurgeReport> {
   const report = await withPassLock(sql, async () => {
-    // Independent of each other: one failing does not skip the other.
-    const [workspaces, connections] = [
-      await purgeDeletedWorkspaces(sql).catch((error: unknown) => error as Error),
-      await removeEndedConnections(sql).catch((error: unknown) => error as Error),
-    ];
-    if (workspaces instanceof Error) throw workspaces;
-    if (connections instanceof Error) throw connections;
-    return workspaces;
+    try {
+      return await purgeDeletedWorkspaces(sql);
+    } finally {
+      // Runs whether or not the purge failed; either failure fails the run.
+      await removeEndedConnections(sql);
+    }
   }).finally(() => sql.end());
   // Fail the run so the function's error metric sees it; the rest were removed.
   if (report.failed > 0) {

@@ -27,7 +27,10 @@ export async function ensureRecorderClient(sql: Sql, origin: string) {
   });
 }
 
-export function recorderConsent(params: URLSearchParams, origin: string): boolean {
+export function recorderConsent(
+  params: URLSearchParams,
+  origin: string,
+): { device: Device | null } | null {
   const client = params.get('client_id');
   const resources = params.getAll('resource');
   const { resource } = recorderOAuthSettings(origin);
@@ -37,7 +40,7 @@ export function recorderConsent(params: URLSearchParams, origin: string): boolea
     !resources.includes(resource) &&
     !asked.includes(RECORDER_SCOPE)
   )
-    return false;
+    return null;
   const redirect = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/callback$/.exec(
     params.get('redirect_uri') ?? '',
   );
@@ -57,8 +60,7 @@ export function recorderConsent(params: URLSearchParams, origin: string): boolea
       'invalid_request',
       'Start the recorder authorization from Retainer Companion.',
     );
-  signInDevice(params);
-  return true;
+  return { device: signInDevice(params) };
 }
 
 export type RecorderPermissions = { schedule: boolean; linkedIn: boolean };

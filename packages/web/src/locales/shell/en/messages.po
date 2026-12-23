@@ -133,10 +133,9 @@ msgid "<0>{0}</0> <1>· <2>{1}</2></1>"
 msgstr "<0>{0}</0> <1>· <2>{1}</2></1>"
 
 #. placeholder {0}: c.app.name
-#. placeholder {1}: c.person.name || c.person.email
 #: src/accounts/connections.tsx
-msgid "<0>{0}</0> for <1>{1}</1>"
-msgstr "<0>{0}</0> for <1>{1}</1>"
+msgid "<0>{0}</0> for {person}"
+msgstr "<0>{0}</0> for {person}"
 
 #. placeholder {0}: invitation.invitedBy
 #. placeholder {1}: invitation.organization
@@ -146,10 +145,9 @@ msgstr "<0>{0}</0> invited you to <1><2>{1}</2></1>"
 
 #. placeholder {0}: c.app.name
 #. placeholder {1}: c.deviceName
-#. placeholder {2}: c.person.name || c.person.email
 #: src/accounts/connections.tsx
-msgid "<0>{0}</0> on <1>{1}</1> for <2>{2}</2>"
-msgstr "<0>{0}</0> on <1>{1}</1> for <2>{2}</2>"
+msgid "<0>{0}</0> on <1>{1}</1> for {person}"
+msgstr "<0>{0}</0> on <1>{1}</1> for {person}"
 
 #. placeholder {0}: current.data
 #: src/accounts/time-zone.tsx
@@ -1428,7 +1426,7 @@ msgstr "Language"
 msgid "Last used"
 msgstr "Last used"
 
-#. placeholder {0}: usedDate(c.lastUsedAt)
+#. placeholder {0}: shortDate(c.lastUsedAt)
 #: src/accounts/connections.tsx
 msgid "Last used {0}"
 msgstr "Last used {0}"
@@ -2092,9 +2090,7 @@ msgid "Retainer CLI on {0}"
 msgstr "Retainer CLI on {0}"
 
 #. placeholder {0}: approval.machineName
-#. placeholder {0}: c.cliMachineName
 #: src/accounts/cli-approval.tsx
-#: src/accounts/connections.tsx
 msgid "Retainer CLI on <0>{0}</0>"
 msgstr "Retainer CLI on <0>{0}</0>"
 

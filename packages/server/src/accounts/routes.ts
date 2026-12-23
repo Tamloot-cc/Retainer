@@ -2,6 +2,7 @@ import {
   effectiveWorkspaceRole,
   type OrganizationRole,
   pinnedWorkspaceOfResources,
+  RECORDER_CLIENT_ID,
   type WorkspaceRole,
 } from '@retainer/shared';
 import { type Context, Hono } from 'hono';
@@ -54,7 +55,6 @@ import {
   screenPath,
 } from './cli-mail.js';
 import * as connections from './connections.js';
-import { signInDevice } from './devices.js';
 import {
   AGENT_OAUTH_SCOPES,
   appSignInRequest,
@@ -282,7 +282,11 @@ export function createAccountsApp(deps: AccountsDeps) {
       const used = body.get(c.req.path === TOKEN_PATH ? 'refresh_token' : 'token');
       if (used) await endReusedRefreshToken(sql, used, c.req.path === REVOKE_PATH);
       const response = await deps.auth.handler(request);
-      if (response.ok && body.get('grant_type') === 'authorization_code') {
+      if (
+        response.ok &&
+        body.get('grant_type') === 'authorization_code' &&
+        [CLI_CLIENT_ID, RECORDER_CLIENT_ID].includes(body.get('client_id') ?? '')
+      ) {
         const issued = (await response.clone().json()) as { refresh_token?: string };
         if (issued.refresh_token) await replaceDeviceLogins(sql, issued.refresh_token);
       }
@@ -928,7 +932,7 @@ export function createAccountsApp(deps: AccountsDeps) {
             request,
             workspaceId,
             { schedule: body.recorderSchedule === true, linkedIn },
-            signInDevice(new URLSearchParams(body.oauth_query)),
+            recorder.device,
           ),
         linkedIn,
       );

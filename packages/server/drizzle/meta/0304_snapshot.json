@@ -1,5 +1,5 @@
 {
-  "id": "0bfe1fe6-9a65-488c-a37a-9fd42108ead1",
+  "id": "8db8667a-2bc4-4157-8e1a-df2795e9ccfb",
   "prevId": "1f4b7b04-5cf0-4af3-b68e-9e99c030bd99",
   "version": "7",
   "dialect": "postgresql",
@@ -19639,11 +19639,29 @@
           "method": "btree",
           "with": {}
         },
-        "oauth_refresh_tokens_workspace_idx": {
-          "name": "oauth_refresh_tokens_workspace_idx",
+        "oauth_refresh_tokens_grant_idx": {
+          "name": "oauth_refresh_tokens_grant_idx",
           "columns": [
             {
               "expression": "reference_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "client_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

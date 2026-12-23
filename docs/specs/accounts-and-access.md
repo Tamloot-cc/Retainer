@@ -610,8 +610,9 @@ _As built,_ where it differs:
 - **A reused refresh token ends one connection.** Better Auth deletes every
   refresh token of that client and person, which would sign out all their
   devices, because Companion, the CLI and Claude each share one client ID.
-  The control function deletes the reused token's own grant's tokens first
-  (`accounts/logins.ts`), so Better Auth finds nothing to widen.
+  The control function first deletes the tokens that came from the same
+  sign-in (`authorization_code_id`, in `accounts/logins.ts`), so Better Auth
+  finds nothing to widen.
 - **Connections that can no longer refresh are removed** by the hourly purge:
   after 30 days unused, or when their tokens were ended. The app would have to
   sign in again anyway. One that never asked for `offline_access` is kept.

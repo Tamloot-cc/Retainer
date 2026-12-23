@@ -4,7 +4,7 @@ import { CLI_CLIENT_ID, CLI_REDIRECT, type CliIdentity, lockCliLoginFence } from
 import type { Sql } from '../db/client.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
-import { type Device, signInDevice } from './devices.js';
+import { type Device, signInDevice, validDeviceName } from './devices.js';
 
 export async function ensureCliClient(sql: Sql, publicOrigin: string) {
   const { resource } = cliOAuthSettings(publicOrigin);
@@ -48,7 +48,7 @@ export function cliConsent(
   if (!label)
     throw new AppError(400, 'invalid_request', 'Start the connection with retainer login.');
   const machineName = Buffer.from(label, 'base64url').toString('utf8').trim();
-  if (!machineName || machineName.length > 100 || /\p{Cc}/u.test(machineName))
+  if (!machineName || !validDeviceName(machineName))
     throw new AppError(400, 'invalid_request', 'The CLI machine name is invalid.');
   return { machineName, device: signInDevice(params) };
 }

@@ -58,6 +58,7 @@ import {
 } from '../db/schema.js';
 import type { Device } from './devices.js';
 import { AGENT_OAUTH_SCOPES, APP_SIGN_IN_SCOPES, isAppSignInScopes } from './extensions.js';
+import { storedToken } from './logins.js';
 import { microsoftAccountKey, microsoftProvider } from './microsoft.js';
 import { authorizePasskeyRegistration, proofSchema } from './passkey-changes.js';
 import { linkPinnedResource, pinnedRequest } from './pinned.js';
@@ -476,6 +477,8 @@ function betterAuthFor(options: AuthOptions) {
         clientRegistrationAllowedScopes: [...APP_SIGN_IN_SCOPES],
         grantTypes: ['authorization_code', 'refresh_token'],
         accessTokenExpiresIn: 60 * 60,
+        // Better Auth's own format, stated because logins.ts looks tokens up by it.
+        storeTokens: { hash: async (token) => storedToken(token) },
         // Clients without a metadata document register themselves, rate
         // limited; native clients may use loopback redirects.
         allowDynamicClientRegistration: true,

@@ -149,8 +149,12 @@ export async function consent(
 }
 
 /** The client's back-channel request for tokens. */
-export async function token(accounts: Hono, body: Record<string, string>): Promise<Response> {
-  return accounts.request(`${ORIGIN}/account/auth/oauth2/token`, {
+export async function token(
+  accounts: Hono,
+  body: Record<string, string>,
+  endpoint: 'token' | 'revoke' = 'token',
+): Promise<Response> {
+  return accounts.request(`${ORIGIN}/account/auth/oauth2/${endpoint}`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(body).toString(),
