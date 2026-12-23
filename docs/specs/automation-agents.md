@@ -1,10 +1,8 @@
 # Agents: the agent at the centre of an automation
 
-**Status** · Work in progress, updated 2026-12-23. The product owner chose to
-build it, with the clinic follow-up in §8 as the first case. The product model
-builds on the existing execution engine. The fence is settled in §3.5. The
-first build is in §9 and open
-questions are in §10.
+**Status** · Superseded on 2026-12-24 by [Persistent agents](persistent-agents.md).
+This earlier proposal records the clinic follow-up case in §8 and the
+approach based on the existing execution engine in §9.
 It would change [Jobs](jobs.md),
 [Automations](automations.md), [the fenced agent](jobs-agent-fence.md) and
 [Voice agents](voice-agents.md).
