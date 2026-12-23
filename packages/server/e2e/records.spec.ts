@@ -141,7 +141,6 @@ test('edits schema-driven scalar and composite fields through the real API', asy
   await edit('Phones', async () => {
     await page.getByRole('button', { name: 'Add phone' }).click();
     await page.getByLabel('Phone 1', { exact: true }).fill('+972501234567');
-    await page.getByLabel('Country code 1', { exact: true }).fill('IL');
   });
   await edit('Sites', async () => {
     await page.getByRole('button', { name: 'Add link' }).click();
@@ -168,7 +167,7 @@ test('edits schema-driven scalar and composite fields through the real API', asy
     stage: 'ready',
     topics: ['security'],
     emails: { primary: 'dana@acme.test' },
-    phones: { primary: { number: '+972501234567', countryCode: 'IL' } },
+    phones: { primary: { number: '+972501234567' } },
     sites: { primary: { url: 'https://acme.test', label: 'Website' } },
     address: { city: 'Tel Aviv' },
     company: company.id,

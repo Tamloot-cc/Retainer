@@ -55,7 +55,7 @@ export function fieldValueHint(type: string) {
     case 'emails':
       return msg`Enter valid email addresses.`;
     case 'phones':
-      return msg`Enter valid phone numbers and country codes.`;
+      return msg`Enter valid phone numbers.`;
     case 'links':
       return msg`Enter valid HTTP or HTTPS addresses.`;
     case 'full_name':

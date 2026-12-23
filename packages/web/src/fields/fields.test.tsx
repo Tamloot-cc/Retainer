@@ -182,6 +182,31 @@ it('edits composite lists as whole values, promotes primary and enforces the cap
   );
 });
 
+function PhoneEditor() {
+  const [v, setV] = useState<unknown>({
+    primary: { number: '+972501234567', countryCode: 'IL' },
+    additional: [],
+  });
+  return (
+    <>
+      <FieldInput field={f('phones')} value={v} onChange={setV} />
+      <output>
+        <FieldDisplay field={f('phones')} value={v} />
+      </output>
+    </>
+  );
+}
+it('edits a phone in one box, as typed, and shows only the number', async () => {
+  const user = userEvent.setup();
+  render(<PhoneEditor />);
+  expect(screen.getByRole('status').textContent).toBe('+972501234567');
+  const box = screen.getByRole('textbox');
+  await user.clear(box);
+  await user.type(box, '050-123 4567');
+  expect(screen.getAllByRole('textbox')).toHaveLength(1);
+  expect(screen.getByRole('status').textContent).toBe('050-123 4567');
+});
+
 describe('many-to-many relations', () => {
   const A = '10000000-0000-4000-8000-00000000000a',
     B = '10000000-0000-4000-8000-00000000000b',

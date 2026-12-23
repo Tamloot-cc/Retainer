@@ -1037,11 +1037,6 @@ msgstr "Couldn’t update the deletion request"
 msgid "Country"
 msgstr "Country"
 
-#. placeholder {0}: i + 1
-#: src/fields/common.tsx
-msgid "Country code {0}"
-msgstr "Country code {0}"
-
 #: src/routes/records/create-record.tsx
 msgid "Create {noun}"
 msgstr "Create {noun}"
@@ -1356,8 +1351,8 @@ msgid "Enter valid HTTP or HTTPS addresses."
 msgstr "Enter valid HTTP or HTTPS addresses."
 
 #: src/routes/records/words.ts
-msgid "Enter valid phone numbers and country codes."
-msgstr "Enter valid phone numbers and country codes."
+msgid "Enter valid phone numbers."
+msgstr "Enter valid phone numbers."
 
 #: src/routes/records/record-view.tsx
 #: src/routes/schema/objects-tab.tsx

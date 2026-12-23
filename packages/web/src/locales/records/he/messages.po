@@ -1037,11 +1037,6 @@ msgstr "לא ניתן לעדכן את בקשת המחיקה"
 msgid "Country"
 msgstr "מדינה"
 
-#. placeholder {0}: i + 1
-#: src/fields/common.tsx
-msgid "Country code {0}"
-msgstr "קוד מדינה {0}"
-
 #: src/routes/records/create-record.tsx
 msgid "Create {noun}"
 msgstr "יצירת {noun}"
@@ -1356,8 +1351,8 @@ msgid "Enter valid HTTP or HTTPS addresses."
 msgstr "יש להזין כתובות HTTP או HTTPS תקינות."
 
 #: src/routes/records/words.ts
-msgid "Enter valid phone numbers and country codes."
-msgstr "יש להזין מספרי טלפון וקודי מדינה תקינים."
+msgid "Enter valid phone numbers."
+msgstr "יש להזין מספרי טלפון תקינים."
 
 #: src/routes/records/record-view.tsx
 #: src/routes/schema/objects-tab.tsx
