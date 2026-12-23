@@ -77,6 +77,10 @@ msgstr "{0} ({1})"
 msgid "{0} invited {1}."
 msgstr "{0} invited {1}."
 
+#: src/accounts/connections.tsx
+msgid "{app} on {device}"
+msgstr "{app} on {device}"
+
 #: src/accounts/oauth.tsx
 msgid "{appName} can make decisions I ask for, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time."
 msgstr "{appName} can make decisions I ask for, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time."
@@ -129,16 +133,21 @@ msgid "<0>{0}</0> <1>· <2>{1}</2></1>"
 msgstr "<0>{0}</0> <1>· <2>{1}</2></1>"
 
 #. placeholder {0}: c.app.name
-#. placeholder {1}: c.person.name || c.person.email
 #: src/accounts/connections.tsx
-msgid "<0>{0}</0> for <1>{1}</1>"
-msgstr "<0>{0}</0> for <1>{1}</1>"
+msgid "<0>{0}</0> for {person}"
+msgstr "<0>{0}</0> for {person}"
 
 #. placeholder {0}: invitation.invitedBy
 #. placeholder {1}: invitation.organization
 #: src/accounts/screens.tsx
 msgid "<0>{0}</0> invited you to <1><2>{1}</2></1>"
 msgstr "<0>{0}</0> invited you to <1><2>{1}</2></1>"
+
+#. placeholder {0}: c.app.name
+#. placeholder {1}: c.deviceName
+#: src/accounts/connections.tsx
+msgid "<0>{0}</0> on <1>{1}</1> for {person}"
+msgstr "<0>{0}</0> on <1>{1}</1> for {person}"
 
 #. placeholder {0}: current.data
 #: src/accounts/time-zone.tsx
@@ -1412,9 +1421,15 @@ msgstr "Joined"
 msgid "Language"
 msgstr "Language"
 
+#: src/accounts/connections.tsx
 #: src/accounts/screens.tsx
 msgid "Last used"
 msgstr "Last used"
+
+#. placeholder {0}: shortDate(c.lastUsedAt)
+#: src/accounts/connections.tsx
+msgid "Last used {0}"
+msgstr "Last used {0}"
 
 #: src/accounts/cli-history.ts
 msgid "Linked events"
@@ -2061,6 +2076,10 @@ msgstr "Restored."
 msgid "Resumed job plans"
 msgstr "Resumed job plans"
 
+#: src/accounts/connections.tsx
+msgid "Retainer CLI"
+msgstr "Retainer CLI"
+
 #: src/accounts/cli-approval.tsx
 msgid "Retainer CLI decisions"
 msgstr "Retainer CLI decisions"
@@ -2071,9 +2090,7 @@ msgid "Retainer CLI on {0}"
 msgstr "Retainer CLI on {0}"
 
 #. placeholder {0}: approval.machineName
-#. placeholder {0}: c.cliMachineName
 #: src/accounts/cli-approval.tsx
-#: src/accounts/connections.tsx
 msgid "Retainer CLI on <0>{0}</0>"
 msgstr "Retainer CLI on <0>{0}</0>"
 
@@ -2998,7 +3015,6 @@ msgid "Works for <0>{0}</0>"
 msgstr "Works for <0>{0}</0>"
 
 #: src/accounts/cli-approval.tsx
-#: src/accounts/connections.tsx
 #: src/accounts/oauth.tsx
 #: src/accounts/settings-navigation.tsx
 msgid "Workspace"

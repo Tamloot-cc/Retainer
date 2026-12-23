@@ -77,6 +77,10 @@ msgstr "{0} ({1})"
 msgid "{0} invited {1}."
 msgstr "ההזמנה לכתובת {1} נשלחה על ידי {0}."
 
+#: src/accounts/connections.tsx
+msgid "{app} on {device}"
+msgstr "{app} במכשיר {device}"
+
 #: src/accounts/oauth.tsx
 msgid "{appName} can make decisions I ask for, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time."
 msgstr "{appName} יכול לקבל החלטות לבקשתי, כמו הפעלת אוטומציות ואישור שינויים. אפשר לבטל את רובן, ואפשר לכבות את ההרשאה בכל עת."
@@ -129,16 +133,21 @@ msgid "<0>{0}</0> <1>· <2>{1}</2></1>"
 msgstr "<0>{0}</0> <1>· <2>{1}</2></1>"
 
 #. placeholder {0}: c.app.name
-#. placeholder {1}: c.person.name || c.person.email
 #: src/accounts/connections.tsx
-msgid "<0>{0}</0> for <1>{1}</1>"
-msgstr "<0>{0}</0> עבור <1>{1}</1>"
+msgid "<0>{0}</0> for {person}"
+msgstr "<0>{0}</0> עבור {person}"
 
 #. placeholder {0}: invitation.invitedBy
 #. placeholder {1}: invitation.organization
 #: src/accounts/screens.tsx
 msgid "<0>{0}</0> invited you to <1><2>{1}</2></1>"
 msgstr "נשלחה אליך הזמנה ל־<1><2>{1}</2></1> מאת <0>{0}</0>"
+
+#. placeholder {0}: c.app.name
+#. placeholder {1}: c.deviceName
+#: src/accounts/connections.tsx
+msgid "<0>{0}</0> on <1>{1}</1> for {person}"
+msgstr "<0>{0}</0> במכשיר <1>{1}</1> עבור {person}"
 
 #. placeholder {0}: current.data
 #: src/accounts/time-zone.tsx
@@ -1412,9 +1421,15 @@ msgstr "תאריך הצטרפות"
 msgid "Language"
 msgstr "שפה"
 
+#: src/accounts/connections.tsx
 #: src/accounts/screens.tsx
 msgid "Last used"
 msgstr "שימוש אחרון"
+
+#. placeholder {0}: shortDate(c.lastUsedAt)
+#: src/accounts/connections.tsx
+msgid "Last used {0}"
+msgstr "שימוש אחרון {0}"
 
 #: src/accounts/cli-history.ts
 msgid "Linked events"
@@ -2061,6 +2076,10 @@ msgstr "שוחזר."
 msgid "Resumed job plans"
 msgstr "תוכניות משימות חודשו"
 
+#: src/accounts/connections.tsx
+msgid "Retainer CLI"
+msgstr "Retainer CLI"
+
 #: src/accounts/cli-approval.tsx
 msgid "Retainer CLI decisions"
 msgstr "החלטות של Retainer CLI"
@@ -2071,9 +2090,7 @@ msgid "Retainer CLI on {0}"
 msgstr "Retainer CLI במכשיר {0}"
 
 #. placeholder {0}: approval.machineName
-#. placeholder {0}: c.cliMachineName
 #: src/accounts/cli-approval.tsx
-#: src/accounts/connections.tsx
 msgid "Retainer CLI on <0>{0}</0>"
 msgstr "Retainer CLI במכשיר <0>{0}</0>"
 
@@ -2998,7 +3015,6 @@ msgid "Works for <0>{0}</0>"
 msgstr "עובד עבור <0>{0}</0>"
 
 #: src/accounts/cli-approval.tsx
-#: src/accounts/connections.tsx
 #: src/accounts/oauth.tsx
 #: src/accounts/settings-navigation.tsx
 msgid "Workspace"

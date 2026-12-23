@@ -4,7 +4,7 @@ import { purgeDeletedWorkspaces } from '../workspaces/deletion.js';
 
 /**
  * The scheduled run that removes deleted workspaces for good (accounts spec
- * 4.5). On AWS, EventBridge invokes the control function with this event;
+ * 4.5) and connections that ended (4.7). On AWS, EventBridge invokes the control function with this event;
  * a container in accounts mode runs it on a timer instead.
  */
 export const PURGE_TASK = 'purge-deleted-workspaces';
@@ -16,8 +16,15 @@ export const isPurgeEvent = (event: unknown): event is PurgeEvent =>
 
 const PURGE_INTERVAL_MS = 60 * 60_000;
 
-/** Runs the purge every hour, first a minute after starting. `sql` connects as the control role. */
-export function startPurger(options: { sql: Sql }): { stop: () => Promise<void> } {
+/**
+ * Runs the purge every hour, first a minute after starting. `sql` connects as
+ * the control role; only the entry points may load accounts code, so they pass
+ * `removeEndedConnections`.
+ */
+export function startPurger(options: {
+  sql: Sql;
+  removeEndedConnections: (sql: Sql) => Promise<void>;
+}): { stop: () => Promise<void> } {
   let running: Promise<unknown> = Promise.resolve();
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
@@ -27,6 +34,10 @@ export function startPurger(options: { sql: Sql }): { stop: () => Promise<void> 
       running = purgeDeletedWorkspaces(options.sql)
         .catch((error: unknown) => {
           log.error(`Removing deleted workspaces failed: ${(error as Error).message}`);
+        })
+        .then(() => options.removeEndedConnections(options.sql))
+        .catch((error: unknown) => {
+          log.error(`Removing ended connections failed: ${(error as Error).message}`);
         })
         .then(() => schedule(PURGE_INTERVAL_MS));
     }, delay);

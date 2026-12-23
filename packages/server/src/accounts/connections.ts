@@ -1,4 +1,5 @@
 import { OAUTH_SCOPES } from '@retainer/shared';
+import { CLI_CLIENT_ID } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { RECORDER_SCOPE } from '../db/recorder.js';
 import type { Tx } from '../db/tx.js';
@@ -24,11 +25,18 @@ export type Connection = {
   /** What the app asked for and the person allowed; their role caps it. */
   scopes: string[];
   cliMachineName?: string;
+  /** The computer Companion signed in from. */
+  deviceName?: string;
   recorderSchedule?: boolean;
   recorderLinkedIn?: boolean;
   /** "Can act for me". Absent for a connection that can never have it. */
   trusted?: boolean;
   connectedAt: string;
+  /**
+   * When it last renewed its access, which an app in use does hourly. Null
+   * when nothing is known: it never renews, or it has to sign in again.
+   */
+  lastUsedAt: string | null;
 };
 
 type ConnectionRow = {
@@ -45,7 +53,9 @@ type ConnectionRow = {
   recorder_schedule: boolean | null;
   recorder_linkedin: boolean | null;
   trusted: boolean;
+  device_name: string | null;
   created_at: Date;
+  last_used_at: Date | null;
 };
 
 const connectionScopes: string[] = [...OAUTH_SCOPES, RECORDER_SCOPE];
@@ -56,10 +66,12 @@ const toConnection = (row: ConnectionRow): Connection => ({
   workspace: { id: row.workspace_id, slug: row.workspace_slug, name: row.workspace_name },
   person: { id: row.user_id, name: row.user_name, email: row.user_email },
   scopes: row.scopes.filter((s) => connectionScopes.includes(s)),
+  ...(row.device_name && { deviceName: row.device_name }),
   ...(row.recorder_schedule && { recorderSchedule: true }),
   ...(row.recorder_linkedin && { recorderLinkedIn: true }),
   ...(row.scopes.some((s) => s === 'write' || s === 'admin') && { trusted: row.trusted }),
   connectedAt: row.created_at.toISOString(),
+  lastUsedAt: row.last_used_at?.toISOString() ?? null,
 });
 
 function connections(sql: Sql, where: ReturnType<Sql>) {
@@ -67,7 +79,9 @@ function connections(sql: Sql, where: ReturnType<Sql>) {
     select oc.id, coalesce(c.name, c.client_id) as app_name, c.uri as app_uri,
       w.id as workspace_id, w.slug as workspace_slug, w.name as workspace_name,
       u.id as user_id, u.name as user_name, u.email as user_email,
-      oc.scopes, rr.recorder_schedule, rr.recorder_linkedin, oc.created_at,
+      oc.scopes, rr.recorder_schedule, rr.recorder_linkedin, rr.device_name, oc.created_at,
+      (select max(t.created_at) from oauth_refresh_tokens t where t.client_id = oc.client_id
+        and t.user_id = oc.user_id and t.reference_id = oc.reference_id) as last_used_at,
       exists(select 1 from agent_trust t where t.workspace_id = oc.reference_id
         and t.user_id = oc.user_id and t.client_id = oc.client_id) as trusted
     from oauth_consents oc
@@ -101,8 +115,20 @@ export async function listWorkspaceConnections(
 export async function listMyConnections(sql: Sql, person: Person): Promise<Connection[]> {
   const [apps, logins] = await Promise.all([
     connections(sql, sql`oc.user_id = ${person.id}`),
-    sql<{ id: string; machine_name: string; created_at: Date; trusted: boolean }[]>`
-      select id, machine_name, created_at, trusted_at is not null as trusted from cli_logins where user_id=${person.id} and revoked_at is null`,
+    sql<
+      {
+        id: string;
+        machine_name: string;
+        created_at: Date;
+        trusted: boolean;
+        last_used_at: Date | null;
+      }[]
+    >`
+      select l.id, l.machine_name, l.created_at, l.trusted_at is not null as trusted,
+        (select max(t.created_at) from oauth_refresh_tokens t
+          where t.client_id = ${CLI_CLIENT_ID} and t.user_id = l.user_id
+            and t.reference_id = l.id) as last_used_at
+      from cli_logins l where l.user_id=${person.id} and l.revoked_at is null`,
   ]);
   return [
     ...apps.map(toConnection),
@@ -115,6 +141,7 @@ export async function listMyConnections(sql: Sql, person: Person): Promise<Conne
       scopes: ['read'],
       trusted: login.trusted,
       connectedAt: login.created_at.toISOString(),
+      lastUsedAt: login.last_used_at?.toISOString() ?? null,
     })),
   ].sort((a, b) => b.connectedAt.localeCompare(a.connectedAt) || a.id.localeCompare(b.id));
 }

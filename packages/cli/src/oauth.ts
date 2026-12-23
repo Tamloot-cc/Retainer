@@ -7,6 +7,7 @@ import type { CliApprovalRequest } from '@retainer/sdk';
 import { sendLoginPage } from './login-page.js';
 import {
   credentials,
+  deviceId,
   locked,
   loginFile,
   type Tokens,
@@ -193,6 +194,7 @@ async function listen(server: string, discovery: Discovery) {
     .slice(0, 80)
     .join('');
   const state = `${randomBytes(32).toString('base64url')}.${Buffer.from(machine).toString('base64url')}`;
+  const device = await deviceId();
   const verifier = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + ttl).toISOString();
   const status = (value: LoginStatus['status']) =>
@@ -264,6 +266,7 @@ async function listen(server: string, discovery: Discovery) {
     scope: 'read offline_access',
     code_challenge_method: 'S256',
     state,
+    device_id: device,
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
   }).toString();
   await status('pending');

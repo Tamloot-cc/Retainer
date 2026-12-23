@@ -4,6 +4,7 @@ import { recorderOAuthSettings } from '../auth/oauth-token.js';
 import type { Sql } from '../db/client.js';
 import { RECORDER_REDIRECT, RECORDER_SCOPE } from '../db/recorder.js';
 import { AppError } from '../errors.js';
+import { type Device, signInDevice } from './devices.js';
 
 const scopes = [RECORDER_SCOPE, 'offline_access'];
 
@@ -26,7 +27,10 @@ export async function ensureRecorderClient(sql: Sql, origin: string) {
   });
 }
 
-export function recorderConsent(params: URLSearchParams, origin: string): boolean {
+export function recorderConsent(
+  params: URLSearchParams,
+  origin: string,
+): { device: Device | null } | null {
   const client = params.get('client_id');
   const resources = params.getAll('resource');
   const { resource } = recorderOAuthSettings(origin);
@@ -36,7 +40,7 @@ export function recorderConsent(params: URLSearchParams, origin: string): boolea
     !resources.includes(resource) &&
     !asked.includes(RECORDER_SCOPE)
   )
-    return false;
+    return null;
   const redirect = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/callback$/.exec(
     params.get('redirect_uri') ?? '',
   );
@@ -56,7 +60,7 @@ export function recorderConsent(params: URLSearchParams, origin: string): boolea
       'invalid_request',
       'Start the recorder authorization from Retainer Companion.',
     );
-  return true;
+  return { device: signInDevice(params) };
 }
 
 export type RecorderPermissions = { schedule: boolean; linkedIn: boolean };
@@ -65,11 +69,14 @@ export async function recordRecorderLogin(
   sql: Sql,
   workspaceId: string,
   permissions: RecorderPermissions,
+  device: Device | null,
   record: (id: string) => Promise<Response>,
 ): Promise<Response> {
   const id = randomUUID();
-  await sql`insert into oauth_grant_references(id, workspace_id, kind, recorder_schedule, recorder_linkedin)
-    values (${id}, ${workspaceId}, 'recorder', ${permissions.schedule}, ${permissions.linkedIn})`;
+  await sql`insert into oauth_grant_references(id, workspace_id, kind, recorder_schedule, recorder_linkedin,
+      device_id, device_name)
+    values (${id}, ${workspaceId}, 'recorder', ${permissions.schedule}, ${permissions.linkedIn},
+      ${device?.id ?? null}, ${device?.name ?? null})`;
   try {
     const response = await record(id);
     if (response.ok) return response;

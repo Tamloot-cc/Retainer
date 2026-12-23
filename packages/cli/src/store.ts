@@ -12,6 +12,8 @@ const credentialsFile = join(directory, 'credentials.json');
 export type Tokens = { accessToken: string; refreshToken: string; accessExpiresAt: number };
 export type Credentials = {
   lastServer?: string;
+  /** This installation: a new login replaces the one it made before. */
+  deviceId?: string;
   servers: Record<string, Tokens & { workspace?: string }>;
 };
 
@@ -41,6 +43,16 @@ export function loginFile(id: string) {
 
 export async function credentials(): Promise<Credentials> {
   return (await readJson<Credentials>(credentialsFile)) ?? { servers: {} };
+}
+
+export async function deviceId(): Promise<string> {
+  let id = (await credentials()).deviceId;
+  if (!id)
+    await updateCredentials((file) => {
+      file.deviceId ??= randomUUID();
+      id = file.deviceId;
+    });
+  return id as string;
 }
 
 /** Per-server refreshes can overlap, while file replacement is serialized across servers. */

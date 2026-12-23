@@ -314,6 +314,10 @@ export async function endGrants(tx: Tx, where: ReturnType<Sql>): Promise<number>
       from ended e
       where r.client_id = e.client_id and r.user_id = e.user_id
         and r.reference_id = e.reference_id and r.revoked is null
+    ), logins as (
+      -- A Companion sign-in is this row alone; other references are shared or owned elsewhere.
+      delete from oauth_grant_references g using ended e
+      where g.id = e.reference_id and g.kind = 'recorder'
     )
     select count(*)::int as ended from ended`;
   return row?.ended ?? 0;
