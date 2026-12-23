@@ -598,8 +598,23 @@ _As built,_ where it differs:
   organization deletes their consents there and revokes the refresh tokens.
   Re-adding them does not bring the connection back.
 - **Connected apps** are the consent rows. Settings, Connections lists the
-  workspace's apps for admins. Your account lists the person's own apps. Both
-  lists offer Disconnect.
+  workspace's apps for admins. Your account lists the person's own apps, grouped
+  by app. Both lists show when each was last used and offer Disconnect. "Last
+  used" is the newest refresh token, which an app in use renews hourly, so
+  nothing is written for it.
+- **One login per device** (added 2026-12-23). Companion and the CLI send
+  `device_id`, a UUID their installation keeps, when they sign in. Once a
+  new login has its tokens, the person's older ones with that ID end, in any
+  workspace. MCP apps send
+  none, and two installations can share a name, so theirs are never replaced.
+- **A reused refresh token ends one connection.** Better Auth deletes every
+  refresh token of that client and person, which would sign out all their
+  devices, because Companion, the CLI and Claude each share one client ID.
+  The control function deletes the reused token's own grant's tokens first
+  (`accounts/logins.ts`), so Better Auth finds nothing to widen.
+- **Connections that can no longer refresh are removed** by the hourly purge:
+  after 30 days unused, or when their tokens were ended. The app would have to
+  sign in again anyway. One that never asked for `offline_access` is kept.
 - **`frame-ancestors 'none'` and `X-Frame-Options: DENY` cover all of `/app`**,
   not only the consent page.
 - **Claude's metadata document** lists the `jwt-bearer` grant type, which Retainer

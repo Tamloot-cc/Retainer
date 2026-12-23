@@ -24,6 +24,14 @@ function ConnectionName({ connection: c }: { connection: Connection }) {
       </Trans>
     );
   }
+  if (c.deviceName) {
+    return (
+      <Trans>
+        <bdi dir="auto">{c.app.name}</bdi> on <bdi dir="auto">{c.deviceName}</bdi> for{' '}
+        <bdi dir={c.person.name ? 'auto' : 'ltr'}>{c.person.name || c.person.email}</bdi>
+      </Trans>
+    );
+  }
   return c.workspace ? (
     <Trans>
       <bdi dir="auto">{c.app.name}</bdi> for{' '}
@@ -49,6 +57,27 @@ function ConnectionScopes({ connection: c }: { connection: Connection }) {
   ].filter((scope): scope is string => typeof scope === 'string');
   return new Intl.ListFormat(i18n.locale).format(scopes);
 }
+
+const usedAt = (c: Connection) => c.lastUsedAt ?? c.connectedAt;
+
+/** One group per app, and in both the most recently used first. */
+export function groupByApp(connections: Connection[]) {
+  const groups = new Map<string, Connection[]>();
+  for (const c of [...connections].sort((a, b) => usedAt(b).localeCompare(usedAt(a)))) {
+    // An app names itself, so its name alone never joins the CLI's group.
+    const key = c.cliMachineName !== undefined ? 'cli' : `app:${c.app.name}`;
+    const group = groups.get(key);
+    if (group) group.push(c);
+    else groups.set(key, [c]);
+  }
+  return [...groups].map(([key, connections]) => ({ key, connections }));
+}
+
+const samePermissions = (a: Connection, b: Connection) =>
+  a.recorderSchedule === b.recorderSchedule &&
+  a.recorderLinkedIn === b.recorderLinkedIn &&
+  a.scopes.length === b.scopes.length &&
+  a.scopes.every((scope) => b.scopes.includes(scope));
 
 /**
  * Apps people connected through sign-in, such as "Claude for Dana" (accounts
@@ -118,9 +147,13 @@ export function ConnectedApps({
     c.workspace ? <bdi dir="auto">{c.workspace.name}</bdi> : t`All workspaces you can open`;
   const connectedDate = (c: Connection) => shortDate(c.connectedAt);
   const appName = (c: Connection) => {
+    const app = isolate(c.app.name);
+    const device = isolate(c.deviceName ?? '');
     return c.cliMachineName !== undefined
       ? t`Retainer CLI on ${isolate(c.cliMachineName)}`
-      : isolate(c.app.name);
+      : c.deviceName
+        ? t`${app} on ${device}`
+        : app;
   };
   const disconnectLabel = (c: Connection) => {
     const name = appName(c);
@@ -189,61 +222,97 @@ export function ConnectedApps({
           />
         )
       ) : showWorkspace ? (
-        <ul className="divide-y divide-border rounded-lg border border-border">
-          {list.data.map((c) => (
-            <li
-              key={c.id}
-              id={`cli-${c.id}`}
-              className="flex flex-wrap items-start justify-between gap-2 p-3 text-sm wrap-anywhere"
-            >
-              <div className="min-w-0 flex-1 basis-48 space-y-1">
-                <p className="font-medium">
-                  <ConnectionName connection={c} />
-                </p>
-                <p className="text-muted-foreground">
-                  <Trans>Workspace</Trans> · {workspaceName(c)}
-                </p>
-                <p>
-                  <ConnectionScopes connection={c} />
-                </p>
-                <p className="text-muted-foreground">
-                  <Trans>Connected {connectedDate(c)}</Trans>
-                </p>
-                {trust(c)}
-              </div>
-              {action(c)}
-            </li>
-          ))}
-        </ul>
+        <div className="space-y-3">
+          {groupByApp(list.data).map(({ key, connections }) => {
+            const [first] = connections;
+            if (!first) return null;
+            const shared = connections.every((c) => samePermissions(c, first));
+            return (
+              <section key={key} className="rounded-lg border border-border text-sm">
+                <div className="space-y-1 border-b border-border p-3 wrap-anywhere">
+                  <h3 className="font-medium">
+                    {first.cliMachineName !== undefined ? (
+                      <Trans>Retainer CLI</Trans>
+                    ) : (
+                      <bdi dir="auto">{first.app.name}</bdi>
+                    )}
+                  </h3>
+                  {shared ? (
+                    <p className="text-muted-foreground">
+                      <ConnectionScopes connection={first} />
+                    </p>
+                  ) : null}
+                </div>
+                <ul className="divide-y divide-border">
+                  {connections.map((c) => {
+                    const device = c.cliMachineName ?? c.deviceName;
+                    return (
+                      <li
+                        key={c.id}
+                        id={`cli-${c.id}`}
+                        className="flex flex-wrap items-start justify-between gap-2 p-3 wrap-anywhere"
+                      >
+                        <div className="min-w-0 flex-1 basis-48 space-y-1">
+                          <p>{device ? <bdi dir="auto">{device}</bdi> : workspaceName(c)}</p>
+                          {device ? (
+                            <p className="text-muted-foreground">{workspaceName(c)}</p>
+                          ) : null}
+                          {shared ? null : (
+                            <p>
+                              <ConnectionScopes connection={c} />
+                            </p>
+                          )}
+                          <p className="text-muted-foreground">
+                            {c.lastUsedAt ? (
+                              <>
+                                <Trans>Last used {shortDate(c.lastUsedAt)}</Trans>
+                                {' · '}
+                              </>
+                            ) : null}
+                            <Trans>Connected {connectedDate(c)}</Trans>
+                          </p>
+                          {trust(c)}
+                        </div>
+                        {action(c)}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
       ) : (
         <Table
           stackOnMobile={true}
           label={t`Connected apps`}
           headers={[
             { label: t`App` },
-            ...(showWorkspace ? [{ label: t`Workspace` }] : []),
             { label: t`Can` },
+            { label: t`Last used` },
             { label: t`Connected` },
             { label: '' },
           ]}
         >
-          {list.data.map((c) => (
-            <Tr key={c.id}>
-              <Td first>
-                <span id={`cli-${c.id}`} />
-                <ConnectionName connection={c} />
-              </Td>
-              {showWorkspace ? <Td>{workspaceName(c)}</Td> : null}
-              <Td mobileLabel={t`Can`}>
-                <div className="space-y-2">
-                  <ConnectionScopes connection={c} />
-                  {trust(c)}
-                </div>
-              </Td>
-              <Td mobileLabel={t`Connected`}>{connectedDate(c)}</Td>
-              <Td>{action(c)}</Td>
-            </Tr>
-          ))}
+          {groupByApp(list.data)
+            .flatMap(({ connections }) => connections)
+            .map((c) => (
+              <Tr key={c.id}>
+                <Td first>
+                  <span id={`cli-${c.id}`} />
+                  <ConnectionName connection={c} />
+                </Td>
+                <Td mobileLabel={t`Can`}>
+                  <div className="space-y-2">
+                    <ConnectionScopes connection={c} />
+                    {trust(c)}
+                  </div>
+                </Td>
+                <Td mobileLabel={t`Last used`}>{c.lastUsedAt ? shortDate(c.lastUsedAt) : '–'}</Td>
+                <Td mobileLabel={t`Connected`}>{connectedDate(c)}</Td>
+                <Td>{action(c)}</Td>
+              </Tr>
+            ))}
         </Table>
       )}
       {!workspaceId ? (

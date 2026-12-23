@@ -56,6 +56,7 @@ import {
   sessions,
   users,
 } from '../db/schema.js';
+import type { Device } from './devices.js';
 import { AGENT_OAUTH_SCOPES, APP_SIGN_IN_SCOPES, isAppSignInScopes } from './extensions.js';
 import { microsoftAccountKey, microsoftProvider } from './microsoft.js';
 import { authorizePasskeyRegistration, proofSchema } from './passkey-changes.js';
@@ -190,6 +191,7 @@ export type Auth = {
     request: Request,
     workspaceId: string,
     permissions: RecorderPermissions,
+    device: Device | null,
   ) => Promise<Response>;
   validOAuthQuery: (query: string) => Promise<boolean>;
   /** RFC 8414 metadata for the authorization server. */
@@ -211,8 +213,10 @@ export function createAuth(options: AuthOptions): Auth {
     forWorkspace,
     // The account pool still holds the organization lock. Commit the reference
     // on the auth pool so Better Auth's consent can reference it.
-    recordRecorderConsent: (request, workspaceId, permissions) =>
-      recordRecorderLogin(options.sql, workspaceId, permissions, (id) => forWorkspace(request, id)),
+    recordRecorderConsent: (request, workspaceId, permissions, device) =>
+      recordRecorderLogin(options.sql, workspaceId, permissions, device, (id) =>
+        forWorkspace(request, id),
+      ),
     validOAuthQuery: (query) => verifyOAuthQueryParams(query, options.config.secret),
     authServerMetadata: oauthProviderAuthServerMetadata(auth),
     providers: signInProviders(options.config),

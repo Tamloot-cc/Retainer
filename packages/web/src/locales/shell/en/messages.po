@@ -77,6 +77,10 @@ msgstr "{0} ({1})"
 msgid "{0} invited {1}."
 msgstr "{0} invited {1}."
 
+#: src/accounts/connections.tsx
+msgid "{app} on {device}"
+msgstr "{app} on {device}"
+
 #: src/accounts/oauth.tsx
 msgid "{appName} can make decisions I ask for, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time."
 msgstr "{appName} can make decisions I ask for, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time."
@@ -139,6 +143,13 @@ msgstr "<0>{0}</0> for <1>{1}</1>"
 #: src/accounts/screens.tsx
 msgid "<0>{0}</0> invited you to <1><2>{1}</2></1>"
 msgstr "<0>{0}</0> invited you to <1><2>{1}</2></1>"
+
+#. placeholder {0}: c.app.name
+#. placeholder {1}: c.deviceName
+#. placeholder {2}: c.person.name || c.person.email
+#: src/accounts/connections.tsx
+msgid "<0>{0}</0> on <1>{1}</1> for <2>{2}</2>"
+msgstr "<0>{0}</0> on <1>{1}</1> for <2>{2}</2>"
 
 #. placeholder {0}: current.data
 #: src/accounts/time-zone.tsx
@@ -1412,9 +1423,15 @@ msgstr "Joined"
 msgid "Language"
 msgstr "Language"
 
+#: src/accounts/connections.tsx
 #: src/accounts/screens.tsx
 msgid "Last used"
 msgstr "Last used"
+
+#. placeholder {0}: usedDate(c.lastUsedAt)
+#: src/accounts/connections.tsx
+msgid "Last used {0}"
+msgstr "Last used {0}"
 
 #: src/accounts/cli-history.ts
 msgid "Linked events"
@@ -2060,6 +2077,10 @@ msgstr "Restored."
 #: src/accounts/cli-history.ts
 msgid "Resumed job plans"
 msgstr "Resumed job plans"
+
+#: src/accounts/connections.tsx
+msgid "Retainer CLI"
+msgstr "Retainer CLI"
 
 #: src/accounts/cli-approval.tsx
 msgid "Retainer CLI decisions"
@@ -2998,7 +3019,6 @@ msgid "Works for <0>{0}</0>"
 msgstr "Works for <0>{0}</0>"
 
 #: src/accounts/cli-approval.tsx
-#: src/accounts/connections.tsx
 #: src/accounts/oauth.tsx
 #: src/accounts/settings-navigation.tsx
 msgid "Workspace"

@@ -4,6 +4,7 @@ import { CLI_CLIENT_ID, CLI_REDIRECT, type CliIdentity, lockCliLoginFence } from
 import type { Sql } from '../db/client.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
+import { type Device, signInDevice } from './devices.js';
 
 export async function ensureCliClient(sql: Sql, publicOrigin: string) {
   const { resource } = cliOAuthSettings(publicOrigin);
@@ -27,7 +28,10 @@ export async function ensureCliClient(sql: Sql, publicOrigin: string) {
   });
 }
 
-export function cliConsent(query: string, publicOrigin: string): { machineName: string } | null {
+export function cliConsent(
+  query: string,
+  publicOrigin: string,
+): { machineName: string; device: Device | null } | null {
   const params = new URLSearchParams(query);
   const client = params.get('client_id');
   const resources = params.getAll('resource');
@@ -46,13 +50,13 @@ export function cliConsent(query: string, publicOrigin: string): { machineName: 
   const machineName = Buffer.from(label, 'base64url').toString('utf8').trim();
   if (!machineName || machineName.length > 100 || /\p{Cc}/u.test(machineName))
     throw new AppError(400, 'invalid_request', 'The CLI machine name is invalid.');
-  return { machineName };
+  return { machineName, device: signInDevice(params) };
 }
 
 export async function recordCliLogin(
   sql: Sql,
   userId: string,
-  machineName: string,
+  { machineName, device }: { machineName: string; device: Device | null },
   record: (id: string) => Promise<Response>,
   /** Present when the person lets the CLI act for them: checks that they are there. */
   trust?: { present: (tx: Tx) => Promise<void>; recorded: (tx: Tx) => Promise<void> },
@@ -60,8 +64,8 @@ export async function recordCliLogin(
   const id = randomUUID();
   await sql.begin(async (tx) => {
     if (trust) await trust.present(tx);
-    await tx`insert into cli_logins (id, user_id, machine_name, trusted_at)
-      values (${id}, ${userId}, ${machineName}, ${trust ? tx`clock_timestamp()` : null})`;
+    await tx`insert into cli_logins (id, user_id, machine_name, device_id, trusted_at)
+      values (${id}, ${userId}, ${machineName}, ${device?.id ?? null}, ${trust ? tx`clock_timestamp()` : null})`;
     await tx`insert into oauth_grant_references (id, kind, cli_login_id) values (${id}, 'cli', ${id})`;
   });
   try {

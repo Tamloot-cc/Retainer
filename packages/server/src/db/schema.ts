@@ -270,6 +270,8 @@ export const cliLogins = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     machineName: text('machine_name').notNull(),
+    /** The CLI installation: its next login replaces this one. */
+    deviceId: uuid('device_id'),
     createdAt: createdAt(),
     revokedAt: timestamptz('revoked_at'),
     /** "Can act for me", in every workspace the person can open (agent-trust spec 5). */
@@ -1796,6 +1798,9 @@ export const oauthGrantReferences = pgTable(
     cliLoginId: uuid('cli_login_id').references(() => cliLogins.id, { onDelete: 'cascade' }),
     recorderSchedule: boolean('recorder_schedule').notNull().default(false),
     recorderLinkedIn: boolean('recorder_linkedin').notNull().default(false),
+    /** The Companion installation: its next sign-in replaces this one. */
+    deviceId: uuid('device_id'),
+    deviceName: text('device_name'),
   },
   (t) => [
     unique('oauth_grant_references_ws_id_uq').on(t.workspaceId, t.id),

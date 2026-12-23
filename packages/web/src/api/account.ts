@@ -101,11 +101,15 @@ export type Connection = {
   person: { id: string; name: string; email: string };
   scopes: (Scope | 'recorder')[];
   cliMachineName?: string;
+  /** The computer Companion signed in from. */
+  deviceName?: string;
   recorderSchedule?: boolean;
   recorderLinkedIn?: boolean;
   /** "Can act for me". Missing when the connection cannot write at all. */
   trusted?: boolean;
   connectedAt: string;
+  /** Within the hour. Null when it never renews its access or must sign in again. */
+  lastUsedAt: string | null;
 };
 
 /** What "Can act for me" is being turned on for; the passkey proof names it. */

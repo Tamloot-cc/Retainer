@@ -194,16 +194,17 @@ same.
   unchanged.
 - **Lifetime:** access token 1 hour, refresh token 30 days, rotated on use.
   A used refresh token can be reused for 30 seconds, so a retry recovers
-  (accounts spec 4.7). Reused later, Better Auth deletes every refresh token
-  of that client and person (`invalidateRefreshFamily`), so none of the
-  person's CLI logins can refresh and they log in again. Access tokens
+  (accounts spec 4.7). Reused later, it ends that login's refresh tokens and
+  no other login's. Access tokens
   already issued keep working until they expire, within the hour; to cut a
   login off at once, the person disconnects it, which `retainer_cli_access`
   sees on the next request. CLI processes on one machine refresh one at a
   time, under a lock file per server, so two parallel commands don't trip
   this.
 - **Where it is shown:** Your account, Connected apps, one row per login:
-  "Retainer CLI on Dana's MacBook" with the date. Disconnecting a row sets
+  the machine's name with when it was last used and connected. Logging in
+  again from the same installation (`deviceId` in `credentials.json`) replaces
+  its row. Disconnecting a row sets
   `revoked_at`, revokes that login's refresh tokens and ends its elevations.
 - **On disk:** `~/.config/retainer/credentials.json`, mode 0600, one entry per
   server. `retainer logout` calls `DELETE /account/cli/login`, which needs no

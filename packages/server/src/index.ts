@@ -95,6 +95,7 @@ let accounts:
   | undefined;
 if (accountsMode(config) && (role === 'all' || role === 'control')) {
   const { createAccountsServer } = await import('./accounts/index.js');
+  const { removeEndedConnections } = await import('./accounts/logins.js');
   // Ended after every stop, so the purger finishes a removal first.
   const control = pool(createControlSql(config, { max: config.RETAINER_DB_POOL_MAX }));
   const authControl = pool(createControlSql(config, { max: config.RETAINER_DB_POOL_MAX }));
@@ -107,7 +108,7 @@ if (accountsMode(config) && (role === 'all' || role === 'control')) {
   await accountApp.initializeCli();
   accounts = accountApp;
   // Removes deleted workspaces for good once their grace period ends (4.5).
-  stops.push(startPurger({ sql: control }).stop);
+  stops.push(startPurger({ sql: control, removeEndedConnections }).stop);
   if (mailConfigured(config)) stops.push(startMailer({ sql: control, settings: config }).stop);
 }
 

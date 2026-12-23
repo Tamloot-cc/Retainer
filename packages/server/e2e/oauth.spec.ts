@@ -120,8 +120,9 @@ test('a person connects Claude to the workspace they pick, then disconnects it',
 
   // Your account lists it; disconnecting ends its access.
   await page.goto(`${a.url}/app/account`);
-  const row = page.getByRole('listitem').filter({ hasText: 'Claude for Dana Cohen' });
+  const row = page.getByRole('listitem').filter({ hasText: 'Last used' });
   await expect(row).toContainText('Dana Support');
+  await expect(page.getByRole('heading', { name: 'Claude', exact: true })).toBeVisible();
   // The person can turn it off at any time, and on again after a recent sign-in.
   const trust = row.getByRole('switch', { name: /Can act for me/ });
   await expect(trust).toBeChecked();

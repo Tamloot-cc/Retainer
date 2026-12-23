@@ -1,6 +1,7 @@
 import { handle, type LambdaContext, type LambdaEvent } from '@hono/aws-lambda';
 import type { Hono } from 'hono';
 import { createAccountsServer } from '../accounts/index.js';
+import { removeEndedConnections } from '../accounts/logins.js';
 import { type Config, loadConfig, mailConfigured } from '../config.js';
 import { createControlSql, type Sql } from '../db/client.js';
 import { setLogLevel } from '../log.js';
@@ -18,7 +19,7 @@ import { withHttpWriter, withWriterInvocation } from './writer-admission.js';
  * Microsoft sign-in need one. The api function never loads this code.
  *
  * EventBridge also invokes it with `{ "task": "purge-deleted-workspaces" }`
- * to remove deleted workspaces for good (4.5). That run holds the deploy
+ * to remove deleted workspaces for good (4.5) and ended connections (4.7). That run holds the deploy
  * lock shared, like a consolidator pass, so a migration waits for it; the
  * pool `openPurgeSql` makes must have `max: 1` and keep its connection
  * (deploy-lock.ts). It is opened for each run and closed after, so a warm
@@ -76,9 +77,16 @@ export function createControlHandler(
 }
 
 async function purge(sql: Sql): Promise<PurgeReport> {
-  const report = await withPassLock(sql, () => purgeDeletedWorkspaces(sql)).finally(() =>
-    sql.end(),
-  );
+  const report = await withPassLock(sql, async () => {
+    // Independent of each other: one failing does not skip the other.
+    const [workspaces, connections] = [
+      await purgeDeletedWorkspaces(sql).catch((error: unknown) => error as Error),
+      await removeEndedConnections(sql).catch((error: unknown) => error as Error),
+    ];
+    if (workspaces instanceof Error) throw workspaces;
+    if (connections instanceof Error) throw connections;
+    return workspaces;
+  }).finally(() => sql.end());
   // Fail the run so the function's error metric sees it; the rest were removed.
   if (report.failed > 0) {
     throw new Error(

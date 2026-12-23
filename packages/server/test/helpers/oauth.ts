@@ -83,6 +83,7 @@ export async function authorize(
     scope?: string;
     resource?: string;
     state?: string;
+    device?: { id: string; name?: string };
   },
 ): Promise<OAuthFlow> {
   const clientId = input.clientId ?? CLAUDE_CLIENT_ID;
@@ -98,6 +99,8 @@ export async function authorize(
     code_challenge_method: 'S256',
     resource: input.resource ?? `${ORIGIN}/mcp`,
     ...(input.scope ? { scope: input.scope } : {}),
+    ...(input.device ? { device_id: input.device.id } : {}),
+    ...(input.device?.name ? { device_name: input.device.name } : {}),
   });
   const res = await accounts.request(`${ORIGIN}/account/auth/oauth2/authorize?${query}`, {
     headers: { cookie: input.cookie },
@@ -162,6 +165,7 @@ export async function connect(
     workspaceId?: string;
     scope?: string;
     state?: string;
+    device?: { id: string; name?: string };
     clientId?: string;
     redirectUri?: string;
     recorderSchedule?: true;
@@ -173,21 +177,31 @@ export async function connect(
 ): Promise<Tokens> {
   const flow = await authorize(accounts, input);
   const res = await consent(accounts, flow, input);
+  const exchanged = await exchange(accounts, flow, res, input.resource);
+  if (!exchanged.ok)
+    throw new Error(`token answered ${exchanged.status}: ${await exchanged.text()}`);
+  return (await exchanged.json()) as Tokens;
+}
+
+/** Exchanges the code a consent answered with. */
+export async function exchange(
+  accounts: Hono,
+  flow: OAuthFlow,
+  res: Response,
+  resource = `${ORIGIN}/mcp`,
+): Promise<Response> {
   if (!res.ok) throw new Error(`consent answered ${res.status}: ${await res.text()}`);
   const { url } = (await res.json()) as { url: string };
   const code = new URL(url).searchParams.get('code');
   if (!code) throw new Error(`consent sent no code: ${url}`);
-  const exchanged = await token(accounts, {
+  return token(accounts, {
     grant_type: 'authorization_code',
     code,
     redirect_uri: flow.redirectUri,
     client_id: flow.clientId,
     code_verifier: flow.verifier,
-    resource: input.resource ?? `${ORIGIN}/mcp`,
+    resource,
   });
-  if (!exchanged.ok)
-    throw new Error(`token answered ${exchanged.status}: ${await exchanged.text()}`);
-  return (await exchanged.json()) as Tokens;
 }
 
 /** A JSON-RPC call to /mcp, or another MCP path, with a bearer token. */
