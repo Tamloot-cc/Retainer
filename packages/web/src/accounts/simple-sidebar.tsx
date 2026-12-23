@@ -21,6 +21,7 @@ const toolLabels = {
   chat: msg`Chat`,
   calendar: msg`Calendar`,
   dashboards: msg`Dashboards`,
+  pages: msg`Pages`,
   automations: msg`Automations`,
   record: msg`Recordings`,
 };
@@ -39,6 +40,7 @@ export function SimpleSidebarSetting() {
   const recording = useRecordingConfig(session.workspace.id);
   const tools = SIMPLE_SIDEBAR_TOOLS.filter((tool) => {
     if (tool === 'chat' || tool === 'dashboards') return session.agentAvailable;
+    if (tool === 'pages') return session.pagesAvailable;
     if (tool === 'record') return recordingOn(recording.data);
     return true;
   });

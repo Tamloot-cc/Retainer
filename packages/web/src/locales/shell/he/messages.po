@@ -1759,6 +1759,7 @@ msgstr "עמוד {0}"
 msgid "Page not found"
 msgstr "הדף לא נמצא"
 
+#: src/accounts/simple-sidebar.tsx
 #: src/routes/command.tsx
 msgid "Pages"
 msgstr "דפים"

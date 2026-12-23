@@ -125,6 +125,7 @@ export const SIMPLE_SIDEBAR_TOOLS = [
   'chat',
   'calendar',
   'dashboards',
+  'pages',
   'automations',
   'record',
 ] as const;

@@ -4,6 +4,14 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
+## Unreleased
+
+### Added
+
+- **Pages in Simple view.** The sidebar links to Pages when the server has a
+  Pages address. An admin can hide the link, and a workspace that already chose
+  its Simple links can add it under **Settings → Workspace**.
+
 ## 6.0.0
 
 ### Breaking changes

@@ -23,11 +23,11 @@ it('shares the admin selection, keeps the bound contact, and follows object iden
   );
   const path = '/v1/workspace/simple-sidebar';
   const get = (key: string) => request<SimpleSidebarSettings>(path, { key });
-  const put = (key: string, objectIds: string[]) =>
+  const put = (key: string, objectIds: string[], tools: string[] = []) =>
     request<SimpleSidebarSettings>(path, {
       key,
       method: 'PUT',
-      body: { tools: [], objectIds },
+      body: { tools, objectIds },
     });
   const initial = (await get(keys.admin)).body;
   const contact = initial.objects.find((object) => object.required);
@@ -46,7 +46,8 @@ it('shares the admin selection, keeps the bound contact, and follows object iden
     objects: initial.objects.map((object) => ({ id: object.id, visible: object.required })),
   });
   expect((await get(other.keys.admin)).body.tools).not.toEqual([]);
-  expect((await put(keys.admin, [optional.id])).status).toBe(200);
+  expect((await put(keys.admin, [optional.id], ['pages'])).status).toBe(200);
+  expect((await get(keys.member)).body.tools).toEqual(['pages']);
   const renamed = await request('/v1/schema/changes', {
     key: keys.admin,
     body: {
