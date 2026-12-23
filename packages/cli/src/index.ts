@@ -817,8 +817,9 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     recipient: options.recipient,
     context: options.context,
   });
-  const restoreCommand = (restore: string, { id, restoreBy }: { id: string; restoreBy: string }) =>
-    `retainer ${restore} ${id} --workspace ${quote(workspace.slug)} before ${restoreBy}`;
+  /** Runs as it is; `restoreBy` in the same answer says until when. */
+  const restoreCommand = (restore: string, { id }: { id: string }) =>
+    `retainer ${restore} ${id} --workspace ${quote(workspace.slug)}`;
   const jobVersion = () => required(args[1], '<version>');
   const jobRequestKey = () => required(options['idempotency-key'], '--idempotency-key <key>');
   switch (command) {

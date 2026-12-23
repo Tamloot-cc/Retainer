@@ -168,6 +168,18 @@ test('MCP drafts, the CLI publishes, the web app shares, a visitor answers, all 
     expect(await cli('page', 'submission', summary.id)).toEqual(expected);
     expect((await cli('page', 'submissions', '--page', draft.id)).items).toEqual([summary]);
     expect((await mcp('list_page_submissions', { page: draft.id })).items).toEqual([summary]);
+
+    // The undo each deletion returns runs as it is.
+    for (const target of [
+      ['delete-submission', summary.id],
+      ['delete', draft.id],
+    ] as const) {
+      const { undo } = await cli<{ undo: string }>('page', ...target);
+      const [, ...command] = undo.replaceAll("'", '').split(' ');
+      await run(command);
+    }
+    await cli('page', 'publish', draft.id, '--revision', '2');
+    expect(await cli('page', 'submission', summary.id)).toEqual(expected);
     await page.getByRole('button', { name: /^Answers/ }).click();
     await page.getByRole('link', { name: /הברך/ }).click();
     const answers = page.getByRole('dialog');
