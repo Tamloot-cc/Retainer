@@ -347,7 +347,6 @@ export function FieldDisplay({
             node: (
               <bdi dir="ltr" className="truncate">
                 {item.number}
-                {item.countryCode ? ` (${item.countryCode})` : ''}
               </bdi>
             ),
           };
@@ -898,27 +897,15 @@ function ListInput({ field, value, onChange, controlState }: InputProps) {
               onChange={(e) => edit(i, e.target.value)}
             />
           ) : 'number' in item ? (
-            <>
-              <Input
-                {...controlState}
-                aria-label={t`Phone ${i + 1}`}
-                type="tel"
-                // i18n-lint-ignore: Technical example input
-                placeholder="+1 555 000 0000"
-                value={item.number}
-                onChange={(e) => edit(i, { ...item, number: e.target.value })}
-              />
-              <Fixed size="xs">
-                <Input
-                  aria-label={t`Country code ${i + 1}`}
-                  // i18n-lint-ignore: Technical example input
-                  placeholder="US"
-                  maxLength={2}
-                  value={item.countryCode ?? ''}
-                  onChange={(e) => edit(i, { ...item, countryCode: e.target.value || undefined })}
-                />
-              </Fixed>
-            </>
+            <Input
+              {...controlState}
+              aria-label={t`Phone ${i + 1}`}
+              type="tel"
+              // i18n-lint-ignore: Technical example input
+              placeholder="+1 555 000 0000"
+              value={item.number}
+              onChange={(e) => edit(i, { ...item, number: e.target.value })}
+            />
           ) : (
             <>
               <Input
