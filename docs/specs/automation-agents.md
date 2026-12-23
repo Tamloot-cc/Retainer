@@ -3,7 +3,8 @@
 **Status** · Work in progress, updated 2026-12-23. The product owner chose to
 build it, with the clinic follow-up in §8 as the first case. The product model
 builds on the existing execution engine. The fence is settled in §3.5. The
-open questions in §9 remain.
+first build is in §9 and open
+questions are in §10.
 It would change [Jobs](jobs.md),
 [Automations](automations.md), [the fenced agent](jobs-agent-fence.md) and
 [Voice agents](voice-agents.md).
@@ -237,7 +238,7 @@ it on adds a number, a greeting and voice settings to the agent.
 
 The existing live runtime, channel settings, tool admission and delivery
 mechanisms provide the starting point. The unified agent definition and
-assignment routing across channels still need design (§9, question 3).
+assignment routing across channels still need design (§9.2).
 
 ## 8. How close this is to today, and when to build it
 
@@ -304,31 +305,69 @@ own progress, timer and history, while the playbook and permitted capabilities
 are shared. The clinic can open Dana's assignment and see the whole sequence
 of communications, appointments, relevant incoming updates and agent actions.
 
-## 9. Open questions
+## 9. First build: one service agent for the clinic
 
-1. **Two agents, one person.** If two agents each hold an assignment for
-   Dana, she may be contacted twice. Should one agent own a person's whole
-   journey, or is there a rule between agents?
-2. **Names.** "Agent" already means the chat assistant, an outside agent
-   connected over MCP ([Agent view](agent-view.md)) and a voice agent.
-   Proposed: the chat one becomes "Assistant". The product uses
-   "assignment" for the middle level.
-3. **Voice.** How does the live mode work (§7): what tools it has, how the
-   call reports back to the assignment, and how a voice-only agent is set
-   up? Does this reverse the 2026-12-13 decision in full?
-4. **The builder.** How does a chat turn into a playbook, tools,
-   permissions and triggers? What does the person approve, and when?
-5. **Script tools.** How is a tool that runs code defined, checked and
-   fenced? Who writes it?
-6. **Assigning.** Is chat enough for one assignment? Does bulk or
-   rule-based assigning need its own screen, or is a trigger enough?
-7. **Moving an assignment.** Can it move to another agent, and what
-   happens to its state and counts?
-8. **Limits.** Which limits are plain words in the playbook, and which are
-   settings the engine enforces?
-9. **Existing automations.** How do we expose today's plans and jobs through
-   the agent and assignment product model, and bring their separate voice
-   definitions under the appropriate agent?
-10. **The clinic use case.** Which parts of the end-to-end journey in §8.1
-    need a change to the existing engine, starting from the Clinic Demo
-    follow-up?
+Decided with the product owner on 2026-12-23. The clinic demo is on
+2026-12-27.
+
+### 9.1 Decisions
+
+- **Names.** "Agent" is the worker, "assignment" is its work on one person,
+  and Retainer's own chat is the "Assistant".
+- **Live conversations know the person.** A call or WhatsApp chat opens with
+  the person's records and, if there is one, their assignment: its goal, what
+  was sent and what comes next. When it ends, the result goes to the assignment.
+  Someone without an assignment gets normal service.
+- **Starting.** For the demo, a person asks for an assignment. No trigger
+  starts one.
+- **Existing automations** are deleted and rebuilt, with no migration tool.
+- **Two agents, one person** is left until after the demo.
+
+### 9.2 Design
+
+The agent is the existing voice agent record. A shared plan can **belong to**
+an agent, and holds how it works between conversations. An agent has at most
+one such plan that is not archived. Plan, job and run keep their engine.
+
+| Part             | Change                                                                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------------------- |
+| Ownership        | `job_plans.agent_id`, optional, to the agent in the same workspace                                       |
+| Instructions     | Written once, on the agent. An `agent.turn` in its plan receives them before the plan's own instructions |
+| Authoring        | One `prepare_automation` request creates or edits the agent and its plan, and publishes them together    |
+| List and page    | One row and one page: instructions, channels, tools and assignments. The plan has no row of its own      |
+| Controls         | Pause, resume, archive and delete act on both. Pausing stops calls, messages and assignments             |
+| Assignment brief | A live conversation finds the live job of the agent's plan whose focus is in the caller's scope          |
+| Calls            | A fenced job may call a family record, on a number saved on it (§3.5)                                    |
+| Free times       | A member with no calendar is covered by the records that block their time (§3.5)                         |
+
+A plan without an agent works as today. So does an agent without a plan, such
+as a receptionist.
+
+### 9.3 Done when
+
+1. The clinic has one automation in the list, and no separate reminder.
+2. Its instructions exist in one place. An edit changes calls, WhatsApp and
+   email together.
+3. One assignment sends an email and a WhatsApp message, calls the patient, and
+   offers and books a time.
+4. A fenced job cannot call a number outside the family.
+5. A patient who calls hears an agent that knows what was already sent.
+6. Pausing the agent stops every channel and every assignment.
+7. A member with a disconnected or stale calendar is still never offered as free.
+
+### 9.4 Not in this build
+
+Outside contacts (the imaging center), starting on a stage change, conflicts
+between agents, and moving an assignment to another agent.
+
+## 10. Open questions
+
+1. **Two agents, one person.** Should one agent own a person's whole journey,
+   or is there a rule between agents?
+2. **The builder.** How does a chat turn into a playbook, tools, permissions
+   and triggers, and what does the person see on the way?
+3. **Script tools.** How is a tool that runs code defined, checked and fenced?
+4. **Assigning in bulk.** Does it need its own screen, or is a trigger enough?
+5. **Moving an assignment.** What happens to its state and counts?
+6. **Limits.** Which are plain words in the playbook, and which are settings
+   the engine enforces?
