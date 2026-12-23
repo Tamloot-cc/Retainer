@@ -211,9 +211,14 @@ No uninstall function: the mailbox is kept (§3.3). No new trigger kind.
 `setup` runs on every install, re-enable, upgrade and reinstall.
 
 1. Require the operator key, or fail `provider_not_configured`.
-2. Read KV `inbox`. If present, its address must be the `address` setting, or
-   setup fails `address_permanent`. Reverify the source account using that binding
-   as described in step 7, then finish setup without provisioning or rewriting KV.
+2. Read KV `inbox`. If present, `GET /inboxes/<id>`:
+   - Resend has it: its address must be the `address` setting, or setup fails
+     `address_permanent`. Reverify the source account as described in step 7,
+     then finish setup without provisioning or rewriting KV.
+   - 404: someone deleted the inbox at Resend. Continue, and create a new one at
+     the `address` setting.
+   - Any other error fails the run, so a refusal or an outage never replaces an
+     inbox.
 3. Read the workspace's ID and `name` from `sdk.me()` (`GET /v1/me`,
    `packages/server/src/auth/session.ts`).
 4. Read the address from the installation's `address` setting. The server has
@@ -231,9 +236,11 @@ No uninstall function: the mailbox is kept (§3.3). No new trigger kind.
      name fails `address_taken`. Workspace IDs are unique, so another
      deployment can't make a matching inbox.
 7. Write KV `inbox` = `{ id, address }` with `expectedRevision: null` (create
-   only). On a revision conflict, reread and proceed only if the binding
+   only). A replacement uses the revision read in step 2 and adds `account`, the
+   first inbox's ID, so the installation keeps its source account and its past
+   mail. On a revision conflict, reread and proceed only if the binding
    matches, or fail `address_permanent`: an inbox exists, so the address may no
-   longer be replaced (§11.3, step 5). Verify with `{ accountId: id, sharing: 'workspace' }` at
+   longer be replaced (§11.3, step 5). Verify with `{ accountId: account ?? id, sharing: 'workspace' }` at
    `POST /v1/extensions/:id/source/verify`. The returned `sourceAccountId`
    is Retainer’s local ID for source-item operations.
 
@@ -752,11 +759,12 @@ own claims, and Resend has the final say when setup creates the inbox.
 
 ### 11.5 Rollout
 
-There are no real users, so there is no migration or fallback. Before release,
-the operator resets each test installation: remove its mailbox at Resend, then
-its installation state in Retainer, and install again with a chosen name. This
-deletes the mail stored in those mailboxes at Resend. Set `RESEND_INBOX_DOMAIN`
-first (§4.8).
+There are no real users, so there is no migration or fallback. Set
+`RESEND_INBOX_DOMAIN` first (§4.8). An installation from before this change has
+an inbox and no chosen address. To give it one, disable it, delete its inbox at
+Resend, then upgrade it with the chosen address. Setup creates the new inbox
+(§4.2, step 2). This deletes the mail stored at Resend; the events in Retainer
+stay.
 
 ## Decisions
 

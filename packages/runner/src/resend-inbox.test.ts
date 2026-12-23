@@ -393,12 +393,13 @@ function harness(options: { address?: string; name?: string; workspaceId?: strin
 }
 type Harness = ReturnType<typeof harness>;
 
-/** Spec §4.5 safeguard 3 and criterion 7: only setup's three team calls leave `/inboxes/<own id>/`. */
+/** Spec §4.5 safeguard 3 and criterion 7: only setup's three team calls leave `/inboxes/<own id>`. */
 function expectOnlyOwnPaths(h: Harness) {
   const own = h.own().id;
   for (const call of h.resendCalls) {
     const allowed =
       call.path.startsWith(`/inboxes/${own}/`) ||
+      (call.method === 'GET' && call.path === `/inboxes/${own}`) ||
       (call.method === 'GET' && call.path === '/domains') ||
       (call.method === 'POST' && call.path === '/inboxes') ||
       (call.method === 'GET' && call.path === `/inboxes/${encodeURIComponent(h.own().address)}`);
@@ -470,11 +471,11 @@ describe('setup', () => {
       revision: 1,
     });
     expect(h.verified).toEqual([{ accountId: h.own().id, sharing: 'workspace' }]);
-    // Re-enable, upgrade or reinstall: same inbox, no provider call, verified again.
+    // Re-enable, upgrade or reinstall: same inbox, one look at it, verified again.
     h.reset();
     h.workspace.name = 'Renamed';
     expect(await h.run(RESEND_INBOX.setup)).toEqual({ status: 'succeeded' });
-    expect(h.resendCalls).toEqual([]);
+    expect(h.resendCalls).toMatchObject([{ method: 'GET', path: `/inboxes/${h.own().id}` }]);
     expect(h.inboxes.size).toBe(1);
     expect(h.kv.get('inbox')?.revision).toBe(1);
     expect(h.verified).toHaveLength(2);
@@ -518,8 +519,76 @@ describe('setup', () => {
       status: 'failed',
       code: 'address_permanent',
     });
-    expect(h.resendCalls).toEqual([]);
+    expect(h.resendCalls.map((c) => c.method)).toEqual(['GET']);
     expect(h.inboxes.size).toBe(1);
+  });
+
+  it('replaces an inbox deleted at Resend, keeping the source account', async () => {
+    const h = await installed();
+    const first = h.own();
+    h.addThread(first.id, new Date(NOW - 60_000).toISOString(), 1);
+    await h.pollUntilDone();
+    await h.importAll();
+    for (const address of [`other@${DOMAIN}`, `other@${DOMAIN}`]) {
+      const before = h.own().id;
+      h.inboxes.delete(before);
+      h.threads.clear();
+      h.settings.address = address;
+      expect(await h.run(RESEND_INBOX.setup)).toEqual({ status: 'succeeded' });
+      expect(h.own()).toEqual({ id: expect.any(String), address, account: first.id });
+      expect(h.own().id).not.toBe(before);
+      expect(h.inboxes.size).toBe(1);
+    }
+    expect(h.verified).toEqual(Array(3).fill({ accountId: first.id, sharing: 'workspace' }));
+    // The saved scan position belongs to the old inbox; new mail is still found.
+    h.addThread(h.own().id, new Date(NOW + 60_000).toISOString(), 1);
+    await h.pollUntilDone(NOW + 120_000);
+    await h.importAll();
+    expect(h.events).toHaveLength(2);
+  });
+
+  it('finishes a replacement that died before storing the new inbox', async () => {
+    const h = await installed();
+    const first = h.own();
+    h.inboxes.delete(first.id);
+    h.failCheckpoint(1);
+    await expect(h.run(RESEND_INBOX.setup)).rejects.toMatchObject({ code: 'api_unavailable' });
+    expect(h.own()).toEqual(first);
+    expect(await h.run(RESEND_INBOX.setup)).toEqual({ status: 'succeeded' });
+    expect([...h.inboxes.keys()]).toEqual([h.own().id]);
+    expect(h.own()).toMatchObject({ address: first.address, account: first.id });
+  });
+
+  it('converges on one new inbox when two setups replace it at once', async () => {
+    const h = await installed();
+    const first = h.own();
+    h.inboxes.delete(first.id);
+    h.reset();
+    expect(await Promise.all([h.run(RESEND_INBOX.setup), h.run(RESEND_INBOX.setup)])).toEqual([
+      { status: 'succeeded' },
+      { status: 'succeeded' },
+    ]);
+    // Both tried to create it; the loser adopted the winner's.
+    expect(h.resendCalls.filter((c) => c.method === 'POST')).toHaveLength(2);
+    expect([...h.inboxes.keys()]).toEqual([h.own().id]);
+    expect(h.own().account).toBe(first.id);
+    expect(h.kv.get('inbox')?.revision).toBe(2);
+    expect(h.verified.slice(1)).toEqual(
+      Array(2).fill({ accountId: first.id, sharing: 'workspace' }),
+    );
+  });
+
+  it('replaces nothing when Resend does not say the inbox is gone', async () => {
+    for (const status of [401, 403, 429, 500]) {
+      const h = await installed();
+      const first = h.own();
+      h.settings.address = `other@${DOMAIN}`;
+      h.reset();
+      h.failResend(`GET /inboxes/${first.id}`, status);
+      expect((await h.run(RESEND_INBOX.setup)).status).not.toBe('succeeded');
+      expect(h.resendCalls.map((c) => c.method)).toEqual(['GET']);
+      expect(h.own()).toEqual(first);
+    }
   });
 
   it('uses the inbox. domain in a team that also receives its own mail', async () => {

@@ -593,7 +593,7 @@ describe('Resend Inbox through the real API, queue and RLS Postgres', () => {
     expect(again.body.id).toBe(a.id);
     resend.calls.length = 0;
     expect((await a.drain()).map((r) => r.status)).toEqual(['succeeded']);
-    expect(resend.calls).toEqual([]);
+    expect(resend.calls).toMatchObject([{ method: 'GET', path: `/inboxes/${inbox.id}` }]);
     expect(await a.kvInbox()).toEqual(inbox);
     expect(resend.inboxes.size).toBe(1);
     await a.poll();
@@ -848,6 +848,62 @@ describe('The address an admin chooses (spec §11)', () => {
     expect((await a.detail()).settings.address).toBe(inbox.address);
     expect(await a.kvInbox()).toEqual(inbox);
     expect(resend.inboxes.size).toBe(1);
+  });
+
+  it('gives a disabled installation without a claim a new inbox once its old one is deleted', async () => {
+    const { app, catalog, resend, workspace } = await deployment({ newer: '1.1.0' });
+    const a = await workspace(`Acme ${randomUUID().slice(0, 8)}`);
+    await a.drain();
+    const old = await a.kvInbox();
+    if (!old) throw new Error('missing inbox');
+    const receive = (inbox: string) =>
+      resend.deliver(inbox, {
+        direction: 'inbound',
+        from: 'eve@example.com',
+        to: [],
+        cc: [],
+        reply_to: [],
+        subject: 'Hello',
+        text: 'Hello',
+        html: null,
+        attachments: [],
+      });
+    receive(old.id);
+    await a.poll();
+    // As installed before addresses were chosen.
+    await db.owner`delete from resend_inbox_addresses where workspace_id=${a.workspace.id}`;
+    await db.owner`update extension_installations set settings=settings-'address' where id=${a.id}`;
+    const all = catalog.list().map((release) => release.digest);
+    await new Extensions(app.sql, catalog, undefined, new Set(all)).autoUpgrade(
+      a.workspace.id,
+      a.id,
+    );
+    expect((await a.change('disable')).status).toBe(200);
+    const address = `chosen-${randomUUID().slice(0, 8)}@${DOMAIN}`;
+    const { availableUpgrade } = await a.detail();
+    expect(availableUpgrade).toMatchObject({ inputKeys: ['address'] });
+    resend.inboxes.delete(old.id);
+    const upgraded = await app.request(`/v1/extensions/${a.id}/upgrade`, {
+      key: a.keys.admin,
+      body: { releaseDigest: availableUpgrade.digest, settings: { address } },
+    });
+    expect(upgraded.status).toBe(200);
+    expect(await a.drain()).toMatchObject([{ status: 'succeeded' }]);
+    expect(await a.detail()).toMatchObject({
+      version: '1.1.0',
+      state: 'active',
+      settings: { address },
+    });
+    const [inbox] = [...resend.inboxes.values()];
+    expect(resend.inboxes.size).toBe(1);
+    expect(await a.kvInbox()).toEqual({ id: inbox?.id, address, account: old.id });
+    receive(inbox?.id ?? '');
+    await a.poll();
+    // Mail from before stays, and new mail joins it.
+    expect(await a.events()).toHaveLength(2);
+    expect(
+      await a.tool(RESEND_INBOX.send, { to: 'eve@example.com', subject: 'Hi', body: 'Hi' }),
+    ).toMatchObject({ status: 'succeeded', output: { from: address } });
   });
 
   it('refuses another address on every path, and keeps the first with its inbox', async () => {
