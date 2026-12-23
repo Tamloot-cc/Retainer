@@ -17,19 +17,25 @@ import {
   FormField,
   Input,
   Loading,
-  Notice,
   Segmented,
 } from '../../ui/index.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import {
   EMPTY_PERSONAL,
-  InvalidJson,
   missingInput,
+  mustFill,
   type Personal,
   PersonalizeFields,
   personalization,
 } from './personalize.js';
-import { LinkStatusBadge, PageRecordLink, PagesFailure, pagesKey, VisibleData } from './shared.js';
+import {
+  LinkStatusBadge,
+  PageRecordLink,
+  PagesFailure,
+  pagesKey,
+  usePageLinkName,
+  VisibleData,
+} from './shared.js';
 
 export function usePageLinks(page: string) {
   const { session } = useWorkspace();
@@ -37,11 +43,7 @@ export function usePageLinks(page: string) {
     queryKey: [...pagesKey(session.workspace.id), 'links', page],
     queryFn: (context) =>
       readWithStaleData(context, () =>
-        api.pageLinks(page, {
-          cursor: context.pageParam,
-          limit: 50,
-          signal: context.signal,
-        } as never),
+        api.pageLinks(page, { cursor: context.pageParam, limit: 50, signal: context.signal }),
       ),
     ...byCursor,
   });
@@ -106,20 +108,17 @@ function LinkRow({ link }: { link: PageLink }) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const [confirming, setConfirming] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const nameOf = usePageLinkName();
   const editable = hasScope(session, 'write');
   const opens = link.status === 'active' || link.status === 'paused';
   // The list never holds addresses, so copying asks for this one.
   const copy = useMutation({
     mutationFn: async () => {
-      setCopied(false);
       const { url } = await api.pageLink(link.id, { url: true });
-      if (!url) return null;
-      if (!(await copyText(url))) return url;
-      setCopied(true);
-      return null;
+      return { url, copied: !!url && (await copyText(url)) };
     },
   });
+  const copied = !!copy.data?.copied;
   const revoke = useMutation({
     mutationFn: () => api.revokePageLink(link.id),
     onSuccess: () => {
@@ -133,15 +132,11 @@ function LinkRow({ link }: { link: PageLink }) {
     format.timestamp(new Date(link.expiresAt), { dateStyle: 'medium' }, { timeStyle: 'short' });
   const version = link.version;
   const author = actorLabel(link.createdBy);
-  const name =
-    link.label ??
-    link.recipient?.record?.label ??
-    (link.mode === 'public' ? t`Public link` : t`Personalized link`);
   return (
     <li className="grid gap-2 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 font-medium wrap-anywhere" dir="auto">
-          {name}
+          {nameOf(link)}
         </span>
         <LinkStatusBadge status={link.status} />
       </div>
@@ -182,8 +177,8 @@ function LinkRow({ link }: { link: PageLink }) {
         {copied ? t`Copied` : ''}
       </span>
       {copy.error ? <PagesFailure error={copy.error} /> : null}
-      {copy.data ? (
-        <Input readOnly dir="ltr" aria-label={t`Link address`} value={copy.data} />
+      {copy.data?.url && !copied ? (
+        <Input readOnly dir="ltr" aria-label={t`Link address`} value={copy.data.url} />
       ) : null}
       <Dialog
         open={confirming}
@@ -231,20 +226,18 @@ export function CreateLinkDialog({
   const { session } = useWorkspace();
   const client = useQueryClient();
   const source = useQuery({
-    queryKey: [...pagesKey(session.workspace.id), 'version', page.id, version],
+    // Outside `pagesKey`: a published version doesn't change when a link is made from it.
+    queryKey: [session.workspace.id, 'pageVersion', page.id, version],
     queryFn: ({ signal }) => api.page(page.id, { source: true, version, signal }),
   });
   const parameters = source.data?.source?.parameters ?? [];
   // A page that must be filled in for each person has no public link.
-  const personalOnly = parameters.some(
-    (parameter) => parameter.required || (parameter.type === 'record' && parameter.recipient),
-  );
+  const personalOnly = parameters.some(mustFill);
   const [picked, setMode] = useState<'public' | 'personalized'>();
   const mode = personalOnly ? 'personalized' : (picked ?? 'public');
   const [personal, setPersonal] = useState<Personal>(EMPTY_PERSONAL);
   const [label, setLabel] = useState('');
   const [expiry, setExpiry] = useState('');
-  const [reviewed, setReviewed] = useState<Review>();
   const review = useMutation({
     mutationFn: async (): Promise<Review> => {
       const filled = mode === 'personalized' ? personalization(parameters, personal) : {};
@@ -253,6 +246,7 @@ export function CreateLinkDialog({
         input: {
           version,
           ...filled,
+          reviewed: data,
           ...(label.trim() ? { label: label.trim() } : {}),
           ...(expiry ? { expiresAt: new Date(expiry).toISOString() } : {}),
         },
@@ -262,8 +256,8 @@ export function CreateLinkDialog({
         url,
       };
     },
-    onSuccess: setReviewed,
   });
+  const reviewed = review.data;
   const create = useMutation({
     mutationFn: ({ input, key }: Review) => api.createPageLink(page.id, input, key),
     onSuccess: () => client.invalidateQueries({ queryKey: pagesKey(session.workspace.id) }),
@@ -338,7 +332,7 @@ export function CreateLinkDialog({
               disabled={create.isPending}
               onClick={() => {
                 create.reset();
-                setReviewed(undefined);
+                review.reset();
               }}
             >
               <Trans>Back</Trans>
@@ -405,13 +399,7 @@ export function CreateLinkDialog({
               onChange={(event) => setExpiry(event.target.value)}
             />
           </FormField>
-          {review.error instanceof InvalidJson ? (
-            <Notice error>
-              <Trans>Write the personalization as one JSON object.</Trans>
-            </Notice>
-          ) : review.error ? (
-            <PagesFailure error={review.error} />
-          ) : null}
+          {review.error ? <PagesFailure error={review.error} /> : null}
           <ActionGroup className="justify-end">
             <Button onClick={onClose}>
               <Trans>Cancel</Trans>

@@ -430,7 +430,7 @@ export const commandGroups = [
       ],
       [
         'page link',
-        '<id> --version <n> [--inputs <json|@path>] [--recipient <record>] [--context <record>]… [--expires <time>] [--label <text>] [--idempotency-key <key>]',
+        '<id> --version <n> [--inputs <json|@path>] [--reviewed <json|@path>] [--recipient <record>] [--context <record>]… [--expires <time>] [--label <text>] [--idempotency-key <key>]',
         'Workspace editor/admin · acts for you. Returns the address to send',
         'page link <page> --version 1 --inputs \'{"patient":"<record>","time":"10:00"}\'',
       ],

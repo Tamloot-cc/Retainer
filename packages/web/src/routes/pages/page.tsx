@@ -20,6 +20,7 @@ import {
   PageStateBadges,
   PagesFailure,
   PagesNotConfigured,
+  PageWarnings,
   pagesKey,
   usePagesSearch,
 } from './shared.js';
@@ -67,6 +68,8 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
   const { search, setSearch } = usePagesSearch();
   const draft = usePageDraft(page.id, page.source);
   const [dialog, setDialog] = useState<'publish' | 'link' | 'unpublish' | 'delete'>();
+  // The draft as it was when the person opened the question, not one saved under it.
+  const [reviewed, setReviewed] = useState(page.revision);
   const [warnings, setWarnings] = useState<string[]>([]);
   const editable = hasScope(session, 'write');
   const available = !!session.pagesAvailable;
@@ -74,8 +77,7 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
   const refresh = () => client.invalidateQueries({ queryKey: pagesKey(session.workspace.id) });
   const title = page.title;
   const publish = useMutation({
-    // The revision on screen: a newer draft is refused, not published unseen.
-    mutationFn: () => api.publishPage(page.id, page.revision),
+    mutationFn: () => api.publishPage(page.id, reviewed),
     onSuccess: refresh,
   });
   const unpublish = useMutation({
@@ -115,6 +117,7 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
     unpublish.reset();
     remove.reset();
   };
+  const outdated = page.revision !== reviewed;
   const nothingNew = page.state === 'published' && !page.unpublishedEdits;
   const current = page.versions[0];
   const version = page.version;
@@ -137,7 +140,10 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
                 variant="primary"
                 touch
                 disabled={!available || draft.unsaved}
-                onClick={() => setDialog('publish')}
+                onClick={() => {
+                  setReviewed(page.revision);
+                  setDialog('publish');
+                }}
               >
                 {page.state === 'published' ? <Trans>Publish edits</Trans> : <Trans>Publish</Trans>}
               </Button>
@@ -215,16 +221,7 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
         ) : (
           <>
             <ContentTab page={page} draft={draft} onSaved={setWarnings} />
-            {warnings.length ? (
-              <Notice warning onDismiss={() => setWarnings([])}>
-                <Trans>Saved. Some of this page won’t work for visitors:</Trans>
-                <ul className="mt-1 list-disc ps-4" dir="ltr" lang="en">
-                  {warnings.map((warning) => (
-                    <li key={warning}>{warning}</li>
-                  ))}
-                </ul>
-              </Notice>
-            ) : null}
+            <PageWarnings saved warnings={warnings} onDismiss={() => setWarnings([])} />
           </>
         )}
       </div>
@@ -246,6 +243,10 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
       >
         {publish.data ? (
           <PublishedNote published={publish.data} />
+        ) : outdated ? (
+          <Notice warning>
+            <Trans>Someone saved a newer draft. Close this and review it before publishing.</Trans>
+          </Notice>
         ) : page.state === 'unpublished' && openLinks ? (
           <Notice warning announce={false}>
             <Trans>Links that were paused will open again, each on its own version:</Trans>
@@ -278,7 +279,11 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
               <Button disabled={busy} onClick={close}>
                 <Trans>Cancel</Trans>
               </Button>
-              <Button variant="primary" disabled={busy} onClick={() => publish.mutate()}>
+              <Button
+                variant="primary"
+                disabled={busy || outdated}
+                onClick={() => publish.mutate()}
+              >
                 <Trans>Publish page</Trans>
               </Button>
             </>
@@ -322,16 +327,7 @@ function PublishedNote({ published }: { published: PublishedPage }) {
   return (
     <div className="grid gap-3">
       <ResumedLinks links={published.resumedLinks} />
-      {published.warnings.length ? (
-        <Notice warning>
-          <Trans>Some of this page won’t work for visitors:</Trans>
-          <ul className="mt-1 list-disc ps-4" dir="ltr" lang="en">
-            {published.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        </Notice>
-      ) : null}
+      <PageWarnings warnings={published.warnings} />
     </div>
   );
 }

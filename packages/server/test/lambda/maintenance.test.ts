@@ -44,7 +44,7 @@ it.each([
 });
 
 describe('on the Pages host', () => {
-  const handler = createMaintenanceHandler(undefined, 'https://pages.test');
+  const handler = createMaintenanceHandler(undefined, 'https://pages.test', 'https://app.test');
   const ask = (method: string, path: string, headers: Record<string, string> = {}) =>
     handler(httpEvent(method, path, { host: 'pages.test', headers }), context);
   const native = { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' };
@@ -81,6 +81,17 @@ describe('on the Pages host', () => {
       expect(headers).not.toHaveProperty('refresh');
       expect(headers).not.toHaveProperty('location');
     }
+  });
+
+  it('lets the app show a framed preview why it stopped, and nothing frame a link', async () => {
+    const policy = async (method: string, path: string) =>
+      (await ask(method, path, native)).headers['content-security-policy'];
+    expect(await policy('GET', '/preview/token')).toContain('frame-ancestors https://app.test');
+    expect(await policy('POST', '/preview/handle/submit')).toContain(
+      'frame-ancestors https://app.test',
+    );
+    expect(await policy('GET', '/p/token')).toContain("frame-ancestors 'none'");
+    expect(await policy('POST', '/r/handle/submit')).toContain("frame-ancestors 'none'");
   });
 
   it('leaves the app host as it was', async () => {

@@ -404,6 +404,31 @@ describe('links', () => {
     });
   });
 
+  it('refuses a link whose records changed since it was reviewed', async () => {
+    const noa = await record('patient', { name: 'Noa Bar' });
+    const page = await published({ parameters: INTAKE_PARAMETERS });
+    const input = { version: 1, inputs: { patient: noa, time: '10:00' } };
+    const review = async () =>
+      (await post(`/pages/${page.id}/preview`, input)).body.data as Record<string, unknown>;
+    const reviewed = await review();
+    await app.request(`/v1/records/${noa}`, {
+      method: 'PATCH',
+      key: keys.owner,
+      body: { values: { name: 'Noa Barak' } },
+    });
+    expect(await post(`/pages/${page.id}/links`, { ...input, reviewed })).toMatchObject({
+      status: 409,
+      body: { error: { code: 'page_data_changed' } },
+    });
+    expect((await api(`/pages/${page.id}/links`)).body.items).toEqual([]);
+    const fresh = await review();
+    expect(fresh).not.toEqual(reviewed);
+    expect(await post(`/pages/${page.id}/links`, { ...input, reviewed: fresh })).toMatchObject({
+      status: 201,
+      body: { data: fresh },
+    });
+  });
+
   it('pages through links in a stable order', async () => {
     const page = await published();
     const ids: string[] = [];
@@ -627,6 +652,7 @@ describe('without a Pages origin', () => {
     for (const bad of [
       'https://app.test',
       'https://app.test:8443',
+      'https://app.test.',
       'http://pages.test',
       'https://pages.test/x',
     ])

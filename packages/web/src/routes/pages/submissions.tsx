@@ -12,7 +12,13 @@ import { usePageLinks } from './links.js';
 import { Answers } from './preview.js';
 import { RecordSelect } from './record-select.js';
 import { RestoreReport } from './restore-report.js';
-import { PageRecordLink, PagesFailure, pagesKey, usePagesSearch } from './shared.js';
+import {
+  PageRecordLink,
+  PagesFailure,
+  pagesKey,
+  usePageLinkName,
+  usePagesSearch,
+} from './shared.js';
 
 /** Answers to one page, or to every page. */
 export function Submissions({ page }: { page?: PageDetail }) {
@@ -27,10 +33,8 @@ export function Submissions({ page }: { page?: PageDetail }) {
     queryFn: (context) =>
       readWithStaleData(context, () =>
         api.pageSubmissions({
-          ...(Object.fromEntries(
-            Object.entries(filters).filter(([, value]) => value !== undefined),
-          ) as object),
-          ...(context.pageParam ? { cursor: context.pageParam } : {}),
+          ...filters,
+          cursor: context.pageParam,
           signal: context.signal,
         }),
       ),
@@ -137,23 +141,38 @@ function LinkFilter({ page }: { page: string }) {
   const links = usePageLinks(page);
   const items = links.data?.pages.flatMap((part) => part.items) ?? [];
   const known = items.some((link) => link.id === search.link);
+  const nameOf = usePageLinkName();
   return (
-    <NativeSelect
-      controlSize="small"
-      aria-label={t`Link`}
-      value={search.link ?? ''}
-      onChange={(event) => setSearch({ link: event.target.value || undefined })}
-    >
-      <option value="">{t`Every link`}</option>
-      {search.link && !known ? <option value={search.link}>{t`Chosen link`}</option> : null}
-      {items.map((link) => (
-        <option key={link.id} value={link.id}>
-          {link.label ??
-            link.recipient?.record?.label ??
-            (link.mode === 'public' ? t`Public link` : t`Personalized link`)}
-        </option>
-      ))}
-    </NativeSelect>
+    <div className="grid min-w-0 content-start gap-2">
+      <NativeSelect
+        controlSize="small"
+        aria-label={t`Link`}
+        value={search.link ?? ''}
+        onChange={(event) => setSearch({ link: event.target.value || undefined })}
+      >
+        <option value="">{t`Every link`}</option>
+        {search.link && !known ? <option value={search.link}>{t`Chosen link`}</option> : null}
+        {items.map((link) => (
+          <option key={link.id} value={link.id}>
+            {nameOf(link)}
+          </option>
+        ))}
+      </NativeSelect>
+      {links.error && !links.isFetchNextPageError ? (
+        <QueryError
+          error={links.error}
+          title={t`Couldn’t load the links`}
+          retry={() => void links.refetch()}
+          retrying={links.isFetching}
+        />
+      ) : null}
+      <ReadMore
+        compact
+        query={links}
+        label={t`Show more links`}
+        failure={t`Couldn’t load more links`}
+      />
+    </div>
   );
 }
 
@@ -244,6 +263,7 @@ function SubmissionDialog({ id, onClose }: { id: string; onClose: () => void }) 
   const { session } = useWorkspace();
   const client = useQueryClient();
   const report = useReport();
+  const nameOf = usePageLinkName();
   const key = pagesKey(session.workspace.id);
   const editable = hasScope(session, 'write');
   const refresh = () => client.invalidateQueries({ queryKey: key });
@@ -306,13 +326,7 @@ function SubmissionDialog({ id, onClose }: { id: string; onClose: () => void }) 
           <div className="grid gap-1 text-sm">
             <span className="text-muted-foreground">
               {t`Version ${version}`} ·{' '}
-              {data.link.label ? (
-                <bdi>{data.link.label}</bdi>
-              ) : data.link.mode === 'public' ? (
-                t`Public link`
-              ) : (
-                t`Personalized link`
-              )}
+              <bdi>{nameOf({ ...data.link, recipient: data.intendedRecipient })}</bdi>
             </span>
             {data.intendedRecipient ? (
               <span className="flex flex-wrap items-center gap-x-1.5">

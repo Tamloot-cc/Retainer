@@ -14,16 +14,12 @@ import { renderLocalized as render } from '../../test-render.js';
 import { router } from '../extensions/test-router.js';
 import { CreateLinkDialog } from './links.js';
 import { PagesPage } from './pages.js';
-import { parametersOf, rowsOf } from './parameters.js';
-import {
-  EMPTY_PERSONAL,
-  InvalidJson,
-  jsonObject,
-  missingInput,
-  personalization,
-} from './personalize.js';
+import { ParameterEditor, parametersOf, rowsOf } from './parameters.js';
+import { EMPTY_PERSONAL, jsonObject, missingInput, personalization } from './personalize.js';
 import { PreviewFrame } from './preview.js';
 import { validatePagesSearch } from './search.js';
+import { InvalidJson } from './shared.js';
+import { Submissions } from './submissions.js';
 
 vi.mock('@tanstack/react-router', async (original) =>
   (await import('../extensions/test-router.js')).mockRouter(original),
@@ -174,6 +170,35 @@ describe('Create link', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
     expect(await screen.findByDisplayValue('https://pages.test/p/1')).toBeTruthy();
     expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+    expect(create.mock.calls[0]?.[1]).toMatchObject({ version: 1, reviewed: {} });
     expect(source).toHaveBeenCalledWith('page', expect.objectContaining({ version: 1 }));
   });
+});
+
+describe('Answers', () => {
+  it('filters by a link beyond the first page of them', async () => {
+    const link = (id: string) => ({ id, label: `Desk ${id}`, mode: 'public', recipient: null });
+    vi.spyOn(api, 'pageSubmissions').mockResolvedValue({ items: [], nextCursor: null });
+    vi.spyOn(api, 'pageLinks')
+      .mockResolvedValueOnce({ items: [link('new')], nextCursor: 'more' } as never)
+      .mockResolvedValueOnce({ items: [link('old')], nextCursor: null } as never);
+    show(<Submissions page={{ id: 'page', versions: [] } as unknown as PageDetail} />);
+    await screen.findByRole('option', { name: 'Desk new' });
+    expect(screen.queryByRole('option', { name: 'Desk old' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more links' }));
+    await screen.findByRole('option', { name: 'Desk old' });
+  });
+});
+
+it('refuses two fields of one record with the same name in the page', () => {
+  const [row] = rowsOf([{ key: 'who', label: 'Who', type: 'record', object: 'person' }]);
+  if (!row) throw new Error('no row');
+  const fields = [
+    { id: '1', name: 'name', field: 'name' },
+    { id: '2', name: 'name ', field: 'email' },
+  ];
+  show(<ParameterEditor rows={[{ ...row, fields }]} onChange={() => {}} />);
+  expect(screen.getByText('Give each field its own name in the page.')).toBeTruthy();
+  for (const input of screen.getAllByPlaceholderText('Name in the page'))
+    expect((input as HTMLInputElement).validity.customError).toBe(true);
 });

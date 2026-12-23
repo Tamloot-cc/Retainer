@@ -25,7 +25,7 @@ export function RecordSelect(props: Props) {
   const query = useDebounced(search.trim());
   const [seen, setSeen] = useState<Record<string, PickerOption>>({});
   const found = useQuery({
-    queryKey: [session.workspace.id, 'pages', 'records', props.object ?? '', query],
+    queryKey: [session.workspace.id, 'recordSelect', props.object ?? '', query],
     queryFn: async ({ signal }) =>
       props.object
         ? (await api.queryRecords(props.object, { search: query || undefined, limit: 20 }, signal))

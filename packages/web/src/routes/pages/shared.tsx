@@ -1,7 +1,13 @@
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
-import type { PageLinkStatus, PageRecord, PageState, PageSummary } from '@retainer/shared';
+import type {
+  PageLink,
+  PageLinkStatus,
+  PageRecord,
+  PageState,
+  PageSummary,
+} from '@retainer/shared';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useCallback } from 'react';
 import { useWorkspace } from '../../api/client.js';
@@ -16,8 +22,8 @@ export function usePagesSearch() {
   const search = useSearch({ strict: false }) as PagesSearch;
   const navigate = useNavigate();
   const setSearch = useCallback(
-    (change: { [K in keyof PagesSearch]?: PagesSearch[K] | undefined }, replace = false) =>
-      navigate({ search: (prev) => ({ ...prev, ...change }) as never, replace }),
+    (change: { [K in keyof PagesSearch]?: PagesSearch[K] | undefined }) =>
+      navigate({ search: (prev) => ({ ...prev, ...change }) as never }),
     [navigate],
   );
   return { search, setSearch };
@@ -64,6 +70,15 @@ export function LinkStatusBadge({ status }: { status: PageLinkStatus }) {
   return <Badge tone={LINK_TONES[status]}>{i18n._(LINK_STATUS[status])}</Badge>;
 }
 
+/** What to call a link: its note, who it is for, or its kind. */
+export function usePageLinkName() {
+  const { t } = useLingui();
+  return ({ label, mode, recipient }: Pick<PageLink, 'label' | 'mode' | 'recipient'>) =>
+    label ??
+    recipient?.record?.label ??
+    (mode === 'public' ? t`Public link` : t`Personalized link`);
+}
+
 /** Where a record is now, or that it is gone. */
 export function PageRecordLink({ record }: { record: PageRecord }) {
   const { t } = useLingui();
@@ -89,28 +104,68 @@ const FAILURES: Record<string, ReturnType<typeof msg>> = {
   page_not_published: msg`This page isn’t published. Publish it before creating a link.`,
   page_version_superseded: msg`A newer version was published. Review the link again before creating it.`,
   restore_expired: msg`More than 30 days have passed, so this can’t be restored.`,
+  page_data_changed: msg`The records changed since you checked this link. Go back and check it again.`,
   page_too_large: msg`The HTML is larger than 512 KB. Make the images smaller or remove some.`,
   page_data_too_large: msg`The personalization is larger than 32 KB. Send less.`,
 };
+
+/** Thrown for display data that isn't one JSON object, before anything is sent. */
+export class InvalidJson extends Error {}
+
+/** The server's own sentences, which are always English. */
+function EnglishList({ items }: { items: readonly string[] }) {
+  if (!items.length) return null;
+  return (
+    <ul className="mt-1 list-disc ps-4" dir="ltr" lang="en">
+      {items.map((item) => (
+        <li key={item}>{item}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** What the server says will not work in this HTML. */
+export function PageWarnings({
+  warnings,
+  saved,
+  onDismiss,
+}: {
+  warnings: readonly string[];
+  /** Right after a save, which it then confirms. */
+  saved?: boolean;
+  onDismiss?: () => void;
+}) {
+  if (!warnings.length) return null;
+  return (
+    <Notice warning {...(onDismiss ? { onDismiss } : {})}>
+      {saved ? (
+        <Trans>Saved. Some of this page won’t work for visitors:</Trans>
+      ) : (
+        <Trans>Some of this page won’t work for visitors:</Trans>
+      )}
+      <EnglishList items={warnings} />
+    </Notice>
+  );
+}
 
 /** What went wrong, and the server's list of the inputs or fields behind it. */
 export function PagesFailure({ error }: { error: unknown }) {
   const { i18n } = useLingui();
   const api = error instanceof RetainerApiError ? error : undefined;
   if (api?.code === 'pages_not_configured') return <PagesNotConfigured error />;
+  if (error instanceof InvalidJson)
+    return (
+      <Notice error>
+        <Trans>Write the personalization as one JSON object.</Trans>
+      </Notice>
+    );
   const known = api && FAILURES[api.code];
   const details = (api?.details as { issues?: { message?: string }[] } | undefined)?.issues;
   const issues = Array.isArray(details) ? details.flatMap((issue) => issue.message ?? []) : [];
   return (
     <Notice error>
       {known ? i18n._(known) : <OperationFailure error={error} />}
-      {issues.length ? (
-        <ul className="mt-1 list-disc ps-4" dir="ltr" lang="en">
-          {issues.map((issue) => (
-            <li key={issue}>{issue}</li>
-          ))}
-        </ul>
-      ) : null}
+      <EnglishList items={issues} />
     </Notice>
   );
 }

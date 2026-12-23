@@ -18,7 +18,7 @@ export const pagesGuide = [
   '1. create_page with title, html and parameters. Read the warnings: they name what will not load.',
   '2. preview_page with real inputs, or with sample data. Give your person the preview URL and tell them what the visitor will see. It opens for 15 minutes without signing in.',
   '3. publish_page with the revision they reviewed. Publishing sends nothing. It also reopens the links of a page that was unpublished, so report resumedLinks.',
-  '4. create_page_link with the published version. Make one link for each person. Check data in the result: it is exactly what the visitor sees. Give your person the URL; Retainer does not send it.',
+  '4. create_page_link with the published version. Make one link for each person. Pass the preview’s data as reviewed, and the link is refused if the records changed since. Check data in the result: it is exactly what the visitor sees. Give your person the URL; Retainer does not send it.',
   '5. list_page_submissions to read what came back, then get_page_submission for every answer.',
   '## What to know',
   '- To edit, read get_page with source, then send update_page the revision you read. Published versions never change, and links stay on the version they were made from. Publish again and make a new link to use the edit.',

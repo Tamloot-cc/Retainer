@@ -718,6 +718,7 @@ msgid "Couldn’t load more cards"
 msgstr "טעינת כרטיסים נוספים נכשלה"
 
 #: src/routes/pages/links.tsx
+#: src/routes/pages/submissions.tsx
 msgid "Couldn’t load more links"
 msgstr "לא ניתן לטעון קישורים נוספים"
 
@@ -750,6 +751,7 @@ msgid "Couldn’t load the calendar"
 msgstr "טעינת היומן נכשלה"
 
 #: src/routes/pages/links.tsx
+#: src/routes/pages/submissions.tsx
 msgid "Couldn’t load the links"
 msgstr "לא ניתן לטעון את הקישורים"
 
@@ -1152,6 +1154,10 @@ msgstr "פנוי ·"
 #: src/routes/calendars/calendar-grid.tsx
 msgid "From {0}. Only the time is shared."
 msgstr "מאת {0}. מוצג הזמן בלבד."
+
+#: src/routes/pages/parameters.tsx
+msgid "Give each field its own name in the page."
+msgstr "יש לתת לכל שדה שם משלו בדף."
 
 #: src/routes/views/objects.tsx
 msgid "Go back to see earlier results."
@@ -1922,8 +1928,7 @@ msgstr "התאמה אישית לכל קישור"
 msgid "Personalized"
 msgstr "אישי"
 
-#: src/routes/pages/links.tsx
-#: src/routes/pages/submissions.tsx
+#: src/routes/pages/shared.tsx
 msgid "Personalized link"
 msgstr "קישור אישי"
 
@@ -1985,8 +1990,7 @@ msgstr "פרטי"
 msgid "Public"
 msgstr "ציבורי"
 
-#: src/routes/pages/links.tsx
-#: src/routes/pages/submissions.tsx
+#: src/routes/pages/shared.tsx
 msgid "Public link"
 msgstr "קישור ציבורי"
 
@@ -2231,7 +2235,7 @@ msgstr "נשמר"
 msgid "Saved view unavailable"
 msgstr "התצוגה השמורה אינה זמינה"
 
-#: src/routes/pages/page.tsx
+#: src/routes/pages/shared.tsx
 msgid "Saved. Some of this page won’t work for visitors:"
 msgstr "נשמר. חלק מהדף לא יעבוד אצל המבקרים:"
 
@@ -2351,6 +2355,7 @@ msgid "Show more answers"
 msgstr "הצגת תשובות נוספות"
 
 #: src/routes/pages/links.tsx
+#: src/routes/pages/submissions.tsx
 msgid "Show more links"
 msgstr "הצגת קישורים נוספים"
 
@@ -2430,8 +2435,7 @@ msgstr "חלק משכבות לוח השנה מוסתרות"
 msgid "Some dashboard data is unavailable"
 msgstr "חלק מנתוני לוח המחוונים אינם זמינים"
 
-#: src/routes/pages/page.tsx
-#: src/routes/pages/preview.tsx
+#: src/routes/pages/shared.tsx
 msgid "Some of this page won’t work for visitors:"
 msgstr "חלק מהדף לא יעבוד אצל המבקרים:"
 
@@ -2446,6 +2450,10 @@ msgstr "הדף השתנה מאז שנפתח כאן. יש לטעון את הטי�
 #: src/routes/pages/editor.tsx
 msgid "Someone saved a newer draft while you were editing."
 msgstr "נשמרה טיוטה חדשה יותר בזמן העריכה."
+
+#: src/routes/pages/page.tsx
+msgid "Someone saved a newer draft. Close this and review it before publishing."
+msgstr "נשמרה טיוטה חדשה יותר. יש לסגור את החלון ולבדוק אותה לפני הפרסום."
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx
@@ -2596,6 +2604,10 @@ msgstr "הדף קורא אותם מתוך <0>window.retainer.data</0>."
 #: src/routes/pages/shared.tsx
 msgid "The personalization is larger than 32 KB. Send less."
 msgstr "ההתאמה האישית גדולה מ־32 KB. יש לצמצם אותה."
+
+#: src/routes/pages/shared.tsx
+msgid "The records changed since you checked this link. Go back and check it again."
+msgstr "הרשומות השתנו מאז בדיקת הקישור. יש לחזור ולבדוק אותו שוב."
 
 #: src/routes/views/chat-block.tsx
 msgid "The view draft cannot be read. Ask the agent to prepare it again."
@@ -2893,8 +2905,7 @@ msgstr "ללא שדות, הרשומה רק מקושרת לתשובות."
 msgid "Works until {expires}"
 msgstr "זמינה עד {expires}"
 
-#: src/routes/pages/links.tsx
-#: src/routes/pages/preview.tsx
+#: src/routes/pages/shared.tsx
 msgid "Write the personalization as one JSON object."
 msgstr "יש לכתוב את ההתאמה האישית כאובייקט JSON אחד."
 

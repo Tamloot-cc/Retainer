@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AppError } from '../errors.js';
+import { hostnameOf } from '../hostname.js';
 import { MAINTENANCE_RETRY_SECONDS } from '../http/maintenance.js';
 
 /**
@@ -160,13 +161,19 @@ export const pagesMaintenance = () =>
 export const isSubmission = (method: string, path: string) =>
   method === 'POST' && /^\/(?:r|preview)\/[^/]+\/submit$/.test(path);
 
+/** Only the Retainer app may frame a preview, and nothing may frame a link. */
+export const framedBy = (path: string, appOrigin: string | undefined) =>
+  path.startsWith('/preview/') ? appOrigin : undefined;
+
 /** The host's answer to any request while its service is updating. */
-export function pagesMaintenanceResponse(request: Request): Response {
+export function pagesMaintenanceResponse(request: Request, appOrigin?: string): Response {
   const error = pagesMaintenance();
-  if (isSubmission(request.method, new URL(request.url).pathname))
-    return submissionFailure(request, error);
+  const path = new URL(request.url).pathname;
+  const frameAncestors = framedBy(path, appOrigin);
+  if (isSubmission(request.method, path)) return submissionFailure(request, error, frameAncestors);
   return notice(request, error.status, TEXT[languageOf(request)].busy, {
     headers: { ...retryAfter(error), 'x-retainer-maintenance': 'not-executed' },
+    frameAncestors,
   });
 }
 
@@ -176,9 +183,9 @@ export function pagesMaintenanceResponse(request: Request): Response {
  * on this name in any form.
  */
 export function pagesHostMatcher(origin: string): (host: string) => boolean {
-  const { hostname } = new URL(origin);
+  const hostname = hostnameOf(origin);
   return (host) => {
     const url = `http://${host}`;
-    return URL.canParse(url) && new URL(url).hostname.replace(/\.$/, '') === hostname;
+    return URL.canParse(url) && hostnameOf(url) === hostname;
   };
 }

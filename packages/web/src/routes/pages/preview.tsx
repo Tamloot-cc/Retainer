@@ -1,19 +1,18 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { PageAnswer, PageDetail, PageParameter, PagePreview } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import { useUiFormat } from '../../locales/format.js';
 import { Button, ExternalLink, FormField, Input, Notice, Segmented } from '../../ui/index.js';
 import {
   EMPTY_PERSONAL,
-  InvalidJson,
   jsonObject,
   type Personal,
   PersonalizeFields,
   personalization,
 } from './personalize.js';
-import { PagesFailure, VisibleData } from './shared.js';
+import { PagesFailure, PageWarnings, VisibleData } from './shared.js';
 
 type Attempt = { ok: boolean; answers?: PageAnswer[] | undefined };
 
@@ -87,16 +86,7 @@ export function PreviewFrame({ preview }: { preview: PagePreview }) {
           </ExternalLink>
         </span>
       </div>
-      {preview.warnings.length ? (
-        <Notice warning>
-          <Trans>Some of this page won’t work for visitors:</Trans>
-          <ul className="mt-1 list-disc ps-4" dir="ltr" lang="en">
-            {preview.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        </Notice>
-      ) : null}
+      <PageWarnings warnings={preview.warnings} />
       <iframe
         ref={frame}
         src={preview.url}
@@ -129,7 +119,6 @@ export function PreviewTab({
   unsaved: boolean;
 }) {
   const { t } = useLingui();
-  const id = useId();
   const [mode, setMode] = useState<'sample' | 'records'>('sample');
   const [sample, setSample] = useState<Record<string, string>>({});
   const [personal, setPersonal] = useState<Personal>(EMPTY_PERSONAL);
@@ -182,7 +171,6 @@ export function PreviewTab({
             <FormField key={name} label={name} hint={t`Optional`}>
               <Input
                 touch
-                id={`${id}-${name}`}
                 aria-label={name}
                 dir="auto"
                 value={sample[name] ?? ''}
@@ -197,13 +185,7 @@ export function PreviewTab({
           </Button>
         </div>
       </form>
-      {show.error instanceof InvalidJson ? (
-        <Notice error>
-          <Trans>Write the personalization as one JSON object.</Trans>
-        </Notice>
-      ) : show.error ? (
-        <PagesFailure error={show.error} />
-      ) : null}
+      {show.error ? <PagesFailure error={show.error} /> : null}
       {show.data ? (
         <>
           <div className="grid gap-2">

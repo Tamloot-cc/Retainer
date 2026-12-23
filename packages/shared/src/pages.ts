@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
 import type { RecordReference } from './api.js';
+import type { FieldType } from './field-types.js';
 import { isoDateTimeSchema } from './values.js';
 
 /** Limits of one page, link and answer set (docs/specs/pages.md §6). */
@@ -21,6 +22,23 @@ export const PAGE_LIMITS = {
   restoreDays: 30,
 } as const;
 
+/** Field types a page can show. Anything else is refused, never serialized whole. */
+export const PAGE_FIELD_TYPES = [
+  'text',
+  'number',
+  'boolean',
+  'date',
+  'date_time',
+  'select',
+  'full_name',
+  'money',
+  'emails',
+  'phones',
+] as const satisfies readonly FieldType[];
+
+/** A name in `window.retainer.data`, as an input's `pattern` too. */
+export const PAGE_KEY_PATTERN = '[A-Za-z][A-Za-z0-9_]{0,63}';
+
 /** Postgres stores neither a NUL nor half of a surrogate pair, which is what `Surrogate` matches. */
 export const isStorableText = (text: string) =>
   !text.includes('\0') && !/\p{Surrogate}/u.test(text);
@@ -35,7 +53,7 @@ const shortText = z
 const parameterKey = z
   .string()
   .regex(
-    /^[A-Za-z][A-Za-z0-9_]{0,63}$/,
+    new RegExp(`^${PAGE_KEY_PATTERN}$`),
     'start with a letter, then use letters, digits and underscores (at most 64)',
   );
 const common = {
@@ -152,6 +170,8 @@ export const createPageLinkSchema = z.strictObject({
   /** The published version the creator reviewed. */
   version,
   ...personalization,
+  /** The preview's `data`, once reviewed. The link is refused if the records give something else now. */
+  reviewed: z.record(z.string(), z.unknown()).optional(),
   expiresAt: isoDateTimeSchema.optional(),
   /** Where the link will be used, in the creator's words. Never shown to visitors. */
   label: shortText.optional(),

@@ -1,6 +1,12 @@
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { FieldType, PageParameter } from '@retainer/shared';
+import {
+  type FieldType,
+  PAGE_FIELD_TYPES,
+  PAGE_KEY_PATTERN,
+  PAGE_LIMITS,
+  type PageParameter,
+} from '@retainer/shared';
 import { Plus, Trash2 } from 'lucide-react';
 import { useId } from 'react';
 import { useWorkspace } from '../../api/client.js';
@@ -20,19 +26,7 @@ export type ParameterRow = {
   fields: { id: string; name: string; field: string }[];
 };
 
-/** The field types a page can show; the server refuses the rest. */
-const SHOWN: ReadonlySet<FieldType> = new Set([
-  'text',
-  'number',
-  'boolean',
-  'date',
-  'date_time',
-  'select',
-  'full_name',
-  'money',
-  'emails',
-  'phones',
-]);
+const SHOWN: ReadonlySet<FieldType> = new Set(PAGE_FIELD_TYPES);
 const TYPES = {
   text: msg`Text`,
   number: msg`Number`,
@@ -55,6 +49,11 @@ export const rowsOf = (parameters: readonly PageParameter[]): ParameterRow[] =>
         ? Object.entries(parameter.fields ?? {}).map(([name, field]) => ({ id: name, name, field }))
         : [],
   }));
+
+const repeats = ({ fields }: ParameterRow) => {
+  const names = fields.map(({ name }) => name.trim()).filter(Boolean);
+  return new Set(names).size !== names.length;
+};
 
 export const parametersOf = (rows: readonly ParameterRow[]): PageParameter[] =>
   rows.map(({ key, label, type, required, object, recipient, fields }) => {
@@ -114,7 +113,7 @@ export function ParameterEditor({
                   id={`${at}-key`}
                   dir="ltr"
                   required
-                  pattern="[A-Za-z][A-Za-z0-9_]{0,63}"
+                  pattern={PAGE_KEY_PATTERN}
                   title={t`Start with a letter, then use letters, digits and underscores.`}
                   value={row.key}
                   onChange={(event) => update(row.id, { key: event.target.value })}
@@ -163,6 +162,12 @@ export function ParameterEditor({
                 <FormField
                   label={t`Fields the visitor can see`}
                   hint={t`Without any, the record is only linked to the answers.`}
+                  {...(repeats(row)
+                    ? {
+                        error: t`Give each field its own name in the page.`,
+                        errorId: `${at}-repeated`,
+                      }
+                    : {})}
                 >
                   {row.fields.map((shown) => {
                     const change = (next: Partial<typeof shown>) =>
@@ -171,6 +176,13 @@ export function ParameterEditor({
                           other.id === shown.id ? { ...other, ...next } : other,
                         ),
                       });
+                    // The saved form is keyed by these names, so a repeated one would drop a field.
+                    const repeated = row.fields.some(
+                      (other) =>
+                        other.id !== shown.id &&
+                        !!shown.name.trim() &&
+                        other.name.trim() === shown.name.trim(),
+                    );
                     const known = fields.some((field) => field.name === shown.field);
                     return (
                       <div key={shown.id} className="flex min-w-0 items-center gap-2">
@@ -204,8 +216,15 @@ export function ParameterEditor({
                             aria-label={t`Name in the page`}
                             placeholder={t`Name in the page`}
                             required
-                            pattern="[A-Za-z][A-Za-z0-9_]{0,63}"
+                            pattern={PAGE_KEY_PATTERN}
                             title={t`Start with a letter, then use letters, digits and underscores.`}
+                            aria-invalid={repeated || undefined}
+                            aria-describedby={repeated ? `${at}-repeated` : undefined}
+                            ref={(input) =>
+                              input?.setCustomValidity(
+                                repeated ? t`Give each field its own name in the page.` : '',
+                              )
+                            }
                             value={shown.name}
                             onChange={(event) => change({ name: event.target.value })}
                           />
@@ -283,7 +302,7 @@ export function ParameterEditor({
       <div>
         <Button
           touch
-          disabled={rows.length >= 50}
+          disabled={rows.length >= PAGE_LIMITS.parameters}
           onClick={() =>
             onChange([
               ...rows,

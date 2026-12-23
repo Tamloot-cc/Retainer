@@ -69,8 +69,8 @@ function PageList() {
     queryFn: (context) =>
       readWithStaleData(context, () =>
         api.pages({
-          ...(deleted ? { deleted } : {}),
-          ...(context.pageParam ? { cursor: context.pageParam } : {}),
+          deleted: search.deleted,
+          cursor: context.pageParam,
           signal: context.signal,
         }),
       ),

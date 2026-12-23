@@ -1,7 +1,7 @@
 import type { PageLinkDetail } from '@retainer/shared';
 import { INTAKE_HTML, INTAKE_PARAMETERS } from '../test/helpers/pages.js';
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { refreshVisiblePage, signIn } from './helpers.js';
 import { chooseKeyLanguage } from './localization-helpers.js';
 
 const shots = process.env.RETAINER_PAGES_SHOTS;
@@ -142,6 +142,25 @@ test.describe('with a Pages address', () => {
     await expect(page.getByLabel('HTML', { exact: true })).toHaveValue('<p>Mine');
     await page.reload();
     await expect(page.getByLabel('HTML', { exact: true })).toHaveValue('<p>Theirs');
+
+    // A draft saved while the question is open is not what the person agreed to.
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await retainer.request(
+      `/pages/${made.id}`,
+      { revision: 2, html: '<p>Later' },
+      undefined,
+      'PATCH',
+    );
+    const publish = page.getByRole('button', { name: 'Publish page' });
+    await publish.click();
+    await expect(page.getByText(/Someone changed this page since you opened it/)).toBeVisible();
+    await refreshVisiblePage(page);
+    await expect(page.getByText(/Someone saved a newer draft/)).toBeVisible();
+    await expect(publish).toBeDisabled();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await publish.click();
+    await expect(page.getByText('Create a link to share it. Nothing was sent.')).toBeVisible();
   });
 
   test('a reader sees answers and no way to change or share', async ({ page, retainer }) => {

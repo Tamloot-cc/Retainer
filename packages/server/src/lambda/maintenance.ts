@@ -1,4 +1,5 @@
-import type { LambdaContext, LambdaEvent } from '@hono/aws-lambda';
+import { handle, type LambdaContext, type LambdaEvent } from '@hono/aws-lambda';
+import type { Hono } from 'hono';
 import { pagesHostMatcher, pagesMaintenanceResponse } from '../api/pages-responses.js';
 import {
   isExtensionOperation,
@@ -56,43 +57,26 @@ p{margin:0;color:var(--muted)}
 </body>
 </html>`;
 
-/** A Pages visitor is told to go back or retry: the app's page would reload and lose a form. */
-async function pagesResult(event: LambdaEvent, host: string, path: string) {
-  const { headers = {}, requestContext } = event as {
-    headers?: Record<string, string | undefined>;
-    requestContext: { http?: { method?: string } };
-  };
-  const sent = new Headers();
-  for (const name of ['accept', 'accept-language']) {
-    const value = headers[name];
-    if (value) sent.set(name, value);
-  }
-  const response = pagesMaintenanceResponse(
-    new Request(`https://${host}${path}`, {
-      method: requestContext.http?.method ?? 'GET',
-      headers: sent,
-    }),
-  );
-  return {
-    statusCode: response.status,
-    headers: Object.fromEntries(response.headers),
-    body: await response.text(),
-    isBase64Encoded: false,
-  };
-}
-
 /**
  * No database, auth service or application boot: usable throughout migrations.
  * `pagesOrigin` is the Pages host, set whenever that host exists, even while
- * Pages is off for the API.
+ * Pages is off for the API. `appOrigin` may frame its previews.
  */
-export const createMaintenanceHandler = (secret?: string, pagesOrigin?: string) => {
+export const createMaintenanceHandler = (
+  secret?: string,
+  pagesOrigin?: string,
+  appOrigin?: string,
+) => {
   const isPages = pagesOrigin ? pagesHostMatcher(pagesOrigin) : () => false;
-  return requireEdge(secret, async (event: LambdaEvent) => {
+  // A Pages visitor is told to go back or retry: the app's page would reload and lose a form.
+  const pages = handle({
+    fetch: (request: Request) => pagesMaintenanceResponse(request, appOrigin),
+  } as Hono);
+  return requireEdge(secret, async (event: LambdaEvent, context: LambdaContext) => {
     const headers = event.headers ?? {};
     const path = ('rawPath' in event ? event.rawPath : 'path' in event ? event.path : '') ?? '';
     const { domainName } = (event.requestContext ?? {}) as { domainName?: string };
-    if (domainName && isPages(domainName)) return pagesResult(event, domainName, path);
+    if (domainName && isPages(domainName)) return pages(event, context);
     const extension = isExtensionOperation(path);
     const navigation =
       headers['sec-fetch-mode'] === 'navigate' ||
@@ -115,4 +99,5 @@ export const handler = (event: LambdaEvent, context: LambdaContext) =>
   createMaintenanceHandler(
     process.env.RETAINER_EDGE_SECRET,
     process.env.RETAINER_PAGES_ORIGIN || undefined,
+    process.env.RETAINER_PUBLIC_ORIGIN || undefined,
   )(event, context);

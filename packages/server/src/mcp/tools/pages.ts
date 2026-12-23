@@ -182,7 +182,7 @@ export function registerPageTools(server: McpServer, host: PagesHost, caller: Ca
     'create_page_link',
     {
       title: 'Create a page link',
-      description: `Create a link to the page’s published version and get its URL. Fill inputs for each declared parameter. Make one link for each person, and reuse a public one. The result’s data is exactly what the visitor sees, and it stays as it is when the record changes. Anyone with the URL can open it. Retainer does not send it. ${TRUST}`,
+      description: `Create a link to the page’s published version and get its URL. Fill inputs for each declared parameter. Make one link for each person, and reuse a public one. Pass the data of the preview your person saw as reviewed, so a link never shows them something else. The result’s data is exactly what the visitor sees, and it stays as it is when the record changes. Anyone with the URL can open it. Retainer does not send it. ${TRUST}`,
       inputSchema: createPageLinkSchema.extend({ pageId: id, idempotencyKey }),
       annotations: open,
     },

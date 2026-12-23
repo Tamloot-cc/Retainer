@@ -32,7 +32,6 @@ import commandAnimation from 'react-useanimations/lib/command';
 import discAnimation from 'react-useanimations/lib/disc';
 import editAnimation from 'react-useanimations/lib/edit';
 import fileTextAnimation from 'react-useanimations/lib/fileText';
-import pagesAnimation from 'react-useanimations/lib/fileText';
 import folderAnimation from 'react-useanimations/lib/folder';
 import workflowAnimation from 'react-useanimations/lib/gitBranch';
 import homeAnimation from 'react-useanimations/lib/home';
@@ -674,7 +673,7 @@ function Sidebar({
         {pagesAvailable && !simple ? (
           <NavLink
             to="/pages"
-            icon={pagesAnimation}
+            icon={fileTextAnimation}
             label={t`Pages`}
             collapsed={collapsed}
             onNavigate={onNavigate}

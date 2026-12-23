@@ -1,8 +1,9 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { PageParameter } from '@retainer/shared';
+import { PAGE_LIMITS, type PageParameter } from '@retainer/shared';
 import { useId } from 'react';
 import { Checkbox, FormField, Input, Textarea } from '../../ui/index.js';
 import { RecordSelect } from './record-select.js';
+import { InvalidJson } from './shared.js';
 
 /** What the person has filled so far. Text stays text until it is sent. */
 export type Personal = {
@@ -13,8 +14,6 @@ export type Personal = {
   json: string;
 };
 export const EMPTY_PERSONAL: Personal = { inputs: {}, recipient: null, context: [], json: '' };
-
-export class InvalidJson extends Error {}
 
 export function jsonObject(source: string): Record<string, unknown> | undefined {
   if (!source.trim()) return undefined;
@@ -45,15 +44,19 @@ export function personalization(parameters: readonly PageParameter[], personal: 
   };
 }
 
-const hasRecipient = (parameters: readonly PageParameter[]) =>
-  parameters.some((parameter) => parameter.type === 'record' && parameter.recipient);
+const isRecipient = (parameter: PageParameter) =>
+  parameter.type === 'record' && !!parameter.recipient;
+const hasRecipient = (parameters: readonly PageParameter[]) => parameters.some(isRecipient);
+/** Whether every link must fill this in. */
+export const mustFill = (parameter: PageParameter) =>
+  !!parameter.required || isRecipient(parameter);
 
 export const missingInput = (parameters: readonly PageParameter[], personal: Personal) =>
   parameters.some(
     (parameter) =>
       // An unticked box is an answer: no.
       parameter.type !== 'boolean' &&
-      (parameter.required || (parameter.type === 'record' && parameter.recipient)) &&
+      mustFill(parameter) &&
       (personal.inputs[parameter.key] === undefined || personal.inputs[parameter.key] === ''),
   );
 
@@ -76,7 +79,6 @@ export function PersonalizeFields({
       {parameters.map((parameter) => {
         const { key, label, type } = parameter;
         const current = value.inputs[key];
-        const recipient = parameter.type === 'record' && parameter.recipient;
         if (type === 'boolean')
           return (
             <Checkbox
@@ -90,7 +92,9 @@ export function PersonalizeFields({
           <FormField
             key={key}
             label={label}
-            hint={recipient ? t`Recipient` : parameter.required ? t`Required` : t`Optional`}
+            hint={
+              isRecipient(parameter) ? t`Recipient` : parameter.required ? t`Required` : t`Optional`
+            }
           >
             {parameter.type === 'record' ? (
               <RecordSelect
@@ -146,7 +150,9 @@ export function PersonalizeFields({
           label={t`Related records`}
           multiple
           value={value.context}
-          onChange={(context) => onChange({ ...value, context: context.slice(0, 10) })}
+          onChange={(context) =>
+            onChange({ ...value, context: context.slice(0, PAGE_LIMITS.contextRecords) })
+          }
         />
       </FormField>
     </div>

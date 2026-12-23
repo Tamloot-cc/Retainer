@@ -718,6 +718,7 @@ msgid "Couldn’t load more cards"
 msgstr "Couldn’t load more cards"
 
 #: src/routes/pages/links.tsx
+#: src/routes/pages/submissions.tsx
 msgid "Couldn’t load more links"
 msgstr "Couldn’t load more links"
 
@@ -750,6 +751,7 @@ msgid "Couldn’t load the calendar"
 msgstr "Couldn’t load the calendar"
 
 #: src/routes/pages/links.tsx
+#: src/routes/pages/submissions.tsx
 msgid "Couldn’t load the links"
 msgstr "Couldn’t load the links"
 
@@ -1152,6 +1154,10 @@ msgstr "Free ·"
 #: src/routes/calendars/calendar-grid.tsx
 msgid "From {0}. Only the time is shared."
 msgstr "From {0}. Only the time is shared."
+
+#: src/routes/pages/parameters.tsx
+msgid "Give each field its own name in the page."
+msgstr "Give each field its own name in the page."
 
 #: src/routes/views/objects.tsx
 msgid "Go back to see earlier results."
@@ -1922,8 +1928,7 @@ msgstr "Personalize each link"
 msgid "Personalized"
 msgstr "Personalized"
 
-#: src/routes/pages/links.tsx
-#: src/routes/pages/submissions.tsx
+#: src/routes/pages/shared.tsx
 msgid "Personalized link"
 msgstr "Personalized link"
 
@@ -1985,8 +1990,7 @@ msgstr "Private"
 msgid "Public"
 msgstr "Public"
 
-#: src/routes/pages/links.tsx
-#: src/routes/pages/submissions.tsx
+#: src/routes/pages/shared.tsx
 msgid "Public link"
 msgstr "Public link"
 
@@ -2231,7 +2235,7 @@ msgstr "Saved"
 msgid "Saved view unavailable"
 msgstr "Saved view unavailable"
 
-#: src/routes/pages/page.tsx
+#: src/routes/pages/shared.tsx
 msgid "Saved. Some of this page won’t work for visitors:"
 msgstr "Saved. Some of this page won’t work for visitors:"
 
@@ -2351,6 +2355,7 @@ msgid "Show more answers"
 msgstr "Show more answers"
 
 #: src/routes/pages/links.tsx
+#: src/routes/pages/submissions.tsx
 msgid "Show more links"
 msgstr "Show more links"
 
@@ -2430,8 +2435,7 @@ msgstr "Some calendar layers are hidden"
 msgid "Some dashboard data is unavailable"
 msgstr "Some dashboard data is unavailable"
 
-#: src/routes/pages/page.tsx
-#: src/routes/pages/preview.tsx
+#: src/routes/pages/shared.tsx
 msgid "Some of this page won’t work for visitors:"
 msgstr "Some of this page won’t work for visitors:"
 
@@ -2446,6 +2450,10 @@ msgstr "Someone changed this page since you opened it. Load the latest draft, th
 #: src/routes/pages/editor.tsx
 msgid "Someone saved a newer draft while you were editing."
 msgstr "Someone saved a newer draft while you were editing."
+
+#: src/routes/pages/page.tsx
+msgid "Someone saved a newer draft. Close this and review it before publishing."
+msgstr "Someone saved a newer draft. Close this and review it before publishing."
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx
@@ -2596,6 +2604,10 @@ msgstr "The page reads these from <0>window.retainer.data</0>."
 #: src/routes/pages/shared.tsx
 msgid "The personalization is larger than 32 KB. Send less."
 msgstr "The personalization is larger than 32 KB. Send less."
+
+#: src/routes/pages/shared.tsx
+msgid "The records changed since you checked this link. Go back and check it again."
+msgstr "The records changed since you checked this link. Go back and check it again."
 
 #: src/routes/views/chat-block.tsx
 msgid "The view draft cannot be read. Ask the agent to prepare it again."
@@ -2893,8 +2905,7 @@ msgstr "Without any, the record is only linked to the answers."
 msgid "Works until {expires}"
 msgstr "Works until {expires}"
 
-#: src/routes/pages/links.tsx
-#: src/routes/pages/preview.tsx
+#: src/routes/pages/shared.tsx
 msgid "Write the personalization as one JSON object."
 msgstr "Write the personalization as one JSON object."
 

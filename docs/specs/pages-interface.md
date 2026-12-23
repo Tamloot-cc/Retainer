@@ -27,7 +27,7 @@ recorded as the person's, `via` the agent. Any other agent gets 403
 | `POST /pages/:id/publish` | `revision` | Returns `resumedLinks` by version; safe to retry |
 | `POST /pages/:id/unpublish` | none | Pauses every link |
 | `DELETE /pages/:id`, `POST /pages/:id/restore` | none | Deletion returns `affected`, `restoreBy` and `undo`; 410 `restore_expired` after 30 days |
-| `POST /pages/:id/links` | `version`, `inputs`, `recipient`, `context`, `expiresAt`, `label` | 201 with `url` and `data`; `Idempotency-Key`; 409 `page_not_published` or `page_version_superseded` |
+| `POST /pages/:id/links` | `version`, `inputs`, `recipient`, `context`, `reviewed`, `expiresAt`, `label` | 201 with `url` and `data`; `Idempotency-Key`; 409 `page_not_published`, `page_version_superseded`, or `page_data_changed` when the records no longer give the `reviewed` data |
 | `GET /pages/:id/links` | `cursor`, `limit` | Never a URL |
 | `GET /page-links/:id` | `include=url` | No URL once revoked or expired |
 | `POST /page-links/:id/revoke` | none | Permanent |

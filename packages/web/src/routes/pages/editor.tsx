@@ -30,6 +30,12 @@ export type PageDraft = { title: string; html: string; rows: ParameterRow[]; rev
 const contentOf = ({ title, html, rows }: PageDraft) =>
   JSON.stringify([title.trim(), html, parametersOf(rows)]);
 
+/** Compares the HTML itself: it can be half a megabyte, and this runs on every keystroke. */
+const sameContent = (a: PageDraft, b: PageDraft) =>
+  a.title.trim() === b.title.trim() &&
+  a.html === b.html &&
+  JSON.stringify(parametersOf(a.rows)) === JSON.stringify(parametersOf(b.rows));
+
 /** A page's unsaved edits, which last across its tabs until they are saved or dropped. */
 export function usePageDraft(id: string, source: PageSource | undefined) {
   const { draft, write, clear } = useDraft<PageDraft>('page', id);
@@ -45,7 +51,7 @@ export function usePageDraft(id: string, source: PageSource | undefined) {
     write,
     /** Drops the edits as they were when this was read, never something typed since. */
     clear: () => draft && clear(draft.revision),
-    unsaved: !!draft && !!saved && contentOf(draft.value) !== contentOf(saved),
+    unsaved: !!draft && !!saved && !sameContent(draft.value, saved),
     /** Someone saved a newer draft under these edits. */
     stale: !!draft && !!saved && draft.value.revision !== saved.revision,
   };
@@ -181,15 +187,14 @@ export function NewPagePage() {
   });
   const example = () => {
     // The example greets a person, so it needs an object that holds people.
-    const people = ['person', 'patient', 'contact']
-      .map((name) => objectByName(schema, name))
-      .find((object) => object?.fields.some(({ name }) => name === 'name'));
+    const contact = schema.workspaceBindings?.current?.contact.object.name;
+    const people = contact ? objectByName(schema, contact) : undefined;
     write({
       title: t`Appointment intake`,
       html: EXAMPLE_PAGE_HTML,
       rows: rowsOf(
         EXAMPLE_PAGE_PARAMETERS.map((parameter) =>
-          parameter.type === 'record' && people
+          parameter.type === 'record' && people?.fields.some(({ name }) => name === 'name')
             ? { ...parameter, object: people.nameSingular }
             : parameter.type === 'record'
               ? { key: 'name', label: t`Name`, type: 'text', required: true }

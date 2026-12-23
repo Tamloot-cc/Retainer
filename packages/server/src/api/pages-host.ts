@@ -19,6 +19,7 @@ import { IngressLimiter } from '../webhooks/limiter.js';
 import {
   COMMON,
   escapeHtml,
+  framedBy,
   isNative,
   isSubmission,
   languageOf,
@@ -36,7 +37,7 @@ import {
 /** Requests one address may make a minute, before any database access. */
 const REQUESTS_PER_ADDRESS = 300;
 
-export type PagesAppOptions = {
+type PagesAppOptions = {
   /** A pool connected as the runtime role. */
   sql: Sql;
   /** RETAINER_PAGES_ORIGIN: the only origin these routes are served from. */
@@ -120,7 +121,7 @@ export function createPagesApp(options: PagesAppOptions) {
   app.onError((thrown, c) => {
     const error = safeError(thrown);
     const { raw } = c.req;
-    const frameAncestors = c.req.path.startsWith('/preview/') ? previewFrame : undefined;
+    const frameAncestors = framedBy(c.req.path, options.appOrigin);
     if (isSubmission(c.req.method, c.req.path))
       return submissionFailure(raw, error, frameAncestors);
     const text = TEXT[languageOf(raw)];
@@ -184,7 +185,8 @@ export type Handler = (
 ) => Response | Promise<Response>;
 
 /**
- * Wraps a server's own handler with the Pages host, when one is configured.
+ * Wraps a server's own handler with the Pages host, when one is configured:
+ * that name gets only Pages, and every other one only the app.
  * `serves` is off in a process with no API pool: it then answers 404 there,
  * and still never serves the app on that name.
  */
@@ -200,15 +202,7 @@ export function withPagesHost(
   const pages: Handler = sql
     ? createPagesApp({ ...rest, origin, sql }).fetch
     : () => new Response('Not found', { status: 404 });
-  return separateHosts(origin, pages, app);
-}
-
-/**
- * Serves two hosts from one listener: the Pages origin gets only `pages`, and
- * every other host only `app`, which knows no Pages route. The host comes from
- * the request itself, never from a forwarded header.
- */
-export function separateHosts(origin: string, pages: Handler, app: Handler): Handler {
+  // The host comes from the request itself, never from a forwarded header.
   const isPages = pagesHostMatcher(origin);
   return (request, env) => (isPages(new URL(request.url).host) ? pages : app)(request, env);
 }

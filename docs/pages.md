@@ -86,6 +86,9 @@ operations.
 
 - **Preview** opens for 15 minutes without signing in. Its form saves nothing.
 - **Publishing sends nothing.** Copy the link and send it yourself.
+- **The link you checked is the link you get.** If a record changes between the
+  check and the link, Retainer refuses it and asks you to check again. The CLI
+  does this with `--reviewed`, which takes the preview's `data`.
 - **An agent** needs **Can act for me** to publish, make a link or reveal its
   address. It can always draft and preview.
 

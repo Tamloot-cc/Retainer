@@ -124,7 +124,7 @@ const pageOptions: Record<string, readonly (keyof Options)[]> = {
   'page update': ['revision', 'title', 'parameters'],
   'page preview': ['inputs', 'data', 'recipient', 'context', 'revision', 'version'],
   'page publish': ['revision'],
-  'page link': ['version', 'inputs', 'recipient', 'context', 'expires', 'label'],
+  'page link': ['version', 'reviewed', 'inputs', 'recipient', 'context', 'expires', 'label'],
   'page get-link': ['url'],
   'page submissions': ['page', 'version', 'link', 'deleted'],
 };
@@ -238,6 +238,7 @@ function parse(argv: string[]) {
       title: { type: 'string' },
       parameters: { type: 'string' },
       inputs: { type: 'string' },
+      reviewed: { type: 'string' },
       data: { type: 'string' },
       recipient: { type: 'string' },
       expires: { type: 'string' },
@@ -995,6 +996,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
           {
             ...(await pageInputs()),
             version: pageNumber('version'),
+            reviewed: await jsonFlag<Record<string, unknown>>('reviewed', options.reviewed),
             expiresAt: options.expires,
             label: options.label,
           },
