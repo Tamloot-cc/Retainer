@@ -1,9 +1,9 @@
 # Agents: the agent at the centre of an automation
 
-**Status** · Work in progress, updated 2026-12-21. A concept note from a design
-discussion with the product owner. The clinic follow-up in §8 is the working
-example. The proposed product model builds on the existing execution engine.
-The open questions in §9 remain, and implementation has yet to be scheduled.
+**Status** · Work in progress, updated 2026-12-23. The product owner chose to
+build it, with the clinic follow-up in §8 as the first case. The product model
+builds on the existing execution engine. The fence is settled in §3.5. The
+open questions in §9 remain.
 It would change [Jobs](jobs.md),
 [Automations](automations.md), [the fenced agent](jobs-agent-fence.md) and
 [Voice agents](voice-agents.md).
@@ -131,6 +131,41 @@ record for ongoing work, and a new assignment per occurrence for repeated
 work. A weekly report can create a fresh assignment each Monday. A second
 reply from Dana should reach her existing follow-up assignment.
 
+### 3.5 The fence
+
+> An agent works on one person at a time. It can reach that person, their
+> family, and the outside contacts the workspace approved. Nothing else.
+
+Every assignment about a person runs inside the family fence of
+[the fenced agent](jobs-agent-fence.md) §4, on every channel. The server checks
+it on every read, write and send, so a mistaken or manipulated agent cannot
+cross it. An agent for one role needs these rules added:
+
+| Need                          | Rule                                                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Call the person               | A call may go only to a number saved on a record in the family                                         |
+| Write to an outside contact   | The agent's permissions list approved contacts, such as an imaging center. The agent cannot change it |
+| Read the contact's reply      | The email belongs to the assignment that sent it. Its thread is readable there and wakes it            |
+| Speak with someone new        | A live conversation with an unknown number may create a record. That record starts the fence           |
+| Know the person on a call     | The caller's number finds the person. The live conversation then uses the same fence as the assignment |
+| Offer and book times          | The same "find times" and booking tools on every channel, written or live                              |
+
+**Trust the agent with the wording.** The fence decides whom the agent can
+reach, not what it writes. There are no fixed forms or field lists. To arrange
+a scan, the agent writes to the imaging center in its own words, with basic
+details about the patient, the type of imaging, and a few times that suit the
+patient if it has them. The playbook gives this guidance.
+
+**Appointments are a calendar.** When a member never connected a calendar,
+the records that block their time are their whole schedule, and a time with
+nothing in it is free. This changes [calendar blocking](calendar-blocking.md)
+§4.2, where such a member has `unknown` coverage and is never booked.
+
+- It applies when the workspace has an object that blocks members' time.
+  Without one, nothing says when they are busy, and coverage stays `unknown`.
+- A calendar that was connected and is now disconnected, still syncing or out
+  of date also stays `unknown`. It may hide meetings, so the agent doesn't book.
+
 ## 4. Limits
 
 - The agent's playbook states the limits and the stop conditions in plain
@@ -168,6 +203,7 @@ People who use Retainer do not read code, and nothing here asks them to.
 | Trigger on a plan               | Trigger on an agent                          |
 | Plan code and fenced agent call | Execution of an agent's work                 |
 | Separate voice definition       | Voice capability of the same agent           |
+| Job fence and live-call scope   | One fence for every channel (§3.5)           |
 
 Start with the existing states, routing, inbox, timers, slots, fence and
 authority checks, as well as plan versioning and approvals. The product
