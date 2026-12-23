@@ -378,3 +378,76 @@ access and link status before returning a URL on replay.
 - Verify no public read of submissions, no access across workspaces or links,
   no app credentials in the page and no duplicate side effects. With no
   Automation listener, a saved submission remains discoverable after restart.
+
+## 11. Implementation plan
+
+Two PRs in Retainer and one in retainer-cloud. Keep the renderer and intake
+together because the HTML it emits determines which link receives each
+answer. Ship all management clients together against that tested contract.
+Hosted infrastructure has its own repository and deployment.
+
+### PR 1 · Retainer · Publish a page and receive an answer
+
+Build the complete round trip behind a test harness. Leave production routes
+unregistered until PR 2 so a merge to main cannot expose a partial feature.
+
+1. Define the shared contracts in `packages/shared` and the Pages service in
+   `packages/server/src/pages`. Generate one additive migration for drafts,
+   versions, links, preview snapshots and submissions. Include workspace RLS,
+   the narrow public lookup, retry uniqueness and indexes for the §2 filters.
+2. Implement the management operations in §8 and their REST handlers. Keep
+   authorization, projection, attribution, revision checks, link availability
+   and restore rules in the service. Use the existing CRM read operations.
+3. Build the isolated public HTTP handler for preview, render, submit and
+   confirmation. Implement the policies and limits in §§6 and 9. Define the
+   Pages origin configuration and which routes each host may serve.
+   Keep preview submissions out of the real intake transaction.
+
+**Done when** the §1 example works through the REST handlers and a browser
+on two local origins. Test both POST formats, tab isolation, forged fields
+and preview with Playwright. Run unit tests and real Postgres tests covering
+§10, especially concurrent retries, closure races, restore and workspace
+isolation. Verify the migration with Pages disabled.
+
+### PR 2 · Retainer · Ship the workspace workflows and self-hosting
+
+1. Register the management and public handlers on their respective hosts.
+   Wire the Lambda entry points, maintenance responses and Compose routing.
+   Without a separate configured origin, disable preview, publishing, link
+   issuance and public traffic. Explain setup and keep stored responses readable.
+2. Implement the SDK, MCP tools and `retainer page` commands in §8. Build
+   the web workflows in §2 using the SDK, including parameter editing,
+   projection preview, link management, submission review and restore.
+   Update the agent guide, CLI and API references, architecture, web and
+   self-hosting docs. Include the same working HTML example throughout.
+3. Exercise the full §10 workflow across clients. Create via MCP, edit and
+   publish via CLI, issue links in the UI, submit in a browser and compare
+   the results across all clients. Check denied operations too. Verify
+   Hebrew, RTL and touch layouts, run `pnpm test:web` and `pnpm test:docker`,
+   and smoke-test an installation without a Pages origin.
+
+**Done when** a Compose operator can follow the guide from a clean install
+through a saved response and a restart. Verify the hosted deployment still
+serves the existing app with Pages disabled. Release the SDK and CLI through
+the normal package release process and check the installed CLI before
+announcing availability.
+
+### PR 3 · retainer-cloud · Enable the hosted origin
+
+Prepare alongside PR 2 once the host contract is stable. Deploy after the
+Retainer build containing PR 2 is live.
+
+1. Provision the separate HTTPS origin, route only Pages traffic, configure
+   request limits and omit token-bearing paths from logs. Include the Pages
+   routes in the deploy script's maintenance switch and recovery path.
+2. Before issuing customer links, use synthetic data to verify host separation,
+   preview, native and scripted submissions, maintenance and retry, revocation
+   and log redaction. Check the hosted app and API still work normally.
+
+**Rollback** by disabling new publishing and link issuance and routing the
+public host to the Pages maintenance response. Preserve the database, link
+identities and management access. Verify previously accepted submissions
+remain readable and retrying the same attempt after recovery adds no duplicate.
+
+No v1 PR changes Automations or the CRM change feed. The listener and its
+delivery guarantees belong to the first Automations feature that needs them.
