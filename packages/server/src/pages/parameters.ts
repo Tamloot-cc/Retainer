@@ -5,6 +5,7 @@ import {
   type FullNameValue,
   type MoneyValue,
   normalizeFieldValue,
+  PAGE_FIELD_TYPES,
   PAGE_LIMITS,
   type PageParameter,
   type PhonesValue,
@@ -19,20 +20,7 @@ import type { FieldState } from '../schema/types.js';
 import type { PagesScope } from './access.js';
 import { unstorable } from './text.js';
 
-/** Field types a page can show. Anything else is refused, never serialized whole. */
-const PROJECTED = [
-  'text',
-  'number',
-  'boolean',
-  'date',
-  'date_time',
-  'select',
-  'full_name',
-  'money',
-  'emails',
-  'phones',
-] as const satisfies readonly FieldType[];
-const isProjected = (type: FieldType) => (PROJECTED as readonly FieldType[]).includes(type);
+const isProjected = (type: FieldType) => (PAGE_FIELD_TYPES as readonly FieldType[]).includes(type);
 
 type Issue = { input: string; field?: string; message: string; allowed?: unknown };
 

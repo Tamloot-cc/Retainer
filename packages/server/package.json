@@ -60,6 +60,7 @@
   },
   "private": true,
   "retainerHostedCapabilities": {
+    "pages": 1,
     "rdsIam": 1
   },
   "description": "Retainer server: REST API, MCP endpoint, workers and schema engine.",

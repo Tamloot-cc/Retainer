@@ -1,4 +1,6 @@
-import type { LambdaContext, LambdaEvent } from '@hono/aws-lambda';
+import { handle, type LambdaContext, type LambdaEvent } from '@hono/aws-lambda';
+import type { Hono } from 'hono';
+import { pagesHostMatcher, pagesMaintenanceResponse } from '../api/pages-responses.js';
 import {
   isExtensionOperation,
   MAINTENANCE_RETRY_SECONDS,
@@ -55,12 +57,27 @@ p{margin:0;color:var(--muted)}
 </body>
 </html>`;
 
-/** No database, auth service or application boot: usable throughout migrations. */
-export const createMaintenanceHandler = (secret?: string) =>
-  requireEdge(secret, async (event: LambdaEvent) => {
+/**
+ * No database, auth service or application boot: usable throughout migrations.
+ * `pagesOrigin` is the Pages host, set whenever that host exists, even while
+ * Pages is off for the API. `appOrigin` may frame its previews.
+ */
+export const createMaintenanceHandler = (
+  secret?: string,
+  pagesOrigin?: string,
+  appOrigin?: string,
+) => {
+  const isPages = pagesOrigin ? pagesHostMatcher(pagesOrigin) : () => false;
+  // A Pages visitor is told to go back or retry: the app's page would reload and lose a form.
+  const pages = handle({
+    fetch: (request: Request) => pagesMaintenanceResponse(request, appOrigin),
+  } as Hono);
+  return requireEdge(secret, async (event: LambdaEvent, context: LambdaContext) => {
     const headers = event.headers ?? {};
-    const path = 'rawPath' in event ? event.rawPath : 'path' in event ? event.path : '';
-    const extension = isExtensionOperation(path ?? '');
+    const path = ('rawPath' in event ? event.rawPath : 'path' in event ? event.path : '') ?? '';
+    const { domainName } = (event.requestContext ?? {}) as { domainName?: string };
+    if (domainName && isPages(domainName)) return pages(event, context);
+    const extension = isExtensionOperation(path);
     const navigation =
       headers['sec-fetch-mode'] === 'navigate' ||
       (headers.accept?.includes('text/html') && !headers.accept.includes('application/json'));
@@ -76,6 +93,11 @@ export const createMaintenanceHandler = (secret?: string) =>
       isBase64Encoded: false,
     };
   });
+};
 
 export const handler = (event: LambdaEvent, context: LambdaContext) =>
-  createMaintenanceHandler(process.env.RETAINER_EDGE_SECRET)(event, context);
+  createMaintenanceHandler(
+    process.env.RETAINER_EDGE_SECRET,
+    process.env.RETAINER_PAGES_ORIGIN || undefined,
+    process.env.RETAINER_PUBLIC_ORIGIN || undefined,
+  )(event, context);

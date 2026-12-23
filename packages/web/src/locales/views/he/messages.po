@@ -110,6 +110,14 @@ msgstr "לפני {amount}"
 msgid "{amount} from today"
 msgstr "בעוד {amount}"
 
+#: src/routes/pages/submissions.tsx
+msgid "{answerCount, plural, one {# field} other {# fields}}"
+msgstr "{answerCount, plural, one {שדה אחד} two {שני שדות} other {# שדות}}"
+
+#: src/routes/pages/links.tsx
+msgid "{count, plural, one {# link opens again on version {version}} other {# links open again on version {version}}}"
+msgstr "{count, plural, one {קישור אחד ייפתח שוב בגרסה {version}} two {שני קישורים ייפתחו שוב בגרסה {version}} other {# קישורים ייפתחו שוב בגרסה {version}}}"
+
 #: src/routes/calendars/calendar-grid.tsx
 msgid "{count} more meeting from {from}"
 msgstr "עוד פגישה אחת ({count}) מ־{from}"
@@ -158,6 +166,10 @@ msgstr "ל־{plural} אין שדה בחירה, חבר או קשר יחיד לק�
 msgid "{rest} min"
 msgstr "{rest} דקות"
 
+#: src/routes/pages/editor.tsx
+msgid "{size} KB"
+msgstr "{size} KB"
+
 #: src/routes/calendars/calendar-grid.tsx
 msgid "+{hidden} more"
 msgstr "עוד {hidden}+"
@@ -202,17 +214,36 @@ msgstr "2 שורות"
 msgid "3 lines"
 msgstr "3 שורות"
 
+#: src/routes/pages/pages.tsx
+msgid "A deleted page stays here for 30 days."
+msgstr "דף שנמחק נשאר כאן 30 יום."
+
 #: src/routes/views/list-state.ts
 msgid "a member"
 msgstr "חבר"
 
+#: src/routes/pages/shared.tsx
+msgid "A newer version was published. Review the link again before creating it."
+msgstr "פורסמה גרסה חדשה יותר. יש לבדוק שוב את הקישור לפני יצירתו."
+
+#: src/routes/pages/pages.tsx
+msgid "A page is your own HTML, shared by link. It can greet each person and collect their answers."
+msgstr "דף הוא HTML משלך שמשותף בקישור. אפשר לפנות בו לכל אדם בשמו ולאסוף תשובות."
+
 #: src/routes/calendars/record-calendar.tsx
+#: src/routes/pages/links.tsx
+#: src/routes/pages/submissions.tsx
 msgid "About"
 msgstr "אודות"
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "Accepted"
 msgstr "התקבל"
+
+#: src/routes/pages/shared.tsx
+msgctxt "page link"
+msgid "Active"
+msgstr "פעיל"
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/settings-summary.tsx
@@ -241,6 +272,10 @@ msgstr "הוספת מסנן · {count} פעילים"
 #: src/routes/views/calendar-view.tsx
 msgid "Add a filter to see the rest."
 msgstr "יש להוסיף מסנן כדי לראות את השאר."
+
+#: src/routes/pages/parameters.tsx
+msgid "Add input"
+msgstr "הוספת קלט"
 
 #: src/routes/calendars/page.tsx
 msgid "Add teammate"
@@ -299,9 +334,32 @@ msgstr "אירועים של יום שלם, השבוע של {0}"
 msgid "All-day meetings"
 msgstr "פגישות של יום שלם"
 
+#: src/routes/pages/page.tsx
+#: src/routes/pages/pages.tsx
+#: src/routes/pages/submissions.tsx
+msgctxt "page"
+msgid "Answers"
+msgstr "תשובות"
+
+#: src/routes/pages/submissions.tsx
+msgid "Answers appear here when someone sends a form on a published page."
+msgstr "תשובות יופיעו כאן כשיישלח טופס בדף שפורסם."
+
+#: src/routes/pages/submissions.tsx
+msgid "Answers deleted. You can restore them for 30 days."
+msgstr "התשובות נמחקו. אפשר לשחזר אותן במשך 30 יום."
+
+#: src/routes/pages/submissions.tsx
+msgid "Any person or record"
+msgstr "כל אדם או רשומה"
+
 #: src/routes/views/list-controls.tsx
 msgid "Apply filter"
 msgstr "החלת סינון"
+
+#: src/routes/pages/editor.tsx
+msgid "Appointment intake"
+msgstr "שאלון לפני פגישה"
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/settings-summary.tsx
@@ -351,6 +409,10 @@ msgstr "נתוני הזמינות אינם מלאים עבור {coverageLabel}."
 #: src/routes/views/list-state.ts
 msgid "Average"
 msgstr "ממוצע"
+
+#: src/routes/pages/links.tsx
+msgid "Back"
+msgstr "חזרה"
 
 #: src/routes/calendars/calendar-model.ts
 msgid "Blocks {names}'s time"
@@ -430,8 +492,14 @@ msgstr "תצוגת יומן: {periodLabel}"
 msgid "Calendars"
 msgstr "יומנים"
 
+#: src/routes/pages/pages.tsx
+msgid "Can be restored until {until}. It comes back unpublished."
+msgstr "אפשר לשחזר עד {until}. הדף יחזור כשאינו מפורסם."
+
 #: src/routes/calendars/schedule-dialog.tsx
 #: src/routes/dashboards/pages.tsx
+#: src/routes/pages/links.tsx
+#: src/routes/pages/page.tsx
 #: src/routes/views/view-bar.tsx
 msgid "Cancel"
 msgstr "ביטול"
@@ -457,6 +525,14 @@ msgstr "קטגוריה"
 msgid "Chat is unavailable."
 msgstr "הצ׳אט אינו זמין."
 
+#: src/routes/pages/links.tsx
+msgid "Check link"
+msgstr "בדיקת הקישור"
+
+#: src/routes/pages/links.tsx
+msgid "Check the link"
+msgstr "בדיקת הקישור"
+
 #: src/routes/views/chat-block.tsx
 msgid "Check this view setting."
 msgstr "יש לבדוק הגדרת תצוגה זו."
@@ -473,6 +549,14 @@ msgstr "בחירת שדה תאריך למיקום רשומות ביומן."
 msgid "Choose a field"
 msgstr "בחירת שדה"
 
+#: src/routes/pages/parameters.tsx
+msgid "Choose a field…"
+msgstr "בחירת שדה…"
+
+#: src/routes/pages/record-select.tsx
+msgid "Choose a record…"
+msgstr "בחירת רשומה…"
+
 #: src/routes/views/views-state.ts
 msgid "Choose a select, member or single relation to group the board by."
 msgstr "יש לבחור שדה בחירה, חבר או קשר יחיד לקיבוץ הלוח."
@@ -482,6 +566,10 @@ msgstr "יש לבחור שדה בחירה, חבר או קשר יחיד לקיב�
 msgid "Choose a start and end time."
 msgstr "בחירת זמן התחלה וסיום."
 
+#: src/routes/pages/links.tsx
+msgid "Choose a time in the future."
+msgstr "יש לבחור מועד עתידי."
+
 #: src/routes/calendars/free-time-select.tsx
 msgid "Choose a time on {label}"
 msgstr "בחירת שעה ב־{label}"
@@ -490,6 +578,10 @@ msgstr "בחירת שעה ב־{label}"
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "Choose an end time after the start."
 msgstr "יש לבחור שעת סיום מאוחרת משעת ההתחלה."
+
+#: src/routes/pages/editor.tsx
+msgid "Choose an HTML file"
+msgstr "בחירת קובץ HTML"
 
 #: src/routes/views/list-controls.tsx
 msgid "Choose another field"
@@ -515,6 +607,18 @@ msgstr "בחירת שדה התאריך למיקום הרשומות"
 msgid "Choose the field whose options become columns"
 msgstr "בחירת השדה שהאפשרויות שלו הופכות לעמודות"
 
+#: src/routes/pages/parameters.tsx
+msgid "Choose…"
+msgstr "בחירה…"
+
+#: src/routes/pages/submissions.tsx
+msgid "Chosen link"
+msgstr "הקישור שנבחר"
+
+#: src/routes/pages/record-select.tsx
+msgid "Chosen record"
+msgstr "הרשומה שנבחרה"
+
 #: src/routes/views/list-controls.tsx
 msgid "Clear"
 msgstr "ניקוי"
@@ -523,6 +627,7 @@ msgstr "ניקוי"
 msgid "Clear all"
 msgstr "ניקוי הכול"
 
+#: src/routes/pages/submissions.tsx
 #: src/routes/views/objects.tsx
 #: src/routes/views/settings-summary.tsx
 msgid "Clear filters"
@@ -576,9 +681,21 @@ msgstr "חיבור Google Calendar להצגת הפגישות כאן"
 msgid "contains"
 msgstr "מכיל"
 
+#: src/routes/pages/page.tsx
+msgid "Content"
+msgstr "תוכן"
+
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "Continue in Chat"
 msgstr "המשך בצ׳אט"
+
+#: src/routes/pages/links.tsx
+msgid "Copied"
+msgstr "הועתק"
+
+#: src/routes/pages/links.tsx
+msgid "Copy link"
+msgstr "העתקת קישור"
 
 #: src/routes/views/objects.tsx
 msgid "Couldn’t load {plural}"
@@ -596,13 +713,30 @@ msgstr "טעינת לוחות המחוונים נכשלה"
 msgid "Couldn’t load groups"
 msgstr "טעינת הקבוצות נכשלה"
 
+#: src/routes/pages/submissions.tsx
+msgid "Couldn’t load more answers"
+msgstr "לא ניתן לטעון תשובות נוספות"
+
 #: src/routes/views/board-view.tsx
 msgid "Couldn’t load more cards"
 msgstr "טעינת כרטיסים נוספים נכשלה"
 
+#: src/routes/pages/links.tsx
+#: src/routes/pages/submissions.tsx
+msgid "Couldn’t load more links"
+msgstr "לא ניתן לטעון קישורים נוספים"
+
+#: src/routes/pages/pages.tsx
+msgid "Couldn’t load more pages"
+msgstr "לא ניתן לטעון דפים נוספים"
+
 #: src/routes/views/grouped-table.tsx
 msgid "Couldn’t load more records"
 msgstr "טעינת רשומות נוספות נכשלה"
+
+#: src/routes/pages/pages.tsx
+msgid "Couldn’t load pages"
+msgstr "לא ניתן לטעון את הדפים"
 
 #: src/routes/views/settings-summary.tsx
 msgid "Couldn't load record name"
@@ -612,9 +746,22 @@ msgstr "לא ניתן לטעון את שם הרשומה"
 msgid "Couldn’t load related events"
 msgstr "טעינת אירועים קשורים נכשלה"
 
+#: src/routes/pages/submissions.tsx
+msgid "Couldn’t load the answers"
+msgstr "לא ניתן לטעון את התשובות"
+
 #: src/routes/calendars/page.tsx
 msgid "Couldn’t load the calendar"
 msgstr "טעינת היומן נכשלה"
+
+#: src/routes/pages/links.tsx
+#: src/routes/pages/submissions.tsx
+msgid "Couldn’t load the links"
+msgstr "לא ניתן לטעון את הקישורים"
+
+#: src/routes/pages/submissions.tsx
+msgid "Couldn’t load these answers"
+msgstr "לא ניתן לטעון את התשובות האלה"
 
 #: src/routes/views/board-view.tsx
 msgid "Couldn’t load this column"
@@ -636,9 +783,17 @@ msgstr "טעינת הקבוצה נכשלה"
 msgid "Couldn’t load this month’s records"
 msgstr "טעינת הרשומות של החודש נכשלה"
 
+#: src/routes/pages/page.tsx
+msgid "Couldn’t load this page"
+msgstr "לא ניתן לטעון את הדף"
+
 #: src/routes/views/objects.tsx
 msgid "Couldn’t load this saved view"
 msgstr "טעינת התצוגה השמורה נכשלה"
+
+#: src/routes/pages/links.tsx
+msgid "Couldn’t load this version"
+msgstr "לא ניתן לטעון את הגרסה"
 
 #: src/routes/views/objects.tsx
 msgid "Couldn’t refresh {plural}"
@@ -648,9 +803,21 @@ msgstr "לא ניתן לרענן {plural}"
 msgid "Couldn’t refresh dashboards"
 msgstr "רענון לוחות המחוונים נכשל"
 
+#: src/routes/pages/pages.tsx
+msgid "Couldn’t refresh pages"
+msgstr "לא ניתן לרענן את הדפים"
+
+#: src/routes/pages/submissions.tsx
+msgid "Couldn’t refresh the answers"
+msgstr "לא ניתן לרענן את התשובות"
+
 #: src/routes/calendars/page.tsx
 msgid "Couldn’t refresh the calendar"
 msgstr "רענון היומן נכשל"
+
+#: src/routes/pages/links.tsx
+msgid "Couldn’t refresh the links"
+msgstr "לא ניתן לרענן את הקישורים"
 
 #: src/routes/dashboards/pages.tsx
 msgid "Couldn’t refresh this dashboard"
@@ -660,6 +827,10 @@ msgstr "רענון לוח המחוונים נכשל"
 msgid "Couldn’t refresh this group"
 msgstr "רענון הקבוצה נכשל"
 
+#: src/routes/pages/page.tsx
+msgid "Couldn’t refresh this page"
+msgstr "לא ניתן לרענן את הדף"
+
 #: src/routes/views/objects.tsx
 msgid "Couldn’t refresh this saved view"
 msgstr "רענון התצוגה השמורה נכשל"
@@ -668,9 +839,22 @@ msgstr "רענון התצוגה השמורה נכשל"
 msgid "Count only"
 msgstr "ספירה בלבד"
 
+#: src/routes/pages/page.tsx
+msgid "Create a link to share it. Nothing was sent."
+msgstr "כדי לשתף את הדף יש ליצור קישור. שום דבר לא נשלח."
+
+#: src/routes/pages/links.tsx
+msgid "Create a public link to share with anyone, or a personalized link for one person."
+msgstr "אפשר ליצור קישור ציבורי לשיתוף עם כולם, או קישור אישי לאדם אחד."
+
 #: src/routes/views/view-bar.tsx
 msgid "Create a view in Standard"
 msgstr "יצירת תצוגה במצב רגיל"
+
+#: src/routes/pages/links.tsx
+#: src/routes/pages/page.tsx
+msgid "Create link"
+msgstr "יצירת קישור"
 
 #: src/routes/views/view-bar.tsx
 msgid "Create view"
@@ -679,6 +863,10 @@ msgstr "יצירת תצוגה"
 #: src/routes/views/list-controls.tsx
 msgid "Created"
 msgstr "תאריך יצירה"
+
+#: src/routes/pages/links.tsx
+msgid "Created {created} by {author}"
+msgstr "נוצר ב־{created} על ידי {author}"
 
 #: src/routes/views/settings-summary.tsx
 msgid "Created at"
@@ -708,6 +896,10 @@ msgstr "לוחות מחוונים"
 msgid "Dashboards shared with you will appear here."
 msgstr "לוחות מחוונים ששותפו איתך יופיעו כאן."
 
+#: src/routes/pages/parameters.tsx
+msgid "Date"
+msgstr "תאריך"
+
 #: src/routes/views/view-bar.tsx
 #: src/routes/views/views-state.ts
 msgid "Date field"
@@ -722,6 +914,7 @@ msgid "Declined"
 msgstr "נדחה"
 
 #: src/routes/dashboards/pages.tsx
+#: src/routes/pages/page.tsx
 msgid "Delete"
 msgstr "מחיקה"
 
@@ -730,6 +923,10 @@ msgstr "מחיקה"
 msgid "Delete “{0}”?"
 msgstr "למחוק את ״{0}״?"
 
+#: src/routes/pages/submissions.tsx
+msgid "Delete answers"
+msgstr "מחיקת התשובות"
+
 #: src/routes/dashboards/pages.tsx
 msgid "Delete dashboard"
 msgstr "מחיקת לוח מחוונים"
@@ -737,6 +934,14 @@ msgstr "מחיקת לוח מחוונים"
 #: src/routes/dashboards/pages.tsx
 msgid "Delete dashboard?"
 msgstr "למחוק את לוח המחוונים?"
+
+#: src/routes/pages/page.tsx
+msgid "Delete page"
+msgstr "מחיקת הדף"
+
+#: src/routes/pages/page.tsx
+msgid "Delete this page?"
+msgstr "למחוק את הדף?"
 
 #: src/routes/views/view-bar.tsx
 msgid "Delete view"
@@ -757,6 +962,14 @@ msgstr "מחיקה…"
 msgid "Deleted <0>{0}</0>."
 msgstr "<0>{0}</0> נמחק."
 
+#: src/routes/pages/page.tsx
+msgid "Deleted <0>{title}</0>, with {links, plural, one {# link} other {# links}} and {submissions, plural, one {# set of answers} other {# sets of answers}}. You can restore it for 30 days."
+msgstr "הדף <0>{title}</0> נמחק, עם {links, plural, one {קישור אחד} two {שני קישורים} other {# קישורים}} ועם {submissions, plural, one {מענה אחד} two {שני מענים} other {# מענים}}. אפשר לשחזר אותו במשך 30 יום."
+
+#: src/routes/pages/shared.tsx
+msgid "Deleted or hidden record"
+msgstr "רשומה שנמחקה או מוסתרת"
+
 #: src/routes/views/view-bar.tsx
 msgid "Deleting…"
 msgstr "במחיקה…"
@@ -774,6 +987,14 @@ msgstr "סדר יורד"
 msgid "Description"
 msgstr "תיאור"
 
+#: src/routes/pages/editor.tsx
+msgid "Discard changes"
+msgstr "ביטול השינויים"
+
+#: src/routes/pages/editor.tsx
+msgid "Discard my edits and load it"
+msgstr "ביטול העריכות שלי וטעינת הטיוטה"
+
 #: src/routes/calendars/calendar-model.ts
 msgid "Does not block time: it has no end or duration."
 msgstr "אינו חוסם זמן: לא הוגדר מועד סיום או משך."
@@ -785,6 +1006,19 @@ msgstr "אינו חוסם זמן: לא הוקצה לאף אחד."
 #: src/routes/calendars/calendar-model.ts
 msgid "Does not block time: the assigned member has no access."
 msgstr "אינו חוסם זמן: למשתמש שהוקצה אין גישה."
+
+#: src/routes/pages/links.tsx
+#: src/routes/pages/page.tsx
+msgid "Done"
+msgstr "סיום"
+
+#: src/routes/pages/editor.tsx
+msgid "Download"
+msgstr "הורדה"
+
+#: src/routes/pages/shared.tsx
+msgid "Draft"
+msgstr "טיוטה"
 
 #: src/routes/views/chat-block.tsx
 msgid "Drafting view…"
@@ -843,18 +1077,54 @@ msgstr "אירועים"
 msgid "Events can’t be merged"
 msgstr "אי אפשר למזג אירועים"
 
+#: src/routes/pages/submissions.tsx
+msgid "Every link"
+msgstr "כל הקישורים"
+
+#: src/routes/pages/page.tsx
+msgid "Every link stops working until you publish again. Answers already sent stay."
+msgstr "כל הקישורים יפסיקו לעבוד עד לפרסום מחדש. תשובות שכבר נשלחו יישמרו."
+
+#: src/routes/pages/submissions.tsx
+msgid "Every version"
+msgstr "כל הגרסאות"
+
 #: src/routes/views/view-bar.tsx
 msgid "Everyone in the workspace"
 msgstr "כולם בסביבת העבודה"
+
+#: src/routes/pages/links.tsx
+msgid "Everyone who opens it sees the same page. Use one link for many people."
+msgstr "כל מי שפותח את הקישור רואה אותו דף. קישור אחד מתאים לאנשים רבים."
 
 #: src/routes/dashboards/chat-block.tsx
 msgid "Existing dashboard"
 msgstr "לוח מחוונים קיים"
 
+#: src/routes/pages/shared.tsx
+msgid "Expired"
+msgstr "פג תוקף"
+
+#: src/routes/pages/links.tsx
+msgid "Expires {expires}"
+msgstr "בתוקף עד {expires}"
+
+#: src/routes/pages/parameters.tsx
+msgid "Field"
+msgstr "שדה"
+
+#: src/routes/pages/parameters.tsx
+msgid "Fields the visitor can see"
+msgstr "שדות שהמבקרים יכולים לראות"
+
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx
 msgid "Filter"
 msgstr "סינון"
+
+#: src/routes/pages/submissions.tsx
+msgid "Filter answers"
+msgstr "סינון תשובות"
 
 #: src/routes/views/list-controls.tsx
 msgid "Filter by"
@@ -880,6 +1150,10 @@ msgstr "תיקון בעזרת הסוכן"
 msgid "Focus list search"
 msgstr "מיקוד בחיפוש ברשימה"
 
+#: src/routes/pages/links.tsx
+msgid "For"
+msgstr "עבור"
+
 #: src/routes/calendars/agenda.tsx
 msgid "Free ·"
 msgstr "פנוי ·"
@@ -888,6 +1162,10 @@ msgstr "פנוי ·"
 #: src/routes/calendars/calendar-grid.tsx
 msgid "From {0}. Only the time is shared."
 msgstr "מאת {0}. מוצג הזמן בלבד."
+
+#: src/routes/pages/parameters.tsx
+msgid "Give each field its own name in the page."
+msgstr "יש לתת לכל שדה שם משלו בדף."
 
 #: src/routes/views/objects.tsx
 msgid "Go back to see earlier results."
@@ -952,6 +1230,14 @@ msgstr "הסתרת קבוצות ריקות"
 msgid "Hide view settings"
 msgstr "הסתרת הגדרות התצוגה"
 
+#: src/routes/pages/editor.tsx
+msgid "HTML file"
+msgstr "קובץ HTML"
+
+#: src/routes/pages/parameters.tsx
+msgid "Input {position}"
+msgstr "קלט {position}"
+
 #: src/routes/views/list-state.ts
 msgid "is"
 msgstr "הוא"
@@ -996,9 +1282,17 @@ msgstr "בתאריך זה או לפניו"
 msgid "is within"
 msgstr "בטווח"
 
+#: src/routes/pages/links.tsx
+msgid "It stops opening and taking answers, for good. Answers already sent stay."
+msgstr "הקישור יפסיק להיפתח ולקבל תשובות, לצמיתות. תשובות שכבר נשלחו יישמרו."
+
 #: src/routes/views/objects.tsx
 msgid "It was deleted or is no longer shared with you."
 msgstr "הפריט נמחק או שאינו משותף איתך עוד."
+
+#: src/routes/pages/page.tsx
+msgid "Its links stop working and its answers are hidden. You can restore all of it for 30 days."
+msgstr "הקישורים יפסיקו לעבוד והתשובות יוסתרו. אפשר לשחזר את הכול במשך 30 יום."
 
 #: src/routes/calendars/meeting-card.tsx
 msgid "Join"
@@ -1007,6 +1301,10 @@ msgstr "הצטרפות"
 #: src/routes/calendars/record-calendar.tsx
 msgid "Join meeting"
 msgstr "הצטרפות לפגישה"
+
+#: src/routes/pages/parameters.tsx
+msgid "Label"
+msgstr "תווית"
 
 #: src/routes/views/settings-summary.tsx
 msgid "largest first"
@@ -1040,13 +1338,42 @@ msgstr "המאוחר ביותר"
 msgid "Layout"
 msgstr "פריסה"
 
+#: src/routes/pages/submissions.tsx
+msgid "Link"
+msgstr "קישור"
+
+#: src/routes/pages/links.tsx
+msgid "Link address"
+msgstr "כתובת הקישור"
+
+#: src/routes/pages/links.tsx
+msgid "Link created"
+msgstr "הקישור נוצר"
+
+#. placeholder {0}: intendedRecipient.record.label ?? t`Untitled record`
+#: src/routes/pages/submissions.tsx
+msgid "Link for <0>{0}</0>"
+msgstr "קישור עבור <0>{0}</0>"
+
 #: src/routes/calendars/record-calendar.tsx
 msgid "linked record"
 msgstr "רשומה מקושרת"
 
+#: src/routes/pages/page.tsx
+msgid "Links"
+msgstr "קישורים"
+
+#: src/routes/pages/page.tsx
+msgid "Links that were paused will open again, each on its own version:"
+msgstr "קישורים שהושהו ייפתחו שוב, כל אחד בגרסה שלו:"
+
 #: src/routes/views/objects.tsx
 msgid "Loading {plural}…"
 msgstr "טעינת {plural}…"
+
+#: src/routes/pages/submissions.tsx
+msgid "Loading answers…"
+msgstr "התשובות נטענות…"
 
 #: src/routes/calendars/page.tsx
 #: src/routes/views/calendar-view.tsx
@@ -1078,9 +1405,21 @@ msgstr "טוען תוויות מסננים…"
 msgid "Loading groups…"
 msgstr "טוען קבוצות…"
 
+#: src/routes/pages/links.tsx
+msgid "Loading links…"
+msgstr "הקישורים נטענים…"
+
 #: src/routes/calendars/record-calendar.tsx
 msgid "Loading meetings…"
 msgstr "טוען פגישות…"
+
+#: src/routes/pages/page.tsx
+msgid "Loading page…"
+msgstr "הדף נטען…"
+
+#: src/routes/pages/pages.tsx
+msgid "Loading pages…"
+msgstr "הדפים נטענים…"
 
 #: src/routes/views/grouped-table.tsx
 msgid "Loading records…"
@@ -1090,6 +1429,7 @@ msgstr "טוען רשומות…"
 msgid "Loading view…"
 msgstr "טוען תצוגה…"
 
+#: src/routes/pages/links.tsx
 #: src/routes/views/board-view.tsx
 #: src/routes/views/grouped-table.tsx
 msgid "Loading…"
@@ -1098,6 +1438,10 @@ msgstr "בטעינה…"
 #: src/routes/calendars/meeting-card.tsx
 msgid "Location:"
 msgstr "מיקום:"
+
+#: src/routes/pages/links.tsx
+msgid "Made for one person. Create a new link for each. Anyone who has the link can open it and answer."
+msgstr "מיועד לאדם אחד. יש ליצור קישור חדש לכל אדם. כל מי שהקישור בידיו יכול לפתוח אותו ולענות."
 
 #: src/routes/dashboards/pages.tsx
 msgid "Make private"
@@ -1141,6 +1485,10 @@ msgstr "מטבעות מעורבים"
 msgid "Month"
 msgstr "חודש"
 
+#: src/routes/pages/shared.tsx
+msgid "More than 30 days have passed, so this can’t be restored."
+msgstr "עברו יותר מ־30 יום, ולכן אי אפשר לשחזר."
+
 #: src/routes/views/settings-summary.tsx
 msgid "Most records first"
 msgstr "רוב הרשומות בראש"
@@ -1176,9 +1524,14 @@ msgid "My calendar"
 msgstr "היומן שלי"
 
 #: src/routes/dashboards/pages.tsx
+#: src/routes/pages/editor.tsx
 #: src/routes/views/view-bar.tsx
 msgid "Name"
 msgstr "שם"
+
+#: src/routes/pages/parameters.tsx
+msgid "Name in the page"
+msgstr "השם בדף"
 
 #: src/routes/views/objects.tsx
 msgid "New {singular}"
@@ -1187,6 +1540,15 @@ msgstr "הוספת {singular}"
 #: src/routes/dashboards/pages.tsx
 msgid "New dashboard"
 msgstr "לוח מחוונים חדש"
+
+#: src/routes/pages/page.tsx
+msgid "New links will open what you saved. Links you already made keep their own version. Nothing is sent."
+msgstr "קישורים חדשים יפתחו את מה שנשמר. קישורים קיימים נשארים בגרסה שלהם. שום דבר לא נשלח."
+
+#: src/routes/pages/editor.tsx
+#: src/routes/pages/pages.tsx
+msgid "New page"
+msgstr "דף חדש"
 
 #: src/routes/views/view-bar.tsx
 msgid "New view"
@@ -1257,6 +1619,14 @@ msgstr "אין {plural} שמתאימים לתצוגה הזו"
 msgid "No {plural} yet"
 msgstr "אין עדיין {plural}"
 
+#: src/routes/pages/submissions.tsx
+msgid "No answers match these filters"
+msgstr "אין תשובות שמתאימות לסינון"
+
+#: src/routes/pages/submissions.tsx
+msgid "No answers yet"
+msgstr "אין עדיין תשובות"
+
 #: src/routes/calendars/agenda.tsx
 msgid "No calendar items available for this week."
 msgstr "אין פריטים ביומן לשבוע זה."
@@ -1274,19 +1644,43 @@ msgstr "אין עדיין לוחות מחוונים"
 msgid "No data"
 msgstr "אין נתונים"
 
+#: src/routes/pages/submissions.tsx
+msgid "No deleted answers"
+msgstr "אין תשובות שנמחקו"
+
+#: src/routes/pages/pages.tsx
+msgid "No deleted pages"
+msgstr "אין דפים שנמחקו"
+
+#: src/routes/pages/links.tsx
+msgid "No expiry"
+msgstr "ללא תפוגה"
+
 #: src/routes/views/list-controls.tsx
 msgid "No fields match"
 msgstr "לא נמצאו שדות מתאימים"
+
+#: src/routes/pages/editor.tsx
+msgid "No file chosen"
+msgstr "לא נבחר קובץ"
 
 #: src/routes/views/board-view.tsx
 #: src/routes/views/grouped-table.tsx
 msgid "No groups to display."
 msgstr "אין קבוצות להצגה."
 
+#: src/routes/pages/links.tsx
+msgid "No links yet"
+msgstr "אין עדיין קישורים"
+
 #: src/routes/views/settings-summary.tsx
 #: src/routes/views/views-state.ts
 msgid "No one"
 msgstr "אף אחד"
+
+#: src/routes/pages/pages.tsx
+msgid "No pages yet"
+msgstr "אין עדיין דפים"
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "No participants"
@@ -1341,6 +1735,18 @@ msgstr "לא מסונכרן"
 msgid "Not syncing: reconnect your calendar"
 msgstr "לא מסונכרן: יש לחבר מחדש את היומן"
 
+#: src/routes/pages/shared.tsx
+msgid "Nothing personal: every visitor sees the same page."
+msgstr "אין תוכן אישי: כל המבקרים רואים אותו דף."
+
+#: src/routes/pages/links.tsx
+msgid "Nothing was sent. Copy the link and send it yourself."
+msgstr "שום דבר לא נשלח. יש להעתיק את הקישור ולשלוח אותו בעצמך."
+
+#: src/routes/pages/parameters.tsx
+msgid "Number"
+msgstr "מספר"
+
 #: src/routes/views/objects.tsx
 msgid "Object unavailable"
 msgstr "האובייקט אינו זמין"
@@ -1352,6 +1758,10 @@ msgstr "אובייקטים בלוח השנה"
 #: src/routes/views/settings-summary.tsx
 msgid "Occurred at"
 msgstr "מועד האירוע"
+
+#: src/routes/pages/editor.tsx
+msgid "One complete page with its styles, scripts and images inside it. Your agent can write and change it for you."
+msgstr "דף אחד שלם, עם העיצוב, הסקריפטים והתמונות בתוכו. הסוכן שלך יכול לכתוב ולשנות אותו בשבילך."
 
 #: src/routes/views/view-bar.tsx
 msgid "Only its creator"
@@ -1382,6 +1792,10 @@ msgstr "פתיחת {0}"
 msgid "Open {full}"
 msgstr "פתיחת {full}"
 
+#: src/routes/pages/links.tsx
+msgid "Open a preview"
+msgstr "פתיחת תצוגה מקדימה"
+
 #: src/routes/calendars/record-calendar.tsx
 msgid "Open at source"
 msgstr "פתיחה במקור"
@@ -1393,6 +1807,10 @@ msgstr "פתיחת צ׳אט"
 #: src/routes/views/objects.tsx
 msgid "Open focused record"
 msgstr "פתיחת הרשומה שבמוקד"
+
+#: src/routes/pages/preview.tsx
+msgid "Open full size"
+msgstr "פתיחה בגודל מלא"
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "Open in Google Calendar"
@@ -1409,6 +1827,27 @@ msgstr "פתיחת צ׳אט המקור"
 #: src/routes/views/chat-block.tsx
 msgid "Open view"
 msgstr "פתיחת תצוגה"
+
+#: src/routes/pages/preview.tsx
+msgid "Opening preview…"
+msgstr "התצוגה המקדימה נפתחת…"
+
+#: src/routes/pages/personalize.tsx
+#: src/routes/pages/preview.tsx
+msgid "Optional"
+msgstr "אופציונלי"
+
+#: src/routes/pages/links.tsx
+msgid "Optional, in your time zone"
+msgstr "לא חובה, לפי אזור הזמן שלך"
+
+#: src/routes/pages/personalize.tsx
+msgid "Optional. They add nothing to the page."
+msgstr "לא חובה. הן לא מוסיפות דבר לדף."
+
+#: src/routes/pages/links.tsx
+msgid "Optional. Visitors never see it."
+msgstr "לא חובה. המבקרים לא רואים אותה."
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "organizer"
@@ -1427,6 +1866,36 @@ msgstr "לא מעודכן"
 msgid "outside its synced dates"
 msgstr "מחוץ לטווח שסונכרן"
 
+#: src/routes/pages/page.tsx
+msgid "Page"
+msgstr "דף"
+
+#: src/routes/pages/page.tsx
+msgid "Page actions"
+msgstr "פעולות בדף"
+
+#: src/routes/pages/preview.tsx
+msgid "Page preview"
+msgstr "תצוגה מקדימה של הדף"
+
+#: src/routes/pages/page.tsx
+msgid "Page sections"
+msgstr "חלקי הדף"
+
+#: src/routes/pages/editor.tsx
+#: src/routes/pages/page.tsx
+#: src/routes/pages/pages.tsx
+msgid "Pages"
+msgstr "דפים"
+
+#: src/routes/pages/pages.tsx
+msgid "Pages and answers"
+msgstr "דפים ותשובות"
+
+#: src/routes/pages/shared.tsx
+msgid "Pages has no web address of its own yet, so nothing can be previewed, published or shared. Ask whoever runs this server to set <0>RETAINER_PAGES_ORIGIN</0>. Drafts and saved answers still work."
+msgstr "לדפים אין עדיין כתובת אינטרנט משלהם, ולכן אי אפשר להציג תצוגה מקדימה, לפרסם או לשתף. יש לבקש ממי שמפעיל את השרת להגדיר <0>RETAINER_PAGES_ORIGIN</0>. טיוטות ותשובות שנשמרו ממשיכות לעבוד."
+
 #: src/routes/calendars/record-calendar.tsx
 msgid "Participant"
 msgstr "משתתף"
@@ -1439,6 +1908,10 @@ msgstr "משתתפים"
 msgid "Past"
 msgstr "עבר"
 
+#: src/routes/pages/shared.tsx
+msgid "Paused"
+msgstr "מושהה"
+
 #: src/routes/views/list-state.ts
 msgid "Percent empty"
 msgstr "אחוז ערכים ריקים"
@@ -1446,6 +1919,26 @@ msgstr "אחוז ערכים ריקים"
 #: src/routes/views/list-state.ts
 msgid "Percent not empty"
 msgstr "אחוז ערכים לא ריקים"
+
+#: src/routes/pages/submissions.tsx
+msgid "Person or record"
+msgstr "אדם או רשומה"
+
+#: src/routes/pages/personalize.tsx
+msgid "Personalization (JSON, optional)"
+msgstr "התאמה אישית (JSON, לא חובה)"
+
+#: src/routes/pages/editor.tsx
+msgid "Personalize each link"
+msgstr "התאמה אישית לכל קישור"
+
+#: src/routes/pages/links.tsx
+msgid "Personalized"
+msgstr "אישי"
+
+#: src/routes/pages/shared.tsx
+msgid "Personalized link"
+msgstr "קישור אישי"
 
 #: src/routes/views/view-bar.tsx
 msgid "Pin as default"
@@ -1463,6 +1956,19 @@ msgstr "ברירת מחדל מוצמדת"
 #: src/routes/views/settings-summary.tsx
 msgid "Placed by {0}"
 msgstr "מיקום לפי {0}"
+
+#: src/routes/pages/page.tsx
+#: src/routes/pages/preview.tsx
+msgid "Preview"
+msgstr "תצוגה מקדימה"
+
+#: src/routes/pages/preview.tsx
+msgid "Preview with"
+msgstr "תצוגה מקדימה עם"
+
+#: src/routes/pages/preview.tsx
+msgid "Preview. Its form saves nothing."
+msgstr "תצוגה מקדימה. הטופס בה לא שומר דבר."
 
 #: src/routes/views/objects.tsx
 msgid "Previous"
@@ -1488,8 +1994,54 @@ msgstr "השבוע הקודם"
 msgid "Private"
 msgstr "פרטי"
 
+#: src/routes/pages/links.tsx
+msgid "Public"
+msgstr "ציבורי"
+
+#: src/routes/pages/shared.tsx
+msgid "Public link"
+msgstr "קישור ציבורי"
+
+#: src/routes/pages/page.tsx
+msgid "Publish"
+msgstr "פרסום"
+
+#: src/routes/pages/page.tsx
+msgid "Publish edits"
+msgstr "פרסום העריכות"
+
+#: src/routes/pages/page.tsx
+msgid "Publish page"
+msgstr "פרסום הדף"
+
+#: src/routes/pages/links.tsx
+msgid "Publish the page, then create a link to it."
+msgstr "יש לפרסם את הדף ואז ליצור אליו קישור."
+
+#: src/routes/pages/page.tsx
+msgid "Publish this page?"
+msgstr "לפרסם את הדף?"
+
+#: src/routes/pages/page.tsx
+#: src/routes/pages/shared.tsx
+msgid "Published"
+msgstr "מפורסם"
+
+#: src/routes/pages/preview.tsx
+msgid "Real records"
+msgstr "רשומות אמיתיות"
+
+#: src/routes/pages/personalize.tsx
+msgid "Recipient"
+msgstr "נמען"
+
 #: src/routes/views/grouped-table.tsx
 msgid "record"
+msgstr "רשומה"
+
+#: src/routes/pages/parameters.tsx
+msgctxt "page input"
+msgid "Record"
 msgstr "רשומה"
 
 #: src/routes/calendars/meeting-card.tsx
@@ -1503,6 +2055,10 @@ msgstr "רשומות"
 #: src/routes/views/objects.tsx
 msgid "Records"
 msgstr "רשומות"
+
+#: src/routes/pages/parameters.tsx
+msgid "Records from"
+msgstr "רשומות מתוך"
 
 #: src/routes/views/calendar-view.tsx
 msgid "records of this month."
@@ -1520,6 +2076,10 @@ msgstr "מרענן"
 msgid "Refreshing…"
 msgstr "מרענן…"
 
+#: src/routes/pages/personalize.tsx
+msgid "Related records"
+msgstr "רשומות קשורות"
+
 #: src/routes/calendars/page.tsx
 msgid "Remove"
 msgstr "הסרה"
@@ -1536,6 +2096,10 @@ msgstr "הסרת {text}"
 msgid "Remove a setting to preview the change."
 msgstr "אפשר להסיר הגדרה כדי לראות את השינוי."
 
+#: src/routes/pages/parameters.tsx
+msgid "Remove field"
+msgstr "הסרת השדה"
+
 #: src/routes/views/list-controls.tsx
 msgid "Remove filter"
 msgstr "הסרת מסנן"
@@ -1544,6 +2108,18 @@ msgstr "הסרת מסנן"
 msgid "Remove filter: {text}"
 msgstr "הסרת מסנן: {text}"
 
+#: src/routes/pages/parameters.tsx
+msgid "Remove input"
+msgstr "הסרת הקלט"
+
+#: src/routes/pages/parameters.tsx
+msgid "Removed field"
+msgstr "שדה שהוסר"
+
+#: src/routes/pages/parameters.tsx
+msgid "Removed object"
+msgstr "אובייקט שהוסר"
+
 #: src/routes/dashboards/pages.tsx
 msgid "Rename"
 msgstr "שינוי שם"
@@ -1551,6 +2127,15 @@ msgstr "שינוי שם"
 #: src/routes/dashboards/pages.tsx
 msgid "Rename dashboard"
 msgstr "שינוי שם לוח מחוונים"
+
+#: src/routes/pages/editor.tsx
+msgid "Replace file"
+msgstr "החלפת הקובץ"
+
+#: src/routes/pages/parameters.tsx
+#: src/routes/pages/personalize.tsx
+msgid "Required"
+msgstr "חובה"
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/objects.tsx
@@ -1561,6 +2146,28 @@ msgstr "איפוס"
 msgid "Reset to undo."
 msgstr "איפוס לביטול השינוי."
 
+#: src/routes/pages/pages.tsx
+#: src/routes/pages/restore-report.tsx
+#: src/routes/pages/submissions.tsx
+msgid "Restore"
+msgstr "שחזור"
+
+#: src/routes/pages/pages.tsx
+msgid "Restore {title}"
+msgstr "שחזור {title}"
+
+#: src/routes/pages/submissions.tsx
+msgid "Restore answers from {received}"
+msgstr "שחזור התשובות מ־{received}"
+
+#: src/routes/pages/restore-report.tsx
+msgid "Restored."
+msgstr "שוחזר."
+
+#: src/routes/pages/submissions.tsx
+msgid "Retainer doesn’t check who answered. Anyone with the link can send answers."
+msgstr "Retainer לא מאמת את זהות העונים. כל מי שהקישור בידיו יכול לשלוח תשובות."
+
 #: src/routes/views/settings-summary.tsx
 msgid "Retry filter labels"
 msgstr "ניסיון נוסף לטעינת תוויות המסננים"
@@ -1569,6 +2176,23 @@ msgstr "ניסיון נוסף לטעינת תוויות המסננים"
 msgid "Review and save this view"
 msgstr "בדיקה ושמירת התצוגה"
 
+#: src/routes/pages/links.tsx
+msgctxt "page link"
+msgid "Revoke"
+msgstr "ביטול"
+
+#: src/routes/pages/links.tsx
+msgid "Revoke link"
+msgstr "ביטול הקישור"
+
+#: src/routes/pages/links.tsx
+msgid "Revoke this link?"
+msgstr "לבטל את הקישור?"
+
+#: src/routes/pages/shared.tsx
+msgid "Revoked"
+msgstr "בוטל"
+
 #: src/routes/views/list-controls.tsx
 msgid "Row height"
 msgstr "גובה שורה"
@@ -1576,6 +2200,10 @@ msgstr "גובה שורה"
 #: src/routes/views/objects.tsx
 msgid "Run"
 msgstr "הפעלה"
+
+#: src/routes/pages/preview.tsx
+msgid "Sample text"
+msgstr "טקסט לדוגמה"
 
 #: src/routes/views/view-bar.tsx
 msgid "Save"
@@ -1598,6 +2226,10 @@ msgstr "שמירת שינויים עבור כולם"
 msgid "Save changes to this view"
 msgstr "שמירת שינויים בתצוגה"
 
+#: src/routes/pages/editor.tsx
+msgid "Save draft"
+msgstr "שמירת הטיוטה"
+
 #: src/routes/views/objects.tsx
 msgid "Save the view to keep it or reset to undo."
 msgstr "שמירת התצוגה כדי לשמור את השינוי, או איפוס לביטול."
@@ -1614,6 +2246,10 @@ msgstr "נשמר"
 #: src/routes/views/objects.tsx
 msgid "Saved view unavailable"
 msgstr "התצוגה השמורה אינה זמינה"
+
+#: src/routes/pages/shared.tsx
+msgid "Saved. Some of this page won’t work for visitors:"
+msgstr "נשמר. חלק מהדף לא יעבוד אצל המבקרים:"
 
 #: src/routes/views/view-bar.tsx
 msgid "Saves the filter, sort and columns on screen now, so anyone can come back to them."
@@ -1665,6 +2301,10 @@ msgstr "חיפוש בתצוגה זו · {searchText}"
 msgid "Search:"
 msgstr "חיפוש:"
 
+#: src/routes/pages/record-select.tsx
+msgid "Searching…"
+msgstr "חיפוש…"
+
 #: src/routes/views/objects.tsx
 msgid "Select focused record"
 msgstr "בחירת הרשומה שבמוקד"
@@ -1697,9 +2337,21 @@ msgstr "הצגת עוד {hidden} אירועים של יום שלם"
 msgid "Show {what}"
 msgstr "הצגת {what}"
 
+#: src/routes/pages/parameters.tsx
+msgid "Show a field"
+msgstr "הצגת שדה"
+
 #: src/routes/views/objects.tsx
 msgid "Show all {plural}"
 msgstr "הצגת כל {plural}"
+
+#: src/routes/pages/submissions.tsx
+msgid "Show deleted answers"
+msgstr "הצגת תשובות שנמחקו"
+
+#: src/routes/pages/pages.tsx
+msgid "Show deleted pages"
+msgstr "הצגת דפים שנמחקו"
 
 #: src/routes/calendars/calendar-grid.tsx
 msgid "Show less"
@@ -1709,6 +2361,23 @@ msgstr "הצגת פחות"
 #: src/routes/views/grouped-table.tsx
 msgid "Show more"
 msgstr "הצגת עוד"
+
+#: src/routes/pages/submissions.tsx
+msgid "Show more answers"
+msgstr "הצגת תשובות נוספות"
+
+#: src/routes/pages/links.tsx
+#: src/routes/pages/submissions.tsx
+msgid "Show more links"
+msgstr "הצגת קישורים נוספים"
+
+#: src/routes/pages/pages.tsx
+msgid "Show more pages"
+msgstr "הצגת דפים נוספים"
+
+#: src/routes/pages/preview.tsx
+msgid "Show preview"
+msgstr "הצגת תצוגה מקדימה"
 
 #: src/routes/views/view-bar.tsx
 msgid "Show view settings"
@@ -1721,6 +2390,10 @@ msgstr "מוצגים"
 #: src/routes/views/calendar-view.tsx
 msgid "Showing the first"
 msgstr "מוצגים הראשונים"
+
+#: src/routes/pages/submissions.tsx
+msgid "Showing the last loaded answers."
+msgstr "מוצגות התשובות האחרונות שנטענו."
 
 #: src/routes/views/board-view.tsx
 msgid "Showing the last loaded cards."
@@ -1737,6 +2410,18 @@ msgstr "מוצגים לוחות המחוונים האחרונים שנטענו."
 #: src/routes/calendars/page.tsx
 msgid "Showing the last loaded events and availability."
 msgstr "מוצגים האירועים ונתוני הזמינות האחרונים שנטענו."
+
+#: src/routes/pages/links.tsx
+msgid "Showing the last loaded links."
+msgstr "מוצגים הקישורים האחרונים שנטענו."
+
+#: src/routes/pages/page.tsx
+msgid "Showing the last loaded page."
+msgstr "מוצג הדף האחרון שנטען."
+
+#: src/routes/pages/pages.tsx
+msgid "Showing the last loaded pages."
+msgstr "מוצגים הדפים האחרונים שנטענו."
 
 #: src/routes/views/grouped-table.tsx
 msgid "Showing the last loaded records."
@@ -1762,9 +2447,25 @@ msgstr "חלק משכבות לוח השנה מוסתרות"
 msgid "Some dashboard data is unavailable"
 msgstr "חלק מנתוני לוח המחוונים אינם זמינים"
 
+#: src/routes/pages/shared.tsx
+msgid "Some of this page won’t work for visitors:"
+msgstr "חלק מהדף לא יעבוד אצל המבקרים:"
+
 #: src/routes/views/objects.tsx
 msgid "Some saved view fields are no longer available. Review the view settings."
 msgstr "חלק מהשדות בתצוגה השמורה אינם זמינים עוד. יש לבדוק את הגדרות התצוגה."
+
+#: src/routes/pages/shared.tsx
+msgid "Someone changed this page since you opened it. Load the latest draft, then make your change again."
+msgstr "הדף השתנה מאז שנפתח כאן. יש לטעון את הטיוטה האחרונה ולבצע שוב את השינוי."
+
+#: src/routes/pages/editor.tsx
+msgid "Someone saved a newer draft while you were editing."
+msgstr "נשמרה טיוטה חדשה יותר בזמן העריכה."
+
+#: src/routes/pages/page.tsx
+msgid "Someone saved a newer draft. Close this and review it before publishing."
+msgstr "נשמרה טיוטה חדשה יותר. יש לסגור את החלון ולבדוק אותה לפני הפרסום."
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx
@@ -1796,6 +2497,18 @@ msgstr "ממוין לפי {0}, {order}"
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "Start"
 msgstr "התחלה"
+
+#: src/routes/pages/editor.tsx
+msgid "Start from an example"
+msgstr "התחלה מדוגמה"
+
+#: src/routes/pages/parameters.tsx
+msgid "Start with a letter, then use letters, digits and underscores."
+msgstr "יש להתחיל באות באנגלית, ואז להשתמש באותיות באנגלית, ספרות וקווים תחתונים."
+
+#: src/routes/pages/links.tsx
+msgid "Stops working on"
+msgstr "מפסיק לעבוד ב־"
 
 #: src/routes/views/list-state.ts
 msgid "Sum"
@@ -1834,6 +2547,10 @@ msgstr "זמני"
 msgid "Tentative"
 msgstr "אולי"
 
+#: src/routes/pages/parameters.tsx
+msgid "Text"
+msgstr "טקסט"
+
 #. placeholder {0}: isolate(object.labelPlural)
 #: src/routes/views/view-bar.tsx
 msgid "The {0} stay as they are; only this view goes, for everyone in the workspace."
@@ -1856,13 +2573,53 @@ msgstr "הטיוטה כוללת הגדרות לא תקינות. יש לבדוק 
 msgid "The field this board was grouped by was removed, or can no longer group it. "
 msgstr "השדה שלפיו הלוח קובץ הוסר או שכבר אי אפשר לקבץ לפיו. "
 
+#: src/routes/pages/preview.tsx
+msgid "The form was sent empty."
+msgstr "הטופס נשלח ריק."
+
+#: src/routes/pages/preview.tsx
+msgid "The form was sent, but its answers would be refused. Check the page for the reason."
+msgstr "הטופס נשלח, אבל התשובות היו נדחות. הסיבה מופיעה בדף."
+
+#: src/routes/pages/preview.tsx
+msgid "The form works. A visitor would have sent:"
+msgstr "הטופס עובד. אלה התשובות שהיו נשלחות:"
+
+#: src/routes/pages/shared.tsx
+msgid "The HTML is larger than 512 KB. Make the images smaller or remove some."
+msgstr "ה־HTML גדול מ־512 KB. יש להקטין את התמונות או להסיר חלק מהן."
+
 #: src/routes/views/settings-summary.tsx
 msgid "the last {amount}"
 msgstr "ב־{amount} האחרונים"
 
+#: src/routes/pages/links.tsx
+msgid "The link always opens version {version}, even after you publish a newer one."
+msgstr "הקישור תמיד פותח את גרסה {version}, גם אחרי פרסום גרסה חדשה יותר."
+
+#: src/routes/pages/links.tsx
+msgid "The link keeps these values, even if the records change later or are deleted. Revoke it to stop it."
+msgstr "הקישור שומר את הערכים האלה גם אם הרשומות ישתנו או יימחקו. כדי לעצור אותו יש לבטל אותו."
+
+#: src/routes/pages/submissions.tsx
+msgid "The link was made for"
+msgstr "הקישור נוצר עבור"
+
 #: src/routes/views/settings-summary.tsx
 msgid "the next {amount}"
 msgstr "ב־{amount} הבאים"
+
+#: src/routes/pages/personalize.tsx
+msgid "The page reads these from <0>window.retainer.data</0>."
+msgstr "הדף קורא אותם מתוך <0>window.retainer.data</0>."
+
+#: src/routes/pages/shared.tsx
+msgid "The personalization is larger than 32 KB. Send less."
+msgstr "ההתאמה האישית גדולה מ־32 KB. יש לצמצם אותה."
+
+#: src/routes/pages/shared.tsx
+msgid "The records changed since you checked this link. Go back and check it again."
+msgstr "הרשומות השתנו מאז בדיקת הקישור. יש לחזור ולבדוק אותו שוב."
 
 #: src/routes/views/chat-block.tsx
 msgid "The view draft cannot be read. Ask the agent to prepare it again."
@@ -1871,6 +2628,14 @@ msgstr "לא ניתן לקרוא את טיוטת התצוגה. יש לבקש מ�
 #: src/routes/views/chat-block.tsx
 msgid "The view draft is incomplete."
 msgstr "טיוטת התצוגה אינה שלמה."
+
+#: src/routes/pages/links.tsx
+msgid "The visitor can see"
+msgstr "המבקרים יכולים לראות"
+
+#: src/routes/pages/editor.tsx
+msgid "These inputs are filled in for each link. The page reads them from <0>window.retainer.data</0>, and its visitor can see all of them."
+msgstr "הקלטים האלה ממולאים עבור כל קישור. הדף קורא אותם מתוך <0>window.retainer.data</0>, והמבקרים יכולים לראות את כולם."
 
 #: src/routes/views/list-state.ts
 msgid "This address contains an invalid filter"
@@ -1888,6 +2653,18 @@ msgstr "טיוטת לוח המחוונים אינה שלמה."
 msgid "This draft is unavailable."
 msgstr "הטיוטה אינה זמינה."
 
+#: src/routes/pages/editor.tsx
+msgid "This file is larger than {limit} KB."
+msgstr "הקובץ גדול מ־{limit} KB."
+
+#: src/routes/pages/editor.tsx
+msgid "This file isn’t UTF-8 text, so it can’t be used."
+msgstr "הקובץ אינו טקסט UTF-8, ולכן אי אפשר להשתמש בו."
+
+#: src/routes/pages/parameters.tsx
+msgid "This is who the link is for"
+msgstr "הקישור מיועד לרשומה הזאת"
+
 #: src/routes/views/settings-summary.tsx
 msgid "this month"
 msgstr "החודש"
@@ -1895,6 +2672,10 @@ msgstr "החודש"
 #: src/routes/views/objects.tsx
 msgid "This object is no longer in the schema."
 msgstr "האובייקט הוסר מהסכמה."
+
+#: src/routes/pages/shared.tsx
+msgid "This page isn’t published. Publish it before creating a link."
+msgstr "הדף אינו מפורסם. יש לפרסם אותו לפני יצירת קישור."
 
 #: src/routes/dashboards/library.tsx
 msgid "This part couldn’t load"
@@ -1907,6 +2688,10 @@ msgstr "חלק זה משתמש בנתונים שהוסרו או שאינם זמ�
 #: src/routes/views/settings-summary.tsx
 msgid "this quarter"
 msgstr "הרבעון הזה"
+
+#: src/routes/pages/preview.tsx
+msgid "This shows the last saved draft. Save your changes to preview them."
+msgstr "מוצגת הטיוטה האחרונה שנשמרה. כדי לראות את השינויים יש לשמור אותם."
 
 #: src/routes/calendars/calendar-model.ts
 #: src/routes/calendars/schedule-dialog.tsx
@@ -1937,6 +2722,10 @@ msgstr "הזמן נקבע לפי הפגישה המקושרת."
 msgid "Times are in {zone}. You can edit the draft in Chat before sending it."
 msgstr "השעות לפי {zone}. אפשר לערוך את הטיוטה בצ׳אט לפני השליחה."
 
+#: src/routes/pages/editor.tsx
+msgid "Title"
+msgstr "כותרת"
+
 #: src/routes/views/settings-summary.tsx
 msgid "today"
 msgstr "היום"
@@ -1953,6 +2742,14 @@ msgstr "מחר"
 #: src/routes/views/objects.tsx
 msgid "Try a different search."
 msgstr "אפשר לנסות חיפוש אחר."
+
+#: src/routes/pages/parameters.tsx
+msgid "Type"
+msgstr "סוג"
+
+#: src/routes/pages/record-select.tsx
+msgid "Type a name to search."
+msgstr "יש להקליד שם כדי לחפש."
 
 #: src/routes/calendars/page.tsx
 msgid "unavailable"
@@ -1973,6 +2770,32 @@ msgstr "חבר לא ידוע"
 #: src/routes/views/view-bar.tsx
 msgid "Unpin default view"
 msgstr "ביטול הצמדה כברירת מחדל"
+
+#: src/routes/pages/page.tsx
+msgid "Unpublish"
+msgstr "ביטול הפרסום"
+
+#: src/routes/pages/page.tsx
+msgid "Unpublish page"
+msgstr "ביטול פרסום הדף"
+
+#: src/routes/pages/page.tsx
+msgid "Unpublish this page?"
+msgstr "לבטל את פרסום הדף?"
+
+#: src/routes/pages/shared.tsx
+msgid "Unpublished"
+msgstr "לא מפורסם"
+
+#: src/routes/pages/shared.tsx
+msgid "Unpublished edits"
+msgstr "עריכות שלא פורסמו"
+
+#: src/routes/pages/record-select.tsx
+#: src/routes/pages/shared.tsx
+#: src/routes/pages/submissions.tsx
+msgid "Untitled record"
+msgstr "רשומה ללא שם"
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "Upcoming"
@@ -2005,6 +2828,25 @@ msgstr "נעשה שימוש בהגדרות התצוגה האחרונות שנט�
 #: src/routes/dashboards/library.tsx
 msgid "Value"
 msgstr "ערך"
+
+#: src/routes/pages/submissions.tsx
+msgid "Version"
+msgstr "גרסה"
+
+#: src/routes/pages/submissions.tsx
+msgid "Version {number}"
+msgstr "גרסה {number}"
+
+#: src/routes/pages/links.tsx
+#: src/routes/pages/submissions.tsx
+msgid "Version {version}"
+msgstr "גרסה {version}"
+
+#. placeholder {0}: format.date(new Date(current.publishedAt), { dateStyle: 'medium' })
+#. placeholder {1}: actorLabel(current.publishedBy)
+#: src/routes/pages/page.tsx
+msgid "Version {version}, published {0} by {1}"
+msgstr "גרסה {version}, פורסמה ב־{0} על ידי {1}"
 
 #: src/routes/views/view-bar.tsx
 msgid "View actions"
@@ -2055,15 +2897,51 @@ msgstr "עמודות מוצגות"
 msgid "Week"
 msgstr "שבוע"
 
+#: src/routes/pages/preview.tsx
+msgid "What the visitor’s page receives"
+msgstr "מה הדף של המבקרים מקבל"
+
 #: src/routes/views/view-bar.tsx
 msgid "Who can see it"
 msgstr "מי יכול לראות"
+
+#: src/routes/pages/links.tsx
+msgid "Who is it for?"
+msgstr "למי הקישור מיועד?"
+
+#: src/routes/pages/parameters.tsx
+msgid "Without any, the record is only linked to the answers."
+msgstr "ללא שדות, הרשומה רק מקושרת לתשובות."
+
+#: src/routes/pages/preview.tsx
+msgid "Works until {expires}"
+msgstr "זמינה עד {expires}"
+
+#: src/routes/pages/shared.tsx
+msgid "Write the personalization as one JSON object."
+msgstr "יש לכתוב את ההתאמה האישית כאובייקט JSON אחד."
 
 #: src/routes/views/list-state.ts
 #: src/routes/views/settings-summary.tsx
 msgid "Yes"
 msgstr "כן"
 
+#: src/routes/pages/parameters.tsx
+msgid "Yes or no"
+msgstr "כן או לא"
+
 #: src/routes/views/settings-summary.tsx
 msgid "yesterday"
 msgstr "אתמול"
+
+#: src/routes/pages/editor.tsx
+msgid "You can read pages here, but not create them."
+msgstr "אפשר לקרוא כאן דפים, אך לא ליצור אותם."
+
+#: src/routes/pages/page.tsx
+msgid "You have unsaved changes"
+msgstr "יש שינויים שלא נשמרו"
+
+#: src/routes/pages/links.tsx
+msgid "Your note"
+msgstr "הערה שלך"

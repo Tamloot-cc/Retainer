@@ -140,6 +140,7 @@ type ShellProps = {
   settingsActive?: boolean;
   /** The workspace agent's chat runs on this server (agent spec §6). */
   agentAvailable?: boolean;
+  pagesAvailable?: boolean;
   /** Apps installed in the workspace that people open signed in, each on its own site. */
   apps?: ShellApp[];
   /** The View control in the account menu: Standard, Developer or Agent. */
@@ -445,6 +446,7 @@ function Sidebar({
   onHomeNavigate,
   settingsActive,
   agentAvailable,
+  pagesAvailable,
   apps,
   viewLevel,
   onViewLevelChange,
@@ -664,6 +666,15 @@ function Sidebar({
             to="/dashboards"
             icon={dashboardAnimation}
             label={t`Dashboards`}
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
+        ) : null}
+        {pagesAvailable && !simple ? (
+          <NavLink
+            to="/pages"
+            icon={fileTextAnimation}
+            label={t`Pages`}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -1121,6 +1132,7 @@ function NavLink({
     | '/automations'
     | '/chat'
     | '/dashboards'
+    | '/pages'
     | '/recordings'
     | '/settings';
   params?: { object: string };

@@ -70,6 +70,7 @@ when running from source.
 | `PORT`                                  | `8787`           | HTTP port.                                                                                                                                                                                                                                                                                                                                                  |
 | `LOG_LEVEL`                             | `info`           | `debug`, `info`, `warn` or `error`.                                                                                                                                                                                                                                                                                                                         |
 | `RETAINER_PUBLIC_ORIGIN`                | —                | The browser-facing origin when TLS ends at a reverse proxy, e.g. `https://retainer.example`. Used for CSRF checks and the session cookie. Forwarded headers are never trusted.                                                                                                                                                                              |
+| `RETAINER_PAGES_ORIGIN` | — | The address [Pages](#pages) are served from, on its own hostname, e.g. `https://pages.example`. Unset, pages can be drafted but not previewed, published or opened. |
 | `RETAINER_CONSOLIDATE_INTERVAL_MINUTES` | `60`             | How often the consolidator dedupes facts and suggests merges in each workspace.                                                                                                                                                                                                                                                                             |
 | `RETAINER_WEB_DIR`                      | set in the image | Directory of the built web app, served at `/app`. Leave unset to serve no web app.                                                                                                                                                                                                                                                                          |
 | `RETAINER_DB_POOL_MAX`                  | `10`             | Database connections the API process opens. Lower it when many processes share one database.                                                                                                                                                                                                                                                                |
@@ -96,6 +97,43 @@ Enter the key once. Retainer keeps it in an HTTP-only, same-site cookie. Use HTT
 
 In [accounts mode](#accounts-mode) people sign in with Google, Microsoft or a
 passkey instead, and each workspace has its own address, `/app/w/<slug>/`.
+
+## Pages
+
+[Pages](pages.md) publishes HTML that people outside the workspace open from a
+link. It runs code its author wrote, so it needs a hostname of its own, apart
+from the app's. Another port on the same hostname isn't enough, because
+browsers share cookies between ports.
+
+1. Point a second hostname, such as `pages.example`, at your reverse proxy.
+2. Send both hostnames to the same Retainer port and pass the original `Host`
+   header. Retainer picks what to serve from it. Give Pages its own
+   certificate, and use HTTPS.
+3. Leave the paths `/p/`, `/r/` and `/preview/` of that hostname out of your
+   proxy's logs. They contain the links themselves.
+4. Set both addresses beside the Compose files in `.env`, then restart:
+
+```sh
+RETAINER_PUBLIC_ORIGIN=https://retainer.example
+RETAINER_PAGES_ORIGIN=https://pages.example
+```
+
+```sh
+docker compose -f docker/compose.yml up -d
+curl -s -o /dev/null -w '%{http_code}\n' https://pages.example/thanks   # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://pages.example/app/     # 404
+```
+
+Then open **Pages** in the web app, choose **New page** and **Start from an
+example**. Publish it, make a link, open the link in another browser and send
+an answer. It appears under **Answers**, and is still there after a restart.
+
+To try it on one computer, open the app at `http://127.0.0.1:8787/app/` and
+set `RETAINER_PUBLIC_ORIGIN=http://127.0.0.1:8787` and
+`RETAINER_PAGES_ORIGIN=http://localhost:8787`.
+
+Without `RETAINER_PAGES_ORIGIN`, the web app hides **Pages** from the sidebar.
+Drafts and answers you already have stay readable, and links stop opening.
 
 ## The workspace agent
 

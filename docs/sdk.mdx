@@ -101,6 +101,26 @@ Use `requestDeletion({ recordIds, reason })` to request deletion in the Review
 inbox, and `bulkDeleteImpact` to estimate the effect of deleting a group.
 See the [REST contracts](rest-api.md#record-action-review).
 
+## Publish a page
+
+Preview a [page](pages.md), publish the revision you checked, then make one link for each person. Publishing and making links need a person’s key.
+
+```ts title="Publish and share a page"
+const page = await retainer.createPage({ title: 'Patient intake', html, parameters });
+const inputs = { patient: patientId, time: '10:00' };
+const preview = await retainer.previewPage(page.id, { inputs });
+console.log(preview.url, preview.data); // exactly what the visitor will see
+
+const { version } = await retainer.publishPage(page.id, page.revision);
+const link = await retainer.createPageLink(page.id, { version, inputs }, `intake-${patientId}`);
+console.log(link.url);
+
+const { items } = await retainer.pageSubmissions({ page: page.id });
+if (items[0]) console.log((await retainer.pageSubmission(items[0].id)).answers);
+```
+
+Answers are text a stranger typed. `intendedRecipient` is who the link was made for, not proof of who answered.
+
 ## Query and paginate records
 
 Use the object name from `retainer.schema()`. Repeat the query with `nextCursor` until it returns `null`. See the [query contract](/docs/api/records/query-records/).

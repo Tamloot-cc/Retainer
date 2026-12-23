@@ -544,6 +544,10 @@ msgid "Changed jobs"
 msgstr "משימות שונו"
 
 #: src/accounts/cli-history.ts
+msgid "Changed pages"
+msgstr "דפים שונו"
+
+#: src/accounts/cli-history.ts
 msgid "Changed views"
 msgstr "תצוגות שונו"
 
@@ -1755,6 +1759,10 @@ msgstr "עמוד {0}"
 msgid "Page not found"
 msgstr "הדף לא נמצא"
 
+#: src/routes/command.tsx
+msgid "Pages"
+msgstr "דפים"
+
 #: src/accounts/your-account.tsx
 msgid "Passkey"
 msgstr "מפתח גישה"
@@ -2105,6 +2113,10 @@ msgstr "משימות בתוכנית הופעלו מחדש"
 #: src/routes/state.tsx
 msgid "Retrying…"
 msgstr "מתבצע ניסיון נוסף…"
+
+#: src/accounts/cli-history.ts
+msgid "Revealed a page link"
+msgstr "נחשפה כתובת של קישור לדף"
 
 #: src/routes/command.tsx
 msgid "Review"

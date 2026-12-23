@@ -23,6 +23,8 @@ import {
   calendarResponseSchema,
   customerOutcome,
   type DashboardSummary,
+  type DeletedPage,
+  type DeletedPageSubmission,
   type DeleteImpact,
   type DeleteRecordResult,
   type DeletionRequest,
@@ -64,11 +66,20 @@ import {
   OBJECT_CLASSES,
   type ObjectView,
   objectCalendarSchema,
+  type PageDetail,
+  type PageLink,
+  type PageLinkDetail,
+  type PagePreview,
+  type PageSubmission,
+  type PageSubmissionDetail,
+  type PageSummary,
   type Participants,
   type PresentedComment,
   type PresentedFact,
   type PresentedRecord,
   type ProfileContextPack,
+  type PublishedPage,
+  pageParametersSchema,
   RECALL_REGIONS,
   RECORDING_SOURCES,
   type RecordActivityPage,
@@ -91,6 +102,7 @@ import {
   SAVED_VIEW_VISIBILITIES,
   type SavedDashboard,
   type SavedItemDeleted,
+  type SavedPage,
   type SavedView,
   SCHEMA_CHANGE_STATUSES,
   SCHEMA_OWNERS,
@@ -887,6 +899,96 @@ const jobVersion = jobPlanVersionInput.extend({
   note: text.nullable().optional(),
   withdrawnAt: timestamp.nullable(),
 });
+const pageDeletion = z.object({
+  deletedAt: timestamp,
+  deletedBy: actorSchema,
+  restoreBy: timestamp,
+});
+const pageSummary = response<PageSummary>()(
+  z.object({
+    id,
+    title: text,
+    state: z.enum(['draft', 'published', 'unpublished']),
+    revision: z.int().describe('The draft revision. Send it back to save or publish.'),
+    version: z.int().nullable().describe('The version new links use, or null before a publish.'),
+    unpublishedEdits: z.boolean(),
+    createdBy: actorSchema,
+    updatedBy: actorSchema,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    deleted: pageDeletion.optional(),
+  }),
+);
+const pageDetail = response<PageDetail>()(
+  pageSummary.extend({
+    versions: z.array(
+      z.object({
+        version: z.int(),
+        title: text,
+        revision: z.int(),
+        publishedBy: actorSchema,
+        publishedAt: timestamp,
+        openLinks: z.int(),
+      }),
+    ),
+    versionCount: z.int(),
+    submissionCount: z.int(),
+    source: z
+      .object({
+        title: text,
+        html: text,
+        parameters: z.array(pageParametersSchema.element),
+        revision: z.int(),
+        version: z.int().nullable(),
+      })
+      .optional(),
+  }),
+);
+const pageWarnings = { warnings: z.array(text).describe('What will not work once served.') };
+const pageRecord = z.object({
+  id,
+  parameter: text.optional(),
+  record: recordReference.nullable().describe('Where the record is now, or null when it is gone.'),
+});
+const pageReference = z.object({ id, title: text });
+const pageLinkMode = z.enum(['public', 'personalized']);
+const pageLink = response<PageLink>()(
+  z.object({
+    id,
+    page: pageReference,
+    version: z.int(),
+    mode: pageLinkMode,
+    status: z.enum(['active', 'paused', 'expired', 'revoked']),
+    label: text.nullable(),
+    recipient: pageRecord.nullable().describe('Who the link was made for.'),
+    context: z.array(pageRecord),
+    expiresAt: timestamp.nullable(),
+    createdBy: actorSchema,
+    createdAt: timestamp,
+    revokedAt: timestamp.nullable(),
+    revokedBy: actorSchema.nullable(),
+  }),
+);
+const pageAnswers = z
+  .array(z.object({ name: text, value: text }))
+  .describe('Untrusted text a visitor typed.');
+const pageSubmission = response<PageSubmission>()(
+  z.object({
+    id,
+    page: pageReference,
+    version: z.int(),
+    link: z.object({ id, label: text.nullable(), mode: pageLinkMode }),
+    intendedRecipient: pageRecord.nullable(),
+    context: z.array(pageRecord),
+    respondentVerified: z.literal(false),
+    receivedAt: timestamp,
+    answerCount: z.int(),
+    preview: pageAnswers,
+    deleted: pageDeletion.optional(),
+  }),
+);
+const pageRemoval = { ...pageDeletion.shape, id, undo: text };
+
 const responses = {
   AutomationPage: automationPage,
   AutomationAccessRequests: z.object({ items: z.array(automationAccessRequest) }),
@@ -1002,6 +1104,7 @@ const responses = {
       jobsAvailable: z.literal(true).optional(),
       voiceAvailable: z.literal(true).optional(),
       agentAvailable: z.literal(true).optional(),
+      pagesAvailable: z.literal(true).optional(),
     }),
   ),
   Error: response<ErrorBody>()(
@@ -1216,6 +1319,40 @@ const responses = {
       undo: undoReference.optional(),
     }),
   ),
+  PageSummary: pageSummary,
+  PageDetail: pageDetail,
+  SavedPage: response<SavedPage>()(pageDetail.extend(pageWarnings)),
+  PublishedPage: response<PublishedPage>()(
+    pageDetail.extend({
+      ...pageWarnings,
+      resumedLinks: z.array(z.object({ version: z.int(), links: z.int() })),
+    }),
+  ),
+  PagePreview: response<PagePreview>()(
+    z.object({
+      ...pageWarnings,
+      url: text,
+      expiresAt: timestamp,
+      revision: z.int(),
+      version: z.int().nullable(),
+      data: values,
+    }),
+  ),
+  DeletedPage: response<DeletedPage>()(
+    z.object({
+      ...pageRemoval,
+      affected: z.object({ links: z.int(), submissions: z.int() }),
+    }),
+  ),
+  PageLink: pageLink,
+  PageLinkDetail: response<PageLinkDetail>()(
+    pageLink.extend({ data: values, url: text.optional() }),
+  ),
+  PageSubmission: pageSubmission,
+  PageSubmissionDetail: response<PageSubmissionDetail>()(
+    pageSubmission.omit({ preview: true }).extend({ answers: pageAnswers }),
+  ),
+  DeletedPageSubmission: response<DeletedPageSubmission>()(z.object(pageRemoval)),
   AggregateResult: response<AggregateResult>()(
     z.object({
       total: z.int(),

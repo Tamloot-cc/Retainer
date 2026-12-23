@@ -10,6 +10,7 @@ import {
   Clock3,
   CornerDownLeft,
   Disc,
+  FileText,
   Home,
   Layers,
   LayoutDashboard,
@@ -256,6 +257,8 @@ function PaletteContents({
     },
     { id: 'calendar', title: t`Calendar`, icon: <CalendarDays size={17} />, to: '/calendar' },
     { id: 'automations', title: t`Automations`, icon: <Workflow size={17} />, to: '/automations' },
+    // Always here, so a server without a Pages address can say how to set one.
+    { id: 'pages', title: t`Pages`, icon: <FileText size={17} />, to: '/pages' },
     // The same test as the sidebar's link.
     ...(recorder
       ? [{ id: 'recordings', title: t`Recordings`, icon: <Disc size={17} />, to: '/recordings' }]

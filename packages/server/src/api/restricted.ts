@@ -10,6 +10,9 @@ const record = new RegExp(
 const memory = /^\/v1\/records\/(me|workspace)\/(context|timeline)$/;
 const view = new RegExp(`^/v1/(?:views/${uuid}|objects/[a-z0-9_-]+/views)$`);
 const dashboard = new RegExp(`^/v1/dashboards(?:/${uuid})?$`);
+const page = new RegExp(
+  `^/v1/(?:pages(?:/${uuid}(?:/links)?)?|page-links/${uuid}|page-submissions(?:/${uuid})?)$`,
+);
 const recordQuery = /^\/v1\/objects\/[a-z0-9_-]+\/(query|aggregate)$/;
 const memberAssignments = new RegExp(`^/v1/members/${uuid}/assignments$`);
 const mcp = new RegExp(`^/mcp(?:/w/${uuid})?$`);
@@ -43,6 +46,12 @@ const mcpTools = new Set([
   'get_calendar',
   'get_event_content',
   'list_members',
+  'list_pages',
+  'get_page',
+  'list_page_links',
+  'get_page_link',
+  'list_page_submissions',
+  'get_page_submission',
 ]);
 
 /** Only audited paths reach their usual auth, validation and services. */
@@ -57,6 +66,7 @@ export const admitRestrictedApi = createMiddleware<AppEnv>(async (c, next) => {
       memory.test(path) ||
       view.test(path) ||
       dashboard.test(path) ||
+      page.test(path) ||
       event.test(path) ||
       memberAssignments.test(path)
     )

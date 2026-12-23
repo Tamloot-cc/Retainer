@@ -381,6 +381,10 @@ msgstr "Open navigation"
 msgid "Open the related activity to check its participants. These items are handled in the activity details."
 msgstr "Open the related activity to check its participants. These items are handled in the activity details."
 
+#: src/ui/shell.tsx
+msgid "Pages"
+msgstr "Pages"
+
 #: src/ui/review.tsx
 msgid "Participant issues"
 msgstr "Participant issues"

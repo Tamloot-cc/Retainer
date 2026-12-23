@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { PAGE_LIMITS, type PageAnswer, type PageReceipt } from '@retainer/shared';
 import { type Context, Hono } from 'hono';
 import type { Sql } from '../db/client.js';
@@ -6,7 +5,6 @@ import { isWriterAdmissionDenied } from '../db/writer-lease.js';
 import { AppError } from '../errors.js';
 import { MAINTENANCE_RETRY_SECONDS, readOnlyViolation } from '../http/maintenance.js';
 import { readCapped } from '../http/request.js';
-import { errorBody } from '../http/response.js';
 import { log } from '../log.js';
 import { answersTooLarge } from '../pages/answers.js';
 import {
@@ -18,11 +16,28 @@ import {
   submitAnswers,
 } from '../pages/service.js';
 import { IngressLimiter } from '../webhooks/limiter.js';
+import {
+  COMMON,
+  escapeHtml,
+  framedBy,
+  isNative,
+  isSubmission,
+  languageOf,
+  NO_STORE,
+  nextStep,
+  notice,
+  OPEN_CORS,
+  pagesHostMatcher,
+  pagesMaintenance,
+  retryAfter,
+  submissionFailure,
+  TEXT,
+} from './pages-responses.js';
 
 /** Requests one address may make a minute, before any database access. */
 const REQUESTS_PER_ADDRESS = 300;
 
-export type PagesAppOptions = {
+type PagesAppOptions = {
   /** A pool connected as the runtime role. */
   sql: Sql;
   /** RETAINER_PAGES_ORIGIN: the only origin these routes are served from. */
@@ -32,150 +47,6 @@ export type PagesAppOptions = {
   /** The visitor's address, never read from a header a client can set. */
   clientIp?: (c: Context) => string | undefined;
 };
-
-type Language = 'en' | 'he';
-const TEXT = {
-  en: {
-    thanks: ['Thank you', 'Your answers were received. You can close this page.'],
-    unavailable: [
-      'This page is not available',
-      'The link may have expired or been closed. Ask the person who sent it for a new one.',
-    ],
-    busy: ['This page cannot open right now', 'Wait a minute and open the link again.'],
-    unsaved: 'Your answers were not saved',
-    invalid:
-      'Something in the form could not be accepted. Go back, check your answers and send again.',
-    large: 'The answers are too long. Go back, shorten them and send again.',
-    retry: 'Go back, wait a minute and send again. Sending the same answers twice is safe.',
-    preview: ['Preview: nothing was saved', 'These are the answers the form would have sent.'],
-    back: 'Go back',
-  },
-  he: {
-    thanks: ['תודה', 'התשובות התקבלו. אפשר לסגור את הדף.'],
-    unavailable: [
-      'הדף אינו זמין',
-      'ייתכן שתוקף הקישור פג או שהוא נסגר. בקשו קישור חדש ממי ששלח אותו.',
-    ],
-    busy: ['אי אפשר לפתוח את הדף כרגע', 'המתינו דקה ופתחו את הקישור שוב.'],
-    unsaved: 'התשובות לא נשמרו',
-    invalid: 'לא ניתן היה לקבל משהו בטופס. חזרו אחורה, בדקו את התשובות ושלחו שוב.',
-    large: 'התשובות ארוכות מדי. חזרו אחורה, קצרו אותן ושלחו שוב.',
-    retry: 'חזרו אחורה, המתינו דקה ושלחו שוב. אפשר לשלוח את אותן תשובות פעמיים בלי חשש.',
-    preview: ['תצוגה מקדימה: דבר לא נשמר', 'אלה התשובות שהטופס היה שולח.'],
-    back: 'חזרה',
-  },
-} as const;
-
-const languageOf = (request: Request): Language =>
-  /^\s*(?:he|iw)\b/i.test(request.headers.get('accept-language') ?? '') ? 'he' : 'en';
-
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-
-const STYLE =
-  'body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.25rem;color:#1c1c1c;background:#fff}h1{font-size:1.5rem;margin:0 0 .5rem}dt{font-weight:600;margin-top:.75rem}dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}button{font:inherit;margin-top:1rem;padding:.6rem 1.1rem;border:1px solid #999;border-radius:.5rem;background:#fff}';
-const BACK =
-  'document.querySelector("button").addEventListener("click",function(){history.back()})';
-const hashOf = (source: string) =>
-  `'sha256-${createHash('sha256').update(source).digest('base64')}'`;
-
-/** Sent with everything on this host: no referrers, no indexing, no sniffing, no cookies. */
-const COMMON = {
-  'referrer-policy': 'no-referrer',
-  'x-content-type-options': 'nosniff',
-  'x-robots-tag': 'noindex, nofollow',
-};
-const NO_STORE = { ...COMMON, 'cache-control': 'no-store' };
-/** Only the submission endpoint: a sandboxed page's fetch has the origin `null`. */
-const OPEN_CORS = { 'access-control-allow-origin': '*' };
-
-/** One of Retainer's own pages on this host. */
-function notice(
-  request: Request,
-  status: number,
-  [title, text]: readonly [string, string],
-  options: {
-    back?: boolean;
-    body?: string;
-    frameAncestors?: string;
-    headers?: Record<string, string>;
-  } = {},
-): Response {
-  const language = languageOf(request);
-  const html = `<!doctype html><html lang="${language}" dir="${language === 'he' ? 'rtl' : 'ltr'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>${STYLE}</style><h1>${title}</h1><p>${text}</p>${options.body ?? ''}${options.back ? `<button type="button">${TEXT[language].back}</button><script>${BACK}</script>` : ''}</html>`;
-  const headers = new Headers({
-    ...NO_STORE,
-    'content-type': 'text/html; charset=utf-8',
-    'content-security-policy': `default-src 'none'; style-src ${hashOf(STYLE)}; script-src ${hashOf(BACK)}; base-uri 'none'; form-action 'none'; frame-ancestors ${options.frameAncestors ?? "'none'"}`,
-  });
-  for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value);
-  return new Response(html, { status, headers });
-}
-
-/** A browser following a plain form asks for HTML; anything else reads JSON. */
-const isNative = (request: Request) => {
-  const accept = request.headers.get('accept') ?? '';
-  return accept.includes('text/html') && !accept.includes('application/json');
-};
-
-const retryAfter = ({ details }: AppError): Record<string, string> =>
-  typeof details?.retryAfterSeconds === 'number'
-    ? { 'retry-after': String(details.retryAfterSeconds) }
-    : {};
-
-/** What the visitor should do about a refused submission. */
-const nextStep = (error: AppError): 'reopen' | 'retry' | 'change' =>
-  error.code === 'page_unavailable'
-    ? 'reopen'
-    : error.status === 429 || error.status >= 500
-      ? 'retry'
-      : 'change';
-
-/**
- * A refused submission. Never a redirect or a refresh, which would turn the
- * POST into a GET and lose the answers. PR 2's maintenance switch uses it too.
- */
-export function submissionFailure(
-  request: Request,
-  error: AppError,
-  frameAncestors?: string,
-): Response {
-  const step = nextStep(error);
-  const headers: Record<string, string> = {
-    ...OPEN_CORS,
-    ...retryAfter(error),
-    // Nothing was saved: Postgres refused the write, or the switch answered first.
-    ...(error.code === 'maintenance' ? { 'x-retainer-maintenance': 'not-executed' } : {}),
-  };
-  if (!isNative(request))
-    return Response.json(
-      errorBody(
-        new AppError(error.status, error.code, error.message, { ...error.details, next: step }),
-      ),
-      { status: error.status, headers: { ...NO_STORE, ...headers } },
-    );
-  const text = TEXT[languageOf(request)];
-  if (step === 'reopen')
-    return notice(request, error.status, text.unavailable, {
-      headers,
-      frameAncestors,
-    });
-  const advice = step === 'retry' ? text.retry : error.status === 413 ? text.large : text.invalid;
-  return notice(request, error.status, [text.unsaved, advice], {
-    back: true,
-    headers,
-    frameAncestors,
-  });
-}
-
-export const pagesMaintenance = () =>
-  new AppError(
-    503,
-    'maintenance',
-    'This service is updating. Send the same answers again shortly.',
-    {
-      retryAfterSeconds: MAINTENANCE_RETRY_SECONDS,
-    },
-  );
 
 /** An unknown error, logged without the request: its path and query parameters hold capabilities. */
 function safeError(error: unknown): AppError {
@@ -234,9 +105,6 @@ export function createPagesApp(options: PagesAppOptions) {
     return parseAnswers(body, request.headers.get('content-type') ?? undefined);
   };
 
-  const isSubmission = (c: Context) =>
-    c.req.method === 'POST' && /^\/(?:r|preview)\/[^/]+\/submit$/.test(c.req.path);
-
   app.use('*', async (c, next) => {
     const address = options.clientIp?.(c);
     if (address) {
@@ -253,8 +121,9 @@ export function createPagesApp(options: PagesAppOptions) {
   app.onError((thrown, c) => {
     const error = safeError(thrown);
     const { raw } = c.req;
-    const frameAncestors = c.req.path.startsWith('/preview/') ? previewFrame : undefined;
-    if (isSubmission(c)) return submissionFailure(raw, error, frameAncestors);
+    const frameAncestors = framedBy(c.req.path, options.appOrigin);
+    if (isSubmission(c.req.method, c.req.path))
+      return submissionFailure(raw, error, frameAncestors);
     const text = TEXT[languageOf(raw)];
     return notice(raw, error.status, nextStep(error) === 'retry' ? text.busy : text.unavailable, {
       headers: retryAfter(error),
@@ -309,14 +178,31 @@ export function createPagesApp(options: PagesAppOptions) {
   return app;
 }
 
-type Handler = (request: Request, env?: Record<string, unknown>) => Response | Promise<Response>;
+export type Handler = (
+  request: Request,
+  // biome-ignore lint/suspicious/noExplicitAny: each server passes its own bindings.
+  env?: any,
+) => Response | Promise<Response>;
 
 /**
- * Serves two hosts from one listener: the Pages origin gets only `pages`, and
- * every other host only `app`, which knows no Pages route. The host comes from
- * the request itself, never from a forwarded header.
+ * Wraps a server's own handler with the Pages host, when one is configured:
+ * that name gets only Pages, and every other one only the app.
+ * `serves` is off in a process with no API pool: it then answers 404 there,
+ * and still never serves the app on that name.
  */
-export function separateHosts(origin: string, pages: Handler, app: Handler): Handler {
-  const { host } = new URL(origin);
-  return (request, env) => (new URL(request.url).host === host ? pages : app)(request, env);
+export function withPagesHost(
+  app: Handler,
+  options: Omit<PagesAppOptions, 'origin' | 'sql'> & {
+    origin: string | undefined;
+    sql: Sql | undefined;
+  },
+): Handler {
+  const { origin, sql, ...rest } = options;
+  if (!origin) return app;
+  const pages: Handler = sql
+    ? createPagesApp({ ...rest, origin, sql }).fetch
+    : () => new Response('Not found', { status: 404 });
+  // The host comes from the request itself, never from a forwarded header.
+  const isPages = pagesHostMatcher(origin);
+  return (request, env) => (isPages(new URL(request.url).host) ? pages : app)(request, env);
 }

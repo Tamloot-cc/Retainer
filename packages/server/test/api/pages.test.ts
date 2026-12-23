@@ -404,6 +404,31 @@ describe('links', () => {
     });
   });
 
+  it('refuses a link whose records changed since it was reviewed', async () => {
+    const noa = await record('patient', { name: 'Noa Bar' });
+    const page = await published({ parameters: INTAKE_PARAMETERS });
+    const input = { version: 1, inputs: { patient: noa, time: '10:00' } };
+    const review = async () =>
+      (await post(`/pages/${page.id}/preview`, input)).body.data as Record<string, unknown>;
+    const reviewed = await review();
+    await app.request(`/v1/records/${noa}`, {
+      method: 'PATCH',
+      key: keys.owner,
+      body: { values: { name: 'Noa Barak' } },
+    });
+    expect(await post(`/pages/${page.id}/links`, { ...input, reviewed })).toMatchObject({
+      status: 409,
+      body: { error: { code: 'page_data_changed' } },
+    });
+    expect((await api(`/pages/${page.id}/links`)).body.items).toEqual([]);
+    const fresh = await review();
+    expect(fresh).not.toEqual(reviewed);
+    expect(await post(`/pages/${page.id}/links`, { ...input, reviewed: fresh })).toMatchObject({
+      status: 201,
+      body: { data: fresh },
+    });
+  });
+
   it('pages through links in a stable order', async () => {
     const page = await published();
     const ids: string[] = [];
@@ -559,6 +584,23 @@ describe('deletion', () => {
   });
 });
 
+describe('two hosts', () => {
+  it('serves the app and pages on their own names only', async () => {
+    const status = async (url: string, headers: Record<string, string> = {}) =>
+      (await serve(new Request(url, { headers }))).status;
+    expect(await status(`${APP}/health`)).toBe(200);
+    expect(await status(`${PAGES}/thanks`)).toBe(200);
+    for (const path of ['/p/x', '/preview/x', '/thanks'])
+      expect(await status(`${APP}${path}`), path).toBe(404);
+    // Cookies ignore the port, and a name may end in a dot: neither reaches the app.
+    for (const host of [PAGES, `${PAGES}:8443`, 'https://pages.test.', 'https://PAGES.TEST'])
+      for (const path of ['/health', '/v1/me', '/mcp', '/app/', '/account'])
+        expect(await status(`${host}${path}`), `${host}${path}`).toBe(404);
+    // A forwarded name decides nothing.
+    expect(await status(`${APP}/health`, { 'x-forwarded-host': 'pages.test' })).toBe(200);
+  });
+});
+
 describe('without a Pages origin', () => {
   it('keeps drafts working and explains what is missing', async () => {
     const page = await published();
@@ -583,11 +625,14 @@ describe('without a Pages origin', () => {
     expect((await api(`/page-links/${link?.id}/revoke`, { body: {} }, offline)).status).toBe(200);
   });
 
-  it('is not registered on the server yet', async () => {
-    for (const path of ['/v1/pages', '/v1/page-submissions'])
-      expect((await app.request(path, { key: keys.owner })).status).toBe(404);
-    for (const path of ['/p/x', '/preview/x', '/thanks'])
-      expect((await app.request(path)).status).toBe(404);
+  it('tells the web app whether Pages is set up, and serves no page', async () => {
+    const available = async (server: typeof serve) =>
+      (await api('/me', {}, server)).body.pagesAvailable;
+    expect(await available(serve)).toBe(true);
+    expect(await available(offline)).toBeUndefined();
+    for (const host of [APP, PAGES])
+      for (const path of ['/p/x', '/preview/x', '/thanks'])
+        expect((await offline(new Request(`${host}${path}`))).status).toBe(404);
   });
 
   it('accepts only a separate, secure origin', () => {
@@ -600,9 +645,14 @@ describe('without a Pages origin', () => {
     expect(config('')).toBeUndefined();
     expect(config('https://pages.test/')).toBe('https://pages.test');
     expect(config('http://pages.localhost:8787')).toBe('http://pages.localhost:8787');
+    // Without a public origin the app is on localhost, so Pages can't take that name.
+    expect(() =>
+      loadConfig({ DATABASE_URL: db.url, RETAINER_PAGES_ORIGIN: 'http://localhost:8787' }),
+    ).toThrow('RETAINER_PAGES_ORIGIN');
     for (const bad of [
       'https://app.test',
       'https://app.test:8443',
+      'https://app.test.',
       'http://pages.test',
       'https://pages.test/x',
     ])

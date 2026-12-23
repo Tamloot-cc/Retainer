@@ -16,6 +16,7 @@ import postgres from 'postgres';
 import { FakeAnthropic } from '../../agent/test/fake-anthropic.js';
 import { createBrowserVoiceServer } from '../../voice/src/browser-server.js';
 import { type AppDeps, createApp, recordingOptions } from '../src/api/app.js';
+import { withPagesHost } from '../src/api/pages-host.js';
 import { createApiKey } from '../src/auth/keys.js';
 import { createSql, RUNTIME_ROLE } from '../src/db/client.js';
 import { type ClaimedJob, ExtensionQueue } from '../src/extension-runtime/queue.js';
@@ -346,10 +347,14 @@ export const test = base.extend<
     initialView: InitialView;
     /** Runs the agent runtime beside the server, answering from a fake Anthropic API. */
     agentFixture: boolean;
+    /** Serves Pages on localhost, a host apart from the app's 127.0.0.1. */
+    pagesFixture: boolean;
     voiceAgentFixture: boolean;
     workspaceTemplate: 'starter' | 'sales' | 'clinic' | 'empty';
     retainer: {
       url: string;
+      /** The Pages address (`pagesFixture`). */
+      pagesUrl: string;
       /** The fake model behind the agent (`agentFixture`): queue its answers. */
       anthropic: FakeAnthropic | undefined;
       keys: { user: string; writer: string; agent: string; reader: string; other: string };
@@ -415,6 +420,7 @@ export const test = base.extend<
     await use(context);
   },
   agentFixture: [false, { option: true }],
+  pagesFixture: [false, { option: true }],
   voiceAgentFixture: [false, { option: true }],
   workspaceTemplate: ['starter', { option: true }],
   extensionFixture: [false, { option: true, scope: 'worker' }],
@@ -445,6 +451,7 @@ export const test = base.extend<
       browserName: _browserName,
       extensionFixture,
       agentFixture,
+      pagesFixture,
       voiceAgentFixture,
       fakeAnthropic,
       workspaceTemplate,
@@ -612,6 +619,7 @@ export const test = base.extend<
     if (!address || typeof address === 'string') throw new Error('No listening address');
     const url = `http://127.0.0.1:${address.port}`;
     fileOrigins.push(url);
+    const pagesUrl = `http://localhost:${address.port}`;
     // The agent runtime as self-hosted (agent spec §13): the server forwards each
     // stream to it, and it calls back the server's runtime routes.
     const anthropic = agentFixture ? fakeAnthropic : undefined;
@@ -671,6 +679,7 @@ export const test = base.extend<
     }
     const appDeps: AppDeps = {
       sql,
+      ...(pagesFixture ? { pagesOrigin: pagesUrl } : {}),
       ...(voiceOrigin && {
         publicOrigin: url,
         voiceAgents: {
@@ -747,6 +756,9 @@ export const test = base.extend<
       webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
     };
     const app = createApp(appDeps);
+    const serveApp = pagesFixture
+      ? withPagesHost(app.fetch, { origin: pagesUrl, sql, appOrigin: url })
+      : app.fetch;
     let readers: ReturnType<typeof createSql> | undefined;
     let restricted: ReturnType<typeof createApp> | undefined;
     function restrictReads(active: boolean) {
@@ -758,7 +770,7 @@ export const test = base.extend<
           restricted: { rateLimit: async (_c, next) => next() },
         });
       }
-      handle = (request) => (active && restricted ? restricted : app).fetch(request);
+      handle = (request) => (active && restricted ? restricted.fetch(request) : serveApp(request));
     }
     restrictReads(false);
     async function request(
@@ -1119,6 +1131,7 @@ export const test = base.extend<
     try {
       await use({
         url,
+        pagesUrl,
         anthropic,
         keys: { user, writer, agent, reader, other: otherKey },
         request,

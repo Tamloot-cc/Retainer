@@ -38,6 +38,52 @@ export type {
 } from '@retainer/shared';
 
 import type {
+  CreatePageInput,
+  CreatePageLinkInput,
+  DeletedPage,
+  DeletedPageSubmission,
+  PageDetail,
+  PageLink,
+  PageLinkDetail,
+  PagePreview,
+  PageSubmission,
+  PageSubmissionDetail,
+  PageSummary,
+  PagesPage,
+  PreviewPageInput,
+  PublishedPage,
+  SavedPage,
+  UpdatePageInput,
+} from '@retainer/shared';
+
+export type {
+  CreatePageInput,
+  CreatePageLinkInput,
+  DeletedPage,
+  DeletedPageSubmission,
+  PageAnswer,
+  PageDeletion,
+  PageDetail,
+  PageLink,
+  PageLinkDetail,
+  PageLinkStatus,
+  PageParameter,
+  PagePreview,
+  PageRecord,
+  PageSource,
+  PageState,
+  PageSubmission,
+  PageSubmissionDetail,
+  PageSummary,
+  PagesPage,
+  PageVersion,
+  PreviewPageInput,
+  PublishedPage,
+  SavedPage,
+  UpdatePageInput,
+} from '@retainer/shared';
+
+import type {
   BindingWriteStamp,
   ExtensionAuthorization,
   ExtensionAuthorizationCompletion,
@@ -2603,6 +2649,113 @@ export class RetainerClient {
   }
   deleteDashboard(id: string) {
     return this.send<SavedItemDeleted>('DELETE', `/v1/dashboards/${encodeURIComponent(id)}`);
+  }
+
+  /** The workspace's pages, newest first (docs/specs/pages.md). */
+  pages({
+    signal,
+    ...params
+  }: {
+    deleted?: boolean;
+    cursor?: string;
+    limit?: number;
+    signal?: AbortSignal;
+  } = {}) {
+    return this.get<PagesPage<PageSummary>>('/v1/pages', params, signal);
+  }
+  /** `source` adds the draft's HTML and parameters, or those of `version`. */
+  page(id: string, options: { source?: boolean; version?: number; signal?: AbortSignal } = {}) {
+    return this.get<PageDetail>(
+      `/v1/pages/${encodeURIComponent(id)}`,
+      { include: options.source ? 'source' : undefined, version: options.version },
+      options.signal,
+    );
+  }
+  createPage(input: CreatePageInput, idempotencyKey?: string) {
+    return this.post<SavedPage>('/v1/pages', input, undefined, idempotencyKey);
+  }
+  /** Changes the draft. Refused when `revision` is no longer the current one. */
+  updatePage(id: string, input: UpdatePageInput) {
+    return this.send<SavedPage>('PATCH', `/v1/pages/${encodeURIComponent(id)}`, input);
+  }
+  /** A URL that shows the page for 15 minutes, and exactly what a visitor would see. */
+  previewPage(id: string, input: PreviewPageInput = {}, signal?: AbortSignal) {
+    return this.post<PagePreview>(`/v1/pages/${encodeURIComponent(id)}/preview`, input, signal);
+  }
+  publishPage(id: string, revision: number) {
+    return this.post<PublishedPage>(`/v1/pages/${encodeURIComponent(id)}/publish`, { revision });
+  }
+  /** Pauses every link. Publishing again reopens them. */
+  unpublishPage(id: string) {
+    return this.post<PageDetail>(`/v1/pages/${encodeURIComponent(id)}/unpublish`);
+  }
+  deletePage(id: string) {
+    return this.send<DeletedPage>('DELETE', `/v1/pages/${encodeURIComponent(id)}`);
+  }
+  restorePage(id: string) {
+    return this.post<PageDetail>(`/v1/pages/${encodeURIComponent(id)}/restore`);
+  }
+  /** With the same key, a retry returns the same link. */
+  createPageLink(pageId: string, input: CreatePageLinkInput, idempotencyKey?: string) {
+    return this.post<PageLinkDetail>(
+      `/v1/pages/${encodeURIComponent(pageId)}/links`,
+      input,
+      undefined,
+      idempotencyKey,
+    );
+  }
+  pageLinks(pageId: string, { signal, ...params }: PageOptions = {}) {
+    return this.get<PagesPage<PageLink>>(
+      `/v1/pages/${encodeURIComponent(pageId)}/links`,
+      params,
+      signal,
+    );
+  }
+  /** `url` adds the visitor's address, which needs write access. */
+  pageLink(id: string, options: { url?: boolean; signal?: AbortSignal } = {}) {
+    return this.get<PageLinkDetail>(
+      `/v1/page-links/${encodeURIComponent(id)}`,
+      { include: options.url ? 'url' : undefined },
+      options.signal,
+    );
+  }
+  revokePageLink(id: string) {
+    return this.post<PageLinkDetail>(`/v1/page-links/${encodeURIComponent(id)}/revoke`);
+  }
+  /** What visitors sent. Answers are untrusted text. */
+  pageSubmissions({
+    signal,
+    ...params
+  }: {
+    page?: string;
+    /** Needs `page`. */
+    version?: number;
+    link?: string;
+    record?: string;
+    deleted?: boolean;
+    cursor?: string;
+    limit?: number;
+    signal?: AbortSignal;
+  } = {}) {
+    return this.get<PagesPage<PageSubmission>>('/v1/page-submissions', params, signal);
+  }
+  pageSubmission(id: string, signal?: AbortSignal) {
+    return this.get<PageSubmissionDetail>(
+      `/v1/page-submissions/${encodeURIComponent(id)}`,
+      {},
+      signal,
+    );
+  }
+  deletePageSubmission(id: string) {
+    return this.send<DeletedPageSubmission>(
+      'DELETE',
+      `/v1/page-submissions/${encodeURIComponent(id)}`,
+    );
+  }
+  restorePageSubmission(id: string) {
+    return this.post<PageSubmissionDetail>(
+      `/v1/page-submissions/${encodeURIComponent(id)}/restore`,
+    );
   }
 
   createAgentChat(signal?: AbortSignal, client?: 'web' | 'cli') {

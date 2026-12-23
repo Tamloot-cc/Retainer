@@ -8,6 +8,12 @@ include breaking changes.
 
 ### Added
 
+- **Pages.** Publish an HTML page, share it by public or personalized links,
+  and read what visitors answer, from the web app, MCP, the CLI
+  (`retainer page`), the SDK and REST. It needs an address of its own:
+  set `RETAINER_PAGES_ORIGIN` ([setup](docs/self-hosting.md#pages)). Without
+  it, everything else works as before.
+
 - **Choose the workspace's email address.** An admin picks the name when
   installing Resend Inbox, with a live availability check, and it can't be changed
   later. Agents check names with `check_inbox_address` and the CLI with

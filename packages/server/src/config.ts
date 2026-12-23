@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { isRdsIamUrl, rdsIamEndpoint } from '@retainer/agent/rds-iam';
 import { RECALL_REGIONS, SIGN_IN_PROVIDERS, type SignInProvider } from '@retainer/shared';
 import { z } from 'zod';
+import { hostnameOf } from './hostname.js';
 import { LOG_LEVELS } from './log.js';
 
 export const publicOriginSchema = z
@@ -594,9 +595,8 @@ const configSchema = z
   .refine(
     (config) =>
       !config.RETAINER_PAGES_ORIGIN ||
-      !config.RETAINER_PUBLIC_ORIGIN ||
-      new URL(config.RETAINER_PAGES_ORIGIN).hostname !==
-        new URL(config.RETAINER_PUBLIC_ORIGIN).hostname,
+      hostnameOf(config.RETAINER_PAGES_ORIGIN) !==
+        hostnameOf(config.RETAINER_PUBLIC_ORIGIN ?? 'http://localhost'),
     {
       path: ['RETAINER_PAGES_ORIGIN'],
       message: 'use a hostname of its own: another port still shares the app’s cookies',

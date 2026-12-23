@@ -22,6 +22,7 @@ export * from './jobs-api.js';
 export * from './linkedin.js';
 export * from './mcp-address.js';
 export * from './pages.js';
+export * from './pages-example.js';
 export * from './recordings.js';
 export * from './roles.js';
 export * from './rtl-email.js';

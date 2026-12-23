@@ -125,6 +125,7 @@ missing one returns `forbidden` with the scope it needs.
 | Extensions      | Installed extensions, their connections and runs; preview, install and disable one from the catalogue            | `read`, `schema:write` to preview          |
 | Builds          | Read saved views, dashboards and voice agents; check and prepare a draft for a person to review                  | `read`                                     |
 | Views and dashboards | Save, change and delete them, and undo any change with `undo_change`                                    | `write`                                    |
+| Pages           | Draft, preview, publish and share an HTML page, and read the answers people send                                | `read`, `write`                            |
 | Automations     | Find, test, turn on, edit and control Jobs and voice agents; inspect jobs and their runs                          | `read`, `write` to prepare                 |
 | Record actions  | Preview a merge or bulk delete, or ask for a deletion, for a person to confirm in the browser                    | `read`                                     |
 

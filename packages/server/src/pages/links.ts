@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type {
   Actor,
   CreatePageLinkInput,
@@ -124,6 +125,13 @@ export function createPageLink(
         where page_id = ${pageId} and version = ${page.version}`;
       if (!version) throw new Error('the published version is missing');
       const { data, records } = await personalize(scope, version.parameters, input);
+      // The records may have changed since the creator looked at what they give.
+      if (input.reviewed && !isDeepStrictEqual(jsonValue(input.reviewed), jsonValue(data)))
+        throw new AppError(
+          409,
+          'page_data_changed',
+          'the records changed since this link was reviewed. Preview it again, then retry with the new data',
+        );
       const [link] = await tx<{ id: string }[]>`
         insert into page_links (workspace_id, page_id, version, token, submit_ref, submit_key,
           label, data, expires_at, created_by)

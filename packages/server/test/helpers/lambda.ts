@@ -4,18 +4,24 @@ import type { LambdaContext, LambdaEvent } from '@hono/aws-lambda';
 export function httpEvent(
   method: string,
   path: string,
-  options: { headers?: Record<string, string>; body?: string } = {},
+  options: {
+    headers?: Record<string, string>;
+    body?: string;
+    /** The custom domain API Gateway took the request on. */
+    host?: string;
+  } = {},
 ): LambdaEvent {
+  const host = options.host ?? 'abc123.execute-api.eu-central-1.amazonaws.com';
   return {
     version: '2.0',
     routeKey: '$default',
     rawPath: path,
     rawQueryString: '',
-    headers: { host: 'abc123.execute-api.eu-central-1.amazonaws.com', ...options.headers },
+    headers: { host, ...options.headers },
     requestContext: {
       accountId: '123456789012',
       apiId: 'abc123',
-      domainName: 'abc123.execute-api.eu-central-1.amazonaws.com',
+      domainName: host,
       domainPrefix: 'abc123',
       http: {
         method,

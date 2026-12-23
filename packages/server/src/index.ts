@@ -1,8 +1,10 @@
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
+import type { Context } from 'hono';
 import { agentTaskDriver } from './agent-sessions/dispatch.js';
 import { whatsAppChannelConfig, whatsAppWorker } from './agent-sessions/whatsapp-configuration.js';
 import { createApp, recordingOptions } from './api/app.js';
+import { withPagesHost } from './api/pages-host.js';
 import {
   accountsMode,
   accountsOrigin,
@@ -126,6 +128,9 @@ const extensions = await extensionServices(config, {
   ...(extensionWorkerSql ? { workerSql: extensionWorkerSql } : {}),
 });
 if (role === 'api' || role === 'all' || role === 'control' || role === 'extensions') {
+  const clientIp = (c: Context) =>
+    forwardedClient(c.req.header('x-forwarded-for'), config.RETAINER_TRUSTED_PROXY_HOPS) ??
+    getConnInfo(c).remote.address;
   const app =
     role === 'control'
       ? undefined
@@ -149,9 +154,8 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
             : config.RETAINER_PUBLIC_ORIGIN,
           accountsSecret: config.RETAINER_AUTH_SECRET,
           rateLimit: { limit: rateLimitPerMinute(config) },
-          clientIp: (c) =>
-            forwardedClient(c.req.header('x-forwarded-for'), config.RETAINER_TRUSTED_PROXY_HOPS) ??
-            getConnInfo(c).remote.address,
+          pagesOrigin: config.RETAINER_PAGES_ORIGIN,
+          clientIp,
           // Self-hosted serves the model proxy in this process (model calls spec 3.6).
           model: {
             apiKey: config.RETAINER_MODEL_API_KEY,
@@ -176,7 +180,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
             modelAvailable: !!(config.RETAINER_MODEL_API_KEY || config.RETAINER_MODEL_ORIGIN),
           },
         });
-  const fetch = (request: Request, env: Record<string, unknown>) => {
+  const serveApp = (request: Request, env: Record<string, unknown>) => {
     if (accounts) {
       const { pathname } = new URL(request.url);
       if (
@@ -190,6 +194,12 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
     if (app) return app.fetch(request, env);
     return Response.json({ error: { code: 'not_found', message: 'not found' } }, { status: 404 });
   };
+  const fetch = withPagesHost(serveApp, {
+    origin: config.RETAINER_PAGES_ORIGIN,
+    sql: role === 'api' || role === 'all' ? extensionApiSql : undefined,
+    appOrigin: accountsOrigin(config),
+    clientIp,
+  });
   const server = serve({ fetch, port: config.PORT }, (info) => {
     log.info(`Retainer ${role} listening on http://localhost:${info.port}`);
   });

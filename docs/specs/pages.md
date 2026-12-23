@@ -1,6 +1,7 @@
 # Pages
 
-**Status** · Proposed v1. Native Retainer feature. No implementation yet.
+**Status** · Built as v1. How to use it is in the [guide](../pages.md), and how
+clients and hosts use it in the [interface](pages-interface.md).
 
 A coding agent writes ordinary HTML once. A teammate can preview it, publish
 it and create a link for each client without asking the agent again. A visitor
@@ -60,7 +61,7 @@ describe what goes **into** the page. HTML controls determine what comes **back*
 
 1. **Author.** Create a draft from an HTML file or source text. Edit or
    replace the source and optional parameters. Save explicitly. The web app
-   needs a file picker and plain source editor. No visual builder.
+   takes and gives back the file, and never shows its code. No visual builder.
 2. **Preview.** Render the draft in isolation with sample inputs or selected
    record values. Label preview outside the document. Simulate submission,
    show the captured fields to the author and discard them. Preview provides

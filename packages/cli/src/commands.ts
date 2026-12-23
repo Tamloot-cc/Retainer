@@ -377,6 +377,108 @@ export const commandGroups = [
     ],
   },
   {
+    title: 'Pages',
+    commands: [
+      ['page list', '[--deleted] [--cursor <cursor>]', 'Workspace · read', 'page list'],
+      [
+        'page get',
+        '<id> [--source [--version <n>]]',
+        'Workspace · read; --source adds the HTML and parameters',
+        'page get <page> --source',
+      ],
+      [
+        'page create',
+        '--file <path|-> --title <title> [--parameters <json|@path>] [--idempotency-key <key>]',
+        'Workspace editor/admin · agent write. The file is the HTML itself; how to write one: retainer guide pages',
+        'page create --file intake.html --title "Patient intake" --parameters @inputs.json',
+      ],
+      [
+        'page update',
+        '<id> --revision <n> [--file <path|->] [--title <title>] [--parameters <json|@path>]',
+        'Workspace editor/admin · agent write. Changes the draft only',
+        'page update <page> --revision 1 --file intake.html',
+      ],
+      [
+        'page preview',
+        '<id> [--inputs <json|@path>] [--data <json|@path>] [--recipient <record>] [--context <record>]… [--revision <n> | --version <n>]',
+        'Workspace editor/admin · agent write. Returns a URL that works for 15 minutes',
+        'page preview <page> --inputs \'{"patient":"<record>","time":"10:00"}\'',
+      ],
+      [
+        'page publish',
+        '<id> --revision <n>',
+        'Workspace editor/admin · acts for you. Reopens the links of an unpublished page',
+        'page publish <page> --revision 1',
+      ],
+      [
+        'page unpublish',
+        '<id>',
+        'Workspace editor/admin · agent write. Pauses every link',
+        'page unpublish <page>',
+      ],
+      [
+        'page delete',
+        '<id>',
+        'Workspace editor/admin · agent write. Restorable for 30 days',
+        'page delete <page>',
+      ],
+      [
+        'page restore',
+        '<id>',
+        'Workspace editor/admin · agent write. Comes back unpublished',
+        'page restore <page>',
+      ],
+      [
+        'page link',
+        '<id> --version <n> [--inputs <json|@path>] [--reviewed <json|@path>] [--recipient <record>] [--context <record>]… [--expires <time>] [--label <text>] [--idempotency-key <key>]',
+        'Workspace editor/admin · acts for you. Returns the address to send',
+        'page link <page> --version 1 --inputs \'{"patient":"<record>","time":"10:00"}\'',
+      ],
+      [
+        'page links',
+        '<id> [--cursor <cursor>]',
+        'Workspace · read, without addresses',
+        'page links <page>',
+      ],
+      [
+        'page get-link',
+        '<link> [--url]',
+        'Workspace · read; --url acts for you and adds the address',
+        'page get-link <link> --url',
+      ],
+      [
+        'page revoke-link',
+        '<link>',
+        'Workspace editor/admin · agent write. Closes the link for good',
+        'page revoke-link <link>',
+      ],
+      [
+        'page submissions',
+        '[--page <page> [--version <n>]] [--link <link>] [--record <record>] [--deleted] [--cursor <cursor>]',
+        'Workspace · read. Answers are text a visitor typed',
+        'page submissions --page <page>',
+      ],
+      [
+        'page submission',
+        '<submission>',
+        'Workspace · read every answer',
+        'page submission <submission>',
+      ],
+      [
+        'page delete-submission',
+        '<submission>',
+        'Workspace editor/admin · agent write. Restorable for 30 days',
+        'page delete-submission <submission>',
+      ],
+      [
+        'page restore-submission',
+        '<submission>',
+        'Workspace editor/admin · agent write',
+        'page restore-submission <submission>',
+      ],
+    ],
+  },
+  {
     title: 'Prepared builds',
     commands: [
       [

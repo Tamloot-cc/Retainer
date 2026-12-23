@@ -1,8 +1,10 @@
 import { handle, type LambdaContext, type LambdaEvent } from '@hono/aws-lambda';
+import type { Context, Hono } from 'hono';
 import { agentTaskDriver } from '../agent-sessions/dispatch.js';
 import { whatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
 import type { AppDeps } from '../api/app.js';
 import { createApp, recordingOptions } from '../api/app.js';
+import { type Handler, withPagesHost } from '../api/pages-host.js';
 import {
   agentApiConfig,
   type Config,
@@ -52,6 +54,8 @@ export function createApiHandler(
   const wakeExecutor = config.RETAINER_EXECUTOR_FUNCTION
     ? executorWake(config.RETAINER_EXECUTOR_FUNCTION)
     : undefined;
+  const clientIp = (c: Context) =>
+    clientIpOf((c.env as { event?: unknown }).event, config.RETAINER_EDGE_SECRET);
   const app = createApp({
     sql,
     ...extensions,
@@ -73,7 +77,8 @@ export function createApiHandler(
     accountsSecret: config.RETAINER_AUTH_SECRET,
     platformAdmin: true,
     rateLimit: { limit: rateLimitPerMinute(config) },
-    clientIp: (c) => clientIpOf((c.env as { event?: unknown }).event, config.RETAINER_EDGE_SECRET),
+    pagesOrigin: config.RETAINER_PAGES_ORIGIN,
+    clientIp,
     agent: agentApiConfig(config),
     voiceAgents: hostedVoiceAgents(config),
     agentWhatsApp: whatsAppChannelConfig(
@@ -85,7 +90,14 @@ export function createApiHandler(
       wake: wakeExecutor,
     },
   });
-  return requireEdge(config.RETAINER_EDGE_SECRET, handle(app));
+  const served = withPagesHost(app.fetch as Handler, {
+    origin: config.RETAINER_PAGES_ORIGIN,
+    sql,
+    appOrigin: config.RETAINER_PUBLIC_ORIGIN,
+    clientIp,
+  });
+  // The adapter needs only `fetch`, which here picks the host first.
+  return requireEdge(config.RETAINER_EDGE_SECRET, handle({ fetch: served } as Hono));
 }
 
 let cached: Promise<ReturnType<typeof createApiHandler>> | undefined;

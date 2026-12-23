@@ -44,7 +44,27 @@ const JOB_GUIDE_TOOLS = [
   'list_job_record_actions',
   'prepare_job_bulk_start',
 ];
+const PAGE_TOOLS = [
+  'list_pages',
+  'get_page',
+  'create_page',
+  'update_page',
+  'preview_page',
+  'publish_page',
+  'unpublish_page',
+  'delete_page',
+  'restore_page',
+  'create_page_link',
+  'list_page_links',
+  'get_page_link',
+  'revoke_page_link',
+  'list_page_submissions',
+  'get_page_submission',
+  'delete_page_submission',
+  'restore_page_submission',
+];
 const TOOLS = [
+  ...PAGE_TOOLS,
   'aggregate_records',
   'apply_template',
   'change_extension',
@@ -423,6 +443,8 @@ describe('the discover_schema guide', () => {
         ...cardinalities,
         'this_quarter',
         'voice_agent',
+        // An error code the pages guide explains.
+        'pages_not_configured',
         ...customerAction.options.map((action) => action.shape.kind.value),
         ...(name === 'automations'
           ? [
@@ -476,6 +498,7 @@ describe('the discover_schema guide', () => {
         dashboards: ['check_dashboard'],
         views: ['check_view'],
         members: ['list_members'],
+        pages: ['create_page', 'publish_page', 'create_page_link', 'list_page_submissions'],
         jobs: JOB_GUIDE_TOOLS,
         voice_agents: ['check_voice_agent'],
       };

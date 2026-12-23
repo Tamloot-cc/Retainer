@@ -10,6 +10,7 @@ import { FakeAnthropic } from '../../agent/test/fake-anthropic.js';
 import { previewJobPlan } from '../../runner/src/job-preview.js';
 import { createAccountsServer } from '../src/accounts/index.js';
 import { createApp } from '../src/api/app.js';
+import { withPagesHost } from '../src/api/pages-host.js';
 import { createJobsApi } from '../src/api/routes/jobs-service.js';
 import { GoLive } from '../src/automations/go-live.js';
 import { FeatureBuilds } from '../src/builds/service.js';
@@ -54,9 +55,12 @@ export const test = base.extend<
     platformAdmin: boolean;
     jobsAuthoring: boolean;
     phoneFixture: boolean;
+    pagesFixture: boolean;
     whatsappFixture: boolean;
     accounts: {
       url: string;
+      /** The Pages address (`pagesFixture`): 127.0.0.1, a host apart from the app's localhost. */
+      pagesUrl: string;
       owner: ReturnType<typeof createSql>;
       /** Signs a browser context in with Google, as the web app's redirect would. */
       signIn: (context: BrowserContext, profile: Profile) => Promise<void>;
@@ -100,6 +104,7 @@ export const test = base.extend<
   platformAdmin: [false, { option: true }],
   jobsAuthoring: [false, { option: true }],
   phoneFixture: [false, { option: true }],
+  pagesFixture: [false, { option: true }],
   whatsappFixture: [false, { option: true }],
   accounts: async (
     {
@@ -111,6 +116,7 @@ export const test = base.extend<
       platformAdmin,
       jobsAuthoring,
       phoneFixture,
+      pagesFixture,
       whatsappFixture,
       fakeAnthropic,
     },
@@ -141,6 +147,7 @@ export const test = base.extend<
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('No listening address');
     const url = `http://localhost:${address.port}`;
+    const pagesUrl = `http://127.0.0.1:${address.port}`;
 
     const config = loadConfig({
       DATABASE_URL: dbUrl.toString(),
@@ -294,6 +301,7 @@ export const test = base.extend<
     const api = createApp({
       sql: runtime,
       publicOrigin: url,
+      ...(pagesFixture ? { pagesOrigin: pagesUrl } : {}),
       accountsSecret: AUTH_SECRET,
       ...(jobs
         ? {
@@ -340,7 +348,7 @@ export const test = base.extend<
       ...(catalog ? { extensionCatalog: catalog } : {}),
       webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
     });
-    handle = (request) => {
+    const serveApp = (request: Request) => {
       const path = new URL(request.url).pathname;
       return path === '/account' ||
         path.startsWith('/account/') ||
@@ -348,6 +356,9 @@ export const test = base.extend<
         ? accountsApp.fetch(request)
         : api.fetch(request);
     };
+    handle = pagesFixture
+      ? withPagesHost(serveApp, { origin: pagesUrl, sql: runtime, appOrigin: url })
+      : serveApp;
 
     async function signIn(context: BrowserContext, profile: Profile) {
       await selectInitialView(context, initialView);
@@ -407,6 +418,7 @@ export const test = base.extend<
     try {
       await use({
         url,
+        pagesUrl,
         owner,
         signIn,
         microsoft,

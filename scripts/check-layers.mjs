@@ -22,6 +22,7 @@ const LAYERS = [
       'trust',
       'config',
       'errors',
+      'hostname',
       'log',
       'version',
       'stable-json',
