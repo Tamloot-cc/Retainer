@@ -69,7 +69,8 @@ A record input takes a record's ID and shows only the fields you map. The
 
 ## From draft to answers
 
-In the web app, open **Pages**. With the CLI:
+In the web app, open **Pages** and choose your HTML file. To change a page, download
+its file, edit it and replace it, or ask your agent. With the CLI:
 
 ```sh
 retainer page create --file intake.html --title "Patient intake" --parameters @inputs.json

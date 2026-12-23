@@ -61,7 +61,7 @@ describe what goes **into** the page. HTML controls determine what comes **back*
 
 1. **Author.** Create a draft from an HTML file or source text. Edit or
    replace the source and optional parameters. Save explicitly. The web app
-   needs a file picker and plain source editor. No visual builder.
+   takes and gives back the file, and never shows its code. No visual builder.
 2. **Preview.** Render the draft in isolation with sample inputs or selected
    record values. Label preview outside the document. Simulate submission,
    show the captured fields to the author and discard them. Preview provides

@@ -10,16 +10,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
-import {
-  ActionGroup,
-  Button,
-  Disclosure,
-  Input,
-  Label,
-  Notice,
-  Page,
-  Textarea,
-} from '../../ui/index.js';
+import { ActionGroup, Button, Disclosure, Input, Label, Notice, Page } from '../../ui/index.js';
 import { useDraft } from '../draft.js';
 import { objectByName } from '../state.js';
 import { ParameterEditor, type ParameterRow, parametersOf, rowsOf } from './parameters.js';
@@ -30,7 +21,7 @@ export type PageDraft = { title: string; html: string; rows: ParameterRow[]; rev
 const contentOf = ({ title, html, rows }: PageDraft) =>
   JSON.stringify([title.trim(), html, parametersOf(rows)]);
 
-/** Compares the HTML itself: it can be half a megabyte, and this runs on every keystroke. */
+/** Compares the HTML itself: it can be half a megabyte, and this runs on every render. */
 const sameContent = (a: PageDraft, b: PageDraft) =>
   a.title.trim() === b.title.trim() &&
   a.html === b.html &&
@@ -69,6 +60,16 @@ function SourceFields({
   const file = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState<'large' | 'unreadable'>();
   const limit = PAGE_LIMITS.htmlBytes / 1024;
+  const size = value.html && Math.ceil(new Blob([value.html]).size / 1024);
+  function download() {
+    const url = URL.createObjectURL(new Blob([value.html], { type: 'text/html' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${value.title.trim() || 'page'}.html`;
+    link.click();
+    // The browser reads the file after this handler returns.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
   async function load(chosen: File | undefined) {
     setRefused(undefined);
     if (!chosen) return;
@@ -95,10 +96,13 @@ function SourceFields({
         />
       </Label>
       <div className="grid gap-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor={`${id}-html`} className="text-sm font-medium">
-            <Trans>HTML</Trans>
-          </label>
+        <span className="text-sm font-medium">
+          <Trans>HTML file</Trans>
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-muted-foreground">
+            <bdi>{size ? t`${size} KB` : t`No file chosen`}</bdi>
+          </span>
           <input
             ref={file}
             type="file"
@@ -112,24 +116,18 @@ function SourceFields({
             }}
           />
           <Button size="small" touch onClick={() => file.current?.click()}>
-            <Trans>Choose an HTML file</Trans>
+            {size ? <Trans>Replace file</Trans> : <Trans>Choose an HTML file</Trans>}
           </Button>
+          {size ? (
+            <Button size="small" variant="ghost" touch onClick={download}>
+              <Trans>Download</Trans>
+            </Button>
+          ) : null}
         </div>
-        <Textarea
-          id={`${id}-html`}
-          dir="ltr"
-          required
-          rows={20}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          value={value.html}
-          onChange={(event) => onChange({ ...value, html: event.target.value })}
-        />
         <p className="text-xs text-muted-foreground">
           <Trans>
-            One complete document with its styles, scripts and images inside it. For answers, name
-            each field and use <code dir="ltr">{'<form method="post" action="submit">'}</code>.
+            One complete page with its styles, scripts and images inside it. Your agent can write
+            and change it for you.
           </Trans>
         </p>
         {refused ? (

@@ -166,6 +166,10 @@ msgstr "{plural} have no select, member or single relation to group by"
 msgid "{rest} min"
 msgstr "{rest} min"
 
+#: src/routes/pages/editor.tsx
+msgid "{size} KB"
+msgstr "{size} KB"
+
 #: src/routes/calendars/calendar-grid.tsx
 msgid "+{hidden} more"
 msgstr "+{hidden} more"
@@ -1008,6 +1012,10 @@ msgstr "Does not block time: the assigned member has no access."
 msgid "Done"
 msgstr "Done"
 
+#: src/routes/pages/editor.tsx
+msgid "Download"
+msgstr "Download"
+
 #: src/routes/pages/shared.tsx
 msgid "Draft"
 msgstr "Draft"
@@ -1221,10 +1229,6 @@ msgstr "Hide empty groups"
 #: src/routes/views/view-bar.tsx
 msgid "Hide view settings"
 msgstr "Hide view settings"
-
-#: src/routes/pages/editor.tsx
-msgid "HTML"
-msgstr "HTML"
 
 #: src/routes/pages/editor.tsx
 msgid "HTML file"
@@ -1656,6 +1660,10 @@ msgstr "No expiry"
 msgid "No fields match"
 msgstr "No fields match"
 
+#: src/routes/pages/editor.tsx
+msgid "No file chosen"
+msgstr "No file chosen"
+
 #: src/routes/views/board-view.tsx
 #: src/routes/views/grouped-table.tsx
 msgid "No groups to display."
@@ -1752,8 +1760,8 @@ msgid "Occurred at"
 msgstr "Occurred at"
 
 #: src/routes/pages/editor.tsx
-msgid "One complete document with its styles, scripts and images inside it. For answers, name each field and use <0><form method=\"post\" action=\"submit\"></0>."
-msgstr "One complete document with its styles, scripts and images inside it. For answers, name each field and use <0><form method=\"post\" action=\"submit\"></0>."
+msgid "One complete page with its styles, scripts and images inside it. Your agent can write and change it for you."
+msgstr "One complete page with its styles, scripts and images inside it. Your agent can write and change it for you."
 
 #: src/routes/views/view-bar.tsx
 msgid "Only its creator"
@@ -2119,6 +2127,10 @@ msgstr "Rename"
 #: src/routes/dashboards/pages.tsx
 msgid "Rename dashboard"
 msgstr "Rename dashboard"
+
+#: src/routes/pages/editor.tsx
+msgid "Replace file"
+msgstr "Replace file"
 
 #: src/routes/pages/parameters.tsx
 #: src/routes/pages/personalize.tsx

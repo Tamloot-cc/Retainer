@@ -166,6 +166,10 @@ msgstr "ל־{plural} אין שדה בחירה, חבר או קשר יחיד לק�
 msgid "{rest} min"
 msgstr "{rest} דקות"
 
+#: src/routes/pages/editor.tsx
+msgid "{size} KB"
+msgstr "{size} KB"
+
 #: src/routes/calendars/calendar-grid.tsx
 msgid "+{hidden} more"
 msgstr "עוד {hidden}+"
@@ -1008,6 +1012,10 @@ msgstr "אינו חוסם זמן: למשתמש שהוקצה אין גישה."
 msgid "Done"
 msgstr "סיום"
 
+#: src/routes/pages/editor.tsx
+msgid "Download"
+msgstr "הורדה"
+
 #: src/routes/pages/shared.tsx
 msgid "Draft"
 msgstr "טיוטה"
@@ -1221,10 +1229,6 @@ msgstr "הסתרת קבוצות ריקות"
 #: src/routes/views/view-bar.tsx
 msgid "Hide view settings"
 msgstr "הסתרת הגדרות התצוגה"
-
-#: src/routes/pages/editor.tsx
-msgid "HTML"
-msgstr "HTML"
 
 #: src/routes/pages/editor.tsx
 msgid "HTML file"
@@ -1656,6 +1660,10 @@ msgstr "ללא תפוגה"
 msgid "No fields match"
 msgstr "לא נמצאו שדות מתאימים"
 
+#: src/routes/pages/editor.tsx
+msgid "No file chosen"
+msgstr "לא נבחר קובץ"
+
 #: src/routes/views/board-view.tsx
 #: src/routes/views/grouped-table.tsx
 msgid "No groups to display."
@@ -1752,8 +1760,8 @@ msgid "Occurred at"
 msgstr "מועד האירוע"
 
 #: src/routes/pages/editor.tsx
-msgid "One complete document with its styles, scripts and images inside it. For answers, name each field and use <0><form method=\"post\" action=\"submit\"></0>."
-msgstr "מסמך אחד שלם שכולל את העיצוב, הסקריפטים והתמונות. כדי לאסוף תשובות יש לתת שם לכל שדה ולהשתמש ב־<0><form method=\"post\" action=\"submit\"></0>."
+msgid "One complete page with its styles, scripts and images inside it. Your agent can write and change it for you."
+msgstr "דף אחד שלם, עם העיצוב, הסקריפטים והתמונות בתוכו. הסוכן שלך יכול לכתוב ולשנות אותו בשבילך."
 
 #: src/routes/views/view-bar.tsx
 msgid "Only its creator"
@@ -2119,6 +2127,10 @@ msgstr "שינוי שם"
 #: src/routes/dashboards/pages.tsx
 msgid "Rename dashboard"
 msgstr "שינוי שם לוח מחוונים"
+
+#: src/routes/pages/editor.tsx
+msgid "Replace file"
+msgstr "החלפת הקובץ"
 
 #: src/routes/pages/parameters.tsx
 #: src/routes/pages/personalize.tsx

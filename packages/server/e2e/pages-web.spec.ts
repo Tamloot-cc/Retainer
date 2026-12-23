@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type { PageLinkDetail } from '@retainer/shared';
 import { INTAKE_HTML, INTAKE_PARAMETERS } from '../test/helpers/pages.js';
 import { expect, test } from './fixtures.js';
@@ -128,7 +129,7 @@ test.describe('with a Pages address', () => {
     const made = await retainer.request('/pages', { title: 'Shared', html: '<p>One' });
     await signIn(page, retainer.url, retainer.keys.user);
     await page.goto(`${retainer.url}/app/pages/${made.id}`);
-    await page.getByLabel('HTML', { exact: true }).fill('<p>Mine');
+    await page.getByLabel('Title').fill('Mine');
     await expect(page.getByText('You have unsaved changes')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
     await retainer.request(
@@ -139,9 +140,17 @@ test.describe('with a Pages address', () => {
     );
     await page.getByRole('button', { name: 'Save draft' }).click();
     await expect(page.getByText(/Someone changed this page since you opened it/)).toBeVisible();
-    await expect(page.getByLabel('HTML', { exact: true })).toHaveValue('<p>Mine');
+    await expect(page.getByLabel('Title')).toHaveValue('Mine');
     await page.reload();
-    await expect(page.getByLabel('HTML', { exact: true })).toHaveValue('<p>Theirs');
+    await expect(page.getByLabel('Title')).toHaveValue('Shared');
+    // The file comes back whole, and its code is never on screen.
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Download' }).click(),
+    ]);
+    expect(file.suggestedFilename()).toBe('Shared.html');
+    expect(await readFile(await file.path(), 'utf8')).toBe('<p>Theirs');
+    await expect(page.getByText('<p>')).toHaveCount(0);
 
     // A draft saved while the question is open is not what the person agreed to.
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
