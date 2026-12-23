@@ -8,6 +8,7 @@ import { test as base, expect } from '@playwright/test';
 import { createAgentApp } from '@retainer/agent/runtime';
 import { recordButtonInputSchema } from '@retainer/extension';
 import { ENRICHMENT, ENRICHMENT_BINDINGS } from '@retainer/runner/enrichment-contract';
+import { resendInboxManifest } from '@retainer/runner/resend-inbox-contract';
 import { tamlootManifest } from '@retainer/runner/tamloot-contract';
 import { CustomerRuntimeApi } from '@retainer/shared';
 import { generateKeyPair } from 'jose';
@@ -66,6 +67,11 @@ export const browserExtensionManifest = manifestFixture({
       },
     ]),
   ],
+});
+export const browserInboxManifest = resendInboxManifest({
+  packageDigest: 'a'.repeat(64),
+  handlerDigest: 'b'.repeat(64),
+  runtimeContract: 1,
 });
 export const browserStandaloneManifest = manifestFixture({
   universalId: '671f8022-4cb5-4a53-8633-110a89a69dc7',
@@ -385,6 +391,8 @@ export const test = base.extend<
   },
   {
     extensionFixture: boolean;
+    /** Resend Inbox in the catalog with an inbox domain; nothing runs its setup. */
+    inboxFixture: boolean;
     standaloneFixture: boolean;
     fileStorage: boolean;
     recordingNotes: boolean;
@@ -416,6 +424,7 @@ export const test = base.extend<
   voiceAgentFixture: [false, { option: true }],
   workspaceTemplate: ['starter', { option: true }],
   extensionFixture: [false, { option: true, scope: 'worker' }],
+  inboxFixture: [false, { option: true, scope: 'worker' }],
   standaloneFixture: [false, { option: true, scope: 'worker' }],
   fileStorage: [false, { option: true, scope: 'worker' }],
   recordingNotes: [false, { option: true, scope: 'worker' }],
@@ -446,6 +455,7 @@ export const test = base.extend<
       voiceAgentFixture,
       fakeAnthropic,
       workspaceTemplate,
+      inboxFixture,
       standaloneFixture,
       fileStorage: withFiles,
       recordingNotes,
@@ -721,7 +731,8 @@ export const test = base.extend<
             runTokens,
           }
         : {}),
-      ...(extensionFixture || standaloneFixture || mappingFixture
+      ...(inboxFixture ? { inboxDomain: 'inbox.example.com' } : {}),
+      ...(extensionFixture || inboxFixture || standaloneFixture || mappingFixture
         ? {
             extensionCatalog: new ExtensionCatalog([
               ...(mappingFixture
@@ -732,6 +743,9 @@ export const test = base.extend<
                 : []),
               ...(extensionFixture
                 ? [{ manifest: browserExtensionManifest, actorCeiling: 'integration' as const }]
+                : []),
+              ...(inboxFixture
+                ? [{ manifest: browserInboxManifest, actorCeiling: 'integration' as const }]
                 : []),
               ...(standaloneFixture
                 ? [{ manifest: browserStandaloneManifest, actorCeiling: 'integration' as const }]

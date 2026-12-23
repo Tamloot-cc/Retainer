@@ -70,6 +70,17 @@ it.each([
   expect(screen.queryByText(/no longer open/)).toBeNull();
 });
 
+it('asks about the plan while an Admin still has to choose the number', async () => {
+  const review = vi.spyOn(api, 'jobDraftReview').mockReturnValue(new Promise(() => {}) as never);
+  show({
+    steps: [voice, { ...job, state: 'needs_approval' }],
+    waitingFor: 'admin',
+    needsDecision: { path: '/automations/decide/request', summary: 'Call' },
+  });
+  await vi.waitFor(() => expect(review).toHaveBeenCalled());
+  expect(screen.queryByText(/waiting for an Admin/)).toBeNull();
+});
+
 it('shows what went wrong instead of a decision that cannot be made', async () => {
   show({
     steps: [{ ...job, state: 'needs_approval' }],

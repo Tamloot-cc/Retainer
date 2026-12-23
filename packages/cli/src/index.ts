@@ -145,6 +145,7 @@ function validateArguments(command: string, args: string[], options: Options) {
     command === 'mcp-address' ||
     command === 'agent chat' ||
     command === 'guide' ||
+    command === 'extension address' ||
     command === 'elevate' ||
     command === 'automation preview';
   const many = command === 'record delete' && args.length > 0;
@@ -1136,10 +1137,21 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.extensions());
     case 'extension show':
       return wrap(await api.extension(first()));
+    case 'extension address':
+      return wrap(await api.checkInboxAddress(args[0]));
     case 'extension enable':
       return direct
         ? wrap(await api.enableExtension(first()))
         : waiting(await api.requestAction('enable extension', first()));
+    case 'extension settings': {
+      const { settings, settingsRevision } = await api.extension(first());
+      return wrap(
+        await api.updateExtensionSettings(first(), {
+          expectedRevision: settingsRevision,
+          settings: { ...settings, ...(await readInput<typeof settings>()) },
+        }),
+      );
+    }
     case 'extension disable':
       return wrap(await api.disableExtension(first()));
     case 'extension remove':

@@ -606,7 +606,8 @@ async function scrubRequests(tx: Tx, workspace: string, requestIds: string[]) {
       and a.job_setup->>'combined'='true' and v.workspace_id=d.workspace_id
       and v.id=d.version_id and v.approved_at is null`;
   await tx`update automation_requests set title='Deleted automation', job_setup=null,voice_draft_id=null,
-    voice_receipt=null,job_draft_id=null,bulk_review_id=null,control=null,note=null,undo=null,chat_id=null,cancelled_at=clock_timestamp()
+    voice_receipt=null,job_draft_id=null,bulk_review_id=null,control=null,note=null,undo=null,chat_id=null,
+    parts=null,progress='{}',advance_at=null,cancelled_at=clock_timestamp()
     where workspace_id=${workspace} and id=any(${requestIds}::uuid[])`;
   await tx`update automation_request_steps s set result=case when s.operation='preview'
     then jsonb_build_object('component',s.result->'component','state','unavailable','explanation','This automation was deleted.')

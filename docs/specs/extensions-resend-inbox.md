@@ -1,7 +1,7 @@
 # Resend Inbox extension, v1
 
 Status: built 2026-12-11, enabled on hosted Retainer 2026-12-12 (§7). Choosing
-the address (§11) is accepted and not built.
+the address at install (§11) was built 2026-12-22.
 
 Builds on the extension platform ([extensions.md](extensions.md)), extension
 tools ([extensions-tools.md](extensions-tools.md)) and the managed source
@@ -16,9 +16,8 @@ members' personal mailboxes, and Gmail import
 one. A new prospect has no workspace address to write to, and a thread in a
 personal mailbox can become inaccessible to the team when its owner leaves.
 
-The **Resend Inbox** extension gives each workspace one address,
-`<workspace-slug>@<inbox domain>` (hosted: `acme@inbox.tamloot.cc`). Mail in it
-shows up as Conversation events. Approved Jobs and routines can send new mail
+The **Resend Inbox** extension gives each workspace one address, with a name an
+admin chooses (hosted: `acme@inbox.tamloot.cc`). Mail in it shows up as Conversation events. Approved Jobs and routines can send new mail
 from it and reply in its threads.
 
 It runs on [Resend Inboxes](https://resend.com/docs/dashboard/inboxes/introduction)
@@ -39,8 +38,8 @@ workspace. v1 answers with the lean safeguards in §4.5.
 
 Goals:
 
-- One inbox per workspace, created when an admin installs the extension,
-  named after the workspace slug.
+- One inbox per workspace, created when an admin installs the extension, at the
+  address the admin chooses (§11).
 - Every email in the inbox, received or sent, becomes one Conversation event
   with medium `email`, matched to People by address, readable with
   `get_event_content` and found by search.
@@ -62,24 +61,25 @@ Non-goals (v1):
 - Rich HTML mail out, CC, BCC and reply-all.
 - Drafts, labels, folders, assignment, the spam folder, bounce handling and
   Resend's inbox agent.
-- More than one address per workspace or a custom domain. Choosing the address
-  is specified in §11.
+- More than one address per workspace, a custom domain, or changing the address
+  later.
 
 ## 3. User-visible behavior
 
 ### 3.1 Install
 
-An admin installs **Resend Inbox** from Extensions without entering a key or
-choosing an address. The install description says:
+An admin installs **Resend Inbox** from Extensions by choosing the workspace's
+address (§11.1). There is no key to enter. The install description says:
 
-- the workspace gets the address `<slug>@<inbox domain>`;
+- the workspace gets its own email address, which can't be changed later;
 - mail sent to it, and mail sent from it, is stored as Conversations that
   every member and agent in the workspace can read;
 - approved Jobs and routines can send email from it;
 - after uninstall the address keeps receiving mail, and Retainer stops
   importing it until the extension is installed again (§3.3).
 
-The actual address is returned by the `inbox_info` tool. The workspace name at
+The extension page shows the address to every member, and `get_extension` and the
+`inbox_info` tool return it. The workspace name at
 install becomes the From name. Both stay fixed: a later rename, upgrade or
 re-enable keeps them. (Renaming a workspace updates its name and preserves its slug,
 `packages/server/src/accounts/people.ts`.)
@@ -94,10 +94,9 @@ Setup fails, and the installation shows the reason, when:
 | Code | When |
 |---|---|
 | `provider_not_configured` | The deployment has no `RESEND_INBOX_API_KEY` (§4.6). |
-| `domain_not_configured` | The key's Resend team doesn't have exactly one verified `inbox.…` domain with receiving on. |
-| `address_invalid` | The slug is longer than 64 characters or isn't a valid local part. |
-| `address_reserved` | The slug is `postmaster`, `abuse`, `hostmaster`, `webmaster` or `mailer-daemon`. |
-| `address_taken` | Resend has an inbox at that address that this workspace didn't create (§4.2). |
+| `domain_not_configured` | The key's Resend team doesn't have exactly one verified `inbox.…` domain with receiving on, or the address is on another domain (§4.8). |
+| `address_taken` | Resend has an inbox at that address that this workspace didn't create (§4.2). An admin chooses another name on the extension page (§11.1). |
+| `address_permanent` | The installation already has an inbox at another address. |
 | `inbox_limit` | Resend refused with 403 at the plan's inbox limit. Named only; not designed around. |
 
 ### 3.2 Receiving
@@ -147,8 +146,9 @@ imported like any other email.
 - **Disable:** polling stops and the inbox keeps receiving. On enable, the
   next polls import what arrived meanwhile.
 - **Uninstall:** the same, and the mailbox is kept at Resend. Events already
-  imported stay in Retainer. Keeping the mailbox means a slug can never pass
-  an earlier holder's mail to someone else, and reinstall can catch up.
+  imported stay in Retainer. The workspace also keeps its claim on the name
+  (§11.3), so an address can never pass an earlier holder's mail to someone
+  else, and reinstall can catch up.
 - **Reinstall:** resumes the same inbox from the kept binding (§4.2) and
   imports what arrived while it was uninstalled.
 - **Workspace deletion:** the mailbox remains recoverable during Retainer’s
@@ -204,23 +204,24 @@ source account is the inbox ID). Runner code sits beside the others:
 | `import-email` | `job` (sync function, input `{ sourceItemId }`) | Imports one email as an event (§4.4). |
 | `inbox_info`, `inbox_send_email`, `inbox_reply` | `tool` | §3.4. |
 
-No uninstall function: the mailbox is kept (§3.3). No new trigger kind, table
-or migration.
+No uninstall function: the mailbox is kept (§3.3). No new trigger kind.
 
 ### 4.2 Creating the inbox
 
 `setup` runs on every install, re-enable, upgrade and reinstall.
 
 1. Require the operator key, or fail `provider_not_configured`.
-2. Read KV `inbox`. If present, reverify the source account using that binding
+2. Read KV `inbox`. If present, its address must be the `address` setting, or
+   setup fails `address_permanent`. Reverify the source account using that binding
    as described in step 7, then finish setup without provisioning or rewriting KV.
-3. Read the workspace's ID, `slug` and `name` from `sdk.me()` (`GET /v1/me`,
-   `packages/server/src/auth/session.ts`). The run envelope has no slug.
-4. Check the local part: at most 64 characters, not reserved (§3.1).
+3. Read the workspace's ID and `name` from `sdk.me()` (`GET /v1/me`,
+   `packages/server/src/auth/session.ts`).
+4. Read the address from the installation's `address` setting. The server has
+   already checked and claimed it (§11.3).
 5. `GET /domains`. Only domains named `inbox.…` count, so setup never puts a
    workspace on a domain with the team's own mail. Exactly one must be verified with receiving on, or
-   fail `domain_not_configured`. The domain comes from the team, never from
-   configuration.
+   fail `domain_not_configured`. The address must be on that domain, or setup
+   fails with the same code.
 6. `POST /inboxes` with the address, `from_name` (the workspace name with
    `: < >` and line breaks removed, cut to 78 characters) and
    `name: "retainer:<workspaceId>"`.
@@ -231,7 +232,8 @@ or migration.
      deployment can't make a matching inbox.
 7. Write KV `inbox` = `{ id, address }` with `expectedRevision: null` (create
    only). On a revision conflict, reread and proceed only if the binding
-   matches. Verify with `{ accountId: id, sharing: 'workspace' }` at
+   matches, or fail `address_permanent`: an inbox exists, so the address may no
+   longer be replaced (§11.3, step 5). Verify with `{ accountId: id, sharing: 'workspace' }` at
    `POST /v1/extensions/:id/source/verify`. The returned `sourceAccountId`
    is Retainer’s local ID for source-item operations.
 
@@ -386,10 +388,17 @@ email is routed as a new message.
 ### 4.8 Configuration and self-hosting
 
 One secret: `RESEND_INBOX_API_KEY`, a full-access key of a Resend team with
-a receiving domain named `inbox.…` and its verified MX, SPF and DKIM. The domain comes from the
-team (§4.2, step 5), so a self-hoster brings their own team, domain and key
-and changes no code. Without the key, setup and the send tools fail
+a receiving domain named `inbox.…` and its verified MX, SPF and DKIM. It goes to
+the bundle's runs only. Without it, setup and the send tools fail
 `provider_not_configured`.
+
+`RESEND_INBOX_DOMAIN` is that same domain, for every process that serves
+`/v1/extensions`: the server can't ask Resend, and an admin chooses the address
+before any run exists. It isn't secret. Without it, the address check and
+installing fail `domain_not_configured`; installed inboxes and their upgrades
+keep working. Setup still finds the domain in the team and refuses a different
+one (§4.2, step 5). A self-hoster brings their own team, domain and key and
+changes no code.
 
 ### 4.9 Alternatives considered
 
@@ -401,15 +410,17 @@ and changes no code. Without the key, setup and the send tools fail
 | Generic `log_event` writes | Puts the body in the 20,000-character `summary`, which fills every person's timeline and context. The managed importer stores full content apart and applies the Create people policy. |
 | Ownership by paging the thread list | Costs a request per 100 threads per call, against a rate limit every workspace shares. The source item check is one local read. |
 | Ownership by recipient address | Two workspace addresses can be on one message. |
-| Delete the inbox on uninstall | Cleanup runs can't read KV (`queue.ts`), so the delete can't find the inbox; also lets a reused slug receive old mail. |
+| Delete the inbox on uninstall | Cleanup runs can't read KV (`queue.ts`), so the delete can't find the inbox; also lets a reused address receive old mail. |
 | Fail closed on any 409 | A setup retry after a lost create response would block the workspace for good. The `retainer:<workspaceId>` name tells ours from others. |
-| Domain as a second variable | `BUNDLE_CREDENTIALS` maps one name per bundle; reading it from the team needs nothing. |
+| Domain as a second variable for the runner | `BUNDLE_CREDENTIALS` maps one name per bundle; setup reads it from the team. Only the server needs the variable (§4.8). |
 | Chat sends directly | Needs a new trust rule in tool discovery and dispatch. Jobs already do it. |
 
 ## 5. Data model, API and platform changes
 
 The first release added no table, column, migration or trigger kind. Reply routing
-(§4.7) later added the general `threads` and `message` contracts and one migration.
+(§4.7) later added the general `threads` and `message` contracts and one migration,
+and choosing the address (§11.3) added two tables, one `security definer` function,
+one endpoint and one MCP tool.
 Two other changes outside the bundle:
 the source recovery listing also returns each item's `state`, and the key. Add `'resend-inbox': 'RESEND_INBOX_API_KEY'` to `BUNDLE_CREDENTIALS`
 (`packages/server/src/launcher/docker.ts`) and the launcher credentials
@@ -419,14 +430,13 @@ environment (retainer-cloud), as treg did.
 
 ## 6. Acceptance criteria
 
-1. Installing in a workspace with slug `acme` creates an inbox at
-   `acme@<team domain>`, named `retainer:<workspaceId>`, with the workspace
+1. Installing with the address `acme@<team domain>` creates an inbox there, named `retainer:<workspaceId>`, with the workspace
    name as From name, and stores `{ id, address }` in KV once. A rename,
    re-enable and upgrade keep the same address and inbox ID.
 2. A setup that dies after the create and before KV is retried and adopts its
    own inbox. An inbox at that address with another name or none fails
-   `address_taken`. Invalid, reserved and domain cases fail with their codes
-   and create nothing.
+   `address_taken`. A missing domain or an address on another one fails
+   `domain_not_configured` and creates nothing. §11.4 covers the address.
 3. Without `RESEND_INBOX_API_KEY`, setup and the send tools fail
    `provider_not_configured`. The key is in no other bundle's environment and
    in no tool output or run error.
@@ -485,6 +495,9 @@ environment (retainer-cloud), as treg did.
   `EXTENSION_BUNDLES` and the release allowlist, as treg §9 describes. Check
   the hosted trigger kind list (`install`, `schedule`, `job`, `tool`) and the
   release descriptor before release.
+- **Address (§11):** `RESEND_INBOX_DOMAIN` goes live on hosted before the
+  release that needs it. No GitHub variable, bundle or release allowlist change
+  is needed. §11.5 has the reset of test installations.
 - **Workspace deletion runbook:** keep the workspace ID with the deletion
   request. After confirming the permanent purge, the operator deletes the
   mailbox named `retainer:<workspaceId>` in the Resend team and verifies
@@ -533,12 +546,9 @@ mailbox by hand (§7). Deleting it automatically comes later (§10).
 
 ## 11. Choosing the address
 
-Status: accepted 2026-12-22, not built. Until it ships, the address comes from
-the workspace slug (§3.1, §4.2). It then replaces those rules.
-
 An admin picks the workspace's address while installing, from the names that
-are free. Slugs make poor addresses: they carry a random suffix, and a Hebrew
-workspace name leaves only `workspace-x7k2`.
+are free. The workspace slug would make a poor address: it carries a random suffix,
+and a Hebrew workspace name leaves only `workspace-x7k2`.
 
 ### 11.1 Behavior
 
@@ -546,13 +556,15 @@ workspace name leaves only `workspace-x7k2`.
   `[ acme ]@inbox.tamloot.cc`. It checks the name shortly after typing stops and
   shows "Available", "Not available" or what is wrong with the format. The
   field starts with the workspace name as a slug without its suffix when that
-  name is available, and otherwise empty with an example.
+  name is available, and otherwise empty with an example. The answer is
+  advice: installing decides.
 - **Permanent:** the form says the address can't be changed later. Resend can't
   rename an inbox, and a new one would stop imports and replies for the old
   threads. Settings doesn't show the field. Disable, upgrade, uninstall and
   reinstall keep the address, and a reinstall shows it as fixed.
 - **Extension page:** Overview gets an "Email address" card with the address and
-  a copy button, visible to every member.
+  a copy button, visible to every member. Until setup finishes, it says that
+  mail arrives only then.
 - **Who chooses:** workspace admins, as for installing.
 - **Same answer for taken and blocked names:** "Not available". A taken name can
   hint that a company uses Retainer. That is accepted, and the check is limited
@@ -564,7 +576,7 @@ workspace name leaves only `workspace-x7k2`.
 ### 11.2 Names
 
 A name is 3–64 characters: `a-z`, `0-9`, and single `.` or `-` between them.
-Input is lowercased. This is narrower than what Resend accepts (§4.2).
+Input is lowercased. This is narrower than what Resend accepts.
 
 Remove `.` and `-` before comparing with the blocked list, so `no-reply` and
 `no.reply` both match `noreply`. A name is blocked when the result:
@@ -660,7 +672,8 @@ cal max bituachleumi nationalinsurance taxisrael govil clalit maccabi meuhedet
 leumit
 ```
 
-The list is a constant beside the claim code. It reduces confusing and
+The list is a constant beside the claim code
+(`packages/server/src/extensions/resend-inbox-address.ts`). It reduces confusing and
 misleading addresses on a shared domain and can't catch every impersonation.
 Extending it never affects a name already claimed.
 
@@ -673,42 +686,51 @@ own claims, and Resend has the final say when setup creates the inbox.
 1. **Setting.** The manifest gets a required installation setting, `address`,
    holding the full address. The server checks its name against §11.2 and its
    domain against configuration. A missing or invalid one fails
-   `invalid_settings`, naming the format and the check endpoint. There is no
-   fallback to the slug.
-2. **Claim.** A new table, `resend_inbox_addresses`, has one row per workspace
-   and a unique `name`. Install inserts the row in its own transaction, so of
+   `422 invalid_settings`, naming the format and the check endpoint. A blocked
+   one fails `409 address_unavailable`. There is no fallback to the slug.
+2. **Claim.** The table `resend_inbox_addresses` has one row per workspace, with
+   a unique `name` and its `domain`. Install inserts the row in its own transaction, so of
    two workspaces installing with one name, the second gets
    `409 address_unavailable` and nothing is installed. `whatsapp_number_claims`
-   is the precedent. Row-level security shows a workspace only its own row.
+   is the precedent. Row-level security shows a workspace only its own row. A
+   preview doesn't say that another workspace holds the name: it is open to
+   agents without admin access and has no such limit.
 3. **Check.** `GET /v1/extensions/resend-inbox/address?name=acme` (admin) returns
-   `{ address, available, reason? }`, where `reason` is `invalid` or
-   `unavailable`. It looks across workspaces through a `security definer`
+   `{ domain, address, available, reason?, message? }`, where `reason` is
+   `invalid` (`message` has the format) or `unavailable`. The form shows `domain`
+   after the field. The check looks across workspaces through a `security definer`
    function that returns only a boolean. Without `name` it returns the suggested
-   one. Limit: 30 checks a minute per person, with the existing limiter
-   (`packages/server/src/http/rate-limit.ts`). The answer can go stale before
-   install; the claim decides.
-4. **Setup.** §4.2 steps 3–6 use the setting instead of the slug. Setup fails
-   `domain_not_configured` if its domain differs from the one found in the
-   Resend team. The 409 adoption rule and KV binding stay the same.
+   one, or `address: null`. Limit: 30 checks a minute per person in each
+   workspace, over REST and MCP together. The existing limiter
+   (`packages/server/src/http/rate-limit.ts`) counts whole workspaces, so these
+   are counted in their own unlogged table, `resend_inbox_address_checks`. The
+   answer can go stale before install; the claim decides.
+4. **Setup.** The setup run creates the inbox at the claimed address (§4.2).
 5. **No later change.** Every path that saves settings (settings, reconnect,
-   upgrade, reinstall) refuses a different address with `409 address_permanent`.
+   upgrade, reinstall) compares the address with the claim and refuses a
+   different one with `409 address_permanent`. An unchanged address is never
+   checked again, so extending the blocked list or losing the domain setting
+   can't stop an upgrade.
    The exception is an installation whose setup failed with `address_taken`:
-   saving another name replaces the claim and queues setup again. Uninstalling
-   from that state drops the claim. Limiting the exception to that code avoids
+   saving another name replaces the claim and queues setup again, also after
+   the installation was disabled. Uninstalling
+   from that state drops the claim and the saved address. Limiting the exception to that code avoids
    leaving behind an inbox that an interrupted setup created.
 6. **Release of a name.** Uninstall keeps the claim. The permanent purge deletes
    it with the workspace. Until the operator then deletes the mailbox (§7),
    Resend refuses the address, so nobody can receive the old holder's mail.
-7. **Web.** A Resend Inbox component supplies the field and the card, chosen by
+7. **Web.** A Resend Inbox component (`inbox-address.tsx`) supplies the field and the card, chosen by
    registration ID as `whatsapp-settings.tsx` is. Generic setting fields stay as
    they are.
-8. **Agents and CLI.** `get_extension` returns the address, and a new read tool,
-   `check_inbox_address`, matches the check, including the admin requirement.
-   `preview_extension` already accepts settings, so an agent can propose the
-   address. The CLI gets `retainer extension address <name>`. A person still
-   approves the install on the web page.
-9. **Configuration.** The API server gets `RESEND_INBOX_DOMAIN`, which isn't
-   secret. Without it the check and install fail `domain_not_configured`.
+8. **Agents and CLI.** `get_extension` returns the address in `settings`, and the
+   read tool `check_inbox_address` matches the check, including the admin
+   requirement: the connection needs admin access, or an Admin it can act for.
+   `preview_extension` accepts settings, so any agent can propose the address. The
+   CLI has `retainer extension address [name]`. An Admin installs on the web page,
+   or their trusted agent does with `install_extension` once they confirm the
+   address ([agent-trust.md](agent-trust.md)). After `address_taken`, either saves
+   another name: the agent with `change_extension` or `retainer extension settings`.
+9. **Configuration.** `RESEND_INBOX_DOMAIN` (§4.8).
 
 ### 11.4 Acceptance criteria
 
@@ -734,7 +756,7 @@ There are no real users, so there is no migration or fallback. Before release,
 the operator resets each test installation: remove its mailbox at Resend, then
 its installation state in Retainer, and install again with a chosen name. This
 deletes the mail stored in those mailboxes at Resend. Set `RESEND_INBOX_DOMAIN`
-in retainer-cloud and Compose first.
+first (§4.8).
 
 ## Decisions
 
@@ -749,12 +771,12 @@ in retainer-cloud and Compose first.
 | 7 | Setup on rerun | Create, then compare KV | Read KV first | Read KV first | Avoids a second remote mailbox on re-enable or upgrade. Claude accepted. |
 | 8 | Slug source | `GET /v1/schema` | `sdk.me()` | `sdk.me()` | Returns exactly ID, name and slug. |
 | 9 | Polling | List threads, cursor, one checkpoint | Search by date window | List threads with 5-minute overlap, bounded pages | Resend documents latest-activity ordering; bounded pages keep under the 1,000-child cap. Both accepted. |
-| 10 | Domain | Discovered from the team | Operator-supplied | Discovered | `BUNDLE_CREDENTIALS` takes one name per bundle. Codex accepted. |
+| 10 | Domain | Discovered from the team | Operator-supplied | Discovered | `BUNDLE_CREDENTIALS` takes one name per bundle. Codex accepted. Since 2026-12-22 the server also takes it as `RESEND_INBOX_DOMAIN` (§4.8). |
 | 11 | Send recipients | Up to 50 plus CC | One recipient, no CC | One | Lean; replies use Resend's defaults. |
 | 12 | Reply on outbound mail | Allowed | Inbound only | Allowed | The follow-up to an unanswered email is the common case. Codex accepted. |
 | 13 | Read tools | `inbox_info` only | List threads, read thread | `inbox_info` only | Events and `get_event_content` already read mail. Codex accepted. |
 | 14 | Send retries | One key from `toolKey`/`runId` | Per-phase keys from the job ID, unknown outcome after 24 h | Codex | `toolKey` is Calendar's only; admin retries can outlive Resend's window. Claude accepted. |
 | 15 | Egress | Request helper + test | "Restrict to Resend's origin" | Bundle-local helper | A platform egress allowlist would be new machinery. Codex accepted. |
-| 16 | Reserved names | 8 names | postmaster, abuse | RFC 2142 roles + `mailer-daemon` | One line; both accepted. |
+| 16 | Reserved names | 8 names | postmaster, abuse | RFC 2142 roles + `mailer-daemon` | One line; both accepted. Replaced 2026-12-22 by the list in §11.2. |
 | 17 | Open questions | Seven | One (retention) | One | Defaults settled in the spec; beta checks moved to release. Retention decided 2026-12-12 (§9). |
 | 18 | Address (2026-12-22) | – | – | Chosen by an admin at install, permanent, one per workspace (§11) | Owner decision. Slugs make poor addresses, and Resend can't rename an inbox. |

@@ -1,9 +1,9 @@
 import { defineExtension, type ExtensionManifest } from '@retainer/extension';
-import { objectInput, textInput } from '@retainer/shared';
+import { objectInput, RESEND_INBOX_REGISTRATION_ID, textInput } from '@retainer/shared';
 
 /** Permanent identities of the Resend Inbox release (docs/specs/extensions-resend-inbox.md). */
 export const RESEND_INBOX = {
-  registration: '0ced3312-0fca-40da-aad8-3c0e43e764a7',
+  registration: RESEND_INBOX_REGISTRATION_ID,
   setup: '47c81114-d89b-45d3-a308-6573db83ff93',
   poll: '45bfeed3-8bf1-4b2d-9291-0dc1a2916028',
   import: '800e22ed-36d4-4959-8895-dbb83a4ccb31',
@@ -86,7 +86,7 @@ export function resendInboxManifest(build: {
     name: 'resend-inbox',
     version: build.version ?? '1.0.0',
     description:
-      'Give the workspace its own email address, <workspace>@<inbox domain>. Mail sent to it and from it is stored as Conversations every member and agent in the workspace can read, and approved Jobs can send email from it. After uninstall the address keeps receiving mail, and Retainer imports it again once the extension is reinstalled.',
+      'Give the workspace its own email address, which an admin chooses at install and nobody can change later. Mail sent to it and from it is stored as Conversations every member and agent in the workspace can read, and approved Jobs can send email from it. After uninstall the address keeps receiving mail, and Retainer imports it again once the extension is reinstalled.',
     packageDigest: build.packageDigest,
     runtimeContract: build.runtimeContract,
     runtimeVersion: 'node24',
@@ -98,6 +98,15 @@ export function resendInboxManifest(build: {
     createPeople: 'never',
     onSourceDelete: 'keep',
     settings: {
+      // The server checks and claims it; the runner only reads it (spec §11.3).
+      address: {
+        type: 'string',
+        label: 'Email address',
+        description: "The workspace's full email address. It can't be changed later.",
+        required: true,
+        secret: false,
+        reconnect: false,
+      },
       createPeople: {
         type: 'string',
         label: 'Create people',

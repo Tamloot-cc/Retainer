@@ -5,6 +5,7 @@ import { isoDateTimeSchema, MAX_TEXT } from './values.js';
 export const EVENT_CONTENT_MAX = 256_000;
 
 export const WHATSAPP_REGISTRATION_ID = '72dd67a0-4824-4657-9c72-92a39a7a4586';
+export const RESEND_INBOX_REGISTRATION_ID = '0ced3312-0fca-40da-aad8-3c0e43e764a7';
 
 /** Fixed enumeration bounds; provider cursors and contact data never belong here. */
 export const sourceScanSchema = z
@@ -86,4 +87,16 @@ export type SourceItemView = {
   revisionId: string | null;
   eventId: string | null;
   contentDigest: string | null;
+};
+
+/** Whether a workspace email address is free (docs/specs/extensions-resend-inbox.md §11.3). */
+export type InboxAddressCheck = {
+  /** What follows the @ in every address on this server. */
+  domain: string;
+  /** The full address, or null when the name is invalid or there is nothing to suggest. */
+  address: string | null;
+  available: boolean;
+  reason?: 'invalid' | 'unavailable';
+  /** The format rules, with `invalid`. */
+  message?: string;
 };

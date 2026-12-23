@@ -25,7 +25,7 @@ import { hasRoutingWork } from '@retainer/shared';
 import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
-import { automationDecisionAudience } from '../db/automation-decisions.js';
+import { automationDecisionAudience, setupLeft } from '../db/automation-decisions.js';
 import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, type Tx, unlessRefused } from '../db/tx.js';
@@ -66,8 +66,10 @@ import { recentAutomationChanges } from './live.js';
 import {
   authoredResource,
   loadRequest,
+  openParts,
   type RequestRow,
   requestStatus,
+  savedVoiceUndo,
   setupForResource,
   type VoiceUndo,
   voiceStep,
@@ -506,9 +508,9 @@ export class Automations {
     if (role === 'viewer' || !writes) return;
     const [request] = await tx<
       { job_draft_id: string | null; due: boolean }[]
-    >`select job_draft_id,coalesce(advance_at<=clock_timestamp(),false) as due
-      from automation_requests where workspace_id=${caller.workspaceId} and owner_id=${userId}
-        and id=${id} and journey and control is null and cancelled_at is null`;
+    >`select a.job_draft_id,coalesce(a.advance_at<=clock_timestamp(),false) and ${setupLeft(tx)} as due
+      from automation_requests a where a.workspace_id=${caller.workspaceId} and a.owner_id=${userId}
+        and a.id=${id} and a.journey and a.control is null and a.cancelled_at is null`;
     if (!request) return;
     const draftId = request.job_draft_id;
     const found = draftId ? await findJobDraft(tx, caller.workspaceId, { id: draftId }) : undefined;
@@ -971,7 +973,9 @@ export class Automations {
             voice_receipt: null,
             bulk_review_id: null,
             cancelled_at: null,
+            progress: {},
           } satisfies RequestRow);
+        const previousDraft = automation.job_draft_id;
         if (input.intent === 'cancel') {
           await this.retireComponents(tx, workspace, automation);
           automation.cancelled_at = new Date();
@@ -1059,12 +1063,12 @@ export class Automations {
           (await this.access(tx, caller, surface, true)).cli?.windowId ?? null;
         automation.connection = trustConnection(caller) ?? null;
         automation.decision = null;
-        automation.progress = null;
+        automation.progress = openParts(automation, previousDraft);
         await tx`update automation_requests set note=${automation.note ?? null}, chat_id=${automation.chat_id ?? null},
           unattended_window_id=${automation.unattended_window_id},
           connection=${automation.connection ? tx.json(automation.connection) : null},
           parts=${automation.parts ? tx.json(jsonValue(automation.parts)) : null},
-          decision=null,progress=null,advance_at=null,advance_attempts=0,
+          decision=null,progress=${tx.json(automation.progress)},advance_at=null,advance_attempts=0,
           undo=${automation.undo ? tx.json(jsonValue(automation.undo)) : null} where id=${id}`;
         if (automation.voice_receipt && automation.chat_id) {
           const voiceId = automation.voice_receipt.savedId;
@@ -1195,11 +1199,11 @@ export class Automations {
         await this.goLive.automaticPreview(tx, caller, surface, row, draft);
       return;
     }
-    // Publishing recorded what undo restores.
+    // Publishing recorded what undo restores, and that the plan is live.
     const [published] = await tx<
-      Pick<RequestRow, 'undo'>[]
-    >`select undo from automation_requests where workspace_id=${workspace} and id=${row.id}`;
-    row.undo = published?.undo;
+      Pick<RequestRow, 'undo' | 'progress'>[]
+    >`select undo,progress from automation_requests where workspace_id=${workspace} and id=${row.id}`;
+    Object.assign(row, published);
     await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
       kind: 'Automation applied',
       event: { type: 'automation_applied', name: row.note ?? row.title },
@@ -1225,7 +1229,7 @@ export class Automations {
       if (!row.undo) throw invalid('There is no reversible change.');
       if (row.undone_at) return { applied: true as const, summary: 'Already undone.' };
       const undo = row.undo;
-      const voice = 'voiceId' in undo ? undo : undo.voice;
+      const voice = savedVoiceUndo(row);
       // Before any voice agent's row, in the order an incoming call takes them.
       if (voice?.number?.from) await lockPhoneBudget(tx);
       if (voice) await this.requireUndoableVoice(tx, workspace, voice, row, access.role);

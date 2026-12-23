@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor, VoiceNumber } from '@retainer/shared';
-import { reservedVoiceLine } from '../db/automation-decisions.js';
+import { recordNumber, reservedVoiceLine, wakeNumberWaits } from '../db/automation-decisions.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
+import { voiceAutomationImpact } from './automation-impact.js';
 
 /**
  * A phone number belongs to the workspace; a line says which voice agent
@@ -115,6 +116,7 @@ export async function attachNumber(
     throw new AppError(409, 'voice_agent_unpublished', 'Publish the voice agent first.');
   if (agent.pause_reason === 'archived')
     throw new AppError(409, 'voice_agent_archived', 'This voice agent is archived.');
+  const impact = await voiceAutomationImpact(tx, workspaceId, agentId);
   if (current) await detachLine(tx, workspaceId, current.id, actor);
   const previous = current ? { agentId: current.agent_id, name: current.name } : null;
   const [before] = await tx<{ id: string }[]>`select id from voice_agent_lines
@@ -135,13 +137,8 @@ export async function attachNumber(
       values(${lineId},${workspaceId},${agentId},${numberId},${tx.json(actor)})`;
   }
   await allowAccounts(tx, input, lineId);
+  const { revision } = await voiceAutomationImpact(tx, workspaceId, agentId);
+  await recordNumber(tx, workspaceId, agentId, { before: impact.revision, after: revision });
   await wakeNumberWaits(tx, workspaceId);
   return { lineId, number: number.number, previous, changed: true };
-}
-
-/** Setups that wait for a phone number are tried again. */
-export async function wakeNumberWaits(tx: Tx, workspaceId: string) {
-  await tx`update automation_requests set advance_at=clock_timestamp()
-    where workspace_id=${workspaceId} and cancelled_at is null
-      and progress->>'waitingFor' in ('phone_number','admin')`;
 }

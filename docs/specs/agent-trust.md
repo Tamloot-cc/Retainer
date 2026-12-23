@@ -111,7 +111,8 @@ Any connected agent of an Editor or Admin, within the role:
   elevation for this.
 - Start jobs in bulk, run a schedule now, stop or retry all jobs, and run or
   discard held work.
-- Disable an extension, or enable one again with the access it had.
+- Disable an extension, enable one again with the access it had, or change
+  its non-secret settings, for an Admin.
 - Revoke an API key or disconnect an app. Both only take access away.
 - Create or rename a workspace, and correct a synced event.
 
@@ -567,7 +568,7 @@ Step 1:
   work: jobs finish and waiting starts run. An agent has to say.
 - **Call follow-ups have no dry run.** There is nothing to run on until someone calls.
 - **`set_voice_line`, `install_extension` and `decide_review`** exist in MCP, with matching
-  CLI commands. `change_extension` disables or enables one. `list_agent_changes` reads
+  CLI commands. `change_extension` disables or enables one, or changes its settings (`extension settings`). `list_agent_changes` reads
   Home's list.
 - **One undo for the whole request.** When a request turned on a voice agent and the
   plan that calls with it, undo pauses both. A number it took from another agent
@@ -580,6 +581,9 @@ Step 1:
   stays closed until they allow it again.
 - **A number the request names** is taken only from the agent that answered it when
   the request was made. If someone moved it since, the setup waits.
+- **What is left is saved for each part** (voice agent, number, plan), and nothing infers
+  it from other columns. So `needsDecision` can come beside `waitingFor`: a person can
+  decide the calling plan while an Admin still has to choose the number.
 - **`waitingFor: admin`** is separate from `phone_number`: a number exists, and an
   Editor's setup needs an Admin to choose it.
 - **A plan that can't be dry-run isn't turned on.** The agent gets the reason.

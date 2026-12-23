@@ -47,7 +47,8 @@ import { requestAccessNotice } from '../db/automation-access.js';
 import {
   automationDecisionAudience,
   combinedAutomationRequest,
-  wakeAutomation,
+  recordLiveParts,
+  wakeSetup,
 } from '../db/automation-decisions.js';
 import {
   currentCliRole,
@@ -1371,8 +1372,7 @@ export class Jobs {
       if (row) {
         const applied =
           draft && journey && (await this.applyCheckedDraft(tx, workspaceId, draft.id));
-        // Also after it was applied here: the request still has to say that it is live.
-        await wakeAutomation(tx, workspaceId, versionId);
+        await wakeSetup(tx, workspaceId, { versionId });
         return applied ? this.version(tx, workspaceId, planId, versionId) : row;
       }
       const prior = await this.version(tx, workspaceId, planId, versionId);
@@ -1561,7 +1561,7 @@ export class Jobs {
           throw staleVersion();
         await this.saveConsent(tx, caller.workspaceId, current, userId, scope, null);
         // A setup already on its way live finishes by itself, after the same checks.
-        const waiting = review && (await wakeAutomation(tx, caller.workspaceId, versionId, true));
+        const waiting = review && (await wakeSetup(tx, caller.workspaceId, { versionId }, true));
         if (review && !waiting && current.consent_requested_by) {
           const [journey] =
             await tx`select id from automation_requests where workspace_id=${caller.workspaceId}
@@ -1673,7 +1673,7 @@ export class Jobs {
           throw forbidden('The requested account owner can decline access.');
         await tx`update job_plan_versions set consent_declined_at=coalesce(consent_declined_at,clock_timestamp())
           where workspace_id=${workspace} and id=${version.id}`;
-        await wakeAutomation(tx, workspace, version.id, true);
+        await wakeSetup(tx, workspace, { versionId: version.id }, true);
       }
       return { status: action === 'request' ? 'requested' : 'declined' };
     });
@@ -1785,6 +1785,7 @@ export class Jobs {
       if (!correctBase || !draftCanActivate(review, plan.active_version_id)) throw staleVersion();
       if (publication) {
         await this.publishDraftRules(tx, caller, review, publication.pendingWork);
+        await recordLiveParts(tx, workspaceId, { draftId: review.id });
         return version;
       }
       return version;
@@ -1901,6 +1902,7 @@ export class Jobs {
           planUndo(before, await planTarget(tx, workspaceId, planId)),
         );
     }
+    if (review) await recordLiveParts(tx, workspaceId, { draftId: review.id });
     return this.version(tx, caller.workspaceId, planId, versionId);
   }
 
@@ -2678,8 +2680,11 @@ export class Jobs {
       const existing = draft.applied_triggers[index];
       if (existing) return { triggerId: existing };
       if (jobDraftState(draft) !== 'approved') throw staleVersion();
-      if (draft.routing_review?.kind === 'replace')
-        return this.replaceDraftRouting(tx, caller, draft, index);
+      if (draft.routing_review?.kind === 'replace') {
+        const replaced = await this.replaceDraftRouting(tx, caller, draft, index);
+        await recordLiveParts(tx, workspaceId, { draftId: id });
+        return replaced;
+      }
       const trigger = await this.insertTrigger(tx, caller, draft.plan_id, {
         ...input,
         expectedVersionId: draft.version_id,
@@ -2689,6 +2694,7 @@ export class Jobs {
       await tx`update job_drafts set applied_triggers=applied_triggers ||
         jsonb_build_object(${String(index)}::text,${triggerId}::text)
         where workspace_id=${workspaceId} and id=${id}`;
+      await recordLiveParts(tx, workspaceId, { draftId: id });
       return { triggerId };
     });
   }
@@ -3729,9 +3735,11 @@ export class Jobs {
       null,
       credential,
     );
-    if (prepared.draft)
+    if (prepared.draft) {
       await tx`update job_drafts set started_job_id=${job.id}
         where workspace_id=${caller.workspaceId} and id=${prepared.draft.id}`;
+      await recordLiveParts(tx, caller.workspaceId, { draftId: prepared.draft.id });
+    }
     await appendJobInbox(tx, caller.workspaceId, job, receipt, 'start', {
       focusRecordId: prepared.focusRecordId,
     });

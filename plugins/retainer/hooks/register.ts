@@ -75,6 +75,7 @@ const READ_TOOLS = [
   'get_extension',
   'list_extension_connections',
   'list_extension_runs',
+  'check_inbox_address',
   'get_build_status',
   'get_file',
   'download_file',

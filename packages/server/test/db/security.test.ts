@@ -403,6 +403,8 @@ describe('SECURITY DEFINER functions', () => {
     retainer_wake_recall: RUNTIME_ROLE,
     retainer_preserve_recall_deletion: null,
     retainer_transcription_allowance: RUNTIME_ROLE,
+    // Whether an inbox address name is claimed, as a boolean (Resend Inbox spec 11.3).
+    retainer_resend_inbox_name_taken: 'retainer_app',
     retainer_queue_recording_erasure: null,
     retainer_erase_event_recording: null,
     // Provider transcript deletes owed by a workspace removed for good (§11):

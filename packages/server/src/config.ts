@@ -289,6 +289,24 @@ const configSchema = z
         )
         .optional(),
     ),
+    /**
+     * The Resend team's receiving domain, which addresses chosen for Resend Inbox
+     * are on (docs/specs/extensions-resend-inbox.md §11). Setup accepts only an
+     * `inbox.…` domain. Not a secret; the key stays with the launcher.
+     */
+    RESEND_INBOX_DOMAIN: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .trim()
+        .toLowerCase()
+        .max(253)
+        .regex(
+          /^inbox(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?){2,}$/,
+          'use a domain that starts with inbox.',
+        )
+        .optional(),
+    ),
     /** Hosted Kapso HTTPS egress. The API has no direct route to the internet. */
     RETAINER_WHATSAPP_KAPSO_FUNCTION: z.preprocess(
       emptyToUndefined,

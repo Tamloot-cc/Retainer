@@ -71,6 +71,7 @@ export const CHAT_BUILD_TOOLS = [
   'delete_dashboard',
   'undo_change',
   'list_extensions',
+  'check_inbox_address',
   'preview_extension',
   'install_extension',
   'change_extension',

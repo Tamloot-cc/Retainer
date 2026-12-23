@@ -592,6 +592,10 @@ msgstr "הודעת WhatsApp לא הגיעה ליעד"
 msgid "A workspace admin can change this extension."
 msgstr "מנהל מרחב העבודה יכול לשנות את ההרחבה הזו."
 
+#: src/routes/extensions/inbox-address.tsx
+msgid "A workspace admin can choose another name."
+msgstr "מנהל של סביבת העבודה יכול לבחור שם אחר."
+
 #: src/routes/extensions/list.tsx
 msgid "A workspace admin can set up these extensions."
 msgstr "מנהל סביבת העבודה יכול להגדיר הרחבות אלה."
@@ -992,6 +996,7 @@ msgstr "החלטה על אוטומציה"
 msgid "Automations"
 msgstr "אוטומציות"
 
+#: src/routes/extensions/inbox-address.tsx
 #: src/routes/extensions/list.tsx
 msgid "Available"
 msgstr "זמין"
@@ -1354,6 +1359,10 @@ msgstr "בבדיקה…"
 msgid "Checking phone agent and after-call work…"
 msgstr "בודק את הסוכן הטלפוני ואת המשך הטיפול…"
 
+#: src/routes/extensions/inbox-address.tsx
+msgid "Checking…"
+msgstr "בבדיקה…"
+
 #: src/routes/jobs/plain.ts
 msgid "Checks free and busy times in {whose}"
 msgstr "בדיקת זמנים פנויים ותפוסים ב־{whose}"
@@ -1370,6 +1379,10 @@ msgstr "בחירת רשימה"
 msgid "Choose an option"
 msgstr "בחירת אפשרות"
 
+#: src/routes/extensions/inbox-address.tsx
+msgid "Choose another name to finish setup."
+msgstr "בחרו שם אחר כדי להשלים את ההגדרה."
+
 #: src/routes/extensions/decisions.tsx
 msgid "Choose destination"
 msgstr "בחירת יעד"
@@ -1377,6 +1390,10 @@ msgstr "בחירת יעד"
 #: src/routes/extensions/bindings.tsx
 msgid "Choose event types"
 msgstr "בחירת סוגי אירועים"
+
+#: src/routes/automations/copy.ts
+msgid "Choose its phone number"
+msgstr "בחירת מספר הטלפון"
 
 #: src/routes/jobs/input-fields.tsx
 msgid "Choose…"
@@ -1508,6 +1525,10 @@ msgstr "המשך ל־WhatsApp"
 msgid "Continues {0}"
 msgstr "ממשיך {0}"
 
+#: src/routes/extensions/inbox-address.tsx
+msgid "Copy email address"
+msgstr "העתקת כתובת האימייל"
+
 #: src/routes/extensions/detail.tsx
 msgid "Copy installation key"
 msgstr "העתקת מפתח התקנה"
@@ -1524,6 +1545,10 @@ msgstr "יש להעתיק את המפתח עכשיו. הוא מוצג פעם א�
 #: src/routes/extensions/record-buttons.tsx
 msgid "Couldn’t check the status of “<0>{0}</0>”."
 msgstr "בדיקת המצב של ״<0>{0}</0>״ נכשלה."
+
+#: src/routes/extensions/inbox-address.tsx
+msgid "Couldn’t check this name. You can still try to save it."
+msgstr "לא הצלחנו לבדוק את השם. עדיין אפשר לנסות לשמור אותו."
 
 #: src/routes/jobs/triggers.tsx
 msgid "Couldn’t count matches:"
@@ -1597,6 +1622,10 @@ msgstr "טעינת {0} נכשלה"
 #: src/routes/jobs/plan-overview.tsx
 msgid "Couldn’t load the counts"
 msgstr "טעינת הספירות נכשלה"
+
+#: src/routes/extensions/inbox-address.tsx
+msgid "Couldn’t load the email domain"
+msgstr "לא הצלחנו לטעון את דומיין האימייל"
 
 #: src/routes/jobs/bulk-review.tsx
 msgid "Couldn’t load these jobs"
@@ -2002,6 +2031,14 @@ msgstr "עריכת שמות API של הרשימה"
 #: src/routes/jobs/plain.ts
 msgid "email"
 msgstr "דוא״ל"
+
+#: src/routes/extensions/inbox-address.tsx
+msgid "Email address"
+msgstr "כתובת אימייל"
+
+#: src/routes/extensions/inbox-address.tsx
+msgid "Email address (required)"
+msgstr "כתובת אימייל (חובה)"
 
 #. placeholder {0}: detail.to.join(', ')
 #. placeholder {1}: detail.subject ? ` · ${detail.subject}` : ''
@@ -2449,6 +2486,10 @@ msgstr "מותקן"
 msgid "Installing"
 msgstr "מתקין"
 
+#: src/routes/extensions/inbox-address.tsx
+msgid "is already in use at the email provider."
+msgstr "כבר בשימוש אצל ספק האימייל."
+
 #: src/routes/extensions/setup.tsx
 msgid "is already installed."
 msgstr " כבר מותקן."
@@ -2532,6 +2573,10 @@ msgstr "הגיע למגבלת הזמן"
 #: src/routes/jobs/plain.ts
 msgid "It reached its time limit."
 msgstr "הגיע למגבלת הזמן."
+
+#: src/routes/extensions/inbox-address.tsx
+msgid "It receives mail once setup finishes."
+msgstr "היא תקבל אימיילים כשההגדרה תסתיים."
 
 #. placeholder {0}: scheduleText(first.source.cron, i18n, 'inline')
 #: src/routes/jobs/plain.ts
@@ -2846,6 +2891,10 @@ msgstr "טוען את התקדמות המקור…"
 #: src/routes/jobs/version-page.tsx
 msgid "Loading the decision…"
 msgstr "טוען החלטה…"
+
+#: src/routes/extensions/inbox-address.tsx
+msgid "Loading the email domain…"
+msgstr "טוען את דומיין האימייל…"
 
 #: src/routes/jobs/bulk-review.tsx
 msgid "Loading the jobs…"
@@ -3318,6 +3367,10 @@ msgstr "לא ניתן היה לנסות שוב. פתחו כדי לראות למ�
 #: src/routes/jobs/plain.ts
 msgid "not approved yet"
 msgstr "עדיין לא אושר"
+
+#: src/routes/extensions/inbox-address.tsx
+msgid "Not available"
+msgstr "לא זמין"
 
 #: src/routes/jobs/plain.ts
 msgid "Not called: shorten the opening, goal or voice instructions"
@@ -4372,6 +4425,10 @@ msgstr "שמירה"
 msgid "Save a record"
 msgstr "שמירת רשומה"
 
+#: src/routes/extensions/inbox-address.tsx
+msgid "Save address"
+msgstr "שמירת הכתובת"
+
 #: src/routes/builds/preview.tsx
 msgid "Save as new"
 msgstr "שמירה כחדש"
@@ -4411,6 +4468,7 @@ msgstr "שמירה מפסיקה הרצות ממתינות ומתחילה שוב 
 
 #: src/routes/automations/change.tsx
 #: src/routes/extensions/detail.tsx
+#: src/routes/extensions/inbox-address.tsx
 #: src/routes/jobs/plan-controls.tsx
 msgid "Saving…"
 msgstr "בשמירה…"
@@ -5135,6 +5193,10 @@ msgstr "השיחה לא עמדה בתנאי שיחה שנענתה."
 msgid "The dashboard could not be saved. Ask the agent to correct the draft."
 msgstr "שמירת לוח המחוונים נכשלה. יש לבקש מהסוכן לתקן את הטיוטה."
 
+#: src/routes/extensions/model.ts
+msgid "The email address is already in use at the email provider. Choose another name."
+msgstr "כתובת האימייל כבר בשימוש אצל ספק האימייל. בחרו שם אחר."
+
 #: src/routes/extensions/run-details.ts
 msgid "The enrichment destination is missing."
 msgstr "יעד ההעשרה חסר."
@@ -5295,6 +5357,10 @@ msgstr "יש שאלות שממתינות לתשובה שלך."
 msgid "This account is already connected in this workspace."
 msgstr "חשבון זה כבר מחובר בסביבת העבודה."
 
+#: src/routes/extensions/inbox-address.tsx
+msgid "This address can’t be changed later."
+msgstr "אי אפשר לשנות את הכתובת בהמשך."
+
 #: src/routes/jobs/draft-decision.tsx
 msgid "This automation cannot be published yet."
 msgstr "עדיין אי אפשר לפרסם את האוטומציה הזו."
@@ -5338,6 +5404,10 @@ msgstr "תוקף הטיוטה פג. יש לבקש מהסוכן להכין אות
 #: src/routes/builds/preview.tsx
 msgid "This draft is unavailable in the current workspace."
 msgstr "הטיוטה אינה זמינה בסביבת העבודה הנוכחית."
+
+#: src/routes/automations/failure.tsx
+msgid "This email address isn’t available. Choose another name."
+msgstr "כתובת האימייל הזאת לא זמינה. בחרו שם אחר."
 
 #: src/routes/extensions/setup.tsx
 msgid "This extension can access data throughout this workspace."
@@ -5435,6 +5505,10 @@ msgstr "לא נמצאו רשומות או יעד מתאימים להרצה זו.
 msgid "This server does not offer this extension."
 msgstr "השרת אינו מציע הרחבה זו."
 
+#: src/routes/automations/failure.tsx
+msgid "This server has no email domain set up. Ask its operator to set one."
+msgstr "בשרת הזה לא הוגדר דומיין אימייל. בקשו ממי שמפעיל את השרת להגדיר דומיין."
+
 #: src/routes/extensions/detail.tsx
 msgid "This server no longer offers the installed version of this extension."
 msgstr "השרת אינו מציע עוד את הגרסה המותקנת של ההרחבה."
@@ -5464,9 +5538,17 @@ msgstr "גרסה זו פעילה."
 msgid "This version is no longer available."
 msgstr "גרסה זו אינה זמינה עוד."
 
+#: src/routes/automations/failure.tsx
+msgid "This workspace already has an email address, and it can’t be changed."
+msgstr "לסביבת העבודה הזאת כבר יש כתובת אימייל, ואי אפשר לשנות אותה."
+
 #: src/routes/automations/setup.tsx
 msgid "This workspace has no free phone number. The phone agent can still get a web link."
 msgstr "אין בסביבת העבודה מספר טלפון פנוי. עדיין אפשר לתת לסוכן הטלפוני קישור אינטרנט."
+
+#: src/routes/extensions/inbox-address.tsx
+msgid "This workspace keeps the address it had. It can’t be changed."
+msgstr "סביבת העבודה שומרת על הכתובת שהייתה לה. אי אפשר לשנות אותה."
 
 #: src/routes/extensions/detail.tsx
 msgid "To use additional scopes, issue a new installation key or reconnect the app with OAuth."
@@ -5705,6 +5787,10 @@ msgstr "שדרוג ל־"
 #: src/routes/extensions/model.ts
 msgid "Upgrading"
 msgstr "משדרג"
+
+#: src/routes/extensions/inbox-address.tsx
+msgid "Use 3 to 64 characters: a-z, 0-9, and single dots or hyphens between them."
+msgstr "3 עד 64 תווים: a-z, ‏0-9, ונקודה או מקף בודדים ביניהם."
 
 #: src/routes/jobs/plain.ts
 msgid "use a connected tool"

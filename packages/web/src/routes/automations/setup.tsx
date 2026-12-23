@@ -424,9 +424,10 @@ const combinedOpen = (result: AutomationStatus) =>
     ({ kind, state }) => kind === 'voice_agent' && state === 'waiting_for_publication',
   );
 
-/** Goes live by itself, or stopped for the agent: either way there is nothing to decide. */
+/** Goes live by itself, waits for a number or stopped for the agent, with nothing to decide meanwhile. */
 const onItsWay = (result: AutomationStatus) =>
-  !!result.goingLive || !!result.problem || typeof result.waitingFor === 'string';
+  !result.needsDecision &&
+  (!!result.goingLive || !!result.problem || typeof result.waitingFor === 'string');
 
 /** The job draft a setup asks about now: its access, turning it on, or starting it. */
 function jobDecision(result: AutomationStatus | undefined) {

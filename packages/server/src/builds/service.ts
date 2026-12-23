@@ -20,7 +20,7 @@ import {
   updateDashboardInTransaction,
 } from '../dashboards/service.js';
 import { translateDashboard } from '../dashboards/translate.js';
-import { automationDecisionAudience, wakeVoiceParts } from '../db/automation-decisions.js';
+import { automationDecisionAudience, recordLiveParts } from '../db/automation-decisions.js';
 import { currentCliRole } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { admitStaff, staffOwner, staffReviewScope } from '../db/platform-admin.js';
@@ -950,7 +950,8 @@ export class FeatureBuilds {
       await tx`update feature_build_drafts set receipt = ${tx.json(receipt)} where id = ${draft.series_id}`;
       if (draft.feature === 'voice_agent') {
         await tx`update automation_requests set voice_receipt=${tx.json(receipt)} where workspace_id=${caller.workspaceId} and voice_draft_id=${id} and journey and cancelled_at is null`;
-        if (action === 'publish') await wakeVoiceParts(tx, caller.workspaceId, saved.updatedAt);
+        // Published above, before the request knew this receipt.
+        await recordLiveParts(tx, caller.workspaceId, { proposalId: saved.updatedAt });
         await tx`update voice_agents v set chat_id=a.chat_id from automation_requests a where v.workspace_id=${caller.workspaceId} and v.id=${saved.id} and v.chat_id is null and a.workspace_id=v.workspace_id and a.voice_draft_id=${id} and a.journey and a.cancelled_at is null`;
         await tx`update agent_sessions s set automation_voice_ids=array_append(s.automation_voice_ids,${saved.id}::uuid)
           from automation_requests a where s.workspace_id=${caller.workspaceId} and a.workspace_id=s.workspace_id and a.voice_draft_id=${id} and a.journey and a.cancelled_at is null

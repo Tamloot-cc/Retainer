@@ -1,3 +1,4 @@
+import { partsLeft, type SetupProgress } from './automation-parts.js';
 import type { Tx } from './tx.js';
 
 /** The request (aliased as a) belongs to the author, a shared-workspace
@@ -30,12 +31,16 @@ export function automationDecisionAudience(tx: Tx, memberId: string | null, admi
 export const openCombinedSetup = (tx: Tx) =>
   tx`a.journey and a.job_setup->>'combined'='true' and a.cancelled_at is null`;
 
+/** An automation request, aliased as a, with a part that is not live yet: `partsLeft` in SQL. */
+export const setupLeft = (tx: Tx) =>
+  tx`(a.undone_at is null and jsonb_path_exists(a.progress,'$.* ? (@.state != "live")'))`;
+
 /** Who owns the journey request that staged a Voice proposal, aliased as p. */
 export const automationProposalOwner = (tx: Tx) => tx`(
   select a.owner_id from automation_requests a where a.workspace_id=p.workspace_id
     and a.journey and a.cancelled_at is null and a.voice_receipt->>'revision'=p.id::text limit 1)`;
 
-/** A combined publication can only go live through its own decision. */
+/** Until its voice agent is live, a combined publication only goes live through its own decision. */
 export async function combinedAutomationRequest(
   tx: Tx,
   workspaceId: string,
@@ -44,6 +49,7 @@ export async function combinedAutomationRequest(
   const [request] = await tx<{ id: string }[]>`
     select a.id from automation_requests a
     where a.workspace_id=${workspaceId} and ${openCombinedSetup(tx)}
+      and a.progress#>>'{voice,state}'<>'live'
       and ${
         'draftId' in component
           ? tx`a.job_draft_id=${component.draftId}`
@@ -69,31 +75,98 @@ export async function reservedVoiceLine(tx: Tx, workspaceId: string, agentId: st
   return reserved?.line_id ?? undefined;
 }
 
+/** The voice agent's proposal, or the plan's draft or version, behind a request. */
+type Published = { proposalId: string } | { draftId: string } | { versionId: string };
+const about = (tx: Tx, published: Published) =>
+  'proposalId' in published
+    ? tx`a.voice_receipt->>'revision'=${published.proposalId}`
+    : 'draftId' in published
+      ? tx`a.job_draft_id=${published.draftId}`
+      : tx`a.job_draft_id in (select id from job_drafts
+          where workspace_id=a.workspace_id and version_id=${published.versionId})`;
+
 /**
- * Has the checker try again to take the request behind this plan version live.
- * One that is live with nothing left to do stays as it is: going through it
- * again could take back what a person changed since.
+ * Records the parts of a request that are live now, in the transaction that
+ * published them, whoever published them. The checker then goes on with the rest.
  */
-export async function wakeAutomation(
+export async function recordLiveParts(tx: Tx, workspaceId: string, published: Published) {
+  const rows = await tx<
+    { id: string; progress: SetupProgress; voice: boolean; plan: boolean; prepared: boolean }[]
+  >`select a.id,a.progress,(a.job_draft_id is not null or a.parts ? 'outbound') as prepared,
+      exists(select 1 from voice_agent_proposals p where p.workspace_id=a.workspace_id
+        and p.id::text=a.voice_receipt->>'revision' and p.published_version_id is not null) as voice,
+      exists(select 1 from job_drafts d
+        join job_plan_versions v on v.workspace_id=d.workspace_id and v.id=d.version_id
+        where d.workspace_id=a.workspace_id and d.id=a.job_draft_id
+          and (d.started_job_id is not null or (v.approved_at is not null
+            and jsonb_array_length(d.proposed_triggers)<=
+              (select count(*) from jsonb_object_keys(d.applied_triggers))))) as plan
+    from automation_requests a
+    where a.workspace_id=${workspaceId} and a.journey and a.cancelled_at is null
+      and ${about(tx, published)} for update of a`;
+  for (const { id, progress, prepared, ...live } of rows) {
+    const done = partsLeft(progress).filter((part) => part !== 'phone' && live[part]);
+    if (!done.length) continue;
+    for (const part of done) progress[part] = { state: 'live' };
+    // An agent still has to write the plan it only announced.
+    for (const part of partsLeft(progress))
+      if (progress[part]?.state === 'open' && (part !== 'plan' || prepared))
+        progress[part] = { state: 'working' };
+    await tx`update automation_requests set progress=${tx.json(progress)},
+        advance_at=clock_timestamp()
+      where workspace_id=${workspaceId} and id=${id}`;
+  }
+}
+
+/**
+ * Has the checker go on with the request behind this proposal or plan version,
+ * if it has anything left to do and someone's yes or a live voice agent to
+ * build on. `ownerDecided` wakes only one that waits for
+ * an account's owner, and says whether there was one.
+ */
+export async function wakeSetup(
   tx: Tx,
   workspaceId: string,
-  versionId: string,
+  published: Published,
   ownerDecided = false,
 ) {
   const rows = await tx`update automation_requests a set advance_at=clock_timestamp()
-    from job_drafts d where a.workspace_id=${workspaceId} and d.workspace_id=a.workspace_id
-      and d.id=a.job_draft_id and d.version_id=${versionId} and a.journey and a.cancelled_at is null
-      and (a.connection is not null or a.decision is not null)
-      and (a.live_at is null or a.progress is not null)
-      and (${!ownerDecided} or a.progress->>'waitingFor'='owner') returning a.id`;
+    where a.workspace_id=${workspaceId} and a.journey and a.cancelled_at is null
+      and ${about(tx, published)}
+      and ${setupLeft(tx)}
+      and (a.connection is not null or a.decision is not null or a.progress#>>'{voice,state}'='live')
+      ${ownerDecided ? tx`and jsonb_path_exists(a.progress,'$.* ? (@.waitingFor == "owner")')` : tx``}
+    returning a.id`;
   return rows.length > 0;
 }
 
-/** A voice agent went live: its request goes on with the number and the plan that calls with it. */
-export async function wakeVoiceParts(tx: Tx, workspaceId: string, proposalId: string) {
-  await tx`update automation_requests set advance_at=clock_timestamp(),
-      progress=coalesce(progress,'{"state":"working"}'::jsonb)
-    where workspace_id=${workspaceId} and voice_receipt->>'revision'=${proposalId}
-      and (parts ? 'phone' or (parts ? 'outbound' and job_draft_id is null))
-      and cancelled_at is null`;
+/**
+ * Records that a voice agent got the number its setup was still to give it, in
+ * the transaction that attached it, whoever did. What they do with the number
+ * later is theirs. Undo goes on covering the setup if nothing else had changed.
+ */
+export async function recordNumber(
+  tx: Tx,
+  workspaceId: string,
+  agentId: string,
+  impact: { before: string; after: string },
+) {
+  await tx`update automation_requests a set
+      progress=jsonb_set(a.progress,'{phone}','{"state":"live"}'),advance_at=clock_timestamp(),
+      undo=case
+        when a.undo->>'expectedRevision'=${impact.before} and a.undo ? 'voiceId'
+          then jsonb_set(a.undo,'{expectedRevision}',to_jsonb(${impact.after}::text))
+        when a.undo#>>'{voice,expectedRevision}'=${impact.before}
+          then jsonb_set(a.undo,'{voice,expectedRevision}',to_jsonb(${impact.after}::text))
+        else a.undo end
+    where a.workspace_id=${workspaceId} and a.journey and a.cancelled_at is null and a.undone_at is null
+      and a.voice_receipt->>'savedId'=${agentId} and a.progress#>>'{phone,state}'<>'live'`;
+}
+
+/** Setups whose live voice agent still needs a phone number, to answer or to call from, go on. */
+export async function wakeNumberWaits(tx: Tx, workspaceId: string) {
+  await tx`update automation_requests set advance_at=clock_timestamp()
+    where workspace_id=${workspaceId} and journey and cancelled_at is null and undone_at is null
+      and progress#>>'{voice,state}'='live'
+      and (progress#>>'{phone,state}'<>'live' or progress#>>'{plan,waitingFor}'='phone_number')`;
 }

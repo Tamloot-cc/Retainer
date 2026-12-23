@@ -45,6 +45,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { SetupProgress } from './automation-parts.js';
 
 // Constraints Drizzle cannot express live in the custom migration
 // drizzle/0001_security.sql: composite foreign keys that SET NULL a single
@@ -4117,6 +4118,34 @@ export const whatsappNumberClaims = pgTable(
   ],
 ).enableRLS();
 
+/** The address name each workspace holds on the inbox domain (docs/specs/extensions-resend-inbox.md §11). */
+export const resendInboxAddresses = pgTable(
+  'resend_inbox_addresses',
+  {
+    workspaceId: uuid('workspace_id')
+      .primaryKey()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text('name').notNull().unique('resend_inbox_addresses_name'),
+    domain: text('domain').notNull(),
+  },
+  (t) => [tenantPolicy('resend_inbox_addresses_workspace', t.workspaceId)],
+).enableRLS();
+
+/** Address checks one person made in the current minute, one row each. */
+export const resendInboxAddressChecks = pgTable(
+  'resend_inbox_address_checks',
+  {
+    workspaceId: workspaceId(),
+    actorId: text('actor_id').notNull(),
+    windowStart: timestamptz('window_start').notNull(),
+    count: integer('count').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.actorId] }),
+    tenantPolicy('resend_inbox_address_checks_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
 export const whatsappPhonePeriods = pgTable(
   'whatsapp_phone_periods',
   {
@@ -5378,8 +5407,8 @@ export const automationRequests = pgTable(
     parts: jsonb('parts'),
     /** The person's own yes to this revision: it goes live without the connection's trust. */
     decision: jsonb('decision'),
-    /** Whether it is on its way live, what it waits for, or why it stopped. */
-    progress: jsonb('progress'),
+    /** What is left to do for each part, and what holds it (db/automation-parts.ts). */
+    progress: jsonb('progress').$type<SetupProgress>().notNull().default({}),
     /** When the checker next tries to take it live. */
     advanceAt: timestamptz('advance_at'),
     advanceAttempts: integer('advance_attempts').notNull().default(0),

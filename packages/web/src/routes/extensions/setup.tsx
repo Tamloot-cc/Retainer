@@ -19,6 +19,7 @@ import { QueryError } from '../state.js';
 import { BindingFields, displayedChoices } from './bindings.js';
 import { ExtensionIcon, extensionName } from './branding.js';
 import { BindingDecisions } from './decisions.js';
+import { FixedInboxAddress, InboxAddressField, inboxAddressSetting } from './inbox-address.js';
 import {
   detailKey,
   type Installation,
@@ -65,6 +66,9 @@ export function ExtensionSetup({
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [bound, setBound] = useState<ExtensionBindingChoices>(retainedChoices ?? {});
   const [replaceSourceAccount, setReplace] = useState(false);
+  const address = inboxAddressSetting(manifest.universalId);
+  const heldAddress = address ? installation?.settings[address] : undefined;
+  const asksAddress = !!address && mode !== 'upgrade';
   const aiNoticeId = useId();
   const disclosesAi = (mode === 'install' || mode === 'upgrade') && usesAi(releaseUses(manifest));
   const userBindings = manifest.bindings?.filter((binding) => !binding.owned) ?? [];
@@ -141,7 +145,20 @@ export function ExtensionSetup({
             <Trans>This extension can access data throughout this workspace.</Trans>
           </p>
         ) : null}
+        {asksAddress ? (
+          typeof heldAddress === 'string' ? (
+            <FixedInboxAddress address={heldAddress} />
+          ) : (
+            <InboxAddressField
+              onChange={(value) => {
+                retry.current = null;
+                setValues((current) => ({ ...current, [address]: value }));
+              }}
+            />
+          )
+        ) : null}
         <SettingFields
+          omitSettings={address ? [address] : []}
           release={release}
           existing={installation}
           values={values}
@@ -154,7 +171,7 @@ export function ExtensionSetup({
             mode === 'reconnect' || mode === 'upgrade' || installation?.state === 'uninstalled'
           }
           allowNewCredentials={mode === 'upgrade'}
-          onChange={(key, value) => setValues({ ...values, [key]: value })}
+          onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))}
           onSecret={(key, value) => setSecrets({ ...secrets, [key]: value })}
         />
         {mode === 'reconnect' && manifest.source ? (

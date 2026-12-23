@@ -175,6 +175,12 @@ export const commandGroups = [
         'Workspace · acts for you, or one approval per action',
         'extension enable <id>',
       ],
+      [
+        'extension address',
+        '[name]',
+        'Workspace admin · read',
+        'extension address acme --workspace sales',
+      ],
       ['extension show', '<id>', 'Workspace · read', 'extension show <id> --workspace sales'],
       [
         'extension install',
@@ -193,6 +199,12 @@ export const commandGroups = [
         '<id> [--file <path|->]',
         'Workspace · acts for you, or finishes in the web app',
         'extension upgrade <id> --workspace sales',
+      ],
+      [
+        'extension settings',
+        '<id> --file <path|->',
+        'Workspace · acts for you, or elevation; the file holds the settings to change',
+        'extension settings <id> --file settings.json --workspace sales',
       ],
       [
         'extension disable',

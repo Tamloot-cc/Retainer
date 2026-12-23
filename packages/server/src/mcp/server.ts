@@ -45,6 +45,7 @@ export function createMcpServer(
     fileStorage?: FileStorage | undefined;
     fileQuota?: number | undefined;
     extensionActivation?: ReadonlySet<string> | undefined;
+    inboxDomain?: string | undefined;
     jobs?: JobDraftTools | undefined;
     automationAvailability?: AutomationAvailability | undefined;
     automations?: Automations | undefined;
@@ -68,7 +69,14 @@ export function createMcpServer(
     },
   );
 
-  const extensions = new Extensions(sql, catalog, undefined, options.extensionActivation);
+  const extensions = new Extensions(
+    sql,
+    catalog,
+    undefined,
+    options.extensionActivation,
+    undefined,
+    options.inboxDomain,
+  );
   registerExtensionTools(server, extensions, caller);
   registerFileTools(server, new Files(sql, options.fileStorage, options.fileQuota), caller);
   registerSetupTools(server, sql, caller, options.publicOrigin);

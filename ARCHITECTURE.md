@@ -1807,7 +1807,7 @@ the tool list without limit and break clients' tool caching.
 | Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `preview_page`, `publish_page`, `unpublish_page`, `delete_page`, `restore_page`, `create_page_link`, `list_page_links`, `get_page_link`, `revoke_page_link`, `list_page_submissions`, `get_page_submission`, `delete_page_submission`, `restore_page_submission` |
 | Automations | `list_automations`, `get_automation`, `get_automation_capabilities`, `prepare_automation`, `preview_automation`, `request_automation_change`, `get_automation_status`, `list_agent_changes`, `undo_change`, `set_voice_line` |
 | Jobs | `get_job_capabilities`, `list_job_plans`, `get_job_plan`, `get_job_plan_for_edit`, `prepare_job`, `get_job_draft_status`, `preview_job_plan`, `get_job_preview`, `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions`, `list_job_record_actions`, `prepare_job_bulk_start` |
-| Files, changes and extensions | `create_file_upload`, `finalize_file`, `get_file`, `download_file`, `list_changes`, `get_change`, `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `preview_extension`, `install_extension`, `change_extension` |
+| Files, changes and extensions | `create_file_upload`, `finalize_file`, `get_file`, `download_file`, `list_changes`, `get_change`, `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `check_inbox_address`, `preview_extension`, `install_extension`, `change_extension` |
 
 Which tools a connection sees depends on the server's features, the surface
 and the caller's permissions
@@ -2396,9 +2396,17 @@ allows, and take one of five reasons (`PERSON_REASONS`).
 **Automations going live.** `automation_requests` keeps the connection a request came
 from. When its checks finish, `automations/go-live.ts` runs from the jobs worker:
 it reads that connection's trust, or the person's own yes to that revision, and
-publishes every part in one transaction. `progress` says whether it is working,
-waits for an account's owner or a phone number, or stopped for the agent to fix.
-A part that only waits for its owner does not hold back the rest. `live_at`
+publishes every part it can in one transaction. `progress` is the one record of what
+is left to do. It holds a state for each part the request has (`voice`, `phone`,
+`plan`): `live`, `open` for a person or another part, `working`, `waiting` for an
+account's owner, a phone number or an Admin, or `stopped` for the agent to fix.
+Whatever publishes a voice agent or a plan, for a person or a worker, marks that part
+live in the same transaction (`recordLiveParts` in `db/automation-decisions.ts`), and
+attaching a number does the same for the phone (`recordNumber`). Going
+live, waking a request and its status read only this, so a finished request never
+wakes and a new part needs no guards elsewhere. Every write of `progress` also writes
+`advance_at`, which is how a failed pass sees that the request moved on. A part that
+only waits for its owner does not hold back the rest. `live_at`
 queues the email (`worker/automation-live-mail.ts`) and Home's list of
 changes.
 
