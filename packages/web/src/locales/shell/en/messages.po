@@ -1759,6 +1759,7 @@ msgstr "Page {0}"
 msgid "Page not found"
 msgstr "Page not found"
 
+#: src/accounts/simple-sidebar.tsx
 #: src/routes/command.tsx
 msgid "Pages"
 msgstr "Pages"

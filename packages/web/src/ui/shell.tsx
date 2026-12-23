@@ -670,7 +670,7 @@ function Sidebar({
             onNavigate={onNavigate}
           />
         ) : null}
-        {pagesAvailable && !simple ? (
+        {pagesAvailable && showTool('pages') ? (
           <NavLink
             to="/pages"
             icon={fileTextAnimation}

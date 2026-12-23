@@ -10,6 +10,34 @@ const shots = process.env.RETAINER_PAGES_SHOTS;
 test.describe('with a Pages address', () => {
   test.use({ pagesFixture: true, workspaceTemplate: 'clinic' });
 
+  test.describe('in Simple view', () => {
+    test.use({ initialView: 'simple' });
+
+    test('an admin hides the Pages link and brings it back', async ({ page, retainer }) => {
+      await signIn(page, retainer.url, retainer.keys.user);
+      const link = page
+        .getByRole('navigation', { name: 'Main navigation' })
+        .getByRole('link', { name: 'Pages', exact: true });
+      await expect(link).toBeVisible();
+      await page.getByRole('link', { name: 'Settings', exact: true }).click();
+      const form = page.getByRole('form', { name: 'Simple view sidebar' });
+      const choice = form.getByRole('checkbox', { name: 'Pages', exact: true });
+      await expect(choice).toBeChecked();
+      if (shots) await page.screenshot({ path: `${shots}/simple-en.png` });
+      await choice.uncheck();
+      await form.getByRole('button', { name: 'Save sidebar' }).click();
+      await expect(link).toHaveCount(0);
+      await choice.check();
+      await form.getByRole('button', { name: 'Save sidebar' }).click();
+      await link.click();
+      await expect(page.getByRole('heading', { name: 'No pages yet' })).toBeVisible();
+      if (shots) {
+        await chooseKeyLanguage(page, 'he');
+        await page.screenshot({ path: `${shots}/simple-he.png` });
+      }
+    });
+  });
+
   test('a person writes, previews, publishes, shares, reads and undoes a page', async ({
     page,
     context,

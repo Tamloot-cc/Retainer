@@ -38,6 +38,7 @@ function shell(
     locale?: 'en' | 'he';
     inboxCount?: number;
     agent?: boolean;
+    pages?: boolean;
     apps?: ShellApp[];
     recorder?: ShellRecorder;
     viewLevel?: ViewLevel;
@@ -51,6 +52,7 @@ function shell(
       workspace="Acme"
       inboxCount={options.inboxCount}
       agentAvailable={options.agent}
+      pagesAvailable={options.pages}
       recorder={options.recorder}
       {...(options.apps ? { apps: options.apps } : {})}
       {...(options.accounts
@@ -159,6 +161,26 @@ describe('the sidebar', () => {
     shell(false, { agent: true, viewLevel: 'off', simpleSidebar });
     expect(screen.getByRole('link', { name: 'Companies' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Calendar' })).toBeTruthy();
+  });
+
+  it('shows Pages in Simple when the server has them and the admin keeps the link', () => {
+    const pages = () => screen.queryByRole('link', { name: 'Pages' });
+    const sidebar = { objects: [], contact: 'person' };
+    shell(false, { pages: true, viewLevel: 'simple' });
+    expect(pages()).toBeTruthy();
+    cleanup();
+    shell(false, {
+      pages: true,
+      viewLevel: 'simple',
+      simpleSidebar: { ...sidebar, tools: ['pages'] },
+    });
+    expect(pages()).toBeTruthy();
+    cleanup();
+    shell(false, { pages: true, viewLevel: 'simple', simpleSidebar: { ...sidebar, tools: [] } });
+    expect(pages()).toBeNull();
+    cleanup();
+    shell(false, { viewLevel: 'simple' });
+    expect(pages()).toBeNull();
   });
 
   it('uses the interface language for Automations in all view levels', () => {
