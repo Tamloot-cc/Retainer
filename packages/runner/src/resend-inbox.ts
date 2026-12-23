@@ -217,6 +217,7 @@ export class Resend {
       ...(after ? { after: id(after) } : {}),
     });
     return {
+      view: () => this.request('GET', base, inboxView),
       threads: (after: string | null) =>
         this.request('GET', [...base, 'threads'], threadPage, {
           query: { folders: 'inbox,archive,sent', ...page(after) },
@@ -352,7 +353,12 @@ export function emailTitle(email: ResendEmail) {
 
 // --- Installation state ------------------------------------------------------
 
-const inboxBinding = z.object({ id: resendId, address: z.string().min(3).max(320) });
+const inboxBinding = z.object({
+  id: resendId,
+  address: z.string().min(3).max(320),
+  /** The first inbox's ID, kept as the source account when a later inbox replaced it. */
+  account: resendId.optional(),
+});
 type InboxBinding = z.infer<typeof inboxBinding>;
 const INBOX_KEY = 'inbox';
 const SCAN_KEY = 'scan';
@@ -391,7 +397,24 @@ async function storedInbox(sdk: RetainerClient, id: string): Promise<InboxBindin
   return inbox.data;
 }
 
-/** Creates or resumes the inbox, stores it once, then verifies the source account (spec §4.2). */
+const verifyInbox = (sdk: RetainerClient, id: string, inbox: InboxBinding) =>
+  sdk.verifySource(id, { accountId: inbox.account ?? inbox.id, sharing: 'workspace' });
+
+/** Whether Resend still has the inbox. Any answer but 404 fails the run, so none is replaced by mistake. */
+async function inboxExists(resend: Resend, inbox: InboxBinding) {
+  try {
+    await resend.inbox(inbox.id).view();
+    return true;
+  } catch (error) {
+    if (error instanceof ResendError && error.status === 404) return false;
+    throw error;
+  }
+}
+
+/**
+ * Creates or resumes the inbox, stores it, then verifies the source account (spec §4.2).
+ * An inbox deleted at Resend is replaced by a new one at the chosen address.
+ */
 async function setup(sdk: RetainerClient, id: string, resend: Resend) {
   const [{ settings }, stored] = await Promise.all([
     sdk.extension(id),
@@ -399,11 +422,11 @@ async function setup(sdk: RetainerClient, id: string, resend: Resend) {
   ]);
   const { address } = settings;
   if (typeof address !== 'string') throw new Refusal('invalid_settings');
-  if (stored) {
-    const inbox = inboxBinding.parse(stored.value);
+  const old = stored && inboxBinding.parse(stored.value);
+  if (old && (await inboxExists(resend, old))) {
     // The page and tools show the setting, so it must be the address that gets the mail.
-    if (inbox.address !== address) throw new Refusal('address_permanent');
-    await sdk.verifySource(id, { accountId: inbox.id, sharing: 'workspace' });
+    if (old.address !== address) throw new Refusal('address_permanent');
+    await verifyInbox(sdk, id, old);
     // Disable, upgrade and uninstall cancel queued imports, and the scan has already
     // moved past their emails. The next polls queue them again.
     const recovery = await sdk.extensionKv(id, RECOVERY_KEY);
@@ -452,10 +475,15 @@ async function setup(sdk: RetainerClient, id: string, resend: Resend) {
     if (existing.name !== name) throw new Refusal('address_taken');
     inboxId = existing.id;
   }
+  const inbox: InboxBinding = {
+    id: inboxId,
+    address,
+    ...(old ? { account: old.account ?? old.id } : {}),
+  };
   try {
     await sdk.extensionCheckpoint(id, {
       children: [],
-      kv: { key: INBOX_KEY, expectedRevision: null, value: { id: inboxId, address } },
+      kv: { key: INBOX_KEY, expectedRevision: stored?.revision ?? null, value: inbox },
     });
   } catch (error) {
     if (!(error instanceof RetainerApiError && error.code === 'revision_conflict')) throw error;
@@ -463,7 +491,7 @@ async function setup(sdk: RetainerClient, id: string, resend: Resend) {
     // Not address_taken: this installation has an inbox, so its address must stay.
     if (winner.id !== inboxId) throw new Refusal('address_permanent');
   }
-  await sdk.verifySource(id, { accountId: inboxId, sharing: 'workspace' });
+  await verifyInbox(sdk, id, inbox);
 }
 
 // --- Polling -----------------------------------------------------------------

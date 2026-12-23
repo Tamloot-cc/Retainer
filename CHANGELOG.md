@@ -12,6 +12,12 @@ include breaking changes.
   Pages address. An admin can hide the link, and a workspace that already chose
   its Simple links can add it under **Settings → Workspace**.
 
+### Fixed
+
+- **Resend Inbox recovers from a deleted inbox.** If the inbox was deleted at
+  Resend, enabling, upgrading or reinstalling the extension creates a new one at
+  the workspace's address. Before, setup kept pointing at the missing one.
+
 ## 6.0.0
 
 ### Breaking changes
