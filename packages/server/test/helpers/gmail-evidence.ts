@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import type { ExtensionManifest } from '@retainer/extension';
 import { gmailManifest } from '@retainer/runner/gmail-contract';
 import type { Actor } from '@retainer/shared';
 import { expect } from 'vitest';
 import type { Caller } from '../../src/caller.js';
+import type { Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { resolveBindingPlan } from '../../src/extensions/bindings.js';
 import { withWrite } from '../../src/records/service.js';
@@ -12,6 +14,25 @@ import { startTestApp } from './app.js';
 import type { TestDatabase } from './db.js';
 
 const admin: Actor = { type: 'user', id: 'admin' };
+
+/** Binds imported Gmail to an existing event type. */
+export async function gmailBindingPlan(
+  sql: Sql,
+  workspaceId: string,
+  manifest: ExtensionManifest,
+  type = 'conversation',
+) {
+  const schema = await inWorkspace(sql, workspaceId, (tx) => loadSchemaState(tx, workspaceId));
+  return resolveBindingPlan(
+    schema,
+    manifest,
+    { email: { action: 'existing', objects: [type] } },
+    null,
+    'never',
+    new Set(),
+    true,
+  ).plan;
+}
 
 export async function setupGmailEvidence(db: TestDatabase) {
   const app = startTestApp(db);
@@ -25,21 +46,8 @@ export async function setupGmailEvidence(db: TestDatabase) {
     handlerDigest: 'b'.repeat(64),
     runtimeContract: 1,
   });
-  async function planFor(type: string) {
-    const schema = await inWorkspace(db.owner, ws, (tx) => loadSchemaState(tx, ws));
-    return resolveBindingPlan(
-      schema,
-      manifest,
-      {
-        email: { action: 'existing', objects: [type] },
-      },
-      null,
-      'never',
-      new Set(),
-      true,
-    ).plan;
-  }
-  const plan = await planFor('conversation');
+  const planFor = (type?: string) => gmailBindingPlan(db.owner, ws, manifest, type);
+  const plan = await planFor();
   const [installation] = await db.owner`
     insert into extension_installations
       (workspace_id,registration_id,version,release_digest,granted_actor,granted_scopes,created_by,state,bindings,bindings_revision)

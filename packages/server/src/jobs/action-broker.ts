@@ -16,7 +16,7 @@ import { AppError, notFound } from '../errors.js';
 import { readAction, refuseReservedSend } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type { JobEngine } from '../job-runtime/engine.js';
-import { familyScope, restrictFamily } from '../job-runtime/family-fence.js';
+import { familyCanRead, familyScope, restrictFamilyReads } from '../job-runtime/family-fence.js';
 import { planPrevious, sendAllowedAt, sendRefusal } from '../job-runtime/plan-rules.js';
 import type { JobAction, JobLease, Json } from '../job-runtime/types.js';
 import { keyed, mapFilter } from '../records/plan-data.js';
@@ -167,7 +167,7 @@ export class JobActionBroker {
                 (id): id is string => typeof id === 'string',
               );
               return (
-                ids.every((id) => scope.records.includes(id)) &&
+                ids.every((id) => familyCanRead(scope, id)) &&
                 (!['reply', 'call'].includes(kind) || ids.length > 0)
               );
             })
@@ -278,7 +278,7 @@ export class JobActionBroker {
         });
         await guard?.(tx);
         const scope = authority.fence ? await familyScope(tx, lease) : null;
-        if (scope) await restrictFamily(tx, scope);
+        if (scope) await restrictFamilyReads(tx, scope);
         if (operation === 'events.content') {
           const { id } = getRequest.parse(args);
           return object.isEvent ? readJobEventContent(tx, lease, schema, object.id, id) : null;

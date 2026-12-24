@@ -409,8 +409,10 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
     if (!data || visitDeadline.getTime() <= Date.now()) return;
     const action = await submitJobAction(tx, lease, candidate.id);
     if (!action.dispatchGranted || !action.dispatch_nonce) return;
+    const outsideContacts = data.authority.fence?.outsideContacts;
     const agentInput = z.json().parse({
       context,
+      ...(outsideContacts?.length ? { outsideContacts } : {}),
       ...(focus ? { focus } : {}),
       input: request.input ?? null,
     });
@@ -453,6 +455,11 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
       baseSystemPrompt: [
         'Work on this job for one bounded visit. Use only the offered tools and intent slots.',
         'An Unknown send may have happened. Do not repeat it or use a new slot to send it again.',
+        ...(outsideContacts?.length
+          ? [
+              'outsideContacts lists additional approved email recipients. Use their exact email addresses, never a record ID. Start a new thread for new outside recipients. Read and answer only your own threads with them.',
+            ]
+          : []),
         'When expecting a reply, rely on the incoming message to wake the job. Choose a later fallback instead of checking repeatedly.',
       ].join('\n'),
       expiresAt: visitDeadline,

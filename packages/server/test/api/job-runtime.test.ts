@@ -35,6 +35,11 @@ import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { installedTools } from '../../src/extensions/tools.js';
 import { requestHash } from '../../src/idempotency.js';
+import {
+  claimJobThread,
+  resolveJobAction,
+  submitJobAction,
+} from '../../src/job-runtime/actions.js';
 import { routeJobDelivery } from '../../src/job-runtime/delivery.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
 import {
@@ -59,11 +64,13 @@ import { createModelProxy } from '../../src/model/proxy.js';
 import { createRecord, patchRecord, withWrite } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
+import { appendGmailMessage } from '../../src/sources/gmail.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extensions.js';
 import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
+import { gmailBindingPlan } from '../helpers/gmail-evidence.js';
 import { type Received, testRunTokens } from '../helpers/model.js';
 
 const db = useTestDatabase();
@@ -616,8 +623,205 @@ async function connectGmailFixture(
     inputDigest: requestHash(tool.inputSchema),
     outputDigest: requestHash(tool.outputSchema),
   };
-  return { installationId, grant };
+  return { installationId, connectionId, grant };
 }
+
+const imaging = { name: 'Example Imaging', email: 'scans@example.com' };
+
+async function starter(sql: Sql, owner: Awaited<ReturnType<typeof member>>) {
+  await inWorkspace(sql, owner.workspaceId, async (tx) => {
+    await seedWorkspace(tx, owner.workspaceId);
+    await applyTemplate(tx, {
+      workspaceId: owner.workspaceId,
+      actor: owner.actor,
+      scopes: ['admin', 'schema:write'],
+      name: 'starter',
+      trusted: true,
+    });
+  });
+}
+
+it('isolates concurrent Gmail replies by the sending assignment, even for a known outside person', async () => {
+  const owner = await member();
+  const { workspaceId } = owner;
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  await starter(sql, owner);
+  const catalog = gmailJobCatalog();
+  const { installationId, connectionId, grant } = await connectGmailFixture(owner, catalog, sql);
+  const plan = await gmailBindingPlan(sql, workspaceId, required(catalog.list()[0]).manifest);
+  await db.owner`update extension_installations set bindings=${db.owner.json(plan)},bindings_revision=1 where id=${installationId}`;
+  const contact = await createRecord(sql, owner, 'person', {
+    name: imaging.name,
+    emails: imaging.email,
+  });
+  const jobs = new Jobs(sql, {
+    catalog: catalog.runtime,
+    approvalSecret: 'job-runtime-test-approval-secret',
+  });
+  const engine = new JobEngine(sql, 'job-runtime-test-ending-secret');
+  const broker = new JobActionBroker({
+    sql,
+    engine,
+    tool: jobGmailActions(catalog.runtime, new ExtensionQueue(sql, catalog.runtime)),
+    recordWrite: jobRecordActions(sql),
+  });
+  const source = `export async function main(): Promise<JobReport> {
+    return { ending: { kind: 'wait' }, notes: {}, log: '', changed: false };
+  }`;
+  const { artifact } = await checkJobPlan(
+    source,
+    { input: inputSchema, objects: [], tools: [], model: false },
+    AbortSignal.timeout(10000),
+  );
+  const shared = await jobs.createPlan(owner, 'shared');
+  const objects = await inWorkspace(sql, workspaceId, (tx) => getSchema(tx, workspaceId));
+  const version = await jobs.createVersion(owner, shared.id, {
+    name: 'Schedule a scan',
+    goal: 'Arrange a scan',
+    completionCriteria: 'Scheduled',
+    source,
+    inputSchema,
+    grantCeiling: {
+      records: ['conversation', 'person'].map((name) => ({
+        operation: 'records.get',
+        objectTypeId: required(objects.objectsByName.get(name)).id,
+      })),
+      model: false,
+      tools: [grant],
+      fence: { family: [], outsideContacts: [imaging] },
+    },
+    limits: { maxDays: 1, maxRuns: 4, maxSends: 4 },
+    intentSteps: { send: { scope: 'job', operation: grant.operation } },
+  });
+  await jobs.recordValidation(workspaceId, shared.id, version.id, {
+    status: 'valid',
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    artifact: required(artifact),
+  });
+  await jobs.approveVersion(owner, shared.id, version.id, null);
+  const write = (lease: ClaimedJobRun['lease'], to: string, cc: string[], replyTo?: string) =>
+    broker.invoke(lease, {
+      intent: { scope: 'job', step: 'send', item: randomUUID() },
+      kind: 'tool',
+      operation: grant.operation,
+      input: {
+        to: [{ email: to }],
+        cc: cc.map((email) => ({ email })),
+        subject: 'Scan',
+        body: 'Any openings?',
+        ...(replyTo ? { replyTo } : {}),
+      },
+    });
+  async function start(name: string) {
+    const email = `${name}@example.com`;
+    const focus = await createRecord(sql, owner, 'person', { name, emails: email });
+    const input = { expectedVersionId: version.id, input: {}, focusRecordId: focus.id };
+    const { approvalProof } = await jobs.prepareStart(owner, shared.id, input);
+    const jobId = required(
+      (await jobs.start(owner, shared.id, { ...input, approvalProof }, randomUUID())).jobId,
+    );
+    const { lease } = required(await engine.claim(workspaceId, jobId));
+    for (const attempt of [
+      () => write(lease, 'other@example.com', []),
+      () => write(lease, imaging.email, ['other@example.com']),
+    ])
+      await expect(attempt()).rejects.toMatchObject({ code: 'job_family_fence' });
+    const { actionId } =
+      name === 'first'
+        ? await write(lease, imaging.email, [email])
+        : await write(lease, email, [imaging.email]);
+    // The provider has created a draft. Claim it, dispatch and record its receipt.
+    const threadId = `thread-${name}`;
+    await inWorkspace(sql, workspaceId, async (tx) => {
+      await claimJobThread(tx, lease, actionId, {
+        provider: 'gmail',
+        accountId: connectionId,
+        providerThreadId: threadId,
+      });
+      const action = await submitJobAction(tx, lease, actionId, {
+        providerDraftId: `draft-${name}`,
+      });
+      await resolveJobAction(tx, workspaceId, actionId, required(action.dispatch_nonce), {
+        status: 'done',
+        providerMessageId: `sent-${name}`,
+        providerThreadId: threadId,
+      });
+    });
+    await engine.settle(lease, { ending: { kind: 'wait' }, notes: {}, log: '', changed: false });
+    return { jobId, threadId };
+  }
+  const senders = [await start('first'), await start('second')];
+  const receive = async (threadId: string, from = imaging.email, sent = false) => {
+    const result = await withWrite(
+      sql,
+      owner,
+      (tx, ctx) =>
+        appendGmailMessage(
+          tx,
+          ctx,
+          { connectionId, installationId, plan },
+          {
+            from: [from],
+            to: sent ? [imaging.email, 'first@example.com'] : ['team@example.com'],
+            sent,
+            threadId,
+            messageId: sent ? 'sent-first' : `answer-${threadId}`,
+            occurredAt: new Date().toISOString(),
+            subject: 'Scan',
+            body: threadId,
+          },
+        ),
+      { schema: 'exclusive', asPerson: false },
+    );
+    if (result.kind !== 'imported') throw new Error('missing reply');
+    return result.messageId;
+  };
+  const other = await receive('unrelated');
+  // Gmail carries the contact from the sent copy onto a family-only answer without a handle.
+  await receive('thread-first', 'team@example.com', true);
+  const familyOnly = await receive('family', 'first@example.com');
+  const answers = await Promise.all([
+    receive('thread-first', 'first@example.com'),
+    receive('thread-second'),
+  ]);
+  for (const [index, { jobId, threadId }] of senders.entries()) {
+    const { lease } = required(await engine.claim(workspaceId, jobId));
+    const own = required(answers[index]);
+    const foreign = required(answers[1 - index]);
+    expect((await broker.context(lease)).deliveries).toMatchObject([
+      { kind: 'reply', payload: { eventId: own } },
+    ]);
+    expect(
+      await broker.read(lease, {
+        operation: 'records.get',
+        args: { object: 'person', id: contact.id },
+      }),
+    ).toBeNull();
+    const content = (id: string) =>
+      broker.read(lease, { operation: 'events.content', args: { object: 'conversation', id } });
+    expect(await content(own)).toBe(threadId);
+    if (index === 0) {
+      expect(await content(familyOnly)).toBe('family');
+      await expect(
+        write(lease, 'first@example.com', [imaging.email], familyOnly),
+      ).rejects.toMatchObject({
+        code: 'job_family_fence',
+        message: expect.stringContaining('start a new email'),
+      });
+    }
+    for (const id of [foreign, other]) {
+      expect(await content(id)).toBeNull();
+      await expect(write(lease, imaging.email, [], id)).rejects.toMatchObject({
+        code: 'job_family_fence',
+      });
+    }
+    await expect(write(lease, imaging.email, ['bad@example.com'], own)).rejects.toMatchObject({
+      code: 'job_family_fence',
+    });
+    expect(await write(lease, imaging.email, [], own)).toMatchObject({ status: 'pending' });
+  }
+});
 
 it('returns a pre-submit Gmail worker failure to the agent on its next tool poll', async () => {
   const owner = await member();
@@ -625,6 +829,8 @@ it('returns a pre-submit Gmail worker failure to the agent on its next tool poll
   const catalog = gmailJobCatalog();
   const sql = db.connect({ role: RUNTIME_ROLE });
   const { grant } = await connectGmailFixture(owner, catalog, sql);
+  await starter(sql, owner);
+  const focus = await createRecord(sql, owner, 'person', { name: 'Example patient' });
   const jobs = new Jobs(sql, {
     catalog: catalog.runtime,
     approvalSecret: 'job-runtime-test-approval-secret',
@@ -659,7 +865,12 @@ it('returns a pre-submit Gmail worker failure to the agent on its next tool poll
     completionCriteria: 'Mail accepted',
     source,
     inputSchema,
-    grantCeiling: { records: [], model: true, tools: [grant] },
+    grantCeiling: {
+      records: [],
+      model: true,
+      tools: [grant],
+      fence: { family: [], outsideContacts: [imaging] },
+    },
     limits: { maxRuns: 2, maxDays: 1, maxSends: 1 },
     intentSteps: {
       followUp: { scope: 'batch', operation: 'agent.turn' },
@@ -672,7 +883,7 @@ it('returns a pre-submit Gmail worker failure to the agent on its next tool poll
     sdkVersion: version.sdk_version,
     artifact: required(artifact),
   });
-  const input = { expectedVersionId: version.id, input: {} };
+  const input = { expectedVersionId: version.id, input: {}, focusRecordId: focus.id };
   const { approvalProof } = await jobs.prepareStart(owner, plan.id, input);
   const jobId = required(
     (await jobs.start(owner, plan.id, { ...input, approvalProof }, 'start')).jobId,
@@ -726,6 +937,8 @@ it('returns a pre-submit Gmail worker failure to the agent on its next tool poll
     const turn = await app.request(`${url}/claim`, { key: runtimeSecret, body: { job: jobToken } });
     expect(turn.status, JSON.stringify(turn.body)).toBe(200);
     expect(turn.body.task.firstMessage).toContain('"deliveries": [');
+    expect(turn.body.task.firstMessage).toContain(imaging.name);
+    expect(turn.body.task.firstMessage).toContain(imaging.email);
     const call = () =>
       app.request(`${url}/tools/${grant.operation}`, {
         key: turn.body.turnToken,
@@ -733,7 +946,7 @@ it('returns a pre-submit Gmail worker failure to the agent on its next tool poll
           toolCallId: 'send-follow-up',
           input: {
             slot: '0',
-            input: { to: [{ email: 'dana@example.test' }], subject: 'Follow-up', body: 'Hello.' },
+            input: { to: [{ email: imaging.email }], subject: 'Follow-up', body: 'Hello.' },
           },
         },
       });
@@ -2217,15 +2430,8 @@ it('limits a focused job to one family, including related records, evidence and 
   const owner = await member();
   const { workspaceId } = owner;
   const sql = db.connect({ role: RUNTIME_ROLE });
+  await starter(sql, owner);
   await inWorkspace(sql, workspaceId, async (tx) => {
-    await seedWorkspace(tx, workspaceId);
-    await applyTemplate(tx, {
-      workspaceId,
-      actor: owner.actor,
-      scopes: ['admin', 'schema:write'],
-      name: 'starter',
-      trusted: true,
-    });
     const changed = await runSchemaChange(tx, {
       workspaceId,
       actor: owner.actor,
@@ -2338,6 +2544,7 @@ it('limits a focused job to one family, including related records, evidence and 
       inputSchema,
       grantCeiling: {
         fence: {
+          outsideContacts: [imaging],
           calendarEntryField: required(taskObject.fieldsByName.get('calendarEntryId')?.id),
           family: ['parent', 'children'].map(
             (name) => required(personObject.fieldsByName.get(name)).key,
@@ -2385,6 +2592,20 @@ it('limits a focused job to one family, including related records, evidence and 
   const input = { expectedVersionId: version.id, input: {}, focusRecordId: focus };
   const prepared = await jobs.prepareStart(owner, plan.id, input);
   expect(prepared.permissions.join(' ')).toContain('Family only');
+  expect(prepared.permissions.join(' ')).toContain('Example Imaging <scans@example.com>');
+  const sample = await jobs.preview(owner, plan.id, version.id, {
+    input: {},
+    focusRecordId: focus,
+  });
+  expect(sample.permissions.join(' ')).toContain('Example Imaging <scans@example.com>');
+  expect(
+    await processJobPreview(sql, workspaceId, async ({ preview, version }) => {
+      expect(version.grant_ceiling.fence?.outsideContacts).toEqual([imaging]);
+      expect(preview.record?.id).toBe(focus);
+      expect(JSON.stringify(preview.record)).not.toContain(imaging.email);
+      return { evidence: { status: 'complete', ending: 'finish', operations: [] } };
+    }),
+  ).toBe(true);
   const accepted = await jobs.start(
     owner,
     plan.id,
@@ -2630,6 +2851,9 @@ it('limits a focused job to one family, including related records, evidence and 
   await expect(
     check('google_calendar_update_event', { entry: ownGuestless }, calendarAccount),
   ).resolves.toBeUndefined();
+  await expect(
+    check('google_calendar_create_event', { guests: [{ email: imaging.email }] }, calendarAccount),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
   for (const entry of [outsideGuestless, forgedGuestless]) {
     await expect(
       check('google_calendar_update_event', { entry }, calendarAccount),

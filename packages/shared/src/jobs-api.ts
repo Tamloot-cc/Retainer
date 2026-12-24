@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
+import { normalizeEmail } from './domain.js';
 import { INPUT_SCHEMA_RULES } from './input-schema.js';
 import { JOB_RUNTIME_LIMITS, type JobPreviewEvidence } from './job-runtime.js';
 import { type JobStartAt, jobStartAt } from './job-start-time.js';
@@ -53,6 +54,31 @@ const jobAccountBinding = z.strictObject({
 export const jobFenceSchema = z.strictObject({
   /** Approved text field on related appointment records holding Retainer calendar entry IDs. */
   calendarEntryField: z.uuid().optional(),
+  outsideContacts: z
+    .array(
+      z.strictObject({
+        name: z
+          .string()
+          .trim()
+          .min(1)
+          .max(80)
+          .regex(/^[^\p{Cc}\p{Bidi_Control}]+$/u, 'use a short, single-line name'),
+        email: z
+          .string()
+          .overwrite(normalizeEmail)
+          .max(254)
+          .check(z.email('use one exact email address, without wildcards or a domain rule')),
+      }),
+    )
+    .max(20)
+    .refine(
+      (contacts) => new Set(contacts.map(({ email }) => email)).size === contacts.length,
+      'list each outside email address only once',
+    )
+    .optional()
+    .describe(
+      'Up to 20 named, exact email addresses. Email only, with replies in this assignment’s own threads.',
+    ),
   family: z
     .array(z.string().min(1).max(128))
     .max(20)

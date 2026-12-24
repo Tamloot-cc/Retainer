@@ -7,6 +7,7 @@ import {
   type JobTriggerSource,
 } from '@retainer/shared';
 import { sameValue } from '../idempotency.js';
+import { widensFence } from '../job-runtime/plan-rules.js';
 import type { JobVersion } from '../job-runtime/types.js';
 
 const subset = (after: readonly unknown[], before: readonly unknown[]) =>
@@ -151,17 +152,12 @@ function withinInput(before: unknown, after: unknown) {
 }
 
 /** Family relation changes can widen access to related CRM records, even
- * when they remove recipients. Only drop calendar access or reorder keys. */
+ * when they remove recipients. Addresses may be removed or renamed, and keys reordered. */
 function withinFence(
   before: NonNullable<JobVersion['grant_ceiling']['fence']>,
   after: JobVersion['grant_ceiling']['fence'],
 ) {
-  return (
-    !!after &&
-    subset(after.family, before.family) &&
-    subset(before.family, after.family) &&
-    (!after.calendarEntryField || after.calendarEntryField === before.calendarEntryField)
-  );
+  return !!after && !widensFence(before, after) && subset(before.family, after.family);
 }
 
 type Stop = NonNullable<NonNullable<JobVersion['rules']>['stopWhen']>;

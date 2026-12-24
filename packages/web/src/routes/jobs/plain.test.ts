@@ -644,6 +644,27 @@ describe('the one-automation page in words', () => {
       messageLines(grant, [{ operation: 'inbox_send_email', label: 'sends email from the inbox' }]),
     ).toEqual(['Sends email from the inbox', 'Sends 2 approved WhatsApp templates']);
     expect(messageLines({ tools: [] })).toEqual([]);
+    for (const operation of ['gmail_send_email', 'inbox_send_email']) {
+      const lines = messageLines(
+        {
+          ...grant,
+          tools: [tool(operation)],
+          fence: {
+            family: ['parent'],
+            outsideContacts: [{ name: 'Example Imaging', email: 'scans@example.com' }],
+          },
+        },
+        [],
+        patients,
+      );
+      expect(lines).toContain(
+        'Approved for email only: \u2068Example Imaging\u2069 (\u2068scans@example.com\u2069)',
+      );
+      expect(lines).toContain(
+        'Sends 2 approved WhatsApp templates, only to the patient and their family',
+      );
+      expect(lines.join(' ')).not.toContain('Emails only');
+    }
     expect(calendarText(grant, 'Maya Chen')).toBe(
       'Books and moves appointments in Maya Chen’s calendar',
     );

@@ -1448,9 +1448,22 @@ it('builds one automation from an agent and its own work, and controls them toge
   await addNumber(f);
   const { client, call } = await trusted(f);
   const definition = await reception(f, 'Service agent');
+  const work = await ownWork(f);
+  const outsideContacts = [{ name: 'Example Imaging', email: '  Scans@Example.com ' }];
   const prepared = await call(
     'prepare_automation',
-    create({ kind: 'voice_agent', definition, phone: {}, work: await ownWork(f) }),
+    create({
+      kind: 'voice_agent',
+      definition,
+      phone: {},
+      work: {
+        ...work,
+        version: {
+          ...work.version,
+          grantCeiling: { ...work.version.grantCeiling, fence: { family: [], outsideContacts } },
+        },
+      },
+    }),
   );
   await settle(f);
   const status = await call('get_automation_status', { requestId: prepared.requestId });
@@ -1466,6 +1479,16 @@ it('builds one automation from an agent and its own work, and controls them toge
   const detail = async () =>
     (await (await f.browser(`/v1/automations/voice_agent/${agentId}`)).json()) as AutomationDetail;
   expect((await detail()).voice?.work).toMatchObject({ planId, status: 'active', live: 0 });
+  const saved = await f.browser(`/v1/job-plans/${planId}`);
+  expect(await saved.json()).toMatchObject({
+    versions: [
+      {
+        grantCeiling: {
+          fence: { outsideContacts: [{ name: 'Example Imaging', email: 'scans@example.com' }] },
+        },
+      },
+    ],
+  });
 
   const change = async (action: string) =>
     call('request_automation_change', {

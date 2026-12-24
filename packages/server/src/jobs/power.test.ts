@@ -276,6 +276,26 @@ it('recognizes adding a family fence and removing its calendar access, retaining
   ).toBe(true);
 });
 
+it('compares outside contacts by exact address, regardless of name or order', () => {
+  const fenced = (...emails: string[]) => ({
+    ...live,
+    grant_ceiling: {
+      ...live.grant_ceiling,
+      fence: {
+        family: [],
+        outsideContacts: emails.map((email, i) => ({ name: `Office ${i}`, email })),
+      },
+    },
+  });
+  const first = 'one@example.com';
+  const second = 'two@example.com';
+  expect(jobPowerChanges(fenced(first), fenced(first, second))).toMatchObject([{ code: 'fence' }]);
+  expect(addsJobPower(fenced(first, second), fenced(second, first))).toBe(false);
+  expect(addsJobPower(fenced(first, second), fenced(second))).toBe(false);
+  expect(addsJobPower(fenced(first), fenced())).toBe(false);
+  expect(addsJobPower(fenced(first), fenced(second))).toBe(true);
+});
+
 it('follows a linked voice agent to its next version, but not to another agent', () => {
   const calls = { agentId: 'voice', numberId: 'line', voiceVersionId: 'first' };
   const before = { ...live, grant_ceiling: { ...live.grant_ceiling, calls } };

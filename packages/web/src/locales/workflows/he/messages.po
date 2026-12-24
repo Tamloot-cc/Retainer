@@ -885,6 +885,10 @@ msgid "approved {day} by {0}"
 msgstr "אושרה {day} על ידי {0}"
 
 #: src/routes/jobs/plain.ts
+msgid "Approved for email only: {name} ({email})"
+msgstr "מאושר לדוא״ל בלבד: {name} ({email})"
+
+#: src/routes/jobs/plain.ts
 msgid "approved WhatsApp template"
 msgstr "תבנית WhatsApp מאושרת"
 
@@ -2063,6 +2067,10 @@ msgstr "שולח דוא״ל"
 msgctxt "Email count noun"
 msgid "emails"
 msgstr "הודעות דוא״ל"
+
+#: src/routes/jobs/plain.ts
+msgid "Emails {only}"
+msgstr "שולח דוא״ל אל {only}"
 
 #: src/routes/jobs/plain.ts
 msgid "Emails only {only}"

@@ -885,6 +885,10 @@ msgid "approved {day} by {0}"
 msgstr "approved {day} by {0}"
 
 #: src/routes/jobs/plain.ts
+msgid "Approved for email only: {name} ({email})"
+msgstr "Approved for email only: {name} ({email})"
+
+#: src/routes/jobs/plain.ts
 msgid "approved WhatsApp template"
 msgstr "approved WhatsApp template"
 
@@ -2063,6 +2067,10 @@ msgstr "emails"
 msgctxt "Email count noun"
 msgid "emails"
 msgstr "emails"
+
+#: src/routes/jobs/plain.ts
+msgid "Emails {only}"
+msgstr "Emails {only}"
 
 #: src/routes/jobs/plain.ts
 msgid "Emails only {only}"

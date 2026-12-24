@@ -105,6 +105,12 @@ export function jobAccess(
   items.push(...externalItems);
   if (grant.fence) {
     const field = grant.fence.calendarEntryField;
+    const contacts = grant.fence.outsideContacts
+      ?.map(({ name, email }) => `${name} <${email}>`)
+      .join(', ');
+    const recipients = contacts
+      ? `Email may also go to ${contacts}. The assignment can read and answer replies matched to its sends. Calls, WhatsApp and calendar guests remain family only.`
+      : 'Recipients limited to family.';
     const calendarEntryLabel = field
       ? (schema.fieldOwners.get(field)?.fieldsById.get(field)?.label ??
         'the approved appointment field')
@@ -113,7 +119,7 @@ export function jobAccess(
       kind: 'fence',
       ...grant.fence,
       calendarEntryLabel,
-      text: `Family only (focus${grant.fence.family.length ? ` and ${grant.fence.family.join(', ')}` : ''} and their related records). Recipients limited to family.${calendarEntryLabel ? ` Move guestless family bookings referenced by ${calendarEntryLabel}` : ''}`,
+      text: `Family only (focus${grant.fence.family.length ? ` and ${grant.fence.family.join(', ')}` : ''} and their related records). ${recipients}${calendarEntryLabel ? ` Move guestless family bookings referenced by ${calendarEntryLabel}` : ''}`,
     });
   }
   if (grant.calendar)

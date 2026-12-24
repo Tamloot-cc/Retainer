@@ -379,6 +379,7 @@ type JobThreadOwner = {
   planId: string;
   live: boolean;
   focusRecordId: string | null;
+  outside: boolean;
 };
 
 /**
@@ -394,7 +395,8 @@ export async function findJobThreadOwner(
 ) {
   const [row] = await tx<JobThreadOwner[]>`
     select j.id as "jobId",j.plan_id as "planId",j.state=any(${[...liveJobStates]}::text[]) as live,
-      j.focus_record_id as "focusRecordId"
+      j.focus_record_id as "focusRecordId",
+      bool_or(a.request ? 'outsideEmails') over (partition by j.id) as outside
     from (
       select job_id,0 as rank,first_action_id as action_id from job_threads
       where workspace_id=${workspaceId} and provider=${provider} and account_id=${accountId}
@@ -405,6 +407,7 @@ export async function findJobThreadOwner(
         and account_binding->>'provider'=${provider}
         and coalesce(account_binding->>'connectionId',account_binding->>'installationId')=${accountId}
     ) t join jobs j on j.workspace_id=${workspaceId} and j.id=t.job_id
+    join job_actions a on a.workspace_id=j.workspace_id and a.id=t.action_id
     order by live desc,t.rank,t.action_id limit 1`;
   return row;
 }

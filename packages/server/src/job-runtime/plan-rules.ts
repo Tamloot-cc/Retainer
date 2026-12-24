@@ -1,4 +1,4 @@
-import type { JobPlanRules, JobPrevious } from '@retainer/shared';
+import type { JobFence, JobPlanRules, JobPrevious } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
 import { jobClock } from './state.js';
@@ -151,6 +151,19 @@ export async function planPrevious(
   };
 }
 
+/** Whether a fence lets a job reach anything the one before it did not. */
+export function widensFence(before: JobFence, after: JobFence | undefined) {
+  return (
+    !after ||
+    !!after.outsideContacts?.some(
+      ({ email }) => !before.outsideContacts?.some((contact) => contact.email === email),
+    ) ||
+    after.family.some((key) => !before.family.includes(key)) ||
+    (after.calendarEntryField !== undefined &&
+      after.calendarEntryField !== before.calendarEntryField)
+  );
+}
+
 /**
  * The grant a live job takes when it moves to a new version (§11.1): the
  * version's records, model, calendar and tools, for the same member. A job a trigger
@@ -165,11 +178,7 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
   if (
     !old.trigger &&
     version.approved_by?.id !== old.principalUserId &&
-    ((old.fence &&
-      (!grant.fence ||
-        grant.fence.family.some((key) => !old.fence?.family.includes(key)) ||
-        (grant.fence.calendarEntryField !== undefined &&
-          grant.fence.calendarEntryField !== old.fence.calendarEntryField))) ||
+    ((old.fence && widensFence(old.fence, grant.fence)) ||
       (grant.model && !old.model) ||
       (grant.calendar && !old.calendar) ||
       (grant.calls && requestHash(grant.calls) !== requestHash(old.calls ?? null)) ||

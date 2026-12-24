@@ -139,7 +139,7 @@ export function jobRecordActions(sql: Sql) {
               createdId = row.id;
               scope.records.push(createdId);
             }
-            await restrictFamily(tx, scope);
+            await restrictFamily(tx, scope, input.source);
           }
           const cited = input.source ? await lockSource(tx, context, input.source) : undefined;
           const record = input.id
@@ -243,7 +243,7 @@ async function remember(
           return reserved;
         }
         const scope = await lockFamilyWriteScope(tx, lease, input.id, input.source);
-        if (scope) await restrictFamily(tx, scope);
+        if (scope) await restrictFamily(tx, scope, input.source);
         const plan = await planRemember(tx, context, input.id, {
           text: input.text,
           ...(input.source ? { source: input.source } : {}),

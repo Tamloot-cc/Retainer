@@ -5,6 +5,7 @@ import {
   JOB_CALL_OPERATION,
   JOB_WHATSAPP_OPERATION,
   type JobEffectRequest,
+  type JobFence,
   voiceAgentDefinition,
 } from '@retainer/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1020,11 +1021,11 @@ async function jobInbox(
   const limits = { maxRuns: 40, maxDays: 45, maxSends: 10, runSeconds: 300 };
 
   /** An approved shared plan that may send from the inbox, with an optional Conversation trigger. */
-  async function plan(mode?: 'wake' | 'start', fenced = false) {
+  async function plan(mode?: 'wake' | 'start', fence?: JobFence) {
     const planId = randomUUID();
     const versionId = randomUUID();
     const ceiling = {
-      ...(fenced ? { fence: { family: [] } } : {}),
+      ...(fence ? { fence } : {}),
       records: [],
       model: false,
       tools: grants,
@@ -1064,7 +1065,7 @@ async function jobInbox(
       principalUserId: userId,
       questionRecipientUserId: userId,
       scopes: ['read', 'write'],
-      ...(fenced ? { fence: { family: [] } } : {}),
+      ...(fence ? { fence } : {}),
       records: [],
       model: false,
       tools: grants,
@@ -1142,7 +1143,7 @@ async function jobInbox(
       log: '',
       changed: false,
     });
-  const receive = (from: string, thread?: string) =>
+  const receive = (from: string, thread?: string, replyTo: string[] = []) =>
     resend.deliver(
       inbox.id,
       {
@@ -1150,7 +1151,7 @@ async function jobInbox(
         from,
         to: [inbox.address],
         cc: [],
-        reply_to: [],
+        reply_to: replyTo,
         subject: 'Re: your visit',
         text: 'Thursday works.',
         html: null,
@@ -1494,7 +1495,7 @@ it('refuses a plan version whose inbox send step is not job scope', async () => 
 it('checks fenced inbox sends and the resolved reply recipient before dispatch', async () => {
   const d = await deployment();
   const w = await jobInbox(d);
-  const plan = await w.plan(undefined, true);
+  const plan = await w.plan(undefined, { family: [] });
   const patient = await w.person('Fictional patient', 'patient@example.com');
   await w.person('Other patient', 'other@example.com');
   const { lease } = await w.start(plan, patient);
@@ -1530,6 +1531,7 @@ it('checks fenced inbox sends and the resolved reply recipient before dispatch',
   await w.send(lease, 'reply', { replyReference: allowedRef, body: 'See you then.' });
 });
 
+const imaging = { name: 'Example Imaging', email: 'scans@example.com' };
 let serviceAgents = 0;
 
 /** One agent with a phone, WhatsApp and the workspace's inbox. Every provider is a fake. */
@@ -1620,8 +1622,7 @@ async function serviceAgent() {
     provider: whatsapp,
   })) as { template: string };
 
-  /** The agent's own plan: email, WhatsApp, calls and tasks, for the person alone. */
-  const plan = await w.plan(undefined, true);
+  const plan = await w.plan(undefined, { family: [], outsideContacts: [imaging] });
   await inWorkspace(w.sql, workspaceId, (tx) =>
     runSchemaChange(tx, {
       ...admin,
@@ -1668,6 +1669,8 @@ async function serviceAgent() {
     messages: { numberId, templates: [template] },
     records: [
       { operation: 'records.get', objectTypeId: types.person as string },
+      { operation: 'records.get', objectTypeId: types.conversation as string },
+      { operation: 'records.query', objectTypeId: types.conversation as string },
       { operation: 'records.upsert', objectTypeId: types.task as string },
       { operation: 'records.upsert', objectTypeId: types.appointment as string },
       { operation: 'records.patch', objectTypeId: types.appointment as string },
@@ -1775,9 +1778,40 @@ it('accompanies one person by email, WhatsApp and phone, as one agent with one a
     status: 'done',
   });
 
+  // The same assignment can arrange a scan and answer the center in its own thread.
+  const scan = await w.send(second.lease, 'send', {
+    to: imaging.email,
+    subject: 'A scan',
+    body: 'Any openings?',
+  });
+  await w.settle(second.lease, 'wait');
+  const answer = w.receive(imaging.email, scan.thread);
+  const redirect = w.receive(imaging.email, scan.thread, ['unlisted@example.com']);
+  await w.sync();
+  const scanRun = await w.claim(jobId);
+  const event = await w.eventOf(answer.email);
+  if (!event) throw new Error('missing answer');
+  const redirected = await w.eventOf(redirect.email);
+  if (!redirected) throw new Error('missing redirected reply');
+  expect((await w.broker.context(scanRun.lease)).deliveries.map(({ payload }) => payload)).toEqual(
+    expect.arrayContaining(
+      [event, redirected].map(({ event_id }) => expect.objectContaining({ eventId: event_id })),
+    ),
+  );
+  await expect(
+    w.invoke(scanRun.lease, 'reply', { replyReference: redirected.item, body: 'No' }),
+  ).rejects.toMatchObject({ code: 'job_family_fence' });
+  expect(
+    await w.broker.read(scanRun.lease, {
+      operation: 'events.content',
+      args: { object: 'conversation', id: event.event_id },
+    }),
+  ).toContain('Thursday works.');
+  await w.send(scanRun.lease, 'reply', { replyReference: event.item, body: 'Thursday is good.' });
+
   // It confirms on WhatsApp, with an approved template.
   await expect(
-    effect(second.lease, 'whatsapp', JOB_WHATSAPP_OPERATION, 'message', {
+    effect(scanRun.lease, 'whatsapp', JOB_WHATSAPP_OPERATION, 'message', {
       object: 'person',
       id: created,
       template: w.template,
@@ -1787,7 +1821,7 @@ it('accompanies one person by email, WhatsApp and phone, as one agent with one a
   expect(w.whatsapp.send).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ to: phone, from: w.number }),
   );
-  await w.settle(second.lease, 'wait');
+  await w.settle(scanRun.lease, 'wait');
 
   // Noa calls. The agent on the phone knows the assignment, and the assignment hears about the call.
   const open = await w.conversations.admitPhone({
@@ -1843,10 +1877,85 @@ it('accompanies one person by email, WhatsApp and phone, as one agent with one a
   expect(last.deliveries).toEqual([expect.objectContaining({ kind: 'call' })]);
   await w.settle(last.lease, 'finish');
   await w.sync();
-  expect((await w.woke(jobId)).map(({ kind }) => kind)).toEqual(['reply', 'event', 'call']);
+  expect((await w.woke(jobId)).map(({ kind }) => kind)).toEqual([
+    'reply',
+    'reply',
+    'reply',
+    'event',
+    'call',
+  ]);
   expect(
     await db.owner`select count(*)::integer as n from jobs where plan_id=${w.plan.planId}`,
   ).toEqual([{ n: 1 }]);
+});
+
+it('keeps simultaneous replies from one outside person private to the sending assignments', async () => {
+  const w = await serviceAgent();
+  const contact = await w.person(imaging.name, imaging.email);
+  const observer = await w.start(w.plan, contact);
+  const jobs = [];
+  for (const name of ['A', 'B']) {
+    const person = await w.person(name);
+    const job = await w.start(w.plan, person);
+    const message = { subject: 'Scan', body: `For patient ${name}` };
+    await expect(
+      w.invoke(job.lease, 'send', { ...message, to: 'other@example.com' }),
+    ).rejects.toMatchObject({ code: 'job_family_fence' });
+    const sent = await w.send(job.lease, 'send', { ...message, to: imaging.email });
+    await w.settle(job.lease, 'wait');
+    jobs.push({ ...job, ...sent, person });
+  }
+  const unrelated = w.receive(imaging.email);
+  await w.sync();
+  const replies = jobs.map(({ thread }) => w.receive(imaging.email, thread));
+  // The inbox imports both arrivals in one poll, serially on its installation.
+  await w.sync();
+  const content = (lease: JobLease, id: string) =>
+    w.broker.read(lease, { operation: 'events.content', args: { object: 'conversation', id } });
+  expect(await w.woke(observer.jobId)).toEqual([]);
+  for (const [index, job] of jobs.entries()) {
+    const own = await w.eventOf(replies[index]?.email ?? '');
+    const sent = await w.eventOf(job.emailId);
+    const other = await w.eventOf(replies[1 - index]?.email ?? '');
+    const stranger = await w.eventOf(unrelated.email);
+    if (!own || !sent || !other || !stranger) throw new Error('missing thread events');
+    expect(await w.woke(job.jobId)).toMatchObject([
+      { kind: 'reply', payload: { eventId: own.event_id } },
+    ]);
+    const { lease } = await w.claim(job.jobId);
+    expect((await w.broker.context(lease)).deliveries).toMatchObject([
+      { kind: 'reply', payload: { eventId: own.event_id } },
+    ]);
+    expect(await content(lease, own.event_id)).toContain('Thursday works.');
+    expect(await content(lease, sent.event_id)).toContain('For patient');
+    expect(await content(observer.lease, own.event_id)).toBeNull();
+    expect(await content(lease, other.event_id)).toBeNull();
+    expect(await content(lease, stranger.event_id)).toBeNull();
+    expect(
+      await w.broker.read(lease, {
+        operation: 'records.get',
+        args: { object: 'person', id: contact },
+      }),
+    ).toBeNull();
+    expect(
+      await w.broker.read(lease, { operation: 'records.query', args: { object: 'conversation' } }),
+    ).toMatchObject({ count: 2 });
+    await expect(
+      w.invoke(lease, 'reply', { replyReference: other.item, body: 'No' }),
+    ).rejects.toMatchObject({ code: 'job_thread_owned' });
+    await expect(
+      w.invoke(lease, 'reply', { replyReference: stranger.item, body: 'No' }),
+    ).rejects.toMatchObject({ code: 'job_family_fence' });
+    const cite = (source: string) =>
+      w.effect(lease, 'record_write', 'records.upsert', 'task', {
+        object: 'task',
+        values: { title: 'Confirm Thursday', person: job.person },
+        source,
+      });
+    await expect(cite(other.event_id)).rejects.toMatchObject({ code: 'job_family_fence' });
+    await expect(cite(own.event_id)).resolves.toMatchObject({ status: 'done' });
+    await w.send(lease, 'reply', { replyReference: own.item, body: 'Confirmed.' });
+  }
 });
 
 it('gives one slot to one of two assignments that book it at the same time', async () => {
