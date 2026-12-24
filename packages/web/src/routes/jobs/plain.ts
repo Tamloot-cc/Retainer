@@ -1151,20 +1151,19 @@ export function messageLines(
   const lines = grant.tools
     .filter(({ effectClass, role }) => effectClass === 'send' && !isCalendarRole(role))
     .map(({ operation, role, registrationId }) => {
-      if (role === 'email_send' && contacts?.length && only) return t(i18n)`Emails ${only}`;
-      if (role === 'email_send')
-        return only ? t(i18n)`Emails only ${only}` : t(i18n)`Sends email from Gmail`;
+      if (role === 'email_send') {
+        if (!only) return t(i18n)`Sends email from Gmail`;
+        return contacts?.length ? t(i18n)`Emails ${only}` : t(i18n)`Emails only ${only}`;
+      }
       const label = tools.find(
         (tool) => tool.operation === operation && tool.registrationId === registrationId,
       )?.label;
       return label ? capital(label) : operation;
     });
-  if (contacts?.length) {
-    for (const contact of contacts) {
-      const name = isolate(contact.name);
-      const email = isolate(contact.email);
-      lines.push(t(i18n)`Approved for email only: ${name} (${email})`);
-    }
+  for (const contact of contacts ?? []) {
+    const name = isolate(contact.name);
+    const email = isolate(contact.email);
+    lines.push(t(i18n)`Approved for email only: ${name} (${email})`);
   }
   if (grant.messages) {
     const sender = access.find((item) => item.kind === 'whatsapp_sender');

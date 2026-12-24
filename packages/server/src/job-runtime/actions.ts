@@ -236,7 +236,7 @@ export async function submitJobAction(
     JobAction[]
   >`update job_actions set dispatch_state='submitted',dispatch_nonce=${randomUUID()},
     dispatch_run_id=${lease.runId},dispatch_fence=${lease.fence}::bigint,dispatch_at=clock_timestamp(),
-    request=(request - 'outsideEmails') || ${tx.json(outside ? { outsideEmails: outside } : {})}::jsonb,
+    ${outside ? tx`request=request || ${tx.json({ outsideEmails: outside })}::jsonb,` : tx``}
     provider_idempotency_key=${dispatch.providerIdempotencyKey ?? null},provider_draft_id=${dispatch.providerDraftId ?? null},
     extension_job_id=coalesce(extension_job_id,${dispatch.extensionJobId ?? null}::uuid)
     where id=${actionId} returning *`;
@@ -330,12 +330,13 @@ export async function reserveActionReplacement(
   actor: Json,
 ) {
   await chargeSend(tx, action.job_id, maxSends);
+  // outsideEmails belongs to the original send. The retry records its own at dispatch.
   const [replacement] = await tx<
     JobAction[]
   >`insert into job_actions(workspace_id,job_id,first_run_id,intent_key,kind,operation,
     request_hash,request,resolved_input,account_binding,effect_class,retry_of,created_by)
     select workspace_id,job_id,first_run_id,${JSON.stringify(['retry', action.id])},kind,operation,
-      request_hash,request,resolved_input,account_binding,effect_class,id,${tx.json(jsonValue(actor))}
+      request_hash,request - 'outsideEmails',resolved_input,account_binding,effect_class,id,${tx.json(jsonValue(actor))}
     from job_actions where id=${action.id} and workspace_id=${workspaceId}
     on conflict (workspace_id,job_id,intent_key) do update set status='pending',error_code=null,finished_at=null,
       created_by=excluded.created_by,created_at=clock_timestamp() returning *`;

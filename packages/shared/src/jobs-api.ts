@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
+import { normalizeEmail } from './domain.js';
 import { INPUT_SCHEMA_RULES } from './input-schema.js';
 import { JOB_RUNTIME_LIMITS, type JobPreviewEvidence } from './job-runtime.js';
 import { type JobStartAt, jobStartAt } from './job-start-time.js';
@@ -64,8 +65,7 @@ export const jobFenceSchema = z.strictObject({
           .regex(/^[^\p{Cc}\p{Bidi_Control}]+$/u, 'use a short, single-line name'),
         email: z
           .string()
-          .trim()
-          .toLowerCase()
+          .overwrite(normalizeEmail)
           .max(254)
           .check(z.email('use one exact email address, without wildcards or a domain rule')),
       }),

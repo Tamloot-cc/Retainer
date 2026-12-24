@@ -75,19 +75,23 @@ export async function claimedMessageThread(
     /** Delivers a reply to the owner. False leaves the event to the change feed. */
     async settle(eventId: string) {
       if (message.outbound) return true;
+      if (!owner) return false;
+      let delivered = false;
+      if (owner.live) {
+        const { disposition } = await routeJobDelivery(tx, workspaceId, {
+          planId: owner.planId,
+          sourceKind: 'source_message',
+          sourceScope: `source/${message.sourceAccountId}`,
+          sourceId: eventId,
+          kind: 'reply',
+          payload: { eventId, connectionId: message.connectionId, threadId: message.threadId },
+          jobIds: [owner.jobId],
+        });
+        // The job may have ended since the owner was read.
+        delivered = disposition === 'delivered';
+      }
       // Outside correspondence is private to this assignment even after it ends.
-      if (!owner?.live) return owner?.outside ?? false;
-      const { disposition } = await routeJobDelivery(tx, workspaceId, {
-        planId: owner.planId,
-        sourceKind: 'source_message',
-        sourceScope: `source/${message.sourceAccountId}`,
-        sourceId: eventId,
-        kind: 'reply',
-        payload: { eventId, connectionId: message.connectionId, threadId: message.threadId },
-        jobIds: [owner.jobId],
-      });
-      // The job may have ended since the owner was read.
-      return owner.outside || disposition === 'delivered';
+      return delivered || owner.outside;
     },
   };
 }

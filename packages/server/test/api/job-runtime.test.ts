@@ -32,7 +32,6 @@ import { inWorkspace } from '../../src/db/tx.js';
 import { createExtensionControlApp } from '../../src/extension-control/app.js';
 import { type ClaimedJob, ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
-import { resolveBindingPlan } from '../../src/extensions/bindings.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { installedTools } from '../../src/extensions/tools.js';
 import { requestHash } from '../../src/idempotency.js';
@@ -64,7 +63,6 @@ import { logEventFor } from '../../src/memory/service.js';
 import { createModelProxy } from '../../src/model/proxy.js';
 import { createRecord, patchRecord, withWrite } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
-import { loadSchemaState } from '../../src/schema/load.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { appendGmailMessage } from '../../src/sources/gmail.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
@@ -72,6 +70,7 @@ import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extension
 import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
+import { gmailBindingPlan } from '../helpers/gmail-evidence.js';
 import { type Received, testRunTokens } from '../helpers/model.js';
 
 const db = useTestDatabase();
@@ -649,16 +648,7 @@ it('isolates concurrent Gmail replies by the sending assignment, even for a know
   await starter(sql, owner);
   const catalog = gmailJobCatalog();
   const { installationId, connectionId, grant } = await connectGmailFixture(owner, catalog, sql);
-  const schema = await inWorkspace(sql, workspaceId, (tx) => loadSchemaState(tx, workspaceId));
-  const plan = resolveBindingPlan(
-    schema,
-    required(catalog.list()[0]).manifest,
-    { email: { action: 'existing', objects: ['conversation'] } },
-    null,
-    'never',
-    new Set(),
-    true,
-  ).plan;
+  const plan = await gmailBindingPlan(sql, workspaceId, required(catalog.list()[0]).manifest);
   await db.owner`update extension_installations set bindings=${db.owner.json(plan)},bindings_revision=1 where id=${installationId}`;
   const contact = await createRecord(sql, owner, 'person', {
     name: imaging.name,
@@ -2440,15 +2430,8 @@ it('limits a focused job to one family, including related records, evidence and 
   const owner = await member();
   const { workspaceId } = owner;
   const sql = db.connect({ role: RUNTIME_ROLE });
+  await starter(sql, owner);
   await inWorkspace(sql, workspaceId, async (tx) => {
-    await seedWorkspace(tx, workspaceId);
-    await applyTemplate(tx, {
-      workspaceId,
-      actor: owner.actor,
-      scopes: ['admin', 'schema:write'],
-      name: 'starter',
-      trusted: true,
-    });
     const changed = await runSchemaChange(tx, {
       workspaceId,
       actor: owner.actor,
