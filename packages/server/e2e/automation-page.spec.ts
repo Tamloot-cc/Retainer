@@ -3,6 +3,7 @@ import { voiceAgentDefinition } from '@retainer/shared';
 import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
+import { chooseAccountLanguage } from './localization-helpers.js';
 import { captureState } from './state-audit-capture.js';
 
 // An agent with its own plan is one automation with one page (docs/specs/automations.md §3).
@@ -301,4 +302,23 @@ test('one automation has one page: its people, its conversations and its setup',
   await expect(page.getByRole('region', { name: 'Now and next' })).toContainText('X-ray');
   await expect(page.getByLabel('Tell it something about Dana Levi')).toBeVisible();
   await captureState(page, 'automation-person');
+
+  // The same pages in Hebrew, right to left.
+  await page.goto(`${accounts.url}/app/account`);
+  await chooseAccountLanguage(page, 'he');
+  for (const [state, path] of [
+    ['list', '/automations'],
+    ['patients', `/automations/${agent}`],
+    ['conversations', `/automations/${agent}?tab=conversations`],
+    ['setup-starts', `/automations/${agent}?tab=setup&section=starts`],
+    ['setup-may', `/automations/${agent}?tab=setup&section=may`],
+    ['setup-phone', `/automations/${agent}?tab=setup&section=phone`],
+    ['setup-changes', `/automations/${agent}?tab=setup&section=changes`],
+    ['person', `/jobs/${danaJob.id}`],
+  ] as const) {
+    await page.goto(`${app}${path}`);
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible();
+    await captureState(page, `automation-he-${state}`);
+  }
 });

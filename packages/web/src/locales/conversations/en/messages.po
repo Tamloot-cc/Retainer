@@ -156,14 +156,6 @@ msgstr "{count, plural, one {# recording} other {# recordings}}"
 msgid "{count} records"
 msgstr "{count} records"
 
-#: src/routes/voice-agents/words.ts
-msgid "{done, plural, one {# action done} other {# actions done}}"
-msgstr "{done, plural, one {# action done} other {# actions done}}"
-
-#: src/routes/voice-agents/words.ts
-msgid "{kind}, {length}"
-msgstr "{kind}, {length}"
-
 #: src/routes/agent/model.ts
 msgid "{label} ({count} calls)"
 msgstr "{label} ({count} calls)"
@@ -189,14 +181,6 @@ msgstr "{line}, but {0}"
 #: src/routes/voice-agents/words.ts
 msgid "{minutes, plural, one {# minute} other {# minutes}}"
 msgstr "{minutes, plural, one {# minute} other {# minutes}}"
-
-#: src/routes/voice-agents/words.ts
-msgid "{n, plural, one {# call in the last 30 days} other {# calls in the last 30 days}}"
-msgstr "{n, plural, one {# call in the last 30 days} other {# calls in the last 30 days}}"
-
-#: src/routes/voice-agents/words.ts
-msgid "{n, plural, one {# conversation in the last 30 days} other {# conversations in the last 30 days}}"
-msgstr "{n, plural, one {# conversation in the last 30 days} other {# conversations in the last 30 days}}"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "{name} ·"
@@ -229,14 +213,6 @@ msgstr "{name}: the connected calendar is not being read."
 #: src/routes/voice-agents/preview.tsx
 msgid "{path} ·"
 msgstr "{path} ·"
-
-#: src/routes/voice-agents/words.ts
-msgid "{pending} still running"
-msgstr "{pending} still running"
-
-#: src/routes/voice-agents/words.ts
-msgid "{refused} refused"
-msgstr "{refused} refused"
 
 #: src/routes/voice-agents/words.ts
 msgid "{seconds, plural, one {# second} other {# seconds}}"
@@ -525,14 +501,6 @@ msgstr "Calendar"
 msgid "Call connected"
 msgstr "Call connected"
 
-#: src/routes/voice-agents/words.ts
-msgid "Call from the web link"
-msgstr "Call from the web link"
-
-#: src/routes/voice-agents/words.ts
-msgid "Call the agent placed"
-msgstr "Call the agent placed"
-
 #: src/routes/voice-agents/preview.tsx
 msgid "Calls"
 msgstr "Calls"
@@ -566,10 +534,6 @@ msgstr "Can hear"
 #: src/routes/voice-agents/listed-members.tsx
 msgid "Cancel"
 msgstr "Cancel"
-
-#: src/routes/voice-agents/words.ts
-msgid "Cancelled before it connected"
-msgstr "Cancelled before it connected"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Cancels calendar events"
@@ -1471,10 +1435,6 @@ msgstr "Message"
 msgid "Messages"
 msgstr "Messages"
 
-#: src/routes/voice-agents/words.ts
-msgid "Missed"
-msgstr "Missed"
-
 #: src/routes/voice-agents/page.tsx
 msgid "More actions"
 msgstr "More actions"
@@ -1530,21 +1490,9 @@ msgstr "Next / previous activity"
 msgid "No activity matches your search"
 msgstr "No activity matches your search"
 
-#: src/routes/voice-agents/words.ts
-msgid "No answer"
-msgstr "No answer"
-
-#: src/routes/voice-agents/words.ts
-msgid "No calls in the last 30 days"
-msgstr "No calls in the last 30 days"
-
 #: src/routes/agent/chat.tsx
 msgid "No chats yet"
 msgstr "No chats yet"
-
-#: src/routes/voice-agents/words.ts
-msgid "No conversations in the last 30 days"
-msgstr "No conversations in the last 30 days"
 
 #: src/routes/agent/mentions.ts
 msgid "No matching contacts"
@@ -1810,10 +1758,6 @@ msgstr "Pending"
 msgid "Phone agent"
 msgstr "Phone agent"
 
-#: src/routes/voice-agents/words.ts
-msgid "Phone call"
-msgstr "Phone call"
-
 #: src/routes/voice-agents/preview.tsx
 msgid "Phone number with country code"
 msgstr "Phone number with country code"
@@ -1850,10 +1794,6 @@ msgstr "Preparing draft"
 #: src/routes/voice-agents/chat-block.tsx
 msgid "Preparing preview…"
 msgstr "Preparing preview…"
-
-#: src/routes/voice-agents/words.ts
-msgid "Reached voicemail"
-msgstr "Reached voicemail"
 
 #: src/routes/events/whatsapp-delivery.tsx
 msgid "Read"
@@ -2583,17 +2523,9 @@ msgstr "The calendar account owner must connect their account."
 msgid "The call ended."
 msgstr "The call ended."
 
-#: src/routes/voice-agents/words.ts
-msgid "The call failed"
-msgstr "The call failed"
-
 #: src/routes/voice-agents/listed-members.tsx
 msgid "The caller chooses. The agent can’t assign anyone else."
 msgstr "The caller chooses. The agent can’t assign anyone else."
-
-#: src/routes/voice-agents/words.ts
-msgid "The caller hung up early"
-msgstr "The caller hung up early"
 
 #: src/routes/agent/chat.tsx
 msgid "The chat and everything in it are erased. This can’t be undone. What the agent saved to your workspace stays."
@@ -2626,10 +2558,6 @@ msgstr "the extension is no longer installed"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "The hand-off failed"
 msgstr "The hand-off failed"
-
-#: src/routes/voice-agents/words.ts
-msgid "The line was busy"
-msgstr "The line was busy"
 
 #: src/routes/agent/model.ts
 msgid "The message couldn't be sent. Check your connection and try again."
@@ -3107,10 +3035,6 @@ msgstr "What this meeting added"
 #: src/routes/voice-agents/numbers.tsx
 msgid "WhatsApp"
 msgstr "WhatsApp"
-
-#: src/routes/voice-agents/words.ts
-msgid "WhatsApp messages, {sent} sent"
-msgstr "WhatsApp messages, {sent} sent"
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "WhatsApp reply"

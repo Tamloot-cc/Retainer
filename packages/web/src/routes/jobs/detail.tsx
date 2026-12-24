@@ -142,6 +142,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
   const removals = changes.controls.filter(({ action }) => ['archive', 'delete'].includes(action));
   const title = job.focus ? (job.focus.label ?? t`Untitled record`) : job.name;
   const { automationPlanId, focus } = job;
+  const focusLabel = focus?.label;
   const stopLabel = notStarted
     ? timing.cancel
     : focus
@@ -178,11 +179,10 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           {fact ? <span>{fact}</span> : null}
           {focus ? (
             <Link className={linkClass} to="/r/$id" params={{ id: focus.id }}>
-              {focus.label ? (
-                <span>
-                  <bdi>{focus.label}</bdi>
-                  <Trans>’s record</Trans>
-                </span>
+              {focusLabel ? (
+                <Trans>
+                  <bdi>{focusLabel}</bdi>’s record
+                </Trans>
               ) : (
                 t`Open record`
               )}

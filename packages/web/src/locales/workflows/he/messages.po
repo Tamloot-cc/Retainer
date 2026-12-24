@@ -135,10 +135,6 @@ msgstr " החשבון."
 msgid "'s Connected apps."
 msgstr " האפליקציות המחוברות."
 
-#: src/routes/jobs/detail.tsx
-msgid "’s record"
-msgstr " הרשומה"
-
 #. placeholder {0}: button.label
 #: src/routes/extensions/record-buttons.tsx
 msgid "“<0>{0}</0>” finished."
@@ -225,16 +221,6 @@ msgstr "{0} לא נעצרו. אפשר לנסות שוב."
 msgid "{0} from version {1}"
 msgstr "{0} מגרסה {1}"
 
-#. placeholder {0}: countFocus(focus, live)
-#: src/routes/jobs/plain.ts
-msgid "{0} in progress"
-msgstr "{0} בתהליך"
-
-#. placeholder {0}: count(stats.sendsLast30Days, noun, i18n)
-#: src/routes/jobs/plain.ts
-msgid "{0} in the last 30 days"
-msgstr "{0} ב־30 הימים האחרונים"
-
 #. placeholder {0}: records(sweep.skippedStop)
 #: src/routes/jobs/starts.tsx
 msgid "{0} matched the stop rule"
@@ -260,11 +246,6 @@ msgstr "{0} דורש מערך JSON."
 msgid "{0} needs a JSON object."
 msgstr "{0} דורש אובייקט JSON."
 
-#. placeholder {0}: countFocus(focus, live)
-#: src/routes/jobs/plain.ts
-msgid "{0} on hold"
-msgstr "{0} בהמתנה"
-
 #. placeholder {0}: result.affectedJobs
 #: src/routes/automations/people.tsx
 msgid "{0} put back in line"
@@ -279,11 +260,6 @@ msgstr "{0} שנ׳"
 #: src/routes/automations/one-page.tsx
 msgid "{0} start rules are blocked"
 msgstr "{0} כללי התחלה חסומים"
-
-#. placeholder {0}: countFocus(focus, live)
-#: src/routes/jobs/plain.ts
-msgid "{0} still in progress"
-msgstr "{0} עדיין בתהליך"
 
 #. placeholder {0}: countFocus(focus, stopped)
 #: src/routes/jobs/plan-controls.tsx
@@ -476,6 +452,10 @@ msgstr "{summary} הפעולה מתבצעת בשמך."
 #: src/routes/jobs/plain.ts
 msgid "{text} ({n} times)"
 msgstr "{text} ({n} פעמים)"
+
+#: src/routes/jobs/detail.tsx
+msgid "<0>{focusLabel}</0>’s record"
+msgstr "הרשומה של <0>{focusLabel}</0>"
 
 #: src/routes/extensions/run-history.tsx
 msgid "1 attempt"
@@ -1691,11 +1671,6 @@ msgstr "המשך הגדרת מה שהיא עושה"
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Continue to WhatsApp"
 msgstr "המשך ל־WhatsApp"
-
-#. placeholder {0}: dayText(job.timer.at, now, timeZone, i18n)
-#: src/routes/jobs/plain.ts
-msgid "Continues {0}"
-msgstr "ממשיך {0}"
 
 #: src/routes/jobs/plain.ts
 msgid "Continues the work on the {what}"
@@ -3212,17 +3187,6 @@ msgstr "מזהה מי מתקשר"
 msgid "Language"
 msgstr "שפה"
 
-#. placeholder {0}: nounLabel(noun, false, i18n)
-#: src/routes/jobs/plain.ts
-msgid "Last {0} {day}"
-msgstr "{0} אחרון {day}"
-
-#. placeholder {0}: nounLabel(noun, false, i18n)
-#. placeholder {1}: timeText(stats.lastSendAt, timeZone)
-#: src/routes/jobs/plain.ts
-msgid "Last {0} {day} at {1}"
-msgstr "{0} אחרון {day} בשעה {1}"
-
 #: src/routes/automations/copy.ts
 msgid "Last activity"
 msgstr "פעילות אחרונה"
@@ -3734,21 +3698,6 @@ msgstr "לא"
 msgid "no {0}"
 msgstr "ללא {0}"
 
-#. placeholder {0}: plural(noun, i18n)
-#: src/routes/jobs/plain.ts
-msgid "No {0} go out"
-msgstr "לא יוצאים {0}"
-
-#. placeholder {0}: focus.many
-#: src/routes/jobs/plain.ts
-msgid "No {0} in progress"
-msgstr "אין {0} בתהליך"
-
-#. placeholder {0}: plural(noun, i18n)
-#: src/routes/jobs/plain.ts
-msgid "No {0} in the last 30 days"
-msgstr "אין {0} ב־30 הימים האחרונים"
-
 #: src/routes/automations/copy.ts
 msgid "No active automations"
 msgstr "אין אוטומציות פעילות"
@@ -3983,10 +3932,6 @@ msgstr "עוד לא הסתיים דבר"
 #: src/routes/automations/copy.ts
 msgid "Nothing needs attention"
 msgstr "אין פריטים לטיפול"
-
-#: src/routes/jobs/plain.ts
-msgid "Nothing runs"
-msgstr "דבר אינו פועל"
 
 #: src/routes/jobs/starts.tsx
 msgid "Nothing skipped."

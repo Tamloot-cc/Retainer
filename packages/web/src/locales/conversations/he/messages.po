@@ -156,14 +156,6 @@ msgstr "{count, plural, one {הקלטה אחת} two {שתי הקלטות} other 
 msgid "{count} records"
 msgstr "{count} רשומות"
 
-#: src/routes/voice-agents/words.ts
-msgid "{done, plural, one {# action done} other {# actions done}}"
-msgstr "{done, plural, one {בוצעה פעולה אחת} two {בוצעו שתי פעולות} other {בוצעו # פעולות}}"
-
-#: src/routes/voice-agents/words.ts
-msgid "{kind}, {length}"
-msgstr "{kind}, {length}"
-
 #: src/routes/agent/model.ts
 msgid "{label} ({count} calls)"
 msgstr "{label} ({count} קריאות)"
@@ -189,14 +181,6 @@ msgstr "{line}, אך {0}"
 #: src/routes/voice-agents/words.ts
 msgid "{minutes, plural, one {# minute} other {# minutes}}"
 msgstr "{minutes, plural, one {דקה אחת} two {שתי דקות} other {# דקות}}"
-
-#: src/routes/voice-agents/words.ts
-msgid "{n, plural, one {# call in the last 30 days} other {# calls in the last 30 days}}"
-msgstr "{n, plural, one {שיחה אחת ב־30 הימים האחרונים} two {שתי שיחות ב־30 הימים האחרונים} other {# שיחות ב־30 הימים האחרונים}}"
-
-#: src/routes/voice-agents/words.ts
-msgid "{n, plural, one {# conversation in the last 30 days} other {# conversations in the last 30 days}}"
-msgstr "{n, plural, one {שיחה אחת ב־30 הימים האחרונים} two {שתי שיחות ב־30 הימים האחרונים} other {# שיחות ב־30 הימים האחרונים}}"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "{name} ·"
@@ -229,14 +213,6 @@ msgstr "{name}: היומן המחובר אינו נקרא."
 #: src/routes/voice-agents/preview.tsx
 msgid "{path} ·"
 msgstr "{path} ·"
-
-#: src/routes/voice-agents/words.ts
-msgid "{pending} still running"
-msgstr "{pending} עדיין בביצוע"
-
-#: src/routes/voice-agents/words.ts
-msgid "{refused} refused"
-msgstr "{refused} נדחו"
 
 #: src/routes/voice-agents/words.ts
 msgid "{seconds, plural, one {# second} other {# seconds}}"
@@ -525,14 +501,6 @@ msgstr "לוח שנה"
 msgid "Call connected"
 msgstr "השיחה התחברה"
 
-#: src/routes/voice-agents/words.ts
-msgid "Call from the web link"
-msgstr "שיחה דרך קישור האינטרנט"
-
-#: src/routes/voice-agents/words.ts
-msgid "Call the agent placed"
-msgstr "שיחה שהסוכן יזם"
-
 #: src/routes/voice-agents/preview.tsx
 msgid "Calls"
 msgstr "שיחות"
@@ -566,10 +534,6 @@ msgstr "יכול לשמוע"
 #: src/routes/voice-agents/listed-members.tsx
 msgid "Cancel"
 msgstr "ביטול"
-
-#: src/routes/voice-agents/words.ts
-msgid "Cancelled before it connected"
-msgstr "בוטלה לפני החיבור"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Cancels calendar events"
@@ -1471,10 +1435,6 @@ msgstr "הודעה"
 msgid "Messages"
 msgstr "הודעות"
 
-#: src/routes/voice-agents/words.ts
-msgid "Missed"
-msgstr "לא נענתה"
-
 #: src/routes/voice-agents/page.tsx
 msgid "More actions"
 msgstr "פעולות נוספות"
@@ -1530,21 +1490,9 @@ msgstr "פעילות הבאה / הקודמת"
 msgid "No activity matches your search"
 msgstr "לא נמצאה פעילות התואמת לחיפוש"
 
-#: src/routes/voice-agents/words.ts
-msgid "No answer"
-msgstr "ללא מענה"
-
-#: src/routes/voice-agents/words.ts
-msgid "No calls in the last 30 days"
-msgstr "אין שיחות ב־30 הימים האחרונים"
-
 #: src/routes/agent/chat.tsx
 msgid "No chats yet"
 msgstr "עדיין אין צ׳אטים"
-
-#: src/routes/voice-agents/words.ts
-msgid "No conversations in the last 30 days"
-msgstr "אין שיחות ב־30 הימים האחרונים"
 
 #: src/routes/agent/mentions.ts
 msgid "No matching contacts"
@@ -1810,10 +1758,6 @@ msgstr "בהמתנה"
 msgid "Phone agent"
 msgstr "סוכן טלפוני"
 
-#: src/routes/voice-agents/words.ts
-msgid "Phone call"
-msgstr "שיחת טלפון"
-
 #: src/routes/voice-agents/preview.tsx
 msgid "Phone number with country code"
 msgstr "מספר טלפון עם קידומת מדינה"
@@ -1850,10 +1794,6 @@ msgstr "הכנת טיוטה"
 #: src/routes/voice-agents/chat-block.tsx
 msgid "Preparing preview…"
 msgstr "הכנת תצוגה מקדימה…"
-
-#: src/routes/voice-agents/words.ts
-msgid "Reached voicemail"
-msgstr "הגעה לתא הקולי"
 
 #: src/routes/events/whatsapp-delivery.tsx
 msgid "Read"
@@ -2583,17 +2523,9 @@ msgstr "בעל החשבון של היומן צריך לחבר את החשבון.
 msgid "The call ended."
 msgstr "השיחה הסתיימה."
 
-#: src/routes/voice-agents/words.ts
-msgid "The call failed"
-msgstr "השיחה נכשלה"
-
 #: src/routes/voice-agents/listed-members.tsx
 msgid "The caller chooses. The agent can’t assign anyone else."
 msgstr "הבחירה היא של מי שמתקשר. הסוכן לא יכול לשייך לאף אחד אחר."
-
-#: src/routes/voice-agents/words.ts
-msgid "The caller hung up early"
-msgstr "המתקשר ניתק מוקדם"
 
 #: src/routes/agent/chat.tsx
 msgid "The chat and everything in it are erased. This can’t be undone. What the agent saved to your workspace stays."
@@ -2626,10 +2558,6 @@ msgstr "ההרחבה כבר אינה מותקנת"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "The hand-off failed"
 msgstr "העברת הטיפול נכשלה"
-
-#: src/routes/voice-agents/words.ts
-msgid "The line was busy"
-msgstr "הקו היה תפוס"
 
 #: src/routes/agent/model.ts
 msgid "The message couldn't be sent. Check your connection and try again."
@@ -3107,10 +3035,6 @@ msgstr "מה נוסף מהפגישה"
 #: src/routes/voice-agents/numbers.tsx
 msgid "WhatsApp"
 msgstr "WhatsApp"
-
-#: src/routes/voice-agents/words.ts
-msgid "WhatsApp messages, {sent} sent"
-msgstr "הודעות WhatsApp, נשלחו {sent}"
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "WhatsApp reply"

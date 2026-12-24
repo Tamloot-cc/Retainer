@@ -135,10 +135,6 @@ msgstr "’s account."
 msgid "'s Connected apps."
 msgstr "'s Connected apps."
 
-#: src/routes/jobs/detail.tsx
-msgid "’s record"
-msgstr "’s record"
-
 #. placeholder {0}: button.label
 #: src/routes/extensions/record-buttons.tsx
 msgid "“<0>{0}</0>” finished."
@@ -225,16 +221,6 @@ msgstr "{0} couldn’t be stopped. Try again."
 msgid "{0} from version {1}"
 msgstr "{0} from version {1}"
 
-#. placeholder {0}: countFocus(focus, live)
-#: src/routes/jobs/plain.ts
-msgid "{0} in progress"
-msgstr "{0} in progress"
-
-#. placeholder {0}: count(stats.sendsLast30Days, noun, i18n)
-#: src/routes/jobs/plain.ts
-msgid "{0} in the last 30 days"
-msgstr "{0} in the last 30 days"
-
 #. placeholder {0}: records(sweep.skippedStop)
 #: src/routes/jobs/starts.tsx
 msgid "{0} matched the stop rule"
@@ -260,11 +246,6 @@ msgstr "{0} needs a JSON array."
 msgid "{0} needs a JSON object."
 msgstr "{0} needs a JSON object."
 
-#. placeholder {0}: countFocus(focus, live)
-#: src/routes/jobs/plain.ts
-msgid "{0} on hold"
-msgstr "{0} on hold"
-
 #. placeholder {0}: result.affectedJobs
 #: src/routes/automations/people.tsx
 msgid "{0} put back in line"
@@ -279,11 +260,6 @@ msgstr "{0} s"
 #: src/routes/automations/one-page.tsx
 msgid "{0} start rules are blocked"
 msgstr "{0} start rules are blocked"
-
-#. placeholder {0}: countFocus(focus, live)
-#: src/routes/jobs/plain.ts
-msgid "{0} still in progress"
-msgstr "{0} still in progress"
 
 #. placeholder {0}: countFocus(focus, stopped)
 #: src/routes/jobs/plan-controls.tsx
@@ -476,6 +452,10 @@ msgstr "{summary} It acts as you."
 #: src/routes/jobs/plain.ts
 msgid "{text} ({n} times)"
 msgstr "{text} ({n} times)"
+
+#: src/routes/jobs/detail.tsx
+msgid "<0>{focusLabel}</0>’s record"
+msgstr "<0>{focusLabel}</0>’s record"
 
 #: src/routes/extensions/run-history.tsx
 msgid "1 attempt"
@@ -1691,11 +1671,6 @@ msgstr "Continue setup of what it does"
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Continue to WhatsApp"
 msgstr "Continue to WhatsApp"
-
-#. placeholder {0}: dayText(job.timer.at, now, timeZone, i18n)
-#: src/routes/jobs/plain.ts
-msgid "Continues {0}"
-msgstr "Continues {0}"
 
 #: src/routes/jobs/plain.ts
 msgid "Continues the work on the {what}"
@@ -3212,17 +3187,6 @@ msgstr "Knows who’s calling"
 msgid "Language"
 msgstr "Language"
 
-#. placeholder {0}: nounLabel(noun, false, i18n)
-#: src/routes/jobs/plain.ts
-msgid "Last {0} {day}"
-msgstr "Last {0} {day}"
-
-#. placeholder {0}: nounLabel(noun, false, i18n)
-#. placeholder {1}: timeText(stats.lastSendAt, timeZone)
-#: src/routes/jobs/plain.ts
-msgid "Last {0} {day} at {1}"
-msgstr "Last {0} {day} at {1}"
-
 #: src/routes/automations/copy.ts
 msgid "Last activity"
 msgstr "Last activity"
@@ -3734,21 +3698,6 @@ msgstr "No"
 msgid "no {0}"
 msgstr "no {0}"
 
-#. placeholder {0}: plural(noun, i18n)
-#: src/routes/jobs/plain.ts
-msgid "No {0} go out"
-msgstr "No {0} go out"
-
-#. placeholder {0}: focus.many
-#: src/routes/jobs/plain.ts
-msgid "No {0} in progress"
-msgstr "No {0} in progress"
-
-#. placeholder {0}: plural(noun, i18n)
-#: src/routes/jobs/plain.ts
-msgid "No {0} in the last 30 days"
-msgstr "No {0} in the last 30 days"
-
 #: src/routes/automations/copy.ts
 msgid "No active automations"
 msgstr "No active automations"
@@ -3983,10 +3932,6 @@ msgstr "Nothing has ended yet"
 #: src/routes/automations/copy.ts
 msgid "Nothing needs attention"
 msgstr "Nothing needs attention"
-
-#: src/routes/jobs/plain.ts
-msgid "Nothing runs"
-msgstr "Nothing runs"
 
 #: src/routes/jobs/starts.tsx
 msgid "Nothing skipped."
