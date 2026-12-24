@@ -415,7 +415,41 @@ function normalizeVersion(input: unknown) {
   for (const [step, { scope, operation }] of Object.entries(version.intentSteps))
     if (scope !== 'job' && sends.has(operation))
       throw fieldError(`step "${step}" sends with ${operation}, so it must use job scope`);
+  const missing = Object.entries(version.intentSteps).flatMap(([step, { operation }]) => {
+    const grant = missingGrant(version.grantCeiling, operation);
+    return grant ? [`step "${step}" uses ${operation}, which needs ${grant}`] : [];
+  });
+  if (missing.length)
+    throw fieldError(
+      `${missing.slice(0, 5).join('; ')}. Add the grant, or remove the step`.slice(0, 1000),
+    );
   return version;
+}
+
+/** The part of the grant a declared step needs and does not have, or false. */
+function missingGrant(grant: z.infer<typeof sourceSchema>['grantCeiling'], operation: string) {
+  const granted = (entries: { operation: string }[]) =>
+    entries.some((entry) => entry.operation === operation);
+  switch (operation) {
+    case JOB_CALL_OPERATION:
+      return !grant.calls && 'grantCeiling.calls';
+    case JOB_WHATSAPP_OPERATION:
+      return !grant.messages && 'grantCeiling.messages';
+    case 'agent.turn':
+    case 'model.generate':
+      return !grant.model && 'grantCeiling.model: true';
+    case 'records.upsert':
+    case 'records.patch':
+    case 'records.remember':
+      return !granted(grant.records) && `${operation} in grantCeiling.records`;
+    default:
+      return !granted(grant.tools) && 'that tool in grantCeiling.tools';
+  }
+}
+
+/** Refuses a draft's version now, before anything saves it. */
+export function checkDraftVersion(version: JobDraftInput['version']) {
+  return normalizeVersion({ ...version, sdkVersion: String(JOB_SDK_VERSION) });
 }
 
 function normalizedStartInput(version: Pick<JobVersion, 'input_schema'>, input: unknown) {
@@ -911,7 +945,7 @@ export class Jobs {
     } = {},
   ) {
     const { workspaceId } = caller;
-    const version = normalizeVersion({ ...draft.version, sdkVersion: String(JOB_SDK_VERSION) });
+    const version = checkDraftVersion(draft.version);
     const legacyPlan = draft.kind === 'shared' ? draft.planId : undefined;
     const target = draft.kind === 'shared' ? draft.target : undefined;
     if (legacyPlan && (target || draft.revisesDraftId))

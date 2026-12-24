@@ -635,7 +635,7 @@ it('previews an unapproved version in the sandbox and reports where live results
 });
 const modelAction: JobActionRequest = {
   intent: { scope: 'batch', step: 'summary', item: 'first' },
-  operation: { kind: 'model', operation: 'summarize' },
+  operation: { kind: 'model', operation: 'model.generate' },
   input: { text: 'draft' },
 };
 
@@ -684,7 +684,7 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false, inputSchema = 
           ? { ...emptyGrant, triggerMember: { userId: triggerUserId, accounts: [] } }
           : emptyGrant,
         limits: { maxRuns, maxDays: 5, maxSends },
-        intentSteps: { summary: { operation: 'summarize', scope: 'batch' } },
+        intentSteps: { summary: { operation: 'model.generate', scope: 'batch' } },
       }),
     );
     return jobs.recordValidation(workspaceId, plan.id, version.id, {
