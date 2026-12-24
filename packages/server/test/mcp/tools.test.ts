@@ -478,7 +478,10 @@ describe('the discover_schema guide', () => {
               'call_prompt_too_long',
               'call_no_number',
               'call_number_ambiguous',
-              // The first-party tool operations its worked example grants.
+              // The fence refusal and first-party operations covered by the guide.
+              'job_family_fence',
+              'inbox_send_email',
+              'inbox_reply',
               'gmail_send_email',
               'google_calendar_create_event',
             ]
