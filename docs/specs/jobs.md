@@ -639,7 +639,8 @@ Waiting only. A failed run leaves a job with an open question in Needs you.
   longer needs it. Retry looks at once and is refused while access is still
   gone. In its last run the same loss expires the job instead. A job that
   moves to a new version with a tool it has no account for gets the same
-  error.
+  error. A job whose member has not approved the new version (§10) waits the
+  same way, with the error `job_version_refused`.
 - **A merged record keeps its job.** The job follows the record that
   survives the merge and carries on. In one case it cannot: if that record
   already has a live record-mode job of the same plan and the incoming job
@@ -860,6 +861,13 @@ This section is brief on purpose. Its privacy side is deferred (§15).
   Otherwise the job keeps the accounts it was bound to, for the tools the
   new version still grants. If a granted tool has no bound account, the job
   gets the error `job_authority_lost`. Spent runs and sends stay spent.
+- **A job a person started takes only changes that person agreed to.** When
+  someone else approved the version, the job refuses one that widens its
+  grant. If it can call, send or make page links, it also refuses one that
+  changes the code, goal, completion criteria or rules, or raises a limit. It
+  gets the error `job_version_refused` until that person publishes a version.
+  An edit by an agent they trust is approved as theirs
+  ([Trusting agents](agent-trust.md) §7), so their jobs follow it.
   The limits come from the new version, and the time limit is counted again
   from the job's start with the new `maxDays`, unless the last run is
   already due.

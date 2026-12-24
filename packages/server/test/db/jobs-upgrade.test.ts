@@ -732,7 +732,7 @@ describe('jobs upgrade races (§20)', () => {
     expect(await current()).toMatchObject({
       contacts: [],
       state: 'waiting',
-      reason: 'job_authority_lost',
+      reason: 'job_version_refused',
     });
   });
 

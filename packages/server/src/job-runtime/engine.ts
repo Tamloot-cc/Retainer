@@ -8,7 +8,7 @@ import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { admitJob, checkLiveAuthority, lockAuthority, lockJobAdmission } from './authority.js';
 import { lockJobConfiguration, lockPlanRouting, routeJobDelivery } from './delivery.js';
-import { movedAuthority, PLAN_FAILURE_PAUSE } from './plan-rules.js';
+import { movedAuthority, needsMemberApproval, PLAN_FAILURE_PAUSE } from './plan-rules.js';
 import { closeMissedStart, missedStart, startWindow } from './start-time.js';
 import {
   abandonDispatches,
@@ -212,7 +212,13 @@ export class JobEngine {
         )
           return null;
         if (!plannedAuthority || (plannedAuthority.fence && !job.focus_record_id)) {
-          await loseAccess(tx, job);
+          await loseAccess(
+            tx,
+            job,
+            needsMemberApproval(job.authority, target)
+              ? 'job_version_refused'
+              : 'job_authority_lost',
+          );
           return null;
         }
         if (
@@ -238,7 +244,7 @@ export class JobEngine {
             target.limits.maxDays > job.limits.maxDays ||
             target.limits.maxRuns > job.limits.maxRuns
           ) {
-            await loseAccess(tx, job);
+            await loseAccess(tx, job, 'job_version_refused');
             return null;
           }
         }

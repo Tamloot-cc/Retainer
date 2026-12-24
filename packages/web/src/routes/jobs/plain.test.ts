@@ -842,6 +842,11 @@ describe('the one-automation page in words', () => {
     );
     expect(jobErrorLabel(error)).toBe('Last run failed');
     expect(jobErrorLabel({ code: 'job_authority_lost' })).toBe('Lost access');
+    // A change nobody approved is not lost access, and earlier failures are not its news.
+    expect(text({ code: 'job_version_refused', failedRuns: 4 })).toBe(
+      'Its automation was changed, and the person it works for hasn’t approved the change. It continues once they publish a version.',
+    );
+    expect(jobErrorLabel({ code: 'job_version_refused' })).toBe('Change not approved');
     expect(jobErrorLabel(error, createUiI18n('he'))).toBe('ההרצה האחרונה נכשלה');
     expect(continuesText(failing, true, now)).toBeNull();
     expect(

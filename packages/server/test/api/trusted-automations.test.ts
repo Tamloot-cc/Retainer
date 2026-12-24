@@ -15,10 +15,12 @@ import type { SetupProgress } from '../../src/db/automation-parts.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { lockJobConfiguration } from '../../src/job-runtime/delivery.js';
+import { JobEngine } from '../../src/job-runtime/engine.js';
 import { stopRetiredJobs } from '../../src/job-runtime/state.js';
 import { plansCallingForOthers } from '../../src/job-runtime/voice-pins.js';
 import { processJobPreview } from '../../src/jobs/previews.js';
 import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
+import { createPage, publishPage } from '../../src/pages/service.js';
 import { lockPhoneBudget } from '../../src/voice-agent-runtime/phone-lock.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
@@ -282,6 +284,94 @@ it('sends an untrusted agent’s new power to its person, and publishes nothing'
     create({ kind: 'voice_agent', definition: await reception(f) }),
   );
   expect(voice.needsDecision).toBeTruthy();
+  await client.close();
+});
+
+it('moves a running job that reaches people to a trusted agent’s edit, and not to an untrusted one', async () => {
+  const f = await fixture();
+  const { client, call } = await trusted(f);
+  const person = {
+    workspaceId: f.workspace.id,
+    userId: f.admin.userId,
+    actor: { type: 'user' as const, id: f.admin.userId },
+    scopes: ['read', 'write', 'admin'] as const,
+  };
+  const host = { sql: f.sql, origin: 'https://pages.invalid' };
+  const page = await createPage(host, person, { title: 'Quote', html: '<p></p>', parameters: [] });
+  await publishPage(host, person, page.id, 1);
+  const definition = (outcome: string) => ({
+    ...version,
+    source: version.source.replace("'Done'", `'${outcome}'`),
+    grantCeiling: { ...version.grantCeiling, pages: [page.id] },
+    limits: { ...version.limits, maxRuns: 9 },
+  });
+  const prepared = await call(
+    'prepare_automation',
+    create({ kind: 'shared', version: definition('First') }),
+  );
+  await settle(f);
+  const { planId, versionId } = stepDraft(prepared);
+  expect(await active('job_plans', planId)).toBe(versionId);
+  const target = { kind: 'plan' as const, id: planId };
+  const edit = async (using: Call, outcome: string) => {
+    const { revision } = await using<AutomationDetail>('get_automation', { target });
+    const edited = await using('prepare_automation', {
+      request: {
+        intent: 'edit',
+        target,
+        component: { kind: 'plan' },
+        expectedRevision: revision,
+        candidate: { kind: 'shared', version: definition(outcome) },
+        idempotencyKey: randomUUID(),
+      },
+    });
+    await settle(f);
+    const next = stepDraft(edited).versionId;
+    expect(await active('job_plans', planId)).toBe(next);
+    return next;
+  };
+  const started = await f.browser(
+    `/v1/job-plans/${planId}/jobs`,
+    { expectedVersionId: versionId, input: {} },
+    undefined,
+    randomUUID(),
+  );
+  expect(started.status, await started.clone().text()).toBeLessThan(300);
+  const { jobId } = (await started.json()) as { jobId: string };
+  const engine = new JobEngine(f.sql, 'trusted-edit-test-ending-secret');
+  const job = async () =>
+    (
+      await db.owner`select version_id as version,state_reason as error,
+        next_run_at<=clock_timestamp() as due from jobs where id=${jobId}`
+    )[0];
+
+  const byTrusted = await edit(call, 'Second');
+  const [approved] = await db.owner<{ by: { type: string; id: string; via: string } }[]>`
+    select approved_by as by from job_plan_versions where id=${byTrusted}`;
+  expect(approved?.by).toMatchObject({ type: 'user', id: f.admin.userId, via: 'Claude' });
+  const run = await engine.claim(f.workspace.id, jobId);
+  expect(await job()).toMatchObject({ version: byTrusted, error: null });
+  if (!run) throw new Error('The job did not run');
+  await engine.settle(run.lease, {
+    ending: { kind: 'wait', next: { delayMs: 3_600_000, reason: 'later' } },
+    notes: {},
+    log: '',
+    changed: false,
+  });
+
+  // The same person's other app, which they never let act for them.
+  const other = await oauth(f, f.admin.cookie, true);
+  await edit(mcpCall(other.client), 'Third');
+  await db.owner`update jobs set next_run_at=clock_timestamp() where id=${jobId}`;
+  expect(await engine.claim(f.workspace.id, jobId)).toBeNull();
+  expect(await job()).toMatchObject({ version: byTrusted, error: 'job_version_refused' });
+
+  // Publishing wakes it. It takes the version its person approved, and waits for its timer again.
+  const repaired = await edit(call, 'Fourth');
+  expect(await job()).toMatchObject({ due: true });
+  await engine.claim(f.workspace.id, jobId);
+  expect(await job()).toMatchObject({ version: repaired, error: null, due: null });
+  await other.client.close();
   await client.close();
 });
 

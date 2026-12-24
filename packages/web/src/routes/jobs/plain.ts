@@ -670,6 +670,7 @@ const reasonWords: Record<string, MessageDescriptor> = {
   run_limit: msg`It reached its run limit.`,
   final_window_expired: msg`Its last run did not finish in time.`,
   job_authority_lost: msg`It lost access to an account or record it needs.`,
+  job_version_refused: msg`Its automation was changed, and the person it works for hasn’t approved the change.`,
   invalid_job_artifact: msg`Its plan needs a new approved version.`,
 };
 
@@ -683,7 +684,11 @@ export function stateReasonText(
 
 /** A live job's error as a short label. */
 export const jobErrorLabel = ({ code }: Pick<JobError, 'code'>, i18n = englishI18n()) =>
-  code === 'job_authority_lost' ? t(i18n)`Lost access` : t(i18n)`Last run failed`;
+  code === 'job_authority_lost'
+    ? t(i18n)`Lost access`
+    : code === 'job_version_refused'
+      ? t(i18n)`Change not approved`
+      : t(i18n)`Last run failed`;
 
 /** What went wrong with a live job, since when, and when it tries again by itself. */
 export function jobErrorText(
@@ -698,6 +703,10 @@ export function jobErrorText(
     return t(
       i18n,
     )`It lost access to an account or record it needs, since ${since}. It continues once access is back.`;
+  if (error.code === 'job_version_refused')
+    return t(
+      i18n,
+    )`Its automation was changed, and the person it works for hasn’t approved the change. It continues once they publish a version.`;
   const failed =
     error.failedRuns > 1
       ? t(i18n)`Its last ${error.failedRuns} runs failed, since ${since}.`

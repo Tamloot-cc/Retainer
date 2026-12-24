@@ -287,6 +287,12 @@ and 6, and it applies a plan only when the agent reads the status again.
 Trust is read again in the transaction that publishes. If the person turned
 it off meanwhile, the request becomes a decision link.
 
+**A trusted edit is recorded as the person's approval, with or without new
+power.** Running jobs that send for that person then move to it. An untrusted
+agent's edit is recorded as the agent's: it goes live for new jobs, and
+running ones that send wait with `job_version_refused` until their person
+publishes a version ([Jobs](jobs.md) §10).
+
 ### Phone numbers
 
 A number belongs to the workspace, not to one agent. The operator adds it to

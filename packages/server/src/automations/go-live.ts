@@ -160,7 +160,8 @@ export class GoLive {
     await tx`update automation_requests a set live_at=clock_timestamp(),notified_at=null
       from job_drafts d join job_plan_versions v on v.workspace_id=d.workspace_id and v.id=d.version_id
       where a.workspace_id=${workspaceId} and a.id=${row.id} and a.live_at is null
-        and d.workspace_id=a.workspace_id and d.id=a.job_draft_id and v.approved_by=a.origin`;
+        and d.workspace_id=a.workspace_id and d.id=a.job_draft_id
+        and (v.approved_by=a.origin or v.approved_by ? 'via')`;
   }
 
   /**
