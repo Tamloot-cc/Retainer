@@ -81,6 +81,9 @@ export function calendarSelectors(
   return { members, ids };
 }
 
+/** The longest time one calendar read covers. */
+export const CALENDAR_RANGE_MS = 62 * 86400_000;
+
 export async function queryCalendarInTransaction(
   tx: Tx,
   schema: CompiledSchema,
@@ -90,7 +93,7 @@ export async function queryCalendarInTransaction(
 ): Promise<CalendarResult> {
   const from = new Date(input.from);
   const to = new Date(input.to);
-  if (to <= from || +to - +from > 62 * 86400_000) {
+  if (to <= from || +to - +from > CALENDAR_RANGE_MS) {
     throw new AppError(422, 'invalid_range', 'calendar queries require a range of up to 62 days');
   }
   if (caller.recorder && !caller.recorder.schedule) {

@@ -1905,6 +1905,45 @@ it('gives one slot to one of two assignments that book it at the same time', asy
     where id=${run.jobId}`;
   const later = w.day(9).replace(':00:00', ':30:00');
   await expect(move(later, 'later')).resolves.toMatchObject({ status: 'done' });
+  // A time too long to confirm is refused like a taken one.
+  const months = { minutes: 63 * 24 * 60 };
+  await expect(
+    w.effect(run.lease, 'record_write', 'records.patch', 'move', {
+      object: 'appointment',
+      id: visit.id,
+      values: months,
+    }),
+  ).rejects.toMatchObject({ code: 'slot_unavailable' });
+  // A visit already under way counts only from now on.
+  const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
+  await w.create('appointment', {
+    title: 'Over',
+    startsAt: hours(-3),
+    minutes: 60,
+    doctor: w.actor.id,
+  });
+  await expect(w.book(run.lease, run.id, hours(-2.5), 'over')).resolves.toMatchObject({
+    status: 'done',
+  });
+  await expect(
+    w.effect(
+      run.lease,
+      'record_write',
+      'records.upsert',
+      'book',
+      {
+        object: 'appointment',
+        values: {
+          title: 'Long visit',
+          startsAt: hours(-2.8),
+          minutes: 180,
+          doctor: w.actor.id,
+          patient: run.id,
+        },
+      },
+      'under-way',
+    ),
+  ).resolves.toMatchObject({ status: 'done' });
   // The same request twice at once is one booking with one answer.
   const twice = await Promise.all([
     w.book(run.lease, run.id, w.day(15), 'twice'),
