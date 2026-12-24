@@ -154,6 +154,18 @@ async function insertLink(
   return link.id;
 }
 
+/** A link with its address. Refused once it can no longer open. */
+async function openLink(scope: PagesScope, id: string, origin: string) {
+  const { url, data } = await loadLink(scope, id, origin);
+  if (!url)
+    throw new AppError(
+      409,
+      'page_link_closed',
+      'this link was revoked or has expired. Make another one with a new item',
+    );
+  return { id, url, data };
+}
+
 /**
  * Issues a link inside the caller's transaction, for an automation approved for
  * this page. It uses the version published now, and `authorize` runs once the
@@ -163,13 +175,16 @@ export async function issuePageLink(
   scope: PagesScope,
   pageId: string,
   input: Pick<CreatePageLinkInput, 'inputs' | 'recipient' | 'context'>,
+  origin: string,
   authorize: AuthorizeRecords,
-): Promise<string> {
-  const page = await lockPage(scope.tx, pageId);
-  return insertLink(scope, pageId, requirePublished(page), input, scope.caller.actor, authorize);
+) {
+  const version = requirePublished(await lockPage(scope.tx, pageId));
+  const { actor } = scope.caller;
+  const id = await insertLink(scope, pageId, version, input, actor, authorize);
+  return openLink(scope, id, origin);
 }
 
-/** A link an automation made, with its address. Refused once it can no longer open. */
+/** A link an automation made earlier. `authorize` settles its records again first. */
 export async function sharedPageLink(
   scope: PagesScope,
   id: string,
@@ -181,14 +196,7 @@ export async function sharedPageLink(
       select record_id as id, is_recipient as "isRecipient" from page_link_records
       where link_id = ${id} order by position`,
   );
-  const { url, data } = await loadLink(scope, id, origin);
-  if (!url)
-    throw new AppError(
-      409,
-      'page_link_closed',
-      'this link was revoked or has expired. Make another one with a new item',
-    );
-  return { id, url, data };
+  return openLink(scope, id, origin);
 }
 
 /** Issues a link to the current version. With the same key, a retry returns the same link. */

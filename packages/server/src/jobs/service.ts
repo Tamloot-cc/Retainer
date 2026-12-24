@@ -83,7 +83,7 @@ import {
   lockAuthority,
   lockJobMember,
 } from '../job-runtime/authority.js';
-import { currentJobVoice, jobExternalAccess, jobPagesAccess } from '../job-runtime/calls.js';
+import { currentJobVoice, jobExternalAccess, jobPageTitles } from '../job-runtime/calls.js';
 import { isJobCliDecision, jobCliIdentity } from '../job-runtime/cli-access.js';
 import { cronProblem, nextInZone } from '../job-runtime/cron.js';
 import {
@@ -246,9 +246,7 @@ const sourceSchema = z.strictObject({
   rules: jobPlanRules.optional(),
 });
 async function jobNotice(tx: Tx, workspaceId: string, version: JobVersion, records: string[] = []) {
-  const pages = (await jobPagesAccess(tx, workspaceId, version.grant_ceiling.pages ?? [])).map(
-    ({ pageId, title }) => ({ id: pageId, title }),
-  );
+  const pages = await jobPageTitles(tx, workspaceId, version.grant_ceiling.pages);
   const tools = version.grant_ceiling.tools
     .filter((tool) => tool.effectClass === 'send')
     .map((tool) => tool.operation);

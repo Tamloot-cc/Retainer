@@ -35,9 +35,9 @@ import {
 } from '../../src/pages/service.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
-import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
 import { startTestApp } from '../helpers/app.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
+import { workspaceWithMembers } from '../helpers/members.js';
 
 const db = useTestDatabase();
 const origin = 'https://retainer.invalid';
@@ -52,18 +52,9 @@ function required<T>(value: T | null | undefined): T {
 
 /** A clinic with one published quote page and one draft, two patients and an admin. */
 async function clinic() {
-  const workspaceId = randomUUID();
-  const organizationId = randomUUID();
-  const userId = randomUUID();
+  const { workspaceId, boss } = await workspaceWithMembers(db.owner, { name: 'Job pages' });
+  const userId = boss.id;
   const session = randomUUID();
-  await db.owner`insert into organizations(id,name) values(${organizationId},'Job pages')`;
-  await db.owner`insert into workspaces(id,organization_id,slug,name)
-    values(${workspaceId},${organizationId},${workspaceId},'Job pages')`;
-  await db.owner`insert into users(id,name,email) values(${userId},'Owner',${`${userId}@example.test`})`;
-  await db.owner`insert into organization_members(organization_id,user_id,role)
-    values(${organizationId},${userId},'member')`;
-  await db.owner`insert into workspace_members(organization_id,workspace_id,user_id,role)
-    values(${organizationId},${workspaceId},${userId},'admin')`;
   await db.owner`insert into sessions(token,user_id,expires_at)
     values(${session},${userId},now()+interval '1 hour')`;
   const owner = {
@@ -71,19 +62,9 @@ async function clinic() {
     userId,
     actor: { type: 'user', id: userId },
     scopes: ['read', 'write', 'admin'],
-    person: { id: userId, name: 'Owner', check: { kind: 'session', token: session } },
+    person: { id: userId, name: boss.name, check: { kind: 'session', token: session } },
   } satisfies Caller;
   const sql = db.connect({ role: RUNTIME_ROLE });
-  await inWorkspace(sql, workspaceId, async (tx) => {
-    await seedWorkspace(tx, workspaceId);
-    await applyTemplate(tx, {
-      workspaceId,
-      actor: owner.actor,
-      scopes: ['admin', 'schema:write'],
-      name: 'starter',
-      trusted: true,
-    });
-  });
   const host: PagesHost = { sql, origin: pagesOrigin };
   const page = async (title: string) =>
     (
@@ -434,21 +415,18 @@ it('reads the family again after waiting for the page', async () => {
   const world = await clinic();
   const { child, fence } = await family(world);
   const job = await pageJob(world, { fence });
-  let waiting!: Promise<unknown>;
-  await db.owner.begin(async (tx) => {
-    await tx`select 1 from pages where id=${world.quote} for update`;
-    waiting = link(job, { page: world.quote, inputs: { patient: child } }).catch((error) => error);
-    await expect
-      .poll(async () => {
-        const [row] = await db.owner`select count(*)::int as count from pg_stat_activity
-          where datname=current_database() and wait_event_type='Lock' and query like '%from pages%'`;
-        return row?.count;
-      })
-      .toBe(1);
-    await patchRecord(world.sql, world.owner, child, {
-      values: { parent: null, name: { first: 'Private' } },
-    });
+  const { release } = await holdLock(
+    db,
+    (tx) => tx`select 1 from pages where id=${world.quote} for update`,
+  );
+  const waiting = link(job, { page: world.quote, inputs: { patient: child } }).catch(
+    (error) => error,
+  );
+  await lockWaiters(db, 1);
+  await patchRecord(world.sql, world.owner, child, {
+    values: { parent: null, name: { first: 'Private' } },
   });
+  await release();
   expect(await waiting).toMatchObject({ code: 'job_family_fence' });
   const [counts] = await db.owner`select
     (select count(*)::int from page_links where workspace_id=${world.workspaceId}) as links,

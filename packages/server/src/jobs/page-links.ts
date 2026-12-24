@@ -5,6 +5,7 @@ import {
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { Sql } from '../db/client.js';
+import { isUuid } from '../db/ids.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError, forbidden } from '../errors.js';
 import {
@@ -24,9 +25,8 @@ import { staleLease } from '../job-runtime/state.js';
 import type {
   JobAction,
   JobActionRequest,
-  JobAuthority,
+  JobAdmission,
   JobLease,
-  JobOperation,
   JobView,
 } from '../job-runtime/types.js';
 import {
@@ -35,7 +35,7 @@ import {
   type PagesScope,
   sharedPageLink,
 } from '../pages/service.js';
-import { resolveRecordId } from '../records/write.js';
+import { followMerges } from '../records/participant-matches.js';
 import { getSchema } from '../schema/compiled.js';
 import type { JobActionGuard } from './action-broker.js';
 
@@ -47,19 +47,15 @@ const refused = () =>
     'the plan may not read a record this page link is about, or the record is gone: grant records.get on its object and pass a live record',
   );
 
-/** The job as it is granted now. The final gate still runs under the job's lock. */
-async function currentAuthority(tx: Tx, lease: JobLease, operation: JobOperation) {
-  const [job] = await tx<Pick<JobView, 'id' | 'plan_id' | 'version_id' | 'authority'>[]>`
-    select id, plan_id, version_id, authority from jobs
-    where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
+/** The job's plan name and what it is granted now. The final gate still runs under the job's lock. */
+async function currentAdmission(tx: Tx, lease: JobLease) {
+  const [job] = await tx<
+    (Pick<JobView, 'id' | 'plan_id' | 'version_id' | 'authority'> & { name: string })[]
+  >`select j.id, j.plan_id, j.version_id, j.authority, v.name from jobs j
+    join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+    where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
   if (!job) throw staleLease();
-  const { authority } = await checkOperation(
-    tx,
-    lease.workspaceId,
-    await checkLiveAuthority(tx, lease.workspaceId, job),
-    operation,
-  );
-  return authority;
+  return { name: job.name, admission: await checkLiveAuthority(tx, lease.workspaceId, job) };
 }
 
 /**
@@ -71,30 +67,37 @@ async function currentAuthority(tx: Tx, lease: JobLease, operation: JobOperation
 function recordCheck(
   tx: Tx,
   lease: JobLease,
-  authority: JobAuthority,
+  admission: JobAdmission,
   { lock }: { lock: boolean },
 ): AuthorizeRecords {
   return async (named) => {
-    const records = await Promise.all(
-      named.map(async ({ id, isRecipient }) => ({
-        id: await resolveRecordId(tx, lease.workspaceId, id).catch((error) => {
-          throw error instanceof AppError ? refused() : error;
-        }),
-        isRecipient,
-      })),
+    const current = new Map(
+      (await followMerges(tx, lease.workspaceId, named.map(({ id }) => id).filter(isUuid))).map(
+        (record) => [record.start_id, record.id],
+      ),
     );
+    const records = named.map(({ id, isRecipient }) => {
+      const survivor = current.get(id.toLowerCase());
+      if (!survivor) throw refused();
+      return { id: survivor, isRecipient };
+    });
     const ids = [...new Set(records.map(({ id }) => id))];
     const family = lock ? await lockFamilyWriteScope(tx, lease, ids) : await familyScope(tx, lease);
     if (family) {
       for (const { id, isRecipient } of records) requireFamilyRecord(family, id, isRecipient);
       await restrictFamily(tx, family);
     }
-    const readable = authority.records.flatMap((grant) =>
-      grant.operation === 'records.get' ? [grant.objectTypeId] : [],
-    );
-    const rows = await tx`select 1 from records where workspace_id=${lease.workspaceId}
-      and id=any(${ids}::uuid[]) and deleted_at is null and object_type_id=any(${readable}::uuid[])`;
-    if (rows.length !== ids.length) throw refused();
+    const live = await tx<{ object_type_id: string }[]>`select object_type_id from records
+      where workspace_id=${lease.workspaceId} and id=any(${ids}::uuid[]) and deleted_at is null`;
+    if (live.length !== ids.length) throw refused();
+    for (const objectTypeId of new Set(live.map((record) => record.object_type_id)))
+      await checkOperation(tx, lease.workspaceId, admission, {
+        kind: 'record_read',
+        operation: 'records.get',
+        objectTypeId,
+      }).catch((error) => {
+        throw error instanceof AppError ? refused() : error;
+      });
   };
 }
 
@@ -111,53 +114,37 @@ export function jobPageLinks(sql: Sql, origin: string) {
     const action: JobActionRequest = {
       intent: request.intent,
       operation: { kind: 'page_link', operation: JOB_PAGE_LINK_OPERATION, page: input.page },
-      input: z.json().parse(input),
+      input: request.input,
     };
     return inWorkspace(sql, lease.workspaceId, async (tx) => {
       await lockJobAdmission(tx, lease);
-      const [plan] = await tx<{ name: string }[]>`select v.name from jobs j
-        join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
-        where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
+      // Before the page is looked up, so a page outside the plan is refused the same way whatever it is.
+      const { name, admission } = await currentAdmission(tx, lease);
+      await checkOperation(tx, lease.workspaceId, admission, action.operation);
       const scope: PagesScope = {
         tx,
         caller: {
           workspaceId: lease.workspaceId,
-          actor: { type: 'agent', id: lease.jobId, ...(plan ? { name: plan.name } : {}) },
+          actor: { type: 'agent', id: lease.jobId, name },
           scopes: ['write'],
         },
         schema: await getSchema(tx, lease.workspaceId),
       };
-      // Before the page is looked up, so a page outside the plan is refused the same way whatever it is.
-      const authority = await currentAuthority(tx, lease, action.operation);
       // The ledger keeps only the link's ID: its address is read again each time, never stored.
-      const withAddress = async (settled: JobAction): Promise<JobAction> => {
-        if (settled.status !== 'done') return settled;
-        const { id } = z.object({ id: z.uuid() }).parse(settled.result);
-        return {
-          ...settled,
-          result: z
-            .json()
-            .parse(
-              await sharedPageLink(
-                scope,
-                id,
-                origin,
-                recordCheck(tx, lease, authority, { lock: false }),
-              ),
-            ),
-        };
-      };
+      const withAddress = (settled: JobAction, shared: { url: string; data: unknown }) => ({
+        ...settled,
+        result: z.json().parse(shared),
+      });
       if (await hasRecordAction(tx, lease, action)) {
         const settled = await reserveJobAction(tx, lease, action);
         await guard?.(tx);
-        return withAddress(settled);
+        if (settled.status !== 'done') return settled;
+        const { id } = z.object({ id: z.uuid() }).parse(settled.result);
+        const check = recordCheck(tx, lease, admission, { lock: false });
+        return withAddress(settled, await sharedPageLink(scope, id, origin, check));
       }
-      const id = await issuePageLink(
-        scope,
-        input.page,
-        input,
-        recordCheck(tx, lease, authority, { lock: true }),
-      );
+      const check = recordCheck(tx, lease, admission, { lock: true });
+      const shared = await issuePageLink(scope, input.page, input, origin, check);
       const reserved = await reserveJobAction(tx, lease, action);
       await guard?.(tx);
       const admitted = await submitJobAction(tx, lease, reserved.id);
@@ -165,8 +152,9 @@ export function jobPageLinks(sql: Sql, origin: string) {
       return withAddress(
         await resolveJobAction(tx, lease.workspaceId, admitted.id, admitted.dispatch_nonce, {
           status: 'done',
-          result: { id },
+          result: { id: shared.id },
         }),
+        shared,
       );
     });
   };
