@@ -24,7 +24,8 @@ export function Group({ title, children }: { title: string; children: ReactNode 
   );
 }
 
-function Lines({ items }: { items: string[] }) {
+/** One line as text, several as a list. */
+export function Lines({ items }: { items: string[] }) {
   if (items.length === 1)
     return (
       <p dir="auto" className="whitespace-pre-line wrap-anywhere">

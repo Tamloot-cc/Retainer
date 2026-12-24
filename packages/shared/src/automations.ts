@@ -92,6 +92,8 @@ export type AutomationContact = {
   messages: number | null;
   /** They were not in the workspace before this. */
   newPerson: boolean;
+  /** A reply that never went out, or a reply or action nobody can vouch for. */
+  trouble: 'unanswered' | 'uncertain' | null;
   /** The question this contact left for the caller to answer. */
   questionId: string | null;
 };

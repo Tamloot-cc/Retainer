@@ -3,7 +3,6 @@ import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import {
-  type AutomationControlOption,
   inputSchema,
   type JobHeldResult,
   type JobPlanDetail,
@@ -15,7 +14,7 @@ import { Link } from '@tanstack/react-router';
 import { Ellipsis, Pause, Play } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { ActionGroup, Button, Menu, MenuAction, MenuSeparator, Notice } from '../../ui/index.js';
+import { ActionGroup, Button, Menu, MenuAction, Notice } from '../../ui/index.js';
 import { useAutomationCopy } from '../automations/copy.js';
 import { OperationFailure } from '../automations/failure.js';
 import { AutomationEffectDialog } from '../automations/manage.js';
@@ -27,48 +26,44 @@ import { jobsKey, requestPlanChange, useVersionWords } from './model.js';
 import { countFocus, type FocusWords } from './plain.js';
 
 /**
- * The plan page's controls beside its title: Run now where a plain schedule
- * allows it, Pause or Resume at a fixed width so nothing moves when it toggles,
- * and the ⋯ menu. `feedback` is what they report, for the page body.
+ * A plan's controls: Run now where a plain schedule allows it, Pause or Resume
+ * at a fixed width so nothing moves when it toggles, and the ⋯ menu. `feedback`
+ * is what they report, for the page body.
  */
 export function usePlanControls({
   plan,
   live,
   focus,
-  onDryRun,
-  onPastVersions,
-  allowedControls,
 }: {
-  plan: JobPlanDetail;
+  /** Absent for an agent that has no plan of its own: there is nothing to control. */
+  plan: JobPlanDetail | undefined;
   live: number;
   focus: FocusWords;
-  onDryRun?: () => void;
-  onPastVersions?: () => void;
-  /** The changes this person may request; every change the plan permits when absent. */
-  allowedControls?: AutomationControlOption[];
 }) {
   const { t, i18n } = useLingui();
   const copy = useAutomationCopy();
   const simple = useSimple();
   const { session, accounts } = useWorkspace();
-  const editable = plan.canEdit === true && canMutate(session);
-  const followUp = plan.triggers.some(({ source }) => source.kind === 'inbound_call');
-  const version = plan.versions.find(({ id }) => id === plan.activeVersionId);
-  const control = plan.kind === 'shared' && editable && version;
+  const id = plan?.id ?? '';
+  const status = plan?.status;
+  const editable = plan?.canEdit === true && canMutate(session);
+  const followUp = !!plan?.triggers.some(({ source }) => source.kind === 'inbound_call');
+  const version = plan?.versions.find(({ id }) => id === plan?.activeVersionId);
+  const control = plan?.kind === 'shared' && editable && version;
   const client = useQueryClient();
   const queryKey = jobsKey(session.workspace.id);
   const [message, setMessage] = useState<MessageDescriptor>();
   const [reviewId, setReviewId] = useState<string>();
   const review = useMutation({
     mutationFn: (action: 'pause' | 'resume' | 'archive' | 'restore_archive') =>
-      requestPlanChange(plan.id, action),
+      requestPlanChange(id, action),
     onSuccess: ({ requestId }) => {
       setReviewId(requestId);
       void client.invalidateQueries({ queryKey });
     },
   });
   const revoke = useMutation({
-    mutationFn: (versionId: string) => api.withdrawJobPlanConsent(plan.id, versionId),
+    mutationFn: (versionId: string) => api.withdrawJobPlanConsent(id, versionId),
     onSuccess: () => client.invalidateQueries({ queryKey }),
   });
   const canRevoke = !!version?.consent?.canGrant && version.consent.granted && canMutate(session);
@@ -77,64 +72,58 @@ export function usePlanControls({
   const menu = useRef<HTMLButtonElement>(null);
   const setActive = useMutation({
     mutationFn: ({ versionId, pause }: { versionId: string; pause: boolean }) =>
-      pause ? api.pauseJobPlan(plan.id, versionId) : api.resumeJobPlan(plan.id, versionId),
+      pause ? api.pauseJobPlan(id, versionId) : api.resumeJobPlan(id, versionId),
     onSuccess: () => {
       setMessage(undefined);
       return client.invalidateQueries({ queryKey });
     },
   });
   async function discard(expectedVersionId: string) {
-    const result = await api.releaseHeldJobs(plan.id, { expectedVersionId, action: 'discard' });
+    const result = await api.releaseHeldJobs(id, { expectedVersionId, action: 'discard' });
     setMessage(heldResult(result));
     await client.invalidateQueries({ queryKey });
   }
   const canArchive =
-    editable &&
-    plan.status !== 'archived' &&
-    (plan.kind === 'one_off' || canMutate(session, 'admin'));
-  const allowed = (action: AutomationControlOption['action']) =>
-    !allowedControls ||
-    allowedControls.some((option) => option.component.kind === 'plan' && option.action === action);
-  const canStop = plan.actions.stop.ok && !!plan.activeVersionId && live > 0 && allowed('stop');
+    editable && status !== 'archived' && (plan?.kind === 'one_off' || canMutate(session, 'admin'));
+  const canStop = plan?.actions.stop.ok === true && !!plan?.activeVersionId && live > 0;
   const canRestore =
     !!accounts &&
     editable &&
-    plan.status === 'archived' &&
-    !!plan.activeVersionId &&
-    allowed('restore_archive') &&
-    (plan.kind === 'one_off' || canMutate(session, 'admin'));
-  const paused = control && plan.status === 'paused';
-  const active = control && plan.status === 'active';
+    status === 'archived' &&
+    !!plan?.activeVersionId &&
+    (plan?.kind === 'one_off' || canMutate(session, 'admin'));
+  const paused = control && status === 'paused';
+  const active = control && status === 'active';
   const stopLabel = t`Stop all ${countFocus(focus, live)}`;
   const confirmation: Confirmation | undefined =
     selection === 'discard' && paused
       ? {
           label: t`Discard held work`,
           description: followUp
-            ? t`Discard queued calls and stop jobs held with work queued. New calls after this decision can still queue while follow-up is paused.`
-            : t`Stop the jobs held with work queued. Their history stays available and the plan stays paused.`,
+            ? t`Discard queued calls and stop what is held with work queued. New calls after this decision can still queue while follow-up is paused.`
+            : t`Stop what is held with work queued. Their history stays available and the automation stays paused.`,
           decide: () => discard(version.id),
         }
       : selection === 'archive' && canArchive
         ? {
-            label: t`Archive plan`,
+            label: t`Archive automation`,
             description:
-              plan.status === 'paused'
-                ? t`Archiving turns off the plan’s triggers, stops its live jobs, and discards held work. Job history stays available.`
-                : t`This turns off the plan’s triggers and closes it to new starts. Jobs that already started can continue.`,
+              status === 'paused'
+                ? t`Archiving turns off its start rules, stops everything in progress, and discards held work. The history stays available.`
+                : t`This turns off its start rules and closes it to new starts. What already started can continue.`,
             decide: async () => {
-              await api.archiveJobPlan(plan.id);
+              await api.archiveJobPlan(id);
               await client.invalidateQueries({ queryKey });
             },
           }
-        : selection === 'stop' && canStop && plan.activeVersionId
+        : selection === 'stop' && canStop && plan?.activeVersionId
           ? {
               label: stopLabel,
-              description: t`All ${focus.many} in progress stop. Their history stays available. Triggers can still start new ones.`,
+              description: t`All ${focus.many} in progress stop. Their history stays available. Its start rules can still start new ones.`,
               decide: async () => {
                 const stopped = accounts
-                  ? await stopAll(plan.id, live)
-                  : (await api.stopJobPlanJobs(plan.id, plan.activeVersionId ?? '')).affectedJobs;
+                  ? await stopAll(id, live)
+                  : (await api.stopJobPlanJobs(id, plan.activeVersionId ?? '')).affectedJobs;
                 if (typeof stopped === 'number')
                   setMessage(msg`${countFocus(focus, stopped)} stopped`);
                 else setReviewId(stopped.requestId);
@@ -153,21 +142,41 @@ export function usePlanControls({
     else setActive.mutate({ versionId: version.id, pause });
   };
   const showArchive = !simple && canArchive;
-  const hasMenu = !!onDryRun || !!onPastVersions || canStop || !!paused || showArchive || canRevoke;
+  const hasMenu = canStop || !!paused || showArchive || canRevoke;
 
+  const runNow =
+    active &&
+    plan?.triggers.some(
+      ({ source, status }) => source.kind === 'schedule' && !source.records && status === 'enabled',
+    ) ? (
+      <RunSchedule key={version.id} version={version} />
+    ) : null;
+  const work = (
+    <>
+      {canStop ? (
+        <MenuAction destructive onSelect={() => setSelection('stop')}>
+          {stopLabel}…
+        </MenuAction>
+      ) : null}
+      {paused ? (
+        <MenuAction destructive onSelect={() => setSelection('discard')}>
+          <Trans>Discard held work…</Trans>
+        </MenuAction>
+      ) : null}
+      {canRevoke && version ? (
+        <MenuAction disabled={revoke.isPending} onSelect={() => revoke.mutate(version.id)}>
+          <Trans>Revoke account consent</Trans>
+        </MenuAction>
+      ) : null}
+    </>
+  );
   const controls = (
     <fieldset className="flex min-w-0 flex-wrap items-center justify-end gap-1">
       <legend className="sr-only">
-        <Trans>Plan actions</Trans>
+        <Trans>Automation actions</Trans>
       </legend>
-      {active &&
-      plan.triggers.some(
-        ({ source, status }) =>
-          source.kind === 'schedule' && !source.records && status === 'enabled',
-      ) ? (
-        <RunSchedule key={version.id} version={version} />
-      ) : null}
-      {(paused && allowed('resume')) || (active && allowed('pause')) ? (
+      {runNow}
+      {paused || active ? (
         <Button
           touch
           className="min-w-[6.5rem]"
@@ -191,42 +200,15 @@ export function usePlanControls({
       )}
       {hasMenu ? (
         <Menu
-          label={t`More plan actions`}
+          label={t`More actions`}
           align="end"
           trigger={
-            <Button ref={menu} size="icon" variant="ghost" aria-label={t`More plan actions`} touch>
+            <Button ref={menu} size="icon" variant="ghost" aria-label={t`More actions`} touch>
               <Ellipsis size={18} aria-hidden />
             </Button>
           }
         >
-          {onDryRun ? (
-            <MenuAction onSelect={onDryRun}>
-              <Trans>Dry run</Trans>
-            </MenuAction>
-          ) : null}
-          {onPastVersions ? (
-            <MenuAction onSelect={onPastVersions}>
-              <Trans>Past versions</Trans>
-            </MenuAction>
-          ) : null}
-          {(onDryRun || onPastVersions) && (canStop || paused || showArchive) ? (
-            <MenuSeparator />
-          ) : null}
-          {canStop ? (
-            <MenuAction destructive onSelect={() => setSelection('stop')}>
-              {stopLabel}…
-            </MenuAction>
-          ) : null}
-          {paused ? (
-            <MenuAction destructive onSelect={() => setSelection('discard')}>
-              <Trans>Discard held work…</Trans>
-            </MenuAction>
-          ) : null}
-          {canRevoke && version ? (
-            <MenuAction disabled={revoke.isPending} onSelect={() => revoke.mutate(version.id)}>
-              <Trans>Revoke account consent</Trans>
-            </MenuAction>
-          ) : null}
+          {work}
           {showArchive ? (
             <MenuAction
               destructive
@@ -270,7 +252,13 @@ export function usePlanControls({
       {message ? <Notice>{i18n._(message)}</Notice> : null}
     </>
   );
-  return { controls, feedback };
+  return {
+    controls,
+    feedback,
+    runNow,
+    /** The changes to its work in progress, for the menu of a page with its own Pause. */
+    work: canStop || paused || canRevoke ? work : null,
+  };
 }
 
 /**

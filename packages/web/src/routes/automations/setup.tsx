@@ -23,8 +23,9 @@ import { VoiceDecisionButtons, VoiceDecisionCard } from '../voice-agents/decisio
 import { missingVoiceOwners, voiceAgentsKey } from '../voice-agents/preview.js';
 import { AutomationChangeCard } from './change.js';
 import { OperationFailure } from './failure.js';
+import { AutomationLink } from './link.js';
 import { useAutomationChanges, useChangeLabel } from './manage.js';
-import { AutomationLink, ContinueAutomation } from './page.js';
+import { ContinueAutomation } from './page.js';
 
 export function AutomationDecisionPage() {
   const { t } = useLingui();

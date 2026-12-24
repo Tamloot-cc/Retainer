@@ -1,6 +1,6 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQuery } from '@tanstack/react-query';
-import { useParams, useSearch } from '@tanstack/react-router';
+import { Navigate, useLocation, useParams, useSearch } from '@tanstack/react-router';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { Loading, Notice, Page } from '../../ui/index.js';
@@ -8,10 +8,9 @@ import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { QueryError } from '../state.js';
 import { JobBulkReviewPage } from './bulk-review.js';
 import { useJobPlan } from './model.js';
-import { PlanOverview } from './plan-overview.js';
 import { PlanVersionPage } from './version-page.js';
 
-/** One automation: its own page, one of its versions, or jobs waiting to start on it. */
+/** One version of an automation's plan, a draft, or jobs waiting to start on it. */
 export function JobPlanPage() {
   const { planId } = useParams({ from: '/jobs/plans/$planId' });
   const { bulkReview } = useSearch({ from: '/jobs/plans/$planId' });
@@ -22,7 +21,8 @@ export function JobPlanPage() {
 
 function PlanPage({ planId }: { planId: string }) {
   const { t } = useLingui();
-  const { version: selected, tab, show } = useSearch({ from: '/jobs/plans/$planId' });
+  const state = useLocation({ select: (location) => location.state });
+  const { version: selected } = useSearch({ from: '/jobs/plans/$planId' });
   const { session } = useWorkspace();
   const { query, plan } = useJobPlan(planId);
   const versions = [...(plan?.versions ?? [])].sort((a, b) => b.number - a.number);
@@ -38,17 +38,9 @@ function PlanPage({ planId }: { planId: string }) {
       retrying={query.isFetching}
     />
   ) : null;
-  if (plan && !selected && active)
-    return (
-      <PlanOverview
-        key={plan.id}
-        plan={plan}
-        active={active}
-        tab={tab === 'how' ? 'how' : 'people'}
-        show={show === 'ended' ? 'ended' : 'live'}
-        readError={readError}
-      />
-    );
+  // Once it is on, an automation has one page of its own.
+  if (plan?.kind === 'shared' && !selected && active)
+    return <Navigate to="/automations/$id" params={{ id: planId }} state={state} replace />;
   if (plan && version)
     return (
       <PlanVersionPage plan={plan} version={version} overview={!selected} readError={readError} />

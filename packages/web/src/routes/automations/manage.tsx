@@ -77,6 +77,8 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
         setConfirmation(option);
       } else prepare.mutate(option);
     },
+    /** Asks for a change without the question `run` puts first in Simple. */
+    apply: (option: AutomationControlOption) => prepare.mutate(option),
     pending: prepare.isPending,
     /** The change just applied here, if any. */
     applied: applied?.option,

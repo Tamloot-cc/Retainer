@@ -1,7 +1,7 @@
 import { useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { AutomationChangeInput, JobPlanVersion } from '@retainer/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
@@ -16,14 +16,20 @@ import {
 
 export const jobsKey = (workspace: string) => [workspace, 'jobs'] as const;
 
-const planKey = (workspace: string, planId: string) => [...jobsKey(workspace), 'plan', planId];
+const planKey = (workspace: string, planId: string | null) => [
+  ...jobsKey(workspace),
+  'plan',
+  planId,
+];
 
 /** A plan with its versions. A passing read error keeps showing the last answer. */
-export function useJobPlan(planId: string) {
+export function useJobPlan(planId: string | null) {
   const { session } = useWorkspace();
   const query = useQuery({
     queryKey: planKey(session.workspace.id, planId),
-    queryFn: (context) => readWithStaleData(context, () => api.jobPlan(planId, context.signal)),
+    queryFn: planId
+      ? (context) => readWithStaleData(context, () => api.jobPlan(planId, context.signal))
+      : skipToken,
     refetchInterval: (query) =>
       query.state.data?.versions.some(({ validation }) => validation.status === 'pending')
         ? 1500
@@ -35,11 +41,11 @@ export function useJobPlan(planId: string) {
   };
 }
 
-export function useJobPlanStats(planId: string) {
+export function useJobPlanStats(planId: string | null) {
   const { session } = useWorkspace();
   return useQuery({
     queryKey: [...planKey(session.workspace.id, planId), 'stats'],
-    queryFn: ({ signal }) => api.jobPlanStats(planId, signal),
+    queryFn: planId ? ({ signal }) => api.jobPlanStats(planId, signal) : skipToken,
     retry: false,
   });
 }

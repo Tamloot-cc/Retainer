@@ -279,7 +279,7 @@ export function reenterText(reenter: JobReenter, who: string, i18n = englishI18n
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const withArticle = (text: string, i18n = englishI18n()) =>
+export const withArticle = (text: string, i18n = englishI18n()) =>
   /^[aeiou]/i.test(text) ? t(i18n)`an ${text}` : t(i18n)`a ${text}`;
 
 /** A cron as a title: "Every Sun–Thu at 9:00". */
@@ -452,6 +452,7 @@ const errorWords: Record<string, MessageDescriptor> = {
   call_no_number: msg`Not called: the record has no such phone number`,
   call_number_ambiguous: msg`Not called: the record has several phone numbers`,
   call_agent_unavailable: msg`Not called: the calling agent is paused, unpublished or may not place calls`,
+  channel_off: msg`Not sent: this channel is turned off`,
   call_number_unavailable: msg`Not called: the number to call from is no longer assigned`,
 };
 

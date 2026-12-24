@@ -825,8 +825,10 @@ export class JobReads {
       if (!row) throw missing();
       const { authority } = row;
       const accounts = await jobAccountLabels(tx, caller.workspaceId, authority.accounts ?? []);
+      const standings = await jobStandings(tx, caller.workspaceId, schema, [id]);
       return {
         ...presentJob(job, await retryActions(tx, caller, [job])),
+        ...standings.get(id),
         completionCriteria: job.completion_criteria,
         access: jobAccess(
           schema,

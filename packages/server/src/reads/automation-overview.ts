@@ -338,12 +338,20 @@ export function listAutomationConversations(
           seconds: number | null;
           messages: number | null;
           new_person: boolean;
+          trouble: AutomationContact['trouble'];
           question_id: string | null;
         }[]
       >`with ${partContacts(tx, caller, schema, parts)},
         latest as (select distinct on (job_id) job_id,id from contacts
           where job_id is not null order by job_id,at desc,id desc)
-        select c.*,c.at::text as stamp,r.id as person,r.label,q.id as question_id
+        select c.*,c.at::text as stamp,r.id as person,r.label,q.id as question_id,
+          case when c.source='conversation' then case
+            when exists (select 1 from customer_messages m where m.workspace_id=${caller.workspaceId}
+              and m.conversation_id=c.id and m.status='failed') then 'unanswered'
+            when exists (select 1 from customer_messages m where m.workspace_id=${caller.workspaceId}
+              and m.conversation_id=c.id and m.status='uncertain')
+              or exists (select 1 from customer_action_calls x where x.workspace_id=${caller.workspaceId}
+                and x.conversation_id=c.id and x.result->>'outcome'='unknown') then 'uncertain' end end as trouble
         from contacts c
         left join records r on r.workspace_id=${caller.workspaceId} and r.id=c.person_id
           and r.deleted_at is null and r.private_to_user is null
@@ -371,6 +379,7 @@ export function listAutomationConversations(
           seconds: row.seconds,
           messages: row.messages,
           newPerson: row.new_person,
+          trouble: row.trouble,
           questionId: row.question_id,
         })),
         counts: await contactCounts(tx, caller, schema, parts),

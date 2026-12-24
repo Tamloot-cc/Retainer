@@ -2,7 +2,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import type { AutomationItem, AutomationRef, AutomationReview } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
-import { Check, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
@@ -15,9 +15,11 @@ import { canStart } from '../agent/chats-search.js';
 import { useSimple } from '../developer.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { type AttentionJob, type AttentionLine, attentionLines } from './attention.js';
+import { channelIcons, channelNames } from './channel.js';
 import { useAutomationCopy } from './copy.js';
 import { decisionLink } from './decision-link.js';
 import { OperationFailure } from './failure.js';
+import { AutomationLink } from './link.js';
 import type { AutomationsSearch } from './search.js';
 
 const statusFilters = ['active', 'completed', 'paused', 'archived', 'off'] as const;
@@ -28,8 +30,7 @@ const actionClass =
 const nameLink =
   'inline-flex items-center rounded-sm font-medium text-foreground pointer-coarse:min-h-11 hover:underline focus-visible:outline-2 focus-visible:outline-ring underline-offset-4';
 const columns =
-  '@[48rem]/automation-list:grid @[48rem]/automation-list:grid-cols-[minmax(0,1fr)_3rem_3rem_2.5rem_5rem_5.5rem_7.5rem] @[48rem]/automation-list:gap-x-3';
-const usageKeys = ['phone', 'agent', 'llm'] as const;
+  '@[48rem]/automation-list:grid @[48rem]/automation-list:grid-cols-[minmax(0,1fr)_minmax(0,16rem)_7rem_9rem] @[48rem]/automation-list:gap-x-5';
 
 export function AutomationsPage() {
   const simple = useSimple();
@@ -130,7 +131,7 @@ export function AutomationsPage() {
           quietError={!!query.error && !query.isFetchNextPageError}
         />
         <section aria-label={copy.title} className="flex flex-col gap-3">
-          <search className="flex gap-2" aria-label={copy.search}>
+          <search className="flex justify-between gap-2" aria-label={copy.search}>
             <label className="flex min-h-11 min-w-0 flex-[1_1_10rem] items-center gap-2 rounded-md border border-input px-3 focus-within:ring-2 focus-within:ring-ring sm:max-w-80">
               <Search size={16} aria-hidden className="shrink-0 text-muted-foreground" />
               <input
@@ -183,22 +184,15 @@ export function AutomationsPage() {
           {query.isPending && <Loading>{copy.loading}</Loading>}
           {(items.length > 0 || setups.length > 0) && (
             <div className="@container/automation-list">
-              {!simple && (
-                <div
-                  aria-hidden
-                  className={`hidden px-4 pb-2 text-xs text-muted-foreground ${columns}`}
-                >
-                  <div>{copy.columns.automation}</div>
-                  {usageKeys.map((key) => (
-                    <div key={key} className="text-center">
-                      {copy.usage[key]}
-                    </div>
-                  ))}
-                  <div>{copy.columns.progress}</div>
-                  <div>{copy.columns.lastRan}</div>
-                  <div>{copy.columns.next}</div>
-                </div>
-              )}
+              <div
+                aria-hidden
+                className={`hidden px-4 pb-2 text-xs text-muted-foreground ${columns}`}
+              >
+                <div>{copy.columns.automation}</div>
+                <div>{copy.columns.reaches}</div>
+                <div>{copy.columns.progress}</div>
+                <div>{copy.columns.lastActivity}</div>
+              </div>
               <ul
                 aria-label={copy.title}
                 className="divide-y divide-border rounded-xl border border-border"
@@ -251,22 +245,29 @@ export function AutomationsPage() {
   );
 }
 
-/** Labels collapse into the column headings only inside a wide automation list. */
-function UsageIndicators({ usage }: { usage: AutomationItem['usage'] }) {
+/** The channels it uses, or that it reaches nobody. A wide list says so in the heading instead. */
+function Channels({ item }: { item: Pick<AutomationItem, 'channels'> }) {
+  const { i18n } = useLingui();
   const copy = useAutomationCopy();
-  return usageKeys.map((key) => (
-    <span
-      key={key}
-      className={`items-center gap-1 text-xs text-muted-foreground @[48rem]/automation-list:justify-center ${usage[key] ? 'inline-flex' : 'hidden @[48rem]/automation-list:block'}`}
+  if (!item.channels) return <div className="hidden @[48rem]/automation-list:block" />;
+  if (!item.channels.length)
+    return <div className="text-muted-foreground">{copy.reachesNobody}</div>;
+  return (
+    <ul
+      aria-label={copy.columns.reaches}
+      className="flex basis-full flex-wrap gap-x-3.5 gap-y-1 @[48rem]/automation-list:basis-auto"
     >
-      {usage[key] && (
-        <>
-          <Check size={14} aria-hidden />
-          <span className="@[48rem]/automation-list:sr-only">{copy.usage[key]}</span>
-        </>
-      )}
-    </span>
-  ));
+      {item.channels.map((kind) => {
+        const Icon = channelIcons[kind];
+        return (
+          <li key={kind} className="inline-flex items-center gap-1.5">
+            <Icon size={14} aria-hidden className="text-muted-foreground" />
+            {i18n._(channelNames[kind])}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /** Reopens the chat an automation request came from. */
@@ -326,10 +327,12 @@ function AttentionSection({
     : groups.slice(0, Math.max(0, FIRST_GROUPS - shownSetups.length));
   const hidden = count - (shownSetups.length + shownGroups.length);
   const more = hidden > 0 || (!!query.hasNextPage && !expanded);
+  // With nothing to decide, the list is all there is to say.
+  if (query.isPending || (query.isSuccess && !count && !query.hasNextPage)) return null;
   return (
     <section aria-labelledby="needs-attention" className="flex flex-col gap-3">
       <h2 id="needs-attention" className="flex items-center gap-2 text-base font-semibold">
-        {copy.needsAttention}
+        {copy.needsYou}
         {total ? (
           <bdi className="rounded-full bg-muted px-1.5 text-xs font-semibold tabular-nums">
             {total.toLocaleString()}
@@ -345,13 +348,9 @@ function AttentionSection({
           retrying={query.isFetching}
         />
       ) : null}
-      {query.isPending ? <Loading>{copy.loading}</Loading> : null}
-      {query.isSuccess && !count ? (
-        <p className="text-muted-foreground">{copy.nothingNeedsYou}</p>
-      ) : null}
       {count ? (
         <ul
-          aria-label={copy.needsAttention}
+          aria-label={copy.needsYou}
           className="divide-y divide-border rounded-xl border border-border"
         >
           {shownSetups.map((setup) => (
@@ -379,7 +378,6 @@ function AttentionSection({
                       (item.ref.kind === 'question' ? copy.assignedQuestion : copy.untitled)}
                   </bdi>
                 </AutomationLink>
-                {!simple && <UsageIndicators usage={item.usage} />}
               </h3>
               <ul>
                 {lines.map((line) => (
@@ -753,6 +751,15 @@ function dayLabel(
   return format.date(new Date(at), { month: 'short', day: 'numeric', timeZone });
 }
 
+/** The day and the time: "Today, 11:20". */
+const momentLabel = (
+  at: string,
+  timeZone: string,
+  copy: ReturnType<typeof useAutomationCopy>,
+  format: ReturnType<typeof uiFormat>,
+) =>
+  `${dayLabel(at, timeZone, copy, format)}, ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone }).format(new Date(at))}`;
+
 function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="text-muted-foreground tabular-nums @max-[48rem]/automation-list:text-[13px]">
@@ -766,7 +773,7 @@ function Cell({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** One automation: its name and how it starts, how many are in progress, when it last ran and runs next. */
+/** One automation: its name and how it starts, how it reaches people, what is in progress and when it last did something. */
 function AutomationRow({
   item,
   origin,
@@ -815,85 +822,8 @@ function AutomationRow({
     .filter((at) => at !== undefined)
     .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
   const originalZone = start.timeZone && start.timeZone !== timeZone ? start.timeZone : undefined;
-  if (simple)
-    return (
-      <li className="space-y-3 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <AutomationLink target={ref} origin={origin} className={nameLink}>
-            <bdi>{title}</bdi>
-          </AutomationLink>
-          <Badge
-            tone={state === 'active' ? 'success' : item.attention.length ? 'pending' : undefined}
-          >
-            {state === 'active' ? t`On` : state === 'archived' ? t`Off` : copy.states[state]}
-          </Badge>
-          {item.attention.includes('failure_pause') && (
-            <Badge tone="error">
-              <Trans>Paused after repeated failures</Trans>
-            </Badge>
-          )}
-        </div>
-        {item.description && (
-          <p dir="auto" className="wrap-anywhere">
-            {item.description}
-          </p>
-        )}
-        {recordLabel && (
-          <p>
-            <bdi>{recordLabel}</bdi>
-          </p>
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-muted-foreground">
-            {lastRan ? (
-              <>
-                <Trans>Last activity</Trans> <bdi>{dayLabel(lastRan, timeZone, copy, format)}</bdi>{' '}
-                <Trans>· See activity for the result</Trans>
-              </>
-            ) : (
-              t`No activity yet`
-            )}
-            {next && (
-              <>
-                {' '}
-                <Trans>· Next</Trans>{' '}
-                <AutomationTime
-                  at={next}
-                  zone={originalZone ?? timeZone}
-                  showZone={!!originalZone}
-                />
-              </>
-            )}
-          </p>
-          <AutomationLink target={ref} origin={origin} className={actionClass}>
-            <Trans>View activity</Trans>
-          </AutomationLink>
-        </div>
-        {afterCalls.map((followUp) => (
-          <div key={followUp.planId} className="space-y-1 border-t border-border pt-3">
-            <p className="flex flex-wrap items-center gap-x-2">
-              <AutomationLink
-                target={{ kind: 'plan', id: followUp.planId }}
-                origin={origin}
-                className={nameLink}
-              >
-                <bdi>{followUp.name ?? copy.untitled}</bdi>
-              </AutomationLink>
-              <Badge tone={followUp.state === 'active' ? 'success' : 'pending'}>
-                {followUp.state === 'active' ? t`On` : copy.followUpState[followUp.state]}
-              </Badge>
-            </p>
-            {followUp.goal && <p dir="auto">{followUp.goal}</p>}
-            <p dir="auto" className="text-muted-foreground">
-              {followUp.lastJobOutcome ??
-                (followUp.lastRunAt
-                  ? dayLabel(followUp.lastRunAt, timeZone, copy, format)
-                  : t`No activity yet`)}
-            </p>
-          </div>
-        ))}
-      </li>
-    );
+  const needsYou = item.counts?.attention ?? 0;
+  const { following } = item;
   return (
     <li className="min-w-0">
       <div
@@ -919,6 +849,7 @@ function AutomationRow({
                 {copy.states[state]}
               </Badge>
             ) : null}
+            {needsYou ? <Badge tone="pending">{copy.needYou(needsYou)}</Badge> : null}
             {ref.kind !== 'plan' && item.attention.includes('failing') ? (
               <Badge tone="error">{copy.reasons.failing}</Badge>
             ) : null}
@@ -927,7 +858,7 @@ function AutomationRow({
             {start.kind === 'schedule' && start.label
               ? null
               : works
-                ? t`Works on assignments`
+                ? copy.getsInTouch
                 : startLabel}
             {start.label && start.kind === 'schedule' ? <bdi>{start.label}</bdi> : null}
             {start.label && start.kind !== 'schedule' ? (
@@ -942,17 +873,32 @@ function AutomationRow({
                 <bdi>{recordLabel}</bdi>
               </>
             ) : null}
+            {next ? (
+              <>
+                {' · '}
+                {copy.columns.next}{' '}
+                <AutomationTime
+                  at={next}
+                  zone={originalZone ?? timeZone}
+                  showZone={!!originalZone}
+                />
+              </>
+            ) : null}
           </p>
         </div>
-        <UsageIndicators usage={item.usage} />
-        <Cell label={copy.columns.progress}>{inProgress ? <bdi>{inProgress}</bdi> : null}</Cell>
-        <Cell label={copy.columns.lastRan}>
-          {lastRan ? <bdi>{dayLabel(lastRan, timeZone, copy, format)}</bdi> : null}
-        </Cell>
-        <Cell label={copy.columns.next}>
-          {next ? (
-            <AutomationTime at={next} zone={originalZone ?? timeZone} showZone={!!originalZone} />
+        <Channels item={item} />
+        <Cell label={copy.columns.progress}>
+          {inProgress ? (
+            <bdi>
+              {inProgress}
+              {following
+                ? ` ${(inProgress === 1 ? following.one : following.many).toLowerCase()}`
+                : null}
+            </bdi>
           ) : null}
+        </Cell>
+        <Cell label={copy.columns.lastActivity}>
+          {lastRan ? <bdi>{momentLabel(lastRan, timeZone, copy, format)}</bdi> : null}
         </Cell>
       </div>
       {afterCalls.map((followUp) => (
@@ -978,93 +924,19 @@ function AutomationRow({
               </>
             ) : null}
           </p>
-          <UsageIndicators usage={followUp.usage} />
+          <div className="hidden @[48rem]/automation-list:block" />
           <Cell label={copy.columns.progress}>
             {(followUp.activity?.running ?? 0) + (followUp.activity?.waiting ?? 0) || null}
           </Cell>
-          <Cell label={copy.columns.lastRan}>
+          <Cell label={copy.columns.lastActivity}>
             {followUp.lastRunAt ? (
-              <bdi>{dayLabel(followUp.lastRunAt, timeZone, copy, format)}</bdi>
+              <bdi>{momentLabel(followUp.lastRunAt, timeZone, copy, format)}</bdi>
             ) : null}
           </Cell>
-          <div className="hidden @[48rem]/automation-list:block" />
         </div>
       ))}
     </li>
   );
-}
-
-export function AutomationLink({
-  target,
-  origin,
-  chatId,
-  className,
-  children,
-}: {
-  target: AutomationRef;
-  origin?: AutomationsSearch;
-  /** The chat that goes on beside the automation once it opens. */
-  chatId?: string | undefined;
-  className?: string;
-  children: ReactNode;
-}) {
-  const previous = useLocation({ select: (location) => location.state });
-  const id = origin ? `automation-${target.kind}-${target.id}` : undefined;
-  const state = {
-    automationsSearch: origin ?? previous?.automationsSearch,
-    automationItem: id ?? previous?.automationItem,
-    ...(chatId && { automationChatId: chatId }),
-  };
-  switch (target.kind) {
-    case 'job':
-      return (
-        <Link
-          to="/jobs/$jobId"
-          params={{ jobId: target.id }}
-          state={state}
-          id={id}
-          className={className}
-        >
-          {children}
-        </Link>
-      );
-    case 'plan':
-      return (
-        <Link
-          to="/jobs/plans/$planId"
-          params={{ planId: target.id }}
-          state={state}
-          id={id}
-          className={className}
-        >
-          {children}
-        </Link>
-      );
-    case 'voice_agent':
-      return (
-        <Link
-          to="/voice-agents/$id"
-          params={{ id: target.id }}
-          state={state}
-          id={id}
-          className={className}
-        >
-          {children}
-        </Link>
-      );
-    case 'question':
-      return (
-        <Link
-          to="/review/questions/$id"
-          params={{ id: target.id }}
-          state={state}
-          id={id}
-          className={className}
-        >
-          {children}
-        </Link>
-      );
-  }
 }
 
 function AutomationReviewLink({

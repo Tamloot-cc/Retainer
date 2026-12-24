@@ -821,9 +821,9 @@ export type JobView = {
   outcome: string | null;
   /** The next look: when the job wakes by itself, and why. */
   timer: { at: string; reason: string } | null;
-  /** In a plan's list: the latest run's own words on where it stands. */
+  /** On one job and in a plan's list: the latest run's own words on where it stands. */
   standing?: string | null;
-  /** In a plan's list: the last email, message or call with the person. */
+  /** On one job and in a plan's list: the last email, message or call with the person. */
   lastContact?: Pick<AutomationContact, 'channel' | 'direction' | 'at'> | null;
 };
 

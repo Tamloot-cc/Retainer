@@ -29,6 +29,8 @@ export const changeLabels: Record<AutomationControlAction, MessageDescriptor> = 
   run_now: msg`Run now`,
   send_again: msg`Send again`,
   close_missed_start: msg`Close without starting`,
+  turn_off: msg`Turn off channel`,
+  turn_on: msg`Turn on channel`,
 };
 
 export function AutomationChangeCard({
