@@ -4,6 +4,7 @@ import { normalizeEmail } from './domain.js';
 import { INPUT_SCHEMA_RULES } from './input-schema.js';
 import { JOB_RUNTIME_LIMITS, type JobPreviewEvidence } from './job-runtime.js';
 import { type JobStartAt, jobStartAt } from './job-start-time.js';
+import type { PageParameter } from './pages.js';
 import type { CustomerOutcome } from './voice-agents.js';
 import {
   type WhatsAppDeliveryStatus,
@@ -119,6 +120,15 @@ export const jobGrantCeiling = z.strictObject({
     .optional()
     .describe(
       'Send approved WhatsApp templates with whatsapp.send. Use IDs from get_job_capabilities.messages.',
+    ),
+  pages: z
+    .array(z.uuid())
+    .min(1)
+    .max(20)
+    .refine((ids) => new Set(ids).size === ids.length, 'list each page only once')
+    .optional()
+    .describe(
+      'Published pages the plan may make links to (retainer.pages.link, or the create_page_link agent tool). Use IDs from get_job_capabilities.pages. Leave it out otherwise.',
     ),
   tools: z
     .array(
@@ -470,6 +480,7 @@ export const accessItemSchema = z.discriminatedUnion('kind', [
     kind: z.literal('calendar_read'),
     calendars: z.enum(['availability', 'meetings']),
   }),
+  item.extend({ kind: z.literal('page'), pageId: z.string(), title: z.string().nullable() }),
   item.extend({ kind: z.literal('model') }),
 ]);
 export type AccessItem = z.infer<typeof accessItemSchema>;
@@ -482,6 +493,7 @@ export const jobPowerChangeSchema = z.discriminatedUnion('code', [
       'calendar',
       'calls',
       'whatsapp',
+      'pages',
       'acting_member',
       'fence',
       'record_action',
@@ -638,6 +650,8 @@ export type JobCapabilities = {
     numbers: { numberId: string; number: string; agent: string }[];
     templates: WhatsAppTemplate[];
   };
+  /** Published pages a plan may make links to (`grantCeiling.pages`), and what fills each one. */
+  pages: { id: string; title: string; parameters: PageParameter[] }[];
   tools: (JobGrantCeiling['tools'][number] & {
     label: string;
     inputSchema: unknown;

@@ -73,6 +73,7 @@ export function jobSdkDescription(
       ...(readsMembers(schema, grant.records) ? { members: true } : {}),
       ...(grant.calls ? { calls: true } : {}),
       ...(grant.messages ? { whatsapp: grant.messages.templates } : {}),
+      ...(grant.pages ? { pages: grant.pages } : {}),
     });
   });
 }

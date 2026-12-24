@@ -80,7 +80,7 @@ export async function reserveJobAction(
           ?.effectClass
       : operation.kind === 'call' || operation.kind === 'whatsapp'
         ? 'send'
-        : operation.kind === 'record_write'
+        : operation.kind === 'record_write' || operation.kind === 'page_link'
           ? 'write'
           : 'read';
   if (!effect || (effect === 'send' && intent.scope !== 'job'))

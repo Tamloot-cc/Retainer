@@ -1531,7 +1531,8 @@ an event, and nothing in the CRM or the change feed reacts to one.
   version together, so neither can be recorded wrongly.
 - **Going public is a decision.** Publishing, issuing a link and revealing its
   address need a person or their trusted agent
-  ([agent trust](docs/specs/agent-trust.md)).
+  ([agent trust](docs/specs/agent-trust.md)). A job may issue links to the pages
+  its approved plan names, and approving the plan is that decision.
 - **Opening writes nothing.** Each render carries a new submission handle,
   authenticated with the link's own key.
 - **Intake is serialized with closure.** It holds the page, then the link,

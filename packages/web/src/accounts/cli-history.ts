@@ -156,6 +156,7 @@ export function cliHistoryWords(
         ...(event.calls ? [i18n._(msg`phone calls`)] : []),
         ...(event.messages ? [i18n._(msg`WhatsApp templates`)] : []),
       ].join(', ');
+      const pages = (event.pages ?? []).map(({ id, title }) => isolate(title ?? id)).join(', ');
       const max = format.number(event.maxSends);
       const records = event.records.map(isolate).join(', ');
       const count = format.number(event.records.length);
@@ -167,6 +168,13 @@ export function cliHistoryWords(
               msg`Permitted sends: ${tools}. Up to ${max} per job. Recipients are selected by the plan at run time.`,
             )
           : i18n._(msg`This version has no permission to send.`),
+        ...(pages
+          ? [
+              i18n._(
+                msg`It may make links to these pages, which open for anyone who has the link: ${pages}.`,
+              ),
+            ]
+          : []),
         records
           ? i18n._(msg`Starting on ${count} records: ${records}.`)
           : i18n._(msg`This approval starts no records. Future triggers may start jobs.`),

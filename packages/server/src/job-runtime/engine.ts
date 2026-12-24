@@ -220,6 +220,7 @@ export class JobEngine {
           target.approved_by?.id !== job.authority.principalUserId &&
           (plannedAuthority.calls ||
             plannedAuthority.messages ||
+            plannedAuthority.pages ||
             plannedAuthority.accounts.some(({ ownerId }) => ownerId))
         ) {
           const [prior] = await tx<

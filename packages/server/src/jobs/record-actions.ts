@@ -120,7 +120,12 @@ export function jobRecordActions(sql: Sql) {
               'create events through an approved event tool',
             );
           const writes = prepareValues(object, values, input.id ? 'update' : 'create');
-          const scope = await lockFamilyWriteScope(tx, lease, input.id, input.source);
+          const scope = await lockFamilyWriteScope(
+            tx,
+            lease,
+            input.id ? [input.id] : [],
+            input.source,
+          );
           let createdId: string | undefined;
           if (scope) {
             checkFamilyWrite(scope, context.schema, object.id, input.id, writes);
@@ -239,7 +244,7 @@ async function remember(
           await guard?.(tx);
           return reserved;
         }
-        const scope = await lockFamilyWriteScope(tx, lease, input.id, input.source);
+        const scope = await lockFamilyWriteScope(tx, lease, [input.id], input.source);
         if (scope) await restrictFamily(tx, scope, input.source);
         const plan = await planRemember(tx, context, input.id, {
           text: input.text,

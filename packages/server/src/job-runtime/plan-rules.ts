@@ -183,6 +183,7 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
       (grant.calendar && !old.calendar) ||
       (grant.calls && requestHash(grant.calls) !== requestHash(old.calls ?? null)) ||
       (grant.messages && requestHash(grant.messages) !== requestHash(old.messages ?? null)) ||
+      grant.pages?.some((page) => !old.pages?.includes(page)) ||
       grant.records.some(
         (op) =>
           !old.records.some(
@@ -203,7 +204,14 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
         );
   if (grant.tools.some((tool) => !accounts.some((a) => a.registrationId === tool.registrationId)))
     return null;
-  const { calendar: _calendar, calls: _calls, messages: _messages, fence: _fence, ...kept } = old;
+  const {
+    calendar: _calendar,
+    calls: _calls,
+    messages: _messages,
+    pages: _pages,
+    fence: _fence,
+    ...kept
+  } = old;
   return {
     ...kept,
     records: grant.records,
@@ -212,6 +220,7 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
     ...(grant.calendar ? { calendar: true as const } : {}),
     ...(grant.calls ? { calls: grant.calls } : {}),
     ...(grant.messages ? { messages: grant.messages } : {}),
+    ...(grant.pages ? { pages: grant.pages } : {}),
     tools: grant.tools,
     accounts,
   };

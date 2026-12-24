@@ -70,6 +70,8 @@ export type CliNoticeEvent =
       tools: string[];
       calls: boolean;
       messages: boolean;
+      /** Pages the version may link to. Older notices have none. */
+      pages?: { id: string; title: string | null }[];
       maxSends: number;
       records: string[];
     }

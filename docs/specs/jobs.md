@@ -785,6 +785,7 @@ The SDK calls are in [jobs-contract.md](jobs-contract.md) §6.
 | `retainer.calendar.get`                    | What `get_calendar` returns: busy intervals, meetings and availability coverage for members and calendars     | `calendar: true` in the grant    |
 | `retainer.members`                         | Name, email and status for member IDs, or for everyone with access ([member-field.md](member-field.md) §11)   | Any grant on an object with one  |
 | `retainer.records.remember`                | A fact on a record, with the job's agent as the actor. Returns `{ factId }`. Not on an event type             | `records.remember` on the object |
+| `retainer.pages.link`                      | A link to a published page, filled for one person. Returns `{ id, url, data }`. It sends nothing              | `pages`, naming the page         |
 
 - **A call is a send, not a read:** `retainer.calls.place`, granted by `calls`
   in the plan. Its result arrives as a delivery

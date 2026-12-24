@@ -1,0 +1,2 @@
+ALTER TABLE "job_actions" DROP CONSTRAINT "job_action_kind";--> statement-breakpoint
+ALTER TABLE "job_actions" ADD CONSTRAINT "job_action_kind" CHECK ("job_actions"."kind" in ('record_write','model','tool','agent_call','call','whatsapp','page_link'));

@@ -53,6 +53,8 @@ type Options = {
     request: JobEffectRequest,
     guard?: JobActionGuard,
   ) => Promise<JobAction>;
+  /** Page links: made in one transaction, like a record write. */
+  pageLink?: Options['recordWrite'];
   agent?: Pick<Adapter, 'enqueue'>;
   /** Phone calls: admitted in the broker's transaction, then dialed after it commits. */
   calls?: OutboundAdapter;
@@ -353,10 +355,14 @@ export class JobActionBroker {
     request: JobEffectRequest,
     guard?: JobActionGuard,
   ): Promise<JobActionResult> {
-    if (request.kind === 'record_write')
-      return this.withAuthority(lease, async () =>
-        result(await this.options.recordWrite(lease, request, guard)),
-      );
+    const write =
+      request.kind === 'record_write'
+        ? this.options.recordWrite
+        : request.kind === 'page_link'
+          ? this.options.pageLink
+          : undefined;
+    if (write)
+      return this.withAuthority(lease, async () => result(await write(lease, request, guard)));
     const outbound = this.outbound(request.kind);
     const adapter =
       request.kind === 'agent_call'

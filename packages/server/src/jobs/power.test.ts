@@ -153,6 +153,7 @@ it.each([
       },
     },
   ],
+  ['pages', live, { ...live, grant_ceiling: { ...live.grant_ceiling, pages: ['quote'] } }],
   [
     'acting_member',
     live,
@@ -308,6 +309,17 @@ it('follows a linked voice agent to its next version, but not to another agent',
   expect(change({ agentId: 'other' })).toMatchObject([{ code: 'calls' }]);
 });
 
+it('needs a decision to link to another page, but not to drop one', () => {
+  const linking = (...pages: string[]) => ({
+    ...live,
+    grant_ceiling: { ...live.grant_ceiling, pages },
+  });
+  expect(jobPowerChanges(linking('quote'), linking('quote', 'intake'))).toMatchObject([
+    { code: 'pages' },
+  ]);
+  expect(jobPowerChanges(linking('quote', 'intake'), linking('intake'))).toEqual([]);
+});
+
 it('requires review for a first send or call, workspace tools, and non-record shared authority', () => {
   const grant = live.grant_ceiling;
   const make = (extra: Partial<JobVersion['grant_ceiling']>): JobVersion => ({
@@ -318,7 +330,8 @@ it('requires review for a first send or call, workspace tools, and non-record sh
   expect(directOneOff(live)).toBe(true);
   const calls = make({ calls: { agentId: 'voice', numberId: 'number' } });
   const messages = make({ messages: { numberId: 'number', templates: ['template'] } });
-  for (const version of [calls, messages]) {
+  const pages = make({ pages: ['quote'] });
+  for (const version of [calls, messages, pages]) {
     expect(directOneOff(version)).toBe(false);
     expect(recordOnlyJob(version)).toBe(false);
   }

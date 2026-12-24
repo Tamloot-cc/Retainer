@@ -383,7 +383,7 @@ function DraftDecisionCard({
   const can = [
     ...(grant.records.length ? [recordsText(grant, objects, focus, i18n)] : []),
     ...(sendNoun(grant) && (oneOff || draft.baseVersionId) ? lines('messages') : []),
-    ...lines('calendar', 'uses'),
+    ...lines('calendar', 'pages', 'uses'),
   ];
   const acts = decision.rows.find(({ key }) => key === 'acts')?.lines[0];
   const copy = useAutomationCopy();

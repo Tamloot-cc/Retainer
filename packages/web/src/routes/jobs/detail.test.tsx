@@ -157,6 +157,7 @@ const capabilities = {
   calendar: true,
   calls: null,
   inboundCalls: null,
+  pages: [],
   tools: [],
 };
 

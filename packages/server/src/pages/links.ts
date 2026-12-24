@@ -20,8 +20,8 @@ import {
   requirePublisher,
 } from './access.js';
 import { before, pageOf, readCursor } from './cursor.js';
-import { lockPage, once } from './pages.js';
-import { personalize } from './parameters.js';
+import { lockPage, once, type PageRow } from './pages.js';
+import { namedRecords, personalize } from './parameters.js';
 import { type LinkRecords, linkRecords } from './records.js';
 import { newSubmitRef, newToken } from './tokens.js';
 
@@ -90,6 +90,107 @@ async function loadLink(
 
 const ISSUE = 'issue a page link';
 
+type Issue = Pick<CreatePageLinkInput, 'inputs' | 'recipient' | 'context'> &
+  Partial<Pick<CreatePageLinkInput, 'reviewed' | 'expiresAt' | 'label'>>;
+
+function requirePublished(page: PageRow): number {
+  if (page.published && page.version !== null) return page.version;
+  throw new AppError(409, 'page_not_published', 'publish this page before creating a link to it', {
+    revision: page.revision,
+  });
+}
+
+/**
+ * Decides whether an automation may use the records a link is about, and throws
+ * if it may not. It runs before anything is read from them, so a refusal says
+ * nothing about them.
+ */
+export type AuthorizeRecords = (
+  records: readonly { id: string; isRecipient: boolean }[],
+) => Promise<void>;
+
+/** Adds a link to a locked page's published version. The caller has settled who may issue it. */
+async function insertLink(
+  scope: PagesScope,
+  pageId: string,
+  pageVersion: number,
+  input: Issue,
+  issuer: Actor,
+  authorize?: AuthorizeRecords,
+): Promise<string> {
+  const { tx, caller } = scope;
+  const [version] = await tx<{ parameters: StoredPageParameter[] }[]>`
+    select parameters from page_versions
+    where page_id = ${pageId} and version = ${pageVersion}`;
+  if (!version) throw new Error('the published version is missing');
+  await authorize?.(namedRecords(version.parameters, input));
+  const { data, records } = await personalize(scope, version.parameters, input);
+  // The records may have changed since the creator looked at what they give.
+  if (input.reviewed && !isDeepStrictEqual(jsonValue(input.reviewed), jsonValue(data)))
+    throw new AppError(
+      409,
+      'page_data_changed',
+      'the records changed since this link was reviewed. Preview it again, then retry with the new data',
+    );
+  const [link] = await tx<{ id: string }[]>`
+    insert into page_links (workspace_id, page_id, version, token, submit_ref, submit_key,
+      label, data, expires_at, created_by)
+    values (${caller.workspaceId}, ${pageId}, ${pageVersion}, ${newToken()},
+      ${newSubmitRef()}, ${randomBytes(32).toString('base64url')}, ${input.label ?? null},
+      ${tx.json(jsonValue(data))}, ${input.expiresAt ?? null}, ${tx.json(issuer)})
+    returning id`;
+  if (!link) throw new Error('the link insert returned no row');
+  if (records.length)
+    await tx`insert into page_link_records ${tx(
+      records.map((record, position) => ({
+        workspace_id: caller.workspaceId,
+        link_id: link.id,
+        position,
+        record_id: record.id,
+        parameter: record.parameter ?? null,
+        is_recipient: record.isRecipient,
+      })),
+    )}`;
+  return link.id;
+}
+
+/**
+ * Issues a link inside the caller's transaction, for an automation approved for
+ * this page. It uses the version published now, and `authorize` runs once the
+ * page is locked, so what it settles still holds when the records are read.
+ */
+export async function issuePageLink(
+  scope: PagesScope,
+  pageId: string,
+  input: Pick<CreatePageLinkInput, 'inputs' | 'recipient' | 'context'>,
+  authorize: AuthorizeRecords,
+): Promise<string> {
+  const page = await lockPage(scope.tx, pageId);
+  return insertLink(scope, pageId, requirePublished(page), input, scope.caller.actor, authorize);
+}
+
+/** A link an automation made, with its address. Refused once it can no longer open. */
+export async function sharedPageLink(
+  scope: PagesScope,
+  id: string,
+  origin: string,
+  authorize: AuthorizeRecords,
+) {
+  await authorize(
+    await scope.tx<{ id: string; isRecipient: boolean }[]>`
+      select record_id as id, is_recipient as "isRecipient" from page_link_records
+      where link_id = ${id} order by position`,
+  );
+  const { url, data } = await loadLink(scope, id, origin);
+  if (!url)
+    throw new AppError(
+      409,
+      'page_link_closed',
+      'this link was revoked or has expired. Make another one with a new item',
+    );
+  return { id, url, data };
+}
+
 /** Issues a link to the current version. With the same key, a retry returns the same link. */
 export function createPageLink(
   host: PagesHost,
@@ -104,13 +205,7 @@ export function createPageLink(
     const id = await once(scope, 'create_page_link', key, { pageId, ...input }, async () => {
       const page = await lockPage(tx, pageId);
       const issuer = await requirePublisher(scope, ISSUE);
-      if (!page.published || page.version === null)
-        throw new AppError(
-          409,
-          'page_not_published',
-          'publish this page before creating a link to it',
-          { revision: page.revision },
-        );
+      requirePublished(page);
       if (page.version !== input.version)
         throw new AppError(
           409,
@@ -120,38 +215,7 @@ export function createPageLink(
         );
       if (input.expiresAt !== undefined && Date.parse(input.expiresAt) <= Date.now())
         throw invalid('expiresAt must be in the future');
-      const [version] = await tx<{ parameters: StoredPageParameter[] }[]>`
-        select parameters from page_versions
-        where page_id = ${pageId} and version = ${page.version}`;
-      if (!version) throw new Error('the published version is missing');
-      const { data, records } = await personalize(scope, version.parameters, input);
-      // The records may have changed since the creator looked at what they give.
-      if (input.reviewed && !isDeepStrictEqual(jsonValue(input.reviewed), jsonValue(data)))
-        throw new AppError(
-          409,
-          'page_data_changed',
-          'the records changed since this link was reviewed. Preview it again, then retry with the new data',
-        );
-      const [link] = await tx<{ id: string }[]>`
-        insert into page_links (workspace_id, page_id, version, token, submit_ref, submit_key,
-          label, data, expires_at, created_by)
-        values (${caller.workspaceId}, ${pageId}, ${page.version}, ${newToken()},
-          ${newSubmitRef()}, ${randomBytes(32).toString('base64url')}, ${input.label ?? null},
-          ${tx.json(jsonValue(data))}, ${input.expiresAt ?? null}, ${tx.json(issuer)})
-        returning id`;
-      if (!link) throw new Error('the link insert returned no row');
-      if (records.length)
-        await tx`insert into page_link_records ${tx(
-          records.map((record, position) => ({
-            workspace_id: caller.workspaceId,
-            link_id: link.id,
-            position,
-            record_id: record.id,
-            parameter: record.parameter ?? null,
-            is_recipient: record.isRecipient,
-          })),
-        )}`;
-      return link.id;
+      return insertLink(scope, pageId, input.version, input, issuer);
     });
     // A replay issues nothing, but still hands over the address.
     await requirePublisher(scope, ISSUE);

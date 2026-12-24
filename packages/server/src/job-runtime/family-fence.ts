@@ -263,29 +263,29 @@ function requireFamilySource(scope: FamilyScope, source: string) {
 
 /** A CRM writer can change a relation while a job waits for a record lock.
  * Lock the cited source first, then the family relation owners and the
- * destination, and resolve the scope again before installing its policies.
+ * destinations, and resolve the scope again before installing its policies.
  */
 export async function lockFamilyWriteScope(
   tx: Tx,
   lease: JobLease,
-  id?: string,
+  targets: readonly string[],
   source?: string,
 ): Promise<FamilyScope | null> {
   const before = await familyScope(tx, lease);
   if (!before) return null;
-  if (id) requireFamilyRecord(before, id);
+  for (const id of targets) requireFamilyRecord(before, id);
   if (source) {
     requireFamilySource(before, source);
     await tx`select id from records where workspace_id=${lease.workspaceId} and id=${source}
       for no key update`;
   }
-  const ids = id ? [...before.family, id] : before.family;
+  const ids = [...before.family, ...targets];
   await tx`select id from records where workspace_id=${lease.workspaceId} and id=any(${ids}::uuid[])
     order by id for no key update`;
   const scope = await familyScope(tx, lease);
   if (!scope || scope.family.some((member) => !before.family.includes(member)))
     throw fenceRefusal('the family changed while the write was waiting');
-  if (id) requireFamilyRecord(scope, id);
+  for (const id of targets) requireFamilyRecord(scope, id);
   if (source) requireFamilySource(scope, source);
   return scope;
 }

@@ -136,6 +136,8 @@ export async function checkOperation(
     if (authority.messages && scopes.includes('write')) return admission;
   } else if (op.kind === 'call') {
     if (authority.calls && scopes.includes('write')) return admission;
+  } else if (op.kind === 'page_link') {
+    if (authority.pages?.includes(op.page) && scopes.includes('write')) return admission;
   } else if (op.kind === 'tool') {
     const tool = authority.tools.find((grant) => grant.operation === op.operation);
     const account =

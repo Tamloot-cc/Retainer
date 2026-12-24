@@ -1,6 +1,7 @@
 import {
   type Actor,
   type JOB_CALL_OPERATION,
+  type JOB_PAGE_LINK_OPERATION,
   JOB_RUNTIME_LIMITS,
   type JOB_SDK_VERSION,
   type JOB_WHATSAPP_OPERATION,
@@ -70,6 +71,8 @@ export const ceilingSchema = z.strictObject({
   messages: z
     .strictObject({ numberId: z.uuid(), templates: z.array(z.uuid()).min(1).max(50) })
     .optional(),
+  /** Published pages it may make links to. */
+  pages: z.array(z.uuid()).min(1).max(20).optional(),
   tools: z.array(toolSchema).max(20),
   triggerMember: z
     .strictObject({ userId: z.uuid(), accounts: z.array(bindingSchema).max(20) })
@@ -89,6 +92,7 @@ export type JobAuthority = {
   calendar?: true;
   calls?: NonNullable<JobGrantCeiling['calls']>;
   messages?: NonNullable<JobGrantCeiling['messages']>;
+  pages?: NonNullable<JobGrantCeiling['pages']>;
   tools: JobGrantCeiling['tools'];
   accounts: JobAccountBinding[];
 };
@@ -109,6 +113,7 @@ export type JobOperation =
   | { kind: 'calendar_read'; operation: 'calendar.get' }
   | { kind: 'whatsapp'; operation: typeof JOB_WHATSAPP_OPERATION }
   | { kind: 'call'; operation: typeof JOB_CALL_OPERATION }
+  | { kind: 'page_link'; operation: typeof JOB_PAGE_LINK_OPERATION; page: string }
   | { kind: 'tool'; operation: string };
 export type JobAdmission = {
   actor: Actor;

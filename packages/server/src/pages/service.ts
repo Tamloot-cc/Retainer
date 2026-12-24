@@ -3,7 +3,7 @@
  * the public host call these operations, which own access, attribution,
  * versions, intake and restore.
  */
-export type { PagesHost } from './access.js';
+export type { PagesHost, PagesScope } from './access.js';
 export { parseAnswers } from './answers.js';
 export {
   openPage,
@@ -12,13 +12,22 @@ export {
   requirePreview,
   submitAnswers,
 } from './intake.js';
-export { createPageLink, getPageLink, listPageLinks, revokePageLink } from './links.js';
+export type { AuthorizeRecords } from './links.js';
+export {
+  createPageLink,
+  getPageLink,
+  issuePageLink,
+  listPageLinks,
+  revokePageLink,
+  sharedPageLink,
+} from './links.js';
 export {
   createPage,
   deletePage,
   getPage,
   listPages,
   previewPage,
+  publishedPages,
   publishPage,
   restorePage,
   unpublishPage,

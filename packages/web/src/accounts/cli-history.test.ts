@@ -49,3 +49,38 @@ it.each([
     expect(cliHistoryWords(i18n, item)).toMatchObject({ ...legacy, command: null });
   },
 );
+
+it('says which pages an approved plan may link to, even when it sends nothing', () => {
+  const event = {
+    type: 'approved_job_version' as const,
+    name: 'Quotes',
+    version: 2,
+    id: 'v2',
+    goal: 'Prepare quotes',
+    tools: [],
+    calls: false,
+    messages: false,
+    maxSends: 0,
+    records: [],
+  };
+  const words = (locale: 'en' | 'he', pages?: { id: string; title: string | null }[]) =>
+    cliHistoryWords(createUiI18n(locale), {
+      kind: 'k',
+      detail: 'd',
+      undo: 'u',
+      presentation: {
+        event: { ...event, ...(pages ? { pages } : {}) },
+        undo: { kind: 'irreversible' },
+      },
+    }).detail;
+  const pages = [
+    { id: 'p1', title: 'Quote' },
+    { id: 'p2', title: null },
+  ];
+  expect(words('en', pages)).toContain(
+    'It may make links to these pages, which open for anyone who has the link: \u2068Quote\u2069, \u2068p2\u2069.',
+  );
+  expect(words('he', pages)).toContain('\u2068Quote\u2069');
+  expect(words('en')).not.toContain('links');
+  expect(words('en')).toContain('no permission to send');
+});

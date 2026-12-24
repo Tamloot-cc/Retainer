@@ -5935,7 +5935,7 @@ export const jobActions = pgTable(
       .where(sql`${t.providerMessageId} is not null`),
     check(
       'job_action_kind',
-      sql`${t.kind} in ('record_write','model','tool','agent_call','call','whatsapp')`,
+      sql`${t.kind} in ('record_write','model','tool','agent_call','call','whatsapp','page_link')`,
     ),
     check('job_action_status', sql`${t.status} in ('pending','done','failed','unknown')`),
     check(

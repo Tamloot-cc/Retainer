@@ -2974,12 +2974,32 @@ msgid "Lost access"
 msgstr "Lost access"
 
 #: src/routes/jobs/plain.ts
+msgid "Made a page link"
+msgstr "Made a page link"
+
+#: src/routes/jobs/plain.ts
 msgid "Make a change"
 msgstr "Make a change"
+
+#: src/routes/jobs/plain.ts
+msgid "Make a page link"
+msgstr "Make a page link"
 
 #: src/routes/jobs/detail.tsx
 msgid "Make reusable"
 msgstr "Make reusable"
+
+#: src/routes/jobs/plain.ts
+msgid "Makes links to a removed page"
+msgstr "Makes links to a removed page"
+
+#: src/routes/jobs/plain.ts
+msgid "Makes links to more pages"
+msgstr "Makes links to more pages"
+
+#: src/routes/jobs/plain.ts
+msgid "Makes links to the page {title}"
+msgstr "Makes links to the page {title}"
 
 #: src/routes/automations/copy.ts
 msgid "Manually"
@@ -3788,6 +3808,10 @@ msgstr "own records"
 #: src/routes/jobs/plain.ts
 msgid "Pace"
 msgstr "Pace"
+
+#: src/routes/jobs/plain.ts
+msgid "Pages"
+msgstr "Pages"
 
 #: src/routes/jobs/version-page.tsx
 msgid "Past"

@@ -128,6 +128,7 @@ beforeEach(() => {
     calendar: true,
     calls: null,
     inboundCalls: null,
+    pages: [],
     tools: [],
   });
 });

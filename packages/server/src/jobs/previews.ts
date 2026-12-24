@@ -4,6 +4,7 @@ import {
   type AutomationCallSample,
   JOB_CALL_OPERATION,
   JOB_CHECK_SECONDS,
+  JOB_PAGE_LINK_OPERATION,
   JOB_WHATSAPP_OPERATION,
   type JobPlan,
   type JobPreviewEvidence,
@@ -139,6 +140,7 @@ const stopReasons = new Map<string, string>([
   ['model.generate', 'Dry runs do not call a model'],
   [JOB_WHATSAPP_OPERATION, 'Dry runs do not send WhatsApp messages'],
   [JOB_CALL_OPERATION, 'Dry runs do not call anyone'],
+  [JOB_PAGE_LINK_OPERATION, 'Dry runs do not make page links'],
   ...jobReadRequestSchema.shape.operation.options.map(
     (operation) => [operation, 'Dry runs read only the sample record'] as const,
   ),

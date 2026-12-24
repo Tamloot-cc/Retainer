@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   calendarQuerySchema,
   JOB_CALL_OPERATION,
+  JOB_PAGE_LINK_OPERATION,
   JOB_RUNTIME_LIMITS,
   JOB_WHATSAPP_OPERATION,
   type JobEffectRequest,
@@ -9,6 +10,7 @@ import {
   jobAgentAnswerSchema,
   jobAgentRequestSchema,
   jobCallRequestSchema,
+  jobPageLinkRequestSchema,
   jobWhatsAppRequestSchema,
   TIMELINE_ITEM_KINDS,
 } from '@retainer/shared';
@@ -84,7 +86,7 @@ export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffec
         !step ||
         step.scope !== slot.scope ||
         (!recordWrites.includes(step.operation) &&
-          !outboundTools.some(
+          !grantedTools.some(
             (tool) => tool.operation === step.operation && version?.authority[tool.grant],
           ) &&
           !version?.authority.tools.some((tool) => tool.operation === step.operation))
@@ -252,7 +254,19 @@ const whatsappTool = {
     'Send an approved WhatsApp template to a record using a supplied job intent slot. Use the approved template ID and provide values for all placeholders. A Done action means Twilio accepted the message.',
   input: whatsappInput,
 } as const;
-const outboundTools = [callTool, whatsappTool];
+const { $schema: _pageLinkDraft, ...pageLinkInput } = z.toJSONSchema(jobPageLinkRequestSchema);
+/** Offered when the job's grant has `pages` and the plan supplied a slot for it. */
+const pageLinkTool = {
+  kind: 'page_link',
+  grant: 'pages',
+  name: 'create_page_link',
+  operation: JOB_PAGE_LINK_OPERATION,
+  description:
+    'Make a link to an approved page, filled for one person, using a supplied intent slot. inputs takes one value per page parameter, and a record ID for a record. Returns the url to put in your message, and data: what the page shows. Making a link sends nothing. The values stay as they were when it was made.',
+  input: pageLinkInput,
+} as const;
+/** Tools with a grant of their own, beside record writes and extension tools. */
+const grantedTools = [callTool, whatsappTool, pageLinkTool];
 const historyTool = {
   kind: 'retainer',
   name: 'job_history',
@@ -306,7 +320,7 @@ const reservedToolNames = new Set([
   historyTool.name,
   calendarTool.name,
   membersTool.name,
-  ...outboundTools.map(({ name }) => name),
+  ...grantedTools.map(({ name }) => name),
   ...recordReadTools.map(({ name }) => name),
   ...mutations.map(({ name }) => name),
 ]);
@@ -328,7 +342,7 @@ function availableTools(
         ...tool,
         input: tool.operation === 'records.remember' ? rememberInput : recordMutationInput,
       })),
-    ...outboundTools.filter(({ grant }) => authority[grant]),
+    ...grantedTools.filter(({ grant }) => authority[grant]),
     ...extensionTools.flatMap((tool) => {
       if (reservedToolNames.has(tool.name) || !jobToolReady(tool)) return [];
       const grant = authority.tools.find((entry) => matchesJobTool(tool, entry));
@@ -578,16 +592,16 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
         ),
       };
     const mutation = mutations.find((tool) => tool.name === name);
-    const outbound = outboundTools.find((tool) => tool.name === name);
-    const operation = mutation?.operation ?? outbound?.operation ?? name;
+    const granted = grantedTools.find((tool) => tool.name === name);
+    const operation = mutation?.operation ?? granted?.operation ?? name;
     const selected = slotRequest.parse(input);
     const intent = await inWorkspace(sql, lease.workspaceId, async (tx) => {
       const { action, grant } = await admitJobAgentParent(tx, parent);
       await guard(tx);
       if (
         !mutation &&
-        !(outbound
-          ? grant.authority[outbound.grant]
+        !(granted
+          ? grant.authority[granted.grant]
           : grant.authority.tools.some((tool) => tool.operation === operation))
       )
         throw new AppError(403, 'job_tool_unavailable', 'the job agent tool is unavailable');
@@ -607,7 +621,7 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
       lease,
       {
         intent,
-        kind: mutation ? 'record_write' : (outbound?.kind ?? 'tool'),
+        kind: mutation ? 'record_write' : (granted?.kind ?? 'tool'),
         operation,
         input: selected.input,
       },

@@ -128,6 +128,7 @@ const capabilities = {
   calendar: true,
   calls: null,
   inboundCalls: null,
+  pages: [],
   tools: [],
 };
 
@@ -142,6 +143,7 @@ it('asks to turn a draft on, with when it starts, whose account it uses and its 
     calendar: true,
     calls: null,
     inboundCalls: null,
+    pages: [],
     tools: [],
   });
   render(
@@ -346,6 +348,7 @@ it('says who a sweep starts for and how many match now, in plain words', async (
     calendar: true,
     calls: null,
     inboundCalls: null,
+    pages: [],
     tools: [],
   });
   const preview = vi.spyOn(api, 'previewJobTrigger').mockResolvedValue({

@@ -7,6 +7,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { installedTools } from '../extensions/tools.js';
 import { toolRole } from '../job-runtime/review.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
+import { publishedPages } from '../pages/service.js';
 import { workspaceTimeZone } from '../records/relative-date.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
@@ -125,6 +126,7 @@ export function jobCapabilities(
               },
             }
           : {}),
+        pages: await publishedPages(tx, schema),
         tools: tools.filter(jobToolReady).map((tool) => {
           const connection = connections.find(
             (row) =>

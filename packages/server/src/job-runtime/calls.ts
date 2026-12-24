@@ -51,12 +51,27 @@ async function jobCallsAccess(tx: Tx, workspaceId: string, grant: Pick<JobGrantC
   } satisfies AccessItem;
 }
 
+export async function jobPagesAccess(tx: Tx, workspaceId: string, ids: readonly string[]) {
+  const pages = await tx<{ id: string; title: string }[]>`select id,title from pages
+    where workspace_id=${workspaceId} and id=any(${ids}::uuid[]) and deleted_at is null`;
+  return ids.map((pageId): Extract<AccessItem, { kind: 'page' }> => {
+    const title = pages.find(({ id }) => id === pageId)?.title ?? null;
+    return {
+      kind: 'page',
+      pageId,
+      title,
+      text: `Make links to ${title ? `the page “${title}”` : 'a removed page'}`,
+    };
+  });
+}
+
 export async function jobExternalAccess(tx: Tx, workspace: string, grant: JobGrantCeiling) {
-  const [call, messages] = await Promise.all([
+  const [call, messages, pages] = await Promise.all([
     jobCallsAccess(tx, workspace, grant),
     jobWhatsAppAccess(tx, workspace, grant),
+    grant.pages ? jobPagesAccess(tx, workspace, grant.pages) : [],
   ]);
-  return [...(call ? [call] : []), ...(messages ?? [])];
+  return [...(call ? [call] : []), ...(messages ?? []), ...pages];
 }
 
 /**
