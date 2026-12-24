@@ -155,8 +155,9 @@ test('a plan that calls people says who calls and from where, and a job shows ho
   await expect(page.getByText(/A phone call ended/)).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/job-page.png`, fullPage: true });
 
-  await page.goto(`${accounts.url}/app/w/clinic-calls/voice-agents/${agentId}`);
-  await expect(page.getByText(/^Call the agent placed\./)).toHaveCount(2);
-  await expect(page.getByText(/No answer\./)).toBeVisible();
+  await page.goto(`${accounts.url}/app/w/clinic-calls/automations/${agentId}?tab=conversations`);
+  const conversations = page.getByRole('region', { name: 'Conversations' });
+  await expect(conversations.getByText('It called, no answer')).toBeVisible();
+  await expect(conversations.getByRole('button', { name: 'What it did' })).toHaveCount(2);
   if (shots) await page.screenshot({ path: `${shots}/conversations.png`, fullPage: true });
 });

@@ -15,7 +15,6 @@ import {
   actionText,
   calendarText,
   changedRows,
-  continuesText,
   dayText,
   didText,
   dryRunText,
@@ -28,7 +27,6 @@ import {
   messageLines,
   paceText,
   perJobLimitsText,
-  planFacts,
   planFocus,
   powerText,
   questionParts,
@@ -185,18 +183,18 @@ describe('startText and triggerText', () => {
     };
     expect(startText(source, objects)).toEqual({
       title: 'Every Sun–Thu at 9:00',
-      text: 'Starts a job for each patient with a task where Kind is any of X-ray, Dentist or Hygienist. Up to 50 at a time; never twice for the same patient within 30 days.',
+      text: 'Starts for each patient with a task where Kind is any of X-ray, Dentist or Hygienist. Up to 50 at a time; never twice for the same patient within 30 days.',
     });
     expect(
       startText({ ...source, records: { objectTypeId: PATIENT, reenter: 'always' } }, objects).text,
     ).toBe(
-      'Starts a job for each patient. Up to 100 at a time; again for the same patient once the last job ends.',
+      'Starts for each patient. Up to 100 at a time; again for the same patient once the last one ends.',
     );
   });
 
   it('reads a plain schedule, an event start and a field entering a value', () => {
     expect(triggerText({ kind: 'schedule', cron: '0 8 * * 1' }, objects)).toBe(
-      'Every Mon at 8:00 · Starts one job each time.',
+      'Every Mon at 8:00 · Starts once each time.',
     );
     expect(
       triggerText(
@@ -208,7 +206,7 @@ describe('startText and triggerText', () => {
         objects,
       ),
     ).toBe(
-      'A new conversation · When a patient where Status is Consulted has a new conversation, it joins their job or starts one.',
+      'A new conversation · When a patient where Status is Consulted has a new conversation, it continues with them, or starts.',
     );
     expect(
       triggerText(
@@ -222,13 +220,13 @@ describe('startText and triggerText', () => {
         objects,
         'wake',
       ),
-    ).toBe('Patient Status becomes In treatment · Wakes the patient’s job.');
+    ).toBe('Patient Status becomes In treatment · Continues the work on the patient.');
     expect(
       triggerText({ kind: 'record_change', objectTypeId: PATIENT, operation: 'create' }, objects),
-    ).toBe('A new patient · Starts a job for the patient.');
+    ).toBe('A new patient · Starts for the patient.');
     const changed = { kind: 'record_change', objectTypeId: PATIENT, operation: 'update' } as const;
     expect(triggerText(changed, objects, 'start', 'occurrence')).toBe(
-      'A patient changes · Starts a new job each time, even while the patient has one.',
+      'A patient changes · Starts again each time, even while the patient is in progress.',
     );
   });
 
@@ -239,7 +237,7 @@ describe('startText and triggerText', () => {
         objects,
       ),
     ).toBe(
-      'A new record · Starts a job for the record, if a filter on fields this workspace no longer has.',
+      'A new record · Starts for the record, if a filter on fields this workspace no longer has.',
     );
   });
 });
@@ -508,35 +506,6 @@ describe('the one-automation page in words', () => {
     expect(dayText('2026-12-17T07:00:00Z', now, zone)).toBe('yesterday');
     expect(dayText('2026-12-03T07:00:00Z', now, zone)).toBe('Dec 3');
     expect(dayText('2025-12-03T07:00:00Z', now, zone)).toBe('Dec 3, 2025');
-  });
-
-  it('gives an active plan its last send and a paused one what it holds', () => {
-    const stats = {
-      live: { running: 0, waiting: 4, needs_you: 0 },
-      sendsLast30Days: 8,
-      lastSendAt: '2026-12-18T07:12:00Z',
-    };
-    const base = { stats, focus: patients, now, timeZone: 'UTC' };
-    expect(planFacts({ ...base, status: 'active', noun: 'email' })).toEqual([
-      'Last email today at 7:12 AM',
-      '8 emails in the last 30 days',
-    ]);
-    expect(planFacts({ ...base, status: 'paused', noun: 'email' })).toEqual([
-      'No emails go out',
-      '4 patients on hold',
-    ]);
-    expect(
-      planFacts({
-        ...base,
-        status: 'active',
-        noun: 'message or call',
-        stats: { ...stats, sendsLast30Days: 0, lastSendAt: '2026-11-02T07:12:00Z' },
-      }),
-    ).toEqual(['Last message or call Nov 2', 'No messages or calls in the last 30 days']);
-    expect(planFacts({ ...base, status: 'active', noun: null })).toEqual([
-      '4 patients in progress',
-    ]);
-    expect(planFacts({ ...base, status: 'active', noun: 'email', stats: undefined })).toEqual([]);
   });
 
   it('says what a waiting version changes, at most two things, and whom it applies to', () => {
@@ -813,8 +782,6 @@ describe('the one-automation page in words', () => {
     const timer = { at: '2026-12-19T09:00:00Z', reason: 'No answer to the first reminder' };
     const live = { state: 'waiting' as const, error: null, timer };
     expect(liveJobText(live, now)).toBe('No answer to the first reminder');
-    expect(continuesText(live, true, now, 'UTC')).toBe('Continues tomorrow');
-    expect(continuesText(live, false, now, 'UTC')).toBeNull();
     const error = {
       code: 'run_failed',
       since: '2026-12-18T08:00:00Z',
@@ -828,7 +795,7 @@ describe('the one-automation page in words', () => {
     ) => liveJobText({ ...live, state, error: { ...error, ...extra } }, now, 'UTC');
     expect(text({})).toBe('Its last run failed today, 8:00 AM. It tries again tomorrow, 9:00 AM.');
     expect(text({ failedRuns: 3, code: 'invalid_job_artifact' })).toBe(
-      'Its last 3 runs failed, since today, 8:00 AM. Its plan needs a new approved version. It tries again tomorrow, 9:00 AM.',
+      'Its last 3 runs failed, since today, 8:00 AM. The automation needs a new approved version. It tries again tomorrow, 9:00 AM.',
     );
     expect(text({ nextTryAt: null }, 'running')).toBe(
       'Its last run failed today, 8:00 AM. It is trying again now.',
@@ -848,7 +815,6 @@ describe('the one-automation page in words', () => {
     );
     expect(jobErrorLabel({ code: 'job_version_refused' })).toBe('Change not approved');
     expect(jobErrorLabel(error, createUiI18n('he'))).toBe('ההרצה האחרונה נכשלה');
-    expect(continuesText(failing, true, now)).toBeNull();
     expect(
       endedJobText(
         {

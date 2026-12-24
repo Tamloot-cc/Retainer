@@ -4,7 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useDirection } from '@radix-ui/react-direction';
 import type { ExtensionAppLink, SidebarIcon } from '@retainer/extension';
 import type { SimpleSidebarTool } from '@retainer/shared';
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
 import { ExternalLink } from 'lucide-react';
 import {
   type ComponentProps,
@@ -478,6 +478,10 @@ function Sidebar({
   const accountButton = useRef<HTMLButtonElement>(null);
   const toggleLabel = collapsed ? t`Expand sidebar` : t`Collapse sidebar`;
   const simple = isSimple(viewLevel);
+  // One person's story and a new voice agent are part of an automation, at addresses of their own.
+  const working = useLocation({
+    select: ({ pathname }) => /^\/(jobs|voice-agents)\//.test(pathname),
+  });
   const showTool = (tool: SimpleSidebarTool) =>
     !simple || !simpleSidebar || simpleSidebar.tools.includes(tool);
   const recordSections = [
@@ -682,6 +686,7 @@ function Sidebar({
         {showTool('automations') ? (
           <NavLink
             to="/automations"
+            active={working}
             icon={workflowAnimation}
             label={t`Automations`}
             collapsed={collapsed}

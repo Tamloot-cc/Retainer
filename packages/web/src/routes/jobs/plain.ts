@@ -12,7 +12,6 @@ import {
   type JobGrantCeiling,
   type JobLimits,
   type JobPlanRules,
-  type JobPlanStats,
   type JobPlanVersion,
   type JobPowerChange,
   type JobPreviewReport,
@@ -137,9 +136,8 @@ export function scheduleText(
   return dayText === '*' && fields.weekdays.length === 7 ? often : `${often}, ${when}`;
 }
 
-/** "1 job", "3 jobs". */
+/** "1 run", "3 runs". */
 const nounWords: Record<string, readonly [MessageDescriptor, MessageDescriptor]> = {
-  job: [msg`job`, msg`jobs`],
   run: [msg`run`, msg`runs`],
   day: [msg`day`, msg`days`],
   hour: [msg`hour`, msg`hours`],
@@ -274,12 +272,12 @@ const days = (n: number, i18n = englishI18n()) => count(n, 'day', i18n);
 /** Who may get a second job, as the end of a sentence about a sweep. */
 export function reenterText(reenter: JobReenter, who: string, i18n = englishI18n()) {
   if (reenter === 'never') return t(i18n)`never twice for the same ${who}`;
-  if (reenter === 'always') return t(i18n)`again for the same ${who} once the last job ends`;
+  if (reenter === 'always') return t(i18n)`again for the same ${who} once the last one ends`;
   return t(i18n)`never twice for the same ${who} within ${days(reenter.afterDays, i18n)}`;
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const withArticle = (text: string, i18n = englishI18n()) =>
+export const withArticle = (text: string, i18n = englishI18n()) =>
   /^[aeiou]/i.test(text) ? t(i18n)`an ${text}` : t(i18n)`a ${text}`;
 
 /** A cron as a title: "Every Sun–Thu at 9:00". */
@@ -305,7 +303,7 @@ export function startText(
   if (source.kind === 'schedule') {
     const title = scheduleTitle(source.cron, i18n);
     const sweep = source.records;
-    if (!sweep) return { title, text: t(i18n)`Starts one job each time.` };
+    if (!sweep) return { title, text: t(i18n)`Starts once each time.` };
     const matched = objects.get(sweep.objectTypeId)?.view;
     const focus = sweep.focusField
       ? fieldOf(objects, sweep.objectTypeId, sweep.focusField)
@@ -321,7 +319,7 @@ export function startText(
       title,
       text: t(
         i18n,
-      )`Starts a job for each ${each}. Up to ${sweep.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS} at a time; ${reenterText(sweep.reenter, who, i18n)}.`,
+      )`Starts for each ${each}. Up to ${sweep.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS} at a time; ${reenterText(sweep.reenter, who, i18n)}.`,
     };
   }
   const object = objects.get(source.objectTypeId)?.view;
@@ -333,8 +331,8 @@ export function startText(
         title,
         text:
           mode === 'start'
-            ? t(i18n)`Each one starts a job.`
-            : t(i18n)`It wakes the job of its record.`,
+            ? t(i18n)`It starts for each one.`
+            : t(i18n)`It continues the work on that record.`,
       };
     const who = noun(objects.get(source.focus.objectTypeId)?.view);
     const filter = filterText(objects, source.focus.objectTypeId, source.focus.filter, i18n);
@@ -342,7 +340,7 @@ export function startText(
       title,
       text: t(
         i18n,
-      )`When ${withArticle(who, i18n)}${filter ? t(i18n)` where ${filter}` : ''} has a new ${event}, it ${mode === 'start' ? t(i18n)`joins their job or starts one` : t(i18n)`wakes their job`}.`,
+      )`When ${withArticle(who, i18n)}${filter ? t(i18n)` where ${filter}` : ''} has a new ${event}, it ${mode === 'start' ? t(i18n)`continues with them, or starts` : t(i18n)`continues with them`}.`,
     };
   }
   const what = noun(object);
@@ -358,10 +356,10 @@ export function startText(
       : t(i18n)`${capital(withArticle(what, i18n))} changes`;
   const does =
     mode !== 'start'
-      ? t(i18n)`Wakes the ${what}’s job`
+      ? t(i18n)`Continues the work on the ${what}`
       : keyMode === 'occurrence'
-        ? t(i18n)`Starts a new job each time, even while the ${what} has one`
-        : t(i18n)`Starts a job for the ${what}`;
+        ? t(i18n)`Starts again each time, even while the ${what} is in progress`
+        : t(i18n)`Starts for the ${what}`;
   return { title, text: `${does}${filter ? t(i18n)`, if ${filter}` : ''}.` };
 }
 
@@ -417,24 +415,24 @@ export function wokeText(
 const blockedWords: Record<string, MessageDescriptor> = {
   line_detached: msg`The phone line was removed. Review the current line and enable follow-up again.`,
   voice_changed: msg`The published voice changed. Review follow-up for its current version.`,
-  plan_changed: msg`The plan changed. Review and enable its follow-up rule again.`,
+  plan_changed: msg`The automation changed. Review and enable its follow-up rule again.`,
   schema_changed: msg`The call or contact type changed. Review and enable a corrected rule.`,
 
-  invalid_filter: msg`Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the plan.`,
+  invalid_filter: msg`Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the automation.`,
   cursor_expired: msg`It fell too far behind new messages and events, so it stopped listening. Ask the agent to set it up again.`,
 };
 
 /** Why a trigger is blocked, in words. */
 export const blockedText = (code: string | undefined, i18n = englishI18n()) =>
   (code && display(i18n, blockedWords[code])) ||
-  t(i18n)`It is blocked and starts nothing. Ask the agent to fix the plan.`;
+  t(i18n)`It is blocked and starts nothing. Ask the agent to fix the automation.`;
 
 /** The note on a job's last run when a limit ended it. */
 export const lastRunText = (reason: 'time_limit' | 'run_limit' | null, i18n = englishI18n()) =>
   reason
     ? reason === 'time_limit'
-      ? t(i18n)` It was the last run: the job reached its time limit.`
-      : t(i18n)` It was the last run: the job reached its run limit.`
+      ? t(i18n)` It was the last run: it reached its time limit.`
+      : t(i18n)` It was the last run: it reached its run limit.`
     : '';
 
 const errorWords: Record<string, MessageDescriptor> = {
@@ -452,6 +450,7 @@ const errorWords: Record<string, MessageDescriptor> = {
   call_no_number: msg`Not called: the record has no such phone number`,
   call_number_ambiguous: msg`Not called: the record has several phone numbers`,
   call_agent_unavailable: msg`Not called: the calling agent is paused, unpublished or may not place calls`,
+  channel_off: msg`Not sent: this channel is turned off`,
   call_number_unavailable: msg`Not called: the number to call from is no longer assigned`,
 };
 
@@ -660,18 +659,18 @@ export function questionParts(question: string): { ask: string; context: string 
 }
 
 const reasonWords: Record<string, MessageDescriptor> = {
-  stop_rule: msg`Its record matches the plan’s stop rule.`,
+  stop_rule: msg`Its record matches the automation’s stop rule.`,
   person_stopped: msg`Stopped on request.`,
   discarded_by_admin: msg`An admin discarded its held work.`,
   focus_deleted: msg`Its record was deleted.`,
-  focus_merged_into_active_job: msg`Its record was merged into one that already had a job.`,
-  paused_plan_closed: msg`Its plan was closed while paused.`,
+  focus_merged_into_active_job: msg`Its record was merged into one that was already in progress.`,
+  paused_plan_closed: msg`The automation was closed while paused.`,
   time_limit: msg`It reached its time limit.`,
   run_limit: msg`It reached its run limit.`,
   final_window_expired: msg`Its last run did not finish in time.`,
   job_authority_lost: msg`It lost access to an account or record it needs.`,
   job_version_refused: msg`Its automation was changed, and the person it works for hasn’t approved the change.`,
-  invalid_job_artifact: msg`Its plan needs a new approved version.`,
+  invalid_job_artifact: msg`The automation needs a new approved version.`,
 };
 
 /** Why a job stopped or expired, in words. The server stores a code. */
@@ -797,7 +796,8 @@ export function dayText(at: Date | string, now: Date, timeZone?: string, i18n = 
   });
 }
 
-const timeText = (at: Date | string, timeZone?: string) =>
+/** "5:31 PM". */
+export const timeText = (at: Date | string, timeZone?: string) =>
   new Intl.DateTimeFormat(undefined, {
     hour: 'numeric',
     minute: '2-digit',
@@ -837,6 +837,23 @@ export function weekdayText(
     ...(timeZone ? { timeZone } : {}),
   });
   return `${weekday}, ${day}`;
+}
+
+/** A list in time order, in groups of one day each. */
+export function byDay<T extends { at: string }>(
+  items: readonly T[],
+  now: Date,
+  timeZone?: string,
+  i18n = englishI18n(),
+) {
+  const days: { day: string; items: T[] }[] = [];
+  for (const item of items) {
+    const day = weekdayText(item.at, now, timeZone, i18n);
+    const last = days.at(-1);
+    if (last?.day === day) last.items.push(item);
+    else days.push({ day, items: [item] });
+  }
+  return days;
 }
 
 const actsWords = (
@@ -964,64 +981,6 @@ export function dryRunText(
   return t(
     i18n,
   )`${steps.length ? t(i18n)`Would ${joinWords(steps, 'and', i18n.locale === 'en' ? undefined : i18n.locale)}.` : t(i18n)`Ran without sending or changing anything.`}${then} Nothing was sent.`;
-}
-
-/**
- * The plan page's facts line, after its status badge. An active plan says
- * when it last sent and how much in 30 days; a paused one says what is held.
- */
-export function planFacts(
-  {
-    status,
-    stats,
-    noun,
-    focus,
-    now,
-    timeZone,
-  }: {
-    status: 'draft' | 'active' | 'paused' | 'archived';
-    stats: Pick<JobPlanStats, 'live' | 'sendsLast30Days' | 'lastSendAt'> | undefined;
-    noun: string | null;
-    focus: FocusWords;
-    now: Date;
-    timeZone?: string;
-  },
-  i18n = englishI18n(),
-): string[] {
-  if (!stats || status === 'draft') return [];
-  const live = Object.values(stats.live).reduce((sum, value) => sum + value, 0);
-  if (status === 'paused')
-    return [
-      noun ? t(i18n)`No ${plural(noun, i18n)} go out` : t(i18n)`Nothing runs`,
-      ...(live ? [t(i18n)`${countFocus(focus, live)} on hold`] : []),
-    ];
-  if (status === 'archived')
-    return live ? [t(i18n)`${countFocus(focus, live)} still in progress`] : [];
-  if (!noun)
-    return [
-      live
-        ? t(i18n)`${countFocus(focus, live)} in progress`
-        : t(i18n)`No ${focus.many} in progress`,
-    ];
-  const facts: string[] = [];
-  if (stats.lastSendAt) {
-    const day = dayText(stats.lastSendAt, now, timeZone, i18n);
-    facts.push(
-      dayKey(new Date(stats.lastSendAt), timeZone) === dayKey(now, timeZone) ||
-        dayKey(new Date(stats.lastSendAt), timeZone) ===
-          dayKey(new Date(now.getTime() - 86400000), timeZone)
-        ? t(
-            i18n,
-          )`Last ${nounLabel(noun, false, i18n)} ${day} at ${timeText(stats.lastSendAt, timeZone)}`
-        : t(i18n)`Last ${nounLabel(noun, false, i18n)} ${day}`,
-    );
-  }
-  facts.push(
-    stats.sendsLast30Days
-      ? t(i18n)`${count(stats.sendsLast30Days, noun, i18n)} in the last 30 days`
-      : t(i18n)`No ${plural(noun, i18n)} in the last 30 days`,
-  );
-  return facts;
 }
 
 /** A value as text that doesn't depend on the order its keys or grants came in. */
@@ -1251,7 +1210,7 @@ export function messageLines(
         ? t(
             i18n,
           )`Phones people as ${call.agentName ?? t(i18n)`a removed agent`}, from ${call.number ?? t(i18n)`a removed number`}`
-        : t(i18n)`Phones people with the voice agent`,
+        : t(i18n)`Phones people`,
     );
   }
   return [...new Set(lines)];
@@ -1456,7 +1415,7 @@ export function versionRows(
   const pace = paceText(version.rules, send, i18n);
   const asks = inputQuestions(version.inputSchema);
   const calendar = calendarText(grant, version.consent?.member, i18n);
-  const who = version.consent?.member ?? member ?? t(i18n)`Whoever starts the job`;
+  const who = version.consent?.member ?? member ?? t(i18n)`Whoever starts it`;
   const from = version.consent?.accounts.length ? version.consent.accounts : accounts;
   const uses = [
     ...grant.tools
@@ -1535,18 +1494,6 @@ export function liveJobText(
   if (job.startStatus === 'queued') return t(i18n)`Waits for its turn to start`;
   if (job.state === 'running') return t(i18n)`Working on it now`;
   return job.timer?.reason ?? t(i18n)`Waits for news`;
-}
-
-/** "Continues tomorrow", or null for a job with no next look or on a paused plan. */
-export function continuesText(
-  job: Pick<JobView, 'error' | 'timer'>,
-  planActive: boolean,
-  now: Date,
-  timeZone?: string,
-  i18n = englishI18n(),
-) {
-  if (!planActive || job.error || !job.timer) return null;
-  return t(i18n)`Continues ${dayText(job.timer.at, now, timeZone, i18n)}`;
 }
 
 /** How an ended job ended, and when: "All tasks are done", "Finished today". */

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Client } from '@modelcontextprotocol/client';
 import type {
+  AutomationConversations,
   AutomationDetail,
+  AutomationOverview,
   AutomationPage,
   AutomationPrepareInput,
   AutomationPreviewResult,
@@ -1801,5 +1803,280 @@ it('refuses work that does not say whom it may reach or what it is about', async
     );
   expect(await attempt(outbound())).toContain('grantCeiling.fence');
   expect(await attempt(outbound({ fence: { family: [] } }))).toContain('recordAction');
+  await client.close();
+});
+
+/** An agent on a phone line with its own work, live. */
+async function serviceAgent(f: Fixture, call: Call) {
+  await addNumber(f);
+  const prepared = await call(
+    'prepare_automation',
+    create({
+      kind: 'voice_agent',
+      definition: await reception(f, 'Service agent'),
+      phone: {},
+      work: await ownWork(f),
+    }),
+  );
+  await settle(f);
+  const status = await call('get_automation_status', { requestId: prepared.requestId });
+  expect(status, JSON.stringify(status)).toMatchObject({ applied: true, complete: true });
+  return { agentId: ref(status, 'voice_agent'), planId: ref(status, 'job') };
+}
+const read = async <T>(f: Fixture, path: string, cookie = f.admin.cookie) => {
+  const response = await f.browser(path, undefined, cookie);
+  expect(response.status, await response.clone().text()).toBe(200);
+  return (await response.json()) as T;
+};
+
+it('turns one channel off and on for the whole automation, with undo and one history', async () => {
+  const f = await fixture();
+  const { client, call } = await trusted(f);
+  const { agentId, planId } = await serviceAgent(f, call);
+  const overview = (id: string) => read<AutomationOverview>(f, `/v1/automations/${id}`);
+  const whole = await overview(agentId);
+  expect(whole).toMatchObject({
+    id: agentId,
+    agentId,
+    planId,
+    name: 'Service agent',
+    state: 'on',
+    follows: { one: 'Task', many: 'Tasks' },
+    jobs: { active: 0, ended: 0, needsYou: 0 },
+    channels: [{ kind: 'phone', on: true, starts: true, answers: true }],
+  });
+  // Either ID names the same automation.
+  expect(await overview(planId)).toEqual(whole);
+
+  const detail = () => read<AutomationDetail>(f, `/v1/automations/voice_agent/${agentId}`);
+  const channel = async (action: string, kind = 'phone', target = 'voice_agent') =>
+    callTool<AutomationStatus>(client, 'request_automation_change', {
+      target: { kind: target, id: target === 'plan' ? planId : agentId },
+      component: { kind: 'channel', channel: kind },
+      expectedRevision:
+        target === 'plan'
+          ? (await read<AutomationDetail>(f, `/v1/automations/plan/${planId}`)).revision
+          : (await detail()).revision,
+      action,
+      idempotencyKey: randomUUID(),
+    });
+  const on = async () => (await overview(agentId)).channels[0]?.on;
+  // Work in flight on other channels goes on through the switch and its undo.
+  const version = await active('job_plans', planId);
+  const [run] = await db.owner<{ id: string }[]>`with j as (
+      insert into jobs(workspace_id,plan_id,plan_kind,version_id,key_mode,focus_record_id,input,state,
+        authority,started_by,expires_at,limits,runs_started)
+      values(${f.workspace.id},${planId},'shared',${version ?? null},'record',${f.record},'{}','running',
+        ${db.owner.json({ records: [], tools: [], model: false, principalUserId: f.named.userId })},
+        '{"type":"user","id":"fixture"}',now()+interval '1 day',
+        '{"maxRuns":2,"maxDays":2,"maxSends":3,"runSeconds":60}',1) returning id)
+    insert into job_runs(workspace_id,job_id,number,version_id,state,retry_until,available_at,claimed_at,
+      lease_until,effects_until,notes_at_claim)
+    select ${f.workspace.id},id,1,${version ?? null},'leased',now()+interval '1 hour',now(),now(),
+      now()+interval '1 hour',now()+interval '1 hour','{}' from j returning id`;
+  const inFlight = async () =>
+    (await db.owner`select state from job_runs where id=${run?.id ?? null}`)[0]?.state;
+  const turned = await channel('turn_off');
+  expect(turned.body, JSON.stringify(turned.body)).toMatchObject({ applied: true });
+  expect(await on()).toBe(false);
+  expect((await detail()).controls).toContainEqual(
+    expect.objectContaining({
+      action: 'turn_on',
+      component: { kind: 'channel', channel: 'phone' },
+    }),
+  );
+  const list = await read<AutomationPage>(f, '/v1/automations?view=active');
+  expect(list.items[0]).toMatchObject({ channels: [], following: { many: 'Tasks', active: 1 } });
+  // Already off, never used, and a plan that has an agent: each says why nothing changed.
+  expect((await channel('turn_off')).body.change?.impact.blockers[0]?.code).toBe('channel_state');
+  expect((await channel('turn_off', 'email')).body.change?.impact.blockers[0]?.code).toBe(
+    'channel_unused',
+  );
+  expect(JSON.stringify((await channel('turn_off', 'phone', 'plan')).body)).toContain(agentId);
+  await call('undo_change', { id: turned.body.requestId });
+  expect(await on()).toBe(true);
+  expect(await inFlight()).toBe('leased');
+
+  // A change made to the plan by its own ID is in the same history.
+  const plan = await read<AutomationDetail>(f, `/v1/automations/plan/${planId}`);
+  await call('request_automation_change', {
+    target: { kind: 'plan', id: planId },
+    component: { kind: 'plan' },
+    expectedRevision: plan.revision,
+    action: 'pause',
+    idempotencyKey: randomUUID(),
+  });
+  expect((await detail()).history?.items.map(({ action }) => action)).toEqual([
+    'pause',
+    'turn_off',
+  ]);
+  await client.close();
+});
+
+it('changes a channel once when two people turn it off at the same time', async () => {
+  const f = await fixture();
+  const { client, call } = await trusted(f);
+  const { agentId } = await serviceAgent(f, call);
+  const { revision } = await read<AutomationDetail>(f, `/v1/automations/voice_agent/${agentId}`);
+  const results = await Promise.all(
+    [1, 2].map(() =>
+      callTool<{ applied?: boolean; error?: { code: string } }>(
+        client,
+        'request_automation_change',
+        {
+          target: { kind: 'voice_agent', id: agentId },
+          component: { kind: 'channel', channel: 'phone' },
+          expectedRevision: revision,
+          action: 'turn_off',
+          idempotencyKey: randomUUID(),
+        },
+      ),
+    ),
+  );
+  expect(results.map(({ body }) => body.error?.code ?? body.applied).toSorted()).toEqual(
+    [true, 'automation_impact_changed'].toSorted(),
+  );
+  expect(await db.owner`select channels_off from voice_agents where id=${agentId}`).toEqual([
+    { channels_off: ['phone'] },
+  ]);
+  await client.close();
+});
+
+it('resumes everything at once after failures paused its work, and undo pauses it again', async () => {
+  const f = await fixture();
+  const { client, call } = await trusted(f);
+  const { agentId, planId } = await serviceAgent(f, call);
+  await db.owner`update job_plans set status='paused',paused_reason='failures',failed_streak=5
+    where id=${planId}`;
+  const state = async () => {
+    const { state, pausedBy } = await read<AutomationOverview>(f, `/v1/automations/${agentId}`);
+    return [state, pausedBy];
+  };
+  expect(await state()).toEqual(['paused', 'failures']);
+  // Its work stopped, but whoever gets in touch is still answered, and the page says so.
+  expect(await read(f, `/v1/automations/${agentId}`)).toMatchObject({ stillAnswers: true });
+  const detail = await read<AutomationDetail>(f, `/v1/automations/voice_agent/${agentId}`);
+  const resumed = await call('request_automation_change', {
+    target: { kind: 'voice_agent', id: agentId },
+    component: { kind: 'voice_agent' },
+    expectedRevision: detail.revision,
+    action: 'resume',
+    idempotencyKey: randomUUID(),
+  });
+  expect(resumed).toMatchObject({ applied: true });
+  expect(await state()).toEqual(['on', null]);
+  await call('undo_change', { id: resumed.requestId });
+  expect(await state()).toEqual(['paused', 'failures']);
+
+  // Once the plan has changed again, undoing the resume would take that change back too.
+  const again = await call('request_automation_change', {
+    target: { kind: 'voice_agent', id: agentId },
+    component: { kind: 'voice_agent' },
+    expectedRevision: (await read<AutomationDetail>(f, `/v1/automations/voice_agent/${agentId}`))
+      .revision,
+    action: 'resume',
+    idempotencyKey: randomUUID(),
+  });
+  expect(again).toMatchObject({ applied: true });
+  await db.owner`update job_plans set updated_at=clock_timestamp() where id=${planId}`;
+  const late = await callTool(client, 'undo_change', { id: again.requestId });
+  expect(late.isError, JSON.stringify(late.body)).toBe(true);
+  expect(await state()).toEqual(['on', null]);
+  await client.close();
+});
+
+it('lists emails, messages and calls together, and an email only for those who may see its job', async () => {
+  const f = await fixture();
+  const { client, call } = await trusted(f);
+  const { agentId, planId } = await serviceAgent(f, call);
+  const version = await active('job_plans', planId);
+  const ws = f.workspace.id;
+  const authority = { records: [], tools: [], model: false, principalUserId: f.admin.userId };
+  const [job] = await db.owner<{ id: string }[]>`insert into jobs(workspace_id,plan_id,plan_kind,
+      version_id,key_mode,focus_record_id,input,state,authority,started_by,expires_at,limits,runs_started)
+    values(${ws},${planId},'shared',${version ?? null},'record',${f.record},'{}','waiting',
+      ${db.owner.json(authority)},'{"type":"user","id":"fixture"}',now()+interval '1 day',
+      '{"maxRuns":2,"maxDays":2,"maxSends":3,"runSeconds":60}',1) returning id`;
+  const jobId = job?.id as string;
+  const [run] = await db.owner<{ id: string }[]>`insert into job_runs(workspace_id,job_id,number,
+      version_id,state,retry_until,available_at,claimed_at,finished_at,notes_at_claim,log_line)
+    values(${ws},${jobId},1,${version ?? null},'settled',now(),now(),now(),now(),'{}','Sent the summary')
+    returning id`;
+  const inbox = '0ced3312-0fca-40da-aad8-3c0e43e764a7';
+  const send = (operation: string, input: object, status: string, minutes: number) =>
+    db.owner`insert into job_actions(workspace_id,job_id,first_run_id,intent_key,kind,operation,
+        request_hash,request,account_binding,status,effect_class,created_by,dispatch_at,error_code)
+      values(${ws},${jobId},${run?.id ?? null},${randomUUID()},'tool',${operation},'hash',
+        ${db.owner.json({ input } as never)},${db.owner.json({ registrationId: inbox, provider: 'resend_inbox' })},
+        ${status},'send','{"type":"agent","id":"fixture"}',now()-${minutes}*interval '1 minute',
+        ${status === 'failed' ? 'send_gap' : null})`;
+  await send('inbox_send_email', { to: 'dana@example.com', subject: 'Your summary' }, 'done', 60);
+  await send('inbox_send_email', { to: 'dana@example.com', subject: 'Refused' }, 'failed', 50);
+  const conversation = (direction: string, channel: string, minutes: number, preview = false) =>
+    db.owner`insert into customer_conversations(workspace_id,agent_id,version_id,channel,direction,
+        caller_number,status,admission_expires_at,deadline,model,started_at,ended_at,outcome,finish,preview_by,preview_definition,text_history)
+      select ${ws},id,${preview ? null : db.owner`active_version_id`},${channel},${direction},'+12025550123','ended',now(),now(),'{}',
+        now()-${minutes}*interval '1 minute',now()-${minutes - 2}*interval '1 minute','answered',
+        '{"summary":"Asked about parking.","outcome":"answered","transcript":[]}',
+        ${preview ? db.owner.json({ type: 'user', id: 'x' }) : null},${preview ? db.owner.json({}) : null},'[{"role":"user","text":"Hi","at":"2026-01-01T00:00:00Z"}]'
+      from voice_agents where id=${agentId}`;
+  await conversation('inbound', 'voice', 30);
+  await conversation('inbound', 'text', 20);
+  await conversation('inbound', 'voice', 10, true);
+  // The person wrote, and the reply never went out.
+  await db.owner`insert into customer_messages(workspace_id,conversation_id,provider,provider_message_id,text,status)
+    select workspace_id,id,'twilio',${randomUUID()},'Hi','failed' from customer_conversations
+    where workspace_id=${ws} and channel='text'`;
+
+  const path = (id: string, query = '') => `/v1/automations/${id}/conversations${query}`;
+  const all = await read<AutomationConversations>(f, path(agentId));
+  expect(all.items).toMatchObject([
+    {
+      channel: 'whatsapp',
+      source: 'conversation',
+      messages: 1,
+      handle: '+12025550123',
+      trouble: 'unanswered',
+    },
+    {
+      channel: 'phone',
+      direction: 'inbound',
+      seconds: 120,
+      summary: 'Asked about parking.',
+      trouble: null,
+    },
+    { channel: 'email', direction: 'outbound', summary: 'Your summary', jobId },
+  ]);
+  expect(all.items).toHaveLength(3);
+  expect(all.counts).toEqual({ email: 1, whatsapp: 1, phone: 1 });
+  expect(await read<AutomationConversations>(f, path(planId))).toEqual(all);
+  const calls = await read<AutomationConversations>(f, path(agentId, '?channel=phone'));
+  expect([calls.items.length, calls.counts]).toEqual([1, all.counts]);
+  // Pages meet without a gap or a repeat.
+  const seen: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: AutomationConversations = await read(
+      f,
+      path(agentId, `?limit=1${cursor ? `&cursor=${cursor}` : ''}`),
+    );
+    seen.push(...page.items.map(({ id }) => id));
+    cursor = page.nextCursor;
+  } while (cursor);
+  expect(seen).toEqual(all.items.map(({ id }) => id));
+
+  // The job is the admin's, so a colleague reads the calls but not its emails.
+  const colleague = await read<AutomationConversations>(f, path(agentId), f.named.cookie);
+  expect(colleague.counts).toEqual({ email: 0, whatsapp: 1, phone: 1 });
+  expect(await call('list_automation_conversations', { id: agentId })).toMatchObject({
+    counts: all.counts,
+  });
+  const jobs = await read<{ items: object[] }>(f, `/v1/jobs?planId=${planId}`);
+  expect(jobs.items).toMatchObject([
+    { standing: 'Sent the summary', lastContact: { channel: 'email', direction: 'outbound' } },
+  ]);
+  const { cli } = { cli: (await cliAccess(f, true)).client };
+  expect((await cli.automationConversations(agentId)).counts).toEqual(all.counts);
+  expect((await cli.automationOverview(planId)).id).toBe(agentId);
   await client.close();
 });

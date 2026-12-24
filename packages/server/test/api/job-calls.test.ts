@@ -3102,15 +3102,86 @@ it('holds an assignment while its agent is paused, whatever paused it', async ()
   await world.engine.tick(world.workspaceId, 50);
   const next = required(await world.engine.claim(world.workspaceId, j.jobId));
 
-  // A person's pause also stops the run in flight. A plan paused by itself stays paused.
+  // A person's pause also stops the run in flight. Resuming the agent resumes its plan too.
   await world.agents.pause(world.owner, world.agentId, true);
   await expect(place(world, next.lease, focus)).rejects.toMatchObject({ code: 'stale_lease' });
   await db.owner`update job_plans set status='paused',paused_reason='admin' where id=${j.planId}`;
   await world.agents.pause(world.owner, world.agentId, false);
-  expect(await db.owner`select status from job_plans where id=${j.planId}`).toEqual([
-    { status: 'paused' },
+  expect(await db.owner`select status,paused_reason from job_plans where id=${j.planId}`).toEqual([
+    { status: 'active', paused_reason: null },
   ]);
-  expect(await world.engine.claim(world.workspaceId, j.jobId)).toBeNull();
+  await world.engine.tick(world.workspaceId, 50);
+  expect(await world.engine.claim(world.workspaceId, j.jobId)).not.toBeNull();
+});
+
+it('neither calls nor answers on a phone that is turned off, and leaves other channels alone', async () => {
+  const world = await clinicWorkspace();
+  const focus = await world.person('Dana', dana);
+  const j = await assignment(world, focus);
+  const off = (channels: string[]) =>
+    db.owner`update voice_agents set channels_off=${channels}::text[] where id=${world.agentId}`;
+  await off(['phone']);
+  const refused = await place(world, j.lease, focus);
+  expect(refused).toMatchObject({ status: 'failed', errorCode: 'channel_off' });
+  expect(world.dialer.place).not.toHaveBeenCalled();
+  expect(await db.owner`select send_count from jobs where id=${j.jobId}`).toEqual([
+    { send_count: 0 },
+  ]);
+  expect(
+    await world.conversations.admitPhone({
+      to: clinic,
+      from: dana,
+      callSid: sid(),
+      key: 'fixture',
+    }),
+  ).toBeNull();
+  // The person who called is not lost: it is logged like any call nobody took.
+  expect(
+    await db.owner`select outcome from customer_conversations where direction='inbound'`,
+  ).toEqual([{ outcome: 'missed' }]);
+  // The same step goes out once the phone is on again, and email being off does not matter to it.
+  await off(['email', 'whatsapp']);
+  expect(await place(world, j.lease, focus)).toMatchObject({ status: 'done' });
+  await inboundCall(world, '+12025550188');
+  await expect(off(['fax'])).rejects.toThrow('voice_agents_channels_off');
+});
+
+it('does not dial a call that was waiting when the phone was turned off', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  const action = await inWorkspace(world.sql, world.workspaceId, (tx) =>
+    world.calls.enqueue(tx, j.lease, {
+      kind: 'call',
+      operation: JOB_CALL_OPERATION,
+      intent: { scope: 'job', step: 'call', item: 'first' },
+      input: { object: 'person', id: person, goal: 'Book.' },
+    }),
+  );
+  await db.owner`update voice_agents set channels_off='{phone}' where id=${world.agentId}`;
+  expect(await world.calls.dispatch(j.lease, action.id)).toBe('failed');
+  expect(world.dialer.place).not.toHaveBeenCalled();
+  // It costs the job no send, and the number is free again.
+  expect(
+    await db.owner`select a.error_code,j.send_count,c.status from job_actions a
+      join jobs j on j.id=a.job_id join customer_conversations c on c.job_action_id=a.id
+      where a.id=${action.id}`,
+  ).toEqual([{ error_code: 'channel_off', send_count: 0, status: 'ended' }]);
+});
+
+it('writes no WhatsApp from a number whose agent has it turned off', async () => {
+  const world = await whatsappWorld();
+  const person = await world.person('Dana', dana);
+  // The plan is not the agent's own: it only writes from the agent's number.
+  const j = await job(world, person, world.options);
+  await db.owner`update voice_agents set channels_off='{whatsapp}' where id=${world.agentId}`;
+  expect(await world.message(j.lease, person)).toMatchObject({ errorCode: 'channel_off' });
+  await db.owner`update voice_agents set channels_off='{}' where id=${world.agentId}`;
+  await db.owner`update job_plans set channels_off='{whatsapp}' where id=${j.planId}`;
+  expect(await world.message(j.lease, person)).toMatchObject({ errorCode: 'channel_off' });
+  expect(world.send).not.toHaveBeenCalled();
+  await db.owner`update job_plans set channels_off='{}' where id=${j.planId}`;
+  expect(await world.message(j.lease, person)).toMatchObject({ status: 'done' });
 });
 
 it('gives an agent one plan of its own, also when two are made at once', async () => {

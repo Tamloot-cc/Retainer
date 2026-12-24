@@ -61,6 +61,7 @@ import { Jobs } from '../../src/jobs/service.js';
 import { jobToolGrant } from '../../src/jobs/tool-contracts.js';
 import { logEventFor } from '../../src/memory/service.js';
 import { createModelProxy } from '../../src/model/proxy.js';
+import { getAutomationOverview } from '../../src/reads/automation-overview.js';
 import { createRecord, patchRecord, withWrite } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
@@ -2464,6 +2465,27 @@ it('names a Gmail job and lists the mailbox it sends from wherever it is shown',
   expect((await api.listPlans(owner, { limit: 10 })).items).toEqual([
     expect.objectContaining({ id: plan.id, ...named }),
   ]);
+
+  // A shared automation that sends from this member's mailbox names it only to
+  // that member and an Admin.
+  const boss = await member({ workspaceId, role: 'editor' });
+  const colleague = await member({ workspaceId, role: 'editor' });
+  await db.owner.begin(async (tx) => {
+    await tx`update job_plan_versions v set grant_ceiling=v.grant_ceiling||jsonb_build_object(
+        'triggerMember',jsonb_build_object('userId',${boss.userId}::text,'accounts',j.authority->'accounts'))
+      from jobs j where j.id=${jobId} and v.id=${version.id}`;
+    // The job itself keeps its own kind: only the plan is read below.
+    await tx`set local session_replication_role=replica`;
+    await tx`update job_plans set kind='shared',owner_user_id=null,status='active',
+      active_version_id=${version.id} where id=${plan.id}`;
+  });
+  const mailboxes = async (caller: typeof owner) =>
+    JSON.stringify(await getAutomationOverview(sql, caller, plan.id)).includes(
+      'operator@example.test',
+    );
+  expect(await mailboxes(owner)).toBe(true);
+  expect(await mailboxes(boss)).toBe(true);
+  expect(await mailboxes(colleague)).toBe(false);
 });
 
 it('limits a focused job to one family, including related records, evidence and writes', async () => {

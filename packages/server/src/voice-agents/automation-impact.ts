@@ -1,4 +1,4 @@
-import type { VoiceAgentDefinition } from '@retainer/shared';
+import type { AutomationChannel, VoiceAgentDefinition } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
@@ -30,10 +30,11 @@ export async function voiceAutomationImpact(tx: Tx, workspaceId: string, id: str
       name: string;
       active_version_id: string | null;
       pause_reason: string | null;
+      channels_off: AutomationChannel[];
       definition: VoiceAgentDefinition | null;
       stamp: string;
     }[]
-  >`select a.name,a.active_version_id,a.pause_reason,v.definition,a.updated_at::text as stamp from voice_agents a
+  >`select a.name,a.active_version_id,a.pause_reason,a.channels_off,v.definition,a.updated_at::text as stamp from voice_agents a
     left join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id
     where a.workspace_id=${workspaceId} and a.id=${id}`;
   if (!voice) throw notFound('voice automation');

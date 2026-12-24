@@ -1292,7 +1292,13 @@ export class ExtensionQueue {
             lease_owner=null,lease_until=null,run_until=null,updated_at=now() where id=${id}`;
           return null;
         }
-        if (!action.dispatchGranted) return null;
+        if (!action.dispatchGranted) {
+          // Refused at the last moment, so its queue entry ends with it.
+          if (action.status === 'failed')
+            await tx`update extension_jobs set status='failed',code=${action.error_code},
+              lease_owner=null,lease_until=null,run_until=null,updated_at=now() where id=${id}`;
+          return null;
+        }
       }
       // An old attempt remains visible even when its worker disappeared.
       await tx`update extension_attempts set status='expired',code='lease_expired',finished_at=now() where job_id=${id} and finished_at is null`;

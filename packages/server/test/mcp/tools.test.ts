@@ -98,6 +98,7 @@ const TOOLS = [
   'get_voice_agent_capabilities',
   'get_voice_conversation',
   'install_extension',
+  'list_automation_conversations',
   'list_automations',
   'list_changes',
   'list_comments',
@@ -458,6 +459,7 @@ describe('the discover_schema guide', () => {
               'choice_required',
               // The error of a job whose member has not approved the plan's change.
               'job_version_refused',
+              'channel_off',
             ]
           : []),
         ...(name === 'jobs'

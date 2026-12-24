@@ -23,8 +23,9 @@ import { VoiceDecisionButtons, VoiceDecisionCard } from '../voice-agents/decisio
 import { missingVoiceOwners, voiceAgentsKey } from '../voice-agents/preview.js';
 import { AutomationChangeCard } from './change.js';
 import { OperationFailure } from './failure.js';
+import { AutomationLink } from './link.js';
 import { useAutomationChanges, useChangeLabel } from './manage.js';
-import { AutomationLink, ContinueAutomation } from './page.js';
+import { ContinueAutomation } from './page.js';
 
 export function AutomationDecisionPage() {
   const { t } = useLingui();
@@ -150,7 +151,7 @@ export function AutomationSetup({
         className={linkClass}
         chatId={inline ? result.chatId : undefined}
       >
-        {ref.kind === 'voice_agent' ? t`Open phone agent` : t`Open automation`}
+        {t`Open automation`}
       </AutomationLink>
     ) : null;
   if (onItsWay(result))
@@ -223,7 +224,7 @@ export function AutomationSetup({
             ? undefined
             : (id) =>
                 void navigate({
-                  to: '/voice-agents/$id',
+                  to: '/automations/$id',
                   params: { id },
                   state: { automationChatId: result.chatId },
                 })
@@ -287,13 +288,13 @@ function SetupProgress({
     if (result.waitingFor === 'phone_number')
       return [
         t`${name} needs a phone number`,
-        t`This workspace has no free phone number. The phone agent can still get a web link.`,
+        t`This workspace has no free phone number. It can still get a web link.`,
         true,
       ];
     if (result.waitingFor === 'admin')
       return [
         t`${name} is waiting for an Admin`,
-        t`An Admin must choose its phone number, on the phone agent’s page. Then it finishes by itself.`,
+        t`An Admin must choose its phone number, in the automation’s setup. Then it finishes by itself.`,
         false,
       ];
     if (result.waitingFor)
@@ -404,9 +405,8 @@ function JobDecision({
         inline && planId
           ? () =>
               void navigate({
-                to: '/jobs/plans/$planId',
-                params: { planId },
-                search: {},
+                to: '/automations/$id',
+                params: { id: planId },
                 state: { automationChatId: result.chatId },
               })
           : undefined
@@ -491,7 +491,7 @@ function CombinedDecision({
       await client.invalidateQueries({ queryKey: [session.workspace.id] });
       if (status.applied && inline)
         void navigate({
-          to: '/voice-agents/$id',
+          to: '/automations/$id',
           params: { id: voiceId },
           state: { automationChatId: result.chatId },
         });
@@ -502,7 +502,7 @@ function CombinedDecision({
   if (!voice.data || !draft)
     return (
       <Loading>
-        <Trans>Checking phone agent and after-call work…</Trans>
+        <Trans>Checking the calls and the work after them…</Trans>
       </Loading>
     );
   if (!proposal)
@@ -644,12 +644,12 @@ function VoiceAccessDecision({
     return (
       <DoneStrip
         after={
-          <Link className={linkClass} to="/voice-agents/$id" params={{ id }} search={{}}>
-            <Trans>Open phone agent</Trans>
+          <Link className={linkClass} to="/automations/$id" params={{ id }}>
+            <Trans>Open automation</Trans>
           </Link>
         }
       >
-        <Trans>Applied. The phone agent is live.</Trans>
+        <Trans>Applied. The automation is on.</Trans>
       </DoneStrip>
     );
   if (!proposal || !review)

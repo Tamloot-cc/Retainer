@@ -23,6 +23,7 @@ import { nextTry } from '../job-runtime/state.js';
 import { SEND_REFUSALS } from '../job-runtime/types.js';
 import { lockPerson } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
+import { automationChannels, automationFollowing } from './automation-overview.js';
 import {
   accountLabels,
   admin,
@@ -126,6 +127,8 @@ export async function listAutomations(
         job_review: Extract<AutomationItem['review'], { kind: 'job' }> | null;
         setup_requests: AutomationWorkspaceSetup[] | null;
         activity: AutomationItem['activity'] | null;
+        channels?: AutomationItem['channels'];
+        following?: AutomationItem['following'];
         created_at: string | null;
         last_run_at: string | null;
         last_conversation_at: string | null;
@@ -386,7 +389,8 @@ export async function listAutomations(
       nested_follow_ups as (
         select f.agent_id,jsonb_agg(f.detail order by p.name,p.id) as items,array_agg(f.plan_id) as plan_ids,
           max(p.changed_at) as changed_at,bool_or(p.active) as active,
-          bool_or(cardinality(p.attention)>0) as attention,bool_or(p.record_match or
+          -- An agent's own work asks on the agent's row; only other plans ask as a follow-up.
+          bool_or(cardinality(p.attention)>0 and not f.owned) as attention,bool_or(p.record_match or
             ${match(tx, q, tx`p.name`, tx`p.description`)}) as record_match
         from follow_up_plans f join plan_rows p on p.id=f.plan_id
         where f.status='enabled' and f.attached group by f.agent_id
@@ -411,6 +415,7 @@ export async function listAutomations(
       ),
       voices as (
         select v.id,v.name,v.pause_reason,v.active_version_id,v.created_at,lines.incoming,lines.live,own.usage is not null as works,own.usage as own_usage,
+          own.attention as own_attention,own.exceptions as own_exceptions,own.counts as own_counts,own.state as own_state,
           greatest(v.updated_at,lines.changed_at,proposals.changed_at) as changed_at,
           proposals.review_at,u.kind as carrier_kind,u.id as carrier_id,
           lines.incoming or u.voice_id is null or own.usage is not null
@@ -419,7 +424,8 @@ export async function listAutomations(
         from voice_agents v
         -- An agent with its own plan has work to do without a line to answer.
         left join lateral (
-          select f.detail->'usage' as usage from follow_up_plans f where f.owned and f.agent_id=v.id
+          select f.detail->'usage' as usage,p.attention,p.exceptions,p.counts,p.state
+          from follow_up_plans f join plan_rows p on p.id=f.plan_id where f.owned and f.agent_id=v.id limit 1
         ) own on true
         cross join lateral (
           select count(*)>0 as incoming,max(l.created_at) as changed_at,
@@ -448,6 +454,7 @@ export async function listAutomations(
             when v.pause_reason is not null then
               case when ${!!view} and v.pause_reason<>'admin' then 'blocked' else 'paused' end
             when v.active_version_id is null then 'awaiting_publication'
+            when v.own_state='paused' then 'paused'
             when v.live or v.works and not v.incoming then 'active'
             when ${!!view} then case when v.incoming then 'blocked' else 'unassigned' end
             else 'ready' end as state,
@@ -459,9 +466,9 @@ export async function listAutomations(
               and not v.incoming and not v.works then 'assignment' end
             ,case when ${!!view} and v.active_version_id is not null and v.pause_reason is null
               and v.incoming and not v.live then 'unavailable' end
-          ],null) as attention,
-          '[]'::jsonb as exceptions,null::jsonb as counts,
-          (v.active_version_id is not null and v.pause_reason is null
+          ],null) || array(select reason from unnest(v.own_attention) reason where reason<>'voice_blocked') as attention,
+          coalesce(v.own_exceptions,'[]'::jsonb) as exceptions,v.own_counts as counts,
+          (v.active_version_id is not null and v.pause_reason is null and v.own_state is distinct from 'paused'
             and (v.live or v.works and not v.incoming))
             or (not ${!!view} and coalesce(follow.active,false)) as active,
           greatest(v.changed_at,follow.changed_at) as changed_at,null::timestamptz as ended_at,
@@ -593,17 +600,21 @@ export async function listAutomations(
             order by proposal.created_at desc,proposal.id desc limit 1) as voice_review,
           ${
             view
-              ? tx`(select review from job_reviews where r.kind='plan' and plan_id=r.id)`
+              ? tx`(select review from job_reviews where plan_id=own.plan_id)`
               : tx`(select draft.review from job_review_candidates draft where draft.review is not null
               and (r.kind='plan' and draft.plan_id=r.id or r.kind='voice_agent' and exists (
                 select 1 from job_triggers t where t.workspace_id=${caller.workspaceId} and t.plan_id=draft.plan_id
                   and t.status='enabled' and t.source_kind='inbound_call' and t.source_spec->>'agentId'=r.id::text))
               order by draft.created_at desc,draft.draft_id desc limit 1)`
           } as job_review
-        ,(select counts from reason_counts where plan_id=r.id and r.kind='plan') as attention_counts
+        ,(select counts from reason_counts where plan_id=own.plan_id) as attention_counts
         ,(select active_version_id from visible_plans where id=r.id and r.kind='plan') as active_version_id
         ,(select status from visible_plans where id=r.id and r.kind='plan') as plan_status
         from paged r
+        -- The row's plan: itself, or the one of its own that an agent works by.
+        left join lateral (select case r.kind when 'plan' then r.id when 'voice_agent' then
+          (select (f->>'planId')::uuid from jsonb_array_elements(r.follow_ups) f where f ? 'owned' limit 1)
+          end as plan_id) own on true
       )
       select attention_count,coalesce((select jsonb_agg(to_jsonb(r)||jsonb_build_object('stamp',r.cursor_stamp)
         order by priority desc,stamp desc,kind desc,id desc) from presented r),'[]'::jsonb) as page
@@ -643,6 +654,35 @@ export async function listAutomations(
           actions: { retry: retry.get(exception.jobId ?? '') ?? notAvailable },
         }));
       }
+      type Whole = { row: ListRow; agentId: string | null; planId: string | null };
+      const whole = page.flatMap((row): Whole[] =>
+        row.kind === 'plan'
+          ? [{ row, agentId: null, planId: row.id }]
+          : row.kind === 'voice_agent'
+            ? [
+                {
+                  row,
+                  agentId: row.id,
+                  planId: row.follow_ups?.find(({ owned }) => owned)?.planId ?? null,
+                },
+              ]
+            : [],
+      );
+      if (whole.length) {
+        const channels = await automationChannels(tx, caller.workspaceId, whole);
+        const following = await automationFollowing(
+          tx,
+          caller,
+          await getSchema(tx, caller.workspaceId),
+          whole.flatMap(({ planId }) => (planId ? [planId] : [])),
+        );
+        for (const [index, { row, planId }] of whole.entries()) {
+          row.channels = channels[index]?.filter(({ on }) => on).map(({ kind }) => kind) ?? [];
+          const { follows, jobs } = (planId && following.get(planId)) || {};
+          if (follows && jobs)
+            row.following = { one: follows.one, many: follows.many, active: jobs.active };
+        }
+      }
       return result;
     },
     member(caller) ?? undefined,
@@ -677,9 +717,13 @@ export async function listAutomations(
           created_at,
           last_run_at,
           last_conversation_at,
+          channels,
+          following,
         }) => ({
           ref: { kind, id },
           usage,
+          ...(channels && { channels }),
+          ...(following && { following }),
           name,
           description,
           recordLabel: label,

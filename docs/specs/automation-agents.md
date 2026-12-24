@@ -197,8 +197,9 @@ People who use Retainer do not read code, and nothing here asks them to.
 
 - **Building** is a conversation. The person describes the role and gives
   the context, and Retainer builds the agent.
-- **The agent's page** shows its playbook, tools, permissions and triggers
-  in plain words, alongside its assignments.
+- **The automation has one page** ([Automations §3](automations.md#one-automation-one-page)):
+  whom it follows, everything it said, and its setup. The agent and its plan
+  never appear as two things.
 - **The assignment's page** shows its subject, goal, current state, next
   action and a chronological history of the work.
 - **Each run is traced** as today, and a person can open it.
@@ -350,7 +351,7 @@ one such plan that is not archived. Plan, job and run keep their engine.
 | Authoring        | One `prepare_automation` create with `work` makes the agent and its plan. Each is then edited by itself  |
 | List and page    | One row and one page: instructions, channels, tools and assignments. The plan has no row of its own      |
 | Pause            | One state, on the agent. While it is paused, by a person or by a fault, the engine holds the plan's work |
-|                  | and open WhatsApp chats go quiet. A plan paused by itself stays paused when the agent resumes            |
+|                  | and open WhatsApp chats go quiet. Resuming the agent also resumes its plan, whatever paused it           |
 | Archive          | Ends the agent, its plan and every live assignment, after the usual trust check. Undo waits until they   |
 |                  | have all stopped                                                                                         |
 | Fence            | Required on the plan. A call checks the record, family and number again just before it dials             |

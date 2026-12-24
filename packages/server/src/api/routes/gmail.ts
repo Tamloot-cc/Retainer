@@ -24,7 +24,12 @@ import {
 import type { ExtensionCatalog } from '../../extensions/catalog.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
-import { claimJobThread, resolveJobAction, submitJobAction } from '../../job-runtime/actions.js';
+import {
+  claimJobThread,
+  isRuleRefusal,
+  resolveJobAction,
+  submitJobAction,
+} from '../../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../../job-runtime/authority.js';
 import { findJobThreadOwner } from '../../job-runtime/delivery.js';
 import { jobGmailEnvelope } from '../../jobs/gmail-actions.js';
@@ -672,6 +677,12 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
           await claimJobThread(tx, job.lease, job.action.id, threadIdentity(provider_thread_id));
           return submitJobAction(tx, job.lease, job.action.id, { providerDraftId: draft_id });
         });
+        if (isRuleRefusal(dispatch))
+          throw new AppError(
+            409,
+            dispatch.error_code ?? 'send_refused',
+            'Nothing was sent: email was turned off for this automation.',
+          );
         if (!dispatch.dispatchGranted || !dispatch.dispatch_nonce)
           throw new AppError(
             409,

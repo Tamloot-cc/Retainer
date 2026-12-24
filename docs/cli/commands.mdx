@@ -88,10 +88,14 @@ a prepared automation goes live by itself after its checks. Pass `--file -` to r
 retainer automation list --filter setups
 retainer automation capabilities
 retainer automation show voice_agent:<id>
+retainer automation conversations <id> --channel phone
 retainer automation prepare --file setup.json --idempotency-key reception-1
 retainer automation status <request-id>
 retainer automation preview <request-id> --file sample.json --idempotency-key sample-1
 ```
+
+`automation conversations` lists an automation's emails, messages and calls,
+newest first. Leave out `--channel` for all of them.
 
 `retainer voice-agent numbers` lists the workspace's phone numbers and who
 answers each. `retainer voice-agent line <agent> --number <number>` changes that,

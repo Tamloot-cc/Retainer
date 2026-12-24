@@ -166,7 +166,7 @@ function KeptBuild({
             publication?.state === 'awaiting_publication' ? { proposal: receipt.revision } : {}
           }
         >
-          {publication?.state === 'awaiting_publication' ? t`Details` : t`Open voice settings`}
+          {publication?.state === 'awaiting_publication' ? t`Details` : t`Open automation`}
         </Link>
       )}
       {savedId && view.data && (
@@ -335,7 +335,7 @@ export function BuildPreview({
                     t`No phone line assigned. `
                   )}
                   {review.followUps} <Trans>linked follow-ups ·</Trans> {review.outbound}{' '}
-                  <Trans>outbound plans.</Trans>
+                  <Trans>automations that call.</Trans>
                 </Muted>
               )}
             </>

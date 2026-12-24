@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
   automationChangeInput,
+  automationConversationsInput,
   automationDetailInput,
   automationPrepareInput,
   automationPreviewInput,
@@ -31,11 +32,21 @@ export function registerAutomationTools(
     'get_automation',
     {
       description:
-        'Inspect a visible automation by its exact kind and ID. Use its revision and component (including exact line and trigger IDs) for edits. One-off owners can read the original goal for reuse.',
+        'Inspect a visible automation by its exact kind and ID. overview is the whole automation: a voice agent and the plan that belongs to it are one, with the channels it reaches people by (email, whatsapp, phone), whether each is on, and what it follows. Use its revision and component (including exact line and trigger IDs) for edits. One-off owners can read the original goal for reuse.',
       inputSchema: automationDetailInput,
       annotations: readOnly,
     },
     (input) => run(caller, 'read', () => service.detail(caller, surface, input)),
+  );
+  server.registerTool(
+    'list_automation_conversations',
+    {
+      description:
+        'List what an automation and people said to each other, newest first: emails, WhatsApp and phone calls together, including people who got in touch first. Pass the ID of its voice agent or its plan. counts covers every channel. Read what was said with get_event_content on eventId, or get_voice_conversation on the id of a call or chat.',
+      inputSchema: automationConversationsInput,
+      annotations: readOnly,
+    },
+    (input) => run(caller, 'read', () => service.conversations(caller, input)),
   );
   server.registerTool(
     'get_automation_capabilities',
@@ -85,7 +96,7 @@ export function registerAutomationTools(
     'request_automation_change',
     {
       description:
-        'Pause, resume, stop, disable, remove_follow_up, archive, restore_archive or delete an automation, retry a job that has an error now instead of at its next try, run_now for a schedule, send_again for a send whose result is unknown, or close_missed_start. Read the target and its component revision first. If jobs are running or starts are waiting and it matters, you get choice_required with the counts: pass live and held from what your person said, or ask them. Stopping, retrying and sending again cannot be undone. Only a person can delete permanently: you get the link. Use the same idempotency key for a retry.',
+        'Pause, resume, stop, disable, remove_follow_up, archive, restore_archive or delete an automation, retry a job that has an error now instead of at its next try, run_now for a schedule, send_again for a send whose result is unknown, or close_missed_start. turn_off and turn_on switch one channel, with component kind channel: the automation goes on in its other channels, and a channel that is off neither writes, calls nor answers. Pause stops every channel. An agent and its own plan are one automation, so target the voice_agent. Read the target and its component revision first. If jobs are running or starts are waiting and it matters, you get choice_required with the counts: pass live and held from what your person said, or ask them. Stopping, retrying and sending again cannot be undone. Only a person can delete permanently: you get the link. Use the same idempotency key for a retry.',
       inputSchema: automationChangeInput,
       annotations: { ...prepare, destructiveHint: true },
     },

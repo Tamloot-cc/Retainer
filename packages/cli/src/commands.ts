@@ -505,6 +505,12 @@ export const commandGroups = [
         'Workspace · read',
         'automation show plan:01900000-0000-7000-8000-000000000000',
       ],
+      [
+        'automation conversations',
+        '<id> [--channel <email|whatsapp|phone>] [--cursor <cursor>]',
+        'Workspace · read, its emails, WhatsApp and calls in one list',
+        'automation conversations voice_agent:01900000-0000-7000-8000-000000000000 --channel phone',
+      ],
       ['automation capabilities', '', 'Workspace · read', 'automation capabilities'],
       [
         'automation prepare',

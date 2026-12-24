@@ -15,6 +15,7 @@ import {
   refuseReservedSend,
   reserveJobAction,
   resolveJobAction,
+  ruleRefusal,
   submitJobAction,
 } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
@@ -24,7 +25,6 @@ import {
   routeJobDelivery,
 } from '../job-runtime/delivery.js';
 import { familyScope, requireFamilyRecord } from '../job-runtime/family-fence.js';
-import { sendRefusal } from '../job-runtime/plan-rules.js';
 import { lockJob } from '../job-runtime/state.js';
 import type {
   JobAction,
@@ -241,7 +241,7 @@ export class OutboundWhatsApp {
         await refuseReservedSend(tx, action, reason);
         return undefined;
       };
-      const stop = await sendRefusal(tx, lease, this.rules, { checkGap: false });
+      const stop = await ruleRefusal(tx, lease, action, this.rules, { checkGap: false });
       if (stop) return refuse(stop);
       if (!approval) return refuse('whatsapp_template_unavailable');
       const [job] = await tx<{ focus_record_id: string | null }[]>`select focus_record_id

@@ -129,7 +129,10 @@ import type {
   AssertionView,
   AssignedList,
   AttachedEventPage,
+  AutomationChannel,
+  AutomationConversations,
   AutomationFilter,
+  AutomationOverview,
   AutomationPage,
   AutomationWorkspaceView,
   BulkDeleteImpact,
@@ -910,6 +913,21 @@ export class RetainerClient {
   ): Promise<AutomationDetail> {
     return this.get<AutomationDetail>(
       `/v1/automations/${kind}/${encodeURIComponent(id)}`,
+      params,
+      signal,
+    );
+  }
+  /** One automation whole, by the ID of its voice agent or its plan. */
+  automationOverview(id: string, signal?: AbortSignal) {
+    return this.get<AutomationOverview>(`/v1/automations/${encodeURIComponent(id)}`, {}, signal);
+  }
+  /** Its emails, WhatsApp and calls in one list, newest first. */
+  automationConversations(
+    id: string,
+    { signal, ...params }: PageOptions & { channel?: AutomationChannel | undefined } = {},
+  ) {
+    return this.get<AutomationConversations>(
+      `/v1/automations/${encodeURIComponent(id)}/conversations`,
       params,
       signal,
     );

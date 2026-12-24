@@ -5,18 +5,18 @@ import { useUiFormat } from '../../locales/format.js';
 export function useJobTimingCopy() {
   const { t } = useLingui();
   return {
-    schedule: t`Schedule job`,
+    schedule: t`Schedule start`,
     scheduling: t`Scheduling…`,
     newTime: t`Schedule again`,
     acknowledge: t`Acknowledge missed start`,
-    cancel: t`Cancel scheduled job`,
+    cancel: t`Cancel scheduled start`,
     timing: t`Start window`,
     start: t`Start`,
     close: t`Start before`,
     explanation: t`The first run must begin within this window. Calls or messages may happen later.`,
-    missedExplanation: t`The job never started. Schedule it again to review a new time.`,
+    missedExplanation: t`It never started. Schedule it again to review a new time.`,
     noRunsYet: t`No runs yet.`,
-    neverRan: t`This job never ran.`,
+    neverRan: t`This never ran.`,
     requested: t`Requested`,
     now: t`Now`,
   };

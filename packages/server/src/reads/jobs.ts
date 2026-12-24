@@ -53,6 +53,7 @@ import {
   SEND_REFUSALS,
 } from '../job-runtime/types.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
+import { jobStandings } from './automation-contacts.js';
 
 type Page = { limit: number; cursor?: string };
 type JobFilters = Page & {
@@ -614,10 +615,10 @@ export function actionPresentation(row: {
       detail = {
         kind: role,
         text: 'Send an email',
-        to: Array.isArray(input.to)
-          ? input.to.filter((value): value is string => typeof value === 'string')
-          : [],
-        subject: string(input.subject),
+        to: [input.to ?? object(request.input).to]
+          .flat()
+          .filter((value): value is string => typeof value === 'string'),
+        subject: string(input.subject ?? object(request.input).subject),
       };
       break;
   }
@@ -785,7 +786,20 @@ export class JobReads {
         order by j.started_at desc,j.id desc limit ${limit + 1}`;
       const result = page(rows, limit);
       const retries = await retryActions(tx, caller, result.items);
-      return { ...result, items: result.items.map((row) => presentJob(row, retries)) };
+      const standings = planId
+        ? await jobStandings(
+            tx,
+            caller.workspaceId,
+            result.items.map(({ id }) => id),
+          )
+        : undefined;
+      return {
+        ...result,
+        items: result.items.map((row) => ({
+          ...presentJob(row, retries),
+          ...standings?.get(row.id),
+        })),
+      };
     });
   }
 
@@ -810,8 +824,10 @@ export class JobReads {
       if (!row) throw missing();
       const { authority } = row;
       const accounts = await jobAccountLabels(tx, caller.workspaceId, authority.accounts ?? []);
+      const standings = await jobStandings(tx, caller.workspaceId, [id]);
       return {
         ...presentJob(job, await retryActions(tx, caller, [job])),
+        ...standings.get(id),
         completionCriteria: job.completion_criteria,
         access: jobAccess(
           schema,

@@ -480,13 +480,14 @@ test.describe('who a voice agent can assign', () => {
     const [agent] = await a.owner<{ id: string }[]>`
       select id from voice_agents where name = 'Front desk'`;
     const url = `${s.app}/voice-agents/${agent?.id}`;
+    const setup = `${s.app}/automations/${agent?.id}?tab=setup&section=may`;
     await page.goto(`${url}?proposal=${kept.revision}`);
     const who = page.getByRole('region', { name: 'Who it can assign' });
     await expect(who.getByText('Omer Katz')).toBeVisible();
     await page.getByRole('link', { name: 'Open decision' }).click();
     await page.getByRole('button', { name: 'Turn on', exact: true }).click();
-    await page.getByRole('link', { name: 'Open phone agent' }).click();
-    await page.getByRole('button', { name: 'How it works' }).click();
+    await page.getByRole('link', { name: 'Open automation' }).click();
+    await page.goto(setup);
     await expect(who.getByText('Omer Katz')).toBeVisible();
     await shot(page, 'voice-agent-en');
     await connectCalendar(a, s);
@@ -503,7 +504,7 @@ test.describe('who a voice agent can assign', () => {
     await who.getByRole('button', { name: 'Save as a proposal' }).click();
     await expect(page).toHaveURL(/proposal=/);
     await expect(who.getByText('Vera Viewer')).toBeVisible();
-    await page.goto(`${url}?tab=how`);
+    await page.goto(setup);
     await expect(who.getByText('Omer Katz')).toBeVisible();
     await expect(who.getByText('Vera Viewer')).toHaveCount(0);
 
@@ -519,7 +520,7 @@ test.describe('who a voice agent can assign', () => {
 
     await page.goto(`${a.url}/app/account`);
     await chooseAccountLanguage(page, 'he');
-    await page.goto(`${url}?tab=how`);
+    await page.goto(setup);
     await expect(page.getByText('Omer Katz').first()).toBeVisible();
     await shot(page, 'voice-agent-left-he');
   });

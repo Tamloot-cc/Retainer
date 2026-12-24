@@ -59,7 +59,7 @@ export function AgentQuestionCard({
   usePageShortcuts(
     ready
       ? {
-          label: inline ? t`Job` : t`Needs review`,
+          label: inline ? t`Automation` : t`Needs review`,
           entries: [['Answer a question', SUBMIT_SHORTCUT]],
         }
       : undefined,
@@ -84,7 +84,7 @@ export function AgentQuestionCard({
         after={
           !inline && item.job ? (
             <Link className={linkClass} to="/jobs/$jobId" params={{ jobId: item.job.id }}>
-              <Trans>Open job</Trans>
+              <Trans>Open</Trans>
             </Link>
           ) : null
         }

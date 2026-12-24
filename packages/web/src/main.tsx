@@ -81,6 +81,7 @@ import { keyLanguage, resolveLocale, type UiLocale } from './locales/preference.
 import { UiLanguageProvider } from './locales/provider.js';
 import { validateChatsSearch } from './routes/agent/chats-search.js';
 import { accessRequestsQuery } from './routes/automations/access-requests.js';
+import { validateAutomationSearch } from './routes/automations/one.js';
 import { validateAutomationsSearch } from './routes/automations/search.js';
 import { CommandPalette } from './routes/command.js';
 import {
@@ -939,6 +940,15 @@ const routeTree = rootRoute.addChildren([
   }),
   createRoute({
     getParentRoute: () => rootRoute,
+    path: '/automations/$id',
+    validateSearch: validateAutomationSearch,
+    component: lazyRouteComponent(
+      () => import('./routes/automations/one-page.js'),
+      'AutomationPage',
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
     path: '/automations/decide/$requestId',
     validateSearch: (
       input: Record<string, unknown>,
@@ -961,13 +971,10 @@ const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/voice-agents/$id',
-    validateSearch: (
-      input: Record<string, unknown>,
-    ): { proposal?: string; tab?: 'how' | 'assignments' } => ({
+    validateSearch: (input: Record<string, unknown>): { proposal?: string } => ({
       ...(typeof input.proposal === 'string' && /^[a-f0-9-]{36}$/i.test(input.proposal)
         ? { proposal: input.proposal }
         : {}),
-      ...(input.tab === 'how' || input.tab === 'assignments' ? { tab: input.tab } : {}),
     }),
     component: lazyRouteComponent(() => import('./routes/voice-agents/page.js'), 'VoiceAgentPage'),
   }),
@@ -990,15 +997,13 @@ const routeTree = rootRoute.addChildren([
       path: 'plans/$planId',
       validateSearch: (
         search: Record<string, unknown>,
-      ): { bulkReview?: string; version?: string; tab?: 'how'; show?: 'ended' } => {
+      ): { bulkReview?: string; version?: string } => {
         const uuid = jobPrepareInput.shape.expectedVersionId;
         const review = uuid.safeParse(search.bulkReview);
         const version = uuid.safeParse(search.version);
         return {
           bulkReview: review.success ? review.data : undefined,
           version: version.success ? version.data : undefined,
-          ...(search.tab === 'how' ? { tab: 'how' as const } : {}),
-          ...(search.show === 'ended' ? { show: 'ended' as const } : {}),
         };
       },
       component: lazyRouteComponent(() => import('./routes/jobs/plan.js'), 'JobPlanPage'),

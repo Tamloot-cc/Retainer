@@ -1225,7 +1225,7 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         )}
         {filter !== 'all' ? (
           <ReviewPagination
-            label={filter === 'jobQuestions' ? t`Job questions` : undefined}
+            label={filter === 'jobQuestions' ? t`Questions from automations` : undefined}
             cursor={cursor}
             next={nextCursor(filter)}
             onPage={(page) => {

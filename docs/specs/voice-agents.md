@@ -276,6 +276,9 @@ who publishes and whose accounts need consent.
   message gets no answer, and the conversation is logged as missed (§10).
   Conversations already open finish within their limits. Admins are told
   when an agent pauses on its own.
+- **Turning off one channel** (`channels_off`: `email`, `whatsapp`, `phone`)
+  leaves the others working. A channel that is off answers nobody and sends
+  nothing. A call to it is logged as missed, like a call to a paused agent.
 
 ### 4.3 Building one in the chat
 

@@ -35,6 +35,7 @@ import {
   setCustomerNumberWhatsApp,
 } from '../../src/operator/customer-numbers.js';
 import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
+import { listAutomationConversations } from '../../src/reads/automation-overview.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { outboundCalls } from '../../src/voice-agents/calls.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
@@ -1250,6 +1251,24 @@ describe('Replies to mail a Job sent from the inbox', () => {
     };
     expect((await w.woke(jobId)).slice(1)).toEqual([event]);
     expect(await w.woke(watching.jobId)).toEqual([event]);
+
+    // Each automation lists the emails its jobs received, however they arrived.
+    const caller: Caller = {
+      workspaceId: w.workspaceId,
+      userId: w.actor.id,
+      actor: w.actor,
+      scopes: ['read', 'write', 'admin'],
+    };
+    const emails = async (planId: string) => {
+      const { items, counts } = await listAutomationConversations(w.sql, caller, {
+        id: planId,
+        limit: 20,
+      });
+      expect(counts.email).toBe(items.length);
+      return items.map(({ direction }) => direction).toSorted();
+    };
+    expect(await emails(plan.planId)).toEqual(['inbound', 'inbound', 'outbound']);
+    expect(await emails(watcher.planId)).toEqual(['inbound']);
   });
 
   it('finds the job when the reply is imported before the sent mail', async () => {
@@ -1529,6 +1548,43 @@ it('checks fenced inbox sends and the resolved reply recipient before dispatch',
     w.invoke(lease, 'reply', { replyReference: redirectedRef, body: 'No' }),
   ).rejects.toMatchObject({ code: 'job_family_fence' });
   await w.send(lease, 'reply', { replyReference: allowedRef, body: 'See you then.' });
+  // With email turned off it neither starts a thread nor answers one, and counts no send.
+  const switched = (off: string) =>
+    db.owner`update job_plans set channels_off=${off} where workspace_id=${w.workspaceId}`;
+  await switched('{email}');
+  const again = w.receive('"Cohen, Dana" <patient@example.com>');
+  await w.sync();
+  const replyReference = (await w.eventOf(again.email))?.item ?? '';
+  expect(replyReference).not.toBe('');
+  const sends = () => db.owner`select id,send_count from jobs where workspace_id=${w.workspaceId}`;
+  const before = await sends();
+  expect(await w.invoke(lease, 'send', { to: 'patient@example.com', ...message })).toMatchObject({
+    status: 'failed',
+    errorCode: 'channel_off',
+  });
+  expect(await w.invoke(lease, 'reply', { replyReference, body: 'Hello' })).toMatchObject({
+    status: 'failed',
+    errorCode: 'channel_off',
+  });
+  expect(await sends()).toEqual(before);
+  // An email already waiting to go out stays here too, and gives its send back.
+  await switched('{}');
+  const waiting = await w.invoke(lease, 'send', { to: 'patient@example.com', ...message });
+  const [queued] = await db.owner<{ extension_job_id: string }[]>`
+    select extension_job_id from job_actions where id=${waiting.actionId}`;
+  await switched('{email}');
+  await expect(w.run(queued?.extension_job_id ?? '')).rejects.toThrow('missing claim');
+  expect(await w.broker.poll(lease, waiting.actionId)).toMatchObject({
+    status: 'failed',
+    errorCode: 'channel_off',
+  });
+  expect(
+    await db.owner`select status,code from extension_jobs
+    where id=${queued?.extension_job_id ?? ''}`,
+  ).toEqual([{ status: 'failed', code: 'channel_off' }]);
+  expect(await sends()).toEqual(before);
+  await switched('{whatsapp,phone}');
+  await w.send(lease, 'reply', { replyReference, body: 'Hello' });
 });
 
 const imaging = { name: 'Example Imaging', email: 'scans@example.com' };

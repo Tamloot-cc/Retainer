@@ -239,7 +239,11 @@ export class CustomerLines {
 
         const agent = await loadAgent(tx, line.agent_id, true);
         const version = agent.active_version_id;
-        let open = !!version && !agent.pause_reason && this.available;
+        let open =
+          !!version &&
+          !agent.pause_reason &&
+          !agent.channels_off.includes('whatsapp') &&
+          this.available;
         if (open && version) {
           const invalid = await this.api().agents.invalidVersion(
             tx,
@@ -418,11 +422,12 @@ export class CustomerLines {
   /**
    * The conversation keeps its pinned version. An admin's pause lets it finish
    * (spec §5); unpublishing or a pause for an invalid setup stops it. An agent
-   * with assignments goes quiet at once (automation-agents §9.2).
+   * with assignments goes quiet at once (automation-agents §9.2), and so does
+   * one whose WhatsApp was turned off.
    */
   private async mayReply(tx: Tx, workspace: string, agentId: string | null) {
     const agent = agentId ? await loadAgent(tx, agentId) : undefined;
-    if (!agent?.active_version_id) return false;
+    if (!agent?.active_version_id || agent.channels_off.includes('whatsapp')) return false;
     if (!agent.pause_reason) return true;
     return agent.pause_reason === 'admin' && !(await agentPlan(tx, workspace, agent.id));
   }

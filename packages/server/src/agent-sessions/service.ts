@@ -303,8 +303,16 @@ export class AgentSessions {
         where a.workspace_id=${workspace} and a.owner_id=${owned.personId} and a.id=${id} and a.journey and a.cancelled_at is null for update of a`
         : [];
       if (request && !setup) throw notFound('automation request');
-      const planId = request ? setup?.plan_id : kind === 'plan' ? id : undefined;
-      const voiceId = request ? setup?.voice_id : kind === 'voice_agent' ? id : undefined;
+      // An agent and its own plan are one automation, edited in one chat.
+      const [pair] = request
+        ? []
+        : await tx<
+            { plan_id: string; agent_id: string }[]
+          >`select id as plan_id,agent_id from job_plans
+            where workspace_id=${workspace} and status<>'archived' and agent_id is not null
+              and ${kind === 'plan' ? tx`id=${id}` : tx`agent_id=${id}`}`;
+      const planId = request ? setup?.plan_id : kind === 'plan' ? id : pair?.plan_id;
+      const voiceId = request ? setup?.voice_id : kind === 'voice_agent' ? id : pair?.agent_id;
       const [plan] = planId
         ? await tx<
             { chat_id: string | null; kind: string }[]
@@ -315,8 +323,11 @@ export class AgentSessions {
             { chat_id: string | null }[]
           >`select chat_id from voice_agents where workspace_id=${workspace} and id=${voiceId} for update`
         : [];
-      if (!request && !voice && plan?.kind !== 'shared') throw notFound('automation');
-      const primaryChat = plan?.chat_id ?? voice?.chat_id ?? setup?.chat_id;
+      if (!request && (kind === 'plan' ? plan?.kind !== 'shared' : !voice))
+        throw notFound('automation');
+      const primaryChat = pair
+        ? (voice?.chat_id ?? plan?.chat_id)
+        : (plan?.chat_id ?? voice?.chat_id ?? setup?.chat_id);
       const [chat] = await tx<
         SessionRow[]
       >`select * from agent_sessions where workspace_id=${workspace}

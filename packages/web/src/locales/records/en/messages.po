@@ -527,6 +527,14 @@ msgstr "Attach a file (up to 25 MiB)"
 msgid "Attach an available file."
 msgstr "Attach an available file."
 
+#: src/routes/review/agent-question.tsx
+msgid "Automation"
+msgstr "Automation"
+
+#: src/routes/records/record-activity.tsx
+msgid "Automations"
+msgstr "Automations"
+
 #: src/routes/records/record-memory.tsx
 msgid "Back to timeline"
 msgstr "Back to timeline"
@@ -876,8 +884,8 @@ msgid "Conversations, appointments and updates will appear here."
 msgstr "Conversations, appointments and updates will appear here."
 
 #: src/routes/records/record-memory.tsx
-msgid "Conversations, past appointments, Job outcomes, field changes and team comments. Filter by activity or source."
-msgstr "Conversations, past appointments, Job outcomes, field changes and team comments. Filter by activity or source."
+msgid "Conversations, past appointments, automation outcomes, field changes and team comments. Filter by activity or source."
+msgstr "Conversations, past appointments, automation outcomes, field changes and team comments. Filter by activity or source."
 
 #. placeholder {0}: v.lat
 #. placeholder {1}: v.lng
@@ -1719,18 +1727,6 @@ msgstr "It will disappear from current memory. Its history remains stored."
 msgid "Its ID in that channel; logging it again adds to the same event"
 msgstr "Its ID in that channel; logging it again adds to the same event"
 
-#: src/routes/review/agent-question.tsx
-msgid "Job"
-msgstr "Job"
-
-#: src/routes/review/review.tsx
-msgid "Job questions"
-msgstr "Job questions"
-
-#: src/routes/records/record-activity.tsx
-msgid "Jobs"
-msgstr "Jobs"
-
 #: src/fields/index.ts
 #: src/routes/records/record-memory.tsx
 msgid "JSON"
@@ -2339,6 +2335,7 @@ msgid "One member"
 msgstr "One member"
 
 #: src/routes/records/actions.tsx
+#: src/routes/review/agent-question.tsx
 msgid "Open"
 msgstr "Open"
 
@@ -2369,10 +2366,6 @@ msgstr "Open in new tab"
 #: src/routes/schema/diagram-inspector.tsx
 msgid "Open in Objects"
 msgstr "Open in Objects"
-
-#: src/routes/review/agent-question.tsx
-msgid "Open job"
-msgstr "Open job"
 
 #: src/routes/records/action-review.tsx
 msgid "Open merged record"
@@ -2578,6 +2571,10 @@ msgstr "Protected: Retainer depends on it. It can be renamed but not deleted."
 #: src/routes/review/question-page.tsx
 msgid "Question"
 msgstr "Question"
+
+#: src/routes/review/review.tsx
+msgid "Questions from automations"
+msgstr "Questions from automations"
 
 #. placeholder {0}: larger.toLocaleString()
 #: src/routes/records/agent-context.tsx

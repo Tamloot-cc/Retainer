@@ -766,6 +766,25 @@ it('goes quiet at once when an agent with assignments is paused', async () => {
   expect(f.sent).toHaveLength(1);
 });
 
+it('answers no WhatsApp once it is turned off, while calls still ring', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Before');
+  await f.drain();
+  const off = (channels: string) =>
+    db.owner`update voice_agents set channels_off=${channels} where id=${f.agentId}`;
+  await off('{whatsapp}');
+  await message(f, 'After');
+  await f.drain();
+  await f.sweep();
+  await f.drain();
+  expect(f.sent).toHaveLength(1);
+  await off('{phone,email}');
+  await message(f, 'Back again');
+  await f.drain();
+  expect(f.sent).toHaveLength(2);
+});
+
 it('closes a chat after ten quiet minutes when the agent has assignments, an hour otherwise', async () => {
   const f = await fixture();
   await setCustomerNumberWhatsApp(db.owner, line, true);

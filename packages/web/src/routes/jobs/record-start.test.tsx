@@ -126,10 +126,10 @@ it.each(['blank', 'edited', 'account changed', 'same account label'])(
     const field = await screen.findByRole('textbox', { name: 'Guidance (optional)' });
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Review job' })).toBeNull();
-    const button = screen.getByRole('button', { name: 'Start job' });
+    const button = screen.getByRole('button', { name: 'Start' });
     expect(screen.getByText(/^From/).textContent).toBe('From Casey’s account (casey@example.test)');
     expect(screen.getByRole('link', { name: 'How it works' }).getAttribute('href')).toBe(
-      '/jobs/plans/plan?tab=how',
+      '/automations/plan?tab=setup',
     );
     const edited = scenario !== 'blank';
     const scopeChanged = scenario === 'account changed' || scenario === 'same account label';
@@ -149,7 +149,7 @@ it.each(['blank', 'edited', 'account changed', 'same account label'])(
     expect(start).not.toHaveBeenCalled();
     await user.click(button);
     if (scopeChanged) {
-      await screen.findByText('This job changed. Check it again before you start it.');
+      await screen.findByText('This changed. Check it again before you start it.');
       const label = scenario === 'account changed' ? 'new@example.test' : 'casey@example.test';
       expect(screen.getByText(new RegExp(label))).toBeTruthy();
       expect(field).toHaveProperty('value', 'Evenings');
@@ -161,7 +161,7 @@ it.each(['blank', 'edited', 'account changed', 'same account label'])(
     );
     expect(field.matches(':disabled')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByText('Job started.');
+    await screen.findByText('Started.');
     expect(prepare).toHaveBeenCalledTimes(edited ? 2 : 1);
     expect(start).toHaveBeenCalledTimes(2);
     expect(start).toHaveBeenCalledWith(
@@ -194,7 +194,7 @@ it('keeps the contact review across window focus and refreshes a rejected proof 
   });
   expect(prepare).toHaveBeenCalledTimes(1);
   await user.type(guidance, 'Evenings');
-  await user.click(screen.getByRole('button', { name: 'Start job' }));
+  await user.click(screen.getByRole('button', { name: 'Start' }));
   await screen.findByText(
     'The item changed. Reload its current state and review the change again.',
   );
@@ -206,13 +206,13 @@ it('keeps the contact review across window focus and refreshes a rejected proof 
     accounts: [{ label: 'new@example.test', provider: 'gmail' }],
   });
   await user.click(screen.getByRole('button', { name: 'Review again' }));
-  await screen.findByText('This job changed. Check it again before you start it.');
+  await screen.findByText('This changed. Check it again before you start it.');
   expect(screen.getByText(/new@example.test/)).toBeTruthy();
   expect(guidance).toHaveProperty('value', 'Evenings');
   expect(guidance.matches(':disabled')).toBe(false);
   expect(start).toHaveBeenCalledTimes(1);
-  await user.click(screen.getByRole('button', { name: 'Start job' }));
-  await screen.findByText('Job started.');
+  await user.click(screen.getByRole('button', { name: 'Start' }));
+  await screen.findByText('Started.');
   expect(start).toHaveBeenLastCalledWith(
     'plan',
     { recordIds: ['a'], expectedVersionId: 'v2', input, approvalProof: 'refreshed' },
@@ -234,7 +234,7 @@ it.each([false, true])(
       await user.type(await screen.findByRole('textbox', { name: 'Introduction' }), 'Hi there');
       await user.click(screen.getByRole('checkbox', { name: 'Urgent (optional)' }));
       await user.selectOptions(screen.getByRole('combobox', { name: 'Urgent value' }), 'false');
-      await user.click(screen.getByRole('button', { name: 'Review 2 jobs' }));
+      await user.click(screen.getByRole('button', { name: 'Review all 2' }));
       await user.click(await screen.findByRole('button', { name: 'Edit inputs' }));
       expect(screen.getByRole('textbox', { name: 'Introduction' })).toHaveProperty(
         'value',
@@ -244,14 +244,14 @@ it.each([false, true])(
         'value',
         'false',
       );
-      await user.click(screen.getByRole('button', { name: 'Review 2 jobs' }));
+      await user.click(screen.getByRole('button', { name: 'Review all 2' }));
     } else {
-      await screen.findByRole('button', { name: 'Start 2 jobs' });
-      expect(screen.queryByRole('button', { name: 'Review 2 jobs' })).toBeNull();
+      await screen.findByRole('button', { name: 'Start 2' });
+      expect(screen.queryByRole('button', { name: 'Review all 2' })).toBeNull();
     }
     const request = { expectedVersionId: 'v2', recordIds, input: prepared.input };
     expect(prepare).toHaveBeenCalledWith('plan', request);
-    const confirm = await screen.findByRole('button', { name: 'Start 2 jobs' });
+    const confirm = await screen.findByRole('button', { name: 'Start 2' });
     const modal = within(screen.getByRole('dialog', { name: 'Follow up' }));
     expect(modal.getByText('Dana')).toBeTruthy();
     expect(modal.getByText('Ari')).toBeTruthy();
@@ -282,9 +282,9 @@ it.each([false, true])(
       .mockRejectedValueOnce(new Error('Busy'))
       .mockResolvedValue({} as never);
     await user.click(modal.getByRole('button', { name: 'Undo' }));
-    expect(await modal.findByText('1 job couldn’t be stopped. Try again.')).toBeTruthy();
+    expect(await modal.findByText('One couldn’t be stopped. Try again.')).toBeTruthy();
     await user.click(modal.getByRole('button', { name: 'Undo' }));
-    expect(await modal.findByText(/^Stopped all 2 jobs\./)).toBeTruthy();
+    expect(await modal.findByText(/^Stopped all 2\./)).toBeTruthy();
     // Only the job that failed to stop is asked again.
     expect(stop.mock.calls.map(([id]) => id)).toEqual(['job-a', 'job-b', 'job-a']);
   },

@@ -19,7 +19,7 @@ import { OperationFailure } from './failure.js';
 export const changeLabels: Record<AutomationControlAction, MessageDescriptor> = {
   pause: msg`Pause`,
   resume: msg`Resume`,
-  stop: msg`Stop job`,
+  stop: msg`Stop`,
   disable: msg`Disable rule`,
   remove_follow_up: msg`Remove follow-up`,
   archive: msg`Archive`,
@@ -29,6 +29,8 @@ export const changeLabels: Record<AutomationControlAction, MessageDescriptor> = 
   run_now: msg`Run now`,
   send_again: msg`Send again`,
   close_missed_start: msg`Close without starting`,
+  turn_off: msg`Turn off channel`,
+  turn_on: msg`Turn on channel`,
 };
 
 export function AutomationChangeCard({
@@ -42,7 +44,7 @@ export function AutomationChangeCard({
 
   const label =
     review.action === 'stop' && review.component.kind === 'plan'
-      ? t`Stop all jobs`
+      ? t`Stop all in progress`
       : i18n._(changeLabels[review.action]);
   const { session } = useWorkspace();
   const client = useQueryClient();
@@ -98,7 +100,7 @@ export function AutomationChangeCard({
       : state === 'stale'
         ? t`The automation changed. Prepare a fresh review.`
         : cleanup?.remaining
-          ? t`Change applied. Existing jobs are stopping.`
+          ? t`Change applied. What is in progress is stopping.`
           : effectiveReceipt && t`Change applied.`;
   const liveChoices = [
     ['finish', t`Let them finish`],
@@ -130,7 +132,7 @@ export function AutomationChangeCard({
         {cleanup && (
           <>
             {' '}
-            · <bdi>{cleanup.stopped}</bdi> {t`jobs stopped`}
+            · <bdi>{cleanup.stopped}</bdi> {t`stopped`}
           </>
         )}
       </div>
@@ -157,7 +159,7 @@ export function AutomationChangeCard({
                   phone: t`Phone`,
                   web: t`Web`,
                   text: t`Messaging`,
-                  outbound: t`Outbound Jobs`,
+                  outbound: t`Work that contacts people`,
                 })[channel],
             )
             .join(' · ')}
@@ -171,9 +173,7 @@ export function AutomationChangeCard({
               ? counts.live === 1
                 ? t`open conversation`
                 : t`open conversations`
-              : counts.live === 1
-                ? t`live job`
-                : t`live jobs`}
+              : t`in progress`}
           </li>
         )}
         {counts.scheduled > 0 && (
@@ -239,7 +239,7 @@ export function AutomationChangeCard({
         <form onSubmit={approve} className="space-y-3">
           {impact.liveChoice && (
             <fieldset disabled={mutation.isPending}>
-              <legend className="text-sm font-medium">{t`Existing jobs`}</legend>
+              <legend className="text-sm font-medium">{t`Already in progress`}</legend>
               <div className="space-y-2">
                 {liveChoices.map(([value, name]) => (
                   <Radio
@@ -262,7 +262,7 @@ export function AutomationChangeCard({
               name="resumeLive"
               required
               disabled={mutation.isPending}
-              label={t`Resume the existing jobs so they can finish.`}
+              label={t`Let what is already in progress finish.`}
             />
           )}
           {impact.heldChoice && (
@@ -345,8 +345,8 @@ export function AutomationChangeCard({
       )}
       {effectiveReceipt?.state === 'removed' && review.planId && (
         <Link
-          to="/jobs/plans/$planId"
-          params={{ planId: review.planId }}
+          to="/automations/$id"
+          params={{ id: review.planId }}
           className="inline-flex min-h-11 items-center text-sm underline"
         >
           {t`Follow-up history`}

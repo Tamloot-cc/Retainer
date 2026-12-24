@@ -527,6 +527,14 @@ msgstr "צירוף קובץ (עד 25 MiB)"
 msgid "Attach an available file."
 msgstr "יש לצרף קובץ זמין."
 
+#: src/routes/review/agent-question.tsx
+msgid "Automation"
+msgstr "אוטומציה"
+
+#: src/routes/records/record-activity.tsx
+msgid "Automations"
+msgstr "אוטומציות"
+
 #: src/routes/records/record-memory.tsx
 msgid "Back to timeline"
 msgstr "חזרה לציר הזמן"
@@ -876,8 +884,8 @@ msgid "Conversations, appointments and updates will appear here."
 msgstr "שיחות, פגישות ועדכונים יופיעו כאן."
 
 #: src/routes/records/record-memory.tsx
-msgid "Conversations, past appointments, Job outcomes, field changes and team comments. Filter by activity or source."
-msgstr "שיחות, פגישות קודמות, תוצאות משימות, שינויי שדות ותגובות צוות. אפשר לסנן לפי סוג הפעילות או המקור."
+msgid "Conversations, past appointments, automation outcomes, field changes and team comments. Filter by activity or source."
+msgstr "שיחות, תורים קודמים, תוצאות של אוטומציות, שינויים בשדות והערות צוות. אפשר לסנן לפי פעילות או מקור."
 
 #. placeholder {0}: v.lat
 #. placeholder {1}: v.lng
@@ -1719,18 +1727,6 @@ msgstr "העובדה תיעלם מהזיכרון הנוכחי. ההיסטורי�
 msgid "Its ID in that channel; logging it again adds to the same event"
 msgstr "המזהה שלו בערוץ זה; רישום חוזר מוסיף לאותו אירוע"
 
-#: src/routes/review/agent-question.tsx
-msgid "Job"
-msgstr "משימה"
-
-#: src/routes/review/review.tsx
-msgid "Job questions"
-msgstr "שאלות ממשימות"
-
-#: src/routes/records/record-activity.tsx
-msgid "Jobs"
-msgstr "משימות"
-
 #: src/fields/index.ts
 #: src/routes/records/record-memory.tsx
 msgid "JSON"
@@ -2339,6 +2335,7 @@ msgid "One member"
 msgstr "חבר אחד"
 
 #: src/routes/records/actions.tsx
+#: src/routes/review/agent-question.tsx
 msgid "Open"
 msgstr "פתיחה"
 
@@ -2369,10 +2366,6 @@ msgstr "פתיחה בכרטיסייה חדשה"
 #: src/routes/schema/diagram-inspector.tsx
 msgid "Open in Objects"
 msgstr "פתיחה באובייקטים"
-
-#: src/routes/review/agent-question.tsx
-msgid "Open job"
-msgstr "פתיחת משימה"
 
 #: src/routes/records/action-review.tsx
 msgid "Open merged record"
@@ -2578,6 +2571,10 @@ msgstr "מוגן: Retainer תלויה בשדה הזה. ניתן לשנות את 
 #: src/routes/review/question-page.tsx
 msgid "Question"
 msgstr "שאלה"
+
+#: src/routes/review/review.tsx
+msgid "Questions from automations"
+msgstr "שאלות מאוטומציות"
 
 #. placeholder {0}: larger.toLocaleString()
 #: src/routes/records/agent-context.tsx

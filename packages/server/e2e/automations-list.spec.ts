@@ -247,7 +247,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   await job(digest, 'done');
 
   const list = page.getByRole('list', { name: 'Automations' });
-  const needs = page.getByRole('list', { name: 'Needs attention' });
+  const needs = page.getByRole('list', { name: 'Needs you' });
   const status = page.getByRole('button', { name: /^Status / });
   const group = (name: string) =>
     needs.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
@@ -268,38 +268,35 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
       .getByRole('list', { name: 'Automations' })
       .getByRole('listitem')
       .filter({ hasText: 'Appointment reminder' });
-    await expect(simpleReminder).toContainText(
-      'Send a reminder when a teammate starts it from an appointment.',
-    );
-    await expect(simpleReminder).toContainText('On');
-    await expect(simpleReminder).toContainText('No activity yet');
-    await expect(simpleReminder.getByRole('link', { name: 'View activity' })).toBeVisible();
-    await expect(simpleReminder.getByText('Phone', { exact: true })).toHaveCount(0);
+    await expect(simpleReminder).toContainText('From a record');
+    await expect(simpleReminder).toContainText('Phone');
     const simpleInsurance = screen
-      .getByRole('list', { name: 'Needs attention' })
+      .getByRole('list', { name: 'Needs you' })
       .getByRole('listitem')
       .filter({ has: screen.getByRole('heading', { name: 'Insurance details · בדיקת ביטוח' }) });
-    await expect(simpleInsurance.getByText('Paused after five jobs failed')).toBeVisible();
+    await expect(simpleInsurance.getByText('Paused after five failures')).toBeVisible();
     await captureSimple(screen, 'simple-automations', size);
     if (!phone) await captureLocalization(screen, 'simple-en', info);
     await activate(simpleInsurance.getByRole('link', { name: 'See what failed' }));
-    await expect(screen.getByText('Five jobs failed in a row, so it paused itself')).toBeVisible();
+    await expect(
+      screen.getByText('It failed five times in a row, so it paused itself'),
+    ).toBeVisible();
     await expect(
       screen
         .getByRole('navigation', { name: 'Breadcrumb' })
         .getByRole('link', { name: 'Automations' }),
     ).toBeVisible();
     await expect(screen.getByRole('button', { name: 'Fix with agent' })).toBeVisible();
-    await expect(screen.getByRole('button', { name: 'How it works' })).toHaveCount(0);
+    await expect(screen.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
     await captureSimple(screen, 'simple-automation-failure', size);
-    await screen.goto(`${app}/voice-agents/${voice}`);
-    const simpleFollowUp = screen.getByRole('region', { name: 'After each call' });
+    await screen.goto(`${app}/automations/${voice}?tab=setup&section=phone`);
+    const simpleFollowUp = screen.getByRole('region', { name: 'Other automations after a call' });
     await expect(
       simpleFollowUp.getByRole('link', { name: 'Patient follow-up · מעקב' }),
     ).toBeVisible();
     await activate(simpleFollowUp.getByRole('button', { name: 'Pause follow-up' }));
     const effect = screen.getByRole('dialog', { name: 'Pause follow-up?' });
-    await expect(effect).toContainText('continues answering calls');
+    await expect(effect).toContainText('Calls are still answered.');
     await activate(effect.getByRole('button', { name: 'Pause follow-up', exact: true }));
     await expect
       .poll(async () => (await db`select status from job_plans where id=${followUp.id}`)[0]?.status)
@@ -307,7 +304,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     expect(
       (await db`select pause_reason from voice_agents where id=${voice}`)[0]?.pause_reason,
     ).toBeNull();
-    await expect(screen.getByText('Answering', { exact: true })).toBeVisible();
+    await expect(screen.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
     await expect(simpleFollowUp.getByRole('button', { name: 'Resume follow-up' })).toBeVisible();
     await captureSimple(screen, 'simple-paused-follow-up', size);
     await activate(screen.getByRole('button', { name: 'Undo', exact: true }));
@@ -330,15 +327,13 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   }
   await selectViewLevel(page, 'Standard');
   await page.goto(`${app}/automations`);
-  await expect(page.getByRole('heading', { name: /Needs attention\s*2/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Needs you\s*2/ })).toBeVisible();
   await expect(status).toHaveText(/Status:\s*Active/);
   await expect(list.getByRole('link', { name: 'Review changes' })).toHaveCount(0);
   const reception = list.getByRole('listitem').filter({
     has: page.getByRole('link', { name: 'Reception · קבלה' }),
   });
   await expect(reception.locator(':scope > div').first()).toContainText('Phone');
-  await expect(reception.locator(':scope > div').first()).not.toContainText('Agent');
-  await expect(reception).toContainText('Agent');
   await expect(reception).toContainText('Dec 12');
   const nested = list.getByRole('link', { name: 'Patient follow-up · מעקב' });
   await expect(reception).toContainText(/After the call:\s*Patient follow-up · מעקב/);
@@ -355,8 +350,6 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   await expect(reminderRow.locator(':scope > div').first()).toHaveCSS('display', 'grid');
   await expect(reminderRow).not.toContainText('LLM');
   const digestRow = list.getByRole('listitem').filter({ hasText: 'Morning intake digest' });
-  await expect(digestRow).toContainText('Agent');
-  await expect(digestRow).toContainText('LLM');
   await expect(digestRow).not.toContainText('Phone');
   const manualRow = list
     .getByRole('listitem')
@@ -367,11 +360,10 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   await captureMobileList(page, 'list-active-mobile', 'Automations');
 
   const insurance = group('Insurance details · בדיקת ביטוח');
-  await expect(insurance.getByText('Phone', { exact: true })).toBeVisible();
-  await expect(insurance.getByText('Paused after five jobs failed')).toBeVisible();
+  await expect(insurance.getByText('Paused after five failures')).toBeVisible();
   await expect(insurance.getByRole('link', { name: 'See what failed' })).toBeVisible();
-  await expect(insurance.getByText('30 jobs have errors')).toBeVisible();
-  await expect(insurance.getByText('5 jobs have questions for you')).toBeVisible();
+  await expect(insurance.getByText('30 in progress have errors')).toBeVisible();
+  await expect(insurance.getByText('5 in progress have questions for you')).toBeVisible();
   const draft = group('Referral intake');
   await expect(draft).toHaveCount(1);
   await expect(draft.getByText('Draft to review')).toBeVisible();
@@ -385,7 +377,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
   await captureState(page, 'one-off-auto-start');
   await page.goto(`${app}/automations?filter=setups`);
-  await expect(page.getByRole('heading', { name: /Needs attention\s*2/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Needs you\s*2/ })).toBeVisible();
   await expect(status).toHaveText(/Status:\s*Active/);
 
   await status.click();
@@ -393,9 +385,6 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
   await expect(page).toHaveURL(/filter=completed/);
   await expect(list.getByRole('listitem').filter({ hasText: 'December handoff' })).toContainText(
     'Done',
-  );
-  await expect(list.getByRole('listitem').filter({ hasText: 'December handoff' })).toContainText(
-    'Phone',
   );
   await expect(
     list.getByRole('listitem').filter({ hasText: 'Morning intake digest' }),
@@ -490,7 +479,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     await ownerQueue.goto(queueUrl);
     await selectViewLevel(ownerQueue, 'Simple');
     const reception = ownerQueue
-      .getByRole('list', { name: 'Needs attention' })
+      .getByRole('list', { name: 'Needs you' })
       .getByRole('listitem')
       .filter({ has: ownerQueue.getByRole('heading', { name: 'Reception · קבלה' }) });
     await expect(reception).toHaveCount(1);
@@ -667,7 +656,9 @@ test('confirms stopping every live job, and asks which start rules a restore tur
   });
 
   // So does turning off a start rule, with a full touch target.
-  await page.goto(`${accounts.url}/app/w/cedar-clinic/jobs/plans/${draft.planId}?tab=how`);
+  await page.goto(
+    `${accounts.url}/app/w/cedar-clinic/automations/${draft.planId}?tab=setup&section=starts`,
+  );
   const turnOff = page.getByRole('button', { name: 'Turn off', exact: true });
   const ruleTitle = page.getByText('Every Mon at 9:00', { exact: true });
   await expect(turnOff).toBeVisible();
@@ -699,10 +690,10 @@ test('confirms stopping every live job, and asks which start rules a restore tur
     candidate: { expectedVersionId: draft.versionId, recordIds, input: {} },
   });
 
-  await page.goto(`${accounts.url}/app/w/cedar-clinic/jobs/plans/${draft.planId}`);
+  await page.goto(`${accounts.url}/app/w/cedar-clinic/automations/${draft.planId}`);
   const live = () => accounts.owner`select id from jobs where plan_id=${draft.planId}
     and state in ('running','waiting','needs_you')`;
-  const more = page.getByRole('button', { name: 'More plan actions' });
+  const more = page.getByRole('button', { name: 'More actions' });
   await more.click();
   await page.getByRole('menuitem', { name: /^Stop all 2 / }).click();
   const confirm = page.getByRole('dialog', { name: /^Stop all 2 / });
@@ -737,6 +728,7 @@ test('confirms stopping every live job, and asks which start rules a restore tur
         order by t.created_at desc limit 1`,
     )
     .toEqual([{ status: 'active', rule: 'enabled' }]);
+  await page.getByRole('link', { name: 'Open automation' }).click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
 });
 
@@ -778,7 +770,7 @@ async function checkHebrew(context: BrowserContext, app: string, info: TestInfo)
   const title = page.getByRole('heading', { name: 'אוטומציות' });
   await expect(title).toBeVisible();
   await expect(page.getByRole('link', { name: /Appointment reminder/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /דרוש טיפול\s*2/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /דורש טיפול\s*2/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^מצב / })).toHaveText(/מצב:\s*פעילות/);
   const reminder = page
     .getByRole('list', { name: 'אוטומציות' })
@@ -786,12 +778,6 @@ async function checkHebrew(context: BrowserContext, app: string, info: TestInfo)
     .filter({ hasText: 'Appointment reminder' });
   await expect(reminder.getByText('טלפון', { exact: true })).toBeVisible();
   await expect(reminder.getByText('טלפון', { exact: true })).toHaveCSS('position', 'static');
-  const digest = page
-    .getByRole('list', { name: 'אוטומציות' })
-    .getByRole('listitem')
-    .filter({ hasText: 'Morning intake digest' });
-  await expect(digest.getByText('סוכן', { exact: true })).toBeVisible();
-  await expect(digest.getByText('LLM', { exact: true })).toBeVisible();
   await captureState(page, 'list-active-hebrew');
   await captureMobileList(page, 'list-active-hebrew-mobile', 'אוטומציות');
   await expect(page.getByText('הטיוטה בבדיקה')).toHaveCount(0);
@@ -808,10 +794,7 @@ async function checkHebrew(context: BrowserContext, app: string, info: TestInfo)
   await expect(page.locator('html')).toHaveAttribute('lang', 'he');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.getByRole('link', { name: 'אוטומציה חדשה', exact: true })).toBeVisible();
-  await expect(reminder.getByText('פעיל', { exact: true })).toBeVisible();
-  await expect(reminder.getByText('אין עדיין פעילות')).toBeVisible();
-  await expect(reminder.getByRole('link', { name: 'צפייה בפעילות' })).toBeVisible();
-  await expect(reminder.getByText('טלפון', { exact: true })).toHaveCount(0);
+  await expect(reminder.getByText('טלפון', { exact: true })).toBeVisible();
   await captureLocalization(page, 'simple-he', info);
   await page.getByRole('button', { name: 'פתיחת הניווט' }).click();
   await page.getByRole('button', { name: /^חשבון: / }).click();

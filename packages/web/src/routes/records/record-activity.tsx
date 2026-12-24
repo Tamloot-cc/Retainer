@@ -202,7 +202,7 @@ function Communication({
 const labels: Record<RecordActivityKind, ReturnType<typeof msg>> = {
   event: msg`Communications`,
   entry: msg`Appointments`,
-  job: msg`Jobs`,
+  job: msg`Automations`,
   field_change: msg`Record changes`,
   comment: msg`Team comments`,
 };

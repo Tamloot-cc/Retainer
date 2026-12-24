@@ -114,6 +114,41 @@ An answered call alone never means “Confirmed”.
 - Shared drafts and kept voice proposals follow existing visibility and
   show **Draft** or **Awaiting publication** when no version is active.
 
+### One automation, one page
+
+A voice agent and the plan that belongs to it are one automation, at
+`/automations/:id`. Either ID opens it. So does a plan without an agent.
+Voice is a channel, beside email and WhatsApp, with more to set up.
+
+- **Patients** (named after the object it follows) opens first: how it
+  starts, how it reaches people and how it ends, then everyone it is following
+  with where each stands, the last contact and the next step.
+- **Conversations** lists emails, WhatsApp and calls together, newest first,
+  including people who got in touch first. An automation that follows nobody
+  opens here.
+- **Setup** has its goal and instructions, starts and endings, what it may
+  do, limits, one section per channel, and one history of changes.
+
+The page never says plan, job, voice agent or assignment.
+
+There is one **Pause**, which stops every channel and all its work, and one
+**Resume**, which also resumes a plan that failures paused. When five failures
+pause the plan of an automation that also answers people, only its work stops:
+people who call or write are still answered. The page says so, and the overview
+has `stillAnswers`. To stop only one
+channel, turn it off in Setup. An off channel sends and answers nothing:
+a send there is refused with `channel_off`, which the running code or agent
+sees, so it can use another channel. Email that arrives is still read. An
+Editor turns channels on and off directly, with Undo. Messages a provider
+already accepted still arrive.
+
+`GET /v1/automations/:id` returns the whole automation and
+`GET /v1/automations/:id/conversations` its conversations, paged by time with
+counts for every channel. MCP has the first as `overview` in `get_automation`
+and the second as `list_automation_conversations`. The CLI has
+`automation conversations`. An email shows only to those who may see the job
+that sent it.
+
 ### Filters and attention
 
 - **Active** opens by default. It includes usable published plans, even
@@ -137,9 +172,9 @@ An answered call alone never means “Confirmed”.
   is the most recent inbound customer conversation start, excluding previews.
   Omit the date when there is no visible history.
 
-Buttons name their scope: **Stop this job**, **Pause follow-up**, **Pause
-answering**. Never offer one ambiguous Pause or Retry for a combined
-automation. Say when pausing also stops outbound calls that use the same
+Buttons name their scope: **Stop this job**, **Pause follow-up** for a plan
+that is separate from the agent answering a line. An agent and its own plan
+have one Pause. Say when pausing also stops outbound calls that use the same
 voice, and what happens to pending and in-flight work.
 
 ### Mobile, accessibility and failure
@@ -396,7 +431,8 @@ generic event matching never treats it as an ordinary event.
   held jobs and drops pending occurrences and unread feed entries through
   the current head. Calls logged later still qualify.
 - **Disable** prevents dispatch of held and future work. Live jobs continue.
-  **Pause answering** stops new calls but leaves accepted follow-ups intact.
+  **Pause** on the automation stops everything it does; turning off its phone
+  channel stops new calls but leaves accepted follow-ups intact.
 - A detached line, invalid schema, changed plan approval or incompatible publication blocks starts
   with a visible reason. Require review and a fresh boundary to re-enable.
 - An expired feed cursor uses the existing recovery and never replays past calls.

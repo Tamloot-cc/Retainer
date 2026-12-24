@@ -33,13 +33,12 @@ export function AutomationBreadcrumbs({
         {planId ? (
           <Crumb>
             <Link
-              to="/jobs/plans/$planId"
-              params={{ planId }}
-              search={{}}
+              to="/automations/$id"
+              params={{ id: planId }}
               state={{ automationsSearch: search, automationItem: state?.automationItem }}
               className="max-w-48 truncate hover:underline"
             >
-              <bdi>{planName ?? t`Plan`}</bdi>
+              <bdi>{planName ?? copy.untitled}</bdi>
             </Link>
           </Crumb>
         ) : null}

@@ -1,3 +1,4 @@
+import type { AutomationChannel } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Tx } from './tx.js';
 
@@ -18,6 +19,31 @@ export function agentHolds(tx: Tx, plan: Fragment) {
 /** Whether a plan row's work waits: it is paused itself, or its agent is. */
 export function planWaits(tx: Tx, plan: Fragment) {
   return tx`(${plan}.status='paused' or ${agentHolds(tx, plan)})`;
+}
+
+/**
+ * Whether a person turned this channel off for a job: on its automation, or on
+ * the one whose phone number the job would call or write from.
+ */
+export async function jobChannelOff(
+  tx: Tx,
+  workspaceId: string,
+  jobId: string,
+  channel: AutomationChannel,
+) {
+  const [off] = await tx`select 1 from jobs j
+    join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    left join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
+    where j.workspace_id=${workspaceId} and j.id=${jobId} and (
+      ${channel}=any(coalesce(a.channels_off,p.channels_off))
+      or exists(select 1 from voice_agents s where s.workspace_id=j.workspace_id
+        and ${channel}=any(s.channels_off)
+        and s.id::text=case ${channel}::text
+          when 'phone' then j.authority#>>'{calls,agentId}'
+          when 'whatsapp' then (select l.agent_id::text from voice_agent_lines l
+            where l.workspace_id=j.workspace_id and l.detached_at is null
+              and l.number_id::text=j.authority#>>'{messages,numberId}') end))`;
+  return !!off;
 }
 
 /** The plan that belongs to an agent, unless it was archived. */

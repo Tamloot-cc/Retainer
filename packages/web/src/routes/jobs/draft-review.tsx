@@ -278,8 +278,8 @@ function FollowUpNotices({ draft }: { draft: JobDraftReview }) {
           <Trans>This line already has an after-call automation.</Trans>{' '}
           <Link
             className="underline"
-            to="/jobs/plans/$planId"
-            params={{ planId: followUp.conflictingPlanId }}
+            to="/automations/$id"
+            params={{ id: followUp.conflictingPlanId }}
           >
             <Trans>Open it</Trans>
           </Link>
@@ -394,7 +394,7 @@ function DraftDecisionCard({
       eyebrow={
         oneOff ? (
           <>
-            <Trans>One-off job</Trans>
+            <Trans>One-off automation</Trans>
             {start?.focusLabel ? (
               <>
                 {' '}
