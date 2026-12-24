@@ -600,19 +600,21 @@ export async function listAutomations(
             order by proposal.created_at desc,proposal.id desc limit 1) as voice_review,
           ${
             view
-              ? tx`(select review from job_reviews where r.kind='plan' and plan_id=r.id
-                or r.kind='voice_agent' and plan_id::text=(select f->>'planId' from jsonb_array_elements(r.follow_ups) f where f ? 'owned' limit 1))`
+              ? tx`(select review from job_reviews where plan_id=own.plan_id)`
               : tx`(select draft.review from job_review_candidates draft where draft.review is not null
               and (r.kind='plan' and draft.plan_id=r.id or r.kind='voice_agent' and exists (
                 select 1 from job_triggers t where t.workspace_id=${caller.workspaceId} and t.plan_id=draft.plan_id
                   and t.status='enabled' and t.source_kind='inbound_call' and t.source_spec->>'agentId'=r.id::text))
               order by draft.created_at desc,draft.draft_id desc limit 1)`
           } as job_review
-        ,(select counts from reason_counts where r.kind='plan' and plan_id=r.id
-          or r.kind='voice_agent' and plan_id::text=(select f->>'planId' from jsonb_array_elements(r.follow_ups) f where f ? 'owned' limit 1)) as attention_counts
+        ,(select counts from reason_counts where plan_id=own.plan_id) as attention_counts
         ,(select active_version_id from visible_plans where id=r.id and r.kind='plan') as active_version_id
         ,(select status from visible_plans where id=r.id and r.kind='plan') as plan_status
         from paged r
+        -- The row's plan: itself, or the one of its own that an agent works by.
+        left join lateral (select case r.kind when 'plan' then r.id when 'voice_agent' then
+          (select (f->>'planId')::uuid from jsonb_array_elements(r.follow_ups) f where f ? 'owned' limit 1)
+          end as plan_id) own on true
       )
       select attention_count,coalesce((select jsonb_agg(to_jsonb(r)||jsonb_build_object('stamp',r.cursor_stamp)
         order by priority desc,stamp desc,kind desc,id desc) from presented r),'[]'::jsonb) as page

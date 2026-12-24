@@ -1,4 +1,8 @@
-import type { AutomationChannel } from '@retainer/shared';
+import {
+  type AutomationChannel,
+  type AutomationOverview,
+  automationChannel,
+} from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
@@ -17,6 +21,12 @@ export function useAutomationOverview(id: string) {
     overview: !query.error || isTransientReadError(query.error) ? query.data : undefined,
   };
 }
+
+/** How its changes are addressed: the agent when it has one, else its plan. */
+export const automationTarget = ({ agentId, id }: AutomationOverview) => ({
+  kind: agentId ? ('voice_agent' as const) : ('plan' as const),
+  id,
+});
 
 const sections = [
   'goal',
@@ -43,7 +53,7 @@ export function validateAutomationSearch(raw: Record<string, unknown>): Automati
     allowed.find((entry) => entry === value);
   const tab = one(raw.tab, ['people', 'conversations', 'setup'] as const);
   const section = one(raw.section, sections);
-  const channel = one(raw.channel, ['email', 'whatsapp', 'phone'] as const);
+  const channel = one(raw.channel, automationChannel.options);
   return {
     ...(tab && { tab }),
     ...(section && { section }),

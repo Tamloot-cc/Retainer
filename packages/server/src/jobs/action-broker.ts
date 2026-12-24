@@ -13,11 +13,11 @@ import { queryCalendarInTransaction } from '../calendars/read.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
-import { channelRefusal, readAction, refuseReservedSend } from '../job-runtime/actions.js';
+import { readAction, refuseReservedSend, ruleRefusal } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type { JobEngine } from '../job-runtime/engine.js';
 import { familyCanRead, familyScope, restrictFamilyReads } from '../job-runtime/family-fence.js';
-import { planPrevious, sendAllowedAt, sendRefusal } from '../job-runtime/plan-rules.js';
+import { planPrevious, sendAllowedAt } from '../job-runtime/plan-rules.js';
 import type { JobAction, JobLease, Json } from '../job-runtime/types.js';
 import { keyed, mapFilter } from '../records/plan-data.js';
 import { queryInputSchema, queryRecords } from '../records/query.js';
@@ -446,8 +446,7 @@ export class JobActionBroker {
           action.effect_class === 'send' &&
           action.status === 'pending' &&
           action.dispatch_state === 'reserved'
-            ? ((await channelRefusal(tx, lease, action)) ??
-              (await sendRefusal(tx, lease, jobRules)))
+            ? await ruleRefusal(tx, lease, action, jobRules)
             : null;
         if (refusal) {
           return result(await refuseReservedSend(tx, action, refusal));

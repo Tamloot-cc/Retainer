@@ -132,7 +132,10 @@ Voice is a channel, beside email and WhatsApp, with more to set up.
 The page never says plan, job, voice agent or assignment.
 
 There is one **Pause**, which stops every channel and all its work, and one
-**Resume**, which also resumes a plan that failures paused. To stop only one
+**Resume**, which also resumes a plan that failures paused. When five failures
+pause the plan of an automation that also answers people, only its work stops:
+people who call or write are still answered. The page says so, and the overview
+has `stillAnswers`. To stop only one
 channel, turn it off in Setup. An off channel sends and answers nothing:
 a send there is refused with `channel_off`, which the running code or agent
 sees, so it can use another channel. Email that arrives is still read. An

@@ -5,11 +5,9 @@ import { Link, useLocation, useParams, useSearch } from '@tanstack/react-router'
 import { Ellipsis } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { Badge, Button, Loading, Menu, MenuAction, Muted, Notice, Page } from '../../ui/index.js';
-import { EditWithAgent } from '../agent/automation.js';
+import { AutomationChatPanel, EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
-import { ChatThread } from '../agent/chat.js';
 import { decisionLink } from '../automations/decision-link.js';
 import { OperationFailure } from '../automations/failure.js';
 import { useAutomationChanges, useChangeLabel } from '../automations/manage.js';
@@ -20,7 +18,7 @@ import { buttonLinkClass, DoneStrip, linkClass, Strip } from '../jobs/decision.j
 import { Group } from '../jobs/how.js';
 import { QueryError } from '../state.js';
 import { ListedMembers } from './listed-members.js';
-import { CustomerPreview, VoiceDefinition, voiceAgentsKey, voiceBlockerText } from './preview.js';
+import { CustomerPreview, useVoiceAgent, VoiceDefinition, voiceBlockerText } from './preview.js';
 
 type Proposal = VoiceAgentDetail['proposals'][number];
 
@@ -32,12 +30,7 @@ export function VoiceAgentPage() {
   const { t } = useLingui();
   const { id } = useParams({ from: '/voice-agents/$id' });
   const { proposal: selected } = useSearch({ from: '/voice-agents/$id' });
-  const { session } = useWorkspace();
-  const query = useQuery({
-    queryKey: [...voiceAgentsKey(session.workspace.id), id],
-    queryFn: (context) => readWithStaleData(context, () => api.voiceAgent(id, context.signal)),
-  });
-  const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
+  const { query, data } = useVoiceAgent(id);
   const failure = query.error ? (
     <QueryError
       error={query.error}
@@ -173,19 +166,7 @@ function DraftAgent({
         </Page>
       </div>
       {chatId ? (
-        <aside
-          aria-label={t`${name} chat`}
-          className="fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background md:sticky md:top-0 md:h-screen md:w-[420px] md:shrink-0"
-        >
-          <div className="flex justify-end border-b border-border p-2">
-            <Button touch onClick={() => setChatId(undefined)}>
-              <Trans>Close chat</Trans>
-            </Button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-hidden [--page-height:100%]">
-            <ChatThread id={chatId} panelTitle={name} />
-          </div>
-        </aside>
+        <AutomationChatPanel id={chatId} name={name} onClose={() => setChatId(undefined)} />
       ) : null}
     </div>
   );

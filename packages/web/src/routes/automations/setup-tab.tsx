@@ -478,8 +478,7 @@ function LimitsSection({
 }
 
 /** It can reach people this way, or be reached. */
-const isSetUp = ({ addresses, starts, answers, webLink }: AutomationChannelView) =>
-  starts || answers || webLink || addresses.length > 0;
+const isSetUp = ({ starts, answers }: AutomationChannelView) => starts || answers;
 
 function ChannelSection({
   channel,

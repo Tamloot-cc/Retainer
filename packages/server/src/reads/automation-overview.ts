@@ -301,14 +301,14 @@ const partContacts = (tx: Tx, caller: Caller, { agentId, planId }: Parts) =>
     jobs: tx`j.plan_id=${planId} and ${jobVisible(tx, caller)}`,
   });
 
+const noContacts = { email: 0, whatsapp: 0, phone: 0 };
+
 async function contactCounts(tx: Tx, caller: Caller, parts: Parts) {
   const rows = await tx<{ channel: AutomationChannel; count: number }[]>`
     with ${partContacts(tx, caller, parts)}
     select channel,count(*)::int as count from contacts group by channel`;
   return {
-    email: 0,
-    whatsapp: 0,
-    phone: 0,
+    ...noContacts,
     ...Object.fromEntries(rows.map(({ channel, count }) => [channel, count])),
   } as Record<AutomationChannel, number>;
 }
@@ -350,6 +350,7 @@ export function listAutomationConversations(
           new_person: boolean;
           trouble: AutomationContact['trouble'];
           question_id: string | null;
+          counts: Partial<AutomationOverview['conversations']>;
         }[]
       >`with ${partContacts(tx, caller, parts)},
         shown as (select * from contacts c
@@ -357,7 +358,9 @@ export function listAutomationConversations(
             and ${after(tx, tx`c.at`, tx`c.id`, input.cursor, true)}
           order by c.at desc,c.id desc limit ${input.limit + 1}),
         detailed as (${contactDetails(tx, caller.workspaceId, tx`shown`, schema.visibleObjectIds)})
-        select c.*,c.at::text as stamp,r.id as person,r.label,q.id as question_id,
+        select (select jsonb_object_agg(channel,count) from (select channel,count(*)::int as count
+            from contacts group by channel) counted) as counts,
+          c.*,c.at::text as stamp,r.id as person,r.label,q.id as question_id,
           case when c.source='conversation' then case
             when exists (select 1 from customer_messages m where m.workspace_id=${caller.workspaceId}
               and m.conversation_id=c.id and m.status='failed') then 'unanswered'
@@ -394,7 +397,10 @@ export function listAutomationConversations(
           trouble: row.trouble,
           questionId: row.question_id,
         })),
-        counts: await contactCounts(tx, caller, parts),
+        // An empty page has no row to carry them.
+        counts: rows[0]
+          ? { ...noContacts, ...rows[0].counts }
+          : await contactCounts(tx, caller, parts),
         nextCursor,
       };
     },

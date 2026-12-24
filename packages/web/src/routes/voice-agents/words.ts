@@ -3,9 +3,9 @@ import { msg, plural, t } from '@lingui/core/macro';
 import type { CustomerAction, VoiceAgentDefinition } from '@retainer/shared';
 import { englishI18n } from '../../locales/i18n.js';
 
-const secondsText = (seconds: number, i18n: I18n) =>
+export const secondsText = (seconds: number, i18n: I18n) =>
   i18n._(msg`${plural(seconds, { one: '# second', other: '# seconds' })}`);
-const minutesText = (minutes: number, i18n: I18n) =>
+export const minutesText = (minutes: number, i18n: I18n) =>
   i18n._(msg`${plural(minutes, { one: '# minute', other: '# minutes' })}`);
 
 /** "Up to 10 minutes" from a limit in seconds. */

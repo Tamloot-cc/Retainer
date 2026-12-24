@@ -38,6 +38,7 @@ import { jobsKey, useJobWords } from './model.js';
 import {
   actionErrorText,
   actionText,
+  byDay,
   callText,
   didText,
   endedJobText,
@@ -46,6 +47,7 @@ import {
   jobErrorText,
   lastRunText,
   planFocus,
+  timeText,
   usageText,
   versionRows,
   weekdayText,
@@ -585,7 +587,6 @@ function NowAndNext({ job, now }: { job: JobDetail; now: Date }) {
   const { timeZone } = useJobWords();
   if (job.error || job.question) return null;
   const starts = job.startAt && job.runsStarted === 0 ? job.startAt : null;
-  const stands = job.standing ?? null;
   const next = starts
     ? { at: starts.at, reason: null }
     : job.state === 'running'
@@ -601,13 +602,11 @@ function NowAndNext({ job, now }: { job: JobDetail; now: Date }) {
           <Trans>Now</Trans>
         </h2>
         <p dir="auto" className="line-clamp-4 font-medium wrap-anywhere">
-          {job.state === 'running' || starts || !stands
-            ? starts
-              ? t`Hasn’t started yet`
-              : job.state === 'running'
-                ? t`Working on it now`
-                : t`Waits for news`
-            : stands}
+          {starts
+            ? t`Hasn’t started yet`
+            : job.state === 'running'
+              ? t`Working on it now`
+              : job.standing || t`Waits for news`}
         </p>
       </div>
       <div className="min-w-0">
@@ -651,15 +650,10 @@ function Step({
   failed?: boolean;
   children?: ReactNode;
 }) {
-  const time = new Intl.DateTimeFormat(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-    ...(timeZone ? { timeZone } : {}),
-  }).format(new Date(at));
   return (
     <li className="group/step relative grid grid-cols-[4.25rem_1.75rem_minmax(0,1fr)] gap-x-3 pb-6 text-sm last:pb-0">
       <time dateTime={at} className="pt-1 text-muted-foreground tabular-nums">
-        {time}
+        {timeText(at, timeZone)}
       </time>
       <span aria-hidden className="flex flex-col items-center gap-1">
         {Icon ? (
@@ -752,13 +746,7 @@ function JobStory({
     ...(ended && job.endedAt && !endedByRun ? [{ at: job.endedAt }] : []),
     ...runRows.map((run) => ({ at: run.claimedAt, run })),
   ];
-  const days: { day: string; rows: typeof rows }[] = [];
-  for (const row of rows) {
-    const day = weekdayText(row.at, now, timeZone, i18n);
-    const last = days.at(-1);
-    if (last?.day === day) last.rows.push(row);
-    else days.push({ day, rows: [row] });
-  }
+  const days = byDay(rows, now, timeZone, i18n);
   return (
     <section className="flex flex-col gap-4" aria-label={t`What happened`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -792,11 +780,11 @@ function JobStory({
           retrying={actions.isFetching}
         />
       ) : null}
-      {days.map(({ day, rows }) => (
+      {days.map(({ day, items }) => (
         <section key={day} aria-label={day} className="flex flex-col gap-2">
           <h3 className="text-xs font-medium text-muted-foreground">{day}</h3>
           <ol className="flex flex-col">
-            {rows.map((row) =>
+            {items.map((row) =>
               row.run ? (
                 <RunStep
                   key={row.run.id}

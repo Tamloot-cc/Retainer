@@ -162,11 +162,6 @@ msgstr "(קריאת נתוני דוגמה)"
 msgid "(stopped before doing it)"
 msgstr "(נעצר לפני ביצוע הפעולה)"
 
-#. placeholder {0}: Math.round(seconds / 60)
-#: src/routes/automations/channel.ts
-msgid "{0, plural, one {# minute} other {# minutes}}"
-msgstr "{0, plural, one {דקה אחת} two {שתי דקות} other {# דקות}}"
-
 #. placeholder {0}: definition.label
 #: src/routes/extensions/setting-fields.tsx
 msgid "{0} (required)"
@@ -364,10 +359,6 @@ msgstr "{n} ממתינים לתשובה"
 msgid "{n} started."
 msgstr "{n} התחילו."
 
-#: src/routes/automations/one-page.tsx
-msgid "{name} chat"
-msgstr "צ׳אט של {name}"
-
 #: src/routes/automations/copy.ts
 msgid "{name} is blocked"
 msgstr "{name} חסום"
@@ -423,10 +414,6 @@ msgstr "לא ניתן היה להגיע ל־{provider} כדי לסיים חיב�
 #: src/routes/extensions/connections.tsx
 msgid "{provider} didn't finish connecting. Try again."
 msgstr "החיבור ל־{provider} לא הושלם. אפשר לנסות שוב."
-
-#: src/routes/automations/channel.ts
-msgid "{seconds, plural, one {# second} other {# seconds}}"
-msgstr "{seconds, plural, one {שנייה אחת} two {שתי שניות} other {# שניות}}"
 
 #: src/routes/jobs/triggers.tsx
 msgid "{shown} match now."
@@ -1554,7 +1541,6 @@ msgstr "בחירה…"
 msgid "Close"
 msgstr "סגירה"
 
-#: src/routes/automations/one-page.tsx
 #: src/routes/jobs/version-page.tsx
 msgid "Close chat"
 msgstr "סגירת צ׳אט"
@@ -4249,7 +4235,6 @@ msgstr "גרסה קודמת"
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/pause-dialog.tsx
 #: src/routes/jobs/draft-decision.tsx
-#: src/routes/jobs/plan-controls.tsx
 msgid "Pause"
 msgstr "השהיה"
 
@@ -4663,7 +4648,6 @@ msgstr "קוד תוצאה"
 
 #: src/routes/automations/change.tsx
 #: src/routes/automations/one-page.tsx
-#: src/routes/jobs/plan-controls.tsx
 msgid "Resume"
 msgstr "חידוש"
 

@@ -14,9 +14,8 @@ import { Fragment, type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice } from '../../ui/index.js';
 import { JobDialog } from '../jobs/dialog.js';
-import { jobsKey, useJobWords, useRefreshJobs } from '../jobs/model.js';
+import { planKey, useJobWords, useRefreshJobs } from '../jobs/model.js';
 import {
-  count,
   endedJobText,
   type FocusWords,
   liveJobText,
@@ -28,7 +27,7 @@ import { JobRecordStart, useJobRecordActions } from '../jobs/record-start.js';
 import { endedTotal, JobErrorBadge } from '../jobs/state.js';
 import { RecordSelect } from '../pages/record-select.js';
 import { byCursor, QueryError } from '../state.js';
-import { channelDoes, channelIcons, channelNames, contactText } from './channel.js';
+import { channelDoes, channelIcons, channelNames, contactText, firstName } from './channel.js';
 import { OperationFailure } from './failure.js';
 import type { SetupSection } from './one.js';
 import { Segments } from './segments.js';
@@ -183,7 +182,7 @@ export function AutomationPeople({
 }) {
   const { t, i18n } = useLingui();
   const { session } = useWorkspace();
-  const key = [...jobsKey(session.workspace.id), 'plan', plan.id];
+  const key = planKey(session.workspace.id, plan.id);
   const running = overview.state === 'on';
   const control = plan.actions.retry.ok && plan.activeVersionId ? plan.activeVersionId : null;
   const [message, setMessage] = useState<string>();
@@ -437,9 +436,6 @@ function PersonRow({
     </li>
   );
 }
-
-/** Enough of a name to say who wrote, beside the full one. */
-const firstName = (label: string | null) => label?.trim().split(/\s+/)[0] ?? null;
 
 /** Picks a record, then shows the review the record's own page shows. */
 function StartForRecord({ plan, focus }: { plan: JobPlanDetail; focus: FocusWords }) {

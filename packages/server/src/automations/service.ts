@@ -35,7 +35,7 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
 import { inboundSource } from '../job-runtime/inbound-calls.js';
-import { setPlanPause } from '../job-runtime/pause.js';
+import { restoreFailurePause, setPlanPause } from '../job-runtime/pause.js';
 import { closeJob, isLiveJob, lockJob, requireRetiredJobsClosed } from '../job-runtime/state.js';
 import { liveJobStates } from '../job-runtime/types.js';
 import { retireAutomationPlan } from '../jobs/automation-controls.js';
@@ -66,6 +66,7 @@ import { attachNumber, workspaceNumbers } from '../voice-agents/numbers.js';
 import type { VoiceAgents } from '../voice-agents/service.js';
 import { testVoiceAgent } from '../voice-agents/typed-test.js';
 import {
+  channelControls,
   choiceRequired,
   controlChanged,
   inspectControl,
@@ -350,12 +351,7 @@ export class Automations {
         const overview =
           current.kind === 'shared' ? await readAutomationOverview(tx, caller, id) : undefined;
         if (sharedEditor && overview && !overview.agentId && current.status !== 'archived')
-          for (const { kind, on } of overview.channels)
-            controls.push({
-              action: on ? 'turn_off' : 'turn_on',
-              component: { kind: 'channel', channel: kind },
-              expectedRevision: current.revision,
-            });
+          controls.push(...channelControls(overview, current.revision));
         const changes = await history(tx);
         const [recent] = await tx<
           {
@@ -453,12 +449,7 @@ export class Automations {
       )
         voiceOption('resume');
       if (current.pause_reason !== 'archived')
-        for (const { kind, on } of current.overview.channels)
-          controls.push({
-            action: on ? 'turn_off' : 'turn_on',
-            component: { kind: 'channel', channel: kind },
-            expectedRevision: current.revision,
-          });
+        controls.push(...channelControls(current.overview, current.revision));
       if (access.role === 'admin') {
         if (current.pause_reason !== 'archived') voiceOption('archive');
         voiceOption('delete');
@@ -1396,8 +1387,7 @@ export class Automations {
               await tx`update job_plans set status=${undo.beforeStatus},stop_on_retirement=false,updated_at=clock_timestamp() where id=${plan.id} and workspace_id=${workspace}`;
             }
             if (undo.beforeStatus === 'paused' && undo.beforeFailureStreak !== undefined)
-              await tx`update job_plans set paused_reason='failures',failed_streak=${undo.beforeFailureStreak}
-                where workspace_id=${workspace} and id=${plan.id}`;
+              await restoreFailurePause(tx, workspace, plan.id, undo.beforeFailureStreak);
             if (undo.beforeVersion)
               await this.jobs.restoreAutomationRules(
                 tx,
@@ -1467,8 +1457,7 @@ export class Automations {
       if (work.beforeStatus === 'paused') {
         await setPlanPause(tx, workspaceId, plan, 'paused');
         if (work.beforeFailureStreak !== undefined)
-          await tx`update job_plans set paused_reason='failures',failed_streak=${work.beforeFailureStreak}
-            where workspace_id=${workspaceId} and id=${plan.id}`;
+          await restoreFailurePause(tx, workspaceId, plan.id, work.beforeFailureStreak);
       }
     } else if (
       work?.beforeVersion &&

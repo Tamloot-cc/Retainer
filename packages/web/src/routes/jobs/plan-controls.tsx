@@ -11,13 +11,11 @@ import {
 } from '@retainer/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Ellipsis, Pause, Play } from 'lucide-react';
+import { Ellipsis, Play } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Menu, MenuAction, Notice } from '../../ui/index.js';
-import { useAutomationCopy } from '../automations/copy.js';
 import { OperationFailure } from '../automations/failure.js';
-import { AutomationEffectDialog } from '../automations/manage.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { useSimple } from '../developer.js';
 import { JobDialog } from './dialog.js';
@@ -26,9 +24,9 @@ import { jobsKey, requestPlanChange, useVersionWords } from './model.js';
 import { countFocus, type FocusWords } from './plain.js';
 
 /**
- * A plan's controls: Run now where a plain schedule allows it, Pause or Resume
- * at a fixed width so nothing moves when it toggles, and the ⋯ menu. `feedback`
- * is what they report, for the page body.
+ * What a person does to a plan's work: Run now where a plain schedule allows it,
+ * stop or discard what is in progress, and, on a page of the plan's own, the ⋯
+ * menu in `controls`. `feedback` is what they report, for the page body.
  */
 export function usePlanControls({
   plan,
@@ -41,7 +39,6 @@ export function usePlanControls({
   focus: FocusWords;
 }) {
   const { t, i18n } = useLingui();
-  const copy = useAutomationCopy();
   const simple = useSimple();
   const { session, accounts } = useWorkspace();
   const id = plan?.id ?? '';
@@ -55,8 +52,7 @@ export function usePlanControls({
   const [message, setMessage] = useState<MessageDescriptor>();
   const [reviewId, setReviewId] = useState<string>();
   const review = useMutation({
-    mutationFn: (action: 'pause' | 'resume' | 'archive' | 'restore_archive') =>
-      requestPlanChange(id, action),
+    mutationFn: (action: 'archive' | 'restore_archive') => requestPlanChange(id, action),
     onSuccess: ({ requestId }) => {
       setReviewId(requestId);
       void client.invalidateQueries({ queryKey });
@@ -68,16 +64,7 @@ export function usePlanControls({
   });
   const canRevoke = !!version?.consent?.canGrant && version.consent.granted && canMutate(session);
   const [selection, setSelection] = useState<'discard' | 'archive' | 'stop'>();
-  const [togglePause, setTogglePause] = useState<boolean>();
   const menu = useRef<HTMLButtonElement>(null);
-  const setActive = useMutation({
-    mutationFn: ({ versionId, pause }: { versionId: string; pause: boolean }) =>
-      pause ? api.pauseJobPlan(id, versionId) : api.resumeJobPlan(id, versionId),
-    onSuccess: () => {
-      setMessage(undefined);
-      return client.invalidateQueries({ queryKey });
-    },
-  });
   async function discard(expectedVersionId: string) {
     const result = await api.releaseHeldJobs(id, { expectedVersionId, action: 'discard' });
     setMessage(heldResult(result));
@@ -136,11 +123,6 @@ export function usePlanControls({
             }
           : undefined;
   if (selection && !confirmation) setSelection(undefined);
-  const toggle = (pause: boolean) => {
-    if (!version) return;
-    if (accounts) review.mutate(pause ? 'pause' : 'resume');
-    else setActive.mutate({ versionId: version.id, pause });
-  };
   const showArchive = !simple && canArchive;
   const hasMenu = canStop || !!paused || showArchive || canRevoke;
 
@@ -175,24 +157,6 @@ export function usePlanControls({
       <legend className="sr-only">
         <Trans>Automation actions</Trans>
       </legend>
-      {runNow}
-      {paused || active ? (
-        <Button
-          touch
-          className="min-w-[6.5rem]"
-          disabled={setActive.isPending || review.isPending}
-          onClick={() => (simple ? setTogglePause(!!active) : toggle(!!active))}
-        >
-          {active ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}
-          {active
-            ? followUp
-              ? copy.pauseFollowUp
-              : t`Pause`
-            : followUp
-              ? copy.resumeFollowUp
-              : t`Resume`}
-        </Button>
-      ) : null}
       {canRestore && (
         <Button touch disabled={review.isPending} onClick={() => review.mutate('restore_archive')}>
           <Trans>Restore</Trans>
@@ -223,14 +187,6 @@ export function usePlanControls({
   );
   const feedback = (
     <>
-      {togglePause !== undefined && (
-        <AutomationEffectDialog
-          pause={togglePause}
-          component={followUp ? 'follow_up' : 'plan'}
-          onClose={() => setTogglePause(undefined)}
-          onConfirm={() => toggle(togglePause)}
-        />
-      )}
       {confirmation ? (
         <PlanConfirmationDialog
           {...confirmation}
@@ -246,9 +202,6 @@ export function usePlanControls({
           <Trans>Account consent revoked.</Trans>
         </Notice>
       )}
-      {setActive.error ? (
-        <Notice error>{<OperationFailure error={setActive.error} />}</Notice>
-      ) : null}
       {message ? <Notice>{i18n._(message)}</Notice> : null}
     </>
   );

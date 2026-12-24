@@ -107,13 +107,14 @@ const stats = (live: Partial<JobPlanStats['live']>, ended: JobPlanStats['ended']
 });
 
 function JobPlanControls({ plan, live = 0 }: { plan: JobPlanDetail; live?: number }) {
-  const { controls, feedback } = usePlanControls({
+  const { controls, runNow, feedback } = usePlanControls({
     plan,
     live,
     focus: focusWords(new Map(), undefined),
   });
   return (
     <>
+      {runNow}
       {controls}
       {feedback}
     </>
@@ -1043,8 +1044,7 @@ it('replays the same schedule inputs and key after closing an uncertain run', as
       })}
     />,
   );
-  const actions = within(screen.getByRole('group', { name: 'Automation actions' }));
-  fireEvent.click(actions.getByRole('button', { name: 'Run now' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
   const dialog = within(screen.getByRole('dialog'));
   fireEvent.change(dialog.getByRole('textbox', { name: 'Guidance (optional)' }), {
     target: { value: 'Evenings' },
@@ -1054,7 +1054,7 @@ it('replays the same schedule inputs and key after closing an uncertain run', as
     'The change could not be confirmed. Check its current state before trying again.',
   );
   fireEvent.click(dialog.getByRole('button', { name: 'Close for now' }));
-  fireEvent.click(actions.getByRole('button', { name: 'Check previous run' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Check previous run' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' }));
   await screen.findByRole('link', { name: 'Open' });
   expect(run).toHaveBeenCalledTimes(2);

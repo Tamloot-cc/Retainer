@@ -12,7 +12,7 @@ import { OperationFailure } from '../automations/failure.js';
 import { AutomationSetup } from '../automations/setup.js';
 import { linkClass } from './decision.js';
 import { jobsKey, requestPlanChange, useJobWords } from './model.js';
-import { blockedText, count, countOf, type JobObjects, startText } from './plain.js';
+import { blockedText, countOf, type JobObjects, startText } from './plain.js';
 
 /** Whether a trigger names records, so it can say how many match now. */
 export const namesRecords = (source: JobTriggerSource) =>

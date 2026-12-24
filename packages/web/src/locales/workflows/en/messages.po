@@ -162,11 +162,6 @@ msgstr "(read sample data)"
 msgid "(stopped before doing it)"
 msgstr "(stopped before doing it)"
 
-#. placeholder {0}: Math.round(seconds / 60)
-#: src/routes/automations/channel.ts
-msgid "{0, plural, one {# minute} other {# minutes}}"
-msgstr "{0, plural, one {# minute} other {# minutes}}"
-
 #. placeholder {0}: definition.label
 #: src/routes/extensions/setting-fields.tsx
 msgid "{0} (required)"
@@ -364,10 +359,6 @@ msgstr "{n} need you"
 msgid "{n} started."
 msgstr "{n} started."
 
-#: src/routes/automations/one-page.tsx
-msgid "{name} chat"
-msgstr "{name} chat"
-
 #: src/routes/automations/copy.ts
 msgid "{name} is blocked"
 msgstr "{name} is blocked"
@@ -423,10 +414,6 @@ msgstr "{provider} couldn't be reached to end an earlier connection. Try again i
 #: src/routes/extensions/connections.tsx
 msgid "{provider} didn't finish connecting. Try again."
 msgstr "{provider} didn't finish connecting. Try again."
-
-#: src/routes/automations/channel.ts
-msgid "{seconds, plural, one {# second} other {# seconds}}"
-msgstr "{seconds, plural, one {# second} other {# seconds}}"
 
 #: src/routes/jobs/triggers.tsx
 msgid "{shown} match now."
@@ -1554,7 +1541,6 @@ msgstr "Choose…"
 msgid "Close"
 msgstr "Close"
 
-#: src/routes/automations/one-page.tsx
 #: src/routes/jobs/version-page.tsx
 msgid "Close chat"
 msgstr "Close chat"
@@ -4249,7 +4235,6 @@ msgstr "Past version"
 #: src/routes/automations/one-page.tsx
 #: src/routes/automations/pause-dialog.tsx
 #: src/routes/jobs/draft-decision.tsx
-#: src/routes/jobs/plan-controls.tsx
 msgid "Pause"
 msgstr "Pause"
 
@@ -4663,7 +4648,6 @@ msgstr "Result code"
 
 #: src/routes/automations/change.tsx
 #: src/routes/automations/one-page.tsx
-#: src/routes/jobs/plan-controls.tsx
 msgid "Resume"
 msgstr "Resume"
 

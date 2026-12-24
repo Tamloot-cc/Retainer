@@ -1,17 +1,15 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { VoiceAgentDetail } from '@retainer/sdk';
 import type { AutomationOverview, JobPlanDetail } from '@retainer/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Ellipsis, Pause, Play } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { formatFor } from '../../locales/format.js';
 import { Badge, Button, Loading, Menu, MenuAction, Notice, Page, Tabs } from '../../ui/index.js';
-import { EditWithAgent } from '../agent/automation.js';
+import { AutomationChatPanel, EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
-import { ChatThread } from '../agent/chat.js';
 import { useSimple } from '../developer.js';
 import { buttonLinkClass, Strip } from '../jobs/decision.js';
 import { notAllowed, useJobPlan, useJobPlanStats, useJobWords } from '../jobs/model.js';
@@ -28,13 +26,13 @@ import { JobPreview } from '../jobs/preview.js';
 import { liveTotal } from '../jobs/state.js';
 import { QueryError } from '../state.js';
 import { MemberWarnings } from '../voice-agents/listed-members.js';
-import { voiceAgentsKey } from '../voice-agents/preview.js';
+import { useVoiceAgent } from '../voice-agents/preview.js';
 import { ProposalLink } from '../voice-agents/proposal-link.js';
 import { AutomationConversations } from './conversations.js';
 import { useAutomationCopy } from './copy.js';
 import { OperationFailure } from './failure.js';
 import { useAutomationChanges, useChangeLabel } from './manage.js';
-import { type AutomationSearch, useAutomationOverview } from './one.js';
+import { type AutomationSearch, automationTarget, useAutomationOverview } from './one.js';
 import { PauseDialog } from './pause-dialog.js';
 import { AutomationMap, AutomationPeople } from './people.js';
 import { Redirect } from './redirect.js';
@@ -48,16 +46,9 @@ import { AutomationSetupTab } from './setup-tab.js';
 export function AutomationPage() {
   const { t } = useLingui();
   const { id } = useParams({ from: '/automations/$id' });
-  const { session } = useWorkspace();
   const { query, overview } = useAutomationOverview(id);
   const { agentId = null, planId = null } = overview ?? {};
-  const agent = useQuery({
-    queryKey: [...voiceAgentsKey(session.workspace.id), agentId],
-    queryFn: (context) =>
-      readWithStaleData(context, () => api.voiceAgent(agentId ?? '', context.signal)),
-    enabled: !!agentId,
-  });
-  const agentData = !agent.error || isTransientReadError(agent.error) ? agent.data : undefined;
+  const { query: agent, data: agentData } = useVoiceAgent(agentId);
   const { query: planQuery, plan } = useJobPlan(planId);
   // Nothing was ever turned on: what there is to see is the draft and its decision.
   if (agentId && agentData && !agentData.agent.active_version_id)
@@ -133,22 +124,17 @@ function AutomationView({
   );
   const live = stats.data ? liveTotal(stats.data) : overview.jobs.active;
   const refresh = () => client.invalidateQueries({ queryKey: [session.workspace.id] });
-  const target = {
-    kind: agentId ? ('voice_agent' as const) : ('plan' as const),
-    id: overview.id,
-  };
-  const changes = useAutomationChanges(target);
+  const changes = useAutomationChanges(automationTarget(overview));
   const archived = state === 'archived';
   const paused = state === 'paused';
 
   // One Pause for all of it. A key session has no change requests, so it pauses directly.
-  const toggle = failure
-    ? undefined
-    : changes.controls.find(
-        ({ component, action }) =>
-          (component.kind === 'voice_agent' || component.kind === 'plan') &&
-          action === (paused ? 'resume' : 'pause'),
+  const whole = failure
+    ? []
+    : changes.controls.filter(
+        ({ component }) => component.kind === 'voice_agent' || component.kind === 'plan',
       );
+  const toggle = whole.find(({ action }) => action === (paused ? 'resume' : 'pause'));
   const version = plan?.activeVersionId;
   const direct =
     !failure &&
@@ -177,20 +163,8 @@ function AutomationView({
   const work = usePlanControls({ plan, live, focus });
   const canPreview =
     !simple && !archived && active?.validation.status === 'valid' && canMutate(session);
-  const menu = failure
-    ? []
-    : changes.controls.filter(
-        ({ component, action }) =>
-          (component.kind === 'voice_agent' || component.kind === 'plan') &&
-          ['archive', 'delete'].includes(action),
-      );
-  const restore = failure
-    ? undefined
-    : changes.controls.find(
-        ({ component, action }) =>
-          (component.kind === 'voice_agent' || component.kind === 'plan') &&
-          action === 'restore_archive',
-      );
+  const menu = whole.filter(({ action }) => ['archive', 'delete'].includes(action));
+  const restore = whole.find(({ action }) => action === 'restore_archive');
 
   const initialChat = useLocation({ select: (location) => location.state.automationChatId });
   const [chatId, setChatId] = useState(initialChat);
@@ -498,27 +472,12 @@ function AutomationView({
         </Page>
       </div>
       {chatId ? (
-        <aside
-          aria-label={t`${name} chat`}
-          className="fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background md:sticky md:top-0 md:h-screen md:w-[420px] md:shrink-0"
-        >
-          <div className="flex justify-end border-b border-border p-2">
-            <Button onClick={() => setChatId(undefined)} touch>
-              <Trans>Close chat</Trans>
-            </Button>
-          </div>
-          {recentNote ? (
-            <p
-              dir="auto"
-              className="max-h-24 overflow-auto px-3 py-2 text-sm text-muted-foreground"
-            >
-              {recentNote}
-            </p>
-          ) : null}
-          <div className="min-h-0 flex-1 overflow-hidden [--page-height:100%]">
-            <ChatThread id={chatId} panelTitle={name} />
-          </div>
-        </aside>
+        <AutomationChatPanel
+          id={chatId}
+          name={name}
+          note={recentNote}
+          onClose={() => setChatId(undefined)}
+        />
       ) : null}
     </div>
   );

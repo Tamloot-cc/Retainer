@@ -6,6 +6,8 @@ import type {
   AutomationChangeReceipt,
   AutomationChangeReview,
   AutomationChannel,
+  AutomationControlOption,
+  AutomationOverview,
   AutomationRef,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
@@ -570,6 +572,17 @@ async function inspectChannel(
     },
   };
 }
+
+/** Each channel can be turned off while it is on, and back on. */
+export const channelControls = (
+  { channels }: Pick<AutomationOverview, 'channels'>,
+  expectedRevision: string,
+): AutomationControlOption[] =>
+  channels.map(({ kind, on }) => ({
+    action: on ? 'turn_off' : 'turn_on',
+    component: { kind: 'channel', channel: kind },
+    expectedRevision,
+  }));
 
 export async function setChannelsOff(
   tx: Tx,

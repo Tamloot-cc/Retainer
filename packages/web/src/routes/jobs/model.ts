@@ -16,7 +16,7 @@ import {
 
 export const jobsKey = (workspace: string) => [workspace, 'jobs'] as const;
 
-const planKey = (workspace: string, planId: string | null) => [
+export const planKey = (workspace: string, planId: string | null) => [
   ...jobsKey(workspace),
   'plan',
   planId,

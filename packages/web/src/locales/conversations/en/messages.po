@@ -186,7 +186,7 @@ msgstr "{minutes, plural, one {# minute} other {# minutes}}"
 msgid "{name} ·"
 msgstr "{name} ·"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/agent/automation.tsx
 msgid "{name} chat"
 msgstr "{name} chat"
 
@@ -624,7 +624,7 @@ msgstr "cleared"
 msgid "Close"
 msgstr "Close"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/agent/automation.tsx
 msgid "Close chat"
 msgstr "Close chat"
 

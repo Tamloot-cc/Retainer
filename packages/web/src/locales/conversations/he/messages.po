@@ -186,7 +186,7 @@ msgstr "{minutes, plural, one {דקה אחת} two {שתי דקות} other {# ד�
 msgid "{name} ·"
 msgstr "{name} ·"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/agent/automation.tsx
 msgid "{name} chat"
 msgstr "צ׳אט של {name}"
 
@@ -624,7 +624,7 @@ msgstr "נוקה"
 msgid "Close"
 msgstr "סגירה"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/agent/automation.tsx
 msgid "Close chat"
 msgstr "סגירת צ׳אט"
 

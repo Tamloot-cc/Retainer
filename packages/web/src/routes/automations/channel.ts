@@ -4,6 +4,7 @@ import type { AutomationChannel, AutomationChannelView, AutomationContact } from
 import { type LucideIcon, Mail, MessageCircle, Phone } from 'lucide-react';
 import { isolate } from '../../locales/format.js';
 import { englishI18n } from '../../locales/i18n.js';
+import { minutesText, secondsText } from '../voice-agents/words.js';
 
 export const channelIcons: Record<AutomationChannel, LucideIcon> = {
   email: Mail,
@@ -29,9 +30,10 @@ export function channelDoes(
 }
 
 const lengthText = (seconds: number, i18n: I18n) =>
-  seconds < 60
-    ? i18n._(msg`${plural(seconds, { one: '# second', other: '# seconds' })}`)
-    : i18n._(msg`${plural(Math.round(seconds / 60), { one: '# minute', other: '# minutes' })}`);
+  seconds < 60 ? secondsText(seconds, i18n) : minutesText(Math.round(seconds / 60), i18n);
+
+/** Enough of a name to say who wrote, beside the full one. */
+export const firstName = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] ?? null;
 
 const unanswered: Record<string, MessageDescriptor> = {
   no_answer: msg`It called, no answer`,

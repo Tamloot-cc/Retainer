@@ -106,12 +106,16 @@ export async function reserveJobAction(
   }
   const refusal =
     effect === 'send'
-      ? ((await channelRefusal(tx, lease, {
-          kind: operation.kind,
-          operation: operation.operation,
-          account_binding: admission.account,
-        })) ??
-        (await sendRefusal(tx, lease, request.rules)) ??
+      ? ((await ruleRefusal(
+          tx,
+          lease,
+          {
+            kind: operation.kind,
+            operation: operation.operation,
+            account_binding: admission.account,
+          },
+          request.rules,
+        )) ??
         (await request.refuse?.()) ??
         null)
       : null;
@@ -203,7 +207,7 @@ export function sendChannel({
 }
 
 /** Refuses a send on a channel a person turned off. The job goes on and may use another. */
-export async function channelRefusal(
+async function channelRefusal(
   tx: Tx,
   lease: JobLease,
   action: Parameters<typeof sendChannel>[0],
@@ -213,6 +217,18 @@ export async function channelRefusal(
     ? 'channel_off'
     : null;
 }
+
+/** Why a send must not be admitted, or null: its channel is off, or a rule of its plan holds it. */
+export async function ruleRefusal(
+  tx: Tx,
+  lease: JobLease,
+  action: Parameters<typeof sendChannel>[0],
+  ...rules: RuleChecks
+) {
+  return (await channelRefusal(tx, lease, action)) ?? (await sendRefusal(tx, lease, ...rules));
+}
+type RuleChecks =
+  Parameters<typeof sendRefusal> extends [Tx, JobLease, ...infer Rest] ? Rest : never;
 
 /** A send refused before anything was dispatched: by a plan rule, a channel turned off, or a call with no room. */
 export function isRuleRefusal(action: Pick<JobAction, 'status' | 'error_code' | 'dispatch_state'>) {

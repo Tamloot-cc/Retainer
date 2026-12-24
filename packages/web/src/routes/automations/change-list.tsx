@@ -14,6 +14,7 @@ import { byCursor, QueryError, ReadMore } from '../state.js';
 import { changeLabels } from './change.js';
 import { channelNames } from './channel.js';
 import { OperationFailure } from './failure.js';
+import { automationTarget } from './one.js';
 import type { AutomationParts } from './setup-tab.js';
 
 type Entry = {
@@ -42,10 +43,7 @@ export function AutomationChangeList({
   const { session } = useWorkspace();
   const navigate = useNavigate();
   const { timeZone } = useJobWords(session.jobsAvailable);
-  const target = {
-    kind: overview.agentId ? ('voice_agent' as const) : ('plan' as const),
-    id: overview.id,
-  };
+  const target = automationTarget(overview);
   const history = useInfiniteQuery({
     queryKey: [session.workspace.id, 'automations', 'one', overview.id, 'history'],
     queryFn: async ({ pageParam, signal }) => {

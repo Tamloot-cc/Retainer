@@ -12,7 +12,6 @@ import {
   type JobGrantCeiling,
   type JobLimits,
   type JobPlanRules,
-  type JobPlanStats,
   type JobPlanVersion,
   type JobPowerChange,
   type JobPreviewReport,
@@ -797,7 +796,8 @@ export function dayText(at: Date | string, now: Date, timeZone?: string, i18n = 
   });
 }
 
-const timeText = (at: Date | string, timeZone?: string) =>
+/** "5:31 PM". */
+export const timeText = (at: Date | string, timeZone?: string) =>
   new Intl.DateTimeFormat(undefined, {
     hour: 'numeric',
     minute: '2-digit',
@@ -837,6 +837,23 @@ export function weekdayText(
     ...(timeZone ? { timeZone } : {}),
   });
   return `${weekday}, ${day}`;
+}
+
+/** A list in time order, in groups of one day each. */
+export function byDay<T extends { at: string }>(
+  items: readonly T[],
+  now: Date,
+  timeZone?: string,
+  i18n = englishI18n(),
+) {
+  const days: { day: string; items: T[] }[] = [];
+  for (const item of items) {
+    const day = weekdayText(item.at, now, timeZone, i18n);
+    const last = days.at(-1);
+    if (last?.day === day) last.items.push(item);
+    else days.push({ day, items: [item] });
+  }
+  return days;
 }
 
 const actsWords = (

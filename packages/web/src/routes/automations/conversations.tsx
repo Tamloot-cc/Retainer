@@ -1,5 +1,10 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { AutomationChannel, AutomationContact, AutomationOverview } from '@retainer/shared';
+import {
+  type AutomationChannel,
+  type AutomationContact,
+  type AutomationOverview,
+  automationChannel,
+} from '@retainer/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useId, useState } from 'react';
@@ -9,10 +14,10 @@ import { Badge, Loading } from '../../ui/index.js';
 import { useSimple } from '../developer.js';
 import { linkClass } from '../jobs/decision.js';
 import { useJobWords } from '../jobs/model.js';
-import { weekdayText } from '../jobs/plain.js';
+import { byDay, timeText } from '../jobs/plain.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { LoadedTrace } from '../voice-agents/conversation-trace.js';
-import { channelIcons, channelNames, contactText } from './channel.js';
+import { channelIcons, channelNames, contactText, firstName } from './channel.js';
 import { Segments } from './segments.js';
 
 /** Every email, message and call, whoever began it, newest first. */
@@ -50,17 +55,10 @@ export function AutomationConversations({
   const data = !query.error || isTransientReadError(query.error) ? query.data : undefined;
   const items = data?.pages.flatMap((page) => page.items) ?? [];
   const counts = data?.pages[0]?.counts ?? overview.conversations;
-  const kinds = (['email', 'whatsapp', 'phone'] as const).filter(
+  const kinds = automationChannel.options.filter(
     (kind) => counts[kind] > 0 || overview.channels.some((own) => own.kind === kind),
   );
-  const now = new Date();
-  const days: { day: string; items: AutomationContact[] }[] = [];
-  for (const item of items) {
-    const day = weekdayText(item.at, now, timeZone, i18n);
-    const last = days.at(-1);
-    if (last?.day === day) last.items.push(item);
-    else days.push({ day, items: [item] });
-  }
+  const days = byDay(items, new Date(), timeZone, i18n);
   return (
     <section aria-label={t`Conversations`} className="flex min-w-0 flex-col gap-4 text-sm">
       <p className="text-muted-foreground">
@@ -132,11 +130,6 @@ function ContactRow({ item, timeZone }: { item: AutomationContact; timeZone: str
   const trace = useId();
   const Icon = channelIcons[item.channel];
   const name = item.person?.label;
-  const time = new Intl.DateTimeFormat(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-    ...(timeZone ? { timeZone } : {}),
-  }).format(new Date(item.at));
   const label =
     item.channel === 'email'
       ? t`Open email`
@@ -169,7 +162,7 @@ function ContactRow({ item, timeZone }: { item: AutomationContact; timeZone: str
               </span>
             )}
             <span className="text-muted-foreground">
-              {contactText(item, name?.trim().split(/\s+/)[0], i18n)}
+              {contactText(item, firstName(name), i18n)}
             </span>
             {item.questionId ? (
               <Badge tone="pending">
@@ -195,7 +188,7 @@ function ContactRow({ item, timeZone }: { item: AutomationContact; timeZone: str
         </div>
         <div className="flex flex-col items-end gap-1 text-end">
           <time dateTime={item.at} className="text-muted-foreground tabular-nums">
-            {time}
+            {timeText(item.at, timeZone)}
           </time>
         </div>
         <span className="col-start-2 flex flex-wrap items-center gap-x-4">

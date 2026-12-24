@@ -21,6 +21,17 @@ export async function setPlanPause(
   else await skipMissedSchedules(tx, workspaceId, plan.id);
 }
 
+/** Undo of a resume: the pause is again the one its failing jobs caused, with their count. */
+export async function restoreFailurePause(
+  tx: Tx,
+  workspaceId: string,
+  planId: string,
+  failedStreak: number,
+) {
+  await tx`update job_plans set paused_reason='failures',failed_streak=${failedStreak}
+    where workspace_id=${workspaceId} and id=${planId}`;
+}
+
 /**
  * An agent's pause holds its own plan (automation-agents §9.2) without changing
  * the plan's status.

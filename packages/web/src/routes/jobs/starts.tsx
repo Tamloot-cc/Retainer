@@ -13,8 +13,8 @@ import { AutomationSetup } from '../automations/setup.js';
 import { englishI18n } from '../records/words.js';
 import { byCursor, QueryError } from '../state.js';
 import { linkClass } from './decision.js';
-import { jobsKey, notAllowed, useJobWords } from './model.js';
-import { blockedText, count, countOf, startText } from './plain.js';
+import { notAllowed, planKey, useJobWords } from './model.js';
+import { blockedText, countOf, startText } from './plain.js';
 import { TriggerMatches, useDisableTrigger } from './triggers.js';
 
 /** A plan's start rules in words, each with what it matches now and a way to turn it off. */
@@ -113,7 +113,7 @@ function PlanSweeps({ plan }: { plan: JobPlanDetail }) {
   const { session } = useWorkspace();
   const { objects } = useJobWords();
   const sweeps = useInfiniteQuery({
-    queryKey: [...jobsKey(session.workspace.id), 'plan', plan.id, 'sweeps'],
+    queryKey: [...planKey(session.workspace.id, plan.id), 'sweeps'],
     queryFn: ({ pageParam, signal }) =>
       api.jobPlanSweeps(
         plan.id,

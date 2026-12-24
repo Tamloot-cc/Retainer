@@ -8,10 +8,11 @@ import type {
   VoicePublicationReview,
 } from '@retainer/sdk';
 import type { Blocker, CustomerTranscript, VoiceAgentDefinition } from '@retainer/shared';
-import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
+import { skipToken, useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
 import { MessageSquare, Phone, PhoneOff } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { isolate } from '../../locales/format.js';
 import { englishI18n } from '../../locales/i18n.js';
 import { Button, Checkbox, Muted, Notice } from '../../ui/index.js';
@@ -23,6 +24,21 @@ import { type BrowserCallState, browserCustomerCall, CALL_STATUS } from './audio
 import { actionSentences, callsText, languageText } from './words.js';
 
 export const voiceAgentsKey = (workspace: string) => [workspace, 'voice-agents'] as const;
+
+/** An agent with its versions. A passing read error keeps showing the last answer. */
+export function useVoiceAgent(id: string | null) {
+  const { session } = useWorkspace();
+  const query = useQuery({
+    queryKey: [...voiceAgentsKey(session.workspace.id), id],
+    queryFn: id
+      ? (context) => readWithStaleData(context, () => api.voiceAgent(id, context.signal))
+      : skipToken,
+  });
+  return {
+    query,
+    data: !query.error || isTransientReadError(query.error) ? query.data : undefined,
+  };
+}
 
 export function missingVoiceOwners(
   review: VoicePublicationReview | undefined,
