@@ -4,6 +4,7 @@ import type { AutomationChangeInput, JobPlanVersion } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import {
   focusWords,
   jobObjects,
@@ -14,6 +15,34 @@ import {
 } from './plain.js';
 
 export const jobsKey = (workspace: string) => [workspace, 'jobs'] as const;
+
+const planKey = (workspace: string, planId: string) => [...jobsKey(workspace), 'plan', planId];
+
+/** A plan with its versions. A passing read error keeps showing the last answer. */
+export function useJobPlan(planId: string) {
+  const { session } = useWorkspace();
+  const query = useQuery({
+    queryKey: planKey(session.workspace.id, planId),
+    queryFn: (context) => readWithStaleData(context, () => api.jobPlan(planId, context.signal)),
+    refetchInterval: (query) =>
+      query.state.data?.versions.some(({ validation }) => validation.status === 'pending')
+        ? 1500
+        : false,
+  });
+  return {
+    query,
+    plan: !query.error || isTransientReadError(query.error) ? query.data : undefined,
+  };
+}
+
+export function useJobPlanStats(planId: string) {
+  const { session } = useWorkspace();
+  return useQuery({
+    queryKey: [...planKey(session.workspace.id, planId), 'stats'],
+    queryFn: ({ signal }) => api.jobPlanStats(planId, signal),
+    retry: false,
+  });
+}
 
 /** A decision changes the draft's Jobs data and the Automations that show it. */
 export function useRefreshJobs() {

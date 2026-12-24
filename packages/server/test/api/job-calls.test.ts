@@ -366,9 +366,12 @@ async function plan(
   return { planId, version, checked, draft };
 }
 
-/** Starts a job of a plan on one person and claims its first run. */
-async function job(world: World, focusRecordId: string, options: PlanOptions = {}) {
-  const made = await plan(world, options);
+/** Starts a job of a published plan on one person. */
+async function startJob(
+  world: World,
+  made: { planId: string; version: { id: string } },
+  focusRecordId: string,
+) {
   const input = { expectedVersionId: made.version.id, input: {}, focusRecordId };
   const approval = await world.api.prepare(world.owner, made.planId, input);
   const started = await world.jobs.start(
@@ -377,7 +380,13 @@ async function job(world: World, focusRecordId: string, options: PlanOptions = {
     { ...input, approvalProof: approval.approvalProof },
     randomUUID(),
   );
-  const jobId = required(started.jobId);
+  return { approval, jobId: required(started.jobId) };
+}
+
+/** Starts a job of a new plan and claims its first run. */
+async function job(world: World, focusRecordId: string, options: PlanOptions = {}) {
+  const made = await plan(world, options);
+  const { approval, jobId } = await startJob(world, made, focusRecordId);
   const claim = required(await world.engine.claim(world.workspaceId, jobId));
   return { ...made, approval, jobId, lease: claim.lease };
 }
@@ -2908,22 +2917,6 @@ async function assignment(world: World, focus: string, options: PlanOptions = {}
   await db.owner`update job_plans set agent_id=${world.agentId} where id=${j.planId}`;
   return j;
 }
-/** Another person's assignment of the same plan. */
-async function createSecond(
-  world: World,
-  first: { planId: string; version: { id: string } },
-  focusRecordId: string,
-) {
-  const input = { expectedVersionId: first.version.id, input: {}, focusRecordId };
-  const { approvalProof } = await world.api.prepare(world.owner, first.planId, input);
-  const started = await world.jobs.start(
-    world.owner,
-    first.planId,
-    { ...input, approvalProof },
-    randomUUID(),
-  );
-  return required(started.jobId);
-}
 const heard = (jobId: string) =>
   db.owner<{ event: string }[]>`select payload->>'recordId' as event from job_inbox
     where job_id=${jobId} and kind='event' order by seq`;
@@ -3020,7 +3013,7 @@ it('tells every assignment it was shown about a call back, once each', async () 
   const caller = await world.person('Dana', dana);
   const sibling = await world.person('Twin', dana);
   const called = await assignment(world, caller);
-  const other = await createSecond(world, called, sibling);
+  const { jobId: other } = await startJob(world, called, sibling);
   await place(world, called.lease, caller);
   await (await answer(world)).done();
   await wait(world, called.lease);

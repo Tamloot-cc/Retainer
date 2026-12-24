@@ -127,7 +127,8 @@ export async function queryCalendarInTransaction(
   // Staff cannot see member calendars, so for them a missing one proves nothing.
   const recordsSuffice = !caller.staff && hasBlockingObjects(schema);
   // Only a real member: a wrong ID matches no record either, and would look free.
-  const people = await memberReferences(tx, recordsSuffice ? members : []);
+  const uncovered = members.filter((id) => !rows.some((row) => row.owner_id === id));
+  const people = await memberReferences(tx, recordsSuffice ? uncovered : []);
   const coverageOf = (member: string | null, matches: CalendarRow[]) => {
     if (!matches.length)
       return member && people[member]?.status === 'active'

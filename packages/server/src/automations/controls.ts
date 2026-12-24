@@ -518,10 +518,10 @@ async function inspectVoice(
     throw forbidden('A workspace admin must review this Voice change.');
   if (!['pause', 'resume', 'archive', 'delete'].includes(action)) throw invalidScope();
   // The agent's own plan follows it: the same action applies to both.
-  const own = await agentPlan(tx, workspace, id);
-  if (own) await lockPlanRouting(tx, workspace, own.id);
-  const plans = await tx<{ id: string }[]>`select id from job_plans
+  const plans = await tx<{ id: string; status: string }[]>`select id,status from job_plans
     where workspace_id=${workspace} and agent_id=${id} order by id`;
+  const own = plans.find(({ status }) => status !== 'archived');
+  if (own) await lockPlanRouting(tx, workspace, own.id);
   let admitted = 0;
   const usage = await voiceControlImpact(tx, workspace, id, identity.userId);
   const { voice, references } = usage;

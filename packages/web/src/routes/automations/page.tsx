@@ -785,11 +785,11 @@ function AutomationRow({
     start.kind === 'record_change' && start.operation === 'create'
       ? copy.onCreate
       : copy.starts[start.kind];
-  // An agent with its own plan needs no line: say what it does, not that it is a voice.
-  const works = item.followUps?.some(({ owned }) => owned) && start.kind === 'voice';
   const title = name ?? (ref.kind === 'question' ? copy.assignedQuestion : copy.untitled);
   // An agent's own plan is part of the agent, so it adds to this row and has none of its own.
   const own = item.followUps?.find(({ owned }) => owned);
+  // It needs no line either: say what the agent does, not that it is a voice.
+  const works = !!own && start.kind === 'voice';
   const afterCalls = item.followUps?.filter(({ owned }) => !owned) ?? [];
   const quiet = ['active', 'running', 'waiting', 'scheduled', 'queued', 'ready'].includes(state);
   // A job counts itself while it's live; a plan or voice gives its own counts.

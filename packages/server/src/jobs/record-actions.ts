@@ -19,6 +19,7 @@ import { planRemember, rememberFact, rememberInputSchema } from '../memory/facts
 import { requireObject, withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
 import { insertRecord, lockRecord, writeFields } from '../records/write.js';
+import { mapCalendarFields } from '../schema/calendar.js';
 import type { CompiledObject } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 import type { JobActionGuard } from './action-broker.js';
@@ -49,14 +50,11 @@ function touchesTime(
   const calendar = object.state.calendar;
   if (!calendar?.blocks) return false;
   if (creates) return true;
-  const ids = new Set<string | undefined>([
-    calendar.start,
-    calendar.end,
-    calendar.duration?.field,
-    calendar.hide?.field,
-    calendar.entry,
-    'field' in calendar.blocks ? calendar.blocks.field : undefined,
-  ]);
+  const ids = new Set<string>();
+  mapCalendarFields(calendar, (id) => {
+    ids.add(id);
+    return id;
+  });
   return [...writes.keys()].some((field) => ids.has(field.universalId));
 }
 
@@ -173,7 +171,7 @@ export function jobRecordActions(sql: Sql) {
             touchesTime(object, writes, !input.id) &&
             (await isAssignment(tx, lease.workspaceId, lease.jobId)) &&
             !(await beyondFamily(tx, scope, () =>
-              bookingFits(tx, context.schema, caller, record.id),
+              bookingFits(tx, context.schema, caller, { id: record.id, object }),
             ))
           )
             throw new AppError(

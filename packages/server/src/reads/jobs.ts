@@ -70,6 +70,7 @@ type PlanRow = {
   paused_reason: 'admin' | 'failures' | null;
   active_version_id: string | null;
   owner_user_id: string | null;
+  agent_id: string | null;
   name: string | null;
   description: string | null;
   goal: string | null;
@@ -717,7 +718,7 @@ export class JobReads {
               where o.workspace_id=${caller.workspaceId} and o.plan_id=${id} and o.routed_at is null
                 and t.source_kind='inbound_call' and t.status='enabled'`
           : [];
-      const agent = await planAgent(tx, caller.workspaceId, id);
+      const agent = plan.agent_id && (await planAgent(tx, caller.workspaceId, id));
       return {
         ...presentPlan(plan),
         ...(agent && { agent: { id: agent.id, name: agent.name, paused: !!agent.pause_reason } }),

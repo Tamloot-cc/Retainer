@@ -15,17 +15,15 @@ export function agentHolds(tx: Tx, plan: Fragment) {
     and held.id=${plan}.agent_id and held.pause_reason is not null)`;
 }
 
-/** Whether a job waits because its agent is paused. */
-export async function agentHeld(tx: Tx, job: { workspace_id: string; plan_id: string }) {
-  const [held] = await tx`select 1 from job_plans p where p.workspace_id=${job.workspace_id}
-    and p.id=${job.plan_id} and ${agentHolds(tx, tx`p`)}`;
-  return !!held;
+/** Whether a plan row's work waits: it is paused itself, or its agent is. */
+export function planWaits(tx: Tx, plan: Fragment) {
+  return tx`(${plan}.status='paused' or ${agentHolds(tx, plan)})`;
 }
 
 /** The plan that belongs to an agent, unless it was archived. */
 export async function agentPlan(tx: Tx, workspaceId: string, agentId: string) {
-  const [plan] = await tx<{ id: string; status: string; paused_reason: string | null }[]>`
-    select id,status,paused_reason from job_plans
+  const [plan] = await tx<{ id: string; status: string }[]>`
+    select id,status from job_plans
     where workspace_id=${workspaceId} and agent_id=${agentId} and status<>'archived'`;
   return plan;
 }

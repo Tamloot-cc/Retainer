@@ -30,7 +30,14 @@ import { englishI18n } from '../records/words.js';
 import { byCursor, QueryError } from '../state.js';
 import { buttonLinkClass, linkClass, Strip } from './decision.js';
 import { Fact, VersionGroups } from './how.js';
-import { jobsKey, notAllowed, useJobWords, useRefreshJobs } from './model.js';
+import {
+  jobsKey,
+  notAllowed,
+  useJobPlan,
+  useJobPlanStats,
+  useJobWords,
+  useRefreshJobs,
+} from './model.js';
 import {
   blockedText,
   continuesText,
@@ -82,11 +89,7 @@ export function PlanOverview({
   const navigate = useNavigate();
   const { objects, tools } = useJobWords();
   const key = [...jobsKey(session.workspace.id), 'plan', plan.id];
-  const stats = useQuery({
-    queryKey: [...key, 'stats'],
-    queryFn: ({ signal }) => api.jobPlanStats(plan.id, signal),
-    retry: false,
-  });
+  const stats = useJobPlanStats(plan.id);
   const [dryRun, setDryRun] = useState(false);
   const initialChat = useLocation({ select: (location) => location.state.automationChatId });
   const [chatId, setChatId] = useState(initialChat);
@@ -391,17 +394,8 @@ export function AgentAssignments({ planId }: { planId: string }) {
   const { session } = useWorkspace();
   const { objects } = useJobWords();
   const [show, setShow] = useState<'live' | 'ended'>('live');
-  const key = [...jobsKey(session.workspace.id), 'plan', planId];
-  const query = useQuery({
-    queryKey: key,
-    queryFn: (context) => readWithStaleData(context, () => api.jobPlan(planId, context.signal)),
-  });
-  const stats = useQuery({
-    queryKey: [...key, 'stats'],
-    queryFn: ({ signal }) => api.jobPlanStats(planId, signal),
-    retry: false,
-  });
-  const plan = !query.error || isTransientReadError(query.error) ? query.data : undefined;
+  const { query, plan } = useJobPlan(planId);
+  const stats = useJobPlanStats(planId);
   const active = plan?.versions.find(({ id }) => id === plan.activeVersionId);
   // A regular editor sees their own assignments, without the workspace's counts.
   const failure = query.error ?? (notAllowed(stats.error) ? null : stats.error);

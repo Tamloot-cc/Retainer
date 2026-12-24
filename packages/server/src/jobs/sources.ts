@@ -5,7 +5,7 @@ import {
   type JobReenter,
   WHATSAPP_TEMPLATE_CHANNEL,
 } from '@retainer/shared';
-import { agentHolds } from '../db/agent-work.js';
+import { agentHolds, planWaits } from '../db/agent-work.js';
 import { retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -322,7 +322,7 @@ export class JobSources {
       occurrences: await tx<Occurrence[]>`select o.*,t.source_kind from job_trigger_occurrences o
         join job_triggers t on t.workspace_id=o.workspace_id and t.id=o.trigger_id
         join job_plans p on p.workspace_id=o.workspace_id and p.id=o.plan_id
-        where o.workspace_id=${workspaceId} and o.routed_at is null and p.status<>'paused' and not ${agentHolds(tx, tx`p`)}
+        where o.workspace_id=${workspaceId} and o.routed_at is null and not ${planWaits(tx, tx`p`)}
         order by o.captured_at,o.id limit ${count}`,
       schedules: await tx<
         Schedule[]

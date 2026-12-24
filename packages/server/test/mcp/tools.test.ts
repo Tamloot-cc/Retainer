@@ -472,6 +472,7 @@ describe('the discover_schema guide', () => {
               ...CUSTOMER_UNANSWERED,
               'send_again',
               'no_person',
+              'slot_unavailable',
               'calls_busy',
               'call_too_soon',
               'call_prompt_too_long',

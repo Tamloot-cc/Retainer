@@ -9,9 +9,9 @@ RETURNS TABLE(workspace_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search
       AND (p.stop_on_retirement OR (j.final_due_at IS NULL AND j.expires_at<=now())
         OR (j.final_due_at IS NOT NULL AND coalesce(final_run.retry_until,
           j.final_due_at+make_interval(secs => (j.limits->>'runSeconds')::integer + 15))<=now())
-        OR (p.status<>'paused' AND j.state<>'stuck' AND NOT EXISTS (SELECT 1 FROM public.voice_agents a WHERE a.workspace_id=p.workspace_id AND a.id=p.agent_id AND a.pause_reason IS NOT NULL)
-          AND least(j.next_run_at,j.timer_at)<=now()
-          AND (j.start_at IS NULL OR j.runs_started>0 OR j.start_at<=now())))
+        OR (p.status<>'paused' AND j.state<>'stuck' AND least(j.next_run_at,j.timer_at)<=now()
+          AND (j.start_at IS NULL OR j.runs_started>0 OR j.start_at<=now())
+          AND NOT EXISTS (SELECT 1 FROM public.voice_agents a WHERE a.workspace_id=p.workspace_id AND a.id=p.agent_id AND a.pause_reason IS NOT NULL)))
     UNION
     SELECT j.workspace_id FROM public.jobs j
       WHERE j.state IN ('running','waiting','needs_you','stuck')
