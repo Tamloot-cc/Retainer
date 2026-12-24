@@ -23,6 +23,7 @@ import { nextTry } from '../job-runtime/state.js';
 import { SEND_REFUSALS } from '../job-runtime/types.js';
 import { lockPerson } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
+import { automationChannels, automationFollowing } from './automation-overview.js';
 import {
   accountLabels,
   admin,
@@ -126,6 +127,8 @@ export async function listAutomations(
         job_review: Extract<AutomationItem['review'], { kind: 'job' }> | null;
         setup_requests: AutomationWorkspaceSetup[] | null;
         activity: AutomationItem['activity'] | null;
+        channels?: AutomationItem['channels'];
+        following?: AutomationItem['following'];
         created_at: string | null;
         last_run_at: string | null;
         last_conversation_at: string | null;
@@ -643,6 +646,35 @@ export async function listAutomations(
           actions: { retry: retry.get(exception.jobId ?? '') ?? notAvailable },
         }));
       }
+      type Whole = { row: ListRow; agentId: string | null; planId: string | null };
+      const whole = page.flatMap((row): Whole[] =>
+        row.kind === 'plan'
+          ? [{ row, agentId: null, planId: row.id }]
+          : row.kind === 'voice_agent'
+            ? [
+                {
+                  row,
+                  agentId: row.id,
+                  planId: row.follow_ups?.find(({ owned }) => owned)?.planId ?? null,
+                },
+              ]
+            : [],
+      );
+      if (whole.length) {
+        const channels = await automationChannels(tx, caller.workspaceId, whole);
+        const following = await automationFollowing(
+          tx,
+          caller,
+          await getSchema(tx, caller.workspaceId),
+          whole.flatMap(({ planId }) => (planId ? [planId] : [])),
+        );
+        for (const [index, { row, planId }] of whole.entries()) {
+          row.channels = channels[index]?.filter(({ on }) => on).map(({ kind }) => kind) ?? [];
+          const { follows, jobs } = (planId && following.get(planId)) || {};
+          if (follows && jobs)
+            row.following = { one: follows.one, many: follows.many, active: jobs.active };
+        }
+      }
       return result;
     },
     member(caller) ?? undefined,
@@ -677,9 +709,13 @@ export async function listAutomations(
           created_at,
           last_run_at,
           last_conversation_at,
+          channels,
+          following,
         }) => ({
           ref: { kind, id },
           usage,
+          ...(channels && { channels }),
+          ...(following && { following }),
           name,
           description,
           recordLabel: label,

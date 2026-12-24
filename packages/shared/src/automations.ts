@@ -17,6 +17,90 @@ import {
 } from './jobs-api.js';
 import { customerOutcome, voiceAgentDefinition } from './voice-agents.js';
 
+/** The ways an automation reaches people. */
+export const automationChannel = z.enum(['email', 'whatsapp', 'phone']);
+export type AutomationChannel = z.infer<typeof automationChannel>;
+
+const channelView = z.strictObject({
+  kind: automationChannel,
+  /** False once a person turned it off. */
+  on: z.boolean(),
+  /** The mailbox or phone numbers people see. */
+  addresses: z.array(z.string()),
+  /** It writes or calls first. */
+  starts: z.boolean(),
+  /** People can write or call it, and it answers. */
+  answers: z.boolean(),
+  /** People can also call from a web page. */
+  webLink: z.literal(true).optional(),
+});
+export type AutomationChannelView = z.infer<typeof channelView>;
+const channelCounts = z.strictObject({
+  email: z.int().nonnegative(),
+  whatsapp: z.int().nonnegative(),
+  phone: z.int().nonnegative(),
+});
+
+/** One automation whole: its agent and that agent's own plan are the same automation. */
+export const automationOverview = z.strictObject({
+  id: z.uuid(),
+  agentId: z.uuid().nullable(),
+  planId: z.uuid().nullable(),
+  name: z.string().nullable(),
+  description: z.string().nullable(),
+  state: z.enum(['on', 'paused', 'draft', 'archived']),
+  /** Why it is paused: a person did, five jobs in a row failed, or its setup broke. */
+  pausedBy: z.enum(['person', 'failures', 'problem']).nullable(),
+  /** The object it follows, one job for each record. Null when it follows none. */
+  follows: z.strictObject({ id: z.uuid(), one: z.string(), many: z.string() }).nullable(),
+  /** The jobs the caller may see. */
+  jobs: z.strictObject({
+    active: z.int().nonnegative(),
+    ended: z.int().nonnegative(),
+    needsYou: z.int().nonnegative(),
+  }),
+  channels: z.array(channelView),
+  conversations: channelCounts,
+});
+export type AutomationOverview = z.infer<typeof automationOverview>;
+
+export const automationConversationsInput = z.strictObject({
+  id: z.uuid().describe('The automation: the ID of its voice agent or its plan.'),
+  channel: automationChannel.optional(),
+  limit: z.number().int().min(1).max(100).default(30),
+  cursor: z.string().min(1).max(512).optional(),
+});
+
+/** One email, WhatsApp message or chat, or phone call. */
+export type AutomationContact = {
+  id: string;
+  /** What `id` names: a call or chat, an email or message it sent, or a reply it received. */
+  source: 'conversation' | 'action' | 'reply';
+  channel: AutomationChannel;
+  direction: 'inbound' | 'outbound';
+  at: string;
+  person: { id: string; label: string | null } | null;
+  /** The phone number or email address, when no record is known. */
+  handle: string | null;
+  summary: string | null;
+  jobId: string | null;
+  /** Its conversation in the workspace, to read what was said. */
+  eventId: string | null;
+  /** For a call or chat. */
+  outcome: string | null;
+  seconds: number | null;
+  messages: number | null;
+  /** They were not in the workspace before this. */
+  newPerson: boolean;
+  /** The question this contact left for the caller to answer. */
+  questionId: string | null;
+};
+export type AutomationConversations = {
+  items: AutomationContact[];
+  counts: Record<AutomationChannel, number>;
+  nextCursor: string | null;
+};
+
 export const automationFilter = z.enum(['all', 'attention', 'active', 'completed', 'setups']);
 export type AutomationFilter = z.infer<typeof automationFilter>;
 
@@ -203,6 +287,10 @@ const automationItem = z.object({
   counts: z.object({ active: z.int().nonnegative(), attention: z.int().nonnegative() }).optional(),
   setupRequestId: z.uuid().optional(),
   recentChange: recentChange.optional(),
+  /** For a plan or a voice agent. No channels means it reaches nobody. */
+  channels: z.array(automationChannel).optional(),
+  /** For a plan or a voice agent that works through records. */
+  following: z.object({ one: z.string(), many: z.string(), active: z.int() }).optional(),
   review: automationReview.optional(),
   reviews: z.array(automationReview).optional(),
   setupRequests: z.array(workspaceSetup).optional(),
@@ -356,12 +444,16 @@ export const automationControlAction = z.enum([
   'run_now',
   'send_again',
   'close_missed_start',
+  'turn_off',
+  'turn_on',
 ]);
 export type AutomationControlAction = z.infer<typeof automationControlAction>;
 export const automationControlComponent = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.enum(['job', 'plan', 'voice_agent']) }),
   z.strictObject({ kind: z.literal('follow_up'), lineId: z.uuid(), triggerId: z.uuid() }),
   z.strictObject({ kind: z.literal('rule'), triggerId: z.uuid() }),
+  /** One way the automation reaches people, for turn_off and turn_on. */
+  z.strictObject({ kind: z.literal('channel'), channel: automationChannel }),
   /** One send of a job whose result never came back, for send_again. */
   z.strictObject({ kind: z.literal('job_action'), actionId: z.uuid() }),
 ]);
@@ -516,6 +608,7 @@ export type AutomationDetailInput = z.input<typeof automationDetailInput>;
 export const AUTOMATION_TOOLS = [
   'list_automations',
   'get_automation',
+  'list_automation_conversations',
   'prepare_automation',
   'request_automation_change',
   'get_automation_status',
@@ -754,6 +847,8 @@ export const automationDetail = z.strictObject({
     .optional(),
   setupRequestId: z.uuid().optional(),
   recentChange: recentChange.optional(),
+  /** For a plan or a voice agent. */
+  overview: automationOverview.optional(),
 });
 export type AutomationDetail = z.infer<typeof automationDetail>;
 

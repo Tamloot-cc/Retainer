@@ -311,6 +311,7 @@ export type JobActionRequest = {
 export const SEND_REFUSALS = [
   'stop_rule',
   'send_gap',
+  'channel_off',
   'calls_busy',
   'call_too_soon',
   'call_prompt_too_long',

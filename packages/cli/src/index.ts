@@ -16,6 +16,7 @@ import {
 import {
   type AutomationStatus,
   automationChangeInput,
+  automationChannel,
   automationFilter,
   automationPrepareInput,
   automationPreviewInput,
@@ -228,6 +229,7 @@ function parse(argv: string[]) {
       state: { type: 'string' },
       failing: { type: 'boolean' },
       filter: { type: 'string' },
+      channel: { type: 'string' },
       query: { type: 'string' },
       after: { type: 'string' },
       cursor: { type: 'string' },
@@ -1227,6 +1229,13 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       if (!target.success) throw new Usage('Use an exact kind:id reference from automation list.');
       return wrap(await api.getAutomation(target.data, { cursor: options.cursor }));
     }
+    case 'automation conversations':
+      return wrap(
+        await api.automationConversations(first().split(':').at(-1) ?? '', {
+          channel: automationChannel.optional().parse(options.channel),
+          cursor: options.cursor,
+        }),
+      );
     case 'voice-agent numbers':
       return wrap(await api.voiceNumbers());
     case 'voice-agent line': {

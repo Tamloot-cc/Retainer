@@ -64,7 +64,8 @@ export class CustomerLinks {
       from voice_agent_lines where slug = ${slug} and detached_at is null`;
     if (!line) throw unavailable();
     const agent = await loadAgent(tx, line.agent_id);
-    if (!agent.active_version_id || agent.pause_reason) throw unavailable();
+    if (!agent.active_version_id || agent.pause_reason || agent.channels_off.includes('phone'))
+      throw unavailable();
     return { line, agent };
   }
 

@@ -1,6 +1,7 @@
 import {
   automationChangeDecision,
   automationChangeInput,
+  automationConversationsInput,
   automationDetailInput,
   automationListInput,
   automationPrepareInput,
@@ -18,6 +19,10 @@ import { inWorkspace } from '../../db/tx.js';
 import { idParam, limitParam, readBody, zodError } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import { lockPerson } from '../../memory/profiles.js';
+import {
+  getAutomationOverview,
+  listAutomationConversations,
+} from '../../reads/automation-overview.js';
 import { type AutomationAvailability, listAutomations } from '../../reads/automations.js';
 
 export function automationRoutes(
@@ -64,6 +69,22 @@ export function automationRoutes(
       );
     });
     return c.json({ items });
+  });
+  // Both take the ID of a voice agent or of a plan: together they are one automation.
+  app.get('/automations/:id{[0-9a-f-]{36}}/conversations', requireScope('read'), async (c) => {
+    const input = automationConversationsInput.safeParse({
+      id: idParam(c),
+      channel: c.req.query('channel'),
+      limit: limitParam(c, 30, 100),
+      cursor: c.req.query('cursor'),
+    });
+    if (!input.success) throw zodError(input.error);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await listAutomationConversations(sql, c.get('caller'), input.data));
+  });
+  app.get('/automations/:id{[0-9a-f-]{36}}', requireScope('read'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(await getAutomationOverview(sql, c.get('caller'), idParam(c)));
   });
   if (!service) return;
   app.get('/automations/capabilities', requireScope('read'), async (c) =>

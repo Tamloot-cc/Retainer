@@ -5,6 +5,7 @@ import {
   GOOGLE_CALENDAR_REGISTRATION_ID,
   jobGrantCeiling,
   type JobGrantCeiling as PresentedGrant,
+  RESEND_INBOX_REGISTRATION_ID,
   type RecordAction,
   type ToolRole,
 } from '@retainer/shared';
@@ -37,6 +38,14 @@ const recordPermission = new Map<string, { label: string; actions: RecordAction[
 const toolPermission = new Map<string, { label: string; role: ToolRole }>([
   [`${gmailRegistrationId}:gmail_send_email`, { label: 'Send Gmail messages', role: 'email_send' }],
   [
+    `${RESEND_INBOX_REGISTRATION_ID}:inbox_send_email`,
+    { label: 'Send email from the workspace inbox', role: 'email_send' },
+  ],
+  [
+    `${RESEND_INBOX_REGISTRATION_ID}:inbox_reply`,
+    { label: 'Reply to email in the workspace inbox', role: 'email_send' },
+  ],
+  [
     `${GOOGLE_CALENDAR_REGISTRATION_ID}:google_calendar_create_event`,
     { label: 'Create Google Calendar events', role: 'calendar_book' },
   ],
@@ -53,6 +62,11 @@ const toolPermission = new Map<string, { label: string; role: ToolRole }>([
 export function toolRole(registrationId: string, operation: string) {
   return toolPermission.get(`${registrationId}:${operation}`)?.role ?? null;
 }
+
+/** `registration:operation` of every tool that emails a person. */
+export const EMAIL_TOOLS = [...toolPermission].flatMap(([key, { role }]) =>
+  role === 'email_send' ? [key] : [],
+);
 
 /** Project roles when reading a grant; they are derived from tool identity, never stored authority. */
 export function presentGrant(grant: JobGrantCeiling): PresentedGrant {

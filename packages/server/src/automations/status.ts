@@ -1,5 +1,6 @@
 import type {
   Actor,
+  AutomationChannel,
   AutomationPreviewResult,
   AutomationRef,
   AutomationStatus,
@@ -52,13 +53,16 @@ export const voiceUndo = (voiceId: string, before: VoiceImpact, after: VoiceImpa
   beforeVersion: before.active_version_id,
   afterVersion: after.active_version_id,
   beforeStatus: before.pause_reason ?? 'active',
+  channelsOff: before.channels_off,
   expectedRevision: after.revision,
 });
 
-export type VoiceUndo = ReturnType<typeof voiceUndo> & {
+export type VoiceUndo = Omit<ReturnType<typeof voiceUndo>, 'channelsOff'> & {
+  /** The channels that were off before. A change made before they could be has none. */
+  channelsOff?: AutomationChannel[];
   /** A number this request moved: undo gives it back to who answered it before. */
   number?: { id: string; number: string; from: { agentId: string; name: string } | null };
-  /** The agent's own plan, archived with it: undo brings both back. */
+  /** The agent's own plan, changed with it: undo brings both back. */
   work?: ReturnType<typeof planUndo>;
 };
 
@@ -90,6 +94,7 @@ export type RequestRow = {
         afterVersion: string | null;
         beforeStatus: string;
         beforeFailureStreak?: number;
+        channelsOff?: AutomationChannel[];
         expectedRevision: string;
         rules?: string[];
         jobs?: string[];

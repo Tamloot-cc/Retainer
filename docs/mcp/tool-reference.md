@@ -52,7 +52,8 @@ Jobs tools below when you need a plan's code.
 | Try a voice agent by typing, or a plan on a sample | `preview_automation` |
 | Create, edit, restore or start one, and turn it on | `prepare_automation` |
 | See what is live, what it waits for and why it stopped | `get_automation_status` |
-| Pause, resume, stop, archive, retry or run one now | `request_automation_change` |
+| Read its emails, chats and calls in one list | `list_automation_conversations` |
+| Pause, resume, stop, archive, retry or run one now, or turn one channel off | `request_automation_change` |
 | Choose who answers a phone number, or add a web link | `set_voice_line` |
 | See what agents changed in the last seven days, and undo it | `list_agent_changes`, `undo_change` |
 | Inspect live work | `list_jobs`, `get_job`, `list_job_runs`, `list_job_actions` |

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
+import type { AutomationContact } from './automations.js';
 import { normalizeEmail } from './domain.js';
 import { INPUT_SCHEMA_RULES } from './input-schema.js';
 import { JOB_RUNTIME_LIMITS, type JobPreviewEvidence } from './job-runtime.js';
@@ -820,6 +821,10 @@ export type JobView = {
   outcome: string | null;
   /** The next look: when the job wakes by itself, and why. */
   timer: { at: string; reason: string } | null;
+  /** In a plan's list: the latest run's own words on where it stands. */
+  standing?: string | null;
+  /** In a plan's list: the last email, message or call with the person. */
+  lastContact?: Pick<AutomationContact, 'channel' | 'direction' | 'at'> | null;
 };
 
 export type JobDetail = JobView & {

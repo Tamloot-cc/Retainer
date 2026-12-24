@@ -640,7 +640,9 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
         message:
           outcome.status === 'unknown'
             ? 'The effect may already have happened. Keep this slot and report the uncertainty.'
-            : 'The job could not apply this effect.',
+            : outcome.errorCode === 'channel_off'
+              ? 'A person turned this channel off for the automation, so nothing was sent. Do not retry it. Use another channel you have, or end the visit waiting.'
+              : 'The job could not apply this effect.',
       },
     };
   };

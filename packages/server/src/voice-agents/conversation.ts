@@ -228,7 +228,12 @@ export class CustomerConversations {
           and agent_id = ${agentId} and detached_at is null for share`;
         if (!line) return { paused: true } as const;
       }
-      if (!agent.active_version_id || agent.pause_reason) return { paused: true } as const;
+      if (
+        !agent.active_version_id ||
+        agent.pause_reason ||
+        agent.channels_off.includes(channel === 'voice' ? 'phone' : 'whatsapp')
+      )
+        return { paused: true } as const;
       const version = await loadCustomerVersion(tx, agent.active_version_id);
       const invalid = await this.agents.invalidVersion(tx, workspace, version);
       if (invalid) {
@@ -308,7 +313,11 @@ export class CustomerConversations {
           await tx`update voice_agents set pause_reason = ${invalid}, updated_at = now()
             where id = ${agent.id}`;
         }
-        if (!invalid && runtime?.origin.startsWith('https://')) {
+        if (
+          !invalid &&
+          !agent.channels_off.includes('phone') &&
+          runtime?.origin.startsWith('https://')
+        ) {
           const [usage] = await tx<{ recent: number }[]>`
             select count(*)::int as recent from customer_conversations
               where provider_call_sid is not null and direction = 'inbound' and caller_number is not distinct from ${number}::text

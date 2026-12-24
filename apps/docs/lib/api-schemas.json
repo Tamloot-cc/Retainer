@@ -6102,6 +6102,21 @@
               "properties": {
                 "kind": {
                   "type": "string",
+                  "const": "channel"
+                },
+                "channel": {
+                  "type": "string",
+                  "enum": ["email", "whatsapp", "phone"]
+                }
+              },
+              "required": ["kind", "channel"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
                   "const": "job_action"
                 },
                 "actionId": {
@@ -6133,7 +6148,9 @@
             "retry",
             "run_now",
             "send_again",
-            "close_missed_start"
+            "close_missed_start",
+            "turn_off",
+            "turn_on"
           ]
         },
         "live": {
@@ -8980,6 +8997,30 @@
                 "required": ["requestId", "note", "actor", "at", "canUndo"],
                 "additionalProperties": false
               },
+              "channels": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["email", "whatsapp", "phone"]
+                }
+              },
+              "following": {
+                "type": "object",
+                "properties": {
+                  "one": {
+                    "type": "string"
+                  },
+                  "many": {
+                    "type": "string"
+                  },
+                  "active": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["one", "many", "active"]
+              },
               "review": {
                 "oneOf": [
                   {
@@ -9671,7 +9712,9 @@
                   "retry",
                   "run_now",
                   "send_again",
-                  "close_missed_start"
+                  "close_missed_start",
+                  "turn_off",
+                  "turn_on"
                 ]
               },
               "component": {
@@ -9729,6 +9772,21 @@
                     "properties": {
                       "kind": {
                         "type": "string",
+                        "const": "channel"
+                      },
+                      "channel": {
+                        "type": "string",
+                        "enum": ["email", "whatsapp", "phone"]
+                      }
+                    },
+                    "required": ["kind", "channel"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
                         "const": "job_action"
                       },
                       "actionId": {
@@ -9778,7 +9836,9 @@
                       "retry",
                       "run_now",
                       "send_again",
-                      "close_missed_start"
+                      "close_missed_start",
+                      "turn_off",
+                      "turn_on"
                     ]
                   },
                   "component": {
@@ -9829,6 +9889,21 @@
                           }
                         },
                         "required": ["kind", "triggerId"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "channel"
+                          },
+                          "channel": {
+                            "type": "string",
+                            "enum": ["email", "whatsapp", "phone"]
+                          }
+                        },
+                        "required": ["kind", "channel"],
                         "additionalProperties": false
                       },
                       {
@@ -11018,6 +11093,177 @@
           },
           "required": ["requestId", "note", "actor", "at", "canUndo"],
           "additionalProperties": false
+        },
+        "overview": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "agentId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "planId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "type": ["string", "null"]
+            },
+            "description": {
+              "type": ["string", "null"]
+            },
+            "state": {
+              "type": "string",
+              "enum": ["on", "paused", "draft", "archived"]
+            },
+            "pausedBy": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["person", "failures", "problem"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "follows": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "one": {
+                      "type": "string"
+                    },
+                    "many": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["id", "one", "many"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "jobs": {
+              "type": "object",
+              "properties": {
+                "active": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "ended": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "needsYou": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["active", "ended", "needsYou"],
+              "additionalProperties": false
+            },
+            "channels": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["email", "whatsapp", "phone"]
+                  },
+                  "on": {
+                    "type": "boolean"
+                  },
+                  "addresses": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "starts": {
+                    "type": "boolean"
+                  },
+                  "answers": {
+                    "type": "boolean"
+                  },
+                  "webLink": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": ["kind", "on", "addresses", "starts", "answers"],
+                "additionalProperties": false
+              }
+            },
+            "conversations": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "whatsapp": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "phone": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["email", "whatsapp", "phone"],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "agentId",
+            "planId",
+            "name",
+            "description",
+            "state",
+            "pausedBy",
+            "follows",
+            "jobs",
+            "channels",
+            "conversations"
+          ],
+          "additionalProperties": false
         }
       },
       "required": ["ref", "title", "revision", "actions"],
@@ -11314,7 +11560,9 @@
                 "retry",
                 "run_now",
                 "send_again",
-                "close_missed_start"
+                "close_missed_start",
+                "turn_off",
+                "turn_on"
               ]
             },
             "component": {
@@ -11365,6 +11613,21 @@
                     }
                   },
                   "required": ["kind", "triggerId"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "channel"
+                    },
+                    "channel": {
+                      "type": "string",
+                      "enum": ["email", "whatsapp", "phone"]
+                    }
+                  },
+                  "required": ["kind", "channel"],
                   "additionalProperties": false
                 },
                 {

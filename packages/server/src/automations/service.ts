@@ -16,6 +16,7 @@ import type {
   AutomationStatus,
   AutomationVoiceTest,
   automationCandidate,
+  automationConversationsInput,
   automationPrepareInput,
   JobCapabilities,
   JobDraftInput,
@@ -42,6 +43,10 @@ import { findJobDraft, type JobDraftRow, jobDraftState } from '../jobs/drafts.js
 import { currentRouting, routingWork } from '../jobs/edit-routing.js';
 import { planTarget, planUndo } from '../jobs/plan-target.js';
 import { checkDraftVersion, type Jobs } from '../jobs/service.js';
+import {
+  listAutomationConversations,
+  readAutomationOverview,
+} from '../reads/automation-overview.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
 import {
   admin,
@@ -69,6 +74,7 @@ import {
   needsDecision,
   requireControlChoices,
   type SavedControl,
+  setChannelsOff,
   staleControl,
 } from './controls.js';
 import { attachChat, GoLive } from './go-live.js';
@@ -159,7 +165,9 @@ async function visibleAgentWork(tx: Tx, caller: Caller, agentId: string) {
 async function voiceSnapshot(tx: Tx, workspace: string, id: string, action: string) {
   const before = await voiceAutomationImpact(tx, workspace, id);
   if (!before.active_version_id) return undefined;
-  const own = action === 'archive' && (await agentPlan(tx, workspace, id));
+  const plan = ['archive', 'resume'].includes(action) && (await agentPlan(tx, workspace, id));
+  // Resuming changes the plan only when it was paused by itself.
+  const own = plan && (action === 'archive' || plan.status === 'paused') && plan;
   const work = own && (await planTarget(tx, workspace, own.id));
   return async () => ({
     ...voiceUndo(id, before, await voiceAutomationImpact(tx, workspace, id)),
@@ -338,6 +346,16 @@ export class Automations {
               option('disable', { kind: 'rule', triggerId: rule.id });
           }
         }
+        // An agent's plan has no channels of its own to turn off.
+        const overview =
+          current.kind === 'shared' ? await readAutomationOverview(tx, caller, id) : undefined;
+        if (sharedEditor && overview && !overview.agentId && current.status !== 'archived')
+          for (const { kind, on } of overview.channels)
+            controls.push({
+              action: on ? 'turn_off' : 'turn_on',
+              component: { kind: 'channel', channel: kind },
+              expectedRevision: current.revision,
+            });
         const changes = await history(tx);
         const [recent] = await tx<
           {
@@ -356,6 +374,7 @@ export class Automations {
         const setupRequestId = await setupForResource(tx, caller, target);
         return {
           ref: target,
+          ...(overview && { overview }),
           title: plan.name ?? 'Job plan',
           revision: current.revision,
           controls,
@@ -401,7 +420,14 @@ export class Automations {
           !(await authoredResource(tx, caller, target))
         )
           throw notFound('voice automation');
-        return { ...voice, followUps, work, setupRequestId, history: await history(tx) };
+        return {
+          ...voice,
+          followUps,
+          work,
+          setupRequestId,
+          overview: await readAutomationOverview(tx, caller, id),
+          history: await history(tx),
+        };
       }),
       listAutomations(
         this.sql,
@@ -420,7 +446,19 @@ export class Automations {
           expectedRevision: current.revision,
         });
       if (current.active_version_id && !current.pause_reason) voiceOption('pause');
-      if (current.pause_reason === 'admin' && current.active_version_id) voiceOption('resume');
+      if (
+        current.active_version_id &&
+        (current.pause_reason === 'admin' ||
+          (!current.pause_reason && current.work?.status === 'paused'))
+      )
+        voiceOption('resume');
+      if (current.pause_reason !== 'archived')
+        for (const { kind, on } of current.overview.channels)
+          controls.push({
+            action: on ? 'turn_off' : 'turn_on',
+            component: { kind: 'channel', channel: kind },
+            expectedRevision: current.revision,
+          });
       if (access.role === 'admin') {
         if (current.pause_reason !== 'archived') voiceOption('archive');
         voiceOption('delete');
@@ -446,6 +484,7 @@ export class Automations {
     }
     return {
       ref: target,
+      overview: current.overview,
       title: current.name,
       revision: current.revision,
       actions: {
@@ -1254,6 +1293,11 @@ export class Automations {
     });
   }
 
+  /** Emails, WhatsApp and calls in one list, for an agent and its own plan alike. */
+  conversations(caller: Caller, input: z.infer<typeof automationConversationsInput>) {
+    return listAutomationConversations(this.sql, caller, input);
+  }
+
   /** What this person's agents did for them in the last seven days. */
   agentChanges(caller: Caller, surface: BuildSurface): Promise<AgentChanges> {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
@@ -1350,6 +1394,8 @@ export class Automations {
               );
           }
         }
+        if (undo.channelsOff)
+          await setChannelsOff(tx, workspace, { kind: 'plan', id: undo.planId }, undo.channelsOff);
         if (undo.voice) await this.undoVoice(tx, caller, undo.voice);
       }
       await recheckCliDataWrite(tx, workspace, access.cli, 'editor', {
@@ -1388,8 +1434,26 @@ export class Automations {
       undo.beforeVersion,
       undo.beforeStatus,
     );
+    if (undo.channelsOff)
+      await setChannelsOff(
+        tx,
+        workspaceId,
+        { kind: 'voice_agent', id: undo.voiceId },
+        undo.channelsOff,
+      );
     const { work } = undo;
-    if (work?.beforeVersion && (work.beforeStatus === 'active' || work.beforeStatus === 'paused'))
+    const plan = work && (await planTarget(tx, workspaceId, work.planId));
+    if (plan && plan.status !== 'archived') {
+      if (work.beforeStatus === 'paused') {
+        await setPlanPause(tx, workspaceId, plan, 'paused');
+        if (work.beforeFailureStreak !== undefined)
+          await tx`update job_plans set paused_reason='failures',failed_streak=${work.beforeFailureStreak}
+            where workspace_id=${workspaceId} and id=${plan.id}`;
+      }
+    } else if (
+      work?.beforeVersion &&
+      (work.beforeStatus === 'active' || work.beforeStatus === 'paused')
+    )
       await this.jobs.restoreArchivedAutomation(
         tx,
         caller,

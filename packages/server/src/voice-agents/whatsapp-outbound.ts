@@ -11,6 +11,7 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import {
+  channelRefusal,
   readAction,
   refuseReservedSend,
   reserveJobAction,
@@ -241,7 +242,9 @@ export class OutboundWhatsApp {
         await refuseReservedSend(tx, action, reason);
         return undefined;
       };
-      const stop = await sendRefusal(tx, lease, this.rules, { checkGap: false });
+      const stop =
+        (await channelRefusal(tx, lease, action)) ??
+        (await sendRefusal(tx, lease, this.rules, { checkGap: false }));
       if (stop) return refuse(stop);
       if (!approval) return refuse('whatsapp_template_unavailable');
       const [job] = await tx<{ focus_record_id: string | null }[]>`select focus_record_id

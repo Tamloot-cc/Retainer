@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { jobIntentKey } from '@retainer/shared';
+import { type AutomationChannel, jobIntentKey } from '@retainer/shared';
 import { z } from 'zod';
+import { jobChannelOff } from '../db/agent-work.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
@@ -105,7 +106,14 @@ export async function reserveJobAction(
   }
   const refusal =
     effect === 'send'
-      ? ((await sendRefusal(tx, lease, request.rules)) ?? (await request.refuse?.()) ?? null)
+      ? ((await channelRefusal(tx, lease, {
+          kind: operation.kind,
+          operation: operation.operation,
+          account_binding: admission.account,
+        })) ??
+        (await sendRefusal(tx, lease, request.rules)) ??
+        (await request.refuse?.()) ??
+        null)
       : null;
   if (!refusal && effect === 'send') await chargeSend(tx, lease.jobId, version.max_sends);
   const role = admission.account && toolRole(admission.account.registrationId, operation.operation);
@@ -183,7 +191,30 @@ export async function hasRecordAction(tx: Tx, lease: JobLease, request: JobActio
   );
 }
 
-/** A send refused before anything was dispatched: by a plan rule, or a call with no room. */
+/** The channel a send goes out on, if it reaches a person on one. */
+export function sendChannel({
+  kind,
+  operation,
+  account_binding: account,
+}: Pick<JobAction, 'kind' | 'operation' | 'account_binding'>): AutomationChannel | null {
+  if (kind === 'call') return 'phone';
+  if (kind === 'whatsapp') return 'whatsapp';
+  return account && toolRole(account.registrationId, operation) === 'email_send' ? 'email' : null;
+}
+
+/** Refuses a send on a channel a person turned off. The job goes on and may use another. */
+export async function channelRefusal(
+  tx: Tx,
+  lease: JobLease,
+  action: Parameters<typeof sendChannel>[0],
+): Promise<'channel_off' | null> {
+  const channel = sendChannel(action);
+  return channel && (await jobChannelOff(tx, lease.workspaceId, lease.jobId, channel))
+    ? 'channel_off'
+    : null;
+}
+
+/** A send refused before anything was dispatched: by a plan rule, a channel turned off, or a call with no room. */
 export function isRuleRefusal(action: Pick<JobAction, 'status' | 'error_code' | 'dispatch_state'>) {
   return (
     action.status === 'failed' &&

@@ -1529,6 +1529,25 @@ it('checks fenced inbox sends and the resolved reply recipient before dispatch',
     w.invoke(lease, 'reply', { replyReference: redirectedRef, body: 'No' }),
   ).rejects.toMatchObject({ code: 'job_family_fence' });
   await w.send(lease, 'reply', { replyReference: allowedRef, body: 'See you then.' });
+  // With email turned off it neither starts a thread nor answers one, and counts no send.
+  const switched = (off: string) =>
+    db.owner`update job_plans set channels_off=${off} where workspace_id=${w.workspaceId}`;
+  await switched('{email}');
+  const again = w.receive('"Cohen, Dana" <patient@example.com>');
+  await w.sync();
+  const replyReference = (await w.eventOf(again.email))?.item ?? '';
+  expect(replyReference).not.toBe('');
+  const sends = () => db.owner`select id,send_count from jobs where workspace_id=${w.workspaceId}`;
+  const before = await sends();
+  expect(
+    await w.invoke(lease, 'send', { to: 'patient@example.com', ...message }, 'off-new'),
+  ).toMatchObject({ status: 'failed', errorCode: 'channel_off' });
+  expect(
+    await w.invoke(lease, 'reply', { replyReference, body: 'Hello' }, 'off-reply'),
+  ).toMatchObject({ status: 'failed', errorCode: 'channel_off' });
+  expect(await sends()).toEqual(before);
+  await switched('{whatsapp,phone}');
+  await w.send(lease, 'reply', { replyReference, body: 'Hello' }, 'on-reply');
 });
 
 const imaging = { name: 'Example Imaging', email: 'scans@example.com' };

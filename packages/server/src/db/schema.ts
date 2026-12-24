@@ -4674,10 +4674,16 @@ export const voiceAgents = pgTable(
     name: text('name').notNull(),
     activeVersionId: uuid('active_version_id'),
     pauseReason: text('pause_reason'),
+    /** Channels a person turned off: no conversation starts and nothing is sent there. */
+    channelsOff: text('channels_off').array().notNull().default(sql`'{}'::text[]`),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    check(
+      'voice_agents_channels_off',
+      sql`${t.channelsOff} <@ array['email','whatsapp','phone']::text[]`,
+    ),
     unique('voice_agents_ws_id_uq').on(t.workspaceId, t.id),
     index('voice_agents_version_idx').on(t.workspaceId, t.id, t.activeVersionId),
     foreignKey({
@@ -5215,6 +5221,8 @@ export const jobPlans = pgTable(
       .default([]),
     /** Why a paused plan is paused: 'admin' or 'failures'. */
     pausedReason: text('paused_reason'),
+    /** Channels a person turned off. A plan that belongs to an agent follows the agent's. */
+    channelsOff: text('channels_off').array().notNull().default(sql`'{}'::text[]`),
     stopOnRetirement: boolean('stop_on_retirement').notNull().default(false),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     createdAt: createdAt(),
@@ -5255,6 +5263,10 @@ export const jobPlans = pgTable(
     check(
       'job_plans_paused_reason',
       sql`${t.pausedReason} is null or ${t.pausedReason} in ('admin','failures')`,
+    ),
+    check(
+      'job_plans_channels_off',
+      sql`${t.channelsOff} <@ array['email','whatsapp','phone']::text[]`,
     ),
     check('job_plans_failed_streak', sql`${t.failedStreak}>=0`),
     check('job_plans_retirement_stop', sql`not ${t.stopOnRetirement} or ${t.status}='archived'`),

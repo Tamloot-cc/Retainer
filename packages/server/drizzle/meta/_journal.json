@@ -2178,6 +2178,13 @@
       "when": 1798129536169,
       "tag": "0310_job_page_links",
       "breakpoints": true
+    },
+    {
+      "idx": 311,
+      "version": "7",
+      "when": 1798150095234,
+      "tag": "0311_automation_channels",
+      "breakpoints": true
     }
   ]
 }

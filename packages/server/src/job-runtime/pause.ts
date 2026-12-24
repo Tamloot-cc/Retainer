@@ -23,7 +23,7 @@ export async function setPlanPause(
 
 /**
  * An agent's pause holds its own plan (automation-agents §9.2) without changing
- * the plan's status, so a plan paused by itself stays paused when the agent resumes.
+ * the plan's status.
  */
 export async function holdAgentPlan(tx: Tx, workspaceId: string, agentId: string, held: boolean) {
   const plan = await agentPlan(tx, workspaceId, agentId);

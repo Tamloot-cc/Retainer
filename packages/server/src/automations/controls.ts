@@ -5,6 +5,8 @@ import type {
   AutomationChangeInput,
   AutomationChangeReceipt,
   AutomationChangeReview,
+  AutomationChannel,
+  AutomationRef,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import { agentPlan } from '../db/agent-work.js';
@@ -27,7 +29,9 @@ import { routingWork } from '../jobs/edit-routing.js';
 import { planTarget } from '../jobs/plan-target.js';
 import { inspectJobPlanPurge } from '../jobs/purge.js';
 import type { Jobs } from '../jobs/service.js';
+import { automationChannels } from '../reads/automation-overview.js';
 import { voiceControlImpact } from '../voice-agents/automation-controls.js';
+import { voiceAutomationImpact } from '../voice-agents/automation-impact.js';
 import { loadAgent, type VoiceAgents } from '../voice-agents/service.js';
 import { planDefinition } from './targets.js';
 
@@ -201,6 +205,8 @@ export async function inspectControl(
   resources: Resources,
 ): Promise<Preview> {
   const { target, component, action } = scope;
+  if (component.kind === 'channel' || action === 'turn_off' || action === 'turn_on')
+    return inspectChannel(tx, workspace, identity, scope);
   if (target.kind === 'voice_agent' && component.kind === 'voice_agent')
     return inspectVoice(tx, workspace, identity, scope, resources);
 
@@ -500,6 +506,82 @@ export async function inspectControl(
   };
 }
 
+/**
+ * One channel of an automation, on or off. A turned-off channel starts and
+ * answers nothing; the automation goes on in its other channels.
+ */
+async function inspectChannel(
+  tx: Tx,
+  workspace: string,
+  identity: Identity,
+  { target, component, action }: Scope,
+): Promise<Preview> {
+  if (component.kind !== 'channel' || (action !== 'turn_off' && action !== 'turn_on'))
+    throw invalidScope();
+  if (target.kind !== 'voice_agent' && target.kind !== 'plan') throw invalidScope();
+  if (identity.role === 'viewer') throw forbidden('An Editor or Admin must make this change.');
+  const { channel } = component;
+  const voice =
+    target.kind === 'voice_agent'
+      ? await voiceAutomationImpact(tx, workspace, target.id)
+      : undefined;
+  if (!voice) await lockPlanRouting(tx, workspace, target.id);
+  const plan = voice ? undefined : await planTarget(tx, workspace, target.id);
+  if (plan?.kind === 'one_off') throw notFound('automation plan');
+  if (plan?.agent_id)
+    throw new AppError(
+      422,
+      'invalid_automation_scope',
+      `This plan belongs to an agent. Change the channel on voice_agent ${plan.agent_id}.`,
+    );
+  const off = (voice ?? plan)?.channels_off ?? [];
+  const archived = voice ? voice.pause_reason === 'archived' : plan?.status === 'archived';
+  const out = impact(off.includes(channel) ? 'off' : 'on');
+  const [views = []] = await automationChannels(tx, workspace, [
+    voice
+      ? {
+          agentId: target.id,
+          planId: (await agentPlan(tx, workspace, target.id))?.id ?? null,
+        }
+      : { agentId: null, planId: target.id },
+  ]);
+  if (archived) block(out, 'already_archived', 'This automation is archived.');
+  else if (action === 'turn_off' && !views.some(({ kind }) => kind === channel))
+    block(out, 'channel_unused', `This automation does not use ${channel}.`);
+  else if (off.includes(channel) === (action === 'turn_off'))
+    block(out, 'channel_state', `This channel is already ${out.state}.`);
+  const [name] = voice
+    ? [voice]
+    : await tx<{ name: string }[]>`select name from job_plan_versions
+        where workspace_id=${workspace} and id=${plan?.active_version_id ?? null}`;
+  const revision = (voice ?? plan)?.revision ?? '';
+  return {
+    title: name?.name ?? 'Job plan',
+    revision,
+    ...(plan && { planId: plan.id }),
+    role: 'editor',
+    impact: out,
+    configuration: requestHash([revision, target, component, action, out.blockers]),
+    apply: async () => {
+      const next =
+        action === 'turn_off' ? [...off, channel] : off.filter((kind) => kind !== channel);
+      await setChannelsOff(tx, workspace, target, next);
+      return { state: action === 'turn_off' ? 'off' : 'on', stopped: 0 };
+    },
+  };
+}
+
+export async function setChannelsOff(
+  tx: Tx,
+  workspace: string,
+  { kind, id }: Pick<AutomationRef, 'kind' | 'id'>,
+  channels: AutomationChannel[],
+) {
+  await tx`update ${kind === 'voice_agent' ? tx`voice_agents` : tx`job_plans`}
+    set channels_off=${channels}::text[],updated_at=clock_timestamp()
+    where workspace_id=${workspace} and id=${id} and channels_off<>${channels}::text[]`;
+}
+
 async function inspectVoice(
   tx: Tx,
   workspace: string,
@@ -543,7 +625,11 @@ async function inspectVoice(
     out.channels.push('phone');
   if (references.whatsapp && service.options.text) out.channels.push('text');
   if (usage.dependent && !usage.hiddenImpact) out.channels.push('outbound');
-  if ((action === 'pause' && state !== 'active') || (action === 'resume' && state !== 'admin'))
+  // Resuming turns on whatever is paused: the agent, its own plan, or both.
+  const resumable =
+    state === 'admin' ||
+    (state === 'active' && own?.status === 'paused' && !!voice.active_version_id);
+  if ((action === 'pause' && state !== 'active') || (action === 'resume' && !resumable))
     block(out, 'voice_state', 'This Voice is no longer in the right state for this action.');
   if (action === 'archive' || action === 'delete') {
     if (out.lines)

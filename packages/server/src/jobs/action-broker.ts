@@ -13,7 +13,7 @@ import { queryCalendarInTransaction } from '../calendars/read.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
-import { readAction, refuseReservedSend } from '../job-runtime/actions.js';
+import { channelRefusal, readAction, refuseReservedSend } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type { JobEngine } from '../job-runtime/engine.js';
 import { familyCanRead, familyScope, restrictFamilyReads } from '../job-runtime/family-fence.js';
@@ -446,7 +446,8 @@ export class JobActionBroker {
           action.effect_class === 'send' &&
           action.status === 'pending' &&
           action.dispatch_state === 'reserved'
-            ? await sendRefusal(tx, lease, jobRules)
+            ? ((await channelRefusal(tx, lease, action)) ??
+              (await sendRefusal(tx, lease, jobRules)))
             : null;
         if (refusal) {
           return result(await refuseReservedSend(tx, action, refusal));

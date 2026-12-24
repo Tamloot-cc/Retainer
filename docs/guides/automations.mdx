@@ -17,8 +17,8 @@ For reception and follow-up, the agent prepares both together. Reception
 answers a free phone number your workspace has. If there is none, everything else
 goes live and the rest starts by itself when an operator adds one.
 
-A workspace Admin can change which phone agent answers a number, on the phone
-agent's page under **Where it answers**. They can also ask their trusted agent.
+A workspace Admin can change which phone agent answers a number, on the automation's
+page under **Setup → Phone**. They can also ask their trusted agent.
 
 An automation that uses another member's account waits for that member. Signing in
 to a calendar, mailbox or other provider is always yours to do.
@@ -40,9 +40,17 @@ state of each automation and when it last ran. **View activity** opens the
 affected people and recorded results. A failure explains the available
 recovery action. If you can’t change it, an authorized member can take action.
 
-Pause and resume answering and follow-up independently. Read the effect
-shown before applying the change. Use Standard for configuration, previous
-versions and detailed change history.
+**Pause** stops the whole automation: nothing is sent, answered or called until
+you resume. To stop only one channel, turn off Email, WhatsApp or Phone under
+**Setup**. The rest keeps working. Every change can be undone under
+**Setup → Changes**.
+
+**Conversations** shows its emails, WhatsApp messages and calls in one list.
+Scripts can read the same list:
+
+```sh
+retainer automation conversations voice_agent:<id> --channel phone
+```
 
 If a review is stale, open the current automation and request a fresh one. Read
 the receipt before retrying a decision. The change history is available on the

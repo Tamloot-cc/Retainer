@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   type Actor,
   type Allowed,
+  type AutomationChannel,
   type CustomerAction,
   type CustomerModel,
   customerAccountIds,
@@ -16,6 +17,7 @@ import {
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { VerifyCustomerChallenge } from '../config.js';
+import { agentPlan } from '../db/agent-work.js';
 import { requestAccessNotice } from '../db/automation-access.js';
 import {
   automationDecisionAudience,
@@ -41,7 +43,7 @@ import {
   type InboundTrigger,
   inboundLineProblem,
 } from '../job-runtime/inbound-calls.js';
-import { holdAgentPlan } from '../job-runtime/pause.js';
+import { holdAgentPlan, setPlanPause } from '../job-runtime/pause.js';
 import { plansCallingForOthers, repinJobVoice } from '../job-runtime/voice-pins.js';
 import { whatsappLines, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { customerActionOutcome } from '../memory/event-links.js';
@@ -112,6 +114,7 @@ export type AgentRow = {
   name: string;
   active_version_id: string | null;
   pause_reason: string | null;
+  channels_off: AutomationChannel[];
 };
 export type CustomerAuthority = {
   tools: CustomerContracts;
@@ -354,7 +357,7 @@ function decisionError(caller: Caller) {
 }
 
 export async function loadAgent(tx: Tx, id: string, lock = false) {
-  const [agent] = await tx<AgentRow[]>`select id,name,active_version_id,pause_reason
+  const [agent] = await tx<AgentRow[]>`select id,name,active_version_id,pause_reason,channels_off
     from voice_agents where id = ${id} ${lock ? tx`for no key update` : tx``}`;
   if (!agent) throw notFound('voice agent', { id });
   return agent;
@@ -534,7 +537,7 @@ export class VoiceAgents {
 
   list(caller: Caller) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => ({
-      agents: await tx<AgentRow[]>`select id,name,active_version_id,pause_reason
+      agents: await tx<AgentRow[]>`select id,name,active_version_id,pause_reason,channels_off
         from voice_agents a where a.active_version_id is not null or a.pause_reason is distinct from 'admin' or exists (
           select 1 from voice_agent_proposals p where p.workspace_id=a.workspace_id and p.agent_id=a.id
             and p.published_version_id is null and p.withdrawn_at is null
@@ -1164,6 +1167,9 @@ export class VoiceAgents {
     await tx`update voice_agents set pause_reason = ${paused ? (agent.pause_reason ?? 'admin') : null},
       updated_at = clock_timestamp() where id = ${id}`;
     await holdAgentPlan(tx, workspaceId, id, paused);
+    // One automation, one switch: a plan of its own that was paused resumes with it.
+    const plan = paused ? undefined : await agentPlan(tx, workspaceId, id);
+    if (plan?.status === 'paused') await setPlanPause(tx, workspaceId, plan, 'active');
     return { paused };
   }
 
