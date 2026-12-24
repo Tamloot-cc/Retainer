@@ -1213,6 +1213,10 @@ msgstr "Change history"
 msgid "Change history expired. This extension needs a catch-up scan before triggers can resume."
 msgstr "Change history expired. This extension needs a catch-up scan before triggers can resume."
 
+#: src/routes/jobs/plain.ts
+msgid "Change not approved"
+msgstr "Change not approved"
+
 #: src/routes/jobs/how.tsx
 msgid "Changed"
 msgstr "Changed"
@@ -2659,6 +2663,14 @@ msgstr "It wasn’t delivered"
 #: src/routes/jobs/plan-overview.tsx
 msgid "Its agent is paused"
 msgstr "Its agent is paused"
+
+#: src/routes/jobs/plain.ts
+msgid "Its automation was changed, and the person it works for hasn’t approved the change."
+msgstr "Its automation was changed, and the person it works for hasn’t approved the change."
+
+#: src/routes/jobs/plain.ts
+msgid "Its automation was changed, and the person it works for hasn’t approved the change. It continues once they publish a version."
+msgstr "Its automation was changed, and the person it works for hasn’t approved the change. It continues once they publish a version."
 
 #: src/routes/automations/change.tsx
 msgid "Its earlier rules can’t be turned back on. After restoring, add a start rule or start it by hand."
@@ -5173,6 +5185,10 @@ msgstr "The agent reads it on its next try, within 15 minutes."
 #: src/routes/jobs/detail.tsx
 msgid "The agent reads it once access is back."
 msgstr "The agent reads it once access is back."
+
+#: src/routes/jobs/detail.tsx
+msgid "The agent reads it once the change is approved."
+msgstr "The agent reads it once the change is approved."
 
 #: src/routes/jobs/detail.tsx
 msgid "The agent reads it right away."

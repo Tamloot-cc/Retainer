@@ -447,7 +447,9 @@ and takes the version's record grants, model allowance and tools. A job a
 trigger started takes the version's `triggerMember` accounts when that
 member is the job's principal. Any other job keeps its bound accounts whose
 registration the version still grants. If a granted tool then has no
-account, the job gets the error `job_authority_lost`. Spent runs and
+account, the job gets the error `job_authority_lost`. If the job's member
+has not approved a version that needs their approval, it gets
+`job_version_refused`, handled the same way. Spent runs and
 sends stay spent. The approval review returns `liveJobs`, the number of live
 jobs that will continue on the version. One-off plans never move. A
 withdrawn version with no successor bars new effects as before.

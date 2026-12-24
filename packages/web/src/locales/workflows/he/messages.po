@@ -1213,6 +1213,10 @@ msgstr "היסטוריית שינויים"
 msgid "Change history expired. This extension needs a catch-up scan before triggers can resume."
 msgstr "תוקף היסטוריית השינויים פג. ההרחבה זקוקה לסריקת השלמה לפני שכללי ההתחלה יוכלו לחזור לפעול."
 
+#: src/routes/jobs/plain.ts
+msgid "Change not approved"
+msgstr "השינוי לא אושר"
+
 #: src/routes/jobs/how.tsx
 msgid "Changed"
 msgstr "השתנה"
@@ -2659,6 +2663,14 @@ msgstr "לא הגיע ליעד"
 #: src/routes/jobs/plan-overview.tsx
 msgid "Its agent is paused"
 msgstr "הסוכן שלה מושהה"
+
+#: src/routes/jobs/plain.ts
+msgid "Its automation was changed, and the person it works for hasn’t approved the change."
+msgstr "האוטומציה שונתה, ומי שהמשימה פועלת בשמו עדיין לא אישר את השינוי."
+
+#: src/routes/jobs/plain.ts
+msgid "Its automation was changed, and the person it works for hasn’t approved the change. It continues once they publish a version."
+msgstr "האוטומציה שונתה, ומי שהמשימה פועלת בשמו עדיין לא אישר את השינוי. המשימה תמשיך אחרי שתפורסם גרסה באישורו."
 
 #: src/routes/automations/change.tsx
 msgid "Its earlier rules can’t be turned back on. After restoring, add a start rule or start it by hand."
@@ -5173,6 +5185,10 @@ msgstr "הסוכן יקרא אותה בניסיון הבא, תוך 15 דקות."
 #: src/routes/jobs/detail.tsx
 msgid "The agent reads it once access is back."
 msgstr "הסוכן יקרא אותה כשהגישה תחזור."
+
+#: src/routes/jobs/detail.tsx
+msgid "The agent reads it once the change is approved."
+msgstr "הסוכן יקרא אותה כשהשינוי יאושר."
 
 #: src/routes/jobs/detail.tsx
 msgid "The agent reads it right away."

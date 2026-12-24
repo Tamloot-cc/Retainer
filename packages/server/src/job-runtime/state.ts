@@ -174,12 +174,16 @@ export async function returnDeliveries(tx: Tx, run: Pick<JobRun, 'id'>) {
 }
 
 /**
- * The job may not act now: its member left, or its account is gone. No run
- * starts, but claims keep looking, so it resumes once access is back or a new
- * version fixes it. In its last window there is nothing left to wait for.
+ * The job may not act now: its member left, its account is gone, or its plan
+ * moved to a version that member has not agreed to. No run starts, but claims
+ * keep looking, so it resumes once access is back or a new version fixes it.
+ * In its last window there is nothing left to wait for.
  */
-export async function loseAccess(tx: Tx, job: JobView): Promise<JobState> {
-  const reason = 'job_authority_lost';
+export async function loseAccess(
+  tx: Tx,
+  job: JobView,
+  reason: 'job_authority_lost' | 'job_version_refused' = 'job_authority_lost',
+): Promise<JobState> {
   if (job.final_due_at) {
     await closeJob(tx, job, 'expired', reason);
     return 'expired';

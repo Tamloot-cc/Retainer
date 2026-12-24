@@ -416,7 +416,9 @@ const noteTiming = (job: JobDetail) =>
   job.error && job.state !== 'running'
     ? job.error.code === 'job_authority_lost'
       ? msg`The agent reads it once access is back.`
-      : msg`The agent reads it on its next try, within 15 minutes.`
+      : job.error.code === 'job_version_refused'
+        ? msg`The agent reads it once the change is approved.`
+        : msg`The agent reads it on its next try, within 15 minutes.`
     : job.startAt && job.runsStarted === 0
       ? msg`The agent reads it when the job starts.`
       : job.state === 'running'

@@ -782,7 +782,10 @@ export type PreparedJob = {
 };
 
 export type JobError = {
-  /** The last failed run's code, or `job_authority_lost` when the job has no access. */
+  /**
+   * The last failed run's code, `job_authority_lost` when the job has no access, or
+   * `job_version_refused` when its plan changed and the member it acts for has not approved that.
+   */
   code: string;
   since: string;
   /** Failed runs in a row. */

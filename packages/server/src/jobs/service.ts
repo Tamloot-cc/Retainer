@@ -157,6 +157,7 @@ import {
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { publishedPages } from '../pages/service.js';
 import { getSchema } from '../schema/compiled.js';
+import { readTrust, type TrustConnection, trustedCaller } from '../trust.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import { availableWhatsAppLines } from '../voice-agents/service.js';
 import {
@@ -2266,13 +2267,31 @@ export class Jobs {
     }
     await this.publishCandidateInTransaction(
       tx,
-      caller,
+      await this.asTrustedPerson(tx, caller, draft),
       { userId, admin: false },
       { draftId: draft.id },
       { allowAccess: scopedJobDigest(jobReviewDigest(version), scope), pendingWork: 'drain' },
     );
     await this.saveFirstUndo(tx, caller.workspaceId, draft, plan);
     return true;
+  }
+
+  /**
+   * A trusted agent's edit is its person's decision, recorded as theirs
+   * whether or not it adds power (agent-trust spec 5). Live jobs that act for
+   * that person then follow it. Without trust the edit stays the agent's own.
+   */
+  private async asTrustedPerson(tx: Tx, caller: Caller, draft: JobDraftRow): Promise<Caller> {
+    const [request] = await tx<
+      { connection: TrustConnection | null }[]
+    >`select connection from automation_requests where workspace_id=${caller.workspaceId}
+        and job_draft_id=${draft.id} and owner_id=${draft.member_id} and journey and cancelled_at is null`;
+    const connection = request?.connection;
+    if (!connection || connection.userId !== draft.member_id) return caller;
+    const trust = await readTrust(tx, connection);
+    if (!trust) return caller;
+    const { workspaceId, actor } = caller;
+    return { ...caller, actor: trustedCaller({ workspaceId, actor, scopes: [] }, trust).actor };
   }
 
   async lockAutomationStart(tx: Tx, workspaceId: string, planId: string, versionId: string) {

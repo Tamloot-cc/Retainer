@@ -165,17 +165,12 @@ export function widensFence(before: JobFence, after: JobFence | undefined) {
 }
 
 /**
- * The grant a live job takes when it moves to a new version (§11.1): the
- * version's records, model, calendar and tools, for the same member. A job a trigger
- * started takes the version's named accounts when it names the same member;
- * otherwise it keeps the accounts it was bound to. Returns null when a
- * granted tool has no bound account.
+ * Whether the member who started a job still has to agree to this version: it
+ * widens the job's grant, and someone else approved it.
  */
-export function movedAuthority(old: JobAuthority, version: JobVersion): JobAuthority | null {
+export function needsMemberApproval(old: JobAuthority, version: JobVersion): boolean {
   const grant = version.grant_ceiling;
-  const named = grant.triggerMember;
-  if (old.trigger && named?.userId !== old.principalUserId) return null;
-  if (
+  return (
     !old.trigger &&
     version.approved_by?.id !== old.principalUserId &&
     ((old.fence && widensFence(old.fence, grant.fence)) ||
@@ -194,8 +189,22 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
       grant.tools.some(
         (tool) => !old.tools.some((before) => requestHash(tool) === requestHash(before)),
       ))
-  )
-    return null;
+  );
+}
+
+/**
+ * The grant a live job takes when it moves to a new version (§11.1): the
+ * version's records, model, calendar and tools, for the same member. A job a trigger
+ * started takes the version's named accounts when it names the same member;
+ * otherwise it keeps the accounts it was bound to. Returns null when it names
+ * someone else, the member still has to agree to it, or a granted tool has no
+ * bound account.
+ */
+export function movedAuthority(old: JobAuthority, version: JobVersion): JobAuthority | null {
+  const grant = version.grant_ceiling;
+  const named = grant.triggerMember;
+  if (old.trigger && named?.userId !== old.principalUserId) return null;
+  if (needsMemberApproval(old, version)) return null;
   const accounts =
     old.trigger && named?.userId === old.principalUserId
       ? named.accounts
