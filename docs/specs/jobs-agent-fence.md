@@ -116,7 +116,8 @@ normal event grants while the outside addresses remain approved. A matched
 reply wakes that assignment without a trigger. If the assignment has ended,
 the matched reply does not start work on the contact. Listing an address
 grants no access to its CRM record or unrelated conversations and adds no
-CRM write targets. To include a new outside recipient, start a new email.
+CRM write targets. A family write can cite a readable reply as its source.
+To include a new outside recipient, start a new email.
 A reply can reach only family addresses and approved outside addresses from
 the original send. See [known limits](#7-known-gaps-in-v1).
 

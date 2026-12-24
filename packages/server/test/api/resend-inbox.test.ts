@@ -1895,14 +1895,15 @@ it('keeps simultaneous replies from one outside person private to the sending as
   const observer = await w.start(w.plan, contact);
   const jobs = [];
   for (const name of ['A', 'B']) {
-    const job = await w.start(w.plan, await w.person(name));
+    const person = await w.person(name);
+    const job = await w.start(w.plan, person);
     const message = { subject: 'Scan', body: `For patient ${name}` };
     await expect(
       w.invoke(job.lease, 'send', { ...message, to: 'other@example.com' }),
     ).rejects.toMatchObject({ code: 'job_family_fence' });
     const sent = await w.send(job.lease, 'send', { ...message, to: imaging.email });
     await w.settle(job.lease, 'wait');
-    jobs.push({ ...job, ...sent });
+    jobs.push({ ...job, ...sent, person });
   }
   const unrelated = w.receive(imaging.email);
   await w.sync();
@@ -1945,6 +1946,14 @@ it('keeps simultaneous replies from one outside person private to the sending as
     await expect(
       w.invoke(lease, 'reply', { replyReference: stranger.item, body: 'No' }),
     ).rejects.toMatchObject({ code: 'job_family_fence' });
+    const cite = (source: string) =>
+      w.effect(lease, 'record_write', 'records.upsert', 'task', {
+        object: 'task',
+        values: { title: 'Confirm Thursday', person: job.person },
+        source,
+      });
+    await expect(cite(other.event_id)).rejects.toMatchObject({ code: 'job_family_fence' });
+    await expect(cite(own.event_id)).resolves.toMatchObject({ status: 'done' });
     await w.send(lease, 'reply', { replyReference: own.item, body: 'Confirmed.' });
   }
 });

@@ -256,6 +256,11 @@ export function requireReplyEvent(scope: FamilyScope, id: string, outside?: stri
     );
 }
 
+function requireFamilySource(scope: FamilyScope, source: string) {
+  if (!familyCanRead(scope, source))
+    throw fenceRefusal('cite an event in the family or this assignment’s own outside email thread');
+}
+
 /** A CRM writer can change a relation while a job waits for a record lock.
  * Lock the cited source first, then the family relation owners and the
  * destination, and resolve the scope again before installing its policies.
@@ -270,7 +275,7 @@ export async function lockFamilyWriteScope(
   if (!before) return null;
   if (id) requireFamilyRecord(before, id);
   if (source) {
-    requireFamilyRecord(before, source);
+    requireFamilySource(before, source);
     await tx`select id from records where workspace_id=${lease.workspaceId} and id=${source}
       for no key update`;
   }
@@ -281,7 +286,7 @@ export async function lockFamilyWriteScope(
   if (!scope || scope.family.some((member) => !before.family.includes(member)))
     throw fenceRefusal('the family changed while the write was waiting');
   if (id) requireFamilyRecord(scope, id);
-  if (source) requireFamilyRecord(scope, source);
+  if (source) requireFamilySource(scope, source);
   return scope;
 }
 
@@ -290,8 +295,10 @@ export function restrictFamilyReads(tx: Tx, scope: FamilyScope) {
   return restrictFamily(tx, { ...scope, records: [...scope.records, ...scope.mail.keys()] });
 }
 
-export async function restrictFamily(tx: Tx, scope: FamilyScope) {
-  await tx`select set_config('app.job_fence_ids', ${scope.records.join(',')}, true),
+export async function restrictFamily(tx: Tx, scope: FamilyScope, source?: string) {
+  // Allow the cited event through RLS for lockSource without making it a write or relation target.
+  const ids = source && scope.mail.has(source) ? [...scope.records, source] : scope.records;
+  await tx`select set_config('app.job_fence_ids', ${ids.join(',')}, true),
     set_config('app.job_fence_active', '1', true)`;
 }
 
