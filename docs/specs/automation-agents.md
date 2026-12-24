@@ -148,10 +148,19 @@ cross it. An agent for one role needs these rules added:
 | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
 | Call the person               | A call may go only to a number saved on a record in the family                                         |
 | Write to an outside contact   | The agent's permissions list approved contacts, such as an imaging center. The agent cannot change it |
-| Read the contact's reply      | The email belongs to the assignment that sent it. Its thread is readable there and wakes it            |
+| Read the contact's reply      | A reply matched to the original send wakes the sending assignment, which can read the thread            |
 | Speak with someone new        | A live conversation with an unknown number may create a record. That record starts the fence           |
 | Know the person on a call     | The caller's number finds the person. The live conversation then uses the same fence as the assignment |
 | Offer and book times          | The same "find times" and booking tools on every channel, written or live                              |
+
+**Outside email.** The approved version can list up to 20 named addresses in
+`grantCeiling.fence.outsideContacts`. Each turn receives the names and addresses.
+An assignment can start a thread from Resend Inbox or Gmail. It can read and
+answer replies matched to its send, even when the contact has a person record.
+A lost Resend confirmation or a second connected Gmail mailbox can break that
+match. See [known limits](jobs-agent-fence.md#7-known-gaps-in-v1). Calls, WhatsApp and calendar guests stay inside
+the family. See [the fence rules](jobs-agent-fence.md#4-the-fence) for the
+grant, recipient checks and thread identity.
 
 **Trust the agent with the wording.** The fence decides whom the agent can
 reach, not what it writes. There are no fixed forms or field lists. To arrange
@@ -366,9 +375,15 @@ as a receptionist.
 6. Pausing the agent stops every channel and every assignment.
 7. A member with a disconnected or stale calendar is still never offered as free.
 
-### 9.4 Not in this build
+### 9.4 Outside contacts
 
-Outside contacts (the imaging center), starting on a stage change, conflicts
+The first build left out outside contacts. The follow-up implements the two
+email rules in §3.5. Two assignments can now arrange scans with the same
+imaging center in separate threads. Retainer routes matched replies by the original send.
+
+### 9.5 Still outside this build
+
+Starting on a stage change, conflicts
 between agents, moving an assignment to another agent, and giving a plan to
 an agent that already exists.
 

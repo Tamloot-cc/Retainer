@@ -18,6 +18,9 @@ export type FamilyScope = {
   types: string[];
   records: string[];
   emails: string[];
+  outsideEmails: string[];
+  /** Readable and replyable, never additional CRM write targets. */
+  mail: Map<string, string[]>;
   calendarBookings: string[];
 };
 
@@ -32,7 +35,7 @@ export async function familyScope(tx: Tx, lease: JobLease): Promise<FamilyScope 
     from jobs j join job_runs r on r.job_id=j.id and r.workspace_id=j.workspace_id
     where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId} and r.id=${lease.runId}`;
   if (!job?.fence) return null;
-  return resolveFamilyScope(tx, lease.workspaceId, job.focus, job.fence);
+  return resolveFamilyScope(tx, lease.workspaceId, job.focus, job.fence, lease.jobId);
 }
 
 export async function resolveFamilyScope(
@@ -40,6 +43,7 @@ export async function resolveFamilyScope(
   workspaceId: string,
   focusId: string | null,
   fence: JobFence,
+  jobId?: string,
 ): Promise<FamilyScope> {
   const [focus] = await tx<{ id: string; object_type_id: string }[]>`
     select id,object_type_id from records where workspace_id=${workspaceId}
@@ -86,14 +90,14 @@ export async function resolveFamilyScope(
   const types = [...familyTypes];
   // A record attached to two families is outside the scope, including events
   // whose other participant or subject is a member of a different family.
-  const related = await tx<{ id: string }[]>`
+  const related = await tx<{ id: string; event: boolean }[]>`
     with attachments as (
       select l.source_record_id as id from record_links l join fields f on f.id=l.field_id
         where l.workspace_id=${workspaceId} and l.target_record_id=any(${family}::uuid[]) and f.status='active'
       union select event_id from event_links
         where workspace_id=${workspaceId} and record_id=any(${family}::uuid[])
     )
-    select r.id from attachments a join records r on r.id=a.id
+    select r.id,exists(select 1 from event_records e where e.record_id=r.id) as event from attachments a join records r on r.id=a.id
     where r.workspace_id=${workspaceId} and r.deleted_at is null and r.merged_into_id is null
       and r.object_type_id=any(${schema.visibleObjectIds}::uuid[])
       and not (r.object_type_id=any(${types}::uuid[]))
@@ -111,10 +115,19 @@ export async function resolveFamilyScope(
   const emails = await tx<{ value: string }[]>`
     select distinct i.value from record_identifiers i join fields f on f.id=i.field_id
       where i.workspace_id=${workspaceId} and i.record_id=any(${family}::uuid[]) and i.kind='email' and f.status='active'`;
+  const outsideEmails = fence.outsideContacts?.map(({ email }) => email) ?? [];
+  const events = related.filter((row) => row.event).map((row) => row.id);
+  const threads =
+    events.length || (jobId && outsideEmails.length)
+      ? await outsideThreadEvents(tx, workspaceId, jobId, events, outsideEmails, family, types)
+      : [];
+  // A participant link (including the contact's own Person record) must
+  // never make another assignment's outside thread part of this family.
+  const reserved = new Set(threads.map(({ id }) => id));
   // A job may write its own appointment records. Only a staff assertion or
   // a reception conversation that actually created this calendar entry can
   // establish the reference. A job-authored ID grants no calendar access.
-  const appointments = related.map(({ id }) => id);
+  const appointments = related.map(({ id }) => id).filter((id) => !reserved.has(id));
   const bookings =
     fence.calendarEntryField && appointments.length
       ? await tx<{ id: string }[]>`
@@ -156,10 +169,88 @@ export async function resolveFamilyScope(
   return {
     family,
     types,
-    records: [...family, ...related.map((row) => row.id)],
+    records: [...family, ...appointments],
+    outsideEmails,
+    mail: new Map(
+      threads.flatMap(({ id, recipients }) => (recipients ? [[id, recipients] as const] : [])),
+    ),
     emails: emails.map((row) => row.value),
     calendarBookings: bookings.map(({ id }) => id),
   };
+}
+
+/**
+ * Only a new send can open this exception. Gmail supplies a thread ID on
+ * the sending connection. Resend supplies a message ID, which its inbox
+ * lists as <thread>:<message> even before the sent message is imported.
+ * Never follow a merged CRM conversation, a reply claim or a contact ID.
+ */
+async function outsideThreadEvents(
+  tx: Tx,
+  workspaceId: string,
+  jobId: string | undefined,
+  related: string[],
+  approved: string[],
+  family: string[],
+  types: string[],
+) {
+  return tx<{ id: string; recipients: string[] | null }[]>`
+    with starts as (
+      select id,job_id,operation,account_binding,provider_message_id,provider_thread_id,
+        request->'outsideEmails' as recipients
+      from job_actions where workspace_id=${workspaceId} and request ? 'outsideEmails'
+        and dispatch_state='submitted' and status <> 'failed'
+    ), messages as (
+      select d.message_id as id,a.id as start_id,a.job_id,a.recipients
+      from starts a join gmail_deliveries d on d.workspace_id=${workspaceId}
+        and d.connection_id=(a.account_binding->>'connectionId')::uuid
+        and d.provider_thread_id=a.provider_thread_id
+      where a.operation='gmail_send_email'
+      union all
+      select r.event_id,a.id,a.job_id,a.recipients
+      from starts a join source_bindings b on b.workspace_id=${workspaceId}
+        and b.installation_id=(a.account_binding->>'installationId')::uuid and b.connection_id is null
+      join source_items sent on sent.workspace_id=b.workspace_id and sent.account_id=b.account_id
+        and sent.external_id=sent.thread_id || ':' || a.provider_message_id
+      join source_items i on i.workspace_id=b.workspace_id and i.account_id=b.account_id
+        and i.thread_id=sent.thread_id and i.state='live'
+      join source_revisions r on r.workspace_id=i.workspace_id and r.item_id=i.id and r.is_current
+      where a.operation='inbox_send_email'
+    )
+    select m.id, case when count(distinct m.start_id)=1 and bool_and(m.job_id=${jobId ?? null}::uuid
+      and m.recipients <@ ${tx.json(approved)}::jsonb
+      and not exists (
+        select 1 from event_links l join records other on other.id=l.record_id
+        where l.event_id=m.id and other.deleted_at is null
+          and other.object_type_id=any(${types}::uuid[]) and not (other.id=any(${family}::uuid[]))
+          -- Gmail carries prior participants onto the latest event without a handle.
+          -- Only a link from this very send's provider thread can identify them.
+          and not (l.link='participant' and (m.recipients ? coalesce(l.handle,'') or
+            (l.handle is null and exists (
+              select 1 from messages prior join event_links participant on participant.event_id=prior.id
+              where prior.start_id=m.start_id and participant.record_id=l.record_id
+                and participant.link='participant' and m.recipients ? participant.handle
+            ))))
+      )) then jsonb_agg(m.recipients)->0 end as recipients
+    from messages m join records r on r.id=m.id and r.workspace_id=${workspaceId} and r.deleted_at is null
+    where m.job_id=${jobId ?? null}::uuid or m.id=any(${related}::uuid[])
+    group by m.id`;
+}
+
+export function readableFamily(scope: FamilyScope): FamilyScope {
+  return scope.mail.size ? { ...scope, records: [...scope.records, ...scope.mail.keys()] } : scope;
+}
+
+export function requireReplyEvent(scope: FamilyScope, id: string, outside?: string[]) {
+  const recipients = scope.mail.get(id);
+  if (!scope.records.includes(id) && !recipients)
+    throw fenceRefusal(
+      'reply to a family conversation or a thread this assignment started with an approved contact',
+    );
+  if (outside?.some((address) => !recipients?.includes(address)))
+    throw fenceRefusal(
+      'start a new email to include an outside contact who was not on the original send',
+    );
 }
 
 /** A CRM writer can change a relation while a job waits for a record lock.
@@ -230,6 +321,20 @@ export function requireFamilyEmails(scope: FamilyScope, addresses: readonly stri
     throw fenceRefusal('every recipient must have an email address on a family record');
 }
 
+// Calendar guests deliberately use requireFamilyEmails instead.
+function emailRecipients(scope: FamilyScope, addresses: readonly string[]) {
+  const outside = addresses.map(normalizeEmail).filter((email) => !scope.emails.includes(email));
+  if (
+    !addresses.length ||
+    addresses.some((address) => !z.email().safeParse(address).success) ||
+    outside.some((email) => !scope.outsideEmails.includes(email))
+  )
+    throw fenceRefusal(
+      'use a family email address or an exact address in grantCeiling.fence.outsideContacts for every To, Cc and reply destination',
+    );
+  return outside.length ? outside : undefined;
+}
+
 /** Ownership edges and contact fields are fixed on existing records. New
  * non-family records must name a family member in an owning relation. */
 export function checkFamilyWrite(
@@ -289,22 +394,23 @@ export async function checkFamilyTool(
           .nullable(),
       })
       .parse(input);
-    requireFamilyEmails(scope, [...envelope.to, ...envelope.cc]);
-    if (envelope.reply) {
-      const [target] = await tx<{ id: string }[]>`select message_id as id from gmail_deliveries
+    const outside = emailRecipients(scope, [...envelope.to, ...envelope.cc]);
+    if (!envelope.reply) return outside;
+    const [target] = await tx<{ id: string }[]>`select message_id as id from gmail_deliveries
         where workspace_id=${lease.workspaceId} and connection_id=${account.connectionId}
           and provider_message_id=${envelope.reply.messageId} and provider_thread_id=${envelope.reply.threadId}`;
-      if (!target) throw fenceRefusal('the reply must be on a family conversation');
-      requireFamilyRecord(scope, target.id);
-    }
+    if (!target)
+      throw fenceRefusal(
+        'use a live email from this account in a family conversation or this assignment’s own thread',
+      );
+    requireReplyEvent(scope, target.id, outside);
     return;
   }
 
   if (account.registrationId === RESEND_INBOX_REGISTRATION_ID) {
     if (action.operation === 'inbox_send_email') {
       const { to } = z.object({ to: z.email() }).parse(input);
-      requireFamilyEmails(scope, [to]);
-      return;
+      return emailRecipients(scope, [to]);
     }
     if (action.operation === 'inbox_reply') {
       const { replyReference } = z.object({ replyReference: z.uuid() }).parse(input);
@@ -315,8 +421,10 @@ export async function checkFamilyTool(
           join event_bodies b on b.event_id=r.event_id
         where i.workspace_id=${lease.workspaceId} and i.id=${replyReference} and i.state='live'
           and s.installation_id=${account.installationId} and s.connection_id is null`;
-      if (!target) throw fenceRefusal('the reply must be on a family conversation');
-      requireFamilyRecord(scope, target.id);
+      if (!target)
+        throw fenceRefusal(
+          'use a live email from this account in a family conversation or this assignment’s own thread',
+        );
       // The inbox importer writes the metadata header above the email body.
       const line = target.body
         .split('\n\n', 1)[0]
@@ -331,7 +439,7 @@ export async function checkFamilyTool(
             const raw = address.trim();
             return /^[^<>]*<([^<>]+)>$/.exec(raw)?.[1]?.trim() ?? raw;
           }) ?? [];
-      requireFamilyEmails(scope, addresses);
+      requireReplyEvent(scope, target.id, emailRecipients(scope, addresses));
       return;
     }
   }

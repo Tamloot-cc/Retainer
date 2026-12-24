@@ -190,7 +190,12 @@ export async function submitJobAction(
   const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
   if (action.status !== 'pending' || action.dispatch_state !== 'reserved')
     return { ...action, dispatchGranted: false };
-  if (authority.fence && action.kind === 'tool') await checkFamilyTool(tx, lease, action);
+  // Only the broker can record that this send started an outside thread.
+  // Keep that fact with the receipt even if the family or plan later changes.
+  const outside =
+    authority.fence && action.kind === 'tool'
+      ? await checkFamilyTool(tx, lease, action)
+      : undefined;
   if (action.retry_of) {
     const [authorized] =
       await tx`select 1 from job_inbox where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
@@ -231,6 +236,7 @@ export async function submitJobAction(
     JobAction[]
   >`update job_actions set dispatch_state='submitted',dispatch_nonce=${randomUUID()},
     dispatch_run_id=${lease.runId},dispatch_fence=${lease.fence}::bigint,dispatch_at=clock_timestamp(),
+    request=(request - 'outsideEmails') || ${tx.json(outside ? { outsideEmails: outside } : {})}::jsonb,
     provider_idempotency_key=${dispatch.providerIdempotencyKey ?? null},provider_draft_id=${dispatch.providerDraftId ?? null},
     extension_job_id=coalesce(extension_job_id,${dispatch.extensionJobId ?? null}::uuid)
     where id=${actionId} returning *`;

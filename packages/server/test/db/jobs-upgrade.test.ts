@@ -690,6 +690,48 @@ describe('jobs upgrade races (§20)', () => {
     expect(results.find(({ status }) => status === 'failed')?.errorCode).toBe('send_gap');
   });
 
+  it('drops removed outside contacts at the next claim and refuses unapproved additions for a member', async () => {
+    const plan = await clinicPlan({ tools: false, rules: {} });
+    const outsideContacts = [{ name: 'Example Imaging', email: 'scans@example.com' }];
+    const fence = { family: [], outsideContacts };
+    const authority: JobAuthority = {
+      ...plan.authority,
+      trigger: false,
+      basis: 'member',
+      principalUserId: people.dana.id,
+      fence,
+    };
+    await db.owner`update job_plan_versions set grant_ceiling=grant_ceiling||${db.owner.json({ fence })} where id=${plan.versionId}`;
+    const jobId = await startedJob({ ...plan, authority }, await patient('Example'));
+    const run = required(await engine.claim(workspaceId, jobId));
+    async function change(prior: string, number: number, contacts: typeof outsideContacts) {
+      const id = randomUUID();
+      await db.owner`insert into job_plan_versions(id,workspace_id,plan_id,number,name,goal,completion_criteria,
+        source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,rules,validation,created_by)
+        select ${id},workspace_id,plan_id,${number},name,goal,completion_criteria,source,source_digest,sdk_version,
+        input_schema,intent_steps,grant_ceiling||${db.owner.json({ fence: { family: [], outsideContacts: contacts } })},limits,rules,validation,created_by
+        from job_plan_versions where id=${prior}`;
+      const [next] = await db.owner<JobVersion[]>`select * from job_plan_versions where id=${id}`;
+      await db.owner`update job_plan_versions set consented_by=${people.admin.id},consented_at=now(),
+        consent_digest=${jobReviewDigest(required(next))} where id=${id}`;
+      await jobs.approveVersion(session, plan.planId, id, prior);
+      return id;
+    }
+    const narrowed = await change(plan.versionId, 2, []);
+    const current = async () =>
+      (
+        await db.owner`select state,authority->'fence'->'outsideContacts' as contacts from jobs where id=${jobId}`
+      )[0];
+    expect(await current()).toMatchObject({ contacts: outsideContacts });
+    await engine.settle(run.lease, wait('check'));
+    const after = required(await wakeTimer(jobId));
+    expect(await current()).toMatchObject({ contacts: [] });
+    await engine.settle(after.lease, wait('check'));
+    await change(narrowed, 3, outsideContacts);
+    expect(await wakeTimer(jobId)).toBeNull();
+    expect(await current()).toMatchObject({ contacts: [], state: 'stuck' });
+  });
+
   it('runs a claim racing an approval on one version, and the next run on the new one', async () => {
     const plan = await clinicPlan({ tools: false });
     const focus = await patient('Moved');

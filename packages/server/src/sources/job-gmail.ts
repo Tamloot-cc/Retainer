@@ -51,7 +51,8 @@ export async function routeJobGmailMessage(
     return;
   }
 
-  if (!input.linkedRecordIds.length) return;
+  // An ended outside thread must not start or wake a job on the contact.
+  if (input.owner?.outside || !input.linkedRecordIds.length) return;
   const plans = await tx<{ id: string }[]>`
     select p.id from job_plans p
     where p.workspace_id=${workspaceId} and p.status in ('active','paused') and exists(

@@ -52,7 +52,13 @@ part is an edit to the follow-up plan, with no engine change:
 A plan declares which relations make a family in its approved grant, for example:
 
 ```ts
-grantCeiling: { /* other grants */ fence: { family: ['parent', 'children'] } }
+grantCeiling: {
+  /* other grants */
+  fence: {
+    family: ['parent', 'children'],
+    outsideContacts: [{ name: 'Example Imaging', email: 'scans@example.com' }],
+  },
+}
 ```
 
 - **Family:** the focus record and the records those relations name. Siblings are
@@ -75,17 +81,44 @@ fence.
 
 | What       | Rule                                                                                                          |
 | ---------- | ------------------------------------------------------------------------------------------------------------- |
-| Reads      | Family and their records only, including search filters, linked records, counts and timelines                 |
-| Events     | Hidden if another known customer of a family type also takes part or is the subject, such as a group email with two families |
+| Reads      | Family and their records, plus the assignment’s own outside email events as described below                 |
+| Events     | Hide group events involving another family. An approved contact participating in the assignment’s outside thread is allowed |
 | Writes     | Family and their records only. A new record is linked to the family                                           |
 | Never      | The plan and agent cannot create family members, change email or phone fields, family links or whom a record belongs to |
-| Recipients | Every address or number reached is on a family record: email, reply, WhatsApp, calendar guests                |
+| Recipients | Email may also reach approved outside addresses. WhatsApp and calendar guests stay family only                |
 | Calendar   | Free and busy times and coverage. No titles, guests or entry IDs. Only the family's own bookings can be moved |
 | Calls      | Only to a family record, on a number saved on it                                                              |
 | Other      | A tool or operation with no fence rule is refused                                                             |
 
 The "Never" row matters: an agent that can edit an email address or a parent link
 can widen its own fence.
+
+**Outside email.** `outsideContacts` is optional. Give up to 20 entries with a
+single-line name (1–80 characters) and one exact email address (up to 254
+characters). Trim and lowercase addresses before comparison. Reject duplicates,
+wildcards and domain rules. No list means family only. Each agent turn gets the
+approved list directly, even when the plan omits the run context. Plan code
+and agent tools cannot edit it.
+
+Adding an address widens the grant. Removing, renaming or reordering entries
+does not. The usual [version move](jobs-upgrade.md#111-live-jobs-follow-the-active-version)
+and member consent rules apply. A run finishes on its own version. At the next
+claim an assignment cannot take wider authority on behalf of a member who did
+not approve it. The review and dry run show the names and addresses. A preview
+has no sending assignment and reads only its sample record.
+
+Start a separate thread per assignment. At dispatch the broker records the
+outside recipients of a new send in the action ledger. Gmail identifies the
+thread on the sending connection. Resend Inbox lists the returned message ID
+under a thread on that installation. A reply claim alone grants no access.
+For a matched thread, the sending assignment can read those events with the
+normal event grants while the outside addresses remain approved. A matched
+reply wakes that assignment without a trigger. If the assignment has ended,
+the matched reply does not start work on the contact. Listing an address
+grants no access to its CRM record or unrelated conversations and adds no
+CRM write targets. To include a new outside recipient, start a new email.
+A reply can reach only family addresses and approved outside addresses from
+the original send. See [known limits](#7-known-gaps-in-v1).
 
 **Where it is enforced.** Reads and writes: a restrictive row-level security
 policy, set from the job's identity, as [ARCHITECTURE.md](../../ARCHITECTURE.md)
@@ -144,8 +177,8 @@ the plan is saved is checked then.
 1. A job for one patient cannot read, find or count another patient's record,
    task, appointment or conversation, by any read.
 2. A write outside the family, or to contact details or family links, is refused.
-3. A send, reply or invitation to an address that is not on a family record is
-   refused.
+3. A send or reply to an unlisted address outside the family is refused.
+   An invitation to any outside contact is refused.
 4. A calendar read shows no titles.
 5. A plan with no `fence` behaves as before.
 6. A 200,000-character Hebrew playbook saves and runs.
@@ -156,9 +189,20 @@ the plan is saved is checked then.
 
 ## 7. Known gaps in v1
 
+Two limits affect outside email ([issue #506](https://github.com/Tamloot-cc/Retainer/issues/506)).
+
+- Resend Inbox may deliver a send without returning confirmation. Without
+  the message ID, Retainer cannot match the reply to its sending assignment.
+  Work on the contact may read the reply or wake on it instead.
+- If a reply also reaches a second connected Gmail mailbox, that copy can
+  trigger work on the contact. If the copy arrives first, that work may
+  also read the reply before the sending mailbox imports it.
+
+Other limits
+
 - Sending hours are only in the playbook.
 - The agent can still say something wrong to the right person, and a hostile
-  email can still influence it. The damage stays inside one family.
+  email can still influence it. The fence still limits recipients to family and approved outside email contacts.
 - A parent's email about another child, attached only to the parent, is readable.
   The fence uses the CRM relations and participant matches, and cannot infer
   additional customers from free text.

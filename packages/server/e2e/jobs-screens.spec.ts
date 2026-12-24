@@ -15,7 +15,7 @@ import { createOrganization, setOrganizationMember } from '../src/workspaces/org
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
 import { selectViewLevel } from './helpers.js';
-import { isolatedName } from './localization-helpers.js';
+import { chooseAccountLanguage, isolatedName } from './localization-helpers.js';
 import { independentOfStructuredText } from './structured-text.js';
 
 // The clinic plan of jobs-upgrade §15 with patients in every state the screens show.
@@ -213,7 +213,10 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       additionalProperties: false,
     },
     grantCeiling: {
-      fence: { family: [] },
+      fence: {
+        family: [],
+        outsideContacts: [{ name: 'Example Imaging', email: 'scans@example.com' }],
+      },
       records: [
         { operation: 'records.get', objectTypeId: person.id },
         { operation: 'records.query', objectTypeId: task.id },
@@ -602,7 +605,17 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     page.getByText(`Version 1, approved today by ${isolatedName('Ada Front')}`),
   ).toBeVisible();
   await independentOfStructuredText(page, '**/v1/job-plans/*', can);
+  const contact = `${isolatedName('Example Imaging')} (${isolatedName('scans@example.com')})`;
+  await expect(can.getByText(`Approved for email only: ${contact}`)).toBeVisible();
   await capture(page, '3-plan-how');
+  const how = page.url();
+  await page.goto(`${accounts.url}/app/account`);
+  await chooseAccountLanguage(page, 'he');
+  await page.goto(how);
+  await expect(page.getByText(`מאושר לדוא״ל בלבד: ${contact}`)).toBeVisible();
+  await page.goto(`${accounts.url}/app/account`);
+  await chooseAccountLanguage(page, 'en');
+  await page.goto(how);
   await does.getByText('Recent checks', { exact: true }).click();
   const checks = page.getByRole('list', { name: 'Recent checks' });
   await expect(checks.getByText('Started 2 jobs', { exact: true })).toBeVisible();

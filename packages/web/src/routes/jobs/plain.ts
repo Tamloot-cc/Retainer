@@ -1147,9 +1147,11 @@ export function messageLines(
   i18n = englishI18n(),
 ): string[] {
   const only = focus && grant.fence ? fenceWords(grant, focus, i18n) : null;
+  const contacts = grant.fence?.outsideContacts;
   const lines = grant.tools
     .filter(({ effectClass, role }) => effectClass === 'send' && !isCalendarRole(role))
     .map(({ operation, role, registrationId }) => {
+      if (role === 'email_send' && contacts?.length && only) return t(i18n)`Emails ${only}`;
       if (role === 'email_send')
         return only ? t(i18n)`Emails only ${only}` : t(i18n)`Sends email from Gmail`;
       const label = tools.find(
@@ -1157,6 +1159,13 @@ export function messageLines(
       )?.label;
       return label ? capital(label) : operation;
     });
+  if (contacts?.length) {
+    for (const contact of contacts) {
+      const name = isolate(contact.name);
+      const email = isolate(contact.email);
+      lines.push(t(i18n)`Approved for email only: ${name} (${email})`);
+    }
+  }
   if (grant.messages) {
     const sender = access.find((item) => item.kind === 'whatsapp_sender');
     const limit = only ? t(i18n)`, only to ${only}` : '';

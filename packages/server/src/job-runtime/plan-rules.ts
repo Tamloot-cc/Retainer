@@ -1,4 +1,4 @@
-import type { JobPlanRules, JobPrevious } from '@retainer/shared';
+import type { JobFence, JobPlanRules, JobPrevious } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
 import { jobClock } from './state.js';
@@ -151,6 +151,14 @@ export async function planPrevious(
   };
 }
 
+export function addsOutsideContacts(before: JobFence, after: JobFence) {
+  return (
+    after.outsideContacts?.some(
+      ({ email }) => !before.outsideContacts?.some((contact) => contact.email === email),
+    ) ?? false
+  );
+}
+
 /**
  * The grant a live job takes when it moves to a new version (§11.1): the
  * version's records, model, calendar and tools, for the same member. A job a trigger
@@ -167,6 +175,7 @@ export function movedAuthority(old: JobAuthority, version: JobVersion): JobAutho
     version.approved_by?.id !== old.principalUserId &&
     ((old.fence &&
       (!grant.fence ||
+        addsOutsideContacts(old.fence, grant.fence) ||
         grant.fence.family.some((key) => !old.fence?.family.includes(key)) ||
         (grant.fence.calendarEntryField !== undefined &&
           grant.fence.calendarEntryField !== old.fence.calendarEntryField))) ||

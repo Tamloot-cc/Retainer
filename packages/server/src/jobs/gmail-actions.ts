@@ -10,7 +10,12 @@ import { installedTools } from '../extensions/tools.js';
 import { reserveJobAction } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
-import { checkFamilyTool, familyScope, requireFamilyRecord } from '../job-runtime/family-fence.js';
+import {
+  checkFamilyTool,
+  familyScope,
+  requireFamilyRecord,
+  requireReplyEvent,
+} from '../job-runtime/family-fence.js';
 import {
   type JobAction,
   type JobAuthority,
@@ -158,7 +163,7 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
       if (scope) {
         for (const recipient of [...input.to, ...(input.cc ?? [])])
           if ('person' in recipient) requireFamilyRecord(scope, recipient.person, true);
-        if (input.replyTo) requireFamilyRecord(scope, input.replyTo);
+        if (input.replyTo) requireReplyEvent(scope, input.replyTo);
       }
       const to = await resolveGmailRecipients(
         tx,
