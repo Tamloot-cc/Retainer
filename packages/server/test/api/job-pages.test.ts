@@ -33,6 +33,7 @@ import {
   revokePageLink,
   unpublishPage,
 } from '../../src/pages/service.js';
+import { JobReads } from '../../src/reads/jobs.js';
 import { createRecord, patchRecord } from '../../src/records/service.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { startTestApp } from '../helpers/app.js';
@@ -192,7 +193,17 @@ async function pageJob(
   );
   const jobId = required(started.jobId);
   const run = required(await engine.claim(workspaceId, jobId));
-  return { jobs, broker, jobId, run, lease: run.lease, approval, checked };
+  return {
+    jobs,
+    broker,
+    planId: plan.id,
+    definition,
+    jobId,
+    run,
+    lease: run.lease,
+    approval,
+    checked,
+  };
 }
 type Job = Awaited<ReturnType<typeof pageJob>>;
 
@@ -432,6 +443,22 @@ it('reads the family again after waiting for the page', async () => {
     (select count(*)::int from page_links where workspace_id=${world.workspaceId}) as links,
     (select count(*)::int from job_actions where job_id=${job.jobId}) as actions`;
   expect(counts).toEqual({ links: 0, actions: 0 });
+});
+
+it('shows each version of a plan its own pages', async () => {
+  const world = await clinic();
+  const { jobs, planId, definition } = await pageJob(world);
+  const { pages: _, ...grantCeiling } = definition.grantCeiling;
+  await jobs.createVersion(world.owner, planId, { ...definition, grantCeiling, intentSteps: {} });
+  const plan = await new JobReads(world.sql).plan(world.owner, planId);
+  const pages = plan.versions.map(({ number, access }) => ({
+    number,
+    pages: access.flatMap((item) => (item.kind === 'page' ? [item.pageId] : [])),
+  }));
+  expect(pages).toEqual([
+    { number: 2, pages: [] },
+    { number: 1, pages: [world.quote] },
+  ]);
 });
 
 it('lists published pages with their parameters among what a plan can ask for', async () => {

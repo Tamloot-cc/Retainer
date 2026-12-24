@@ -721,7 +721,7 @@ export class JobReads {
       // Versions mostly share their grants, so each distinct one is labeled once.
       const labels = new Map<string, Promise<AccessItem[]>>();
       const labelsFor = (grant: JobGrantCeiling) => {
-        const key = JSON.stringify([grant.calls, grant.messages]);
+        const key = JSON.stringify([grant.calls, grant.messages, grant.pages]);
         const found = labels.get(key) ?? jobExternalAccess(tx, caller.workspaceId, grant);
         labels.set(key, found);
         return found;
