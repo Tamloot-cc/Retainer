@@ -15,13 +15,19 @@ import {
   assertJobPlanNotStopping,
   closeJob,
   closeQuestions,
+  failureBackoff,
   fenceJobRun,
+  flagJob,
+  hasUnclaimedDelivery,
   isLiveJob,
   jobClock,
   lockJob,
+  loseAccess,
+  noError,
   openRun,
+  returnDeliveries,
+  runsUsed,
   staleLease,
-  stickJob,
   stopRetiredJobs,
 } from './state.js';
 import {
@@ -42,7 +48,8 @@ import {
 
 const REPORT_GRACE_MS = 15_000;
 const MAX_ATTEMPTS = 3;
-const FALLBACK_MS = 300_000;
+/** When a question with no time is looked at again. */
+const QUESTION_CHECK_MS = 300_000;
 /** Live runs at a time in one workspace, by default (`RETAINER_JOBS_CONCURRENCY`). */
 const DEFAULT_JOBS_CONCURRENCY = 4;
 // Leave room for context metadata and JSON escaping on 8,000-character notes.
@@ -190,8 +197,11 @@ export class JobEngine {
     let [job] = await tx<
       JobView[]
     >`select * from jobs where workspace_id=${workspaceId} and id=${jobId} for update skip locked`;
-    if (!job || !isLiveJob(job.state) || job.state === 'stuck') return null;
+    if (!job || !isLiveJob(job.state)) return null;
     let run = await openRun(tx, job);
+    const now = await jobClock(tx);
+    // Another worker may have dealt with it since it was picked. Look before anything can flag it.
+    if (!run && (!job.next_run_at || job.next_run_at > now)) return null;
     if (!run) {
       // Approval takes the configuration lock exclusively, so the active version is stable here.
       const target = await activeTarget(tx, workspaceId, job);
@@ -202,7 +212,7 @@ export class JobEngine {
         )
           return null;
         if (!plannedAuthority || (plannedAuthority.fence && !job.focus_record_id)) {
-          await stickJob(tx, job, 'job_authority_lost');
+          await loseAccess(tx, job);
           return null;
         }
         if (
@@ -227,7 +237,7 @@ export class JobEngine {
             target.limits.maxDays > job.limits.maxDays ||
             target.limits.maxRuns > job.limits.maxRuns
           ) {
-            await stickJob(tx, job, 'job_authority_lost');
+            await loseAccess(tx, job);
             return null;
           }
         }
@@ -238,13 +248,11 @@ export class JobEngine {
         if (!job) throw new Error('job version move returned no row');
       }
     }
-    const now = await jobClock(tx);
     const firstStart = job.runs_started === 0 ? job.start_at : null;
     if (firstStart && (firstStart > now || missedStart(job, now))) return null;
     if (job.expires_at <= now && !job.final_due_at) return null;
     if (run?.lease_until && run.lease_until > now) return null;
     if (run?.available_at && run.available_at > now) return null;
-    if (!run && (!job.next_run_at || job.next_run_at > now)) return null;
     const windowMs = job.limits.runSeconds * 1000;
     const finalWindowMs = windowMs + REPORT_GRACE_MS;
     if (!run && job.final_due_at && shifted(job.final_due_at, finalWindowMs) <= now) return null;
@@ -253,7 +261,7 @@ export class JobEngine {
       ({ actor } = await checkLiveAuthority(tx, workspaceId, job));
     } catch (error) {
       if (!(error instanceof AppError) || error.code !== 'job_authority_lost') throw error;
-      await stickJob(tx, job, error.code);
+      await loseAccess(tx, job);
       return null;
     }
     const versionId = run?.version_id ?? job.version_id;
@@ -289,21 +297,27 @@ export class JobEngine {
         attempt=attempt+${resumingPause ? 0 : 1},fence=fence+1,
         lease_until=${leaseUntil},effects_until=${effectsUntil},failure_code=null where id=${run.id} returning *`;
     } else {
-      if (job.runs_started >= job.limits.maxRuns) {
+      const [spent] = await tx<{ runs: number }[]>`select ${runsUsed(tx, jobId)} as runs`;
+      const used = spent?.runs ?? 0;
+      if (used >= job.limits.maxRuns) {
         await closeJob(tx, job, 'expired', 'run_limit');
         return null;
       }
       const number = job.runs_started + 1;
       const finalReason: FinalReason | null = job.final_due_at
         ? 'time_limit'
-        : number >= job.limits.maxRuns
+        : used + 1 >= job.limits.maxRuns
           ? 'run_limit'
           : null;
       const pending = await tx<
         { cause: string[]; cause_depth: number }[]
       >`select cause,cause_depth from job_inbox
         where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null and run_id is null`;
-      if (!pending.length) return null;
+      if (!pending.length) {
+        // Nothing to run, so nothing left to retry: access is back, or the work was withdrawn.
+        await tx`update jobs set next_run_at=null,${noError(tx)} where id=${jobId}`;
+        return null;
+      }
       const cause = [...new Set(pending.flatMap((row) => row.cause))].sort();
       const depth = Math.max(0, ...pending.map((row) => row.cause_depth));
       // A scheduled first lease samples the clock in the insert itself, after validation.
@@ -406,12 +420,12 @@ export class JobEngine {
         on p.workspace_id=j.workspace_id and p.id=j.plan_id
       left join job_runs r on r.workspace_id=j.workspace_id and r.id=j.final_run_id
       where j.workspace_id=${workspaceId} and not p.stop_on_retirement
-      and j.state in ('running','waiting','needs_you','stuck')
+      and j.state in ('running','waiting','needs_you')
       and ((j.final_due_at is null and j.expires_at<=clock_timestamp())
         or (j.runs_started=0 and j.start_at<=statement_timestamp()-${startWindow(tx)})
         or (j.final_due_at is not null and coalesce(r.retry_until,
           j.final_due_at+make_interval(secs => (j.limits->>'runSeconds')::integer + ${REPORT_GRACE_MS / 1000}))<=clock_timestamp())
-        or (j.state<>'stuck' and j.timer_at<=clock_timestamp() and not ${planWaits(tx, tx`p`)}))
+        or (j.timer_at<=clock_timestamp() and not ${planWaits(tx, tx`p`)}))
       order by least(j.timer_at,j.expires_at,
         case when j.runs_started=0 then j.start_at+${startWindow(tx)} end),j.id
       limit ${Math.max(1, Math.min(limit, 500))}`,
@@ -458,15 +472,15 @@ export class JobEngine {
       return 1;
     }
     if (job.expires_at <= now) {
-      if (paused || job.state === 'stuck' || job.runs_started >= job.limits.maxRuns) {
+      const [spent] = await tx<{ runs: number }[]>`select ${runsUsed(tx, job.id)} as runs`;
+      if (paused || (spent?.runs ?? 0) >= job.limits.maxRuns) {
         await closeJob(tx, job, 'expired', 'time_limit');
         return 1;
       }
       const prior = await fenceJobRun(tx, job, 'time_limit');
-      if (prior)
-        await tx`update job_inbox set run_id=null where run_id=${prior.id} and handled_at is null`;
+      if (prior) await returnDeliveries(tx, prior);
       await tx`update jobs set final_due_at=${now},timer_at=null,timer_reason=null,timer_generation=timer_generation+1,
-        retry_after=null,next_run_at=${now} where id=${job.id}`;
+        retry_after=null,next_run_at=${now},final_run_id=null where id=${job.id}`;
       await routeJobDelivery(tx, workspaceId, {
         planId: job.plan_id,
         sourceKind: 'expiry',
@@ -480,7 +494,6 @@ export class JobEngine {
     }
     if (
       paused ||
-      job.state === 'stuck' ||
       !job.timer_at ||
       job.timer_at > now ||
       job.timer_generation !== candidate.generation
@@ -612,13 +625,7 @@ export class JobEngine {
         await checkLiveAuthority(tx, lease.workspaceId, job);
       } catch (error) {
         if (!(error instanceof AppError) || error.code !== 'job_authority_lost') throw error;
-        await stickJob(tx, job, error.code);
-        return {
-          jobId: job.id,
-          runId: run.id,
-          state: job.final_run_id ? 'expired' : 'stuck',
-          retrying: false,
-        };
+        return { jobId: job.id, runId: run.id, state: await loseAccess(tx, job), retrying: false };
       }
       const ending = report.ending;
       let timer: ReturnType<JobEngine['timer']>;
@@ -628,9 +635,7 @@ export class JobEngine {
         if (!(error instanceof AppError) || error.status !== 422) throw error;
         return this.failAttempt(tx, job, run, now, error.code);
       }
-      const [late] =
-        await tx`select 1 from job_inbox where workspace_id=${lease.workspaceId} and job_id=${job.id}
-        and handled_at is null and run_id is null limit 1`;
+      const late = await hasUnclaimedDelivery(tx, job);
       let state: JobState = 'waiting';
       if (ending.kind === 'finish' && !late) state = 'done';
       else if (run.final_reason) state = 'expired';
@@ -651,7 +656,8 @@ export class JobEngine {
       await tx`update job_runs set state='settled',lease_until=null,effects_until=null,finished_at=${now},reported_ending=${tx.json(jsonValue(ending))},
         report_hash=${hash},settlement_result=${tx.json(jsonValue(result))},log_line=${report.log},changed=${report.changed} where id=${run.id}`;
       await tx`update job_inbox set handled_at=${now} where run_id=${run.id} and handled_at is null`;
-      await tx`update jobs set notes=${tx.json(jsonValue(report.notes))},failure_streak=0,retry_after=null where id=${job.id}`;
+      await tx`update jobs set notes=${tx.json(jsonValue(report.notes))},${noError(tx)}
+        where id=${job.id}`;
       await tx`update job_plans set failed_streak=0 where workspace_id=${lease.workspaceId}
         and id=${job.plan_id} and failed_streak<>0`;
       if (state === 'done' || state === 'expired' || state === 'stopped') {
@@ -671,11 +677,11 @@ export class JobEngine {
           values(${lease.workspaceId},${job.id},${job.focus_record_id},${job.authority.questionRecipientUserId},${ending.question},${tx.json(ending.options ?? [])})`;
         if (!next && !job.timer_at)
           next = {
-            at: earlier(shifted(now, FALLBACK_MS), job.expires_at),
+            at: earlier(shifted(now, QUESTION_CHECK_MS), job.expires_at),
             reason: 'check for an answer',
           };
       }
-      await tx`update jobs set state=${state},state_reason=null,next_run_at=${late ? now : null},
+      await tx`update jobs set state=${state},next_run_at=${late ? now : null},
         timer_generation=timer_generation+${next ? 1 : 0},timer_at=coalesce(${next?.at ?? null}::timestamptz,timer_at),
         timer_reason=coalesce(${next?.reason ?? null},timer_reason) where id=${job.id}`;
       return result;
@@ -686,15 +692,8 @@ export class JobEngine {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       const { job, run, held, now } = await this.leaseRows(tx, lease);
       this.ensureSettleable(job, run, held, now);
-      if (code === 'job_authority_lost') {
-        await stickJob(tx, job, code);
-        return {
-          jobId: job.id,
-          runId: run.id,
-          state: job.final_run_id ? 'expired' : 'stuck',
-          retrying: false,
-        };
-      }
+      if (code === 'job_authority_lost')
+        return { jobId: job.id, runId: run.id, state: await loseAccess(tx, job), retrying: false };
       await tx`update job_runs set log_line=${message?.slice(0, 1000) ?? null} where id=${run.id}`;
       return this.failAttempt(tx, job, run, now, code);
     });
@@ -716,8 +715,9 @@ export class JobEngine {
   }
 
   /**
-   * Five failed runs in a row across a shared plan's jobs pause the plan
-   * (§11.2). Its jobs then stop claiming runs; runs in flight finish.
+   * Five jobs of a shared plan that start to fail, with no settled run between
+   * them, pause the plan (§11.2). Its jobs then stop claiming runs; runs in
+   * flight finish. A job that keeps failing counts once, so it can't pause the others.
    */
   private async countPlanFailure(tx: Tx, job: JobView) {
     const [plan] = await tx<{ failed_streak: number; status: string }[]>`
@@ -736,19 +736,21 @@ export class JobEngine {
   ): Promise<JobSettlement> {
     await abandonDispatches(tx, run);
     await tx`update job_runs set state='failed',lease_until=null,effects_until=null,failure_code=${code},finished_at=clock_timestamp() where id=${run.id}`;
-    await this.countPlanFailure(tx, job);
-    let state: JobState;
-    if (run.final_reason) {
-      state = 'expired';
-      await closeJob(tx, job, state, code);
-    } else {
-      await tx`update job_inbox set run_id=null where run_id=${run.id} and handled_at is null`;
-      state = job.failure_streak >= 1 ? 'stuck' : 'waiting';
-      const now = await jobClock(tx);
-      const retry = state === 'stuck' ? null : earlier(shifted(now, FALLBACK_MS), job.expires_at);
-      if (state === 'stuck') await closeQuestions(tx, job.id);
-      await tx`update jobs set state=${state},failure_streak=failure_streak+1,state_reason=${code},next_run_at=${retry},retry_after=${retry} where id=${job.id}`;
+    if (job.failure_streak === 0) await this.countPlanFailure(tx, job);
+    const result = { jobId: job.id, runId: run.id, retrying: false };
+    if (run.final_reason === 'time_limit') {
+      await closeJob(tx, job, 'expired', code);
+      return { ...result, state: 'expired' };
     }
-    return { jobId: job.id, runId: run.id, state, retrying: false };
+    // What this run did not have, a delivery or a newer version, need not wait the full time.
+    const news =
+      (await hasUnclaimedDelivery(tx, job)) || (await activeTarget(tx, job.workspace_id, job));
+    await returnDeliveries(tx, run);
+    const now = await jobClock(tx);
+    const failures = job.failure_streak + 1;
+    const { retryMs, newsMs } = failureBackoff(failures);
+    const newsAt = shifted(now, newsMs);
+    const retryAt = news ? newsAt : shifted(now, retryMs);
+    return { ...result, state: await flagJob(tx, job, code, { failures, retryAt, newsAt }) };
   }
 }

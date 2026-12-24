@@ -3,6 +3,10 @@
 Status: **built** 2026-12-10: server and runner (#360), screens (#363). §22
 and §23 list where each differs from this text.
 
+Since 2026-12-24 there is no Stuck state. A job whose run failed, or that
+lost its access, stays live with an error and tries again by itself
+([jobs.md §8](jobs.md#8-a-jobs-states)). Read "Stuck" below as "has an error".
+
 This spec upgrades [Jobs](jobs.md). It keeps the four parts (plan, trigger,
 job, run) and the engine. It changes how jobs start, what a run can read,
 and which rules Retainer enforces for a plan. The columns and routes it
@@ -767,8 +771,11 @@ This replaces the pinned version of `jobs.md` §10 for shared plans.
 
 ### 11.2 A failing plan pauses itself
 
-Today a plan bug makes each job Stuck after two failed runs of three
-attempts each. For 200 jobs that is 1,200 sandbox executions.
+> Changed on 2026-12-24. The pause now counts jobs that start to fail, not
+> runs ([jobs.md](jobs.md#4-the-four-parts) §4).
+
+At the time of this spec, a plan bug made each job Stuck after two failed runs of three
+attempts each. For 200 jobs that was 1,200 sandbox executions.
 
 - **Five failed runs in a row, across the plan's jobs, pause the plan.** A
   settled run resets the count. The plan shows Paused with the reason

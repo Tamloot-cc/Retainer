@@ -24,7 +24,7 @@ import type {
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Caller } from '../caller.js';
-import { planAgent } from '../db/agent-work.js';
+import { planAgent, planWaits } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
@@ -45,6 +45,7 @@ import {
   toolRole,
 } from '../job-runtime/review.js';
 import { jobStartStatus, startTiming } from '../job-runtime/start-time.js';
+import { nextTry, runsUsed } from '../job-runtime/state.js';
 import {
   type JobAccountBinding,
   type JobAuthority,
@@ -58,6 +59,8 @@ type JobFilters = Page & {
   planId?: string;
   focusRecordId?: string;
   state?: JobState;
+  /** Only live jobs that carry an error (true) or that don't (false). */
+  failing?: boolean;
   planKind?: JobPlan['kind'];
   ended?: boolean;
   /** Only jobs whose plan the caller can no longer see, such as an archived plan's. */
@@ -128,6 +131,9 @@ export type JobRow = {
   expires_at: Date;
   outcome: string | null;
   state_reason: string | null;
+  failing_since: Date | null;
+  failure_streak: number;
+  next_try_at: Date | null;
   timer_at: Date | null;
   timer_reason: string | null;
   notes: JobDetail['notes'];
@@ -136,7 +142,6 @@ export type JobRow = {
   send_count: number;
   principal: string | null;
   authority: JobAuthority;
-  open_run: boolean;
   checked_at: Date;
   stamp: string;
 };
@@ -335,8 +340,7 @@ export async function retryActions(tx: Tx, caller: Caller, rows: readonly JobRow
     await Promise.all(
       rows.map(async (row) => {
         const error =
-          jobControlError(identity, row.principal) ??
-          jobRetryError(row, row.checked_at, row.open_run);
+          jobControlError(identity, row.principal) ?? jobRetryError(row, row.checked_at);
         return [row.id, error ? allowed(error) : await authorityFor(row)] as const;
       }),
     ),
@@ -359,7 +363,16 @@ function presentJob(row: JobRow, actions: ReadonlyMap<string, Allowed>): JobView
     focus: ref(row.focus_record_id, row.label),
     state: row.state,
     actions: { retry: actions.get(row.id) ?? notAvailable },
-    stateReason: row.state_reason,
+    stateReason: row.ended_at && row.state_reason,
+    error:
+      row.failing_since && row.state_reason
+        ? {
+            code: row.state_reason,
+            since: row.failing_since.toISOString(),
+            failedRuns: row.failure_streak,
+            nextTryAt: row.next_try_at?.toISOString() ?? null,
+          }
+        : null,
     startedBy: row.started_by,
     startedAt: row.started_at.toISOString(),
     ...startTiming(row),
@@ -411,10 +424,13 @@ function presentQuestion(row: QuestionRow): JobQuestion {
 
 export function jobRows(tx: Tx, caller: Caller) {
   return tx`select j.id,j.plan_id,j.version_id,v.name,v.description,v.goal,v.completion_criteria,j.focus_record_id,r.label,
-      j.state,j.started_by,j.started_at,j.ended_at,j.expires_at,j.outcome,j.state_reason,j.timer_at,
+      j.state,j.started_by,j.started_at,j.ended_at,j.expires_at,j.outcome,j.state_reason,j.failing_since,j.failure_streak,j.timer_at,
       j.timer_reason,j.notes,j.limits,j.runs_started,j.send_count,j.started_at::text as stamp,
       j.start_at,j.start_zone,j.missed_start_acknowledged_at,${jobStartStatus(tx)} as start_status,
-      j.authority->>'principalUserId' as principal,j.authority,statement_timestamp() as checked_at,exists (select 1 from job_runs run where run.job_id=j.id and run.state in ('leased','retry_due')) as open_run
+      j.authority->>'principalUserId' as principal,j.authority,statement_timestamp() as checked_at,
+      case when j.failing_since is not null and not exists (select 1 from job_plans p
+        where p.workspace_id=j.workspace_id and p.id=j.plan_id and ${planWaits(tx, tx`p`)})
+        then ${nextTry(tx, tx`j`)} end as next_try_at
     from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
     where j.workspace_id=${caller.workspaceId} and ${jobVisible(tx, caller)}`;
@@ -744,13 +760,24 @@ export class JobReads {
 
   listJobs(
     caller: Caller,
-    { cursor, limit, planId, focusRecordId, state, planKind, ended, planHidden }: JobFilters,
+    {
+      cursor,
+      limit,
+      planId,
+      focusRecordId,
+      state,
+      failing,
+      planKind,
+      ended,
+      planHidden,
+    }: JobFilters,
   ) {
     return this.read(caller, async (tx) => {
       const rows = await tx<JobRow[]>`${jobRows(tx, caller)}
         ${planId ? tx`and j.plan_id=${planId}` : tx``}
         ${focusRecordId ? tx`and j.focus_record_id=${focusRecordId}` : tx``}
         ${state ? tx`and j.state=${state}` : tx``}
+        ${failing === undefined ? tx`` : tx`and j.ended_at is null and (j.failing_since is not null)=${failing}`}
         ${planKind ? tx`and j.plan_kind=${planKind}` : tx``}
         ${ended === undefined ? tx`` : ended ? tx`and j.ended_at is not null` : tx`and j.ended_at is null`}
         ${planHidden ? tx`and not exists (select 1 from job_plans p where p.workspace_id=j.workspace_id and p.id=j.plan_id and ${planVisible(tx, caller)})` : tx``}
@@ -773,8 +800,10 @@ export class JobReads {
       const canControl =
         (editor(caller) && (admin(caller) || ownsJob)) ||
         (ownsJob && !job.ended_at && (await jobControlRole(tx, caller, 'write')).canWrite);
-      const [row] = await tx<{ authority: JobAuthority; reusable: boolean; shown_plan: boolean }[]>`
-        select j.authority,p.kind='one_off' and p.owner_user_id=${member(caller)} as reusable,
+      const [row] = await tx<
+        { authority: JobAuthority; reusable: boolean; shown_plan: boolean; runs_used: number }[]
+      >`
+        select j.authority,${runsUsed(tx, tx`j.id`)} as runs_used,p.kind='one_off' and p.owner_user_id=${member(caller)} as reusable,
           p.kind='shared' and p.status<>'archived' and ${planVisible(tx, caller)} as shown_plan
         from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
         where j.workspace_id=${caller.workspaceId} and j.id=${id}`;
@@ -795,6 +824,7 @@ export class JobReads {
         notes: job.notes,
         limits: job.limits,
         runsStarted: job.runs_started,
+        runsUsed: row.runs_used,
         sendCount: job.send_count,
         calls: !!authority.calls,
         canControl,

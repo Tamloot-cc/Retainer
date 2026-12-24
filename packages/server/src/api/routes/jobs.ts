@@ -76,6 +76,8 @@ type JobListQuery = Pagination & {
   planId?: string;
   focusRecordId?: string;
   state?: JobState;
+  /** Only live jobs that carry an error (true) or that don't (false). */
+  failing?: boolean;
   planKind?: JobPlanKind;
   /** Only jobs that ended (true) or that are still live (false). */
   ended?: boolean;
@@ -254,19 +256,15 @@ export function reviewAnswerRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
 
 const planInput = z.strictObject({ kind: jobPlanKind });
 const empty = z.strictObject({});
+const flag = z.enum(['true', 'false']).transform((value) => value === 'true');
 const filters = z.object({
   planId: z.uuid().optional(),
   focusRecordId: z.uuid().optional(),
   state: jobState.optional(),
+  failing: flag.optional(),
   planKind: jobPlanKind.optional(),
-  ended: z
-    .enum(['true', 'false'])
-    .transform((value) => value === 'true')
-    .optional(),
-  planHidden: z
-    .enum(['true', 'false'])
-    .transform((value) => value === 'true')
-    .optional(),
+  ended: flag.optional(),
+  planHidden: flag.optional(),
 });
 const maxPlanBody = JOB_RUNTIME_LIMITS.planBodyBytes;
 const maxDeliveryBody = 32 * 1024;
@@ -595,13 +593,14 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.get('/jobs', requireScope('read'), async (c) => {
     const parsed = filters.safeParse(c.req.query());
     if (!parsed.success) throw zodError(parsed.error);
-    const { planId, focusRecordId, state, planKind, ended, planHidden } = parsed.data;
+    const { planId, focusRecordId, state, failing, planKind, ended, planHidden } = parsed.data;
     return c.json(
       await jobs.listJobs(c.get('caller'), {
         ...page(c),
         ...(planId ? { planId } : {}),
         ...(focusRecordId ? { focusRecordId } : {}),
         ...(state ? { state } : {}),
+        ...(failing === undefined ? {} : { failing }),
         ...(planKind ? { planKind } : {}),
         ...(ended === undefined ? {} : { ended }),
         ...(planHidden ? { planHidden } : {}),

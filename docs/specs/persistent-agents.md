@@ -197,8 +197,9 @@ assignment under the same lock used to settle the run.
   the assignment.
 - **Finish** records an outcome and retires pending reminders and watches.
 
-A missing ending or a wait with no wake source fails the run. Use bounded
-retries and show a stuck assignment with the reason if recovery fails.
+A missing ending or a wait with no wake source fails the run. The assignment
+stays live, shows the error and since when, and keeps trying with growing
+delays ([Jobs](jobs.md#8-a-jobs-states)).
 An unresolved external action blocks further attempts at that action (§8).
 
 Keep the Jobs time and run limits. At the deadline, allow a final run if

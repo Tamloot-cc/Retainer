@@ -44,7 +44,12 @@ export interface JobDraftTools {
   recordActions(caller: Caller, objectTypeId: string): Promise<{ items: JobRecordAction[] }>;
   listJobs(
     caller: Caller,
-    query: Pagination & { planId?: string; focusRecordId?: string; state?: JobState },
+    query: Pagination & {
+      planId?: string;
+      focusRecordId?: string;
+      state?: JobState;
+      failing?: boolean;
+    },
   ): Promise<Page<JobView>>;
   job(caller: Caller, id: string): Promise<JobDetail>;
   runs(caller: Caller, id: string, page: Pagination): Promise<Page<JobRunView>>;
@@ -149,11 +154,13 @@ export function registerJobTools(
   server.registerTool(
     'list_jobs',
     {
-      description: 'List visible jobs, optionally filtered by plan, focus record or state.',
+      description:
+        'List visible jobs, optionally filtered by plan, focus record or state. failing true returns the live jobs whose last run failed or that lost access: each one’s error says why, since when, how many runs failed in a row and when it tries again by itself.',
       inputSchema: pageInput.extend({
         planId: z.uuid().optional(),
         focusRecordId: z.uuid().optional(),
         state: jobState.optional(),
+        failing: z.boolean().optional(),
       }),
       annotations: readOnly,
     },
@@ -162,7 +169,8 @@ export function registerJobTools(
   server.registerTool(
     'get_job',
     {
-      description: 'Read a job’s state, outcome, next wake-up, notes and open question.',
+      description:
+        'Read a job’s state, error if it has one, outcome, next wake-up, notes and open question.',
       inputSchema: z.strictObject({ jobId: z.uuid() }),
       annotations: readOnly,
     },

@@ -2291,7 +2291,10 @@ it('keeps a queued extension call from dispatching after revocation of the revie
   await expect(broker.poll(lease, action.actionId)).rejects.toMatchObject({
     code: 'job_authority_lost',
   });
-  await expect(jobs.get(owner, jobId)).resolves.toMatchObject({ state: 'stuck' });
+  await expect(jobs.get(owner, jobId)).resolves.toMatchObject({
+    state: 'waiting',
+    state_reason: 'job_authority_lost',
+  });
   expect(
     await db.owner`select dispatch_state,dispatch_nonce from job_actions where id=${action.actionId}`,
   ).toEqual([{ dispatch_state: 'reserved', dispatch_nonce: null }]);
@@ -2932,6 +2935,27 @@ it('limits a focused job to one family, including related records, evidence and 
       gmailAccount,
     ),
   ).rejects.toMatchObject({ code: 'job_family_fence' });
+
+  // The run fails for good. Its writes come back to the next run instead of repeating.
+  let failing = lease;
+  while ((await engine.fail(failing, 'runner_crashed')).retrying)
+    failing = required(await engine.claim(workspaceId, jobId)).lease;
+  await jobs.retry(owner, jobId);
+  const again = required(await engine.claim(workspaceId, jobId));
+  expect(again.run.id).not.toBe(lease.runId);
+  const rewrite = (title: string) =>
+    broker.invoke(again.lease, {
+      kind: 'record_write',
+      operation: 'records.upsert',
+      intent: { scope: 'batch', step: 'create', item: 'allowed' },
+      input: { object: 'task', values: { title, person: child } },
+    });
+  expect(await rewrite('Created')).toEqual(created);
+  await expect(rewrite('Created again')).rejects.toMatchObject({ code: 'intent_conflict' });
+  expect(
+    await db.owner`select id from records where workspace_id=${workspaceId}
+      and label in ('Created','Created again')`,
+  ).toHaveLength(1);
 
   // The relation was valid when the preview was queued. Removing it before
   // execution must settle the refused preview and let the next one run.

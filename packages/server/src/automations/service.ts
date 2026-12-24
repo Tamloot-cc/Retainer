@@ -267,7 +267,7 @@ export class Automations {
           if (record && (record.owner === access.userId || access.role === 'admin')) {
             const offer = (action: AutomationControlOption['action']) =>
               controls.push({ action, component: { kind: 'job' }, expectedRevision: revision });
-            if (job.state === 'stuck') offer('retry');
+            if (job.actions.retry.ok) offer('retry');
             if (record.missed && record.owner === access.userId) offer('close_missed_start');
             if (!job.endedAt) offer('stop');
             else if (record.kind === 'one_off') {
@@ -326,9 +326,8 @@ export class Automations {
               option('pause');
               if (await this.jobs.canRunNow(tx, workspace, id)) option('run_now');
             }
-            const [stuck] =
-              await tx`select 1 from jobs where workspace_id=${workspace} and plan_id=${id} and state='stuck' limit 1`;
-            if (stuck && access?.role === 'admin') option('retry');
+            if (access?.role === 'admin' && (await this.jobs.canRetryFailing(tx, workspace, id)))
+              option('retry');
             if (
               access?.role === 'admin' &&
               (current.status === 'active' || current.status === 'paused')

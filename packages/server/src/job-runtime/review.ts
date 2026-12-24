@@ -222,17 +222,18 @@ export async function jobControlRole(tx: Tx, caller: Caller, scope: 'write' | 'a
 }
 
 export function jobRetryError(
-  job: Pick<JobView, 'state' | 'start_at' | 'runs_started' | 'expires_at'> & {
-    limits: { maxRuns: number };
-  },
+  job: Pick<JobView, 'state' | 'start_at' | 'runs_started' | 'expires_at' | 'failing_since'>,
   now: Date,
-  openRun: boolean,
 ) {
-  if (job.state !== 'stuck')
-    return new AppError(409, 'job_not_stuck', 'only Stuck jobs can be retried');
+  if (!job.failing_since || job.state === 'running')
+    return new AppError(
+      409,
+      'job_not_failing',
+      'only a job that has an error and is not running now can be retried',
+    );
   if (missedStart(job, now)) return startTimePassed();
-  if (job.expires_at <= now || (!openRun && job.runs_started >= job.limits.maxRuns))
-    return new AppError(409, 'job_run_limit', 'the job has exhausted its run limit');
+  if (job.expires_at <= now)
+    return new AppError(409, 'job_time_limit', 'the job has reached its time limit');
 }
 
 export function jobControlError(

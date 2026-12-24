@@ -102,7 +102,7 @@ with no new power is applied at once:
   a family fence or removing its calendar-entry permission is narrowing.
   Changes to the family relations themselves can change related-record
   access and require review unless the set is unchanged.
-- Pause and resume. A checked edit of a plan paused for five failed runs
+- Pause and resume. A checked edit of a plan paused after five jobs failed
   resumes it and resets the failure streak. Undo restores the previous
   version and its failure pause. Explicitly paused plans stay paused. A
   routing replacement with pending starts cannot drain while paused. A fix
@@ -230,7 +230,7 @@ Claude Code for Ariel, 2 min ago · Undo".
   cover the new access, limits and exact start rules. Goal, completion
   criteria and program text do not affect the grant.
 - **Limits and auto-pause.** Sending and spending limits, and the pause
-  after five failed runs, are what make the rest safe. A limit can be
+  after five jobs in a row fail, are what make the rest safe. A limit can be
   lowered freely and raised only with a click.
 - **Irreversible actions.** Delete permanently (Admins), discarding held
   work and stopping all of a plan's live jobs need a confirm dialog on the

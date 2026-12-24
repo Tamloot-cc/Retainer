@@ -179,6 +179,7 @@ function validateArguments(command: string, args: string[], options: Options) {
     required(options['expected-version'], '--expected-version <version>');
   if (command === 'jobs' && !jobState.optional().safeParse(options.state).success)
     throw new Usage(`Choose a job state from ${jobState.options.join(', ')}.`);
+  if (options.failing && command !== 'jobs') throw new Usage('--failing applies to jobs.');
   if (command === 'jobs' && (options.record?.length ?? 0) > 1)
     throw new Usage('Give one --record <id>.');
   if (command === 'records delete-impact' && !options.record?.length)
@@ -225,6 +226,7 @@ function parse(argv: string[]) {
       'for-edit': { type: 'boolean' },
       draft: { type: 'string' },
       state: { type: 'string' },
+      failing: { type: 'boolean' },
       filter: { type: 'string' },
       query: { type: 'string' },
       after: { type: 'string' },
@@ -1287,6 +1289,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
           planId: options.plan,
           focusRecordId: options.record?.[0],
           state: jobState.optional().parse(options.state),
+          ...(options.failing && { failing: true }),
         }),
       );
     case 'job-plans':

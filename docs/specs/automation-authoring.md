@@ -408,7 +408,7 @@ configuration intact.
 - A run already in flight finishes on its pinned version. A live shared
   job adopts the active version at its next fresh run for the same member,
   retaining spent budgets and original start time. If authority cannot be
-  established, use the existing Stuck behavior. Existing wake times stay
+  established, the job carries the error `job_authority_lost`. Existing wake times stay
   scheduled unless separately changed. Private one-offs stay independent.
 
 ### Changed routing and recovery

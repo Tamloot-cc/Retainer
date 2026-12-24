@@ -12,7 +12,7 @@ export async function setPlanPause(
   status: 'active' | 'paused',
 ) {
   if (status === plan.status) return;
-  // Resuming clears an automatic pause and its count of failed runs (§10.4).
+  // Resuming clears an automatic pause and its count of failing jobs (§10.4).
   await tx`update job_plans set status=${status},updated_at=clock_timestamp(),
       paused_reason=${status === 'paused' ? 'admin' : null},
       failed_streak=case when ${status === 'active'} then 0 else failed_streak end

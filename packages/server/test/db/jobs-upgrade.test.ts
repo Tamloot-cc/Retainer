@@ -351,7 +351,7 @@ async function openTask(person: string, title: string) {
 
 async function liveJob(planId: string, focus: string) {
   const [row] = await db.owner<{ id: string }[]>`select id from jobs where plan_id=${planId}
-    and focus_record_id=${focus} and state in ('running','waiting','needs_you','stuck')`;
+    and focus_record_id=${focus} and state in ('running','waiting','needs_you')`;
   return row?.id;
 }
 
@@ -720,7 +720,7 @@ describe('jobs upgrade races (§20)', () => {
     const narrowed = await change(plan.versionId, 2, []);
     const current = async () =>
       (
-        await db.owner`select state,authority->'fence'->'outsideContacts' as contacts from jobs where id=${jobId}`
+        await db.owner`select state,state_reason as reason,authority->'fence'->'outsideContacts' as contacts from jobs where id=${jobId}`
       )[0];
     expect(await current()).toMatchObject({ contacts: outsideContacts });
     await engine.settle(run.lease, wait('check'));
@@ -729,7 +729,11 @@ describe('jobs upgrade races (§20)', () => {
     await engine.settle(after.lease, wait('check'));
     await change(narrowed, 3, outsideContacts);
     expect(await wakeTimer(jobId)).toBeNull();
-    expect(await current()).toMatchObject({ contacts: [], state: 'stuck' });
+    expect(await current()).toMatchObject({
+      contacts: [],
+      state: 'waiting',
+      reason: 'job_authority_lost',
+    });
   });
 
   it('runs a claim racing an approval on one version, and the next run on the new one', async () => {
@@ -777,7 +781,7 @@ describe('jobs upgrade races (§20)', () => {
     ]);
     const [live] = await db.owner<{ n: number }[]>`select count(*)::integer as n from jobs
       where plan_id=${plan.planId} and focus_record_id=${focus}
-        and state in ('running','waiting','needs_you','stuck')`;
+        and state in ('running','waiting','needs_you')`;
     expect(live).toEqual({ n: 1 });
     if (started.status === 'rejected')
       expect(started.reason).toMatchObject({ code: 'job_already_live' });
@@ -909,7 +913,8 @@ describe('jobs upgrade: sweeps, rules and plan controls', () => {
     await engine.settle(claimed.lease, wait('next reminder'));
     const stats = await jobs.planStats(session, plan.planId);
     expect(stats).toEqual({
-      live: { running: 0, waiting: 1, needs_you: 0, stuck: 0 },
+      live: { running: 0, waiting: 1, needs_you: 0 },
+      failing: 0,
       ended: [],
       sendsLast30Days: 1,
       lastSendAt: expect.any(String),
@@ -925,7 +930,7 @@ describe('jobs upgrade: sweeps, rules and plan controls', () => {
     expect(older.lastSendAt).not.toBeNull();
   });
 
-  it('pauses a plan after five failed runs in a row, and resumes it with the count cleared', async () => {
+  it('pauses a plan after five jobs fail in a row, and resumes it with the count cleared', async () => {
     const plan = await clinicPlan({ tools: false, rules: {} });
     for (let index = 0; index < 5; index++) {
       const jobId = await startedJob(plan, await patient(`Failing ${index}`));
@@ -944,17 +949,19 @@ describe('jobs upgrade: sweeps, rules and plan controls', () => {
     expect(resumed).toEqual({ status: 'active', paused_reason: null, failed_streak: 0 });
   });
 
-  it('retries every Stuck job of a plan and stops every live one', async () => {
+  it('retries every job of a plan with an error and stops every live one', async () => {
     const plan = await clinicPlan({ tools: false, rules: {} });
-    const stuck = await startedJob(plan, await patient('Stuck'));
+    const failing = await startedJob(plan, await patient('Failing'));
     const waiting = await startedJob(plan, await patient('Waiting'));
-    await db.owner`update jobs set state='stuck',state_reason='runner_crashed',next_run_at=null where id=${stuck}`;
+    await db.owner`update jobs set state='waiting',state_reason='runner_crashed',failing_since=now(),
+      next_run_at=null where id=${failing}`;
+    expect((await jobs.planStats(session, plan.planId)).failing).toBe(1);
     const retried = await jobs.controlPlanJobs(session, plan.planId, plan.versionId, 'retry');
     expect(retried).toEqual({ planId: plan.planId, affectedJobs: 1 });
     const stopped = await jobs.controlPlanJobs(session, plan.planId, plan.versionId, 'stop');
     expect(stopped).toEqual({ planId: plan.planId, affectedJobs: 2 });
     const states = await db.owner<{ state: string }[]>`select state from jobs
-      where id in (${stuck},${waiting}) order by id`;
+      where id in (${failing},${waiting}) order by id`;
     expect(states).toEqual([{ state: 'stopped' }, { state: 'stopped' }]);
   });
 

@@ -8596,7 +8596,6 @@
                   "running",
                   "scheduled",
                   "stopped",
-                  "stuck",
                   "unassigned",
                   "waiting"
                 ]
@@ -8607,7 +8606,7 @@
                   "type": "string",
                   "enum": [
                     "question",
-                    "stuck",
+                    "failing",
                     "external_action",
                     "blocked_trigger",
                     "failure_pause",
@@ -8627,7 +8626,7 @@
                   "type": "string",
                   "enum": [
                     "question",
-                    "stuck",
+                    "failing",
                     "external_action",
                     "blocked_trigger",
                     "failure_pause",
@@ -8786,7 +8785,7 @@
                         "type": "string",
                         "enum": [
                           "question",
-                          "stuck",
+                          "failing",
                           "external_action",
                           "blocked_trigger",
                           "failure_pause",
@@ -8860,7 +8859,7 @@
                         "type": "string",
                         "enum": [
                           "question",
-                          "stuck",
+                          "failing",
                           "external_action",
                           "blocked_trigger",
                           "failure_pause",
@@ -22686,15 +22685,7 @@
                   },
                   "state": {
                     "type": "string",
-                    "enum": [
-                      "running",
-                      "waiting",
-                      "needs_you",
-                      "stuck",
-                      "done",
-                      "stopped",
-                      "expired"
-                    ]
+                    "enum": ["running", "waiting", "needs_you", "done", "stopped", "expired"]
                   }
                 },
                 "required": ["kind", "id", "at", "job", "summary", "state"]

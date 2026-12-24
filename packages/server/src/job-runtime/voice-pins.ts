@@ -1,5 +1,6 @@
 import type { Tx } from '../db/tx.js';
 import { jobConsentUse, jobReviewDigest } from './review.js';
+import { wakeFailingJobs } from './state.js';
 import { type JobVersion, liveJobStates } from './types.js';
 
 /**
@@ -81,4 +82,10 @@ export async function repinJobVoice(
       and authority->'calls'->>'voiceVersionId'=${from}
       and not exists (select 1 from unnest(${owners}::text[]) owner
         where owner is distinct from authority->>'principalUserId')`;
+  const own = await tx<{ id: string }[]>`select id from job_plans
+    where workspace_id=${workspaceId} and agent_id=${agentId}`;
+  await wakeFailingJobs(tx, workspaceId, [
+    ...own.map(({ id }) => id),
+    ...versions.map(({ plan_id }) => plan_id),
+  ]);
 }

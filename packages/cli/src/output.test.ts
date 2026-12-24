@@ -218,6 +218,7 @@ it('passes Jobs filters and stages review without using an execution route', asy
         'record-1',
         '--state',
         'waiting',
+        '--failing',
       ),
     ).resolves.toMatchObject({ code: 0, data: { workspace, result: { items: [] } } });
     await expect(
@@ -239,6 +240,7 @@ it('passes Jobs filters and stages review without using an execution route', asy
       planId: 'plan-id',
       focusRecordId: 'record-1',
       state: 'waiting',
+      failing: 'true',
     });
     expect(calls[1]).toMatchObject({
       url: '/v1/job-plans/plan-id/jobs/bulk-reviews',

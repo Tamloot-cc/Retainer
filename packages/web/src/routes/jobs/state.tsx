@@ -1,7 +1,7 @@
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { JobPlan, JobPlanStats, JobState, JobView } from '@retainer/shared';
+import type { JobError, JobPlan, JobPlanStats, JobState, JobView } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import {
   CircleAlert,
@@ -17,13 +17,12 @@ import { Badge } from '../../ui/index.js';
 import { useAutomationCopy } from '../automations/copy.js';
 import { useSimple } from '../developer.js';
 import { englishI18n } from '../records/words.js';
-import { stateReasonText } from './plain.js';
+import { jobErrorLabel, jobErrorText, stateReasonText } from './plain.js';
 
 const states = {
   running: [msg`Running`, 'neutral', CircleDot],
   waiting: [msg`Waiting`, 'neutral', Clock],
   needs_you: [msg`Needs you`, 'pending', MessageCircleQuestionMark],
-  stuck: [msg`Stuck`, 'error', CircleAlert],
   done: [msg`Done`, 'success', CircleCheck],
   stopped: [msg`Stopped`, 'neutral', CircleStop],
   expired: [msg`Expired`, 'neutral', Hourglass],
@@ -46,6 +45,12 @@ export const liveTotal = (stats: JobPlanStats) =>
 /** How many of a plan's jobs have ended, whatever the outcome. */
 export const endedTotal = (stats: JobPlanStats) =>
   stats.ended.reduce((sum, { count }) => sum + count, 0);
+
+/** A live job's error. The job keeps its state: it still works. */
+export function JobErrorBadge({ error }: { error: JobError }) {
+  const { i18n } = useLingui();
+  return <Badge tone="error">{jobErrorLabel(error, i18n)}</Badge>;
+}
 
 export function JobStateBadge({
   state,
@@ -86,44 +91,22 @@ export function PlanStatusBadge({ plan }: { plan: Pick<JobPlan, 'status' | 'paus
   return <Badge tone="success">{simple ? t`On` : t`Active`}</Badge>;
 }
 
-const liveOrder = ['stuck', 'needs_you', 'running', 'waiting'] as const;
-
-/** A plan's live jobs counted by state, attention first: "3 Stuck", "12 Waiting". */
-export function LiveCounts({ stats }: { stats: Pick<JobPlanStats, 'live'> }) {
-  const { i18n } = useLingui();
-  const shown = liveOrder.filter((state) => stats.live[state] > 0);
-  if (!shown.length)
-    return (
-      <Badge>
-        <Trans>No live jobs</Trans>
-      </Badge>
-    );
-  return (
-    <>
-      {shown.map((state) => {
-        const [label, tone] = states[state];
-        return (
-          <Badge key={state} tone={tone}>
-            {stats.live[state]} {i18n._(label).toLowerCase()}
-          </Badge>
-        );
-      })}
-    </>
-  );
-}
-
 /**
  * One job in a list: the record it works on (or, on a record's page, its
  * plan), its state, and what comes next or how it ended.
  */
 export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record' | 'plan' }) {
   const { i18n } = useLingui();
-  const [, , Icon] = states[job.state];
+  const Icon = job.error ? CircleAlert : states[job.state][2];
   const title = name === 'plan' ? job.name : (job.focus?.label ?? job.name);
   const live = isLive(job);
-  // A Stuck job's timer is held until it is retried, so it promises no look.
-  const timer = live && job.state !== 'stuck' ? job.timer : null;
-  const reason = job.state === 'done' ? null : stateReasonText(job, i18n);
+  // With an error, its next try is what comes next.
+  const timer = live && !job.error ? job.timer : null;
+  const reason = job.error
+    ? jobErrorText(job.error, job.state === 'running', new Date(), undefined, i18n)
+    : job.state === 'done'
+      ? null
+      : stateReasonText(job, i18n);
   return (
     <Entry
       icon={Icon}
@@ -133,6 +116,7 @@ export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record'
             {title}
           </Link>
           <JobStateBadge {...job} />
+          {job.error ? <JobErrorBadge error={job.error} /> : null}
         </>
       }
       time={

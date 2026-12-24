@@ -23,15 +23,7 @@ export const toolRoleSchema = z.enum([
 export type ToolRole = z.infer<typeof toolRoleSchema>;
 
 export const jobPlanKind = z.enum(['one_off', 'shared']);
-export const jobState = z.enum([
-  'running',
-  'waiting',
-  'needs_you',
-  'stuck',
-  'done',
-  'stopped',
-  'expired',
-]);
+export const jobState = z.enum(['running', 'waiting', 'needs_you', 'done', 'stopped', 'expired']);
 export const jobLimits = z.strictObject({
   maxRuns: z.int().positive().max(2_147_483_647),
   maxDays: z.int().positive().max(36500),
@@ -528,7 +520,9 @@ export type JobHeldResult = { planId: string; status: 'active' | 'paused'; affec
 /** The result of a control over all of a plan's jobs (jobs-upgrade §11.3). */
 export type JobPlanJobsResult = { planId: string; affectedJobs: number };
 export type JobPlanStats = {
-  live: Record<'running' | 'waiting' | 'needs_you' | 'stuck', number>;
+  live: Record<'running' | 'waiting' | 'needs_you', number>;
+  /** Live jobs that carry an error, whatever their state. */
+  failing: number;
   ended: { state: 'done' | 'stopped' | 'expired'; outcome: string | null; count: number }[];
   sendsLast30Days: number;
   /** When the plan last sent or tried a send, done or unknown; null before its first. */
@@ -656,7 +650,7 @@ export type JobPlan = {
   id: string;
   kind: JobPlanKind;
   status: 'draft' | 'active' | 'paused' | 'archived';
-  /** Why a paused plan is paused: an admin, or five failed runs in a row. */
+  /** Why a paused plan is paused: an admin, or five jobs that failed with no success between them. */
   pausedReason?: 'admin' | 'failures' | null;
   activeVersionId: string | null;
   /** The name and description of the active version, or of the latest one before approval. */
@@ -773,6 +767,19 @@ export type PreparedJob = {
   startAt?: JobStartAt;
 };
 
+export type JobError = {
+  /** The last failed run's code, or `job_authority_lost` when the job has no access. */
+  code: string;
+  since: string;
+  /** Failed runs in a row. */
+  failedRuns: number;
+  /**
+   * When it tries again by itself; news, such as a reply, can bring it forward.
+   * Null while it is trying, and while its automation is paused.
+   */
+  nextTryAt: string | null;
+};
+
 export type JobView = {
   id: string;
   planId: string;
@@ -783,8 +790,10 @@ export type JobView = {
   focus: { id: string; label: string | null } | null;
   state: JobState;
   actions: { retry: Allowed };
-  /** Why a job is Stuck or Stopped, in the server's words. */
+  /** Why a job ended, in the server's words. */
   stateReason: string | null;
+  /** What went wrong with a live job. It keeps trying; a run that succeeds clears it. */
+  error: JobError | null;
   startedBy: Actor;
   startedAt: string;
   startAt?: JobStartAt;
@@ -804,6 +813,8 @@ export type JobDetail = JobView & {
   notes: JobJson;
   limits: JobLimits;
   runsStarted: number;
+  /** Runs that count toward `limits.maxRuns`. A failed run does not. */
+  runsUsed: number;
   sendCount: number;
   /** The job may call people, so its sends include calls. */
   calls: boolean;

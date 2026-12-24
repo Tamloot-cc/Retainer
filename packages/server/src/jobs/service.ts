@@ -123,12 +123,13 @@ import {
 import {
   closeJob,
   fenceJobRun,
+  holdsWork,
   isLiveJob,
   jobClock,
   lockJob,
-  openRun,
   requireRetiredJobsClosed,
   terminalConflict,
+  wakeFailingJobs,
 } from '../job-runtime/state.js';
 import {
   type ActionRetry,
@@ -484,6 +485,9 @@ function requireSharedVersion(plan: Plan, versionId: string, statuses: readonly 
   const error = sharedVersionError(plan, versionId, statuses);
   if (error) throw error;
 }
+
+/** Jobs with an error that no run is trying already. */
+const retryable = (tx: Tx) => tx`failing_since is not null and state<>'running'`;
 
 export class Jobs {
   readonly sources: JobSources;
@@ -2424,6 +2428,7 @@ export class Jobs {
     await tx`update job_plans set active_version_id=${versionId},
       status=case when status='paused' then status else 'active' end,
       updated_at=clock_timestamp() where workspace_id=${workspaceId} and id=${planId}`;
+    await wakeFailingJobs(tx, workspaceId, [planId]);
   }
 
   async lockAutomationGrant(tx: Tx, workspace: string, draftId: string) {
@@ -2512,10 +2517,8 @@ export class Jobs {
       });
       if (plan.status !== 'paused') throw conflict('job_plan_not_paused', 'pause the plan first');
       const held = await tx<JobView[]>`select j.* from jobs j where j.workspace_id=${workspaceId}
-        and j.plan_id=${planId} and j.state in ('running','waiting','needs_you','stuck')
-        and (j.next_run_at is not null or j.timer_at<=clock_timestamp() or exists (
-          select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id and r.state='retry_due'
-        )) order by j.id for update`;
+        and j.plan_id=${planId} and j.state in ('running','waiting','needs_you')
+        and ${holdsWork(tx, tx`j`)} order by j.id for update`;
       if (input.action === 'run') {
         await setPlanPause(tx, workspaceId, plan, 'active');
         return { planId, status: 'active', affectedJobs: held.length };
@@ -2542,7 +2545,7 @@ export class Jobs {
         ? await tx<{ authority: JobAuthority }[]>`select authority from jobs
             where workspace_id=${workspaceId} and id=${id}`
         : await tx<{ authority: JobAuthority }[]>`select distinct authority from jobs
-            where workspace_id=${workspaceId} and plan_id=${id} and state='stuck'`;
+            where workspace_id=${workspaceId} and plan_id=${id} and failing_since is not null`;
     const [version] =
       kind === 'plan'
         ? await tx<JobVersion[]>`select v.* from job_plans p join job_plan_versions v
@@ -2697,7 +2700,7 @@ export class Jobs {
           await lockPlanRouting(tx, caller.workspaceId, planId);
           const held = await tx<JobView[]>`select * from jobs
             where workspace_id=${caller.workspaceId} and plan_id=${planId}
-              and state in ('running','waiting','needs_you','stuck') order by id for update`;
+              and state in ('running','waiting','needs_you') order by id for update`;
           for (const job of held) await closeJob(tx, job, 'stopped', 'paused_plan_closed');
           await this.sources.discardHeld(tx, caller.workspaceId, planId);
         }
@@ -3567,7 +3570,7 @@ export class Jobs {
     const [existing] = await tx<{ id: string; focus_record_id: string }[]>`
       select id,focus_record_id from jobs where workspace_id=${workspaceId} and plan_id=${planId}
         and key_mode='record' and focus_record_id=any(${batch.recordIds}::uuid[])
-        and state in ('running','waiting','needs_you','stuck') order by id limit 1`;
+        and state in ('running','waiting','needs_you') order by id limit 1`;
     if (existing)
       throw new AppError(409, 'job_already_live', 'a selected record already has a live job', {
         jobId: existing.id,
@@ -3961,9 +3964,9 @@ export class Jobs {
   }
 
   /**
-   * Stops every live job of a shared plan, or puts every Stuck one back in
-   * line (§10.5). An admin decision on the active version; jobs a retry cannot
-   * restart (run limit, lost account) stay Stuck and are not counted.
+   * Stops every live job of a shared plan, or tries every one that has an error
+   * now (§10.5). An admin decision on the active version; jobs a retry cannot
+   * start, such as one that still has no access, are not counted.
    */
   async controlPlanJobs(
     caller: Caller,
@@ -3979,7 +3982,7 @@ export class Jobs {
         const authorities = await tx<
           { authority: JobAuthority }[]
         >`select distinct authority from jobs
-          where workspace_id=${workspaceId} and plan_id=${requireUuid.parse(planId)} and state='stuck'`;
+          where workspace_id=${workspaceId} and plan_id=${requireUuid.parse(planId)} and failing_since is not null`;
         await lockAuthorities(
           tx,
           workspaceId,
@@ -3994,7 +3997,7 @@ export class Jobs {
         detail: `${control} jobs in plan ${planId}`,
       });
       if (control === 'retry')
-        return { planId, affectedJobs: await this.retryStuck(tx, workspaceId, planId) };
+        return { planId, affectedJobs: await this.retryFailing(tx, workspaceId, planId) };
       const jobs = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
         and plan_id=${planId} and state=any(${[...liveJobStates]}::text[]) order by id for update`;
       for (const job of jobs) await closeJob(tx, job, 'stopped', 'person_stopped');
@@ -4002,10 +4005,17 @@ export class Jobs {
     });
   }
 
-  /** Puts a plan's stuck jobs back in line. Ones a retry can't restart stay stuck. */
-  async retryStuck(tx: Tx, workspaceId: string, planId: string) {
+  /** Whether a job of this plan has an error a person could retry now. */
+  async canRetryFailing(tx: Tx, workspaceId: string, planId: string) {
+    const [job] = await tx`select 1 from jobs where workspace_id=${workspaceId}
+      and plan_id=${planId} and ${retryable(tx)} limit 1`;
+    return !!job;
+  }
+
+  /** Tries a plan's jobs that have an error now, and returns how many a retry could start. */
+  async retryFailing(tx: Tx, workspaceId: string, planId: string) {
     const jobs = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
-      and plan_id=${planId} and state='stuck' order by id for update`;
+      and plan_id=${planId} and ${retryable(tx)} order by id for update`;
     let retried = 0;
     for (const job of jobs) {
       try {
@@ -4032,13 +4042,18 @@ export class Jobs {
   async planStats(caller: Caller, planId: string): Promise<JobPlanStats> {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const plan = await this.adminOrOwnerPlan(tx, caller, planId, 'plan statistics');
-      const live = { running: 0, waiting: 0, needs_you: 0, stuck: 0 };
+      const live = { running: 0, waiting: 0, needs_you: 0 };
+      let failing = 0;
       const ended: JobPlanStats['ended'] = [];
-      const rows = await tx<{ state: JobView['state']; outcome: string | null; count: number }[]>`
+      const rows = await tx<
+        { state: JobView['state']; outcome: string | null; count: number; failing: number }[]
+      >`
         select state,case when state=any(${[...liveJobStates]}::text[]) then null else outcome end as outcome,
-          count(*)::integer as count from jobs where workspace_id=${caller.workspaceId} and plan_id=${plan.id}
+          count(*)::integer as count,count(failing_since)::integer as failing
+        from jobs where workspace_id=${caller.workspaceId} and plan_id=${plan.id}
         group by 1,2 order by 3 desc,1,2`;
       for (const row of rows) {
+        failing += row.failing;
         if (row.state in live) live[row.state as keyof typeof live] += row.count;
         else
           ended.push({
@@ -4055,6 +4070,7 @@ export class Jobs {
           and a.status in ('done','unknown')`;
       return {
         live,
+        failing,
         ended,
         sendsLast30Days: sends?.n ?? 0,
         lastSendAt: sends?.last?.toISOString() ?? null,
@@ -4239,13 +4255,13 @@ export class Jobs {
 
   /** The caller holds the job's grant, configuration, routing and row locks. */
   async retryLockedJob(tx: Tx, workspaceId: string, job: JobView): Promise<JobView> {
-    const error = jobRetryError(job, await jobClock(tx), !!(await openRun(tx, job)));
+    const error = jobRetryError(job, await jobClock(tx));
     if (error) throw error;
     await checkLiveAuthority(tx, workspaceId, job);
+    // The error stays until a run succeeds: retrying changes when, not whether it is fixed.
     const [saved] = await tx<
       JobView[]
-    >`update jobs set state='waiting',state_reason=null,failure_streak=0,
-      retry_after=null,next_run_at=clock_timestamp() where id=${job.id} returning *`;
+    >`update jobs set retry_after=null,next_run_at=clock_timestamp() where id=${job.id} returning *`;
     if (!saved) throw notFound('job');
     return saved;
   }

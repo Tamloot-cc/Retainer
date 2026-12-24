@@ -408,8 +408,8 @@ it('stops reading when the member the job acts for loses access', async () => {
   await db.owner`delete from workspace_members where workspace_id=${world.workspaceId}
     and user_id=${world.owner.userId}`;
   await expect(read(job, {})).rejects.toMatchObject({ code: 'job_authority_lost' });
-  const [row] = await db.owner`select state from jobs where id=${job.jobId}`;
-  expect(row).toEqual({ state: 'stuck' });
+  const [row] = await db.owner`select state,state_reason from jobs where id=${job.jobId}`;
+  expect(row).toEqual({ state: 'waiting', state_reason: 'job_authority_lost' });
 });
 
 it('refuses a malformed or oversized query without reading', async () => {

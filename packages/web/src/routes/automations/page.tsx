@@ -494,7 +494,7 @@ function AttentionLineRow({
   const retry = useMutation({
     mutationFn: async (target: 'plan' | AttentionJob[]): Promise<number> => {
       if (target === 'plan') {
-        if (!item.activeVersionId) throw new Error(copy.reasons.stuck);
+        if (!item.activeVersionId) throw new Error(copy.reasons.failing);
         return (await api.retryJobPlanJobs(item.ref.id, item.activeVersionId)).affectedJobs;
       }
       const results = await Promise.allSettled(target.map((job) => api.retryJob(job.jobId ?? '')));
@@ -570,7 +570,7 @@ function AttentionLineRow({
       const open = (forQuestion = false) =>
         !many && first && (forQuestion || first.ref.kind !== 'question') ? first.ref : item.ref;
       const names = <JobNames jobs={line.jobs} total={line.total} origin={origin} />;
-      if (line.reason === 'stuck') {
+      if (line.reason === 'failing') {
         const sampled = line.jobs.filter((job) => job.jobId && job.retry?.ok);
         const bulk =
           item.ref.kind === 'plan' &&
@@ -589,7 +589,7 @@ function AttentionLineRow({
           <AttentionRow
             title={
               <>
-                {names} {copy.isStuck(many)}
+                {names} {copy.hasError(many)}
               </>
             }
             text={
@@ -598,7 +598,7 @@ function AttentionLineRow({
               ) : retry.isSuccess ? (
                 <span role="status">{copy.retried(retry.data)}</span>
               ) : (
-                copy.stuckText(many)
+                copy.errorText(many)
               )
             }
             action={
@@ -795,7 +795,7 @@ function AutomationRow({
   // A job counts itself while it's live; a plan or voice gives its own counts.
   const inProgress =
     ref.kind === 'job' || ref.kind === 'question'
-      ? ['running', 'waiting', 'queued', 'needs_you', 'stuck'].includes(state)
+      ? ['running', 'waiting', 'queued', 'needs_you'].includes(state)
         ? 1
         : 0
       : (item.counts?.active ??
@@ -913,13 +913,14 @@ function AutomationRow({
                     ? 'success'
                     : state === 'blocked' || state === 'paused' || state === 'needs_you'
                       ? 'pending'
-                      : state === 'stuck'
-                        ? 'error'
-                        : undefined
+                      : undefined
                 }
               >
                 {copy.states[state]}
               </Badge>
+            ) : null}
+            {ref.kind !== 'plan' && item.attention.includes('failing') ? (
+              <Badge tone="error">{copy.reasons.failing}</Badge>
             ) : null}
           </p>
           <p className="wrap-anywhere text-muted-foreground">

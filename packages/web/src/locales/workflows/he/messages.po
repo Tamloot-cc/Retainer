@@ -923,10 +923,6 @@ msgstr "בארכיון"
 msgid "Archiving turns off the plan’s triggers, stops its live jobs, and discards held work. Job history stays available."
 msgstr "העברה לארכיון מכבה את כללי ההתחלה של התוכנית, מפסיקה את המשימות הפעילות ומבטלת עבודה ממתינה. היסטוריית המשימות נשארת זמינה."
 
-#: src/routes/automations/copy.ts
-msgid "are stuck"
-msgstr "תקועות"
-
 #: src/routes/extensions/detail.tsx
 msgid "As its own app, which reaches this workspace with its app credentials."
 msgstr "כאפליקציה עצמאית, שניגשת לסביבת העבודה באמצעות פרטי ההתחברות שלה."
@@ -2314,8 +2310,8 @@ msgid "First look"
 msgstr "בדיקה ראשונה"
 
 #: src/routes/jobs/plan-overview.tsx
-msgid "Five runs failed, so it paused itself"
-msgstr "הושהה לאחר חמש הרצות כושלות"
+msgid "Five jobs failed in a row, so it paused itself"
+msgstr "חמש משימות נכשלו ברצף, ולכן האוטומציה השהתה את עצמה"
 
 #: src/routes/automations/copy.ts
 msgid "Fix draft"
@@ -2393,6 +2389,18 @@ msgstr "Google חייבת להעניק את הרשאות Gmail שמוצגות ב
 #: src/routes/automations/copy.ts
 msgid "has a question for you"
 msgstr "ממתין לתשובה שלך"
+
+#: src/routes/automations/copy.ts
+msgid "has an error"
+msgstr "עם שגיאה"
+
+#: src/routes/automations/copy.ts
+msgid "Has an error"
+msgstr "יש שגיאה"
+
+#: src/routes/automations/copy.ts
+msgid "have errors"
+msgstr "עם שגיאות"
 
 #: src/routes/automations/copy.ts
 msgid "have questions for you"
@@ -2521,10 +2529,6 @@ msgstr "נוצרת"
 msgid "is live"
 msgstr " פעיל"
 
-#: src/routes/automations/copy.ts
-msgid "is stuck"
-msgstr "תקוע"
-
 #: src/routes/extensions/detail.tsx
 msgid "is waiting."
 msgstr " ממתין."
@@ -2561,9 +2565,17 @@ msgstr "חסום ולא מתחיל דבר. יש לבקש מהסוכן לתקן �
 msgid "It is not installed in this workspace, or the address is wrong."
 msgstr "ההרחבה אינה מותקנת בסביבת העבודה הזו או שהכתובת שגויה."
 
+#: src/routes/jobs/plain.ts
+msgid "It is trying again now."
+msgstr "מתבצע עכשיו ניסיון נוסף."
+
 #: src/routes/extensions/detail.tsx
 msgid "It loses its access to this workspace and stops running. The data it brought in, the fields it added and its saved views stay."
 msgstr "ההרחבה מאבדת גישה לסביבת העבודה ומפסיקה לפעול. הנתונים שיובאו, השדות שנוספו והתצוגות השמורות נשארים."
+
+#: src/routes/jobs/plain.ts
+msgid "It lost access to an account or record it needs, since {since}. It continues once access is back."
+msgstr "אין גישה לחשבון או לרשומה שהמשימה צריכה, מאז {since}. המשימה תמשיך כשהגישה תחזור."
 
 #: src/routes/jobs/plain.ts
 msgid "It lost access to an account or record it needs."
@@ -2623,9 +2635,10 @@ msgstr "מתחיל באירוע חדש"
 msgid "It starts when a record {0}"
 msgstr "מתחיל כאשר רשומה {0}"
 
-#: src/routes/jobs/detail.tsx
-msgid "It stopped trying"
-msgstr "הפסיק לנסות"
+#. placeholder {0}: whenText(error.nextTryAt, now, timeZone, i18n, false)
+#: src/routes/jobs/plain.ts
+msgid "It tries again {0}."
+msgstr "הניסיון הבא: {0}."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "It uses {memberName}’s account, so {memberName} must allow it first."
@@ -2655,9 +2668,22 @@ msgstr "אי אפשר להפעיל מחדש את הכללים הקודמים. ל
 msgid "Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the plan."
 msgstr "המסנן כבר אינו מתאים לשדות של סביבת העבודה ולכן דבר לא מתחיל. יש לבקש מהסוכן לתקן את התוכנית."
 
+#. placeholder {0}: error.failedRuns
+#: src/routes/jobs/plain.ts
+msgid "Its last {0} runs failed, since {since}."
+msgstr "{0} ההרצות האחרונות נכשלו, מאז {since}."
+
 #: src/routes/jobs/plain.ts
 msgid "Its last run did not finish in time."
 msgstr "ההרצה האחרונה לא הסתיימה בזמן."
+
+#: src/routes/jobs/plain.ts
+msgid "Its last run failed {since}."
+msgstr "ההרצה האחרונה נכשלה {since}."
+
+#: src/routes/automations/copy.ts
+msgid "Its last run failed, or it lost access. It keeps trying; retry to try again now."
+msgstr "ההרצה האחרונה נכשלה, או שהגישה אבדה. הניסיונות נמשכים מעצמם, ואפשר גם לנסות שוב עכשיו."
 
 #: src/routes/jobs/plain.ts
 msgid "its next look came due"
@@ -2682,10 +2708,6 @@ msgstr "הרשומה נמחקה."
 #: src/routes/jobs/plain.ts
 msgid "Its record was merged into one that already had a job."
 msgstr "הרשומה מוזגה לתוך רשומה שכבר הייתה לה משימה."
-
-#: src/routes/jobs/plain.ts
-msgid "Its runs failed twice in a row. Retry it once the cause is fixed."
-msgstr "שתי הרצות רצופות נכשלו. אפשר לנסות שוב לאחר תיקון הסיבה."
 
 #: src/routes/jobs/plain.ts
 #: src/routes/jobs/record-start.tsx
@@ -2787,6 +2809,10 @@ msgstr "תוצאת המשימה האחרונה"
 #: src/routes/automations/copy.ts
 msgid "Last ran"
 msgstr "רצה לאחרונה"
+
+#: src/routes/jobs/plain.ts
+msgid "Last run failed"
+msgstr "ההרצה האחרונה נכשלה"
 
 #: src/routes/jobs/triggers.tsx
 msgid "Last skipped call ·"
@@ -2942,6 +2968,10 @@ msgstr "בטעינה…"
 #: src/routes/jobs/detail.tsx
 msgid "Looks again"
 msgstr "בודק שוב"
+
+#: src/routes/jobs/plain.ts
+msgid "Lost access"
+msgstr "אין גישה"
 
 #: src/routes/jobs/plain.ts
 msgid "Make a change"
@@ -3321,10 +3351,6 @@ msgstr "לא נרשם פלט ברמת השדה."
 #: src/routes/automations/copy.ts
 msgid "No line assigned"
 msgstr "לא שויך קו"
-
-#: src/routes/jobs/state.tsx
-msgid "No live jobs"
-msgstr "אין משימות פעילות"
 
 #: src/routes/jobs/plain.ts
 msgid "No longer waits between {what}."
@@ -3807,8 +3833,8 @@ msgid "Paused after failures"
 msgstr "הושהתה בעקבות כשלים"
 
 #: src/routes/automations/copy.ts
-msgid "Paused after five failed runs"
-msgstr "הושהתה אחרי חמש הרצות שנכשלו"
+msgid "Paused after five jobs failed"
+msgstr "הושהתה אחרי שחמש משימות נכשלו"
 
 #: src/routes/automations/page.tsx
 msgid "Paused after repeated failures"
@@ -4225,7 +4251,6 @@ msgid "Retainer's access to this {provider} account ended. Connect again to resu
 msgstr "הגישה של Retainer לחשבון {provider} זה הסתיימה. יש להתחבר שוב כדי לחדש את הייבוא."
 
 #: src/routes/automations/copy.ts
-#: src/routes/jobs/detail.tsx
 #: src/routes/jobs/plan-overview.tsx
 msgid "Retry"
 msgstr "ניסיון נוסף"
@@ -4234,17 +4259,21 @@ msgstr "ניסיון נוסף"
 msgid "Retry {n}"
 msgstr "ניסיון חוזר ל-{n}"
 
+#: src/routes/jobs/plan-overview.tsx
+msgid "Retry all {failingCount}"
+msgstr "ניסיון נוסף לכל {failingCount}"
+
 #: src/routes/automations/copy.ts
 msgid "Retry all {n}"
 msgstr "ניסיון חוזר לכל {n}"
 
-#: src/routes/jobs/plan-overview.tsx
-msgid "Retry all {stuckCount}"
-msgstr "ניסיון נוסף לכל {stuckCount}"
-
 #: src/routes/jobs/detail.tsx
 msgid "Retry authorized"
 msgstr "ניסיון חוזר אושר"
+
+#: src/routes/jobs/detail.tsx
+msgid "Retry now"
+msgstr "ניסיון נוסף עכשיו"
 
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Retry provider cleanup"
@@ -4332,10 +4361,6 @@ msgstr "סקירת התחלה"
 #: src/routes/automations/copy.ts
 msgid "Review start rules"
 msgstr "סקירת כללי התחלה"
-
-#: src/routes/automations/copy.ts
-msgid "Review stuck job"
-msgstr "בדיקת משימה תקועה"
 
 #: src/routes/extensions/model.ts
 msgid "Review the new AI access before applying this update."
@@ -5027,12 +5052,6 @@ msgstr "נעצר. כל מה שכבר נשלח נשאר."
 msgid "Stops when"
 msgstr "נעצר כאשר"
 
-#: src/routes/automations/copy.ts
-#: src/routes/jobs/plan-overview.tsx
-#: src/routes/jobs/state.tsx
-msgid "Stuck"
-msgstr "תקועה"
-
 #: src/routes/extensions/model.ts
 #: src/routes/extensions/run-history.tsx
 msgid "Succeeded"
@@ -5120,12 +5139,16 @@ msgid "The agent hasn’t finished setting it up. Tell it here what is missing."
 msgstr "הסוכן טרם סיים את ההגדרה. ספרו לו כאן מה חסר."
 
 #: src/routes/jobs/detail.tsx
-msgid "The agent reads it after a retry."
-msgstr "הסוכן יקרא אותה אחרי ניסיון חוזר."
-
-#: src/routes/jobs/detail.tsx
 msgid "The agent reads it as soon as its current run ends."
 msgstr "הסוכן יקרא אותה מיד לאחר סיום ההרצה הנוכחית."
+
+#: src/routes/jobs/detail.tsx
+msgid "The agent reads it on its next try, within 15 minutes."
+msgstr "הסוכן יקרא אותה בניסיון הבא, תוך 15 דקות."
+
+#: src/routes/jobs/detail.tsx
+msgid "The agent reads it once access is back."
+msgstr "הסוכן יקרא אותה כשהגישה תחזור."
 
 #: src/routes/jobs/detail.tsx
 msgid "The agent reads it right away."
@@ -5367,6 +5390,10 @@ msgstr "שולח WhatsApp אינו זמין"
 #: src/routes/jobs/plain.ts
 msgid "The WhatsApp template is unavailable or approval could not be confirmed"
 msgstr "תבנית WhatsApp אינה זמינה או שלא ניתן לאשר את אישורה"
+
+#: src/routes/automations/copy.ts
+msgid "Their last runs failed, or they lost access. They keep trying; retry to try again now."
+msgstr "ההרצות האחרונות נכשלו, או שהגישה אבדה. הניסיונות נמשכים מעצמם, ואפשר גם לנסות שוב עכשיו."
 
 #: src/routes/jobs/detail.tsx
 msgid "Then waited until"
@@ -5664,19 +5691,6 @@ msgstr "הופעל על ידי {agent}"
 msgid "Turning on {name}"
 msgstr "{name} בהפעלה"
 
-#: src/routes/automations/copy.ts
-msgid "Two runs failed in a row for each. Retry once the cause is fixed."
-msgstr "שתי הרצות נכשלו ברצף אצל כל אחד. אפשר לנסות שוב אחרי תיקון הסיבה."
-
-#: src/routes/jobs/plain.ts
-msgid "Two runs failed in a row."
-msgstr "שתי הרצות רצופות נכשלו."
-
-#: src/routes/automations/copy.ts
-#: src/routes/jobs/plain.ts
-msgid "Two runs failed in a row. Retry once the cause is fixed."
-msgstr "שתי הרצות נכשלו ברצף. אפשר לנסות שוב אחרי תיקון הסיבה."
-
 #: src/routes/extensions/detail.tsx
 #: src/routes/extensions/list.tsx
 msgid "Unavailable extension"
@@ -5839,7 +5853,7 @@ msgstr "שימוש במפתח API"
 msgid "Use Reconnect to change credentials or account settings."
 msgstr "לשינוי פרטי ההתחברות או הגדרות החשבון יש לבחור חיבור מחדש."
 
-#. placeholder {0}: job.runsStarted
+#. placeholder {0}: job.runsUsed
 #. placeholder {1}: job.limits.maxRuns
 #: src/routes/jobs/plain.ts
 msgid "Used {0} of {1} runs{sends}.{ends}"

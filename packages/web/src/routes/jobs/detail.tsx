@@ -40,9 +40,10 @@ import {
   didText,
   endedJobText,
   focusWords,
+  jobErrorLabel,
+  jobErrorText,
   lastRunText,
   planFocus,
-  stateReasonText,
   usageText,
   versionRows,
   weekdayText,
@@ -147,7 +148,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       : endedJobText(job, now, undefined, i18n).when
     : job.question
       ? t`Waiting for your answer`
-      : job.state !== 'stuck' && job.timer
+      : !job.error && job.timer
         ? t`Next look ${weekdayText(job.timer.at, now, undefined, i18n)}`
         : null;
   const error = control.error ?? reuse.error ?? reschedule.error;
@@ -325,8 +326,11 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           }}
         />
       ) : null}
-      {live && job.state === 'stuck' ? (
-        <Strip title={t`It stopped trying`} text={stateReasonText(job, i18n)}>
+      {live && job.error ? (
+        <Strip
+          title={jobErrorLabel(job.error, i18n)}
+          text={jobErrorText(job.error, job.state === 'running', now, undefined, i18n)}
+        >
           {job.actions.retry.ok ? (
             <Button
               touch
@@ -334,7 +338,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
               disabled={control.isPending}
               onClick={() => control.mutate('retry')}
             >
-              <Trans>Retry</Trans>
+              <Trans>Retry now</Trans>
             </Button>
           ) : null}
         </Strip>
@@ -409,8 +413,10 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
 
 /** When the agent reads a note sent now. */
 const noteTiming = (job: JobDetail) =>
-  job.state === 'stuck'
-    ? msg`The agent reads it after a retry.`
+  job.error && job.state !== 'running'
+    ? job.error.code === 'job_authority_lost'
+      ? msg`The agent reads it once access is back.`
+      : msg`The agent reads it on its next try, within 15 minutes.`
     : job.startAt && job.runsStarted === 0
       ? msg`The agent reads it when the job starts.`
       : job.state === 'running'
@@ -647,7 +653,7 @@ function Step({
 /** What comes next: an answer, a start time, or the next look. */
 function NextStep({ job, now }: { job: JobDetail; now: Date }) {
   const { t, i18n } = useLingui();
-  if (!isLive(job) || job.state === 'stuck') return null;
+  if (!isLive(job)) return null;
   if (job.question)
     return (
       <Step tone="next" when={t`Now`} title={t`Waiting for your answer`}>
@@ -668,7 +674,8 @@ function NextStep({ job, now }: { job: JobDetail; now: Date }) {
         </div>
       </Step>
     );
-  if (job.state === 'running' || !job.timer) return null;
+  // The strip above says when a job with an error tries again.
+  if (job.state === 'running' || job.error || !job.timer) return null;
   return (
     <Step
       tone="next"

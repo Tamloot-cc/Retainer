@@ -451,7 +451,7 @@ export class JobSources {
     const member = version?.grant_ceiling.triggerMember;
     if (!version || !member) return close();
     const authority = authorityFor(version, member.userId, true, member.accounts);
-    // A member or account that cannot act starts nothing, rather than a Stuck job per record.
+    // A member or account that cannot act starts nothing, rather than a job with an error per record.
     if (!(await triggerAvailable(tx, workspaceId, version))) return close();
     const schema = await getSchema(tx, workspaceId);
     let query: ReturnType<typeof sweepQuery>;

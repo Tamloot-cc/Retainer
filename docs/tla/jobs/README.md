@@ -12,8 +12,8 @@ transaction, and an external provider can answer after the job has ended.
 | Operation | Guard and durable change |
 | --- | --- |
 | Start | Create the job and admit its start delivery together. |
-| Deliver | Append a previously unseen, qualified delivery ID to a live job. Running and Stuck jobs can receive deliveries. |
-| Claim | Lease the pending inbox as one batch, or reacquire the same batch under a fresh token. A person can retry a Stuck job if access is available. |
+| Deliver | Append a previously unseen, qualified delivery ID to a live job, running or not, with an error or without. |
+| Claim | Lease the pending inbox as one batch, or reacquire the same batch under a fresh token. An error does not bar a claim. Lost access does. |
 | First scheduled lease | Check the current window after validation. Opening permits a first lease. Closing makes a live zero-run job eligible for missed-start expiry without a final run. |
 | Move to the active version | At a claim that starts a new run, the job first takes the plan's active version. A recovered attempt of an open run keeps its run's version. |
 | Stop by rule at claim | At any claim, after the version move, a focus record that matches `stopWhen` ends the job as Stopped with `stop_rule`. No run starts. |
@@ -22,17 +22,18 @@ transaction, and an external provider can answer after the job has ended.
 | Change the record | A person or an agent makes the focus record match `stopWhen` or stop matching. Nothing watches it, so a waiting job is not changed. |
 | Lose lease | Fence the old token and reserve the batch and run slot for recovery. |
 | End a run | Verify the token and commit its ending, notes, log, timer, and handled rows together. A nonfinal finish with late work leaves the job Waiting. |
-| Fail a run | Fence the token and leave its deliveries unhandled. Set a fallback if there is no timer. A second consecutive failure makes the job Stuck unless a limit ends it. |
+| Fail a run | Fence the token and hand its deliveries back. The job stays live with an error and keeps its timer and question. The run spends nothing from the run budget. In the final window the job expires. |
 | Observe or fire a timer | Remember the candidate outside the transaction. Under the job guard, recheck its identity, clear it, and admit its delivery together. |
-| Deadline | Fence an active attempt. Enable a final claim with remaining run budget, or expire a Stuck job or a job that spent its budget. |
+| Deadline | Fence an active attempt and hand its deliveries back. Enable a final claim with remaining run budget, or expire a job that spent its budget. |
 | End the final window | Expire the job and fence its attempt if the deadline-triggered final run runs out of time. |
 | Stop | End the job immediately and fence its attempt. A human stop, record deletion, and a record-mode merge collision share this transition. |
-| Revoke or restore access | Revocation bars new effects and makes a live job Stuck. Restoring access makes manual retry possible. |
+| Revoke or restore access | Revocation bars new effects and claims, hands the deliveries back and puts an error on the live job. Restoring access makes claims possible again. With nothing to run, it clears the error. |
 | Admit or resolve an effect | Check the live lease and access before admitting an intent. Provider evidence may resolve its ledger row after the job or lease ends. |
 
 Waiting and Needs you are live idle states. Running has exactly one current
-lease. Stuck suppresses automatic claims while retaining inbox rows. Done,
-Stopped, and Expired are absorbing and clear the timer and lease. The model
+lease. An error is a flag on a live job, and only a run that succeeds,
+restored access or the end of the job clears it. Done, Stopped, and Expired
+are absorbing and clear the timer and lease. The model
 has a pre-start state so TLC can check creation with its first delivery.
 
 ## Race outcomes
@@ -56,16 +57,16 @@ has a pre-start state so TLC can check creation with its first delivery.
 - The input is one job and a stream of already-qualified delivery IDs. Routing
   to recipients, record identity resolution, authorization of human commands,
   and question identity validation happen upstream of this model.
-- An explicit failed run uses its run slot. Its unhandled batch keeps its
-  identity for the next attempt so it can find the same logical intent.
-  Lease loss keeps both the batch and the slot. The streak resets after a
-  successful settlement or a manual retry.
-- A deadline sweep fences the pre-deadline attempt. With budget remaining, the
-  final run can recover the reserved batch or claim a new one, including an
+- A failed run gives its slot and its rows back, and the next claim is a new
+  run with a new batch. Lease loss keeps both the batch and the slot. When the
+  next try comes is time, which is not modeled: the growing delay, a delivery,
+  a new version and a person's Retry all end in the same claim.
+- A deadline sweep fences the pre-deadline attempt and returns its slot and
+  rows. With budget remaining, the final run claims a new batch, including an
   empty inbox. The final window can time out once that run has started.
-  Losing access makes a job Stuck immediately, or Expired in the final window.
+  Losing access in the final window makes a job Expired.
 - A run is new when no run holds the slot, so a claim after a failed run is
-  new and a claim after lease loss or a deadline fence is a recovery. The job
+  new and a claim after lease loss is a recovery. The job
   holds its version and its open run's version (`job_runs.version_id`). The
   grant and limits that come with a version are not modeled. Two versions
   and one approval are enough to reach every ordering.
@@ -97,21 +98,23 @@ scripts/tlc.sh docs/tla/jobs/Jobs.tla -config MutUnfencedSettlement.cfg -workers
 The main configuration uses three run slots, four distinct attempt tokens,
 two inbound delivery IDs plus Start and timer deliveries, one effect intent,
 two plan versions, and a stop rule that can change at any time. TLC from the
-repository runner's v1.8.0 release explored 22,778,649 distinct states to
-depth 27 with no violations, in 5 minutes 20 seconds with four workers. Each
-of the seventeen `Mut*.cfg` configurations changes one transition and
+repository runner's v1.8.0 release explored 12,643,748 distinct states to
+depth 25 with no violations, in 5 minutes 12 seconds with four workers. Each
+of the nineteen `Mut*.cfg` configurations changes one transition and
 produced its expected violation. The older ten run with one plan version.
-The scheduled configuration uses one private plan version and found 575,132
+The scheduled configuration uses one private plan version and found 604,904
 distinct states to depth 22 with no violations. Its two mutations exercise
 an early lease and a lease at or after closing.
 
 | Configuration                    | Expected violation         | Counterexample                                                                |
 | -------------------------------- | -------------------------- | ----------------------------------------------------------------------------- |
+| `MutChargeFailedRun.cfg`         | `FencingKeepsBatch`        | A failed run spends a slot of the run budget.                                 |
 | `MutConsumeOnClaim.cfg`          | `AtomicSettlement`         | Claim marks rows handled before a run has settled.                            |
 | `MutDiscardLateRows.cfg`         | `InboxRowsPersist`         | Final settlement deletes a late inbox row.                                    |
 | `MutFinishFinalWithLateRows.cfg` | `SettlementState`          | A final finish produces Done with a late delivery waiting.                    |
 | `MutFinishWithLateRows.cfg`      | `DoneHasNoPending`         | A nonfinal finish ends with a late delivery waiting.                          |
 | `MutForgetBatch.cfg`             | `FencingKeepsBatch`        | Lease loss discards the batch and its reservation.                            |
+| `MutFreezeFailed.cfg`            | `FailingIsClaimable`       | A job whose run failed can no longer be claimed.                              |
 | `MutIgnoreStopRule.cfg`          | `ClaimRespectsStopRule`    | A claim starts a run while the record matches the stop rule.                  |
 | `MutEarlyScheduledClaim.cfg`      | `FirstLeaseInStartWindow`  | A first lease starts before the window opens.                                |
 | `MutLateScheduledClaim.cfg`       | `FirstLeaseInStartWindow`  | A first lease starts after the window closes and before the sweep.           |

@@ -46,7 +46,7 @@ export type AutomationRef = z.infer<typeof automationRef>;
 
 const attention = z.enum([
   'question',
-  'stuck',
+  'failing',
   'external_action',
   'blocked_trigger',
   'failure_pause',
@@ -183,7 +183,6 @@ const automationItem = z.object({
     'running',
     'scheduled',
     'stopped',
-    'stuck',
     'unassigned',
     'waiting',
   ]),

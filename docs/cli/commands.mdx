@@ -147,12 +147,13 @@ retainer job-plan stop-all <plan-id> --expected-version <version-id>
 retainer job-plan retry-all <plan-id> --expected-version <version-id>
 ```
 
-`stats` counts live jobs by state, ended jobs by outcome and the plan's sends
-in the last 30 days. `sweeps` lists the latest sweeps with what each started
+`stats` counts live jobs by state, those with an error, ended jobs by outcome
+and the plan's sends in the last 30 days. `sweeps` lists the latest sweeps with what each started
 or skipped. `trigger-preview` takes `{"source": {...}}` and returns how many
 records the trigger matches now, five of them, and how many jobs it would
-start. `stop-all` stops every live job and `retry-all` puts every Stuck job
-back in line. Both need an Admin and the plan's active version, with **Can act
+start. `stop-all` stops every live job and `retry-all` runs every
+job that has an error now, instead of waiting for its next try.
+`retainer jobs --failing` lists those jobs. Both controls need an Admin and the plan's active version, with **Can act
 for me** on or elevation.
 
 <cli-command-reference />
