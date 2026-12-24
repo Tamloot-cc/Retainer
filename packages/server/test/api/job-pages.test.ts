@@ -34,7 +34,7 @@ import {
   unpublishPage,
 } from '../../src/pages/service.js';
 import { JobReads } from '../../src/reads/jobs.js';
-import { createRecord, patchRecord } from '../../src/records/service.js';
+import { createRecord, mergeRecord, patchRecord } from '../../src/records/service.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
@@ -420,6 +420,22 @@ it('stops handing out a link once its record has left the family or the grant', 
 
   await patchRecord(world.sql, world.owner, child, { values: { parent: null } });
   await expect(link(job, input)).rejects.toMatchObject({ code: 'job_family_fence' });
+});
+
+it('takes the ID of a record that was merged into one of the family', async () => {
+  const world = await clinic();
+  const { child, fence } = await family(world);
+  const old = await createRecord(world.sql, world.owner, 'person', { name: { first: 'Tali' } });
+  await mergeRecord(world.sql, world.owner, child, { recordId: old.id });
+  const job = await pageJob(world, { fence });
+  const input = { page: world.quote, inputs: { patient: old.id } };
+  const made = await link(job, input);
+  // The merge kept the newer name.
+  expect(made).toMatchObject({ status: 'done', result: { data: { patientName: 'Tali' } } });
+  expect(await link(job, input)).toEqual(made);
+  expect(
+    await db.owner`select record_id from page_link_records where workspace_id=${world.workspaceId}`,
+  ).toEqual([{ record_id: child }]);
 });
 
 it('reads the family again after waiting for the page', async () => {

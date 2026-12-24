@@ -103,11 +103,12 @@ function requirePublished(page: PageRow): number {
 /**
  * Decides whether an automation may use the records a link is about, and throws
  * if it may not. It runs before anything is read from them, so a refusal says
- * nothing about them.
+ * nothing about them. It returns the live record each ID stands for, because a
+ * merged one may be out of reach once the automation's limits apply.
  */
 export type AuthorizeRecords = (
   records: readonly { id: string; isRecipient: boolean }[],
-) => Promise<void>;
+) => Promise<ReadonlyMap<string, string>>;
 
 /** Adds a link to a locked page's published version. The caller has settled who may issue it. */
 async function insertLink(
@@ -123,8 +124,8 @@ async function insertLink(
     select parameters from page_versions
     where page_id = ${pageId} and version = ${pageVersion}`;
   if (!version) throw new Error('the published version is missing');
-  await authorize?.(namedRecords(version.parameters, input));
-  const { data, records } = await personalize(scope, version.parameters, input);
+  const authorized = await authorize?.(namedRecords(version.parameters, input));
+  const { data, records } = await personalize(scope, version.parameters, input, authorized);
   // The records may have changed since the creator looked at what they give.
   if (input.reviewed && !isDeepStrictEqual(jsonValue(input.reviewed), jsonValue(data)))
     throw new AppError(

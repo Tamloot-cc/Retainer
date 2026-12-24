@@ -76,15 +76,18 @@ function recordCheck(
         (record) => [record.start_id, record.id],
       ),
     );
-    const records = named.map(({ id, isRecipient }) => {
-      const survivor = current.get(id.toLowerCase());
-      if (!survivor) throw refused();
-      return { id: survivor, isRecipient };
-    });
-    const ids = [...new Set(records.map(({ id }) => id))];
+    const authorized = new Map(
+      named.map(({ id }) => {
+        const survivor = current.get(id.toLowerCase());
+        if (!survivor) throw refused();
+        return [id, survivor];
+      }),
+    );
+    const ids = [...new Set(authorized.values())];
     const family = lock ? await lockFamilyWriteScope(tx, lease, ids) : await familyScope(tx, lease);
     if (family) {
-      for (const { id, isRecipient } of records) requireFamilyRecord(family, id, isRecipient);
+      for (const { id, isRecipient } of named)
+        requireFamilyRecord(family, authorized.get(id) ?? id, isRecipient);
       await restrictFamily(tx, family);
     }
     const live = await tx<{ object_type_id: string }[]>`select object_type_id from records
@@ -98,6 +101,7 @@ function recordCheck(
       }).catch((error) => {
         throw error instanceof AppError ? refused() : error;
       });
+    return authorized;
   };
 }
 

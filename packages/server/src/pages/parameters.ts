@@ -261,6 +261,7 @@ export function namedRecords(
     ...context.map((id) => ({ id, isRecipient: false })),
   ];
 }
+
 type Personalization = { data: Record<string, unknown>; records: IssuedRecord[] };
 
 /**
@@ -271,6 +272,8 @@ export async function personalize(
   { tx, caller, schema }: PagesScope,
   parameters: readonly StoredPageParameter[],
   input: LinkInputs,
+  /** The records an automation may use here: each ID as given, with the live record it stands for. */
+  authorized?: ReadonlyMap<string, string>,
 ): Promise<Personalization> {
   requireParameters(schema, parameters);
   const issues: Issue[] = [];
@@ -280,8 +283,10 @@ export async function personalize(
   const data: Record<string, unknown> = parameters.length ? {} : { ...inputs };
 
   const liveRecord = async (name: string, id: string): Promise<RecordRow | undefined> => {
+    const live = authorized ? authorized.get(id) : id;
+    if (!live) throw new Error('a page link may read only the records it was authorized for');
     try {
-      return await findLiveRecord(tx, caller.workspaceId, schema, id);
+      return await findLiveRecord(tx, caller.workspaceId, schema, live);
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
       issues.push({ input: name, message: `"${name}": ${error.message}` });
