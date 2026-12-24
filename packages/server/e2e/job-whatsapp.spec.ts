@@ -163,7 +163,6 @@ test('reviews the sender and template and shows delivery on the job and event', 
   await sql`update jobs set state='waiting',runs_started=1,send_count=1,next_run_at=null where id=${jobId}`;
   await page.goto(`${accounts.url}/app/w/clinic-wa/jobs/${jobId}`);
   await expect(page.getByText('Sent a WhatsApp message · It wasn’t delivered')).toBeVisible();
-  await page.getByText('What the agent did', { exact: true }).click();
   await expect(page.getByText('Delivery failed (Twilio 63016)')).toBeVisible();
   await capture('job-delivery');
   await page.getByRole('link', { name: 'Open message' }).click();

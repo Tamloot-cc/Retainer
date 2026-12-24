@@ -936,7 +936,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     ),
   ).toBe(true);
   await startJob.click();
-  await expect(modal.getByText('Job started.')).toBeVisible();
+  await expect(modal.getByText('Started.')).toBeVisible();
   expect(await sql`select input from jobs where focus_record_id=${record.id}`).toEqual([
     { input: { guidance: 'עדיף בבוקר' } },
   ]);

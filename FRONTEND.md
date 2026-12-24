@@ -972,16 +972,15 @@ One list of everything that works on its own: [Jobs](docs/specs/jobs.md) and
 [voice agents](docs/specs/voice-agents.md). Source: `GET /v1/automations`.
 Code: `routes/automations/`, `routes/jobs/`, `routes/voice-agents/`.
 
-- **List.** **Needs attention** comes first: one group per automation, one
+- **List.** **Needs you** comes first: one group per automation, one
   line per decision, and one action per line (Review changes, Retry, Retry
   all N, Check message, Answer, See what failed). Jobs that need the same
   thing share a line ("Omar Haddad and 11 others have errors"). The first four
-  groups show; the rest wait behind **Show N more**, and an all-clear says
-  nothing needs you. Below it, search and a **Status** menu (Active,
+  groups show; the rest wait behind **Show N more**. Below it, search and a **Status** menu (Active,
   Completed, Paused, Archived, Off), both in the URL, and a table: the
   automation with how it starts, how many are in progress, when it last ran
-  and when it runs next. Phone automations carry a small Phone label, and a
-  voice agent lists its after-call follow-ups under it. Unfinished setups
+  and when it runs next. Each names its channels, and one that answers calls
+  lists the other automations that start after a call under it. Unfinished setups
   offer **Continue setup**. The screen follows the browser's language in
   Hebrew, right to left.
 - **New automation** starts a chat (5.10). The agent builds it and turns it on.
@@ -1001,42 +1000,46 @@ Code: `routes/automations/`, `routes/jobs/`, `routes/voice-agents/`.
   or applies a change. A member whose own account it uses allows that access
   first ([publishing spec](docs/specs/automation-publishing.md)). **Open automation**
   in a chat opens it with the chat beside it.
-- **Plan** (`/app/jobs/plans/:id`): a status badge and a facts line (the
-  last send and the sends in 30 days, or on a paused plan what is held), with
-  Pause or Resume at a fixed width and a ⋯ menu (Dry run, Past versions, Stop
-  all, Discard held work, Archive). A strip below names what waits on a
-  person: changes to approve, said from the two versions, or a self-pause
-  after failures with **Fix with agent**, which opens a chat with the request
-  filled in. Then two tabs at every width, in the URL (`tab`, `show`): the
-  records it works on, named by their object ("Patients"), in progress or
-  ended, those with an error first with Retry, each with why it waits and when it
-  continues; and **How it works**: what it does (goal, starts, done when,
-  what it asks for each record) and what it can do (messages, calendar,
-  records, limits), then the approved version. Every sentence is built from
-  the plan's data (`routes/jobs/plain.ts`), never from the server's access
-  list. `?version=` opens one version in the same layout: each changed row says
-  **Changed** and what it was, and a proposed version has its decision on top.
-  `?bulkReview=` asks to start several jobs.
-- **Job** (`/app/jobs/:id`): any question for a person first, then **What
-  happened**, newest first with the next look on top. Each run is a sentence
-  and its results, with the tool steps behind **What the agent did**. **Send a
-  note** opens a box in place, and the note can be taken back until a run reads
-  it. Stop and the record are in the ⋯ menu.
-- **Voice agent** (`/app/voice-agents/:id`): the automation header, with
-  **Pause answering**, which applies at once and can be undone. Two tabs:
-  **Calls** (Conversations when it also answers WhatsApp), each a sentence with
-  its trace, and **How it works** (`tab=how`): what it says, where it answers,
-  what starts after each call, and its versions. The review of a draft lets an
-  editor try a call as an unknown or a matching visible customer, or type a
-  message; the typed preview shows its actions and marks simulated results. An
-  operator assigns numbers.
+- **One automation** (`/app/automations/:id`, `one-page.tsx`): an agent and
+  the plan it owns are one automation, so either ID opens the same page, and
+  the old `/app/jobs/plans/:id` and `/app/voice-agents/:id` addresses lead to
+  it. Source: `GET /v1/automations/:id`. The header has one **Pause** (or
+  **Resume**), which asks first and says what stops, one **Edit with agent**
+  and a ⋯ menu. A strip names what waits on a person. **How it runs** says how
+  it starts, every way it reaches people (email, WhatsApp and phone, side by
+  side) and how it ends; each part opens its section of Setup. Then three
+  tabs, in the URL (`tab`, `section`):
+  - The records it follows, named by their object ("Patients"): in progress
+    or ended, each with where it stands and the last contact. An automation
+    that follows nobody opens on Conversations instead.
+  - **Conversations**: emails, messages and calls in one list, by day, with a
+    filter for each channel. Source: `GET /v1/automations/:id/conversations`.
+  - **Setup**: goal and instructions, starts and ends, what it may do, limits,
+    one section for each channel, and **Changes**, the one history. A channel
+    can be turned off alone. Phone has the most in it: the numbers and web
+    link, how it sounds, and other automations that start after a call.
+
+  Every sentence is built from the plan's data (`routes/jobs/plain.ts`), never
+  from the server's access list. `?version=` opens one version: each changed
+  row says **Changed** and what it was, and a proposed version has its decision
+  on top. `?bulkReview=` asks to start for several records.
+- **One record in it** (`/app/jobs/:id`): any question for a person first,
+  then **Now** and **Next step**, a box to tell it something about that record,
+  and **What happened**, newest first. Each run is a sentence and its results,
+  with the tool steps behind **Show every step**. A note can be taken back until
+  a run reads it. Stop and the record are in the ⋯ menu.
+- **"Job" and "plan" stay in the code and the API.** On screen it is an
+  automation, and the person or record it follows.
+- **Review of a draft** (`routes/voice-agents/`): an editor can try a call as an
+  unknown or a matching visible customer, or type a message; the typed preview
+  shows its actions and marks simulated results. An operator assigns numbers.
 
 **What the agent did** shows one conversation as a timeline: what the agent
 knew at the start, what was said, each hand-off to its backend model, each
 action with its input and result, and waits of three seconds or more before a
 reply. A hand-off that ran no action stands out. It is closed until opened, and
-sits on the conversation's event (5.6). The voice
-agent's Calls tab shows it for every conversation.
+sits on the conversation's event (5.6). The
+Conversations tab shows it for every call and chat, as **What it did**.
 
 ### 5.15 Pages — `/app/pages`
 

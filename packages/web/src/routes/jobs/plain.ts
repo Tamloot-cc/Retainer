@@ -966,64 +966,6 @@ export function dryRunText(
   )`${steps.length ? t(i18n)`Would ${joinWords(steps, 'and', i18n.locale === 'en' ? undefined : i18n.locale)}.` : t(i18n)`Ran without sending or changing anything.`}${then} Nothing was sent.`;
 }
 
-/**
- * The plan page's facts line, after its status badge. An active plan says
- * when it last sent and how much in 30 days; a paused one says what is held.
- */
-export function planFacts(
-  {
-    status,
-    stats,
-    noun,
-    focus,
-    now,
-    timeZone,
-  }: {
-    status: 'draft' | 'active' | 'paused' | 'archived';
-    stats: Pick<JobPlanStats, 'live' | 'sendsLast30Days' | 'lastSendAt'> | undefined;
-    noun: string | null;
-    focus: FocusWords;
-    now: Date;
-    timeZone?: string;
-  },
-  i18n = englishI18n(),
-): string[] {
-  if (!stats || status === 'draft') return [];
-  const live = Object.values(stats.live).reduce((sum, value) => sum + value, 0);
-  if (status === 'paused')
-    return [
-      noun ? t(i18n)`No ${plural(noun, i18n)} go out` : t(i18n)`Nothing runs`,
-      ...(live ? [t(i18n)`${countFocus(focus, live)} on hold`] : []),
-    ];
-  if (status === 'archived')
-    return live ? [t(i18n)`${countFocus(focus, live)} still in progress`] : [];
-  if (!noun)
-    return [
-      live
-        ? t(i18n)`${countFocus(focus, live)} in progress`
-        : t(i18n)`No ${focus.many} in progress`,
-    ];
-  const facts: string[] = [];
-  if (stats.lastSendAt) {
-    const day = dayText(stats.lastSendAt, now, timeZone, i18n);
-    facts.push(
-      dayKey(new Date(stats.lastSendAt), timeZone) === dayKey(now, timeZone) ||
-        dayKey(new Date(stats.lastSendAt), timeZone) ===
-          dayKey(new Date(now.getTime() - 86400000), timeZone)
-        ? t(
-            i18n,
-          )`Last ${nounLabel(noun, false, i18n)} ${day} at ${timeText(stats.lastSendAt, timeZone)}`
-        : t(i18n)`Last ${nounLabel(noun, false, i18n)} ${day}`,
-    );
-  }
-  facts.push(
-    stats.sendsLast30Days
-      ? t(i18n)`${count(stats.sendsLast30Days, noun, i18n)} in the last 30 days`
-      : t(i18n)`No ${plural(noun, i18n)} in the last 30 days`,
-  );
-  return facts;
-}
-
 /** A value as text that doesn't depend on the order its keys or grants came in. */
 const canonical = (value: unknown): string =>
   Array.isArray(value)
@@ -1535,18 +1477,6 @@ export function liveJobText(
   if (job.startStatus === 'queued') return t(i18n)`Waits for its turn to start`;
   if (job.state === 'running') return t(i18n)`Working on it now`;
   return job.timer?.reason ?? t(i18n)`Waits for news`;
-}
-
-/** "Continues tomorrow", or null for a job with no next look or on a paused plan. */
-export function continuesText(
-  job: Pick<JobView, 'error' | 'timer'>,
-  planActive: boolean,
-  now: Date,
-  timeZone?: string,
-  i18n = englishI18n(),
-) {
-  if (!planActive || job.error || !job.timer) return null;
-  return t(i18n)`Continues ${dayText(job.timer.at, now, timeZone, i18n)}`;
 }
 
 /** How an ended job ended, and when: "All tasks are done", "Finished today". */

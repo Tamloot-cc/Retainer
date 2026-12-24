@@ -1990,12 +1990,28 @@ it('lists emails, messages and calls together, and an email only for those who m
   await conversation('inbound', 'voice', 30);
   await conversation('inbound', 'text', 20);
   await conversation('inbound', 'voice', 10, true);
+  // The person wrote, and the reply never went out.
+  await db.owner`insert into customer_messages(workspace_id,conversation_id,provider,provider_message_id,text,status)
+    select workspace_id,id,'twilio',${randomUUID()},'Hi','failed' from customer_conversations
+    where workspace_id=${ws} and channel='text'`;
 
   const path = (id: string, query = '') => `/v1/automations/${id}/conversations${query}`;
   const all = await read<AutomationConversations>(f, path(agentId));
   expect(all.items).toMatchObject([
-    { channel: 'whatsapp', source: 'conversation', messages: 1, handle: '+12025550123' },
-    { channel: 'phone', direction: 'inbound', seconds: 120, summary: 'Asked about parking.' },
+    {
+      channel: 'whatsapp',
+      source: 'conversation',
+      messages: 1,
+      handle: '+12025550123',
+      trouble: 'unanswered',
+    },
+    {
+      channel: 'phone',
+      direction: 'inbound',
+      seconds: 120,
+      summary: 'Asked about parking.',
+      trouble: null,
+    },
     { channel: 'email', direction: 'outbound', summary: 'Your summary', jobId },
   ]);
   expect(all.items).toHaveLength(3);

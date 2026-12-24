@@ -428,7 +428,8 @@ generic event matching never treats it as an ordinary event.
   held jobs and drops pending occurrences and unread feed entries through
   the current head. Calls logged later still qualify.
 - **Disable** prevents dispatch of held and future work. Live jobs continue.
-  **Pause answering** stops new calls but leaves accepted follow-ups intact.
+  **Pause** on the automation stops everything it does; turning off its phone
+  channel stops new calls but leaves accepted follow-ups intact.
 - A detached line, invalid schema, changed plan approval or incompatible publication blocks starts
   with a visible reason. Require review and a fresh boundary to re-enable.
 - An expired feed cursor uses the existing recovery and never replays past calls.

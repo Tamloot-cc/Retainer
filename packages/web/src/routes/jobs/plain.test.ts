@@ -15,7 +15,6 @@ import {
   actionText,
   calendarText,
   changedRows,
-  continuesText,
   dayText,
   didText,
   dryRunText,
@@ -28,7 +27,6 @@ import {
   messageLines,
   paceText,
   perJobLimitsText,
-  planFacts,
   planFocus,
   powerText,
   questionParts,
@@ -510,35 +508,6 @@ describe('the one-automation page in words', () => {
     expect(dayText('2025-12-03T07:00:00Z', now, zone)).toBe('Dec 3, 2025');
   });
 
-  it('gives an active plan its last send and a paused one what it holds', () => {
-    const stats = {
-      live: { running: 0, waiting: 4, needs_you: 0 },
-      sendsLast30Days: 8,
-      lastSendAt: '2026-12-18T07:12:00Z',
-    };
-    const base = { stats, focus: patients, now, timeZone: 'UTC' };
-    expect(planFacts({ ...base, status: 'active', noun: 'email' })).toEqual([
-      'Last email today at 7:12 AM',
-      '8 emails in the last 30 days',
-    ]);
-    expect(planFacts({ ...base, status: 'paused', noun: 'email' })).toEqual([
-      'No emails go out',
-      '4 patients on hold',
-    ]);
-    expect(
-      planFacts({
-        ...base,
-        status: 'active',
-        noun: 'message or call',
-        stats: { ...stats, sendsLast30Days: 0, lastSendAt: '2026-11-02T07:12:00Z' },
-      }),
-    ).toEqual(['Last message or call Nov 2', 'No messages or calls in the last 30 days']);
-    expect(planFacts({ ...base, status: 'active', noun: null })).toEqual([
-      '4 patients in progress',
-    ]);
-    expect(planFacts({ ...base, status: 'active', noun: 'email', stats: undefined })).toEqual([]);
-  });
-
   it('says what a waiting version changes, at most two things, and whom it applies to', () => {
     const words = { noun: 'message', focus: patients, live: 4 };
     expect(versionChangeText(version, { ...version, rules: { sendGapHours: 96 } }, words)).toBe(
@@ -813,8 +782,6 @@ describe('the one-automation page in words', () => {
     const timer = { at: '2026-12-19T09:00:00Z', reason: 'No answer to the first reminder' };
     const live = { state: 'waiting' as const, error: null, timer };
     expect(liveJobText(live, now)).toBe('No answer to the first reminder');
-    expect(continuesText(live, true, now, 'UTC')).toBe('Continues tomorrow');
-    expect(continuesText(live, false, now, 'UTC')).toBeNull();
     const error = {
       code: 'run_failed',
       since: '2026-12-18T08:00:00Z',
@@ -848,7 +815,6 @@ describe('the one-automation page in words', () => {
     );
     expect(jobErrorLabel({ code: 'job_version_refused' })).toBe('Change not approved');
     expect(jobErrorLabel(error, createUiI18n('he'))).toBe('ההרצה האחרונה נכשלה');
-    expect(continuesText(failing, true, now)).toBeNull();
     expect(
       endedJobText(
         {
