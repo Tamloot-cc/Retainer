@@ -1560,6 +1560,25 @@ it('lets an agent without a voice own work that places no calls, and refuses wor
   expect(list.items).toMatchObject([
     { ref: { id: ref(status, 'voice_agent') }, state: 'active', attention: [] },
   ]);
+  // A step that calls people needs an agent that can speak first.
+  const work = await ownWork(f);
+  const mute = await callTool(
+    client,
+    'prepare_automation',
+    create({
+      kind: 'voice_agent',
+      definition: { ...(await reception(f, 'Mute')), voice: quiet },
+      work: {
+        ...work,
+        version: {
+          ...work.version,
+          intentSteps: { call: { scope: 'job', operation: 'calls.place' } },
+        },
+      },
+    }),
+  );
+  expect(mute.isError).toBe(true);
+  expect(JSON.stringify(mute)).toContain('voice.outboundGreeting');
   const both = await callTool(
     client,
     'prepare_automation',

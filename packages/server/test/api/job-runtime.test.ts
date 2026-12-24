@@ -1329,6 +1329,44 @@ it('refuses a plan version whose Calendar send step is not job scope', async () 
   await expect(save('job')).resolves.toMatchObject({ plan_id: plan.id });
 });
 
+it('refuses a plan version that declares a step it has no grant for', async () => {
+  const { jobs, owner, grant } = await parityToolJob('send');
+  const plan = await jobs.createPlan(owner, 'one_off');
+  const task = randomUUID();
+  const save = (operation: string, grants: Record<string, unknown> = {}) =>
+    jobs.createVersion(owner, plan.id, {
+      name: 'Follow up',
+      goal: 'Follow up',
+      completionCriteria: 'Followed up',
+      source: 'export async function main() {}',
+      inputSchema,
+      grantCeiling: { records: [], model: false, tools: [], ...grants },
+      limits: { maxRuns: 2, maxDays: 1, maxSends: 1 },
+      intentSteps: { act: { scope: 'job', operation } },
+    });
+  for (const [operation, needs] of [
+    ['calls.place', 'grantCeiling.calls'],
+    ['whatsapp.send', 'grantCeiling.messages'],
+    ['agent.turn', 'grantCeiling.model: true'],
+    ['model.generate', 'grantCeiling.model: true'],
+    ['records.patch', 'records.patch in grantCeiling.records'],
+    [grant.operation, 'that tool in grantCeiling.tools'],
+  ] as const)
+    await expect(save(operation)).rejects.toMatchObject({
+      status: 422,
+      code: 'invalid_job_spec',
+      message: `step "act" uses ${operation}, which needs ${needs}. Add the grant, or remove the step`,
+    });
+  // A grant for another record operation is not enough.
+  await expect(
+    save('records.patch', { records: [{ operation: 'records.get', objectTypeId: task }] }),
+  ).rejects.toMatchObject({ code: 'invalid_job_spec' });
+  await expect(save(grant.operation, { tools: [grant] })).resolves.toMatchObject({
+    plan_id: plan.id,
+  });
+  await expect(save('agent.turn', { model: true })).resolves.toMatchObject({ plan_id: plan.id });
+});
+
 it('requires a fresh Calendar approval after a generation or account change', async () => {
   const { api, owner, approval, plan, startInput, connectionId, installationId, workspaceId } =
     await parityToolJob('send');

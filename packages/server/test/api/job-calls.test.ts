@@ -902,7 +902,7 @@ it('refuses an agent that cannot call, a removed number and a record with no sin
 it('refuses a plan without the grant, and a record the plan may not read', async () => {
   const world = await clinicWorkspace();
   const person = await world.person('Dana', dana);
-  const without = await job(world, person, { calls: false });
+  const without = await job(world, person, { calls: false, intentSteps: {} });
   await expect(place(world, without.lease, person)).rejects.toMatchObject({ status: 403 });
   const blind = await job(world, person, { records: false });
   await expect(place(world, blind.lease, person)).rejects.toMatchObject({ status: 403 });
@@ -953,7 +953,7 @@ it('types retainer.calls.place only for a plan with the grant', async () => {
   expect(granted.checked.artifact, JSON.stringify(granted.checked)).toBeDefined();
   expect((await plan(world, { source: calling('batch') })).checked.artifact).toBeUndefined();
   expect(
-    (await plan(world, { source: calling('job'), calls: false })).checked.artifact,
+    (await plan(world, { source: calling('job'), calls: false, intentSteps: {} })).checked.artifact,
   ).toBeUndefined();
 });
 

@@ -21,7 +21,7 @@ import type {
   JobDraftInput,
   VoiceAgentDefinition,
 } from '@retainer/shared';
-import { hasRoutingWork } from '@retainer/shared';
+import { hasRoutingWork, JOB_CALL_OPERATION } from '@retainer/shared';
 import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
@@ -1639,7 +1639,10 @@ export class Automations {
         throw invalid('Prepare the after-call work and the outbound calls as separate requests.');
       if (outbound.version.grantCeiling.calls)
         throw invalid('Leave out grantCeiling.calls. Retainer fills in this voice agent.');
-      if (calling && !definition.voice?.outboundGreeting)
+      const places = Object.values(outbound.version.intentSteps).some(
+        ({ operation }) => operation === JOB_CALL_OPERATION,
+      );
+      if ((calling || places) && !definition.voice?.outboundGreeting)
         throw invalid('Outbound calls need voice.outboundGreeting: what the agent says first.');
     }
     const named =

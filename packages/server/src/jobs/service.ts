@@ -415,7 +415,38 @@ function normalizeVersion(input: unknown) {
   for (const [step, { scope, operation }] of Object.entries(version.intentSteps))
     if (scope !== 'job' && sends.has(operation))
       throw fieldError(`step "${step}" sends with ${operation}, so it must use job scope`);
+  const missing = Object.entries(version.intentSteps).flatMap(([step, { operation }]) => {
+    const grant = missingGrant(version.grantCeiling, operation);
+    return grant ? [`step "${step}" uses ${operation}, which needs ${grant}`] : [];
+  });
+  if (missing.length)
+    throw fieldError(
+      `${missing.slice(0, 5).join('; ')}. Add the grant, or remove the step`.slice(0, 1000),
+    );
   return version;
+}
+
+/** The part of the grant a declared step needs and does not have, or null. */
+function missingGrant(grant: z.infer<typeof sourceSchema>['grantCeiling'], operation: string) {
+  switch (operation) {
+    case JOB_CALL_OPERATION:
+      return grant.calls ? null : 'grantCeiling.calls';
+    case JOB_WHATSAPP_OPERATION:
+      return grant.messages ? null : 'grantCeiling.messages';
+    case 'agent.turn':
+    case 'model.generate':
+      return grant.model ? null : 'grantCeiling.model: true';
+    case 'records.upsert':
+    case 'records.patch':
+    case 'records.remember':
+      return grant.records.some((record) => record.operation === operation)
+        ? null
+        : `${operation} in grantCeiling.records`;
+    default:
+      return grant.tools.some((tool) => tool.operation === operation)
+        ? null
+        : 'that tool in grantCeiling.tools';
+  }
 }
 
 function normalizedStartInput(version: Pick<JobVersion, 'input_schema'>, input: unknown) {
