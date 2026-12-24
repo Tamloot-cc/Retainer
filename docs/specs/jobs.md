@@ -474,7 +474,8 @@ The cases behind the rules:
 - **A write that a failed run already made.** The retry is a new run, so a
   batch-scoped write would get a new intent. If the retry asks for the same
   write with the same request, it gets the entry the failed run left in the
-  action log. Sends are job-scoped, so they never repeat (§10).
+  action log. That entry then belongs to the new run, so another request for
+  the same item is a conflict. Sends are job-scoped, so they never repeat (§10).
 - **A reply while a run finishes.** The run reads "confirmed" and decides to
   finish. Before it commits, Dana writes "actually, I need to reschedule".
   Rule 4 gives the job another run. Without it the job would be Done with an

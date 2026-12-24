@@ -100,7 +100,12 @@ export async function reserveJobAction(
   if (prior && !refused) return prior;
   if (!prior && effect === 'write' && intent.scope === 'batch') {
     const done = await failedRunWrite(tx, lease, intent, hash);
-    if (done) return done;
+    if (done) {
+      // This run's intent is now bound to it, so a different request under it is a conflict.
+      const [bound] = await tx<JobAction[]>`update job_actions set intent_key=${intentKey}
+        where id=${done.id} returning *`;
+      return bound ?? done;
+    }
   }
   const refusal =
     effect === 'send'
@@ -161,6 +166,18 @@ async function failedRunWrite(
       and intent_key=any(${runs.map(({ id }) => jobIntentKey(id, intent))}::text[]) and status<>'failed'
     order by created_at desc limit 1 for update`;
   return action;
+}
+
+/** Whether a record write already has its entry: from this run, or left by a failed one. */
+export async function hasRecordAction(tx: Tx, lease: JobLease, request: JobActionRequest) {
+  const { intent, operation, input } = request;
+  const [own] = await tx`select 1 from job_actions where workspace_id=${lease.workspaceId}
+    and job_id=${lease.jobId} and intent_key=${jobIntentKey(lease.runId, intent)}`;
+  if (own) return true;
+  return (
+    intent.scope === 'batch' &&
+    !!(await failedRunWrite(tx, lease, intent, requestHash({ operation, input, account: null })))
+  );
 }
 
 /** A send refused before anything was dispatched: by a plan rule, or a call with no room. */

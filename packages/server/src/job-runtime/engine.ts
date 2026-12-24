@@ -197,6 +197,9 @@ export class JobEngine {
     >`select * from jobs where workspace_id=${workspaceId} and id=${jobId} for update skip locked`;
     if (!job || !isLiveJob(job.state)) return null;
     let run = await openRun(tx, job);
+    const now = await jobClock(tx);
+    // Another worker may have dealt with it since it was picked. Look before anything can flag it.
+    if (!run && (!job.next_run_at || job.next_run_at > now)) return null;
     if (!run) {
       // Approval takes the configuration lock exclusively, so the active version is stable here.
       const target = await activeTarget(tx, workspaceId, job);
@@ -243,13 +246,11 @@ export class JobEngine {
         if (!job) throw new Error('job version move returned no row');
       }
     }
-    const now = await jobClock(tx);
     const firstStart = job.runs_started === 0 ? job.start_at : null;
     if (firstStart && (firstStart > now || missedStart(job, now))) return null;
     if (job.expires_at <= now && !job.final_due_at) return null;
     if (run?.lease_until && run.lease_until > now) return null;
     if (run?.available_at && run.available_at > now) return null;
-    if (!run && (!job.next_run_at || job.next_run_at > now)) return null;
     const windowMs = job.limits.runSeconds * 1000;
     const finalWindowMs = windowMs + REPORT_GRACE_MS;
     if (!run && job.final_due_at && shifted(job.final_due_at, finalWindowMs) <= now) return null;

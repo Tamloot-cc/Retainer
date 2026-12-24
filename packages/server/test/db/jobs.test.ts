@@ -1995,6 +1995,37 @@ describe('a job whose run failed', () => {
     expect(required(lost).n).toBe(0);
   });
 
+  it('leaves a job alone when another worker dealt with it after it was picked', async () => {
+    const f = await fixture(4, 0, true);
+    const id = await f.start();
+    const next = await activate(f);
+    // The active version is one this job cannot move to: it acts for nobody.
+    await f.owner`update jobs set authority=authority||'{"trigger":true}' where id=${id}`;
+    await f.owner`update job_plan_versions set grant_ceiling=grant_ceiling-'triggerMember'
+      where id=${next.id}`;
+    const held = await holdLock(db, async (tx) => {
+      await tx`select id from job_plans where id=${f.plan.id} for no key update`;
+      await tx`update jobs set next_run_at=null where id=${id}`;
+    });
+    try {
+      const claim = f.engine.claim(f.workspaceId, id);
+      await lockWaiters(db, 1);
+      await held.release();
+      expect(await claim).toBeNull();
+    } finally {
+      await held.release();
+    }
+    expect(await row(f, id)).toMatchObject({
+      state_reason: null,
+      failing_since: null,
+      retry_minutes: null,
+    });
+    // Once it is due, the same version does cost it its access.
+    await f.owner`update jobs set next_run_at=clock_timestamp() where id=${id}`;
+    expect(await f.engine.claim(f.workspaceId, id)).toBeNull();
+    expect(await row(f, id)).toMatchObject({ state_reason: 'job_authority_lost' });
+  });
+
   it('does not run without access, counts no failure for it, and resumes when it is back', async () => {
     const f = await fixture(1);
     const id = await f.start();
@@ -2125,24 +2156,28 @@ describe('a job whose run failed', () => {
       '{"book":{"scope":"batch","operation":"book"}}' where id=${f.version.id}`;
     await f.owner`update jobs set authority=jsonb_set(authority,'{tools}',authority->'tools'||
       jsonb_build_array(authority->'tools'->0||'{"operation":"book","effectClass":"write"}')) where id=${id}`;
-    const write = (at: string): JobActionRequest => ({
-      intent: { scope: 'batch', step: 'book', item: 'visit' },
+    const write = (at: string, item = 'visit'): JobActionRequest => ({
+      intent: { scope: 'batch', step: 'book', item },
       operation: { kind: 'tool', operation: 'book' },
       input: { at },
     });
     const reserve = (run: ClaimedJobRun, asked: JobActionRequest) =>
       inWorkspace(f.sql, f.workspaceId, (tx) => reserveJobAction(tx, run.lease, asked));
     const first = required(await f.engine.claim(f.workspaceId, id));
-    const booked = await reserve(first, write('10:00'));
-    const granted = await inWorkspace(f.sql, f.workspaceId, (tx) =>
-      submitJobAction(tx, first.lease, booked.id),
-    );
-    await inWorkspace(f.sql, f.workspaceId, (tx) =>
-      resolveJobAction(tx, f.workspaceId, booked.id, required(granted.dispatch_nonce), {
-        status: 'done',
-        result: { at: '10:00' },
-      }),
-    );
+    const book = async (run: ClaimedJobRun, asked: JobActionRequest) => {
+      const action = await reserve(run, asked);
+      const granted = await inWorkspace(f.sql, f.workspaceId, (tx) =>
+        submitJobAction(tx, run.lease, action.id),
+      );
+      return inWorkspace(f.sql, f.workspaceId, (tx) =>
+        resolveJobAction(tx, f.workspaceId, action.id, required(granted.dispatch_nonce), {
+          status: 'done',
+          result: {},
+        }),
+      );
+    };
+    const booked = await book(first, write('10:00'));
+    const checkup = await book(first, write('10:00', 'checkup'));
     const sent = await reserve(first, request);
     await dispatch(f, first, sent.id, required(binding.connectionId));
     await f.engine.fail(first.lease, 'runner_crashed');
@@ -2152,8 +2187,16 @@ describe('a job whose run failed', () => {
     const second = required(await f.engine.claim(f.workspaceId, id));
     expect(second.run.id).not.toBe(first.run.id);
     expect(await reserve(second, write('10:00'))).toMatchObject({ id: booked.id, status: 'done' });
-    // A different request is a new write, and a send without an answer stays unknown.
-    expect((await reserve(second, write('11:00'))).id).not.toBe(booked.id);
+    // The run's intent is now bound to that request, whichever of the two it asked first.
+    await expect(reserve(second, write('11:00'))).rejects.toMatchObject({
+      code: 'intent_conflict',
+    });
+    expect((await reserve(second, write('11:00', 'checkup'))).id).not.toBe(checkup.id);
+    await expect(reserve(second, write('10:00', 'checkup'))).rejects.toMatchObject({
+      code: 'intent_conflict',
+    });
+    // Another item is a new write, and a send without an answer stays unknown.
+    expect((await reserve(second, write('10:00', 'second visit'))).id).not.toBe(booked.id);
     expect(await reserve(second, request)).toMatchObject({ id: sent.id, status: 'unknown' });
     await f.engine.settle(second.lease, waitReport);
 

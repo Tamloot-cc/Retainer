@@ -1,11 +1,16 @@
-import { type JobEffectRequest, jobIntentKey } from '@retainer/shared';
+import type { JobEffectRequest } from '@retainer/shared';
 import { z } from 'zod';
 import { bookingFits } from '../calendars/booking.js';
 import type { Caller } from '../caller.js';
 import { isAssignment } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
-import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
+import {
+  hasRecordAction,
+  reserveJobAction,
+  resolveJobAction,
+  submitJobAction,
+} from '../job-runtime/actions.js';
 import {
   beyondFamily,
   checkFamilyWrite,
@@ -88,11 +93,7 @@ export function jobRecordActions(sql: Sql) {
             operation: { kind: 'record_write', operation, objectTypeId: object.id },
             input,
           };
-          const key = jobIntentKey(lease.runId, request.intent);
-          const [existing] = await tx<{ id: string }[]>`
-          select id from job_actions where workspace_id=${lease.workspaceId}
-            and job_id=${lease.jobId} and intent_key=${key}`;
-          if (existing) {
+          if (await hasRecordAction(tx, lease, action)) {
             // Reuse an admitted intent even if its target now points at a merged or deleted record.
             const reserved = await reserveJobAction(tx, lease, action);
             await guard?.(tx);
@@ -233,11 +234,7 @@ async function remember(
           },
           input,
         };
-        const key = jobIntentKey(lease.runId, request.intent);
-        const [existing] = await tx<{ id: string }[]>`
-          select id from job_actions where workspace_id=${lease.workspaceId}
-            and job_id=${lease.jobId} and intent_key=${key}`;
-        if (existing) {
+        if (await hasRecordAction(tx, lease, action)) {
           const reserved = await reserveJobAction(tx, lease, action);
           await guard?.(tx);
           return reserved;
