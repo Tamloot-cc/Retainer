@@ -744,6 +744,19 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     page.getByText('Didn’t send an email: too soon after the last message'),
   ).toBeVisible();
   await capture(page, '4-job-page-gap');
+  // Avi's job has an error. It says when it tries again, in both languages.
+  await page.goto(`${app}/jobs/${jobs.Avi}`);
+  await expect(page.getByText('Last run failed', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/^Its last 2 runs failed, since .* It tries again /)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry now' })).toBeVisible();
+  await capture(page, '4-job-page-error');
+  await page.goto(`${accounts.url}/app/account`);
+  await chooseAccountLanguage(page, 'he');
+  await page.goto(`${app}/jobs/${jobs.Avi}`);
+  await expect(page.getByRole('button', { name: 'ניסיון נוסף עכשיו' })).toBeVisible();
+  await capture(page, '4-job-page-error-he');
+  await page.goto(`${accounts.url}/app/account`);
+  await chooseAccountLanguage(page, 'en');
 
   // Dana's record: her jobs, with the next look and its reason.
   await page.goto(`${app}/r/${patients.Dana}`);
