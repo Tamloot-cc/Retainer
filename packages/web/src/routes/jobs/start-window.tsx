@@ -5,7 +5,7 @@ import { useUiFormat } from '../../locales/format.js';
 export function useJobTimingCopy() {
   const { t } = useLingui();
   return {
-    schedule: t`Schedule`,
+    schedule: t`Schedule start`,
     scheduling: t`Scheduling…`,
     newTime: t`Schedule again`,
     acknowledge: t`Acknowledge missed start`,

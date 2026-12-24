@@ -254,6 +254,8 @@ export function usePlanControls({
   );
   return {
     controls,
+    /** Where a page with its own menu puts the button that focus returns to. */
+    menu,
     feedback,
     runNow,
     /** The changes to its work in progress, for the menu of a page with its own Pause. */

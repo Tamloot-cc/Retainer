@@ -151,7 +151,7 @@ export function AutomationSetup({
         className={linkClass}
         chatId={inline ? result.chatId : undefined}
       >
-        {ref.kind === 'voice_agent' ? t`Open phone agent` : t`Open automation`}
+        {t`Open automation`}
       </AutomationLink>
     ) : null;
   if (onItsWay(result))
@@ -288,13 +288,13 @@ function SetupProgress({
     if (result.waitingFor === 'phone_number')
       return [
         t`${name} needs a phone number`,
-        t`This workspace has no free phone number. The phone agent can still get a web link.`,
+        t`This workspace has no free phone number. It can still get a web link.`,
         true,
       ];
     if (result.waitingFor === 'admin')
       return [
         t`${name} is waiting for an Admin`,
-        t`An Admin must choose its phone number, on the phone agent’s page. Then it finishes by itself.`,
+        t`An Admin must choose its phone number, in the automation’s setup. Then it finishes by itself.`,
         false,
       ];
     if (result.waitingFor)
@@ -502,7 +502,7 @@ function CombinedDecision({
   if (!voice.data || !draft)
     return (
       <Loading>
-        <Trans>Checking phone agent and after-call work…</Trans>
+        <Trans>Checking the calls and the work after them…</Trans>
       </Loading>
     );
   if (!proposal)

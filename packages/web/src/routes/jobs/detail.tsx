@@ -336,7 +336,8 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       {live ? <NowAndNext job={job} now={now} /> : null}
       {canStop ? (
         <JobNote
-          key={sent}
+          // Its own key: the sent note beside it is keyed by the same receipt.
+          key={`note-${sent ?? 'first'}`}
           job={job}
           onSent={(receiptId) => {
             setSent(receiptId);
@@ -344,7 +345,9 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           }}
         />
       ) : null}
-      {sent ? <SentNote key={sent} job={job} receiptId={sent} onUndone={refresh} /> : null}
+      {sent ? (
+        <SentNote key={`sent-${sent}`} job={job} receiptId={sent} onUndone={refresh} />
+      ) : null}
       {!automationPlanId && job.description ? (
         <p dir="auto" className="max-w-[860px] text-[15px] leading-6 wrap-anywhere">
           {job.description}
@@ -425,7 +428,12 @@ function JobNote({ job, onSent }: { job: JobDetail; onSent: (receiptId: string) 
           onChange={(event) => setText(event.currentTarget.value)}
           onKeyDown={submitOnShortcut}
         />
-        <Button touch type="submit" disabled={note.isPending || !text.trim()}>
+        <Button
+          touch
+          type="submit"
+          shortcut={SUBMIT_SHORTCUT}
+          disabled={note.isPending || !text.trim()}
+        >
           <Trans>Send</Trans>
         </Button>
       </div>

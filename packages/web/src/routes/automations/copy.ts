@@ -66,7 +66,7 @@ export function useAutomationCopy() {
       done: t`Done`,
       draft: t`Draft`,
       expired: t`Expired`,
-      needs_you: t`Needs attention`,
+      needs_you: t`Needs you`,
       off: t`Off`,
       queued: t`Queued`,
       paused: t`Paused`,

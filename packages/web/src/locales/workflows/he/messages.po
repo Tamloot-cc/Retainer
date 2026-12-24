@@ -811,8 +811,8 @@ msgid "An admin discarded its held work."
 msgstr "מנהל ביטל את העבודה הממתינה."
 
 #: src/routes/automations/setup.tsx
-msgid "An Admin must choose its phone number, on the phone agent’s page. Then it finishes by itself."
-msgstr "מנהל מערכת צריך לבחור מספר טלפון בעמוד של סוכן הטלפון. לאחר מכן ההגדרה תושלם מעצמה."
+msgid "An Admin must choose its phone number, in the automation’s setup. Then it finishes by itself."
+msgstr "מנהל צריך לבחור מספר טלפון בהגדרות האוטומציה. לאחר מכן התהליך יושלם מעצמו."
 
 #: src/routes/extensions/connections.tsx
 msgid "An admin must enable this extension before you connect."
@@ -1526,8 +1526,8 @@ msgid "Checking it…"
 msgstr "בבדיקה…"
 
 #: src/routes/automations/setup.tsx
-msgid "Checking phone agent and after-call work…"
-msgstr "בודק את הסוכן הטלפוני ואת המשך הטיפול…"
+msgid "Checking the calls and the work after them…"
+msgstr "בדיקת השיחות והעבודה שאחריהן…"
 
 #: src/routes/extensions/inbox-address.tsx
 msgid "Checking…"
@@ -2636,6 +2636,10 @@ msgstr "התוכנית המלאה והקוד"
 #: src/routes/extensions/detail.tsx
 msgid "Get suggestions"
 msgstr "קבלת הצעות"
+
+#: src/routes/automations/setup-tab.tsx
+msgid "Give it a phone number, or a link people can call from a browser."
+msgstr "אפשר להוסיף מספר טלפון, או קישור לשיחה מהדפדפן."
 
 #: src/routes/extensions/connections.tsx
 msgid "Gmail access ended. Disconnect this account and connect it again."
@@ -3944,6 +3948,10 @@ msgstr "לא נשלח: מוקדם מדי אחרי ההודעה האחרונה"
 msgid "Not set"
 msgstr "לא הוגדר"
 
+#: src/routes/automations/setup-tab.tsx
+msgid "Not set up"
+msgstr "לא הוגדר"
+
 #: src/routes/jobs/detail.tsx
 msgid "Note sent."
 msgstr "ההערה נשלחה."
@@ -4202,10 +4210,6 @@ msgstr "פתיחה"
 #: src/routes/jobs/detail.tsx
 msgid "Open message"
 msgstr "פתיחת הודעה"
-
-#: src/routes/automations/setup.tsx
-msgid "Open phone agent"
-msgstr "פתיחת הסוכן הטלפוני"
 
 #: src/routes/builds/preview.tsx
 msgid "Open preview"
@@ -5042,10 +5046,6 @@ msgstr "שמירה מפסיקה הרצות ממתינות ומתחילה שוב 
 msgid "Saving…"
 msgstr "בשמירה…"
 
-#: src/routes/jobs/start-window.tsx
-msgid "Schedule"
-msgstr "תיאום"
-
 #: src/routes/jobs/draft-decision.tsx
 msgid "Schedule {displayName}?"
 msgstr "לתזמן את {displayName}?"
@@ -5057,6 +5057,10 @@ msgstr "תזמון מחדש"
 #: src/routes/jobs/detail.tsx
 msgid "Schedule it again to review a new time."
 msgstr "תזמנו שוב כדי לבדוק מועד חדש."
+
+#: src/routes/jobs/start-window.tsx
+msgid "Schedule start"
+msgstr "תזמון ההתחלה"
 
 #: src/routes/automations/copy.ts
 #: src/routes/extensions/run-details.ts
@@ -6121,12 +6125,12 @@ msgid "This extension is not installed in this workspace."
 msgstr "ההרחבה הזו אינה מותקנת במרחב העבודה."
 
 #: src/routes/automations/manage.tsx
-msgid "This follow-up pauses. The phone agent continues answering calls."
-msgstr "המשך הטיפול מושהה. הסוכן הטלפוני ממשיך לענות לשיחות."
+msgid "This follow-up pauses. Calls are still answered."
+msgstr "ההמשך יושהה. שיחות עדיין ייענו."
 
 #: src/routes/automations/manage.tsx
-msgid "This follow-up resumes. The phone agent’s answering state stays the same."
-msgstr "המשך הטיפול חוזר לפעול. מצב המענה של הסוכן הטלפוני נשאר כפי שהיה."
+msgid "This follow-up resumes. Nothing changes in how calls are answered."
+msgstr "ההמשך יחודש. אופן המענה לשיחות לא ישתנה."
 
 #: src/routes/builds/preview.tsx
 msgid "This has expired. Ask the agent to prepare it again."
@@ -6222,8 +6226,8 @@ msgid "This workspace already has an email address, and it can’t be changed."
 msgstr "לסביבת העבודה הזאת כבר יש כתובת אימייל, ואי אפשר לשנות אותה."
 
 #: src/routes/automations/setup.tsx
-msgid "This workspace has no free phone number. The phone agent can still get a web link."
-msgstr "אין בסביבת העבודה מספר טלפון פנוי. עדיין אפשר לתת לסוכן הטלפוני קישור אינטרנט."
+msgid "This workspace has no free phone number. It can still get a web link."
+msgstr "אין בסביבת העבודה מספר טלפון פנוי. עדיין אפשר ליצור קישור לדף אינטרנט."
 
 #: src/routes/extensions/inbox-address.tsx
 msgid "This workspace keeps the address it had. It can’t be changed."

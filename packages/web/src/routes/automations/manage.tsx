@@ -228,8 +228,8 @@ function automationEffect(pause: boolean, component: AutomationControlOption['co
       : msg`The agent will answer new calls and messages again. After-call automations keep their current state.`;
   if (component === 'follow_up')
     return pause
-      ? msg`This follow-up pauses. The phone agent continues answering calls.`
-      : msg`This follow-up resumes. The phone agent’s answering state stays the same.`;
+      ? msg`This follow-up pauses. Calls are still answered.`
+      : msg`This follow-up resumes. Nothing changes in how calls are answered.`;
   return pause
     ? msg`This automation pauses. Work it has already done stays recorded.`
     : msg`This automation resumes. You may be asked to review its access or held work.`;

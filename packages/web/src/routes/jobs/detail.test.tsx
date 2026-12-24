@@ -290,10 +290,10 @@ it('tells one record’s story: what woke each run, what it sent, how it ended a
   // The next look is said once, at the top, with why.
   expect(screen.getAllByText(/Hygienist still open/)).toHaveLength(1);
   expect(
-    within(screen.getByRole('list', { name: 'Runs' }))
-      .getAllByRole('heading')
+    within(screen.getByRole('region', { name: 'What happened' }))
+      .getAllByRole('heading', { level: 4 })
       .map(({ textContent }) => textContent),
-  ).toEqual(['Looks again', 'A reply arrived', 'Started because the record matched']);
+  ).toEqual(['A reply arrived', 'Started because the record matched']);
   expect(screen.getByText('Booked a calendar entry')).toBeTruthy();
   expect(screen.getByText(/^Didn’t send an email/)).toBeTruthy();
   expect(screen.getByText(/No answer to the first reminder/)).toBeTruthy();

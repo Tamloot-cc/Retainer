@@ -811,8 +811,8 @@ msgid "An admin discarded its held work."
 msgstr "An admin discarded its held work."
 
 #: src/routes/automations/setup.tsx
-msgid "An Admin must choose its phone number, on the phone agent’s page. Then it finishes by itself."
-msgstr "An Admin must choose its phone number, on the phone agent’s page. Then it finishes by itself."
+msgid "An Admin must choose its phone number, in the automation’s setup. Then it finishes by itself."
+msgstr "An Admin must choose its phone number, in the automation’s setup. Then it finishes by itself."
 
 #: src/routes/extensions/connections.tsx
 msgid "An admin must enable this extension before you connect."
@@ -1526,8 +1526,8 @@ msgid "Checking it…"
 msgstr "Checking it…"
 
 #: src/routes/automations/setup.tsx
-msgid "Checking phone agent and after-call work…"
-msgstr "Checking phone agent and after-call work…"
+msgid "Checking the calls and the work after them…"
+msgstr "Checking the calls and the work after them…"
 
 #: src/routes/extensions/inbox-address.tsx
 msgid "Checking…"
@@ -2636,6 +2636,10 @@ msgstr "Full plan and code"
 #: src/routes/extensions/detail.tsx
 msgid "Get suggestions"
 msgstr "Get suggestions"
+
+#: src/routes/automations/setup-tab.tsx
+msgid "Give it a phone number, or a link people can call from a browser."
+msgstr "Give it a phone number, or a link people can call from a browser."
 
 #: src/routes/extensions/connections.tsx
 msgid "Gmail access ended. Disconnect this account and connect it again."
@@ -3944,6 +3948,10 @@ msgstr "Not sent: too soon after the last message"
 msgid "Not set"
 msgstr "Not set"
 
+#: src/routes/automations/setup-tab.tsx
+msgid "Not set up"
+msgstr "Not set up"
+
 #: src/routes/jobs/detail.tsx
 msgid "Note sent."
 msgstr "Note sent."
@@ -4202,10 +4210,6 @@ msgstr "Open it"
 #: src/routes/jobs/detail.tsx
 msgid "Open message"
 msgstr "Open message"
-
-#: src/routes/automations/setup.tsx
-msgid "Open phone agent"
-msgstr "Open phone agent"
 
 #: src/routes/builds/preview.tsx
 msgid "Open preview"
@@ -5042,10 +5046,6 @@ msgstr "Saving stops pending runs and starts again with the new values. The conn
 msgid "Saving…"
 msgstr "Saving…"
 
-#: src/routes/jobs/start-window.tsx
-msgid "Schedule"
-msgstr "Schedule"
-
 #: src/routes/jobs/draft-decision.tsx
 msgid "Schedule {displayName}?"
 msgstr "Schedule {displayName}?"
@@ -5057,6 +5057,10 @@ msgstr "Schedule again"
 #: src/routes/jobs/detail.tsx
 msgid "Schedule it again to review a new time."
 msgstr "Schedule it again to review a new time."
+
+#: src/routes/jobs/start-window.tsx
+msgid "Schedule start"
+msgstr "Schedule start"
 
 #: src/routes/automations/copy.ts
 #: src/routes/extensions/run-details.ts
@@ -6121,12 +6125,12 @@ msgid "This extension is not installed in this workspace."
 msgstr "This extension is not installed in this workspace."
 
 #: src/routes/automations/manage.tsx
-msgid "This follow-up pauses. The phone agent continues answering calls."
-msgstr "This follow-up pauses. The phone agent continues answering calls."
+msgid "This follow-up pauses. Calls are still answered."
+msgstr "This follow-up pauses. Calls are still answered."
 
 #: src/routes/automations/manage.tsx
-msgid "This follow-up resumes. The phone agent’s answering state stays the same."
-msgstr "This follow-up resumes. The phone agent’s answering state stays the same."
+msgid "This follow-up resumes. Nothing changes in how calls are answered."
+msgstr "This follow-up resumes. Nothing changes in how calls are answered."
 
 #: src/routes/builds/preview.tsx
 msgid "This has expired. Ask the agent to prepare it again."
@@ -6222,8 +6226,8 @@ msgid "This workspace already has an email address, and it can’t be changed."
 msgstr "This workspace already has an email address, and it can’t be changed."
 
 #: src/routes/automations/setup.tsx
-msgid "This workspace has no free phone number. The phone agent can still get a web link."
-msgstr "This workspace has no free phone number. The phone agent can still get a web link."
+msgid "This workspace has no free phone number. It can still get a web link."
+msgstr "This workspace has no free phone number. It can still get a web link."
 
 #: src/routes/extensions/inbox-address.tsx
 msgid "This workspace keeps the address it had. It can’t be changed."

@@ -182,7 +182,14 @@ function AutomationView({
     : changes.controls.filter(
         ({ component, action }) =>
           (component.kind === 'voice_agent' || component.kind === 'plan') &&
-          ['archive', 'delete', 'restore_archive'].includes(action),
+          ['archive', 'delete'].includes(action),
+      );
+  const restore = failure
+    ? undefined
+    : changes.controls.find(
+        ({ component, action }) =>
+          (component.kind === 'voice_agent' || component.kind === 'plan') &&
+          action === 'restore_archive',
       );
 
   const initialChat = useLocation({ select: (location) => location.state.automationChatId });
@@ -290,12 +297,23 @@ function AutomationView({
                   {paused ? t`Resume` : t`Pause`}
                 </Button>
               ) : null}
+              {restore ? (
+                <Button touch disabled={changes.pending} onClick={() => changes.run(restore)}>
+                  {changeLabel(restore, simple)}
+                </Button>
+              ) : null}
               {menu.length || work.work || canPreview ? (
                 <Menu
                   label={t`More actions`}
                   align="end"
                   trigger={
-                    <Button size="icon" variant="ghost" aria-label={t`More actions`} touch>
+                    <Button
+                      ref={work.menu}
+                      size="icon"
+                      variant="ghost"
+                      aria-label={t`More actions`}
+                      touch
+                    >
                       <Ellipsis size={18} aria-hidden />
                     </Button>
                   }

@@ -57,6 +57,20 @@ export function AutomationSetupTab({
 }) {
   const { t, i18n } = useLingui();
   const { overview } = parts;
+  // One that can talk can be given a number, so Phone is there before it has one.
+  const channels: AutomationChannelView[] =
+    !overview.agentId || overview.channels.some(({ kind }) => kind === 'phone')
+      ? overview.channels
+      : [
+          ...overview.channels,
+          {
+            kind: 'phone',
+            on: true,
+            starts: false,
+            answers: false,
+            addresses: [],
+          },
+        ];
   const groups: { title: string; items: { value: SetupSection; label: string }[] }[] = [
     {
       title: t`What it does`,
@@ -67,11 +81,11 @@ export function AutomationSetupTab({
         { value: 'limits', label: t`Limits` },
       ],
     },
-    ...(overview.channels.length
+    ...(channels.length
       ? [
           {
             title: t`Channels`,
-            items: overview.channels.map(({ kind }) => ({
+            items: channels.map(({ kind }) => ({
               value: kind,
               label: i18n._(channelNames[kind]),
             })),
@@ -82,7 +96,7 @@ export function AutomationSetupTab({
   ];
   const known = groups.flatMap(({ items }) => items).some(({ value }) => value === section);
   const current = known && section ? section : 'goal';
-  const channel = overview.channels.find(({ kind }) => kind === current);
+  const channel = channels.find(({ kind }) => kind === current);
   // On a phone the list comes first, and a section opens in its place.
   const opened = known && !!section;
   return (
@@ -95,7 +109,7 @@ export function AutomationSetupTab({
           <div key={title} className="flex flex-col gap-0.5">
             <h2 className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{title}</h2>
             {items.map(({ value, label }) => {
-              const own = overview.channels.find(({ kind }) => kind === value);
+              const own = channels.find(({ kind }) => kind === value);
               const Icon = own ? channelIcons[own.kind] : null;
               return (
                 <button
@@ -108,8 +122,10 @@ export function AutomationSetupTab({
                   {Icon ? <Icon size={16} aria-hidden className="shrink-0" /> : null}
                   <span className="min-w-0 flex-1">{label}</span>
                   {own ? (
-                    <span className={own.on ? 'text-success' : 'text-muted-foreground'}>
-                      {own.on ? t`On` : t`Off`}
+                    <span
+                      className={own.on && isSetUp(own) ? 'text-success' : 'text-muted-foreground'}
+                    >
+                      {!isSetUp(own) ? t`Not set up` : own.on ? t`On` : t`Off`}
                     </span>
                   ) : null}
                   <ChevronRight
@@ -461,6 +477,10 @@ function LimitsSection({
   );
 }
 
+/** It can reach people this way, or be reached. */
+const isSetUp = ({ addresses, starts, answers, webLink }: AutomationChannelView) =>
+  starts || answers || webLink || addresses.length > 0;
+
 function ChannelSection({
   channel,
   onSection,
@@ -492,17 +512,23 @@ function ChannelSection({
       ? channel.starts
         ? t`It answers calls, and calls people.`
         : t`It answers calls.`
-      : t`It calls people.`,
+      : isSetUp(channel)
+        ? t`It calls people.`
+        : t`Give it a phone number, or a link people can call from a browser.`,
   };
   const canTry = kind !== 'email' && !!definition && !!overview.agentId && canMutate(session);
   return (
     <Section
       title={name}
-      badge={<Badge tone={on ? 'success' : undefined}>{on ? t`On` : t`Off`}</Badge>}
+      badge={
+        <Badge tone={on && isSetUp(channel) ? 'success' : undefined}>
+          {!isSetUp(channel) ? t`Not set up` : on ? t`On` : t`Off`}
+        </Badge>
+      }
       text={texts[kind]}
       actions={
         <>
-          {toggle && editable ? (
+          {toggle && editable && isSetUp(channel) ? (
             <Button
               touch
               variant={on ? 'ghost' : 'primary'}
