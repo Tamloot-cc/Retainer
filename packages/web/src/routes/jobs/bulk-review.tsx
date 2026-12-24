@@ -53,7 +53,7 @@ function useBulkReview(planId: string, reviewId: string) {
     onSuccess: () => client.invalidateQueries({ queryKey: reviewKey, exact: true }),
   });
   const version = plan.data?.versions.find(({ id }) => id === approval.data?.versionId);
-  // What each job can do is read from its version, so nothing starts without it.
+  // What each one can do is read from its version, so nothing starts without it.
   const unread = approval.data && !version;
   const pending =
     confirm.isPending || decline.isPending || approval.isFetching || review.isFetching;
@@ -66,13 +66,13 @@ function useBulkReview(planId: string, reviewId: string) {
   const instead = review.error ? (
     <QueryError
       error={review.error}
-      title={t`Couldn’t load these jobs`}
+      title={t`Couldn’t load what would start`}
       retry={() => void review.refetch()}
       retrying={review.isFetching}
     />
   ) : !review.data ? (
     <Loading>
-      <Trans>Loading the jobs…</Trans>
+      <Trans>Loading what would start…</Trans>
     </Loading>
   ) : review.data.receipt ? (
     <JobBatchStarted
@@ -90,12 +90,12 @@ function useBulkReview(planId: string, reviewId: string) {
     </DoneStrip>
   ) : !writable ? (
     <Notice>
-      <Trans>Someone who can edit this workspace can start these jobs.</Trans>
+      <Trans>Someone who can edit this workspace can start these.</Trans>
     </Notice>
   ) : approval.error ? (
     <QueryError
       error={approval.error}
-      title={t`Couldn’t prepare these jobs`}
+      title={t`Couldn’t prepare these`}
       retry={() => void approval.refetch()}
       retrying={approval.isFetching}
     />
@@ -103,7 +103,7 @@ function useBulkReview(planId: string, reviewId: string) {
     <div className="flex flex-col items-start gap-3">
       <QueryError
         error={plan.error ?? new Error('Its version is no longer available.')}
-        title={t`Couldn’t load what these jobs can do`}
+        title={t`Couldn’t load what each one can do`}
         retry={() => void plan.refetch()}
         retrying={plan.isFetching}
       />
@@ -112,7 +112,7 @@ function useBulkReview(planId: string, reviewId: string) {
     </div>
   ) : !approval.data || unread ? (
     <Loading>
-      <Trans>Preparing the jobs…</Trans>
+      <Trans>Preparing…</Trans>
     </Loading>
   ) : null;
   return {
@@ -197,7 +197,7 @@ export function JobBulkReviewPage({ planId, reviewId }: { planId: string; review
   if (evidence && !instead) return <BulkPage review={review} evidence={evidence} planId={planId} />;
   return (
     <Page
-      title={t`Start jobs`}
+      title={t`Start`}
       breadcrumbs={
         <AutomationBreadcrumbs planId={planId} planName={plan?.name} current="Start jobs" />
       }
@@ -224,7 +224,7 @@ function BulkPage({
       breadcrumbs={
         <AutomationBreadcrumbs planId={planId} planName={evidence.name} current="Start jobs" />
       }
-      title={t`Start jobs for ${words.who}`}
+      title={t`Start for ${words.who}`}
       description={
         <StatusLine>
           <Badge tone="pending">
@@ -253,7 +253,7 @@ function BulkPage({
             <InputFacts input={evidence.input} />
           </Group>
         ) : null}
-        <Group title={t`What each job can do`}>
+        <Group title={t`What each one can do`}>
           {words.rows
             .filter(({ group }) => group === 'can')
             .map(({ key, label, lines }) => (

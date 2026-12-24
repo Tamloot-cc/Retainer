@@ -57,8 +57,11 @@ export async function mockRouter(original: () => Promise<unknown>): Promise<obje
     ...(await (original() as Promise<object>)),
     Link: MockLink,
     useNavigate: () => router.navigate,
-    useLocation: ({ select }: { select: (location: { state: typeof router.state }) => unknown }) =>
-      select({ state: router.state }),
+    useLocation: ({
+      select,
+    }: {
+      select: (location: { state: typeof router.state; pathname: string }) => unknown;
+    }) => select({ state: router.state, pathname: '/' }),
     useParams: () => router.params,
     useSearch: () => router.search,
   };

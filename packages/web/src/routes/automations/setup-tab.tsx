@@ -396,7 +396,7 @@ function AbilityTable({
               <th
                 key={key}
                 scope="col"
-                className="w-24 px-2 py-2 text-start text-xs font-medium text-muted-foreground"
+                className="w-16 px-1 py-2 text-start text-xs sm:w-24 sm:px-2 font-medium text-muted-foreground"
               >
                 {label}
               </th>
@@ -410,7 +410,7 @@ function AbilityTable({
                 <span dir="auto">{ability.label}</span>
               </th>
               {columns.map(({ key }) => (
-                <td key={key} className="px-2 py-2.5">
+                <td key={key} className="px-1 py-2.5 sm:px-2">
                   {ability.where.includes(key) ? (
                     t`Yes`
                   ) : (
@@ -562,7 +562,16 @@ function Addresses({ list }: { list: string[] }) {
 
 function EmailFacts({ channel, onSection, ...parts }: ChannelFacts) {
   const { t } = useLingui();
-  const rows = usePlanRows(parts);
+  const { active } = parts;
+  // Calls and WhatsApp have sections of their own.
+  const rows = usePlanRows({
+    ...parts,
+    active: active && {
+      ...active,
+      grantCeiling: { ...active.grantCeiling, calls: undefined, messages: undefined },
+      access: active.access?.filter(({ kind }) => !kind.startsWith('whatsapp')),
+    },
+  });
   return (
     <>
       <Group title={t`Address`}>

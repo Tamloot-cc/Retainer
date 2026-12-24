@@ -692,17 +692,17 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   const review = new URL(cancelled.reviewPath, accounts.url).href;
   await page.goto(review);
   await page.getByRole('link', { name: 'Open decision' }).click();
-  await expect(page.getByRole('button', { name: 'Schedule job', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Schedule', exact: true })).toBeEnabled();
   await expect(page.getByText('Asia/Jerusalem', { exact: true })).toBeVisible();
   await expect(page.getByText(/Start before/)).toBeVisible();
   await expect(page.getByText(/Calls or messages may happen later/)).toBeVisible();
   await assertLayout(page);
   await captureState(page, 'schedule-once-review');
-  await page.getByRole('button', { name: 'Schedule job', exact: true }).click();
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
   await expect(page.getByText('Scheduled', { exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('link', { name: 'Open job' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Schedule job', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Open', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Schedule', exact: true })).toHaveCount(0);
 
   await page.goto(`${app}/automations?filter=active`);
   const row = page
@@ -730,10 +730,10 @@ test('Schedule once survives reload, supports cancellation, and surfaces a misse
   await assertLayout(page);
   await captureState(page, 'schedule-once-job');
   await jobMenu.click();
-  await page.getByRole('menuitem', { name: 'Cancel scheduled job…' }).click();
+  await page.getByRole('menuitem', { name: 'Cancel scheduled start…' }).click();
   await page
-    .getByRole('dialog', { name: 'Cancel scheduled job?' })
-    .getByRole('button', { name: 'Cancel scheduled job' })
+    .getByRole('dialog', { name: 'Cancel scheduled start?' })
+    .getByRole('button', { name: 'Cancel scheduled start' })
     .click();
   await expect(page.getByRole('region', { name: 'Cancelled before it started' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Schedule again' })).toBeVisible();
@@ -900,7 +900,7 @@ test('Automations keeps filters across details and recovers from a failed read o
     await adminRequest(`/v1/job-plans/${archived.planId}/archive`, {});
     await page.goto(new URL(oneOff.reviewPath, accounts.url).href);
     await page.getByRole('link', { name: 'Open decision' }).click();
-    await page.getByRole('button', { name: 'Schedule job', exact: true }).click();
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
     await expect(page.getByText('Scheduled', { exact: true })).toBeVisible();
     await page.goto(`${app}/automations`);
     await expect(page.getByRole('link', { name: /Visible shared plan/ })).toBeVisible();
@@ -1035,7 +1035,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   const firstId = firstLink?.split('/').at(-1);
   if (!firstLink || !firstId) throw new Error('Missing the inline review link');
   await accounts.checkJobDrafts(workspaceId);
-  await expect(messages.getByRole('button', { name: 'Start job' })).toBeVisible();
+  await expect(messages.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
 
   accounts.anthropic?.enqueue(
     {
@@ -1065,7 +1065,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   await expect(messages.getByText('I revised the handoff job.')).toBeVisible();
   await expect(messages.getByRole('link', { name: 'Details' })).toHaveCount(2);
   await expect(messages.getByText('Replaced by a newer draft.')).toBeVisible();
-  await expect(messages.getByRole('button', { name: 'Start job' })).toHaveCount(0);
+  await expect(messages.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
   const revisedLink = await messages
     .getByRole('link', { name: 'Details' })
     .last()
@@ -1081,7 +1081,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   expect(history).not.toContain('export async function main');
   await page.goto(new URL(firstLink, accounts.url).href);
   await expect(page.getByText('Replaced by a newer draft.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start job' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'Open the newer draft' }).click();
   await expect(
     page.getByRole('heading', { name: 'Revised handoff check', level: 1 }),
@@ -1102,7 +1102,7 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   expect(await accounts.runJobPreview(workspaceId)).toBe(true);
   await expect(page.getByText(/Nothing was sent\.$/)).toBeVisible();
   await page.getByRole('link', { name: 'Open decision' }).click();
-  await page.getByRole('button', { name: 'Start job' }).click();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page.getByText('Started just now.')).toBeVisible();
   expect(await accounts.owner`select input from jobs where workspace_id=${workspaceId}`).toEqual([
     { input: { reason: 'Revised sample' } },
@@ -1117,8 +1117,8 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
     await accounts.signIn(fresh, profile);
     await review.reload();
     await expect(review.getByText('Started.', { exact: true })).toBeVisible();
-    await expect(review.getByRole('button', { name: 'Start job' })).toHaveCount(0);
-    await review.getByRole('link', { name: 'Open job' }).click();
+    await expect(review.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+    await review.getByRole('link', { name: 'Open', exact: true }).click();
     const menu = review.getByRole('button', { name: 'More job actions' });
     await menu.click();
     await expect(review.getByRole('menuitem', { name: 'Make reusable' })).toBeVisible();
@@ -1352,7 +1352,7 @@ test('requests an owner’s access and publishes changed start rules once', asyn
     ).toEqual([{ active_version_id: draft.versionId }]);
     await page.goto(planPath);
     await page.getByRole('button', { name: 'Run now' }).click();
-    await expect(page.getByRole('link', { name: 'Open job', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open', exact: true })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.goto(`${planPath}?tab=how`);
     await page.getByRole('button', { name: 'Turn off', exact: true }).click();
@@ -1555,7 +1555,7 @@ test('the built CLI and CLI Chat use the same Jobs review through a real workspa
     await page.goto(new URL(output.reviewPath, accounts.url).href);
     await expect(page.getByText('CLI Chat starting input', { exact: false })).toBeVisible();
     await page.getByRole('link', { name: 'Open decision' }).click();
-    await expect(page.getByRole('button', { name: 'Start job' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
 
     const detail = JSON.parse(await run(['automation', 'show', `plan:${base.planId}`, ...sequence]))
       .result as AutomationDetail;

@@ -279,10 +279,10 @@ describe('ChatPage', () => {
     await waitFor(() => expect(prepare).toHaveBeenCalledWith(planId, start, expect.anything()), {
       timeout: 3000,
     });
-    const submit = await screen.findByRole('button', { name: 'Start job' });
+    const submit = await screen.findByRole('button', { name: 'Start' });
     const card = within(screen.getByRole('region', { name: 'Dana follow-up' }));
-    expect(card.getByText('One-off job for', { exact: false }).textContent).toBe(
-      'One-off job for Dana Reed',
+    expect(card.getByText('One-off automation for', { exact: false }).textContent).toBe(
+      'One-off automation for Dana Reed',
     );
     expect(
       card.getByText('Runs once, now. Asks Dana to confirm Friday and stops when she does.'),
@@ -305,7 +305,7 @@ describe('ChatPage', () => {
       { ...start, approvalProof: 'reviewed-proof' },
       requestId,
     );
-    expect((await screen.findByRole('link', { name: 'Open job' })).getAttribute('href')).toBe(
+    expect((await screen.findByRole('link', { name: 'Open' })).getAttribute('href')).toBe(
       '/jobs/job-1',
     );
     const stop = vi.spyOn(api, 'stopJob').mockResolvedValue({} as never);
@@ -332,7 +332,7 @@ describe('ChatPage', () => {
     expect(screen.getByRole('link', { name: 'Details' }).getAttribute('href')).toContain(
       `version=${versionId}`,
     );
-    expect(screen.queryByRole('button', { name: 'Start job' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     expect(prepare).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
   });

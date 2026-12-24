@@ -103,7 +103,7 @@ const TAB_HINTS = {
   comments: msg`Team notes. Agents can read comments but never cite them.`,
   facts: msg`What is known about this record, in plain words. Each fact shows where it came from.`,
   calendar: msg`Scheduled meetings linked to this record.`,
-  events: msg`Conversations, past appointments, Job outcomes, field changes and team comments. Filter by activity or source.`,
+  events: msg`Conversations, past appointments, automation outcomes, field changes and team comments. Filter by activity or source.`,
   linked: msg`Records connected to this one through a relation field in either direction.`,
   claims: msg`What came out of this event: field values and facts saved on other records because of it. A value that is no longer current is marked.`,
   history: msg`Values set on these fields over time, and who set them.`,

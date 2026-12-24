@@ -113,7 +113,7 @@ export function JobStarted({
       }
       after={
         <Link className={linkClass} to="/jobs/$jobId" params={{ jobId }}>
-          <Trans>Open job</Trans>
+          <Trans>Open</Trans>
         </Link>
       }
     >
@@ -128,9 +128,7 @@ export function ProblemList({ problems = [] }: { problems?: readonly string[] | 
   if (!problems.length) return null;
   return (
     <Notice error>
-      <Trans>
-        The job draft needs corrections. Ask the agent to fix it using the details below.
-      </Trans>
+      <Trans>The draft needs corrections. Ask the agent to fix it using the details below.</Trans>
       <details>
         <summary>
           <Trans>Technical details</Trans>

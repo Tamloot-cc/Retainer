@@ -137,9 +137,8 @@ export function scheduleText(
   return dayText === '*' && fields.weekdays.length === 7 ? often : `${often}, ${when}`;
 }
 
-/** "1 job", "3 jobs". */
+/** "1 run", "3 runs". */
 const nounWords: Record<string, readonly [MessageDescriptor, MessageDescriptor]> = {
-  job: [msg`job`, msg`jobs`],
   run: [msg`run`, msg`runs`],
   day: [msg`day`, msg`days`],
   hour: [msg`hour`, msg`hours`],
@@ -274,7 +273,7 @@ const days = (n: number, i18n = englishI18n()) => count(n, 'day', i18n);
 /** Who may get a second job, as the end of a sentence about a sweep. */
 export function reenterText(reenter: JobReenter, who: string, i18n = englishI18n()) {
   if (reenter === 'never') return t(i18n)`never twice for the same ${who}`;
-  if (reenter === 'always') return t(i18n)`again for the same ${who} once the last job ends`;
+  if (reenter === 'always') return t(i18n)`again for the same ${who} once the last one ends`;
   return t(i18n)`never twice for the same ${who} within ${days(reenter.afterDays, i18n)}`;
 }
 
@@ -305,7 +304,7 @@ export function startText(
   if (source.kind === 'schedule') {
     const title = scheduleTitle(source.cron, i18n);
     const sweep = source.records;
-    if (!sweep) return { title, text: t(i18n)`Starts one job each time.` };
+    if (!sweep) return { title, text: t(i18n)`Starts once each time.` };
     const matched = objects.get(sweep.objectTypeId)?.view;
     const focus = sweep.focusField
       ? fieldOf(objects, sweep.objectTypeId, sweep.focusField)
@@ -321,7 +320,7 @@ export function startText(
       title,
       text: t(
         i18n,
-      )`Starts a job for each ${each}. Up to ${sweep.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS} at a time; ${reenterText(sweep.reenter, who, i18n)}.`,
+      )`Starts for each ${each}. Up to ${sweep.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS} at a time; ${reenterText(sweep.reenter, who, i18n)}.`,
     };
   }
   const object = objects.get(source.objectTypeId)?.view;
@@ -333,8 +332,8 @@ export function startText(
         title,
         text:
           mode === 'start'
-            ? t(i18n)`Each one starts a job.`
-            : t(i18n)`It wakes the job of its record.`,
+            ? t(i18n)`It starts for each one.`
+            : t(i18n)`It continues the work on that record.`,
       };
     const who = noun(objects.get(source.focus.objectTypeId)?.view);
     const filter = filterText(objects, source.focus.objectTypeId, source.focus.filter, i18n);
@@ -342,7 +341,7 @@ export function startText(
       title,
       text: t(
         i18n,
-      )`When ${withArticle(who, i18n)}${filter ? t(i18n)` where ${filter}` : ''} has a new ${event}, it ${mode === 'start' ? t(i18n)`joins their job or starts one` : t(i18n)`wakes their job`}.`,
+      )`When ${withArticle(who, i18n)}${filter ? t(i18n)` where ${filter}` : ''} has a new ${event}, it ${mode === 'start' ? t(i18n)`continues with them, or starts` : t(i18n)`continues with them`}.`,
     };
   }
   const what = noun(object);
@@ -358,10 +357,10 @@ export function startText(
       : t(i18n)`${capital(withArticle(what, i18n))} changes`;
   const does =
     mode !== 'start'
-      ? t(i18n)`Wakes the ${what}’s job`
+      ? t(i18n)`Continues the work on the ${what}`
       : keyMode === 'occurrence'
-        ? t(i18n)`Starts a new job each time, even while the ${what} has one`
-        : t(i18n)`Starts a job for the ${what}`;
+        ? t(i18n)`Starts again each time, even while the ${what} is in progress`
+        : t(i18n)`Starts for the ${what}`;
   return { title, text: `${does}${filter ? t(i18n)`, if ${filter}` : ''}.` };
 }
 
@@ -433,8 +432,8 @@ export const blockedText = (code: string | undefined, i18n = englishI18n()) =>
 export const lastRunText = (reason: 'time_limit' | 'run_limit' | null, i18n = englishI18n()) =>
   reason
     ? reason === 'time_limit'
-      ? t(i18n)` It was the last run: the job reached its time limit.`
-      : t(i18n)` It was the last run: the job reached its run limit.`
+      ? t(i18n)` It was the last run: it reached its time limit.`
+      : t(i18n)` It was the last run: it reached its run limit.`
     : '';
 
 const errorWords: Record<string, MessageDescriptor> = {
@@ -665,7 +664,7 @@ const reasonWords: Record<string, MessageDescriptor> = {
   person_stopped: msg`Stopped on request.`,
   discarded_by_admin: msg`An admin discarded its held work.`,
   focus_deleted: msg`Its record was deleted.`,
-  focus_merged_into_active_job: msg`Its record was merged into one that already had a job.`,
+  focus_merged_into_active_job: msg`Its record was merged into one that was already in progress.`,
   paused_plan_closed: msg`The automation was closed while paused.`,
   time_limit: msg`It reached its time limit.`,
   run_limit: msg`It reached its run limit.`,

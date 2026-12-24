@@ -290,12 +290,12 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(startRules.getByText('Every Sun–Thu at 9:00', { exact: true })).toBeVisible();
   await expect(
     startRules.getByText(
-      'Starts a job for each patient with a task where Kind is any of X-ray, Dentist, Hygienist or Gum specialist and Status is not Done. Up to 100 at a time; never twice for the same patient within 30 days.',
+      'Starts for each patient with a task where Kind is any of X-ray, Dentist, Hygienist or Gum specialist and Status is not Done. Up to 100 at a time; never twice for the same patient within 30 days.',
     ),
   ).toBeVisible();
   await expect(
     startRules.getByText(
-      'When a patient where Status is Consulted has a new conversation, it joins their job or starts one.',
+      'When a patient where Status is Consulted has a new conversation, it continues with them, or starts.',
     ),
   ).toBeVisible();
   await expect(startRules.getByText('Matches 6 tasks now.')).toBeVisible();
@@ -621,7 +621,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await expect(checks.getByText('Started 2 jobs', { exact: true })).toBeVisible();
   await expect(
     checks.getByText(
-      '6 tasks matched. Skipped: 3 tasks already had a live job; 1 task matched the stop rule.',
+      '6 tasks matched. Skipped: 3 tasks already in progress; 1 task matched the stop rule.',
     ),
   ).toBeVisible();
   await expect(
@@ -640,7 +640,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     .getByRole('list', { name: 'Needs attention' })
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { name: 'Pre-treatment follow-up' }) });
-  await expect(group.getByText('Paused after five jobs failed')).toBeVisible();
+  await expect(group.getByText('Paused after five failures')).toBeVisible();
   await expect(group.getByRole('link', { name: 'See what failed' })).toBeVisible();
   await expect(group.getByText(/Avi Mizrahi\s*has an error/)).toBeVisible();
   await capture(page, '2-jobs-list');
@@ -760,7 +760,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
 
   // Dana's record: her jobs, with the next look and its reason.
   await page.goto(`${app}/r/${patients.Dana}`);
-  const recordJobs = page.getByRole('list', { name: 'Jobs on this record' });
+  const recordJobs = page.getByRole('list', { name: 'Automations on this record' });
   await expect(recordJobs.getByText('Pre-treatment follow-up')).toBeVisible();
   await expect(recordJobs.getByText('X-ray on Thursday; hygienist still open')).toBeVisible();
   await expect(page.getByRole('button', { name: 'מעקב אחרי ייעוץ' })).toBeVisible();
@@ -905,7 +905,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await modal.getByRole('button', { name: 'Cancel' }).click();
   await expect(followUp).toBeFocused();
   await followUp.click();
-  const startJob = modal.getByRole('button', { name: 'Start job' });
+  const startJob = modal.getByRole('button', { name: 'Start', exact: true });
   await expect(startJob).toBeVisible();
   await expect(modal.getByText(/^From Ada Front’s account/)).toBeVisible();
   await capture(page, '6-record-action');

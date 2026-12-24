@@ -90,15 +90,13 @@ export function StartRules({ plan }: { plan: JobPlanDetail }) {
   );
 }
 
-/** Why a matching record got no job, in words, with how many. */
+/** Why a matching record was not started, in words, with how many. */
 function skippedText(sweep: JobSweep, records: (count: number) => string, i18n = englishI18n()) {
   const parts = [
-    sweep.skippedLive
-      ? translate(i18n)`${records(sweep.skippedLive)} already had a live job`
-      : null,
+    sweep.skippedLive ? translate(i18n)`${records(sweep.skippedLive)} already in progress` : null,
     sweep.skippedStop ? translate(i18n)`${records(sweep.skippedStop)} matched the stop rule` : null,
     sweep.skippedReentry
-      ? translate(i18n)`${records(sweep.skippedReentry)} had a job too recently`
+      ? translate(i18n)`${records(sweep.skippedReentry)} worked on too recently`
       : null,
     sweep.capped
       ? translate(i18n)`${records(sweep.capped)} wait for the next run (over the limit)`
@@ -156,7 +154,7 @@ function PlanSweeps({ plan }: { plan: JobPlanDetail }) {
               title={
                 <>
                   <span className="font-medium">
-                    <Trans>Started</Trans> {count(sweep.started, 'job', i18n)}
+                    <Trans>Started</Trans> {sweep.started}
                   </span>
                   {sweep.finishedAt ? null : (
                     <Badge>

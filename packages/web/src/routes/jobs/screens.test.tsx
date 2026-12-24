@@ -1,6 +1,7 @@
 import type {
   AutomationChangeReceipt,
   AutomationDetail,
+  AutomationOverview,
   AutomationStatus,
   JobBulkReview,
   JobDraftReview,
@@ -21,6 +22,7 @@ import { api, WorkspaceContext } from '../../api/client.js';
 import { isolate } from '../../locales/format.js';
 import { renderLocalized as render } from '../../test-render.js';
 import { DeveloperContext } from '../../ui/view-level.js';
+import { AutomationPage } from '../automations/one-page.js';
 import { AutomationsPage } from '../automations/page.js';
 import { router } from '../extensions/test-router.js';
 import { JobBulkReviewPage } from './bulk-review.js';
@@ -175,7 +177,7 @@ it('groups what needs attention by automation, one action per line', async () =>
   const retry = vi.spyOn(api, 'retryJob').mockResolvedValue({} as never);
   const jobs = vi.spyOn(api, 'jobs');
   show(<AutomationsPage />);
-  const group = await screen.findByRole('list', { name: 'Needs attention' });
+  const group = await screen.findByRole('list', { name: 'Needs you' });
   expect(within(group).getByRole('link', { name: 'Pre-treatment follow-up' })).toBeTruthy();
   expect(within(group).getByText(/has an error/).textContent).toBe('Patient Noa has an error');
   expect(within(group).getByRole('link', { name: 'Patient Noa' }).getAttribute('href')).toBe(
@@ -227,10 +229,10 @@ it('says how many a bulk retry put back, keeps Retry for the rest, and answers q
     .spyOn(api, 'retryJobPlanJobs')
     .mockResolvedValue({ planId: 'clinic', affectedJobs: 1 });
   show(<AutomationsPage />);
-  const group = await screen.findByRole('list', { name: 'Needs attention' });
+  const group = await screen.findByRole('list', { name: 'Needs you' });
   // An uncertain send behind a question opens that job's plan, not the question.
   expect(within(group).getByRole('link', { name: 'Check message' }).getAttribute('href')).toBe(
-    '/jobs/plans/clinic',
+    '/automations/clinic',
   );
   fireEvent.click(within(group).getByRole('button', { name: 'Retry all 2' }));
   await waitFor(() => expect(bulk).toHaveBeenCalledWith('clinic', 'clinic-v1'));
@@ -264,9 +266,9 @@ it('shows exact attention counts even when a reason has no sampled jobs', async 
     unavailable: [],
   }));
   show(<AutomationsPage />);
-  const group = await screen.findByRole('list', { name: 'Needs attention' });
-  expect(group.textContent).toContain('30 jobs');
-  expect(group.textContent).toContain('5 jobs have questions for you');
+  const group = await screen.findByRole('list', { name: 'Needs you' });
+  expect(group.textContent).toContain('30 in progress');
+  expect(group.textContent).toContain('5 in progress have questions for you');
 });
 
 it.each([
@@ -308,7 +310,7 @@ it.each([
     const individual = vi.spyOn(api, 'retryJob').mockResolvedValue({} as never);
     const bulkRetry = vi.spyOn(api, 'retryJobPlanJobs');
     show(<AutomationsPage />);
-    const group = await screen.findByRole('list', { name: 'Needs attention' });
+    const group = await screen.findByRole('list', { name: 'Needs you' });
     if (!label) {
       expect(within(group).queryByRole('button', { name: /Retry/ })).toBeNull();
     } else {
@@ -369,8 +371,30 @@ const detail = (extra: Partial<JobPlanDetail> = {}): JobPlanDetail => ({
   ...extra,
 });
 
-it('shows why a plan paused, its rules, its last checks and the controls over all its jobs', async () => {
-  router.params = { planId: 'clinic' };
+const overview = (extra: Partial<AutomationOverview> = {}): AutomationOverview => ({
+  id: 'clinic',
+  agentId: null,
+  planId: 'clinic',
+  name: 'Pre-treatment follow-up',
+  description: null,
+  state: 'on',
+  pausedBy: null,
+  follows: null,
+  channels: [],
+  jobs: { active: 4, needsYou: 0, ended: 0 },
+  conversations: { email: 0, whatsapp: 0, phone: 0 },
+  ...extra,
+});
+
+it('shows why an automation paused and what waits, with the controls over all of it', async () => {
+  router.params = { id: 'clinic' };
+  vi.spyOn(api, 'automationOverview').mockResolvedValue(
+    overview({
+      state: 'paused',
+      pausedBy: 'failures',
+      jobs: { active: 5, needsYou: 0, ended: 5 },
+    }),
+  );
   vi.spyOn(api, 'jobPlan').mockResolvedValue(
     detail({ status: 'paused', pausedReason: 'failures' }),
   );
@@ -381,25 +405,6 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
     ]),
     failing: 2,
   });
-  vi.spyOn(api, 'previewJobTrigger').mockResolvedValue({ matched: 7, wouldStart: 2, sample: [] });
-  vi.spyOn(api, 'jobPlanSweeps').mockResolvedValue({
-    items: [
-      {
-        id: 's1',
-        triggerId: 'sweep',
-        tickAt: iso(-2),
-        matched: 60,
-        started: 3,
-        skippedLive: 20,
-        skippedStop: 1,
-        skippedReentry: 0,
-        capped: 0,
-        startedAt: iso(-2),
-        finishedAt: iso(-2),
-      },
-    ],
-    nextCursor: null,
-  });
   vi.spyOn(api, 'jobs').mockImplementation(async (options = {}) => ({
     items: options.failing ? [job('noa', { error: runFailed })] : [job('dana')],
     nextCursor: null,
@@ -407,30 +412,29 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
   const retry = vi
     .spyOn(api, 'retryJobPlanJobs')
     .mockResolvedValue({ planId: 'clinic', affectedJobs: 2 });
-  show(<JobPlanPage />);
-  expect(await screen.findByText('Five jobs failed in a row, so it paused itself')).toBeTruthy();
-  expect(await screen.findByText('5 records on hold')).toBeTruthy();
-  expect(screen.getByText('Nothing runs')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
+  show(<AutomationPage />);
   expect(
-    (await screen.findByRole('button', { name: /^Records\s*5$/ })).getAttribute('aria-current'),
-  ).toBe('page');
-  const people = await screen.findByRole('list', { name: 'Records in progress' });
-  const [first] = within(people).getAllByRole('listitem');
+    await screen.findByText('It failed five times in a row, so it paused itself'),
+  ).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Runs\s*5$/ }).getAttribute('aria-current')).toBe(
+    'page',
+  );
+  const people = await screen.findByRole('list', { name: 'In progress' });
+  await waitFor(() => expect(within(people).getAllByRole('listitem')).toHaveLength(2));
+  const [first, second] = within(people).getAllByRole('listitem');
   expect(first?.textContent).toContain('Patient noa');
   expect(first?.textContent).toContain('Last run failed');
-  expect(first?.textContent).toContain('Its last 2 runs failed');
-  // A paused plan holds its jobs, so they promise no next look and offer no retry.
-  expect(within(people).getByRole('button', { name: 'Retry' })).toBeTruthy();
-  expect(people.textContent).not.toContain('Continues');
-  expect(
-    (await screen.findByRole('button', { name: 'In progress 5' })).getAttribute('aria-pressed'),
-  ).toBe('true');
+  expect(within(first as HTMLElement).getByRole('button', { name: 'Retry' })).toBeTruthy();
+  // It holds the others, so it promises them no next step.
+  expect(second?.textContent).toContain('Waits until you resume');
+  expect(screen.getByRole('button', { name: 'In progress 5' }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
   expect(screen.getByRole('button', { name: 'Ended 5' })).toBeTruthy();
-  await userEvent.click(screen.getByRole('button', { name: 'More plan actions' }));
+  await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
   expect(await screen.findByRole('menuitem', { name: 'Stop all 5 records…' })).toBeTruthy();
   expect(retry).not.toHaveBeenCalled();
-  expect(screen.queryByText(/sweep|send_gap|0 9 \* \* 0-4/i)).toBeNull();
 });
 
 it('confirms before stopping every live job when the workspace uses accounts', async () => {
@@ -459,7 +463,7 @@ it('confirms before stopping every live job when the workspace uses accounts', a
     </DeveloperContext.Provider>,
   );
   const open = async () => {
-    await userEvent.click(screen.getByRole('button', { name: 'More plan actions' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Stop all 2 records…' }));
   };
   await open();
@@ -489,9 +493,10 @@ it('confirms before stopping every live job when the workspace uses accounts', a
   expect(decide).toHaveBeenCalledTimes(1);
 });
 
-it('says how a plan works, from its own data', async () => {
-  router.params = { planId: 'clinic' };
-  router.search = { tab: 'how' };
+it('says what starts it, what each check did and its limits, from its own data', async () => {
+  router.params = { id: 'clinic' };
+  router.search = { tab: 'setup', section: 'starts' };
+  vi.spyOn(api, 'automationOverview').mockResolvedValue(overview());
   vi.spyOn(api, 'jobPlan').mockResolvedValue(detail());
   vi.spyOn(api, 'jobPlanStats').mockResolvedValue(stats({ waiting: 3 }));
   vi.spyOn(api, 'previewJobTrigger').mockResolvedValue({ matched: 7, wouldStart: 2, sample: [] });
@@ -513,44 +518,48 @@ it('says how a plan works, from its own data', async () => {
     ],
     nextCursor: null,
   });
-  show(<JobPlanPage />);
-  const how = await screen.findByRole('region', { name: 'What it does' });
-  expect(within(how).getByText('Get every consulted patient to book')).toBeTruthy();
-  expect(within(how).getByText('Every pre-treatment task is done')).toBeTruthy();
-  expect(within(how).getByText('Every Sun–Thu at 9:00')).toBeTruthy();
+  const starts = show(<AutomationPage />);
+  const section = await screen.findByRole('region', { name: 'Starts and ends' });
+  expect(within(section).getByText('Every pre-treatment task is done')).toBeTruthy();
+  expect(within(section).getByText('Every Sun–Thu at 9:00')).toBeTruthy();
   expect(
-    within(how).getByText(
-      'Starts a job for each record. Up to 100 at a time; never twice for the same record.',
+    within(section).getByText(
+      'Starts for each record. Up to 100 at a time; never twice for the same record.',
     ),
   ).toBeTruthy();
+  expect(within(section).getByRole('button', { name: 'Turn off' })).toBeTruthy();
+  fireEvent.click(within(section).getByText('Recent checks'));
   expect(
-    within(how).getByText(
+    await screen.findByText('Matches 7 records now. The next run would start 2.'),
+  ).toBeTruthy();
+  expect(await screen.findByText('Started 3')).toBeTruthy();
+  expect(
+    screen.getByText(
+      '60 records matched. Skipped: 20 records already in progress; 1 record matched the stop rule.',
+    ),
+  ).toBeTruthy();
+  starts.unmount();
+
+  router.search = { tab: 'setup', section: 'limits' };
+  const limits = show(<AutomationPage />);
+  expect(await screen.findByText('Per record: up to 40 runs and 45 days.')).toBeTruthy();
+  expect(
+    screen.getByText(
       'At least 3 days between its own messages. Answers to a reply go out at once.',
     ),
   ).toBeTruthy();
-  expect(within(how).getByRole('button', { name: 'Turn off' })).toBeTruthy();
-  fireEvent.click(within(how).getByText('Recent checks'));
+  limits.unmount();
+
+  router.search = { tab: 'setup', section: 'changes' };
+  show(<AutomationPage />);
   expect(
-    await screen.findByText('Matches 7 records now. The next run would start 2 jobs.'),
-  ).toBeTruthy();
-  expect(await screen.findByText('Started 3 jobs')).toBeTruthy();
-  expect(
-    screen.getByText(
-      '60 records matched. Skipped: 20 records already had a live job; 1 record matched the stop rule.',
-    ),
-  ).toBeTruthy();
-  const can = screen.getByRole('region', { name: 'What it can do' });
-  expect(within(can).getByText('Sends no messages')).toBeTruthy();
-  expect(within(can).getByText('Per record: up to 40 runs and 45 days.')).toBeTruthy();
-  expect(screen.getByText(/^Version 1, approved /)).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Full plan' }).getAttribute('href')).toBe(
-    '/jobs/plans/clinic?version=clinic-v1',
-  );
-  expect(screen.getByText('3 records in progress')).toBeTruthy();
+    (await screen.findByRole('link', { name: 'Full plan and code' })).getAttribute('href'),
+  ).toBe('/jobs/plans/clinic?version=clinic-v1');
 });
 
 it('names a waiting version’s changes and how many it applies to', async () => {
-  router.params = { planId: 'clinic' };
+  router.params = { id: 'clinic' };
+  vi.spyOn(api, 'automationOverview').mockResolvedValue(overview());
   const first = detail().versions[0];
   if (!first) throw new Error('Missing fixture version');
   vi.spyOn(api, 'jobPlan').mockResolvedValue(
@@ -573,7 +582,7 @@ it('names a waiting version’s changes and how many it applies to', async () =>
     items: [job('dana', { timer: { at: iso(12), reason: 'No answer to the first reminder' } })],
     nextCursor: null,
   });
-  show(<JobPlanPage />);
+  show(<AutomationPage />);
   const strip = await screen.findByRole('region', { name: 'Changes to approve' });
   expect(
     await within(strip).findByText(
@@ -583,13 +592,14 @@ it('names a waiting version’s changes and how many it applies to', async () =>
   expect(within(strip).getByRole('link', { name: 'Review changes' }).getAttribute('href')).toBe(
     '/automations/decide/draft-2?kind=job',
   );
-  const people = await screen.findByRole('list', { name: 'Records in progress' });
+  const people = await screen.findByRole('list', { name: 'In progress' });
   expect(people.textContent).toContain('No answer to the first reminder');
-  expect(people.textContent).toMatch(/Continues (today|tomorrow)/);
+  expect(people.textContent).toMatch(/[Tt]oday|[Tt]omorrow/);
 });
 
 it('offers no review of a version a newer one replaced while it is still checked', async () => {
-  router.params = { planId: 'clinic' };
+  router.params = { id: 'clinic' };
+  vi.spyOn(api, 'automationOverview').mockResolvedValue(overview());
   const first = detail().versions[0];
   if (!first) throw new Error('Missing fixture version');
   const waiting = { ...first, approvedAt: null, rules: { sendGapHours: 96 } };
@@ -604,8 +614,8 @@ it('offers no review of a version a newer one replaced while it is still checked
   );
   vi.spyOn(api, 'jobPlanStats').mockResolvedValue(stats({ waiting: 4 }));
   vi.spyOn(api, 'jobs').mockResolvedValue({ items: [job('dana')], nextCursor: null });
-  show(<JobPlanPage />);
-  await screen.findByRole('list', { name: 'Records in progress' });
+  show(<AutomationPage />);
+  await screen.findByRole('list', { name: 'In progress' });
   expect(screen.queryByRole('region', { name: 'Changes to approve' })).toBeNull();
 });
 
@@ -626,7 +636,7 @@ it('lists a record’s jobs with live ones first, each with its plan and next lo
   }));
   show(<RecordJobs recordId="dana" />);
   const rows = within(
-    await screen.findByRole('list', { name: 'Jobs on this record' }),
+    await screen.findByRole('list', { name: 'Automations on this record' }),
   ).getAllByRole('listitem');
   expect(rows[0]?.textContent).toContain('Pre-treatment follow-up');
   expect(rows[0]?.textContent).toContain('Next look tomorrow');
@@ -644,7 +654,7 @@ it('shows a job’s error and its next try instead of its next look', async () =
   }));
   show(<RecordJobs recordId="dana" />);
   const [row] = within(
-    await screen.findByRole('list', { name: 'Jobs on this record' }),
+    await screen.findByRole('list', { name: 'Automations on this record' }),
   ).getAllByRole('listitem');
   expect(row?.textContent).toContain('Waiting');
   expect(row?.textContent).toContain('Last run failed');
@@ -851,13 +861,13 @@ it('asks to start several jobs by name, and closes the question on Decline', asy
   expect(
     strip.getByText(`Emails each patient until they book. From ${isolate('Ada')}’s account.`),
   ).toBeTruthy();
-  expect(strip.getByRole('button', { name: 'Start 2 jobs' })).toBeTruthy();
+  expect(strip.getByRole('button', { name: 'Start 2' })).toBeTruthy();
   expect(
     within(screen.getByRole('list', { name: 'Records' }))
       .getAllByRole('listitem')
       .map(({ textContent }) => textContent),
   ).toEqual(['LiorStarts at once', 'ShiraStarts at once']);
-  expect(await screen.findByRole('region', { name: 'What each job can do' })).toBeTruthy();
+  expect(await screen.findByRole('region', { name: 'What each one can do' })).toBeTruthy();
   fireEvent.click(strip.getByRole('button', { name: 'Decline' }));
   expect(await screen.findByText('Declined. Nothing started.')).toBeTruthy();
   expect(decline).toHaveBeenCalledWith('clinic', 'review');
@@ -882,7 +892,7 @@ it('starts nothing while what the jobs can do is unread, and can still decline',
   } as never);
   vi.spyOn(api, 'declineJobBulkReview').mockResolvedValue(undefined);
   show(<JobBulkReviewPage planId="clinic" reviewId="review" />);
-  expect(await screen.findByText('Couldn’t load what these jobs can do')).toBeTruthy();
+  expect(await screen.findByText('Couldn’t load what each one can do')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^Start/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
   expect(await screen.findByText('Declined. Nothing started.')).toBeTruthy();
@@ -981,7 +991,7 @@ it('runs an approved schedule with no inputs in one click, retaining its key acr
     ),
   ).toBeTruthy();
   fireEvent.click(button);
-  expect((await screen.findByRole('link', { name: 'Open job' })).getAttribute('href')).toBe(
+  expect((await screen.findByRole('link', { name: 'Open' })).getAttribute('href')).toBe(
     '/jobs/job',
   );
   expect(run).toHaveBeenCalledWith(
@@ -1033,7 +1043,7 @@ it('replays the same schedule inputs and key after closing an uncertain run', as
       })}
     />,
   );
-  const actions = within(screen.getByRole('group', { name: 'Plan actions' }));
+  const actions = within(screen.getByRole('group', { name: 'Automation actions' }));
   fireEvent.click(actions.getByRole('button', { name: 'Run now' }));
   const dialog = within(screen.getByRole('dialog'));
   fireEvent.change(dialog.getByRole('textbox', { name: 'Guidance (optional)' }), {
@@ -1046,7 +1056,7 @@ it('replays the same schedule inputs and key after closing an uncertain run', as
   fireEvent.click(dialog.getByRole('button', { name: 'Close for now' }));
   fireEvent.click(actions.getByRole('button', { name: 'Check previous run' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' }));
-  await screen.findByRole('link', { name: 'Open job' });
+  await screen.findByRole('link', { name: 'Open' });
   expect(run).toHaveBeenCalledTimes(2);
   expect(run).toHaveBeenNthCalledWith(
     1,

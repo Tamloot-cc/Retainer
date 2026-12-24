@@ -215,7 +215,7 @@ export function AutomationPeople({
   const retryAll = useMutation({
     mutationFn: () => api.retryJobPlanJobs(plan.id, control ?? ''),
     onSuccess: async (result) => {
-      setMessage(t`${count(result.affectedJobs, 'job', i18n)} put back in line`);
+      setMessage(t`${result.affectedJobs} put back in line`);
       await refresh();
     },
   });

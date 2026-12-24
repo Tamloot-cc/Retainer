@@ -273,16 +273,6 @@ function AutomationView({
         <Page
           title={<bdi>{name}</bdi>}
           breadcrumbs={<AutomationBreadcrumbs current={name} />}
-          description={
-            <span className="flex flex-wrap items-start gap-x-3 gap-y-1 pt-1 text-muted-foreground sm:flex-nowrap">
-              <StateBadge state={state} />
-              {overview.description ? (
-                <span dir="auto" className="min-w-0 max-w-[720px] wrap-anywhere">
-                  {overview.description}
-                </span>
-              ) : null}
-            </span>
-          }
           titleActions={
             <fieldset className="flex items-center justify-end gap-1">
               <legend className="sr-only">
@@ -336,6 +326,15 @@ function AutomationView({
             ) : null
           }
         >
+          {/* Below the title and its buttons, so the text has the page's full width on a phone. */}
+          <div className="-mt-4 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm text-muted-foreground sm:flex-nowrap">
+            <StateBadge state={state} />
+            {overview.description ? (
+              <p dir="auto" className="min-w-0 max-w-[720px] wrap-anywhere">
+                {overview.description}
+              </p>
+            ) : null}
+          </div>
           {failure}
           {pausing ? (
             <PauseDialog

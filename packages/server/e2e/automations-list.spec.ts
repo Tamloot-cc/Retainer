@@ -279,7 +279,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
       .getByRole('list', { name: 'Needs attention' })
       .getByRole('listitem')
       .filter({ has: screen.getByRole('heading', { name: 'Insurance details · בדיקת ביטוח' }) });
-    await expect(simpleInsurance.getByText('Paused after five jobs failed')).toBeVisible();
+    await expect(simpleInsurance.getByText('Paused after five failures')).toBeVisible();
     await captureSimple(screen, 'simple-automations', size);
     if (!phone) await captureLocalization(screen, 'simple-en', info);
     await activate(simpleInsurance.getByRole('link', { name: 'See what failed' }));
@@ -368,7 +368,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
 
   const insurance = group('Insurance details · בדיקת ביטוח');
   await expect(insurance.getByText('Phone', { exact: true })).toBeVisible();
-  await expect(insurance.getByText('Paused after five jobs failed')).toBeVisible();
+  await expect(insurance.getByText('Paused after five failures')).toBeVisible();
   await expect(insurance.getByRole('link', { name: 'See what failed' })).toBeVisible();
   await expect(insurance.getByText('30 jobs have errors')).toBeVisible();
   await expect(insurance.getByText('5 jobs have questions for you')).toBeVisible();

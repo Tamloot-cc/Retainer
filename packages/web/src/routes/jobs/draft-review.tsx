@@ -394,7 +394,7 @@ function DraftDecisionCard({
       eyebrow={
         oneOff ? (
           <>
-            <Trans>One-off job</Trans>
+            <Trans>One-off automation</Trans>
             {start?.focusLabel ? (
               <>
                 {' '}

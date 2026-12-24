@@ -176,7 +176,7 @@ it('asks to turn a draft on, with when it starts, whose account it uses and its 
   ).toBeTruthy();
   const details = (term: string) =>
     within(card).getByText(term, { selector: 'dt' }).nextElementSibling?.textContent;
-  expect(details('Starts')).toBe('Every Sun–Thu at 9:00 · Starts one job each time.');
+  expect(details('Starts')).toBe('Every Sun–Thu at 9:00 · Starts once each time.');
   expect(details('Uses')).toBe('Dana (clinic@example.test)');
   expect(details('Each record')).toBe('Up to 300 emails over 120 days.');
   expect(within(card).getByRole('button', { name: 'Turn on' })).toBeTruthy();
@@ -240,7 +240,7 @@ it('turns a first version on from the decision card, then offers Pause', async (
   expect(await screen.findByText('On since just now.')).toBeTruthy();
   expect(publish).toHaveBeenCalledOnce();
   expect(screen.getByRole('link', { name: 'Open automation' }).getAttribute('href')).toBe(
-    `/jobs/plans/${planId}`,
+    `/automations/${planId}`,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
   expect(await screen.findByText('Paused. It starts nothing until you resume it.')).toBeTruthy();
@@ -418,7 +418,7 @@ it('says who a sweep starts for and how many match now, in plain words', async (
   };
   expect(await screen.findByText(/60 tasks match now/)).toBeTruthy();
   expect(await dd('Starts')).toBe(
-    'Every Sun–Thu at 9:00 · Starts a job for each patient with a task where Kind is any of X-ray or Dentist and Status is not Done. Up to 100 at a time; never twice for the same patient within 30 days.',
+    'Every Sun–Thu at 9:00 · Starts for each patient with a task where Kind is any of X-ray or Dentist and Status is not Done. Up to 100 at a time; never twice for the same patient within 30 days.',
   );
   expect(preview).toHaveBeenCalledWith(planId, expect.objectContaining({ kind: 'schedule' }));
   expect(screen.queryByText(/sweep/i)).toBeNull();

@@ -22,9 +22,9 @@ function waitingMessage({
   validation: JobPlanDetail['versions'][number]['validation']['status'] | undefined;
   writable: boolean;
 }) {
-  if (unavailable) return msg`This job is no longer available. Ask the agent to prepare it again.`;
+  if (unavailable) return msg`This is no longer available. Ask the agent to prepare it again.`;
   if (validation === 'invalid') return msg`The check found a problem. Ask the agent to fix it.`;
-  if (!writable) return msg`A workspace member with write access can start the job.`;
+  if (!writable) return msg`A workspace member with write access can start it.`;
   if (validation === 'pending') return msg`Checking it…`;
   return msg`Preparing it…`;
 }
@@ -95,7 +95,7 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
     <DecisionCard
       eyebrow={
         <>
-          {oneOff ? t`One-off job` : t`Job`}
+          {oneOff ? t`One-off automation` : t`Automation`}
           {prepared?.focus ? (
             <>
               {t` for `}
@@ -104,7 +104,7 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
           ) : null}
         </>
       }
-      title={version?.name ?? t`Job`}
+      title={version?.name ?? t`Automation`}
       text={
         prepared
           ? `${t`Runs once, now.`} ${prepared.description ?? prepared.goal}`
@@ -129,7 +129,7 @@ export function JobDraftReview({ draft }: { draft: Extract<JobDraftCard, { kind:
               disabled={!writable || start.isPending || review.isFetching}
               onClick={() => start.mutate(prepared.approvalProof)}
             >
-              <Trans>Start job</Trans>
+              <Trans>Start</Trans>
             </Decide>
           ) : null}
           {prepared && version && !dryRun && (!oneOff || plan.data?.canEdit) ? (

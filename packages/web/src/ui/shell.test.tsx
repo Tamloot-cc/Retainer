@@ -9,6 +9,7 @@ import type { ViewLevel } from './view-level.js';
 
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof import('@tanstack/react-router')>()),
+  useLocation: () => false,
   Link: ({
     children,
     'aria-label': label,

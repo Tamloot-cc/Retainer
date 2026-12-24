@@ -61,7 +61,7 @@ export function TriggerMatches({
   // Only a schedule starts jobs from what matches; the others wait for a change or a message.
   const starts =
     predict && source.kind === 'schedule' && matched
-      ? t` The next run would start ${count(wouldStart, 'job', i18n)}.`
+      ? t` The next run would start ${wouldStart}.`
       : '';
   return (
     <div className="text-sm text-muted-foreground">
@@ -155,7 +155,7 @@ const skippedCallText: Record<string, MessageDescriptor> = {
   discarded_by_admin: msg`An admin discarded held work.`,
   ineligible_call: msg`The conversation did not qualify as an answered call.`,
   plan_capacity: msg`The automation reached its limit of work in progress.`,
-  settled_for_jobs: msg`The callback went to the originating job.`,
+  settled_for_jobs: msg`The callback went to whoever it is about.`,
   stop_rule: msg`The contact matched the automation’s stop condition.`,
   trigger_inactive: msg`The follow-up rule was inactive.`,
 };

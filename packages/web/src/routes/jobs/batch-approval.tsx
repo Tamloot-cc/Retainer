@@ -16,7 +16,7 @@ import { countFocus, shortLimitsText } from './plain.js';
 
 /** "Start 3 jobs", or "Start job" for one. */
 export const startJobsLabel = (n: number, i18n = englishI18n()) =>
-  n === 1 ? translate(i18n)`Start job` : translate(i18n)`Start ${n} jobs`;
+  n === 1 ? translate(i18n)`Start` : translate(i18n)`Start ${n}`;
 
 /** What a batch asks, in words: the question, what each job does and whose account it uses. */
 export function useBatchWords(evidence: PreparedJobBatch, version: JobPlanVersion | undefined) {
@@ -170,7 +170,7 @@ export function JobBatchStarted({
     <div className="flex flex-col gap-3">
       {stop.isSuccess ? (
         <DoneStrip>
-          {n === 1 ? t`Stopped it.` : t`Stopped all ${n} jobs.`}{' '}
+          {n === 1 ? t`Stopped it.` : t`Stopped all ${n}.`}{' '}
           <Trans>Anything already sent stays sent.</Trans>
         </DoneStrip>
       ) : (
@@ -181,16 +181,14 @@ export function JobBatchStarted({
               : undefined
           }
         >
-          {n === 1 ? t`Job started.` : t`${n} jobs started.`}
+          {n === 1 ? t`Started.` : t`${n} started.`}
         </DoneStrip>
       )}
       <ul className="flex flex-col gap-1 text-sm">
         {receipt.items.map(({ jobId, recordId }, index) => (
           <li key={jobId}>
             <Link className={linkClass} to="/jobs/$jobId" params={{ jobId }}>
-              <bdi>
-                {labels.get(recordId) ?? (n === 1 ? t`Open job` : t`Open job ${index + 1}`)}
-              </bdi>
+              <bdi>{labels.get(recordId) ?? (n === 1 ? t`Open` : t`Open ${index + 1}`)}</bdi>
             </Link>
           </li>
         ))}

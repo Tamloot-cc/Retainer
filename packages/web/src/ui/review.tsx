@@ -37,7 +37,7 @@ export const REVIEW_CATEGORIES = [
 const JOB_QUESTIONS = {
   value: 'jobQuestions',
   label: msg`Questions`,
-  explanation: msg`Answer to give the job context for its next run.`,
+  explanation: msg`Answer so the automation knows for its next run.`,
 } as const;
 const REVIEW_WITH_JOBS = [...REVIEW_CATEGORIES, JOB_QUESTIONS] as const;
 export const reviewCategories = (jobsAvailable = false, i18n?: I18n) =>

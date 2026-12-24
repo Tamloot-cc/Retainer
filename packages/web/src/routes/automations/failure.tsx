@@ -12,8 +12,8 @@ export class PartialStopError extends Error {
 export function operationFailure(error: unknown) {
   if (error instanceof PartialStopError)
     return error.remaining === 1
-      ? msg`1 job couldn’t be stopped. Try again.`
-      : msg`${error.remaining} jobs couldn’t be stopped. Try again.`;
+      ? msg`One couldn’t be stopped. Try again.`
+      : msg`${error.remaining} couldn’t be stopped. Try again.`;
   if (error instanceof RetainerApiError) {
     if (error.status === 401) return msg`Sign in to continue.`;
     if (error.status === 403) return msg`You don’t have access to make this change.`;

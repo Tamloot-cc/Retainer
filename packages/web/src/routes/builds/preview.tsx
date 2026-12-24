@@ -335,7 +335,7 @@ export function BuildPreview({
                     t`No phone line assigned. `
                   )}
                   {review.followUps} <Trans>linked follow-ups ·</Trans> {review.outbound}{' '}
-                  <Trans>outbound plans.</Trans>
+                  <Trans>automations that call.</Trans>
                 </Muted>
               )}
             </>

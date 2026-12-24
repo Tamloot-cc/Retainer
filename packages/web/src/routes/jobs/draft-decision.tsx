@@ -322,7 +322,7 @@ export function useDraftDecision(
     title = t`${displayName} can’t be turned on yet`;
     text =
       draft.publisherBlocker.code === 'linked_voice_private_account'
-        ? t`The linked Voice uses a private account. Its owner must review and publish the Job.`
+        ? t`It calls with a private account. The account’s owner must review and publish it.`
         : t`This automation cannot be published yet.`;
     secondary = declineButton;
   } else if (ask) {
@@ -382,7 +382,7 @@ export function useDraftDecision(
         disabled={busy || !proof || prepared.isFetching}
         onClick={() => proof && begin.mutate(proof.approvalProof)}
       >
-        {startAt ? timing.schedule : t`Start job`}
+        {startAt ? timing.schedule : t`Start`}
       </Decide>
     );
   } else {
@@ -390,7 +390,7 @@ export function useDraftDecision(
     text =
       draft.kind === 'shared'
         ? t`An editor of this workspace can turn it on.`
-        : t`Only ${memberName} can start this job.`;
+        : t`Only ${memberName} can start this.`;
   }
 
   const error =

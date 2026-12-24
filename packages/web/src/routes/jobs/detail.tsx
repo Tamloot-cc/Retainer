@@ -552,7 +552,7 @@ export function Fold({
 function unsettledText(run: JobRunView, i18n = englishI18n()) {
   if (run.state === 'leased') return translate(i18n)`Working on it now`;
   if (run.state === 'retry_due') return translate(i18n)`Failed once. It tries again soon.`;
-  if (run.state === 'fenced') return translate(i18n)`Cut short when the job was stopped or changed`;
+  if (run.state === 'fenced') return translate(i18n)`Cut short when it was stopped or changed`;
   return translate(i18n)`This run failed`;
 }
 
@@ -761,7 +761,7 @@ function JobStory({
           <button
             type="button"
             aria-pressed={every}
-            className={linkClass}
+            className={`text-sm ${linkClass}`}
             onClick={() => setEvery(!every)}
           >
             {every ? t`Show less` : t`Show every step`}

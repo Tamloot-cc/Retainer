@@ -167,10 +167,9 @@ export function JobRecordStart({
     });
   }
   const jobCount = review?.evidence.records.length ?? recordIds.length;
-  const jobs = jobCount === 1 ? t`job` : t`${jobCount} jobs`;
   const updated =
     reviewChanged && !pending && !start.isError
-      ? t`This job changed. Check it again before you start it.`
+      ? t`This changed. Check it again before you start it.`
       : undefined;
 
   return (
@@ -219,7 +218,7 @@ export function JobRecordStart({
                   </Button>
                 ) : (
                   <Button variant="primary" type="submit" disabled={pending}>
-                    {pending ? t`Starting…` : t`Start job`}
+                    {pending ? t`Starting…` : t`Start`}
                   </Button>
                 )}
               </ActionGroup>
@@ -260,13 +259,13 @@ export function JobRecordStart({
             </Notice>
           ) : plan.isPending ? (
             <Notice>
-              <Trans>Loading job inputs…</Trans>
+              <Trans>Loading questions…</Trans>
             </Notice>
           ) : plan.error ? (
             <Notice error>{<OperationFailure error={plan.error} read />}</Notice>
           ) : !schema.success ? (
             <Notice error>
-              <Trans>This job action changed. Close this window and open the current action.</Trans>
+              <Trans>This action changed. Close this window and open the current one.</Trans>
             </Notice>
           ) : noFields || inline ? (
             automatic.error ? (
@@ -277,7 +276,7 @@ export function JobRecordStart({
                 </Button>
               </>
             ) : (
-              <Loading>{t`Preparing ${jobs}…`}</Loading>
+              <Loading>{t`Preparing…`}</Loading>
             )
           ) : (
             <JobInputForm schema={schema.data} onSubmit={submit} disabled={pending}>
@@ -289,7 +288,11 @@ export function JobRecordStart({
                   <Trans>Cancel</Trans>
                 </Button>
                 <Button variant="primary" type="submit" disabled={prepare.isPending}>
-                  {prepare.isPending ? t`Preparing…` : t`Review ${jobs}`}
+                  {prepare.isPending
+                    ? t`Preparing…`
+                    : jobCount === 1
+                      ? t`Review`
+                      : t`Review all ${jobCount}`}
                 </Button>
               </ActionGroup>
             </JobInputForm>
@@ -376,17 +379,17 @@ export function RecordJobs({ recordId }: { recordId: string }) {
   if (!rows.length) return null;
   return (
     <Section
-      title={t`Jobs`}
-      hint={t`Jobs working on this record. Open a Job for the full run history. Calls and outcomes appear in the timeline.`}
+      title={t`Automations`}
+      hint={t`Automations working on this record. Open one to see everything it did. Calls and outcomes appear in the timeline.`}
     >
-      <EntryList label={t`Jobs on this record`}>
+      <EntryList label={t`Automations on this record`}>
         {rows.map((job) => (
           <JobRow key={job.id} job={job} name="plan" />
         ))}
       </EntryList>
       {live.hasNextPage ? (
         <Button disabled={live.isFetchingNextPage} onClick={() => void live.fetchNextPage()}>
-          <Trans>More live jobs</Trans>
+          <Trans>More in progress</Trans>
         </Button>
       ) : null}
     </Section>

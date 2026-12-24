@@ -284,8 +284,8 @@ function heldResult(result: JobHeldResult): MessageDescriptor {
   return count === 0
     ? msg`Discarded held work`
     : count === 1
-      ? msg`Discarded 1 held job`
-      : msg`Discarded ${count} held jobs`;
+      ? msg`Discarded one that was waiting`
+      : msg`Discarded ${count} that were waiting`;
 }
 
 function RunSchedule({ version }: { version: JobPlanVersion }) {
@@ -326,7 +326,7 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
           to="/jobs/$jobId"
           params={{ jobId: start.data.jobId }}
         >
-          <Trans>Open job</Trans>
+          <Trans>Open</Trans>
         </Link>
       )}
       <Button
