@@ -3065,6 +3065,14 @@ msgstr "מתחיל באירוע חדש"
 msgid "It starts when a record {0}"
 msgstr "מתחיל כאשר רשומה {0}"
 
+#: src/routes/automations/one-page.tsx
+msgid "It still answers people who get in touch. Everything else waits until this is fixed."
+msgstr "היא עדיין עונה לפונים. כל השאר ימתין עד לתיקון."
+
+#: src/routes/automations/one-page.tsx
+msgid "It still answers people who get in touch. Everything else waits until you resume."
+msgstr "היא עדיין עונה לפונים. כל השאר ימתין עד לחידוש."
+
 #. placeholder {0}: whenText(error.nextTryAt, now, timeZone, i18n, false)
 #: src/routes/jobs/plain.ts
 msgid "It tries again {0}."

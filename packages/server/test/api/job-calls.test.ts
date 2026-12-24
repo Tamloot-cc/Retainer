@@ -3146,6 +3146,29 @@ it('neither calls nor answers on a phone that is turned off, and leaves other ch
   await expect(off(['fax'])).rejects.toThrow('voice_agents_channels_off');
 });
 
+it('does not dial a call that was waiting when the phone was turned off', async () => {
+  const world = await clinicWorkspace();
+  const person = await world.person('Dana', dana);
+  const j = await job(world, person);
+  const action = await inWorkspace(world.sql, world.workspaceId, (tx) =>
+    world.calls.enqueue(tx, j.lease, {
+      kind: 'call',
+      operation: JOB_CALL_OPERATION,
+      intent: { scope: 'job', step: 'call', item: 'first' },
+      input: { object: 'person', id: person, goal: 'Book.' },
+    }),
+  );
+  await db.owner`update voice_agents set channels_off='{phone}' where id=${world.agentId}`;
+  expect(await world.calls.dispatch(j.lease, action.id)).toBe('failed');
+  expect(world.dialer.place).not.toHaveBeenCalled();
+  // It costs the job no send, and the number is free again.
+  expect(
+    await db.owner`select a.error_code,j.send_count,c.status from job_actions a
+      join jobs j on j.id=a.job_id join customer_conversations c on c.job_action_id=a.id
+      where a.id=${action.id}`,
+  ).toEqual([{ error_code: 'channel_off', send_count: 0, status: 'ended' }]);
+});
+
 it('writes no WhatsApp from a number whose agent has it turned off', async () => {
   const world = await whatsappWorld();
   const person = await world.person('Dana', dana);

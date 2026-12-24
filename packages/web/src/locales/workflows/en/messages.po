@@ -3065,6 +3065,14 @@ msgstr "It starts on a new event"
 msgid "It starts when a record {0}"
 msgstr "It starts when a record {0}"
 
+#: src/routes/automations/one-page.tsx
+msgid "It still answers people who get in touch. Everything else waits until this is fixed."
+msgstr "It still answers people who get in touch. Everything else waits until this is fixed."
+
+#: src/routes/automations/one-page.tsx
+msgid "It still answers people who get in touch. Everything else waits until you resume."
+msgstr "It still answers people who get in touch. Everything else waits until you resume."
+
 #. placeholder {0}: whenText(error.nextTryAt, now, timeZone, i18n, false)
 #: src/routes/jobs/plain.ts
 msgid "It tries again {0}."

@@ -672,6 +672,12 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
           await claimJobThread(tx, job.lease, job.action.id, threadIdentity(provider_thread_id));
           return submitJobAction(tx, job.lease, job.action.id, { providerDraftId: draft_id });
         });
+        if (dispatch.status === 'failed' && dispatch.error_code === 'channel_off')
+          throw new AppError(
+            409,
+            'channel_off',
+            'Email was turned off for this automation, so nothing was sent.',
+          );
         if (!dispatch.dispatchGranted || !dispatch.dispatch_nonce)
           throw new AppError(
             409,

@@ -11147,6 +11147,10 @@
                 }
               ]
             },
+            "stillAnswers": {
+              "type": "boolean",
+              "const": true
+            },
             "follows": {
               "anyOf": [
                 {

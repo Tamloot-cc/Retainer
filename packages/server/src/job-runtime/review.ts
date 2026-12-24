@@ -68,6 +68,12 @@ export const EMAIL_TOOLS = [...toolPermission].flatMap(([key, { role }]) =>
   role === 'email_send' ? [key] : [],
 );
 
+/** The channel an email arrives on from each source that also sends: Gmail's own, or its extension's. */
+export const EMAIL_EVENT_CHANNELS = [
+  'gmail',
+  ...new Set(EMAIL_TOOLS.map((tool) => `source:${tool.slice(0, tool.lastIndexOf(':'))}`)),
+];
+
 /** Project roles when reading a grant; they are derived from tool identity, never stored authority. */
 export function presentGrant(grant: JobGrantCeiling): PresentedGrant {
   return {

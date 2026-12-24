@@ -285,6 +285,9 @@ export async function submitJobAction(
       );
   }
   if (action.effect_class === 'send') {
+    // Turned off while it waited to go out: nothing has left yet, so it never does.
+    const off = await channelRefusal(tx, lease, action);
+    if (off) return { ...(await refuseReservedSend(tx, action, off)), dispatchGranted: false };
     const [conflict] =
       await tx`select 1 from job_actions where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
       and error_code='provider_thread_mismatch' limit 1`;

@@ -1861,6 +1861,21 @@ it('turns one channel off and on for the whole automation, with undo and one his
       idempotencyKey: randomUUID(),
     });
   const on = async () => (await overview(agentId)).channels[0]?.on;
+  // Work in flight on other channels goes on through the switch and its undo.
+  const version = await active('job_plans', planId);
+  const [run] = await db.owner<{ id: string }[]>`with j as (
+      insert into jobs(workspace_id,plan_id,plan_kind,version_id,key_mode,focus_record_id,input,state,
+        authority,started_by,expires_at,limits,runs_started)
+      values(${f.workspace.id},${planId},'shared',${version ?? null},'record',${f.record},'{}','running',
+        ${db.owner.json({ records: [], tools: [], model: false, principalUserId: f.named.userId })},
+        '{"type":"user","id":"fixture"}',now()+interval '1 day',
+        '{"maxRuns":2,"maxDays":2,"maxSends":3,"runSeconds":60}',1) returning id)
+    insert into job_runs(workspace_id,job_id,number,version_id,state,retry_until,available_at,claimed_at,
+      lease_until,effects_until,notes_at_claim)
+    select ${f.workspace.id},id,1,${version ?? null},'leased',now()+interval '1 hour',now(),now(),
+      now()+interval '1 hour',now()+interval '1 hour','{}' from j returning id`;
+  const inFlight = async () =>
+    (await db.owner`select state from job_runs where id=${run?.id ?? null}`)[0]?.state;
   const turned = await channel('turn_off');
   expect(turned.body, JSON.stringify(turned.body)).toMatchObject({ applied: true });
   expect(await on()).toBe(false);
@@ -1871,7 +1886,7 @@ it('turns one channel off and on for the whole automation, with undo and one his
     }),
   );
   const list = await read<AutomationPage>(f, '/v1/automations?view=active');
-  expect(list.items[0]).toMatchObject({ channels: [], following: { many: 'Tasks', active: 0 } });
+  expect(list.items[0]).toMatchObject({ channels: [], following: { many: 'Tasks', active: 1 } });
   // Already off, never used, and a plan that has an agent: each says why nothing changed.
   expect((await channel('turn_off')).body.change?.impact.blockers[0]?.code).toBe('channel_state');
   expect((await channel('turn_off', 'email')).body.change?.impact.blockers[0]?.code).toBe(
@@ -1880,6 +1895,7 @@ it('turns one channel off and on for the whole automation, with undo and one his
   expect(JSON.stringify((await channel('turn_off', 'phone', 'plan')).body)).toContain(agentId);
   await call('undo_change', { id: turned.body.requestId });
   expect(await on()).toBe(true);
+  expect(await inFlight()).toBe('leased');
 
   // A change made to the plan by its own ID is in the same history.
   const plan = await read<AutomationDetail>(f, `/v1/automations/plan/${planId}`);
@@ -1937,6 +1953,8 @@ it('resumes everything at once after failures paused its work, and undo pauses i
     return [state, pausedBy];
   };
   expect(await state()).toEqual(['paused', 'failures']);
+  // Its work stopped, but whoever gets in touch is still answered, and the page says so.
+  expect(await read(f, `/v1/automations/${agentId}`)).toMatchObject({ stillAnswers: true });
   const detail = await read<AutomationDetail>(f, `/v1/automations/voice_agent/${agentId}`);
   const resumed = await call('request_automation_change', {
     target: { kind: 'voice_agent', id: agentId },
@@ -1949,6 +1967,21 @@ it('resumes everything at once after failures paused its work, and undo pauses i
   expect(await state()).toEqual(['on', null]);
   await call('undo_change', { id: resumed.requestId });
   expect(await state()).toEqual(['paused', 'failures']);
+
+  // Once the plan has changed again, undoing the resume would take that change back too.
+  const again = await call('request_automation_change', {
+    target: { kind: 'voice_agent', id: agentId },
+    component: { kind: 'voice_agent' },
+    expectedRevision: (await read<AutomationDetail>(f, `/v1/automations/voice_agent/${agentId}`))
+      .revision,
+    action: 'resume',
+    idempotencyKey: randomUUID(),
+  });
+  expect(again).toMatchObject({ applied: true });
+  await db.owner`update job_plans set updated_at=clock_timestamp() where id=${planId}`;
+  const late = await callTool(client, 'undo_change', { id: again.requestId });
+  expect(late.isError, JSON.stringify(late.body)).toBe(true);
+  expect(await state()).toEqual(['on', null]);
   await client.close();
 });
 

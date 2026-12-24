@@ -51,6 +51,8 @@ export const automationOverview = z.strictObject({
   state: z.enum(['on', 'paused', 'draft', 'archived']),
   /** Why it is paused: a person did, five jobs in a row failed, or its setup broke. */
   pausedBy: z.enum(['person', 'failures', 'problem']).nullable(),
+  /** Only its own work is paused: people who call or write to it are still answered. */
+  stillAnswers: z.literal(true).optional(),
   /** The object it follows, one job for each record. Null when it follows none. */
   follows: z.strictObject({ id: z.uuid(), one: z.string(), many: z.string() }).nullable(),
   /** The jobs the caller may see. */

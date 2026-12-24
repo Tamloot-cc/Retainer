@@ -14,8 +14,8 @@ import { admitCaller } from '../extension-runtime/admission.js';
 import { toolRole } from '../job-runtime/review.js';
 import type { JobGrantCeiling } from '../job-runtime/types.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
-import { contacts } from './automation-contacts.js';
-import { jobAccountLabels, jobVisible, member, planRows } from './jobs.js';
+import { contactDetails, contacts } from './automation-contacts.js';
+import { admin, jobAccountLabels, jobVisible, member, planRows } from './jobs.js';
 
 /**
  * One automation whole (docs/specs/automations.md §3): a voice agent and the
@@ -46,6 +46,7 @@ type Line = {
 type Grant = {
   plan_id: string;
   grant: JobGrantCeiling;
+  owner_user_id: string | null;
   channels_off: AutomationChannel[];
   call_number: string | null;
   message_number: string | null;
@@ -98,7 +99,8 @@ export async function automationChannels(
   tx: Tx,
   workspaceId: string,
   parts: Parts[],
-  mailboxes = false,
+  /** Who asks for the mailbox addresses. A member's own is shown only to them, an owner or an Admin. */
+  mailboxes?: Caller,
 ): Promise<AutomationChannelView[][]> {
   const agentIds = parts.flatMap(({ agentId }) => (agentId ? [agentId] : []));
   const planIds = parts.flatMap(({ planId }) => (planId ? [planId] : []));
@@ -113,7 +115,9 @@ export async function automationChannels(
   const agents = await tx<{ id: string; channels_off: AutomationChannel[] }[]>`
     select id,channels_off from voice_agents
     where workspace_id=${workspaceId} and id=any(${agentIds}::uuid[])`;
-  const plans = await tx<Grant[]>`select p.id as plan_id,v.grant_ceiling as grant,p.channels_off,
+  const plans = await tx<
+    Grant[]
+  >`select p.id as plan_id,v.grant_ceiling as grant,p.owner_user_id,p.channels_off,
       (select number from customer_numbers where workspace_id=p.workspace_id
         and id::text=v.grant_ceiling#>>'{calls,numberId}') as call_number,
       (select number from customer_numbers where workspace_id=p.workspace_id
@@ -128,21 +132,25 @@ export async function automationChannels(
         lines.filter(({ agent_id }) => agent_id === agentId),
         plan,
         off,
-        mailboxes && plan ? await mailboxAddresses(tx, workspaceId, plan.grant) : [],
+        mailboxes && plan ? await mailboxAddresses(tx, mailboxes, plan) : [],
       );
     }),
   );
 }
 
 /** The named member's mailbox, or the workspace's own. */
-async function mailboxAddresses(tx: Tx, workspaceId: string, grant: JobGrantCeiling) {
+async function mailboxAddresses(tx: Tx, caller: Caller, { grant, owner_user_id: owner }: Grant) {
+  const { workspaceId } = caller;
   const registrations = [...new Set(emailTools(grant).map(({ registrationId }) => registrationId))];
   if (!registrations.length) return [];
   const bound = (grant.triggerMember?.accounts ?? []).filter(({ registrationId }) =>
     registrations.includes(registrationId),
   );
-  if (bound.length)
+  if (bound.length) {
+    const own = grant.triggerMember?.userId;
+    if (!admin(caller) && ![owner, own].some((id) => id && id === member(caller))) return [];
     return (await jobAccountLabels(tx, workspaceId, bound)).map(({ label }) => label);
+  }
   const own = await tx<{ identity: string }[]>`select distinct a.identity
     from extension_installations i
     join source_bindings b on b.workspace_id=i.workspace_id and b.installation_id=i.id and b.connection_id is null
@@ -238,7 +246,7 @@ export async function readAutomationOverview(
       >`${planRows(tx, caller)} and p.id=${planId}`
     : [];
   const schema = await getSchema(tx, workspaceId);
-  const [channels = []] = await automationChannels(tx, workspaceId, [parts], true);
+  const [channels = []] = await automationChannels(tx, workspaceId, [parts], caller);
   const following = planId
     ? (await automationFollowing(tx, caller, schema, [planId])).get(planId)
     : undefined;
@@ -251,15 +259,15 @@ export async function readAutomationOverview(
     ...overviewState(agent, plan),
     ...(following ?? noWork),
     channels,
-    conversations: await contactCounts(tx, caller, schema, parts),
+    conversations: await contactCounts(tx, caller, parts),
   };
 }
 
-/** The agent's pause comes first. A plan of its own that stopped by itself pauses the whole too. */
+/** The agent's pause comes first. A plan of its own can also pause alone, and the agent then still answers. */
 function overviewState(
   agent: { live: boolean; reason: string | null } | undefined,
   plan: { status: string; paused_reason: string | null } | undefined,
-): Pick<AutomationOverview, 'state' | 'pausedBy'> {
+): Pick<AutomationOverview, 'state' | 'pausedBy' | 'stillAnswers'> {
   if (agent?.reason === 'archived') return { state: 'archived', pausedBy: null };
   if (agent?.reason)
     return { state: 'paused', pausedBy: agent.reason === 'admin' ? 'person' : 'problem' };
@@ -268,6 +276,8 @@ function overviewState(
     return {
       state: 'paused',
       pausedBy: plan.paused_reason === 'failures' ? 'failures' : 'person',
+      // Failing follow-ups are no reason to leave a caller without an answer.
+      ...(agent && { stillAnswers: true as const }),
     };
   if (agent || plan?.status === 'active') return { state: 'on', pausedBy: null };
   return { state: plan?.status === 'archived' ? 'archived' : 'draft', pausedBy: null };
@@ -285,15 +295,15 @@ export function getAutomationOverview(sql: Sql, caller: Caller, id: string) {
   );
 }
 
-const partContacts = (tx: Tx, caller: Caller, schema: CompiledSchema, { agentId, planId }: Parts) =>
-  contacts(tx, caller.workspaceId, schema, {
+const partContacts = (tx: Tx, caller: Caller, { agentId, planId }: Parts) =>
+  contacts(tx, caller.workspaceId, {
     agentId,
     jobs: tx`j.plan_id=${planId} and ${jobVisible(tx, caller)}`,
   });
 
-async function contactCounts(tx: Tx, caller: Caller, schema: CompiledSchema, parts: Parts) {
+async function contactCounts(tx: Tx, caller: Caller, parts: Parts) {
   const rows = await tx<{ channel: AutomationChannel; count: number }[]>`
-    with ${partContacts(tx, caller, schema, parts)}
+    with ${partContacts(tx, caller, parts)}
     select channel,count(*)::int as count from contacts group by channel`;
   return {
     email: 0,
@@ -341,9 +351,12 @@ export function listAutomationConversations(
           trouble: AutomationContact['trouble'];
           question_id: string | null;
         }[]
-      >`with ${partContacts(tx, caller, schema, parts)},
-        latest as (select distinct on (job_id) job_id,id from contacts
-          where job_id is not null order by job_id,at desc,id desc)
+      >`with ${partContacts(tx, caller, parts)},
+        shown as (select * from contacts c
+          where ${input.channel ? tx`c.channel=${input.channel}` : tx`true`}
+            and ${after(tx, tx`c.at`, tx`c.id`, input.cursor, true)}
+          order by c.at desc,c.id desc limit ${input.limit + 1}),
+        detailed as (${contactDetails(tx, caller.workspaceId, tx`shown`, schema.visibleObjectIds)})
         select c.*,c.at::text as stamp,r.id as person,r.label,q.id as question_id,
           case when c.source='conversation' then case
             when exists (select 1 from customer_messages m where m.workspace_id=${caller.workspaceId}
@@ -352,16 +365,15 @@ export function listAutomationConversations(
               and m.conversation_id=c.id and m.status='uncertain')
               or exists (select 1 from customer_action_calls x where x.workspace_id=${caller.workspaceId}
                 and x.conversation_id=c.id and x.result->>'outcome'='unknown') then 'uncertain' end end as trouble
-        from contacts c
+        from detailed c
         left join records r on r.workspace_id=${caller.workspaceId} and r.id=c.person_id
           and r.deleted_at is null and r.private_to_user is null
           and r.object_type_id=any(${schema.visibleObjectIds}::uuid[])
-        left join latest on latest.id=c.id and latest.job_id=c.job_id and c.direction='inbound'
-        left join job_questions q on q.workspace_id=${caller.workspaceId} and q.job_id=latest.job_id
+        left join job_questions q on q.workspace_id=${caller.workspaceId} and q.job_id=c.job_id
           and q.closed_at is null and q.recipient_user_id=${member(caller)}
-        where ${input.channel ? tx`c.channel=${input.channel}` : tx`true`}
-          and ${after(tx, tx`c.at`, tx`c.id`, input.cursor, true)}
-        order by c.at desc,c.id desc limit ${input.limit + 1}`;
+          and c.direction='inbound' and not exists (select 1 from contacts later
+            where later.job_id=c.job_id and (later.at,later.id)>(c.at,c.id))
+        order by c.at desc,c.id desc`;
       const { items, nextCursor } = page(rows, input.limit);
       return {
         items: items.map((row) => ({
@@ -382,7 +394,7 @@ export function listAutomationConversations(
           trouble: row.trouble,
           questionId: row.question_id,
         })),
-        counts: await contactCounts(tx, caller, schema, parts),
+        counts: await contactCounts(tx, caller, parts),
         nextCursor,
       };
     },

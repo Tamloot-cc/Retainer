@@ -1024,7 +1024,8 @@ export class CustomerActions {
       join voice_agents a on a.id=l.agent_id and a.workspace_id=l.workspace_id
       where l.id=${row.line_id} and l.agent_id=${row.agent_id} and l.detached_at is null
       and n.provider='twilio' and n.whatsapp and n.unassigned_at is null
-      and a.active_version_id=${row.version_id} and a.pause_reason is null for share of a`;
+      and a.active_version_id=${row.version_id} and a.pause_reason is null
+      and not 'whatsapp'=any(a.channels_off) for share of a`;
     if (!line) return refused('This line is no longer available for WhatsApp');
     const reservation = requestHash({ booking: booking.id, template: action.template });
     // The provider call starts only after this reservation commits. Never

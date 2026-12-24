@@ -1319,7 +1319,21 @@ export class Automations {
       // Before any voice agent's row, in the order an incoming call takes them.
       if (voice?.number?.from) await lockPhoneBudget(tx);
       if (voice) await this.requireUndoableVoice(tx, workspace, voice, row, access.role);
-      if ('voiceId' in undo) {
+      if (row.control?.scope.component.kind === 'channel') {
+        // Only the switch goes back: work in flight on other channels is not touched.
+        if (!voice && 'planId' in undo) {
+          const plan = await planTarget(tx, workspace, undo.planId);
+          if (plan.revision !== undo.expectedRevision) throw stale({ kind: 'plan', id: plan.id });
+        }
+        await setChannelsOff(
+          tx,
+          workspace,
+          'voiceId' in undo
+            ? { kind: 'voice_agent', id: undo.voiceId }
+            : { kind: 'plan', id: undo.planId },
+          undo.channelsOff ?? [],
+        );
+      } else if ('voiceId' in undo) {
         await this.undoVoice(tx, caller, undo);
       } else {
         const plan = await planTarget(tx, workspace, undo.planId);
@@ -1420,6 +1434,12 @@ export class Automations {
     const voice = await voiceAutomationImpact(tx, workspaceId, undo.voiceId);
     if (voice.revision !== undo.expectedRevision)
       throw stale({ kind: 'voice_agent', id: undo.voiceId });
+    // Its own plan may have been edited alone since, and that edit stays.
+    if (
+      undo.work &&
+      (await planTarget(tx, workspaceId, undo.work.planId)).revision !== undo.work.expectedRevision
+    )
+      throw stale({ kind: 'plan', id: undo.work.planId });
     if ((row.control?.role === 'admin' || undo.number) && role !== 'admin')
       throw forbidden('An admin must undo this change.');
   }

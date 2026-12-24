@@ -323,6 +323,11 @@ it('sends one approved WhatsApp confirmation after booking with the inbound cont
   expect(await send('consent-revoked-during-lookup')).toMatchObject({ outcome: 'refused' });
   expect(templateSender.send).not.toHaveBeenCalled();
   expect((await patch(recipient, { whatsappConsent: true })).status).toBe(200);
+  // The call goes on, but nothing is written while WhatsApp is turned off.
+  await db.owner`update voice_agents set channels_off='{whatsapp}' where id=${id}`;
+  expect(await send('whatsapp-off')).toMatchObject({ outcome: 'refused' });
+  expect(templateSender.send).not.toHaveBeenCalled();
+  await db.owner`update voice_agents set channels_off='{}' where id=${id}`;
   const outcomes = await Promise.all([send('first'), send('second')]);
   expect(outcomes.map(({ outcome }) => outcome).sort()).toEqual(['done', 'refused']);
   expect(templateSender.send).toHaveBeenCalledExactlyOnceWith({

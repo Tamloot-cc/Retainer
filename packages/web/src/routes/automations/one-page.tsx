@@ -544,14 +544,18 @@ function PausedStrip({
   fix: ReactNode;
 }) {
   const { t } = useLingui();
+  const answers =
+    overview.stillAnswers && overview.channels.some(({ answers, on }) => answers && on);
   if (overview.pausedBy === 'failures')
     return (
       <Strip
         title={t`It failed five times in a row, so it paused itself`}
         text={
-          fix
-            ? t`The agent can find the cause. When the fix applies, the automation resumes.`
-            : t`Ask an editor to fix it. When the fix applies, the automation resumes.`
+          answers
+            ? t`It still answers people who get in touch. Everything else waits until this is fixed.`
+            : fix
+              ? t`The agent can find the cause. When the fix applies, the automation resumes.`
+              : t`Ask an editor to fix it. When the fix applies, the automation resumes.`
         }
       >
         {fix}
@@ -571,9 +575,11 @@ function PausedStrip({
     <Strip
       title={t`Paused`}
       text={
-        waiting && overview.follows
-          ? t`It contacts nobody and answers nobody until you resume. Waiting: ${countFocus(focus, waiting)}.`
-          : t`It does nothing until you resume.`
+        answers
+          ? t`It still answers people who get in touch. Everything else waits until you resume.`
+          : waiting && overview.follows
+            ? t`It contacts nobody and answers nobody until you resume. Waiting: ${countFocus(focus, waiting)}.`
+            : t`It does nothing until you resume.`
       }
     />
   );
