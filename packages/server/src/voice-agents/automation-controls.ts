@@ -14,17 +14,18 @@ export async function voiceControlImpact(tx: Tx, workspace: string, id: string, 
       version_id: string;
       owner_user_id: string | null;
       current: boolean;
+      own: boolean;
       live: boolean;
     }[]
   >`
-    select p.id,v.id as version_id,p.owner_user_id,
+    select p.id,v.id as version_id,p.owner_user_id,p.agent_id is not distinct from ${id}::uuid as own,
       (p.active_version_id is not distinct from v.id and p.status in ('active','paused')
         and v.withdrawn_at is null) as current,
       exists(select 1 from jobs j where j.workspace_id=v.workspace_id and j.plan_id=p.id
         and j.state=any(${[...liveJobStates]}::text[]) and
           (j.authority->'calls'->>'agentId'=${id} or j.version_id=v.id)) as live
     from job_plan_versions v join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
-    where v.workspace_id=${workspace} and v.grant_ceiling->'calls'->>'agentId'=${id}
+    where v.workspace_id=${workspace} and (v.grant_ceiling->'calls'->>'agentId'=${id} or p.agent_id=${id}::uuid)
     order by p.id,v.id`;
   const [references] = await tx<
     {
@@ -60,7 +61,7 @@ export async function voiceControlImpact(tx: Tx, workspace: string, id: string, 
       array(select id from feature_build_drafts d where d.workspace_id=${workspace} and d.feature='voice_agent'
         and (d.target->>'id'=${id} or d.receipt->>'savedId'=${id}) order by id) as drafts`;
   if (!references) throw new Error('Voice impact query returned no row');
-  const dependent = plans.filter((p) => p.current || p.live);
+  const dependent = plans.filter((p) => !p.own && (p.current || p.live));
   const hidden = (entries: readonly (typeof plans)[number][]) =>
     entries.some((p) => p.owner_user_id && p.owner_user_id !== owner);
   const inventory = {

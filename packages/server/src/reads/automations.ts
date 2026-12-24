@@ -347,34 +347,39 @@ export async function listAutomations(
         left join exception_reasons er on er.plan_id=p.id and p.status<>'archived'
       ),
       follow_up_plans as (
-        select distinct on (p.id) p.id as plan_id,a.id as agent_id,t.status,
-          l.detached_at is null and n.unassigned_at is null and n.id is not null as attached,
+        select distinct on (p.id) p.id as plan_id,a.id as agent_id,v.agent_id is not null as owned,
+          case when v.agent_id is not null then 'enabled' else t.status end as status,
+          v.agent_id is not null
+            or l.detached_at is null and n.unassigned_at is null and n.id is not null as attached,
           jsonb_build_object('planId',p.id,'name',p.name,'goal',v.goal,'line',n.number,
             'member',m.user_name,'accounts',coalesce(jsonb_path_query_array(accounts.accounts,'$[*].label'),'[]'::jsonb),
             'lastJobOutcome',g.last_outcome,'attention',p.attention,'usage',p.usage,
-            'state',case when t.status<>'enabled' then t.status
+            'state',case when v.agent_id is not null then
+                case when p.state in ('paused','active') then p.state when p.state='ready' then 'active' else 'blocked' end
+              when t.status<>'enabled' then t.status
               when p.state='paused' then 'paused'
               when ${!!view} and not t.usable then 'blocked' else 'active' end)
+            || case when v.agent_id is not null then '{"owned":true}'::jsonb else '{}'::jsonb end
             || case when ${!!view} then jsonb_strip_nulls(jsonb_build_object(
               'activity',p.activity,'lastRunAt',p.last_run_at,'review',reviews.review)) else '{}'::jsonb end as detail
         from plan_rows p join visible_plans v on v.id=p.id
-        join start_rules t on t.plan_id=p.id
-          and t.source_kind='inbound_call'
-        join voice_agents a on a.workspace_id=t.workspace_id and a.id::text=t.source_spec->>'agentId'
+        left join start_rules t on t.plan_id=p.id and t.source_kind='inbound_call'
+        join voice_agents a on a.workspace_id=${caller.workspaceId}
+          and a.id::text=coalesce(v.agent_id::text,t.source_spec->>'agentId')
         left join voice_agent_lines l on l.workspace_id=t.workspace_id and l.id::text=t.source_spec->>'lineId'
         left join customer_numbers n on n.workspace_id=l.workspace_id and n.id=l.number_id
         left join lateral retainer_agent_access((v.grant_ceiling#>>'{triggerMember,userId}')::uuid,
-          t.workspace_id,null) m on m.role is not null
+          ${caller.workspaceId},null) m on m.role is not null
         left join lateral (${accountLabels(
           tx,
-          tx`t.workspace_id`,
+          tx`${caller.workspaceId}::uuid`,
           tx`v.grant_ceiling#>'{triggerMember,accounts}'`,
           tx`${admin(caller)} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null}`,
         )}) accounts on ${!!voiceId}
         left join job_groups g on g.plan_id=p.id
         left join job_reviews reviews on reviews.plan_id=p.id
-        where p.state<>'archived' and (t.status='enabled' or ${admin(caller)})
-        order by p.id,(t.status='enabled') desc,t.created_at desc,t.id desc
+        where p.state<>'archived' and (v.agent_id is not null or t.status='enabled' or ${admin(caller)})
+        order by p.id,(t.status='enabled') desc nulls last,t.created_at desc,t.id desc
       ),
       -- Only an enabled follow-up on a visible answering line is nested on the main list.
       nested_follow_ups as (
@@ -404,13 +409,17 @@ export async function listAutomations(
         order by voice_id,can_review desc,(kind='plan') desc,id
       ),
       voices as (
-        select v.id,v.name,v.pause_reason,v.active_version_id,v.created_at,lines.incoming,lines.live,
+        select v.id,v.name,v.pause_reason,v.active_version_id,v.created_at,lines.incoming,lines.live,own.usage is not null as works,own.usage as own_usage,
           greatest(v.updated_at,lines.changed_at,proposals.changed_at) as changed_at,
           proposals.review_at,u.kind as carrier_kind,u.id as carrier_id,
-          lines.incoming or u.voice_id is null
+          lines.incoming or u.voice_id is null or own.usage is not null
             or (${!!view} and coalesce(v.pause_reason in ('admin','archived'),false))
             or (proposals.review_at is not null and not u.can_review) as standalone
         from voice_agents v
+        -- An agent with its own plan has work to do without a line to answer.
+        left join lateral (
+          select f.detail->'usage' as usage from follow_up_plans f where f.owned and f.agent_id=v.id
+        ) own on true
         cross join lateral (
           select count(*)>0 as incoming,max(l.created_at) as changed_at,
             coalesce(bool_or(l.slug is not null and ${!!availability.web}
@@ -438,7 +447,7 @@ export async function listAutomations(
             when v.pause_reason is not null then
               case when ${!!view} and v.pause_reason<>'admin' then 'blocked' else 'paused' end
             when v.active_version_id is null then 'awaiting_publication'
-            when v.live then 'active'
+            when v.live or v.works and not v.incoming then 'active'
             when ${!!view} then case when v.incoming then 'blocked' else 'unassigned' end
             else 'ready' end as state,
           jsonb_build_object('kind',case when v.incoming then 'incoming' else 'voice' end) as start,
@@ -446,18 +455,19 @@ export async function listAutomations(
             case when v.pause_reason not in ('admin','archived') and ${caller.scopes.includes('admin')} then 'voice_blocked' end,
             case when follow.attention then 'follow_up' end
             ,case when ${!!view} and v.active_version_id is not null and v.pause_reason is null
-              and not v.incoming then 'assignment' end
+              and not v.incoming and not v.works then 'assignment' end
             ,case when ${!!view} and v.active_version_id is not null and v.pause_reason is null
               and v.incoming and not v.live then 'unavailable' end
           ],null) as attention,
           '[]'::jsonb as exceptions,null::jsonb as counts,
-          (v.active_version_id is not null and v.pause_reason is null and v.live)
+          (v.active_version_id is not null and v.pause_reason is null
+            and (v.live or v.works and not v.incoming))
             or (not ${!!view} and coalesce(follow.active,false)) as active,
           greatest(v.changed_at,follow.changed_at) as changed_at,null::timestamptz as ended_at,
           null::text as voice_id,coalesce(follow.record_match,false) as record_match,
           v.created_at,null::timestamptz as last_run_at,c.last_at as last_conversation_at,
           null::jsonb as activity,false as history_only,
-          '{"phone":true,"agent":false,"llm":false}'::jsonb as usage,v.review_at,
+          coalesce(v.own_usage,'{"agent":false,"llm":false}') || '{"phone":true}'::jsonb as usage,v.review_at,
           follow.items as follow_ups
         from voices v left join nested_follow_ups follow on follow.agent_id=v.id
         left join conversation_activity c on c.agent_id=v.id where v.standalone

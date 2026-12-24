@@ -6,6 +6,7 @@ import {
   type JobActionResult,
   type JobEffectRequest,
   jobCallRequestSchema,
+  type VoiceAgentDefinition,
 } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -18,6 +19,7 @@ import {
 } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { confirmJobCall } from '../job-runtime/calls.js';
+import { familyScope, requireFamilyRecord } from '../job-runtime/family-fence.js';
 import type { JobAction, JobLease, JobRules, SendRefusal } from '../job-runtime/types.js';
 import { log } from '../log.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
@@ -220,6 +222,8 @@ export class OutboundCalls {
       )
     )
       throw forbidden('the plan may not read the record it calls');
+    const family = await familyScope(tx, lease);
+    if (family) requireFamilyRecord(family, input.id, true);
     const record = await findLiveRecord(tx, lease.workspaceId, schema, input.id);
     if (record.object_type_id !== object.id)
       throw new AppError(404, 'not_found', `no ${object.name} has this ID`);
@@ -334,6 +338,35 @@ export class OutboundCalls {
         ${input.goal},${lease.jobId},${actionId})`;
   }
 
+  /** The number or the family may have been corrected since the call was reserved. */
+  private async stillCallable(
+    tx: Tx,
+    lease: JobLease,
+    row: ConversationRow,
+    definition: VoiceAgentDefinition,
+  ) {
+    if (!row.called_record_id) return false;
+    const [live] = await tx`select 1 from records where workspace_id=${lease.workspaceId}
+      and id=${row.called_record_id} and deleted_at is null and merged_into_id is null`;
+    if (!live) return false;
+    try {
+      const family = await familyScope(tx, lease);
+      if (family) requireFamilyRecord(family, row.called_record_id, true);
+    } catch (error) {
+      if (error instanceof AppError && error.status === 403) return false;
+      throw error;
+    }
+    const schema = await getSchema(tx, lease.workspaceId);
+    const numbers = await callableNumbers(
+      tx,
+      lease.workspaceId,
+      schema,
+      definition,
+      row.called_record_id,
+    );
+    return numbers.some((number) => number === row.caller_number);
+  }
+
   /**
    * Hands a reserved call to the provider, once (spec §6). The submission
    * commits before the request leaves, so a lost answer leaves the action
@@ -358,16 +391,24 @@ export class OutboundCalls {
         join customer_conversations c on c.workspace_id=n.workspace_id and c.from_number_id=n.id
         where c.id=${row?.id ?? null} and c.status='ringing' and c.admission_expires_at>clock_timestamp()
           and n.unassigned_at is null`;
-      if (!voice || !number || !row?.caller_number) {
+      const version =
+        voice && number && row?.caller_number ? await conversationVersion(tx, row) : undefined;
+      if (
+        !version ||
+        !voice ||
+        !number ||
+        !row?.caller_number ||
+        !(await this.stillCallable(tx, lease, row, version.definition))
+      ) {
         await releaseCall(tx, row?.id ?? null);
         await resolveJobAction(tx, lease.workspaceId, actionId, action.dispatch_nonce, {
           status: 'failed',
-          errorCode: 'call_expired',
+          errorCode: version ? 'call_recipient_changed' : 'call_expired',
         });
         return 'failed';
       }
       const admission = mintAdmission(lease.workspaceId, row.id);
-      const { definition } = await conversationVersion(tx, row);
+      const { definition } = version;
       await tx`update customer_conversations set admission_hash=${admission.hash},
         admission_expires_at=now()+make_interval(secs=>${ring}),
         deadline=now()+make_interval(secs=>${ring + definition.voice.maxSeconds}) where id=${row.id}`;

@@ -685,6 +685,8 @@ export type JobTrigger = Omit<JobTriggerInput, 'expectedVersionId'> & {
 export type JobPlanDetail = JobPlan & {
   operatorPauses?: { at: string; actor: Actor; reason: string }[];
   heldInboundCalls?: number;
+  /** The agent this plan belongs to. While it is paused, the plan's work waits. */
+  agent?: { id: string; name: string; paused: boolean };
   versions: JobPlanVersion[];
   triggers: JobTrigger[];
   /** Plan detail includes whether the caller can edit, withdraw, or archive the plan. */

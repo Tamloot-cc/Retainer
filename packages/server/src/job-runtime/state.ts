@@ -1,3 +1,4 @@
+import { agentHolds } from '../db/agent-work.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { type JobRun, type JobState, type JobView, liveJobStates } from './types.js';
@@ -9,10 +10,13 @@ export const terminalConflict = () => new AppError(409, 'job_closed', 'this job 
 
 /** Check execution after locking configuration. Outcome handlers for work already admitted
  * take the same locks but may still record evidence with their original dispatch nonce. */
+/** Refuses a run whose plan is stopping. Returns whether the plan's agent holds its work. */
 export async function assertJobPlanNotStopping(tx: Tx, workspaceId: string, planId: string) {
-  const [retiring] = await tx`select 1 from job_plans where workspace_id=${workspaceId}
-    and id=${planId} and stop_on_retirement`;
-  if (retiring) throw staleLease();
+  const [plan] = await tx<{ stopping: boolean; held: boolean }[]>`select
+    p.stop_on_retirement as stopping,${agentHolds(tx, tx`p`)} as held
+    from job_plans p where p.workspace_id=${workspaceId} and p.id=${planId}`;
+  if (plan?.stopping) throw staleLease();
+  return !!plan?.held;
 }
 
 export async function jobClock(tx: Tx) {
@@ -85,6 +89,25 @@ export async function stopRetiredJobs(tx: Tx, workspaceId: string, limit: number
     order by j.id limit ${limit} for update of j skip locked`;
   for (const job of jobs) await closeJob(tx, job, 'stopped', 'plan_retired');
   return jobs.length;
+}
+
+/** Undo waits for the old jobs: lifting the fence earlier would let the rest run again. */
+export async function requireRetiredJobsClosed(
+  tx: Tx,
+  workspaceId: string,
+  of: { planId: string } | { agentId: string },
+) {
+  const [open] = await tx`select 1 from jobs j join job_plans p
+    on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    where j.workspace_id=${workspaceId} and p.stop_on_retirement
+      and ${'planId' in of ? tx`p.id=${of.planId}` : tx`p.agent_id=${of.agentId}`}
+      and j.state=any(${[...liveJobStates]}::text[]) limit 1`;
+  if (open)
+    throw new AppError(
+      409,
+      'jobs_still_stopping',
+      'Its jobs are still being stopped. Try again in a minute.',
+    );
 }
 
 export async function stickJob(tx: Tx, job: JobView, reason: string) {

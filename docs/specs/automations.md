@@ -101,6 +101,9 @@ An answered call alone never means “Confirmed”.
   Show the record and next action for work needing attention.
 - **Incoming calls** opens the automation that answers, with its lines,
   web link, text channels, conversations and linked follow-up (§7).
+- **An agent with its own plan** is one row and one page
+  ([Agents](automation-agents.md) §9). The plan has no row: its jobs are the
+  agent's assignments, on the agent's page.
 - **Voice** is a setting inside each automation that places calls, not a
   row. Several automations can share one, so its settings show **Used by**
   with only the automations the viewer may see. Always list answering

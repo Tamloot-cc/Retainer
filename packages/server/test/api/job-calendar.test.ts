@@ -10,7 +10,7 @@ import { generateKeyPair } from 'jose';
 import { expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { createApiKey } from '../../src/auth/keys.js';
-import { queryCalendar } from '../../src/calendars/read.js';
+import { queryCalendar, queryCalendarInTransaction } from '../../src/calendars/read.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
@@ -697,7 +697,8 @@ it('reads record blockers without a synced calendar, uses workspace civil dates 
   for (const objectTimeZone of ['UTC', 'Asia/Jerusalem']) {
     const result = await queryCalendar(sql, owner, { ...range, objectTimeZone });
     expect(result.availability.map((a) => a.busy)).toEqual([expected, expected]);
-    expect(result.availability.map((a) => a.coverage)).toEqual(['unknown', 'unknown']);
+    // Neither member ever connected a calendar, so these records are their whole schedule.
+    expect(result.availability.map((a) => a.coverage)).toEqual(['complete', 'complete']);
     expect(result.objectItems?.find((item) => item.id === record.id)?.blocks?.sort()).toEqual(
       [owner.userId, teammate.userId].sort(),
     );
@@ -709,6 +710,25 @@ it('reads record blockers without a synced calendar, uses workspace civil dates 
   expect(JSON.stringify(result)).not.toContain('Private patient');
   expect(JSON.stringify(result)).not.toContain(record.id);
   expect(result.calendars).toEqual([]);
+  // A calendar that stopped syncing may hide meetings, and staff see no member calendars at all.
+  await memberCalendar(world, teammate.userId, { stale: true });
+  const mixed = await queryCalendar(sql, owner, range);
+  expect(mixed.availability.map((a) => a.coverage)).toEqual(['complete', 'unknown']);
+  // Only a member's own ID can prove them free. An email or a wrong ID matches nothing.
+  const strangers = await queryCalendar(sql, owner, {
+    ...range,
+    members: [owner.userId, randomUUID(), 'teammate@example.test'],
+  });
+  expect(strangers.availability.map((a) => a.coverage)).toEqual(['complete', 'unknown', 'unknown']);
+  const staff = await inWorkspace(sql, workspaceId, async (tx) =>
+    queryCalendarInTransaction(
+      tx,
+      await getSchema(tx, workspaceId),
+      { ...owner, staff: { userId: owner.userId, sessionId: 'fixture', grantId: randomUUID() } },
+      range,
+    ),
+  );
+  expect(staff.availability.map((a) => a.coverage)).toEqual(['unknown', 'unknown']);
   const other = await workspace();
   expect(
     (await queryCalendar(other.sql, other.owner, range)).availability.map((a) => a.busy),

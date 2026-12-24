@@ -43,6 +43,7 @@ import { useSimple } from '../developer.js';
 import { buttonLinkClass, DoneStrip, linkClass, StatusLine, Strip } from '../jobs/decision.js';
 import { Fact, Group } from '../jobs/how.js';
 import { dayText, whenText } from '../jobs/plain.js';
+import { AgentAssignments } from '../jobs/plan-overview.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { LoadedTrace } from './conversation-trace.js';
 import { ListedMembers, MemberWarnings } from './listed-members.js';
@@ -56,20 +57,22 @@ import {
 } from './preview.js';
 import { conversationText, recentText } from './words.js';
 
-function Status({ agent }: { agent: VoiceAgentItem }) {
+function Status({ agent, works }: { agent: VoiceAgentItem; works: boolean }) {
   const { t } = useLingui();
   const simple = useSimple();
   if (agent.pause_reason === 'archived') return <Badge>{simple ? t`Off` : t`Archived`}</Badge>;
   if (agent.pause_reason)
     return (
       <Badge tone="pending">
-        {simple ? (agent.pause_reason === 'admin' ? t`Paused` : t`Blocked`) : t`Not answering`}
+        {simple || works
+          ? agent.pause_reason === 'admin'
+            ? t`Paused`
+            : t`Blocked`
+          : t`Not answering`}
       </Badge>
     );
   return agent.active_version_id ? (
-    <Badge tone="success">
-      <Trans>Answering</Trans>
-    </Badge>
+    <Badge tone="success">{works ? t`On` : t`Answering`}</Badge>
   ) : (
     <Badge>
       <Trans>Draft</Trans>
@@ -86,7 +89,7 @@ const reasonText: Readonly<Record<string, MessageDescriptor>> = {
 
 type Proposal = VoiceAgentDetail['proposals'][number];
 
-/** A phone agent: whether it answers, its calls, and how it works. */
+/** An agent: whether it answers, its calls, and how it works. */
 export function VoiceAgentPage() {
   const display = useDisplay();
   const { t, i18n } = useLingui();
@@ -124,7 +127,7 @@ export function VoiceAgentPage() {
   const failure = query.error ? (
     <QueryError
       error={query.error}
-      title={data ? t`Couldn’t refresh this phone agent` : t`Couldn’t load this phone agent`}
+      title={data ? t`Couldn’t refresh this agent` : t`Couldn’t load this agent`}
       stale={data ? t`Showing what was last loaded.` : undefined}
       retry={() => void query.refetch()}
       retrying={query.isFetching}
@@ -132,10 +135,10 @@ export function VoiceAgentPage() {
   ) : null;
   if (!data)
     return (
-      <Page title={t`Phone agent`} breadcrumbs={<AutomationBreadcrumbs current={t`Phone agent`} />}>
+      <Page title={t`Agent`} breadcrumbs={<AutomationBreadcrumbs current={t`Agent`} />}>
         {failure ?? (
           <Loading>
-            <Trans>Loading phone agent…</Trans>
+            <Trans>Loading agent…</Trans>
           </Loading>
         )}
       </Page>
@@ -182,11 +185,13 @@ export function VoiceAgentPage() {
           option.component.kind !== 'follow_up' &&
           option.component.kind !== 'rule',
       );
+  // The plan that belongs to this agent: its work between conversations.
+  const work = failure ? undefined : changes.details?.voice?.work;
   const setTab = (next: string) =>
     void navigate({
       to: '/voice-agents/$id',
       params: { id },
-      search: next === 'how' ? { tab: 'how' } : {},
+      search: next === 'how' || next === 'assignments' ? { tab: next } : {},
       replace: true,
       resetScroll: false,
     });
@@ -198,7 +203,7 @@ export function VoiceAgentPage() {
           breadcrumbs={<AutomationBreadcrumbs current={agent.name} />}
           description={
             <StatusLine>
-              <Status agent={agent} />
+              <Status agent={agent} works={!!work} />
               {active && phoneNumbers.length > 0 ? (
                 <span>
                   <Trans>
@@ -219,7 +224,7 @@ export function VoiceAgentPage() {
             canToggle || direct || menu.length ? (
               <fieldset className="flex items-center justify-end gap-1">
                 <legend className="sr-only">
-                  <Trans>Phone agent actions</Trans>
+                  <Trans>Agent actions</Trans>
                 </legend>
                 {canToggle || direct ? (
                   <Button
@@ -229,20 +234,21 @@ export function VoiceAgentPage() {
                     onClick={toggleAnswering}
                   >
                     {paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />}
-                    {paused ? copy.resumeAnswering : copy.pauseAnswering}
+                    {work
+                      ? paused
+                        ? t`Resume agent`
+                        : t`Pause agent`
+                      : paused
+                        ? copy.resumeAnswering
+                        : copy.pauseAnswering}
                   </Button>
                 ) : null}
                 {menu.length ? (
                   <Menu
-                    label={t`More phone agent actions`}
+                    label={t`More agent actions`}
                     align="end"
                     trigger={
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={t`More phone agent actions`}
-                        touch
-                      >
+                      <Button size="icon" variant="ghost" aria-label={t`More agent actions`} touch>
                         <Ellipsis size={18} aria-hidden />
                       </Button>
                     }
@@ -280,9 +286,12 @@ export function VoiceAgentPage() {
           )}
           {paused && !archived ? (
             <Strip
-              title={t`Not answering`}
+              title={work ? t`Paused` : t`Not answering`}
               text={i18n._(
-                reasonText[agent.pause_reason ?? ''] ?? msg`Check how it works before you resume.`,
+                work && agent.pause_reason === 'admin'
+                  ? msg`It answers nobody and contacts nobody until you resume. Its assignments wait.`
+                  : (reasonText[agent.pause_reason ?? ''] ??
+                      msg`Check how it works before you resume.`),
               )}
             >
               {canToggle || direct ? (
@@ -328,7 +337,7 @@ export function VoiceAgentPage() {
             <div className="flex flex-col gap-4">
               <Tabs
                 label={t`Show`}
-                value={tab === 'how' ? 'how' : 'calls'}
+                value={tab === 'how' || (tab === 'assignments' && work) ? tab : 'calls'}
                 onChange={setTab}
                 items={[
                   {
@@ -336,6 +345,9 @@ export function VoiceAgentPage() {
                     label: messages ? t`Conversations` : t`Calls`,
                     count: calls.total,
                   },
+                  ...(work
+                    ? [{ value: 'assignments', label: t`Assignments`, count: work.live }]
+                    : []),
                   ...(!simple || tab === 'how' ? [{ value: 'how', label: t`How it works` }] : []),
                 ]}
               />
@@ -349,6 +361,8 @@ export function VoiceAgentPage() {
                   changes={changes}
                   refresh={refresh}
                 />
+              ) : tab === 'assignments' && work ? (
+                <AgentAssignments key={work.planId} planId={work.planId} />
               ) : (
                 <>
                   <Conversations id={id} />
@@ -563,6 +577,18 @@ function HowItWorks({
           />
         </Fact>
       </Group>
+      {changes.details?.voice?.work ? (
+        <Group title={t`Between conversations`}>
+          <Fact label={t`Assignments`}>
+            <AutomationLink
+              target={{ kind: 'plan', id: changes.details.voice.work.planId }}
+              className={linkClass}
+            >
+              <Trans>How it follows up, and what it may do</Trans>
+            </AutomationLink>
+          </Fact>
+        </Group>
+      ) : null}
       <AfterCalls id={id} changes={changes} />
       <div className="flex flex-col gap-3 border-t border-border pt-4 text-sm">
         <p className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
@@ -857,7 +883,10 @@ function AfterCalls({
       : [];
   const followUps = [
     ...new Map(
-      items.flatMap(({ followUps }) => followUps ?? []).map((item) => [item.planId, item]),
+      items
+        .flatMap(({ followUps }) => followUps ?? [])
+        .filter(({ owned }) => !owned)
+        .map((item) => [item.planId, item]),
     ).values(),
   ];
   const uses = items.filter(({ followUps }) => !followUps?.length);

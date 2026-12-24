@@ -5,6 +5,7 @@ import {
   type JobReenter,
   WHATSAPP_TEMPLATE_CHANNEL,
 } from '@retainer/shared';
+import { agentHolds, planWaits } from '../db/agent-work.js';
 import { retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -16,6 +17,7 @@ import {
   liveJobMember,
   lockAuthority,
 } from '../job-runtime/authority.js';
+import { AGENT_CONVERSATION } from '../job-runtime/calls.js';
 import { nextInZone } from '../job-runtime/cron.js';
 import {
   appendJobInbox,
@@ -320,14 +322,14 @@ export class JobSources {
       occurrences: await tx<Occurrence[]>`select o.*,t.source_kind from job_trigger_occurrences o
         join job_triggers t on t.workspace_id=o.workspace_id and t.id=o.trigger_id
         join job_plans p on p.workspace_id=o.workspace_id and p.id=o.plan_id
-        where o.workspace_id=${workspaceId} and o.routed_at is null and p.status<>'paused'
+        where o.workspace_id=${workspaceId} and o.routed_at is null and not ${planWaits(tx, tx`p`)}
         order by o.captured_at,o.id limit ${count}`,
       schedules: await tx<
         Schedule[]
       >`select t.*,p.active_version_id as version_id,coalesce(v.consent_scope->>'zone',w.settings->>'timeZone','UTC') as time_zone
         from job_triggers t join job_plans p on p.id=t.plan_id join workspaces w on w.id=t.workspace_id
         left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
-        where t.workspace_id=${workspaceId} and t.status='enabled' and p.status='active'
+        where t.workspace_id=${workspaceId} and t.status='enabled' and p.status='active' and not ${agentHolds(tx, tx`p`)}
         and t.source_kind='schedule' and t.due_at<=clock_timestamp() order by t.due_at,t.id limit ${count}`,
       feeds: await tx<
         { id: string }[]
@@ -337,7 +339,7 @@ export class JobSources {
         order by p.feed_position,p.id limit ${count}`,
       sweeps: await tx<{ id: string }[]>`select s.id from job_sweeps s join job_plans p
         on p.workspace_id=s.workspace_id and p.id=s.plan_id
-        where s.workspace_id=${workspaceId} and s.finished_at is null and p.status='active'
+        where s.workspace_id=${workspaceId} and s.finished_at is null and p.status='active' and not ${agentHolds(tx, tx`p`)}
         order by s.started_at,s.id limit ${count}`,
     }));
     let processed = 0;
@@ -404,7 +406,7 @@ export class JobSources {
         plan_status: string;
         version_id: string | null;
       }[]
-    >`select t.status,t.source_spec,p.status as plan_status,p.active_version_id as version_id
+    >`select t.status,t.source_spec,case when ${agentHolds(tx, tx`p`)} and p.status='active' then 'paused' else p.status end as plan_status,p.active_version_id as version_id
       from job_sweeps s join job_triggers t on t.workspace_id=s.workspace_id and t.id=s.trigger_id
       join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
       where s.workspace_id=${workspaceId} and s.id=${sweepId}`;
@@ -559,6 +561,10 @@ export class JobSources {
         and source_kind='inbound_call' and status='enabled'`;
     const invalid = inbound && (await inboundLineProblem(tx, workspaceId, inbound.source_spec));
     if (invalid) await blockInboundTrigger(tx, workspaceId, inbound.id, invalid);
+    // This plan's assignments already heard about the conversation (deliverToAssignments).
+    const told = tx`exists(select 1 from job_delivery_receipts d where d.workspace_id=v.workspace_id
+      and d.plan_id=${planId} and d.source_kind='record_event' and d.source_scope=${AGENT_CONVERSATION}
+      and d.source_id=v.id::text)`;
     const sourceFilter = inbound
       ? invalid
         ? tx`false`
@@ -566,7 +572,7 @@ export class JobSources {
             and c.object_type_id=${inbound.source_spec.objectTypeId}
             and exists(select 1 from customer_conversations v where v.workspace_id=c.workspace_id
               and v.event_id=c.record_id and v.agent_id=${inbound.source_spec.agentId}
-              and v.line_id=${inbound.source_spec.lineId})`
+              and v.line_id=${inbound.source_spec.lineId} and not ${told})`
       : tx`e.channel is distinct from 'gmail' and e.channel is distinct from ${WHATSAPP_TEMPLATE_CHANNEL}
         and exists(select 1 from job_triggers t where t.workspace_id=c.workspace_id
           and t.plan_id=${planId} and t.status='enabled' and t.source_kind='record_event'
@@ -575,7 +581,7 @@ export class JobSources {
         and not exists(select 1 from source_revisions s where s.workspace_id=c.workspace_id and s.event_id=c.record_id
           and s.settled_for_jobs)
         and not exists(select 1 from customer_conversations v where v.workspace_id=c.workspace_id and v.event_id=c.record_id
-          and v.settled_for_jobs)`;
+          and (v.settled_for_jobs or ${told}))`;
     const events = await tx<
       {
         position: string;
@@ -658,7 +664,7 @@ export class JobSources {
     await lockPlanRouting(tx, workspaceId, source.planId);
     const [current] = await tx<
       (JobVersion & { plan_status: string; active_version_id: string | null })[]
-    >`select v.*,p.status as plan_status,p.active_version_id from job_plan_versions v join job_plans p
+    >`select v.*,case when ${agentHolds(tx, tx`p`)} and p.status='active' then 'paused' else p.status end as plan_status,p.active_version_id from job_plan_versions v join job_plans p
       on p.workspace_id=v.workspace_id and p.id=v.plan_id
       where v.workspace_id=${workspaceId} and v.id=${version.id} for share of v`;
     if (!current || current.plan_status === 'paused') return 0;

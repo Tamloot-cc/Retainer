@@ -230,8 +230,8 @@ it('reads record blockers through the logged-in calendar command without elevati
           {
             kind: 'member',
             id: t.person.userId,
-            coverage: 'unknown',
-            reason: 'missing',
+            // No calendar is connected: the records that block time are the schedule.
+            coverage: 'complete',
             busy: [{ start: '2031-03-03T00:00:00.000Z', end: '2031-03-04T00:00:00.000Z' }],
           },
         ],

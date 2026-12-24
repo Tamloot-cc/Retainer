@@ -749,3 +749,56 @@ it('does not count an uncertain action without a reply as answered', async () =>
   await f.drain();
   expect((await conversations())[0]).toMatchObject({ status: 'logged', outcome: 'failed' });
 });
+
+it('goes quiet at once when an agent with assignments is paused', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await db.owner`insert into job_plans(workspace_id,kind,agent_id,created_by)
+    values(${f.workspace.id},'shared',${f.agentId},'{}')`;
+  await message(f, 'Before');
+  await f.drain();
+  await f.agents.pause(f.admin, f.agentId, true);
+  await message(f, 'After');
+  await f.drain();
+  await f.sweep();
+  await f.drain();
+  expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'failed']);
+  expect(f.sent).toHaveLength(1);
+});
+
+it('closes a chat after ten quiet minutes when the agent has assignments, an hour otherwise', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Hello');
+  await f.drain();
+  await db.owner`update customer_messages set received_at=received_at-interval '11 minutes'`;
+  await f.sweep();
+  await f.drain();
+  expect((await conversations()).map(({ status }) => status)).toEqual(['waiting']);
+  await db.owner`insert into job_plans(workspace_id,kind,agent_id,created_by)
+    values(${f.workspace.id},'shared',${f.agentId},'{}')`;
+  await f.sweep();
+  await f.drain();
+  const [closed] = await conversations();
+  expect(closed).toMatchObject({ outcome: 'answered', event_id: expect.any(String) });
+  // The next message opens a new conversation, with the earlier turns.
+  await message(f, 'One more thing');
+  expect(await conversations()).toHaveLength(2);
+});
+
+it('never sends a stored reply after an agent with assignments is paused', async () => {
+  const f = await fixture({
+    send: async () => Promise.reject(new CustomerSendRefused('rate', true)),
+  });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await db.owner`insert into job_plans(workspace_id,kind,agent_id,created_by)
+    values(${f.workspace.id},'shared',${f.agentId},'{}')`;
+  await message(f, 'Hello');
+  await f.drain();
+  expect((await messages()).map(({ status }) => status)).toEqual(['reply_ready']);
+  await f.agents.pause(f.admin, f.agentId, true);
+  await db.owner`update customer_messages set due_at = now() - interval '1 second'`;
+  await f.sweep();
+  expect((await messages()).map(({ status }) => status)).toEqual(['failed']);
+  expect(f.send).toHaveBeenCalledTimes(1);
+});

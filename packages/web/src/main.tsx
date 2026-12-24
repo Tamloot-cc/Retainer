@@ -961,11 +961,13 @@ const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/voice-agents/$id',
-    validateSearch: (input: Record<string, unknown>): { proposal?: string; tab?: 'how' } => ({
+    validateSearch: (
+      input: Record<string, unknown>,
+    ): { proposal?: string; tab?: 'how' | 'assignments' } => ({
       ...(typeof input.proposal === 'string' && /^[a-f0-9-]{36}$/i.test(input.proposal)
         ? { proposal: input.proposal }
         : {}),
-      ...(input.tab === 'how' ? { tab: 'how' as const } : {}),
+      ...(input.tab === 'how' || input.tab === 'assignments' ? { tab: input.tab } : {}),
     }),
     component: lazyRouteComponent(() => import('./routes/voice-agents/page.js'), 'VoiceAgentPage'),
   }),

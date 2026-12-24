@@ -691,13 +691,17 @@ test('calendar layers follow the people on the page and hide without changing av
   await expect(deadline).toBeVisible();
   await expect(page.getByText('Connect Google Calendar to see your meetings here')).toBeVisible();
   await expect(warning).toHaveCount(0);
-  await expect(page.getByText(/Free ·/)).toHaveCount(0);
+  // With no calendar, the records that block time are the whole schedule.
+  const agenda = page.getByRole('region', { name: 'Agenda' });
+  const day = (name: string) =>
+    agenda.locator('section').filter({ has: page.getByRole('button', { name: new RegExp(name) }) });
+  await expect(day('Wednesday').getByText(/Free ·/)).toHaveCount(0);
+  await expect(page.getByText(/Free ·/)).not.toHaveCount(0);
   await page.getByRole('button', { name: 'Calendars', exact: true }).click();
   await page.getByLabel('Add teammate calendar').selectOption(s.omer.id);
   await expect(other).toBeVisible();
-  await expect(warning).toContainText('Omer Katz');
-  await expect(warning).not.toContainText('My calendar');
-  await expect(page.getByText(/Free ·/)).toHaveCount(0);
+  await expect(warning).toHaveCount(0);
+  await expect(day('Wednesday').getByText(/Free ·/)).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove Omer Katz calendar' }).click();
   await page.keyboard.press('Escape');
   await expect(other).toHaveCount(0);
@@ -748,10 +752,7 @@ test('calendar layers follow the people on the page and hide without changing av
   await page.getByRole('button', { name: 'Calendars', exact: true }).click();
   const tasks = page.getByRole('button', { name: 'Tasks', exact: true });
   const mine = page.getByRole('button', { name: 'My calendar', exact: true });
-  const agenda = page.getByRole('region', { name: 'Agenda' });
   const meeting = page.getByRole('button', { name: /Planning tomorrow/ });
-  const day = (name: string) =>
-    agenda.locator('section').filter({ has: page.getByRole('button', { name: new RegExp(name) }) });
   await expect(mine).toHaveAttribute('aria-pressed', 'true');
   await expect(tasks).toHaveAttribute('aria-pressed', 'true');
   await expect(own).toBeVisible();

@@ -371,8 +371,13 @@ msgid "After-call details and dry run"
 msgstr "After-call details and dry run"
 
 #: src/routes/voice-agents/conversation-trace.tsx
+#: src/routes/voice-agents/page.tsx
 msgid "Agent"
 msgstr "Agent"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Agent actions"
+msgstr "Agent actions"
 
 #: src/routes/recordings/event-notes.tsx
 #: src/routes/recordings/notes-settings.tsx
@@ -497,6 +502,10 @@ msgstr "Ask your agent to propose contact and conversation destinations for an a
 msgid "Ask your workspace agent to set up recording destinations before recording."
 msgstr "Ask your workspace agent to set up recording destinations before recording."
 
+#: src/routes/voice-agents/page.tsx
+msgid "Assignments"
+msgstr "Assignments"
+
 #: src/routes/recordings/page.tsx
 msgid "Audio file to upload"
 msgstr "Audio file to upload"
@@ -529,6 +538,10 @@ msgstr "Awaiting reply…"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Awaiting review"
 msgstr "Awaiting review"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Between conversations"
+msgstr "Between conversations"
 
 #: src/routes/voice-agents/page.tsx
 msgid "Blocked"
@@ -899,6 +912,10 @@ msgstr "Couldn’t load the notes plan"
 msgid "Couldn’t load the transcript"
 msgstr "Couldn’t load the transcript"
 
+#: src/routes/voice-agents/page.tsx
+msgid "Couldn’t load this agent"
+msgstr "Couldn’t load this agent"
+
 #: src/routes/agent/chat.tsx
 msgid "Couldn’t load this chat"
 msgstr "Couldn’t load this chat"
@@ -906,10 +923,6 @@ msgstr "Couldn’t load this chat"
 #: src/routes/events/event.tsx
 msgid "Couldn’t load this event"
 msgstr "Couldn’t load this event"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Couldn’t load this phone agent"
-msgstr "Couldn’t load this phone agent"
 
 #: src/routes/voice-agents/page.tsx
 msgid "Couldn’t load what happens after calls"
@@ -941,8 +954,8 @@ msgid "Couldn’t refresh the calls"
 msgstr "Couldn’t refresh the calls"
 
 #: src/routes/voice-agents/page.tsx
-msgid "Couldn’t refresh this phone agent"
-msgstr "Couldn’t refresh this phone agent"
+msgid "Couldn’t refresh this agent"
+msgstr "Couldn’t refresh this agent"
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Couldn’t refresh what the agent did"
@@ -1363,6 +1376,10 @@ msgid "How is this workspace set up?"
 msgstr "How is this workspace set up?"
 
 #: src/routes/voice-agents/page.tsx
+msgid "How it follows up, and what it may do"
+msgstr "How it follows up, and what it may do"
+
+#: src/routes/voice-agents/page.tsx
 msgid "How it works"
 msgstr "How it works"
 
@@ -1389,6 +1406,10 @@ msgstr "Instructions"
 #: src/routes/recordings/notes-settings.tsx
 msgid "Instructions for notes"
 msgstr "Instructions for notes"
+
+#: src/routes/voice-agents/page.tsx
+msgid "It answers nobody and contacts nobody until you resume. Its assignments wait."
+msgstr "It answers nobody and contacts nobody until you resume. Its assignments wait."
 
 #: src/routes/recordings/parts.ts
 msgid "It could not be added to the timeline. An admin can check Settings → Recording."
@@ -1450,6 +1471,10 @@ msgid "Loading activity…"
 msgstr "Loading activity…"
 
 #: src/routes/voice-agents/page.tsx
+msgid "Loading agent…"
+msgstr "Loading agent…"
+
+#: src/routes/voice-agents/page.tsx
 msgid "Loading automations…"
 msgstr "Loading automations…"
 
@@ -1464,10 +1489,6 @@ msgstr "Loading event…"
 #: src/routes/recordings/notes-settings.tsx
 msgid "Loading notes destinations…"
 msgstr "Loading notes destinations…"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Loading phone agent…"
-msgstr "Loading phone agent…"
 
 #: src/routes/agent/chat-blocks.tsx
 #: src/routes/agent/tool-results.tsx
@@ -1559,12 +1580,12 @@ msgid "Missed"
 msgstr "Missed"
 
 #: src/routes/voice-agents/page.tsx
-msgid "More automations"
-msgstr "More automations"
+msgid "More agent actions"
+msgstr "More agent actions"
 
 #: src/routes/voice-agents/page.tsx
-msgid "More phone agent actions"
-msgstr "More phone agent actions"
+msgid "More automations"
+msgstr "More automations"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Moves calendar events"
@@ -1778,6 +1799,10 @@ msgstr "Off"
 msgid "Off. "
 msgstr "Off. "
 
+#: src/routes/voice-agents/page.tsx
+msgid "On"
+msgstr "On"
+
 #: src/routes/agent/chat.tsx
 msgid "Only you can see your chats."
 msgstr "Only you can see your chats."
@@ -1900,6 +1925,10 @@ msgid "Past versions"
 msgstr "Past versions"
 
 #: src/routes/voice-agents/page.tsx
+msgid "Pause agent"
+msgstr "Pause agent"
+
+#: src/routes/voice-agents/page.tsx
 msgid "Paused"
 msgstr "Paused"
 
@@ -1912,13 +1941,8 @@ msgid "Phone"
 msgstr "Phone"
 
 #: src/routes/voice-agents/decision-card.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "Phone agent"
 msgstr "Phone agent"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Phone agent actions"
-msgstr "Phone agent actions"
 
 #: src/routes/voice-agents/words.ts
 msgid "Phone call"
@@ -2178,6 +2202,10 @@ msgstr "Restore version"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Result"
 msgstr "Result"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Resume agent"
+msgstr "Resume agent"
 
 #: src/routes/recordings/page.tsx
 msgid "Retainer is trying to send the saved recording again."

@@ -24,6 +24,7 @@ import type {
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Caller } from '../caller.js';
+import { planAgent } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
@@ -69,6 +70,7 @@ type PlanRow = {
   paused_reason: 'admin' | 'failures' | null;
   active_version_id: string | null;
   owner_user_id: string | null;
+  agent_id: string | null;
   name: string | null;
   description: string | null;
   goal: string | null;
@@ -424,7 +426,7 @@ export function jobVisible(tx: Tx, caller: Caller) {
 
 export function planRows(tx: Tx, caller: Caller) {
   const draftMember = editor(caller) ? member(caller) : null;
-  return tx`select p.id,p.kind,p.status,p.paused_reason,p.active_version_id,p.owner_user_id,p.created_at,
+  return tx`select p.id,p.kind,p.status,p.paused_reason,p.active_version_id,p.owner_user_id,p.agent_id,p.created_at,
       p.created_at::text as stamp,p.operator_pauses,p.updated_at,p.feed_error,
       shown.name,shown.description,shown.goal,shown.grant_ceiling,shown.intent_steps,shown.record_action,shown.created_at as version_created_at
     from job_plans p
@@ -716,8 +718,10 @@ export class JobReads {
               where o.workspace_id=${caller.workspaceId} and o.plan_id=${id} and o.routed_at is null
                 and t.source_kind='inbound_call' and t.status='enabled'`
           : [];
+      const agent = plan.agent_id && (await planAgent(tx, caller.workspaceId, id));
       return {
         ...presentPlan(plan),
+        ...(agent && { agent: { id: agent.id, name: agent.name, paused: !!agent.pause_reason } }),
         ...(held?.count ? { heldInboundCalls: held.count } : {}),
         operatorPauses: plan.operator_pauses,
         canEdit: editor(caller) && canEditJobPlan(plan, member(caller), true),

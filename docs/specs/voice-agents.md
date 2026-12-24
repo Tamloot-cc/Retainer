@@ -468,7 +468,8 @@ messages, with a different claim: a published version instead of a person.
    calls actions (§8), and stores the reply.
 4. **Send.** The API sends the reply through the provider. The runtime
    never holds the provider's credentials.
-5. **Close.** After an hour with no new message the conversation ends. The
+5. **Close.** After an hour with no new message the conversation ends, or 10
+   minutes for an agent with assignments, which wait for the result. The
    runtime writes the two-sentence summary, and the event is logged (§10).
    A later message opens a new conversation, which is given the last
    turns of the previous one (§7).

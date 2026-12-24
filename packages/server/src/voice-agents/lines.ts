@@ -4,6 +4,8 @@ import type {
   CustomerLineReply,
   CustomerTranscript,
 } from '@retainer/shared';
+import type { Fragment } from 'postgres';
+import { agentPlan } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
 import {
   inWorkspace,
@@ -53,6 +55,15 @@ type LineApi = {
 
 /** How long a message conversation stays open without a new message (spec §5.4). */
 const QUIET_MS = 60 * 60_000;
+/**
+ * An agent with assignments closes sooner: they hear about the chat only when it ends.
+ * retainer_voice_agents_due repeats both times in a migration. */
+const ASSIGNED_QUIET_MS = 10 * 60_000;
+
+/** The quiet time of an agent's chats, in seconds. */
+const quietSeconds = (tx: Tx, agent: Fragment) =>
+  tx`(case when exists(select 1 from job_plans p where p.agent_id=${agent} and p.status<>'archived')
+    then ${ASSIGNED_QUIET_MS / 1000}::integer else ${QUIET_MS / 1000}::integer end)`;
 /** WhatsApp answers only within 24 hours of the customer's last message; 23 leaves room. */
 const REPLY_WINDOW_MS = 23 * 60 * 60_000;
 const RESPONSE_ATTEMPTS = 3;
@@ -306,7 +317,8 @@ export class CustomerLines {
     const [activity] = await tx<{ recent: boolean }[]>`
       select exists (select 1 from customer_messages
         where conversation_id = ${row.id}
-          and received_at > clock_timestamp() - make_interval(secs => ${QUIET_MS / 1000})) as recent`;
+          and received_at > clock_timestamp()
+            - make_interval(secs => ${quietSeconds(tx, tx`${row.agent_id}::uuid`)})) as recent`;
     if (activity?.recent) return row;
     await tx`update customer_conversations set line_closed_to_ingress = true where id = ${row.id}`;
     return undefined;
@@ -380,10 +392,7 @@ export class CustomerLines {
           await this.settle(tx, next.id, 'failed');
           continue;
         }
-        // The conversation keeps its pinned version. An admin's pause lets it
-        // finish (spec §5); unpublishing or a pause for an invalid setup stops it.
-        const agent = row.agent_id ? await loadAgent(tx, row.agent_id) : undefined;
-        if (!agent?.active_version_id || (agent.pause_reason && agent.pause_reason !== 'admin')) {
+        if (!(await this.mayReply(tx, workspace, row.agent_id))) {
           await this.settle(tx, next.id, 'failed');
           continue;
         }
@@ -404,6 +413,18 @@ export class CustomerLines {
     });
     if (work?.admission) await this.deliver(id, work.admission);
     return work?.successor;
+  }
+
+  /**
+   * The conversation keeps its pinned version. An admin's pause lets it finish
+   * (spec §5); unpublishing or a pause for an invalid setup stops it. An agent
+   * with assignments goes quiet at once (automation-agents §9.2).
+   */
+  private async mayReply(tx: Tx, workspace: string, agentId: string | null) {
+    const agent = agentId ? await loadAgent(tx, agentId) : undefined;
+    if (!agent?.active_version_id) return false;
+    if (!agent.pause_reason) return true;
+    return agent.pause_reason === 'admin' && !(await agentPlan(tx, workspace, agent.id));
   }
 
   /** Wake the next waiting conversation when this one no longer has replies to deliver. */
@@ -477,12 +498,13 @@ export class CustomerLines {
         (MessageRow & {
           line_number: string;
           caller_number: string;
+          agent_id: string | null;
           last: Date;
           active: boolean;
           due: boolean;
         })[]
       >`
-        select m.*, n.number as line_number, c.caller_number,
+        select m.*, n.number as line_number, c.caller_number, c.agent_id,
           (m.due_at <= clock_timestamp()) as due,
           (n.whatsapp and n.unassigned_at is null and l.detached_at is null) as active,
           (select max(received_at) from customer_messages x where x.conversation_id = c.id) as last
@@ -494,7 +516,7 @@ export class CustomerLines {
         order by m.received_at, m.id limit 1 for update of m skip locked`;
       // Compare the database-written due_at with the database clock.
       if (row?.status !== 'reply_ready' || !row.due || !row.reply) return undefined;
-      if (!row.active) {
+      if (!row.active || !(await this.mayReply(tx, workspace, row.agent_id))) {
         await this.settle(tx, row.id, 'failed');
         return undefined;
       }
@@ -546,7 +568,7 @@ export class CustomerLines {
               and m.status in ('queued','reply_ready') and m.due_at <= now())
             or not exists (select 1 from customer_messages m where m.conversation_id = c.id
               and (m.status in ('queued','processing','reply_ready','sending')
-                or m.received_at > now() - make_interval(secs => ${QUIET_MS / 1000}))))))
+                or m.received_at > now() - make_interval(secs => ${quietSeconds(tx, tx`c.agent_id`)}))))))
         order by c.created_at limit 100`;
     });
     for (const row of rows) {
@@ -638,20 +660,22 @@ export class CustomerLines {
     });
   }
 
-  /** After an hour of quiet the runtime writes the summary and the event is logged. */
+  /** After the quiet time the runtime writes the summary and the event is logged. */
   private async closeIfQuiet(workspace: string, id: string) {
     const closing = await inWorkspace(this.sql, workspace, async (tx) => {
       await lockSchemaShared(tx, workspace);
       const row = await lockConversation(tx, id);
       if (row.status !== 'waiting') return undefined;
-      const [state] = await tx<{ pending: boolean; last: Date | null }[]>`
+      const [state] = await tx<{ pending: boolean; last: Date | null; quiet: number }[]>`
         select bool_or(status in ('queued','processing','reply_ready','sending')) as pending,
-          max(received_at) as last from customer_messages where conversation_id = ${id}`;
-      if (state?.pending) return undefined;
-      const last = state?.last?.getTime() ?? row.created_at.getTime();
-      if (Date.now() - last < QUIET_MS) return undefined;
-      // Without a runtime, or after an hour of failed closes, log without a summary.
-      if (!this.runtime || Date.now() - last >= 2 * QUIET_MS) {
+          max(received_at) as last, ${quietSeconds(tx, tx`${row.agent_id}::uuid`)} as quiet
+        from customer_messages where conversation_id = ${id}`;
+      if (!state || state.pending) return undefined;
+      const last = state.last?.getTime() ?? row.created_at.getTime();
+      const quiet = state.quiet * 1000;
+      if (Date.now() - last < quiet) return undefined;
+      // Without a runtime, or after as long again of failed closes, log without a summary.
+      if (!this.runtime || Date.now() - last >= 2 * quiet) {
         await closeLineConversation(tx, row, { outcome: 'answered', summary: '', transcript: [] });
         return undefined;
       }

@@ -1,0 +1,91 @@
+import type { Fragment } from 'postgres';
+import type { Tx } from './tx.js';
+
+/**
+ * An agent and its work (automation-agents §9.2): the agent is a voice agent,
+ * and its work between conversations is the one shared plan that belongs to it.
+ */
+
+/**
+ * Whether the agent a plan row belongs to is paused, for any reason. The plan
+ * keeps its own status: the engine holds its work until the agent resumes.
+ */
+export function agentHolds(tx: Tx, plan: Fragment) {
+  return tx`exists(select 1 from voice_agents held where held.workspace_id=${plan}.workspace_id
+    and held.id=${plan}.agent_id and held.pause_reason is not null)`;
+}
+
+/** Whether a plan row's work waits: it is paused itself, or its agent is. */
+export function planWaits(tx: Tx, plan: Fragment) {
+  return tx`(${plan}.status='paused' or ${agentHolds(tx, plan)})`;
+}
+
+/** The plan that belongs to an agent, unless it was archived. */
+export async function agentPlan(tx: Tx, workspaceId: string, agentId: string) {
+  const [plan] = await tx<{ id: string; status: string }[]>`
+    select id,status from job_plans
+    where workspace_id=${workspaceId} and agent_id=${agentId} and status<>'archived'`;
+  return plan;
+}
+
+/** The agent a plan belongs to, if it does. */
+export async function planAgent(tx: Tx, workspaceId: string, planId: string) {
+  const [agent] = await tx<{ id: string; name: string; pause_reason: string | null }[]>`
+    select a.id,a.name,a.pause_reason from job_plans p
+    join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
+    where p.workspace_id=${workspaceId} and p.id=${planId}`;
+  return agent;
+}
+
+/** Whether a job is an assignment: work of a plan that belongs to an agent. */
+export async function isAssignment(tx: Tx, workspaceId: string, jobId: string) {
+  const [row] = await tx`select 1 from jobs j
+    join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    where j.workspace_id=${workspaceId} and j.id=${jobId} and p.agent_id is not null`;
+  return !!row;
+}
+
+/**
+ * What the agent behind a job was told to be and to know, in its live version.
+ * Every channel reads the same text, so one edit changes them all.
+ */
+export async function agentPlaybook(tx: Tx, workspaceId: string, jobId: string) {
+  const [agent] = await tx<
+    { name: string; language: string; instructions: string; knowledge: string | null }[]
+  >`select a.name,v.definition->>'language' as language,
+      v.definition->>'instructions' as instructions,v.definition->>'knowledge' as knowledge
+    from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
+    join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id
+    where j.workspace_id=${workspaceId} and j.id=${jobId}`;
+  if (!agent) return '';
+  return [
+    `You are ${agent.name}. You work with people in calls, WhatsApp chats and email, and this visit is part of that work. Write to them in ${agent.language} unless they use another language.`,
+    `Your instructions, the same in every channel:\n${agent.instructions}`,
+    agent.knowledge ? `Business knowledge:\n${agent.knowledge}` : '',
+    'What to do in this visit:',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/** An agent's live assignments about the people in a conversation, most recent first. */
+export async function agentAssignments(tx: Tx, agentId: string, recordIds: readonly string[]) {
+  if (!recordIds.length) return [];
+  return tx<
+    {
+      focus: string;
+      goal: string;
+      started_at: Date;
+      next_at: Date | null;
+      next_reason: string | null;
+      notes: Record<string, unknown>;
+    }[]
+  >`select j.focus_record_id as focus,v.goal,j.started_at,j.timer_at as next_at,
+      j.timer_reason as next_reason,j.notes
+    from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+    where p.agent_id=${agentId} and j.ended_at is null
+      and j.focus_record_id=any(${[...recordIds]}::uuid[])
+    order by j.started_at desc,j.id limit 3`;
+}

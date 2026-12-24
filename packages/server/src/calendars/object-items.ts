@@ -11,7 +11,7 @@ import { memberIdsIn, memberReferences } from '../records/members.js';
 import { typed } from '../records/query.js';
 import { workspaceTimeZone } from '../records/relative-date.js';
 import { hasBlockingObjects } from '../schema/calendar.js';
-import type { CompiledSchema } from '../schema/compiled.js';
+import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 
 const DAY = 86400_000;
@@ -43,6 +43,7 @@ async function readMappedItems(
   to: Date,
   zone: string,
   requestedMembers?: readonly string[],
+  record?: { id: string; object: CompiledObject },
 ): Promise<MappedItem[]> {
   const items: MappedItem[] = [];
   // Many records share a date, and finding where a day starts is a search.
@@ -54,7 +55,7 @@ async function readMappedItems(
     dayStarts.set(date, start);
     return start;
   };
-  for (const object of schema.objectsByName.values()) {
+  for (const object of record ? [record.object] : schema.objectsByName.values()) {
     const config = object.state.calendar;
     if (!config || (requestedMembers && !config.blocks)) continue;
     const field = (id?: string) => object.activeFields.find((f) => f.universalId === id);
@@ -94,6 +95,7 @@ async function readMappedItems(
       from records r
       where r.workspace_id=${workspace} and r.object_type_id=${object.id}
         and r.deleted_at is null
+        ${record ? tx`and r.id=${record.id}` : tx``}
         ${
           requestedMembers && memberField
             ? isMemberSet(memberField)
@@ -237,6 +239,32 @@ export async function readBlockedIntervals(
     }
   }
   return result;
+}
+
+/** The time one record takes from now on, and whose. Undefined when it blocks nobody. */
+export async function readRecordBlock(
+  tx: Tx,
+  schema: CompiledSchema,
+  workspace: string,
+  record: { id: string; object: CompiledObject },
+) {
+  if (!record.object.state.calendar?.blocks) return undefined;
+  const [row] = await tx<{ zone: string }[]>`select ${workspaceTimeZone(tx)} as zone`;
+  const [item] = await readMappedItems(
+    tx,
+    schema,
+    workspace,
+    new Date(),
+    new Date(LAST_INSTANT - 3 * DAY),
+    row?.zone ?? 'UTC',
+    undefined,
+    record,
+  );
+  if (!item) return undefined;
+  const { blocks } = (await blockingMembers(tx, [item])).blocks(item);
+  return blocks?.length
+    ? { startsAt: item.startsAt, endsAt: item.endsAt, members: blocks }
+    : undefined;
 }
 
 export async function readObjectItems(

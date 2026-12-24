@@ -11,7 +11,9 @@ import type { Sql } from '../db/client.js';
 import { recheckRecorder } from '../db/recorder.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, forbidden } from '../errors.js';
+import { memberReferences } from '../records/members.js';
 import { withRead } from '../records/service.js';
+import { hasBlockingObjects } from '../schema/calendar.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { entryColumns } from './attachments.js';
 import { scheduleDetails } from './details.js';
@@ -79,6 +81,9 @@ export function calendarSelectors(
   return { members, ids };
 }
 
+/** The longest time one calendar read covers. */
+export const CALENDAR_RANGE_MS = 62 * 86400_000;
+
 export async function queryCalendarInTransaction(
   tx: Tx,
   schema: CompiledSchema,
@@ -88,7 +93,7 @@ export async function queryCalendarInTransaction(
 ): Promise<CalendarResult> {
   const from = new Date(input.from);
   const to = new Date(input.to);
-  if (to <= from || +to - +from > 62 * 86400_000) {
+  if (to <= from || +to - +from > CALENDAR_RANGE_MS) {
     throw new AppError(422, 'invalid_range', 'calendar queries require a range of up to 62 days');
   }
   if (caller.recorder && !caller.recorder.schedule) {
@@ -121,8 +126,17 @@ export async function queryCalendarInTransaction(
         )))
       )
       order by c.name,c.id`;
-  const coverageOf = (matches: CalendarRow[]) => {
-    if (!matches.length) return { coverage: 'unknown', reason: 'missing' } as const;
+  // Without a calendar, the records that block a member's time are their whole schedule.
+  // Staff cannot see member calendars, so for them a missing one proves nothing.
+  const recordsSuffice = !caller.staff && hasBlockingObjects(schema);
+  // Only a real member: a wrong ID matches no record either, and would look free.
+  const uncovered = members.filter((id) => !rows.some((row) => row.owner_id === id));
+  const people = await memberReferences(tx, recordsSuffice ? uncovered : []);
+  const coverageOf = (member: string | null, matches: CalendarRow[]) => {
+    if (!matches.length)
+      return member && people[member]?.status === 'active'
+        ? ({ coverage: 'complete' } as const)
+        : ({ coverage: 'unknown', reason: 'missing' } as const);
     if (matches.some((row) => row.freshness === 'not_ready'))
       return { coverage: 'unknown', reason: 'not_ready' } as const;
     if (matches.some((row) => row.freshness === 'stale'))
@@ -218,7 +232,7 @@ export async function queryCalendarInTransaction(
         .map(intervalOf),
       ...records,
     ]),
-    ...coverageOf(matches),
+    ...coverageOf(kind === 'member' ? id : null, matches),
   });
   const availability = [
     ...members.map((id) =>

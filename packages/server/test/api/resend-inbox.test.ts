@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { executeResendInbox } from '@retainer/runner/resend-inbox';
 import { RESEND_INBOX, resendInboxManifest } from '@retainer/runner/resend-inbox-contract';
+import {
+  JOB_CALL_OPERATION,
+  JOB_WHATSAPP_OPERATION,
+  type JobEffectRequest,
+  voiceAgentDefinition,
+} from '@retainer/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Caller } from '../../src/caller.js';
-import { inWorkspace } from '../../src/db/tx.js';
+import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Extensions } from '../../src/extensions/service.js';
 import { installedTools } from '../../src/extensions/tools.js';
@@ -23,6 +29,17 @@ import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { JobSources } from '../../src/jobs/sources.js';
 import { jobToolBinding, jobToolGrant } from '../../src/jobs/tool-contracts.js';
+import {
+  assignCustomerNumber,
+  setCustomerNumberWhatsApp,
+} from '../../src/operator/customer-numbers.js';
+import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
+import { runSchemaChange } from '../../src/schema-engine/engine.js';
+import { outboundCalls } from '../../src/voice-agents/calls.js';
+import { CustomerConversations } from '../../src/voice-agents/conversation.js';
+import { type CustomerDialer, VoiceAgents } from '../../src/voice-agents/service.js';
+import { OutboundWhatsApp } from '../../src/voice-agents/whatsapp-outbound.js';
+import type { WhatsAppProvider } from '../../src/voice-agents/whatsapp-provider.js';
 import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extensions.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -959,7 +976,10 @@ describe('The address an admin chooses (spec §11)', () => {
 });
 
 /** Jobs that write from one workspace's inbox, through the real action ledger. */
-async function jobInbox(d: Awaited<ReturnType<typeof deployment>>) {
+async function jobInbox(
+  d: Awaited<ReturnType<typeof deployment>>,
+  phone?: (sql: typeof d.app.sql) => Partial<ConstructorParameters<typeof JobActionBroker>[0]>,
+) {
   const { app, catalog, queue, resend } = d;
   const { sql } = app;
   const w = await d.workspace(`Clinic ${randomUUID().slice(0, 8)}`);
@@ -989,6 +1009,7 @@ async function jobInbox(d: Awaited<ReturnType<typeof deployment>>) {
     engine,
     tool: jobExtensionTools(catalog.runtime, queue),
     recordWrite: jobRecordActions(sql),
+    ...phone?.(sql),
   });
   const types = Object.fromEntries(
     (
@@ -1051,14 +1072,16 @@ async function jobInbox(d: Awaited<ReturnType<typeof deployment>>) {
     };
     return { planId, versionId, authority };
   }
-  async function person(name: string, email?: string) {
-    const created = await app.request<{ id: string }>('/v1/objects/person/records', {
+  async function create(object: string, values: Record<string, unknown>) {
+    const created = await app.request<{ id: string }>(`/v1/objects/${object}/records`, {
       key: w.keys.admin,
-      body: { values: { name, ...(email ? { emails: email } : {}) } },
+      body: { values },
     });
     expect(created.status).toBe(201);
     return created.body.id;
   }
+  const person = (name: string, email?: string) =>
+    create('person', { name, ...(email ? { emails: email } : {}) });
   async function claim(jobId: string) {
     const run = await engine.claim(workspaceId, jobId);
     if (!run) throw new Error('nothing to claim');
@@ -1148,8 +1171,8 @@ async function jobInbox(d: Awaited<ReturnType<typeof deployment>>) {
     (await w.events()).find(({ external_id }) => external_id.endsWith(`:${email}`));
   return {
     ...w,
-    ...{ workspaceId, inbox, account, engine, sources, broker, actor, grants },
-    ...{ plan, person, claim, start, invoke, send, settle, receive, woke, sync, eventOf },
+    ...{ sql, workspaceId, inbox, account, engine, sources, broker, actor, grants },
+    ...{ plan, create, person, claim, start, invoke, send, settle, receive, woke, sync, eventOf },
   };
 }
 
@@ -1505,4 +1528,427 @@ it('checks fenced inbox sends and the resolved reply recipient before dispatch',
     w.invoke(lease, 'reply', { replyReference: redirectedRef, body: 'No' }),
   ).rejects.toMatchObject({ code: 'job_family_fence' });
   await w.send(lease, 'reply', { replyReference: allowedRef, body: 'See you then.' });
+});
+
+let serviceAgents = 0;
+
+/** One agent with a phone, WhatsApp and the workspace's inbox. Every provider is a fake. */
+async function serviceAgent() {
+  // Numbers and their provider IDs are unique in the whole database.
+  const digits = String(1000 + serviceAgents++);
+  const number = `+1202555${digits}`;
+  const voice = {
+    secret: 'journey-voice-secret',
+    origin: 'https://voice.example.test',
+    model: { provider: 'fake', model: 'voice' },
+  };
+  const dialer = {
+    place: vi.fn<CustomerDialer['place']>(async () => ({
+      callSid: `CA${randomUUID().replaceAll('-', '')}`,
+    })),
+    end: vi.fn<CustomerDialer['end']>(async () => undefined),
+  };
+  const content = {
+    name: 'visit_booked',
+    language: 'en',
+    header: null,
+    body: 'Your visit is on {{1}}.',
+    footer: null,
+    variables: ['1'],
+    buttons: [],
+  };
+  const whatsapp = {
+    lookup: vi.fn<WhatsAppProvider['lookup']>(async () => content as never),
+    send: vi.fn<WhatsAppProvider['send']>(async () => ({
+      messageSid: `MM${'e'.repeat(32)}`,
+      status: 'queued',
+    })),
+  };
+  const parts: { agents?: VoiceAgents } = {};
+  const w = await jobInbox(await deployment(), (sql) => {
+    const agents = new VoiceAgents(sql, {
+      accounts: false,
+      catalog: new ExtensionCatalog().runtime,
+      voice,
+      twilio: { accountSid: `AC${'a'.repeat(32)}`, authToken: 'synthetic' },
+      dialer,
+    });
+    parts.agents = agents;
+    return {
+      calls: outboundCalls(sql, agents, ORIGIN, jobRules),
+      whatsapp: new OutboundWhatsApp(sql, agents, whatsapp, ORIGIN, jobRules),
+    };
+  });
+  const agents = parts.agents as VoiceAgents;
+  const { workspaceId } = w;
+  const admin: Caller = { workspaceId, actor: w.actor, scopes: ['admin'] };
+  const { objects } = await agents.capabilities(admin);
+  const object = (name: string) => {
+    const found = objects.find((entry) => entry.name === name);
+    if (!found) throw new Error(`missing ${name}`);
+    return found;
+  };
+  const field = (name: string) =>
+    object('person').fields.find((entry) => entry.name === name)?.id as string;
+  const definition = voiceAgentDefinition.parse({
+    name: 'Service agent',
+    instructions: 'Accompany people until their treatment starts.',
+    language: 'English',
+    event: object('conversation').id,
+    voice: { greeting: 'Hello.', outboundGreeting: 'Hello, this is the clinic.' },
+    records: { match: [field('phones')], brief: [field('name')] },
+    actions: [{ kind: 'end', name: 'end', description: 'End the call', channels: ['voice'] }],
+  });
+  const { id: agentId, updatedAt } = await inWorkspace(w.sql, workspaceId, async (tx) => {
+    await lockSchemaShared(tx, workspaceId);
+    return agents.propose(tx, admin, definition);
+  });
+  await agents.publish(admin, agentId, updatedAt);
+  await assignCustomerNumber(db.owner, {
+    number,
+    providerId: `PN${randomUUID().replaceAll('-', '')}`,
+    workspace: workspaceId,
+    agent: agentId,
+    confirmWorkspace: workspaceId,
+  });
+  await setCustomerNumberWhatsApp(db.owner, number, true);
+  const [line] = await db.owner<{ id: string }[]>`
+    select id from customer_numbers where number=${number}`;
+  const numberId = line?.id as string;
+  const { template } = (await changeWhatsAppTemplate(db.owner, workspaceId, {
+    add: `HX${'d'.repeat(32)}`,
+    provider: whatsapp,
+  })) as { template: string };
+
+  /** The agent's own plan: email, WhatsApp, calls and tasks, for the person alone. */
+  const plan = await w.plan(undefined, true);
+  await inWorkspace(w.sql, workspaceId, (tx) =>
+    runSchemaChange(tx, {
+      ...admin,
+      operations: [
+        {
+          op: 'create_object',
+          object: {
+            nameSingular: 'appointment',
+            namePlural: 'appointments',
+            labelSingular: 'Appointment',
+            labelPlural: 'Appointments',
+            fields: [
+              { name: 'title', label: 'Title', type: 'text' },
+              { name: 'startsAt', label: 'Starts', type: 'date_time' },
+              { name: 'minutes', label: 'Minutes', type: 'number' },
+              { name: 'doctor', label: 'Doctor', type: 'member' },
+              {
+                name: 'patient',
+                label: 'Patient',
+                type: 'relation',
+                settings: { targetObject: 'person' },
+              },
+            ],
+            labelField: 'title',
+            calendar: {
+              start: 'startsAt',
+              duration: { field: 'minutes', unit: 'minutes' },
+              blocks: { field: 'doctor' },
+            },
+          },
+        },
+      ],
+    }),
+  );
+  const types = Object.fromEntries(
+    (
+      await db.owner<{ id: string; name: string }[]>`
+        select id,name_singular as name from object_types where workspace_id=${workspaceId}`
+    ).map(({ id, name }) => [name, id]),
+  );
+  const grants = {
+    calendar: true as const,
+    calls: { agentId, numberId },
+    messages: { numberId, templates: [template] },
+    records: [
+      { operation: 'records.get', objectTypeId: types.person as string },
+      { operation: 'records.upsert', objectTypeId: types.task as string },
+      { operation: 'records.upsert', objectTypeId: types.appointment as string },
+      { operation: 'records.patch', objectTypeId: types.appointment as string },
+    ],
+  };
+  await db.owner`update job_plans set agent_id=${agentId} where id=${plan.planId}`;
+  await db.owner`update job_plan_versions set grant_ceiling=grant_ceiling||${db.owner.json(grants)},
+      intent_steps=intent_steps||${db.owner.json({
+        message: { scope: 'job', operation: JOB_WHATSAPP_OPERATION },
+        call: { scope: 'job', operation: JOB_CALL_OPERATION },
+        task: { scope: 'job', operation: 'records.upsert' },
+        book: { scope: 'job', operation: 'records.upsert' },
+        move: { scope: 'job', operation: 'records.patch' },
+      })} where id=${plan.versionId}`;
+  const effect = (
+    run: JobLease,
+    kind: string,
+    operation: string,
+    step: string,
+    input: Record<string, unknown>,
+    item = 'first',
+  ) =>
+    w.broker.invoke(run, {
+      kind,
+      operation,
+      intent: { scope: 'job', step, item },
+      input,
+    } as JobEffectRequest);
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const day = (hour: number) => `${tomorrow}T${String(hour).padStart(2, '0')}:00:00.000Z`;
+  const book = (run: JobLease, patient: string, startsAt: string, item: string) =>
+    effect(
+      run,
+      'record_write',
+      'records.upsert',
+      'book',
+      {
+        object: 'appointment',
+        values: { title: 'Visit', startsAt, minutes: 60, doctor: w.actor.id, patient },
+      },
+      item,
+    );
+  return {
+    ...w,
+    effect,
+    book,
+    day,
+    agents,
+    admin,
+    agentId,
+    number,
+    template,
+    voiceSecret: voice.secret,
+    conversations: new CustomerConversations(agents),
+    dialer,
+    whatsapp,
+    plan: { ...plan, authority: { ...plan.authority, ...grants } as JobAuthority },
+  };
+}
+
+it('accompanies one person by email, WhatsApp and phone, as one agent with one assignment', async () => {
+  const w = await serviceAgent();
+  const phone = '+12025550123';
+  const created = await w.create('person', {
+    name: { first: 'Noa', last: 'Example' },
+    emails: 'noa@example.com',
+    phones: { primary: { number: phone } },
+  });
+  const { jobId, lease } = await w.start(w.plan, created);
+  const { effect, book, day } = w;
+
+  // It writes first, and the answer brings it back to the same assignment.
+  const { thread } = await w.send(lease, 'send', {
+    to: 'noa@example.com',
+    subject: 'Your visit',
+    body: 'When can you come?',
+  });
+  await w.settle(lease, 'wait');
+  w.receive('Noa <noa@example.com>', thread);
+  await w.sync();
+  const second = await w.claim(jobId);
+  expect(second.deliveries).toEqual([expect.objectContaining({ kind: 'reply' })]);
+
+  // It sees when the doctor is busy, never with whom, and books a free time.
+  const other = await w.create('person', { name: { first: 'Eli', last: 'Private' } });
+  await w.create('appointment', {
+    title: 'Eli Private',
+    startsAt: day(9),
+    minutes: 60,
+    doctor: w.actor.id,
+    patient: other,
+  });
+  const calendar = await w.broker.read(second.lease, {
+    operation: 'calendar.get',
+    args: { from: day(8), to: day(17) },
+  });
+  expect(calendar).toMatchObject({
+    availability: [{ coverage: 'complete', busy: [{ start: day(9), end: day(10) }] }],
+  });
+  expect(JSON.stringify(calendar)).not.toContain('Private');
+  await expect(book(second.lease, created, day(9), 'taken')).rejects.toMatchObject({
+    code: 'slot_unavailable',
+  });
+  await expect(book(second.lease, created, day(10), 'free')).resolves.toMatchObject({
+    status: 'done',
+  });
+
+  // It confirms on WhatsApp, with an approved template.
+  await expect(
+    effect(second.lease, 'whatsapp', JOB_WHATSAPP_OPERATION, 'message', {
+      object: 'person',
+      id: created,
+      template: w.template,
+      variables: { '1': 'Thursday' },
+    }),
+  ).resolves.toMatchObject({ status: 'done' });
+  expect(w.whatsapp.send).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ to: phone, from: w.number }),
+  );
+  await w.settle(second.lease, 'wait');
+
+  // Noa calls. The agent on the phone knows the assignment, and the assignment hears about the call.
+  const open = await w.conversations.admitPhone({
+    to: w.number,
+    from: phone,
+    callSid: `CA${randomUUID().replaceAll('-', '')}`,
+    key: 'fixture',
+  });
+  if (!open || !('admission' in open) || !open.admission) throw new Error('nobody answered');
+  const inbound = await w.conversations.claim(open.id, open.admission, w.voiceSecret);
+  expect(inbound.session.instructions).toContain('"assignment":');
+  const heard = await w.conversations.finish(open.id, inbound.token, {
+    outcome: 'answered',
+    summary: 'Noa asks for a person to call about the price.',
+    transcript: [],
+  });
+  const third = await w.claim(jobId);
+  expect(third.deliveries).toEqual([
+    expect.objectContaining({ kind: 'event', payload: { recordId: heard.eventId } }),
+  ]);
+
+  // It hands the question to the team as a task about Noa, then calls to remind.
+  await expect(
+    effect(third.lease, 'record_write', 'records.upsert', 'task', {
+      object: 'task',
+      values: { title: 'Call Noa about the price', person: created },
+    }),
+  ).resolves.toMatchObject({ status: 'done' });
+  await expect(
+    effect(third.lease, 'call', JOB_CALL_OPERATION, 'call', {
+      object: 'person',
+      id: created,
+      goal: 'Remind Noa about the visit.',
+    }),
+  ).resolves.toMatchObject({ status: 'done' });
+  await w.settle(third.lease, 'wait');
+  const placed = w.dialer.place.mock.lastCall?.[0];
+  if (!placed) throw new Error('nobody was called');
+  expect(placed).toMatchObject({ from: w.number, to: phone });
+  const outbound = await w.conversations.claim(
+    placed.stream.id,
+    placed.stream.admission,
+    w.voiceSecret,
+  );
+  await w.conversations.finish(placed.stream.id, outbound.token, {
+    outcome: 'answered',
+    summary: 'Noa is coming.',
+    transcript: [],
+  });
+
+  // One assignment heard everything, once each, and ends.
+  const last = await w.claim(jobId);
+  expect(last.deliveries).toEqual([expect.objectContaining({ kind: 'call' })]);
+  await w.settle(last.lease, 'finish');
+  await w.sync();
+  expect((await w.woke(jobId)).map(({ kind }) => kind)).toEqual(['reply', 'event', 'call']);
+  expect(
+    await db.owner`select count(*)::integer as n from jobs where plan_id=${w.plan.planId}`,
+  ).toEqual([{ n: 1 }]);
+});
+
+it('gives one slot to one of two assignments that book it at the same time', async () => {
+  const w = await serviceAgent();
+  const people = [
+    await w.create('person', { name: { first: 'Noa', last: 'Example' } }),
+    await w.create('person', { name: { first: 'Dana', last: 'Example' } }),
+  ];
+  const runs = await Promise.all(
+    people.map(async (id) => ({ id, ...(await w.start(w.plan, id)) })),
+  );
+  const results = await Promise.allSettled(
+    runs.map(({ id, lease }) => w.book(lease, id, w.day(9), 'race')),
+  );
+  expect(results.map(({ status }) => status).toSorted()).toEqual(['fulfilled', 'rejected']);
+  expect(results.find(({ status }) => status === 'rejected')).toMatchObject({
+    reason: { code: 'slot_unavailable' },
+  });
+  const booked = await db.owner<
+    { id: string; patient: string }[]
+  >`select r.id,l.target_record_id as patient
+    from records r join record_links l on l.source_record_id=r.id
+    where r.workspace_id=${w.workspaceId} and r.label='Visit'`;
+  expect(booked).toHaveLength(1);
+
+  // Moving a visit checks the new time, and never collides with itself.
+  const [visit] = booked;
+  const run = runs.find(({ id }) => id === visit?.patient);
+  if (!visit || !run) throw new Error('nobody booked');
+  const move = (startsAt: string, item: string) =>
+    w.effect(
+      run.lease,
+      'record_write',
+      'records.patch',
+      'move',
+      { object: 'appointment', id: visit.id, values: { startsAt } },
+      item,
+    );
+  await w.create('appointment', {
+    title: 'Taken',
+    startsAt: w.day(13),
+    minutes: 60,
+    doctor: w.actor.id,
+  });
+  await expect(move(w.day(13), 'taken')).rejects.toMatchObject({ code: 'slot_unavailable' });
+  // The answer about other people's time is only for a write the plan may make.
+  await db.owner`update jobs set authority=jsonb_set(authority,'{records}','[]') where id=${run.jobId}`;
+  for (const [hour, item] of [
+    [13, 'busy'],
+    [15, 'open'],
+  ] as const)
+    await expect(move(w.day(hour), item)).rejects.toMatchObject({
+      code: 'job_operation_forbidden',
+    });
+  await db.owner`update jobs set authority=jsonb_set(authority,'{records}',${db.owner.json(w.plan.authority.records)})
+    where id=${run.jobId}`;
+  const later = w.day(9).replace(':00:00', ':30:00');
+  await expect(move(later, 'later')).resolves.toMatchObject({ status: 'done' });
+  // A time too long to confirm is refused like a taken one.
+  const months = { minutes: 63 * 24 * 60 };
+  await expect(
+    w.effect(run.lease, 'record_write', 'records.patch', 'move', {
+      object: 'appointment',
+      id: visit.id,
+      values: months,
+    }),
+  ).rejects.toMatchObject({ code: 'slot_unavailable' });
+  // A visit already under way counts only from now on.
+  const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
+  await w.create('appointment', {
+    title: 'Over',
+    startsAt: hours(-3),
+    minutes: 60,
+    doctor: w.actor.id,
+  });
+  await expect(w.book(run.lease, run.id, hours(-2.5), 'over')).resolves.toMatchObject({
+    status: 'done',
+  });
+  await expect(
+    w.effect(
+      run.lease,
+      'record_write',
+      'records.upsert',
+      'book',
+      {
+        object: 'appointment',
+        values: {
+          title: 'Long visit',
+          startsAt: hours(-2.8),
+          minutes: 180,
+          doctor: w.actor.id,
+          patient: run.id,
+        },
+      },
+      'under-way',
+    ),
+  ).resolves.toMatchObject({ status: 'done' });
+  // The same request twice at once is one booking with one answer.
+  const twice = await Promise.all([
+    w.book(run.lease, run.id, w.day(15), 'twice'),
+    w.book(run.lease, run.id, w.day(15), 'twice'),
+  ]);
+  expect(twice[0]).toMatchObject({ status: 'done' });
+  expect(twice[1]?.result).toEqual(twice[0]?.result);
 });

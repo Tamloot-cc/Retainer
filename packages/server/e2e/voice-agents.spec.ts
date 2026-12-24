@@ -67,7 +67,7 @@ test('tries the draft by typing and talking, then publishes it', async ({ page, 
   const agentDetails = '**/v1/voice-agents/*';
   await page.route(agentDetails, (route) => route.abort());
   await refreshVisiblePage(page);
-  await expect(page.getByText('Couldn’t refresh this phone agent')).toBeVisible();
+  await expect(page.getByText('Couldn’t refresh this agent')).toBeVisible();
   await page.unroute(agentDetails);
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(says).toBeVisible();

@@ -5202,6 +5202,8 @@ export const jobPlans = pgTable(
     kind: text('kind').notNull(),
     status: text('status').notNull().default('draft'),
     ownerUserId: uuid('owner_user_id'),
+    /** The agent this plan belongs to: its work between conversations (automation-agents §9.2). */
+    agentId: uuid('agent_id'),
     activeVersionId: uuid('active_version_id'),
     feedPosition: bigint('feed_position', { mode: 'bigint' }),
     feedError: text('feed_error'),
@@ -5226,6 +5228,17 @@ export const jobPlans = pgTable(
       columns: [t.workspaceId, t.id, t.activeVersionId],
       foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
     }),
+    tenantFk(
+      'job_plans_agent_fk',
+      [t.workspaceId, t.agentId],
+      [voiceAgents.workspaceId, voiceAgents.id],
+    ),
+    // An agent has one plan at a time. An archived one stays for its history.
+    uniqueIndex('job_plans_agent_uq')
+      .on(t.agentId)
+      .where(sql`${t.agentId} is not null and ${t.status}<>'archived'`),
+    index('job_plans_agent_idx').on(t.agentId).where(sql`${t.agentId} is not null`),
+    check('job_plans_agent_shared', sql`${t.agentId} is null or ${t.kind}='shared'`),
     index('job_plans_active_version_idx')
       .on(t.activeVersionId)
       .where(sql`${t.activeVersionId} is not null`),

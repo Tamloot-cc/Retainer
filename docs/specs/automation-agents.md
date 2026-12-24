@@ -9,6 +9,8 @@ It would change [Jobs](jobs.md),
 [Automations](automations.md), [the fenced agent](jobs-agent-fence.md) and
 [Voice agents](voice-agents.md).
 
+The first build was finished on 2026-12-24. §9.2 describes it as built.
+
 ## 1. Why
 
 Automations began as routines, which were code. Then the code got a model
@@ -333,12 +335,21 @@ one such plan that is not archived. Plan, job and run keep their engine.
 | ---------------- | -------------------------------------------------------------------------------------------------------- |
 | Ownership        | `job_plans.agent_id`, optional, to the agent in the same workspace                                       |
 | Instructions     | Written once, on the agent. An `agent.turn` in its plan receives them before the plan's own instructions |
-| Authoring        | One `prepare_automation` request creates or edits the agent and its plan, and publishes them together    |
+| Authoring        | One `prepare_automation` create with `work` makes the agent and its plan. Each is then edited by itself  |
 | List and page    | One row and one page: instructions, channels, tools and assignments. The plan has no row of its own      |
-| Controls         | Pause, resume, archive and delete act on both. Pausing stops calls, messages and assignments             |
+| Pause            | One state, on the agent. While it is paused, by a person or by a fault, the engine holds the plan's work |
+|                  | and open WhatsApp chats go quiet. A plan paused by itself stays paused when the agent resumes            |
+| Archive          | Ends the agent, its plan and every live assignment, after the usual trust check. Undo waits until they   |
+|                  | have all stopped                                                                                         |
+| Fence            | Required on the plan. A call checks the record, family and number again just before it dials             |
 | Assignment brief | A live conversation finds the live job of the agent's plan whose focus is in the caller's scope          |
+| Results          | A conversation the person started goes back to the assignments it was shown, once, with no wake rule     |
+|                  | A WhatsApp chat of such an agent ends after 10 quiet minutes, not an hour                                |
+| Booking          | An assignment that saves a record on a member's time gets the check calls and chats get: the time must   |
+|                  | be free for that member, and two bookings cannot take one slot                                           |
 | Calls            | A fenced job may call a family record, on a number saved on it (§3.5)                                    |
-| Free times       | A member with no calendar is covered by the records that block their time (§3.5)                         |
+| Free times       | A member with no calendar is covered by the records that block their time (§3.5). Calls and chats use    |
+|                  | `find_times`; an assignment reads the same schedule with `get_calendar`                                  |
 
 A plan without an agent works as today. So does an agent without a plan, such
 as a receptionist.
@@ -358,7 +369,8 @@ as a receptionist.
 ### 9.4 Not in this build
 
 Outside contacts (the imaging center), starting on a stage change, conflicts
-between agents, and moving an assignment to another agent.
+between agents, moving an assignment to another agent, and giving a plan to
+an agent that already exists.
 
 ## 10. Open questions
 

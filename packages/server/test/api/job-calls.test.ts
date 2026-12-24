@@ -24,6 +24,7 @@ import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { Automations } from '../../src/automations/service.js';
 import { FeatureBuilds } from '../../src/builds/service.js';
 import type { Caller } from '../../src/caller.js';
+import { agentPlaybook } from '../../src/db/agent-work.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -365,9 +366,12 @@ async function plan(
   return { planId, version, checked, draft };
 }
 
-/** Starts a job of a plan on one person and claims its first run. */
-async function job(world: World, focusRecordId: string, options: PlanOptions = {}) {
-  const made = await plan(world, options);
+/** Starts a job of a published plan on one person. */
+async function startJob(
+  world: World,
+  made: { planId: string; version: { id: string } },
+  focusRecordId: string,
+) {
   const input = { expectedVersionId: made.version.id, input: {}, focusRecordId };
   const approval = await world.api.prepare(world.owner, made.planId, input);
   const started = await world.jobs.start(
@@ -376,7 +380,13 @@ async function job(world: World, focusRecordId: string, options: PlanOptions = {
     { ...input, approvalProof: approval.approvalProof },
     randomUUID(),
   );
-  const jobId = required(started.jobId);
+  return { approval, jobId: required(started.jobId) };
+}
+
+/** Starts a job of a new plan and claims its first run. */
+async function job(world: World, focusRecordId: string, options: PlanOptions = {}) {
+  const made = await plan(world, options);
+  const { approval, jobId } = await startJob(world, made, focusRecordId);
   const claim = required(await world.engine.claim(world.workspaceId, jobId));
   return { ...made, approval, jobId, lease: claim.lease };
 }
@@ -1023,6 +1033,7 @@ async function inboundCall(world: World, from = dana) {
   const claim = await world.conversations.claim(open.id, open.admission, voice.secret);
   return {
     id: open.id,
+    claim,
     finish: (outcome: CustomerFinish['outcome'] = 'answered') =>
       world.conversations.finish(open.id, claim.token, {
         outcome,
@@ -2847,4 +2858,274 @@ it('sends a fenced WhatsApp template only to the focus family', async () => {
   expect(world.send).not.toHaveBeenCalled();
   await expect(world.message(j.lease, focus)).resolves.toMatchObject({ status: 'done' });
   expect(world.send).toHaveBeenCalledOnce();
+});
+
+it('calls only the focus family from a fenced job, on a number saved on the record', async () => {
+  const world = await clinicWorkspace();
+  const focus = await world.person('Fictional patient', dana);
+  const outside = await world.person('Other patient', '+972525555559');
+  const j = await job(world, focus, { fence: { family: [] } });
+  await expect(place(world, j.lease, outside)).rejects.toMatchObject({ code: 'job_family_fence' });
+  expect(world.dialer.place).not.toHaveBeenCalled();
+  await expect(
+    place(world, j.lease, focus, { number: '+972525555559' }, 'elsewhere'),
+  ).resolves.toMatchObject({ status: 'failed', errorCode: 'call_no_number' });
+  expect(world.dialer.place).not.toHaveBeenCalled();
+  await expect(place(world, j.lease, focus)).resolves.toMatchObject({ status: 'done' });
+  expect(world.dialer.place).toHaveBeenCalledOnce();
+});
+
+it('gives a live conversation the assignment its agent already has for the caller', async () => {
+  const world = await clinicWorkspace();
+  const focus = await world.person('Dana', dana);
+  const j = await job(world, focus, { shared: true });
+  await wait(world, j.lease);
+  // Another agent's or nobody's plan says nothing about this agent's work.
+  expect((await inboundCall(world)).claim.session.instructions).not.toContain('"assignment":');
+  await db.owner`update job_plans set agent_id=${world.agentId} where id=${j.planId}`;
+  await db.owner`update customer_conversations set status='ended',ended_at=now()-interval '2 hours'
+    where workspace_id=${world.workspaceId}`;
+  const known = (await inboundCall(world)).claim.session.instructions;
+  expect(known).toContain('"assignment":');
+  expect(known).toContain('Book a visit');
+  expect(known).toContain('Look again');
+  // Someone else hears nothing about it.
+  await world.person('Other', '+12025550188');
+  const other = (await inboundCall(world, '+12025550188')).claim.session.instructions;
+  expect(other).not.toContain('"assignment":');
+});
+
+it('gives every agent turn of an owned plan the live instructions of its agent', async () => {
+  const world = await clinicWorkspace();
+  const focus = await world.person('Dana', dana);
+  const j = await job(world, focus, { shared: true });
+  const playbook = () =>
+    inWorkspace(world.sql, world.workspaceId, (tx) =>
+      agentPlaybook(tx, world.workspaceId, j.jobId),
+    );
+  expect(await playbook()).toBe('');
+  await db.owner`update job_plans set agent_id=${world.agentId} where id=${j.planId}`;
+  expect(await playbook()).toContain(world.definition.instructions);
+  await db.owner`update voice_agent_versions set definition=jsonb_set(definition,'{instructions}','"Be brief."')
+    where agent_id=${world.agentId}`;
+  expect(await playbook()).toContain('Be brief.');
+});
+
+/** A live assignment: a job of the plan that belongs to the world's agent. */
+async function assignment(world: World, focus: string, options: PlanOptions = {}) {
+  const j = await job(world, focus, { shared: true, fence: { family: [] }, ...options });
+  await db.owner`update job_plans set agent_id=${world.agentId} where id=${j.planId}`;
+  return j;
+}
+const heard = (jobId: string) =>
+  db.owner<{ event: string }[]>`select payload->>'recordId' as event from job_inbox
+    where job_id=${jobId} and kind='event' order by seq`;
+
+it('tells the assignment about a call and a chat the person started, once, with or without a wake rule', async () => {
+  const world = await clinicWorkspace({
+    text: { secret: 'fake-text-secret', model: { provider: 'fake', model: 'text' } },
+  });
+  const focus = await world.person('Dana', dana);
+  const other = await world.person('Other', '+12025550188');
+  const j = await assignment(world, focus);
+  await wait(world, j.lease);
+  const sources = new JobSources(world.sql);
+  // The plan has no rule at all, and the person was never called.
+  const first = await inboundCall(world);
+  const [one, replay] = await Promise.all([first.finish(), first.finish()]);
+  expect(replay).toEqual(one);
+  await (await inboundCall(world, '+12025550188')).finish();
+  expect(await heard(j.jobId)).toEqual([{ event: one.eventId }]);
+
+  const [event] = await db.owner<{ id: string }[]>`select id from object_types
+    where workspace_id=${world.workspaceId} and name_singular='conversation'`;
+  await world.jobs.createTrigger(world.owner, j.planId, {
+    expectedVersionId: j.version.id,
+    mode: 'wake',
+    source: { kind: 'record_event', objectTypeId: required(event).id },
+  });
+  const [line] = await db.owner<{ id: string }[]>`select id from voice_agent_lines
+    where agent_id=${world.agentId}`;
+  const open = await world.conversations.admitPublished(
+    world.workspaceId,
+    world.agentId,
+    'text',
+    dana,
+    required(line).id,
+  );
+  const chat = await world.conversations.claim(open.id, open.admission, 'fake-text-secret');
+  const two = await world.conversations.finish(open.id, chat.token, {
+    outcome: 'answered',
+    summary: 'They want to cancel.',
+    transcript: [],
+  });
+  await sources.process(world.workspaceId);
+  await sources.process(world.workspaceId);
+  expect(await heard(j.jobId)).toEqual([{ event: one.eventId }, { event: two.eventId }]);
+  // It is due now, not when its timer ends.
+  expect(await world.engine.claim(world.workspaceId, j.jobId)).not.toBeNull();
+  expect(await db.owner`select id from jobs where focus_record_id=${other}`).toEqual([]);
+});
+
+it('tells the assignment about a call from someone linked to its person', async () => {
+  const world = await clinicWorkspace();
+  const { objects } = await world.agents.capabilities(world.owner);
+  const link = required(
+    required(objects.find(({ name }) => name === 'person')).fields.find(
+      ({ name }) => name === 'company',
+    ),
+  );
+  const focus = (await createRecord(world.sql, world.owner, 'company', { name: 'Family' })).id;
+  await createRecord(world.sql, world.owner, 'person', {
+    name: { first: 'Parent' },
+    company: focus,
+    phones: { primary: { number: dana } },
+  });
+  const agentId = await world.publish({
+    ...world.definition,
+    name: 'Family agent',
+    records: { ...world.definition.records, links: [link.id] },
+  });
+  await db.owner`update voice_agent_lines set agent_id=${agentId}`;
+  const family = { ...world, agentId };
+  const [people] = await db.owner<{ key: string }[]>`select f.key from fields f
+    join object_types o on o.id=f.object_type_id where o.workspace_id=${world.workspaceId}
+      and o.name_singular='company' and f.name='people'`;
+  const j = await assignment(family, focus, { fence: { family: [required(people).key] } });
+  await wait(family, j.lease);
+  const call = await inboundCall(family);
+  expect(call.claim.session.instructions).toContain('"assignment":');
+  const { eventId } = await call.finish();
+  // The event links only the caller, and the fence lets the assignment read it.
+  expect(
+    await db.owner`select record_id from event_links where event_id=${eventId} and record_id=${focus}`,
+  ).toEqual([]);
+  expect(await heard(j.jobId)).toEqual([{ event: eventId }]);
+  const next = required(await family.engine.claim(family.workspaceId, j.jobId));
+  const { deliveries: batch } = await family.broker.context(next.lease);
+  expect(batch).toEqual([
+    expect.objectContaining({ kind: 'event', payload: { recordId: eventId } }),
+  ]);
+});
+
+it('tells every assignment it was shown about a call back, once each', async () => {
+  const world = await clinicWorkspace();
+  const caller = await world.person('Dana', dana);
+  const sibling = await world.person('Twin', dana);
+  const called = await assignment(world, caller);
+  const { jobId: other } = await startJob(world, called, sibling);
+  await place(world, called.lease, caller);
+  await (await answer(world)).done();
+  await wait(world, called.lease);
+  const back = await inboundCall(world);
+  const [{ eventId }] = await Promise.all([back.finish(), back.finish()]);
+  expect((await deliveries(called.jobId)).map(({ payload }) => payload.direction)).toEqual([
+    'outbound',
+    'inbound',
+  ]);
+  expect(await heard(called.jobId)).toEqual([]);
+  expect(await heard(other)).toEqual([{ event: eventId }]);
+});
+
+it('does not tell an assignment twice when its plan also starts on incoming calls', async () => {
+  const world = await clinicWorkspace();
+  const contact = await world.person('Dana', dana);
+  const followUp = await receptionistFollowUp(world);
+  await followUp.enable();
+  const sources = new JobSources(world.sql);
+  await (await inboundCall(world)).finish();
+  await sources.process(world.workspaceId);
+  await sources.process(world.workspaceId);
+  const [started] = await db.owner<{ id: string }[]>`select id from jobs
+    where plan_id=${followUp.planId} and focus_record_id=${contact}`;
+  const jobId = required(started).id;
+  await db.owner`update job_plans set agent_id=${world.agentId} where id=${followUp.planId}`;
+  const before = (await heard(jobId)).length;
+  const { eventId } = await (await inboundCall(world)).finish();
+  await sources.process(world.workspaceId);
+  await sources.process(world.workspaceId);
+  expect((await heard(jobId)).slice(before)).toEqual([{ event: eventId }]);
+});
+
+it('dials nobody when the number or the person changed after the call was reserved', async () => {
+  const world = await clinicWorkspace();
+  const focus = await world.person('Dana', dana);
+  const reserve = async (j: Awaited<ReturnType<typeof job>>) =>
+    inWorkspace(world.sql, world.workspaceId, (tx) =>
+      world.calls.enqueue(tx, j.lease, {
+        kind: 'call',
+        operation: JOB_CALL_OPERATION,
+        intent: { scope: 'job', step: 'call', item: 'first' },
+        input: { object: 'person', id: focus, goal: 'Book a visit' },
+      } as JobEffectRequest),
+    );
+  const failed = async (id: string) =>
+    (
+      await db.owner`select a.error_code,c.status from job_actions a
+        join customer_conversations c on c.job_action_id=a.id where a.id=${id}`
+    )[0];
+  const moved = await assignment(world, focus);
+  const first = await reserve(moved);
+  await patchRecord(world.sql, world.owner, focus, { values: { phones: '+12025550177' } });
+  expect(await world.calls.dispatch(moved.lease, first.id)).toBe('failed');
+  expect(await failed(first.id)).toMatchObject({ error_code: 'call_recipient_changed' });
+  expect(world.dialer.place).not.toHaveBeenCalled();
+});
+
+it('holds an assignment while its agent is paused, whatever paused it', async () => {
+  const world = await clinicWorkspace();
+  const focus = await world.person('Dana', dana);
+  const j = await assignment(world, focus);
+  const due = async () =>
+    (await db.owner`select workspace_id from retainer_jobs_due(null,500)`).length;
+  // The agent broke during the run: it was not paused by a person, so nothing fenced the run.
+  await db.owner`update voice_agents set pause_reason='schema_changed' where id=${world.agentId}`;
+  await expect(place(world, j.lease, focus)).rejects.toMatchObject({ code: 'stale_lease' });
+  expect(world.dialer.place).not.toHaveBeenCalled();
+  // Its report counts for nothing either, and the batch is handed out again on resume.
+  await expect(wait(world, j.lease)).rejects.toMatchObject({ code: 'stale_lease' });
+  // Publishing a repaired version leaves the agent paused for its person to resume.
+  await db.owner`update voice_agents set pause_reason='admin' where id=${world.agentId}`;
+  await world.agents.pause(world.owner, world.agentId, false);
+  await world.engine.tick(world.workspaceId, 50);
+  const again = required(await world.engine.claim(world.workspaceId, j.jobId));
+  expect(again.deliveries.map(({ kind }) => kind)).toEqual(['start']);
+  await wait(world, again.lease);
+
+  await db.owner`update jobs set timer_at=now()-interval '1 minute' where id=${j.jobId}`;
+  expect(await due()).toBe(1);
+  await world.agents.pause(world.owner, world.agentId, true);
+  expect(await due()).toBe(0);
+  await world.engine.tick(world.workspaceId, 50);
+  expect(await world.engine.claim(world.workspaceId, j.jobId)).toBeNull();
+  await world.agents.pause(world.owner, world.agentId, false);
+  await world.engine.tick(world.workspaceId, 50);
+  const next = required(await world.engine.claim(world.workspaceId, j.jobId));
+
+  // A person's pause also stops the run in flight. A plan paused by itself stays paused.
+  await world.agents.pause(world.owner, world.agentId, true);
+  await expect(place(world, next.lease, focus)).rejects.toMatchObject({ code: 'stale_lease' });
+  await db.owner`update job_plans set status='paused',paused_reason='admin' where id=${j.planId}`;
+  await world.agents.pause(world.owner, world.agentId, false);
+  expect(await db.owner`select status from job_plans where id=${j.planId}`).toEqual([
+    { status: 'paused' },
+  ]);
+  expect(await world.engine.claim(world.workspaceId, j.jobId)).toBeNull();
+});
+
+it('gives an agent one plan of its own, also when two are made at once', async () => {
+  const world = await clinicWorkspace();
+  const insert = (workspace = world.workspaceId, kind = 'shared') =>
+    db.owner`insert into job_plans(workspace_id,kind,agent_id,owner_user_id,created_by)
+      values(${workspace},${kind},${world.agentId},${kind === 'one_off' ? world.owner.userId : null},'{}') returning id`;
+  const results = await Promise.allSettled([insert(), insert()]);
+  expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+  expect(results.find(({ status }) => status === 'rejected')).toMatchObject({
+    reason: { constraint_name: 'job_plans_agent_uq' },
+  });
+  await db.owner`update job_plans set status='archived' where agent_id=${world.agentId}`;
+  await insert();
+  await expect(insert(world.workspaceId, 'one_off')).rejects.toThrow('job_plans_agent_shared');
+  const elsewhere = await clinicWorkspace().catch(() => undefined);
+  if (elsewhere) await expect(insert(elsewhere.workspaceId)).rejects.toThrow('job_plans_agent_fk');
 });

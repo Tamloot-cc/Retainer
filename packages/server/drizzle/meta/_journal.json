@@ -2136,6 +2136,20 @@
       "when": 1798013621283,
       "tag": "0304_connection_devices",
       "breakpoints": true
+    },
+    {
+      "idx": 305,
+      "version": "7",
+      "when": 1798063321197,
+      "tag": "0305_agent_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 306,
+      "version": "7",
+      "when": 1798084390061,
+      "tag": "0306_agent_pause_discovery",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Client } from '@modelcontextprotocol/client';
 import type {
   AutomationDetail,
+  AutomationPage,
   AutomationPrepareInput,
   AutomationPreviewResult,
   AutomationStatus,
@@ -14,6 +15,7 @@ import type { SetupProgress } from '../../src/db/automation-parts.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { lockJobConfiguration } from '../../src/job-runtime/delivery.js';
+import { stopRetiredJobs } from '../../src/job-runtime/state.js';
 import { plansCallingForOthers } from '../../src/job-runtime/voice-pins.js';
 import { processJobPreview } from '../../src/jobs/previews.js';
 import { assignCustomerNumber } from '../../src/operator/customer-numbers.js';
@@ -138,6 +140,17 @@ const outbound = (grantCeiling: Record<string, unknown> = {}) => ({
     grantCeiling: { ...version.grantCeiling, ...grantCeiling },
   },
 });
+
+/** A plan that belongs to an agent always says whom its assignments may reach. */
+async function ownWork(f: Fixture) {
+  const [task] = await db.owner<{ id: string }[]>`
+    select object_type_id as id from records where id=${f.record}`;
+  const { version: base, ...work } = outbound({ fence: { family: [] } });
+  return {
+    ...work,
+    version: { ...base, recordAction: { objectTypeId: task?.id as string, label: 'Accompany' } },
+  };
+}
 
 // Whatever path published a voice agent or a plan, its request must say so, and only then.
 afterEach(async () => {
@@ -1428,4 +1441,231 @@ describe('what is left to do for each part', () => {
     expect(await progress(requestId)).toEqual({ plan: live });
     await client.close();
   });
+});
+
+it('builds one automation from an agent and its own work, and controls them together', async () => {
+  const f = await fixture();
+  await addNumber(f);
+  const { client, call } = await trusted(f);
+  const definition = await reception(f, 'Service agent');
+  const prepared = await call(
+    'prepare_automation',
+    create({ kind: 'voice_agent', definition, phone: {}, work: await ownWork(f) }),
+  );
+  await settle(f);
+  const status = await call('get_automation_status', { requestId: prepared.requestId });
+  expect(status, JSON.stringify(status)).toMatchObject({ applied: true, complete: true });
+  const [agentId, planId] = [ref(status, 'voice_agent'), ref(status, 'job')];
+
+  // One row, with its work inside it.
+  for (const query of ['', '?view=active']) {
+    const list = (await (await f.browser(`/v1/automations${query}`)).json()) as AutomationPage;
+    expect(list.items.map(({ ref }) => ref)).toEqual([{ kind: 'voice_agent', id: agentId }]);
+    expect(list.items[0]?.followUps).toMatchObject([{ planId, owned: true, state: 'active' }]);
+  }
+  const detail = async () =>
+    (await (await f.browser(`/v1/automations/voice_agent/${agentId}`)).json()) as AutomationDetail;
+  expect((await detail()).voice?.work).toMatchObject({ planId, status: 'active', live: 0 });
+
+  const change = async (action: string) =>
+    call('request_automation_change', {
+      target: { kind: 'voice_agent', id: agentId },
+      component: { kind: 'voice_agent' },
+      expectedRevision: (await detail()).revision,
+      action,
+      idempotencyKey: randomUUID(),
+    });
+  const plan = async () =>
+    (await db.owner<{ status: string }[]>`select status from job_plans where id=${planId}`)[0]
+      ?.status;
+  await change('pause');
+  // The plan keeps its own status. The engine holds its work, and nobody can start more.
+  expect([await paused(agentId), await plan()]).toEqual(['admin', 'active']);
+  const versionId = await active('job_plans', planId);
+  const refused = await f.browser(`/v1/job-plans/${planId}/jobs/prepare`, {
+    expectedVersionId: versionId,
+    input: {},
+  });
+  expect(refused.status, await refused.clone().text()).toBe(409);
+  expect(await refused.json()).toMatchObject({ error: { code: 'agent_paused' } });
+  const batch = await f.browser(`/v1/job-plans/${planId}/jobs/bulk-prepare`, {
+    expectedVersionId: versionId,
+    input: {},
+    recordIds: [f.record],
+  });
+  expect(await batch.json()).toMatchObject({ error: { code: 'agent_paused' } });
+  const page = (await (await f.browser(`/v1/job-plans/${planId}`)).json()) as { agent: unknown };
+  expect(page.agent).toEqual({ id: agentId, name: 'Service agent', paused: true });
+  await change('resume');
+  expect([await paused(agentId), await plan()]).toEqual([null, 'active']);
+  // The web app's own pause button takes the other route.
+  await f.browser(`/v1/voice-agents/${agentId}/pause`, { paused: true });
+  expect(await paused(agentId)).toBe('admin');
+  await f.browser(`/v1/voice-agents/${agentId}/pause`, { paused: false });
+  expect(await paused(agentId)).toBeNull();
+
+  await db.owner`update voice_agent_lines set detached_at=now() where agent_id=${agentId}`;
+  const archived = await change('archive');
+  expect([await paused(agentId), await plan()]).toEqual(['archived', 'archived']);
+  await call('undo_change', { id: archived.requestId });
+  expect([await paused(agentId), await plan()]).toEqual([null, 'active']);
+  await client.close();
+});
+
+it('lets an agent without a voice own work that places no calls, and refuses work beside outbound', async () => {
+  const f = await fixture();
+  const { client, call } = await trusted(f);
+  const { voice, ...definition } = await reception(f, 'Writer');
+  const { outboundGreeting: _, ...quiet } = voice;
+  const prepared = await call(
+    'prepare_automation',
+    create({
+      kind: 'voice_agent',
+      definition: { ...definition, voice: quiet },
+      work: await ownWork(f),
+    }),
+  );
+  await settle(f);
+  const status = await call('get_automation_status', { requestId: prepared.requestId });
+  expect(status, JSON.stringify(status)).toMatchObject({ applied: true, complete: true });
+  const [plan] = await db.owner<{ agent_id: string; calls: unknown }[]>`
+    select p.agent_id,v.grant_ceiling->'calls' as calls from job_plans p
+    join job_plan_versions v on v.id=p.active_version_id where p.id=${ref(status, 'job')}`;
+  expect(plan).toEqual({ agent_id: ref(status, 'voice_agent'), calls: null });
+  // It has no line and needs none: its own work keeps it active.
+  const list = (await (await f.browser('/v1/automations?view=active')).json()) as AutomationPage;
+  expect(list.items).toMatchObject([
+    { ref: { id: ref(status, 'voice_agent') }, state: 'active', attention: [] },
+  ]);
+  const both = await callTool(
+    client,
+    'prepare_automation',
+    create({
+      kind: 'voice_agent',
+      definition: await reception(f, 'Both'),
+      work: await ownWork(f),
+      outbound: outbound(),
+    }),
+  );
+  expect(both.isError).toBe(true);
+  await client.close();
+});
+
+it('stops every assignment of an archived agent, after trust, and undoes only once they stopped', async () => {
+  const f = await fixture();
+  await addNumber(f);
+  const { client, call } = await trusted(f);
+  const prepared = await call(
+    'prepare_automation',
+    create({
+      kind: 'voice_agent',
+      definition: await reception(f, 'Service agent'),
+      work: await ownWork(f),
+    }),
+  );
+  await settle(f);
+  const status = await call('get_automation_status', { requestId: prepared.requestId });
+  expect(status, JSON.stringify(status)).toMatchObject({ complete: true });
+  const [agentId, planId] = [ref(status, 'voice_agent'), ref(status, 'job')];
+  const version = await active('job_plans', planId);
+  // One more assignment than archiving closes at once.
+  const assign = (count: number) =>
+    db.owner`insert into jobs(workspace_id,plan_id,plan_kind,version_id,key_mode,input,state,authority,
+        started_by,expires_at,limits)
+      select ${f.workspace.id},${planId},'shared',${version ?? null},'occurrence','{}','waiting',
+        ${db.owner.json({ records: [], tools: [], model: false, principalUserId: f.admin.userId })},
+        '{"type":"user","id":"fixture"}',now()+interval '1 day','{"maxRuns":2,"maxDays":2,"maxSends":0,"runSeconds":60}'
+      from generate_series(1,${count}::integer)`;
+  await assign(51);
+  const live = async () =>
+    (
+      await db.owner<{ n: number }[]>`select count(*)::int as n from jobs
+        where plan_id=${planId} and ended_at is null`
+    )[0]?.n;
+  const detail = async (cookie = f.admin.cookie) =>
+    (await (
+      await f.browser(`/v1/automations/voice_agent/${agentId}`, undefined, cookie)
+    ).json()) as AutomationDetail;
+  // A colleague sees the plan, and counts only the assignments they may read.
+  expect((await detail()).voice?.work?.live).toBe(51);
+  expect((await detail(f.named.cookie)).voice?.work).toMatchObject({ planId, live: 0 });
+
+  const archive = async (by: Call) =>
+    by('request_automation_change', {
+      target: { kind: 'voice_agent', id: agentId },
+      component: { kind: 'voice_agent' },
+      expectedRevision: (await detail()).revision,
+      action: 'archive',
+      idempotencyKey: randomUUID(),
+    });
+  const stranger = await oauth(f, f.admin.cookie, true, 'read write', false);
+  const asked = await archive(mcpCall(stranger.client));
+  expect(asked.needsDecision, JSON.stringify(asked)).toBeTruthy();
+  expect(await live()).toBe(51);
+  await stranger.client.close();
+
+  // Its person approves that same request, and can undo it like any archive.
+  const decided = await f.browser(`/v1/automations/requests/${asked.requestId}/decision`, {
+    decision: 'approve',
+    expectedRevision: asked.revision,
+    impact: asked.change?.digest,
+    idempotencyKey: randomUUID(),
+  });
+  expect(decided.status, await decided.clone().text()).toBe(200);
+  expect([await paused(agentId), await live()]).toEqual(['archived', 1]);
+  const stop = () =>
+    inWorkspace(f.sql, f.workspace.id, (tx) => stopRetiredJobs(tx, f.workspace.id, 50));
+  await stop();
+  await call('undo_change', { id: asked.requestId });
+  expect([await paused(agentId), await active('job_plans', planId)]).toEqual([null, version]);
+
+  await assign(51);
+  const archived = await archive(call);
+  expect(await paused(agentId)).toBe('archived');
+  expect(await live()).toBe(1);
+  const early = await callTool<{ error: { code: string } }>(client, 'undo_change', {
+    id: archived.requestId,
+  });
+  expect(early.body.error.code).toBe('jobs_still_stopping');
+  expect(await paused(agentId)).toBe('archived');
+  await stop();
+  await call('undo_change', { id: archived.requestId });
+  expect([await paused(agentId), await live()]).toEqual([null, 0]);
+
+  // A plan archived by itself may leave its assignments to finish. The agent still ends them.
+  await assign(51);
+  await db.owner`update job_plans set status='archived' where id=${planId}`;
+  const last = await archive(call);
+  expect(await live()).toBe(1);
+  const soon = await callTool<{ error: { code: string } }>(client, 'undo_change', {
+    id: last.requestId,
+  });
+  expect(soon.body.error.code).toBe('jobs_still_stopping');
+  await stop();
+  await call('undo_change', { id: last.requestId });
+  // The plan was archived before the agent, so it stays archived.
+  expect([await paused(agentId), await live()]).toEqual([null, 0]);
+  expect(await db.owner`select status from job_plans where id=${planId}`).toEqual([
+    { status: 'archived' },
+  ]);
+  await client.close();
+});
+
+it('refuses work that does not say whom it may reach or what it is about', async () => {
+  const f = await fixture();
+  const { client } = await trusted(f);
+  const definition = await reception(f, 'Loose');
+  const attempt = async (work: unknown) =>
+    JSON.stringify(
+      (
+        await callTool(
+          client,
+          'prepare_automation',
+          create({ kind: 'voice_agent', definition, work }),
+        )
+      ).body,
+    );
+  expect(await attempt(outbound())).toContain('grantCeiling.fence');
+  expect(await attempt(outbound({ fence: { family: [] } }))).toContain('recordAction');
+  await client.close();
 });

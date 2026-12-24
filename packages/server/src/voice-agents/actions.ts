@@ -14,6 +14,7 @@ import {
   whatsappVariables,
 } from '@retainer/shared';
 import { z } from 'zod';
+import { lockBookingMember } from '../calendars/booking.js';
 import type { Caller } from '../caller.js';
 import { ChangeCollector } from '../changes/collect.js';
 import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
@@ -57,7 +58,7 @@ import {
   hasUsableListedSchedule,
   usableTimeMembers,
 } from './service.js';
-import { findCustomerTimes, lockBookingMember, slotStillFree, timePreference } from './slots.js';
+import { findCustomerTimes, slotStillFree, timePreference } from './slots.js';
 import { localTime, workspaceZone } from './times.js';
 import {
   renderWhatsAppTemplate,

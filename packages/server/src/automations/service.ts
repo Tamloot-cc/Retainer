@@ -25,6 +25,7 @@ import { hasRoutingWork } from '@retainer/shared';
 import type { z } from 'zod';
 import { type BuildSurface, buildPreviewLink, type FeatureBuilds } from '../builds/service.js';
 import type { Caller } from '../caller.js';
+import { agentPlan } from '../db/agent-work.js';
 import { automationDecisionAudience, setupLeft } from '../db/automation-decisions.js';
 import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
@@ -33,15 +34,24 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
 import { inboundSource } from '../job-runtime/inbound-calls.js';
-import { closeJob, isLiveJob, lockJob } from '../job-runtime/state.js';
+import { setPlanPause } from '../job-runtime/pause.js';
+import { closeJob, isLiveJob, lockJob, requireRetiredJobsClosed } from '../job-runtime/state.js';
 import { liveJobStates } from '../job-runtime/types.js';
 import { retireAutomationPlan } from '../jobs/automation-controls.js';
 import { findJobDraft, type JobDraftRow, jobDraftState } from '../jobs/drafts.js';
 import { currentRouting, routingWork } from '../jobs/edit-routing.js';
 import { planTarget, planUndo } from '../jobs/plan-target.js';
-import { type Jobs, setPlanPause } from '../jobs/service.js';
+import type { Jobs } from '../jobs/service.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
-import { admin, editor, getAssignedQuestion, JobReads, member } from '../reads/jobs.js';
+import {
+  admin,
+  editor,
+  getAssignedQuestion,
+  JobReads,
+  jobVisible,
+  member,
+  planRows,
+} from '../reads/jobs.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { actForPerson, trustConnection } from '../trust.js';
@@ -127,6 +137,34 @@ async function priorDecision<T>(
         : 'Use the original decision and request with this key.',
     );
   return prior?.result;
+}
+
+/** The agent's own plan, if this caller may see it, counting only the jobs they may see. */
+async function visibleAgentWork(tx: Tx, caller: Caller, agentId: string) {
+  const [plan] = await tx<{ id: string; status: string }[]>`
+    ${planRows(tx, caller)} and p.agent_id=${agentId} and p.status<>'archived'`;
+  if (!plan) return undefined;
+  const [live] = await tx<{ count: number }[]>`select count(*)::int as count from jobs j
+    where j.workspace_id=${caller.workspaceId} and j.plan_id=${plan.id}
+      and j.state=any(${[...liveJobStates]}::text[]) and ${jobVisible(tx, caller)}`;
+  return {
+    planId: plan.id,
+    revision: (await planTarget(tx, caller.workspaceId, plan.id)).revision,
+    status: plan.status,
+    live: live?.count ?? 0,
+  };
+}
+
+/** What an agent and its own plan are now. Call the result after the change for its undo. */
+async function voiceSnapshot(tx: Tx, workspace: string, id: string, action: string) {
+  const before = await voiceAutomationImpact(tx, workspace, id);
+  if (!before.active_version_id) return undefined;
+  const own = action === 'archive' && (await agentPlan(tx, workspace, id));
+  const work = own && (await planTarget(tx, workspace, own.id));
+  return async () => ({
+    ...voiceUndo(id, before, await voiceAutomationImpact(tx, workspace, id)),
+    ...(work && { work: planUndo(work, await planTarget(tx, workspace, work.id)) }),
+  });
 }
 
 export class Automations {
@@ -354,6 +392,7 @@ export class Automations {
             return { ...binding, revision: plan.revision, paused: plan.status === 'paused' };
           }),
         );
+        const work = await visibleAgentWork(tx, caller, id);
         const setupRequestId = await setupForResource(tx, caller, target);
         // An unpublished Voice definition remains with its author and browser reviewer.
         if (
@@ -363,7 +402,7 @@ export class Automations {
           !(await authoredResource(tx, caller, target))
         )
           throw notFound('voice automation');
-        return { ...voice, followUps, setupRequestId, history: await history(tx) };
+        return { ...voice, followUps, work, setupRequestId, history: await history(tx) };
       }),
       listAutomations(
         this.sql,
@@ -422,6 +461,7 @@ export class Automations {
         status: current.pause_reason ?? (current.active_version_id ? 'active' : 'draft'),
         lines: current.lines,
         followUps: current.followUps,
+        ...(current.work && { work: current.work }),
         usedBy,
         ...(access &&
           access.role !== 'viewer' &&
@@ -655,7 +695,7 @@ export class Automations {
           const plan = current.planId && (await planTarget(tx, workspace, current.planId));
           const voice =
             !plan && target.kind === 'voice_agent'
-              ? await voiceAutomationImpact(tx, workspace, target.id)
+              ? await voiceSnapshot(tx, workspace, target.id, action)
               : undefined;
           const decision = {
             decision: 'approve' as const,
@@ -686,10 +726,7 @@ export class Automations {
             const after = await planTarget(tx, workspace, plan.id);
             row.undo = planUndo(plan, after);
           }
-          if (voice?.active_version_id) {
-            const after = await voiceAutomationImpact(tx, workspace, target.id);
-            row.undo = voiceUndo(target.id, voice, after);
-          }
+          if (voice) row.undo = await voice();
           row.control = control;
           await tx`update automation_requests set control=${tx.json(jsonValue(control))}, undo=${row.undo ? tx.json(jsonValue(row.undo)) : null}, note=${input.note ?? null} where id=${row.id}`;
         }
@@ -867,7 +904,13 @@ export class Automations {
         current.planId && ['archive', 'disable', 'restore_archive'].includes(control.scope.action)
           ? await planTarget(tx, workspace, current.planId)
           : undefined;
+      const { target, action } = control.scope;
+      const voice =
+        !before && target.kind === 'voice_agent' && action === 'archive'
+          ? await voiceSnapshot(tx, workspace, target.id, action)
+          : undefined;
       result = await current.apply(input);
+      if (voice) row.undo = await voice();
       if (before) {
         const after = await planTarget(tx, workspace, before.id);
         row.undo = planUndo(before, after);
@@ -1291,8 +1334,10 @@ export class Automations {
                 { id: plan.id, status: plan.status },
                 undo.beforeStatus,
               );
-            else
+            else {
+              await requireRetiredJobsClosed(tx, workspace, { planId: plan.id });
               await tx`update job_plans set status=${undo.beforeStatus},stop_on_retirement=false,updated_at=clock_timestamp() where id=${plan.id} and workspace_id=${workspace}`;
+            }
             if (undo.beforeStatus === 'paused' && undo.beforeFailureStreak !== undefined)
               await tx`update job_plans set paused_reason='failures',failed_streak=${undo.beforeFailureStreak}
                 where workspace_id=${workspace} and id=${plan.id}`;
@@ -1336,6 +1381,7 @@ export class Automations {
 
   private async undoVoice(tx: Tx, caller: Caller, undo: VoiceUndo) {
     const { workspaceId, actor } = caller;
+    await requireRetiredJobsClosed(tx, workspaceId, { agentId: undo.voiceId });
     await this.voice.undoAutomationVoice(
       tx,
       caller,
@@ -1343,6 +1389,16 @@ export class Automations {
       undo.beforeVersion,
       undo.beforeStatus,
     );
+    const { work } = undo;
+    if (work?.beforeVersion && (work.beforeStatus === 'active' || work.beforeStatus === 'paused'))
+      await this.jobs.restoreArchivedAutomation(
+        tx,
+        caller,
+        work.planId,
+        work.beforeVersion,
+        work.rules ?? [],
+        work.beforeStatus,
+      );
     // A number nobody answered before stays with the paused agent, for when it resumes.
     if (!undo.number?.from) return;
     await attachNumber(tx, {
@@ -1557,13 +1613,25 @@ export class Automations {
     {
       definition,
       phone,
-      outbound,
+      outbound: calling,
+      work,
       followUp,
       jobSetup,
     }: Extract<Extract<PrepareRequest, { intent: 'create' }>['candidate'], { kind: 'voice_agent' }>,
   ): Promise<RequestRow['parts']> {
+    if (work && calling)
+      throw invalid('Put the calls in work: the plan that belongs to the agent can place them.');
+    if (work && !work.version.grantCeiling.fence)
+      throw invalid(
+        'Give work a grantCeiling.fence: {family: []} for the person alone, or the relation fields that lead to their family.',
+      );
+    if (work && !work.version.recordAction && !work.triggers?.some(({ mode }) => mode === 'start'))
+      throw invalid(
+        'Give work a recordAction, so an assignment can be started on a record, or a start rule.',
+      );
+    const outbound = work ?? calling;
     if (!phone && !outbound) return null;
-    if (!definition.voice || !this.availability.phone)
+    if ((phone || calling) && (!definition.voice || !this.availability.phone))
       throw invalid('A phone number needs an available telephone voice agent.');
     if (outbound) {
       this.requireJobs();
@@ -1571,7 +1639,7 @@ export class Automations {
         throw invalid('Prepare the after-call work and the outbound calls as separate requests.');
       if (outbound.version.grantCeiling.calls)
         throw invalid('Leave out grantCeiling.calls. Retainer fills in this voice agent.');
-      if (!definition.voice.outboundGreeting)
+      if (calling && !definition.voice?.outboundGreeting)
         throw invalid('Outbound calls need voice.outboundGreeting: what the agent says first.');
     }
     const named =
@@ -1584,6 +1652,7 @@ export class Automations {
         phone: { ...phone, ...(named && { answeredBy: named.answeredBy?.agentId ?? null }) },
       }),
       ...(outbound && { outbound }),
+      ...(work && { owned: true as const }),
     };
   }
 

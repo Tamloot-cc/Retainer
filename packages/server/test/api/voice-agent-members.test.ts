@@ -5,6 +5,7 @@ import {
   voiceAgentDefinition,
 } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { lockBookingMember } from '../../src/calendars/booking.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
@@ -15,7 +16,6 @@ import { CustomerActions } from '../../src/voice-agents/actions.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
 import { readCustomerConversation } from '../../src/voice-agents/detail.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
-import { lockBookingMember } from '../../src/voice-agents/slots.js';
 import { endLostMemberships } from '../../src/workspaces/leaving.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import {

@@ -94,8 +94,10 @@ availability: Array<{
 
 - For a member, `busy` merges all their readable calendars and the records
   that block them. For a calendar, it is that calendar's own busy time.
-- It is present for a member with no calendar, whose coverage is still
-  `unknown` with `missing`.
+- It is present for a member who never connected a calendar. The records that
+  block their time are then their whole schedule, so coverage is `complete`.
+  Without any object that blocks time, it is `unknown` with `missing`. A
+  calendar that is disconnected, still syncing or stale stays `unknown`.
 - It holds times only. No record ID, title or object name, also with
   `busyOnly`, so a fenced Job and a recorder token learn nothing new.
 - `calendars[].busyBlocks` and `entries` stay as they are, for display.
@@ -310,7 +312,7 @@ them. They fail on that line until then.
 - A linked meeting that moved out of the range, was declined or is marked free
   leaves the record's old time free. A cancelled one, or a disconnected
   calendar, leaves the record blocking.
-- A member with no calendar gets `busy` from records and `unknown` coverage.
+- A member with no calendar gets `busy` from records and `complete` coverage.
 - A fenced Job sees times and no record details. Another workspace's records
   never appear.
 

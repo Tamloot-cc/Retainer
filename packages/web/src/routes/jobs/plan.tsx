@@ -7,7 +7,7 @@ import { Loading, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { QueryError } from '../state.js';
 import { JobBulkReviewPage } from './bulk-review.js';
-import { jobsKey } from './model.js';
+import { useJobPlan } from './model.js';
 import { PlanOverview } from './plan-overview.js';
 import { PlanVersionPage } from './version-page.js';
 
@@ -24,15 +24,7 @@ function PlanPage({ planId }: { planId: string }) {
   const { t } = useLingui();
   const { version: selected, tab, show } = useSearch({ from: '/jobs/plans/$planId' });
   const { session } = useWorkspace();
-  const query = useQuery({
-    queryKey: [...jobsKey(session.workspace.id), 'plan', planId],
-    queryFn: (context) => readWithStaleData(context, () => api.jobPlan(planId, context.signal)),
-    refetchInterval: (query) =>
-      query.state.data?.versions.some(({ validation }) => validation.status === 'pending')
-        ? 1500
-        : false,
-  });
-  const plan = !query.error || isTransientReadError(query.error) ? query.data : undefined;
+  const { query, plan } = useJobPlan(planId);
   const versions = [...(plan?.versions ?? [])].sort((a, b) => b.number - a.number);
   const active = versions.find((v) => v.id === plan?.activeVersionId);
   const version = selected
