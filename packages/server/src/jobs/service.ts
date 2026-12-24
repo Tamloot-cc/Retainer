@@ -426,27 +426,30 @@ function normalizeVersion(input: unknown) {
   return version;
 }
 
-/** The part of the grant a declared step needs and does not have, or null. */
+/** The part of the grant a declared step needs and does not have, or false. */
 function missingGrant(grant: z.infer<typeof sourceSchema>['grantCeiling'], operation: string) {
+  const granted = (entries: { operation: string }[]) =>
+    entries.some((entry) => entry.operation === operation);
   switch (operation) {
     case JOB_CALL_OPERATION:
-      return grant.calls ? null : 'grantCeiling.calls';
+      return !grant.calls && 'grantCeiling.calls';
     case JOB_WHATSAPP_OPERATION:
-      return grant.messages ? null : 'grantCeiling.messages';
+      return !grant.messages && 'grantCeiling.messages';
     case 'agent.turn':
     case 'model.generate':
-      return grant.model ? null : 'grantCeiling.model: true';
+      return !grant.model && 'grantCeiling.model: true';
     case 'records.upsert':
     case 'records.patch':
     case 'records.remember':
-      return grant.records.some((record) => record.operation === operation)
-        ? null
-        : `${operation} in grantCeiling.records`;
+      return !granted(grant.records) && `${operation} in grantCeiling.records`;
     default:
-      return grant.tools.some((tool) => tool.operation === operation)
-        ? null
-        : 'that tool in grantCeiling.tools';
+      return !granted(grant.tools) && 'that tool in grantCeiling.tools';
   }
+}
+
+/** Refuses a draft's version now, before anything saves it. */
+export function checkDraftVersion(version: JobDraftInput['version']) {
+  return normalizeVersion({ ...version, sdkVersion: String(JOB_SDK_VERSION) });
 }
 
 function normalizedStartInput(version: Pick<JobVersion, 'input_schema'>, input: unknown) {
@@ -942,7 +945,7 @@ export class Jobs {
     } = {},
   ) {
     const { workspaceId } = caller;
-    const version = normalizeVersion({ ...draft.version, sdkVersion: String(JOB_SDK_VERSION) });
+    const version = checkDraftVersion(draft.version);
     const legacyPlan = draft.kind === 'shared' ? draft.planId : undefined;
     const target = draft.kind === 'shared' ? draft.target : undefined;
     if (legacyPlan && (target || draft.revisesDraftId))

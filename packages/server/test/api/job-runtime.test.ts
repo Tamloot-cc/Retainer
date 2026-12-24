@@ -1309,22 +1309,32 @@ async function parityToolJob(
   };
 }
 
+/** A plan version with one step, "act". */
+const stepVersion = (
+  act: { scope: 'batch' | 'job'; operation: string },
+  grants: Record<string, unknown> = {},
+) => ({
+  name: 'Follow up',
+  goal: 'Follow up',
+  completionCriteria: 'Followed up',
+  source: 'export async function main() {}',
+  inputSchema,
+  grantCeiling: { records: [], model: false, tools: [], ...grants },
+  limits: { maxRuns: 2, maxDays: 1, maxSends: 1 },
+  intentSteps: { act },
+});
+
 it('refuses a plan version whose Calendar send step is not job scope', async () => {
   const { jobs, owner, grant } = await parityToolJob('send');
   const plan = await jobs.createPlan(owner, 'one_off');
   const save = (scope: 'batch' | 'job') =>
-    jobs.createVersion(owner, plan.id, {
-      name: 'Book a visit',
-      goal: 'Book a visit',
-      completionCriteria: 'The visit is booked',
-      source: 'export async function main() {}',
-      inputSchema,
-      grantCeiling: { records: [], model: false, tools: [grant] },
-      limits: { maxRuns: 2, maxDays: 1, maxSends: 1 },
-      intentSteps: { book: { scope, operation: grant.operation } },
-    });
+    jobs.createVersion(
+      owner,
+      plan.id,
+      stepVersion({ scope, operation: grant.operation }, { tools: [grant] }),
+    );
   await expect(save('batch')).rejects.toMatchObject({
-    message: `step "book" sends with ${grant.operation}, so it must use job scope`,
+    message: `step "act" sends with ${grant.operation}, so it must use job scope`,
   });
   await expect(save('job')).resolves.toMatchObject({ plan_id: plan.id });
 });
@@ -1332,18 +1342,8 @@ it('refuses a plan version whose Calendar send step is not job scope', async () 
 it('refuses a plan version that declares a step it has no grant for', async () => {
   const { jobs, owner, grant } = await parityToolJob('send');
   const plan = await jobs.createPlan(owner, 'one_off');
-  const task = randomUUID();
-  const save = (operation: string, grants: Record<string, unknown> = {}) =>
-    jobs.createVersion(owner, plan.id, {
-      name: 'Follow up',
-      goal: 'Follow up',
-      completionCriteria: 'Followed up',
-      source: 'export async function main() {}',
-      inputSchema,
-      grantCeiling: { records: [], model: false, tools: [], ...grants },
-      limits: { maxRuns: 2, maxDays: 1, maxSends: 1 },
-      intentSteps: { act: { scope: 'job', operation } },
-    });
+  const save = (operation: string, grants?: Record<string, unknown>) =>
+    jobs.createVersion(owner, plan.id, stepVersion({ scope: 'job', operation }, grants));
   for (const [operation, needs] of [
     ['calls.place', 'grantCeiling.calls'],
     ['whatsapp.send', 'grantCeiling.messages'],
@@ -1359,11 +1359,10 @@ it('refuses a plan version that declares a step it has no grant for', async () =
     });
   // A grant for another record operation is not enough.
   await expect(
-    save('records.patch', { records: [{ operation: 'records.get', objectTypeId: task }] }),
+    save('records.patch', {
+      records: [{ operation: 'records.get', objectTypeId: randomUUID() }],
+    }),
   ).rejects.toMatchObject({ code: 'invalid_job_spec' });
-  await expect(save(grant.operation, { tools: [grant] })).resolves.toMatchObject({
-    plan_id: plan.id,
-  });
   await expect(save('agent.turn', { model: true })).resolves.toMatchObject({ plan_id: plan.id });
 });
 

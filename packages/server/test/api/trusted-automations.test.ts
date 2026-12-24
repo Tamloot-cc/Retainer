@@ -1560,25 +1560,27 @@ it('lets an agent without a voice own work that places no calls, and refuses wor
   expect(list.items).toMatchObject([
     { ref: { id: ref(status, 'voice_agent') }, state: 'active', attention: [] },
   ]);
-  // A step that calls people needs an agent that can speak first.
+  // A step that calls people needs an agent that can speak first, and any other step its grant.
   const work = await ownWork(f);
-  const mute = await callTool(
-    client,
-    'prepare_automation',
-    create({
-      kind: 'voice_agent',
-      definition: { ...(await reception(f, 'Mute')), voice: quiet },
-      work: {
-        ...work,
-        version: {
-          ...work.version,
-          intentSteps: { call: { scope: 'job', operation: 'calls.place' } },
+  for (const [operation, needs] of [
+    ['calls.place', 'voice.outboundGreeting'],
+    ['whatsapp.send', 'grantCeiling.messages'],
+  ] as const) {
+    const refused = await callTool(
+      client,
+      'prepare_automation',
+      create({
+        kind: 'voice_agent',
+        definition: { ...(await reception(f, 'Mute')), voice: quiet },
+        work: {
+          ...work,
+          version: { ...work.version, intentSteps: { act: { scope: 'job', operation } } },
         },
-      },
-    }),
-  );
-  expect(mute.isError).toBe(true);
-  expect(JSON.stringify(mute)).toContain('voice.outboundGreeting');
+      }),
+    );
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused)).toContain(needs);
+  }
   const both = await callTool(
     client,
     'prepare_automation',

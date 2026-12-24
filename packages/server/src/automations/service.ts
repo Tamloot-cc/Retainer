@@ -41,7 +41,7 @@ import { retireAutomationPlan } from '../jobs/automation-controls.js';
 import { findJobDraft, type JobDraftRow, jobDraftState } from '../jobs/drafts.js';
 import { currentRouting, routingWork } from '../jobs/edit-routing.js';
 import { planTarget, planUndo } from '../jobs/plan-target.js';
-import type { Jobs } from '../jobs/service.js';
+import { checkDraftVersion, type Jobs } from '../jobs/service.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
 import {
   admin,
@@ -1644,6 +1644,16 @@ export class Automations {
       );
       if ((calling || places) && !definition.voice?.outboundGreeting)
         throw invalid('Outbound calls need voice.outboundGreeting: what the agent says first.');
+      // The agent and number are real only once it is live, so stand-ins fill the call grant here.
+      const calls = definition.voice?.outboundGreeting && {
+        agentId: randomUUID(),
+        numberId: randomUUID(),
+        voiceVersionId: randomUUID(),
+      };
+      checkDraftVersion({
+        ...outbound.version,
+        grantCeiling: { ...outbound.version.grantCeiling, ...(calls && { calls }) },
+      });
     }
     const named =
       phone?.numberId &&
