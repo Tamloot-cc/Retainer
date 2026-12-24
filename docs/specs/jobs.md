@@ -200,9 +200,11 @@ version.
 - **An admin can pause a shared plan.** Its jobs stop claiming runs, and
   starts that were captured stay held. Resume continues them, or the admin
   discards what was held. An admin can also run a schedule once now, stop
-  all live jobs of a plan, and retry all its Stuck jobs.
-- **A failing plan pauses itself.** Five failed runs in a row across a shared
-  plan's jobs pause it with the reason `failures`. A settled run resets the
+  all live jobs of a plan, and try all its jobs that have an error now.
+- **A failing plan pauses itself.** When five jobs of a shared plan start to
+  fail with no successful run between them, the plan pauses with the reason
+  `failures`. A job counts once, when its first run in a row fails, so one bad
+  job that keeps trying cannot pause the others. A settled run resets the
   count. Runs in flight finish. Resuming clears the reason and the count.
 - **A version can add a button to a record type.** A member starts the job
   from a record, or from up to 50 records in one confirmed batch.
@@ -465,10 +467,14 @@ The cases behind the rules:
   made stay in the action log, so the next attempt sees them. A failed
   attempt, a lost lease or an invalid report is tried again on the same
   batch, up to three attempts. If all three fail, the run counts as one
-  failed run, its deliveries go back to the inbox, and the job waits five
-  minutes. A second failed run in a row makes the job Stuck (§8). Each failed
-  run of a shared plan's job also counts toward the plan: five in a row,
-  across its jobs, pause the plan (§4).
+  failed run and its deliveries go back to the inbox, in order. The job stays
+  live with an error and tries again by itself (§8). A failed run does not
+  count toward the run limit. The first failed run in a row of a shared
+  plan's job counts toward the pause of the plan (§4).
+- **A write that a failed run already made.** The retry is a new run, so a
+  batch-scoped write would get a new intent. If the retry asks for the same
+  write with the same request, it gets the entry the failed run left in the
+  action log. Sends are job-scoped, so they never repeat (§10).
 - **A reply while a run finishes.** The run reads "confirmed" and decides to
   finish. Before it commits, Dana writes "actually, I need to reschedule".
   Rule 4 gives the job another run. Without it the job would be Done with an
@@ -481,7 +487,7 @@ The cases behind the rules:
 The Jobs state machine is modeled in
 [`docs/tla/jobs`](../tla/jobs/README.md). It includes the upgrade's two
 transitions at claim: a stop by rule and a move to the active version. TLC
-explored 22,778,649 states with no violation, and seventeen mutations of the
+explored 12,643,748 states with no violation, and nineteen mutations of the
 guards each produced the expected counterexample. One thing changes from enrollments: a run sees
 every delivery, where an enrollment merged them into one wake-up.
 
@@ -567,22 +573,20 @@ stateDiagram-v2
   Waiting --> Running: delivery or timer
   Running --> NeedsYou: ask
   NeedsYou --> Running: answer or timer
-  Running --> Stuck: 2 failed runs
-  Stuck --> Running: a person retries
+  Running --> Waiting: failed run, tries again
   Running --> Done: finish
   Waiting --> Stopped: a person stops it
   Waiting --> Expired: a limit is reached
 ```
 
 Stopped and Expired can follow any live state. The diagram draws them from
-Waiting only.
+Waiting only. A failed run leaves a job with an open question in Needs you.
 
 | State     | Live | Means                                                                                    |
 | --------- | ---- | ---------------------------------------------------------------------------------------- |
 | Running   | Yes  | A run is working                                                                         |
 | Waiting   | Yes  | Sleeping until a delivery or its timer                                                   |
 | Needs you | Yes  | A question is open in the Review inbox                                                   |
-| Stuck     | Yes  | Two runs in a row failed, or its access is gone. It stops waking until a person looks    |
 | Done      | No   | A run finished it, with an outcome                                                       |
 | Stopped   | No   | A person or the plan's stop rule stopped it, its record was deleted, or it was discarded |
 | Expired   | No   | It reached its limit of days or runs                                                     |
@@ -600,23 +604,41 @@ Waiting only.
   can ask again or carry on. The question goes to one member: the person who
   started the job, or the member a shared plan names (§10). New work can wake
   a job that is waiting for an answer.
-- **A failed run is retried before the job is Stuck.** After the first
-  failed run the job waits five minutes and tries again. The second failed
-  run in a row makes it Stuck, closes its question and suspends its timer.
-  A person's retry clears the count but not the runs or sends already spent.
+- **An error is a flag, not a state.** A job whose run failed stays Waiting
+  or Needs you, keeps its timer and its question, and carries the error: a
+  code, since when, how many runs failed in a row, and when it tries again.
+  It shows under Needs attention, and lists can be filtered by it. A
+  successful run clears it.
+- **It tries again by itself.** The wait after a failed run is 5 minutes,
+  then twice as long each time, up to 6 hours: 5, 10, 20, 40 minutes and so
+  on, and never past the job's time limit.
+- **News brings the next try forward.** A reply, a due timer or another
+  delivery makes the job due 1 minute after the failure, then 2, 4, 8 and at
+  most 15 minutes after later ones. A burst of messages is one try. A new
+  active version is tried at once.
+- **A person can press Retry.** It means "run now". The error and the count
+  stay until a run succeeds.
+- **Failed runs are free.** Only settled runs, and the open one, count toward
+  the run limit. Sends that went out stay counted.
 - **The last run is inside the limits.** The final run a job is allowed is
   told it is the last, with the reason: the time limit or the run limit. A
   job that reaches its time limit with a run left gets that run at once. The
   run can tell the person, record an outcome or hand the work over. It may
   send, and its sends still count against the send limits. It cannot set a
   timer or open a question. If it ends with `finish` the job is Done. With
-  any other ending the job is Expired. A Stuck job, or a job with no run
-  left, expires at the time limit with no last run.
-- **Stuck also covers lost access.** If the member a job acts for has left,
-  or the connected account is gone, the job cannot run and waits for a
-  person (§10). In its last run the same loss expires the job instead. A job
-  that moves to a new version with a tool it has no account for is also
-  Stuck, with `job_authority_lost`.
+  any other ending the job is Expired. A job with no run left expires at the
+  time limit with no last run. If the last run for the time limit fails, the
+  job expires. If the last run for the run limit fails, it is tried again
+  like any other.
+- **Without access a job does not run.** If the member a job acts for has
+  left, or the connected account is gone, the job carries the error
+  `job_authority_lost` and starts no run (§10). Every 15 minutes, and at each
+  delivery, it looks whether access is back. A look is not a run and counts
+  as no failure. It resumes when access is back, or when a new version no
+  longer needs it. Retry looks at once and is refused while access is still
+  gone. In its last run the same loss expires the job instead. A job that
+  moves to a new version with a tool it has no account for gets the same
+  error.
 - **A merged record keeps its job.** The job follows the record that
   survives the merge and carries on. In one case it cannot: if that record
   already has a live record-mode job of the same plan and the incoming job
@@ -659,8 +681,7 @@ A run ends in exactly one of three ways:
 
 - **A run that gives no valid ending** is a fault. A missing or invalid
   report fails the attempt, which is retried up to three times. If all fail,
-  the run counts as a failed run and the job waits five minutes. Two failed
-  runs in a row make the job Stuck (§6, §8).
+  the run counts as a failed run, and the job tries again later (§6, §8).
 - **The ending is hard to forget.** Code must return one from `main`, and
   the type check at build time refuses code that does not. When the code
   calls the agent, the agent's answer has a fixed shape that includes the
@@ -819,8 +840,9 @@ This section is brief on purpose. Its privacy side is deferred (§15).
   member agrees when the admin approves the plan.
 - **Checked again at each run.** The grant alone is not enough. Before a run
   starts, Retainer checks that the member the job acts for still has that
-  access and that the account it uses is still connected. If not, the job
-  becomes Stuck and says why. An upgraded extension is not a loss of access.
+  access and that the account it uses is still connected. If not, no run
+  starts and the job says why (§8). An upgraded extension is not a loss of
+  access.
 - **A shared plan's live jobs follow its active version.** Approval binds
   the exact code, tool identities, permissions and rules shown on the card.
   An edit requires fresh approval before activation, and the approval shows
@@ -835,7 +857,7 @@ This section is brief on purpose. Its privacy side is deferred (§15).
   version's named accounts when the version names the same member.
   Otherwise the job keeps the accounts it was bound to, for the tools the
   new version still grants. If a granted tool has no bound account, the job
-  becomes Stuck with `job_authority_lost`. Spent runs and sends stay spent.
+  gets the error `job_authority_lost`. Spent runs and sends stay spent.
   The limits come from the new version, and the time limit is counted again
   from the job's start with the new `maxDays`, unless the last run is
   already due.
@@ -996,11 +1018,11 @@ races run against real Postgres in `packages/server/test/db/jobs.test.ts`,
 | Dana writes again while a run is finishing                     | Holds   | `finish` needs a clear inbox (§6). Found in review                           |
 | A worker dies just before or just after a send                 | Holds   | The outcome is Unknown, and the next run is told (§10). Found in review      |
 | A plan gets a new version while 40 jobs are live               | Holds   | Each moves to it at its next new run, and the approval says so (§10)         |
-| A plan bug fails every job                                     | Holds   | Five failed runs in a row pause the plan (§4)                                |
+| A plan bug fails every job                                     | Holds   | Five failing jobs pause the plan (§4)                                        |
 | A reply comes after its job ended                              | Holds   | It reaches the event triggers, which can start a new job (§5.2)              |
 | A person opts out while a reminder is about to go              | Holds   | The send is refused by the stop rule and the job stops (§10.1)               |
 | An early wake tempts a second reminder                         | Holds   | The send is refused by the send gap (§10.1)                                  |
-| The member a job acts for leaves the workspace                 | Holds   | The job becomes Stuck (§10)                                                  |
+| The member a job acts for leaves the workspace                 | Holds   | The job says so, and runs again only once access is back (§8)                |
 | Dana writes while two plans follow her                         | Bends   | Both jobs wake. Accepted for the first version (§5.2)                        |
 | Code needs an agent halfway through a run                      | Holds   | The code calls the agent, and the run waits (§9.1)                           |
 | The focus record is merged or deleted while its job is live    | Holds   | The job follows a merge and stops on a delete (§8)                           |
@@ -1145,8 +1167,8 @@ TLA+ model of the job's states and inbox ([`docs/tla/jobs`](../tla/jobs/README.m
 | Area             | Designed                                 | Built                                                                         |
 | ---------------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
 | Deliveries       | Five kinds                               | Ten: add a note, a resend, expiry, a call's result and a failed message (§5)  |
-| Plan state       | Active or archived                       | Also paused, by an admin or after five failed runs in a row (§4)              |
-| Failed run       | A fault, then Stuck after two            | Three attempts per run, a five-minute wait, then Stuck after two runs (§6)    |
+| Plan state       | Active or archived                       | Also paused, by an admin or after five jobs in a row fail (§4)                |
+| Failed run       | A fault, then a stop after two           | Three attempts per run, then an error on a live job that keeps trying (§8)    |
 | Ask with no time | A fallback timer                         | Five minutes, "check for an answer" (§7)                                      |
 | Run length       | About ten minutes                        | A version limit: 120 seconds by default, 600 at most (§9.1)                   |
 | Concurrency      | Needs a workspace cap                    | `RETAINER_JOBS_CONCURRENCY` live runs per workspace, 4 by default (§6)        |
@@ -1172,7 +1194,7 @@ Where the upgrade's build differs from [jobs-upgrade.md](jobs-upgrade.md)
 | Area                           | The upgrade spec                                      | Built                                                                                                                  |
 | ------------------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Live-job cap                   | A sweep stops at 1,000 live jobs of the plan          | Every trigger start stops there, record changes and event starts too. A person's Start and a bulk Start are not capped |
-| A sweep whose member can't act | Not said                                              | The sweep closes and starts nothing. Other trigger starts make the job Stuck, as before                                |
+| A sweep whose member can't act | Not said                                              | The sweep closes and starts nothing. Other trigger starts create the job with the error `job_authority_lost`           |
 | Stop at settlement             | After a refused send, the job stops when the run ends | Any run on a matching record that does not end Done or Expired ends the job Stopped, refused send or not               |
 | Claimed first                  | A reply, an event, an answer, a note or a resend      | Also a person's Start and a start by an event, the deliveries that exempt a run from the send gap                      |
 | Bulk Start and the stop rule   | A person's Start gets `409 job_stop_rule`             | A bulk Start that includes one matching record is refused whole, with that record's ID                                 |
@@ -1180,7 +1202,7 @@ Where the upgrade's build differs from [jobs-upgrade.md](jobs-upgrade.md)
 | Start triggers on one type     | Not said                                              | One start trigger per plan and event type is used, the one with the lowest ID                                          |
 | Thread ownership               | Not said                                              | A thread whose job ended passes to the next job that sends in it                                                       |
 | Plan stats and sweeps          | For the plan page                                     | An admin or the plan's owner may read them. A trigger preview needs an editor                                          |
-| Plan failure count             | Five failed runs in a row across the plan's jobs      | Counted for shared plans only, once per failed run, not per attempt. Only an active plan is paused                     |
+| Plan failure count             | Five failed runs in a row across the plan's jobs      | Five jobs that start to fail with no settled run between them. Shared plans only, and only an active plan is paused    |
 | Sends in the stats             | Sends in the last 30 days                             | Done and Unknown sends only                                                                                            |
 | SDK version 2                  | A version checked against 1 is checked again          | Nothing checks it again. Its runs fail with `invalid_job_artifact`, so its plan needs a new version                    |
 | `job_sweeps` unique key        | `(workspace_id, trigger_id, tick_at)`                 | `(workspace_id, plan_id, trigger_id, tick_at)`, to follow the trigger's foreign key                                    |

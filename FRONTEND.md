@@ -975,7 +975,7 @@ Code: `routes/automations/`, `routes/jobs/`, `routes/voice-agents/`.
 - **List.** **Needs attention** comes first: one group per automation, one
   line per decision, and one action per line (Review changes, Retry, Retry
   all N, Check message, Answer, See what failed). Jobs that need the same
-  thing share a line ("Omar Haddad and 11 others are stuck"). The first four
+  thing share a line ("Omar Haddad and 11 others have errors"). The first four
   groups show; the rest wait behind **Show N more**, and an all-clear says
   nothing needs you. Below it, search and a **Status** menu (Active,
   Completed, Paused, Archived, Off), both in the URL, and a table: the
@@ -1009,7 +1009,7 @@ Code: `routes/automations/`, `routes/jobs/`, `routes/voice-agents/`.
   after failures with **Fix with agent**, which opens a chat with the request
   filled in. Then two tabs at every width, in the URL (`tab`, `show`): the
   records it works on, named by their object ("Patients"), in progress or
-  ended, Stuck first with Retry, each with why it waits and when it
+  ended, those with an error first with Retry, each with why it waits and when it
   continues; and **How it works**: what it does (goal, starts, done when,
   what it asks for each record) and what it can do (messages, calendar,
   records, limits), then the approved version. Every sentence is built from

@@ -5191,7 +5191,7 @@ export const agentWhatsAppReceipts = pgTable('agent_whatsapp_receipts', {
 });
 
 // Jobs are a separate lifecycle from extension queue items.
-const jobLiveStates = sql`('running','waiting','needs_you','stuck')`;
+const jobLiveStates = sql`('running','waiting','needs_you')`;
 
 export const jobPlans = pgTable(
   'job_plans',
@@ -5207,7 +5207,7 @@ export const jobPlans = pgTable(
     activeVersionId: uuid('active_version_id'),
     feedPosition: bigint('feed_position', { mode: 'bigint' }),
     feedError: text('feed_error'),
-    /** Failed runs in a row across the plan's jobs; five pause the plan (jobs-upgrade §11.2). */
+    /** Jobs that began to fail with no settled run since; five pause the plan (jobs-upgrade §11.2). */
     failedStreak: integer('failed_streak').notNull().default(0),
     operatorPauses: jsonb('operator_pauses')
       .$type<{ at: string; actor: Actor; reason: string }[]>()
@@ -5656,7 +5656,10 @@ export const jobs = pgTable(
     limits: jsonb('limits').notNull(),
     runsStarted: integer('runs_started').notNull().default(0),
     sendCount: integer('send_count').notNull().default(0),
+    /** Failed runs in a row; a settled run clears it. */
     failureStreak: integer('failure_streak').notNull().default(0),
+    /** Since when a live job carries the error in `state_reason`; null when it has none. */
+    failingSince: timestamptz('failing_since'),
     finalDueAt: timestamptz('final_due_at'),
     finalRunId: uuid('final_run_id'),
     notes: jsonb('notes').notNull().default({}),
@@ -5719,7 +5722,11 @@ export const jobs = pgTable(
       ),
     check(
       'job_state',
-      sql`${t.state} in ('running','waiting','needs_you','stuck','done','stopped','expired')`,
+      sql`${t.state} in ('running','waiting','needs_you','done','stopped','expired')`,
+    ),
+    check(
+      'job_failing',
+      sql`(${t.failingSince} is not null)=(${t.endedAt} is null and ${t.stateReason} is not null)`,
     ),
     check('job_terminal', sql`(${t.state} in ${jobLiveStates})=(${t.endedAt} is null)`),
     check(

@@ -10,7 +10,7 @@ type Reason = AutomationItem['attention'][number];
 type FollowUp = NonNullable<AutomationItem['followUps']>[number];
 
 /** The job-level reasons a list groups by, in the order they show. */
-export const jobReasons = ['stuck', 'external_action', 'question', 'missed_start'] as const;
+export const jobReasons = ['failing', 'external_action', 'question', 'missed_start'] as const;
 export type JobReason = (typeof jobReasons)[number];
 
 export type AttentionJob = {
@@ -38,7 +38,7 @@ export type AttentionLine =
 /**
  * What an automation in the Needs attention list asks for, one line per
  * decision: reviews first, then the plan's own problems, then its jobs
- * grouped by reason ("Omar Haddad and 11 others are stuck"), then its
+ * grouped by reason ("Omar Haddad and 11 others have errors"), then its
  * after-call follow-ups and anything else.
  */
 export function attentionLines(item: AutomationItem): AttentionLine[] {

@@ -21,6 +21,7 @@ import {
   endedJobText,
   focusWords,
   inputQuestions,
+  jobErrorLabel,
   jobObjects,
   liveJobText,
   messageLines,
@@ -401,7 +402,7 @@ describe('one job in words', () => {
 
   it('says what a job used, and when it ends while it is live', () => {
     const job = {
-      runsStarted: 2,
+      runsUsed: 2,
       sendCount: 2,
       limits: { maxRuns: 40, maxDays: 45, maxSends: 10 },
       calls: false,
@@ -510,7 +511,7 @@ describe('the one-automation page in words', () => {
 
   it('gives an active plan its last send and a paused one what it holds', () => {
     const stats = {
-      live: { running: 0, waiting: 3, needs_you: 0, stuck: 1 },
+      live: { running: 0, waiting: 4, needs_you: 0 },
       sendsLast30Days: 8,
       lastSendAt: '2026-12-18T07:12:00Z',
     };
@@ -788,20 +789,37 @@ describe('the one-automation page in words', () => {
 
   it('says why each job waits, when it continues and how it ended', () => {
     const timer = { at: '2026-12-19T09:00:00Z', reason: 'No answer to the first reminder' };
-    const live = { state: 'waiting' as const, stateReason: null, timer };
-    expect(liveJobText(live, true)).toBe('No answer to the first reminder');
+    const live = { state: 'waiting' as const, error: null, timer };
+    expect(liveJobText(live, true, now)).toBe('No answer to the first reminder');
     expect(continuesText(live, true, now, 'UTC')).toBe('Continues tomorrow');
     expect(continuesText(live, false, now, 'UTC')).toBeNull();
-    const stuck = { state: 'stuck' as const, stateReason: 'run_failed', timer };
-    expect(liveJobText(stuck, true)).toBe(
-      'Two runs failed in a row. Retry once the cause is fixed.',
+    const error = {
+      code: 'run_failed',
+      since: '2026-12-18T08:00:00Z',
+      failedRuns: 1,
+      nextTryAt: '2026-12-19T09:00:00Z',
+    };
+    const failing = { ...live, error };
+    const text = (extra: Partial<typeof error> | { nextTryAt: null }, planActive = true) =>
+      liveJobText({ ...live, error: { ...error, ...extra } }, planActive, now, 'UTC');
+    expect(text({})).toBe('Its last run failed today, 8:00 AM. It tries again tomorrow, 9:00 AM.');
+    expect(text({ failedRuns: 3, code: 'invalid_job_artifact' })).toBe(
+      'Its last 3 runs failed, since today, 8:00 AM. Its plan needs a new approved version. It tries again tomorrow, 9:00 AM.',
     );
-    expect(liveJobText(stuck, false)).toBe('Two runs failed in a row.');
-    // A job stuck because it lost access says so, not that runs failed.
-    expect(liveJobText({ ...stuck, stateReason: 'job_authority_lost' }, true)).toBe(
-      'It lost access to an account or record it needs.',
+    expect(text({ nextTryAt: null })).toBe(
+      'Its last run failed today, 8:00 AM. It is trying again now.',
     );
-    expect(continuesText(stuck, true, now)).toBeNull();
+    // A paused plan holds the next try, and a due one waits for its turn.
+    expect(text({}, false)).toBe('Its last run failed today, 8:00 AM.');
+    expect(text({ nextTryAt: error.since })).toBe('Its last run failed today, 8:00 AM.');
+    // Lost access says so, not that runs failed.
+    expect(text({ code: 'job_authority_lost', failedRuns: 0 })).toBe(
+      'It lost access to an account or record it needs, since today, 8:00 AM. It continues once access is back.',
+    );
+    expect(jobErrorLabel(error)).toBe('Last run failed');
+    expect(jobErrorLabel({ code: 'job_authority_lost' })).toBe('Lost access');
+    expect(jobErrorLabel(error, createUiI18n('he'))).toBe('ההרצה האחרונה נכשלה');
+    expect(continuesText(failing, true, now)).toBeNull();
     expect(
       endedJobText(
         {

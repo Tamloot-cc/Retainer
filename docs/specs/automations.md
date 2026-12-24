@@ -121,7 +121,7 @@ An answered call alone never means “Confirmed”.
   Show running and waiting jobs separately from a plan's enabled state.
 - **Completed** shows individual jobs (Done, Stopped or Expired), latest
   end first. A finished job never marks its standing plan Done.
-- **Needs attention** groups saved setups, assigned questions, stuck jobs,
+- **Needs attention** groups saved setups, assigned questions, jobs with an error,
   decisions on external actions, blocked triggers, failure pauses, missed
   starts and reviews by visible parent. Count visible rows across the
   queue before search. A usable automation with a pending review appears
@@ -257,15 +257,15 @@ never stored. Waiting costs no run, send or execution day.
    the Start request hash and signed review, outside executable input.
 2. Atomically create one waiting job, Start inbox entry and receipt, as
    Start does today. Until the first claim, show **Scheduled** before the
-   window and **Queued** within it unless stuck. Show missed starts at the
+   window and **Queued** within it. Show missed starts at the
    deadline even if expiry processing lags.
 3. Leave inbox scheduling unchanged. For scheduled jobs with
    `runs_started = 0`, filter `claim` candidates to the window and gate
    `retainer_jobs_due` at its opening. In `claimOne` under the job lock,
    sample the database clock **after** validation at first lease insertion.
    Require that instant inside the window and use it for `claimed_at` and lease timing.
-4. At or after the deadline, `tick` closes a live zero-run job, stuck ones
-   included, as `expired` with reason `missed_start` and **Needs
+4. At or after the deadline, `tick` closes a live zero-run job, one with an
+   error included, as `expired` with reason `missed_start` and **Needs
    attention**. No final run or effect. After a first lease use fenced
    recovery, never another Start. The owner clears the attention item with
    an idempotent acknowledgment stored as `missed_start_acknowledged_at`.
@@ -473,7 +473,7 @@ or identifiers.
 | An editor, a published voice and Dana | “Call Dana tomorrow at ten” | One review with date, zone, latest start, voice, number and limits. One scheduled row. No call before ten. A reload opens the same work. |
 | A finished one-off | The owner chooses Make reusable | The owner sees a generalized draft first. After approval a teammate can start it on another contact. Dana's job and history stay unchanged. |
 | A shared manual plan with no triggers | A member starts it once | It stays reusable. No trigger or private copy is created. |
-| A recurring rule and 5,000 historical jobs | Two visible jobs get stuck | One parent row highlights the exceptions, direct links work, Completed pages through permitted history, and query count stays bounded. |
+| A recurring rule and 5,000 historical jobs | Two visible jobs have an error | One parent row highlights the exceptions, direct links work, Completed pages through permitted history, and query count stays bounded. |
 | A receptionist with no Jobs capability | A call arrives | The call and existing conversation history work. No follow-up capability is advertised. |
 | A new receptionist and follow-up requested together | Publication succeeds and plan review fails | The screen says what is live. The author can continue from the saved proposal without publishing again. No follow-up runs. |
 | A caller books on the phone | The result is dispatched twice | The existing appointment is respected. No second booking or redundant outreach. |

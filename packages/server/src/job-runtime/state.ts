@@ -1,3 +1,4 @@
+import type { Fragment } from 'postgres';
 import { agentHolds } from '../db/agent-work.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -76,7 +77,8 @@ export async function closeJob(
   await tx`update job_actions set status='failed',error_code='job_closed_before_dispatch',finished_at=clock_timestamp()
     where job_id=${job.id} and status='pending' and dispatch_state='reserved'`;
   await tx`update jobs set state=${state},state_reason=${reason},outcome=${outcome},ended_at=clock_timestamp(),
-    timer_at=null,timer_reason=null,timer_generation=timer_generation+1,next_run_at=null,retry_after=null where id=${job.id}`;
+    timer_at=null,timer_reason=null,timer_generation=timer_generation+1,next_run_at=null,retry_after=null,
+    failing_since=null where id=${job.id}`;
 }
 
 /** The retirement fence stays set while the worker closes jobs in bounded transactions. */
@@ -110,12 +112,90 @@ export async function requireRetiredJobsClosed(
     );
 }
 
-export async function stickJob(tx: Tx, job: JobView, reason: string) {
-  if (job.final_due_at || job.final_run_id) {
-    await closeJob(tx, job, 'expired', reason);
-    return;
-  }
-  await fenceJobRun(tx, job, reason, true);
-  await closeQuestions(tx, job.id);
-  await tx`update jobs set state='stuck',state_reason=${reason},next_run_at=null where id=${job.id}`;
+const MINUTE_MS = 60_000;
+
+/**
+ * How long a job waits after its nth failed run in a row. By itself it tries
+ * again after 5 minutes, then twice as long each time, up to 6 hours. News, such
+ * as a reply, brings that forward, but never sooner than 1 minute after the
+ * failure, doubled up to 15, so a burst of messages is one try.
+ */
+export function failureBackoff(failed: number) {
+  const doubled = 2 ** (Math.min(Math.max(failed, 1), 10) - 1);
+  return {
+    retryMs: Math.min(5 * doubled, 6 * 60) * MINUTE_MS,
+    newsMs: Math.min(doubled, 15) * MINUTE_MS,
+  };
 }
+
+/** How often a job without access looks whether it is back. A look is not a run. */
+export const ACCESS_CHECK_MS = 15 * MINUTE_MS;
+
+/**
+ * Leaves a live job with an error: what went wrong, since when, and when it
+ * tries again. Its timer, its open question and its unhandled deliveries stay.
+ */
+export async function flagJob(
+  tx: Tx,
+  job: JobView,
+  code: string,
+  next: { failures: number; retryAt: Date; newsAt: Date | null },
+) {
+  const [flagged] = await tx<{ state: JobState }[]>`update jobs set
+    state=case when exists (select 1 from job_questions q where q.workspace_id=jobs.workspace_id
+      and q.job_id=jobs.id and q.closed_at is null) then 'needs_you' else 'waiting' end,
+    state_reason=${code},failing_since=coalesce(failing_since,clock_timestamp()),
+    failure_streak=${next.failures},final_run_id=null,
+    next_run_at=least(${next.retryAt}::timestamptz,expires_at),retry_after=${next.newsAt}
+    where id=${job.id} returning state`;
+  if (!flagged) throw new Error('job disappeared while its error was saved');
+  return flagged.state;
+}
+
+/** Hands a run's deliveries back, in their order, for the next run to claim. */
+export async function returnDeliveries(tx: Tx, run: Pick<JobRun, 'id'>) {
+  await tx`update job_inbox set run_id=null where run_id=${run.id} and handled_at is null`;
+}
+
+/**
+ * The job may not act now: its member left, or its account is gone. No run
+ * starts, but claims keep looking, so it resumes once access is back or a new
+ * version fixes it. In its last window there is nothing left to wait for.
+ */
+export async function loseAccess(tx: Tx, job: JobView): Promise<JobState> {
+  const reason = 'job_authority_lost';
+  if (job.final_due_at) {
+    await closeJob(tx, job, 'expired', reason);
+    return 'expired';
+  }
+  const run = await fenceJobRun(tx, job, reason);
+  if (run) await returnDeliveries(tx, run);
+  return flagJob(tx, job, reason, {
+    failures: job.failure_streak,
+    retryAt: new Date((await jobClock(tx)).getTime() + ACCESS_CHECK_MS),
+    newsAt: null,
+  });
+}
+
+/** Tries the jobs of these plans that have an error now: what they run on has changed. */
+export async function wakeFailingJobs(tx: Tx, workspaceId: string, planIds: string[]) {
+  await tx`update jobs set next_run_at=clock_timestamp(),retry_after=null
+    where workspace_id=${workspaceId} and plan_id=any(${planIds}::uuid[])
+      and failing_since is not null and state in ('waiting','needs_you')`;
+}
+
+/**
+ * Whether a paused plan's job has work to run or discard once it resumes. A job
+ * with an error is only between tries, so discarding held work leaves it alone.
+ */
+export const holdsWork = (tx: Tx, job: Fragment) => tx`(${job}.failing_since is null and (
+  ${job}.next_run_at is not null or ${job}.timer_at<=clock_timestamp() or exists (
+    select 1 from job_runs held where held.workspace_id=${job}.workspace_id
+      and held.job_id=${job}.id and held.state='retry_due')))`;
+
+/**
+ * How many runs count toward a job's run limit: settled ones and the open one.
+ * A failed run, or one that lost its access, spends nothing.
+ */
+export const runsUsed = (tx: Tx, jobId: string | Fragment) => tx`(select count(*)::int
+  from job_runs used where used.job_id=${jobId} and used.state in ('leased','retry_due','settled'))`;

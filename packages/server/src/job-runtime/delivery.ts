@@ -4,7 +4,7 @@ import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { promptingDelivery } from './plan-rules.js';
 import { startTimePassed } from './start-time.js';
-import { closeJob, fenceJobRun } from './state.js';
+import { closeJob, fenceJobRun, isLiveJob } from './state.js';
 import {
   type DeliveryKind,
   type DeliveryReceipt,
@@ -137,8 +137,7 @@ export async function appendJobInbox(
   // A person's or an outside delivery is claimed ahead of timers and trigger starts (§11.4).
   const urgent = kind === 'call' || promptingDelivery(kind, payload);
   const [sequence] = await tx<{ seq: string }[]>`update jobs set next_inbox_seq=next_inbox_seq+1,
-    next_run_at=case when state='stuck' then null else
-      greatest(retry_after,least(next_run_at,clock_timestamp())) end,
+    next_run_at=greatest(retry_after,least(next_run_at,clock_timestamp())),
     urgent_at=case when ${urgent} then coalesce(urgent_at,clock_timestamp()) else urgent_at end
     where id=${job.id} and workspace_id=${workspaceId} returning next_inbox_seq::text as seq`;
   if (!sequence) throw new Error('job inbox sequence unavailable');
@@ -166,14 +165,14 @@ export async function withdrawJobDelivery(
     where r.workspace_id=${workspaceId} and r.plan_id=${job.plan_id}
       and r.source_kind=${source.kind} and r.source_scope=${source.scope}
       and r.id=${source.id} and ${source.sourceId ? tx`r.source_id=${source.sourceId}` : tx`true`}
-      and ${['running', 'waiting', 'needs_you', 'stuck'].includes(job.state)}
+      and ${isLiveJob(job.state)}
       and exists (select 1 from job_inbox i where i.workspace_id=r.workspace_id and i.job_id=${job.id}
         and i.receipt_id=r.id and i.run_id is null and i.handled_at is null
         and not exists (select 1 from job_runs run where run.workspace_id=i.workspace_id
           and run.job_id=i.job_id and run.claimed_at>=i.received_at)) returning r.id`;
   if (!removed) throw deliveryRead();
   await tx`update jobs set next_run_at=null,urgent_at=null where workspace_id=${workspaceId} and id=${job.id}
-    and not exists (select 1 from job_inbox i where i.workspace_id=${workspaceId} and i.job_id=${job.id}
+    and failing_since is null and not exists (select 1 from job_inbox i where i.workspace_id=${workspaceId} and i.job_id=${job.id}
       and i.run_id is null and i.handled_at is null)
     and not exists (select 1 from job_runs r where r.workspace_id=${workspaceId} and r.job_id=${job.id}
       and r.state in ('leased','retry_due'))`;
@@ -200,7 +199,7 @@ export async function routeJobDelivery(
   const recipients = await tx<
     JobView[]
   >`select * from jobs where workspace_id=${workspaceId} and plan_id=${source.planId}
-    and id=any(${[...source.jobIds]}::uuid[]) and state in ('running','waiting','needs_you','stuck') order by id for update`;
+    and id=any(${[...source.jobIds]}::uuid[]) and state in ('running','waiting','needs_you') order by id for update`;
   const eligible = causeLoops(source.planId, source.cause, source.causeDepth) ? [] : recipients;
   const accepted = await saveReceipt(
     tx,
@@ -247,12 +246,13 @@ export async function createJob(
     select clock_timestamp() as requested_at,${input.startAt?.at ?? null}::timestamptz as start_at
   )
   insert into jobs(workspace_id,plan_id,plan_kind,version_id,key_mode,focus_record_id,
-    input,state,authority,started_by,started_at,start_at,start_zone,expires_at,limits,state_reason)
+    input,state,authority,started_by,started_at,start_at,start_zone,expires_at,limits,state_reason,failing_since)
     select ${workspaceId},${input.planId},${input.planKind},${input.versionId},${input.keyMode},${input.focusRecordId},
-      ${tx.json(jsonValue(input.input))},${input.unavailable ? 'stuck' : input.startAt ? 'waiting' : 'running'},
+      ${tx.json(jsonValue(input.input))},${input.unavailable || input.startAt ? 'waiting' : 'running'},
       ${tx.json(jsonValue(input.authority))},${tx.json(jsonValue(input.startedBy))},requested_at,start_at,
       ${input.startAt?.timeZone ?? null},coalesce(start_at,requested_at)+${input.limits.maxDays}*interval '24 hours',
-      ${tx.json(jsonValue(input.limits))},${input.unavailable ?? null}
+      ${tx.json(jsonValue(input.limits))},${input.unavailable ?? null},
+      ${input.unavailable ? tx`requested_at` : null}
     from timing where start_at is null or start_at>requested_at returning *`;
   if (!job && input.startAt) throw startTimePassed();
   if (!job) throw new Error('job insert returned no row');
@@ -269,7 +269,7 @@ export async function findLiveRecordJob(
   const [job] = await tx<
     JobView[]
   >`select * from jobs where workspace_id=${workspaceId} and plan_id=${planId}
-    and focus_record_id=${focus} and key_mode='record' and state in ('running','waiting','needs_you','stuck') for update`;
+    and focus_record_id=${focus} and key_mode='record' and state in ('running','waiting','needs_you') for update`;
   return job;
 }
 
@@ -345,7 +345,7 @@ export async function stopJobsForRecords(
 ): Promise<void> {
   if (!ids.length) return;
   const matches = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
-    and focus_record_id=any(${[...ids]}::uuid[]) and state in ('running','waiting','needs_you','stuck') order by id for update`;
+    and focus_record_id=any(${[...ids]}::uuid[]) and state in ('running','waiting','needs_you') order by id for update`;
   for (const job of matches) await closeJob(tx, job, 'stopped', 'focus_deleted');
 }
 
@@ -356,7 +356,7 @@ export async function moveJobsForRecord(
   to: string,
 ): Promise<void> {
   const matches = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
-    and focus_record_id=any(${[from, to]}::uuid[]) and state in ('running','waiting','needs_you','stuck') order by id for update`;
+    and focus_record_id=any(${[from, to]}::uuid[]) and state in ('running','waiting','needs_you') order by id for update`;
   const occupied = new Set(
     matches
       .filter((job) => job.focus_record_id === to && job.key_mode === 'record')

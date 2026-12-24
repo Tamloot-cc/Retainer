@@ -164,8 +164,8 @@ requests on file.
   from the checks in `controlPlanJobs`.
 
 `JobView` gains `actions: { retry: Allowed }` from `retry()`'s checks:
-admin or the job's own principal, the job stuck, its start not missed, and
-within its expiry and run limit. The list and the plan page both use it.
+admin or the job's own principal, the job with an error and not running, its
+start not missed, and within its expiry. The list and the plan page both use it.
 Today the list shows Retry to any writer, and the plan page hides it from
 the principal; the server disagrees with both.
 
@@ -221,7 +221,7 @@ The REST API, the SDK types and the MCP tools return the same fields.
   owner, CLI caller, open automation request), the three screens show the
   same buttons, and the server accepts every button shown. A table test
   calls each route for each case and compares it with `actions`.
-- A plan with 30 stuck jobs and 5 waiting answers shows "30" and "5" on the
+- A plan with 30 failing jobs and 5 waiting answers shows "30" and "5" on the
   list, not a guess from the newest five.
 - A job's principal who isn't an admin sees Retry on the list and the plan
   page, and the retry succeeds. A writer who isn't the principal sees no

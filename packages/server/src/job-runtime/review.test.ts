@@ -1,7 +1,7 @@
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import type { CompiledSchema } from '../schema/compiled.js';
-import { jobAccess } from './review.js';
+import { jobAccess, jobRetryError } from './review.js';
 
 const tool = (registrationId: string) => ({
   operation: 'google_calendar_create_event',
@@ -36,5 +36,31 @@ describe('jobAccess', () => {
       },
     ]);
     expect(jobAccess({} as CompiledSchema, grant)).toEqual([]);
+  });
+});
+
+describe('jobRetryError', () => {
+  const now = new Date('2026-12-24T09:00:00Z');
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+  const failing = {
+    state: 'waiting' as const,
+    failing_since: at(-30),
+    start_at: null,
+    runs_started: 9,
+    expires_at: at(60),
+  };
+
+  it('allows a retry of a live job with an error, however many runs it started', () => {
+    expect(jobRetryError(failing, now)).toBeUndefined();
+    expect(jobRetryError({ ...failing, state: 'needs_you' }, now)).toBeUndefined();
+  });
+
+  it.each([
+    ['has no error', { failing_since: null }, 'job_not_failing'],
+    ['is running', { state: 'running' as const }, 'job_not_failing'],
+    ['is past its time limit', { expires_at: at(-1) }, 'job_time_limit'],
+    ['missed its start', { start_at: at(-61), runs_started: 0 }, 'job_start_time_passed'],
+  ])('refuses a retry when the job %s', (_name, change, code) => {
+    expect(jobRetryError({ ...failing, ...change }, now)).toMatchObject({ code });
   });
 });

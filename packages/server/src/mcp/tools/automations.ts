@@ -85,7 +85,7 @@ export function registerAutomationTools(
     'request_automation_change',
     {
       description:
-        'Pause, resume, stop, disable, remove_follow_up, archive, restore_archive or delete an automation, retry stuck work, run_now for a schedule, send_again for a send whose result is unknown, or close_missed_start. Read the target and its component revision first. If jobs are running or starts are waiting and it matters, you get choice_required with the counts: pass live and held from what your person said, or ask them. Stopping, retrying and sending again cannot be undone. Only a person can delete permanently: you get the link. Use the same idempotency key for a retry.',
+        'Pause, resume, stop, disable, remove_follow_up, archive, restore_archive or delete an automation, retry a job that has an error now instead of at its next try, run_now for a schedule, send_again for a send whose result is unknown, or close_missed_start. Read the target and its component revision first. If jobs are running or starts are waiting and it matters, you get choice_required with the counts: pass live and held from what your person said, or ask them. Stopping, retrying and sending again cannot be undone. Only a person can delete permanently: you get the link. Use the same idempotency key for a retry.',
       inputSchema: automationChangeInput,
       annotations: { ...prepare, destructiveHint: true },
     },

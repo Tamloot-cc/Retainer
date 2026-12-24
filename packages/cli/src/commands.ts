@@ -555,9 +555,9 @@ export const commandGroups = [
     commands: [
       [
         'jobs',
-        '[--plan <id>] [--record <id>] [--state <state>] [--cursor <cursor>]',
+        '[--plan <id>] [--record <id>] [--state <state>] [--failing] [--cursor <cursor>]',
         'Workspace · read',
-        'jobs --state needs_you',
+        'jobs --failing',
       ],
       ['job-plans', '[--cursor <cursor>]', 'Workspace · read', 'job-plans'],
       ['job capabilities', '', 'Workspace · read', 'job capabilities'],
@@ -647,13 +647,13 @@ export const commandGroups = [
       [
         'job-plan retry-all',
         '<plan> --expected-version <version>',
-        'Workspace · acts for you, or elevation · puts every Stuck job of the plan back in line',
+        'Workspace · acts for you, or elevation · tries every job of the plan that has an error now',
         'job-plan retry-all <plan> --expected-version <version>',
       ],
       [
         'job-plan stats',
         '<plan>',
-        'Workspace · live jobs by state, ended jobs by outcome, sends in 30 days',
+        'Workspace · live jobs by state, jobs with an error, ended jobs by outcome, sends in 30 days',
         'job-plan stats <plan>',
       ],
       [

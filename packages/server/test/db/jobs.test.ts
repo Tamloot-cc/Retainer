@@ -165,7 +165,7 @@ it('limits first-party CLI write controls to owned Jobs and keeps browser review
     jobId: job,
     disposition: 'delivered',
   });
-  await f.owner`update jobs set state='stuck' where id=${job}`;
+  await f.owner`update jobs set state='waiting',state_reason='run_failed',failing_since=now() where id=${job}`;
   await expect(f.jobs.retry(cli.write, job)).resolves.toMatchObject({ state: 'waiting' });
 
   const held = await holdLock(db, (tx) => tx`select id from jobs where id=${job} for update`);
@@ -1159,8 +1159,8 @@ describe('Jobs transaction engine', () => {
       const run = required(await f.engine.claim(f.workspaceId, f.id));
       await f.engine.fail(run.lease, 'interrupted');
     }
-    const [before] = await f.owner`select state,next_run_at from jobs where id=${f.id}`;
-    expect(before).toMatchObject({ state: 'waiting', next_run_at: expect.any(Date) });
+    const scheduled = [{ state: 'waiting', next_run_at: expect.any(Date) }];
+    expect(await f.owner`select state,next_run_at from jobs where id=${f.id}`).toEqual(scheduled);
     expect(
       await f.owner`select 1 from job_inbox where job_id=${f.id} and run_id is null`,
     ).toHaveLength(2);
@@ -1171,7 +1171,7 @@ describe('Jobs transaction engine', () => {
     // What arrives after it can still be taken back, and the retry stays scheduled.
     const later = await f.jobs.note(f.caller, f.id, 'Not read yet', 'later');
     await f.jobs.withdrawNote(f.caller, f.id, later.id);
-    expect(await f.owner`select state,next_run_at from jobs where id=${f.id}`).toEqual([before]);
+    expect(await f.owner`select state,next_run_at from jobs where id=${f.id}`).toEqual(scheduled);
   });
 
   it.each(['answer', 'note'] as const)(
@@ -1465,7 +1465,8 @@ describe('Jobs transaction engine', () => {
     await expect(
       inWorkspace(f.sql, f.workspaceId, (tx) => admitJob(tx, run.lease)),
     ).rejects.toMatchObject({ code: 'job_authority_lost' });
-    expect((await f.engine.fail(run.lease, 'job_authority_lost')).state).toBe('stuck');
+    expect((await f.engine.fail(run.lease, 'job_authority_lost')).state).toBe('waiting');
+    expect((await f.jobs.get(f.caller, id)).state_reason).toBe('job_authority_lost');
   });
 
   it('keeps sending after its extension upgrades to a new release', async () => {
@@ -1486,7 +1487,7 @@ describe('Jobs transaction engine', () => {
     expect(
       (await dispatch(f, run, action.id, required(binding.connectionId))).dispatchGranted,
     ).toBe(true);
-    expect((await f.jobs.get(f.caller, id)).state).not.toBe('stuck');
+    expect((await f.jobs.get(f.caller, id)).failing_since).toBeNull();
   });
 
   it('orders a provider dispatch against connection revocation', async () => {
@@ -1784,4 +1785,381 @@ it('shows settled outcomes to readers of the Job and keeps them through a record
   await mergeRecord(f.sql, f.caller, survivor, { recordId: id });
   expect((await activity(f.caller, survivor)).items).toMatchObject(outcome);
   expect((await activity(f.other, survivor)).items).toEqual([]);
+});
+
+describe('a job whose run failed', () => {
+  const row = async (f: Fixture, id: string) =>
+    required(
+      (
+        await f.owner<
+          {
+            state: string;
+            state_reason: string | null;
+            failing_since: Date | null;
+            failure_streak: number;
+            runs_started: number;
+            timer_reason: string | null;
+            retry_minutes: number | null;
+          }[]
+        >`select state,state_reason,failing_since,failure_streak,runs_started,timer_reason,
+          round(extract(epoch from next_run_at-clock_timestamp())/60)::int as retry_minutes
+          from jobs where id=${id}`
+      )[0],
+    );
+  /** Claims a due job and fails every attempt of its run. */
+  async function failRun(f: Fixture, id: string, code = 'runner_crashed') {
+    for (;;) {
+      const run = required(await f.engine.claim(f.workspaceId, id));
+      const result = await f.engine.fail(run.lease, code);
+      if (!result.retrying) return { run, result };
+    }
+  }
+  /** Moves the job's clock: as if this many minutes had passed since it failed. */
+  const pass = (f: Fixture, id: string, minutes: number) =>
+    f.owner`update jobs set next_run_at=next_run_at-${minutes}*interval '1 minute',
+      retry_after=retry_after-${minutes}*interval '1 minute' where id=${id}`;
+  const setRole = (f: Fixture, role: 'admin' | 'viewer') =>
+    inWorkspace(f.owner, f.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, f.workspaceId);
+      await lockWhatsAppAuthorization(tx, f.workspaceId, f.userId, false);
+      await tx`update workspace_members set role=${role}
+        where workspace_id=${f.workspaceId} and user_id=${f.userId}`;
+    });
+  async function activate(f: Fixture) {
+    const next = await f.writeVersion();
+    await f.jobs.consentVersion(f.caller, f.plan.id, next.id, jobReviewDigest(next));
+    await f.jobs.approveVersion(f.caller, f.plan.id, next.id, f.version.id);
+    return next;
+  }
+  const waitReport = {
+    ...report,
+    ending: { kind: 'wait' as const, next: { delayMs: 3_600_000, reason: 'check back' } },
+  };
+
+  it('stays live, tries again by itself with growing waits, and clears once a run succeeds', async () => {
+    const f = await fixture(2);
+    const id = await f.start();
+    const reads = new JobReads(f.sql);
+    // More failed runs than the job's run limit: only settled runs count toward it.
+    let since: Date | undefined;
+    for (const [failed, minutes] of [5, 10, 20, 40].entries()) {
+      const { result } = await failRun(f, id);
+      expect(result.state).toBe('waiting');
+      const job = await row(f, id);
+      expect(job).toMatchObject({
+        state: 'waiting',
+        state_reason: 'runner_crashed',
+        failure_streak: failed + 1,
+        runs_started: failed + 1,
+        retry_minutes: minutes,
+      });
+      since ??= required(job.failing_since);
+      expect(job.failing_since).toEqual(since);
+      expect(await f.engine.claim(f.workspaceId, id)).toBeNull();
+      await pass(f, id, minutes);
+    }
+    expect(await reads.job(f.caller, id)).toMatchObject({
+      state: 'waiting',
+      stateReason: null,
+      error: {
+        code: 'runner_crashed',
+        since: required(since).toISOString(),
+        failedRuns: 4,
+        nextTryAt: expect.any(String),
+      },
+      runsUsed: 0,
+    });
+
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    expect(run.run).toMatchObject({ number: 5, final_reason: null });
+    expect(run.deliveries.map(({ kind }) => kind)).toEqual(['start']);
+    await f.engine.settle(run.lease, waitReport);
+    expect(await row(f, id)).toMatchObject({
+      state: 'waiting',
+      state_reason: null,
+      failing_since: null,
+      failure_streak: 0,
+      timer_reason: 'check back',
+    });
+    expect(await reads.job(f.caller, id)).toMatchObject({ error: null, runsUsed: 1 });
+  });
+
+  it('caps the wait at six hours, and never waits past the end of the job', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    await f.owner`update jobs set failure_streak=30,state_reason='run_failed',failing_since=now()
+      where id=${id}`;
+    await failRun(f, id);
+    expect((await row(f, id)).retry_minutes).toBe(360);
+    await pass(f, id, 360);
+    await f.owner`update jobs set expires_at=clock_timestamp()+interval '2 hours' where id=${id}`;
+    await failRun(f, id);
+    expect((await row(f, id)).retry_minutes).toBe(120);
+  });
+
+  it('keeps its timer and its open question', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    await f.engine.settle(run.lease, {
+      ...report,
+      ending: {
+        kind: 'ask',
+        question: 'Call them?',
+        next: { delayMs: 3_600_000, reason: 'remind' },
+      },
+    });
+    await f.jobs.note(f.caller, id, 'news', 'news');
+    expect((await failRun(f, id)).result.state).toBe('needs_you');
+    expect(await row(f, id)).toMatchObject({
+      state: 'needs_you',
+      timer_reason: 'remind',
+      state_reason: 'runner_crashed',
+    });
+    expect(await f.owner`select closed_at from job_questions where job_id=${id}`).toEqual([
+      { closed_at: null },
+    ]);
+  });
+
+  it('wakes early for deliveries, tries a burst of them once and keeps their order', async () => {
+    const f = await fixture(1);
+    const id = await f.start();
+    await failRun(f, id);
+    await Promise.all(['one', 'two', 'three'].map((text) => f.jobs.note(f.caller, id, text, text)));
+    expect((await row(f, id)).retry_minutes).toBe(1);
+    expect(await f.engine.claim(f.workspaceId, id)).toBeNull();
+    await pass(f, id, 1);
+    const seen = await f.owner<{ id: string }[]>`select id from job_inbox where job_id=${id}
+      order by seq`;
+    expect(seen).toHaveLength(4);
+    const { run } = await failRun(f, id);
+    expect(run.deliveries.map((delivery) => delivery.id)).toEqual(seen.map((item) => item.id));
+    // The burst was one try, and none of it was lost: the wait now grows again.
+    expect(await row(f, id)).toMatchObject({ failure_streak: 2, retry_minutes: 10 });
+    await f.jobs.note(f.caller, id, 'four', 'four');
+    expect((await row(f, id)).retry_minutes).toBe(2);
+    await pass(f, id, 2);
+    const last = required(await f.engine.claim(f.workspaceId, id));
+    expect(last.deliveries.slice(0, 4).map((delivery) => delivery.id)).toEqual(
+      seen.map((item) => item.id),
+    );
+    expect(last.deliveries).toHaveLength(5);
+    expect((await f.engine.settle(last.lease, report)).state).toBe('done');
+  });
+
+  it('brings the next try forward for a delivery that arrived while the run was failing', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    await f.jobs.note(f.caller, id, 'during', 'during');
+    await f.engine.fail(run.lease, 'runner_crashed');
+    await failRun(f, id);
+    expect((await row(f, id)).retry_minutes).toBe(1);
+  });
+
+  it('tries again at once on a new plan version', async () => {
+    const f = await fixture(4, 0, true);
+    const id = await f.start();
+    await failRun(f, id);
+    expect(await f.engine.claim(f.workspaceId, id)).toBeNull();
+    const next = await activate(f);
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    expect(run.version.id).toBe(next.id);
+    expect(run.deliveries.map(({ kind }) => kind)).toEqual(['start']);
+    expect((await f.engine.settle(run.lease, report)).state).toBe('done');
+  });
+
+  it('is claimed once when a delivery, a new version and two workers arrive together', async () => {
+    const f = await fixture(4, 0, true);
+    const id = await f.start();
+    await failRun(f, id);
+    await pass(f, id, 5);
+    const claims = await Promise.all([
+      f.engine.claim(f.workspaceId, id),
+      f.engine.claim(f.workspaceId, id),
+      f.jobs.note(f.caller, id, 'news', 'news').then(() => null),
+      activate(f).then(() => null),
+      f.engine.claim(f.workspaceId, id),
+    ]);
+    // Every claim may step aside for the approval; the job is then still there to claim.
+    const won = claims.filter((claim) => claim !== null);
+    expect(won.length).toBeLessThanOrEqual(1);
+    const run = won[0] ?? required(await f.engine.claim(f.workspaceId, id));
+    expect(
+      await f.owner`select count(*)::int as open from job_runs where job_id=${id}
+        and state in ('leased','retry_due')`,
+    ).toEqual([{ open: 1 }]);
+    await f.engine.settle(run.lease, waitReport);
+    const [lost] = await f.owner<{ n: number }[]>`select count(*)::int as n from job_inbox
+      where job_id=${id} and handled_at is null and run_id is not null`;
+    expect(required(lost).n).toBe(0);
+  });
+
+  it('does not run without access, counts no failure for it, and resumes when it is back', async () => {
+    const f = await fixture(1);
+    const id = await f.start();
+    await setRole(f, 'viewer');
+    for (let look = 0; look < 3; look++) {
+      expect(await f.engine.claim(f.workspaceId, id)).toBeNull();
+      expect(await row(f, id)).toMatchObject({
+        state: 'waiting',
+        state_reason: 'job_authority_lost',
+        failure_streak: 0,
+        runs_started: 0,
+        retry_minutes: 15,
+      });
+      await pass(f, id, 15);
+    }
+    expect(await f.owner`select id from job_runs where job_id=${id}`).toHaveLength(0);
+    await setRole(f, 'admin');
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    expect(run.deliveries.map(({ kind }) => kind)).toEqual(['start']);
+    expect((await f.engine.settle(run.lease, report)).state).toBe('done');
+    expect(await row(f, id)).toMatchObject({ state_reason: null, failing_since: null });
+  });
+
+  it('hands deliveries back when access is lost during a run, and clears the error with nothing left to do', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    await setRole(f, 'viewer');
+    expect(await f.engine.settle(run.lease, report)).toMatchObject({ state: 'waiting' });
+    expect(await f.owner`select kind,run_id,handled_at from job_inbox where job_id=${id}`).toEqual([
+      { kind: 'start', run_id: null, handled_at: null },
+    ]);
+    await setRole(f, 'admin');
+    await f.jobs.retry(f.caller, id);
+    const again = required(await f.engine.claim(f.workspaceId, id));
+    await f.engine.settle(again.lease, waitReport);
+
+    // An idle job looked at while it had no access goes back to plain waiting.
+    await f.owner`update jobs set state_reason='job_authority_lost',failing_since=now(),
+      next_run_at=clock_timestamp() where id=${id}`;
+    expect(await f.engine.claim(f.workspaceId, id)).toBeNull();
+    expect(await row(f, id)).toMatchObject({
+      state: 'waiting',
+      state_reason: null,
+      failing_since: null,
+      retry_minutes: null,
+      timer_reason: 'check back',
+    });
+  });
+
+  it('retries now when a person asks, keeps the error until a run succeeds and refuses without access', async () => {
+    const f = await fixture(4, 0, true);
+    const id = await f.start();
+    const healthy = await f.start('healthy');
+    await expect(f.jobs.retry(f.caller, healthy)).rejects.toMatchObject({
+      code: 'job_not_failing',
+    });
+    await failRun(f, id);
+    await f.jobs.retry(f.caller, id);
+    expect(await row(f, id)).toMatchObject({ failure_streak: 1, state_reason: 'runner_crashed' });
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    await expect(f.jobs.retry(f.caller, id)).rejects.toMatchObject({ code: 'job_not_failing' });
+    await f.engine.settle(run.lease, waitReport);
+    expect((await row(f, id)).failing_since).toBeNull();
+  });
+
+  it('lists, filters and counts jobs with an error', async () => {
+    const f = await fixture(4, 0, true);
+    const failing = await f.start();
+    const healthy = await f.start('healthy');
+    await failRun(f, failing);
+    const reads = new JobReads(f.sql);
+    const ids = async (filter: { failing?: boolean }) =>
+      (await reads.listJobs(f.caller, { planId: f.plan.id, limit: 10, ...filter })).items
+        .map((job) => job.id)
+        .sort();
+    expect(await ids({ failing: true })).toEqual([failing]);
+    expect(await ids({ failing: false })).toEqual([healthy]);
+    expect(await ids({})).toEqual([failing, healthy].sort());
+    expect(await f.jobs.planStats(f.caller, f.plan.id)).toMatchObject({
+      live: { running: 1, waiting: 1, needs_you: 0 },
+      failing: 1,
+    });
+  });
+
+  it('counts a job once toward the pause of its plan, however often it fails', async () => {
+    const f = await fixture(4, 0, true);
+    const bad = await f.start('bad');
+    const status = async () =>
+      (
+        await f.owner`select status,paused_reason,failed_streak from job_plans
+        where id=${f.plan.id}`
+      )[0];
+    for (let run = 0; run < 7; run++) {
+      await failRun(f, bad);
+      await pass(f, bad, 360);
+    }
+    expect(await status()).toEqual({ status: 'active', paused_reason: null, failed_streak: 1 });
+    for (let other = 2; other <= 5; other++) await failRun(f, await f.start(`other-${other}`));
+    expect(await status()).toEqual({
+      status: 'paused',
+      paused_reason: 'failures',
+      failed_streak: 5,
+    });
+  });
+
+  it('expires when its last run for the time limit fails, and retries a last run for the run limit', async () => {
+    const f = await fixture(1, 0, true);
+    const id = await f.start();
+    const { run } = await failRun(f, id);
+    expect(run.run.final_reason).toBe('run_limit');
+    expect(await row(f, id)).toMatchObject({ state: 'waiting', state_reason: 'runner_crashed' });
+    await f.owner`update jobs set expires_at=clock_timestamp()-interval '1 second' where id=${id}`;
+    await f.engine.tick(f.workspaceId);
+    expect((await failRun(f, id)).result.state).toBe('expired');
+    expect(await row(f, id)).toMatchObject({
+      state: 'expired',
+      state_reason: 'runner_crashed',
+      failing_since: null,
+    });
+  });
+
+  it('does not repeat a write or a send of the failed run', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const { binding, request } = await sandboxTool(f, id);
+    await f.owner`update job_plan_versions set intent_steps=intent_steps||
+      '{"book":{"scope":"batch","operation":"book"}}' where id=${f.version.id}`;
+    await f.owner`update jobs set authority=jsonb_set(authority,'{tools}',authority->'tools'||
+      jsonb_build_array(authority->'tools'->0||'{"operation":"book","effectClass":"write"}')) where id=${id}`;
+    const write = (at: string): JobActionRequest => ({
+      intent: { scope: 'batch', step: 'book', item: 'visit' },
+      operation: { kind: 'tool', operation: 'book' },
+      input: { at },
+    });
+    const reserve = (run: ClaimedJobRun, asked: JobActionRequest) =>
+      inWorkspace(f.sql, f.workspaceId, (tx) => reserveJobAction(tx, run.lease, asked));
+    const first = required(await f.engine.claim(f.workspaceId, id));
+    const booked = await reserve(first, write('10:00'));
+    const granted = await inWorkspace(f.sql, f.workspaceId, (tx) =>
+      submitJobAction(tx, first.lease, booked.id),
+    );
+    await inWorkspace(f.sql, f.workspaceId, (tx) =>
+      resolveJobAction(tx, f.workspaceId, booked.id, required(granted.dispatch_nonce), {
+        status: 'done',
+        result: { at: '10:00' },
+      }),
+    );
+    const sent = await reserve(first, request);
+    await dispatch(f, first, sent.id, required(binding.connectionId));
+    await f.engine.fail(first.lease, 'runner_crashed');
+    await failRun(f, id);
+    await pass(f, id, 5);
+
+    const second = required(await f.engine.claim(f.workspaceId, id));
+    expect(second.run.id).not.toBe(first.run.id);
+    expect(await reserve(second, write('10:00'))).toMatchObject({ id: booked.id, status: 'done' });
+    // A different request is a new write, and a send without an answer stays unknown.
+    expect((await reserve(second, write('11:00'))).id).not.toBe(booked.id);
+    expect(await reserve(second, request)).toMatchObject({ id: sent.id, status: 'unknown' });
+    await f.engine.settle(second.lease, waitReport);
+
+    // After a run that succeeded, the same write is a new one again.
+    await f.jobs.note(f.caller, id, 'again', 'again');
+    const third = required(await f.engine.claim(f.workspaceId, id));
+    expect((await reserve(third, write('10:00'))).id).not.toBe(booked.id);
+  });
 });

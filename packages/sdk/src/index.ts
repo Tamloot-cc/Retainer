@@ -2462,7 +2462,7 @@ export class RetainerClient {
       expectedVersionId,
     });
   }
-  /** Puts every Stuck job of a plan back in line. */
+  /** Tries every job of a plan that has an error now, instead of at its next try. */
   retryJobPlanJobs(planId: string, expectedVersionId: string) {
     return this.post<JobPlanJobsResult>(`/v1/job-plans/${encodeURIComponent(planId)}/jobs/retry`, {
       expectedVersionId,
@@ -2570,6 +2570,8 @@ export class RetainerClient {
     planId?: string;
     focusRecordId?: string;
     state?: JobState;
+    /** Only live jobs that carry an error (true) or that don't (false). */
+    failing?: boolean;
     planKind?: JobPlanKind;
     /** Only jobs that ended (true) or that are still live (false). */
     ended?: boolean;

@@ -8,6 +8,7 @@ import {
   type JobActionView,
   type JobCapabilities,
   type JobDetail,
+  type JobError,
   type JobGrantCeiling,
   type JobLimits,
   type JobPlanRules,
@@ -627,7 +628,7 @@ export function didText(
 
 /** "Used 2 of 40 runs and 2 of 10 messages. Ends by Jan 30 at the latest." */
 export function usageText(
-  job: Pick<JobDetail, 'runsStarted' | 'sendCount' | 'limits' | 'calls' | 'endedAt' | 'expiresAt'>,
+  job: Pick<JobDetail, 'runsUsed' | 'sendCount' | 'limits' | 'calls' | 'endedAt' | 'expiresAt'>,
   now: Date,
   timeZone?: string,
   i18n = englishI18n(),
@@ -640,7 +641,7 @@ export function usageText(
   const ends = job.endedAt
     ? ''
     : t(i18n)` Ends by ${dayText(job.expiresAt, now, timeZone, i18n)} at the latest.`;
-  return t(i18n)`Used ${job.runsStarted} of ${job.limits.maxRuns} runs${sends}.${ends}`;
+  return t(i18n)`Used ${job.runsUsed} of ${job.limits.maxRuns} runs${sends}.${ends}`;
 }
 
 /** A question's own line, and what the agent wrote around it. */
@@ -670,19 +671,45 @@ const reasonWords: Record<string, MessageDescriptor> = {
   invalid_job_artifact: msg`Its plan needs a new approved version.`,
 };
 
-/** Why a job is Stuck, Stopped or Expired, in words. The server stores a code. */
+/** Why a job stopped or expired, in words. The server stores a code. */
 export function stateReasonText(
-  job: { state: string; stateReason: string | null },
+  { stateReason }: Pick<JobView, 'stateReason'>,
   i18n = englishI18n(),
 ) {
-  const reason = job.stateReason;
-  if (!reason) return null;
-  return (
-    display(i18n, reasonWords[reason]) ??
-    (job.state === 'stuck'
-      ? t(i18n)`Its runs failed twice in a row. Retry it once the cause is fixed.`
-      : null)
-  );
+  return stateReason ? (display(i18n, reasonWords[stateReason]) ?? null) : null;
+}
+
+/** A live job's error as a short label. */
+export const jobErrorLabel = ({ code }: Pick<JobError, 'code'>, i18n = englishI18n()) =>
+  code === 'job_authority_lost' ? t(i18n)`Lost access` : t(i18n)`Last run failed`;
+
+/** What went wrong with a live job, since when, and when it tries again by itself. */
+export function jobErrorText(
+  error: JobError,
+  planActive: boolean,
+  now: Date,
+  timeZone?: string,
+  i18n = englishI18n(),
+) {
+  const since = whenText(error.since, now, timeZone, i18n, false);
+  if (error.code === 'job_authority_lost')
+    return t(
+      i18n,
+    )`It lost access to an account or record it needs, since ${since}. It continues once access is back.`;
+  const failed =
+    error.failedRuns > 1
+      ? t(i18n)`Its last ${error.failedRuns} runs failed, since ${since}.`
+      : t(i18n)`Its last run failed ${since}.`;
+  const cause = display(i18n, reasonWords[error.code]);
+  // A try that is already due waits for its turn, so it has no time to give.
+  const next = !planActive
+    ? null
+    : !error.nextTryAt
+      ? t(i18n)`It is trying again now.`
+      : new Date(error.nextTryAt) > now
+        ? t(i18n)`It tries again ${whenText(error.nextTryAt, now, timeZone, i18n, false)}.`
+        : null;
+  return [failed, cause, next].filter(Boolean).join(' ');
 }
 
 // ---------------------------------------------------------------------------
@@ -1475,18 +1502,13 @@ export function changedRows(before: VersionRow[], after: VersionRow[], i18n = en
 
 /** A live job's row on the plan page: why it waits, in words. */
 export function liveJobText(
-  job: Pick<JobView, 'state' | 'stateReason' | 'timer' | 'startStatus'>,
+  job: Pick<JobView, 'state' | 'error' | 'timer' | 'startStatus'>,
   planActive: boolean,
+  now: Date,
+  timeZone?: string,
   i18n = englishI18n(),
 ) {
-  if (job.state === 'stuck') {
-    // A stored cause (such as lost access) says what to fix; otherwise two runs failed.
-    const cause = job.stateReason ? display(i18n, reasonWords[job.stateReason]) : undefined;
-    if (cause) return cause;
-    return planActive
-      ? t(i18n)`Two runs failed in a row. Retry once the cause is fixed.`
-      : t(i18n)`Two runs failed in a row.`;
-  }
+  if (job.error) return jobErrorText(job.error, planActive, now, timeZone, i18n);
   if (job.state === 'needs_you') return t(i18n)`Waits for your answer to its question`;
   if (job.startStatus === 'scheduled') return t(i18n)`Starts at its scheduled time`;
   if (job.startStatus === 'queued') return t(i18n)`Waits for its turn to start`;
@@ -1496,13 +1518,13 @@ export function liveJobText(
 
 /** "Continues tomorrow", or null for a job with no next look or on a paused plan. */
 export function continuesText(
-  job: Pick<JobView, 'state' | 'timer'>,
+  job: Pick<JobView, 'error' | 'timer'>,
   planActive: boolean,
   now: Date,
   timeZone?: string,
   i18n = englishI18n(),
 ) {
-  if (!planActive || job.state === 'stuck' || !job.timer) return null;
+  if (!planActive || job.error || !job.timer) return null;
   return t(i18n)`Continues ${dayText(job.timer.at, now, timeZone, i18n)}`;
 }
 

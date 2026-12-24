@@ -74,13 +74,12 @@ export function useAutomationCopy() {
       running: t`Running`,
       scheduled: t`Scheduled`,
       stopped: t`Stopped`,
-      stuck: t`Stuck`,
       unassigned: t`No line assigned`,
       waiting: t`Waiting`,
     } satisfies Record<AutomationItem['state'], string>,
     reasons: {
       question: t`Answer a question`,
-      stuck: t`Review stuck job`,
+      failing: t`Has an error`,
       external_action: t`Review uncertain action`,
       blocked_trigger: t`Review blocked rule`,
       failure_pause: t`Paused after failures`,
@@ -150,11 +149,11 @@ export function useAutomationCopy() {
     jobCount: (n: number): string => (n === 1 ? t`1 job` : t`${n} jobs`),
     including: t`including`,
     aJob: t`A job`,
-    isStuck: (many: boolean): string => (many ? t`are stuck` : t`is stuck`),
-    stuckText: (many: boolean): string =>
+    hasError: (many: boolean): string => (many ? t`have errors` : t`has an error`),
+    errorText: (many: boolean): string =>
       many
-        ? t`Two runs failed in a row for each. Retry once the cause is fixed.`
-        : t`Two runs failed in a row. Retry once the cause is fixed.`,
+        ? t`Their last runs failed, or they lost access. They keep trying; retry to try again now.`
+        : t`Its last run failed, or it lost access. It keeps trying; retry to try again now.`,
     retry: t`Retry`,
     retrying: t`Retrying…`,
     retryAll: (n: number): string => t`Retry all ${n}`,
@@ -182,7 +181,7 @@ export function useAutomationCopy() {
     missedStart: (many: boolean): string => (many ? t`missed their start` : t`missed its start`),
     missedText: t`It didn’t start at its time. Start it again or dismiss it.`,
     review: t`Review`,
-    pausedAfterFailures: t`Paused after five failed runs`,
+    pausedAfterFailures: t`Paused after five jobs failed`,
     pausedText: t`Nothing goes out until it is fixed and resumed.`,
     seeWhatFailed: t`See what failed`,
     blockedRule: t`A start rule is blocked`,

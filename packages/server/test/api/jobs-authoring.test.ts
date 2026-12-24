@@ -293,7 +293,7 @@ it('rejects a first lease when real validation crosses closing and expires it be
   expect(await db.owner`select id from job_actions where job_id=${jobId}`).toHaveLength(0);
 });
 
-it('shows a stuck missed start before the sweep and atomically acknowledges it only for the owner', async () => {
+it('shows a missed start that also lost access before the sweep and atomically acknowledges it only for the owner', async () => {
   const f = await fixture();
   const draft = await scheduledDraft(f);
   const { jobId } = await (await scheduledReview(f, draft)).confirm();
@@ -302,7 +302,7 @@ it('shows a stuck missed start before the sweep and atomically acknowledges it o
   const path = `/v1/jobs/${jobId}/acknowledge-missed-start`;
   expect((await f.browser(path, {})).status).toBe(409);
   expect(await due()).toBe(false);
-  await db.owner`update jobs set state='stuck', state_reason='job_authority_lost',
+  await db.owner`update jobs set state_reason='job_authority_lost', failing_since=clock_timestamp(),
     start_at=clock_timestamp()-interval '60 minutes' where id=${jobId}`;
   expect(await due()).toBe(true);
   const items = async (filter: string, cookie?: string) =>
@@ -3124,7 +3124,7 @@ it('asks before stopping every live job of a plan, and stops one job directly', 
   );
   const live = () =>
     db.owner<{ id: string }[]>`select id from jobs where plan_id=${draft.planId}
-      and state in ('running','waiting','needs_you','stuck') order by id`;
+      and state in ('running','waiting','needs_you') order by id`;
   const stop = await changePlan(f, draft.planId, 'stop');
   expect(stop.needsDecision).toBeDefined();
   expect(stop.applied).toBeUndefined();
@@ -3420,7 +3420,7 @@ it('projects CLI retry permissions from current membership and uses the same rou
     ),
     202,
   );
-  await db.owner`update jobs set state='stuck' where id=${jobId}`;
+  await db.owner`update jobs set state='waiting',state_reason='run_failed',failing_since=now() where id=${jobId}`;
   expect((await cli.client.job(jobId)).actions.retry.ok).toBe(true);
   expect((await cli.client.retryJob(jobId)).state).toBe('waiting');
 

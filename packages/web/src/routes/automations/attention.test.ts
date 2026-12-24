@@ -27,18 +27,18 @@ const job = (id: string, label: string, attention: AutomationItem['attention']) 
 });
 
 describe('attentionLines', () => {
-  it('counts all 30 stuck jobs and five waiting answers even when only the newest five are sampled', () => {
-    const five = ['a', 'b', 'c', 'd', 'e'].map((id) => job(id, id, ['stuck']));
+  it('counts all 30 failing jobs and five waiting answers even when only the newest five are sampled', () => {
+    const five = ['a', 'b', 'c', 'd', 'e'].map((id) => job(id, id, ['failing']));
     const lines = attentionLines(
       item({
-        attention: ['question', 'stuck'],
-        attentionCounts: { stuck: 30, question: 5 },
+        attention: ['question', 'failing'],
+        attentionCounts: { failing: 30, question: 5 },
         exceptions: five,
         counts: { active: 40, attention: 35 },
       }),
     );
     expect(lines).toEqual([
-      expect.objectContaining({ kind: 'jobs', reason: 'stuck', total: 30 }),
+      expect.objectContaining({ kind: 'jobs', reason: 'failing', total: 30 }),
       { kind: 'jobs', reason: 'question', jobs: [], total: 5 },
     ]);
   });
@@ -46,13 +46,13 @@ describe('attentionLines', () => {
   it('puts the review first, then the plan’s own problem, then its jobs by reason', () => {
     const lines = attentionLines(
       item({
-        attention: ['review', 'failure_pause', 'stuck', 'external_action'],
-        attentionCounts: { stuck: 2, external_action: 1 },
+        attention: ['review', 'failure_pause', 'failing', 'external_action'],
+        attentionCounts: { failing: 2, external_action: 1 },
         reviews: [{ kind: 'job', draftId: '00000000-0000-4000-8000-000000000002' }],
         exceptions: [
-          job('a', 'Omar Haddad', ['stuck']),
+          job('a', 'Omar Haddad', ['failing']),
           job('b', 'Noa Cohen', ['external_action']),
-          job('c', 'Eli Peretz', ['stuck']),
+          job('c', 'Eli Peretz', ['failing']),
         ],
         counts: { active: 4, attention: 3 },
       }),
@@ -60,7 +60,7 @@ describe('attentionLines', () => {
     expect(lines.map((line) => line.kind)).toEqual(['review', 'plan', 'jobs', 'jobs']);
     expect(lines[2]).toEqual({
       kind: 'jobs',
-      reason: 'stuck',
+      reason: 'failing',
       jobs: [
         { ref: { kind: 'job', id: 'a' }, label: 'Omar Haddad' },
         { ref: { kind: 'job', id: 'c' }, label: 'Eli Peretz' },

@@ -923,10 +923,6 @@ msgstr "Archived"
 msgid "Archiving turns off the plan’s triggers, stops its live jobs, and discards held work. Job history stays available."
 msgstr "Archiving turns off the plan’s triggers, stops its live jobs, and discards held work. Job history stays available."
 
-#: src/routes/automations/copy.ts
-msgid "are stuck"
-msgstr "are stuck"
-
 #: src/routes/extensions/detail.tsx
 msgid "As its own app, which reaches this workspace with its app credentials."
 msgstr "As its own app, which reaches this workspace with its app credentials."
@@ -2314,8 +2310,8 @@ msgid "First look"
 msgstr "First look"
 
 #: src/routes/jobs/plan-overview.tsx
-msgid "Five runs failed, so it paused itself"
-msgstr "Five runs failed, so it paused itself"
+msgid "Five jobs failed in a row, so it paused itself"
+msgstr "Five jobs failed in a row, so it paused itself"
 
 #: src/routes/automations/copy.ts
 msgid "Fix draft"
@@ -2393,6 +2389,18 @@ msgstr "Google must grant the Gmail permissions shown on the Composio consent sc
 #: src/routes/automations/copy.ts
 msgid "has a question for you"
 msgstr "has a question for you"
+
+#: src/routes/automations/copy.ts
+msgid "has an error"
+msgstr "has an error"
+
+#: src/routes/automations/copy.ts
+msgid "Has an error"
+msgstr "Has an error"
+
+#: src/routes/automations/copy.ts
+msgid "have errors"
+msgstr "have errors"
 
 #: src/routes/automations/copy.ts
 msgid "have questions for you"
@@ -2521,10 +2529,6 @@ msgstr "is created"
 msgid "is live"
 msgstr "is live"
 
-#: src/routes/automations/copy.ts
-msgid "is stuck"
-msgstr "is stuck"
-
 #: src/routes/extensions/detail.tsx
 msgid "is waiting."
 msgstr "is waiting."
@@ -2561,9 +2565,17 @@ msgstr "It is blocked and starts nothing. Ask the agent to fix the plan."
 msgid "It is not installed in this workspace, or the address is wrong."
 msgstr "It is not installed in this workspace, or the address is wrong."
 
+#: src/routes/jobs/plain.ts
+msgid "It is trying again now."
+msgstr "It is trying again now."
+
 #: src/routes/extensions/detail.tsx
 msgid "It loses its access to this workspace and stops running. The data it brought in, the fields it added and its saved views stay."
 msgstr "It loses its access to this workspace and stops running. The data it brought in, the fields it added and its saved views stay."
+
+#: src/routes/jobs/plain.ts
+msgid "It lost access to an account or record it needs, since {since}. It continues once access is back."
+msgstr "It lost access to an account or record it needs, since {since}. It continues once access is back."
 
 #: src/routes/jobs/plain.ts
 msgid "It lost access to an account or record it needs."
@@ -2623,9 +2635,10 @@ msgstr "It starts on a new event"
 msgid "It starts when a record {0}"
 msgstr "It starts when a record {0}"
 
-#: src/routes/jobs/detail.tsx
-msgid "It stopped trying"
-msgstr "It stopped trying"
+#. placeholder {0}: whenText(error.nextTryAt, now, timeZone, i18n, false)
+#: src/routes/jobs/plain.ts
+msgid "It tries again {0}."
+msgstr "It tries again {0}."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "It uses {memberName}’s account, so {memberName} must allow it first."
@@ -2655,9 +2668,22 @@ msgstr "Its earlier rules can’t be turned back on. After restoring, add a star
 msgid "Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the plan."
 msgstr "Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the plan."
 
+#. placeholder {0}: error.failedRuns
+#: src/routes/jobs/plain.ts
+msgid "Its last {0} runs failed, since {since}."
+msgstr "Its last {0} runs failed, since {since}."
+
 #: src/routes/jobs/plain.ts
 msgid "Its last run did not finish in time."
 msgstr "Its last run did not finish in time."
+
+#: src/routes/jobs/plain.ts
+msgid "Its last run failed {since}."
+msgstr "Its last run failed {since}."
+
+#: src/routes/automations/copy.ts
+msgid "Its last run failed, or it lost access. It keeps trying; retry to try again now."
+msgstr "Its last run failed, or it lost access. It keeps trying; retry to try again now."
 
 #: src/routes/jobs/plain.ts
 msgid "its next look came due"
@@ -2682,10 +2708,6 @@ msgstr "Its record was deleted."
 #: src/routes/jobs/plain.ts
 msgid "Its record was merged into one that already had a job."
 msgstr "Its record was merged into one that already had a job."
-
-#: src/routes/jobs/plain.ts
-msgid "Its runs failed twice in a row. Retry it once the cause is fixed."
-msgstr "Its runs failed twice in a row. Retry it once the cause is fixed."
 
 #: src/routes/jobs/plain.ts
 #: src/routes/jobs/record-start.tsx
@@ -2787,6 +2809,10 @@ msgstr "Last job outcome"
 #: src/routes/automations/copy.ts
 msgid "Last ran"
 msgstr "Last ran"
+
+#: src/routes/jobs/plain.ts
+msgid "Last run failed"
+msgstr "Last run failed"
 
 #: src/routes/jobs/triggers.tsx
 msgid "Last skipped call ·"
@@ -2942,6 +2968,10 @@ msgstr "Loading…"
 #: src/routes/jobs/detail.tsx
 msgid "Looks again"
 msgstr "Looks again"
+
+#: src/routes/jobs/plain.ts
+msgid "Lost access"
+msgstr "Lost access"
 
 #: src/routes/jobs/plain.ts
 msgid "Make a change"
@@ -3321,10 +3351,6 @@ msgstr "No field-level output was recorded."
 #: src/routes/automations/copy.ts
 msgid "No line assigned"
 msgstr "No line assigned"
-
-#: src/routes/jobs/state.tsx
-msgid "No live jobs"
-msgstr "No live jobs"
 
 #: src/routes/jobs/plain.ts
 msgid "No longer waits between {what}."
@@ -3807,8 +3833,8 @@ msgid "Paused after failures"
 msgstr "Paused after failures"
 
 #: src/routes/automations/copy.ts
-msgid "Paused after five failed runs"
-msgstr "Paused after five failed runs"
+msgid "Paused after five jobs failed"
+msgstr "Paused after five jobs failed"
 
 #: src/routes/automations/page.tsx
 msgid "Paused after repeated failures"
@@ -4225,7 +4251,6 @@ msgid "Retainer's access to this {provider} account ended. Connect again to resu
 msgstr "Retainer's access to this {provider} account ended. Connect again to resume imports."
 
 #: src/routes/automations/copy.ts
-#: src/routes/jobs/detail.tsx
 #: src/routes/jobs/plan-overview.tsx
 msgid "Retry"
 msgstr "Retry"
@@ -4234,17 +4259,21 @@ msgstr "Retry"
 msgid "Retry {n}"
 msgstr "Retry {n}"
 
+#: src/routes/jobs/plan-overview.tsx
+msgid "Retry all {failingCount}"
+msgstr "Retry all {failingCount}"
+
 #: src/routes/automations/copy.ts
 msgid "Retry all {n}"
 msgstr "Retry all {n}"
 
-#: src/routes/jobs/plan-overview.tsx
-msgid "Retry all {stuckCount}"
-msgstr "Retry all {stuckCount}"
-
 #: src/routes/jobs/detail.tsx
 msgid "Retry authorized"
 msgstr "Retry authorized"
+
+#: src/routes/jobs/detail.tsx
+msgid "Retry now"
+msgstr "Retry now"
 
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Retry provider cleanup"
@@ -4332,10 +4361,6 @@ msgstr "Review start"
 #: src/routes/automations/copy.ts
 msgid "Review start rules"
 msgstr "Review start rules"
-
-#: src/routes/automations/copy.ts
-msgid "Review stuck job"
-msgstr "Review stuck job"
 
 #: src/routes/extensions/model.ts
 msgid "Review the new AI access before applying this update."
@@ -5027,12 +5052,6 @@ msgstr "Stopped. Anything it already sent stays sent."
 msgid "Stops when"
 msgstr "Stops when"
 
-#: src/routes/automations/copy.ts
-#: src/routes/jobs/plan-overview.tsx
-#: src/routes/jobs/state.tsx
-msgid "Stuck"
-msgstr "Stuck"
-
 #: src/routes/extensions/model.ts
 #: src/routes/extensions/run-history.tsx
 msgid "Succeeded"
@@ -5120,12 +5139,16 @@ msgid "The agent hasn’t finished setting it up. Tell it here what is missing."
 msgstr "The agent hasn’t finished setting it up. Tell it here what is missing."
 
 #: src/routes/jobs/detail.tsx
-msgid "The agent reads it after a retry."
-msgstr "The agent reads it after a retry."
-
-#: src/routes/jobs/detail.tsx
 msgid "The agent reads it as soon as its current run ends."
 msgstr "The agent reads it as soon as its current run ends."
+
+#: src/routes/jobs/detail.tsx
+msgid "The agent reads it on its next try, within 15 minutes."
+msgstr "The agent reads it on its next try, within 15 minutes."
+
+#: src/routes/jobs/detail.tsx
+msgid "The agent reads it once access is back."
+msgstr "The agent reads it once access is back."
 
 #: src/routes/jobs/detail.tsx
 msgid "The agent reads it right away."
@@ -5367,6 +5390,10 @@ msgstr "The WhatsApp sender is unavailable"
 #: src/routes/jobs/plain.ts
 msgid "The WhatsApp template is unavailable or approval could not be confirmed"
 msgstr "The WhatsApp template is unavailable or approval could not be confirmed"
+
+#: src/routes/automations/copy.ts
+msgid "Their last runs failed, or they lost access. They keep trying; retry to try again now."
+msgstr "Their last runs failed, or they lost access. They keep trying; retry to try again now."
 
 #: src/routes/jobs/detail.tsx
 msgid "Then waited until"
@@ -5664,19 +5691,6 @@ msgstr "Turned on by {agent}"
 msgid "Turning on {name}"
 msgstr "Turning on {name}"
 
-#: src/routes/automations/copy.ts
-msgid "Two runs failed in a row for each. Retry once the cause is fixed."
-msgstr "Two runs failed in a row for each. Retry once the cause is fixed."
-
-#: src/routes/jobs/plain.ts
-msgid "Two runs failed in a row."
-msgstr "Two runs failed in a row."
-
-#: src/routes/automations/copy.ts
-#: src/routes/jobs/plain.ts
-msgid "Two runs failed in a row. Retry once the cause is fixed."
-msgstr "Two runs failed in a row. Retry once the cause is fixed."
-
 #: src/routes/extensions/detail.tsx
 #: src/routes/extensions/list.tsx
 msgid "Unavailable extension"
@@ -5839,7 +5853,7 @@ msgstr "Use an API key instead"
 msgid "Use Reconnect to change credentials or account settings."
 msgstr "Use Reconnect to change credentials or account settings."
 
-#. placeholder {0}: job.runsStarted
+#. placeholder {0}: job.runsUsed
 #. placeholder {1}: job.limits.maxRuns
 #: src/routes/jobs/plain.ts
 msgid "Used {0} of {1} runs{sends}.{ends}"

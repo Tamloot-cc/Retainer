@@ -909,7 +909,8 @@ function jobCandidates(
       case when timing.status='missed_start' then j.start_at+${startWindow(tx)}
         else j.ended_at end as ended_at,
       j.start_at,j.start_zone,timing.status='missed_start' as missed_start,
-      case when j.state in ('waiting','needs_you') and timing.status is null then j.timer_at end as next_check,
+      case when j.state in ('waiting','needs_you') and timing.status is null then
+        case when j.failing_since is null then j.timer_at else least(j.next_run_at,j.timer_at) end end as next_check,
       q.id as question_id,j.authority#>>'{calls,agentId}' as voice_id,
       greatest(j.started_at,j.ended_at,q.created_at,recent.finished_at) as changed_at,
       case when j.plan_kind='one_off' then p.created_at else j.started_at end as created_at,
@@ -917,7 +918,7 @@ function jobCandidates(
       j.authority ? 'calls' and (voice.active_version_id is null or voice.pause_reason is not null) as voice_blocked,
       array_remove(array[
         case when q.id is not null then 'question' end,
-        case when j.state='stuck' and timing.status is distinct from 'missed_start' then 'stuck' end,
+        case when j.failing_since is not null and timing.status is distinct from 'missed_start' then 'failing' end,
         case when timing.status='missed_start' and j.missed_start_acknowledged_at is null
           and ${editor(caller)} and j.authority->>'principalUserId'=${member(caller)} then 'missed_start' end,
         case when j.ended_at is null and timing.status is distinct from 'missed_start'

@@ -132,13 +132,14 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
 
   async function job(
     parent: Awaited<ReturnType<typeof plan>>,
-    state: 'waiting' | 'stuck' | 'done',
+    state: 'waiting' | 'failing' | 'done',
   ) {
     const id = randomUUID();
     await db`insert into jobs(id,workspace_id,plan_id,plan_kind,version_id,key_mode,input,state,
-      authority,started_by,expires_at,limits,ended_at)
-      values (${id},${workspace},${parent.id},${parent.kind},${parent.revision},'occurrence','{}',${state},
-        ${authority},${actor},now()+interval '1 day',${db.json(version.limits)},case when ${state}='done' then now() end)`;
+      authority,started_by,expires_at,limits,ended_at,state_reason,failing_since)
+      values (${id},${workspace},${parent.id},${parent.kind},${parent.revision},'occurrence','{}',${state === 'failing' ? 'waiting' : state},
+        ${authority},${actor},now()+interval '1 day',${db.json(version.limits)},case when ${state}='done' then now() end,
+        ${state === 'failing' ? 'run_failed' : null},case when ${state}='failing' then now() end)`;
     return id;
   }
 
@@ -226,7 +227,7 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
     await db`insert into job_questions (workspace_id,job_id,recipient_user_id,question)
       values (${workspace},${id},${person.id},'Which coverage option?')`;
   }
-  for (let i = 0; i < 30; i++) await job(failed, 'stuck');
+  for (let i = 0; i < 30; i++) await job(failed, 'failing');
   await plan(
     'New patient welcome',
     'Send a welcome note when a new patient is registered.',
@@ -278,11 +279,11 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
       .getByRole('list', { name: 'Needs attention' })
       .getByRole('listitem')
       .filter({ has: screen.getByRole('heading', { name: 'Insurance details · בדיקת ביטוח' }) });
-    await expect(simpleInsurance.getByText('Paused after five failed runs')).toBeVisible();
+    await expect(simpleInsurance.getByText('Paused after five jobs failed')).toBeVisible();
     await captureSimple(screen, 'simple-automations', size);
     if (!phone) await captureLocalization(screen, 'simple-en', info);
     await activate(simpleInsurance.getByRole('link', { name: 'See what failed' }));
-    await expect(screen.getByText('Five runs failed, so it paused itself')).toBeVisible();
+    await expect(screen.getByText('Five jobs failed in a row, so it paused itself')).toBeVisible();
     await expect(
       screen
         .getByRole('navigation', { name: 'Breadcrumb' })
@@ -367,9 +368,9 @@ test('uses the workspace views with populated data on desktop, phone and in Hebr
 
   const insurance = group('Insurance details · בדיקת ביטוח');
   await expect(insurance.getByText('Phone', { exact: true })).toBeVisible();
-  await expect(insurance.getByText('Paused after five failed runs')).toBeVisible();
+  await expect(insurance.getByText('Paused after five jobs failed')).toBeVisible();
   await expect(insurance.getByRole('link', { name: 'See what failed' })).toBeVisible();
-  await expect(insurance.getByText('30 jobs are stuck')).toBeVisible();
+  await expect(insurance.getByText('30 jobs have errors')).toBeVisible();
   await expect(insurance.getByText('5 jobs have questions for you')).toBeVisible();
   const draft = group('Referral intake');
   await expect(draft).toHaveCount(1);
@@ -700,7 +701,7 @@ test('confirms stopping every live job, and asks which start rules a restore tur
 
   await page.goto(`${accounts.url}/app/w/cedar-clinic/jobs/plans/${draft.planId}`);
   const live = () => accounts.owner`select id from jobs where plan_id=${draft.planId}
-    and state in ('running','waiting','needs_you','stuck')`;
+    and state in ('running','waiting','needs_you')`;
   const more = page.getByRole('button', { name: 'More plan actions' });
   await more.click();
   await page.getByRole('menuitem', { name: /^Stop all 2 / }).click();

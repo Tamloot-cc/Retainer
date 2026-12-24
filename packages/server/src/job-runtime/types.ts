@@ -16,7 +16,7 @@ import {
 import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 
-export const liveJobStates = ['running', 'waiting', 'needs_you', 'stuck'] as const;
+export const liveJobStates = ['running', 'waiting', 'needs_you'] as const;
 export type JobState = (typeof liveJobStates)[number] | 'done' | 'stopped' | 'expired';
 export type KeyMode = 'record' | 'occurrence';
 export type PlanKind = 'shared' | 'one_off';
@@ -195,7 +195,10 @@ export type JobView = {
   limits: JobLimits;
   runs_started: number;
   send_count: number;
+  /** Failed runs in a row. A settled run clears it. */
   failure_streak: number;
+  /** Since when a live job carries an error; `state_reason` says which. Null when it has none. */
+  failing_since: Date | null;
   final_due_at: Date | null;
   final_run_id: string | null;
   notes: JobInput;

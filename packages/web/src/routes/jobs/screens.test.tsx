@@ -81,11 +81,11 @@ const job = (id: string, extra: Partial<JobView> = {}): JobView => ({
   goal: 'Get every consulted patient to book',
   focus: { id: `${id}-record`, label: `Patient ${id}` },
   state: 'waiting',
-  actions:
-    extra.state === 'stuck'
-      ? { retry: { ok: true } }
-      : { retry: { ok: false, code: 'job_not_stuck' } },
+  actions: extra.error
+    ? { retry: { ok: true } }
+    : { retry: { ok: false, code: 'job_not_failing' } },
   stateReason: null,
+  error: null,
   startedBy: { type: 'agent', id: 'trigger' },
   startedAt: iso(-48),
   endedAt: null,
@@ -94,8 +94,11 @@ const job = (id: string, extra: Partial<JobView> = {}): JobView => ({
   ...extra,
 });
 
+const runFailed = { code: 'run_failed', since: iso(-1), failedRuns: 2, nextTryAt: iso(1) };
+
 const stats = (live: Partial<JobPlanStats['live']>, ended: JobPlanStats['ended'] = []) => ({
-  live: { running: 0, waiting: 0, needs_you: 0, stuck: 0, ...live },
+  live: { running: 0, waiting: 0, needs_you: 0, ...live },
+  failing: 0,
   ended,
   sendsLast30Days: 31,
   lastSendAt: iso(-1),
@@ -135,7 +138,7 @@ afterEach(() => {
 });
 
 it('groups what needs attention by automation, one action per line', async () => {
-  const stuckPlan = {
+  const failingPlan = {
     ref: { kind: 'plan' as const, id: 'clinic' },
     usage: { phone: false, agent: false, llm: false },
     name: 'Pre-treatment follow-up',
@@ -143,8 +146,8 @@ it('groups what needs attention by automation, one action per line', async () =>
     recordLabel: null,
     state: 'active' as const,
     start: { kind: 'schedule' as const, at: iso(30) },
-    attention: ['stuck' as const],
-    attentionCounts: { stuck: 1 },
+    attention: ['failing' as const],
+    attentionCounts: { failing: 1 },
     activeVersionId: 'clinic-v1',
     actions: { retry: { ok: true as const }, stop: { ok: true as const } },
     exceptions: [
@@ -153,7 +156,7 @@ it('groups what needs attention by automation, one action per line', async () =>
         recordLabel: 'Patient Noa',
         jobId: 'noa',
         actions: { retry: { ok: true as const } },
-        attention: ['stuck' as const],
+        attention: ['failing' as const],
       },
     ],
     counts: { active: 13, attention: 1 },
@@ -162,8 +165,8 @@ it('groups what needs attention by automation, one action per line', async () =>
   const list = vi.spyOn(api, 'listAutomations').mockImplementation(async ({ view } = {}) => ({
     items:
       view === 'attention'
-        ? [stuckPlan]
-        : [{ ...stuckPlan, attention: [], attentionCounts: {}, exceptions: [] }],
+        ? [failingPlan]
+        : [{ ...failingPlan, attention: [], attentionCounts: {}, exceptions: [] }],
     nextCursor: null,
     unavailable: [],
     attentionCount: view === 'attention' ? 1 : undefined,
@@ -173,7 +176,7 @@ it('groups what needs attention by automation, one action per line', async () =>
   show(<AutomationsPage />);
   const group = await screen.findByRole('list', { name: 'Needs attention' });
   expect(within(group).getByRole('link', { name: 'Pre-treatment follow-up' })).toBeTruthy();
-  expect(within(group).getByText(/is stuck/).textContent).toBe('Patient Noa is stuck');
+  expect(within(group).getByText(/has an error/).textContent).toBe('Patient Noa has an error');
   expect(within(group).getByRole('link', { name: 'Patient Noa' }).getAttribute('href')).toBe(
     '/jobs/noa',
   );
@@ -191,14 +194,14 @@ it('says how many a bulk retry put back, keeps Retry for the rest, and answers q
   const two = ['noa', 'eli'].map((id) => ({
     ref: { kind: 'job' as const, id },
     recordLabel: `Patient ${id}`,
-    attention: ['stuck' as const],
+    attention: ['failing' as const],
   }));
   const asked = {
     ref: { kind: 'question' as const, id: 'q1' },
     recordLabel: 'Patient dan',
     attention: ['external_action' as const],
   };
-  const stuckPlan = {
+  const failingPlan = {
     ref: { kind: 'plan' as const, id: 'clinic' },
     usage: { phone: false, agent: false, llm: false },
     name: 'Pre-treatment follow-up',
@@ -206,15 +209,15 @@ it('says how many a bulk retry put back, keeps Retry for the rest, and answers q
     recordLabel: null,
     state: 'active' as const,
     start: { kind: 'schedule' as const },
-    attention: ['stuck' as const, 'external_action' as const],
-    attentionCounts: { stuck: 2, external_action: 1 },
+    attention: ['failing' as const, 'external_action' as const],
+    attentionCounts: { failing: 2, external_action: 1 },
     activeVersionId: 'clinic-v1',
     actions: { retry: { ok: true as const }, stop: { ok: true as const } },
     exceptions: [...two, asked],
     counts: { active: 5, attention: 3 },
   };
   vi.spyOn(api, 'listAutomations').mockImplementation(async ({ view } = {}) => ({
-    items: view === 'attention' ? [stuckPlan] : [],
+    items: view === 'attention' ? [failingPlan] : [],
     nextCursor: null,
     unavailable: [],
   }));
@@ -243,15 +246,15 @@ it('shows exact attention counts even when a reason has no sampled jobs', async 
     recordLabel: null,
     state: 'active' as const,
     start: { kind: 'schedule' as const },
-    attention: ['stuck' as const, 'question' as const],
-    attentionCounts: { stuck: 30, question: 5 },
+    attention: ['failing' as const, 'question' as const],
+    attentionCounts: { failing: 30, question: 5 },
     activeVersionId: 'clinic-v1',
     actions: { retry: { ok: true as const }, stop: { ok: true as const } },
     exceptions: Array.from({ length: 5 }, (_, i) => ({
       ref: { kind: 'job' as const, id: String(i) },
       jobId: String(i),
       recordLabel: `Patient ${i}`,
-      attention: ['stuck' as const],
+      attention: ['failing' as const],
     })),
   };
   vi.spyOn(api, 'listAutomations').mockImplementation(async ({ view } = {}) => ({
@@ -269,9 +272,9 @@ it.each([
   { allowed: false, jobs: 1, bulk: true, label: null },
   { allowed: true, jobs: 2, bulk: false, label: 'Retry 2' },
 ])(
-  'respects individual retry permissions for $jobs stuck jobs',
+  'respects individual retry permissions for $jobs jobs with errors',
   async ({ allowed, jobs, bulk, label }) => {
-    const stuckPlan = {
+    const failingPlan = {
       ref: { kind: 'plan' as const, id: 'clinic' },
       usage: { phone: false, agent: false, llm: false },
       name: 'Pre-treatment follow-up',
@@ -279,8 +282,8 @@ it.each([
       recordLabel: null,
       state: 'active' as const,
       start: { kind: 'schedule' as const },
-      attention: ['stuck' as const],
-      attentionCounts: { stuck: jobs },
+      attention: ['failing' as const],
+      attentionCounts: { failing: jobs },
       activeVersionId: 'clinic-v1',
       actions: {
         retry: bulk ? { ok: true as const } : { ok: false as const, code: 'forbidden' },
@@ -290,14 +293,14 @@ it.each([
         ref: { kind: 'job' as const, id: String(i) },
         jobId: String(i),
         recordLabel: `Patient ${i}`,
-        attention: ['stuck' as const],
+        attention: ['failing' as const],
         actions: {
-          retry: allowed ? { ok: true as const } : { ok: false as const, code: 'job_run_limit' },
+          retry: allowed ? { ok: true as const } : { ok: false as const, code: 'job_time_limit' },
         },
       })),
     };
     vi.spyOn(api, 'listAutomations').mockImplementation(async ({ view } = {}) => ({
-      items: view === 'attention' ? [stuckPlan] : [],
+      items: view === 'attention' ? [failingPlan] : [],
       nextCursor: null,
       unavailable: [],
     }));
@@ -370,12 +373,13 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
   vi.spyOn(api, 'jobPlan').mockResolvedValue(
     detail({ status: 'paused', pausedReason: 'failures' }),
   );
-  vi.spyOn(api, 'jobPlanStats').mockResolvedValue(
-    stats({ waiting: 3, stuck: 2 }, [
+  vi.spyOn(api, 'jobPlanStats').mockResolvedValue({
+    ...stats({ waiting: 5 }, [
       { state: 'done', outcome: 'All pre-treatment tasks are done', count: 4 },
       { state: 'stopped', outcome: null, count: 1 },
     ]),
-  );
+    failing: 2,
+  });
   vi.spyOn(api, 'previewJobTrigger').mockResolvedValue({ matched: 7, wouldStart: 2, sample: [] });
   vi.spyOn(api, 'jobPlanSweeps').mockResolvedValue({
     items: [
@@ -396,17 +400,14 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
     nextCursor: null,
   });
   vi.spyOn(api, 'jobs').mockImplementation(async (options = {}) => ({
-    items:
-      options.state === 'stuck'
-        ? [job('noa', { state: 'stuck', timer: null, stateReason: 'run_failed' })]
-        : [job('dana')],
+    items: options.failing ? [job('noa', { error: runFailed })] : [job('dana')],
     nextCursor: null,
   }));
   const retry = vi
     .spyOn(api, 'retryJobPlanJobs')
     .mockResolvedValue({ planId: 'clinic', affectedJobs: 2 });
   show(<JobPlanPage />);
-  expect(await screen.findByText('Five runs failed, so it paused itself')).toBeTruthy();
+  expect(await screen.findByText('Five jobs failed in a row, so it paused itself')).toBeTruthy();
   expect(await screen.findByText('5 records on hold')).toBeTruthy();
   expect(screen.getByText('Nothing runs')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
@@ -416,8 +417,8 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
   const people = await screen.findByRole('list', { name: 'Records in progress' });
   const [first] = within(people).getAllByRole('listitem');
   expect(first?.textContent).toContain('Patient noa');
-  expect(first?.textContent).toContain('Stuck');
-  expect(first?.textContent).toContain('Two runs failed in a row.');
+  expect(first?.textContent).toContain('Last run failed');
+  expect(first?.textContent).toContain('Its last 2 runs failed');
   // A paused plan holds its jobs, so they promise no next look and offer no retry.
   expect(within(people).getByRole('button', { name: 'Retry' })).toBeTruthy();
   expect(people.textContent).not.toContain('Continues');
@@ -635,16 +636,18 @@ it('lists a record’s jobs with live ones first, each with its plan and next lo
   );
 });
 
-it('promises no next look for a Stuck job, whose timer waits for a retry', async () => {
+it('shows a job’s error and its next try instead of its next look', async () => {
   vi.spyOn(api, 'jobs').mockImplementation(async ({ ended } = {}) => ({
-    items: ended ? [] : [job('stuck', { name: 'Pre-treatment follow-up', state: 'stuck' })],
+    items: ended ? [] : [job('failing', { error: runFailed })],
     nextCursor: null,
   }));
   show(<RecordJobs recordId="dana" />);
   const [row] = within(
     await screen.findByRole('list', { name: 'Jobs on this record' }),
   ).getAllByRole('listitem');
-  expect(row?.textContent).toContain('Stuck');
+  expect(row?.textContent).toContain('Waiting');
+  expect(row?.textContent).toContain('Last run failed');
+  expect(row?.textContent).toContain('It tries again');
   expect(row?.textContent).not.toContain('Next look');
 });
 

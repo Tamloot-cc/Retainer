@@ -15,7 +15,7 @@ import { lockPlanRouting } from '../job-runtime/delivery.js';
 import { setPlanPause } from '../job-runtime/pause.js';
 import { jobRetryError } from '../job-runtime/review.js';
 import { missedStart } from '../job-runtime/start-time.js';
-import { closeJob, isLiveJob, jobClock, lockJob, openRun } from '../job-runtime/state.js';
+import { closeJob, isLiveJob, jobClock, lockJob } from '../job-runtime/state.js';
 import { type JobView, liveJobStates } from '../job-runtime/types.js';
 import {
   discardPausedAutomationWork,
@@ -336,12 +336,12 @@ export async function inspectControl(
     block(out, 'job_closed', 'This job has already ended.');
   let resend: Awaited<ReturnType<Jobs['unknownSend']>>;
   if (action === 'retry' && job) {
-    const error = jobRetryError(job, await jobClock(tx), !!(await openRun(tx, job)));
+    const error = jobRetryError(job, await jobClock(tx));
     if (error) block(out, error.code, error.message);
   } else if (action === 'retry') {
-    const [stuck] = await tx<{ count: number }[]>`select count(*)::int as count from jobs
-      where workspace_id=${workspace} and plan_id=${planId} and state='stuck'`;
-    if (!stuck?.count) block(out, 'job_not_stuck', 'No job of this plan is stuck.');
+    const [failing] = await tx`select 1 from jobs where workspace_id=${workspace}
+      and plan_id=${planId} and failing_since is not null and state<>'running' limit 1`;
+    if (!failing) block(out, 'job_not_failing', 'No job of this plan has an error to retry.');
   } else if (action === 'run_now') {
     if (plan.status !== 'active' || !(await resources.jobs.canRunNow(tx, workspace, planId)))
       block(out, 'job_no_schedule', 'Only an active plan with a schedule can run now.');
@@ -434,7 +434,7 @@ export async function inspectControl(
         await resources.jobs.retryLockedJob(tx, workspace, job);
         state = 'waiting';
       } else if (action === 'retry') {
-        await resources.jobs.retryStuck(tx, workspace, planId);
+        await resources.jobs.retryFailing(tx, workspace, planId);
       } else if (action === 'run_now' && plan.active_version_id) {
         await resources.jobs.runNowInTransaction(
           tx,

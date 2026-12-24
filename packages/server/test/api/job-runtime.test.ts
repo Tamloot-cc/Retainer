@@ -2291,7 +2291,10 @@ it('keeps a queued extension call from dispatching after revocation of the revie
   await expect(broker.poll(lease, action.actionId)).rejects.toMatchObject({
     code: 'job_authority_lost',
   });
-  await expect(jobs.get(owner, jobId)).resolves.toMatchObject({ state: 'stuck' });
+  await expect(jobs.get(owner, jobId)).resolves.toMatchObject({
+    state: 'waiting',
+    state_reason: 'job_authority_lost',
+  });
   expect(
     await db.owner`select dispatch_state,dispatch_nonce from job_actions where id=${action.actionId}`,
   ).toEqual([{ dispatch_state: 'reserved', dispatch_nonce: null }]);

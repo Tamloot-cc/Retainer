@@ -4,7 +4,7 @@ EXTENDS Naturals, Sequences
 CONSTANTS MaxRuns, MaxAttempts, DeliveryCount, ModelEffects, MaxVersion, Mutation
 
 WaitingStates == {"Waiting", "NeedsYou"}
-LiveStates == WaitingStates \cup {"Running", "Stuck"}
+LiveStates == WaitingStates \cup {"Running"}
 TerminalStates == {"Done", "Stopped", "Expired"}
 Endings == {"wait", "ask", "finish"}
 DeadlineStates == {"Before", "Due", "FinalStarted"}
@@ -34,6 +34,7 @@ Terminal == job.phase \in TerminalStates
 Pending == inbox \ handled
 Late == Pending \ job.batch.rows
 AtDeadline == job.deadline # "Before"
+HasStarted == job.lastToken > 0
 FinalRun == AtDeadline \/ job.runs = MaxRuns
 Current(token) == Live /\ job.lease = token
 OwnsSettlement(token) ==
@@ -44,10 +45,17 @@ OwnsSettlement(token) ==
 IdlePhase == IF job.question THEN "NeedsYou" ELSE "Waiting"
 
 Fence(j) == [j EXCEPT !.lease = 0]
+
+\* A run that failed, lost its access or met the deadline hands its rows back
+\* and spends nothing from the run budget. The next claim starts a new run.
+ReturnRun(j) ==
+    [Fence(j) EXCEPT !.batch = NoBatch, !.slotReserved = FALSE, !.refused = FALSE,
+        !.runs = IF j.slotReserved /\ Mutation # "chargeFailedRun" THEN @ - 1 ELSE @]
+
 EndJob(j, phase) ==
     [Fence(j) EXCEPT !.phase = phase, !.batch = NoBatch,
         !.slotReserved = FALSE, !.timer = 0, !.question = FALSE,
-        !.refused = FALSE]
+        !.refused = FALSE, !.failing = FALSE]
 
 \* A claim under the job's lock reads the active version. Approval takes the
 \* same lock, so the claim sees the current value. The stale-read mutation
@@ -63,7 +71,7 @@ AbandonEffect ==
 InitWith(window) ==
     /\ job = [phase |-> "New", batch |-> NoBatch, lease |-> 0,
                lastToken |-> 0, runs |-> 0, slotReserved |-> FALSE,
-               failures |-> 0, deadline |-> "Before", access |-> TRUE,
+               failing |-> FALSE, deadline |-> "Before", access |-> TRUE,
                timer |-> 0, question |-> FALSE, version |-> 1,
                runVersion |-> 1, refused |-> FALSE, stopRule |-> FALSE,
                startWindow |-> window, missedStart |-> FALSE]
@@ -95,15 +103,18 @@ ClaimVersion(seen) ==
     THEN IF Mutation = "keepOldVersion" THEN job.version ELSE seen
     ELSE job.version
 
-ClaimGuard(retry) ==
-    /\ IF retry THEN job.phase = "Stuck" ELSE job.phase \in WaitingStates
+\* An error does not bar a claim. When the next try comes (the growing delay, a
+\* delivery, a new version or a person's Retry) is time, which is not modeled.
+ClaimGuard ==
+    /\ job.phase \in WaitingStates
     /\ job.access
-    /\ Pending # {} \/ AtDeadline \/ retry \/ job.slotReserved
-    /\ job.runs > 0 \/ job.startWindow \in {"Immediate", "Open"}
+    /\ ~job.failing \/ Mutation # "freezeFailed"
+    /\ Pending # {} \/ AtDeadline \/ job.slotReserved
+    /\ HasStarted \/ job.startWindow \in {"Immediate", "Open"}
        \/ (Mutation = "earlyFirstClaim" /\ job.startWindow = "Before")
        \/ (Mutation = "lateFirstClaim" /\ job.startWindow = "Closed")
 
-Claim(retry, seen) ==
+Claim(seen) ==
     LET token == job.lastToken + 1
         version == ClaimVersion(seen)
         batch == IF job.batch = NoBatch
@@ -112,7 +123,7 @@ Claim(retry, seen) ==
                       THEN [job.batch EXCEPT !.rows = Pending]
                       ELSE job.batch
     IN
-    /\ ClaimGuard(retry)
+    /\ ClaimGuard
     /\ ~recordMatches \/ Mutation = "ignoreStopRule"
     /\ token \in Tokens
     /\ job.slotReserved \/ job.runs < MaxRuns
@@ -121,7 +132,6 @@ Claim(retry, seen) ==
                    !.runs = IF job.slotReserved THEN @ ELSE @ + 1,
                    !.slotReserved = TRUE,
                    !.deadline = IF AtDeadline THEN "FinalStarted" ELSE @,
-                   !.failures = IF retry THEN 0 ELSE @,
                    !.version = version,
                    !.runVersion = IF NewRun \/ Mutation = "moveInFlight"
                                   THEN version ELSE @]
@@ -132,13 +142,13 @@ Claim(retry, seen) ==
 \* The same claim, when the focus record matches stopWhen: the job moves to
 \* the active version if no run is open, then ends Stopped with the reason
 \* stop_rule. No run starts and no token is issued.
-StopAtClaim(retry, seen) ==
+StopAtClaim(seen) ==
     LET moved == [job EXCEPT !.version = IF NewRun THEN seen ELSE @]
         stopped == IF Mutation = "stopRuleKeepsTimer"
                    THEN [Fence(moved) EXCEPT !.phase = "Stopped"]
                    ELSE EndJob(moved, "Stopped")
     IN
-    /\ ClaimGuard(retry)
+    /\ ClaimGuard
     /\ recordMatches
     /\ job' = [stopped EXCEPT !.stopRule = TRUE]
     /\ UNCHANGED <<inbox, handled, notes, runLog, timerCandidate, effect, env>>
@@ -161,7 +171,7 @@ Settle(token, ending, setTimer) ==
                  ELSE IF stopByRule THEN "Stopped"
                  ELSE IF ending = "ask" THEN "NeedsYou" ELSE "Waiting"
         settled == [Fence(job) EXCEPT !.phase = phase, !.batch = NoBatch,
-                        !.slotReserved = FALSE, !.failures = 0,
+                        !.slotReserved = FALSE, !.failing = FALSE,
                         !.timer = IF setTimer THEN token ELSE @,
                         !.question = (ending = "ask"), !.refused = FALSE]
     IN
@@ -179,16 +189,12 @@ Settle(token, ending, setTimer) ==
     /\ effect' = AbandonEffect
     /\ UNCHANGED <<timerCandidate, env>>
 
+\* The job stays live with an error. Its timer, its question and its rows stay.
 Fail(token) ==
-    LET failures == job.failures + 1
-        failed == [Fence(job) EXCEPT !.failures = failures,
-                       !.slotReserved = FALSE, !.question = FALSE,
-                       !.refused = FALSE,
-                       !.timer = IF job.timer = 0 THEN token ELSE @,
-                       !.phase = IF failures = 2 THEN "Stuck" ELSE "Waiting"]
+    LET failed == [ReturnRun(job) EXCEPT !.failing = TRUE, !.phase = IdlePhase]
     IN
     /\ Current(token)
-    /\ job' = IF FinalRun THEN EndJob(failed, "Expired") ELSE failed
+    /\ job' = IF AtDeadline THEN EndJob(failed, "Expired") ELSE failed
     /\ effect' = AbandonEffect
     /\ UNCHANGED <<inbox, handled, notes, runLog, timerCandidate, env>>
 
@@ -227,16 +233,16 @@ AdvanceStartWindow ==
     /\ UNCHANGED <<inbox, handled, notes, runLog, timerCandidate, effect, env>>
 
 ExpireMissedStart ==
-    /\ Live /\ job.startWindow = "Closed" /\ job.runs = 0
+    /\ Live /\ job.startWindow = "Closed" /\ ~HasStarted
     /\ job' = [EndJob(job, "Expired") EXCEPT !.missedStart = TRUE]
     /\ UNCHANGED <<inbox, handled, notes, runLog, timerCandidate, effect, env>>
 
 ReachDeadline ==
-    LET due == [Fence(job) EXCEPT !.deadline = "Due"]
+    LET due == [ReturnRun(job) EXCEPT !.deadline = "Due"]
     IN
     /\ Live /\ ~AtDeadline
-    /\ job.startWindow = "Immediate" \/ job.runs > 0
-    /\ job' = IF job.phase = "Stuck" \/ job.runs = MaxRuns
+    /\ job.startWindow = "Immediate" \/ HasStarted
+    /\ job' = IF job.runs = MaxRuns
                THEN EndJob(due, "Expired")
                ELSE [due EXCEPT !.phase = IdlePhase]
     /\ effect' = AbandonEffect
@@ -248,17 +254,20 @@ ExpireFinalWindow ==
     /\ effect' = AbandonEffect
     /\ UNCHANGED <<inbox, handled, notes, runLog, timerCandidate, env>>
 
+\* No claim passes until access is back.
 RevokeAccess ==
-    LET revoked == [Fence(job) EXCEPT !.access = FALSE, !.phase = "Stuck"]
+    LET revoked == [ReturnRun(job) EXCEPT !.access = FALSE, !.failing = TRUE,
+                        !.phase = IdlePhase]
     IN
     /\ Live /\ job.access
     /\ job' = IF AtDeadline THEN EndJob(revoked, "Expired") ELSE revoked
     /\ effect' = AbandonEffect
     /\ UNCHANGED <<inbox, handled, notes, runLog, timerCandidate, env>>
 
+\* The next look finds access again. With nothing to run, the error is over.
 RestoreAccess ==
-    /\ job.phase = "Stuck" /\ ~job.access
-    /\ job' = [job EXCEPT !.access = TRUE]
+    /\ Live /\ ~job.access
+    /\ job' = [job EXCEPT !.access = TRUE, !.failing = @ /\ Pending # {}]
     /\ UNCHANGED <<inbox, handled, notes, runLog, timerCandidate, effect, env>>
 
 \* One representative logical intent with an immutable batch and admission
@@ -309,8 +318,7 @@ ResolveEffect(outcome) ==
 Next ==
     \/ Start
     \/ \E id \in ExternalIds : Deliver(id)
-    \/ \E retry \in BOOLEAN, seen \in ReadableVersions :
-        Claim(retry, seen) \/ StopAtClaim(retry, seen)
+    \/ \E seen \in ReadableVersions : Claim(seen) \/ StopAtClaim(seen)
     \/ LoseLease
     \/ \E token \in 1..job.lastToken :
         \/ \E ending \in Endings, setTimer \in BOOLEAN : Settle(token, ending, setTimer)
@@ -338,7 +346,7 @@ TypeOK ==
     /\ job \in [phase : {"New"} \cup LiveStates \cup TerminalStates,
               batch : [id : 0..MaxAttempts, rows : SUBSET DeliveryIds],
               lease : 0..MaxAttempts, lastToken : 0..MaxAttempts,
-              runs : 0..MaxRuns, slotReserved : BOOLEAN, failures : 0..2,
+              runs : 0..MaxRuns, slotReserved : BOOLEAN, failing : BOOLEAN,
               deadline : DeadlineStates, access : BOOLEAN, timer : 0..MaxAttempts,
               question : BOOLEAN, version : Versions, runVersion : Versions,
               refused : BOOLEAN, stopRule : BOOLEAN,
@@ -367,14 +375,14 @@ TimerAndEffectAgree ==
 
 TerminalCleanup ==
     Terminal => job.lease = 0 /\ job.timer = 0 /\ job.batch = NoBatch
-                /\ ~job.slotReserved /\ ~job.question
+                /\ ~job.slotReserved /\ ~job.question /\ ~job.failing
 
 FirstLeaseInStartWindow ==
-    [][job.runs = 0 /\ job'.runs > 0 => job.startWindow \in {"Immediate", "Open"}]_vars
+    [][~HasStarted /\ job'.lastToken > 0 => job.startWindow \in {"Immediate", "Open"}]_vars
 
 MissedStartHasNoRun ==
     job.missedStart => job.phase = "Expired" /\ job.startWindow = "Closed"
-        /\ job.runs = 0 /\ job.deadline = "Before" /\ effect = NoEffect
+        /\ ~HasStarted /\ job.deadline = "Before" /\ effect = NoEffect
 
 ClosingMissedStartPreservesInbox ==
     [][ExpireMissedStart => UNCHANGED <<inbox, handled, notes, runLog, effect>>]_vars
@@ -403,8 +411,19 @@ ClaimKeepsBatch ==
 FencingKeepsBatch ==
     [][job.phase = "Running" /\ job'.phase \in LiveStates /\ job'.lease = 0
         /\ runLog' = runLog =>
-        /\ job'.batch = job.batch
-        /\ job'.failures = job.failures => job'.slotReserved]_vars
+        IF job'.slotReserved THEN job'.batch = job.batch /\ job'.runs = job.runs
+        ELSE /\ job'.batch = NoBatch /\ job'.runs = job.runs - 1
+             /\ job.batch.rows \subseteq inbox' \ handled'
+             /\ job'.failing \/ AtDeadline']_vars
+
+\* An error never freezes a job that may act: it can be claimed again.
+FailingIsClaimable ==
+    job.failing /\ job.access /\ HasStarted /\ job.phase # "Running" => ClaimGuard
+
+\* Only a run that succeeds, regained access or the end of the job clears it.
+ErrorStaysUntilFixed ==
+    [][job.failing /\ ~job'.failing =>
+        runLog' # runLog \/ job'.phase \in TerminalStates \/ (~job.access /\ job'.access)]_vars
 
 ClaimHonorsRunBudget ==
     [][job.phase # "Running" /\ job'.phase = "Running" =>

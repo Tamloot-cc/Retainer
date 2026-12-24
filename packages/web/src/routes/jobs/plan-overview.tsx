@@ -57,7 +57,7 @@ import {
 } from './plain.js';
 import { usePlanControls } from './plan-controls.js';
 import { JobPreview } from './preview.js';
-import { endedTotal, liveTotal, PlanStatusBadge } from './state.js';
+import { endedTotal, JobErrorBadge, liveTotal, PlanStatusBadge } from './state.js';
 import { TriggerMatches, useDisableTrigger } from './triggers.js';
 
 export type PlanTab = 'people' | 'how';
@@ -262,7 +262,7 @@ export function PlanOverview({
           ) : null}
           {plan.status === 'paused' && plan.pausedReason === 'failures' ? (
             <Strip
-              title={t`Five runs failed, so it paused itself`}
+              title={t`Five jobs failed in a row, so it paused itself`}
               text={
                 canAskAgent
                   ? t`The agent can find the cause. When the fix applies, the automation resumes.`
@@ -427,7 +427,7 @@ export function AgentAssignments({ planId }: { planId: string }) {
   );
 }
 
-/** The records the plan works on: in progress (Stuck first, each with why it waits) or ended. */
+/** The records the plan works on: in progress (errors first, each with why it waits) or ended. */
 function PlanPeople({
   plan,
   stats,
@@ -447,12 +447,12 @@ function PlanPeople({
   const planActive = plan.status === 'active';
   const control = plan.actions.retry.ok && plan.activeVersionId ? plan.activeVersionId : null;
   const [message, setMessage] = useState<string>();
-  // No stuck job to pin first when the counts say there are none.
-  const pinStuck = show === 'live' && (stats?.live.stuck ?? 1) > 0;
-  const stuck = useQuery({
-    queryKey: [...key, 'jobs', 'stuck', 50],
-    queryFn: ({ signal }) => api.jobs({ signal, planId: plan.id, state: 'stuck', limit: 50 }),
-    enabled: pinStuck,
+  // No job with an error to pin first when the counts say there are none.
+  const pinFailing = show === 'live' && (stats?.failing ?? 1) > 0;
+  const failing = useQuery({
+    queryKey: [...key, 'jobs', 'failing', 50],
+    queryFn: ({ signal }) => api.jobs({ signal, planId: plan.id, failing: true, limit: 50 }),
+    enabled: pinFailing,
   });
   const jobs = useInfiniteQuery({
     queryKey: [...key, 'jobs', show],
@@ -473,21 +473,21 @@ function PlanPeople({
       await refresh();
     },
   });
-  const pinned = pinStuck ? (stuck.data?.items ?? []) : [];
+  const pinned = pinFailing ? (failing.data?.items ?? []) : [];
   const rows = (jobs.data?.pages.flatMap(({ items }) => items) ?? []).filter(
     (job) => !pinned.some((pin) => pin.id === job.id),
   );
   const ended = stats ? endedTotal(stats) : undefined;
   const live = stats ? liveTotal(stats) : undefined;
-  const stuckCount = stats?.live.stuck ?? pinned.length;
+  const failingCount = stats?.failing ?? pinned.length;
   const now = new Date();
   return (
     <section className="flex flex-col gap-3" aria-label={focus.title}>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
         <div>
-          {show === 'live' && control && stuckCount > 1 ? (
+          {show === 'live' && control && failingCount > 1 ? (
             <Button touch disabled={retryAll.isPending} onClick={() => retryAll.mutate()}>
-              {retryAll.isPending ? t`Retrying…` : t`Retry all ${stuckCount}`}
+              {retryAll.isPending ? t`Retrying…` : t`Retry all ${failingCount}`}
             </Button>
           ) : null}
         </div>
@@ -602,18 +602,16 @@ function LiveRow({
       <div className="min-w-0 flex-1 text-sm">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <JobName job={job} />
-          {job.state === 'stuck' ? (
-            <Badge tone="error">
-              <Trans>Stuck</Trans>
-            </Badge>
-          ) : null}
+          {job.error ? <JobErrorBadge error={job.error} /> : null}
           {job.state === 'needs_you' ? (
             <Badge tone="pending">
               <Trans>Needs you</Trans>
             </Badge>
           ) : null}
         </p>
-        <p className="wrap-anywhere text-muted-foreground">{liveJobText(job, planActive, i18n)}</p>
+        <p className="wrap-anywhere text-muted-foreground">
+          {liveJobText(job, planActive, now, undefined, i18n)}
+        </p>
         {retry.error ? (
           <p className="text-destructive">{<OperationFailure error={retry.error} />}</p>
         ) : null}

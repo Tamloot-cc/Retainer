@@ -642,7 +642,7 @@ try {
 
     const waiting = await until('Dana’s invitation and a parked job', async () => {
       const job = await client.job(receipt.jobId);
-      assert.ok(!['stuck', 'expired', 'done'].includes(job.state), JSON.stringify(job));
+      assert.ok(!job.error && !job.endedAt, JSON.stringify(job));
       return job.state === 'waiting' && job.sendCount === 1 ? job : null;
     });
     assert.ok(waiting.timer && Date.parse(waiting.timer.at) > Date.now());
@@ -655,7 +655,7 @@ try {
     await makeMailboxPollDue();
     const confirmed = await until('the job finished from Dana’s imported reply', async () => {
       const job = await client.job(receipt.jobId);
-      assert.ok(!['stuck', 'expired'].includes(job.state), JSON.stringify(job));
+      assert.ok(!job.error && job.state !== 'expired', JSON.stringify(job));
       return job.state === 'done' ? job : null;
     });
     assert.equal(confirmed.outcome, 'Dana confirmed she will attend.');

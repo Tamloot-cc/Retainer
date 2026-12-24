@@ -2607,7 +2607,7 @@ it('refreshes removal when a previously empty category gains work and fences cla
       'digest','{}','pending','send',${nonce},${claim.lease.runId},${claim.lease.fence},'submitted',${db.owner.json(world.owner.actor)})`;
   await db.owner`insert into jobs(workspace_id,plan_id,plan_kind,version_id,key_mode,input,state,authority,
       started_by,expires_at,limits)
-    select j.workspace_id,j.plan_id,j.plan_kind,j.version_id,'occurrence','{}','stuck',j.authority,
+    select j.workspace_id,j.plan_id,j.plan_kind,j.version_id,'occurrence','{}','waiting',j.authority,
       j.started_by,now()+interval '1 day',j.limits from jobs j cross join generate_series(1,60) where j.id=${claim.lease.jobId}`;
   const { automations, input, review, decision } = await changeFollowUp(world, 'remove_follow_up');
   expect(review.change?.impact).toMatchObject({ live: 61, admitted: 1 });

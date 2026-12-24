@@ -98,6 +98,10 @@ export async function reserveJobAction(
   const pinned = !!prior && !!request.pinned?.(prior);
   if (prior && (!refused || pinned) && prior.request_hash !== hash) throw intentConflict();
   if (prior && !refused) return prior;
+  if (!prior && effect === 'write' && intent.scope === 'batch') {
+    const done = await failedRunWrite(tx, lease, intent, hash);
+    if (done) return done;
+  }
   const refusal =
     effect === 'send'
       ? ((await sendRefusal(tx, lease, request.rules)) ?? (await request.refuse?.()) ?? null)
@@ -134,6 +138,28 @@ export async function reserveJobAction(
       ${request.extensionJobId ?? null},${values.actor},${refusal ? 'failed' : 'pending'},${refusal},
       ${refusal ? tx`clock_timestamp()` : null}) returning *`;
   if (!action) throw new Error('job action insert returned no row');
+  return action;
+}
+
+/**
+ * A batch write belongs to its run, and a failed run's deliveries come back in a
+ * new one. The same write asked again there gets the entry the failed run left,
+ * so trying again never repeats it.
+ */
+async function failedRunWrite(
+  tx: Tx,
+  lease: JobLease,
+  intent: JobActionRequest['intent'],
+  hash: string,
+) {
+  const runs = await tx<{ id: string }[]>`select id from job_runs where job_id=${lease.jobId}
+    and state in ('failed','fenced') and number>(select coalesce(max(number),0) from job_runs
+      where job_id=${lease.jobId} and state='settled')`;
+  if (!runs.length) return undefined;
+  const [action] = await tx<JobAction[]>`select * from job_actions
+    where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and request_hash=${hash}
+      and intent_key=any(${runs.map(({ id }) => jobIntentKey(id, intent))}::text[]) and status<>'failed'
+    order by created_at desc limit 1 for update`;
   return action;
 }
 

@@ -1,7 +1,7 @@
 import type { AutomationChangeImpact } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { lockPlanRouting } from '../job-runtime/delivery.js';
-import { closeJob, stopRetiredJobs } from '../job-runtime/state.js';
+import { closeJob, holdsWork, stopRetiredJobs } from '../job-runtime/state.js';
 import { type JobView, liveJobStates } from '../job-runtime/types.js';
 import { ruleScope } from './consent.js';
 import type { Jobs } from './service.js';
@@ -24,9 +24,7 @@ export async function jobControlWork(
     )
     select (select count(*) from live)::int as live,
       (select count(*) from live where start_at>clock_timestamp() and runs_started=0)::int as scheduled,
-      (select count(*) from live j where j.next_run_at is not null or j.timer_at<=clock_timestamp()
-        or exists(select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id
-          and r.state='retry_due'))::int as "heldJobs",
+      (select count(*) from live j where ${holdsWork(tx, tx`j`)})::int as "heldJobs",
       ((select count(*) from job_trigger_occurrences o
         where o.workspace_id=${workspace} and o.plan_id=${planId} and o.routed_at is null
           and (${triggerId}::uuid is null or o.trigger_id=${triggerId}))
@@ -93,9 +91,7 @@ export async function discardPausedAutomationWork(
 ) {
   const held = await tx<JobView[]>`select j.* from jobs j where j.workspace_id=${workspace}
     and j.plan_id=${plan} and j.state=any(${[...liveJobStates]}::text[])
-    and (j.next_run_at is not null or j.timer_at<=clock_timestamp() or exists (
-      select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id and r.state='retry_due'
-    )) order by j.id for update`;
+    and ${holdsWork(tx, tx`j`)} order by j.id for update`;
   for (const job of held) await closeJob(tx, job, 'stopped', 'discarded_by_admin');
   await jobs.sources.discardHeld(tx, workspace, plan);
   return held.length;

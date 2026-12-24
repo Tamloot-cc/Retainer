@@ -427,7 +427,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     wait(hours(32), 'Too soon for a second reminder'),
     [{ operation: 'gmail_send_email', status: 'failed', error: 'send_gap' }],
   );
-  // Avi: two runs failed in a row, so the job is Stuck.
+  // Avi: two runs failed in a row, and it tries again by itself.
   await run('Avi', 1, hours(-6), [{ kind: 'start' }], null, [], 'run_failed');
   await run('Avi', 2, hours(-5), [], null, [], 'run_failed');
   // Maya: done in three runs.
@@ -502,8 +502,10 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     ...timer(hours(32), 'Too soon for a second reminder'),
   });
   await set('Avi', {
-    state: 'stuck',
+    state: 'waiting',
     state_reason: 'run_failed',
+    failing_since: hours(-6),
+    next_run_at: hours(1),
     runs_started: 2,
     failure_streak: 2,
   });
@@ -542,7 +544,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       values(${workspaceId},${planId},${sweepTrigger.id},${hours(-ago)},${matched},${started},${live},${stop},
         ${reentry},0,${hours(-ago)},${hours(-ago)})`;
 
-  // The plan page: its facts, the patients in progress with Stuck first, then how it works.
+  // The plan page: its facts, the patients in progress with errors first, then how it works.
   await page.goto(`${app}/jobs/plans/${planId}`);
   await expect(
     page.getByRole('heading', { name: 'Pre-treatment follow-up', level: 1 }),
@@ -556,9 +558,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const people = page.getByRole('list', { name: 'Patients in progress' });
   const [first] = await people.getByRole('listitem').all();
   await expect(first ?? people).toContainText('Avi Mizrahi');
-  await expect(first ?? people).toContainText(
-    'Two runs failed in a row. Retry once the cause is fixed.',
-  );
+  await expect(first ?? people).toContainText('Its last 2 runs failed');
   await expect(people.getByRole('button', { name: 'Retry' })).toHaveCount(1);
   await expect(people.getByRole('listitem').filter({ hasText: 'Dana Levi' })).toContainText(
     /X-ray on Thursday; hygienist still open\s*Continues /,
@@ -640,12 +640,12 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
     .getByRole('list', { name: 'Needs attention' })
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { name: 'Pre-treatment follow-up' }) });
-  await expect(group.getByText('Paused after five failed runs')).toBeVisible();
+  await expect(group.getByText('Paused after five jobs failed')).toBeVisible();
   await expect(group.getByRole('link', { name: 'See what failed' })).toBeVisible();
-  await expect(group.getByText(/Avi Mizrahi\s*is stuck/)).toBeVisible();
+  await expect(group.getByText(/Avi Mizrahi\s*has an error/)).toBeVisible();
   await capture(page, '2-jobs-list');
   await page.goto(`${app}/jobs/plans/${planId}`);
-  await expect(page.getByText('Five runs failed, so it paused itself')).toBeVisible();
+  await expect(page.getByText('Five jobs failed in a row, so it paused itself')).toBeVisible();
   await expect(page.getByText('4 patients on hold', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
   await expect(people.getByRole('button', { name: 'Retry' })).toHaveCount(1);

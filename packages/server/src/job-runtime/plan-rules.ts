@@ -10,7 +10,7 @@ import {
   SEND_REFUSALS,
 } from './types.js';
 
-/** Five failed runs in a row across a plan's jobs pause the plan (jobs-upgrade §11.2). */
+/** Five jobs that start to fail with no settled run between them pause the plan (jobs-upgrade §11.2). */
 export const PLAN_FAILURE_PAUSE = 5;
 const HOUR_MS = 3_600_000;
 

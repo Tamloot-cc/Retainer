@@ -567,10 +567,10 @@ footer { font-size: 0.82rem; color: var(--muted); }
   <section id="automations">
     <span class="eyebrow">Level 3 · what people see</span>
     <h2>One screen lists everything that works by itself</h2>
-    <div class="screen" role="img" aria-label="A drawing of the Automations screen. Tabs: Active, Needs attention, Completed, and Other states. Four rows: New lead follow-up, when a record is created, active, with a stuck job to review. Call Dana, once, scheduled. Reception, incoming calls, active, with a follow-up after the call. Book a consultation, from a record, ready.">
+    <div class="screen" role="img" aria-label="A drawing of the Automations screen. Tabs: Active, Needs attention, Completed, and Other states. Four rows: New lead follow-up, when a record is created, active, with a job that has an error to review. Call Dana, once, scheduled. Reception, incoming calls, active, with a follow-up after the call. Book a consultation, from a record, ready.">
       <div class="top"><b>Automations</b><span class="new-btn">New automation</span></div>
       <div class="tabs"><span class="on">Active</span><span>Needs attention</span><span>Completed</span><span>Other states</span></div>
-      <div class="arow"><div><b>New lead follow-up</b><small>When a record is created · 2 running · 24 waiting</small></div><div class="right"><span class="tag k">Review stuck job</span><span class="tag r">Active</span></div></div>
+      <div class="arow"><div><b>New lead follow-up</b><small>When a record is created · 2 running · 24 waiting</small></div><div class="right"><span class="tag k">Review job with an error</span><span class="tag r">Active</span></div></div>
       <div class="arow"><div><b>Call Dana</b><small>Once · Mon 21 Dec, 10:00</small></div><div class="right"><span class="tag t">Scheduled</span></div></div>
       <div class="arow"><div><b>Reception</b><small>Incoming calls · Main line · After the call: write to callers who didn't book</small></div><div class="right"><span class="tag r">Active</span></div></div>
       <div class="arow"><div><b>Book a consultation</b><small>From a record</small></div><div class="right"><span class="tag j">Ready</span></div></div>
@@ -791,7 +791,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <h2>A job's states</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 330" role="img" aria-label="A job starts in Running. A run that ends with wait moves it to Waiting, and a delivery or timer moves it back to Running. A run that ends with ask moves it to Needs you, and an answer or timer moves it back. Two failed runs move it to Stuck until a person retries. Finish ends it as Done. From any live state a person or a rule can stop it, or a limit can expire it after one last run.">
+      <svg viewBox="0 0 960 330" role="img" aria-label="A job starts in Running. A run that ends with wait moves it to Waiting, and a delivery or timer moves it back to Running. A run that ends with ask moves it to Needs you, and an answer or timer moves it back. A failed run leaves it live with an error, and it tries again by itself. Finish ends it as Done. From any live state a person or a rule can stop it, or a limit can expire it after one last run.">
         <defs>
           <marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
         </defs>
@@ -816,8 +816,8 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <text x="370" y="280" text-anchor="middle" class="small">a question is open</text>
 
         <rect x="50" y="137" width="150" height="56" rx="10" class="b-dash"/>
-        <text x="125" y="161" text-anchor="middle" font-weight="600">Stuck</text>
-        <text x="125" y="179" text-anchor="middle" class="small">needs a look</text>
+        <text x="125" y="161" text-anchor="middle" font-weight="600">An error</text>
+        <text x="125" y="179" text-anchor="middle" class="small">still live</text>
 
         <line x1="350" y1="135" x2="350" y2="94" class="arrow" marker-end="url(#a6)"/>
         <text x="342" y="119" text-anchor="end" class="small">wait</text>
@@ -830,9 +830,9 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <text x="398" y="220" class="small">answer or timer</text>
 
         <line x1="288" y1="155" x2="202" y2="155" class="arrow" marker-end="url(#a6)"/>
-        <text x="245" y="146" text-anchor="middle" class="small">2 failed runs</text>
+        <text x="245" y="146" text-anchor="middle" class="small">failed run</text>
         <line x1="202" y1="177" x2="288" y2="177" class="arrow" marker-end="url(#a6)"/>
-        <text x="245" y="194" text-anchor="middle" class="small">retry</text>
+        <text x="245" y="194" text-anchor="middle" class="small">next try</text>
 
         <rect x="760" y="36" width="160" height="56" rx="10" class="b-trig"/>
         <text x="840" y="60" text-anchor="middle" font-weight="600">Stopped</text>
@@ -859,7 +859,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <text x="590" y="262" text-anchor="end" class="small">any live state</text>
       </svg>
       </div>
-      <figcaption>Four live states and three endings. In the database: running, waiting, needs_you, stuck, done, stopped and expired.</figcaption>
+      <figcaption>Three live states and three endings. In the database: running, waiting, needs_you, done, stopped and expired. An error is a flag on a live job.</figcaption>
     </figure>
     <details class="more">
       <summary>More: the edges that matter</summary>
@@ -871,9 +871,9 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <p><b>Needs you also has a timer.</b> If nobody answers, the job looks again, five minutes later if the run gave no time, and can ask again or carry on. The question goes to one member: whoever started the job, or the member a shared plan names. It shows on Home under Needs review.</p>
         <p><b>The last run is inside the limits.</b> The final run a job is allowed is told it is the last, and why: the time limit or the run limit. It can tell the person, record an outcome or hand the work over, and it may send. It cannot set a timer or ask. If it ends with finish the job is Done; otherwise it is Expired.</p>
         <p><b>A merged record keeps its job,</b> which follows the surviving record. <b>A deleted record stops its job.</b></p>
-        <p><b>Stuck also covers lost access.</b> If the member a job acts for has left, or the connected account is gone, the job waits for a person.</p>
-        <p><b>Stuck is not an ending.</b> After a first failed run the job waits five minutes and tries again. A second failed run in a row, with three attempts each, makes it Stuck. The job stops waking until a person retries it.</p>
-        <p><b>A plan can be paused.</b> Its jobs start no runs, and new starts are held. Resume continues them, or an admin or editor discards what was held. A shared plan also pauses itself after five failed runs in a row across its jobs.</p>
+        <p><b>Without access, no run starts.</b> If the member a job acts for has left, or the connected account is gone, the job says so and looks again every 15 minutes. It carries on once access is back.</p>
+        <p><b>An error does not stop a job.</b> After a failed run, with three attempts, the job stays live and shows the error. It tries again after 5 minutes, then 10, 20 and so on, up to 6 hours. A reply or a new version brings that forward, and a person can press Retry. A run that succeeds clears the error.</p>
+        <p><b>A plan can be paused.</b> Its jobs start no runs, and new starts are held. Resume continues them, or an admin or editor discards what was held. A shared plan also pauses itself after five of its jobs start to fail with no successful run between them.</p>
         <p><b>Four runs at once.</b> A workspace has four live runs at most by default, and a server setting can raise it to 32. The rest wait their turn.</p>
       </div>
     </details>
@@ -988,7 +988,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <p><b>Checked again at each run.</b> The member the job acts for must still have that access, and the account must still be connected.</p>
         <p><b>Live jobs follow the plan.</b> When a new version of a shared plan is published, its live jobs move to it at their next run. A run already working finishes on its own version. A one-off never moves.</p>
         <p><b>Each action is logged before it happens, and its outcome after:</b> done, failed or unknown. Unknown means the answer was lost around the send. Retainer never repeats it by itself. The next run is told, and a person can allow another try.</p>
-        <p><b>A run that gives no valid ending</b> is a fault. The attempt is tried again, up to three times. If all fail, the job waits five minutes, and two failed runs in a row make it Stuck.</p>
+        <p><b>A run that gives no valid ending</b> is a fault. The attempt is tried again, up to three times. If all fail, the job keeps an error and tries again later.</p>
         <p><b>The core calls no model.</b> The plan's code runs in the sandbox, and the agent it calls runs in the agent runtime, and voice agents talk in theirs. Retainer hands out the work and checks the calls.</p>
       </div>
     </details>

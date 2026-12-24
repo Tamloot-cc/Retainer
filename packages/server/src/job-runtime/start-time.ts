@@ -39,7 +39,7 @@ export function jobStartStatus(tx: Tx) {
     when j.start_at is null or j.runs_started<>0 then null
     when j.state_reason='missed_start' or (j.ended_at is null
       and now() >= j.start_at+${startWindow(tx)}) then 'missed_start'
-    when j.ended_at is not null or j.state='stuck' then null
+    when j.ended_at is not null or j.failing_since is not null then null
     when now()<j.start_at then 'scheduled'
     else 'queued' end`;
 }

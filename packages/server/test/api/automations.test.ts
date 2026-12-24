@@ -102,14 +102,15 @@ async function setup(slug: string) {
   async function job(
     p: Awaited<ReturnType<typeof plan>>,
     principal: string,
-    state: 'waiting' | 'stuck' | 'done',
+    state: 'waiting' | 'failing' | 'done',
   ) {
     const id = randomUUID();
     await db.owner`insert into jobs (id,workspace_id,plan_id,plan_kind,version_id,key_mode,input,state,
-      authority,started_by,expires_at,limits,ended_at)
+      authority,started_by,expires_at,limits,ended_at,state_reason,failing_since)
       values (${id},${ws},${p.id},${p.kind},${p.version},'occurrence','{"private":"NEVER_MATCH"}',
-        ${state},${db.owner.json({ ...p.grant, principalUserId: principal, records: [], tools: [], model: false, trigger: false, scopes: ['read', 'write'], accounts: [] })},${db.owner.json(actor)},
-        now()+interval '1 day',${db.owner.json(limits)},case when ${state}='done' then now() end)`;
+        ${state === 'failing' ? 'waiting' : state},${db.owner.json({ ...p.grant, principalUserId: principal, records: [], tools: [], model: false, trigger: false, scopes: ['read', 'write'], accounts: [] })},${db.owner.json(actor)},
+        now()+interval '1 day',${db.owner.json(limits)},case when ${state}='done' then now() end,
+        ${state === 'failing' ? 'run_failed' : null},case when ${state}='failing' then now() end)`;
     return id;
   }
   async function propose(voice: string) {
@@ -133,7 +134,7 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
   const privatePlan = await plan('Dana private work', 'one_off', owner.userId, 'active');
   const privateDraft = await plan('Private review', 'one_off', owner.userId, 'draft');
   const memberPlan = await plan('My one-time check', 'one_off', editor.userId, 'active');
-  const stuck = await job(shared, editor.userId, 'stuck');
+  const failing = await job(shared, editor.userId, 'failing');
   await job(shared, owner.userId, 'waiting');
   const completed = await job(shared, editor.userId, 'done');
   const oldJob = await job(archived, editor.userId, 'waiting');
@@ -152,7 +153,7 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
   for (const excluded of [hidden, privateDraft.id, privatePlan.id, memberPlan.id, completed, voice])
     expect(refs).not.toContain(excluded);
   expect(all.items.find(({ ref }) => ref.id === shared.id)).toMatchObject({
-    exceptions: [{ ref: { kind: 'job', id: stuck }, attention: ['stuck'] }],
+    exceptions: [{ ref: { kind: 'job', id: failing }, attention: ['failing'] }],
   });
   expect(all.items.find(({ ref }) => ref.id === shared.id)).not.toHaveProperty('counts');
   expect(all.items.find(({ ref }) => ref.id === question)).toMatchObject({
@@ -238,9 +239,9 @@ it('groups only permitted work before search, counts, sorting and keyset paginat
   expect(more.items).toMatchObject([
     {
       ref: { id: shared.id },
-      attention: expect.arrayContaining(['stuck', 'voice_review']),
+      attention: expect.arrayContaining(['failing', 'voice_review']),
       counts: { attention: 1 },
-      exceptions: [{ ref: { id: stuck }, attention: ['stuck'] }],
+      exceptions: [{ ref: { id: failing }, attention: ['failing'] }],
     },
   ]);
   expect(more.nextCursor).toBeNull();
@@ -780,7 +781,7 @@ it('removes a cancelled shared draft from attention for its author and the admin
 it('pages a deduplicated attention queue and scopes saved setups to their owner', async () => {
   const { owner, editor, viewer, client, ws, actor, plan, job } = await setup('workspace-queue');
   const existing = await plan('Shared handoff', 'shared', null, 'active');
-  const stuck = await job(existing, editor.userId, 'stuck');
+  const failing = await job(existing, editor.userId, 'failing');
   const assigned = await plan('Private patient', 'one_off', owner.userId, 'active');
   const hidden = await job(assigned, owner.userId, 'waiting');
   const question = randomUUID();
@@ -812,7 +813,7 @@ it('pages a deduplicated attention queue and scopes saved setups to their owner'
   expect(ids.map(({ ref }) => ref.id).sort()).toEqual([existing.id, question].sort());
   expect(ids.find(({ ref }) => ref.id === existing.id)).toMatchObject({
     setupRequests: [{ requestId: linked }],
-    exceptions: [{ ref: { id: stuck } }],
+    exceptions: [{ ref: { id: failing } }],
   });
   const found = await api.listAutomations({ view: 'attention', q: 'private title' });
   expect(found.items.map(({ ref }) => ref.id)).toEqual([existing.id]);
@@ -828,9 +829,9 @@ it('pages a deduplicated attention queue and scopes saved setups to their owner'
 
 it('counts every attention reason and projects retry controls from the real job authority', async () => {
   const { owner, editor, viewer, client, ws, plan, job } = await setup('structured-attention');
-  const shared = await plan('Thirty stuck', 'shared', null, 'active');
-  const principalJob = await job(shared, editor.userId, 'stuck');
-  for (let i = 0; i < 29; i++) await job(shared, owner.userId, 'stuck');
+  const shared = await plan('Thirty failing', 'shared', null, 'active');
+  const principalJob = await job(shared, editor.userId, 'failing');
+  for (let i = 0; i < 29; i++) await job(shared, owner.userId, 'failing');
   for (let i = 0; i < 5; i++) {
     const id = await job(shared, owner.userId, 'waiting');
     await db.owner`insert into job_questions (workspace_id,job_id,recipient_user_id,question)
@@ -840,7 +841,7 @@ it('counts every attention reason and projects retry controls from the real job 
     ({ ref }) => ref.id === shared.id,
   );
   expect(row).toMatchObject({
-    attentionCounts: { stuck: 30, question: 5 },
+    attentionCounts: { failing: 30, question: 5 },
     activeVersionId: shared.version,
     actions: { retry: { ok: true }, stop: { ok: true } },
   });
@@ -851,7 +852,7 @@ it('counts every attention reason and projects retry controls from the real job 
     ({ ref }) => ref.id === shared.id,
   );
   expect(own).toMatchObject({
-    attentionCounts: { stuck: 1 },
+    attentionCounts: { failing: 1 },
     actions: { retry: { ok: false }, stop: { ok: false } },
     exceptions: [{ jobId: principalJob, actions: { retry: { ok: true } } }],
   });
@@ -859,8 +860,10 @@ it('counts every attention reason and projects retry controls from the real job 
     { id: principalJob, actions: { retry: { ok: true } } },
   ]);
   expect((await writer.retryJob(principalJob)).state).toBe('waiting');
-  expect((await writer.job(principalJob)).actions.retry.ok).toBe(false);
-  const foreign = await job(shared, owner.userId, 'stuck');
+  // Its error stays until a run succeeds; the next try is now.
+  const { error } = await writer.job(principalJob);
+  expect(error).toMatchObject({ code: 'run_failed', nextTryAt: expect.any(String) });
+  const foreign = await job(shared, owner.userId, 'failing');
   expect((await writer.jobs({ planId: shared.id })).items.every(({ id }) => id !== foreign)).toBe(
     true,
   );
