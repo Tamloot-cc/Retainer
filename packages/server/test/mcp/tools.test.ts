@@ -456,6 +456,8 @@ describe('the discover_schema guide', () => {
               'set_voice_line',
               'phone_number',
               'choice_required',
+              // The error of a job whose member has not approved the plan's change.
+              'job_version_refused',
             ]
           : []),
         ...(name === 'jobs'
