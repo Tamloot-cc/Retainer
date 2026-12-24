@@ -43,6 +43,7 @@ import {
 import { z } from 'zod';
 import { type BuildSurface, prepareAccess } from '../builds/service.js';
 import { type Caller, oauthActorId } from '../caller.js';
+import { agentPlan, planAgent } from '../db/agent-work.js';
 import { requestAccessNotice } from '../db/automation-access.js';
 import {
   automationDecisionAudience,
@@ -102,6 +103,7 @@ import {
   inboundLineProblem,
   inboundSource,
 } from '../job-runtime/inbound-calls.js';
+import { setPlanPause } from '../job-runtime/pause.js';
 import {
   canEditJobPlan,
   controllablePlans,
@@ -125,6 +127,7 @@ import {
   jobClock,
   lockJob,
   openRun,
+  requireRetiredJobsClosed,
   terminalConflict,
 } from '../job-runtime/state.js';
 import {
@@ -326,6 +329,7 @@ type Plan = {
   kind: PlanKind;
   status: JobPlan['status'];
   owner_user_id: string | null;
+  agent_id: string | null;
   active_version_id: string | null;
   created_at: Date;
 };
@@ -568,11 +572,22 @@ export class Jobs {
     });
   }
 
-  private async insertPlan(tx: Tx, caller: Caller, kind: PlanKind, userId: string) {
+  private async insertPlan(
+    tx: Tx,
+    caller: Caller,
+    kind: PlanKind,
+    userId: string,
+    agentId: string | null = null,
+  ) {
+    if (agentId && (await agentPlan(tx, caller.workspaceId, agentId)))
+      throw conflict(
+        'agent_has_work',
+        'This agent already has its own plan. Edit that plan, or archive it first.',
+      );
     const [plan] = await tx<
       Plan[]
-    >`insert into job_plans(workspace_id,kind,owner_user_id,created_by)
-      values(${caller.workspaceId},${kind},${kind === 'one_off' ? userId : null},${tx.json(jsonValue(caller.actor))}) returning *`;
+    >`insert into job_plans(workspace_id,kind,owner_user_id,agent_id,created_by)
+      values(${caller.workspaceId},${kind},${kind === 'one_off' ? userId : null},${agentId},${tx.json(jsonValue(caller.actor))}) returning *`;
     if (!plan) throw new Error('job plan insert returned no row');
     return plan;
   }
@@ -601,6 +616,10 @@ export class Jobs {
     )
       throw fieldError('the plan grants an unavailable record type');
     const fence = version.grantCeiling.fence;
+    if (plan.agent_id && !fence)
+      throw fieldError(
+        'an agent’s own plan needs grantCeiling.fence, so each assignment reaches only its own person: {family: []}, or the relation fields that lead to their family',
+      );
     if (
       fence &&
       ![...schema.objectsById.values()].some(
@@ -887,6 +906,8 @@ export class Jobs {
       replaceClosed?: boolean;
       /** A server-reserved line for a staged new Voice, checked on joint publication. */
       pendingVoiceProposal?: string;
+      /** The agent a new plan belongs to (automation-agents §9.2). */
+      agentId?: string;
     } = {},
   ) {
     const { workspaceId } = caller;
@@ -935,7 +956,7 @@ export class Jobs {
       throw fieldError('a refinement must keep the previous draft plan and kind');
     const plan = planId
       ? await this.plan(tx, caller, planId, false, access.userId)
-      : await this.insertPlan(tx, caller, draft.kind, access.userId);
+      : await this.insertPlan(tx, caller, draft.kind, access.userId, options.agentId);
     if (plan.kind !== draft.kind) throw fieldError('the draft must match the plan kind');
     if (
       predecessor &&
@@ -2269,6 +2290,13 @@ export class Jobs {
     await this.selectVersion(tx, caller.workspaceId, planId, versionId);
   }
 
+  /** A person's start is refused while the plan's agent is paused. Triggers wait instead. */
+  private async requireAgentOn(tx: Tx, workspaceId: string, planId: string) {
+    const agent = await planAgent(tx, workspaceId, planId);
+    if (agent?.pause_reason)
+      throw conflict('agent_paused', `${agent.name} is paused. Resume it to start assignments.`);
+  }
+
   async restoreArchivedAutomation(
     tx: Tx,
     caller: Caller,
@@ -2279,6 +2307,12 @@ export class Jobs {
   ) {
     const workspace = caller.workspaceId;
     await this.requireRestorable(tx, workspace, planId, versionId);
+    const agent = await planAgent(tx, workspace, planId);
+    if (agent?.pause_reason === 'archived')
+      throw conflict('agent_archived', `This plan belongs to ${agent.name}, which is archived.`);
+    if (agent && (await agentPlan(tx, workspace, agent.id)))
+      throw conflict('agent_has_work', `${agent.name} already has another plan of its own.`);
+    await requireRetiredJobsClosed(tx, workspace, { planId });
     await tx`update job_plans set status=${status},stop_on_retirement=false,updated_at=clock_timestamp() where workspace_id=${workspace} and id=${planId}`;
     await this.restoreAutomationRules(tx, caller, planId, versionId, ruleIds);
   }
@@ -3107,6 +3141,7 @@ export class Jobs {
       (plan.kind === 'one_off' && plan.owner_user_id !== identity.userId)
     )
       throw staleVersion();
+    await this.requireAgentOn(tx, caller.workspaceId, plan.id);
     const version = await this.version(tx, caller.workspaceId, plan.id, input.expectedVersionId);
     this.requireValidated(version);
     const normalizedInput = normalizedStartInput(version, input.input);
@@ -3253,6 +3288,7 @@ export class Jobs {
     await lockJobConfiguration(tx, workspaceId);
     const plan = await this.plan(tx, caller, planId);
     requireSharedVersion(plan, version.id, ['active']);
+    await this.requireAgentOn(tx, workspaceId, planId);
     if (!version.approved_at || !version.record_action) throw staleVersion();
     const schema = await getSchema(tx, workspaceId);
     const objectId = version.record_action.objectTypeId;
@@ -3668,6 +3704,7 @@ export class Jobs {
       (current.kind === 'shared' && current.active_version_id !== version.id)
     )
       throw staleVersion();
+    await this.requireAgentOn(tx, caller.workspaceId, planId);
     if (await jobRules.stopMatches(tx, caller.workspaceId, version.rules, prepared.focusRecordId))
       throw stopRuleConflict(prepared.focusRecordId);
     if (current.kind === 'one_off') {
@@ -4395,42 +4432,5 @@ export class Jobs {
         and ${after(tx, tx`created_at`, tx`id`, options.cursor, true)} order by created_at desc,id desc limit ${n + 1}`;
       return page(rows, n);
     });
-  }
-}
-
-export async function setPlanPause(
-  tx: Tx,
-  workspaceId: string,
-  plan: Pick<Plan, 'id' | 'status'>,
-  status: 'active' | 'paused',
-) {
-  if (status === plan.status) return;
-  // Resuming clears an automatic pause and its count of failed runs (§10.4).
-  await tx`update job_plans set status=${status},updated_at=clock_timestamp(),
-      paused_reason=${status === 'paused' ? 'admin' : null},
-      failed_streak=case when ${status === 'active'} then 0 else failed_streak end
-      where workspace_id=${workspaceId} and id=${plan.id}`;
-  if (status === 'paused') {
-    const leased = await tx<JobView[]>`select j.* from jobs j
-        where j.workspace_id=${workspaceId} and j.plan_id=${plan.id} and exists (
-          select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id and r.state='leased'
-        ) order by j.id for update`;
-    for (const job of leased) await fenceJobRun(tx, job, 'plan_paused', true);
-    return;
-  }
-  const [configuration] = await tx<{ time_zone: string }[]>`select
-      coalesce(v.consent_scope->>'zone',w.settings->>'timeZone','UTC') as time_zone
-      from job_plans p join workspaces w on w.id=p.workspace_id
-      left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
-      where p.workspace_id=${workspaceId} and p.id=${plan.id}`;
-  const now = await jobClock(tx);
-  const schedules = await tx<{ id: string; cron: string }[]>`
-      select id,source_spec->>'cron' as cron from job_triggers where workspace_id=${workspaceId}
-        and plan_id=${plan.id} and status='enabled' and source_kind='schedule' and next_tick_at<=${now}
-      order by id for update`;
-  for (const schedule of schedules) {
-    const next = nextInZone(schedule.cron, now, configuration?.time_zone ?? 'UTC');
-    await tx`update job_triggers set next_tick_at=${next},due_at=${dueWithJitter(schedule.id, next)}
-        where id=${schedule.id}`;
   }
 }

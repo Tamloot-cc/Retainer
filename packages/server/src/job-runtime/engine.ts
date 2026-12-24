@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { jobStartDeadline } from '@retainer/shared';
 import type { Fragment } from 'postgres';
+import { agentHeld, agentHolds } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -89,8 +90,8 @@ async function lockPlanRow(tx: Tx, workspaceId: string, planId: string | Fragmen
 
 /** Stable for the transaction only after lockJobConfiguration. */
 async function planHoldsExecution(tx: Tx, workspaceId: string, planId: string) {
-  const [row] = await tx`select 1 from job_plans where workspace_id=${workspaceId}
-    and id=${planId} and (status='paused' or stop_on_retirement)`;
+  const [row] = await tx`select 1 from job_plans p where p.workspace_id=${workspaceId}
+    and p.id=${planId} and (p.status='paused' or p.stop_on_retirement or ${agentHolds(tx, tx`p`)})`;
   return !!row;
 }
 
@@ -142,7 +143,7 @@ export class JobEngine {
       select j.id from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
       left join job_runs r on r.job_id=j.id and r.state in ('leased','retry_due')
       where j.workspace_id=${workspaceId} and (${jobId ?? null}::uuid is null or j.id=${jobId ?? null})
-      and p.status<>'paused' and not p.stop_on_retirement and j.state in ('running','waiting','needs_you')
+      and p.status<>'paused' and not p.stop_on_retirement and not ${agentHolds(tx, tx`p`)} and j.state in ('running','waiting','needs_you')
       and (j.start_at is null or j.runs_started>0 or
         (j.start_at<=statement_timestamp() and j.start_at>statement_timestamp()-${startWindow(tx)}))
       and (r.lease_until<=clock_timestamp() or r.available_at<=clock_timestamp() and r.state='retry_due'
@@ -410,7 +411,7 @@ export class JobEngine {
         or (j.runs_started=0 and j.start_at<=statement_timestamp()-${startWindow(tx)})
         or (j.final_due_at is not null and coalesce(r.retry_until,
           j.final_due_at+make_interval(secs => (j.limits->>'runSeconds')::integer + ${REPORT_GRACE_MS / 1000}))<=clock_timestamp())
-        or (p.status<>'paused' and j.state<>'stuck' and j.timer_at<=clock_timestamp()))
+        or (p.status<>'paused' and not ${agentHolds(tx, tx`p`)} and j.state<>'stuck' and j.timer_at<=clock_timestamp()))
       order by least(j.timer_at,j.expires_at,
         case when j.runs_started=0 then j.start_at+${startWindow(tx)} end),j.id
       limit ${Math.max(1, Math.min(limit, 500))}`,
@@ -433,11 +434,11 @@ export class JobEngine {
     await lockJobConfiguration(tx, workspaceId);
     await lockPlanRouting(tx, workspaceId, candidate.plan_id);
     const [plan] = await tx<
-      { status: string; stop_on_retirement: boolean }[]
-    >`select status,stop_on_retirement
-      from job_plans where workspace_id=${workspaceId} and id=${candidate.plan_id}`;
+      { paused: boolean; stop_on_retirement: boolean }[]
+    >`select p.status='paused' or ${agentHolds(tx, tx`p`)} as paused,p.stop_on_retirement
+      from job_plans p where p.workspace_id=${workspaceId} and p.id=${candidate.plan_id}`;
     if (!plan || plan.stop_on_retirement) return 0;
-    const paused = plan.status === 'paused';
+    const { paused } = plan;
     const job = await lockJob(tx, workspaceId, candidate.id);
     if (!job || !isLiveJob(job.state)) return 0;
     const now = await jobClock(tx);
@@ -521,13 +522,15 @@ export class JobEngine {
     return { job, run, now: await jobClock(tx) };
   }
 
-  private ensureSettleable(job: JobView, run: JobRun, now: Date) {
+  private async ensureSettleable(tx: Tx, job: JobView, run: JobRun, now: Date) {
     if (
       run.state !== 'leased' ||
       !run.lease_until ||
       now >= run.lease_until ||
       job.state !== 'running' ||
-      (run.final_reason !== 'time_limit' && now >= job.expires_at)
+      (run.final_reason !== 'time_limit' && now >= job.expires_at) ||
+      // Its agent broke during the run. The batch starts again when the agent resumes.
+      (await agentHeld(tx, job))
     )
       throw staleLease();
   }
@@ -535,7 +538,7 @@ export class JobEngine {
   async validateEnding(lease: JobLease, raw: JobReport['ending']) {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       const { job, run, now } = await this.leaseRows(tx, lease);
-      this.ensureSettleable(job, run, now);
+      await this.ensureSettleable(tx, job, run, now);
       await checkLiveAuthority(tx, lease.workspaceId, job);
       const ending = endingSchema.parse(raw);
       const next = this.timer(ending, job, run, now);
@@ -604,7 +607,7 @@ export class JobEngine {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       const { job, run, now } = await this.leaseRows(tx, lease, report.ending.kind === 'ask');
       if (run.report_hash === hash && run.settlement_result) return run.settlement_result;
-      this.ensureSettleable(job, run, now);
+      await this.ensureSettleable(tx, job, run, now);
       try {
         await checkLiveAuthority(tx, lease.workspaceId, job);
       } catch (error) {
@@ -682,7 +685,7 @@ export class JobEngine {
   async fail(lease: JobLease, code: string, message?: string): Promise<JobSettlement> {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       const { job, run, now } = await this.leaseRows(tx, lease);
-      this.ensureSettleable(job, run, now);
+      await this.ensureSettleable(tx, job, run, now);
       if (code === 'job_authority_lost') {
         await stickJob(tx, job, code);
         return {

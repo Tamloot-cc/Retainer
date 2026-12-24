@@ -41,6 +41,7 @@ import {
   type InboundTrigger,
   inboundLineProblem,
 } from '../job-runtime/inbound-calls.js';
+import { holdAgentPlan } from '../job-runtime/pause.js';
 import { plansCallingForOthers, repinJobVoice } from '../job-runtime/voice-pins.js';
 import { whatsappLines, workspaceTemplates } from '../job-runtime/whatsapp.js';
 import { customerActionOutcome } from '../memory/event-links.js';
@@ -865,6 +866,7 @@ export class VoiceAgents {
         });
     }
     await tx`update voice_agents set pause_reason=${status === 'active' ? null : status},updated_at=clock_timestamp() where id=${id}`;
+    await holdAgentPlan(tx, caller.workspaceId, id, status !== 'active');
     await this.recheckFollowUps(tx, caller.workspaceId, id);
   }
 
@@ -1149,11 +1151,11 @@ export class VoiceAgents {
   pause(by: Caller, id: string, paused: boolean) {
     return this.decision(by, false, async (tx, caller) => {
       await lockJobConfiguration(tx, caller.workspaceId, true);
-      return this.setPause(tx, id, paused);
+      return this.setPause(tx, caller.workspaceId, id, paused);
     });
   }
 
-  async setPause(tx: Tx, id: string, paused: boolean) {
+  async setPause(tx: Tx, workspaceId: string, id: string, paused: boolean) {
     const agent = await loadAgent(tx, id, true);
     if (!agent.active_version_id || agent.pause_reason === 'archived')
       throw new AppError(409, 'voice_agent_unavailable', 'This voice agent is unavailable');
@@ -1161,6 +1163,7 @@ export class VoiceAgents {
       throw new AppError(409, 'republish_required', 'Publish a new version to resume this agent');
     await tx`update voice_agents set pause_reason = ${paused ? (agent.pause_reason ?? 'admin') : null},
       updated_at = clock_timestamp() where id = ${id}`;
+    await holdAgentPlan(tx, workspaceId, id, paused);
     return { paused };
   }
 

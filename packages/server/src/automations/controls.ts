@@ -7,10 +7,12 @@ import type {
   AutomationChangeReview,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
+import { agentPlan } from '../db/agent-work.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { lockPlanRouting } from '../job-runtime/delivery.js';
+import { setPlanPause } from '../job-runtime/pause.js';
 import { jobRetryError } from '../job-runtime/review.js';
 import { missedStart } from '../job-runtime/start-time.js';
 import { closeJob, isLiveJob, jobClock, lockJob, openRun } from '../job-runtime/state.js';
@@ -24,7 +26,7 @@ import {
 import { routingWork } from '../jobs/edit-routing.js';
 import { planTarget } from '../jobs/plan-target.js';
 import { inspectJobPlanPurge } from '../jobs/purge.js';
-import { type Jobs, setPlanPause } from '../jobs/service.js';
+import type { Jobs } from '../jobs/service.js';
 import { voiceControlImpact } from '../voice-agents/automation-controls.js';
 import { loadAgent, type VoiceAgents } from '../voice-agents/service.js';
 import { planDefinition } from './targets.js';
@@ -118,6 +120,8 @@ export function needsDecision(
     impact.finishResumesLive ||
     (action === 'stop' && component.kind === 'plan' && impact.live > 0) ||
     (action === 'remove_follow_up' && impact.live > 0) ||
+    // Archiving an agent stops its assignments for good.
+    (action === 'archive' && component.kind === 'voice_agent' && impact.live > 0) ||
     (['archive', 'disable', 'remove_follow_up'].includes(action) &&
       (impact.held > 0 || impact.unread || impact.lateCalls > 0))
   );
@@ -198,7 +202,7 @@ export async function inspectControl(
 ): Promise<Preview> {
   const { target, component, action } = scope;
   if (target.kind === 'voice_agent' && component.kind === 'voice_agent')
-    return inspectVoice(tx, workspace, identity, scope, resources.voice);
+    return inspectVoice(tx, workspace, identity, scope, resources);
 
   const follow = component.kind === 'follow_up' && target.kind === 'voice_agent';
   const single = target.kind === 'job' && ['job', 'job_action'].includes(component.kind);
@@ -503,7 +507,7 @@ async function inspectVoice(
   workspace: string,
   identity: Identity,
   scope: Scope,
-  service: VoiceAgents,
+  { voice: service, jobs }: Resources,
 ): Promise<Preview> {
   const {
     action,
@@ -513,6 +517,12 @@ async function inspectVoice(
   if (role === 'admin' && identity.role !== 'admin')
     throw forbidden('A workspace admin must review this Voice change.');
   if (!['pause', 'resume', 'archive', 'delete'].includes(action)) throw invalidScope();
+  // The agent's own plan follows it: the same action applies to both.
+  const own = await agentPlan(tx, workspace, id);
+  if (own) await lockPlanRouting(tx, workspace, own.id);
+  const plans = await tx<{ id: string }[]>`select id from job_plans
+    where workspace_id=${workspace} and agent_id=${id} order by id`;
+  let admitted = 0;
   const usage = await voiceControlImpact(tx, workspace, id, identity.userId);
   const { voice, references } = usage;
   const state = voice.pause_reason ?? (voice.active_version_id ? 'active' : 'draft');
@@ -544,10 +554,29 @@ async function inspectVoice(
         'voice_lines_attached',
         'Detach phone numbers and web links before retiring this Voice.',
       );
-    if (voice.bindings.length || (usage.dependent && !usage.hiddenImpact))
+    if (
+      voice.bindings.some(({ planId }) => planId !== own?.id) ||
+      (usage.dependent && !usage.hiddenImpact)
+    )
       block(out, 'voice_used', 'Retire the rules and Jobs using this Voice first.');
     if (out.live || out.admitted)
       block(out, 'voice_in_flight', 'Wait until conversations and admitted actions finish.');
+  }
+  if (action === 'archive') {
+    // Its assignments end with it, also those a plan archived earlier left to finish.
+    for (const { id: plan } of plans) {
+      const work = await jobControlWork(tx, workspace, plan, null, null);
+      out.live += work.live;
+      out.scheduled += work.scheduled;
+      out.held += work.queued;
+      admitted += work.admitted;
+    }
+    if (admitted)
+      block(
+        out,
+        'voice_in_flight',
+        'Wait until the actions already sent by its assignments finish.',
+      );
   }
   if (action === 'archive' && state === 'archived')
     block(out, 'already_archived', 'This Voice is already archived.');
@@ -568,20 +597,24 @@ async function inspectVoice(
     configuration: requestHash([
       scope,
       usage.revision,
+      own && [own.id, own.status],
       action === 'delete' && usage.inventoryDigest,
       out.blockers,
     ]),
     apply: async () => {
       if (action === 'pause' || action === 'resume') {
-        await service.setPause(tx, id, action === 'pause');
+        await service.setPause(tx, workspace, id, action === 'pause');
         return { state: action === 'pause' ? 'paused' : 'active', stopped: 0 };
       }
       if (action === 'archive') {
+        let stopped = 0;
+        for (const plan of plans)
+          stopped += await retireAutomationPlan(tx, jobs, workspace, plan.id, true);
         await tx`update voice_agents set active_version_id=null,pause_reason='archived',updated_at=clock_timestamp()
           where workspace_id=${workspace} and id=${id}`;
         await tx`update voice_agent_proposals set withdrawn_at=clock_timestamp()
           where workspace_id=${workspace} and agent_id=${id} and withdrawn_at is null and published_version_id is null`;
-        return { state: 'archived', stopped: 0 };
+        return { state: 'archived', stopped };
       }
       await scrubDeletedVoice(tx, workspace, id, references.drafts);
       await tx`delete from voice_agents where workspace_id=${workspace} and id=${id}`;

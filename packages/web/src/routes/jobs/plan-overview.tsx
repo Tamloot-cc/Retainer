@@ -13,9 +13,10 @@ import { ListChecks } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { formatFor } from '../../locales/format.js';
 import { Entry, EntryList, EntryText, RelativeTime } from '../../ui/entry.js';
-import { Badge, Button, Notice, Page, Tabs } from '../../ui/index.js';
+import { Badge, Button, Loading, Notice, Page, Tabs } from '../../ui/index.js';
 import { EditWithAgent } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { ChatThread } from '../agent/chat.js';
@@ -154,6 +155,17 @@ export function PlanOverview({
   );
   const facts = planFacts({ status: plan.status, stats: stats.data, noun, focus, now }, i18n);
   const blocked = plan.triggers.filter(({ status }) => status === 'blocked');
+  const setShow = (next: 'live' | 'ended') =>
+    void navigate({
+      to: '/jobs/plans/$planId',
+      params: { planId: plan.id },
+      search: (prev: Record<string, unknown>) => ({
+        ...prev,
+        show: next === 'ended' ? 'ended' : undefined,
+      }),
+      replace: true,
+      resetScroll: false,
+    });
   const setTab = (next: PlanTab) =>
     void navigate({
       to: '/jobs/plans/$planId',
@@ -221,6 +233,21 @@ export function PlanOverview({
           )}
           {edit.error ? <Notice error>{<OperationFailure error={edit.error} />}</Notice> : null}
           {feedback}
+          {plan.agent?.paused && plan.status !== 'archived' ? (
+            <Strip
+              title={t`Its agent is paused`}
+              text={t`Assignments wait until ${plan.agent.name} resumes.`}
+            >
+              <Link
+                className={buttonLinkClass}
+                to="/voice-agents/$id"
+                params={{ id: plan.agent.id }}
+                search={{}}
+              >
+                <Trans>Open agent</Trans>
+              </Link>
+            </Strip>
+          ) : null}
           {plan.operatorPauses?.map((pause) => (
             <Notice key={pause.at} announce={false}>
               <Trans>Operator paused this plan on</Trans>{' '}
@@ -318,7 +345,13 @@ export function PlanOverview({
                 ]}
               />
               {tab === 'people' ? (
-                <PlanPeople plan={plan} stats={stats.data} focus={focus} show={show} />
+                <PlanPeople
+                  plan={plan}
+                  stats={stats.data}
+                  focus={focus}
+                  show={show}
+                  setShow={setShow}
+                />
               ) : (
                 how
               )}
@@ -352,21 +385,70 @@ export function PlanOverview({
   );
 }
 
+/** An agent's assignments: the records its own plan works on, in progress or ended. */
+export function AgentAssignments({ planId }: { planId: string }) {
+  const { t, i18n } = useLingui();
+  const { session } = useWorkspace();
+  const { objects } = useJobWords();
+  const [show, setShow] = useState<'live' | 'ended'>('live');
+  const key = [...jobsKey(session.workspace.id), 'plan', planId];
+  const query = useQuery({
+    queryKey: key,
+    queryFn: (context) => readWithStaleData(context, () => api.jobPlan(planId, context.signal)),
+  });
+  const stats = useQuery({
+    queryKey: [...key, 'stats'],
+    queryFn: ({ signal }) => api.jobPlanStats(planId, signal),
+    retry: false,
+  });
+  const plan = !query.error || isTransientReadError(query.error) ? query.data : undefined;
+  const active = plan?.versions.find(({ id }) => id === plan.activeVersionId);
+  // A regular editor sees their own assignments, without the workspace's counts.
+  const failure = query.error ?? (notAllowed(stats.error) ? null : stats.error);
+  return (
+    <>
+      {failure ? (
+        <QueryError
+          error={failure}
+          title={t`Couldn’t load its assignments`}
+          retry={() => void Promise.all([query.refetch(), stats.refetch()])}
+          retrying={query.isFetching || stats.isFetching}
+        />
+      ) : null}
+      {query.isPending ? (
+        <Loading>
+          <Trans>Loading assignments…</Trans>
+        </Loading>
+      ) : null}
+      {plan && active ? (
+        <PlanPeople
+          plan={plan}
+          stats={stats.data}
+          focus={focusWords(objects, planFocus(active, plan.triggers, objects), i18n)}
+          show={show}
+          setShow={setShow}
+        />
+      ) : null}
+    </>
+  );
+}
+
 /** The records the plan works on: in progress (Stuck first, each with why it waits) or ended. */
 function PlanPeople({
   plan,
   stats,
   focus,
   show,
+  setShow,
 }: {
   plan: JobPlanDetail;
   stats: JobPlanStats | undefined;
   focus: FocusWords;
   show: 'live' | 'ended';
+  setShow: (next: 'live' | 'ended') => void;
 }) {
   const { t, i18n } = useLingui();
   const { session } = useWorkspace();
-  const navigate = useNavigate();
   const key = [...jobsKey(session.workspace.id), 'plan', plan.id];
   const planActive = plan.status === 'active';
   const control = plan.actions.retry.ok && plan.activeVersionId ? plan.activeVersionId : null;
@@ -404,17 +486,6 @@ function PlanPeople({
   const ended = stats ? endedTotal(stats) : undefined;
   const live = stats ? liveTotal(stats) : undefined;
   const stuckCount = stats?.live.stuck ?? pinned.length;
-  const setShow = (next: 'live' | 'ended') =>
-    void navigate({
-      to: '/jobs/plans/$planId',
-      params: { planId: plan.id },
-      search: (prev: Record<string, unknown>) => ({
-        ...prev,
-        show: next === 'ended' ? 'ended' : undefined,
-      }),
-      replace: true,
-      resetScroll: false,
-    });
   const now = new Date();
   return (
     <section className="flex flex-col gap-3" aria-label={focus.title}>
@@ -430,8 +501,8 @@ function PlanPeople({
           <legend className="sr-only">{t`${focus.title} to show`}</legend>
           {(
             [
-              ['live', 'In progress', live],
-              ['ended', 'Ended', ended],
+              ['live', t`In progress`, live],
+              ['ended', t`Ended`, ended],
             ] as const
           ).map(([value, label, n]) => (
             <button

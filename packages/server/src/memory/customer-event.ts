@@ -8,7 +8,7 @@ import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
-import { type CallForJobs, deliverJobCall } from '../job-runtime/calls.js';
+import { type CallForJobs, deliverJobCall, deliverToAssignments } from '../job-runtime/calls.js';
 import { configuredNotesField, readNotesSettings } from '../recordings/notes-settings.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
@@ -181,5 +181,7 @@ export async function logCustomerEvent(
     )
     where id = ${row.id} and status = 'ended'`;
   if (await deliverJobCall(tx, row, { ...finish, eventId: id })) changes.settleEventForJobs(id);
+  if (finish.outcome !== 'missed')
+    await deliverToAssignments(tx, row, row.scope?.map((entry) => entry.id) ?? [], id);
   return id;
 }

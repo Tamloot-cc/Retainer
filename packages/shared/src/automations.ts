@@ -101,6 +101,8 @@ const callFollowUp = z.object({
   activity: automationActivity.optional(),
   lastRunAt: z.iso.datetime({ offset: true }).optional(),
   review: jobReview.optional(),
+  /** The plan belongs to this agent, rather than running after its calls. */
+  owned: z.literal(true).optional(),
 });
 
 const recentChange = z.strictObject({
@@ -265,6 +267,11 @@ export const automationPrepareInput = z.discriminatedUnion('intent', [
           .optional()
           .describe(
             'A plan, or a one-off, that phones people with this voice agent. Retainer adds grantCeiling.calls itself. Leave calls out.',
+          ),
+        work: sharedPlan
+          .optional()
+          .describe(
+            'What this agent does between conversations: one plan that belongs to it, with one job for each person it follows. Its agent turns receive the agent’s instructions and knowledge by themselves, so write only what a visit should do. Retainer adds grantCeiling.calls when the agent has voice.outboundGreeting. Leave calls out.',
           ),
       }),
     ]),
@@ -734,6 +741,15 @@ export const automationDetail = z.strictObject({
           revision: targetRevision,
         }),
       ),
+      /** The plan that belongs to this agent: its work between conversations. */
+      work: z
+        .strictObject({
+          planId: z.uuid(),
+          revision: targetRevision,
+          status: z.string(),
+          live: z.int().nonnegative(),
+        })
+        .optional(),
       usedBy: automationPage,
     })
     .optional(),

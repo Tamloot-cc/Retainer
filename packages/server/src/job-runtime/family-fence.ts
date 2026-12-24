@@ -196,6 +196,18 @@ export async function restrictFamily(tx: Tx, scope: FamilyScope) {
     set_config('app.job_fence_active', '1', true)`;
 }
 
+/**
+ * Runs a check that must see the whole workspace, such as whether a time is
+ * taken. Its answer may not carry anything about a record outside the family.
+ */
+export async function beyondFamily<T>(tx: Tx, scope: FamilyScope | null, check: () => Promise<T>) {
+  if (!scope) return check();
+  await tx`select set_config('app.job_fence_active', '', true)`;
+  const answer = await check();
+  await restrictFamily(tx, scope);
+  return answer;
+}
+
 export function requireFamilyRecord(scope: FamilyScope, id: string, member = false) {
   if (!(member ? scope.family : scope.records).includes(id))
     throw fenceRefusal(

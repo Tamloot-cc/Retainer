@@ -434,23 +434,28 @@ export class GoLive {
   ): Promise<PartState | null> {
     const { workspaceId } = person;
     const outbound = row.parts?.outbound;
-    const [agent] = await tx<{ active_version_id: string | null }[]>`
-      select active_version_id from voice_agents where workspace_id=${workspaceId} and id=${agentId}`;
+    const [agent] = await tx<{ active_version_id: string | null; calls: boolean }[]>`
+      select a.active_version_id,v.definition#>>'{voice,outboundGreeting}' is not null as calls
+      from voice_agents a left join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id
+      where a.workspace_id=${workspaceId} and a.id=${agentId}`;
     if (!outbound || !agent?.active_version_id) return null;
-    const numbers = await workspaceNumbers(tx, workspaceId);
+    const owned = !!row.parts?.owned;
+    // Every other calling plan exists to call, so it needs a number. An agent's own may only write.
+    const needsNumber = !owned || agent.calls;
+    const numbers = needsNumber ? await workspaceNumbers(tx, workspaceId) : [];
     const number =
       numbers.find(({ id }) => id === row.parts?.phone?.numberId) ??
       numbers.find(({ answeredBy }) => answeredBy?.agentId === agentId) ??
       numbers.find(({ answeredBy }) => !answeredBy) ??
       numbers[0];
-    if (!number)
+    if (needsNumber && !number)
       return {
         state: 'waiting',
         waitingFor: 'phone_number',
         message:
           'The workspace has no phone number to call from yet. This finishes by itself when the operator adds one.',
       };
-    const calls = {
+    const calls = number && {
       agentId,
       numberId: number.id,
       voiceVersionId: agent.active_version_id,
@@ -463,10 +468,10 @@ export class GoLive {
         ...outbound,
         version: {
           ...outbound.version,
-          grantCeiling: { ...outbound.version.grantCeiling, calls },
+          grantCeiling: { ...outbound.version.grantCeiling, ...(calls && { calls }) },
         },
       },
-      { portable: true },
+      { portable: true, ...(owned && { agentId }) },
     );
     const { draftId, planId, versionId } = saved.reference;
     row.job_draft_id = draftId;

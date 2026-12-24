@@ -23,6 +23,7 @@ import { admitAgentTurn } from '../agent-runtime/turns.js';
 import type { AgentTaskDriver } from '../agent-sessions/dispatch.js';
 import type { RetainerToolResult } from '../agent-sessions/tools.js';
 import type { AgentBinding } from '../caller.js';
+import { agentPlaybook } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -434,13 +435,14 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
       await installedTools(tx, options.catalog),
       readsMembers(await getSchema(tx, lease.workspaceId), data.authority.records),
     );
+    const playbook = await agentPlaybook(tx, lease.workspaceId, lease.jobId);
     await createTask(tx, lease.workspaceId, {
       key: `job-action:${action.id}:${lease.fence}`,
       parent,
       mode: 'run',
       state: 'queued',
       request: {
-        instructions: request.instructions,
+        instructions: playbook ? `${playbook}\n${request.instructions}` : request.instructions,
         input: agentInput,
         output: jobAgentAnswerSchema(request.output),
         tools: ['retainer.read'],

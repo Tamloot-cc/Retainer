@@ -82,6 +82,47 @@ export async function confirmJobCall(tx: Tx, call: CallForJobs) {
   });
 }
 
+/** The scope of the receipts that say an assignment already heard about a conversation. */
+export const AGENT_CONVERSATION = 'agent_conversation';
+
+/**
+ * Tells an agent's assignments about a conversation someone started with it
+ * (automation-agents §9.1): the live ones about anyone in its scope, which are
+ * the ones it was shown. A job that called this person hears of their call back
+ * from `deliverJobCall` instead. The plan needs no wake rule. If it has one, the change
+ * feed skips a conversation with this receipt, so nothing wakes twice.
+ */
+export async function deliverToAssignments(
+  tx: Tx,
+  call: CallForJobs & { agent_id: string | null },
+  recordIds: readonly string[],
+  eventId: string,
+) {
+  if (call.direction !== 'inbound' || !call.agent_id || !recordIds.length) return;
+  // A plan archived by itself may leave assignments to finish, and those still hear.
+  const jobs = await tx<{ id: string; plan_id: string }[]>`select j.id,j.plan_id
+    from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    where j.workspace_id=${call.workspace_id} and p.agent_id=${call.agent_id}
+      and not p.stop_on_retirement
+      and j.focus_record_id in (select coalesce(merged_into_id,id) from records
+        where workspace_id=${call.workspace_id} and id=any(${[...recordIds]}::uuid[]))
+      and j.state=any(${[...liveJobStates]}::text[])
+      and not exists(select 1 from job_inbox i where i.job_id=j.id and i.kind='call'
+        and i.payload->>'conversationId'=${call.id})`;
+  for (const planId of [...new Set(jobs.map((job) => job.plan_id))].toSorted()) {
+    await lockPlanRouting(tx, call.workspace_id, planId);
+    await routeJobDelivery(tx, call.workspace_id, {
+      planId,
+      sourceKind: 'record_event',
+      sourceScope: AGENT_CONVERSATION,
+      sourceId: call.id,
+      kind: 'event',
+      payload: { recordId: eventId },
+      jobIds: jobs.filter((job) => job.plan_id === planId).map(({ id }) => id),
+    });
+  }
+}
+
 /**
  * Wakes the job a finished call belongs to (outbound spec §8), in the
  * transaction that logged its event. A call goes to the job that placed it. A

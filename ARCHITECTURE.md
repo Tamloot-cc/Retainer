@@ -329,6 +329,12 @@ A job can also have an agent call someone. That is a `job_actions` row of kind
 `call` and a conversation with `direction` `outbound`, stored together and
 dialed once, after they commit. The conversation is locked before the job.
 When the call ends, its event and a `call` delivery to the job commit together.
+A shared plan can belong to an agent (`job_plans.agent_id`, at most one that is
+not archived). Its agent turns receive the agent's live instructions, live
+conversations open with the person's assignment and report back to it, and
+archiving the agent archives the plan. A paused agent, whatever paused it,
+holds its plan's work in the engine; the plan keeps its own status
+([Agents](docs/specs/automation-agents.md) §9).
 See [Voice agents](docs/specs/voice-agents.md) and
 [Outbound calls](docs/specs/voice-agents-outbound.md).
 

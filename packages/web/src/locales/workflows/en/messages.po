@@ -961,6 +961,11 @@ msgstr "Asks for each {0}"
 msgid "Assign a line"
 msgstr "Assign a line"
 
+#. placeholder {0}: plan.agent.name
+#: src/routes/jobs/plan-overview.tsx
+msgid "Assignments wait until {0} resumes."
+msgstr "Assignments wait until {0} resumes."
+
 #. placeholder {0}: hours(rules.sendGapHours, i18n)
 #. placeholder {1}: plural(noun ?? 'message', i18n)
 #: src/routes/jobs/plain.ts
@@ -1594,6 +1599,10 @@ msgstr "Couldn’t load extension usage"
 msgid "Couldn’t load extensions"
 msgstr "Couldn’t load extensions"
 
+#: src/routes/jobs/plan-overview.tsx
+msgid "Couldn’t load its assignments"
+msgstr "Couldn’t load its assignments"
+
 #: src/routes/jobs/detail.tsx
 msgid "Couldn’t load job actions"
 msgstr "Couldn’t load job actions"
@@ -2087,6 +2096,7 @@ msgstr "Enable this app before creating a new key."
 msgid "Enable this extension to change destinations."
 msgstr "Enable this extension to change destinations."
 
+#: src/routes/jobs/plan-overview.tsx
 #: src/routes/jobs/state.tsx
 msgid "Ended"
 msgstr "Ended"
@@ -2443,6 +2453,7 @@ msgstr "in"
 #: src/routes/automations/copy.ts
 #: src/routes/extensions/run-history.tsx
 #: src/routes/jobs/detail.tsx
+#: src/routes/jobs/plan-overview.tsx
 msgid "In progress"
 msgstr "In progress"
 
@@ -2623,6 +2634,10 @@ msgstr "It wakes the job of its record."
 #: src/routes/jobs/plain.ts
 msgid "It wasn’t delivered"
 msgstr "It wasn’t delivered"
+
+#: src/routes/jobs/plan-overview.tsx
+msgid "Its agent is paused"
+msgstr "Its agent is paused"
 
 #: src/routes/automations/change.tsx
 msgid "Its earlier rules can’t be turned back on. After restoring, add a start rule or start it by hand."
@@ -2819,6 +2834,10 @@ msgstr "Live sync is stalled at its saved checkpoint."
 #: src/routes/automations/copy.ts
 msgid "LLM"
 msgstr "LLM"
+
+#: src/routes/jobs/plan-overview.tsx
+msgid "Loading assignments…"
+msgstr "Loading assignments…"
 
 #: src/routes/jobs/plan.tsx
 msgid "Loading automation…"
@@ -3584,6 +3603,10 @@ msgstr "Only people you contacted first"
 #: src/routes/jobs/detail.tsx
 msgid "Open"
 msgstr "Open"
+
+#: src/routes/jobs/plan-overview.tsx
+msgid "Open agent"
+msgstr "Open agent"
 
 #: src/routes/automations/setup.tsx
 #: src/routes/jobs/draft-decision.tsx
@@ -6121,6 +6144,10 @@ msgstr "Working on it now"
 #: src/routes/jobs/draft-review.tsx
 msgid "Works on"
 msgstr "Works on"
+
+#: src/routes/automations/page.tsx
+msgid "Works on assignments"
+msgstr "Works on assignments"
 
 #: src/routes/extensions/detail.tsx
 msgid "Workspace settings"

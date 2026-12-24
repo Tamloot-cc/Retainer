@@ -961,6 +961,11 @@ msgstr "מבקש עבור כל {0}"
 msgid "Assign a line"
 msgstr "שיוך קו"
 
+#. placeholder {0}: plan.agent.name
+#: src/routes/jobs/plan-overview.tsx
+msgid "Assignments wait until {0} resumes."
+msgstr "המשימות ממתינות עד ש{0} יחזור לפעול."
+
 #. placeholder {0}: hours(rules.sendGapHours, i18n)
 #. placeholder {1}: plural(noun ?? 'message', i18n)
 #: src/routes/jobs/plain.ts
@@ -1594,6 +1599,10 @@ msgstr "טעינת נתוני השימוש בהרחבה נכשלה"
 msgid "Couldn’t load extensions"
 msgstr "טעינת ההרחבות נכשלה"
 
+#: src/routes/jobs/plan-overview.tsx
+msgid "Couldn’t load its assignments"
+msgstr "לא ניתן היה לטעון את המשימות המתמשכות"
+
 #: src/routes/jobs/detail.tsx
 msgid "Couldn’t load job actions"
 msgstr "טעינת פעולות המשימה נכשלה"
@@ -2087,6 +2096,7 @@ msgstr "יש להפעיל את האפליקציה לפני יצירת מפתח �
 msgid "Enable this extension to change destinations."
 msgstr "כדי לשנות יעדים יש להפעיל את ההרחבה."
 
+#: src/routes/jobs/plan-overview.tsx
 #: src/routes/jobs/state.tsx
 msgid "Ended"
 msgstr "הסתיים"
@@ -2443,6 +2453,7 @@ msgstr "ב־"
 #: src/routes/automations/copy.ts
 #: src/routes/extensions/run-history.tsx
 #: src/routes/jobs/detail.tsx
+#: src/routes/jobs/plan-overview.tsx
 msgid "In progress"
 msgstr "בתהליך"
 
@@ -2623,6 +2634,10 @@ msgstr "מעיר את המשימה של הרשומה."
 #: src/routes/jobs/plain.ts
 msgid "It wasn’t delivered"
 msgstr "לא הגיע ליעד"
+
+#: src/routes/jobs/plan-overview.tsx
+msgid "Its agent is paused"
+msgstr "הסוכן שלה מושהה"
 
 #: src/routes/automations/change.tsx
 msgid "Its earlier rules can’t be turned back on. After restoring, add a start rule or start it by hand."
@@ -2819,6 +2834,10 @@ msgstr "הסנכרון בזמן אמת נתקע בנקודה האחרונה שנ
 #: src/routes/automations/copy.ts
 msgid "LLM"
 msgstr "LLM"
+
+#: src/routes/jobs/plan-overview.tsx
+msgid "Loading assignments…"
+msgstr "המשימות המתמשכות נטענות…"
 
 #: src/routes/jobs/plan.tsx
 msgid "Loading automation…"
@@ -3584,6 +3603,10 @@ msgstr "רק אנשים שיצרת איתם קשר תחילה"
 #: src/routes/jobs/detail.tsx
 msgid "Open"
 msgstr "פתיחה"
+
+#: src/routes/jobs/plan-overview.tsx
+msgid "Open agent"
+msgstr "פתיחת הסוכן"
 
 #: src/routes/automations/setup.tsx
 #: src/routes/jobs/draft-decision.tsx
@@ -6121,6 +6144,10 @@ msgstr "עובד על זה עכשיו"
 #: src/routes/jobs/draft-review.tsx
 msgid "Works on"
 msgstr "עובד על"
+
+#: src/routes/automations/page.tsx
+msgid "Works on assignments"
+msgstr "עובד על משימות מתמשכות"
 
 #: src/routes/extensions/detail.tsx
 msgid "Workspace settings"

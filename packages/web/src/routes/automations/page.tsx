@@ -785,7 +785,12 @@ function AutomationRow({
     start.kind === 'record_change' && start.operation === 'create'
       ? copy.onCreate
       : copy.starts[start.kind];
+  // An agent with its own plan needs no line: say what it does, not that it is a voice.
+  const works = item.followUps?.some(({ owned }) => owned) && start.kind === 'voice';
   const title = name ?? (ref.kind === 'question' ? copy.assignedQuestion : copy.untitled);
+  // An agent's own plan is part of the agent, so it adds to this row and has none of its own.
+  const own = item.followUps?.find(({ owned }) => owned);
+  const afterCalls = item.followUps?.filter(({ owned }) => !owned) ?? [];
   const quiet = ['active', 'running', 'waiting', 'scheduled', 'queued', 'ready'].includes(state);
   // A job counts itself while it's live; a plan or voice gives its own counts.
   const inProgress =
@@ -794,7 +799,10 @@ function AutomationRow({
         ? 1
         : 0
       : (item.counts?.active ??
-        ((item.activity?.running ?? 0) + (item.activity?.waiting ?? 0) || 0));
+        [item.activity, own?.activity].reduce(
+          (sum, activity) => sum + (activity?.running ?? 0) + (activity?.waiting ?? 0),
+          0,
+        ));
   // A finished or missed start is history, not what comes next.
   const next =
     start.at &&
@@ -803,7 +811,9 @@ function AutomationRow({
     new Date(start.at).getTime() > Date.now()
       ? start.at
       : undefined;
-  const lastRan = item.lastRunAt ?? item.lastConversationAt;
+  const lastRan = [item.lastRunAt ?? item.lastConversationAt, own?.lastRunAt]
+    .filter((at) => at !== undefined)
+    .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
   const originalZone = start.timeZone && start.timeZone !== timeZone ? start.timeZone : undefined;
   if (simple)
     return (
@@ -859,7 +869,7 @@ function AutomationRow({
             <Trans>View activity</Trans>
           </AutomationLink>
         </div>
-        {item.followUps?.map((followUp) => (
+        {afterCalls.map((followUp) => (
           <div key={followUp.planId} className="space-y-1 border-t border-border pt-3">
             <p className="flex flex-wrap items-center gap-x-2">
               <AutomationLink
@@ -913,7 +923,11 @@ function AutomationRow({
             ) : null}
           </p>
           <p className="wrap-anywhere text-muted-foreground">
-            {start.kind === 'schedule' && start.label ? null : startLabel}
+            {start.kind === 'schedule' && start.label
+              ? null
+              : works
+                ? t`Works on assignments`
+                : startLabel}
             {start.label && start.kind === 'schedule' ? <bdi>{start.label}</bdi> : null}
             {start.label && start.kind !== 'schedule' ? (
               <>
@@ -940,7 +954,7 @@ function AutomationRow({
           ) : null}
         </Cell>
       </div>
-      {item.followUps?.map((followUp) => (
+      {afterCalls.map((followUp) => (
         <div
           key={followUp.planId}
           className={`flex flex-wrap gap-x-4 gap-y-1 px-3 pb-3 @[48rem]/automation-list:items-center md:px-4 ${columns}`}

@@ -1,10 +1,13 @@
 import { type JobEffectRequest, jobIntentKey } from '@retainer/shared';
 import { z } from 'zod';
+import { bookingFits } from '../calendars/booking.js';
 import type { Caller } from '../caller.js';
+import { isAssignment } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
 import {
+  beyondFamily,
   checkFamilyWrite,
   fenceRefusal,
   lockFamilyWriteScope,
@@ -16,6 +19,8 @@ import { planRemember, rememberFact, rememberInputSchema } from '../memory/facts
 import { requireObject, withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
 import { insertRecord, lockRecord, writeFields } from '../records/write.js';
+import type { CompiledObject } from '../schema/compiled.js';
+import type { FieldState } from '../schema/types.js';
 import type { JobActionGuard } from './action-broker.js';
 
 const recordAction = z.strictObject({
@@ -33,6 +38,26 @@ class RecordedAction extends Error {
   constructor(readonly action: JobAction) {
     super('job already recorded this action');
   }
+}
+
+/** Whether a write can change when a record takes someone's time, or whose. */
+function touchesTime(
+  object: CompiledObject,
+  writes: ReadonlyMap<FieldState, unknown>,
+  creates: boolean,
+) {
+  const calendar = object.state.calendar;
+  if (!calendar?.blocks) return false;
+  if (creates) return true;
+  const ids = new Set<string | undefined>([
+    calendar.start,
+    calendar.end,
+    calendar.duration?.field,
+    calendar.hide?.field,
+    calendar.entry,
+    'field' in calendar.blocks ? calendar.blocks.field : undefined,
+  ]);
+  return [...writes.keys()].some((field) => ids.has(field.universalId));
 }
 
 /** Shared record writer for sandbox and agent effects. */
@@ -142,6 +167,20 @@ export function jobRecordActions(sql: Sql) {
           const admitted = await submitJobAction(tx, lease, reserved.id);
           if (!admitted.dispatchGranted || !admitted.dispatch_nonce)
             throw new RecordedAction(admitted);
+          // An assignment books under the same rule as its agent's calls and chats. Only an
+          // admitted write gets an answer, which says something about other people's time.
+          if (
+            touchesTime(object, writes, !input.id) &&
+            (await isAssignment(tx, lease.workspaceId, lease.jobId)) &&
+            !(await beyondFamily(tx, scope, () =>
+              bookingFits(tx, context.schema, caller, record.id),
+            ))
+          )
+            throw new AppError(
+              422,
+              'slot_unavailable',
+              'That time is taken, or cannot be confirmed as free. Read the calendar again and offer another time.',
+            );
           const keyed = Object.fromEntries(
             Object.entries(fields).map(([name, status]) => [
               object.fieldsByName.get(name)?.key ?? name,

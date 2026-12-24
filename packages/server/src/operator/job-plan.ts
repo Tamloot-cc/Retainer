@@ -3,7 +3,7 @@ import { enqueueMail } from '../db/mail.js';
 import { inWorkspace } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
-import { setPlanPause } from '../jobs/service.js';
+import { setPlanPause } from '../job-runtime/pause.js';
 
 export function pauseForIncident(
   sql: Sql,

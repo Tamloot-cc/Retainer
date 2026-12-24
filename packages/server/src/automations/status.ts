@@ -23,6 +23,7 @@ import {
   jobDraftState,
   routingReviewStale,
 } from '../jobs/drafts.js';
+import type { planUndo } from '../jobs/plan-target.js';
 import { readJobPreview } from '../jobs/previews.js';
 import { setupMatches, setupSources } from '../reads/automations.js';
 import { member } from '../reads/jobs.js';
@@ -40,6 +41,8 @@ export type RequestParts = {
   /** `answeredBy` is who answered the named number when it was asked for. */
   phone?: NonNullable<VoiceCandidate['phone']> & { answeredBy?: string | null };
   outbound?: NonNullable<VoiceCandidate['outbound']>;
+  /** The `outbound` plan is the agent's own work, and need not place calls. */
+  owned?: true;
 };
 
 type VoiceImpact = Awaited<ReturnType<typeof voiceAutomationImpact>>;
@@ -55,6 +58,8 @@ export const voiceUndo = (voiceId: string, before: VoiceImpact, after: VoiceImpa
 export type VoiceUndo = ReturnType<typeof voiceUndo> & {
   /** A number this request moved: undo gives it back to who answered it before. */
   number?: { id: string; number: string; from: { agentId: string; name: string } | null };
+  /** The agent's own plan, archived with it: undo brings both back. */
+  work?: ReturnType<typeof planUndo>;
 };
 
 export type RequestRow = {
@@ -312,7 +317,7 @@ export async function requestStatus(
 
   if (row.parts?.outbound && !row.job_draft_id && !row.cancelled_at) {
     steps.push({ kind: 'job', state: 'ready_to_prepare' });
-    requireStep('Retainer prepares the calling plan once the voice agent is live.');
+    requireStep('Retainer prepares the plan once the voice agent is live.');
   }
 
   const draft = row.job_draft_id

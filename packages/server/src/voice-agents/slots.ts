@@ -230,8 +230,3 @@ export async function slotStillFree(
   );
   return schedules.get(member)?.length === 0;
 }
-
-/** Competing voice bookings for the same member wait until the checked write commits. */
-export async function lockBookingMember(tx: Tx, workspace: string, member: string) {
-  await tx`select pg_advisory_xact_lock(21058::int4, hashtext(${workspace + ':' + member}))`;
-}

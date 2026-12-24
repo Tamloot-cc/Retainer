@@ -87,6 +87,25 @@ export async function stopRetiredJobs(tx: Tx, workspaceId: string, limit: number
   return jobs.length;
 }
 
+/** Undo waits for the old jobs: lifting the fence earlier would let the rest run again. */
+export async function requireRetiredJobsClosed(
+  tx: Tx,
+  workspaceId: string,
+  of: { planId: string } | { agentId: string },
+) {
+  const [open] = await tx`select 1 from jobs j join job_plans p
+    on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    where j.workspace_id=${workspaceId} and p.stop_on_retirement
+      and ${'planId' in of ? tx`p.id=${of.planId}` : tx`p.agent_id=${of.agentId}`}
+      and j.state=any(${[...liveJobStates]}::text[]) limit 1`;
+  if (open)
+    throw new AppError(
+      409,
+      'jobs_still_stopping',
+      'Its jobs are still being stopped. Try again in a minute.',
+    );
+}
+
 export async function stickJob(tx: Tx, job: JobView, reason: string) {
   if (job.final_due_at || job.final_run_id) {
     await closeJob(tx, job, 'expired', reason);

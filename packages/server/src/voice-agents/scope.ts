@@ -5,6 +5,7 @@ import {
   type VoiceAgentDefinition,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
+import { agentAssignments } from '../db/agent-work.js';
 import type { Tx } from '../db/tx.js';
 import { normalizePhone } from '../records/derive.js';
 import { memberIdsIn, memberReferences } from '../records/members.js';
@@ -311,9 +312,26 @@ export async function prepareBrief(
   const fields = entries
     .filter(({ fields }) => Object.keys(fields).length)
     .map(({ record, fields }) => ({ record, fields }));
+  const handleOf = new Map(scope.map(({ id, handle }) => [id, handle]));
+  // What this agent is already doing for them (automation-agents §9.1). Its messages are in the history.
+  const assignments = agent
+    ? (await agentAssignments(tx, agent, recordIds)).map((assignment) => ({
+        assignment: {
+          for: handleOf.get(assignment.focus),
+          goal: cut(assignment.goal, summaryLimit),
+          since: localTime(assignment.started_at, timeZone),
+          ...(assignment.next_at && {
+            nextStep: localTime(assignment.next_at, timeZone),
+            why: cut(assignment.next_reason ?? '', 300) || undefined,
+          }),
+          notes: boundedValue(assignment.notes),
+        },
+      }))
+    : [];
   return boundedBrief([
     ...handles.filter(({ created }) => created),
     ...handles.filter(({ created }) => !created),
+    ...assignments,
     ...fields,
     ...history,
   ]);
