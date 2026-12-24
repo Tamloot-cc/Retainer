@@ -2974,12 +2974,32 @@ msgid "Lost access"
 msgstr "אין גישה"
 
 #: src/routes/jobs/plain.ts
+msgid "Made a page link"
+msgstr "נוצר קישור לדף"
+
+#: src/routes/jobs/plain.ts
 msgid "Make a change"
 msgstr "ביצוע שינוי"
+
+#: src/routes/jobs/plain.ts
+msgid "Make a page link"
+msgstr "יצירת קישור לדף"
 
 #: src/routes/jobs/detail.tsx
 msgid "Make reusable"
 msgstr "הפיכה לשימוש חוזר"
+
+#: src/routes/jobs/plain.ts
+msgid "Makes links to a removed page"
+msgstr "יוצר קישורים לדף שהוסר"
+
+#: src/routes/jobs/plain.ts
+msgid "Makes links to more pages"
+msgstr "יוצרת קישורים לדפים נוספים"
+
+#: src/routes/jobs/plain.ts
+msgid "Makes links to the page {title}"
+msgstr "יוצר קישורים לדף {title}"
 
 #: src/routes/automations/copy.ts
 msgid "Manually"
@@ -3788,6 +3808,10 @@ msgstr "רשומות משלהם"
 #: src/routes/jobs/plain.ts
 msgid "Pace"
 msgstr "קצב"
+
+#: src/routes/jobs/plain.ts
+msgid "Pages"
+msgstr "דפים"
 
 #: src/routes/jobs/version-page.tsx
 msgid "Past"

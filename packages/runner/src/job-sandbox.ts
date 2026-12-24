@@ -31,6 +31,9 @@ const retainer = Object.freeze({
   calls: Object.freeze({
     place: (intent, request) => effect(intent, 'call', 'calls.place', request),
   }),
+  pages: Object.freeze({
+    link: (intent, request) => effect(intent, 'page_link', 'pages.link', request),
+  }),
   tools: Object.freeze({
     call: (intent, name, input) => effect(intent, 'tool', name, input),
     dispatchRetry: (actionId) => ask({ kind: 'dispatch-retry', actionId }),

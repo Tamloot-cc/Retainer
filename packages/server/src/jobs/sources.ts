@@ -193,6 +193,7 @@ export function authorityFor(
     ...(version.grant_ceiling.calendar ? { calendar: true as const } : {}),
     ...(version.grant_ceiling.calls ? { calls: version.grant_ceiling.calls } : {}),
     ...(version.grant_ceiling.messages ? { messages: version.grant_ceiling.messages } : {}),
+    ...(version.grant_ceiling.pages ? { pages: version.grant_ceiling.pages } : {}),
     tools: version.grant_ceiling.tools,
     accounts,
   };

@@ -21,6 +21,7 @@ export function recordOnlyJob(version: JobVersion): boolean {
     !grant.calendar &&
     !grant.calls &&
     !grant.messages &&
+    !grant.pages &&
     !grant.tools.length &&
     grant.records.every(({ operation }) =>
       ['records.get', 'records.query', 'records.patch'].includes(operation),
@@ -35,6 +36,7 @@ export function directOneOff(version: JobVersion): boolean {
   return (
     !grant.calls &&
     !grant.messages &&
+    !grant.pages &&
     grant.tools.every(
       ({ connection, effectClass }) => connection === 'member' && effectClass !== 'send',
     )
@@ -65,6 +67,8 @@ export function jobPowerChanges(live: JobVersion, candidate: JobVersion): JobPow
       !subset(after.messages.templates, before.messages.templates))
   )
     changes.push({ code: 'whatsapp', text: 'New WhatsApp sender or templates' });
+  if (!subset(after.pages ?? [], before.pages ?? []))
+    changes.push({ code: 'pages', text: 'Can make links to more pages' });
   const accountIdentity = (
     binding: NonNullable<JobVersion['grant_ceiling']['triggerMember']>['accounts'][number],
   ) => {

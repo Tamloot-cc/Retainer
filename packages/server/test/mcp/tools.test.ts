@@ -468,6 +468,9 @@ describe('the discover_schema guide', () => {
               // Phone calls: the agent's tool, the outcomes and the refusals.
               'place_call',
               'send_whatsapp_template',
+              'create_page_link',
+              'page_link_closed',
+              'page_not_published',
               'whatsapp_failure',
               ...CUSTOMER_UNANSWERED,
               'send_again',

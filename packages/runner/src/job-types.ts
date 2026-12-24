@@ -209,6 +209,7 @@ type JobContext = {
     ${description.members ? 'members(ids?: MemberId[]): Promise<Member[]>;' : ''}
     ${description.whatsapp?.length && messageable.length ? `whatsapp: { send(intent: Intent & { scope: 'job' }, request: { object: ${messageable.join(' | ')}; id: string; template: ${description.whatsapp.map((id) => JSON.stringify(id)).join(' | ')}; variables: Record<string, string> }): Promise<EffectResult<{ status: string; eventId: string | null; reason: string | null }>> };` : ''}
     ${description.calls && callable.length ? `calls: { place(intent: Intent & { scope: 'job' }, request: { object: ${callable.join(' | ')}; id: string; goal: string; opening?: string; number?: string }): Promise<EffectResult<{ conversationId: string }>> };` : ''}
+    ${description.pages?.length ? `pages: { link(intent: Intent, request: { page: ${description.pages.map((id) => JSON.stringify(id)).join(' | ')}; inputs?: JsonObject; recipient?: string; context?: string[] }): Promise<EffectResult<{ id: string; url: string; data: JsonObject }>> };` : ''}
     tools: {
       ${calls.length ? `call: { ${calls.join('; ')} };` : ''}
       dispatchRetry(actionId: string): Promise<EffectResult<JsonValue>>;

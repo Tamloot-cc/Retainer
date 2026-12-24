@@ -51,12 +51,32 @@ async function jobCallsAccess(tx: Tx, workspaceId: string, grant: Pick<JobGrantC
   } satisfies AccessItem;
 }
 
+/** The pages a grant names, with their titles. A removed page has none. */
+export async function jobPageTitles(tx: Tx, workspaceId: string, ids: readonly string[] = []) {
+  if (!ids.length) return [];
+  const pages = await tx<{ id: string; title: string }[]>`select id,title from pages
+    where workspace_id=${workspaceId} and id=any(${ids}::uuid[]) and deleted_at is null`;
+  return ids.map((id) => ({ id, title: pages.find((page) => page.id === id)?.title ?? null }));
+}
+
 export async function jobExternalAccess(tx: Tx, workspace: string, grant: JobGrantCeiling) {
-  const [call, messages] = await Promise.all([
+  const [call, messages, pages] = await Promise.all([
     jobCallsAccess(tx, workspace, grant),
     jobWhatsAppAccess(tx, workspace, grant),
+    jobPageTitles(tx, workspace, grant.pages),
   ]);
-  return [...(call ? [call] : []), ...(messages ?? [])];
+  return [
+    ...(call ? [call] : []),
+    ...(messages ?? []),
+    ...pages.map(
+      ({ id, title }): AccessItem => ({
+        kind: 'page',
+        pageId: id,
+        title,
+        text: `Make links to ${title ? `the page “${title}”` : 'a removed page'}`,
+      }),
+    ),
+  ];
 }
 
 /**

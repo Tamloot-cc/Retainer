@@ -6,6 +6,7 @@ import {
   hasRoutingWork,
   inputSchema,
   JOB_CALL_OPERATION,
+  JOB_PAGE_LINK_OPERATION,
   JOB_PLAN_LIVE_JOBS_MAX,
   JOB_RUNTIME_LIMITS,
   JOB_SDK_VERSION,
@@ -82,7 +83,7 @@ import {
   lockAuthority,
   lockJobMember,
 } from '../job-runtime/authority.js';
-import { currentJobVoice, jobExternalAccess } from '../job-runtime/calls.js';
+import { currentJobVoice, jobExternalAccess, jobPageTitles } from '../job-runtime/calls.js';
 import { isJobCliDecision, jobCliIdentity } from '../job-runtime/cli-access.js';
 import { cronProblem, nextInZone } from '../job-runtime/cron.js';
 import {
@@ -154,6 +155,7 @@ import {
   type StartJob,
 } from '../job-runtime/types.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
+import { publishedPages } from '../pages/service.js';
 import { getSchema } from '../schema/compiled.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import { availableWhatsAppLines } from '../voice-agents/service.js';
@@ -243,7 +245,8 @@ const sourceSchema = z.strictObject({
   recordAction: jobRecordActionConfig.optional(),
   rules: jobPlanRules.optional(),
 });
-function jobNotice(version: JobVersion, records: string[] = []) {
+async function jobNotice(tx: Tx, workspaceId: string, version: JobVersion, records: string[] = []) {
+  const pages = await jobPageTitles(tx, workspaceId, version.grant_ceiling.pages);
   const tools = version.grant_ceiling.tools
     .filter((tool) => tool.effectClass === 'send')
     .map((tool) => tool.operation);
@@ -257,6 +260,11 @@ function jobNotice(version: JobVersion, records: string[] = []) {
     sends.length
       ? `Permitted sends: ${sends.join(', ')}. Up to ${version.limits.maxSends} per job. Recipients are selected by the plan at run time.`
       : 'This version has no permission to send.',
+    ...(pages.length
+      ? [
+          `It may make links to these pages, which open for anyone who has the link: ${pages.map(({ id, title }) => `${title ?? 'a removed page'} (${id})`).join(', ')}.`,
+        ]
+      : []),
     records.length
       ? `Starting on ${records.length} records: ${records.join(', ')}.`
       : 'This approval starts no records. Future triggers may start jobs.',
@@ -272,6 +280,7 @@ function jobNotice(version: JobVersion, records: string[] = []) {
       tools,
       calls: !!version.grant_ceiling.calls,
       messages: !!version.grant_ceiling.messages,
+      ...(pages.length ? { pages } : {}),
       maxSends: version.limits.maxSends,
       records,
     },
@@ -436,6 +445,8 @@ function missingGrant(grant: z.infer<typeof sourceSchema>['grantCeiling'], opera
       return !grant.calls && 'grantCeiling.calls';
     case JOB_WHATSAPP_OPERATION:
       return !grant.messages && 'grantCeiling.messages';
+    case JOB_PAGE_LINK_OPERATION:
+      return !grant.pages && 'grantCeiling.pages';
     case 'agent.turn':
     case 'model.generate':
       return !grant.model && 'grantCeiling.model: true';
@@ -711,6 +722,15 @@ export class Jobs {
       if (!line.length || templates.length !== messages.templates.length)
         throw fieldError(
           'messages needs an available WhatsApp line and registered workspace templates',
+        );
+    }
+    const pages = version.grantCeiling.pages;
+    if (pages) {
+      const published = await publishedPages(tx, schema, pages);
+      const missing = pages.filter((id) => !published.some((page) => page.id === id));
+      if (missing.length)
+        throw fieldError(
+          `pages takes published pages from get_job_capabilities.pages, and these are not: ${missing.join(', ')}`,
         );
     }
     const stopWhen = version.rules?.stopWhen;
@@ -3583,7 +3603,9 @@ export class Jobs {
         workspaceId,
         caller.cli,
         'editor',
-        jobNotice(
+        await jobNotice(
+          tx,
+          workspaceId,
           version,
           prepared.records.map((record) => record.label ?? record.id),
         ),

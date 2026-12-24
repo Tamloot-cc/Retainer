@@ -8,6 +8,7 @@ import { JobActionBroker } from '../jobs/action-broker.js';
 import { enqueueJobAgent, jobAgentTool } from '../jobs/agent-bridge.js';
 import { jobExtensionTools } from '../jobs/extension-tools.js';
 import { reserveModelAction } from '../jobs/model-actions.js';
+import { jobPageLinks } from '../jobs/page-links.js';
 import { jobRecordActions } from '../jobs/record-actions.js';
 import { jobRules } from '../jobs/rules.js';
 import { outboundCalls } from '../voice-agents/calls.js';
@@ -49,6 +50,9 @@ export function jobRuntimeFrom(
     tool: jobExtensionTools(catalog, new ExtensionQueue(sql, catalog)),
     ...(wakeTools ? { wakeTools } : {}),
     recordWrite: jobRecordActions(sql),
+    ...(config.RETAINER_PAGES_ORIGIN
+      ? { pageLink: jobPageLinks(sql, config.RETAINER_PAGES_ORIGIN) }
+      : {}),
     ...(calls ? { calls } : {}),
     ...(whatsapp ? { whatsapp } : {}),
     ...(agent ? { agent: { enqueue: enqueueJobAgent } } : {}),

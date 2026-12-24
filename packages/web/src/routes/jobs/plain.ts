@@ -485,6 +485,7 @@ export function callText(
 const operationWords: Record<string, MessageDescriptor> = {
   'calls.place': msg`Call a person`,
   'whatsapp.send': msg`Send a WhatsApp template`,
+  'pages.link': msg`Make a page link`,
   'records.patch': msg`Update a record`,
   'records.upsert': msg`Save a record`,
   'records.remember': msg`Remember a fact`,
@@ -527,6 +528,7 @@ export function actionText(
 const pastWords: Record<string, MessageDescriptor> = {
   'calls.place': msg`Placed a call`,
   'whatsapp.send': msg`Sent a WhatsApp message`,
+  'pages.link': msg`Made a page link`,
   'records.patch': msg`Updated a record`,
   'records.upsert': msg`Saved a record`,
   'records.remember': msg`Saved a fact`,
@@ -889,6 +891,7 @@ const powerWords = {
   calendar: msg`Reads calendars`,
   calls: msg`Phones people in a new way`,
   whatsapp: msg`Sends WhatsApp messages from a new number or with new text`,
+  pages: msg`Makes links to more pages`,
   acting_member: msg`Acts for a different person or account`,
   fence: msg`Changes who it may contact`,
   record_action: msg`Can be started from a different kind of record`,
@@ -1245,6 +1248,16 @@ export function messageLines(
   return [...new Set(lines)];
 }
 
+/** The pages a plan may make links to, one line each. */
+const pageLines = (access: readonly AccessItem[] = [], i18n: I18n) =>
+  access.flatMap((item) => {
+    if (item.kind !== 'page') return [];
+    const title = item.title && isolate(item.title);
+    return [
+      title ? t(i18n)`Makes links to the page ${title}` : t(i18n)`Makes links to a removed page`,
+    ];
+  });
+
 /** What a plan may do in a calendar, or null when it has no calendar access. */
 export function calendarText(
   grant: Pick<JobGrantCeiling, 'tools' | 'calendar'>,
@@ -1400,6 +1413,7 @@ export type VersionRow = {
     | 'acts'
     | 'messages'
     | 'calendar'
+    | 'pages'
     | 'records'
     | 'limits';
   group: 'does' | 'can';
@@ -1474,6 +1488,7 @@ export function versionRows(
       messages.length ? messages : [t(i18n)`Sends no messages`],
     ),
     ...row('can', 'calendar', t(i18n)`Calendar`, calendar ? [calendar] : []),
+    ...row('can', 'pages', t(i18n)`Pages`, pageLines(version.access, i18n)),
     ...row('can', 'records', t(i18n)`Records`, [recordsText(grant, objects, focus, i18n)]),
     ...row('can', 'uses', t(i18n)`Also uses`, uses.length ? [capital(listWords(uses, i18n))] : []),
     ...row('can', 'limits', t(i18n)`Limits`, [perJobLimitsText(version.limits, send, focus, i18n)]),

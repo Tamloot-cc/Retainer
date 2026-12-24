@@ -5,6 +5,7 @@ import type { MemberReference } from './api.js';
 import { FIELD_TYPES } from './field-types.js';
 import { inputSchema } from './input-schema.js';
 import { reviewAnswerOptionSchema } from './job-answers.js';
+import { createPageLinkSchema } from './pages.js';
 import { customerOutcome } from './voice-agents.js';
 
 export const JOB_SDK_VERSION = 2 as const;
@@ -259,7 +260,7 @@ export type JobMember = MemberReference & { email: string | null };
 
 export const jobEffectRequestSchema = z.strictObject({
   intent: jobIntentSchema,
-  kind: z.enum(['record_write', 'model', 'tool', 'agent_call', 'call', 'whatsapp']),
+  kind: z.enum(['record_write', 'model', 'tool', 'agent_call', 'call', 'whatsapp', 'page_link']),
   operation: z.string().min(1).max(160),
   input: z.json(),
 });
@@ -300,6 +301,12 @@ export const jobCallRequestSchema = z.strictObject({
     .optional()
     .describe('Which of the record’s numbers to call. Needed only when it holds several.'),
 });
+
+/** The operation a plan's page link step names, and the agent's tool for it. */
+export const JOB_PAGE_LINK_OPERATION = 'pages.link';
+export const jobPageLinkRequestSchema = createPageLinkSchema
+  .pick({ inputs: true, recipient: true, context: true })
+  .extend({ page: z.uuid() });
 
 export const jobModelRequestSchema = z.strictObject({
   instructions: boundedText,
@@ -373,6 +380,8 @@ export const jobSdkDescriptionSchema = z.strictObject({
   /** `retainer.calls.place`: a voice agent phones a person. */
   calls: z.boolean().optional(),
   whatsapp: z.array(z.uuid()).max(50).optional(),
+  /** `retainer.pages.link`: the pages it may make links to. */
+  pages: z.array(z.uuid()).max(20).optional(),
 });
 export type JobSdkDescription = z.infer<typeof jobSdkDescriptionSchema>;
 

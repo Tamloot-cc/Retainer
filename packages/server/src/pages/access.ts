@@ -21,8 +21,8 @@ export type PagesScope = { tx: Tx; caller: Caller; schema: CompiledSchema };
 /**
  * One workspace transaction for a page operation, holding the schema lock so
  * names resolve against one schema. It never sets the person: personal memory
- * must not reach a page. Extensions have no page access; nothing unattended
- * was granted it.
+ * must not reach a page. Extensions have no page access. A job has none here
+ * either: it only issues links to the pages its plan names (`issuePageLink`).
  */
 export async function inPages<T>(
   host: PagesHost,

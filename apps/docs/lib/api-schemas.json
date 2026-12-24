@@ -12047,6 +12047,17 @@
               "required": ["numberId", "templates"],
               "additionalProperties": false
             },
+            "pages": {
+              "description": "Published pages the plan may make links to (retainer.pages.link, or the create_page_link agent tool). Use IDs from get_job_capabilities.pages. Leave it out otherwise.",
+              "minItems": 1,
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
             "tools": {
               "maxItems": 20,
               "type": "array",
@@ -12895,6 +12906,17 @@
                   "required": ["numberId", "templates"],
                   "additionalProperties": false
                 },
+                "pages": {
+                  "description": "Published pages the plan may make links to (retainer.pages.link, or the create_page_link agent tool). Use IDs from get_job_capabilities.pages. Leave it out otherwise.",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
                 "tools": {
                   "maxItems": 20,
                   "type": "array",
@@ -13508,6 +13530,25 @@
                       },
                       "kind": {
                         "type": "string",
+                        "const": "page"
+                      },
+                      "pageId": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["text", "kind", "pageId", "title"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
                         "const": "model"
                       }
                     },
@@ -14032,6 +14073,7 @@
                       "calendar",
                       "calls",
                       "whatsapp",
+                      "pages",
                       "acting_member",
                       "fence",
                       "record_action",

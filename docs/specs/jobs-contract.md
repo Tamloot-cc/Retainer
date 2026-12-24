@@ -774,7 +774,19 @@ action of kind `call`, operation `calls.place` and effect `send`. Done returns
 of kind `call` with `{ conversationId, actionId, direction, outcome, summary,
 eventId }`, and `retainer.events.content` reads that event. The agent's tool is
 `place_call`, through a slot. See
-[voice-agents-outbound.md](voice-agents-outbound.md). `job.previous` holds up to five ended jobs of the plan on the focus record
+[voice-agents-outbound.md](voice-agents-outbound.md).
+`retainer.pages.link(intent, { page, inputs?, recipient?, context? })` makes a
+link to a published [page](pages.md). It is admitted only for a page named in
+`pages` in `grantCeiling`, plus `records.get` on the object of every record
+passed. A fenced job may pass only its family's records, and the recipient
+must be a family member. It is an action of kind `page_link`, operation
+`pages.link` and effect `write`, in either scope, and doesn't count toward
+`maxSends`. Done returns `{ id, url, data }`. The ledger stores only the
+link's ID. Replaying the intent reads the address again, and is refused with
+`page_link_closed` once the link was revoked or has expired. A replay
+checks the grant, `records.get` and the family again, so a link stops being
+handed out once its record has left them. The agent's tool
+is `create_page_link`, through a slot. `job.previous` holds up to five ended jobs of the plan on the focus record
 (`{ id, state, outcome, endedAt }`) and up to twenty of the plan's sends to
 it in any job (`{ at, operation, status, jobId }`), newest first, leaving
 out sends a rule refused. It is null with no focus. `job.sendAllowedAt` is
@@ -800,7 +812,8 @@ the plan's input by default, plus the focus record's context pack as
 `focus` when the job has a focus and its grant reads that object. The agent
 gets the read tools `records_get`, `records_query`, `records_context`,
 `records_timeline`, `events_content` and `job_history`, `get_calendar` when
-the grant has `calendar`, and `place_call` (when the grant has `calls`) and
+the grant has `calendar`, and `place_call` (when the grant has `calls`),
+`create_page_link` (when it has `pages`) and
 `records_remember` among its intent slots. The plan can set
 `includeRunContext: false` and pass selected approved inputs and claimed
 deliveries explicitly through `input`. Then the visit gets no context pack

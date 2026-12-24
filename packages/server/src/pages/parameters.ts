@@ -239,6 +239,29 @@ export function boundedData(data: Record<string, unknown>): Record<string, unkno
 }
 
 type IssuedRecord = { id: string; parameter?: string; isRecipient: boolean };
+
+type LinkInputs = {
+  inputs?: Record<string, unknown> | undefined;
+  recipient?: string | undefined;
+  context?: string[] | undefined;
+};
+
+/** The records a link's inputs name, as given: nothing about them is read or checked yet. */
+export function namedRecords(
+  parameters: readonly StoredPageParameter[],
+  { inputs = {}, recipient, context = [] }: LinkInputs,
+): { id: string; isRecipient: boolean }[] {
+  const picked = parameters.flatMap(({ key, type, recipient: isRecipient }) => {
+    const id = type === 'record' && Object.hasOwn(inputs, key) ? inputs[key] : undefined;
+    return typeof id === 'string' ? [{ id, isRecipient: isRecipient === true }] : [];
+  });
+  return [
+    ...picked,
+    ...(recipient === undefined ? [] : [{ id: recipient, isRecipient: true }]),
+    ...context.map((id) => ({ id, isRecipient: false })),
+  ];
+}
+
 type Personalization = { data: Record<string, unknown>; records: IssuedRecord[] };
 
 /**
@@ -248,11 +271,9 @@ type Personalization = { data: Record<string, unknown>; records: IssuedRecord[] 
 export async function personalize(
   { tx, caller, schema }: PagesScope,
   parameters: readonly StoredPageParameter[],
-  input: {
-    inputs?: Record<string, unknown> | undefined;
-    recipient?: string | undefined;
-    context?: string[] | undefined;
-  },
+  input: LinkInputs,
+  /** The records an automation may use here: each ID as given, with the live record it stands for. */
+  authorized?: ReadonlyMap<string, string>,
 ): Promise<Personalization> {
   requireParameters(schema, parameters);
   const issues: Issue[] = [];
@@ -262,8 +283,10 @@ export async function personalize(
   const data: Record<string, unknown> = parameters.length ? {} : { ...inputs };
 
   const liveRecord = async (name: string, id: string): Promise<RecordRow | undefined> => {
+    const live = authorized ? authorized.get(id) : id;
+    if (!live) throw new Error('a page link may read only the records it was authorized for');
     try {
-      return await findLiveRecord(tx, caller.workspaceId, schema, id);
+      return await findLiveRecord(tx, caller.workspaceId, schema, live);
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
       issues.push({ input: name, message: `"${name}": ${error.message}` });

@@ -49,7 +49,7 @@ import { newToken } from './tokens.js';
 const VERSIONS_SHOWN = 100;
 
 /** A page without its source, which can be half a megabyte. */
-type PageRow = {
+export type PageRow = {
   id: string;
   title: string;
   revision: number;
@@ -188,6 +188,19 @@ export async function once(
   const id = await create();
   await storeIdempotentResult(tx, claim.id, { id });
   return id;
+}
+
+/** The published pages a plan may be allowed to link to, and what fills each one. */
+export async function publishedPages(tx: Tx, schema: CompiledSchema, ids?: readonly string[]) {
+  const rows = await tx<{ id: string; title: string; parameters: StoredPageParameter[] }[]>`
+    select p.id, p.title, v.parameters from pages p
+    join page_versions v on v.page_id = p.id and v.version = p.version
+    where p.published and p.deleted_at is null ${ids ? tx`and p.id = any(${ids}::uuid[])` : tx``}
+    order by p.title, p.id`;
+  return rows.map(({ parameters, ...page }) => ({
+    ...page,
+    parameters: presentParameters(schema, parameters),
+  }));
 }
 
 export function listPages(

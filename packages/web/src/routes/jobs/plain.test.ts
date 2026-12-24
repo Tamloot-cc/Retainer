@@ -738,6 +738,27 @@ describe('the one-automation page in words', () => {
     expect(versionOrigin(prepared, now, 'UTC')).toBe('proposed by the agent today');
   });
 
+  it('names the pages a version may link to', () => {
+    const page = (title: string | null) => ({
+      kind: 'page' as const,
+      pageId: 'p',
+      title,
+      text: 'x',
+    });
+    const lines = (access: ReturnType<typeof page>[], locale: 'en' | 'he') =>
+      versionRows(
+        { ...version, access },
+        { objects, tools: [], focus: patients },
+        createUiI18n(locale),
+      ).find(({ key }) => key === 'pages')?.lines;
+    expect(lines([page('Quote'), page(null)], 'en')).toEqual([
+      `Makes links to the page ${isolate('Quote')}`,
+      'Makes links to a removed page',
+    ]);
+    expect(lines([page('Quote')], 'he')).toEqual([`יוצר קישורים לדף ${isolate('Quote')}`]);
+    expect(lines([], 'en')).toBeUndefined();
+  });
+
   it('marks the rows a version changes, with what each was', () => {
     const rows = (extra: Partial<JobPlanVersion>) =>
       versionRows({ ...version, ...extra }, { objects, tools: [], focus: patients });

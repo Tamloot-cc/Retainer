@@ -321,6 +321,12 @@ access and link status before returning a URL on replay.
   bearer links require a trusted agent acting for a permitted user. No extra
   per-action human gate. Until trust ships, use current authorization rules.
   Do not widen unattended tool sets.
+- **Automations.** Since 2026-12-24 a job plan may name published pages in
+  its grant (`pages`), and its jobs may then issue links to those pages only
+  ([jobs-contract.md](jobs-contract.md) §6). Whoever approves the plan makes
+  the publishing decision, and adding a page to a live plan needs that
+  decision again. The link records the job as its creator. Jobs cannot
+  draft, publish, reveal or revoke anything else.
 - **Public surface.** Anyone holding an active link can see its display
   data and submit. Use HTTPS in production, no shared cookies, no referrers
   or shared caching, and no access to privileged APIs. Isolate author scripts
