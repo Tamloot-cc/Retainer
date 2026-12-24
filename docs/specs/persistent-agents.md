@@ -1,8 +1,9 @@
 # Persistent agents
 
-**Status** · Agreed v1 design, 2026-12-24. To be built. This supersedes the
-[earlier proposal](automation-agents.md) for the redesign of Automations.
-[Jobs](jobs.md) and [voice agents](voice-agents.md) describe the existing product.
+**Status** · High-level v1 design, 2026-12-24. This follows the
+[first clinic build](automation-agents.md). The proposed runtime change
+still needs a [focused recovery experiment](persistent-agents-evaluation.md).
+[Jobs](jobs.md) and [voice agents](voice-agents.md) describe today's product.
 
 Give an agent a goal, tools and a durable place to remember its work. Let it
 decide what to do now and when it needs to wake up again.
@@ -36,9 +37,14 @@ An agent can have thousands of independent assignments. A one-off request
 can finish in a single run. A weekly report can start a new assignment every
 Monday without a subject record. Nothing needs to stay running between events.
 
-There is one execution model. The model decides which tools to call. Retainer
-owns delivery, execution, access, limits and recovery. When something must
-happen exactly, expose it as a tool with a well-defined contract.
+Every assignment given to an agent uses the same loop. The model decides
+which tools to call. Exact calculations and business rules belong in tools.
+Retainer owns delivery, execution, access, limits and recovery.
+
+Existing fixed automations can still run without a model. For example, a rule
+can create a task whenever a deal closes. Keep that executor separate from
+the agent loop. Both use the same inbox, run claims and action log. An agent
+builder never has to choose an executor or author a plan.
 
 ## 2. What the builder creates
 
@@ -71,6 +77,13 @@ channels:
   email: sales@company.com
   whatsapp: company_whatsapp
   phone: sales_number
+  whatsapp_templates: [consultation_intro, consultation_times]
+
+calendar: michael_work
+
+rules:
+  stop_when: { do_not_contact: true }
+  send_gap_hours: 24
 
 triggers:
   - event: opportunity.stage_changed
@@ -80,6 +93,7 @@ triggers:
     goal: Schedule a consultation
 
 limits:
+  max_days: 21
   max_runs_per_assignment: 50
   max_outbound_messages_per_assignment: 15
 ```
@@ -106,11 +120,11 @@ watches, history, usage and outcome.
 agent: Sales representative
 subject: Dana Cohen
 goal: Schedule a consultation
-instructions: Dana was referred by Dr. Smith. She prefers afternoons.
+instructions: Mention the referral and offer two afternoon slots.
 status: waiting
 memory: |
-  Dana is traveling until July 12. She prefers Tuesdays or Wednesdays.
-  I offered two afternoon slots and am waiting for her answer.
+  I offered two afternoon slots. Wait for her reply.
+  Check availability again before confirming either one.
 wakeups:
   - at: "2027-07-14T10:00:00+03:00"
     reason: Follow up if Dana hasn't responded
@@ -122,7 +136,10 @@ Keep three kinds of information separate.
 | --- | --- |
 | Agent instructions | How this clinic handles referrals, shared across assignments |
 | Assignment memory | What Dana asked us to do next, what we tried and why we are waiting |
-| Workspace data | Dana's contact details, referral, messages and confirmed appointments |
+| Workspace data | Dana's contact details, referral, preferred days, messages and appointments |
+
+When Dana says she prefers Tuesdays, save that fact on her CRM record with
+the message as its source. Other agents can then use it too.
 
 Plain text is enough for working memory in v1. The model can organize its
 notes as needed. Keep the underlying history so the agent can retrieve
@@ -171,10 +188,23 @@ Every agent gets a small set of tools for managing its own assignment.
 | `request_help` | Ask a member a question and wait for the answer |
 | `complete` | Finish with an outcome and a short explanation |
 
-Ending a turn normally leaves the assignment waiting. A pending question,
-exhausted budget or unresolved failure should show who or what can unblock
-it. A member's answer is an event. Completion or a manual stop retires the
-assignment's outstanding reminders and watches. Keep the history available.
+Each successful run returns an explicit ending. Validate it against the
+assignment under the same lock used to settle the run.
+
+- **Wait** names an actual wake source, such as a pending reminder, watch,
+  owned thread awaiting a reply or outstanding call. Show what is expected.
+- **Ask** names a member, question and time to check back. The answer wakes
+  the assignment.
+- **Finish** records an outcome and retires pending reminders and watches.
+
+A missing ending or a wait with no wake source fails the run. Use bounded
+retries and show a stuck assignment with the reason if recovery fails.
+An unresolved external action blocks further attempts at that action (§8).
+
+Keep the Jobs time and run limits. At the deadline, allow a final run if
+there is budget. It can finish or hand off but cannot schedule more work.
+Otherwise expire visibly. A manual stop retires reminders and watches too.
+Keep history and late results available.
 
 ## 5. What gets the agent's attention
 
@@ -223,7 +253,10 @@ in its inbox, the agent sees both and checks the current record.
   when opening a conversation so a reply reaches the right assignment.
 - For record changes, match explicit watches and standing rules. For ongoing
   work, reuse the live assignment keyed by agent and subject. For independent
-  work, deduplicate by trigger and occurrence.
+  work, deduplicate by trigger and occurrence. Carry the existing cause
+  chain through writes. An assignment's own CRM write must neither wake its
+  watch nor start another copy through a standing rule. Explicit reminders,
+  external replies and targeted operation results still arrive.
 - Give an incoming customer message one responsible recipient. If the thread
   has no owner, use an unambiguous subject match within the channel's agent.
   Route ambiguous messages to the designated channel agent for resolution.
@@ -257,6 +290,30 @@ execution tool can use the same dispatch path.
 Use the same agent identity, instructions and assignment context across
 channels. Communications remain linked to their CRM records.
 
+### Which accounts act
+
+Resolve the sender mailbox, WhatsApp number, calling number and calendar to
+authorized workspace connections when the builder saves the definition.
+Show the member or shared account beside each binding. An automatic start
+uses those bindings even when someone else edited the record. If Michael's
+calendar disconnects, block booking and name the connection to repair.
+Never substitute the builder's calendar. Preserve the originally resolved
+account on retries and recheck access before dispatch.
+
+### Contact rules
+
+- Keep the [Jobs stop and spacing rules](jobs.md#101-rules-a-plan-declares) in the
+  server. Check the configured opt-out field before starting, claiming and
+  sending. When Dana opts out, record that on the subject and stop outreach.
+  If the filter breaks, block sending and report the configuration error.
+- Apply the configured gap to proactive messages across runs for that
+  agent and record. Replies can still answer an incoming question promptly.
+  A pending or uncertain send counts toward the gap.
+- Use an [approved WhatsApp template](whatsapp-templates.md) to initiate
+  contact or write outside the 24-hour customer service window. Check the
+  window at dispatch. If the bound number lacks a suitable template, return
+  a clear failure. Never turn a refused template into a free-text send.
+
 ### A call is live
 
 A phone call needs a real-time session. Give it the agent's instructions,
@@ -268,6 +325,11 @@ Assignment → phone.call → live conversation → call result → assignment
                               │
                         calendar.book
 ```
+
+When an incoming or outgoing call belongs to an assignment, deliver the
+result directly by assignment and call ID, once. This works even without a
+standing conversation trigger. End the background run while awaiting the
+call so a member can still pause the assignment or change its instructions.
 
 If Dana books during the call, include the booking result in the handoff.
 The next run can confirm the booking and close the opportunity without
@@ -315,19 +377,44 @@ Use Postgres for durable work. A worker takes a short lease, runs the agent
 and releases it. A crashed worker's lease expires. Nothing depends on an
 in-memory timer or a model session surviving a deployment.
 
-| Conceptual store | Responsibility |
-| --- | --- |
-| `agents` | Identity, active version and status |
-| `agent_versions` | Instructions, tools, channels, standing triggers and limits |
-| `assignments` | Goal, subject, instructions, memory, status, usage and outcome |
-| `assignment_events` | Durable inbox, event identities and delivery history |
-| `assignment_wakeups` | Pending reminders and their reasons |
-| `assignment_watches` | Subscriptions created by the running agent |
-| `runs` | Claimed events, definition version, execution progress and result |
-| `tool_calls` | Durable requests, dispatch status, results and recovery |
+### Start with the Jobs engine
 
-These are responsibilities, not a migration plan. Reference existing CRM
-records, conversations, accounts and extension installations.
+[Jobs §2](jobs.md#2-decided-and-proposed) chose Postgres and required every
+plan to be code. Keep Postgres. Test whether the agent can take over the
+decision-making directly while the existing engine still owns durability.
+
+| Responsibility | Reuse | Change for agents |
+| --- | --- | --- |
+| Agent definition | Versioning, grants, limits and account bindings | Store instructions and tools without requiring source code, compilation or declared steps |
+| Assignment | `jobs`, focus record, state, usage and expiry | Expose goal, member instructions and working notes |
+| Delivery | `job_inbox`, receipts, threads and questions | Route each reply to one owner and correlate call results directly |
+| Scheduling | Existing due-work scan and assignment lock | Store multiple reminders and watches. Recompute the next due time when one changes |
+| Run | `job_runs`, lease, retry and atomic settlement | Dispatch a bounded agent turn directly and validate its ending |
+| Tool effects | `job_actions`, account binding, dispatch state and provider receipts | Replace predefined slots with durable decisions and stable action IDs |
+
+### Recover a decision before asking the model again
+
+Today the [agent bridge](../../packages/server/src/jobs/agent-bridge.ts)
+offers slots supplied by plan code. A slot identifies a permitted operation
+and carries a [stable intent](../../packages/shared/src/job-runtime.ts).
+Removing slots means replacing **both** responsibilities.
+
+1. Derive allowed operations from the version's tools and live authority.
+   Recheck the lease, account, limits and permission at dispatch.
+2. Before executing any effect, commit the model's complete tool request
+   batch with its order, arguments, resolved bindings and server-assigned
+   action IDs. A replacement worker reads this checkpoint even if the
+   agent session and lease changed. Recover completed results and pending
+   actions before asking for another decision.
+3. Link redelivery of unfinished work to that checkpoint even if the run ID
+   changes. A genuinely new follow-up can have a new identity. An unresolved
+   send stays blocked across runs, even when the model rephrases it or
+   proposes a new call ID. Surface the uncertainty for reconciliation.
+   Neither matching message text nor a prompt warning is enough.
+
+Use the existing [action log](../../packages/server/src/job-runtime/actions.ts)
+for reservation, dispatch and outcome. The [experiment](persistent-agents-evaluation.md)
+must show how to join a saved decision to that log without a second scheduler.
 
 ### Guarantees for v1
 
@@ -375,9 +462,12 @@ Keep two places where stricter policies can be added later.
    access and limits, records the request, executes through the owning
    feature and saves the result. Live calls use the same path.
 
-Defer family-based record fences, field-level agent permissions, recipient
-allowlists, elaborate prompt-injection detection and a custom policy language.
-Adding these later should leave assignment scheduling and the agent loop intact.
+Broad access is a deliberate assumption for this design exercise. Existing
+[family restrictions](jobs-agent-fence.md) and live caller scope stay in
+place on current deployments. This proposal does not authorize widening a
+live clinic's access. Defer additional field and recipient policies,
+prompt-injection detection and a custom policy language. Keep those choices
+independent of scheduling and recovery.
 
 ## 10. What people see
 
@@ -427,17 +517,16 @@ run and tool history available for debugging.
 | Earlier approach | V1 decision |
 | --- | --- |
 | A voice agent can own a shared plan | A general agent owns assignments directly |
-| Plan code orchestrates steps and calls the agent | The agent runs the loop and calls tools |
-| Several execution models | One agent model with deterministic functions available as tools |
+| Plan code wraps each agent turn | Direct execution for agents, shared durability with fixed automations |
 | A plan contract carries persistent state | The assignment holds memory, events and history |
 | A single assignment timer | Multiple independent reminders and watches |
 | Access declared around intended steps | Enabled tools and accounts checked at dispatch |
-| A family fence for every patient assignment | Broad v1 access with room for narrower policies later |
+| Patient-specific scope in the clinic build | Scope is a policy choice at context assembly and tool dispatch |
 
-Reuse sound parts of event delivery, action tracking, extension execution,
-the model runtime and live voice sessions. Compatibility with the
-[Jobs execution contract](jobs-contract.md) is optional. This design does
-not prescribe how to migrate existing automations or authorize their removal.
+The proposed agent path removes plan source generation, compilation, the
+plan runner and slot selection. Existing fixed jobs retain their
+[execution contract](jobs-contract.md). Count what can actually be deleted
+separately from what agents can bypass. Migration remains a separate decision.
 
 ## 12. First acceptance test
 
@@ -446,12 +535,13 @@ request using only the CLI or MCP. Exercise the same workflow through the
 workspace Assistant. Use a controlled clock and test accounts.
 
 1. Move Dana's opportunity to qualified. Deliver the event twice. Verify
-   one assignment starts and sends one introduction.
+   one assignment starts and sends one approved WhatsApp introduction.
 2. Dana needs an X-ray. The agent subscribes to the record change and sets
    a follow-up reminder. Restart the workers while it waits.
-3. Record the X-ray before the reminder. Verify the agent resumes, offers
-   times and cancels the obsolete follow-up. Repeat with the record change
-   and timer arriving together.
+3. Record the X-ray after the send gap and before the reminder. Verify
+   the agent resumes, offers times and cancels the obsolete follow-up.
+   Repeat with the record change and timer arriving together. Verify its
+   own record update cannot wake it.
 4. Dana replies on WhatsApp and asks to wait. Add a member instruction,
    advance time and verify the next run remembers both.
 5. Dana calls. The live session knows which times were offered and books
@@ -462,7 +552,8 @@ workspace Assistant. Use a controlled clock and test accounts.
    sending a duplicate.
 7. Exercise refusal, pause, an ambiguous reply and a second patient in
    parallel. Verify the right assignment stops or waits and the other
-   patient continues independently.
+   patient continues independently. Also test a missing template, a revoked
+   calendar, a wait without a wake source and an unreachable customer at expiry.
 
 The test passes when the builder can accomplish the whole journey through
 instructions, tools and events, without writing orchestration code specific
