@@ -129,7 +129,7 @@ export function failureBackoff(failed: number) {
 }
 
 /** How often a job without access looks whether it is back. A look is not a run. */
-export const ACCESS_CHECK_MS = 15 * MINUTE_MS;
+const ACCESS_CHECK_MS = 15 * MINUTE_MS;
 
 /**
  * Leaves a live job with an error: what went wrong, since when, and when it
@@ -150,6 +150,22 @@ export async function flagJob(
     where id=${job.id} returning state`;
   if (!flagged) throw new Error('job disappeared while its error was saved');
   return flagged.state;
+}
+
+/** What a job without an error holds in the columns that carry one. */
+export const noError = (tx: Tx) =>
+  tx`failure_streak=0,retry_after=null,state_reason=null,failing_since=null`;
+
+/** When a job with an error tries again: at its next try, or at its timer if that comes first. */
+export const nextTry = (tx: Tx, job: Fragment) => tx`case when ${job}.state<>'running' then
+  least(${job}.next_run_at,case when ${job}.timer_at is not null
+    then greatest(${job}.retry_after,${job}.timer_at) end) end`;
+
+/** Whether a delivery came that no run has claimed. */
+export async function hasUnclaimedDelivery(tx: Tx, job: Pick<JobView, 'id' | 'workspace_id'>) {
+  const [late] = await tx`select 1 from job_inbox where workspace_id=${job.workspace_id}
+    and job_id=${job.id} and handled_at is null and run_id is null limit 1`;
+  return !!late;
 }
 
 /** Hands a run's deliveries back, in their order, for the next run to claim. */

@@ -339,9 +339,8 @@ export async function inspectControl(
     const error = jobRetryError(job, await jobClock(tx));
     if (error) block(out, error.code, error.message);
   } else if (action === 'retry') {
-    const [failing] = await tx`select 1 from jobs where workspace_id=${workspace}
-      and plan_id=${planId} and failing_since is not null and state<>'running' limit 1`;
-    if (!failing) block(out, 'job_not_failing', 'No job of this plan has an error to retry.');
+    if (!(await resources.jobs.canRetryFailing(tx, workspace, planId)))
+      block(out, 'job_not_failing', 'No job of this plan has an error to retry.');
   } else if (action === 'run_now') {
     if (plan.status !== 'active' || !(await resources.jobs.canRunNow(tx, workspace, planId)))
       block(out, 'job_no_schedule', 'Only an active plan with a schedule can run now.');
@@ -431,8 +430,7 @@ export async function inspectControl(
         for (const item of live) await closeJob(tx, item, 'stopped', 'person_stopped');
         stopped = live.length;
       } else if (action === 'retry' && job) {
-        await resources.jobs.retryLockedJob(tx, workspace, job);
-        state = 'waiting';
+        state = (await resources.jobs.retryLockedJob(tx, workspace, job)).state;
       } else if (action === 'retry') {
         await resources.jobs.retryFailing(tx, workspace, planId);
       } else if (action === 'run_now' && plan.active_version_id) {

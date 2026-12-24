@@ -486,6 +486,9 @@ function requireSharedVersion(plan: Plan, versionId: string, statuses: readonly 
   if (error) throw error;
 }
 
+/** Jobs with an error that no run is trying already. */
+const retryable = (tx: Tx) => tx`failing_since is not null and state<>'running'`;
+
 export class Jobs {
   readonly sources: JobSources;
   private readonly secret: string | Buffer;
@@ -4002,10 +4005,17 @@ export class Jobs {
     });
   }
 
+  /** Whether a job of this plan has an error a person could retry now. */
+  async canRetryFailing(tx: Tx, workspaceId: string, planId: string) {
+    const [job] = await tx`select 1 from jobs where workspace_id=${workspaceId}
+      and plan_id=${planId} and ${retryable(tx)} limit 1`;
+    return !!job;
+  }
+
   /** Tries a plan's jobs that have an error now, and returns how many a retry could start. */
   async retryFailing(tx: Tx, workspaceId: string, planId: string) {
     const jobs = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
-      and plan_id=${planId} and failing_since is not null order by id for update`;
+      and plan_id=${planId} and ${retryable(tx)} order by id for update`;
     let retried = 0;
     for (const job of jobs) {
       try {

@@ -773,7 +773,10 @@ export type JobError = {
   since: string;
   /** Failed runs in a row. */
   failedRuns: number;
-  /** When it tries again by itself. News, such as a reply, can bring it forward. */
+  /**
+   * When it tries again by itself; news, such as a reply, can bring it forward.
+   * Null while it is trying, and while its automation is paused.
+   */
   nextTryAt: string | null;
 };
 

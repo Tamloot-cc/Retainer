@@ -329,7 +329,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       {live && job.error ? (
         <Strip
           title={jobErrorLabel(job.error, i18n)}
-          text={jobErrorText(job.error, true, now, undefined, i18n)}
+          text={jobErrorText(job.error, job.state === 'running', now, undefined, i18n)}
         >
           {job.actions.retry.ok ? (
             <Button

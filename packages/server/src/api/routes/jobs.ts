@@ -256,23 +256,15 @@ export function reviewAnswerRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
 
 const planInput = z.strictObject({ kind: jobPlanKind });
 const empty = z.strictObject({});
+const flag = z.enum(['true', 'false']).transform((value) => value === 'true');
 const filters = z.object({
   planId: z.uuid().optional(),
   focusRecordId: z.uuid().optional(),
   state: jobState.optional(),
-  failing: z
-    .enum(['true', 'false'])
-    .transform((value) => value === 'true')
-    .optional(),
+  failing: flag.optional(),
   planKind: jobPlanKind.optional(),
-  ended: z
-    .enum(['true', 'false'])
-    .transform((value) => value === 'true')
-    .optional(),
-  planHidden: z
-    .enum(['true', 'false'])
-    .transform((value) => value === 'true')
-    .optional(),
+  ended: flag.optional(),
+  planHidden: flag.optional(),
 });
 const maxPlanBody = JOB_RUNTIME_LIMITS.planBodyBytes;
 const maxDeliveryBody = 32 * 1024;

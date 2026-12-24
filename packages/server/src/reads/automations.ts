@@ -19,6 +19,7 @@ import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { jobControlRole } from '../job-runtime/review.js';
 import { jobStartStatus, startWindow } from '../job-runtime/start-time.js';
+import { nextTry } from '../job-runtime/state.js';
 import { SEND_REFUSALS } from '../job-runtime/types.js';
 import { lockPerson } from '../memory/profiles.js';
 import { getSchema } from '../schema/compiled.js';
@@ -910,7 +911,7 @@ function jobCandidates(
         else j.ended_at end as ended_at,
       j.start_at,j.start_zone,timing.status='missed_start' as missed_start,
       case when j.state in ('waiting','needs_you') and timing.status is null then
-        case when j.failing_since is null then j.timer_at else least(j.next_run_at,j.timer_at) end end as next_check,
+        case when j.failing_since is null then j.timer_at else ${nextTry(tx, tx`j`)} end end as next_check,
       q.id as question_id,j.authority#>>'{calls,agentId}' as voice_id,
       greatest(j.started_at,j.ended_at,q.created_at,recent.finished_at) as changed_at,
       case when j.plan_kind='one_off' then p.created_at else j.started_at end as created_at,

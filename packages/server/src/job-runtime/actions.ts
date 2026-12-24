@@ -15,6 +15,7 @@ import {
   type JobAction,
   type JobActionOutcome,
   type JobActionRequest,
+  type JobAdmission,
   type JobDispatch,
   type JobLease,
   type JobOperation,
@@ -88,7 +89,7 @@ export async function reserveJobAction(
     throw intentConflict();
   const intentKey = jobIntentKey(lease.runId, intent);
   const body = { operation, input };
-  const hash = requestHash({ ...body, account: admission.account });
+  const hash = actionHash(request, admission.account);
   const [prior] = await tx<
     JobAction[]
   >`select * from job_actions where workspace_id=${lease.workspaceId}
@@ -100,12 +101,7 @@ export async function reserveJobAction(
   if (prior && !refused) return prior;
   if (!prior && effect === 'write' && intent.scope === 'batch') {
     const done = await failedRunWrite(tx, lease, intent, hash);
-    if (done) {
-      // This run's intent is now bound to it, so a different request under it is a conflict.
-      const [bound] = await tx<JobAction[]>`update job_actions set intent_key=${intentKey}
-        where id=${done.id} returning *`;
-      return bound ?? done;
-    }
+    if (done) return done;
   }
   const refusal =
     effect === 'send'
@@ -146,10 +142,14 @@ export async function reserveJobAction(
   return action;
 }
 
+const actionHash = ({ operation, input }: JobActionRequest, account: JobAdmission['account']) =>
+  requestHash({ operation, input, account });
+
 /**
  * A batch write belongs to its run, and a failed run's deliveries come back in a
  * new one. The same write asked again there gets the entry the failed run left,
- * so trying again never repeats it.
+ * so trying again never repeats it. The entry moves to the new run's intent: a
+ * different request under that intent is then a conflict.
  */
 async function failedRunWrite(
   tx: Tx,
@@ -161,22 +161,25 @@ async function failedRunWrite(
     and state in ('failed','fenced') and number>(select coalesce(max(number),0) from job_runs
       where job_id=${lease.jobId} and state='settled')`;
   if (!runs.length) return undefined;
-  const [action] = await tx<JobAction[]>`select * from job_actions
-    where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and request_hash=${hash}
-      and intent_key=any(${runs.map(({ id }) => jobIntentKey(id, intent))}::text[]) and status<>'failed'
-    order by created_at desc limit 1 for update`;
+  const [action] = await tx<
+    JobAction[]
+  >`update job_actions set intent_key=${jobIntentKey(lease.runId, intent)}
+    where id=(select id from job_actions
+      where workspace_id=${lease.workspaceId} and job_id=${lease.jobId} and request_hash=${hash}
+        and intent_key=any(${runs.map(({ id }) => jobIntentKey(id, intent))}::text[]) and status<>'failed'
+      order by created_at desc limit 1 for update) returning *`;
   return action;
 }
 
-/** Whether a record write already has its entry: from this run, or left by a failed one. */
+/** Whether a record write already has its entry in this run, taking over one a failed run left. */
 export async function hasRecordAction(tx: Tx, lease: JobLease, request: JobActionRequest) {
-  const { intent, operation, input } = request;
+  const { intent } = request;
   const [own] = await tx`select 1 from job_actions where workspace_id=${lease.workspaceId}
     and job_id=${lease.jobId} and intent_key=${jobIntentKey(lease.runId, intent)}`;
   if (own) return true;
   return (
     intent.scope === 'batch' &&
-    !!(await failedRunWrite(tx, lease, intent, requestHash({ operation, input, account: null })))
+    !!(await failedRunWrite(tx, lease, intent, actionHash(request, null)))
   );
 }
 

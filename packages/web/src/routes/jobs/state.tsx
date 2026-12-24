@@ -103,7 +103,7 @@ export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record'
   // With an error, its next try is what comes next.
   const timer = live && !job.error ? job.timer : null;
   const reason = job.error
-    ? jobErrorText(job.error, true, new Date(), undefined, i18n)
+    ? jobErrorText(job.error, job.state === 'running', new Date(), undefined, i18n)
     : job.state === 'done'
       ? null
       : stateReasonText(job, i18n);

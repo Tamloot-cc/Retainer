@@ -24,7 +24,7 @@ import type {
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Caller } from '../caller.js';
-import { planAgent } from '../db/agent-work.js';
+import { planAgent, planWaits } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
@@ -45,7 +45,7 @@ import {
   toolRole,
 } from '../job-runtime/review.js';
 import { jobStartStatus, startTiming } from '../job-runtime/start-time.js';
-import { runsUsed } from '../job-runtime/state.js';
+import { nextTry, runsUsed } from '../job-runtime/state.js';
 import {
   type JobAccountBinding,
   type JobAuthority,
@@ -133,13 +133,12 @@ export type JobRow = {
   state_reason: string | null;
   failing_since: Date | null;
   failure_streak: number;
-  next_run_at: Date | null;
+  next_try_at: Date | null;
   timer_at: Date | null;
   timer_reason: string | null;
   notes: JobDetail['notes'];
   limits: JobLimits;
   runs_started: number;
-  runs_used: number;
   send_count: number;
   principal: string | null;
   authority: JobAuthority;
@@ -371,7 +370,7 @@ function presentJob(row: JobRow, actions: ReadonlyMap<string, Allowed>): JobView
             code: row.state_reason,
             since: row.failing_since.toISOString(),
             failedRuns: row.failure_streak,
-            nextTryAt: row.next_run_at?.toISOString() ?? null,
+            nextTryAt: row.next_try_at?.toISOString() ?? null,
           }
         : null,
     startedBy: row.started_by,
@@ -425,10 +424,13 @@ function presentQuestion(row: QuestionRow): JobQuestion {
 
 export function jobRows(tx: Tx, caller: Caller) {
   return tx`select j.id,j.plan_id,j.version_id,v.name,v.description,v.goal,v.completion_criteria,j.focus_record_id,r.label,
-      j.state,j.started_by,j.started_at,j.ended_at,j.expires_at,j.outcome,j.state_reason,j.failing_since,j.failure_streak,j.next_run_at,j.timer_at,
-      j.timer_reason,j.notes,j.limits,j.runs_started,${runsUsed(tx, tx`j.id`)} as runs_used,j.send_count,j.started_at::text as stamp,
+      j.state,j.started_by,j.started_at,j.ended_at,j.expires_at,j.outcome,j.state_reason,j.failing_since,j.failure_streak,j.timer_at,
+      j.timer_reason,j.notes,j.limits,j.runs_started,j.send_count,j.started_at::text as stamp,
       j.start_at,j.start_zone,j.missed_start_acknowledged_at,${jobStartStatus(tx)} as start_status,
-      j.authority->>'principalUserId' as principal,j.authority,statement_timestamp() as checked_at
+      j.authority->>'principalUserId' as principal,j.authority,statement_timestamp() as checked_at,
+      case when j.failing_since is not null and not exists (select 1 from job_plans p
+        where p.workspace_id=j.workspace_id and p.id=j.plan_id and ${planWaits(tx, tx`p`)})
+        then ${nextTry(tx, tx`j`)} end as next_try_at
     from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
     where j.workspace_id=${caller.workspaceId} and ${jobVisible(tx, caller)}`;
@@ -798,8 +800,10 @@ export class JobReads {
       const canControl =
         (editor(caller) && (admin(caller) || ownsJob)) ||
         (ownsJob && !job.ended_at && (await jobControlRole(tx, caller, 'write')).canWrite);
-      const [row] = await tx<{ authority: JobAuthority; reusable: boolean; shown_plan: boolean }[]>`
-        select j.authority,p.kind='one_off' and p.owner_user_id=${member(caller)} as reusable,
+      const [row] = await tx<
+        { authority: JobAuthority; reusable: boolean; shown_plan: boolean; runs_used: number }[]
+      >`
+        select j.authority,${runsUsed(tx, tx`j.id`)} as runs_used,p.kind='one_off' and p.owner_user_id=${member(caller)} as reusable,
           p.kind='shared' and p.status<>'archived' and ${planVisible(tx, caller)} as shown_plan
         from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
         where j.workspace_id=${caller.workspaceId} and j.id=${id}`;
@@ -820,7 +824,7 @@ export class JobReads {
         notes: job.notes,
         limits: job.limits,
         runsStarted: job.runs_started,
-        runsUsed: job.runs_used,
+        runsUsed: row.runs_used,
         sendCount: job.send_count,
         calls: !!authority.calls,
         canControl,

@@ -18,10 +18,12 @@ import {
   failureBackoff,
   fenceJobRun,
   flagJob,
+  hasUnclaimedDelivery,
   isLiveJob,
   jobClock,
   lockJob,
   loseAccess,
+  noError,
   openRun,
   returnDeliveries,
   runsUsed,
@@ -313,8 +315,7 @@ export class JobEngine {
         where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null and run_id is null`;
       if (!pending.length) {
         // Nothing to run, so nothing left to retry: access is back, or the work was withdrawn.
-        await tx`update jobs set next_run_at=null,retry_after=null,failure_streak=0,
-          state_reason=null,failing_since=null where id=${jobId}`;
+        await tx`update jobs set next_run_at=null,${noError(tx)} where id=${jobId}`;
         return null;
       }
       const cause = [...new Set(pending.flatMap((row) => row.cause))].sort();
@@ -634,9 +635,7 @@ export class JobEngine {
         if (!(error instanceof AppError) || error.status !== 422) throw error;
         return this.failAttempt(tx, job, run, now, error.code);
       }
-      const [late] =
-        await tx`select 1 from job_inbox where workspace_id=${lease.workspaceId} and job_id=${job.id}
-        and handled_at is null and run_id is null limit 1`;
+      const late = await hasUnclaimedDelivery(tx, job);
       let state: JobState = 'waiting';
       if (ending.kind === 'finish' && !late) state = 'done';
       else if (run.final_reason) state = 'expired';
@@ -657,8 +656,8 @@ export class JobEngine {
       await tx`update job_runs set state='settled',lease_until=null,effects_until=null,finished_at=${now},reported_ending=${tx.json(jsonValue(ending))},
         report_hash=${hash},settlement_result=${tx.json(jsonValue(result))},log_line=${report.log},changed=${report.changed} where id=${run.id}`;
       await tx`update job_inbox set handled_at=${now} where run_id=${run.id} and handled_at is null`;
-      await tx`update jobs set notes=${tx.json(jsonValue(report.notes))},failure_streak=0,retry_after=null,
-        state_reason=null,failing_since=null where id=${job.id}`;
+      await tx`update jobs set notes=${tx.json(jsonValue(report.notes))},${noError(tx)}
+        where id=${job.id}`;
       await tx`update job_plans set failed_streak=0 where workspace_id=${lease.workspaceId}
         and id=${job.plan_id} and failed_streak<>0`;
       if (state === 'done' || state === 'expired' || state === 'stopped') {
@@ -744,9 +743,8 @@ export class JobEngine {
       return { ...result, state: 'expired' };
     }
     // What this run did not have, a delivery or a newer version, need not wait the full time.
-    const [late] = await tx`select 1 from job_inbox where workspace_id=${job.workspace_id}
-      and job_id=${job.id} and handled_at is null and run_id is null limit 1`;
-    const news = late || (await activeTarget(tx, job.workspace_id, job));
+    const news =
+      (await hasUnclaimedDelivery(tx, job)) || (await activeTarget(tx, job.workspace_id, job));
     await returnDeliveries(tx, run);
     const now = await jobClock(tx);
     const failures = job.failure_streak + 1;

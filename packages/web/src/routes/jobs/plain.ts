@@ -686,7 +686,7 @@ export const jobErrorLabel = ({ code }: Pick<JobError, 'code'>, i18n = englishI1
 /** What went wrong with a live job, since when, and when it tries again by itself. */
 export function jobErrorText(
   error: JobError,
-  planActive: boolean,
+  running: boolean,
   now: Date,
   timeZone?: string,
   i18n = englishI18n(),
@@ -702,13 +702,11 @@ export function jobErrorText(
       : t(i18n)`Its last run failed ${since}.`;
   const cause = display(i18n, reasonWords[error.code]);
   // A try that is already due waits for its turn, so it has no time to give.
-  const next = !planActive
-    ? null
-    : !error.nextTryAt
-      ? t(i18n)`It is trying again now.`
-      : new Date(error.nextTryAt) > now
-        ? t(i18n)`It tries again ${whenText(error.nextTryAt, now, timeZone, i18n, false)}.`
-        : null;
+  const next = running
+    ? t(i18n)`It is trying again now.`
+    : error.nextTryAt && new Date(error.nextTryAt) > now
+      ? t(i18n)`It tries again ${whenText(error.nextTryAt, now, timeZone, i18n, false)}.`
+      : null;
   return [failed, cause, next].filter(Boolean).join(' ');
 }
 
@@ -1503,12 +1501,11 @@ export function changedRows(before: VersionRow[], after: VersionRow[], i18n = en
 /** A live job's row on the plan page: why it waits, in words. */
 export function liveJobText(
   job: Pick<JobView, 'state' | 'error' | 'timer' | 'startStatus'>,
-  planActive: boolean,
   now: Date,
   timeZone?: string,
   i18n = englishI18n(),
 ) {
-  if (job.error) return jobErrorText(job.error, planActive, now, timeZone, i18n);
+  if (job.error) return jobErrorText(job.error, job.state === 'running', now, timeZone, i18n);
   if (job.state === 'needs_you') return t(i18n)`Waits for your answer to its question`;
   if (job.startStatus === 'scheduled') return t(i18n)`Starts at its scheduled time`;
   if (job.startStatus === 'queued') return t(i18n)`Waits for its turn to start`;

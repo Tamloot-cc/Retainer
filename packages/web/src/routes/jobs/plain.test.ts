@@ -3,6 +3,7 @@ import type {
   JobGrantCeiling,
   JobPlanVersion,
   JobRecordFilter,
+  JobState,
   JobTriggerSource,
   SchemaDescription,
 } from '@retainer/shared';
@@ -790,7 +791,7 @@ describe('the one-automation page in words', () => {
   it('says why each job waits, when it continues and how it ended', () => {
     const timer = { at: '2026-12-19T09:00:00Z', reason: 'No answer to the first reminder' };
     const live = { state: 'waiting' as const, error: null, timer };
-    expect(liveJobText(live, true, now)).toBe('No answer to the first reminder');
+    expect(liveJobText(live, now)).toBe('No answer to the first reminder');
     expect(continuesText(live, true, now, 'UTC')).toBe('Continues tomorrow');
     expect(continuesText(live, false, now, 'UTC')).toBeNull();
     const error = {
@@ -800,17 +801,19 @@ describe('the one-automation page in words', () => {
       nextTryAt: '2026-12-19T09:00:00Z',
     };
     const failing = { ...live, error };
-    const text = (extra: Partial<typeof error> | { nextTryAt: null }, planActive = true) =>
-      liveJobText({ ...live, error: { ...error, ...extra } }, planActive, now, 'UTC');
+    const text = (
+      extra: Partial<typeof error> | { nextTryAt: null },
+      state: JobState = 'waiting',
+    ) => liveJobText({ ...live, state, error: { ...error, ...extra } }, now, 'UTC');
     expect(text({})).toBe('Its last run failed today, 8:00 AM. It tries again tomorrow, 9:00 AM.');
     expect(text({ failedRuns: 3, code: 'invalid_job_artifact' })).toBe(
       'Its last 3 runs failed, since today, 8:00 AM. Its plan needs a new approved version. It tries again tomorrow, 9:00 AM.',
     );
-    expect(text({ nextTryAt: null })).toBe(
+    expect(text({ nextTryAt: null }, 'running')).toBe(
       'Its last run failed today, 8:00 AM. It is trying again now.',
     );
     // A paused plan holds the next try, and a due one waits for its turn.
-    expect(text({}, false)).toBe('Its last run failed today, 8:00 AM.');
+    expect(text({ nextTryAt: null })).toBe('Its last run failed today, 8:00 AM.');
     expect(text({ nextTryAt: error.since })).toBe('Its last run failed today, 8:00 AM.');
     // Lost access says so, not that runs failed.
     expect(text({ code: 'job_authority_lost', failedRuns: 0 })).toBe(

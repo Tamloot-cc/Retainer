@@ -610,7 +610,7 @@ function LiveRow({
           ) : null}
         </p>
         <p className="wrap-anywhere text-muted-foreground">
-          {liveJobText(job, planActive, now, undefined, i18n)}
+          {liveJobText(job, now, undefined, i18n)}
         </p>
         {retry.error ? (
           <p className="text-destructive">{<OperationFailure error={retry.error} />}</p>

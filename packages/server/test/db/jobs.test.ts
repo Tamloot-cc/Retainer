@@ -91,6 +91,20 @@ async function cliLogin(person: Caller, role: 'admin' | 'editor') {
   return { decision, read, write: { ...read, scopes: ['read', 'write'] } as Caller, elevate };
 }
 
+const setRole = (f: Fixture, role: 'admin' | 'viewer') =>
+  inWorkspace(f.owner, f.workspaceId, async (tx) => {
+    await lockSchemaShared(tx, f.workspaceId);
+    await lockWhatsAppAuthorization(tx, f.workspaceId, f.userId, false);
+    await tx`update workspace_members set role=${role}
+      where workspace_id=${f.workspaceId} and user_id=${f.userId}`;
+  });
+async function activate(f: Fixture) {
+  const next = await f.writeVersion();
+  await f.jobs.consentVersion(f.caller, f.plan.id, next.id, jobReviewDigest(next));
+  await f.jobs.approveVersion(f.caller, f.plan.id, next.id, f.version.id);
+  return next;
+}
+
 it('limits first-party CLI write controls to owned Jobs and keeps browser review gated', async () => {
   const f = await fixture(4, 0, true);
   const cli = await cliLogin(f.other, 'editor');
@@ -483,9 +497,7 @@ it.each(['archive', 'withdraw'] as const)(
     if (action === 'archive') {
       await f.jobs.archive(f.caller, f.plan.id);
     } else {
-      const next = await f.writeVersion();
-      await f.jobs.consentVersion(f.caller, f.plan.id, next.id, jobReviewDigest(next));
-      await f.jobs.approveVersion(f.caller, f.plan.id, next.id, f.version.id);
+      const next = await activate(f);
       await f.jobs.withdrawVersion(f.caller, f.plan.id, next.id);
     }
     expect(await f.engine.claim(f.workspaceId, job)).toBeNull();
@@ -1457,11 +1469,7 @@ describe('Jobs transaction engine', () => {
     const f = await fixture();
     const id = await f.start();
     const run = required(await f.engine.claim(f.workspaceId, id));
-    await inWorkspace(f.owner, f.workspaceId, async (tx) => {
-      await lockSchemaShared(tx, f.workspaceId);
-      await lockWhatsAppAuthorization(tx, f.workspaceId, f.userId, false);
-      await tx`update workspace_members set role='viewer' where workspace_id=${f.workspaceId} and user_id=${f.userId}`;
-    });
+    await setRole(f, 'viewer');
     await expect(
       inWorkspace(f.sql, f.workspaceId, (tx) => admitJob(tx, run.lease)),
     ).rejects.toMatchObject({ code: 'job_authority_lost' });
@@ -1557,9 +1565,7 @@ describe('Jobs transaction engine', () => {
     await change('open', 'done');
     await change('done', 'open');
     await change('open', 'done');
-    const next: JobVersion = await f.writeVersion();
-    await f.jobs.consentVersion(f.caller, f.plan.id, next.id, jobReviewDigest(next));
-    await f.jobs.approveVersion(f.caller, f.plan.id, next.id, f.version.id);
+    const next: JobVersion = await activate(f);
     await Promise.all([
       f.jobs.sources.process(f.workspaceId),
       f.jobs.sources.process(f.workspaceId),
@@ -1818,19 +1824,6 @@ describe('a job whose run failed', () => {
   const pass = (f: Fixture, id: string, minutes: number) =>
     f.owner`update jobs set next_run_at=next_run_at-${minutes}*interval '1 minute',
       retry_after=retry_after-${minutes}*interval '1 minute' where id=${id}`;
-  const setRole = (f: Fixture, role: 'admin' | 'viewer') =>
-    inWorkspace(f.owner, f.workspaceId, async (tx) => {
-      await lockSchemaShared(tx, f.workspaceId);
-      await lockWhatsAppAuthorization(tx, f.workspaceId, f.userId, false);
-      await tx`update workspace_members set role=${role}
-        where workspace_id=${f.workspaceId} and user_id=${f.userId}`;
-    });
-  async function activate(f: Fixture) {
-    const next = await f.writeVersion();
-    await f.jobs.consentVersion(f.caller, f.plan.id, next.id, jobReviewDigest(next));
-    await f.jobs.approveVersion(f.caller, f.plan.id, next.id, f.version.id);
-    return next;
-  }
   const waitReport = {
     ...report,
     ending: { kind: 'wait' as const, next: { delayMs: 3_600_000, reason: 'check back' } },
@@ -2109,6 +2102,26 @@ describe('a job whose run failed', () => {
       live: { running: 1, waiting: 1, needs_you: 0 },
       failing: 1,
     });
+  });
+
+  it('says when it tries next: at its timer if that comes first, and not while its plan is paused', async () => {
+    const f = await fixture(4, 0, true);
+    const id = await f.start();
+    await failRun(f, id);
+    const next = async () => {
+      const { error } = await new JobReads(f.sql).job(f.caller, id);
+      const at = required(error).nextTryAt;
+      return at && Math.round((Date.parse(at) - Date.now()) / 60_000);
+    };
+    expect(await next()).toBe(5);
+    await f.owner`update jobs set timer_at=clock_timestamp()+interval '3 minutes',
+      timer_reason='check back' where id=${id}`;
+    expect(await next()).toBe(3);
+    // A due timer still waits out the minute after the failure.
+    await f.owner`update jobs set timer_at=clock_timestamp()-interval '1 minute' where id=${id}`;
+    expect(await next()).toBe(1);
+    await f.jobs.pause(f.caller, f.plan.id, f.version.id, true);
+    expect(await next()).toBeNull();
   });
 
   it('counts a job once toward the pause of its plan, however often it fails', async () => {
