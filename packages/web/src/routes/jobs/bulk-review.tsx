@@ -273,9 +273,9 @@ function BulkPage({
           </span>
           <Link
             className={linkClass}
-            to="/jobs/plans/$planId"
-            params={{ planId }}
-            search={{ tab: 'how' }}
+            to="/automations/$id"
+            params={{ id: planId }}
+            search={{ tab: 'setup' }}
           >
             <Trans>How it works</Trans>
           </Link>

@@ -107,11 +107,6 @@ msgstr "{0, plural, one {נעשה שימוש במקור אחד} two {נעשה ש
 msgid "{0} · {1}"
 msgstr "{0} · {1}"
 
-#. placeholder {0}: display(agent.name)
-#: src/routes/voice-agents/page.tsx
-msgid "{0} chat"
-msgstr "צ׳אט {0}"
-
 #. placeholder {0}: review.declinedOwners.join(', ')
 #: src/routes/voice-agents/decision-card.tsx
 #: src/routes/voice-agents/page.tsx
@@ -165,10 +160,6 @@ msgstr "{count} רשומות"
 msgid "{done, plural, one {# action done} other {# actions done}}"
 msgstr "{done, plural, one {בוצעה פעולה אחת} two {בוצעו שתי פעולות} other {בוצעו # פעולות}}"
 
-#: src/routes/voice-agents/page.tsx
-msgid "{failed} unanswered"
-msgstr "{failed} ללא מענה"
-
 #: src/routes/voice-agents/words.ts
 msgid "{kind}, {length}"
 msgstr "{kind}, {length}"
@@ -211,6 +202,10 @@ msgstr "{n, plural, one {שיחה אחת ב־30 הימים האחרונים} two
 msgid "{name} ·"
 msgstr "{name} ·"
 
+#: src/routes/voice-agents/page.tsx
+msgid "{name} chat"
+msgstr "צ׳אט של {name}"
+
 #: src/routes/recordings/page.tsx
 msgid "{name} is already recording this meeting."
 msgstr "הפגישה כבר מוקלטת על ידי {name}."
@@ -243,10 +238,6 @@ msgstr "{pending} עדיין בביצוע"
 msgid "{refused} refused"
 msgstr "{refused} נדחו"
 
-#: src/routes/voice-agents/page.tsx
-msgid "{review} awaiting review"
-msgstr "{review} בהמתנה לבדיקה"
-
 #: src/routes/voice-agents/words.ts
 msgid "{seconds, plural, one {# second} other {# seconds}}"
 msgstr "{seconds, plural, one {שנייה אחת} two {שתי שניות} other {# שניות}}"
@@ -254,14 +245,6 @@ msgstr "{seconds, plural, one {שנייה אחת} two {שתי שניות} other 
 #: src/routes/voice-agents/numbers.tsx
 msgid "{shown}, answered by {current}"
 msgstr "{shown}, עונה בו {current}"
-
-#: src/routes/voice-agents/page.tsx
-msgid "{uncertain} replies may not have arrived"
-msgstr "ייתכן ש־{uncertain} תשובות לא הגיעו ליעדן"
-
-#: src/routes/voice-agents/page.tsx
-msgid "{unknown} to check"
-msgstr "{unknown} לבדיקה"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "+12025550123"
@@ -274,10 +257,6 @@ msgstr "נדרש שדה טקסט אופציונלי לסיכום AI עבור <0>
 #: src/routes/agent/model.ts
 msgid "1 record"
 msgstr "רשומה אחת"
-
-#: src/routes/voice-agents/page.tsx
-msgid "1 reply may not have arrived"
-msgstr "ייתכן שתשובה אחת לא הגיעה ליעדה"
 
 #: src/routes/recordings/settings.tsx
 msgid "30 days"
@@ -294,10 +273,6 @@ msgstr "השליחה הקודמת טרם הוכרעה. יש לבדוק באפל�
 #: src/routes/recordings/page.tsx
 msgid "A second recording becomes a second event."
 msgstr "הקלטה נוספת תיצור אירוע נוסף."
-
-#: src/routes/voice-agents/page.tsx
-msgid "A tool it uses changed. Review the proposed change and turn it on."
-msgstr "כלי שהסוכן משתמש בו השתנה. יש לבדוק את השינוי המוצע ולהפעיל אותו."
 
 #: src/routes/recordings/page.tsx
 msgid "A workspace admin can turn it on in Settings."
@@ -334,7 +309,7 @@ msgstr "הוספת משתתף…"
 msgid "Add record…"
 msgstr "הוספת רשומה…"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Add web link"
 msgstr "הוספת קישור לשיחה"
 
@@ -354,10 +329,6 @@ msgstr "נוסף"
 msgid "Adds {fields}"
 msgstr "הוספת {fields}"
 
-#: src/routes/voice-agents/page.tsx
-msgid "After each call"
-msgstr "אחרי כל שיחה"
-
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "After the call"
 msgstr "אחרי השיחה"
@@ -371,13 +342,8 @@ msgid "After-call details and dry run"
 msgstr "פרטי הפעולות והרצת ניסיון לאחר שיחה"
 
 #: src/routes/voice-agents/conversation-trace.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "Agent"
 msgstr "סוכן"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Agent actions"
-msgstr "פעולות הסוכן"
 
 #: src/routes/recordings/event-notes.tsx
 #: src/routes/recordings/notes-settings.tsx
@@ -412,7 +378,7 @@ msgstr "משפיע גם על"
 msgid "Always assigned."
 msgstr "משויכים תמיד."
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "An operator must set up voice and bot protection first."
 msgstr "תחילה נדרשת הגדרת שירות הקול וההגנה מבוטים על ידי מפעיל."
 
@@ -432,10 +398,6 @@ msgstr "מענה לשיחות לקוחות"
 msgid "Answer this number"
 msgstr "מענה במספר הזה"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Answering"
-msgstr "במענה"
-
 #: src/routes/agent/chat.tsx
 msgid "Answering…"
 msgstr "במענה…"
@@ -444,12 +406,7 @@ msgstr "במענה…"
 msgid "Answers"
 msgstr "מענה"
 
-#. placeholder {0}: phoneNumbers.map((number, index) => ( <span key={number}> {index ? ', ' : ''} <bdi dir="ltr">{number}</bdi> </span> ))
-#: src/routes/voice-agents/page.tsx
-msgid "Answers {0}"
-msgstr "מענה ל־{0}"
-
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Anyone with the link can call it."
 msgstr "כל מי שיש לו את הקישור יכול להתקשר."
 
@@ -502,10 +459,6 @@ msgstr "יש לבקש מהסוכן להציע יעדים לאנשי קשר ול�
 msgid "Ask your workspace agent to set up recording destinations before recording."
 msgstr "יש לבקש מסוכן סביבת העבודה להגדיר את יעדי ההקלטה לפני שמתחילים להקליט."
 
-#: src/routes/voice-agents/page.tsx
-msgid "Assignments"
-msgstr "משימות מתמשכות"
-
 #: src/routes/recordings/page.tsx
 msgid "Audio file to upload"
 msgstr "קובץ שמע להעלאה"
@@ -516,6 +469,7 @@ msgid "Audio is sent to {0} to turn it into text your workspace can read."
 msgstr "השמע נשלח אל {0} כדי להמיר אותו לטקסט קריא בסביבת העבודה."
 
 #: src/routes/agent/skills.ts
+#: src/routes/voice-agents/page.tsx
 msgid "Automation"
 msgstr "אוטומציה"
 
@@ -538,14 +492,6 @@ msgstr "בהמתנה לתשובה…"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Awaiting review"
 msgstr "ממתין לבדיקה"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Between conversations"
-msgstr "בין השיחות"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Blocked"
-msgstr "חסום"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Books calendar events"
@@ -587,7 +533,6 @@ msgstr "שיחה דרך קישור האינטרנט"
 msgid "Call the agent placed"
 msgstr "שיחה שהסוכן יזם"
 
-#: src/routes/voice-agents/page.tsx
 #: src/routes/voice-agents/preview.tsx
 msgid "Calls"
 msgstr "שיחות"
@@ -596,7 +541,7 @@ msgstr "שיחות"
 msgid "Calls it places"
 msgstr "שיחות יוצאות"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/after-calls.tsx
 msgid "Calls people for"
 msgstr "מתקשר עבור"
 
@@ -638,7 +583,7 @@ msgstr "שינוי"
 msgid "Change who: {label}"
 msgstr "שינוי האנשים: {label}"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/proposal-link.tsx
 msgid "Changes to approve"
 msgstr "שינויים לאישור"
 
@@ -654,10 +599,6 @@ msgstr "בדיקות צ׳אט"
 #: src/routes/voice-agents/preview.tsx
 msgid "Chat with it"
 msgstr "צ׳אט עם הסוכן"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Check how it works before you resume."
-msgstr "יש לבדוק את אופן הפעולה לפני חידוש המענה."
 
 #: src/routes/events/event.tsx
 msgid "Check status"
@@ -748,15 +689,11 @@ msgstr "אנשי קשר"
 msgid "Continue in WhatsApp Business"
 msgstr "המשך ב־WhatsApp Business"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Conversations"
-msgstr "שיחות"
-
 #: src/routes/agent/messages.tsx
 msgid "Copy answer"
 msgstr "העתקת תשובה"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Copy link"
 msgstr "העתקת קישור"
 
@@ -779,10 +716,6 @@ msgstr "לא ניתן לטעון את הסיכום. "
 #: src/routes/events/activity.tsx
 msgid "Couldn’t check for new activity. "
 msgstr "לא ניתן לבדוק אם יש פעילות חדשה. "
-
-#: src/routes/voice-agents/page.tsx
-msgid "Couldn’t confirm the answering status. Reload and check whether the agent is answering."
-msgstr "לא ניתן לאשר את מצב המענה. יש לטעון מחדש ולבדוק אם הסוכן עונה."
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Couldn’t confirm the consent update. Check the customer’s current consent before trying again."
@@ -828,15 +761,11 @@ msgstr "לא ניתן לאשר את בקשת התמלול. יש לטעון מח�
 msgid "Couldn’t confirm the update was reverted. Check the activity before trying again."
 msgstr "לא ניתן לאשר את ביטול העדכון. יש לבדוק את הפעילות לפני ניסיון נוסף."
 
-#: src/routes/voice-agents/page.tsx
-msgid "Couldn’t confirm the version restore. Reload and check the active version."
-msgstr "לא ניתן לאשר את שחזור הגרסה. יש לטעון מחדש ולבדוק את הגרסה הפעילה."
-
 #: src/routes/voice-agents/chat-block.tsx
 msgid "Couldn’t confirm the voice preview was prepared. Check the chat for a saved preview before trying again."
 msgstr "לא ניתן לאשר שהוכנה תצוגה מקדימה של הסוכן הקולי. יש לבדוק אם היא נשמרה בצ׳אט לפני ניסיון נוסף."
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Couldn’t confirm the web link update. Reload to check the current link."
 msgstr "לא ניתן לאשר את עדכון קישור האינטרנט. יש לטעון מחדש ולבדוק את הקישור הנוכחי."
 
@@ -856,15 +785,11 @@ msgstr "לא ניתן לטעון את הפעילות"
 msgid "Couldn’t load chats"
 msgstr "לא ניתן לטעון את הצ׳אטים"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Couldn’t load earlier calls"
-msgstr "לא ניתן לטעון את השיחות הקודמות"
-
 #: src/routes/events/activity.tsx
 msgid "Couldn’t load more activity"
 msgstr "לא ניתן לטעון פעילות נוספת"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/after-calls.tsx
 msgid "Couldn’t load more automations"
 msgstr "טעינת אוטומציות נוספות נכשלה"
 
@@ -892,10 +817,6 @@ msgstr "לא ניתן לטעון את הגדרות ההקלטה"
 msgid "Couldn’t load recordings"
 msgstr "לא ניתן לטעון את ההקלטות"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Couldn’t load the calls"
-msgstr "לא ניתן לטעון את השיחות"
-
 #: src/routes/events/event-details.tsx
 msgid "Couldn’t load the full text. Try again."
 msgstr "לא ניתן לטעון את הטקסט המלא. אפשר לנסות שוב."
@@ -913,8 +834,8 @@ msgid "Couldn’t load the transcript"
 msgstr "לא ניתן לטעון את התמלול"
 
 #: src/routes/voice-agents/page.tsx
-msgid "Couldn’t load this agent"
-msgstr "לא ניתן היה לטעון את הסוכן"
+msgid "Couldn’t load this automation"
+msgstr "טעינת האוטומציה נכשלה"
 
 #: src/routes/agent/chat.tsx
 msgid "Couldn’t load this chat"
@@ -924,7 +845,7 @@ msgstr "לא ניתן לטעון את הצ׳אט הזה"
 msgid "Couldn’t load this event"
 msgstr "לא ניתן לטעון את האירוע הזה"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/after-calls.tsx
 msgid "Couldn’t load what happens after calls"
 msgstr "לא ניתן לטעון את הפעולות לאחר השיחה"
 
@@ -937,7 +858,6 @@ msgid "Couldn’t open the call. Check your connection and reload."
 msgstr "לא ניתן לפתוח את השיחה. יש לבדוק את החיבור ולטעון מחדש."
 
 #: src/routes/events/event-details.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "Couldn’t open the edit chat. Check your connection and try again."
 msgstr "לא ניתן לפתוח את צ׳אט העריכה. יש לבדוק את החיבור ולנסות שוב."
 
@@ -950,12 +870,8 @@ msgid "Couldn’t refresh recordings"
 msgstr "לא ניתן לרענן את ההקלטות"
 
 #: src/routes/voice-agents/page.tsx
-msgid "Couldn’t refresh the calls"
-msgstr "לא ניתן לרענן את השיחות"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Couldn’t refresh this agent"
-msgstr "לא ניתן היה לרענן את הסוכן"
+msgid "Couldn’t refresh this automation"
+msgstr "לא ניתן היה לרענן את האוטומציה"
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Couldn’t refresh what the agent did"
@@ -1160,10 +1076,6 @@ msgstr "הכנת טיוטת הגדרות קול…"
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Each call"
 msgstr "כל שיחה"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Earlier calls"
-msgstr "שיחות קודמות"
 
 #: src/routes/agent/messages.tsx
 msgid "Edit and send again"
@@ -1375,14 +1287,6 @@ msgstr "איך נרשמים אירועים"
 msgid "How is this workspace set up?"
 msgstr "איך סביבת העבודה מוגדרת?"
 
-#: src/routes/voice-agents/page.tsx
-msgid "How it follows up, and what it may do"
-msgstr "איך הוא ממשיך את הטיפול ומה מותר לו לעשות"
-
-#: src/routes/voice-agents/page.tsx
-msgid "How it works"
-msgstr "איך זה עובד"
-
 #: src/routes/events/whatsapp-reply.tsx
 msgid "How the customer communicated their decision"
 msgstr "כיצד הלקוח הודיע על החלטתו"
@@ -1406,10 +1310,6 @@ msgstr "הוראות"
 #: src/routes/recordings/notes-settings.tsx
 msgid "Instructions for notes"
 msgstr "הוראות לסיכום"
-
-#: src/routes/voice-agents/page.tsx
-msgid "It answers nobody and contacts nobody until you resume. Its assignments wait."
-msgstr "הוא לא עונה ולא פונה לאף אחד עד להפעלה מחדש. המשימות המתמשכות שלו ממתינות."
 
 #: src/routes/recordings/parts.ts
 msgid "It could not be added to the timeline. An admin can check Settings → Recording."
@@ -1471,16 +1371,12 @@ msgid "Loading activity…"
 msgstr "טעינת פעילות…"
 
 #: src/routes/voice-agents/page.tsx
-msgid "Loading agent…"
-msgstr "הסוכן נטען…"
+msgid "Loading automation…"
+msgstr "טוען אוטומציה…"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/after-calls.tsx
 msgid "Loading automations…"
 msgstr "טעינת אוטומציות…"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Loading calls…"
-msgstr "טעינת שיחות…"
 
 #: src/routes/events/event.tsx
 msgid "Loading event…"
@@ -1580,10 +1476,10 @@ msgid "Missed"
 msgstr "לא נענתה"
 
 #: src/routes/voice-agents/page.tsx
-msgid "More agent actions"
-msgstr "פעולות נוספות של הסוכן"
+msgid "More actions"
+msgstr "פעולות נוספות"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/after-calls.tsx
 msgid "More automations"
 msgstr "אוטומציות נוספות"
 
@@ -1608,10 +1504,6 @@ msgstr "שם עבור {0}"
 #: src/routes/agent/chat.tsx
 msgid "New automation"
 msgstr "אוטומציה חדשה"
-
-#: src/routes/voice-agents/page.tsx
-msgid "New calls and messages wait until you resume. Work after calls it already took continues."
-msgstr "שיחות והודעות חדשות ימתינו עד לחידוש המענה. העבודה לאחר שיחות שכבר נענו תימשך."
 
 #: src/routes/agent/chat.tsx
 msgid "New chat"
@@ -1645,10 +1537,6 @@ msgstr "ללא מענה"
 #: src/routes/voice-agents/words.ts
 msgid "No calls in the last 30 days"
 msgstr "אין שיחות ב־30 הימים האחרונים"
-
-#: src/routes/voice-agents/page.tsx
-msgid "No calls or messages yet."
-msgstr "עדיין אין שיחות או הודעות."
 
 #: src/routes/agent/chat.tsx
 msgid "No chats yet"
@@ -1727,10 +1615,6 @@ msgstr "אין"
 msgid "Not about any record"
 msgstr "לא מקושר לרשומה"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Not answering"
-msgstr "ללא מענה"
-
 #: src/routes/agent/model.ts
 msgid "not found"
 msgstr "לא נמצא"
@@ -1764,13 +1648,13 @@ msgstr "לא ניתן היה לכתוב את הסיכום."
 msgid "Notes for {0}"
 msgstr "סיכום עבור {0}"
 
+#: src/routes/voice-agents/page.tsx
+msgid "Nothing is set up yet. Ask the agent to continue."
+msgstr "עוד לא הוגדר דבר. אפשר לבקש מהסוכן להמשיך."
+
 #: src/routes/recordings/list.tsx
 msgid "Nothing recorded yet"
 msgstr "עדיין אין הקלטות"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Nothing starts after a call."
-msgstr "לא מתבצעת פעולה לאחר שיחה."
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Nothing to show yet. A call shows here once it ends."
@@ -1795,13 +1679,9 @@ msgstr "התרחש ב־{0} · נוסף ב־{1}"
 msgid "Off"
 msgstr "כבוי"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Off. "
 msgstr "כבוי. "
-
-#: src/routes/voice-agents/page.tsx
-msgid "On"
-msgstr "פעיל"
 
 #: src/routes/agent/chat.tsx
 msgid "Only you can see your chats."
@@ -1820,7 +1700,6 @@ msgid "Open audio"
 msgstr "פתיחת שמע"
 
 #: src/routes/events/activity.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "Open conversation"
 msgstr "פתיחת שיחה"
 
@@ -1839,6 +1718,10 @@ msgstr "פתיחת רשומה"
 #: src/routes/recordings/page.tsx
 msgid "Open settings"
 msgstr "פתיחת ההגדרות"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Open the automation"
+msgstr "פתיחת האוטומציה"
 
 #. placeholder {0}: isolate(title)
 #: src/routes/recordings/list.tsx
@@ -1869,10 +1752,9 @@ msgstr "אופציונלי"
 msgid "Other"
 msgstr "אחר"
 
-#. placeholder {0}: outdated.length
-#: src/routes/voice-agents/page.tsx
-msgid "Out-of-date changes ({0})"
-msgstr "שינויים לא עדכניים ({0})"
+#: src/routes/voice-agents/after-calls.tsx
+msgid "Other automations after a call"
+msgstr "אוטומציות נוספות אחרי שיחה"
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Outcome unknown"
@@ -1920,25 +1802,9 @@ msgstr "משתתפים"
 msgid "Past conversations"
 msgstr "שיחות קודמות"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Past versions"
-msgstr "גרסאות קודמות"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Pause agent"
-msgstr "השהיית הסוכן"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Paused"
-msgstr "מושהה"
-
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Pending"
 msgstr "בהמתנה"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Phone"
-msgstr "טלפון"
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Phone agent"
@@ -1955,10 +1821,6 @@ msgstr "מספר טלפון עם קידומת מדינה"
 #: src/routes/events/event-details.tsx
 msgid "Phone only"
 msgstr "טלפון בלבד"
-
-#: src/routes/agent/automation-breadcrumbs.tsx
-msgid "Plan"
-msgstr "תוכנית"
 
 #. placeholder {0}: clock(turn.startMs)
 #: src/routes/recordings/event-recording.tsx
@@ -2182,7 +2044,7 @@ msgstr "הסרת {0}"
 msgid "Remove {badge} skill"
 msgstr "הסרת מיומנות {badge}"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Remove link"
 msgstr "הסרת קישור"
 
@@ -2194,18 +2056,10 @@ msgstr "מענה"
 msgid "Restore failed reply"
 msgstr "שחזור הודעה שנכשלה"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Restore version"
-msgstr "שחזור גרסה"
-
 #: src/routes/agent/messages.tsx
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Result"
 msgstr "תוצאה"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Resume agent"
-msgstr "הפעלת הסוכן מחדש"
 
 #: src/routes/recordings/page.tsx
 msgid "Retainer is trying to send the saved recording again."
@@ -2251,7 +2105,7 @@ msgstr "בביטול…"
 msgid "Review"
 msgstr "בדיקה"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/proposal-link.tsx
 msgid "Review changes"
 msgstr "בדיקת שינויים"
 
@@ -2470,7 +2324,6 @@ msgid "Shift+Enter for a new line"
 msgstr "Shift+Enter לשורה חדשה"
 
 #: src/routes/events/feed-filters.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "Show"
 msgstr "הצגה"
 
@@ -2493,10 +2346,6 @@ msgstr "הצגה: {text}"
 #: src/routes/events/activity.tsx
 msgid "Showing the last loaded activity."
 msgstr "מוצגת הפעילות האחרונה שנטענה."
-
-#: src/routes/voice-agents/page.tsx
-msgid "Showing the last loaded calls."
-msgstr "מוצגות השיחות האחרונות שנטענו."
 
 #: src/routes/recordings/page.tsx
 msgid "Showing the last loaded recording statuses."
@@ -2794,10 +2643,6 @@ msgstr "המודל אינו זמין כרגע. אפשר לשלוח מחדש בע
 msgid "The original event is no longer available."
 msgstr "האירוע המקורי כבר אינו זמין."
 
-#: src/routes/voice-agents/page.tsx
-msgid "The owner of the account it uses must connect it again."
-msgstr "בעל החשבון שהסוכן משתמש בו צריך לחבר אותו מחדש."
-
 #: src/routes/recordings/parts.ts
 msgid "The person who recorded it can no longer add to this workspace."
 msgstr "למי שביצע את ההקלטה אין עוד הרשאה להוסיף לסביבת העבודה."
@@ -2892,25 +2737,17 @@ msgstr "לא ניתן להתחבר לשירות הקול."
 msgid "The workspace audio storage limit was reached. The recording stopped and the audio already sent is kept."
 msgstr "סביבת העבודה הגיעה להגבלת אחסון השמע. ההקלטה נעצרה והשמע שכבר נשלח נשמר."
 
-#: src/routes/voice-agents/page.tsx
-msgid "The workspace’s records changed. Review the proposed change and turn it on."
-msgstr "הרשומות בסביבת העבודה השתנו. יש לבדוק את השינוי המוצע ולהפעיל אותו."
-
 #: src/routes/recordings/parts.ts
 msgid "There is no room for more audio in this workspace. Ask an admin to check audio storage."
 msgstr "אין מקום לשמע נוסף בסביבת העבודה. אפשר לפנות למנהל מערכת לבדיקת אחסון השמע."
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/proposal-link.tsx
 msgid "They change how it answers from the next call."
 msgstr "הם משנים את אופן המענה החל מהשיחה הבאה."
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/proposal-link.tsx
 msgid "They change how it answers from the next call. Check and test them first."
 msgstr "הם משנים את אופן המענה החל מהשיחה הבאה. יש לבדוק אותם תחילה."
-
-#: src/routes/voice-agents/page.tsx
-msgid "They were made for an earlier version. Ask the agent to prepare them again."
-msgstr "השינויים נוצרו לגרסה קודמת. יש לבקש מהסוכן להכין אותם מחדש."
 
 #: src/routes/agent/messages.tsx
 msgid "Thinking"
@@ -3094,7 +2931,6 @@ msgid "Undid the change"
 msgstr "השינוי בוטל"
 
 #: src/routes/voice-agents/numbers.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "Undo"
 msgstr "ביטול פעולה"
 
@@ -3105,10 +2941,6 @@ msgstr "מבטל את השינוי"
 #: src/routes/events/event-list.tsx
 msgid "Unknown"
 msgstr "לא ידוע"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Unknown caller"
-msgstr "מתקשר לא מזוהה"
 
 #: src/routes/events/event-details.tsx
 msgid "Unknown participant"
@@ -3198,22 +3030,6 @@ msgstr "שימוש ב־{name}"
 msgid "Value"
 msgstr "ערך"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Version {number}"
-msgstr "גרסה {number}"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Version {number} by {name}"
-msgstr "גרסה {number} מאת {name}"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Version {number}, published {date}"
-msgstr "גרסה {number}, פורסמה {date}"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Version {number}, published {date} by {name}"
-msgstr "גרסה {number}, פורסמה {date} על ידי {name}"
-
 #. placeholder {0}: display(fieldLabel(eventObject, via.field))
 #: src/routes/events/event-details.tsx
 msgid "Via field {0}"
@@ -3246,10 +3062,6 @@ msgstr "לא ניתן היה לבדוק את האירוע. יש לבדוק את 
 #: src/routes/events/event.tsx
 msgid "We couldn’t confirm whether the event was deleted."
 msgstr "לא ניתן היה לאשר אם האירוע נמחק."
-
-#: src/routes/voice-agents/page.tsx
-msgid "Web link"
-msgstr "קישור אינטרנט"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "What a caller can reach"
@@ -3284,7 +3096,6 @@ msgid "What should I follow up on?"
 msgstr "מול מי כדאי לי לבצע מעקב?"
 
 #: src/routes/voice-agents/conversation-trace.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "What the agent did"
 msgstr "מה הסוכן עשה"
 
@@ -3321,10 +3132,6 @@ msgstr "מועד מתן ההסכמה של הלקוח"
 msgid "When the customer withdrew"
 msgstr "מועד ביטול ההסכמה של הלקוח"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Where it answers"
-msgstr "היכן הסוכן עונה"
-
 #: src/routes/events/event-list.tsx
 msgid "Where it was logged from, e.g. gmail or zoom"
 msgstr "מאין האירוע נרשם, למשל gmail או zoom"
@@ -3349,7 +3156,7 @@ msgstr "למה הסוכן התקשר"
 msgid "With"
 msgstr "עם"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "With a link, anyone can call it from a browser."
 msgstr "כל מי שיש לו קישור יכול להתקשר מהדפדפן."
 

@@ -13,7 +13,7 @@ export function Segments<T extends string>({
   items: readonly { value: T; label: ReactNode; count?: number | undefined }[];
 }) {
   return (
-    <fieldset className="flex w-full rounded-lg bg-muted p-0.5 sm:w-auto">
+    <fieldset className="flex w-full min-w-0 overflow-x-auto rounded-lg bg-muted p-0.5 sm:w-auto">
       <legend className="sr-only">{label}</legend>
       {items.map((item) => (
         <button
@@ -21,7 +21,7 @@ export function Segments<T extends string>({
           type="button"
           aria-pressed={value === item.value}
           onClick={() => onChange(item.value)}
-          className={`min-h-8 flex-1 whitespace-nowrap rounded-md border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 sm:flex-none ${value === item.value ? 'border-border bg-background text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+          className={`min-h-8 flex-auto whitespace-nowrap rounded-md border px-2 text-sm font-medium sm:px-3 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 sm:flex-none ${value === item.value ? 'border-border bg-background text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
         >
           {item.label}
           {item.count === undefined ? null : (

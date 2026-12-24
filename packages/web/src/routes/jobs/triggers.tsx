@@ -154,9 +154,9 @@ const skippedCallText: Record<string, MessageDescriptor> = {
   customer_unresolved: msg`The caller could no longer be identified with confidence.`,
   discarded_by_admin: msg`An admin discarded held work.`,
   ineligible_call: msg`The conversation did not qualify as an answered call.`,
-  plan_capacity: msg`The plan reached its live job limit.`,
+  plan_capacity: msg`The automation reached its limit of work in progress.`,
   settled_for_jobs: msg`The callback went to the originating job.`,
-  stop_rule: msg`The contact matched the plan’s stop condition.`,
+  stop_rule: msg`The contact matched the automation’s stop condition.`,
   trigger_inactive: msg`The follow-up rule was inactive.`,
 };
 

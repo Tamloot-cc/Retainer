@@ -27,13 +27,14 @@ const statusFilters = ['active', 'completed', 'paused', 'archived', 'off'] as co
 const FIRST_GROUPS = 4;
 const actionClass =
   'inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11';
+const primaryClass =
+  'inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11';
 const nameLink =
   'inline-flex items-center rounded-sm font-medium text-foreground pointer-coarse:min-h-11 hover:underline focus-visible:outline-2 focus-visible:outline-ring underline-offset-4';
 const columns =
   '@[48rem]/automation-list:grid @[48rem]/automation-list:grid-cols-[minmax(0,1fr)_minmax(0,16rem)_7rem_9rem] @[48rem]/automation-list:gap-x-5';
 
 export function AutomationsPage() {
-  const simple = useSimple();
   const copy = useAutomationCopy();
   const hebrew = useUiLanguage().locale === 'he';
   const search: AutomationsSearch = useSearch({ from: '/automations' });
@@ -310,7 +311,6 @@ function AttentionSection({
   data: { pages: Awaited<ReturnType<typeof api.listAutomations>>[] } | undefined;
   origin: AutomationsSearch;
 }) {
-  const simple = useSimple();
   const copy = useAutomationCopy();
   const [expanded, setExpanded] = useState(false);
   const items = data?.pages.flatMap((page) => page.items) ?? [];
@@ -643,7 +643,7 @@ function AttentionLineRow({
             }
             text={copy.questionText(many)}
             action={
-              <AutomationLink target={open(true)} origin={origin} className={actionClass}>
+              <AutomationLink target={open(true)} origin={origin} className={primaryClass}>
                 {copy.answer}
               </AutomationLink>
             }
@@ -783,8 +783,6 @@ function AutomationRow({
   origin: AutomationsSearch;
   timeZone: string;
 }) {
-  const { t } = useLingui();
-  const simple = useSimple();
   const { ref, start, state, name, recordLabel } = item;
   const format = useUiFormat();
   const copy = useAutomationCopy();
@@ -795,8 +793,6 @@ function AutomationRow({
   const title = name ?? (ref.kind === 'question' ? copy.assignedQuestion : copy.untitled);
   // An agent's own plan is part of the agent, so it adds to this row and has none of its own.
   const own = item.followUps?.find(({ owned }) => owned);
-  // It needs no line either: say what the agent does, not that it is a voice.
-  const works = !!own && start.kind === 'voice';
   const afterCalls = item.followUps?.filter(({ owned }) => !owned) ?? [];
   const quiet = ['active', 'running', 'waiting', 'scheduled', 'queued', 'ready'].includes(state);
   // A job counts itself while it's live; a plan or voice gives its own counts.
@@ -805,7 +801,8 @@ function AutomationRow({
       ? ['running', 'waiting', 'queued', 'needs_you'].includes(state)
         ? 1
         : 0
-      : (item.counts?.active ??
+      : (item.following?.active ??
+        item.counts?.active ??
         [item.activity, own?.activity].reduce(
           (sum, activity) => sum + (activity?.running ?? 0) + (activity?.waiting ?? 0),
           0,
@@ -855,11 +852,7 @@ function AutomationRow({
             ) : null}
           </p>
           <p className="wrap-anywhere text-muted-foreground">
-            {start.kind === 'schedule' && start.label
-              ? null
-              : works
-                ? copy.getsInTouch
-                : startLabel}
+            {start.kind === 'schedule' && start.label ? null : own ? copy.getsInTouch : startLabel}
             {start.label && start.kind === 'schedule' ? <bdi>{start.label}</bdi> : null}
             {start.label && start.kind !== 'schedule' ? (
               <>

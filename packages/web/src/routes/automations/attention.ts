@@ -85,7 +85,8 @@ export function attentionLines(item: AutomationItem): AttentionLine[] {
   }
 
   const followUps = (item.followUps ?? []).filter(
-    ({ attention, review }) => attention.length > 0 || !!review,
+    // An agent's own work is part of it, so what that work needs is in the lines above.
+    ({ attention, review, owned }) => !owned && (attention.length > 0 || !!review),
   );
   for (const followUp of followUps) lines.push({ kind: 'follow_up', followUp });
 

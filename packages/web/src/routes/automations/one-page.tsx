@@ -2,14 +2,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import type { VoiceAgentDetail } from '@retainer/sdk';
 import type { AutomationOverview, JobPlanDetail } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Link,
-  Navigate,
-  useLocation,
-  useNavigate,
-  useParams,
-  useSearch,
-} from '@tanstack/react-router';
+import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Ellipsis, Pause, Play } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -44,6 +37,7 @@ import { useAutomationChanges, useChangeLabel } from './manage.js';
 import { type AutomationSearch, useAutomationOverview } from './one.js';
 import { PauseDialog } from './pause-dialog.js';
 import { AutomationMap, AutomationPeople } from './people.js';
+import { Redirect } from './redirect.js';
 import { AutomationSetupTab } from './setup-tab.js';
 
 /**
@@ -65,12 +59,11 @@ export function AutomationPage() {
   });
   const agentData = !agent.error || isTransientReadError(agent.error) ? agent.data : undefined;
   const { query: planQuery, plan } = useJobPlan(planId);
-  const state = useLocation({ select: (location) => location.state });
   // Nothing was ever turned on: what there is to see is the draft and its decision.
   if (agentId && agentData && !agentData.agent.active_version_id)
-    return <Navigate to="/voice-agents/$id" params={{ id: agentId }} state={state} replace />;
+    return <Redirect to="/voice-agents/$id" id={agentId} />;
   if (!agentId && planId && plan && !plan.activeVersionId)
-    return <Navigate to="/jobs/plans/$planId" params={{ planId }} state={state} replace />;
+    return <Redirect to="/jobs/plans/$planId" id={planId} />;
   const error = query.error ?? agent.error ?? planQuery.error;
   const failure = error ? (
     <QueryError

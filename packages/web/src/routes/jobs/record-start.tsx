@@ -333,9 +333,9 @@ function RecordJobSummary({
         {description || goal} {shortLimitsText(limits, words.send, i18n)}{' '}
         <Link
           className={linkClass}
-          to="/jobs/plans/$planId"
-          params={{ planId: evidence.planId }}
-          search={{ tab: 'how' }}
+          to="/automations/$id"
+          params={{ id: evidence.planId }}
+          search={{ tab: 'setup' }}
           target="_blank"
         >
           <Trans>How it works</Trans>

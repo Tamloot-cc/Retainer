@@ -655,6 +655,7 @@ function PhoneFacts({ channel, onSection, ...parts }: ChannelFacts) {
   const { overview, agent, definition, plan, changes, editable, refresh } = parts;
   const { session } = useWorkspace();
   const objects = useNamedObjects(!!definition?.records.match.length);
+  const rows = usePlanRows(parts);
   const admin = editable && canMutate(session, 'admin');
   const fields = objects.flatMap(({ one, fields }) => fields.map((field) => ({ ...field, one })));
   const match = (definition?.records.match ?? []).flatMap((id) => {
@@ -668,7 +669,7 @@ function PhoneFacts({ channel, onSection, ...parts }: ChannelFacts) {
         <Fact label={t`Calls from`}>
           <Addresses list={channel.addresses} />
         </Fact>
-        <Rows rows={usePlanMessages(parts)} />
+        <Rows rows={rows('messages')} />
       </Group>
     );
   const { voice, actions } = definition;
@@ -746,5 +747,3 @@ function PhoneFacts({ channel, onSection, ...parts }: ChannelFacts) {
     </>
   );
 }
-
-const usePlanMessages = (parts: AutomationParts) => usePlanRows(parts)('messages');

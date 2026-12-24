@@ -210,6 +210,7 @@ export function AutomationPeople({
       }),
     ...byCursor,
   });
+  const { timeZone } = useJobWords();
   const refresh = useRefreshJobs();
   const retryAll = useMutation({
     mutationFn: () => api.retryJobPlanJobs(plan.id, control ?? ''),
@@ -237,8 +238,18 @@ export function AutomationPeople({
   const failingCount = stats?.failing ?? failing.data?.items.length ?? 0;
   const now = new Date();
   const headings = live
-    ? [overview.follows?.one ?? t`Run`, t`Where it stands`, t`Last contact`, t`Next step`]
-    : [overview.follows?.one ?? t`Run`, t`How it ended`, t`Last contact`, t`Ended`];
+    ? [
+        overview.follows?.one ?? t({ message: 'Run', context: 'One run of an automation' }),
+        t`Where it stands`,
+        t`Last contact`,
+        t`Next step`,
+      ]
+    : [
+        overview.follows?.one ?? t({ message: 'Run', context: 'One run of an automation' }),
+        t`How it ended`,
+        t`Last contact`,
+        t`Ended`,
+      ];
   return (
     <section className="flex flex-col gap-4" aria-label={overview.follows?.many ?? t`Runs`}>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
@@ -303,6 +314,7 @@ export function AutomationPeople({
                 running={running}
                 headings={headings}
                 now={now}
+                timeZone={timeZone}
                 onRetried={refresh}
               />
             ))}
@@ -326,6 +338,7 @@ function PersonRow({
   running,
   headings,
   now,
+  timeZone,
   onRetried,
 }: {
   job: JobView;
@@ -334,19 +347,20 @@ function PersonRow({
   running: boolean;
   headings: string[];
   now: Date;
+  timeZone: string | undefined;
   onRetried: () => Promise<unknown>;
 }) {
   const { t, i18n } = useLingui();
   const retry = useMutation({ mutationFn: () => api.retryJob(job.id), onSuccess: onRetried });
   const needsYou = !ended && job.state === 'needs_you';
   const label = job.focus ? (job.focus.label ?? t`Untitled record`) : null;
-  const title = label ?? whenText(job.startedAt, now, undefined, i18n);
-  const end = ended ? endedJobText(job, now, undefined, i18n) : null;
+  const title = label ?? whenText(job.startedAt, now, timeZone, i18n);
+  const end = ended ? endedJobText(job, now, timeZone, i18n) : null;
   const stands = end
     ? end.reason
     : job.error
-      ? liveJobText(job, now, undefined, i18n)
-      : (job.standing ?? liveJobText(job, now, undefined, i18n));
+      ? liveJobText(job, now, timeZone, i18n)
+      : (job.standing ?? liveJobText(job, now, timeZone, i18n));
   const contact = job.lastContact;
   const Icon = contact ? channelIcons[contact.channel] : null;
   const next = end ? (
@@ -364,7 +378,7 @@ function PersonRow({
   ) : !running ? (
     t`Waits until you resume`
   ) : job.error ? null : job.timer ? (
-    whenText(job.timer.at, now, undefined, i18n)
+    whenText(job.timer.at, now, timeZone, i18n)
   ) : job.state === 'running' ? null : (
     t`When there is news`
   );
@@ -413,7 +427,7 @@ function PersonRow({
             <div className="min-w-0">
               <p>{contactText(contact, firstName(label), i18n)}</p>
               <p className="text-muted-foreground tabular-nums">
-                {whenText(contact.at, now, undefined, i18n)}
+                {whenText(contact.at, now, timeZone, i18n)}
               </p>
             </div>
           </div>

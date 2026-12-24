@@ -417,17 +417,17 @@ export function wokeText(
 const blockedWords: Record<string, MessageDescriptor> = {
   line_detached: msg`The phone line was removed. Review the current line and enable follow-up again.`,
   voice_changed: msg`The published voice changed. Review follow-up for its current version.`,
-  plan_changed: msg`The plan changed. Review and enable its follow-up rule again.`,
+  plan_changed: msg`The automation changed. Review and enable its follow-up rule again.`,
   schema_changed: msg`The call or contact type changed. Review and enable a corrected rule.`,
 
-  invalid_filter: msg`Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the plan.`,
+  invalid_filter: msg`Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the automation.`,
   cursor_expired: msg`It fell too far behind new messages and events, so it stopped listening. Ask the agent to set it up again.`,
 };
 
 /** Why a trigger is blocked, in words. */
 export const blockedText = (code: string | undefined, i18n = englishI18n()) =>
   (code && display(i18n, blockedWords[code])) ||
-  t(i18n)`It is blocked and starts nothing. Ask the agent to fix the plan.`;
+  t(i18n)`It is blocked and starts nothing. Ask the agent to fix the automation.`;
 
 /** The note on a job's last run when a limit ended it. */
 export const lastRunText = (reason: 'time_limit' | 'run_limit' | null, i18n = englishI18n()) =>
@@ -661,18 +661,18 @@ export function questionParts(question: string): { ask: string; context: string 
 }
 
 const reasonWords: Record<string, MessageDescriptor> = {
-  stop_rule: msg`Its record matches the plan’s stop rule.`,
+  stop_rule: msg`Its record matches the automation’s stop rule.`,
   person_stopped: msg`Stopped on request.`,
   discarded_by_admin: msg`An admin discarded its held work.`,
   focus_deleted: msg`Its record was deleted.`,
   focus_merged_into_active_job: msg`Its record was merged into one that already had a job.`,
-  paused_plan_closed: msg`Its plan was closed while paused.`,
+  paused_plan_closed: msg`The automation was closed while paused.`,
   time_limit: msg`It reached its time limit.`,
   run_limit: msg`It reached its run limit.`,
   final_window_expired: msg`Its last run did not finish in time.`,
   job_authority_lost: msg`It lost access to an account or record it needs.`,
   job_version_refused: msg`Its automation was changed, and the person it works for hasn’t approved the change.`,
-  invalid_job_artifact: msg`Its plan needs a new approved version.`,
+  invalid_job_artifact: msg`The automation needs a new approved version.`,
 };
 
 /** Why a job stopped or expired, in words. The server stores a code. */
@@ -1252,7 +1252,7 @@ export function messageLines(
         ? t(
             i18n,
           )`Phones people as ${call.agentName ?? t(i18n)`a removed agent`}, from ${call.number ?? t(i18n)`a removed number`}`
-        : t(i18n)`Phones people with the voice agent`,
+        : t(i18n)`Phones people`,
     );
   }
   return [...new Set(lines)];
@@ -1457,7 +1457,7 @@ export function versionRows(
   const pace = paceText(version.rules, send, i18n);
   const asks = inputQuestions(version.inputSchema);
   const calendar = calendarText(grant, version.consent?.member, i18n);
-  const who = version.consent?.member ?? member ?? t(i18n)`Whoever starts the job`;
+  const who = version.consent?.member ?? member ?? t(i18n)`Whoever starts it`;
   const from = version.consent?.accounts.length ? version.consent.accounts : accounts;
   const uses = [
     ...grant.tools

@@ -107,11 +107,6 @@ msgstr "{0, plural, one {Used # source} other {Used # sources}}"
 msgid "{0} · {1}"
 msgstr "{0} · {1}"
 
-#. placeholder {0}: display(agent.name)
-#: src/routes/voice-agents/page.tsx
-msgid "{0} chat"
-msgstr "{0} chat"
-
 #. placeholder {0}: review.declinedOwners.join(', ')
 #: src/routes/voice-agents/decision-card.tsx
 #: src/routes/voice-agents/page.tsx
@@ -165,10 +160,6 @@ msgstr "{count} records"
 msgid "{done, plural, one {# action done} other {# actions done}}"
 msgstr "{done, plural, one {# action done} other {# actions done}}"
 
-#: src/routes/voice-agents/page.tsx
-msgid "{failed} unanswered"
-msgstr "{failed} unanswered"
-
 #: src/routes/voice-agents/words.ts
 msgid "{kind}, {length}"
 msgstr "{kind}, {length}"
@@ -211,6 +202,10 @@ msgstr "{n, plural, one {# conversation in the last 30 days} other {# conversati
 msgid "{name} ·"
 msgstr "{name} ·"
 
+#: src/routes/voice-agents/page.tsx
+msgid "{name} chat"
+msgstr "{name} chat"
+
 #: src/routes/recordings/page.tsx
 msgid "{name} is already recording this meeting."
 msgstr "{name} is already recording this meeting."
@@ -243,10 +238,6 @@ msgstr "{pending} still running"
 msgid "{refused} refused"
 msgstr "{refused} refused"
 
-#: src/routes/voice-agents/page.tsx
-msgid "{review} awaiting review"
-msgstr "{review} awaiting review"
-
 #: src/routes/voice-agents/words.ts
 msgid "{seconds, plural, one {# second} other {# seconds}}"
 msgstr "{seconds, plural, one {# second} other {# seconds}}"
@@ -254,14 +245,6 @@ msgstr "{seconds, plural, one {# second} other {# seconds}}"
 #: src/routes/voice-agents/numbers.tsx
 msgid "{shown}, answered by {current}"
 msgstr "{shown}, answered by {current}"
-
-#: src/routes/voice-agents/page.tsx
-msgid "{uncertain} replies may not have arrived"
-msgstr "{uncertain} replies may not have arrived"
-
-#: src/routes/voice-agents/page.tsx
-msgid "{unknown} to check"
-msgstr "{unknown} to check"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "+12025550123"
@@ -274,10 +257,6 @@ msgstr "<0>{label}</0> needs an optional text field for AI notes."
 #: src/routes/agent/model.ts
 msgid "1 record"
 msgstr "1 record"
-
-#: src/routes/voice-agents/page.tsx
-msgid "1 reply may not have arrived"
-msgstr "1 reply may not have arrived"
 
 #: src/routes/recordings/settings.tsx
 msgid "30 days"
@@ -294,10 +273,6 @@ msgstr "A previous send is unresolved. Check the Business App."
 #: src/routes/recordings/page.tsx
 msgid "A second recording becomes a second event."
 msgstr "A second recording becomes a second event."
-
-#: src/routes/voice-agents/page.tsx
-msgid "A tool it uses changed. Review the proposed change and turn it on."
-msgstr "A tool it uses changed. Review the proposed change and turn it on."
 
 #: src/routes/recordings/page.tsx
 msgid "A workspace admin can turn it on in Settings."
@@ -334,7 +309,7 @@ msgstr "Add participant…"
 msgid "Add record…"
 msgstr "Add record…"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Add web link"
 msgstr "Add web link"
 
@@ -354,10 +329,6 @@ msgstr "Added"
 msgid "Adds {fields}"
 msgstr "Adds {fields}"
 
-#: src/routes/voice-agents/page.tsx
-msgid "After each call"
-msgstr "After each call"
-
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "After the call"
 msgstr "After the call"
@@ -371,13 +342,8 @@ msgid "After-call details and dry run"
 msgstr "After-call details and dry run"
 
 #: src/routes/voice-agents/conversation-trace.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "Agent"
 msgstr "Agent"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Agent actions"
-msgstr "Agent actions"
 
 #: src/routes/recordings/event-notes.tsx
 #: src/routes/recordings/notes-settings.tsx
@@ -412,7 +378,7 @@ msgstr "Also affects"
 msgid "Always assigned."
 msgstr "Always assigned."
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "An operator must set up voice and bot protection first."
 msgstr "An operator must set up voice and bot protection first."
 
@@ -432,10 +398,6 @@ msgstr "Answer customer calls"
 msgid "Answer this number"
 msgstr "Answer this number"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Answering"
-msgstr "Answering"
-
 #: src/routes/agent/chat.tsx
 msgid "Answering…"
 msgstr "Answering…"
@@ -444,12 +406,7 @@ msgstr "Answering…"
 msgid "Answers"
 msgstr "Answers"
 
-#. placeholder {0}: phoneNumbers.map((number, index) => ( <span key={number}> {index ? ', ' : ''} <bdi dir="ltr">{number}</bdi> </span> ))
-#: src/routes/voice-agents/page.tsx
-msgid "Answers {0}"
-msgstr "Answers {0}"
-
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Anyone with the link can call it."
 msgstr "Anyone with the link can call it."
 
@@ -502,10 +459,6 @@ msgstr "Ask your agent to propose contact and conversation destinations for an a
 msgid "Ask your workspace agent to set up recording destinations before recording."
 msgstr "Ask your workspace agent to set up recording destinations before recording."
 
-#: src/routes/voice-agents/page.tsx
-msgid "Assignments"
-msgstr "Assignments"
-
 #: src/routes/recordings/page.tsx
 msgid "Audio file to upload"
 msgstr "Audio file to upload"
@@ -516,6 +469,7 @@ msgid "Audio is sent to {0} to turn it into text your workspace can read."
 msgstr "Audio is sent to {0} to turn it into text your workspace can read."
 
 #: src/routes/agent/skills.ts
+#: src/routes/voice-agents/page.tsx
 msgid "Automation"
 msgstr "Automation"
 
@@ -538,14 +492,6 @@ msgstr "Awaiting reply…"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Awaiting review"
 msgstr "Awaiting review"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Between conversations"
-msgstr "Between conversations"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Blocked"
-msgstr "Blocked"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Books calendar events"
@@ -587,7 +533,6 @@ msgstr "Call from the web link"
 msgid "Call the agent placed"
 msgstr "Call the agent placed"
 
-#: src/routes/voice-agents/page.tsx
 #: src/routes/voice-agents/preview.tsx
 msgid "Calls"
 msgstr "Calls"
@@ -596,7 +541,7 @@ msgstr "Calls"
 msgid "Calls it places"
 msgstr "Calls it places"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/after-calls.tsx
 msgid "Calls people for"
 msgstr "Calls people for"
 
@@ -638,7 +583,7 @@ msgstr "Change"
 msgid "Change who: {label}"
 msgstr "Change who: {label}"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/proposal-link.tsx
 msgid "Changes to approve"
 msgstr "Changes to approve"
 
@@ -654,10 +599,6 @@ msgstr "Chat tests"
 #: src/routes/voice-agents/preview.tsx
 msgid "Chat with it"
 msgstr "Chat with it"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Check how it works before you resume."
-msgstr "Check how it works before you resume."
 
 #: src/routes/events/event.tsx
 msgid "Check status"
@@ -748,15 +689,11 @@ msgstr "Contacts"
 msgid "Continue in WhatsApp Business"
 msgstr "Continue in WhatsApp Business"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Conversations"
-msgstr "Conversations"
-
 #: src/routes/agent/messages.tsx
 msgid "Copy answer"
 msgstr "Copy answer"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Copy link"
 msgstr "Copy link"
 
@@ -779,10 +716,6 @@ msgstr "Could not load the notes. "
 #: src/routes/events/activity.tsx
 msgid "Couldn’t check for new activity. "
 msgstr "Couldn’t check for new activity. "
-
-#: src/routes/voice-agents/page.tsx
-msgid "Couldn’t confirm the answering status. Reload and check whether the agent is answering."
-msgstr "Couldn’t confirm the answering status. Reload and check whether the agent is answering."
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Couldn’t confirm the consent update. Check the customer’s current consent before trying again."
@@ -828,15 +761,11 @@ msgstr "Couldn’t confirm the transcription request. Reload and check the trans
 msgid "Couldn’t confirm the update was reverted. Check the activity before trying again."
 msgstr "Couldn’t confirm the update was reverted. Check the activity before trying again."
 
-#: src/routes/voice-agents/page.tsx
-msgid "Couldn’t confirm the version restore. Reload and check the active version."
-msgstr "Couldn’t confirm the version restore. Reload and check the active version."
-
 #: src/routes/voice-agents/chat-block.tsx
 msgid "Couldn’t confirm the voice preview was prepared. Check the chat for a saved preview before trying again."
 msgstr "Couldn’t confirm the voice preview was prepared. Check the chat for a saved preview before trying again."
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Couldn’t confirm the web link update. Reload to check the current link."
 msgstr "Couldn’t confirm the web link update. Reload to check the current link."
 
@@ -856,15 +785,11 @@ msgstr "Couldn’t load activity"
 msgid "Couldn’t load chats"
 msgstr "Couldn’t load chats"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Couldn’t load earlier calls"
-msgstr "Couldn’t load earlier calls"
-
 #: src/routes/events/activity.tsx
 msgid "Couldn’t load more activity"
 msgstr "Couldn’t load more activity"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/after-calls.tsx
 msgid "Couldn’t load more automations"
 msgstr "Couldn’t load more automations"
 
@@ -892,10 +817,6 @@ msgstr "Couldn’t load recording settings"
 msgid "Couldn’t load recordings"
 msgstr "Couldn’t load recordings"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Couldn’t load the calls"
-msgstr "Couldn’t load the calls"
-
 #: src/routes/events/event-details.tsx
 msgid "Couldn’t load the full text. Try again."
 msgstr "Couldn’t load the full text. Try again."
@@ -913,8 +834,8 @@ msgid "Couldn’t load the transcript"
 msgstr "Couldn’t load the transcript"
 
 #: src/routes/voice-agents/page.tsx
-msgid "Couldn’t load this agent"
-msgstr "Couldn’t load this agent"
+msgid "Couldn’t load this automation"
+msgstr "Couldn’t load this automation"
 
 #: src/routes/agent/chat.tsx
 msgid "Couldn’t load this chat"
@@ -924,7 +845,7 @@ msgstr "Couldn’t load this chat"
 msgid "Couldn’t load this event"
 msgstr "Couldn’t load this event"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/after-calls.tsx
 msgid "Couldn’t load what happens after calls"
 msgstr "Couldn’t load what happens after calls"
 
@@ -937,7 +858,6 @@ msgid "Couldn’t open the call. Check your connection and reload."
 msgstr "Couldn’t open the call. Check your connection and reload."
 
 #: src/routes/events/event-details.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "Couldn’t open the edit chat. Check your connection and try again."
 msgstr "Couldn’t open the edit chat. Check your connection and try again."
 
@@ -950,12 +870,8 @@ msgid "Couldn’t refresh recordings"
 msgstr "Couldn’t refresh recordings"
 
 #: src/routes/voice-agents/page.tsx
-msgid "Couldn’t refresh the calls"
-msgstr "Couldn’t refresh the calls"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Couldn’t refresh this agent"
-msgstr "Couldn’t refresh this agent"
+msgid "Couldn’t refresh this automation"
+msgstr "Couldn’t refresh this automation"
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Couldn’t refresh what the agent did"
@@ -1160,10 +1076,6 @@ msgstr "Drafting voice settings…"
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Each call"
 msgstr "Each call"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Earlier calls"
-msgstr "Earlier calls"
 
 #: src/routes/agent/messages.tsx
 msgid "Edit and send again"
@@ -1375,14 +1287,6 @@ msgstr "How events are logged"
 msgid "How is this workspace set up?"
 msgstr "How is this workspace set up?"
 
-#: src/routes/voice-agents/page.tsx
-msgid "How it follows up, and what it may do"
-msgstr "How it follows up, and what it may do"
-
-#: src/routes/voice-agents/page.tsx
-msgid "How it works"
-msgstr "How it works"
-
 #: src/routes/events/whatsapp-reply.tsx
 msgid "How the customer communicated their decision"
 msgstr "How the customer communicated their decision"
@@ -1406,10 +1310,6 @@ msgstr "Instructions"
 #: src/routes/recordings/notes-settings.tsx
 msgid "Instructions for notes"
 msgstr "Instructions for notes"
-
-#: src/routes/voice-agents/page.tsx
-msgid "It answers nobody and contacts nobody until you resume. Its assignments wait."
-msgstr "It answers nobody and contacts nobody until you resume. Its assignments wait."
 
 #: src/routes/recordings/parts.ts
 msgid "It could not be added to the timeline. An admin can check Settings → Recording."
@@ -1471,16 +1371,12 @@ msgid "Loading activity…"
 msgstr "Loading activity…"
 
 #: src/routes/voice-agents/page.tsx
-msgid "Loading agent…"
-msgstr "Loading agent…"
+msgid "Loading automation…"
+msgstr "Loading automation…"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/after-calls.tsx
 msgid "Loading automations…"
 msgstr "Loading automations…"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Loading calls…"
-msgstr "Loading calls…"
 
 #: src/routes/events/event.tsx
 msgid "Loading event…"
@@ -1580,10 +1476,10 @@ msgid "Missed"
 msgstr "Missed"
 
 #: src/routes/voice-agents/page.tsx
-msgid "More agent actions"
-msgstr "More agent actions"
+msgid "More actions"
+msgstr "More actions"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/after-calls.tsx
 msgid "More automations"
 msgstr "More automations"
 
@@ -1608,10 +1504,6 @@ msgstr "Name for {0}"
 #: src/routes/agent/chat.tsx
 msgid "New automation"
 msgstr "New automation"
-
-#: src/routes/voice-agents/page.tsx
-msgid "New calls and messages wait until you resume. Work after calls it already took continues."
-msgstr "New calls and messages wait until you resume. Work after calls it already took continues."
 
 #: src/routes/agent/chat.tsx
 msgid "New chat"
@@ -1645,10 +1537,6 @@ msgstr "No answer"
 #: src/routes/voice-agents/words.ts
 msgid "No calls in the last 30 days"
 msgstr "No calls in the last 30 days"
-
-#: src/routes/voice-agents/page.tsx
-msgid "No calls or messages yet."
-msgstr "No calls or messages yet."
 
 #: src/routes/agent/chat.tsx
 msgid "No chats yet"
@@ -1727,10 +1615,6 @@ msgstr "None"
 msgid "Not about any record"
 msgstr "Not about any record"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Not answering"
-msgstr "Not answering"
-
 #: src/routes/agent/model.ts
 msgid "not found"
 msgstr "not found"
@@ -1764,13 +1648,13 @@ msgstr "Notes could not be written."
 msgid "Notes for {0}"
 msgstr "Notes for {0}"
 
+#: src/routes/voice-agents/page.tsx
+msgid "Nothing is set up yet. Ask the agent to continue."
+msgstr "Nothing is set up yet. Ask the agent to continue."
+
 #: src/routes/recordings/list.tsx
 msgid "Nothing recorded yet"
 msgstr "Nothing recorded yet"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Nothing starts after a call."
-msgstr "Nothing starts after a call."
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Nothing to show yet. A call shows here once it ends."
@@ -1795,13 +1679,9 @@ msgstr "Occurred {0} · Added {1}"
 msgid "Off"
 msgstr "Off"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Off. "
 msgstr "Off. "
-
-#: src/routes/voice-agents/page.tsx
-msgid "On"
-msgstr "On"
 
 #: src/routes/agent/chat.tsx
 msgid "Only you can see your chats."
@@ -1820,7 +1700,6 @@ msgid "Open audio"
 msgstr "Open audio"
 
 #: src/routes/events/activity.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "Open conversation"
 msgstr "Open conversation"
 
@@ -1839,6 +1718,10 @@ msgstr "Open record"
 #: src/routes/recordings/page.tsx
 msgid "Open settings"
 msgstr "Open settings"
+
+#: src/routes/voice-agents/page.tsx
+msgid "Open the automation"
+msgstr "Open the automation"
 
 #. placeholder {0}: isolate(title)
 #: src/routes/recordings/list.tsx
@@ -1869,10 +1752,9 @@ msgstr "Optional"
 msgid "Other"
 msgstr "Other"
 
-#. placeholder {0}: outdated.length
-#: src/routes/voice-agents/page.tsx
-msgid "Out-of-date changes ({0})"
-msgstr "Out-of-date changes ({0})"
+#: src/routes/voice-agents/after-calls.tsx
+msgid "Other automations after a call"
+msgstr "Other automations after a call"
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Outcome unknown"
@@ -1920,25 +1802,9 @@ msgstr "Participants"
 msgid "Past conversations"
 msgstr "Past conversations"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Past versions"
-msgstr "Past versions"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Pause agent"
-msgstr "Pause agent"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Paused"
-msgstr "Paused"
-
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Pending"
 msgstr "Pending"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Phone"
-msgstr "Phone"
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Phone agent"
@@ -1955,10 +1821,6 @@ msgstr "Phone number with country code"
 #: src/routes/events/event-details.tsx
 msgid "Phone only"
 msgstr "Phone only"
-
-#: src/routes/agent/automation-breadcrumbs.tsx
-msgid "Plan"
-msgstr "Plan"
 
 #. placeholder {0}: clock(turn.startMs)
 #: src/routes/recordings/event-recording.tsx
@@ -2182,7 +2044,7 @@ msgstr "Remove {0}"
 msgid "Remove {badge} skill"
 msgstr "Remove {badge} skill"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "Remove link"
 msgstr "Remove link"
 
@@ -2194,18 +2056,10 @@ msgstr "Reply"
 msgid "Restore failed reply"
 msgstr "Restore failed reply"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Restore version"
-msgstr "Restore version"
-
 #: src/routes/agent/messages.tsx
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Result"
 msgstr "Result"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Resume agent"
-msgstr "Resume agent"
 
 #: src/routes/recordings/page.tsx
 msgid "Retainer is trying to send the saved recording again."
@@ -2251,7 +2105,7 @@ msgstr "Reverting…"
 msgid "Review"
 msgstr "Review"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/proposal-link.tsx
 msgid "Review changes"
 msgstr "Review changes"
 
@@ -2470,7 +2324,6 @@ msgid "Shift+Enter for a new line"
 msgstr "Shift+Enter for a new line"
 
 #: src/routes/events/feed-filters.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "Show"
 msgstr "Show"
 
@@ -2493,10 +2346,6 @@ msgstr "Show: {text}"
 #: src/routes/events/activity.tsx
 msgid "Showing the last loaded activity."
 msgstr "Showing the last loaded activity."
-
-#: src/routes/voice-agents/page.tsx
-msgid "Showing the last loaded calls."
-msgstr "Showing the last loaded calls."
 
 #: src/routes/recordings/page.tsx
 msgid "Showing the last loaded recording statuses."
@@ -2794,10 +2643,6 @@ msgstr "The model is unavailable right now. Send your message again in a moment.
 msgid "The original event is no longer available."
 msgstr "The original event is no longer available."
 
-#: src/routes/voice-agents/page.tsx
-msgid "The owner of the account it uses must connect it again."
-msgstr "The owner of the account it uses must connect it again."
-
 #: src/routes/recordings/parts.ts
 msgid "The person who recorded it can no longer add to this workspace."
 msgstr "The person who recorded it can no longer add to this workspace."
@@ -2892,25 +2737,17 @@ msgstr "The voice runtime could not connect."
 msgid "The workspace audio storage limit was reached. The recording stopped and the audio already sent is kept."
 msgstr "The workspace audio storage limit was reached. The recording stopped and the audio already sent is kept."
 
-#: src/routes/voice-agents/page.tsx
-msgid "The workspace’s records changed. Review the proposed change and turn it on."
-msgstr "The workspace’s records changed. Review the proposed change and turn it on."
-
 #: src/routes/recordings/parts.ts
 msgid "There is no room for more audio in this workspace. Ask an admin to check audio storage."
 msgstr "There is no room for more audio in this workspace. Ask an admin to check audio storage."
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/proposal-link.tsx
 msgid "They change how it answers from the next call."
 msgstr "They change how it answers from the next call."
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/proposal-link.tsx
 msgid "They change how it answers from the next call. Check and test them first."
 msgstr "They change how it answers from the next call. Check and test them first."
-
-#: src/routes/voice-agents/page.tsx
-msgid "They were made for an earlier version. Ask the agent to prepare them again."
-msgstr "They were made for an earlier version. Ask the agent to prepare them again."
 
 #: src/routes/agent/messages.tsx
 msgid "Thinking"
@@ -3094,7 +2931,6 @@ msgid "Undid the change"
 msgstr "Undid the change"
 
 #: src/routes/voice-agents/numbers.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "Undo"
 msgstr "Undo"
 
@@ -3105,10 +2941,6 @@ msgstr "Undoing the change"
 #: src/routes/events/event-list.tsx
 msgid "Unknown"
 msgstr "Unknown"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Unknown caller"
-msgstr "Unknown caller"
 
 #: src/routes/events/event-details.tsx
 msgid "Unknown participant"
@@ -3198,22 +3030,6 @@ msgstr "Using {name}"
 msgid "Value"
 msgstr "Value"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Version {number}"
-msgstr "Version {number}"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Version {number} by {name}"
-msgstr "Version {number} by {name}"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Version {number}, published {date}"
-msgstr "Version {number}, published {date}"
-
-#: src/routes/voice-agents/page.tsx
-msgid "Version {number}, published {date} by {name}"
-msgstr "Version {number}, published {date} by {name}"
-
 #. placeholder {0}: display(fieldLabel(eventObject, via.field))
 #: src/routes/events/event-details.tsx
 msgid "Via field {0}"
@@ -3246,10 +3062,6 @@ msgstr "We couldn’t check the event. Check your connection and try again."
 #: src/routes/events/event.tsx
 msgid "We couldn’t confirm whether the event was deleted."
 msgstr "We couldn’t confirm whether the event was deleted."
-
-#: src/routes/voice-agents/page.tsx
-msgid "Web link"
-msgstr "Web link"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "What a caller can reach"
@@ -3284,7 +3096,6 @@ msgid "What should I follow up on?"
 msgstr "What should I follow up on?"
 
 #: src/routes/voice-agents/conversation-trace.tsx
-#: src/routes/voice-agents/page.tsx
 msgid "What the agent did"
 msgstr "What the agent did"
 
@@ -3321,10 +3132,6 @@ msgstr "When the customer opted in"
 msgid "When the customer withdrew"
 msgstr "When the customer withdrew"
 
-#: src/routes/voice-agents/page.tsx
-msgid "Where it answers"
-msgstr "Where it answers"
-
 #: src/routes/events/event-list.tsx
 msgid "Where it was logged from, e.g. gmail or zoom"
 msgstr "Where it was logged from, e.g. gmail or zoom"
@@ -3349,7 +3156,7 @@ msgstr "Why it called"
 msgid "With"
 msgstr "With"
 
-#: src/routes/voice-agents/page.tsx
+#: src/routes/voice-agents/web-links.tsx
 msgid "With a link, anyone can call it from a browser."
 msgstr "With a link, anyone can call it from a browser."
 

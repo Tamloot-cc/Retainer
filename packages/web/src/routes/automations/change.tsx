@@ -347,8 +347,8 @@ export function AutomationChangeCard({
       )}
       {effectiveReceipt?.state === 'removed' && review.planId && (
         <Link
-          to="/jobs/plans/$planId"
-          params={{ planId: review.planId }}
+          to="/automations/$id"
+          params={{ id: review.planId }}
           className="inline-flex min-h-11 items-center text-sm underline"
         >
           {t`Follow-up history`}

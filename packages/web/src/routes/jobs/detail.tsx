@@ -126,6 +126,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
   const question = asked && (job.question || answered === asked.id) ? asked : null;
 
   const now = new Date();
+  const { timeZone } = useJobWords();
   const live = isLive(job);
   const timing = useJobTimingCopy();
   const missed = job.startStatus === 'missed_start';
@@ -146,11 +147,11 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
     : focus
       ? t`Stop for ${isolate(focus.label ?? t`this record`)}`
       : t`Stop this`;
-  const since = weekdayText(job.startedAt, now, undefined, i18n);
+  const since = weekdayText(job.startedAt, now, timeZone, i18n);
   const fact = !live
     ? missed
       ? null
-      : endedJobText(job, now, undefined, i18n).when
+      : endedJobText(job, now, timeZone, i18n).when
     : notStarted
       ? null
       : t`Since ${since}`;
@@ -288,7 +289,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       {live && job.error ? (
         <Strip
           title={jobErrorLabel(job.error, i18n)}
-          text={jobErrorText(job.error, job.state === 'running', now, undefined, i18n)}
+          text={jobErrorText(job.error, job.state === 'running', now, timeZone, i18n)}
         >
           {job.actions.retry.ok ? (
             <Button
@@ -354,7 +355,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       {changes.history}
       {!simple && (
         <p className="border-t border-border pt-4 text-sm text-muted-foreground">
-          {usageText(job, now, undefined, i18n)}
+          {usageText(job, now, timeZone, i18n)}
         </p>
       )}
     </Page>
@@ -573,6 +574,7 @@ function endingText(run: JobRunView, i18n = englishI18n()): string | null {
 /** Where it stands and what it does next, before anything else. An error or a question says so above. */
 function NowAndNext({ job, now }: { job: JobDetail; now: Date }) {
   const { t, i18n } = useLingui();
+  const { timeZone } = useJobWords();
   if (job.error || job.question) return null;
   const starts = job.startAt && job.runsStarted === 0 ? job.startAt : null;
   const stands = job.standing ?? null;
@@ -606,7 +608,7 @@ function NowAndNext({ job, now }: { job: JobDetail; now: Date }) {
         </h2>
         {next ? (
           <>
-            <p className="font-medium">{whenText(next.at, now, undefined, i18n)}</p>
+            <p className="font-medium">{whenText(next.at, now, timeZone, i18n)}</p>
             {starts ? (
               <JobStartWindow startAt={starts} />
             ) : (
@@ -730,7 +732,7 @@ function JobStory({
     byRun.set(action.runId, [action, ...(byRun.get(action.runId) ?? [])]);
   const ended =
     job.endedAt && job.startStatus !== 'missed_start'
-      ? endedJobText(job, now, undefined, i18n)
+      ? endedJobText(job, now, timeZone, i18n)
       : null;
   // The last run's own ending already says how a finished job ended.
   const latest = runRows[0];
@@ -828,7 +830,7 @@ function JobStory({
               if (actions.hasNextPage) void actions.fetchNextPage();
             }}
           >
-            {runs.hasNextPage ? t`Earlier` : t`Earlier actions`}
+            {runs.hasNextPage ? t`Show earlier` : t`Earlier actions`}
           </Button>
         </div>
       ) : null}
@@ -900,7 +902,7 @@ function RunStep({
       ) : null}
       {every && wait ? (
         <p dir="auto" className="text-muted-foreground wrap-anywhere">
-          <Trans>Then waited until</Trans> {weekdayText(wait.at, now, undefined, i18n)}:{' '}
+          <Trans>Then waited until</Trans> {weekdayText(wait.at, now, timeZone, i18n)}:{' '}
           {wait.reason}
         </p>
       ) : null}

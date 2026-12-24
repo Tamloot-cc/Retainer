@@ -224,7 +224,7 @@ export function AutomationSetup({
             ? undefined
             : (id) =>
                 void navigate({
-                  to: '/voice-agents/$id',
+                  to: '/automations/$id',
                   params: { id },
                   state: { automationChatId: result.chatId },
                 })
@@ -405,9 +405,8 @@ function JobDecision({
         inline && planId
           ? () =>
               void navigate({
-                to: '/jobs/plans/$planId',
-                params: { planId },
-                search: {},
+                to: '/automations/$id',
+                params: { id: planId },
                 state: { automationChatId: result.chatId },
               })
           : undefined
@@ -492,7 +491,7 @@ function CombinedDecision({
       await client.invalidateQueries({ queryKey: [session.workspace.id] });
       if (status.applied && inline)
         void navigate({
-          to: '/voice-agents/$id',
+          to: '/automations/$id',
           params: { id: voiceId },
           state: { automationChatId: result.chatId },
         });
@@ -645,12 +644,12 @@ function VoiceAccessDecision({
     return (
       <DoneStrip
         after={
-          <Link className={linkClass} to="/voice-agents/$id" params={{ id }} search={{}}>
-            <Trans>Open phone agent</Trans>
+          <Link className={linkClass} to="/automations/$id" params={{ id }}>
+            <Trans>Open automation</Trans>
           </Link>
         }
       >
-        <Trans>Applied. The phone agent is live.</Trans>
+        <Trans>Applied. The automation is on.</Trans>
       </DoneStrip>
     );
   if (!proposal || !review)

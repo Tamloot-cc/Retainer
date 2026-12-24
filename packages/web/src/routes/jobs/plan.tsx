@@ -1,10 +1,8 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useQuery } from '@tanstack/react-query';
-import { Navigate, useLocation, useParams, useSearch } from '@tanstack/react-router';
-import { api, useWorkspace } from '../../api/client.js';
-import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
+import { useParams, useSearch } from '@tanstack/react-router';
 import { Loading, Notice, Page } from '../../ui/index.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
+import { Redirect } from '../automations/redirect.js';
 import { QueryError } from '../state.js';
 import { JobBulkReviewPage } from './bulk-review.js';
 import { useJobPlan } from './model.js';
@@ -21,9 +19,7 @@ export function JobPlanPage() {
 
 function PlanPage({ planId }: { planId: string }) {
   const { t } = useLingui();
-  const state = useLocation({ select: (location) => location.state });
   const { version: selected } = useSearch({ from: '/jobs/plans/$planId' });
-  const { session } = useWorkspace();
   const { query, plan } = useJobPlan(planId);
   const versions = [...(plan?.versions ?? [])].sort((a, b) => b.number - a.number);
   const active = versions.find((v) => v.id === plan?.activeVersionId);
@@ -40,7 +36,7 @@ function PlanPage({ planId }: { planId: string }) {
   ) : null;
   // Once it is on, an automation has one page of its own.
   if (plan?.kind === 'shared' && !selected && active)
-    return <Navigate to="/automations/$id" params={{ id: planId }} state={state} replace />;
+    return <Redirect to="/automations/$id" id={planId} />;
   if (plan && version)
     return (
       <PlanVersionPage plan={plan} version={version} overview={!selected} readError={readError} />

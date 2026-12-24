@@ -1,7 +1,7 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { VoiceAgentDetail } from '@retainer/sdk';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Link, Navigate, useLocation, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useLocation, useParams, useSearch } from '@tanstack/react-router';
 import { Ellipsis } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -13,6 +13,7 @@ import { ChatThread } from '../agent/chat.js';
 import { decisionLink } from '../automations/decision-link.js';
 import { OperationFailure } from '../automations/failure.js';
 import { useAutomationChanges, useChangeLabel } from '../automations/manage.js';
+import { Redirect } from '../automations/redirect.js';
 import { BuildProblems } from '../builds/preview.js';
 import { useSimple } from '../developer.js';
 import { buttonLinkClass, DoneStrip, linkClass, Strip } from '../jobs/decision.js';
@@ -32,7 +33,6 @@ export function VoiceAgentPage() {
   const { id } = useParams({ from: '/voice-agents/$id' });
   const { proposal: selected } = useSearch({ from: '/voice-agents/$id' });
   const { session } = useWorkspace();
-  const state = useLocation({ select: (location) => location.state });
   const query = useQuery({
     queryKey: [...voiceAgentsKey(session.workspace.id), id],
     queryFn: (context) => readWithStaleData(context, () => api.voiceAgent(id, context.signal)),
@@ -57,8 +57,7 @@ export function VoiceAgentPage() {
         )}
       </Page>
     );
-  if (data.agent.active_version_id && !selected)
-    return <Navigate to="/automations/$id" params={{ id }} state={state} replace />;
+  if (data.agent.active_version_id && !selected) return <Redirect to="/automations/$id" id={id} />;
   return <DraftAgent id={id} data={data} selected={selected} failure={failure} />;
 }
 

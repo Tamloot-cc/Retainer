@@ -8,6 +8,7 @@ import { useDisplay } from '../../locales/format.js';
 import { Badge, Loading, Notice } from '../../ui/index.js';
 import { useSimple } from '../developer.js';
 import { linkClass } from '../jobs/decision.js';
+import { useJobWords } from '../jobs/model.js';
 import { whenText } from '../jobs/plain.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
 import { changeLabels } from './change.js';
@@ -40,6 +41,7 @@ export function AutomationChangeList({
   const simple = useSimple();
   const { session } = useWorkspace();
   const navigate = useNavigate();
+  const { timeZone } = useJobWords(session.jobsAvailable);
   const target = {
     kind: overview.agentId ? ('voice_agent' as const) : ('plan' as const),
     id: overview.id,
@@ -160,7 +162,7 @@ export function AutomationChangeList({
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-muted px-4 py-3">
           <span className="min-w-0 wrap-anywhere">
             <Trans>Last change:</Trans>{' '}
-            {recent.note ? <bdi>{recent.note}</bdi> : whenText(recent.at, now, undefined, i18n)}
+            {recent.note ? <bdi>{recent.note}</bdi> : whenText(recent.at, now, timeZone, i18n)}
           </span>
           <button
             type="button"
@@ -194,7 +196,7 @@ export function AutomationChangeList({
             className="grid gap-x-6 gap-y-1 py-3 sm:grid-cols-[10rem_minmax(0,1fr)_auto]"
           >
             <time dateTime={at} className="text-muted-foreground tabular-nums">
-              {whenText(at, now, undefined, i18n)}
+              {whenText(at, now, timeZone, i18n)}
             </time>
             <div className="min-w-0">
               <p className="flex flex-wrap items-center gap-2 font-medium">

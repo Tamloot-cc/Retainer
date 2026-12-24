@@ -195,7 +195,7 @@ export function useDraftDecision(
   );
 
   const plan = (
-    <Link className={linkClass} to="/jobs/plans/$planId" params={{ planId: draft.planId }}>
+    <Link className={linkClass} to="/automations/$id" params={{ id: draft.planId }}>
       <Trans>Open automation</Trans>
     </Link>
   );
@@ -421,7 +421,7 @@ export function useDraftDecision(
               {work === 'discard'
                 ? t`Starts already waiting are discarded.`
                 : cannotDrain
-                  ? t`This plan is paused. Ask the agent to fix it while keeping the current start rules, or prepare a confirmed discard of the waiting starts.`
+                  ? t`This automation is paused. Ask the agent to fix it while keeping the current start rules, or prepare a confirmed discard of the waiting starts.`
                   : t`Starts already waiting still run.`}
             </p>
           </ReplacedRules>
