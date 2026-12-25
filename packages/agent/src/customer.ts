@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { createAnthropic } from '@ai-sdk/anthropic';
-import type { CustomerActionResult, CustomerRuntimeApi, CustomerSession } from '@retainer/shared';
+import type {
+  CustomerActionResult,
+  CustomerFinish,
+  CustomerRuntimeApi,
+  CustomerSession,
+} from '@retainer/shared';
 
 type Args = Record<string, unknown>;
 type Call = { id: string; name: string; input: Args };
@@ -8,7 +13,7 @@ type ModelMessage =
   | { role: 'user' | 'assistant'; text: string }
   | { calls: Call[]; text: string }
   | { results: Array<Call & { result: CustomerActionResult }> };
-type Usage = { inputTokens: number; outputTokens: number };
+type Usage = Required<NonNullable<CustomerFinish['usage']>>;
 export type CustomerTextModel = (
   session: CustomerSession,
   messages: ModelMessage[],
@@ -21,12 +26,28 @@ type Action = (
   signal: AbortSignal,
 ) => Promise<CustomerActionResult>;
 
+const CACHED = { type: 'ephemeral' } as const;
+
+/** The instructions as system blocks, the part every customer shares cached on its own. */
+function systemBlocks({ instructions, sharedLength }: CustomerSession) {
+  const blocks = [];
+  if (sharedLength > 0)
+    blocks.push({
+      role: 'system' as const,
+      content: instructions.slice(0, sharedLength),
+      providerOptions: { anthropic: { cacheControl: CACHED } },
+    });
+  const own = instructions.slice(sharedLength).trimStart();
+  if (own) blocks.push({ role: 'system' as const, content: own });
+  return blocks;
+}
+
 export function anthropicCustomerModel(): CustomerTextModel {
   const anthropic = createAnthropic();
   return async (session, messages, abortSignal) => {
     const model = anthropic(session.model.model);
     type Prompt = Parameters<typeof model.doGenerate>[0]['prompt'];
-    const prompt: Prompt = [{ role: 'system', content: session.instructions }];
+    const prompt: Prompt = systemBlocks(session);
     for (const message of messages) {
       if ('calls' in message) {
         prompt.push({
@@ -60,7 +81,13 @@ export function anthropicCustomerModel(): CustomerTextModel {
       abortSignal,
       // Thinking counts against this too. `replyLength` holds the reply itself.
       maxOutputTokens: 4000,
-      providerOptions: { anthropic: { effort: 'medium' } },
+      providerOptions: {
+        anthropic: {
+          effort: 'medium',
+          // Automatic caching too: each step after an action reads the one before it.
+          ...(session.tools.length > 0 && { cacheControl: CACHED }),
+        },
+      },
       tools: session.tools.map((tool) => ({
         type: 'function',
         name: tool.name,
@@ -78,7 +105,9 @@ export function anthropicCustomerModel(): CustomerTextModel {
           : [],
       ),
       usage: {
-        inputTokens: response.usage.inputTokens.total ?? 0,
+        inputTokens: response.usage.inputTokens.noCache ?? 0,
+        cacheReadTokens: response.usage.inputTokens.cacheRead ?? 0,
+        cacheWriteTokens: response.usage.inputTokens.cacheWrite ?? 0,
         outputTokens: response.usage.outputTokens.total ?? 0,
       },
     };
@@ -121,7 +150,12 @@ export async function runCustomerReply({
   receivedAt?: number;
 }) {
   const actions: Array<{ name: string; result: CustomerActionResult }> = [];
-  const usage: Usage = { inputTokens: 0, outputTokens: 0 };
+  const usage: Usage = {
+    inputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 0,
+  };
   if (Date.now() - receivedAt >= 23 * 60 * 60 * 1000)
     return { status: 'expired' as const, actions, usage };
   if (attached)
@@ -148,8 +182,8 @@ export async function runCustomerReply({
         steps++;
         const signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
         const response = await model(session, messages, signal);
-        usage.inputTokens += response.usage.inputTokens;
-        usage.outputTokens += response.usage.outputTokens;
+        for (const kind of Object.keys(usage) as (keyof Usage)[])
+          usage[kind] += response.usage[kind];
         if (!response.calls.length && response.text.trim())
           return {
             status: 'reply_ready' as const,
@@ -276,7 +310,7 @@ export async function runCustomerLine({
     // A failed summary throws: the job lapses and the API tries the close again.
     const transcript = history.map(({ role, text }) => `${role}: ${text}`).join('\n');
     const response = await model(
-      { ...session, instructions: SUMMARY_PROMPT, tools: [] },
+      { ...session, instructions: SUMMARY_PROMPT, sharedLength: 0, tools: [] },
       [{ role: 'user', text: transcript }],
       AbortSignal.timeout(Math.max(1, Date.parse(session.limits.deadline) - Date.now())),
     );

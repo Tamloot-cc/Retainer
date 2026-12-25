@@ -5,6 +5,7 @@ import { fitOutboundBrief, fitsOutboundPrompt } from './prompt-budget.js';
 
 const compile = (brief: string): CustomerSession => ({
   instructions: ' hello'.repeat(14000) + brief,
+  sharedLength: 0,
   tools: [],
   opening: { greeting: 'Hi, this is the clinic.', outbound: true },
   limits: { deadline: new Date().toISOString(), silenceSeconds: 10, replyLength: 1500, steps: 8 },

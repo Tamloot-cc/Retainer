@@ -1098,6 +1098,15 @@ They start low and are raised from real use.
   operator's guard against many workspaces each staying under their own.
 - **Usage.** Each conversation records its seconds or its replies and the
   model's usage, as `ai_usage` rows of kind `voice_agent`.
+- **Prompt caching.** The compiled instructions start with the part every
+  customer of the agent and channel shares: the rules, the agent's own
+  instructions and the business knowledge. The time, the customer's number
+  and the brief come after it, and `sharedLength` marks where they start.
+  The text runtime caches the tools and that shared part for 5 minutes, so
+  one customer's message can read what another's wrote. It also turns on
+  Anthropic's automatic caching, so each step after an action reads the step
+  before it. Cached tokens are recorded apart from uncached input. The
+  closing summary is one short call and isn't cached.
 - A version may set a shorter call or silence. Self-hosted operators set
   the rest with environment variables.
 

@@ -224,6 +224,9 @@ it('executes a checked plan and settles its typed model answer through the real 
       providerCalls++;
       expect(String(url)).toBe('https://anthropic.invalid/v1/messages');
       expect(new Headers(options?.headers).get('x-api-key')).toBe('fixture-provider-key');
+      expect(await new Response(options?.body).json()).toMatchObject({
+        system: [{ type: 'text', cache_control: { type: 'ephemeral' } }],
+      });
       return Response.json({
         model: 'fixture-model',
         stop_reason: 'end_turn',

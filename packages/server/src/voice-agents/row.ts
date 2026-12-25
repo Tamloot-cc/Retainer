@@ -198,15 +198,20 @@ export async function recordUsage(
   input: { partial: boolean; replies?: number; seconds?: number },
 ) {
   if (!usage) return;
+  const cacheWrite = usage.cacheWriteTokens ?? 0;
   await tx`insert into ai_usage
     (workspace_id,kind,customer_conversation_id,attempt,model,input_tokens,output_tokens,
      cache_read_tokens,cache_write_tokens,usage,partial)
     values (${row.workspace_id},'voice_agent',${row.id},greatest(1,${row.turns}),${row.model.model},
-      ${usage.inputTokens},${usage.outputTokens},0,0,${tx.json({
-        ...usage,
-        channel: row.channel,
-        ...(input.seconds === undefined
-          ? { replies: input.replies ?? 0 }
-          : { seconds: input.seconds }),
-      })},${input.partial})`;
+      ${usage.inputTokens},${usage.outputTokens},${usage.cacheReadTokens ?? 0},${cacheWrite},${tx.json(
+        {
+          ...usage,
+          // Anthropic's own shape, which prices a cache write by its lifetime.
+          ...(cacheWrite && { cache_creation: { ephemeral_5m_input_tokens: cacheWrite } }),
+          channel: row.channel,
+          ...(input.seconds === undefined
+            ? { replies: input.replies ?? 0 }
+            : { seconds: input.seconds }),
+        },
+      )},${input.partial})`;
 }
