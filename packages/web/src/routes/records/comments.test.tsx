@@ -123,7 +123,7 @@ describe('comments panel', () => {
     expect(box.value).toBe('line one\nline two');
 
     await userEvent.keyboard('{Meta>}{Enter}{/Meta}');
-    expect(await screen.findByText(/could not be confirmed/)).toBeTruthy();
+    expect(await screen.findByText(/Couldn’t post your comment/)).toBeTruthy();
     expect(box.value).toBe('line one\nline two');
 
     await userEvent.click(screen.getByRole('button', { name: 'Post comment' }));
@@ -144,7 +144,7 @@ describe('comments panel', () => {
     const box = await screen.findByLabelText('Add a comment');
     await userEvent.type(box, 'first');
     await userEvent.click(screen.getByRole('button', { name: 'Post comment' }));
-    await screen.findByText(/could not be confirmed/);
+    await screen.findByText(/Couldn’t post your comment/);
     await userEvent.type(box, ' try');
     await userEvent.click(screen.getByRole('button', { name: 'Post comment' }));
     await waitFor(() => expect(add).toHaveBeenCalledTimes(2));

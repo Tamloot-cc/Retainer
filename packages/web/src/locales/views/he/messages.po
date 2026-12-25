@@ -633,10 +633,6 @@ msgstr "ניקוי חיפוש"
 msgid "Clear selection"
 msgstr "ביטול בחירה"
 
-#: src/routes/views/objects.tsx
-msgid "Column preferences could not be saved in this browser"
-msgstr "שמירת העדפות העמודות בדפדפן נכשלה"
-
 #: src/routes/views/view-bar.tsx
 msgid "Column total"
 msgstr "סך הכול בעמודה"
@@ -830,6 +826,10 @@ msgstr "לא ניתן לרענן את הדף"
 #: src/routes/views/objects.tsx
 msgid "Couldn’t refresh this saved view"
 msgstr "רענון התצוגה השמורה נכשל"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t save your columns in this browser"
+msgstr "שמירת העמודות בדפדפן נכשלה"
 
 #: src/routes/views/view-bar.tsx
 msgid "Count only"
@@ -1911,8 +1911,8 @@ msgid "Pages and answers"
 msgstr "דפים ותשובות"
 
 #: src/routes/pages/shared.tsx
-msgid "Pages has no web address of its own yet, so nothing can be previewed, published or shared. Ask whoever runs this server to set <0>RETAINER_PAGES_ORIGIN</0>. Drafts and saved answers still work."
-msgstr "לדפים אין עדיין כתובת אינטרנט משלהם, ולכן אי אפשר להציג תצוגה מקדימה, לפרסם או לשתף. יש לבקש ממי שמפעיל את השרת להגדיר <0>RETAINER_PAGES_ORIGIN</0>. טיוטות ותשובות שנשמרו ממשיכות לעבוד."
+msgid "Pages isn’t set up yet, so you can’t preview, publish or share. Drafts and saved answers still work."
+msgstr "הדפים עדיין לא הוגדרו, ולכן אי אפשר להציג תצוגה מקדימה, לפרסם או לשתף. טיוטות ותשובות שנשמרו ממשיכות לעבוד."
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "Participant"
@@ -2327,6 +2327,10 @@ msgstr "בחירת הרשומה שבמוקד"
 msgid "selected"
 msgstr "נבחרו"
 
+#: src/routes/pages/shared.tsx
+msgid "Set <0>RETAINER_PAGES_ORIGIN</0> on the server."
+msgstr "יש להגדיר <0>RETAINER_PAGES_ORIGIN</0> בשרת."
+
 #: src/routes/dashboards/pages.tsx
 msgid "Share with workspace"
 msgstr "שיתוף עם סביבת העבודה"
@@ -2470,8 +2474,8 @@ msgid "Some saved view fields are no longer available. Review the view settings.
 msgstr "חלק מהשדות בתצוגה השמורה אינם זמינים עוד. יש לבדוק את הגדרות התצוגה."
 
 #: src/routes/pages/shared.tsx
-msgid "Someone changed this page since you opened it. Load the latest draft, then make your change again."
-msgstr "הדף השתנה מאז שנפתח כאן. יש לטעון את הטיוטה האחרונה ולבצע שוב את השינוי."
+msgid "Someone else changed this page. Load the latest draft and redo your change."
+msgstr "מישהו אחר שינה את הדף. יש לטעון את הטיוטה העדכנית ולבצע את השינוי שוב."
 
 #: src/routes/pages/editor.tsx
 msgid "Someone saved a newer draft while you were editing."
@@ -2626,10 +2630,6 @@ msgid "The records changed since you checked this link. Go back and check it aga
 msgstr "הרשומות השתנו מאז בדיקת הקישור. יש לחזור ולבדוק אותו שוב."
 
 #: src/routes/views/chat-block.tsx
-msgid "The view draft cannot be read. Ask the agent to prepare it again."
-msgstr "לא ניתן לקרוא את טיוטת התצוגה. יש לבקש מהסוכן להכין אותה מחדש."
-
-#: src/routes/views/chat-block.tsx
 msgid "The view draft is incomplete."
 msgstr "טיוטת התצוגה אינה שלמה."
 
@@ -2697,6 +2697,10 @@ msgstr "מוצגת הטיוטה האחרונה שנשמרה. כדי לראות �
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "This time is skipped or repeated in this time zone. Choose another time."
 msgstr "שעה זו מדולגת או חוזרת על עצמה באזור הזמן הזה. יש לבחור שעה אחרת."
+
+#: src/routes/views/chat-block.tsx
+msgid "This view draft can’t be read. Ask the agent to prepare it again."
+msgstr "לא ניתן לקרוא את טיוטת התצוגה. אפשר לבקש מהסוכן להכין אותה שוב."
 
 #: src/routes/views/list-controls.tsx
 msgid "This view has a filter the menu can’t edit."

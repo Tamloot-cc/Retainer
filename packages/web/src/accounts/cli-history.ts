@@ -5,7 +5,7 @@ import { formatFor, isolate } from '../locales/format.js';
 
 const eventLabels = {
   created_records: msg`Created records`,
-  upserted_records: msg`Upserted records`,
+  upserted_records: msg`Saved records`,
   updated_records: msg`Updated records`,
   remembered_facts: msg`Remembered facts`,
   linked_events: msg`Linked events`,
@@ -67,7 +67,7 @@ const schemaOutcomes = {
 const undoLabels = {
   irreversible: msg`This can't be undone.`,
   pause: msg`To pause, run:`,
-  restore_workspace: msg`Within 7 days, ask an operator to run:`,
+  restore_workspace: msg`Within 7 days, ask whoever runs Retainer for you to run:`,
   if_applied: msg`If applied after checking, run:`,
   command: msg`To undo, run:`,
 };

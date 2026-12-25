@@ -14,36 +14,33 @@ type ConsentFailure = { error: unknown; action: ConsentAction };
 
 function consentMessage(kind: ConsentKind, failure: ConsentFailure) {
   const { action, error } = failure;
-  if (action === 'sign-out')
-    return msg`Could not sign out. Check whether you are still signed in before trying again.`;
+  if (action === 'sign-out') return msg`Couldn’t sign out. Try again.`;
   if (error instanceof RetainerApiError) {
     switch (error.code) {
       case 'expired_authorization':
-        return msg`This authorization link expired. Start the connection again from the requesting app.`;
+        return msg`This link expired. Start again from the app.`;
       case 'invalid_request':
         return kind === 'cli'
-          ? msg`This connection request is invalid. Start again in the terminal with retainer login.`
-          : msg`This connection request is invalid. Start a new connection from the requesting app.`;
+          ? msg`This request isn’t valid. Run retainer login again in the terminal.`
+          : msg`This request isn’t valid. Start again from the app.`;
       case 'wrong_workspace':
-        return msg`This request is for a different workspace. Start a connection from the correct workspace.`;
+        return msg`This request is for a different workspace. Start again from the right one.`;
       case 'stale_plan':
-        return msg`The installation changed. Review its current permissions in Extensions and start the connection again.`;
+        return msg`This app’s access changed. Check it in Extensions, then connect again.`;
       case 'quota_exceeded':
-        return msg`Too many app connections are waiting for consent. Wait a moment and start the connection again.`;
+        return msg`Too many connections are waiting for approval. Wait a moment, then connect again.`;
     }
     if (error.status === 401) return msg`Sign in to continue.`;
     if (error.status === 403)
-      return msg`This connection could not be authorized. Check your account and workspace access before starting again.`;
-    if (error.status === 404)
-      return msg`The app or workspace is no longer available. Check your access and start the connection again.`;
+      return msg`You don’t have access to approve this. Check which account you’re using.`;
+    if (error.status === 404) return msg`This app or workspace is no longer available to you.`;
   }
-  if (action === 'deny')
-    return msg`Could not confirm that the request was declined. Return to the requesting app to check its status.`;
+  if (action === 'deny') return msg`Couldn’t confirm you declined. Check the app that asked.`;
   if (kind === 'installation')
-    return msg`Could not confirm the connection. Check the app credentials in Extensions before starting another connection.`;
+    return msg`The app may already be connected. Check Extensions before connecting again.`;
   if (kind === 'cli')
-    return msg`Could not confirm the connection. Check Connected apps in Your account and the terminal before starting another connection.`;
-  return msg`Could not confirm the connection. Check Connected apps in Your account before starting another connection.`;
+    return msg`The terminal may already be connected. Check it and Connected apps in Your account before connecting again.`;
+  return msg`The app may already be connected. Check Connected apps in Your account before connecting again.`;
 }
 
 /** The person was not confirmed for "Can act for me", before anything was saved. */
@@ -190,14 +187,9 @@ export function AuthorizationReadError({
     return (
       <Notice error>
         {kind === 'approval' ? (
-          <Trans>
-            This CLI request is no longer available. Ask the terminal to start a new request.
-          </Trans>
+          <Trans>This request is no longer available. Start a new one in the terminal.</Trans>
         ) : (
-          <Trans>
-            This app or installation is no longer available. Start the connection again from the
-            requesting app.
-          </Trans>
+          <Trans>This connection is no longer available. Start again from the app.</Trans>
         )}
       </Notice>
     );
@@ -205,15 +197,9 @@ export function AuthorizationReadError({
     return (
       <Notice error>
         {kind === 'approval' ? (
-          <Trans>
-            This request cannot be opened with the current account. Sign in with the account that
-            requested it.
-          </Trans>
+          <Trans>Sign in with the account that made this request.</Trans>
         ) : (
-          <Trans>
-            You don’t have access to this connection. Check your account and workspace access before
-            starting again.
-          </Trans>
+          <Trans>You don’t have access to this connection. Check which account you’re using.</Trans>
         )}
       </Notice>
     );

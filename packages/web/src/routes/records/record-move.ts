@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { FieldView, PresentedRecord } from '@retainer/shared';
@@ -51,7 +52,7 @@ export function useRecordMoves<T extends { record: PresentedRecord }>() {
         text:
           e instanceof RetainerApiError && e.status === 412
             ? t`${title} changed since this view loaded, so it was not moved. It now shows its latest ${isolate(field.label)}.`
-            : t`${title} could not be moved. ${i18n._(recordWriteFailure(e))}`,
+            : t`Couldn’t move ${title}. ${i18n._(recordWriteFailure(e, msg`Try again.`))}`,
       });
     } finally {
       // The moved card stays put until this object's lists and totals are in;

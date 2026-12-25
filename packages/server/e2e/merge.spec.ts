@@ -190,7 +190,7 @@ test('decides a deletion request from the review inbox and its direct link', asy
     'PATCH',
   );
   await card.getByRole('button', { name: 'Delete 2 records' }).click();
-  await expect(card.getByText(/The records changed since you opened this request/)).toBeVisible();
+  await expect(card.getByText(/The records changed since you opened this/)).toBeVisible();
   await card.getByRole('button', { name: /again|retry/i }).click();
   await expect(card.getByText('Test Beta renamed')).toBeVisible();
   await expect(card.getByText(/changed since this was requested/)).toBeVisible();

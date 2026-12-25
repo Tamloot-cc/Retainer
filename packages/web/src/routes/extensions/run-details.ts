@@ -40,10 +40,7 @@ const exaOutcomes = new Map([
   ['no_match', msg`No reliable Exa match was found.`],
   ['no_match_linkedin', msg`Exa found no match for the LinkedIn profile.`],
   ['no_match_model', msg`The model could not confirm a match.`],
-  [
-    'no_match_model_unavailable',
-    msg`The match could not be checked because the model was unavailable.`,
-  ],
+  ['no_match_model_unavailable', msg`Couldn’t check the match: the model was unavailable.`],
   ['no_match_model_refused', msg`The model declined to check the match.`],
   ['no_match_model_output', msg`The model returned an unusable match result.`],
   ['no_domain', msg`Skipped because the company has no domain.`],
@@ -63,12 +60,12 @@ const exaOutcomes = new Map([
   ['suggestions_ready', msg`Destination suggestions are ready to review.`],
   [
     'suggestions_ready_without_model',
-    msg`Destination suggestions are ready using schema field names.`,
+    msg`Destination suggestions are ready, based on your field names.`,
   ],
   ['binding_unavailable', msg`The enrichment destination is missing.`],
   [
     'schema_binding_conflict',
-    msg`The enrichment destination needs to be updated to match the workspace schema.`,
+    msg`The enrichment destination no longer matches your workspace’s fields.`,
   ],
   ['provider_credentials_rejected', msg`Exa rejected the service credentials.`],
   ['provider_not_configured', msg`The Exa service credentials are missing.`],

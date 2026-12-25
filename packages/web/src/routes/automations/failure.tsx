@@ -1,6 +1,6 @@
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
-import { RetainerApiError, RetainerNetworkError } from '@retainer/sdk';
+import { RetainerApiError } from '@retainer/sdk';
 import { readErrorMessage } from '../../api/read-errors.js';
 
 export class PartialStopError extends Error {
@@ -22,35 +22,26 @@ export function operationFailure(error: unknown) {
     if (error.code === 'cleanup_running')
       return msg`Retainer is finishing an earlier attempt. Try again in a moment.`;
     if (error.code === 'authorization_expired')
-      return msg`The authorization expired. Open the connection and authorize it again.`;
-    if (
-      error.code === 'job_approval_changed' ||
-      error.code === 'stale_plan' ||
-      error.code === 'revision_conflict' ||
-      error.status === 412
-    )
-      return msg`The item changed. Reload its current state and review the change again.`;
+      return msg`This connection expired. Connect it again.`;
     if (error.code === 'invalid_dashboard')
-      return msg`The dashboard could not be saved. Ask the agent to correct the draft.`;
+      return msg`Couldn’t save the dashboard. Ask the agent to fix the draft.`;
     if (error.code === 'gmail_scope_invalid')
-      return msg`Google must grant the Gmail permissions shown on the Composio consent screen. Authorize Gmail again and allow those permissions.`;
+      return msg`Gmail needs more access. Connect again and allow access to all your email.`;
     if (error.code === 'address_unavailable')
       return msg`This email address isn’t available. Choose another name.`;
     if (error.code === 'address_permanent')
       return msg`This workspace already has an email address, and it can’t be changed.`;
     if (error.code === 'domain_not_configured')
-      return msg`This server has no email domain set up. Ask its operator to set one.`;
+      return msg`Email isn’t set up yet. Ask whoever runs Retainer for you.`;
     if (error.code === 'bindings_invalid')
-      return msg`The extension destinations could not be applied. Review the destination choices and the records affected, then try again.`;
+      return msg`Couldn’t save the destinations. Check your choices and the records affected.`;
     if (error.code === 'invalid_settings')
-      return msg`The extension settings are invalid. Review the required settings and try again.`;
+      return msg`Some settings aren’t valid. Check them and try again.`;
     if ([400, 422].includes(error.status)) return msg`Check the entered values and try again.`;
-    if (error.status === 409)
-      return msg`The change conflicts with the current state. Reload the item and review the change again.`;
+    if (error.code === 'job_approval_changed' || [409, 412].includes(error.status))
+      return msg`This changed. Reload and check it again.`;
   }
-  if (error instanceof RetainerNetworkError)
-    return msg`The connection was interrupted. Check whether the change was applied before trying again.`;
-  return msg`The change could not be confirmed. Check its current state before trying again.`;
+  return msg`Couldn’t confirm that worked. Check before trying again.`;
 }
 
 export function OperationFailure({ error, read = false }: { error: unknown; read?: boolean }) {

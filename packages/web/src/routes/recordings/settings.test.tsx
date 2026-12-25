@@ -188,9 +188,7 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
     update.mockRejectedValueOnce(new Error('This notes mapping is no longer valid.'));
     const form = within(screen.getByRole('form', { name: 'AI notes' }));
     await userEvent.click(form.getByRole('button', { name: 'Save AI notes' }));
-    expect((await form.findByRole('alert')).textContent).toBe(
-      'Couldn’t confirm the recording settings update. Reload and check the current settings before trying again.',
-    );
+    expect((await form.findByRole('alert')).textContent).toBe('Couldn’t save. Try again.');
   });
 });
 
@@ -212,9 +210,7 @@ it('localizes the warning when the affected recording event type no longer has a
     'he',
   );
   expect(
-    await screen.findByText(
-      'נדרש שדה טקסט אופציונלי לסיכום AI. יש לבקש מהסוכן לבדוק את סכמת ההקלטה.',
-    ),
+    await screen.findByText('לסיכום AI נדרש שדה טקסט אופציונלי. אפשר לבקש מהסוכן להוסיף אחד.'),
   ).toBeTruthy();
   expect(screen.queryByText(/A recording event type/)).toBeNull();
 });

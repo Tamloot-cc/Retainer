@@ -7,21 +7,31 @@ import { Button, Notice } from '../ui/index.js';
 import { AccountFailureDetails } from './account-errors.js';
 
 export const settingsActions = {
-  member: msg`Could not confirm the membership change. Reload the page and check the members before making another change.`,
-  invite: msg`Could not confirm that the invitation was created. Reload the page and check pending invitations. If it was created, revoke it before creating another link.`,
-  revokeInvite: msg`Could not confirm that the invitation was revoked. Reload the page and check pending invitations.`,
-  createKey: msg`Could not confirm that the key was created. Reload the page and check API keys. If it was created, revoke it before creating another key.`,
-  revokeKey: msg`Could not confirm that the key was revoked. Reload the page and check active keys.`,
-  rename: msg`Could not confirm the new name. Reload the page to check it.`,
-  deleteWorkspace: msg`Could not confirm that the workspace was deleted. Open your workspace list to check whether it still exists.`,
-  createWorkspace: msg`Could not confirm that the workspace was created. Reload the page to check before creating another.`,
-  timeZone: msg`Could not confirm the time zone change. Reload the page to check it.`,
-  sidebar: msg`Could not confirm the sidebar change. Reload the page to check the saved links.`,
-  whatsapp: msg`Could not confirm the WhatsApp connection change. Reload the page and check its status.`,
-  sendCode: msg`Could not confirm that the code was sent. Check WhatsApp for a code or wait before requesting another.`,
+  member: msg`Couldn’t save. Try again.`,
+  invite: msg`The invitation may have been created. Reload, and revoke it if it’s listed.`,
+  revokeInvite: msg`Couldn’t revoke the invitation. Try again.`,
+  createKey: msg`The key may have been created. Reload, and revoke it if it’s listed.`,
+  revokeKey: msg`Couldn’t revoke the key. Try again.`,
+  rename: msg`Couldn’t save. Try again.`,
+  deleteWorkspace: msg`The workspace may have been deleted. Check your workspace list.`,
+  createWorkspace: msg`The workspace may have been created. Reload to check before creating another.`,
+  timeZone: msg`Couldn’t save. Try again.`,
+  sidebar: msg`Couldn’t save. Try again.`,
+  whatsapp: msg`Couldn’t update WhatsApp. Reload to check it.`,
+  sendCode: msg`The code may have been sent. Check WhatsApp before asking for another.`,
 };
 
 type Action = keyof typeof settingsActions;
+
+/** Repeating these after a lost answer changes nothing more, so the form stays open to retry. */
+const REPEATABLE = new Set<Action>([
+  'member',
+  'revokeInvite',
+  'revokeKey',
+  'rename',
+  'timeZone',
+  'sidebar',
+]);
 export type SettingsFailure = { error: unknown; action: Action };
 
 function correction(failure: SettingsFailure): MessageDescriptor | undefined {
@@ -31,7 +41,7 @@ function correction(failure: SettingsFailure): MessageDescriptor | undefined {
     case 'invalid_phone':
       return msg`Enter a WhatsApp number with its country code.`;
     case 'invalid_code':
-      return msg`The code is invalid or expired. Check the code or request a new one.`;
+      return msg`That code is wrong or expired. Check it or ask for a new one.`;
     case 'delivery_failed':
       return msg`WhatsApp did not confirm delivery. Request a new code.`;
     case 'rate_limited':
@@ -54,9 +64,8 @@ function correction(failure: SettingsFailure): MessageDescriptor | undefined {
     case 'invalid_request':
       if (action === 'rename' || action === 'createKey') return msg`Enter a valid name.`;
       if (action === 'createWorkspace')
-        return msg`The workspace was not created. Check the name and selected template, then try again.`;
-      if (action === 'invite')
-        return msg`Check the email address and selected role, then try again.`;
+        return msg`Couldn’t create the workspace. Check the name and template.`;
+      if (action === 'invite') return msg`Check the email address and role.`;
       if (action === 'deleteWorkspace')
         return msg`Type the workspace's current name to confirm deletion.`;
       return undefined;
@@ -67,9 +76,11 @@ function correction(failure: SettingsFailure): MessageDescriptor | undefined {
 
 export function settingsFailureBlocked(failure: SettingsFailure | null) {
   if (!failure) return false;
-  if (failure.error instanceof RetainerApiError && [401, 403, 404].includes(failure.error.status))
-    return true;
-  return failure.action !== 'sendCode' && !correction(failure);
+  const { error, action } = failure;
+  if (error instanceof RetainerApiError && [401, 403, 404].includes(error.status)) return true;
+  if (action === 'sendCode' || correction(failure)) return false;
+  const refused = error instanceof RetainerApiError && error.status < 500;
+  return refused || !REPEATABLE.has(action);
 }
 
 export function settingsFailureMessage(i18n: I18n, failure: SettingsFailure) {
@@ -77,13 +88,10 @@ export function settingsFailureMessage(i18n: I18n, failure: SettingsFailure) {
   if (error instanceof RetainerApiError) {
     if (error.status === 401) return i18n._(msg`Sign in to continue.`);
     if (error.status === 403)
-      return i18n._(
-        msg`This action could not be authorized. Reload the page to check your access before trying again.`,
-      );
+      return i18n._(msg`You may no longer have access to do this. Reload to check.`);
     if (error.code === 'invalid_sidebar')
       return i18n._(msg`A selected list no longer exists. Reload the settings.`);
-    if (error.status === 404)
-      return i18n._(msg`This item may have been removed. Reload the list to check.`);
+    if (error.status === 404) return i18n._(msg`This may have been removed. Reload to check.`);
     const message = correction(failure);
     if (message) return i18n._(message);
   }

@@ -57,7 +57,7 @@ export function AccountSignIn({ returnTo }: { returnTo?: string } = {}) {
   useEffect(() => {
     accountApi.providers().then(
       (r) => setProviders(r.providers),
-      () => setError(msg`Could not load the ways to sign in. Reload the page to try again.`),
+      () => setError(msg`Couldn’t load the ways to sign in. Reload to try again.`),
     );
   }, []);
   // After signing in, come back to the page that asked for it.

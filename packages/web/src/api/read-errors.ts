@@ -59,7 +59,7 @@ const READ_MESSAGE = {
   forbidden: msg`You don’t have access to this information.`,
   deleted: msg`This record was deleted.`,
   gone: msg`It may have been removed or is no longer available to you.`,
-  unknown: msg`The request could not be completed.`,
+  unknown: msg`Something went wrong.`,
 };
 
 /** Stable read failures receive actionable text in the UI language. */

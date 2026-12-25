@@ -45,7 +45,7 @@ export function JobInputForm({
       setError(
         error instanceof InvalidJobInput
           ? error.descriptor
-          : msg`Check the answers. Make sure required values are present and match the expected type.`,
+          : msg`Check the answers. Some are missing or the wrong kind.`,
       );
     }
   }

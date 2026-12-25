@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { EventDetails, RecordingSpeaker, RecordingTurn } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -5,8 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Input, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { CandidateRecord } from '../records/record-actions.js';
+import { recordWriteFailure } from '../records/words.js';
 import { QueryError } from '../state.js';
-import { clock, speakerLabel, speakerName } from './parts.js';
+import { clock, recordingActionMessage, speakerLabel, speakerName } from './parts.js';
 import { useRecordingConfig } from './use-recorder.js';
 
 /**
@@ -178,7 +180,7 @@ function Transcript({
   playing: number | null;
   onSeek: ((ms: number) => void) | undefined;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const ready = recording.transcript === 'ready';
@@ -215,7 +217,7 @@ function Transcript({
           {recording.transcript === 'pending'
             ? t`Writing out the text… This page shows it once it is ready.`
             : recording.transcript === 'failed'
-              ? t`The text could not be written out.`
+              ? t`Couldn’t write out the text.`
               : t`No text was written out for this recording.`}
         </Muted>
         {canEdit && !pending && recording.audio && config.data?.transcription ? (
@@ -230,9 +232,14 @@ function Transcript({
           </ActionGroup>
         ) : null}
         {transcribe.error ? (
-          <Notice
-            error
-          >{t`Couldn’t confirm the transcription request. Reload and check the transcript status.`}</Notice>
+          <Notice error>
+            {i18n._(
+              recordingActionMessage(
+                transcribe.error,
+                msg`Couldn’t start the transcription. Reload and try again.`,
+              ),
+            )}
+          </Notice>
         ) : null}
       </Stack>
     );
@@ -426,9 +433,9 @@ function Speakers({
         ))}
       </ul>
       {name.error ? (
-        <Notice
-          error
-        >{t`Couldn’t confirm the speaker name update. Reload and check the current name.`}</Notice>
+        <Notice error>
+          {i18n._(recordWriteFailure(name.error, msg`Couldn’t save the name. Try again.`))}
+        </Notice>
       ) : null}
     </Stack>
   );

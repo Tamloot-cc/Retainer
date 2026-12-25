@@ -46,6 +46,7 @@ import {
   Tr,
 } from '../../ui/index.js';
 import { NativeSelect } from '../../ui/native-select.js';
+import { useDeveloper } from '../developer.js';
 import { recordWriteFailure } from '../records/words.js';
 import { objectByName, QueryError, sortObjects, useView } from '../state.js';
 import { CalendarSettings } from './calendar-settings.js';
@@ -213,39 +214,39 @@ export function ObjectsTab() {
  * (5.8): a record is kept up to date; an event happened once.
  */
 function ClassIntro() {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
+  const developer = useDeveloper();
   return (
     <CardGrid>
       <Panel title={t`Records`}>
         <Muted>
           <Trans>
             Things you track, like people, companies and deals. Every value keeps who wrote it and
-            why. Agents write them with{' '}
-          </Trans>
-          <Code>
-            <Trans>upsert_record</Trans>
-          </Code>{' '}
-          (
-          <Code>
-            <Trans>POST /v1/objects/:object/upsert</Trans>
-          </Code>
-          <Trans>). People edit them here.</Trans>
+            why.
+          </Trans>{' '}
+          {developer ? (
+            <Trans>
+              Agents write them with <Code>upsert_record</Code> (
+              <Code>POST /v1/objects/:object/upsert</Code>). People edit them here.
+            </Trans>
+          ) : (
+            <Trans>Agents and people keep them up to date.</Trans>
+          )}
         </Muted>
       </Panel>
       <Panel title={t`Events`}>
         <Muted>
           <Trans>
-            What happened, like conversations and notes. Values and facts cite them as evidence.
-            Agents and integrations log them with{' '}
-          </Trans>
-          <Code>
-            <Trans>log_event</Trans>
-          </Code>{' '}
-          (
-          <Code>
-            <Trans>POST /v1/events</Trans>
-          </Code>
-          <Trans>). The same source and ID adds to the same event.</Trans>
+            What happened, like conversations and notes. They show where values and facts came from.
+          </Trans>{' '}
+          {developer ? (
+            <Trans>
+              Agents and integrations log them with <Code>log_event</Code> (
+              <Code>POST /v1/events</Code>). The same source and ID adds to the same event.
+            </Trans>
+          ) : (
+            <Trans>Agents and integrations add them.</Trans>
+          )}
         </Muted>
       </Panel>
     </CardGrid>
@@ -257,7 +258,8 @@ function ClassIntro() {
  * to change here; agents write them through their own tools.
  */
 function BuiltInDetail({ builtIn }: { builtIn: BuiltInView }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
+  const developer = useDeveloper();
   return (
     <>
       <EntityHeader
@@ -307,24 +309,26 @@ function BuiltInDetail({ builtIn }: { builtIn: BuiltInView }) {
           </Table>
         </div>
       </div>
-      <Section title={t`How agents use it`}>
-        <PropertyList>
-          <Property label={t`Written with`}>
-            <Row>
-              {builtIn.writeWith.map((tool) => (
-                <Code key={tool}>{tool}</Code>
-              ))}
-            </Row>
-          </Property>
-          <Property label={t`Read with`}>
-            <Row>
-              {builtIn.readWith.map((tool) => (
-                <Code key={tool}>{tool}</Code>
-              ))}
-            </Row>
-          </Property>
-        </PropertyList>
-      </Section>
+      {developer ? (
+        <Section title={t`How agents use it`}>
+          <PropertyList>
+            <Property label={t`Written with`}>
+              <Row>
+                {builtIn.writeWith.map((tool) => (
+                  <Code key={tool}>{tool}</Code>
+                ))}
+              </Row>
+            </Property>
+            <Property label={t`Read with`}>
+              <Row>
+                {builtIn.readWith.map((tool) => (
+                  <Code key={tool}>{tool}</Code>
+                ))}
+              </Row>
+            </Property>
+          </PropertyList>
+        </Section>
+      ) : null}
     </>
   );
 }
@@ -340,6 +344,7 @@ function ObjectDetail({
   onOpenField: (name: string) => void;
 }) {
   const { t, i18n } = useLingui();
+  const developer = useDeveloper();
   const { schema } = useWorkspace();
   const [query, setQuery] = useState('');
   const label = object.fields.find((f) => f.name === object.labelField);
@@ -454,7 +459,7 @@ function ObjectDetail({
                           </Tooltip>
                         ) : null}
                         {f.readOnly ? (
-                          <Tooltip content={t`Read only: written by the server, not directly.`}>
+                          <Tooltip content={t`Read only: filled in by Retainer.`}>
                             <Lock size={13} aria-label={t`Read only`} />
                           </Tooltip>
                         ) : null}
@@ -502,7 +507,11 @@ function ObjectDetail({
       {object.class === 'event' ? (
         <Section
           title={t`Event columns`}
-          hint={t`Every event has these. Agents fill them with log_event.`}
+          hint={
+            developer
+              ? t`Every event has these. Agents fill them with log_event.`
+              : t`Every event has these.`
+          }
         >
           <PropertyList>
             {(object.eventColumns ?? []).map((c) => (
@@ -589,7 +598,7 @@ function TemplatePicker() {
       setProposed(result.status === 'proposed');
       await client.invalidateQueries({ queryKey: [session.workspace.id] });
     } catch (e) {
-      setError(i18n._(recordWriteFailure(e)));
+      setError(i18n._(recordWriteFailure(e, msg`Couldn’t confirm that worked. Reload to check.`)));
     } finally {
       setBusy(false);
     }

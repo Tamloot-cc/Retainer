@@ -208,9 +208,7 @@ function ChooseMembers({
       <Muted small>
         <Trans>Choose up to {MAX_LISTED_MEMBERS}. The change waits for approval.</Trans>
       </Muted>
-      {save.error ? (
-        <Notice error>{t`Couldn’t save the change. Reload the page and try again.`}</Notice>
-      ) : null}
+      {save.error ? <Notice error>{t`Couldn’t save. Reload and try again.`}</Notice> : null}
       <div className="flex gap-2">
         <Button touch onClick={onClose}>
           <Trans>Cancel</Trans>

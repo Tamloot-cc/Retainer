@@ -784,10 +784,6 @@ msgstr "an AI model"
 msgid "An editor of this workspace can turn it on."
 msgstr "An editor of this workspace can turn it on."
 
-#: src/routes/automations/one-page.tsx
-msgid "An operator paused this automation on"
-msgstr "An operator paused this automation on"
-
 #: src/routes/automations/people.tsx
 msgid "And {more} more"
 msgstr "And {more} more"
@@ -1021,8 +1017,8 @@ msgid "automations that call."
 msgstr "automations that call."
 
 #: src/routes/automations/copy.ts
-msgid "Automations with steps are unavailable on this server."
-msgstr "Automations with steps are unavailable on this server."
+msgid "Automations with steps aren’t available here."
+msgstr "Automations with steps aren’t available here."
 
 #: src/routes/jobs/record-start.tsx
 msgid "Automations working on this record. Open one to see what it did."
@@ -1184,8 +1180,8 @@ msgid "Callers hear that the line is unavailable right now."
 msgstr "Callers hear that the line is unavailable right now."
 
 #: src/routes/automations/copy.ts
-msgid "Calling is unavailable on this server."
-msgstr "Calling is unavailable on this server."
+msgid "Calling isn’t set up."
+msgstr "Calling isn’t set up."
 
 #: src/routes/jobs/plain.ts
 msgid "calls"
@@ -1440,8 +1436,8 @@ msgid "Check signup"
 msgstr "Check signup"
 
 #: src/routes/jobs/input-fields.tsx
-msgid "Check the answers. Make sure required values are present and match the expected type."
-msgstr "Check the answers. Make sure required values are present and match the expected type."
+msgid "Check the answers. Some are missing or the wrong kind."
+msgstr "Check the answers. Some are missing or the wrong kind."
 
 #: src/routes/automations/failure.tsx
 msgid "Check the entered values and try again."
@@ -1674,6 +1670,10 @@ msgstr "Copy run ID"
 msgid "Copy this key now. It is shown only once."
 msgstr "Copy this key now. It is shown only once."
 
+#: src/routes/extensions/run-details.ts
+msgid "Couldn’t check the match: the model was unavailable."
+msgstr "Couldn’t check the match: the model was unavailable."
+
 #. placeholder {0}: button.label
 #: src/routes/extensions/record-buttons.tsx
 msgid "Couldn’t check the status of “<0>{0}</0>”."
@@ -1682,6 +1682,10 @@ msgstr "Couldn’t check the status of “<0>{0}</0>”."
 #: src/routes/extensions/inbox-address.tsx
 msgid "Couldn’t check this name. You can still try to save it."
 msgstr "Couldn’t check this name. You can still try to save it."
+
+#: src/routes/automations/failure.tsx
+msgid "Couldn’t confirm that worked. Check before trying again."
+msgstr "Couldn’t confirm that worked. Check before trying again."
 
 #: src/routes/jobs/triggers.tsx
 msgid "Couldn’t count matches:"
@@ -1824,6 +1828,14 @@ msgstr "Couldn’t refresh extensions"
 msgid "Couldn’t refresh the conversations"
 msgstr "Couldn’t refresh the conversations"
 
+#: src/routes/automations/failure.tsx
+msgid "Couldn’t save the dashboard. Ask the agent to fix the draft."
+msgstr "Couldn’t save the dashboard. Ask the agent to fix the draft."
+
+#: src/routes/automations/failure.tsx
+msgid "Couldn’t save the destinations. Check your choices and the records affected."
+msgstr "Couldn’t save the destinations. Check your choices and the records affected."
+
 #. placeholder {0}: button.label
 #: src/routes/extensions/record-buttons.tsx
 msgid "Couldn’t start “<0>{0}</0>”."
@@ -1931,8 +1943,8 @@ msgid "Destination suggestions are ready to review."
 msgstr "Destination suggestions are ready to review."
 
 #: src/routes/extensions/run-details.ts
-msgid "Destination suggestions are ready using schema field names."
-msgstr "Destination suggestions are ready using schema field names."
+msgid "Destination suggestions are ready, based on your field names."
+msgstr "Destination suggestions are ready, based on your field names."
 
 #: src/routes/extensions/detail.tsx
 msgid "Destinations"
@@ -2029,8 +2041,8 @@ msgid "Disconnected"
 msgstr "Disconnected"
 
 #: src/routes/extensions/whatsapp-settings.tsx
-msgid "Disconnected · provider cleanup pending"
-msgstr "Disconnected · provider cleanup pending"
+msgid "Disconnected · still finishing"
+msgstr "Disconnected · still finishing"
 
 #: src/routes/extensions/connections.tsx
 msgid "Disconnecting stops imports; imported messages stay. Google keeps the access until you remove it in your Google Account, which may also disconnect Tamloot."
@@ -2191,6 +2203,10 @@ msgstr "Email address (required)"
 #: src/routes/automations/channel.ts
 msgid "Email from {who}"
 msgstr "Email from {who}"
+
+#: src/routes/automations/failure.tsx
+msgid "Email isn’t set up yet. Ask whoever runs Retainer for you."
+msgstr "Email isn’t set up yet. Ask whoever runs Retainer for you."
 
 #: src/routes/automations/channel.ts
 msgid "Email received"
@@ -2460,6 +2476,10 @@ msgstr "Find free times"
 msgid "Finding suggestions…"
 msgstr "Finding suggestions…"
 
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Finish disconnecting"
+msgstr "Finish disconnecting"
+
 #: src/routes/jobs/plain.ts
 msgid "Finished"
 msgstr "Finished"
@@ -2577,6 +2597,10 @@ msgstr "Gmail authorization complete."
 msgid "Gmail authorization expired. Try again."
 msgstr "Gmail authorization expired. Try again."
 
+#: src/routes/automations/failure.tsx
+msgid "Gmail needs more access. Connect again and allow access to all your email."
+msgstr "Gmail needs more access. Connect again and allow access to all your email."
+
 #: src/routes/automations/change-list.tsx
 msgid "Go back to this"
 msgstr "Go back to this"
@@ -2593,10 +2617,6 @@ msgstr "Goal and instructions"
 #: src/routes/extensions/connections.tsx
 msgid "Google may show the name Composio, the service that connects us. It asks for full Gmail access, and may list your contacts and profile. Retainer only imports qualifying email, and drafts or sends only if you allow it below."
 msgstr "Google may show the name Composio, the service that connects us. It asks for full Gmail access, and may list your contacts and profile. Retainer only imports qualifying email, and drafts or sends only if you allow it below."
-
-#: src/routes/automations/failure.tsx
-msgid "Google must grant the Gmail permissions shown on the Composio consent screen. Authorize Gmail again and allow those permissions."
-msgstr "Google must grant the Gmail permissions shown on the Composio consent screen. Authorize Gmail again and allow those permissions."
 
 #. placeholder {0}: voice.silenceSeconds
 #: src/routes/automations/setup-tab.tsx
@@ -2770,6 +2790,10 @@ msgstr "Input"
 #: src/routes/extensions/detail.tsx
 msgid "Input tokens"
 msgstr "Input tokens"
+
+#: src/routes/extensions/detail.tsx
+msgid "Inside Retainer."
+msgstr "Inside Retainer."
 
 #: src/routes/extensions/setup.tsx
 msgid "Install"
@@ -3117,12 +3141,8 @@ msgid "Just one channel? Turn it off in Setup."
 msgstr "Just one channel? Turn it off in Setup."
 
 #: src/routes/extensions/whatsapp-settings.tsx
-msgid "Kapso could not confirm full live message coverage."
-msgstr "Kapso could not confirm full live message coverage."
-
-#: src/routes/extensions/whatsapp-settings.tsx
-msgid "Kapso sent an unexpected webhook payload. Check the subscription configuration."
-msgstr "Kapso sent an unexpected webhook payload. Check the subscription configuration."
+msgid "Kapso sent something unexpected. Check the WhatsApp setup in Kapso."
+msgstr "Kapso sent something unexpected. Check the WhatsApp setup in Kapso."
 
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Keep connection"
@@ -3215,10 +3235,6 @@ msgstr "linked follow-ups ·"
 #: src/routes/jobs/version-page.tsx
 msgid "Live"
 msgstr "Live"
-
-#: src/routes/extensions/whatsapp-settings.tsx
-msgid "Live sync is stalled at its saved checkpoint."
-msgstr "Live sync is stalled at its saved checkpoint."
 
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/plan.tsx
@@ -3408,6 +3424,10 @@ msgstr "message"
 msgid "message or call"
 msgstr "message or call"
 
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Message sync is stuck."
+msgstr "Message sync is stuck."
+
 #: src/routes/jobs/plain.ts
 msgid "messages"
 msgstr "messages"
@@ -3516,8 +3536,8 @@ msgid "Name"
 msgstr "Name"
 
 #: src/routes/extensions/detail.tsx
-msgid "Need more scopes? Issue a new installation key, or reconnect the app with OAuth."
-msgstr "Need more scopes? Issue a new installation key, or reconnect the app with OAuth."
+msgid "Need more access? Create a new key, or reconnect the app."
+msgstr "Need more access? Create a new key, or reconnect the app."
 
 #: src/routes/automations/abilities.ts
 msgid "Needs a WhatsApp number"
@@ -4034,10 +4054,6 @@ msgstr "On the call"
 msgid "On this line, when the caller matches one record."
 msgstr "On this line, when the caller matches one record."
 
-#: src/routes/extensions/detail.tsx
-msgid "On this server."
-msgstr "On this server."
-
 #: src/routes/automations/setup-tab.tsx
 msgid "On, when the line allows it"
 msgstr "On, when the line allows it"
@@ -4198,10 +4214,6 @@ msgstr "Opening decision…"
 msgid "Opening WhatsApp…"
 msgstr "Opening WhatsApp…"
 
-#: src/routes/jobs/version-page.tsx
-msgid "Operator paused this automation on"
-msgstr "Operator paused this automation on"
-
 #: src/routes/extensions/decisions.tsx
 msgid "Other destinations"
 msgstr "Other destinations"
@@ -4281,6 +4293,11 @@ msgstr "Paused after failures"
 #: src/routes/automations/copy.ts
 msgid "Paused after five failures"
 msgstr "Paused after five failures"
+
+#: src/routes/automations/one-page.tsx
+#: src/routes/jobs/version-page.tsx
+msgid "Paused by whoever runs Retainer for you on"
+msgstr "Paused by whoever runs Retainer for you on"
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "Paused. It starts nothing until you resume it."
@@ -4719,10 +4736,6 @@ msgstr "Retry authorized"
 #: src/routes/jobs/detail.tsx
 msgid "Retry now"
 msgstr "Retry now"
-
-#: src/routes/extensions/whatsapp-settings.tsx
-msgid "Retry provider cleanup"
-msgstr "Retry provider cleanup"
 
 #: src/routes/extensions/run-history.tsx
 msgid "Retry run"
@@ -5290,6 +5303,14 @@ msgstr "Skipped because the record changed during enrichment."
 msgid "Skipped: {0}."
 msgstr "Skipped: {0}."
 
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Some new messages may be missing."
+msgstr "Some new messages may be missing."
+
+#: src/routes/automations/failure.tsx
+msgid "Some settings aren’t valid. Check them and try again."
+msgstr "Some settings aren’t valid. Check them and try again."
+
 #: src/routes/jobs/draft-decision.tsx
 msgid "Some starts"
 msgstr "Some starts"
@@ -5707,10 +5728,6 @@ msgstr "The agent will answer new calls and messages again. After-call automatio
 msgid "The agent will stop answering new calls and messages. Follow-up for calls already taken continues."
 msgstr "The agent will stop answering new calls and messages. Follow-up for calls already taken continues."
 
-#: src/routes/automations/failure.tsx
-msgid "The authorization expired. Open the connection and authorize it again."
-msgstr "The authorization expired. Open the connection and authorize it again."
-
 #: src/routes/jobs/draft-decision.tsx
 msgid "The automation changed after this was prepared. Ask the agent to prepare it again."
 msgstr "The automation changed after this was prepared. Ask the agent to prepare it again."
@@ -5772,14 +5789,6 @@ msgstr "The caller could no longer be identified with confidence."
 msgid "The caller hung up early"
 msgstr "The caller hung up early"
 
-#: src/routes/automations/failure.tsx
-msgid "The change conflicts with the current state. Reload the item and review the change again."
-msgstr "The change conflicts with the current state. Reload the item and review the change again."
-
-#: src/routes/automations/failure.tsx
-msgid "The change could not be confirmed. Check its current state before trying again."
-msgstr "The change could not be confirmed. Check its current state before trying again."
-
 #: src/routes/jobs/draft-decision.tsx
 #: src/routes/jobs/start-card.tsx
 msgid "The check found a problem. Ask the agent to fix it."
@@ -5793,10 +5802,6 @@ msgstr "The connection dropped while sending. It waits for your answer."
 msgid "The connection dropped while sending. They wait for your answer."
 msgstr "The connection dropped while sending. They wait for your answer."
 
-#: src/routes/automations/failure.tsx
-msgid "The connection was interrupted. Check whether the change was applied before trying again."
-msgstr "The connection was interrupted. Check whether the change was applied before trying again."
-
 #: src/routes/jobs/triggers.tsx
 msgid "The contact matched the automation’s stop condition."
 msgstr "The contact matched the automation’s stop condition."
@@ -5804,10 +5809,6 @@ msgstr "The contact matched the automation’s stop condition."
 #: src/routes/jobs/triggers.tsx
 msgid "The conversation did not qualify as an answered call."
 msgstr "The conversation did not qualify as an answered call."
-
-#: src/routes/automations/failure.tsx
-msgid "The dashboard could not be saved. Ask the agent to correct the draft."
-msgstr "The dashboard could not be saved. Ask the agent to correct the draft."
 
 #: src/routes/jobs/decision.tsx
 msgid "The draft needs corrections. Ask the agent to fix it using the details below."
@@ -5822,8 +5823,8 @@ msgid "The enrichment destination is missing."
 msgstr "The enrichment destination is missing."
 
 #: src/routes/extensions/run-details.ts
-msgid "The enrichment destination needs to be updated to match the workspace schema."
-msgstr "The enrichment destination needs to be updated to match the workspace schema."
+msgid "The enrichment destination no longer matches your workspace’s fields."
+msgstr "The enrichment destination no longer matches your workspace’s fields."
 
 #: src/routes/jobs/triggers.tsx
 msgid "The event came from this automation."
@@ -5833,17 +5834,9 @@ msgstr "The event came from this automation."
 msgid "The Exa service credentials are missing."
 msgstr "The Exa service credentials are missing."
 
-#: src/routes/automations/failure.tsx
-msgid "The extension destinations could not be applied. Review the destination choices and the records affected, then try again."
-msgstr "The extension destinations could not be applied. Review the destination choices and the records affected, then try again."
-
-#: src/routes/automations/failure.tsx
-msgid "The extension settings are invalid. Review the required settings and try again."
-msgstr "The extension settings are invalid. Review the required settings and try again."
-
 #: src/routes/jobs/detail.tsx
-msgid "The first attempt may have reached the provider. Retrying could repeat it."
-msgstr "The first attempt may have reached the provider. Retrying could repeat it."
+msgid "The first attempt may have gone through. Retrying could repeat it."
+msgstr "The first attempt may have gone through. Retrying could repeat it."
 
 #: src/routes/jobs/start-window.tsx
 msgid "The first run must begin within this window. Calls or messages may happen later."
@@ -5853,17 +5846,14 @@ msgstr "The first run must begin within this window. Calls or messages may happe
 msgid "The follow-up rule was inactive."
 msgstr "The follow-up rule was inactive."
 
-#: src/routes/automations/failure.tsx
-msgid "The item changed. Reload its current state and review the change again."
-msgstr "The item changed. Reload its current state and review the change again."
+#: src/routes/extensions/detail.tsx
+#: src/routes/extensions/setup.tsx
+msgid "The installed version is no longer available."
+msgstr "The installed version is no longer available."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "The mailbox of whoever starts it"
 msgstr "The mailbox of whoever starts it"
-
-#: src/routes/extensions/run-details.ts
-msgid "The match could not be checked because the model was unavailable."
-msgstr "The match could not be checked because the model was unavailable."
 
 #: src/routes/extensions/run-details.ts
 msgid "The model could not confirm a match."
@@ -5920,10 +5910,6 @@ msgstr "The record was deleted before enrichment could finish."
 #: src/routes/extensions/run-details.ts
 msgid "The record was merged before enrichment could finish."
 msgstr "The record was merged before enrichment could finish."
-
-#: src/routes/extensions/model.ts
-msgid "The release conflicts with the workspace schema."
-msgstr "The release conflicts with the workspace schema."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "The same in every channel."
@@ -5986,8 +5972,8 @@ msgid "This address can’t be changed later."
 msgstr "This address can’t be changed later."
 
 #: src/routes/jobs/draft-decision.tsx
-msgid "This automation cannot be published yet."
-msgstr "This automation cannot be published yet."
+msgid "This automation can’t be published yet."
+msgstr "This automation can’t be published yet."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "This automation is paused. Ask the agent to fix it while keeping the current start rules, or prepare a confirmed discard of the waiting starts."
@@ -6017,6 +6003,14 @@ msgstr "This change keeps the current start rules."
 msgid "This changed. Check it again before you start it."
 msgstr "This changed. Check it again before you start it."
 
+#: src/routes/automations/failure.tsx
+msgid "This changed. Reload and check it again."
+msgstr "This changed. Reload and check it again."
+
+#: src/routes/automations/failure.tsx
+msgid "This connection expired. Connect it again."
+msgstr "This connection expired. Connect it again."
+
 #: src/routes/extensions/connections.tsx
 msgid "This connection needs attention. Review its status and reconnect if necessary."
 msgstr "This connection needs attention. Review its status and reconnect if necessary."
@@ -6045,9 +6039,13 @@ msgstr "This email address isn’t available. Choose another name."
 msgid "This extension can access data throughout this workspace."
 msgstr "This extension can access data throughout this workspace."
 
+#: src/routes/extensions/detail.tsx
+msgid "This extension can’t run right now. Pending work is saved. Ask whoever runs Retainer for you to restore it."
+msgstr "This extension can’t run right now. Pending work is saved. Ask whoever runs Retainer for you to restore it."
+
 #: src/routes/extensions/setup.tsx
-msgid "This extension has no bindings to edit."
-msgstr "This extension has no bindings to edit."
+msgid "This extension has no destinations to edit."
+msgstr "This extension has no destinations to edit."
 
 #: src/routes/extensions/detail.tsx
 msgid "This extension has no settings"
@@ -6060,6 +6058,10 @@ msgstr "This extension is already on the newest version."
 #: src/routes/extensions/setup.tsx
 msgid "This extension is not installed in this workspace."
 msgstr "This extension is not installed in this workspace."
+
+#: src/routes/extensions/setup.tsx
+msgid "This extension isn’t available here."
+msgstr "This extension isn’t available here."
 
 #: src/routes/automations/manage.tsx
 msgid "This follow-up pauses. Calls are still answered."
@@ -6121,22 +6123,6 @@ msgstr "This run failed"
 msgid "This run had no applicable records or destination."
 msgstr "This run had no applicable records or destination."
 
-#: src/routes/extensions/setup.tsx
-msgid "This server does not offer this extension."
-msgstr "This server does not offer this extension."
-
-#: src/routes/automations/failure.tsx
-msgid "This server has no email domain set up. Ask its operator to set one."
-msgstr "This server has no email domain set up. Ask its operator to set one."
-
-#: src/routes/extensions/detail.tsx
-msgid "This server no longer offers the installed version of this extension."
-msgstr "This server no longer offers the installed version of this extension."
-
-#: src/routes/extensions/setup.tsx
-msgid "This server no longer offers the installed version."
-msgstr "This server no longer offers the installed version."
-
 #: src/routes/automations/setup.tsx
 msgid "This setup is no longer open."
 msgstr "This setup is no longer open."
@@ -6149,6 +6135,10 @@ msgstr "This stops imports and replies. Saved conversations stay."
 #: src/routes/jobs/draft-decision.tsx
 msgid "This takes a few seconds."
 msgstr "This takes a few seconds."
+
+#: src/routes/extensions/model.ts
+msgid "This update conflicts with your workspace’s fields."
+msgstr "This update conflicts with your workspace’s fields."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "This version is live."
@@ -6871,6 +6861,10 @@ msgstr "Where it runs"
 msgid "Where it stands"
 msgstr "Where it stands"
 
+#: src/routes/extensions/list.tsx
+msgid "Whoever runs Retainer for you can add extensions."
+msgstr "Whoever runs Retainer for you can add extensions."
+
 #: src/routes/jobs/plain.ts
 msgid "Whoever starts it"
 msgstr "Whoever starts it"
@@ -6980,14 +6974,6 @@ msgstr "Your connected account"
 msgid "Your key no longer works. Reconnect with a new key."
 msgstr "Your key no longer works. Reconnect with a new key."
 
-#: src/routes/extensions/list.tsx
-msgid "Your operator has not made any extensions available on this server."
-msgstr "Your operator has not made any extensions available on this server."
-
 #: src/routes/extensions/calendar-sources.tsx
 msgid "Your role can't change which calendars sync."
 msgstr "Your role can't change which calendars sync."
-
-#: src/routes/extensions/detail.tsx
-msgid "Your server cannot run this extension right now. Pending work is saved. Contact your server operator to restore it."
-msgstr "Your server cannot run this extension right now. Pending work is saved. Contact your server operator to restore it."

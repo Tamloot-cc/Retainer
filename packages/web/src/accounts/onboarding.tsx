@@ -221,7 +221,7 @@ function StaffTemplateSetup({
       {templates.error ? (
         <QueryError
           error={templates.error}
-          title={t`Could not load workspace templates`}
+          title={t`Couldn’t load workspace templates`}
           retry={() => void templates.refetch()}
           retrying={templates.isFetching}
         />
@@ -303,7 +303,7 @@ export function WorkspaceSetup({
         setError({
           error: new Error(result.change?.error ?? 'The schema could not be applied.'),
           ...(result.change?.error ? { diagnostic: result.change.error } : {}),
-          message: msg`The schema could not be applied. Review the proposal with your agent.`,
+          message: msg`Couldn’t apply this setup. Ask your agent to fix it.`,
         });
       await proposals.refetch();
       onApplied();
@@ -322,7 +322,7 @@ export function WorkspaceSetup({
       title={name}
       description={
         state.staff
-          ? t`Apply a template or review a proposed schema.`
+          ? t`Apply a template or review a suggested setup.`
           : t`Set up your workspace with your agent.`
       }
       account={account}
@@ -404,7 +404,7 @@ export function WorkspaceSetup({
       {proposals.error ? (
         <QueryError
           error={proposals.error}
-          title={t`Could not load schema proposals`}
+          title={t`Couldn’t load suggested changes`}
           retry={() => void proposals.refetch()}
           retrying={proposals.isFetching}
         />
@@ -415,7 +415,7 @@ export function WorkspaceSetup({
             <h2 className="font-semibold">
               {isInitialWorkspaceSetup(change)
                 ? t`Initial workspace setup needs approval`
-                : t`Schema change needs approval`}
+                : t`Setup change needs approval`}
             </h2>
             {change.reason ? (
               <Muted>

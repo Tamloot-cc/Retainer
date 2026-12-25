@@ -323,7 +323,7 @@ export function useDraftDecision(
     text =
       draft.publisherBlocker.code === 'linked_voice_private_account'
         ? t`It calls with a private account. The account’s owner must review and publish it.`
-        : t`This automation cannot be published yet.`;
+        : t`This automation can’t be published yet.`;
     secondary = declineButton;
   } else if (ask) {
     badge = waiting;

@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { openWorkspacePage, signIn } from './helpers.js';
+import { openWorkspacePage, selectViewLevel, signIn } from './helpers.js';
 import { isolatedName } from './localization-helpers.js';
 
 test('approves a schema proposal and refreshes the schema', async ({ page, retainer: r }) => {
@@ -202,9 +202,7 @@ test('shows why a schema approval failed, with the records in the way', async ({
   await page.getByRole('combobox', { name: 'Review queue' }).selectOption('schema');
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(
-    page.getByText(
-      'The structure change could not be applied. Check the affected records or proposal before trying again.',
-    ),
+    page.getByText('Couldn’t apply this change. Check the records it affects.'),
   ).toBeVisible();
   await expect(page.getByRole('link', { name: 'Twin One' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Twin Two' })).toBeVisible();
@@ -233,9 +231,13 @@ test('lists facts as a built-in and event types beside objects, and shows what a
     .click();
   await expect(page.getByRole('heading', { name: 'Facts', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/object=fact/);
-  // Records and events are explained above the lists, with how each is written.
+  // Records and events are explained above the lists. Developer view adds how each is written.
+  await expect(page.getByText('Agents and integrations add them.')).toBeVisible();
+  await expect(page.getByText('upsert_record', { exact: true })).toHaveCount(0);
+  await selectViewLevel(page, 'Developer');
   await expect(page.getByText('upsert_record', { exact: true })).toBeVisible();
   await expect(page.getByText('log_event', { exact: true })).toBeVisible();
+  await selectViewLevel(page, 'Standard');
   await page
     .getByRole('navigation', { name: 'Events' })
     .getByRole('button', { name: /^Conversations/ })

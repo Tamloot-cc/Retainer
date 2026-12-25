@@ -74,7 +74,7 @@ test('tries the draft by typing and talking, then publishes it', async ({ page, 
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(says).toBeVisible();
   await expect(
-    page.getByText('No number yet. An operator adds numbers to the workspace.'),
+    page.getByText('No number yet. Ask whoever runs Retainer for you to add one.'),
   ).toBeVisible();
 
   const [agent] = await retainer.owner<{ id: string; workspace_id: string }[]>`

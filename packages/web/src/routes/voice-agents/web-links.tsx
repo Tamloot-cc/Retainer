@@ -68,7 +68,9 @@ export function WebLinks({
           <Trans>Off. </Trans>
           {available
             ? t`With a link, anyone can call it from a browser.`
-            : t`An operator must set up voice and bot protection first.`}
+            : admin
+              ? t`Voice and bot protection must be set up on the server first.`
+              : t`Web calls aren’t set up yet.`}
         </p>
       )}
       {available && admin ? (
@@ -77,9 +79,11 @@ export function WebLinks({
         </Button>
       ) : null}
       {(add.error || remove.error) && (
-        <Notice
-          error
-        >{t`Couldn’t confirm the web link update. Reload to check the current link.`}</Notice>
+        <Notice error>
+          {add.error
+            ? t`The link may have been added. Reload to check before adding another.`
+            : t`Couldn’t remove the link. Try again.`}
+        </Notice>
       )}
     </div>
   );

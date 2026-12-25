@@ -56,11 +56,11 @@ export function voiceBlockerText(blocker: Blocker, i18n: I18n = englishI18n()) {
     case 'account_owner_unavailable':
       return translate(i18n)`The calendar account owner must connect their account.`;
     case 'workspace_setup_required':
-      return translate(i18n)`Complete workspace schema setup before publishing a voice agent.`;
+      return translate(i18n)`Finish setting up the workspace before publishing.`;
     case 'invalid_voice_agent':
       return translate(i18n)`The phone agent needs changes before it can be published.`;
     default:
-      return translate(i18n)`The phone agent cannot be published yet.`;
+      return translate(i18n)`The phone agent can’t be published yet.`;
   }
 }
 
@@ -537,8 +537,8 @@ export function CustomerPreview({
       {mode && error && (
         <Notice error>
           {mode === 'voice'
-            ? t`The test call could not continue. Check the connection and microphone before starting another.`
-            : t`The test reply could not be confirmed. Check the conversation before trying again.`}
+            ? t`The test call stopped. Check your microphone and connection.`
+            : t`Couldn’t confirm the reply. Check the conversation before trying again.`}
         </Notice>
       )}
     </section>

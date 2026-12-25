@@ -86,7 +86,7 @@ export function ExtensionsPage() {
       failure ?? (
         <Empty
           title={t`No extensions available`}
-          description={t`Your operator has not made any extensions available on this server.`}
+          description={t`Whoever runs Retainer for you can add extensions.`}
         />
       ),
     );

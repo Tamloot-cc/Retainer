@@ -99,7 +99,7 @@ describe('reviewed workspace app consent', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
     expect(
       await screen.findByText(
-        'Could not confirm the connection. Check the app credentials in Extensions before starting another connection.',
+        'The app may already be connected. Check Extensions before connecting again.',
       ),
     ).toBeTruthy();
     expect(approve).toHaveBeenCalledWith(
@@ -169,7 +169,7 @@ describe('an address pinned to one workspace', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
     expect(
       await screen.findByText(
-        'Could not confirm the connection. Check Connected apps in Your account before starting another connection.',
+        'The app may already be connected. Check Connected apps in Your account before connecting again.',
       ),
     ).toBeTruthy();
     expect(approve).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: support }));
@@ -204,7 +204,7 @@ it('translates a mounted consent, preserves the requested workspace and opt-in, 
   });
   expect(
     await screen.findByText(
-      'לא ניתן לוודא שהחיבור הושלם. יש לבדוק את האפליקציות המחוברות בחשבון שלך לפני יצירת חיבור נוסף.',
+      'ייתכן שהאפליקציה כבר מחוברת. יש לבדוק ב״אפליקציות מחוברות״ בחשבון שלך לפני חיבור נוסף.',
     ),
   ).toBeTruthy();
   expect(screen.queryByText('internal provider secret')).toBeNull();
@@ -212,7 +212,7 @@ it('translates a mounted consent, preserves the requested workspace and opt-in, 
   await act(async () => i18n.activate('en'));
   expect(
     await screen.findByText(
-      'Could not confirm the connection. Check Connected apps in Your account before starting another connection.',
+      'The app may already be connected. Check Connected apps in Your account before connecting again.',
     ),
   ).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Allow' }) as HTMLButtonElement).disabled).toBe(true);
@@ -226,11 +226,7 @@ it('allows retrying a failed sign-out on the CLI consent screen', async () => {
   const { i18n } = mount('/cli', account);
   await act(async () => i18n.activate('he'));
   await userEvent.click(await screen.findByRole('button', { name: 'התנתקות' }));
-  expect(
-    await screen.findByText(
-      'לא ניתן לוודא שההתנתקות הצליחה. כדאי לבדוק אם החשבון עדיין מחובר לפני ניסיון נוסף.',
-    ),
-  ).toBeTruthy();
+  expect(await screen.findByText('היציאה נכשלה. אפשר לנסות שוב.')).toBeTruthy();
   expect((screen.getByRole('button', { name: 'אישור החיבור' }) as HTMLButtonElement).disabled).toBe(
     false,
   );
@@ -250,18 +246,14 @@ it('keeps an uncertain CLI consent locked even after a failed account switch', a
   mount('/cli', account);
   await userEvent.click(await screen.findByRole('button', { name: 'Allow connection' }));
   const uncertain =
-    'Could not confirm the connection. Check Connected apps in Your account and the terminal before starting another connection.';
+    'The terminal may already be connected. Check it and Connected apps in Your account before connecting again.';
   expect(await screen.findByText(uncertain)).toBeTruthy();
   expect(
     (screen.getByRole('button', { name: 'Allow connection' }) as HTMLButtonElement).disabled,
   ).toBe(true);
   await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
   expect(signOut).toHaveBeenCalledTimes(1);
-  expect(
-    await screen.findByText(
-      'Could not sign out. Check whether you are still signed in before trying again.',
-    ),
-  ).toBeTruthy();
+  expect(await screen.findByText('Couldn’t sign out. Try again.')).toBeTruthy();
   expect(screen.getByText(uncertain)).toBeTruthy();
   expect(
     (screen.getByRole('button', { name: 'Allow connection' }) as HTMLButtonElement).disabled,

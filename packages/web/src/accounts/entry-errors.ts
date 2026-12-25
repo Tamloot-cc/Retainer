@@ -5,16 +5,16 @@ import { RetainerApiError } from '@retainer/sdk';
 export type EntryFailure = { error: Error; message: MessageDescriptor };
 
 export const entryMessages = {
-  signOut: msg`Could not sign out. Check whether you are still signed in before trying again.`,
-  session: msg`Could not check your session. Reload the page to try again.`,
-  openWorkspace: msg`Could not open the workspace. Reload the page to try again.`,
-  createWorkspace: msg`Could not confirm that the workspace was created. Reload the page to check before creating another.`,
-  renameWorkspace: msg`Could not confirm the new name. Reload the page to check it.`,
-  proposeTemplate: msg`Could not confirm the template proposal. Reload the page to check it.`,
-  decideSchema: msg`Could not confirm the decision. Reload the page to check the proposal status.`,
+  signOut: msg`Couldn’t sign out. Try again.`,
+  session: msg`Couldn’t check your sign-in. Reload to try again.`,
+  openWorkspace: msg`Couldn’t open the workspace. Reload to try again.`,
+  createWorkspace: msg`The workspace may have been created. Reload to check before creating another.`,
+  renameWorkspace: msg`Couldn’t save. Reload and try again.`,
+  proposeTemplate: msg`The template may have been added. Reload to check.`,
+  decideSchema: msg`Couldn’t confirm your decision. Reload to check.`,
   workspaceNameRequired: msg`Enter a workspace name.`,
-  acceptInvitation: msg`Could not confirm that the invitation was accepted. Reload the page to check your access.`,
-  loadInvitation: msg`Could not load the invitation. Check the link or ask for a new invitation.`,
+  acceptInvitation: msg`You may have joined already. Reload to check.`,
+  loadInvitation: msg`Couldn’t load the invitation. Check the link or ask for a new one.`,
 };
 
 export function entryFailure(i18n: I18n, failure: EntryFailure): string {
@@ -32,13 +32,11 @@ export function entryFailure(i18n: I18n, failure: EntryFailure): string {
     }
     if (failure.error.status === 400 && failure.error.code === 'invalid_request') {
       if (failure.message === entryMessages.createWorkspace)
-        return i18n._(
-          msg`The workspace was not created. Check the name and selected template, then try again.`,
-        );
+        return i18n._(msg`Couldn’t create the workspace. Check the name and template.`);
       if (failure.message === entryMessages.renameWorkspace)
-        return i18n._(msg`The name was not saved. Enter a valid workspace name.`);
+        return i18n._(msg`Enter a valid workspace name.`);
       if (failure.message === entryMessages.proposeTemplate)
-        return i18n._(msg`The template was not proposed. Choose an available template.`);
+        return i18n._(msg`Choose an available template.`);
     }
     if (failure.error.status === 403) {
       if (failure.message === entryMessages.createWorkspace)
@@ -49,17 +47,13 @@ export function entryFailure(i18n: I18n, failure: EntryFailure): string {
         failure.message === entryMessages.proposeTemplate ||
         failure.message === entryMessages.decideSchema
       )
-        return i18n._(
-          msg`You no longer have permission to manage this workspace's schema. Ask a workspace admin for help.`,
-        );
+        return i18n._(msg`Only a workspace admin can do this.`);
     }
     if (failure.message === entryMessages.acceptInvitation) {
       if (failure.error.status === 403)
-        return i18n._(
-          msg`Use the account for the invited email address to accept this invitation.`,
-        );
+        return i18n._(msg`Sign in with the invited email address to accept.`);
       if (failure.error.status === 404)
-        return i18n._(msg`This invitation has expired or was withdrawn. Ask for a new invitation.`);
+        return i18n._(msg`This invitation expired or was withdrawn. Ask for a new one.`);
     }
     if (failure.error.status === 403)
       return i18n._(msg`You don’t have access to this information.`);

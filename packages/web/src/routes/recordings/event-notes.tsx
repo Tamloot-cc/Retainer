@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { RecordingNotesStatus } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -5,6 +6,7 @@ import { useEffect } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Markdown, Muted, Notice, Row, Stack, WithHint } from '../../ui/index.js';
 import { CandidateRecord } from '../records/record-actions.js';
+import { recordWriteFailure } from '../records/words.js';
 
 export function EventNotes({
   id,
@@ -17,7 +19,7 @@ export function EventNotes({
   status: RecordingNotesStatus;
   canEdit: boolean;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const workspace = session.workspace.id;
@@ -61,7 +63,7 @@ export function EventNotes({
       </WithHint>
       {notes.error ? (
         <Notice error>
-          <Trans>Could not load the notes. </Trans>
+          <Trans>Couldn’t load the notes. </Trans>
           <Button size="small" onClick={() => void notes.refetch()}>
             <Trans>Try again</Trans>
           </Button>
@@ -75,7 +77,7 @@ export function EventNotes({
         ) : null}
         {current === 'failed' ? (
           <Notice announce={false}>
-            <Trans>Notes could not be written.</Trans>
+            <Trans>Couldn’t write the notes.</Trans>
           </Notice>
         ) : null}
         {current === 'ready' ? t`Notes are ready.` : null}
@@ -102,15 +104,15 @@ export function EventNotes({
                   disabled={retract.isPending}
                   onClick={() => retract.mutate(fact.id)}
                 >
-                  <Trans>Retract fact</Trans>
+                  <Trans>Remove fact</Trans>
                 </Button>
               ) : null}
             </Row>
           ))}
           {retract.error ? (
-            <Notice
-              error
-            >{t`Couldn’t confirm the fact was retracted. Reload and check whether it is still visible.`}</Notice>
+            <Notice error>
+              {i18n._(recordWriteFailure(retract.error, msg`Couldn’t remove the fact. Try again.`))}
+            </Notice>
           ) : null}
         </Stack>
       ) : null}

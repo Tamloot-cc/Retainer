@@ -34,7 +34,7 @@ function trustMessage(error: unknown) {
     return msg`This agent can’t act for you with your current role.`;
   if (error instanceof RetainerApiError && error.status === 404)
     return msg`This connection was already removed. Reload the page.`;
-  return msg`Could not confirm the change. Reload the page to check it.`;
+  return msg`This may have been saved. Reload to check “Can act for me”.`;
 }
 
 export function TrustError({ error }: { error: unknown }) {

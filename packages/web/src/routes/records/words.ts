@@ -1,10 +1,14 @@
-import type { I18n } from '@lingui/core';
+import type { I18n, MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { RetainerApiError } from '@retainer/sdk';
 
 export { englishI18n } from '../../locales/i18n.js';
 
-export function recordWriteFailure(error: unknown) {
+/** Why a write failed. `fallback` names the action when the cause is unknown. */
+export function recordWriteFailure(
+  error: unknown,
+  fallback: MessageDescriptor = msg`Couldn’t save. Try again.`,
+) {
   if (error instanceof RetainerApiError) {
     if (error.status === 401) return msg`Sign in to continue.`;
     if (error.status === 403) return msg`You don’t have access to make this change.`;
@@ -13,11 +17,12 @@ export function recordWriteFailure(error: unknown) {
     if (error.code === 'unique_conflict')
       return msg`Another record already has this value. Choose a different value.`;
     if (error.status === 400 || error.status === 422)
-      return msg`Some values need a change. Check the fields before saving.`;
+      return msg`Some values need a change. Check the fields.`;
+    if (error.code === 'stale_update') return msg`This update changed. Reload to see the latest.`;
     if (error.status === 409 || error.status === 412)
-      return msg`The record has changed. Check the latest values before trying again.`;
+      return msg`This changed since you opened it. Check the latest version and try again.`;
   }
-  return msg`The change could not be confirmed. Check the latest record before trying again.`;
+  return fallback;
 }
 
 const statusWords: Record<string, ReturnType<typeof msg>> = {
@@ -26,15 +31,20 @@ const statusWords: Record<string, ReturnType<typeof msg>> = {
   pending_review: msg`Pending review`,
   ended: msg`Ended`,
   rejected: msg`rejected`,
-  superseded: msg`superseded`,
-  retracted: msg`retracted`,
+  superseded: msg`replaced`,
+  retracted: msg`removed`,
   current: msg`current`,
   expired: msg`expired`,
   accepted: msg`accepted`,
   conflict: msg`conflict`,
 };
-export function recordStatus(status: string, i18n: I18n) {
-  const word = statusWords[status];
+/** The words the API uses, for Developer and Agent view. */
+const apiStatusWords: typeof statusWords = {
+  superseded: msg`superseded`,
+  retracted: msg`retracted`,
+};
+export function recordStatus(status: string, i18n: I18n, developer = false) {
+  const word = (developer ? apiStatusWords[status] : undefined) ?? statusWords[status];
   return word ? i18n._(word) : status;
 }
 

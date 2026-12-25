@@ -15,20 +15,20 @@ test('shows current provider evidence once and preserves immutable historical re
     0,
   );
   await page.goto(`${r.url}/app/r/${source.previousEventId}`);
-  await expect(page.getByText(/This provider revision was superseded/)).toBeVisible();
+  await expect(page.getByText(/A newer version replaced this one/)).toBeVisible();
   await expect(
     page.getByRole('button', { name: `Edit ${isolatedName('Title')}`, exact: true }),
   ).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add participant…', exact: true })).toHaveCount(0);
   await page.goto(`${r.url}/app/r/${source.currentEventId}`);
-  await expect(page.getByText(/This is the current provider revision/)).toBeVisible();
+  await expect(page.getByText(/This is the latest version/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Full text' })).toBeVisible();
   await expect(page.getByText(/We need the quote before the end of the month/)).toBeVisible();
   await expect(
     page.getByRole('link', { name: 'Original provider note', exact: true }),
   ).toBeVisible();
   await page.goto(`${r.url}/app/o/conversation?record=${source.currentEventId}`);
-  await expect(page.getByText(/This is the current provider revision/)).toBeVisible();
+  await expect(page.getByText(/This is the latest version/)).toBeVisible();
   await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
   const reference = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
@@ -43,7 +43,7 @@ test('lets an admin correct a synced event in the web app and restore the source
   const source = await r.sourceEvidence();
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/e/${source.previousEventId}`);
-  await expect(page.getByText(/This provider revision was superseded/)).toBeVisible();
+  await expect(page.getByText(/A newer version replaced this one/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Correct synced event' })).toHaveCount(0);
 
   await page.goto(`${r.url}/app/e/${source.currentEventId}`);

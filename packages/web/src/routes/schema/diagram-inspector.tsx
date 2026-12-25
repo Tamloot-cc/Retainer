@@ -17,7 +17,7 @@ import { FieldDetails } from './field-sheet.js';
 import { ABOUT_ROW, ANY_RECORD_NODE } from './schema-model.js';
 
 function endpointLabel(end: DiagramEnd, objects: Map<string, ObjectView>, i18n: I18n) {
-  if (end.node === ANY_RECORD_NODE) return translate(i18n)`Any entity`;
+  if (end.node === ANY_RECORD_NODE) return translate(i18n)`Any record`;
   const object = objects.get(end.node);
   const row =
     end.row === ABOUT_ROW
@@ -57,7 +57,7 @@ export function DiagramInspector({
   const object = objects.get(selection.node);
   const field = object?.fields.find((f) => f.name === selection.row);
   const about = selection.row === ABOUT_ROW && object?.class === 'event';
-  const title = about ? t`About` : (field?.label ?? object?.labelPlural ?? t`Any entity`);
+  const title = about ? t`About` : (field?.label ?? object?.labelPlural ?? t`Any record`);
   const connections = selection.row ? related.filter((edge) => activeEdges.has(edge.id)) : related;
 
   return (
@@ -123,12 +123,12 @@ export function DiagramInspector({
 
         {about ? (
           <Muted>
-            <Trans>An event can be about any number of entities.</Trans>
+            <Trans>An event can be about any number of records.</Trans>
           </Muted>
         ) : null}
         {!object ? (
           <Muted>
-            <Trans>Events can be about records of any entity type in this workspace.</Trans>
+            <Trans>Events can be about any kind of record in this workspace.</Trans>
           </Muted>
         ) : null}
         {connections.length ? (
@@ -170,7 +170,7 @@ export function DiagramInspector({
                           onClick={() => onInspect(neighbor.node)}
                         >
                           <Trans>Go to </Trans>
-                          {objects.get(neighbor.node)?.labelPlural ?? t`Any entity`}
+                          {objects.get(neighbor.node)?.labelPlural ?? t`Any record`}
                         </Button>
                       ) : null}
                     </div>

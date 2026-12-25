@@ -60,24 +60,18 @@ export function NotesSettings({
                       <bdi>{label}</bdi> needs an optional text field for AI notes.
                     </Trans>
                   ) : (
-                    <Trans>
-                      An optional text field is needed for AI notes. Ask your agent to check the
-                      recording schema.
-                    </Trans>
+                    <Trans>AI notes need an optional text field. Ask your agent to add one.</Trans>
                   )}
                 </Notice>
               ))
             : notes.problems.length > 0 && (
                 <Notice warning>
-                  <Trans>
-                    An optional text field is needed for AI notes. Ask your agent to check the
-                    recording schema.
-                  </Trans>
+                  <Trans>AI notes need an optional text field. Ask your agent to add one.</Trans>
                 </Notice>
               )}
           {plan.isPending ? (
             <Muted>
-              <Trans>Loading notes destinations…</Trans>
+              <Trans>Loading where notes are saved…</Trans>
             </Muted>
           ) : null}
           {plan.error ? (
@@ -93,7 +87,7 @@ export function NotesSettings({
               <p className="text-sm font-medium">
                 <Trans>Notes for {entry.label}</Trans>
               </p>
-              <Muted>{entry.fieldLabel ?? t`No notes destination`}</Muted>
+              <Muted>{entry.fieldLabel ?? t`Notes aren’t saved here`}</Muted>
               {!entry.workspaceBinding && (
                 <SettingsSelect
                   label={t`Override for ${entry.label}`}

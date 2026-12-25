@@ -161,6 +161,11 @@
 - Explain what failed and how to recover where the problem occurred.
   Keep drafts and filters intact. Give one recovery action for failures
   the user experiences as one problem. Offer retry only when it's safe.
+- Keep errors short: "Couldn't save. Try again." If retrying could do
+  something twice, such as creating a second key, say what may have
+  happened and what to check first instead.
+- Use plain words. Tool names, API routes and stored states belong in
+  Developer and Agent view, and server settings are named only to admins.
 
 ## Undo and destructive actions
 

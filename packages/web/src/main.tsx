@@ -724,7 +724,7 @@ const chatRoute = createRoute({
     ) : (
       <Page title={t`Chat is unavailable`}>
         <p className="text-sm text-muted-foreground">
-          <Trans>This server doesn’t run the workspace agent.</Trans>
+          <Trans>The workspace agent isn’t set up.</Trans>
         </p>
         <Link to="/">
           <Trans>Go home</Trans>
@@ -1497,7 +1497,7 @@ function App() {
   if (boot.mode === 'error')
     return (
       <Page title="Retainer">
-        <Notice error>{t`Retainer could not be reached. Reload the page to try again.`}</Notice>
+        <Notice error>{t`Couldn’t reach Retainer. Reload to try again.`}</Notice>
       </Page>
     );
   return (
@@ -1542,9 +1542,7 @@ function LanguageUnavailable() {
   if (!languageUnavailable) return null;
   return (
     <div className="fixed inset-x-3 bottom-3 z-70 mx-auto max-w-xl">
-      <Notice
-        error
-      >{t`Could not load the interface language. Reload the page to try again.`}</Notice>
+      <Notice error>{t`Couldn’t load your language. Reload to try again.`}</Notice>
     </div>
   );
 }

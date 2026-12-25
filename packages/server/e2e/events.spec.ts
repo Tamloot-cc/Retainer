@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { expandSidebarSection, openRecordType, signIn } from './helpers.js';
+import { expandSidebarSection, openRecordType, selectViewLevel, signIn } from './helpers.js';
 
 test('deletes an event and refreshes the affected memory', async ({ page, retainer: r }) => {
   const record = (await r.request('/objects/person/records', { values: { name: 'Dana Levi' } }))
@@ -29,9 +29,7 @@ test('deletes an event and refreshes the affected memory', async ({ page, retain
   await page.getByRole('link', { name: 'Renewal call', exact: true }).click();
   await page.getByRole('button', { name: 'Delete event', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete event', exact: true }).click();
-  await expect(
-    page.getByText(/1 assertions retracted, 1 records recomputed, 1 facts hidden/),
-  ).toBeVisible();
+  await expect(page.getByText(/1 value removed, 1 record updated, 1 fact hidden/)).toBeVisible();
   await page.goto(`${r.url}/app/r/${record.id}`);
   await page.getByRole('button', { name: 'Facts', exact: true }).click();
   await expect(page.getByText('No facts yet')).toBeVisible();
@@ -91,11 +89,18 @@ test('groups the sidebar into Records and Activity, and explains what event list
   await expect(grid.getByText('gmail').first()).toBeVisible();
   // No New button, and a line that says why.
   await expect(page.getByRole('button', { name: /^New / })).toHaveCount(0);
+  await expect(page.getByText('Logged by agents and integrations.')).toBeVisible();
+  // The tool and route behind that line are for Developer view.
+  await expect(
+    page.getByRole('button', { name: 'Logged by agents and integrations.' }),
+  ).toHaveCount(0);
+  await selectViewLevel(page, 'Developer');
   await page.getByRole('button', { name: 'Logged by agents and integrations.' }).click();
   await expect(page.getByRole('dialog', { name: 'How events are logged' })).toContainText(
     'POST /v1/events',
   );
   await page.keyboard.press('Escape');
+  await selectViewLevel(page, 'Standard');
   // Two selected: delete, but no merge, and that is said.
   await grid.getByRole('checkbox', { name: 'Select \u2068Kickoff\u2069' }).check();
   await grid.getByRole('checkbox', { name: 'Select \u2068Pricing review\u2069' }).check();
@@ -259,11 +264,17 @@ test('an event page has comments, claims and history, and no memory of its own',
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/e/${call.id}`);
   const sections = page.getByRole('navigation', { name: 'Sections' });
-  await expect(sections.getByRole('button')).toHaveText([/^Comments/, /^Claims/, /^History/]);
+  await expect(sections.getByRole('button')).toHaveText([
+    /^Comments/,
+    /^What it added/,
+    /^History/,
+  ]);
   await expect(page.getByText('No comments yet')).toBeVisible();
 
-  await sections.getByRole('button', { name: /^Claims/ }).click();
-  await expect(sections.getByRole('button', { name: /^Claims/ })).toHaveText('Claims');
+  await sections.getByRole('button', { name: /^What it added/ }).click();
+  await expect(sections.getByRole('button', { name: /^What it added/ })).toHaveText(
+    'What it added',
+  );
   const values = page.getByRole('list', { name: 'Values citing this event' });
   await expect(values).toContainText('Name set to');
   await expect(values).toContainText('Acme Holdings');
@@ -279,13 +290,17 @@ test('an event page has comments, claims and history, and no memory of its own',
 
   // The same tabs on the record page and the sheet; an entity keeps its own.
   await page.goto(`${r.url}/app/r/${call.id}`);
-  await expect(sections.getByRole('button')).toHaveText([/^Comments/, /^Claims/, /^History/]);
+  await expect(sections.getByRole('button')).toHaveText([
+    /^Comments/,
+    /^What it added/,
+    /^History/,
+  ]);
   // A fact stored on the event itself stays reachable, in a tab only it gets.
   await r.request(`/records/${call.id}/facts`, { text: 'Recorded with consent' });
   await page.reload();
   await expect(sections.getByRole('button')).toHaveText([
     /^Comments/,
-    /^Claims/,
+    /^What it added/,
     /^History/,
     /^Facts/,
   ]);

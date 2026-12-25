@@ -28,17 +28,19 @@ describe('signInError', () => {
     for (const code of ['email_not_verified', 'EMAIL_NOT_VERIFIED', 'email_not_found']) {
       expect(signInError(code, i18n)).toMatch(/no verified email address/);
       expect(signInError(code, i18n)).toMatch(
-        /IT admin can verify your email domain with Microsoft/,
+        /IT admin to verify your email domain with Microsoft/,
       );
     }
   });
 
   it('sends someone whose address is already in use back the way they came', () => {
-    expect(signInError('account_not_linked', i18n)).toMatch(/Sign in the way you did before/);
+    expect(signInError('account_not_linked', i18n)).toMatch(
+      /already signs in another way\. Use that instead/,
+    );
   });
 
   it('falls back to a plain retry', () => {
-    expect(signInError('state_not_found', i18n)).toBe('Signing in did not work. Try again.');
+    expect(signInError('state_not_found', i18n)).toBe('Couldn’t sign in. Try again.');
   });
 });
 

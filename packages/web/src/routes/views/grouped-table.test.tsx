@@ -103,7 +103,7 @@ describe('GroupedTable', () => {
     show();
     expect(await screen.findByText('deal-1')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
-    expect(await screen.findByText('The request could not be completed.')).toBeTruthy();
+    expect(await screen.findByText('Something went wrong.')).toBeTruthy();
     expect(screen.getByText('deal-1')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
   });

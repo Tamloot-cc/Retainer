@@ -31,8 +31,8 @@ msgid " (Twilio {0})"
 msgstr " (Twilio {0})"
 
 #: src/routes/events/event-details.tsx
-msgid " Previous evidence:"
-msgstr " Previous evidence:"
+msgid " Previous version:"
+msgstr " Previous version:"
 
 #: src/routes/voice-agents/preview.tsx
 msgid " Test calls aren’t recorded."
@@ -242,9 +242,9 @@ msgstr "30 days"
 msgid "90 days"
 msgstr "90 days"
 
-#: src/routes/events/whatsapp-reply.tsx
-msgid "A previous send is unresolved. Check the Business App."
-msgstr "A previous send is unresolved. Check the Business App."
+#: src/routes/events/event-details.tsx
+msgid "A newer version replaced this one. What came from it stays in history."
+msgstr "A newer version replaced this one. What came from it stays in history."
 
 #: src/routes/recordings/page.tsx
 msgid "A second recording becomes a second event."
@@ -330,6 +330,10 @@ msgstr "Agents log events with"
 msgid "AI notes"
 msgstr "AI notes"
 
+#: src/routes/recordings/notes-settings.tsx
+msgid "AI notes need an optional text field. Ask your agent to add one."
+msgstr "AI notes need an optional text field. Ask your agent to add one."
+
 #: src/routes/events/feed-filters.tsx
 msgid "All events"
 msgstr "All events"
@@ -350,6 +354,10 @@ msgstr "Allow"
 msgid "Allow microphone access to talk in your browser."
 msgstr "Allow microphone access to talk in your browser."
 
+#: src/routes/recordings/parts.ts
+msgid "Allow the microphone in the address bar, then try again."
+msgstr "Allow the microphone in the address bar, then try again."
+
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Also affects"
 msgstr "Also affects"
@@ -358,13 +366,9 @@ msgstr "Also affects"
 msgid "Always assigned."
 msgstr "Always assigned."
 
-#: src/routes/voice-agents/web-links.tsx
-msgid "An operator must set up voice and bot protection first."
-msgstr "An operator must set up voice and bot protection first."
-
-#: src/routes/recordings/notes-settings.tsx
-msgid "An optional text field is needed for AI notes. Ask your agent to check the recording schema."
-msgstr "An optional text field is needed for AI notes. Ask your agent to check the recording schema."
+#: src/routes/events/whatsapp-reply.tsx
+msgid "An earlier reply is unconfirmed. Check the Business App."
+msgstr "An earlier reply is unconfirmed. Check the Business App."
 
 #: src/routes/voice-agents/numbers.tsx
 msgid "Another phone number"
@@ -419,6 +423,10 @@ msgstr "are unavailable in this workspace."
 msgid "Ask {others} for access"
 msgstr "Ask {others} for access"
 
+#: src/routes/recordings/page.tsx
+msgid "Ask a workspace admin to set it up."
+msgstr "Ask a workspace admin to set it up."
+
 #: src/routes/agent/chat.tsx
 msgid "Ask anything about your workspace."
 msgstr "Ask anything about your workspace."
@@ -428,12 +436,12 @@ msgid "Ask the agent…"
 msgstr "Ask the agent…"
 
 #: src/routes/recordings/settings.tsx
-msgid "Ask your agent to propose contact and conversation destinations for an admin to approve."
-msgstr "Ask your agent to propose contact and conversation destinations for an admin to approve."
+msgid "Ask your agent to set up where contacts and conversations are saved. An admin approves it."
+msgstr "Ask your agent to set up where contacts and conversations are saved. An admin approves it."
 
 #: src/routes/recordings/parts.ts
-msgid "Ask your workspace agent to set up recording destinations before recording."
-msgstr "Ask your workspace agent to set up recording destinations before recording."
+msgid "Ask your agent to set up where recordings are saved first."
+msgstr "Ask your agent to set up where recordings are saved first."
 
 #: src/routes/recordings/page.tsx
 msgid "Audio file to upload"
@@ -629,10 +637,6 @@ msgid "Company field"
 msgstr "Company field"
 
 #: src/routes/voice-agents/preview.tsx
-msgid "Complete workspace schema setup before publishing a voice agent."
-msgstr "Complete workspace schema setup before publishing a voice agent."
-
-#: src/routes/voice-agents/preview.tsx
 #: src/routes/voice-agents/public-call.tsx
 msgid "Connecting…"
 msgstr "Connecting…"
@@ -669,73 +673,49 @@ msgstr "Correct synced event"
 msgid "Corrections survive syncing. Empty a field to restore its source value."
 msgstr "Corrections survive syncing. Empty a field to restore its source value."
 
-#: src/routes/recordings/event-notes.tsx
-msgid "Could not load the notes. "
-msgstr "Could not load the notes. "
+#: src/routes/recordings/parts.ts
+msgid "Couldn’t add it to the timeline. An admin can check Settings → Recording."
+msgstr "Couldn’t add it to the timeline. An admin can check Settings → Recording."
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "Couldn’t change the number. Try again."
+msgstr "Couldn’t change the number. Try again."
 
 #: src/routes/events/activity.tsx
 msgid "Couldn’t check for new activity. "
 msgstr "Couldn’t check for new activity. "
 
-#: src/routes/events/whatsapp-reply.tsx
-msgid "Couldn’t confirm the consent update. Check the customer’s current consent before trying again."
-msgstr "Couldn’t confirm the consent update. Check the customer’s current consent before trying again."
-
-#: src/routes/events/event-details.tsx
-msgid "Couldn’t confirm the correction. Check the event’s current details before trying again."
-msgstr "Couldn’t confirm the correction. Check the event’s current details before trying again."
-
-#: src/routes/events/event-details.tsx
-msgid "Couldn’t confirm the event update. Check the event’s current details before trying again."
-msgstr "Couldn’t confirm the event update. Check the event’s current details before trying again."
-
-#: src/routes/recordings/event-notes.tsx
-msgid "Couldn’t confirm the fact was retracted. Reload and check whether it is still visible."
-msgstr "Couldn’t confirm the fact was retracted. Reload and check whether it is still visible."
-
-#: src/routes/voice-agents/numbers.tsx
-msgid "Couldn’t confirm the phone number. Reload to check who answers it."
-msgstr "Couldn’t confirm the phone number. Reload to check who answers it."
-
-#: src/routes/recordings/settings.tsx
-msgid "Couldn’t confirm the recording settings update. Reload and check the current settings before trying again."
-msgstr "Couldn’t confirm the recording settings update. Reload and check the current settings before trying again."
+#: src/routes/events/event.tsx
+msgid "Couldn’t check the event. Try again."
+msgstr "Couldn’t check the event. Try again."
 
 #: src/routes/recordings/parts.ts
-msgid "Couldn’t confirm the recording update. Check its current status before trying again."
-msgstr "Couldn’t confirm the recording update. Check its current status before trying again."
-
-#: src/routes/events/whatsapp-reply.tsx
-msgid "Couldn’t confirm the reply update. Check the Business App and the current status before trying again."
-msgstr "Couldn’t confirm the reply update. Check the Business App and the current status before trying again."
-
-#: src/routes/recordings/event-recording.tsx
-msgid "Couldn’t confirm the speaker name update. Reload and check the current name."
-msgstr "Couldn’t confirm the speaker name update. Reload and check the current name."
-
-#: src/routes/recordings/event-recording.tsx
-msgid "Couldn’t confirm the transcription request. Reload and check the transcript status."
-msgstr "Couldn’t confirm the transcription request. Reload and check the transcript status."
-
-#: src/routes/events/activity.tsx
-msgid "Couldn’t confirm the update was reverted. Check the activity before trying again."
-msgstr "Couldn’t confirm the update was reverted. Check the activity before trying again."
+msgid "Couldn’t confirm that worked. Check the recording before trying again."
+msgstr "Couldn’t confirm that worked. Check the recording before trying again."
 
 #: src/routes/voice-agents/chat-block.tsx
-msgid "Couldn’t confirm the voice preview was prepared. Check the chat for a saved preview before trying again."
-msgstr "Couldn’t confirm the voice preview was prepared. Check the chat for a saved preview before trying again."
+msgid "Couldn’t confirm the preview. Check the chat before trying again."
+msgstr "Couldn’t confirm the preview. Check the chat before trying again."
 
-#: src/routes/voice-agents/web-links.tsx
-msgid "Couldn’t confirm the web link update. Reload to check the current link."
-msgstr "Couldn’t confirm the web link update. Reload to check the current link."
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Couldn’t confirm the reply. Check the Business App before trying again."
+msgstr "Couldn’t confirm the reply. Check the Business App before trying again."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Couldn’t confirm the reply. Check the conversation before trying again."
+msgstr "Couldn’t confirm the reply. Check the conversation before trying again."
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Couldn’t confirm this was saved. Check the customer’s consent before trying again."
+msgstr "Couldn’t confirm this was saved. Check the customer’s consent before trying again."
 
 #: src/routes/voice-agents/decision-card.tsx
-msgid "Couldn’t confirm your decision. Reload and check the decision status before trying again."
-msgstr "Couldn’t confirm your decision. Reload and check the decision status before trying again."
+msgid "Couldn’t confirm your decision. Reload to check."
+msgstr "Couldn’t confirm your decision. Reload to check."
 
 #: src/routes/events/event.tsx
-msgid "Couldn’t delete the event. Check your access and the event’s current status."
-msgstr "Couldn’t delete the event. Check your access and the event’s current status."
+msgid "Couldn’t delete the event. Try again."
+msgstr "Couldn’t delete the event. Try again."
 
 #: src/routes/events/activity.tsx
 msgid "Couldn’t load activity"
@@ -777,6 +757,10 @@ msgstr "Couldn’t load recording settings"
 msgid "Couldn’t load recordings"
 msgstr "Couldn’t load recordings"
 
+#: src/routes/voice-agents/public-call.tsx
+msgid "Couldn’t load the browser check. Reload to try again."
+msgstr "Couldn’t load the browser check. Reload to try again."
+
 #: src/routes/events/event-details.tsx
 msgid "Couldn’t load the full text. Try again."
 msgstr "Couldn’t load the full text. Try again."
@@ -788,6 +772,14 @@ msgstr "Couldn’t load the members. Try again."
 #: src/routes/recordings/notes-settings.tsx
 msgid "Couldn’t load the notes plan"
 msgstr "Couldn’t load the notes plan"
+
+#: src/routes/recordings/event-notes.tsx
+msgid "Couldn’t load the notes. "
+msgstr "Couldn’t load the notes. "
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "Couldn’t load the numbers. Reload to try again."
+msgstr "Couldn’t load the numbers. Reload to try again."
 
 #: src/routes/recordings/event-recording.tsx
 msgid "Couldn’t load the transcript"
@@ -818,8 +810,12 @@ msgid "Couldn’t open the call. Check your connection and reload."
 msgstr "Couldn’t open the call. Check your connection and reload."
 
 #: src/routes/events/event-details.tsx
-msgid "Couldn’t open the edit chat. Check your connection and try again."
-msgstr "Couldn’t open the edit chat. Check your connection and try again."
+msgid "Couldn’t open the chat. Try again."
+msgstr "Couldn’t open the chat. Try again."
+
+#: src/routes/recordings/parts.ts
+msgid "Couldn’t put the audio together."
+msgstr "Couldn’t put the audio together."
 
 #: src/routes/events/activity.tsx
 msgid "Couldn’t refresh activity"
@@ -837,17 +833,54 @@ msgstr "Couldn’t refresh this automation"
 msgid "Couldn’t refresh what the agent did"
 msgstr "Couldn’t refresh what the agent did"
 
-#: src/routes/voice-agents/listed-members.tsx
-msgid "Couldn’t save the change. Reload the page and try again."
-msgstr "Couldn’t save the change. Reload the page and try again."
+#: src/routes/recordings/event-notes.tsx
+msgid "Couldn’t remove the fact. Try again."
+msgstr "Couldn’t remove the fact. Try again."
+
+#: src/routes/voice-agents/web-links.tsx
+msgid "Couldn’t remove the link. Try again."
+msgstr "Couldn’t remove the link. Try again."
+
+#: src/routes/events/activity.tsx
+msgid "Couldn’t revert this. Try again."
+msgstr "Couldn’t revert this. Try again."
 
 #: src/routes/recordings/page.tsx
-msgid "Couldn’t save the recording status on this device. Check the recordings below before finishing or discarding."
-msgstr "Couldn’t save the recording status on this device. Check the recordings below before finishing or discarding."
+msgid "Couldn’t save on this device. Check the recordings below before finishing or discarding."
+msgstr "Couldn’t save on this device. Check the recordings below before finishing or discarding."
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Couldn’t save the name. Try again."
+msgstr "Couldn’t save the name. Try again."
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Couldn’t save. Reload and try again."
+msgstr "Couldn’t save. Reload and try again."
+
+#: src/routes/recordings/settings.tsx
+msgid "Couldn’t save. Try again."
+msgstr "Couldn’t save. Try again."
+
+#: src/routes/recordings/parts.ts
+msgid "Couldn’t send the audio to be written out."
+msgstr "Couldn’t send the audio to be written out."
 
 #: src/routes/voice-agents/public-call.tsx
-msgid "Couldn’t start the call. Check microphone access and your connection before trying again."
-msgstr "Couldn’t start the call. Check microphone access and your connection before trying again."
+msgid "Couldn’t start the call. Check your microphone and connection."
+msgstr "Couldn’t start the call. Check your microphone and connection."
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Couldn’t start the transcription. Reload and try again."
+msgstr "Couldn’t start the transcription. Reload and try again."
+
+#: src/routes/recordings/event-recording.tsx
+#: src/routes/recordings/parts.ts
+msgid "Couldn’t write out the text."
+msgstr "Couldn’t write out the text."
+
+#: src/routes/recordings/event-notes.tsx
+msgid "Couldn’t write the notes."
+msgstr "Couldn’t write the notes."
 
 #: src/routes/recordings/notes-settings.tsx
 msgid "Create contacts for eligible guests"
@@ -1092,8 +1125,8 @@ msgstr "Event deleted"
 #. placeholder {1}: result.recomputedRecordIds.length
 #. placeholder {2}: result.hiddenFactIds.length
 #: src/routes/events/event.tsx
-msgid "Event deleted: {0} assertions retracted, {1} records recomputed, {2} facts hidden."
-msgstr "Event deleted: {0} assertions retracted, {1} records recomputed, {2} facts hidden."
+msgid "Event deleted: {0, plural, one {# value removed} other {# values removed}}, {1, plural, one {# record updated} other {# records updated}}, {2, plural, one {# fact hidden} other {# facts hidden}}."
+msgstr "Event deleted: {0, plural, one {# value removed} other {# values removed}}, {1, plural, one {# record updated} other {# records updated}}, {2, plural, one {# fact hidden} other {# facts hidden}}."
 
 #: src/routes/events/activity-state.ts
 msgid "Events"
@@ -1186,6 +1219,14 @@ msgstr "Finish now"
 #: src/routes/recordings/list.tsx
 msgid "Finish now: {name}"
 msgstr "Finish now: {name}"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Finish setting up the workspace before publishing."
+msgstr "Finish setting up the workspace before publishing."
+
+#: src/routes/recordings/settings.tsx
+msgid "First, set up where recordings are saved."
+msgstr "First, set up where recordings are saved."
 
 #: src/routes/agent/chat.tsx
 msgid "Follow up with someone"
@@ -1285,10 +1326,6 @@ msgstr "Instructions"
 msgid "Instructions for notes"
 msgstr "Instructions for notes"
 
-#: src/routes/recordings/parts.ts
-msgid "It could not be added to the timeline. An admin can check Settings → Recording."
-msgstr "It could not be added to the timeline. An admin can check Settings → Recording."
-
 #: src/routes/agent/model.ts
 msgid "it failed"
 msgstr "it failed"
@@ -1360,10 +1397,6 @@ msgstr "Loading automations…"
 msgid "Loading event…"
 msgstr "Loading event…"
 
-#: src/routes/recordings/notes-settings.tsx
-msgid "Loading notes destinations…"
-msgstr "Loading notes destinations…"
-
 #: src/routes/agent/chat-blocks.tsx
 #: src/routes/agent/tool-results.tsx
 msgid "Loading preview…"
@@ -1396,6 +1429,10 @@ msgstr "Loading the text…"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Loading what the agent did…"
 msgstr "Loading what the agent did…"
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "Loading where notes are saved…"
+msgstr "Loading where notes are saved…"
 
 #: src/routes/agent/chat.tsx
 msgid "Loading your chats…"
@@ -1493,10 +1530,6 @@ msgstr "New chat"
 msgid "New contacts are saved as {0} records."
 msgstr "New contacts are saved as {0} records."
 
-#: src/routes/recordings/settings.tsx
-msgid "New recordings require approved workspace destinations."
-msgstr "New recordings require approved workspace destinations."
-
 #: src/routes/events/activity.tsx
 msgid "New records, conversations and agent updates show up here."
 msgstr "New records, conversations and agent updates show up here."
@@ -1533,10 +1566,6 @@ msgstr "No microphone was found."
 msgid "No notes"
 msgstr "No notes"
 
-#: src/routes/recordings/notes-settings.tsx
-msgid "No notes destination"
-msgstr "No notes destination"
-
 #: src/routes/voice-agents/numbers.tsx
 msgid "No number yet."
 msgstr "No number yet."
@@ -1546,8 +1575,8 @@ msgid "No number yet. An Admin chooses one."
 msgstr "No number yet. An Admin chooses one."
 
 #: src/routes/voice-agents/numbers.tsx
-msgid "No number yet. An operator adds numbers to the workspace."
-msgstr "No number yet. An operator adds numbers to the workspace."
+msgid "No number yet. Ask whoever runs Retainer for you to add one."
+msgstr "No number yet. Ask whoever runs Retainer for you to add one."
 
 #: src/routes/events/event-details.tsx
 msgid "No participants"
@@ -1582,6 +1611,10 @@ msgstr "None"
 msgid "Not about any record"
 msgstr "Not about any record"
 
+#: src/routes/recordings/parts.ts
+msgid "Not discarded yet. Retainer keeps trying and sends nothing more."
+msgstr "Not discarded yet. Retainer keeps trying and sends nothing more."
+
 #: src/routes/agent/model.ts
 msgid "not found"
 msgstr "not found"
@@ -1606,9 +1639,9 @@ msgstr "Not the current value"
 msgid "Notes are ready."
 msgstr "Notes are ready."
 
-#: src/routes/recordings/event-notes.tsx
-msgid "Notes could not be written."
-msgstr "Notes could not be written."
+#: src/routes/recordings/notes-settings.tsx
+msgid "Notes aren’t saved here"
+msgstr "Notes aren’t saved here"
 
 #. placeholder {0}: entry.label
 #: src/routes/recordings/notes-settings.tsx
@@ -1935,8 +1968,9 @@ msgid "Recording is unavailable. Ask an admin to check the recording settings."
 msgstr "Recording is unavailable. Ask an admin to check the recording settings."
 
 #: src/routes/recordings/page.tsx
-msgid "Recording isn’t available on this server."
-msgstr "Recording isn’t available on this server."
+#: src/routes/recordings/settings.tsx
+msgid "Recording isn’t set up yet."
+msgstr "Recording isn’t set up yet."
 
 #: src/routes/recordings/page.tsx
 msgid "Recording now"
@@ -1991,6 +2025,10 @@ msgstr "Remove {0}"
 msgid "Remove {badge} skill"
 msgstr "Remove {badge} skill"
 
+#: src/routes/recordings/event-notes.tsx
+msgid "Remove fact"
+msgstr "Remove fact"
+
 #: src/routes/voice-agents/web-links.tsx
 msgid "Remove link"
 msgstr "Remove link"
@@ -2011,10 +2049,6 @@ msgstr "Result"
 #: src/routes/recordings/page.tsx
 msgid "Retainer is trying to send the saved recording again."
 msgstr "Retainer is trying to send the saved recording again."
-
-#: src/routes/recordings/event-notes.tsx
-msgid "Retract fact"
-msgstr "Retract fact"
 
 #: src/routes/recordings/page.tsx
 msgid "Retry discard"
@@ -2267,10 +2301,9 @@ msgstr "Sent"
 msgid "Sent to WhatsApp"
 msgstr "Sent to WhatsApp"
 
-#: src/routes/recordings/page.tsx
 #: src/routes/recordings/settings.tsx
-msgid "Set up file storage with RETAINER_FILE_STORAGE to enable recording."
-msgstr "Set up file storage with RETAINER_FILE_STORAGE to enable recording."
+msgid "Set <0>RETAINER_FILE_STORAGE</0> on the server."
+msgstr "Set <0>RETAINER_FILE_STORAGE</0> on the server."
 
 #: src/routes/events/event-details.tsx
 msgid "Several possible records"
@@ -2449,8 +2482,8 @@ msgid "Tests read live data. Nothing is changed or sent."
 msgstr "Tests read live data. Nothing is changed or sent."
 
 #: src/routes/recordings/parts.ts
-msgid "That audio format is unsupported. Try uploading a supported audio file."
-msgstr "That audio format is unsupported. Try uploading a supported audio file."
+msgid "That audio format isn’t supported. Choose another file."
+msgstr "That audio format isn’t supported. Choose another file."
 
 #: src/routes/recordings/parts.ts
 msgid "That file is not an audio format Retainer takes."
@@ -2459,6 +2492,10 @@ msgstr "That file is not an audio format Retainer takes."
 #: src/routes/recordings/parts.ts
 msgid "That file is too large to upload."
 msgstr "That file is too large to upload."
+
+#: src/routes/recordings/parts.ts
+msgid "That meeting is no longer available. Choose another."
+msgstr "That meeting is no longer available. Choose another."
 
 #: src/routes/agent/messages.tsx
 msgid "The agent"
@@ -2505,28 +2542,12 @@ msgid "The answer was cut short."
 msgstr "The answer was cut short."
 
 #: src/routes/recordings/parts.ts
-msgid "The audio could not be put together."
-msgstr "The audio could not be put together."
-
-#: src/routes/recordings/parts.ts
-msgid "The audio could not be sent to be written out."
-msgstr "The audio could not be sent to be written out."
-
-#: src/routes/recordings/parts.ts
-msgid "The audio has been erased, so the recording cannot be transcribed."
-msgstr "The audio has been erased, so the recording cannot be transcribed."
+msgid "The audio was deleted, so it can’t be transcribed."
+msgstr "The audio was deleted, so it can’t be transcribed."
 
 #: src/routes/recordings/event-recording.tsx
 msgid "The audio was erased"
 msgstr "The audio was erased"
-
-#: src/routes/voice-agents/public-call.tsx
-msgid "The browser check could not load. Reload to try again."
-msgstr "The browser check could not load. Reload to try again."
-
-#: src/routes/recordings/parts.ts
-msgid "The browser was not allowed to use the microphone. Allow it in the address bar, then try again."
-msgstr "The browser was not allowed to use the microphone. Allow it in the address bar, then try again."
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "The business number is disconnected."
@@ -2535,6 +2556,10 @@ msgstr "The business number is disconnected."
 #: src/routes/voice-agents/preview.tsx
 msgid "The calendar account owner must connect their account."
 msgstr "The calendar account owner must connect their account."
+
+#: src/routes/voice-agents/audio.ts
+msgid "The call couldn’t connect."
+msgstr "The call couldn’t connect."
 
 #: src/routes/voice-agents/audio.ts
 msgid "The call ended."
@@ -2561,6 +2586,10 @@ msgid "The event has been deleted."
 msgstr "The event has been deleted."
 
 #: src/routes/events/event.tsx
+msgid "The event may have been deleted."
+msgstr "The event may have been deleted."
+
+#: src/routes/events/event.tsx
 msgid "The event still exists. You can try deleting it again."
 msgstr "The event still exists. You can try deleting it again."
 
@@ -2571,6 +2600,10 @@ msgstr "the extension is no longer installed"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "The hand-off failed"
 msgstr "The hand-off failed"
+
+#: src/routes/voice-agents/web-links.tsx
+msgid "The link may have been added. Reload to check before adding another."
+msgstr "The link may have been added. Reload to check before adding another."
 
 #: src/routes/agent/model.ts
 msgid "The message couldn't be sent. Check your connection and try again."
@@ -2589,24 +2622,16 @@ msgid "The person who recorded it can no longer add to this workspace."
 msgstr "The person who recorded it can no longer add to this workspace."
 
 #: src/routes/voice-agents/preview.tsx
-msgid "The phone agent cannot be published yet."
-msgstr "The phone agent cannot be published yet."
+msgid "The phone agent can’t be published yet."
+msgstr "The phone agent can’t be published yet."
 
 #: src/routes/voice-agents/preview.tsx
 msgid "The phone agent needs changes before it can be published."
 msgstr "The phone agent needs changes before it can be published."
 
-#: src/routes/events/whatsapp-reply.tsx
-msgid "The recipient is no longer uniquely associated with this Person."
-msgstr "The recipient is no longer uniquely associated with this Person."
-
 #: src/routes/recordings/parts.ts
-msgid "The recording could not be discarded yet. Retainer keeps trying, and sends nothing more of it."
-msgstr "The recording could not be discarded yet. Retainer keeps trying, and sends nothing more of it."
-
-#: src/routes/recordings/page.tsx
-msgid "The recording reached the server’s size limit. The recording stopped and the audio already sent is kept."
-msgstr "The recording reached the server’s size limit. The recording stopped and the audio already sent is kept."
+msgid "The recording had already finished, so it wasn’t discarded."
+msgstr "The recording had already finished, so it wasn’t discarded."
 
 #. placeholder {0}: clock(notice.durationMs)
 #: src/routes/recordings/page.tsx
@@ -2621,21 +2646,21 @@ msgstr "The recording stopped at the limit on audio parts for one recording."
 msgid "The recording stopped at the size limit for one recording."
 msgstr "The recording stopped at the size limit for one recording."
 
+#: src/routes/recordings/page.tsx
+msgid "The recording stopped at the size limit. The audio already sent is kept."
+msgstr "The recording stopped at the size limit. The audio already sent is kept."
+
+#: src/routes/recordings/page.tsx
+msgid "The recording stopped because audio storage is full. The audio already sent is kept."
+msgstr "The recording stopped because audio storage is full. The audio already sent is kept."
+
 #: src/routes/recordings/event-recording.tsx
 msgid "The recording stopped early: this is the audio that arrived."
 msgstr "The recording stopped early: this is the audio that arrived."
 
-#: src/routes/recordings/parts.ts
-msgid "The recording was already finished on the server, so it was not discarded."
-msgstr "The recording was already finished on the server, so it was not discarded."
-
-#: src/routes/recordings/parts.ts
-msgid "The recording’s status changed. Check the available actions below."
-msgstr "The recording’s status changed. Check the available actions below."
-
 #: src/routes/events/whatsapp-reply.tsx
-msgid "The reply was not accepted. Check the delivery status before trying again."
-msgstr "The reply was not accepted. Check the delivery status before trying again."
+msgid "The reply wasn’t accepted. Check its status before trying again."
+msgstr "The reply wasn’t accepted. Check its status before trying again."
 
 #: src/routes/agent/model.ts
 msgid "the request was not valid"
@@ -2645,38 +2670,9 @@ msgstr "the request was not valid"
 msgid "The same for people linked to a matching record, such as their children, and the records linked to them"
 msgstr "The same for people linked to a matching record, such as their children, and the records linked to them"
 
-#: src/routes/recordings/parts.ts
-msgid "The selected meeting is no longer available. Choose another meeting."
-msgstr "The selected meeting is no longer available. Choose another meeting."
-
 #: src/routes/voice-agents/preview.tsx
-msgid "The test call could not continue. Check the connection and microphone before starting another."
-msgstr "The test call could not continue. Check the connection and microphone before starting another."
-
-#: src/routes/voice-agents/preview.tsx
-msgid "The test reply could not be confirmed. Check the conversation before trying again."
-msgstr "The test reply could not be confirmed. Check the conversation before trying again."
-
-#: src/routes/recordings/event-recording.tsx
-#: src/routes/recordings/parts.ts
-msgid "The text could not be written out."
-msgstr "The text could not be written out."
-
-#: src/routes/voice-agents/chat-block.tsx
-msgid "The voice draft is not valid JSON."
-msgstr "The voice draft is not valid JSON."
-
-#: src/routes/voice-agents/audio.ts
-msgid "The voice runtime could not connect."
-msgstr "The voice runtime could not connect."
-
-#: src/routes/recordings/page.tsx
-msgid "The workspace audio storage limit was reached. The recording stopped and the audio already sent is kept."
-msgstr "The workspace audio storage limit was reached. The recording stopped and the audio already sent is kept."
-
-#: src/routes/recordings/parts.ts
-msgid "There is no room for more audio in this workspace. Ask an admin to check audio storage."
-msgstr "There is no room for more audio in this workspace. Ask an admin to check audio storage."
+msgid "The test call stopped. Check your microphone and connection."
+msgstr "The test call stopped. Check your microphone and connection."
 
 #: src/routes/voice-agents/proposal-link.tsx
 msgid "They change how it answers from the next call."
@@ -2731,12 +2727,12 @@ msgid "This chat isn't available any more. Reload the page."
 msgstr "This chat isn't available any more. Reload the page."
 
 #: src/routes/events/event.tsx
-msgid "This deletes every message of the conversation and stops it from syncing from Companion again. You cannot undo this. The values it recorded are retracted and affected records recomputed."
-msgstr "This deletes every message of the conversation and stops it from syncing from Companion again. You cannot undo this. The values it recorded are retracted and affected records recomputed."
+msgid "This deletes every message of the conversation and stops it from syncing from Companion again. Values it added to other records are removed. You can’t undo this."
+msgstr "This deletes every message of the conversation and stops it from syncing from Companion again. Values it added to other records are removed. You can’t undo this."
 
 #: src/routes/events/event-details.tsx
-msgid "This is the current provider revision. Edits are imported as new evidence."
-msgstr "This is the current provider revision. Edits are imported as new evidence."
+msgid "This is the latest version. Later edits arrive as a new version."
+msgstr "This is the latest version. Later edits arrive as a new version."
 
 #: src/routes/voice-agents/public-call.tsx
 msgid "This link is not available."
@@ -2746,9 +2742,9 @@ msgstr "This link is not available."
 msgid "this needs a CLI elevation"
 msgstr "this needs a CLI elevation"
 
-#: src/routes/events/event-details.tsx
-msgid "This provider revision was superseded. Existing citations remain available in history."
-msgstr "This provider revision was superseded. Existing citations remain available in history."
+#: src/routes/events/whatsapp-reply.tsx
+msgid "This number no longer matches just one person."
+msgstr "This number no longer matches just one person."
 
 #: src/routes/events/event.tsx
 msgid "This record is not an event."
@@ -2757,6 +2753,10 @@ msgstr "This record is not an event."
 #: src/routes/recordings/parts.ts
 msgid "This recording can no longer be retried."
 msgstr "This recording can no longer be retried."
+
+#: src/routes/recordings/parts.ts
+msgid "This recording changed. Check it below."
+msgstr "This recording changed. Check it below."
 
 #: src/routes/recordings/parts.ts
 msgid "This recording is already on the timeline. Open its event to manage it."
@@ -2774,6 +2774,14 @@ msgstr "This recording is still going in another tab. Switch to that tab to fini
 msgid "This recording stopped before it was all sent. It is saved on this device."
 msgstr "This recording stopped before it was all sent. It is saved on this device."
 
+#: src/routes/voice-agents/chat-block.tsx
+msgid "This voice draft can’t be read. Ask the agent to prepare it again."
+msgstr "This voice draft can’t be read. Ask the agent to prepare it again."
+
+#: src/routes/recordings/parts.ts
+msgid "This workspace has no room for more audio. Ask an admin for help."
+msgstr "This workspace has no room for more audio. Ask an admin for help."
+
 #: src/routes/agent/messages.tsx
 msgid "Thought"
 msgstr "Thought"
@@ -2789,6 +2797,10 @@ msgstr "Title"
 #: src/routes/events/feed-filters.tsx
 msgid "To"
 msgstr "To"
+
+#: src/routes/recordings/page.tsx
+msgid "To turn it on, set RETAINER_FILE_STORAGE on the server."
+msgstr "To turn it on, set RETAINER_FILE_STORAGE on the server."
 
 #: src/routes/events/activity-state.ts
 msgid "Today"
@@ -2980,6 +2992,10 @@ msgstr "View"
 msgid "Voice"
 msgstr "Voice"
 
+#: src/routes/voice-agents/web-links.tsx
+msgid "Voice and bot protection must be set up on the server first."
+msgstr "Voice and bot protection must be set up on the server first."
+
 #: src/routes/voice-agents/preview.tsx
 msgid "Voice and chat tests are unavailable in this workspace."
 msgstr "Voice and chat tests are unavailable in this workspace."
@@ -2992,13 +3008,9 @@ msgstr "Voice test"
 msgid "Waiting for {others}"
 msgstr "Waiting for {others}"
 
-#: src/routes/events/event.tsx
-msgid "We couldn’t check the event. Check your connection and try again."
-msgstr "We couldn’t check the event. Check your connection and try again."
-
-#: src/routes/events/event.tsx
-msgid "We couldn’t confirm whether the event was deleted."
-msgstr "We couldn’t confirm whether the event was deleted."
+#: src/routes/voice-agents/web-links.tsx
+msgid "Web calls aren’t set up yet."
+msgstr "Web calls aren’t set up yet."
 
 #: src/routes/voice-agents/preview.tsx
 msgid "What a caller can reach"

@@ -156,9 +156,7 @@ it.each(['blank', 'edited', 'account changed', 'same account label'])(
       expect(start).not.toHaveBeenCalled();
       await user.click(button);
     }
-    await screen.findByText(
-      'The change could not be confirmed. Check its current state before trying again.',
-    );
+    await screen.findByText('Couldn’t confirm that worked. Check before trying again.');
     expect(field.matches(':disabled')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByText('Started.');
@@ -195,9 +193,7 @@ it('keeps the contact review across window focus and refreshes a rejected proof 
   expect(prepare).toHaveBeenCalledTimes(1);
   await user.type(guidance, 'Evenings');
   await user.click(screen.getByRole('button', { name: 'Start' }));
-  await screen.findByText(
-    'The item changed. Reload its current state and review the change again.',
-  );
+  await screen.findByText('This changed. Reload and check it again.');
   prepare.mockResolvedValueOnce({
     ...prepared,
     input,
@@ -264,7 +260,7 @@ it.each([false, true])(
     expect(start).not.toHaveBeenCalled();
     await user.click(confirm);
     expect((await modal.findByRole('alert')).textContent).toBe(
-      'The change could not be confirmed. Check its current state before trying again.',
+      'Couldn’t confirm that worked. Check before trying again.',
     );
     await user.click(confirm);
     expect((await modal.findByRole('link', { name: 'Dana' })).getAttribute('href')).toBe(

@@ -18,6 +18,7 @@ import { relationItems } from '../../fields/common.js';
 import { fields } from '../../fields/index.js';
 import { englishI18n } from '../../locales/i18n.js';
 import { Code, FitList, Muted, PanelBody, Popover, Stack } from '../../ui/index.js';
+import { useDeveloper } from '../developer.js';
 
 // Event type lists (5.3): the grid of an object list, with an event's
 // built-in columns and links shown as columns beside its fields.
@@ -271,11 +272,18 @@ export function ParticipantsCell({
 }
 
 /**
- * Why an event list has no New button: one muted line, with a help popover
- * naming the tool and route that log events.
+ * Why an event list has no New button: one muted line. At Developer and Agent
+ * a help popover names the tool and route that log events.
  */
 export function LoggedByAgents() {
   const { t } = useLingui();
+  const developer = useDeveloper();
+  if (!developer)
+    return (
+      <Muted small>
+        <Trans>Logged by agents and integrations.</Trans>
+      </Muted>
+    );
   return (
     <Popover
       label={t`How events are logged`}
