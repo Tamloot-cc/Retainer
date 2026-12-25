@@ -3,12 +3,13 @@ import { RING_PATH } from './brand.js';
 import { cn } from './core.js';
 
 /**
- * Each mood has a main animation in logo-mark.css and a duration (`--mark-cycle`).
+ * Idle stands still as the plain logo. Every other mood has a main animation in
+ * logo-mark.css and a duration (`--mark-cycle`).
  * `once` means the mood returns to idle when the animation ends. Stopping keeps
  * its final pose until the caller changes the mood.
  */
 export const CYCLE = {
-  idle: { name: 'retainer-mark-drift', ms: 3200, once: false },
+  idle: { name: null, ms: 0, once: false },
   listening: { name: 'retainer-mark-breathe', ms: 1600, once: false },
   thinking: { name: 'retainer-mark-spin', ms: 1400, once: false },
   reading: { name: 'retainer-mark-scan', ms: 2400, once: false },
@@ -17,7 +18,7 @@ export const CYCLE = {
   stopping: { name: 'retainer-mark-swing', ms: 1000, once: false },
   done: { name: 'retainer-mark-whirl', ms: 900, once: true },
   error: { name: 'retainer-mark-shake', ms: 900, once: true },
-} as const satisfies Record<string, { name: string; ms: number; once: boolean }>;
+} as const satisfies Record<string, { name: string | null; ms: number; once: boolean }>;
 export type LogoMood = keyof typeof CYCLE;
 
 /** The mood on screen, and the one it changes to when the current cycle ends. */
@@ -33,9 +34,9 @@ export type MoodEvent =
   | { type: 'cycle'; name: string; ended: boolean };
 
 /**
- * Most moods change at rest. Idle holds a different orientation and can leave
- * immediately. Error and Stopping interrupt the current animation so people see
- * the result immediately. One-shot moods return to idle unless another waits.
+ * Most moods change at rest. Idle is always at rest, so it leaves immediately.
+ * Error and Stopping interrupt the current animation so people see the result
+ * immediately. One-shot moods return to idle unless another waits.
  */
 export function moodReducer(state: MoodState, event: MoodEvent): MoodState {
   if (event.type === 'want') {
@@ -71,13 +72,13 @@ const POSE_LAYERS = ['breathe', 'turn', 'move', 'pop', 'upright'] as const;
  */
 export function LogoMark({
   mood = 'idle',
-  size = 32,
+  size = 28,
   tile = false,
   label,
   className,
 }: {
   mood?: LogoMood;
-  /** Width and height in CSS pixels. Below 32 the square gets hard to see. */
+  /** Width and height in CSS pixels. Below 28 the square gets hard to see. */
   size?: number;
   tile?: boolean;
   label?: string;
@@ -115,8 +116,8 @@ export function LogoMark({
   const cycle = CYCLE[state.shown];
   const waiting = state.next !== null || cycle.once;
   useEffect(() => {
-    if (!waiting) return;
     const { name, ms, once } = cycle;
+    if (!waiting || name === null) return;
     const timer = setTimeout(() => dispatch({ type: 'cycle', name, ended: once }), ms + 250);
     return () => clearTimeout(timer);
   }, [cycle, waiting]);

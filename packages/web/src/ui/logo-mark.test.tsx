@@ -95,8 +95,10 @@ describe('changing mood', () => {
 
 describe('logo-mark.css', () => {
   const css = readFileSync(join(here, 'logo-mark.css'), 'utf8');
-  it('has the keyframes and the rules for every mood the component waits on', () => {
+  it('keeps idle still, and has the keyframes and the rules for every other mood', () => {
+    expect(css).not.toContain('[data-mood="idle"]');
     for (const [mood, { name }] of Object.entries(CYCLE)) {
+      if (name === null) continue;
       expect(css).toContain(`@keyframes ${name} {`);
       expect(css).toContain(`[data-mood="${mood}"]`);
     }
@@ -116,17 +118,17 @@ describe('LogoMark', () => {
   });
 
   it('captures the live pose before switching to error', () => {
-    const { container, rerender } = render(<LogoMark mood="idle" />);
+    const { container, rerender } = render(<LogoMark mood="saving" />);
     const logo = mark(container);
     const turn = logo.querySelector<SVGGElement>('svg > .mark-breathe .mark-turn');
     const move = logo.querySelector<SVGGElement>('.mark-move');
     if (!turn || !move) throw new Error('Missing SVG layers');
-    turn.style.transform = 'rotate(-43.7deg)';
+    turn.style.transform = 'rotate(-35deg)';
     move.style.transform = 'translate(18px, -19px)';
 
     rerender(<LogoMark mood="error" />);
     expect(mood(logo)).toBe('error');
-    expect(logo.style.getPropertyValue('--mark-from-turn')).toBe('rotate(-43.7deg)');
+    expect(logo.style.getPropertyValue('--mark-from-turn')).toBe('rotate(-35deg)');
     expect(logo.style.getPropertyValue('--mark-from-move')).toBe('translate(18px, -19px)');
   });
 

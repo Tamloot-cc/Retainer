@@ -58,25 +58,16 @@
   border-radius: 22%;
 }
 
-/* The square keeps its original orientation relative to the ring. */
-.retainer-mark[data-mood="idle"] .mark-turn {
-  transform: rotate(-43.7deg);
-}
 .retainer-mark[data-mood="stopping"] {
   --mark-bottom: 136.3deg;
 }
 
-/* Moods. Animations exist only when motion is welcome; otherwise each mood is a still pose. */
+/* Moods. Idle has no rule: it is the plain logo, standing still. Animations exist only when motion is welcome; otherwise each mood is a still pose. */
 @media (prefers-reduced-motion: no-preference) {
   /* Give looping loaders their own compositor layer so the moving SVG does not
      share the full-page splash's paint surface. */
   .retainer-mark:is([data-mood="thinking"], [data-mood="working"]) {
     will-change: transform;
-  }
-
-  /* idle: the square levitates above the gap. */
-  .retainer-mark[data-mood="idle"] .mark-move {
-    animation: retainer-mark-drift var(--mark-cycle) ease-in-out infinite;
   }
 
   /* listening: the whole mark breathes in. */
@@ -156,15 +147,6 @@
   }
 }
 
-@keyframes retainer-mark-drift {
-  0%,
-  100% {
-    transform: translate(18px, -19px);
-  }
-  50% {
-    transform: translate(84px, -88px);
-  }
-}
 @keyframes retainer-mark-breathe {
   50% {
     transform: scale(1.06);
