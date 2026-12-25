@@ -84,6 +84,13 @@ for (const width of [1440, 320]) {
       await expect(page.getByRole('button', { name: 'שליחה' })).toBeEnabled();
       await expect(page.getByText('עדיין אין צ׳אטים', { exact: true })).toBeVisible();
       await take('chat-he');
+      // The Hebrew placeholder follows the page; typed text sets its own direction.
+      const message = page.getByRole('textbox', { name: 'הודעה' });
+      await message.fill('');
+      await expect(message).toHaveCSS('direction', 'rtl');
+      await take('chat-he-empty');
+      await message.fill('Hello');
+      await expect(message).toHaveCSS('direction', 'ltr');
     });
 
     test('public call failure follows the browser language', async ({

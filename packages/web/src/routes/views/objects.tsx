@@ -36,6 +36,7 @@ import {
   RecordAvatar,
   RecordLink,
   recordPage,
+  SheetPresence,
 } from '../../ui/index.js';
 import { composing, nextIndex, usePageKeys } from '../../ui/keyboard.js';
 import { usePhoneLayout } from '../../ui/phone-layout.js';
@@ -1597,9 +1598,9 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         />
       ) : null}
       {!blocked && menu.element}
-      {!blocked && search.record ? (
-        <RecordSheet id={search.record} onClose={() => void setSearch({ record: undefined })} />
-      ) : null}
+      <SheetPresence item={blocked ? undefined : search.record}>
+        {(id) => <RecordSheet id={id} onClose={() => void setSearch({ record: undefined })} />}
+      </SheetPresence>
     </Page>
   );
 }

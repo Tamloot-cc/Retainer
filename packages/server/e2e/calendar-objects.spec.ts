@@ -120,6 +120,8 @@ test('configures a calendar object and opens its records in both reading directi
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Send contract', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
+  // The sheet carries the same name until it has slid out.
+  await expect(page.getByRole('dialog', { name: 'Send contract' })).toHaveCount(0);
   await selectCalendarView(page, 'Month');
   await expect(marker).toBeVisible();
   await selectCalendarView(page, 'Day');

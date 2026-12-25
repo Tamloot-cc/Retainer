@@ -7,8 +7,18 @@ import { Ellipsis, Pause, Play } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { formatFor } from '../../locales/format.js';
-import { Badge, Button, Loading, Menu, MenuAction, Notice, Page, Tabs } from '../../ui/index.js';
-import { AutomationChatPanel, EditWithAgent } from '../agent/automation.js';
+import {
+  Badge,
+  Button,
+  Loading,
+  Menu,
+  MenuAction,
+  Notice,
+  Page,
+  SidePanelLayout,
+  Tabs,
+} from '../../ui/index.js';
+import { AutomationChatPanel, EditChatToggle, useEditChat } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { useSimple } from '../developer.js';
 import { buttonLinkClass, Strip } from '../jobs/decision.js';
@@ -167,12 +177,10 @@ function AutomationView({
   const restore = whole.find(({ action }) => action === 'restore_archive');
 
   const initialChat = useLocation({ select: (location) => location.state.automationChatId });
-  const [chatId, setChatId] = useState(initialChat);
-  const edit = useMutation({
-    mutationFn: () =>
-      agentId ? api.voiceAutomationChat(agentId) : api.automationChat(overview.id),
-    onSuccess: (chat) => setChatId(chat.id),
-  });
+  const chat = useEditChat(
+    () => (agentId ? api.voiceAutomationChat(agentId) : api.automationChat(overview.id)),
+    initialChat,
+  );
   const canAskAgent =
     !failure &&
     !archived &&
@@ -180,8 +188,8 @@ function AutomationView({
     canMutate(session) &&
     (!!agentId || plan?.canEdit === true);
   const fixWithAgent = canAskAgent ? (
-    <Button variant="primary" touch disabled={edit.isPending} onClick={() => edit.mutate()}>
-      {edit.isPending ? t`Opening chat…` : t`Fix with agent`}
+    <Button variant="primary" touch disabled={chat.pending} onClick={chat.open}>
+      {chat.pending ? t`Opening chat…` : t`Fix with agent`}
     </Button>
   ) : null;
 
@@ -249,237 +257,223 @@ function AutomationView({
   const blocked = plan?.triggers.filter(({ status }) => status === 'blocked') ?? [];
   const recentNote = changes.details?.recentChange?.note ?? active?.note;
   return (
-    <div className="flex min-w-0">
-      <div className="min-w-0 flex-1">
-        <Page
-          title={<bdi>{name}</bdi>}
-          breadcrumbs={<AutomationBreadcrumbs current={name} />}
-          titleActions={
-            <fieldset className="flex items-center justify-end gap-1">
-              <legend className="sr-only">
-                <Trans>Automation actions</Trans>
-              </legend>
-              {failure ? null : work.runNow}
-              {toggle || direct ? (
-                <Button
-                  touch
-                  className="min-w-[6.5rem]"
-                  disabled={changes.pending || pauseDirectly.isPending}
-                  onClick={() => (paused ? setPaused() : setPausing(true))}
-                >
-                  {paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />}
-                  {paused ? t`Resume` : t`Pause`}
-                </Button>
-              ) : null}
-              {restore ? (
-                <Button touch disabled={changes.pending} onClick={() => changes.run(restore)}>
-                  {changeLabel(restore, simple)}
-                </Button>
-              ) : null}
-              {menu.length || work.work || canPreview ? (
-                <Menu
-                  label={t`More actions`}
-                  align="end"
-                  trigger={
-                    <Button
-                      ref={work.menu}
-                      size="icon"
-                      variant="ghost"
-                      aria-label={t`More actions`}
-                      touch
-                    >
-                      <Ellipsis size={18} aria-hidden />
-                    </Button>
-                  }
-                >
-                  {canPreview ? (
-                    <MenuAction onSelect={() => setDryRun(true)}>
-                      <Trans>Dry run</Trans>
-                    </MenuAction>
-                  ) : null}
-                  {failure ? null : work.work}
-                  {menu.map((option) => (
-                    <MenuAction
-                      key={option.action}
-                      destructive={option.action === 'delete'}
-                      disabled={changes.pending}
-                      onSelect={() => changes.run(option)}
-                    >
-                      {changeLabel(option, simple)}
-                    </MenuAction>
-                  ))}
-                </Menu>
-              ) : null}
-            </fieldset>
-          }
-          actions={
-            canAskAgent ? (
-              <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} />
-            ) : null
-          }
-        >
-          {/* Below the title and its buttons, so the text has the page's full width on a phone. */}
-          <div className="-mt-4 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm text-muted-foreground sm:flex-nowrap">
-            <StateBadge state={state} />
-            {overview.description ? (
-              <p dir="auto" className="min-w-0 max-w-[720px] wrap-anywhere">
-                {overview.description}
-              </p>
+    <SidePanelLayout panel={<AutomationChatPanel chat={chat} name={name} note={recentNote} />}>
+      <Page
+        title={<bdi>{name}</bdi>}
+        breadcrumbs={<AutomationBreadcrumbs current={name} />}
+        titleActions={
+          <fieldset className="flex items-center justify-end gap-1">
+            <legend className="sr-only">
+              <Trans>Automation actions</Trans>
+            </legend>
+            {failure ? null : work.runNow}
+            {toggle || direct ? (
+              <Button
+                touch
+                className="min-w-[6.5rem]"
+                disabled={changes.pending || pauseDirectly.isPending}
+                onClick={() => (paused ? setPaused() : setPausing(true))}
+              >
+                {paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />}
+                {paused ? t`Resume` : t`Pause`}
+              </Button>
             ) : null}
-          </div>
-          {failure}
-          {pausing ? (
-            <PauseDialog
-              name={name}
-              overview={overview}
-              focus={focus}
-              onClose={() => setPausing(false)}
-              onConfirm={setPaused}
-            />
+            {restore ? (
+              <Button touch disabled={changes.pending} onClick={() => changes.run(restore)}>
+                {changeLabel(restore, simple)}
+              </Button>
+            ) : null}
+            {menu.length || work.work || canPreview ? (
+              <Menu
+                label={t`More actions`}
+                align="end"
+                trigger={
+                  <Button
+                    ref={work.menu}
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t`More actions`}
+                    touch
+                  >
+                    <Ellipsis size={18} aria-hidden />
+                  </Button>
+                }
+              >
+                {canPreview ? (
+                  <MenuAction onSelect={() => setDryRun(true)}>
+                    <Trans>Dry run</Trans>
+                  </MenuAction>
+                ) : null}
+                {failure ? null : work.work}
+                {menu.map((option) => (
+                  <MenuAction
+                    key={option.action}
+                    destructive={option.action === 'delete'}
+                    disabled={changes.pending}
+                    onSelect={() => changes.run(option)}
+                  >
+                    {changeLabel(option, simple)}
+                  </MenuAction>
+                ))}
+              </Menu>
+            ) : null}
+          </fieldset>
+        }
+        actions={<EditChatToggle chat={chat} canStart={canAskAgent} />}
+      >
+        {/* Below the title and its buttons, so the text has the page's full width on a phone. */}
+        <div className="-mt-4 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm text-muted-foreground sm:flex-nowrap">
+          <StateBadge state={state} />
+          {overview.description ? (
+            <p dir="auto" className="min-w-0 max-w-[720px] wrap-anywhere">
+              {overview.description}
+            </p>
           ) : null}
-          {changes.confirmation}
-          {changes.feedback}
-          {work.feedback}
-          {pauseDirectly.error ? (
-            <Notice error>{<OperationFailure error={pauseDirectly.error} />}</Notice>
-          ) : null}
-          {edit.error ? <Notice error>{<OperationFailure error={edit.error} />}</Notice> : null}
-          {plan?.operatorPauses?.map((pause) => (
-            <Notice key={pause.at} announce={false}>
-              <Trans>An operator paused this automation on</Trans>{' '}
-              {formatFor(i18n).timestamp(new Date(pause.at))}. {pause.reason}
-            </Notice>
-          ))}
-          {paused ? <PausedStrip overview={overview} focus={focus} fix={fixWithAgent} /> : null}
-          {paused && plan?.heldInboundCalls ? (
-            <Notice announce={false}>{copy.heldCalls(plan.heldInboundCalls)}</Notice>
-          ) : null}
-          {blocked.length ? (
-            <Strip
-              title={
-                blocked.length === 1
-                  ? t`A start rule is blocked`
-                  : t`${blocked.length} start rules are blocked`
-              }
-              text={blockedText(blocked[0]?.blockedCode, i18n)}
-            >
-              {overview.pausedBy === 'failures' ? null : fixWithAgent}
-            </Strip>
-          ) : null}
-          {agent && definition && !archived ? (
-            <MemberWarnings data={agent} active={definition} />
-          ) : null}
-          {agentId
-            ? proposals.map((proposal) => (
-                <ProposalLink key={proposal.id} id={agentId} proposal={proposal} />
-              ))
-            : null}
-          {draft && active ? (
-            <Strip
-              title={t`Changes to approve`}
-              text={versionChangeText(
-                active,
-                draft,
-                { noun: sendNoun(active.grantCeiling), focus, live },
-                i18n,
-              )}
-            >
-              {changes.details?.setupRequestId ? (
-                <Link
-                  className={buttonLinkClass}
-                  to="/automations/decide/$requestId"
-                  params={{ requestId: changes.details.setupRequestId }}
-                  search={{}}
-                >
-                  <Trans>Review changes</Trans>
-                </Link>
-              ) : draft.reviewDraftId ? (
-                <Link
-                  className={buttonLinkClass}
-                  to="/automations/decide/$requestId"
-                  params={{ requestId: draft.reviewDraftId }}
-                  search={{ kind: 'job' }}
-                >
-                  <Trans>Review changes</Trans>
-                </Link>
-              ) : (
-                <Link
-                  className={buttonLinkClass}
-                  to="/jobs/plans/$planId"
-                  params={{ planId: draft.planId }}
-                  search={{ version: draft.id }}
-                >
-                  <Trans>Review changes</Trans>
-                </Link>
-              )}
-            </Strip>
-          ) : null}
-          {dryRun && active ? (
-            <JobPreview key={active.id} version={active} onClose={() => setDryRun(false)} />
-          ) : null}
-          {stats.error && !notAllowed(stats.error) ? (
-            <QueryError
-              error={stats.error}
-              title={t`Couldn’t load the counts`}
-              retry={() => void stats.refetch()}
-              retrying={stats.isFetching}
-            />
-          ) : null}
-          <Tabs
-            label={t`Show`}
-            value={tab}
-            onChange={(next) => go({ tab: tabs.find(({ value }) => value === next)?.value })}
-            items={tabs}
+        </div>
+        {failure}
+        {pausing ? (
+          <PauseDialog
+            name={name}
+            overview={overview}
+            focus={focus}
+            onClose={() => setPausing(false)}
+            onConfirm={setPaused}
           />
-          {tab === 'people' && plan && active ? (
-            <>
-              {map}
-              <AutomationPeople
-                overview={overview}
-                plan={plan}
-                active={active}
-                stats={stats.data}
-                focus={focus}
-                show={search.show === 'ended' ? 'ended' : 'live'}
-                setShow={(show) => go({ tab, ...(show === 'ended' && { show }) })}
-              />
-            </>
-          ) : tab === 'conversations' ? (
-            <>
-              {people && overview.follows ? null : map}
-              <AutomationConversations
-                key={search.channel ?? 'all'}
-                overview={overview}
-                channel={search.channel}
-                onChannel={(channel) => go({ tab, ...(channel && { channel }) })}
-              />
-            </>
-          ) : (
-            <AutomationSetupTab
-              section={search.section}
-              onSection={(section) => go({ tab: 'setup', ...(section && { section }) })}
+        ) : null}
+        {changes.confirmation}
+        {changes.feedback}
+        {work.feedback}
+        {pauseDirectly.error ? (
+          <Notice error>{<OperationFailure error={pauseDirectly.error} />}</Notice>
+        ) : null}
+        {chat.error ? <Notice error>{<OperationFailure error={chat.error} />}</Notice> : null}
+        {plan?.operatorPauses?.map((pause) => (
+          <Notice key={pause.at} announce={false}>
+            <Trans>An operator paused this automation on</Trans>{' '}
+            {formatFor(i18n).timestamp(new Date(pause.at))}. {pause.reason}
+          </Notice>
+        ))}
+        {paused ? <PausedStrip overview={overview} focus={focus} fix={fixWithAgent} /> : null}
+        {paused && plan?.heldInboundCalls ? (
+          <Notice announce={false}>{copy.heldCalls(plan.heldInboundCalls)}</Notice>
+        ) : null}
+        {blocked.length ? (
+          <Strip
+            title={
+              blocked.length === 1
+                ? t`A start rule is blocked`
+                : t`${blocked.length} start rules are blocked`
+            }
+            text={blockedText(blocked[0]?.blockedCode, i18n)}
+          >
+            {overview.pausedBy === 'failures' ? null : fixWithAgent}
+          </Strip>
+        ) : null}
+        {agent && definition && !archived ? (
+          <MemberWarnings data={agent} active={definition} />
+        ) : null}
+        {agentId
+          ? proposals.map((proposal) => (
+              <ProposalLink key={proposal.id} id={agentId} proposal={proposal} />
+            ))
+          : null}
+        {draft && active ? (
+          <Strip
+            title={t`Changes to approve`}
+            text={versionChangeText(
+              active,
+              draft,
+              { noun: sendNoun(active.grantCeiling), focus, live },
+              i18n,
+            )}
+          >
+            {changes.details?.setupRequestId ? (
+              <Link
+                className={buttonLinkClass}
+                to="/automations/decide/$requestId"
+                params={{ requestId: changes.details.setupRequestId }}
+                search={{}}
+              >
+                <Trans>Review changes</Trans>
+              </Link>
+            ) : draft.reviewDraftId ? (
+              <Link
+                className={buttonLinkClass}
+                to="/automations/decide/$requestId"
+                params={{ requestId: draft.reviewDraftId }}
+                search={{ kind: 'job' }}
+              >
+                <Trans>Review changes</Trans>
+              </Link>
+            ) : (
+              <Link
+                className={buttonLinkClass}
+                to="/jobs/plans/$planId"
+                params={{ planId: draft.planId }}
+                search={{ version: draft.id }}
+              >
+                <Trans>Review changes</Trans>
+              </Link>
+            )}
+          </Strip>
+        ) : null}
+        {dryRun && active ? (
+          <JobPreview key={active.id} version={active} onClose={() => setDryRun(false)} />
+        ) : null}
+        {stats.error && !notAllowed(stats.error) ? (
+          <QueryError
+            error={stats.error}
+            title={t`Couldn’t load the counts`}
+            retry={() => void stats.refetch()}
+            retrying={stats.isFetching}
+          />
+        ) : null}
+        <Tabs
+          label={t`Show`}
+          value={tab}
+          onChange={(next) => go({ tab: tabs.find(({ value }) => value === next)?.value })}
+          items={tabs}
+        />
+        {tab === 'people' && plan && active ? (
+          <>
+            {map}
+            <AutomationPeople
               overview={overview}
-              agent={agent}
-              definition={definition}
               plan={plan}
               active={active}
+              stats={stats.data}
               focus={focus}
-              changes={changes}
-              editable={!failure && !archived}
-              refresh={refresh}
+              show={search.show === 'ended' ? 'ended' : 'live'}
+              setShow={(show) => go({ tab, ...(show === 'ended' && { show }) })}
             />
-          )}
-        </Page>
-      </div>
-      {chatId ? (
-        <AutomationChatPanel
-          id={chatId}
-          name={name}
-          note={recentNote}
-          onClose={() => setChatId(undefined)}
-        />
-      ) : null}
-    </div>
+          </>
+        ) : tab === 'conversations' ? (
+          <>
+            {people && overview.follows ? null : map}
+            <AutomationConversations
+              key={search.channel ?? 'all'}
+              overview={overview}
+              channel={search.channel}
+              onChannel={(channel) => go({ tab, ...(channel && { channel }) })}
+            />
+          </>
+        ) : (
+          <AutomationSetupTab
+            section={search.section}
+            onSection={(section) => go({ tab: 'setup', ...(section && { section }) })}
+            overview={overview}
+            agent={agent}
+            definition={definition}
+            plan={plan}
+            active={active}
+            focus={focus}
+            changes={changes}
+            editable={!failure && !archived}
+            refresh={refresh}
+          />
+        )}
+      </Page>
+    </SidePanelLayout>
   );
 }
 

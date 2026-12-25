@@ -38,6 +38,7 @@ import {
   Page,
   Row,
   Sheet,
+  SheetPresence,
   Stack,
 } from '../../ui/index.js';
 import { nextIndex, usePageKeys } from '../../ui/keyboard.js';
@@ -372,24 +373,26 @@ export function ActivityPage() {
           </Button>
         </div>
       </Dialog>
-      {recordId ? (
-        <Suspense
-          fallback={
-            <Sheet
-              title={t({ message: 'Record', context: 'CRM entry' })}
-              description={t`Record details`}
-              onClose={closeRecord}
-              getReturnFocus={(opener) => recordSheetReturnFocus(recordId, opener)}
-            >
-              <Loading>
-                <Trans>Loading record…</Trans>
-              </Loading>
-            </Sheet>
-          }
-        >
-          <RecordSheet id={recordId} onClose={closeRecord} />
-        </Suspense>
-      ) : null}
+      <SheetPresence item={recordId}>
+        {(id) => (
+          <Suspense
+            fallback={
+              <Sheet
+                title={t({ message: 'Record', context: 'CRM entry' })}
+                description={t`Record details`}
+                onClose={closeRecord}
+                getReturnFocus={(opener) => recordSheetReturnFocus(id, opener)}
+              >
+                <Loading>
+                  <Trans>Loading record…</Trans>
+                </Loading>
+              </Sheet>
+            }
+          >
+            <RecordSheet id={id} onClose={closeRecord} />
+          </Suspense>
+        )}
+      </SheetPresence>
     </Page>
   );
 }
