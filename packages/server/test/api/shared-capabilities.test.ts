@@ -816,6 +816,31 @@ it('refuses a shared name that assignments already use', async () => {
   ]);
 });
 
+it('makes a page link about a record the action fixes, when it is in reach', async () => {
+  const world = await clinic();
+  const fixed =
+    (value: string) =>
+    (action: CustomerAction): CustomerAction[] =>
+      action.kind === 'page_link'
+        ? [{ ...action, inputs: { patient: { source: 'fixed' as const, value } } }]
+        : [action];
+  const agent = await swap(world, 'proposal_link', fixed(world.dana));
+  const job = await assignment({ ...world, agent });
+  expect(output(await job.use('proposal_link'))).toEqual({
+    url: expect.stringContaining(pagesOrigin),
+  });
+  const { versionId } = await world.publish(
+    {
+      ...world.definition,
+      actions: world.definition.actions.flatMap((action) => fixed(world.noa)(action)),
+    },
+    { id: agent.id, expectedVersionId: agent.versionId },
+  );
+  await expect(
+    job.capabilities.use(job.run.lease, { name: 'proposal_link', versionId }, {}, noGuard),
+  ).rejects.toMatchObject({ code: 'record_out_of_reach' });
+});
+
 it('books only a time the search would offer, notice included', async () => {
   const world = await clinic((actions, { object, member }) => {
     const appointment = object('appointment');

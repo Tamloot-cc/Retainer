@@ -35,6 +35,7 @@ import type {
   JobOperation,
 } from '../job-runtime/types.js';
 import { whatsappLines } from '../job-runtime/whatsapp.js';
+import { publishedPages } from '../pages/service.js';
 import { memberReferences } from '../records/members.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import {
@@ -640,10 +641,13 @@ export class AssignmentCapabilities {
       }
       case 'page_link': {
         const inputs = await this.values(context, action, input);
+        const [page] = await publishedPages(tx, schema, [action.page]);
+        if (!page) throw invalid('This page is unavailable', 'capability_unavailable');
+        // Whether the agent named a record or the action fixes it, it must be in reach.
         const named = new Set(
-          Object.values(action.inputs).flatMap((binding) =>
-            binding.source === 'record'
-              ? [this.record(context, input[binding.argument]).object_type_id]
+          page.parameters.flatMap(({ key, type }) =>
+            type === 'record' && inputs[key] != null
+              ? [this.record(context, inputs[key]).object_type_id]
               : [],
           ),
         );
