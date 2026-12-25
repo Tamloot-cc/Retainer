@@ -7,7 +7,7 @@ description: Stress-test an entire Retainer workspace through realistic syntheti
 
 Act as a test controller, a synthetic customer, and an independent evaluator. Keep their knowledge separate. The customer acts on its persona and what the workspace has actually communicated. The controller knows plans and internal state. The evaluator grades against assertions written before the journey.
 
-Read [evaluation protocol](references/evaluation.md) for scenario design, evidence and triage. Read [identity and adapters](references/identity.md) for provisioning, reset and channel operations. Use the installed Retainer CLI skill and current CLI help for the target workspace.
+Read [evaluation protocol](references/evaluation.md) for scenario design, evidence and triage. Read [identity and adapters](references/identity.md) for provisioning, reset and channel operations. When the change under test is a prompt (Retainer's text, an agent's instructions or a plan's), start with the [prompt eval](references/prompt-eval.md): many simulated conversations per version, then a small live run. Use the installed Retainer CLI skill and current CLI help for the target workspace.
 
 ## 1. Discover and establish scope
 

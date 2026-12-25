@@ -1,3 +1,4 @@
+import { Resolver } from 'node:dns/promises';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -338,6 +339,21 @@ async function openTunnel(port) {
     delay(30_000).then(() => { throw new Error('Tunnel did not start'); }),
   ]);
 }
+// A quick tunnel announces its hostname before it resolves. Twilio drops a call
+// whose stream URL does not resolve yet (error 11100). Ask a public resolver, so
+// that this computer does not cache the early miss.
+async function tunnelReady(origin) {
+  const resolver = new Resolver();
+  resolver.setServers(['1.1.1.1', '8.8.8.8']);
+  for (let attempt = 0; attempt < 30; attempt++) {
+    if (await resolver.resolve4(new URL(origin).hostname).then((found) => found.length, () => 0)) {
+      await delay(3000);
+      return;
+    }
+    await delay(1000);
+  }
+  throw new Error('Tunnel hostname did not resolve');
+}
 async function restore() {
   if (!backup) return;
   const current = await client.incomingPhoneNumbers(backup.sid).fetch();
@@ -360,8 +376,7 @@ process.once('SIGTERM', () => complete('interrupted'));
 try {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   publicOrigin = await openTunnel(server.address().port);
-  // A quick tunnel can announce its hostname before the connection is ready.
-  await delay(2500);
+  await tunnelReady(publicOrigin);
   const [line] = await client.incomingPhoneNumbers.list({ phoneNumber: testNumber, limit: 1 });
   assert.ok(line && line.phoneNumber === testNumber && line.capabilities.voice, 'Evaluator voice number is not owned by this account');
   assert.ok(line.voiceUrl === profile.voice.idle_webhook_url && line.voiceMethod === profile.voice.idle_webhook_method,
