@@ -14,7 +14,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { cn, PANEL, PLACEMENT, ShortcutKeys } from './core.js';
+import { cn, keepMovedFocus, PANEL, PLACEMENT, ShortcutKeys } from './core.js';
 
 // Radix normally opens on pointerdown, which cancels native drag on a draggable trigger.
 function ClickTrigger({ onPointerDown: _, ...props }: React.ComponentProps<typeof Slot>) {
@@ -50,10 +50,15 @@ export function Menu({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     // Not modal, so a dialog opened from an item gets focus and pointer events.
     <MenuPrimitive.Root modal={false} open={open} onOpenChange={setOpen}>
-      <MenuPrimitive.Trigger asChild data-view-level-control={viewLevelControl ? '' : undefined}>
+      <MenuPrimitive.Trigger
+        asChild
+        ref={triggerRef}
+        data-view-level-control={viewLevelControl ? '' : undefined}
+      >
         {openOnClick ? (
           <ClickTrigger onClick={() => setOpen(!open)}>{trigger}</ClickTrigger>
         ) : (
@@ -64,7 +69,10 @@ export function Menu({
         <MenuPrimitive.Content
           data-view-level-control={viewLevelControl ? '' : undefined}
           aria-label={label}
-          onCloseAutoFocus={onCloseAutoFocus}
+          onCloseAutoFocus={(event) => {
+            onCloseAutoFocus?.(event);
+            keepMovedFocus(event, triggerRef.current);
+          }}
           onKeyDown={
             onKeyDown
               ? (event) => {

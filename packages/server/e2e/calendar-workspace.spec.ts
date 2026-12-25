@@ -222,6 +222,10 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   }
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: /Partner review/ })).toBeVisible();
+  // The next week loads ahead through the same route, so let it finish before the route goes.
+  const prefetched = await nextWeek;
+  expect(prefetched.ok()).toBe(true);
+  await prefetched.finished();
   await page.unroute('**/v1/calendar/query', delayGuest);
   // Two teammates' busy days overlap more meetings than a Week column fits:
   // the rest collapse into a "+N" that lists them.
@@ -264,9 +268,6 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await page.keyboard.press('Escape');
   await expect(kickoff).toBeFocused();
   expect(await grid.evaluate((element) => element.scrollTop)).toBe(scrollTop);
-  const prefetched = await nextWeek;
-  expect(prefetched.ok()).toBe(true);
-  await prefetched.finished();
   let repeatRequests = 0;
   page.on('request', (request) => {
     if (isNextTeamWeek(request)) repeatRequests += 1;

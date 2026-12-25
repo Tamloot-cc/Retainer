@@ -9,10 +9,11 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { useDisplay } from '../locales/format.js';
-import { cn, PANEL, PLACEMENT } from './core.js';
+import { cn, keepMovedFocus, PANEL, PLACEMENT } from './core.js';
 
 export type PickerOption = {
   value: string;
@@ -335,6 +336,7 @@ export function SelectMenu(props: SelectMenuProps) {
     prefix,
   } = props;
   const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpenState] = useState(false);
   const setOpen = (next: boolean) => {
     setOpenState(next);
@@ -376,7 +378,7 @@ export function SelectMenu(props: SelectMenuProps) {
       <span id={`${id}-label`} hidden>
         {label}
       </span>
-      <PopoverPrimitive.Trigger asChild>
+      <PopoverPrimitive.Trigger asChild ref={trigger}>
         <button
           type="button"
           aria-haspopup="listbox"
@@ -407,6 +409,7 @@ export function SelectMenu(props: SelectMenuProps) {
           aria-label={label}
           align="start"
           {...PLACEMENT}
+          onCloseAutoFocus={(event) => keepMovedFocus(event, trigger.current)}
           className={cn(
             PANEL,
             'flex max-h-[min(var(--radix-popover-content-available-height),24rem)] w-[max(var(--radix-popover-trigger-width),14rem)] max-w-[92vw] flex-col overflow-hidden',
