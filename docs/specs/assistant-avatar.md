@@ -45,7 +45,7 @@ turns back by the same amount, so it travels the circle without rotating.
 
 | Mood      | Motion                                                                                 | Cycle |
 | --------- | -------------------------------------------------------------------------------------- | ----- |
-| idle      | Still: the plain logo, in the pose the other moods start from                          | none  |
+| idle      | The plain logo at rest; near the end of each cycle, a small turn (40°) and back        | 7 s   |
 | listening | The whole mark breathes in, to 106%                                                    | 1.6 s |
 | thinking  | The square compresses during a wind-up, then grows as it sweeps counterclockwise      | 1.4 s |
 | reading   | The gap scans back and forth, pausing at each end                                      | 2.4 s |
@@ -60,8 +60,8 @@ turn followed by a 0.48-second pause, with `cubic-bezier(0.65, 0, 0.35, 1)`.
 
 ## 4. Changing mood
 
-Most moods wait for the shown one to finish its cycle. Idle is still, so it
-leaves immediately. Error appears immediately, and Stopping starts and
+Most moods wait for the shown one to finish its cycle. Idle rests most of
+its long cycle, so it leaves immediately. Error appears immediately, and Stopping starts and
 ends as soon as the cancellation state changes. Both start from the current
 pose. Error finishes restoring the original pose before shaking. `moodReducer` holds the rule and
 has its own tests. The end of a cycle comes from the mood's main animation

@@ -95,10 +95,8 @@ describe('changing mood', () => {
 
 describe('logo-mark.css', () => {
   const css = readFileSync(join(here, 'logo-mark.css'), 'utf8');
-  it('keeps idle still, and has the keyframes and the rules for every other mood', () => {
-    expect(css).not.toContain('[data-mood="idle"]');
+  it('has the keyframes and the rules for every mood the component waits on', () => {
     for (const [mood, { name }] of Object.entries(CYCLE)) {
-      if (name === null) continue;
       expect(css).toContain(`@keyframes ${name} {`);
       expect(css).toContain(`[data-mood="${mood}"]`);
     }

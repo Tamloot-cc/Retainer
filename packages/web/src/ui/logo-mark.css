@@ -62,12 +62,17 @@
   --mark-bottom: 136.3deg;
 }
 
-/* Moods. Idle has no rule: it is the plain logo, standing still. Animations exist only when motion is welcome; otherwise each mood is a still pose. */
+/* Moods. Animations exist only when motion is welcome; otherwise each mood is a still pose. */
 @media (prefers-reduced-motion: no-preference) {
   /* Give looping loaders their own compositor layer so the moving SVG does not
      share the full-page splash's paint surface. */
   .retainer-mark:is([data-mood="thinking"], [data-mood="working"]) {
     will-change: transform;
+  }
+
+  /* idle: at rest as the plain logo, with a small turn and back every 7 seconds. */
+  .retainer-mark[data-mood="idle"] :is(.mark-turn, .mark-upright) {
+    animation: retainer-mark-nudge var(--mark-cycle) ease-in-out infinite;
   }
 
   /* listening: the whole mark breathes in. */
@@ -147,6 +152,21 @@
   }
 }
 
+@keyframes retainer-mark-nudge {
+  0%,
+  78% {
+    transform: none;
+  }
+  86% {
+    transform: rotate(calc(-40deg * var(--dir)));
+  }
+  95% {
+    transform: rotate(calc(8deg * var(--dir)));
+  }
+  100% {
+    transform: none;
+  }
+}
 @keyframes retainer-mark-breathe {
   50% {
     transform: scale(1.06);
