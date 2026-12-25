@@ -3747,6 +3747,17 @@
                             }
                           },
                           "additionalProperties": false
+                        },
+                        "email": {
+                          "type": "object",
+                          "properties": {
+                            "style": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "additionalProperties": false
                         }
                       },
                       "required": ["name", "language", "instructions", "event", "voice"],
@@ -5335,6 +5346,17 @@
                             }
                           },
                           "additionalProperties": false
+                        },
+                        "email": {
+                          "type": "object",
+                          "properties": {
+                            "style": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "additionalProperties": false
                         }
                       },
                       "required": ["name", "language", "instructions", "event", "voice"],
@@ -6782,6 +6804,17 @@
                           "default": {
                             "style": ""
                           },
+                          "type": "object",
+                          "properties": {
+                            "style": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "email": {
                           "type": "object",
                           "properties": {
                             "style": {
@@ -12424,6 +12457,17 @@
                   "default": {
                     "style": ""
                   },
+                  "type": "object",
+                  "properties": {
+                    "style": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "email": {
                   "type": "object",
                   "properties": {
                     "style": {
