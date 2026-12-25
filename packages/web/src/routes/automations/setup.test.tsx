@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { renderLocalized as render } from '../../test-render.js';
 import { AutomationSetup } from './setup.js';
+import { TemplatePreview } from './setup-tab.js';
 
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<object>()),
@@ -102,4 +103,30 @@ it('names who answered a moved number before', async () => {
     movedNumber: { number: '+12025550100', from: { agentId: 'b', name: 'Night desk' } },
   });
   await screen.findByText(/Night desk.* answered before/);
+});
+
+it('lets each WhatsApp template part choose its own reading direction and keeps repeated replies', () => {
+  render(
+    <TemplatePreview
+      template={{
+        kind: 'whatsapp_template',
+        templateId: 'reminder',
+        name: 'reminder',
+        language: 'he',
+        text: 'Reminder',
+        header: 'Appointment',
+        body: 'שלום {{1}}',
+        footer: 'Clinic',
+        variables: ['1'],
+        buttons: [
+          { type: 'reply', text: 'אגיע' },
+          { type: 'reply', text: 'אגיע' },
+        ],
+      }}
+    />,
+  );
+  for (const part of ['Appointment', 'שלום {{1}}', 'Clinic', 'אגיע']) {
+    expect(screen.getAllByText(part).every((element) => element.dir === 'auto')).toBe(true);
+  }
+  expect(screen.getAllByText('אגיע')).toHaveLength(2);
 });
