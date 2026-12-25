@@ -2185,6 +2185,13 @@
       "when": 1798150095234,
       "tag": "0311_automation_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 312,
+      "version": "7",
+      "when": 1798201436509,
+      "tag": "0312_customer_action_sends",
+      "breakpoints": true
     }
   ]
 }

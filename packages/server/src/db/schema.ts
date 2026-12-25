@@ -4993,6 +4993,11 @@ export const customerActionCalls = pgTable(
       [t.workspaceId, t.conversationId],
       [customerConversations.workspaceId, customerConversations.id],
     ),
+    // What agents sent lately (`recentSends`). An index on `touched_records`
+    // would go unused: its operator is not leakproof, so row security runs first.
+    index('customer_action_calls_sends_idx')
+      .on(t.workspaceId, t.createdAt)
+      .where(sql`${t.effect}='send'`),
     tenantPolicy('customer_action_calls_workspace', t.workspaceId),
   ],
 ).enableRLS();

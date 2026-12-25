@@ -528,12 +528,13 @@ export function FieldProperty({
   const copyValue = primaryCopyValue(field.type, value);
   function done(outside = false) {
     // Commit the close first, so the Edit button exists to take focus back;
-    // after a click elsewhere, focus stays where the click put it.
+    // after a click elsewhere, also one made while the save was in flight,
+    // focus stays where the click put it.
     flushSync(() => {
       setKeepShown(!outside);
       setEditing(false);
     });
-    if (!outside) editButton.current?.focus();
+    if (!outside && document.activeElement === document.body) editButton.current?.focus();
   }
   return (
     <Property
