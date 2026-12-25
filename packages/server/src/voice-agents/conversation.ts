@@ -36,7 +36,7 @@ import { memberChoices, requireDefinition } from './definition.js';
 import { closeLineConversation, lineJob, lineTranscript } from './lines.js';
 import { tryLogMissedCustomerEvent } from './missed.js';
 import { forgetMailbox, isUnanswered, jobStopped, unansweredSummary } from './outbound.js';
-import { fitPhoneBrief } from './prompt-budget.js';
+import { fitOutboundBrief } from './prompt-budget.js';
 import {
   type ConversationRow,
   callRecordingLogsEvent,
@@ -495,7 +495,11 @@ export class CustomerConversations {
               },
         );
       if (row.channel === 'voice')
-        prepared.brief = await fitPhoneBrief(compile, prepared.brief, row.direction === 'inbound');
+        prepared.brief = await fitOutboundBrief(
+          compile,
+          prepared.brief,
+          row.direction === 'inbound',
+        );
       const session = compile(prepared.brief);
       const ensureTime = () => {
         if (signal?.aborted || (row.channel === 'voice' && Date.now() >= voiceDeadline))
