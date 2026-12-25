@@ -1217,6 +1217,12 @@ this:
   `style.css`, never the browser's), take a `label` and an optional
   `description`, and centre the control on the label's first line at any
   text size. A test fails if a screen draws its own.
+- Guidance goes behind the info button: pass `hint` to `Page`, `Panel`,
+  `Dialog`, `SettingsSection` or `Section`, `info` to `FormField`, or wrap any
+  other heading in `WithHint`. Don't add a muted line under a heading
+  (`DESIGN.md`, Steps and disclosure). Use `Dialog`'s `hint` only when the
+  dialog focuses a field on opening; otherwise the info button takes the
+  focus and its text opens by itself.
 
 ---
 

@@ -28,8 +28,8 @@ msgid " set to"
 msgstr " set to"
 
 #: src/routes/records/merge.tsx
-msgid "“Newest wins” keeps the value observed last, unless a person or integration set the other one. Lists of emails, phones and links are combined."
-msgstr "“Newest wins” keeps the value observed last, unless a person or integration set the other one. Lists of emails, phones and links are combined."
+msgid "“Newest wins” keeps the latest value, unless a person or integration set the other one."
+msgstr "“Newest wins” keeps the latest value, unless a person or integration set the other one."
 
 #: src/fields/member/member.tsx
 msgid "(left)"
@@ -40,16 +40,12 @@ msgid "(no access)"
 msgstr "(no access)"
 
 #: src/routes/schema/objects-tab.tsx
-msgid "), and people create and edit them here."
-msgstr "), and people create and edit them here."
+msgid "). People edit them here."
+msgstr "). People edit them here."
 
 #: src/routes/schema/objects-tab.tsx
-msgid "), with their participants and the records they are about."
-msgstr "), with their participants and the records they are about."
-
-#: src/routes/schema/objects-tab.tsx
-msgid "); logging the same source and ID again adds to the same event. People write notes here."
-msgstr "); logging the same source and ID again adds to the same event. People write notes here."
+msgid "). The same source and ID adds to the same event."
+msgstr "). The same source and ID adds to the same event."
 
 #. placeholder {0}: changes.data.total
 #: src/routes/schema/history-tab.tsx
@@ -221,9 +217,9 @@ msgstr "A person or integration already set this field"
 msgid "A record may already have been created from this form. Check the list before creating another."
 msgstr "A record may already have been created from this form. Check the list before creating another."
 
-#: src/routes/review/review.tsx
-msgid "A workspace admin can act on structure changes."
-msgstr "A workspace admin can act on structure changes."
+#: src/routes/schema/objects-tab.tsx
+msgid "A workspace admin can add the first ones."
+msgstr "A workspace admin can add the first ones."
 
 #: src/routes/schema/diagram-model.ts
 msgid "about"
@@ -371,6 +367,10 @@ msgstr "Added by a template or a person"
 #: src/fields/index.ts
 msgid "Address"
 msgstr "Address"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Adds ready-made objects and fields."
+msgstr "Adds ready-made objects and fields."
 
 #: src/provenance/index.tsx
 msgid "agent"
@@ -883,10 +883,6 @@ msgstr "Conversation: {0}. Notes: {1}."
 msgid "Conversations, appointments and updates will appear here."
 msgstr "Conversations, appointments and updates will appear here."
 
-#: src/routes/records/record-memory.tsx
-msgid "Conversations, past appointments, automation outcomes, field changes and team comments. Filter by activity or source."
-msgstr "Conversations, past appointments, automation outcomes, field changes and team comments. Filter by activity or source."
-
 #. placeholder {0}: v.lat
 #. placeholder {1}: v.lng
 #: src/fields/common.tsx
@@ -909,10 +905,6 @@ msgstr "Copy JSON"
 #: src/routes/records/actions.tsx
 msgid "Copy link"
 msgstr "Copy link"
-
-#: src/routes/schema/objects-tab.tsx
-msgid "Copy the objects and fields for a kind of work into this empty workspace."
-msgstr "Copy the objects and fields for a kind of work into this empty workspace."
 
 #: src/routes/records/actions.tsx
 msgid "Copy value"
@@ -1389,15 +1381,6 @@ msgstr "Event type"
 msgid "Events"
 msgstr "Events"
 
-#: src/routes/schema/objects-tab.tsx
-msgid "Events are what happened: conversations, notes and anything else with a time. Each has a source, participants and the records it is about, and is the evidence values and facts cite. Agents and integrations log them with "
-msgstr "Events are what happened: conversations, notes and anything else with a time. Each has a source, participants and the records it is about, and is the evidence values and facts cite. Agents and integrations log them with "
-
-#. placeholder {0}: object.labelSingular
-#: src/routes/schema/field-sheet.tsx
-msgid "Events attached to a {0} also appear on the record it points to. Turn it on only when regrouping old events after a reassignment is right."
-msgstr "Events attached to a {0} also appear on the record it points to. Turn it on only when regrouping old events after a reassignment is right."
-
 #: src/routes/schema/diagram-inspector.tsx
 msgid "Events can be about records of any entity type in this workspace."
 msgstr "Events can be about records of any entity type in this workspace."
@@ -1406,14 +1389,17 @@ msgstr "Events can be about records of any entity type in this workspace."
 msgid "Events in the pack"
 msgstr "Events in the pack"
 
-#. placeholder {0}: object.labelSingular
 #: src/routes/schema/objects-tab.tsx
-msgid "Every {0} has these besides its fields. Events are created only by logging them ("
-msgstr "Every {0} has these besides its fields. Events are created only by logging them ("
+msgid "Every event has these. Agents fill them with log_event."
+msgstr "Every event has these. Agents fill them with log_event."
 
 #: src/routes/schema/field-sheet.tsx
 msgid "Every record must have a value"
 msgstr "Every record must have a value"
+
+#: src/routes/records/record-memory.tsx
+msgid "Everything that happened: conversations, changes, comments and automations."
+msgstr "Everything that happened: conversations, changes, comments and automations."
 
 #: src/routes/schema/diagram-tab.tsx
 msgid "Exit full screen"
@@ -1553,8 +1539,8 @@ msgstr "Find object…"
 
 #. placeholder {0}: object ? isolate(object.labelSingular) : t`record`
 #: src/routes/records/merge.tsx
-msgid "Find the other {0}. You’ll compare the two before anything changes."
-msgstr "Find the other {0}. You’ll compare the two before anything changes."
+msgid "Find the other {0}. You compare them before anything changes."
+msgstr "Find the other {0}. You compare them before anything changes."
 
 #: src/fields/common.tsx
 msgid "First name"
@@ -1648,6 +1634,10 @@ msgstr "How agents use it"
 msgid "How records and activity work"
 msgstr "How records and activity work"
 
+#: src/routes/records/record-memory.tsx
+msgid "How these values changed, and who changed them."
+msgstr "How these values changed, and who changed them."
+
 #: src/routes/schema/field-sheet.tsx
 #: src/routes/schema/schema-model.ts
 msgid "If target is deleted"
@@ -1715,13 +1705,17 @@ msgstr "is required"
 msgid "It disappears for everyone on the team. This can't be undone here."
 msgstr "It disappears for everyone on the team. This can't be undone here."
 
-#: src/routes/records/record-actions.tsx
-msgid "It disappears from lists, search and the records that link to it. Its history stays stored, but it can’t be restored from the app."
-msgstr "It disappears from lists, search and the records that link to it. Its history stays stored, but it can’t be restored from the app."
-
 #: src/routes/records/record-memory.tsx
 msgid "It will disappear from current memory. Its history remains stored."
 msgstr "It will disappear from current memory. Its history remains stored."
+
+#: src/routes/records/record-actions.tsx
+msgid "It’s hidden from the workspace and can’t be restored from the app. Its history stays stored."
+msgstr "It’s hidden from the workspace and can’t be restored from the app. Its history stays stored."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Its events also appear on the record it points to. Reassigning it moves old events too."
+msgstr "Its events also appear on the record it points to. Reassigning it moves old events too."
 
 #: src/routes/schema/objects-tab.tsx
 msgid "Its ID in that channel; logging it again adds to the same event"
@@ -2273,10 +2267,6 @@ msgstr "Objects"
 msgid "Objects and their relations"
 msgstr "Objects and their relations"
 
-#: src/routes/schema/objects-tab.tsx
-msgid "Objects appear here once a template is applied or an agent’s proposal is approved."
-msgstr "Objects appear here once a template is applied or an agent’s proposal is approved."
-
 #: src/routes/records/agent-context.tsx
 msgid "Observed"
 msgstr "Observed"
@@ -2333,6 +2323,18 @@ msgstr "One {targets}"
 #: src/routes/schema/field-sheet.tsx
 msgid "One member"
 msgstr "One member"
+
+#: src/routes/review/review.tsx
+msgid "Only a workspace admin can act on structure changes."
+msgstr "Only a workspace admin can act on structure changes."
+
+#: src/routes/review/review.tsx
+msgid "Only someone with write access can act on proposed updates."
+msgstr "Only someone with write access can act on proposed updates."
+
+#: src/routes/review/review.tsx
+msgid "Only someone with write access can act on record decisions."
+msgstr "Only someone with write access can act on record decisions."
 
 #: src/routes/records/actions.tsx
 #: src/routes/review/agent-question.tsx
@@ -2674,13 +2676,9 @@ msgstr "records"
 msgid "Records"
 msgstr "Records"
 
-#: src/routes/schema/objects-tab.tsx
-msgid "Records are the things the workspace keeps track of: people, companies, deals. Each holds fields that change over time, and every value keeps who wrote it and why. Agents write them with "
-msgstr "Records are the things the workspace keeps track of: people, companies, deals. Each holds fields that change over time, and every value keeps who wrote it and why. Agents write them with "
-
 #: src/routes/records/record-memory.tsx
-msgid "Records connected to this one through a relation field in either direction."
-msgstr "Records connected to this one through a relation field in either direction."
+msgid "Records connected to this one."
+msgstr "Records connected to this one."
 
 #: src/routes/review/review.tsx
 msgid "Records in the way:"
@@ -3113,14 +3111,6 @@ msgstr "Someone in this workspace"
 msgid "Someone who can edit this workspace can answer: {0}."
 msgstr "Someone who can edit this workspace can answer: {0}."
 
-#: src/routes/review/review.tsx
-msgid "Someone with write access can act on proposed updates."
-msgstr "Someone with write access can act on proposed updates."
-
-#: src/routes/review/review.tsx
-msgid "Someone with write access can act on record decisions."
-msgstr "Someone with write access can act on record decisions."
-
 #: src/provenance/index.tsx
 #: src/routes/schema/objects-tab.tsx
 msgid "Source"
@@ -3219,8 +3209,8 @@ msgid "Team comments"
 msgstr "Team comments"
 
 #: src/routes/records/record-memory.tsx
-msgid "Team notes. Agents can read comments but never cite them."
-msgstr "Team notes. Agents can read comments but never cite them."
+msgid "Team notes. Agents can read them but never cite them."
+msgstr "Team notes. Agents can read them but never cite them."
 
 #: src/fields/index.ts
 msgid "Text"
@@ -3250,10 +3240,6 @@ msgstr "The change could not be confirmed. Check the latest record before trying
 msgid "The change failed. Review the current schema before trying again."
 msgstr "The change failed. Review the current schema before trying again."
 
-#: src/routes/schema/diagram-tab.tsx
-msgid "The diagram appears once the workspace has objects."
-msgstr "The diagram appears once the workspace has objects."
-
 #: src/routes/records/record-history.tsx
 msgid "The history changed since this page was loaded."
 msgstr "The history changed since this page was loaded."
@@ -3269,8 +3255,8 @@ msgid "the linked record"
 msgstr "the linked record"
 
 #: src/routes/records/merge.tsx
-msgid "The older record is kept, combining values, facts, events, history and links from both records. Choose which values to keep below. Existing links still work. A merge cannot be undone."
-msgstr "The older record is kept, combining values, facts, events, history and links from both records. Choose which values to keep below. Existing links still work. A merge cannot be undone."
+msgid "The older record stays and gets everything from both. Choose which values to keep. A merge cannot be undone."
+msgstr "The older record stays and gets everything from both. Choose which values to keep. A merge cannot be undone."
 
 #: src/routes/records/words.ts
 msgid "The record has changed. Check the latest values before trying again."
@@ -3305,10 +3291,6 @@ msgstr "The surviving record keeps the combined history and values under Retaine
 msgid "The two records hold the same values."
 msgstr "The two records hold the same values."
 
-#: src/routes/records/record-actions.tsx
-msgid "The values it recorded are retracted and affected records recomputed. Facts with no other live sources are hidden. It can’t be restored from the app."
-msgstr "The values it recorded are retracted and affected records recomputed. Facts with no other live sources are hidden. It can’t be restored from the app."
-
 #: src/routes/records/merge.tsx
 msgid "These are already one record."
 msgstr "These are already one record."
@@ -3318,8 +3300,12 @@ msgid "These records, or the ones deleted with them, changed since this was requ
 msgstr "These records, or the ones deleted with them, changed since this was requested. Check them again before you approve."
 
 #: src/routes/records/record-actions.tsx
-msgid "They disappear from lists, search and the records that link to them. Their history stays stored, but they can’t be restored from the app."
-msgstr "They disappear from lists, search and the records that link to them. Their history stays stored, but they can’t be restored from the app."
+msgid "They’re hidden from the workspace and can’t be restored from the app. Their history stays stored."
+msgstr "They’re hidden from the workspace and can’t be restored from the app. Their history stays stored."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Things you track, like people, companies and deals. Every value keeps who wrote it and why. Agents write them with "
+msgstr "Things you track, like people, companies and deals. Every value keeps who wrote it and why. Agents write them with "
 
 #: src/routes/review/review.tsx
 msgid "This changes parts of the workspace that already hold data. Renames, deletions and new rules can affect existing records and the agents that use them."
@@ -3537,12 +3523,8 @@ msgid "Values"
 msgstr "Values"
 
 #: src/routes/records/record-memory.tsx
-msgid "Values and facts on other records that cite this event appear here."
-msgstr "Values and facts on other records that cite this event appear here."
-
-#: src/routes/records/create-record.tsx
-msgid "Values are recorded as yours."
-msgstr "Values are recorded as yours."
+msgid "Values and facts this event added to other records. Outdated ones are marked."
+msgstr "Values and facts this event added to other records. Outdated ones are marked."
 
 #: src/routes/schema/field-sheet.tsx
 msgid "Values can repeat"
@@ -3552,13 +3534,13 @@ msgstr "Values can repeat"
 msgid "Values citing this event"
 msgstr "Values citing this event"
 
+#: src/routes/records/record-actions.tsx
+msgid "Values it gave other records are retracted. Facts with no other live source are hidden. It can’t be restored from the app."
+msgstr "Values it gave other records are retracted. Facts with no other live source are hidden. It can’t be restored from the app."
+
 #: src/routes/records/record-history.tsx
 msgid "Values set on these fields appear here, newest first."
 msgstr "Values set on these fields appear here, newest first."
-
-#: src/routes/records/record-memory.tsx
-msgid "Values set on these fields over time, and who set them."
-msgstr "Values set on these fields over time, and who set them."
 
 #. placeholder {0}: schema.workspace.schemaVersion
 #: src/routes/schema/schema.tsx
@@ -3615,20 +3597,20 @@ msgid "What an agent gets when it reads this record"
 msgstr "What an agent gets when it reads this record"
 
 #: src/routes/records/record-memory.tsx
-msgid "What came out of this event: field values and facts saved on other records because of it. A value that is no longer current is marked."
-msgstr "What came out of this event: field values and facts saved on other records because of it. A value that is no longer current is marked."
+msgid "What an agent gets when it reads this record with get_context."
+msgstr "What an agent gets when it reads this record with get_context."
 
 #: src/routes/schema/change-details.tsx
 msgid "What changes"
 msgstr "What changes"
 
-#: src/routes/records/record-memory.tsx
-msgid "What is known about this record, in plain words. Each fact shows where it came from."
-msgstr "What is known about this record, in plain words. Each fact shows where it came from."
+#: src/routes/schema/objects-tab.tsx
+msgid "What happened, like conversations and notes. Values and facts cite them as evidence. Agents and integrations log them with "
+msgstr "What happened, like conversations and notes. Values and facts cite them as evidence. Agents and integrations log them with "
 
 #: src/routes/records/record-memory.tsx
-msgid "What Retainer sends an agent that reads this record with get_context: its values, linked records, facts and recent events, fitted to a size budget."
-msgstr "What Retainer sends an agent that reads this record with get_context: its values, linked records, facts and recent events, fitted to a size budget."
+msgid "What’s known about this record, and where it came from."
+msgstr "What’s known about this record, and where it came from."
 
 #: src/routes/schema/objects-tab.tsx
 msgid "When it happened"

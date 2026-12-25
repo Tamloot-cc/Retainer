@@ -375,7 +375,7 @@ export function CustomerPreview({
       ) : (
         <>
           <Muted small>
-            <Trans>Tests can read records but won’t make changes or send messages.</Trans>
+            <Trans>Tests read live data. Nothing is changed or sent.</Trans>
             {voice && t` Test calls aren’t recorded.`}
           </Muted>
           <fieldset

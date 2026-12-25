@@ -32,10 +32,10 @@ export function chatStarter(
         about: staff
           ? t(
               i18n,
-            )`Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. Pin it to share it with the workspace.`
+            )`Describe it and the agent drafts it with your real numbers. Pin it to share it with the workspace.`
           : t(
               i18n,
-            )`Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. Pin it to keep it; only you see it until you share it.`,
+            )`Describe it and the agent drafts it with your real numbers. Pin it to keep it. Only you see it until you share it.`,
         skill: { kind: 'dashboard' },
       };
     case 'view': {
@@ -46,10 +46,10 @@ export function chatStarter(
         about: staff
           ? t(
               i18n,
-            )`Describe a view of ${plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. Save it to share it with the workspace.`
+            )`Describe the ${plural} you want to see, and how to sort or group them. Save the view to share it with the workspace.`
           : t(
               i18n,
-            )`Describe a view of ${plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. Save it to keep it; only you see it until you share it.`,
+            )`Describe the ${plural} you want to see, and how to sort or group them. Save the view to keep it. Only you see it until you share it.`,
         skill: { kind: 'view', object: { name: object.nameSingular, label: plural } },
       };
     }
@@ -57,7 +57,7 @@ export function chatStarter(
       return {
         about: t(
           i18n,
-        )`Describe what should happen and when. You’ll review the details before it goes live.`,
+        )`Say what should happen and when. It can go live as soon as its checks pass, and you can undo that.`,
         skill: { kind: 'automation' },
       };
   }

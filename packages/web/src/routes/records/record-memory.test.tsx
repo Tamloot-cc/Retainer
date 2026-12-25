@@ -177,7 +177,7 @@ describe('MemoryTabs', () => {
     expect(screen.queryByRole('button', { name: `About ${isolatedName('Comments')}` })).toBeNull();
     await userEvent.hover(screen.getByRole('button', { name: `About ${isolatedName('Claims')}` }));
     expect((await screen.findByRole('tooltip')).textContent).toContain(
-      'What came out of this event',
+      'Values and facts this event added to other records',
     );
   });
 

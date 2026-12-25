@@ -156,23 +156,16 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
             <Stack>
               <Muted>
                 <Trans>
-                  Sync one-to-one text from your existing WhatsApp Business number when the customer
-                  has one matching Person in this workspace. Workspace members and agents with
-                  access to the conversation can read its messages. Imported conversations remain
-                  after disconnect.
+                  Syncs new one-to-one texts you send and receive when the customer matches one
+                  Person here. Members and agents with access to the conversation can read them.
+                  Earlier chat history isn't imported. Imported conversations stay after you
+                  disconnect.
                 </Trans>
               </Muted>
               <Muted>
                 <Trans>
-                  Meta unlinks companion devices during signup. Relink supported devices afterward.
-                  Existing broadcast lists become read-only, and messages from some clients will
-                  only appear in WhatsApp.
-                </Trans>
-              </Muted>
-              <Muted>
-                <Trans>
-                  Retainer syncs new messages from the time you connect. Earlier chat history isn't
-                  imported, even if you choose to share it in the WhatsApp Business app.
+                  Meta unlinks companion devices during signup, so relink them after. Broadcast
+                  lists become read-only, and messages from some clients will only show in WhatsApp.
                 </Trans>
               </Muted>
               <Row>
@@ -239,10 +232,7 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
             {confirm ? (
               <Stack>
                 <p>
-                  <Trans>
-                    Disconnecting stops imports and replies. Saved conversations keep their existing
-                    access and deletion controls.
-                  </Trans>
+                  <Trans>This stops imports and replies. Saved conversations stay.</Trans>
                 </p>
                 <Row>
                   <Button

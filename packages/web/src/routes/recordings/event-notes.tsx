@@ -3,7 +3,7 @@ import type { RecordingNotesStatus } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { Button, Markdown, Muted, Notice, Row, Stack } from '../../ui/index.js';
+import { Button, Markdown, Muted, Notice, Row, Stack, WithHint } from '../../ui/index.js';
 import { CandidateRecord } from '../records/record-actions.js';
 
 export function EventNotes({
@@ -51,9 +51,14 @@ export function EventNotes({
   const people = notes.data?.people ?? [];
   return (
     <Stack>
-      <h3 className="font-medium">
-        <Trans>AI notes</Trans>
-      </h3>
+      <WithHint
+        label={t`AI notes`}
+        hint={t`Written by AI from the transcript. Check before you rely on it.`}
+      >
+        <h3 className="font-medium">
+          <Trans>AI notes</Trans>
+        </h3>
+      </WithHint>
       {notes.error ? (
         <Notice error>
           <Trans>Could not load the notes. </Trans>
@@ -77,9 +82,6 @@ export function EventNotes({
       </div>
       {current === 'ready' && notes.data?.text ? (
         <>
-          <Muted small>
-            <Trans>Written by AI from the transcript. Check it before you rely on it.</Trans>
-          </Muted>
           <div dir="auto">
             <Markdown>{notes.data.text}</Markdown>
           </div>

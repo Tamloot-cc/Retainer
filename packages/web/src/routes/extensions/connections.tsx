@@ -278,7 +278,7 @@ export function MemberConnectionPanel({
                 <Muted>
                   {own.settings.gmailCompose === true
                     ? t`Drafting and sending email is allowed.`
-                    : t`Import only. To draft and send email, disconnect and connect again, allowing it.`}
+                    : t`Import only. To send email, disconnect and connect again with sending allowed.`}
                 </Muted>
               ) : null}
               <ConnectionScan connection={own} />
@@ -295,7 +295,7 @@ export function MemberConnectionPanel({
               {human && oauth && calendar ? null : (
                 <Muted>
                   {human
-                    ? t`Connect your own account to share its data with this workspace.`
+                    ? t`Your account’s data is shared with this workspace.`
                     : t`A person must connect their account. Sign in with a user key or a person’s session.`}
                 </Muted>
               )}
@@ -312,12 +312,8 @@ export function MemberConnectionPanel({
                   <Trans>
                     Teammates can see the title, time, guests, location, meeting link and
                     description of every event on calendars you choose to import, including personal
-                    and private ones. Sync starts with your primary calendar and covers the past
-                  </Trans>{' '}
-                  {installation.settings.historyDays ?? 90}{' '}
-                  <Trans>
-                    days through the year ahead. You can also use a whole calendar to block booking
-                    times only.
+                    and private ones. Sync starts with your primary calendar: the past{' '}
+                    {installation.settings.historyDays ?? 90} days and the year ahead.
                   </Trans>
                 </Muted>
               ) : null}
@@ -357,10 +353,10 @@ export function MemberConnectionPanel({
           {own ? (
             <Muted small>
               {gmail
-                ? t`Disconnecting stops Gmail imports. Imported messages stay in this workspace. Google’s grant stays active until you remove it in Google Account settings. Removing it may also disconnect Tamloot.`
+                ? t`Disconnecting stops imports; imported messages stay. Google keeps the access until you remove it in your Google Account, which may also disconnect Tamloot.`
                 : ownOAuth
-                  ? t`Disconnecting stops imports now and keeps imported records in the workspace. Retainer then gives up this workspace's access in ${provider}, retrying for up to a day.`
-                  : t`Disconnecting keeps imported records in the workspace. A completed scan can still have pending or failed imports.`}
+                  ? t`Disconnecting stops imports; imported records stay. Retainer then gives up its access in ${provider}, retrying for up to a day.`
+                  : t`Disconnecting stops imports; imported records stay.`}
             </Muted>
           ) : null}
         </ExtensionCard>
@@ -523,7 +519,7 @@ function ConnectionForm({
       >
         <Stack>
           <Muted>
-            <Trans>Data synced from this account is shared with the workspace.</Trans>
+            <Trans>Synced data is shared with the workspace.</Trans>
           </Muted>
           {save.error ? <Notice error>{<OperationFailure error={save.error} />}</Notice> : null}
           <SettingFields
@@ -713,17 +709,16 @@ function GmailAuthorization({
           ? t`This connection starts with new mail.`
           : t`This connection starts with up to ${days} days of email history.`}{' '}
         <Trans>
-          Qualifying message text is shared with workspace members and agents that can read
-          Conversations. History for newly added addresses follows the workspace limit at the time
-          they are added.
+          Members and agents who can read Conversations will see the text of qualifying messages.
+          Addresses added later bring in history up to the workspace limit at that time. Imported
+          messages stay if you disconnect.
         </Trans>
       </p>
       <p className="text-sm">
         <Trans>
-          Composio connects Retainer to Gmail and keeps your authorization current. Google may show
-          Composio’s name. The consent screen asks for full Gmail access and may also list access to
-          your Google contacts and profile. Retainer imports qualifying email and uses Gmail to
-          draft or send only if you enable that below.
+          Google may show the name Composio, the service that connects us. It asks for full Gmail
+          access, and may list your contacts and profile. Retainer only imports qualifying email,
+          and drafts or sends only if you allow it below.
         </Trans>
       </p>
       <Checkbox
@@ -745,8 +740,8 @@ function GmailAuthorization({
       />
       <p id={`${id}-sending`} className="text-sm">
         <Trans>
-          Lets you and your workspace chat draft and send email from this Gmail account when you
-          ask. To change this later, disconnect and connect again.
+          You and your workspace chat can draft and send from this account when you ask. To change
+          this later, disconnect and connect again.
         </Trans>
       </p>
       <Button type="submit" disabled={!enabled || start.isPending}>

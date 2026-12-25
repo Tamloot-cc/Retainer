@@ -685,11 +685,7 @@ export function ViewDialog({
         if (!open) onClose();
       }}
       title={view ? t`Edit view` : t`New view`}
-      description={
-        view
-          ? undefined
-          : t`Saves the filter, sort and columns on screen now, so anyone can come back to them.`
-      }
+      hint={view ? undefined : t`Saves the filter, sort and columns on screen now.`}
     >
       <Form onSubmit={() => void save()} autoFocus shortcut={savesByKey ? 's' : undefined}>
         <FormField label={t`Name`}>
@@ -723,7 +719,7 @@ export function ViewDialog({
         {fieldKind && layout ? (
           <FormField
             label={i18n._(layout.label)}
-            hint={i18n._(layout.hint)}
+            info={i18n._(layout.hint)}
             error={!candidates.length ? missing : undefined}
           >
             {candidates.length ? (
@@ -738,7 +734,7 @@ export function ViewDialog({
         ) : null}
         <FormField
           label={t`Who can see it`}
-          hint={ownsIt ? undefined : t`Only the person who made this view can change this`}
+          hint={ownsIt ? undefined : t`Only its creator can change this`}
         >
           {ownsIt ? (
             <Segmented
@@ -827,8 +823,8 @@ export function DeleteViewDialog({
       title={t`Delete “${isolate(view.name)}”?`}
       description={
         view.visibility === 'workspace'
-          ? t`The ${isolate(object.labelPlural)} stay as they are; only this view goes, for everyone in the workspace.`
-          : t`The ${isolate(object.labelPlural)} stay as they are; only this view goes.`
+          ? t`Only the view goes, for everyone in the workspace. The ${isolate(object.labelPlural)} stay.`
+          : t`Only the view goes. The ${isolate(object.labelPlural)} stay.`
       }
     >
       {error ? <Notice error>{i18n._(error)}</Notice> : null}

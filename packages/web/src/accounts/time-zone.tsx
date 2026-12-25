@@ -78,9 +78,6 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
   const value = chosen ?? current.data;
   return (
     <Stack>
-      <Muted>
-        <Trans>Workspace schedules use this time zone.</Trans>
-      </Muted>
       {admin ? (
         <>
           <ActionGroup>

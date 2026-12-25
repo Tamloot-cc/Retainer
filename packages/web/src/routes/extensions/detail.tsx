@@ -177,7 +177,7 @@ function InstalledExtension({
           {
             value: 'connections' as const,
             label: t`Connections`,
-            hint: t`Each person connects their own account. What it brings in is shared with the workspace.`,
+            hint: t`Everyone connects their own account. The workspace shares what it brings in.`,
           },
         ]
       : []),
@@ -186,7 +186,7 @@ function InstalledExtension({
           {
             value: 'bindings' as const,
             label: t`Destinations`,
-            hint: t`Which field each value this extension finds is written to.`,
+            hint: t`Where each value it finds is saved.`,
           },
         ]
       : []),
@@ -194,14 +194,14 @@ function InstalledExtension({
     {
       value: 'runs',
       label: t`Runs`,
-      hint: t`Each time the extension did work for this workspace, and how it ended.`,
+      hint: t`What it did, and how it went.`,
     },
     ...(admin && manifest?.execution === 'standalone'
       ? [
           {
             value: 'credentials' as const,
             label: t`App credentials`,
-            hint: t`Keys and connections the app uses to reach this workspace.`,
+            hint: t`What the app uses to reach this workspace. It can’t read personal memory.`,
           },
         ]
       : []),
@@ -292,7 +292,7 @@ function InstalledExtension({
       {release?.manifest.execution === 'standalone' && installation.state === 'active' ? (
         <Muted>
           <Trans>
-            To use additional scopes, issue a new installation key or reconnect the app with OAuth.
+            Need more scopes? Issue a new installation key, or reconnect the app with OAuth.
           </Trans>
         </Muted>
       ) : null}
@@ -387,10 +387,7 @@ function InstalledExtension({
         >
           <Stack>
             <p className="text-sm">
-              <Trans>
-                It loses its access to this workspace and stops running. The data it brought in, the
-                fields it added and its saved views stay.
-              </Trans>
+              <Trans>It stops running and loses access. Its data, fields and views stay.</Trans>
             </p>
             {manifest?.oauth && installation.connectionMethods?.includes('oauth') ? (
               <p className="text-sm">
@@ -599,10 +596,7 @@ function SettingsForm({
           />
         </fieldset>
         <Muted>
-          <Trans>
-            Saving stops pending runs and starts again with the new values. The connection stays on
-            and its app keys keep working.
-          </Trans>
+          <Trans>Saving restarts pending runs with the new values.</Trans>
         </Muted>
       </ExtensionCard>
     </form>
@@ -720,9 +714,7 @@ export function SourceSyncStatus({ installationId }: { installationId: string })
         <Trans>failed imports</Trans>
       </p>
       <Muted small>
-        <Trans>
-          A completed scan can still have pending or failed imports. See Runs for details.
-        </Trans>
+        <Trans>A completed scan can still have pending or failed imports.</Trans>
       </Muted>
     </section>
   );
@@ -766,18 +758,9 @@ export function InstallationCredentials({
   });
   return (
     <div className="flex max-w-2xl flex-col gap-5">
-      <Muted>
-        <Trans>
-          These credentials work for this app in this workspace. They have no access to personal
-          memory.
-        </Trans>
-      </Muted>
       {!keyMode ? (
         <Muted>
-          <Trans>
-            Start a connection from the app to approve access. Revoke its connection here to
-            disconnect it.
-          </Trans>
+          <Trans>Connect from the app. Revoke the connection here.</Trans>
         </Muted>
       ) : null}
       {credentials.error ? (

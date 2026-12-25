@@ -120,9 +120,8 @@ function SourcesTable({
     <div className="space-y-3">
       <Muted>
         <Trans>
-          Import meetings shares the title, time, guests and other details of every event with
-          teammates, including personal and private ones. Select only Block booking times to share
-          busy time for a whole calendar.
+          Import meetings shares the details of every event with teammates, including personal and
+          private ones. Block booking times shares only when you’re busy.
         </Trans>
       </Muted>
       {!calendar.listed ? (
@@ -201,10 +200,7 @@ function SourcesTable({
           </span>
         ) : (
           <Muted small>
-            <Trans>
-              Unticking takes a calendar’s meetings off your schedule immediately. New choices sync
-              within five minutes.
-            </Trans>
+            <Trans>Unticking removes its meetings now. New choices sync within five minutes.</Trans>
           </Muted>
         )}
         {editable ? (

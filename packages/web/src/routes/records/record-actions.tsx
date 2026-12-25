@@ -71,8 +71,8 @@ export function DeleteDialog({
       title={t`Delete ${isolate(title(record))}?`}
       description={
         isEvent
-          ? t`The values it recorded are retracted and affected records recomputed. Facts with no other live sources are hidden. It can’t be restored from the app.`
-          : t`It disappears from lists, search and the records that link to it. Its history stays stored, but it can’t be restored from the app.`
+          ? t`Values it gave other records are retracted. Facts with no other live source are hidden. It can’t be restored from the app.`
+          : t`It’s hidden from the workspace and can’t be restored from the app. Its history stays stored.`
       }
     >
       <Stack>
@@ -201,7 +201,7 @@ export function BulkDeleteDialog({
         if (!open && !busy) onClose();
       }}
       title={t`Delete ${count}?`}
-      description={t`They disappear from lists, search and the records that link to them. Their history stays stored, but they can’t be restored from the app.`}
+      description={t`They’re hidden from the workspace and can’t be restored from the app. Their history stays stored.`}
     >
       <Stack>
         {impact.error ? (

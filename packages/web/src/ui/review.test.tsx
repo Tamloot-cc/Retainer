@@ -42,12 +42,15 @@ describe('Review inbox explanations', () => {
     expect(screen.getByText('Current value').parentElement?.textContent).toContain('CTO');
     expect(screen.getByText('Proposed value').parentElement?.textContent).toContain('CEO');
   });
-  it('explains who can act and where participant issues are handled', () => {
+  it('says who can act, and explains the queue from its info button', async () => {
     const { rerender } = render(<ReviewIntroduction category="schema" readOnly />);
-    expect(screen.getByText(/A workspace admin can act/)).toBeTruthy();
+    expect(screen.getByText(/Only a workspace admin can act/)).toBeTruthy();
     rerender(<ReviewIntroduction category="unresolvedParticipants" readOnly={false} />);
-    expect(screen.getByText(/Open the related activity/)).toBeTruthy();
-    expect(screen.queryByText(/can act on them/)).toBeNull();
+    expect(screen.queryByText(/can act on these/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^About / }));
+    expect((await screen.findByRole('tooltip')).textContent).toContain(
+      'Open the activity to fix its participants.',
+    );
   });
   it('reads a structure change as was and now, inline when short and stacked when long', () => {
     const { container, rerender } = render(

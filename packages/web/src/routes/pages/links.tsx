@@ -85,8 +85,8 @@ export function LinksTab({
           title={t`No links yet`}
           description={
             page.state === 'published'
-              ? t`Create a public link to share with anyone, or a personalized link for one person.`
-              : t`Publish the page, then create a link to it.`
+              ? t`Make one for everyone, or one for each person.`
+              : t`Publish the page first.`
           }
           action={
             onCreate ? (
@@ -187,7 +187,7 @@ function LinkRow({ link }: { link: PageLink }) {
         }}
         closeDisabled={revoke.isPending}
         title={t`Revoke this link?`}
-        description={t`It stops opening and taking answers, for good. Answers already sent stay.`}
+        description={t`It stops working for good. Answers already sent stay.`}
       >
         {revoke.error ? <PagesFailure error={revoke.error} /> : null}
         <ActionGroup className="justify-end">
@@ -277,9 +277,9 @@ export function CreateLinkDialog({
       }
       description={
         step === 'done'
-          ? t`Nothing was sent. Copy the link and send it yourself.`
+          ? t`Copy it and send it yourself.`
           : step === 'review'
-            ? t`The link keeps these values, even if the records change later or are deleted. Revoke it to stop it.`
+            ? t`The link keeps these values, even if the records change or are deleted.`
             : t`The link always opens version ${version}, even after you publish a newer one.`
       }
     >
@@ -368,8 +368,8 @@ export function CreateLinkDialog({
           )}
           <p className="text-sm text-muted-foreground">
             {mode === 'public'
-              ? t`Everyone who opens it sees the same page. Use one link for many people.`
-              : t`Made for one person. Create a new link for each. Anyone who has the link can open it and answer.`}
+              ? t`Everyone sees the same page.`
+              : t`For one person, but anyone with the link can open it and answer.`}
           </p>
           {mode === 'personalized' ? (
             <PersonalizeFields parameters={parameters} value={personal} onChange={setPersonal} />

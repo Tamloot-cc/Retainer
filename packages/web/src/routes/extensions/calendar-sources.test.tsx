@@ -66,7 +66,7 @@ describe('calendar picker', () => {
       name: 'Block booking times from dana@example.test',
     });
     expect(screen.getByText(/including personal and private ones/).textContent).toContain(
-      'Select only Block booking times to share busy time for a whole calendar.',
+      'Block booking times shares only when you’re busy.',
     );
     expect((primaryBlock as HTMLInputElement).checked).toBe(true);
     expect((primaryBlock as HTMLInputElement).disabled).toBe(true);

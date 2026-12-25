@@ -1,7 +1,7 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ChevronDown } from 'lucide-react';
 import { Fragment, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Badge } from '../../ui/index.js';
+import { Badge, WithHint } from '../../ui/index.js';
 import { linkClass } from './decision.js';
 import type { changedRows, VersionRow } from './plain.js';
 
@@ -15,10 +15,22 @@ export function Fact({ label, children }: { label: ReactNode; children: ReactNod
   );
 }
 
-export function Group({ title, children }: { title: string; children: ReactNode }) {
+export function Group({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+}) {
   return (
     <section aria-label={title} className="flex flex-col gap-3">
-      <h2 className="border-b border-border pb-2 text-base font-semibold">{title}</h2>
+      <div className="border-b border-border pb-2">
+        <WithHint label={title} hint={hint}>
+          <h2 className="text-base font-semibold">{title}</h2>
+        </WithHint>
+      </div>
       <dl className="flex flex-col gap-5">{children}</dl>
     </section>
   );

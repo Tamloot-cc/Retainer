@@ -319,11 +319,6 @@ export function CreateRecordDialog({
             </Notice>
           ) : null}
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-            {list.length > 0 ? (
-              <p className="me-auto text-xs text-muted-foreground">
-                <Trans>Values are recorded as yours.</Trans>
-              </p>
-            ) : null}
             <div className="flex flex-wrap justify-end gap-2">
               <Button
                 variant="ghost"

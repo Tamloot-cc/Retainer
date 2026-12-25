@@ -109,7 +109,7 @@ export function DashboardsPage() {
             title={t`No dashboards yet`}
             description={
               canBuild
-                ? t`Ask the agent for a dashboard, such as “deals by stage this quarter”, then pin it.`
+                ? t`Ask the agent for one, like “deals by stage this quarter”.`
                 : t`Dashboards shared with you will appear here.`
             }
             action={

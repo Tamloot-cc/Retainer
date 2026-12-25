@@ -47,8 +47,7 @@ export function JobPreview({ version, onClose }: { version: JobPlanVersion; onCl
         <Trans>Dry run</Trans>
       </h3>
       <p className="text-sm text-muted-foreground">
-        <Trans>Shows what version</Trans> {version.number}{' '}
-        <Trans>would do with sample data. Nothing is sent or changed.</Trans>
+        <Trans>Version {version.number} on sample data. Nothing is sent or changed.</Trans>
       </p>
       {report ? (
         <>

@@ -214,10 +214,6 @@ msgstr "2 שורות"
 msgid "3 lines"
 msgstr "3 שורות"
 
-#: src/routes/pages/pages.tsx
-msgid "A deleted page stays here for 30 days."
-msgstr "דף שנמחק נשאר כאן 30 יום."
-
 #: src/routes/views/list-state.ts
 msgid "a member"
 msgstr "חבר"
@@ -225,10 +221,6 @@ msgstr "חבר"
 #: src/routes/pages/shared.tsx
 msgid "A newer version was published. Review the link again before creating it."
 msgstr "פורסמה גרסה חדשה יותר. יש לבדוק שוב את הקישור לפני יצירתו."
-
-#: src/routes/pages/pages.tsx
-msgid "A page is your own HTML, shared by link. It can greet each person and collect their answers."
-msgstr "דף הוא HTML משלך שמשותף בקישור. אפשר לפנות בו לכל אדם בשמו ולאסוף תשובות."
 
 #: src/routes/calendars/record-calendar.tsx
 #: src/routes/pages/links.tsx
@@ -387,8 +379,8 @@ msgid "Ask Chat to create a view"
 msgstr "בקשה בצ׳אט ליצור תצוגה"
 
 #: src/routes/dashboards/pages.tsx
-msgid "Ask the agent for a dashboard, such as “deals by stage this quarter”, then pin it."
-msgstr "אפשר לבקש מהסוכן לוח מחוונים, למשל ״עסקאות לפי שלב ברבעון הנוכחי״, ואז להצמיד אותו."
+msgid "Ask the agent for one, like “deals by stage this quarter”."
+msgstr "אפשר לבקש מהסוכן, למשל ״עסקאות לפי שלב ברבעון הזה״."
 
 #: src/routes/views/view-bar.tsx
 msgid "Ask the agent to create a view…"
@@ -694,6 +686,10 @@ msgid "Copied"
 msgstr "הועתק"
 
 #: src/routes/pages/links.tsx
+msgid "Copy it and send it yourself."
+msgstr "יש להעתיק ולשלוח באופן עצמאי."
+
+#: src/routes/pages/links.tsx
 msgid "Copy link"
 msgstr "העתקת קישור"
 
@@ -843,10 +839,6 @@ msgstr "ספירה בלבד"
 msgid "Create a link to share it. Nothing was sent."
 msgstr "כדי לשתף את הדף יש ליצור קישור. שום דבר לא נשלח."
 
-#: src/routes/pages/links.tsx
-msgid "Create a public link to share with anyone, or a personalized link for one person."
-msgstr "אפשר ליצור קישור ציבורי לשיתוף עם כולם, או קישור אישי לאדם אחד."
-
 #: src/routes/views/view-bar.tsx
 msgid "Create a view in Standard"
 msgstr "יצירת תצוגה במצב רגיל"
@@ -969,6 +961,10 @@ msgstr "הדף <0>{title}</0> נמחק, עם {links, plural, one {קישור א�
 #: src/routes/pages/shared.tsx
 msgid "Deleted or hidden record"
 msgstr "רשומה שנמחקה או מוסתרת"
+
+#: src/routes/pages/pages.tsx
+msgid "Deleted pages stay here for 30 days."
+msgstr "דפים שנמחקו נשארים כאן 30 יום."
 
 #: src/routes/views/view-bar.tsx
 msgid "Deleting…"
@@ -1094,8 +1090,8 @@ msgid "Everyone in the workspace"
 msgstr "כולם בסביבת העבודה"
 
 #: src/routes/pages/links.tsx
-msgid "Everyone who opens it sees the same page. Use one link for many people."
-msgstr "כל מי שפותח את הקישור רואה אותו דף. קישור אחד מתאים לאנשים רבים."
+msgid "Everyone sees the same page."
+msgstr "כולם רואים את אותו הדף."
 
 #: src/routes/dashboards/chat-block.tsx
 msgid "Existing dashboard"
@@ -1116,6 +1112,10 @@ msgstr "שדה"
 #: src/routes/pages/parameters.tsx
 msgid "Fields the visitor can see"
 msgstr "שדות שהמבקרים יכולים לראות"
+
+#: src/routes/pages/editor.tsx
+msgid "Filled in for each link, in <0>window.retainer.data</0>. The visitor can see all of them."
+msgstr "מתמלאים לכל קישור, בתוך <0>window.retainer.data</0>. המבקר יכול לראות את כולם."
 
 #: src/routes/views/list-controls.tsx
 #: src/routes/views/view-tools.tsx
@@ -1153,6 +1153,10 @@ msgstr "מיקוד בחיפוש ברשימה"
 #: src/routes/pages/links.tsx
 msgid "For"
 msgstr "עבור"
+
+#: src/routes/pages/links.tsx
+msgid "For one person, but anyone with the link can open it and answer."
+msgstr "לאדם אחד, אבל כל מי שהקישור בידיו יכול לפתוח ולענות."
 
 #: src/routes/calendars/agenda.tsx
 msgid "Free ·"
@@ -1283,16 +1287,16 @@ msgid "is within"
 msgstr "בטווח"
 
 #: src/routes/pages/links.tsx
-msgid "It stops opening and taking answers, for good. Answers already sent stay."
-msgstr "הקישור יפסיק להיפתח ולקבל תשובות, לצמיתות. תשובות שכבר נשלחו יישמרו."
+msgid "It stops working for good. Answers already sent stay."
+msgstr "הקישור מפסיק לפעול לצמיתות. תשובות שכבר נשלחו נשארות."
 
 #: src/routes/views/objects.tsx
 msgid "It was deleted or is no longer shared with you."
 msgstr "הפריט נמחק או שאינו משותף איתך עוד."
 
 #: src/routes/pages/page.tsx
-msgid "Its links stop working and its answers are hidden. You can restore all of it for 30 days."
-msgstr "הקישורים יפסיקו לעבוד והתשובות יוסתרו. אפשר לשחזר את הכול במשך 30 יום."
+msgid "Its links stop working and its answers are hidden. You can restore it for 30 days."
+msgstr "הקישורים שלו מפסיקים לפעול והתשובות מוסתרות. אפשר לשחזר במשך 30 יום."
 
 #: src/routes/calendars/meeting-card.tsx
 msgid "Join"
@@ -1338,6 +1342,10 @@ msgstr "המאוחר ביותר"
 msgid "Layout"
 msgstr "פריסה"
 
+#: src/routes/pages/parameters.tsx
+msgid "Leave empty to only link the record to the answers."
+msgstr "אם משאירים ריק, הרשומה רק מקושרת לתשובות."
+
 #: src/routes/pages/submissions.tsx
 msgid "Link"
 msgstr "קישור"
@@ -1358,6 +1366,10 @@ msgstr "קישור עבור <0>{0}</0>"
 #: src/routes/calendars/record-calendar.tsx
 msgid "linked record"
 msgstr "רשומה מקושרת"
+
+#: src/routes/pages/personalize.tsx
+msgid "Linked to the answers. Nothing shows on the page."
+msgstr "מקושרות לתשובות. דבר לא מוצג בדף."
 
 #: src/routes/pages/page.tsx
 msgid "Links"
@@ -1440,8 +1452,8 @@ msgid "Location:"
 msgstr "מיקום:"
 
 #: src/routes/pages/links.tsx
-msgid "Made for one person. Create a new link for each. Anyone who has the link can open it and answer."
-msgstr "מיועד לאדם אחד. יש ליצור קישור חדש לכל אדם. כל מי שהקישור בידיו יכול לפתוח אותו ולענות."
+msgid "Make one for everyone, or one for each person."
+msgstr "אפשר ליצור קישור אחד לכולם, או קישור לכל אדם."
 
 #: src/routes/dashboards/pages.tsx
 msgid "Make private"
@@ -1542,8 +1554,8 @@ msgid "New dashboard"
 msgstr "לוח מחוונים חדש"
 
 #: src/routes/pages/page.tsx
-msgid "New links will open what you saved. Links you already made keep their own version. Nothing is sent."
-msgstr "קישורים חדשים יפתחו את מה שנשמר. קישורים קיימים נשארים בגרסה שלהם. שום דבר לא נשלח."
+msgid "New links open this version. Existing links keep theirs."
+msgstr "קישורים חדשים פותחים את הגרסה הזו. קישורים קיימים נשארים עם הגרסה שלהם."
 
 #: src/routes/pages/editor.tsx
 #: src/routes/pages/pages.tsx
@@ -1735,13 +1747,13 @@ msgstr "לא מסונכרן"
 msgid "Not syncing: reconnect your calendar"
 msgstr "לא מסונכרן: יש לחבר מחדש את היומן"
 
+#: src/routes/pages/submissions.tsx
+msgid "Not verified: anyone with the link can answer."
+msgstr "לא מאומת: כל מי שהקישור בידיו יכול לענות."
+
 #: src/routes/pages/shared.tsx
 msgid "Nothing personal: every visitor sees the same page."
 msgstr "אין תוכן אישי: כל המבקרים רואים אותו דף."
-
-#: src/routes/pages/links.tsx
-msgid "Nothing was sent. Copy the link and send it yourself."
-msgstr "שום דבר לא נשלח. יש להעתיק את הקישור ולשלוח אותו בעצמך."
 
 #: src/routes/pages/parameters.tsx
 msgid "Number"
@@ -1760,20 +1772,30 @@ msgid "Occurred at"
 msgstr "מועד האירוע"
 
 #: src/routes/pages/editor.tsx
-msgid "One complete page with its styles, scripts and images inside it. Your agent can write and change it for you."
-msgstr "דף אחד שלם, עם העיצוב, הסקריפטים והתמונות בתוכו. הסוכן שלך יכול לכתוב ולשנות אותו בשבילך."
+msgid "One file, with its styles, scripts and images inside. Your agent can write it for you."
+msgstr "קובץ אחד, שכולל את העיצוב, הסקריפטים והתמונות. הסוכן יכול לכתוב אותו."
 
 #: src/routes/views/view-bar.tsx
 msgid "Only its creator"
 msgstr "רק מי שיצר"
 
 #: src/routes/views/view-bar.tsx
+msgid "Only its creator can change this"
+msgstr "רק מי שיצר את התצוגה יכול לשנות זאת"
+
+#: src/routes/views/view-bar.tsx
 msgid "Only me"
 msgstr "רק אני"
 
+#. placeholder {0}: isolate(object.labelPlural)
 #: src/routes/views/view-bar.tsx
-msgid "Only the person who made this view can change this"
-msgstr "רק מי שיצר את התצוגה יכול לשנות אותה"
+msgid "Only the view goes, for everyone in the workspace. The {0} stay."
+msgstr "רק התצוגה נמחקת, לכל חברי סביבת העבודה. {0} נשארים."
+
+#. placeholder {0}: isolate(object.labelPlural)
+#: src/routes/views/view-bar.tsx
+msgid "Only the view goes. The {0} stay."
+msgstr "רק התצוגה נמחקת. {0} נשארים."
 
 #: src/routes/views/view-bar.tsx
 msgid "Only you"
@@ -1840,10 +1862,6 @@ msgstr "אופציונלי"
 #: src/routes/pages/links.tsx
 msgid "Optional, in your time zone"
 msgstr "לא חובה, לפי אזור הזמן שלך"
-
-#: src/routes/pages/personalize.tsx
-msgid "Optional. They add nothing to the page."
-msgstr "לא חובה. הן לא מוסיפות דבר לדף."
 
 #: src/routes/pages/links.tsx
 msgid "Optional. Visitors never see it."
@@ -2015,8 +2033,8 @@ msgid "Publish page"
 msgstr "פרסום הדף"
 
 #: src/routes/pages/links.tsx
-msgid "Publish the page, then create a link to it."
-msgstr "יש לפרסם את הדף ואז ליצור אליו קישור."
+msgid "Publish the page first."
+msgstr "קודם צריך לפרסם את הדף."
 
 #: src/routes/pages/page.tsx
 msgid "Publish this page?"
@@ -2164,10 +2182,6 @@ msgstr "שחזור התשובות מ־{received}"
 msgid "Restored."
 msgstr "שוחזר."
 
-#: src/routes/pages/submissions.tsx
-msgid "Retainer doesn’t check who answered. Anyone with the link can send answers."
-msgstr "Retainer לא מאמת את זהות העונים. כל מי שהקישור בידיו יכול לשלוח תשובות."
-
 #: src/routes/views/settings-summary.tsx
 msgid "Retry filter labels"
 msgstr "ניסיון נוסף לטעינת תוויות המסננים"
@@ -2252,8 +2266,8 @@ msgid "Saved. Some of this page won’t work for visitors:"
 msgstr "נשמר. חלק מהדף לא יעבוד אצל המבקרים:"
 
 #: src/routes/views/view-bar.tsx
-msgid "Saves the filter, sort and columns on screen now, so anyone can come back to them."
-msgstr "שמירת המסננים, המיון והעמודות במסך הנוכחי כדי שאפשר יהיה לחזור אליהם."
+msgid "Saves the filter, sort and columns on screen now."
+msgstr "שומרת את הסינון, המיון והעמודות שמוצגים עכשיו."
 
 #: src/routes/views/view-bar.tsx
 msgid "Saving…"
@@ -2551,16 +2565,6 @@ msgstr "אולי"
 msgid "Text"
 msgstr "טקסט"
 
-#. placeholder {0}: isolate(object.labelPlural)
-#: src/routes/views/view-bar.tsx
-msgid "The {0} stay as they are; only this view goes, for everyone in the workspace."
-msgstr "{0} נשארים כפי שהם. רק התצוגה הזו תימחק עבור כל המשתמשים במרחב העבודה."
-
-#. placeholder {0}: isolate(object.labelPlural)
-#: src/routes/views/view-bar.tsx
-msgid "The {0} stay as they are; only this view goes."
-msgstr "{0} נשארים כפי שהם. רק התצוגה הזו תימחק."
-
 #: src/routes/views/views-state.ts
 msgid "The date field this calendar was placed by was removed, or can no longer place it. "
 msgstr "שדה התאריך של היומן הוסר או שכבר אי אפשר למקם באמצעותו רשומות. "
@@ -2598,8 +2602,8 @@ msgid "The link always opens version {version}, even after you publish a newer o
 msgstr "הקישור תמיד פותח את גרסה {version}, גם אחרי פרסום גרסה חדשה יותר."
 
 #: src/routes/pages/links.tsx
-msgid "The link keeps these values, even if the records change later or are deleted. Revoke it to stop it."
-msgstr "הקישור שומר את הערכים האלה גם אם הרשומות ישתנו או יימחקו. כדי לעצור אותו יש לבטל אותו."
+msgid "The link keeps these values, even if the records change or are deleted."
+msgstr "הקישור שומר את הערכים האלה, גם אם הרשומות ישתנו או יימחקו."
 
 #: src/routes/pages/submissions.tsx
 msgid "The link was made for"
@@ -2632,10 +2636,6 @@ msgstr "טיוטת התצוגה אינה שלמה."
 #: src/routes/pages/links.tsx
 msgid "The visitor can see"
 msgstr "המבקרים יכולים לראות"
-
-#: src/routes/pages/editor.tsx
-msgid "These inputs are filled in for each link. The page reads them from <0>window.retainer.data</0>, and its visitor can see all of them."
-msgstr "הקלטים האלה ממולאים עבור כל קישור. הדף קורא אותם מתוך <0>window.retainer.data</0>, והמבקרים יכולים לראות את כולם."
 
 #: src/routes/views/list-state.ts
 msgid "This address contains an invalid filter"
@@ -2719,8 +2719,8 @@ msgid "Time is determined by the linked meeting."
 msgstr "הזמן נקבע לפי הפגישה המקושרת."
 
 #: src/routes/calendars/schedule-dialog.tsx
-msgid "Times are in {zone}. You can edit the draft in Chat before sending it."
-msgstr "השעות לפי {zone}. אפשר לערוך את הטיוטה בצ׳אט לפני השליחה."
+msgid "Times are in {zone}. You can edit the draft in Chat."
+msgstr "השעות לפי {zone}. אפשר לערוך את הטיוטה בצ׳אט."
 
 #: src/routes/pages/editor.tsx
 msgid "Title"
@@ -2909,10 +2909,6 @@ msgstr "מי יכול לראות"
 msgid "Who is it for?"
 msgstr "למי הקישור מיועד?"
 
-#: src/routes/pages/parameters.tsx
-msgid "Without any, the record is only linked to the answers."
-msgstr "ללא שדות, הרשומה רק מקושרת לתשובות."
-
 #: src/routes/pages/preview.tsx
 msgid "Works until {expires}"
 msgstr "זמינה עד {expires}"
@@ -2945,3 +2941,7 @@ msgstr "יש שינויים שלא נשמרו"
 #: src/routes/pages/links.tsx
 msgid "Your note"
 msgstr "הערה שלך"
+
+#: src/routes/pages/pages.tsx
+msgid "Your own HTML, shared by link. It can greet people and collect answers."
+msgstr "HTML משלך, שמשותף בקישור. אפשר לפנות בו לאנשים בשמם ולאסוף תשובות."

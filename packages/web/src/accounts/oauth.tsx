@@ -170,8 +170,8 @@ function CliConsent({ account }: { account: Account }) {
                   </h2>
                   <p className="mt-0.5 text-muted-foreground">
                     <Trans>
-                      The CLI can read and make ordinary changes as an agent in every workspace you
-                      can open, within the limits of your role.
+                      It can read and make ordinary changes as an agent in every workspace you can
+                      open, within your role.
                     </Trans>
                   </p>
                 </div>
@@ -183,7 +183,7 @@ function CliConsent({ account }: { account: Account }) {
               onChange={(event) => setTrust(event.target.checked)}
               disabled={busy}
               label={t`Can act for me`}
-              description={t`The CLI, and any agent using it on this device, can make decisions I ask for in every workspace I can open, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time.`}
+              description={t`The CLI, and any agent using it on this device, can make decisions I ask for in every workspace I can open, like turning on automations or accepting changes. I can turn this off anytime.`}
             />
             <ConsentError submit={submit} />
           </div>
@@ -209,7 +209,7 @@ function CliConsent({ account }: { account: Account }) {
         </section>
         <p className="mt-4 text-center text-sm text-muted-foreground">
           <Trans>
-            You can disconnect the CLI anytime in{' '}
+            Disconnect anytime in{' '}
             <a
               className="rounded-sm font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               href="/app/account"
@@ -437,7 +437,7 @@ function PersonConsent({ account }: { account: Account }) {
               onChange={(event) => setAllowLinkedIn(event.target.checked)}
               disabled={locked}
               label={t`Allow LinkedIn message sync`}
-              description={t`Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact.`}
+              description={t`Saves conversations you open to this workspace, when the person is already a contact.`}
             />
           ) : null}
           {offerTrust ? (
@@ -447,12 +447,12 @@ function PersonConsent({ account }: { account: Account }) {
               onChange={(event) => setTrust(event.target.checked)}
               disabled={locked}
               label={t`Can act for me`}
-              description={t`${appName} can make decisions I ask for, such as turning on automations and accepting changes. I can undo most of them and turn this off at any time.`}
+              description={t`${appName} can make decisions I ask for, like turning on automations or accepting changes. I can turn this off anytime.`}
             />
           ) : null}
           <p className="text-sm text-muted-foreground">
             <Trans>
-              Access is limited to your role and excludes managing people or keys. Disconnect in{' '}
+              Limited to your role. It can’t manage people or keys. Disconnect anytime in{' '}
               <a className="underline" href="/app/account">
                 Your account
               </a>
@@ -660,8 +660,8 @@ function InstallationConsent({ account }: { account: Account }) {
         ) : null}
         <p className="text-sm text-muted-foreground">
           <Trans>
-            This access belongs to the workspace and continues if you leave. It cannot read your
-            personal memory. A workspace admin can disconnect it in Extensions.
+            It belongs to the workspace and continues if you leave. It cannot read your personal
+            memory. An admin can disconnect it in Extensions.
           </Trans>
         </p>
         <ReturnAddress host={returnsTo} />

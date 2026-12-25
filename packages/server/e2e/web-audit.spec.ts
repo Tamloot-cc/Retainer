@@ -140,7 +140,7 @@ test('review reveals hidden decisions after load, scroll and resize before actin
     r.keys.agent,
     'PATCH',
   );
-  await page.setViewportSize({ width: 700, height: 520 });
+  await page.setViewportSize({ width: 700, height: 420 });
   await signIn(page, r.url, r.keys.user);
   await page.goto(`${r.url}/app/review?tab=pendingAssertions`);
   const card = page.getByRole('region', { name: 'Dana Levi' });
@@ -165,7 +165,7 @@ test('review reveals hidden decisions after load, scroll and resize before actin
   await page.setViewportSize({ width: 1440, height: 1000 });
   await toTop();
   await expect(accept).toBeInViewport({ ratio: 1 });
-  await page.setViewportSize({ width: 700, height: 520 });
+  await page.setViewportSize({ width: 700, height: 420 });
   await expect(accept).not.toBeInViewport({ ratio: 1 });
   await page.keyboard.press('a');
   await expect(accept).toBeInViewport({ ratio: 1 });
@@ -658,7 +658,7 @@ test.describe('chat drafts and first-run actions', () => {
     await expect(page.getByRole('button', { name: 'Remove View skill' })).toBeVisible();
   });
 
-  test('uses one dashboard creation action and puts chat privacy by the composer', async ({
+  test('uses one dashboard creation action and puts chat privacy behind the title', async ({
     browser,
     page,
     retainer: r,
@@ -671,8 +671,10 @@ test.describe('chat drafts and first-run actions', () => {
     await capture(page, 'dashboard-empty');
     await page.getByRole('link', { name: 'New dashboard' }).click();
     await expect(page).toHaveURL(/\/chat\?new=dashboard$/);
-    await expect(page.getByText('Only you can see your chats.')).toBeInViewport();
     await page.goto(`${r.url}/app/chat`);
+    await page.getByRole('button', { name: /^About / }).click();
+    await expect(page.getByRole('tooltip')).toContainText('Only you can see your chats.');
+    await page.keyboard.press('Escape');
     await expect(page.getByRole('list', { name: 'Suggestions' })).toBeVisible();
     await expect(
       page.getByText('Ask a question above to start one.', { exact: false }),

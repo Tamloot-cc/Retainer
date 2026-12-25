@@ -34,7 +34,7 @@ import {
 import { chatStarter } from './starter.js';
 import { chatTransport } from './transport.js';
 
-const ABOUT = msg`Ask the agent about your workspace. It reads your records, searches the web and saves what it learns, as an agent working for you. Its changes never outrank a person’s.`;
+const ABOUT = msg`It reads your records, searches the web and saves what it learns. It never overrides a person’s changes. Only you can see your chats.`;
 
 /** The column a chat's thread and message box share. */
 const COLUMN = 'mx-auto w-full max-w-3xl px-4 md:px-8';
@@ -133,7 +133,7 @@ export function ChatsPage() {
     <Page
       title={title}
       breadcrumbs={creating ? <AutomationBreadcrumbs current={title} /> : undefined}
-      description={kind === starter?.skill.kind ? (starter?.about ?? i18n._(ABOUT)) : undefined}
+      hint={(kind === starter?.skill.kind && starter?.about) || i18n._(ABOUT)}
       actions={
         !creating && (
           <Button touch onClick={() => start.mutate({})} disabled={start.isPending}>
@@ -153,9 +153,6 @@ export function ChatsPage() {
           initialSkill={starter?.skill}
           startingChat
         />
-        <p className="text-xs text-muted-foreground">
-          <Trans>Only you can see your chats.</Trans>
-        </p>
         {creating && !draft?.value.text.trim() && (
           <div className="flex flex-wrap gap-2">
             {[
@@ -540,8 +537,8 @@ function Conversation({
                 <LogoMark mood={mood} size={32} className="shrink-0" />
                 <p className="pt-1.5 text-sm text-muted-foreground">
                   {panelTitle
-                    ? t`Ask the agent what you want to change about this automation.`
-                    : i18n._(ABOUT)}
+                    ? t`What do you want to change?`
+                    : t`Ask anything about your workspace.`}
                 </p>
               </div>
               {locked || panelTitle ? null : (
@@ -638,7 +635,7 @@ function Conversation({
         open={deleting}
         onOpenChange={setDeleting}
         title={t`Delete this chat?`}
-        description={t`The chat and everything in it are erased. This can’t be undone. What the agent saved to your workspace stays.`}
+        description={t`This can’t be undone. What the agent saved to your workspace stays.`}
       >
         {remove.error ? (
           <Notice error>

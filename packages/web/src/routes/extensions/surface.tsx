@@ -10,16 +10,19 @@ import {
 
 /** The same card anatomy used in the workspace review inbox. */
 export function ExtensionCard(
-  props: { title: string; children: ReactNode; actions?: ReactNode } & (
-    | { icon: LucideIcon }
-    | { leading: ReactNode }
-  ),
+  props: {
+    title: string;
+    /** Guidance behind an info button beside the title. */
+    hint?: string | undefined;
+    children: ReactNode;
+    actions?: ReactNode;
+  } & ({ icon: LucideIcon } | { leading: ReactNode }),
 ) {
-  const { title, children, actions } = props;
+  const { title, hint, children, actions } = props;
   const leading = 'icon' in props ? <ReviewIcon icon={props.icon} /> : props.leading;
   return (
     <ReviewCard>
-      <ReviewCardHeader title={title} leading={leading} />
+      <ReviewCardHeader title={title} hint={hint} leading={leading} />
       <ReviewCardBody>{children}</ReviewCardBody>
       {actions ? <ReviewCardFooter>{actions}</ReviewCardFooter> : null}
     </ReviewCard>

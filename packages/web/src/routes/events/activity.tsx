@@ -284,7 +284,7 @@ export function ActivityPage() {
             description={
               narrowed(filters) || search.q
                 ? t`Try another search or remove a filter.`
-                : t`New records, conversations, and updates from your agents will appear here.`
+                : t`New records, conversations and agent updates show up here.`
             }
           />
         ) : null}
@@ -345,7 +345,7 @@ export function ActivityPage() {
           (revertFeedback.current ?? revertTrigger.current)?.focus();
         }}
         title={t`Revert this update?`}
-        description={t`Revert the field changes on this card. Retainer will restore earlier values where possible and keep newer edits.`}
+        description={t`Earlier values come back where possible. Newer edits stay.`}
         closeDisabled={revert.isPending}
       >
         {revert.error ? (

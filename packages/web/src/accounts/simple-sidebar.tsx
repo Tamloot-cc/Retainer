@@ -71,7 +71,7 @@ export function SimpleSidebarSetting() {
   return (
     <SettingsSection
       title={t`Simple view sidebar`}
-      description={t`Choose the sidebar links for everyone in this workspace using Simple view.`}
+      hint={t`The links everyone using Simple view sees. Search, Home, Settings, Account and contacts always show.`}
     >
       {failedToLoad(query) ? (
         loadError
@@ -89,11 +89,6 @@ export function SimpleSidebarSetting() {
           }}
         >
           <Stack>
-            <Muted>
-              <Trans>
-                Search, Home, Settings, Account and the workspace contact list are always visible.
-              </Trans>
-            </Muted>
             <fieldset disabled={blocked} className="grid gap-2 sm:grid-cols-2">
               <legend className="sr-only">
                 <Trans>Sidebar links</Trans>

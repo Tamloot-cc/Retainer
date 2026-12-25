@@ -7,7 +7,7 @@ import { Info } from 'lucide-react';
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDisplay } from '../locales/format.js';
-import { ShortcutKeys } from './core.js';
+import { cn, ShortcutKeys } from './core.js';
 
 export function Tooltip({
   children,
@@ -86,11 +86,36 @@ export function InfoHint({
   const { t } = useLingui();
   const display = useDisplay();
   return (
-    <span className="flex shrink-0 items-center text-muted-foreground hover:text-foreground">
+    <span className="-my-1 flex shrink-0 items-center text-muted-foreground hover:text-foreground pointer-coarse:-my-3">
       <Tooltip content={children} triggerLabel={accessibleLabel ?? t`About ${display(label)}`}>
         <Info size={13} aria-hidden />
       </Tooltip>
     </span>
+  );
+}
+
+/**
+ * A heading or label with secondary guidance behind an info button beside it.
+ * The button stays outside `children`, so a heading keeps its own name.
+ */
+export function WithHint({
+  label,
+  hint,
+  className,
+  children,
+}: {
+  /** What the button is about, for screen readers. */
+  label: string;
+  hint?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  if (!hint) return children;
+  return (
+    <div className={cn('flex min-w-0 items-center gap-0.5', className)}>
+      {children}
+      <InfoHint label={label}>{hint}</InfoHint>
+    </div>
   );
 }
 

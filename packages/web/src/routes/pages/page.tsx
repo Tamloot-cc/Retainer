@@ -238,7 +238,7 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
         description={
           publish.data
             ? t`Create a link to share it. Nothing was sent.`
-            : t`New links will open what you saved. Links you already made keep their own version. Nothing is sent.`
+            : t`New links open this version. Existing links keep theirs.`
         }
       >
         {publish.data ? (
@@ -299,7 +299,7 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
         title={dialog === 'delete' ? t`Delete this page?` : t`Unpublish this page?`}
         description={
           dialog === 'delete'
-            ? t`Its links stop working and its answers are hidden. You can restore all of it for 30 days.`
+            ? t`Its links stop working and its answers are hidden. You can restore it for 30 days.`
             : t`Every link stops working until you publish again. Answers already sent stay.`
         }
       >

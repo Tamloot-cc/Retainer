@@ -593,7 +593,7 @@ function SyncedEventCorrection({
       <Dialog
         open={original !== null}
         title={t`Correct synced event`}
-        description={t`Corrections stay in place after syncing. Empty a field to restore its source value.`}
+        description={t`Corrections survive syncing. Empty a field to restore its source value.`}
         closeDisabled={save.isPending}
         onOpenChange={(open) => {
           if (!open && !save.isPending) setOriginal(null);

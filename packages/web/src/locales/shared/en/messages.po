@@ -75,10 +75,6 @@ msgstr "Agent view"
 msgid "All ({total})"
 msgstr "All ({total})"
 
-#: src/ui/review.tsx
-msgid "Answer so the automation knows for its next run."
-msgstr "Answer so the automation knows for its next run."
-
 #: src/ui/shell.tsx
 msgid "Apps"
 msgstr "Apps"
@@ -107,10 +103,6 @@ msgstr "Chat"
 msgid "Check the fields or filters and try again."
 msgstr "Check the fields or filters and try again."
 
-#: src/ui/review.tsx
-msgid "Check the records and what would be deleted with them, then approve or decline the whole request."
-msgstr "Check the records and what would be deleted with them, then approve or decline the whole request."
-
 #: src/ui/calendar.tsx
 msgid "Choose a date"
 msgstr "Choose a date"
@@ -134,12 +126,8 @@ msgid "Collapse sidebar"
 msgstr "Collapse sidebar"
 
 #: src/ui/review.tsx
-msgid "Compare the current and proposed values, then accept or reject the suggestion."
-msgstr "Compare the current and proposed values, then accept or reject the suggestion."
-
-#: src/ui/review.tsx
-msgid "Compare the records and choose which values to keep. The older record is kept automatically."
-msgstr "Compare the records and choose which values to keep. The older record is kept automatically."
+msgid "Compare the values, then accept or reject."
+msgstr "Compare the values, then accept or reject."
 
 #: src/ui/layout.tsx
 msgid "Copied"
@@ -231,10 +219,6 @@ msgstr "Expand sidebar"
 msgid "Extension operations are paused while Retainer updates."
 msgstr "Extension operations are paused while Retainer updates."
 
-#: src/ui/review.tsx
-msgid "For example, adding a Deal type or a Renewal date field. Workspace admins approve these changes."
-msgstr "For example, adding a Deal type or a Renewal date field. Workspace admins approve these changes."
-
 #: src/ui/shell.tsx
 msgid "Home"
 msgstr "Home"
@@ -259,10 +243,6 @@ msgstr "just now"
 #: src/ui/shortcuts.tsx
 msgid "Keyboard shortcuts"
 msgstr "Keyboard shortcuts"
-
-#: src/ui/review.tsx
-msgid "Keyboard: j / k move · x select · a accept · r reject"
-msgstr "Keyboard: j / k move · x select · a accept · r reject"
 
 #: src/ui/diagram.tsx
 msgid "Label field"
@@ -324,6 +304,10 @@ msgstr "Needs review"
 msgid "New"
 msgstr "New"
 
+#: src/ui/review.tsx
+msgid "New types and fields, like a Deal or a renewal date."
+msgstr "New types and fields, like a Deal or a renewal date."
+
 #: src/ui/shell.tsx
 msgid "New workspace"
 msgstr "New workspace"
@@ -361,6 +345,18 @@ msgstr "Notifications"
 msgid "now "
 msgstr "now "
 
+#: src/ui/review.tsx
+msgid "Only a workspace admin can act on these."
+msgstr "Only a workspace admin can act on these."
+
+#: src/ui/review.tsx
+msgid "Only someone with write access can act on these."
+msgstr "Only someone with write access can act on these."
+
+#: src/ui/review.tsx
+msgid "Only someone with write access can answer these."
+msgstr "Only someone with write access can answer these."
+
 #: src/ui/calendar.tsx
 msgid "Open {label}"
 msgstr "Open {label}"
@@ -378,8 +374,8 @@ msgid "Open navigation"
 msgstr "Open navigation"
 
 #: src/ui/review.tsx
-msgid "Open the related activity to check its participants. These items are handled in the activity details."
-msgstr "Open the related activity to check its participants. These items are handled in the activity details."
+msgid "Open the activity to fix its participants."
+msgstr "Open the activity to fix its participants."
 
 #: src/ui/shell.tsx
 msgid "Pages"
@@ -388,6 +384,10 @@ msgstr "Pages"
 #: src/ui/review.tsx
 msgid "Participant issues"
 msgstr "Participant issues"
+
+#: src/ui/review.tsx
+msgid "Pick which values to keep. The older record stays."
+msgstr "Pick which values to keep. The older record stays."
 
 #: src/ui/review.tsx
 msgid "Possible duplicates"
@@ -502,6 +502,10 @@ msgstr "Search…"
 msgid "Sections"
 msgstr "Sections"
 
+#: src/ui/review.tsx
+msgid "See what else would go with them. You approve or decline it all."
+msgstr "See what else would go with them. You approve or decline it all."
+
 #. placeholder {0}: display(r.label)
 #: src/ui/data-grid.tsx
 msgid "Select {0}"
@@ -535,10 +539,6 @@ msgstr "Show more"
 msgid "Sign in to continue."
 msgstr "Sign in to continue."
 
-#: src/ui/sign-in-frame.tsx
-msgid "Sign in with your personal API key."
-msgstr "Sign in with your personal API key."
-
 #: src/ui/shell.tsx
 msgid "Sign out"
 msgstr "Sign out"
@@ -554,10 +554,6 @@ msgstr "Simple view"
 #: src/api/maintenance.tsx
 msgid "Some information is temporarily unavailable while Retainer updates."
 msgstr "Some information is temporarily unavailable while Retainer updates."
-
-#: src/ui/review.tsx
-msgid "Someone with write access can answer these questions."
-msgstr "Someone with write access can answer these questions."
 
 #. placeholder {0}: display(c.label)
 #: src/ui/data-grid.tsx
@@ -579,6 +575,10 @@ msgstr "Structure changes"
 #: src/ui/theme.ts
 msgid "System"
 msgstr "System"
+
+#: src/ui/review.tsx
+msgid "The automation uses your answer on its next run."
+msgstr "The automation uses your answer on its next run."
 
 #: src/api/read-errors.ts
 msgid "The request could not be completed."
@@ -640,14 +640,6 @@ msgstr "Workspaces"
 #: src/ui/layout.tsx
 msgid "Yes"
 msgstr "Yes"
-
-#: src/ui/review.tsx
-msgid "You can view these suggestions. A workspace admin can act on them."
-msgstr "You can view these suggestions. A workspace admin can act on them."
-
-#: src/ui/review.tsx
-msgid "You can view these suggestions. Someone with write access can act on them."
-msgstr "You can view these suggestions. Someone with write access can act on them."
 
 #: src/api/read-errors.ts
 msgid "You don’t have access to this information."

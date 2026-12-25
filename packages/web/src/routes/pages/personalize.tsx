@@ -145,7 +145,11 @@ export function PersonalizeFields({
           />
         </FormField>
       )}
-      <FormField label={t`Related records`} hint={t`Optional. They add nothing to the page.`}>
+      <FormField
+        label={t`Related records`}
+        hint={t`Optional`}
+        info={t`Linked to the answers. Nothing shows on the page.`}
+      >
         <RecordSelect
           label={t`Related records`}
           multiple

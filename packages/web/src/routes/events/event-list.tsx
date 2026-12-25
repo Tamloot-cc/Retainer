@@ -293,18 +293,15 @@ export function LoggedByAgents() {
       <PanelBody>
         <Stack gap="small">
           <Muted>
-            <Trans>
-              Events are written by agents and integrations as they happen, not created here. An
-              agent logs one with the MCP tool
-            </Trans>{' '}
+            <Trans>Agents log events with</Trans>{' '}
             <Code>
               <Trans>log_event</Trans>
             </Code>
-            <Trans>; an integration sends </Trans>
+            <Trans>, integrations with </Trans>
             <Code>
               <Trans>POST /v1/events</Trans>
             </Code>
-            <Trans>. Logging the same source and external ID again adds to the same event.</Trans>
+            <Trans>. The same source and external ID adds to the same event.</Trans>
           </Muted>
         </Stack>
       </PanelBody>

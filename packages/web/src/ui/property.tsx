@@ -13,7 +13,7 @@ import { cn, focusFirst, isPlainClick, PANEL } from './core.js';
 import { composing, matchesModifier, submitOnShortcut, useEditorViewShortcut } from './keyboard.js';
 import { ApiName, DescriptionLine } from './layout.js';
 import { PanelBody } from './popover.js';
-import { DescriptionTooltip, InfoHint } from './tooltip.js';
+import { DescriptionTooltip, WithHint } from './tooltip.js';
 
 /** A titled group on a record: fields, relations. */
 export function Section({
@@ -28,10 +28,9 @@ export function Section({
 }) {
   return (
     <section className="flex flex-col gap-1.5">
-      <h3 className="flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
-        {title}
-        {hint ? <InfoHint label={title}>{hint}</InfoHint> : null}
-      </h3>
+      <WithHint label={title} hint={hint}>
+        <h3 className="text-[11px] font-semibold text-muted-foreground">{title}</h3>
+      </WithHint>
       {children}
     </section>
   );

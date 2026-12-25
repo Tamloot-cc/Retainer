@@ -10,7 +10,16 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
-import { ActionGroup, Button, Disclosure, Input, Label, Notice, Page } from '../../ui/index.js';
+import {
+  ActionGroup,
+  Button,
+  Disclosure,
+  Input,
+  Label,
+  Notice,
+  Page,
+  WithHint,
+} from '../../ui/index.js';
 import { useDraft } from '../draft.js';
 import { objectByName } from '../state.js';
 import { ParameterEditor, type ParameterRow, parametersOf, rowsOf } from './parameters.js';
@@ -100,9 +109,14 @@ function SourceFields({
         />
       </Label>
       <div className="grid gap-1.5">
-        <span className="text-sm font-medium">
-          <Trans>HTML file</Trans>
-        </span>
+        <WithHint
+          label={t`HTML file`}
+          hint={t`One file, with its styles, scripts and images inside. Your agent can write it for you.`}
+        >
+          <span className="text-sm font-medium">
+            <Trans>HTML file</Trans>
+          </span>
+        </WithHint>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-muted-foreground">
             <bdi>{size ? t`${size} KB` : t`No file chosen`}</bdi>
@@ -128,12 +142,6 @@ function SourceFields({
             </Button>
           ) : null}
         </div>
-        <p className="text-xs text-muted-foreground">
-          <Trans>
-            One complete page with its styles, scripts and images inside it. Your agent can write
-            and change it for you.
-          </Trans>
-        </p>
         {refused ? (
           <Notice error>
             {refused === 'large'
@@ -146,8 +154,8 @@ function SourceFields({
         <div className="grid gap-3 px-3 pb-3">
           <p className="text-sm text-muted-foreground">
             <Trans>
-              These inputs are filled in for each link. The page reads them from{' '}
-              <code dir="ltr">window.retainer.data</code>, and its visitor can see all of them.
+              Filled in for each link, in <code dir="ltr">window.retainer.data</code>. The visitor
+              can see all of them.
             </Trans>
           </p>
           <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">

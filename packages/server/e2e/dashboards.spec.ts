@@ -358,7 +358,9 @@ test.describe('saved dashboards', () => {
     await page.getByRole('link', { name: 'Dashboards', exact: true }).click();
     await page.getByRole('link', { name: 'New dashboard' }).click();
     await expect(page).toHaveURL(/\/chat\?new=dashboard$/);
-    await expect(page.getByText(/Pin it to keep it/)).toBeVisible();
+    await page.getByRole('button', { name: /^About / }).click();
+    await expect(page.getByRole('tooltip')).toContainText('Pin it to keep it.');
+    await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Remove Dashboard skill' })).toBeVisible();
     const message = page.getByRole('textbox', { name: 'Message' });
     await expect(message).toBeEmpty();

@@ -48,7 +48,7 @@ declare module '@tanstack/react-router' {
   }
 }
 
-import { ActionTooltip, InfoHint, Tooltip } from './tooltip.js';
+import { ActionTooltip, InfoHint, Tooltip, WithHint } from './tooltip.js';
 import { DeveloperContext, isDeveloper, VIEW_NAMES } from './view-level.js';
 
 // Adapted from shadcn/ui Button (MIT); see THIRD_PARTY.md.
@@ -381,6 +381,7 @@ export function FormField({
   apiName,
   descriptionLine,
   hint,
+  info,
   error,
   errorId,
   className,
@@ -392,7 +393,10 @@ export function FormField({
   apiName?: string;
   /** Agent view: the description, as a muted line under the label. */
   descriptionLine?: string | undefined;
+  /** A word or two always in view, such as Required. */
   hint?: string;
+  /** Longer guidance, behind an info button. */
+  info?: string;
   error?: string;
   errorId?: string;
   className?: string;
@@ -407,6 +411,11 @@ export function FormField({
           {apiName ? <ApiName>{apiName}</ApiName> : null}
         </span>
         {hint ? <span className="text-xs font-normal text-muted-foreground">{hint}</span> : null}
+        {info ? (
+          <span className="-ms-2 self-center">
+            <InfoHint label={label}>{info}</InfoHint>
+          </span>
+        ) : null}
       </div>
       <DescriptionLine className="-mt-1">{descriptionLine}</DescriptionLine>
       {children}
@@ -471,6 +480,7 @@ export function Page({
   avatar,
   apiName,
   description,
+  hint,
   actions,
   titleActions,
   layout = 'default',
@@ -495,8 +505,14 @@ export function Page({
   actions?: ReactNode;
   children: ReactNode;
 } & (
-  | { layout?: 'default' | 'record'; description?: ReactNode }
-  | { layout: 'fill'; description?: never }
+  | {
+      layout?: 'default' | 'record';
+      /** What people need in view, such as a status. */
+      description?: ReactNode;
+      /** Guidance about the page, behind an info button beside its title. */
+      hint?: string | undefined;
+    }
+  | { layout: 'fill'; description?: never; hint?: never }
 )) {
   const hasNavigation = useContext(NavigationContext);
   const { i18n } = useLingui();
@@ -625,9 +641,11 @@ export function Page({
               {avatar}
               <div className="min-w-0 flex-1">
                 {!titleInHeader && (
-                  <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
-                    {title}
-                  </h1>
+                  <WithHint label={typeof title === 'string' ? title : ''} hint={hint}>
+                    <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+                      {title}
+                    </h1>
+                  </WithHint>
                 )}
                 {description ? (
                   <p className="mt-1 max-w-2xl text-sm text-secondary-foreground">{description}</p>
@@ -648,11 +666,24 @@ export function Page({
 export function Inset({ children }: { children: ReactNode }) {
   return <div className="flex flex-col gap-3 p-3 md:px-5">{children}</div>;
 }
-export function Panel({ title, children }: { title?: string; children: ReactNode }) {
+export function Panel({
+  title,
+  hint,
+  children,
+}: {
+  title?: string;
+  /** Guidance behind an info button beside the title. */
+  hint?: string;
+  children: ReactNode;
+}) {
   return (
     <section className="rounded-lg border border-border bg-card">
       {title ? (
-        <h2 className="border-b border-border px-4 py-2.5 text-sm font-medium">{title}</h2>
+        <div className="border-b border-border px-4 py-2.5">
+          <WithHint label={title} hint={hint}>
+            <h2 className="text-sm font-medium">{title}</h2>
+          </WithHint>
+        </div>
       ) : null}
       <div className="p-4">{children}</div>
     </section>
@@ -982,7 +1013,7 @@ export function ExternalLink({ href, children }: { href: string; children: React
     <span>{children}</span>
   );
 }
-export { Tooltip };
+export { InfoHint, Tooltip, WithHint };
 export function Sourced({ children }: { children: ReactNode }) {
   return <span className="underline decoration-dotted underline-offset-4">{children}</span>;
 }
@@ -991,6 +1022,7 @@ export function Dialog({
   onOpenChange,
   title,
   description,
+  hint,
   layout = 'default',
   icon,
   closeDisabled,
@@ -1004,7 +1036,13 @@ export function Dialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
   title: string;
+  /** What the person must know before acting, such as a consequence. */
   description?: ReactNode;
+  /**
+   * Guidance behind an info button beside the title. Only for a dialog that
+   * focuses a field when it opens, or the button would take the focus.
+   */
+  hint?: string | undefined;
   layout?: 'default' | 'compact' | 'composer' | 'reference';
   icon?: ReactNode;
   closeDisabled?: boolean;
@@ -1040,21 +1078,24 @@ export function Dialog({
             layout === 'reference' && 'max-h-[85dvh] max-w-lg gap-3 overflow-hidden rounded-xl',
           )}
         >
-          <DialogPrimitive.Title
-            className={cn(
-              composer
-                ? 'flex shrink-0 items-center gap-2.5 pt-4 pb-2 pe-16 ps-5 text-sm font-medium text-muted-foreground wrap-anywhere sm:pt-5 sm:ps-7'
-                : 'pe-10 text-base font-semibold wrap-anywhere',
-              layout === 'reference' && 'flex shrink-0 items-center gap-2',
-            )}
-          >
-            {icon}
-            {title}
-          </DialogPrimitive.Title>
+          <WithHint label={title} hint={hint} className="pe-10">
+            <DialogPrimitive.Title
+              className={cn(
+                composer
+                  ? 'flex shrink-0 items-center gap-2.5 pt-4 pb-2 pe-16 ps-5 text-sm font-medium text-muted-foreground wrap-anywhere sm:pt-5 sm:ps-7'
+                  : 'text-base font-semibold wrap-anywhere',
+                !composer && !hint && 'pe-10',
+                layout === 'reference' && 'flex shrink-0 items-center gap-2',
+              )}
+            >
+              {icon}
+              {title}
+            </DialogPrimitive.Title>
+          </WithHint>
           <DialogPrimitive.Description
             className={description ? 'text-sm text-muted-foreground' : 'sr-only'}
           >
-            {description ?? title}
+            {description ?? hint ?? title}
           </DialogPrimitive.Description>
           {showClose ? (
             <DialogPrimitive.Close asChild>

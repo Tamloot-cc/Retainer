@@ -87,8 +87,8 @@ export function usePlanControls({
       ? {
           label: t`Discard held work`,
           description: followUp
-            ? t`Discard queued calls and stop what is held with work queued. New calls after this decision can still queue while follow-up is paused.`
-            : t`Stop what is held with work queued. Their history stays available and the automation stays paused.`,
+            ? t`Discards queued calls and stops what is held. New calls can still queue while follow-up is paused.`
+            : t`Stops what is held with work queued. History stays, and the automation stays paused.`,
           decide: () => discard(version.id),
         }
       : selection === 'archive' && canArchive
@@ -96,8 +96,8 @@ export function usePlanControls({
             label: t`Archive automation`,
             description:
               status === 'paused'
-                ? t`Archiving turns off its start rules, stops everything in progress, and discards held work. The history stays available.`
-                : t`This turns off its start rules and closes it to new starts. What already started can continue.`,
+                ? t`Turns off its start rules, stops everything in progress and discards held work. History stays.`
+                : t`Nothing new starts. What already started can continue.`,
             decide: async () => {
               await api.archiveJobPlan(id);
               await client.invalidateQueries({ queryKey });
@@ -106,7 +106,7 @@ export function usePlanControls({
         : selection === 'stop' && canStop && plan?.activeVersionId
           ? {
               label: stopLabel,
-              description: t`All ${focus.many} in progress stop. Their history stays available. Its start rules can still start new ones.`,
+              description: t`All ${focus.many} in progress stop. Its start rules can still start new ones.`,
               decide: async () => {
                 const stopped = accounts
                   ? await stopAll(id, live)

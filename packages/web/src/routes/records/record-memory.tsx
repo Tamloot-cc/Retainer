@@ -100,15 +100,15 @@ export function useMemoryNav(): MemoryNav {
 
 /** What each tab holds, in plain words, for its info button. */
 const TAB_HINTS = {
-  comments: msg`Team notes. Agents can read comments but never cite them.`,
-  facts: msg`What is known about this record, in plain words. Each fact shows where it came from.`,
+  comments: msg`Team notes. Agents can read them but never cite them.`,
+  facts: msg`What’s known about this record, and where it came from.`,
   calendar: msg`Scheduled meetings linked to this record.`,
-  events: msg`Conversations, past appointments, automation outcomes, field changes and team comments. Filter by activity or source.`,
-  linked: msg`Records connected to this one through a relation field in either direction.`,
-  claims: msg`What came out of this event: field values and facts saved on other records because of it. A value that is no longer current is marked.`,
-  history: msg`Values set on these fields over time, and who set them.`,
+  events: msg`Everything that happened: conversations, changes, comments and automations.`,
+  linked: msg`Records connected to this one.`,
+  claims: msg`Values and facts this event added to other records. Outdated ones are marked.`,
+  history: msg`How these values changed, and who changed them.`,
   json: msg`This record’s raw data, as the API returns it.`,
-  context: msg`What Retainer sends an agent that reads this record with get_context: its values, linked records, facts and recent events, fitted to a size budget.`,
+  context: msg`What an agent gets when it reads this record with get_context.`,
 };
 
 /** One tab of a record's memory. Its value must have a hint, so a new tab can't skip one. */
@@ -635,11 +635,7 @@ function ClaimsPanel({ eventId }: { eventId: string }) {
       ) : null}
       {values.isPending || facts.isPending ? <EntryLoading label={t`Loading claims…`} /> : null}
       {values.data && facts.data && !assertions.length && !cited.length ? (
-        <Empty
-          quiet
-          title={t`No claims yet`}
-          description={t`Values and facts on other records that cite this event appear here.`}
-        />
+        <Empty quiet title={t`No claims yet`} />
       ) : null}
       {assertions.length ? (
         <Section title={t`Values`}>

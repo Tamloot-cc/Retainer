@@ -469,8 +469,8 @@ msgid "a {text}"
 msgstr "a {text}"
 
 #: src/routes/extensions/detail.tsx
-msgid "A completed scan can still have pending or failed imports. See Runs for details."
-msgstr "A completed scan can still have pending or failed imports. See Runs for details."
+msgid "A completed scan can still have pending or failed imports."
+msgstr "A completed scan can still have pending or failed imports."
 
 #: src/routes/jobs/plain.ts
 msgid "a field"
@@ -707,8 +707,8 @@ msgstr "All"
 
 #. placeholder {0}: focus.many
 #: src/routes/jobs/plan-controls.tsx
-msgid "All {0} in progress stop. Their history stays available. Its start rules can still start new ones."
-msgstr "All {0} in progress stop. Their history stays available. Its start rules can still start new ones."
+msgid "All {0} in progress stop. Its start rules can still start new ones."
+msgstr "All {0} in progress stop. Its start rules can still start new ones."
 
 #: src/routes/extensions/detail.tsx
 #: src/routes/extensions/setup.tsx
@@ -934,10 +934,6 @@ msgctxt "Automation list filter"
 msgid "Archived"
 msgstr "Archived"
 
-#: src/routes/jobs/plan-controls.tsx
-msgid "Archiving turns off its start rules, stops everything in progress, and discards held work. The history stays available."
-msgstr "Archiving turns off its start rules, stops everything in progress, and discards held work. The history stays available."
-
 #: src/routes/automations/setup-tab.tsx
 msgid "As its instructions say"
 msgstr "As its instructions say"
@@ -1038,8 +1034,8 @@ msgid "Automations with steps are unavailable on this server."
 msgstr "Automations with steps are unavailable on this server."
 
 #: src/routes/jobs/record-start.tsx
-msgid "Automations working on this record. Open one to see everything it did. Calls and outcomes appear in the timeline."
-msgstr "Automations working on this record. Open one to see everything it did. Calls and outcomes appear in the timeline."
+msgid "Automations working on this record. Open one to see what it did."
+msgstr "Automations working on this record. Open one to see what it did."
 
 #: src/routes/extensions/inbox-address.tsx
 #: src/routes/extensions/list.tsx
@@ -1561,10 +1557,6 @@ msgstr "Complete Google authorization to connect Gmail."
 msgid "Completed"
 msgstr "Completed"
 
-#: src/routes/extensions/connections.tsx
-msgid "Composio connects Retainer to Gmail and keeps your authorization current. Google may show Composio’s name. The consent screen asks for full Gmail access and may also list access to your Google contacts and profile. Retainer imports qualifying email and uses Gmail to draft or send only if you enable that below."
-msgstr "Composio connects Retainer to Gmail and keeps your authorization current. Google may show Composio’s name. The consent screen asks for full Gmail access and may also list access to your Google contacts and profile. Retainer imports qualifying email and uses Gmail to draft or send only if you enable that below."
-
 #: src/routes/extensions/run-details.ts
 msgid "Configuration"
 msgstr "Configuration"
@@ -1576,6 +1568,10 @@ msgstr "Confirm disconnect"
 #: src/routes/extensions/connections.tsx
 msgid "Connect account"
 msgstr "Connect account"
+
+#: src/routes/extensions/detail.tsx
+msgid "Connect from the app. Revoke the connection here."
+msgstr "Connect from the app. Revoke the connection here."
 
 #: src/routes/extensions/connections.tsx
 msgid "Connect Gmail"
@@ -1592,10 +1588,6 @@ msgstr "Connect your {provider} account"
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Connect your business number"
 msgstr "Connect your business number"
-
-#: src/routes/extensions/connections.tsx
-msgid "Connect your own account to share its data with this workspace."
-msgstr "Connect your own account to share its data with this workspace."
 
 #: src/routes/extensions/decisions.tsx
 #: src/routes/extensions/model.ts
@@ -1882,10 +1874,6 @@ msgstr "Cut short when it was stopped or changed"
 msgid "Dashboard"
 msgstr "Dashboard"
 
-#: src/routes/extensions/connections.tsx
-msgid "Data synced from this account is shared with the workspace."
-msgstr "Data synced from this account is shared with the workspace."
-
 #: src/routes/automations/change.tsx
 msgid "Data that will be deleted"
 msgstr "Data that will be deleted"
@@ -1897,10 +1885,6 @@ msgstr "day"
 #: src/routes/jobs/plain.ts
 msgid "days"
 msgstr "days"
-
-#: src/routes/extensions/connections.tsx
-msgid "days through the year ahead. You can also use a whole calendar to block booking times only."
-msgstr "days through the year ahead. You can also use a whole calendar to block booking times only."
 
 #: src/routes/automations/setup.tsx
 msgid "Decision"
@@ -2016,10 +2000,6 @@ msgstr "Discard held work"
 msgid "Discard held work…"
 msgstr "Discard held work…"
 
-#: src/routes/jobs/plan-controls.tsx
-msgid "Discard queued calls and stop what is held with work queued. New calls after this decision can still queue while follow-up is paused."
-msgstr "Discard queued calls and stop what is held with work queued. New calls after this decision can still queue while follow-up is paused."
-
 #: src/routes/jobs/draft-decision.tsx
 msgid "Discard waiting starts?"
 msgstr "Discard waiting starts?"
@@ -2035,6 +2015,10 @@ msgstr "Discarded held work"
 #: src/routes/jobs/plan-controls.tsx
 msgid "Discarded one that was waiting"
 msgstr "Discarded one that was waiting"
+
+#: src/routes/jobs/plan-controls.tsx
+msgid "Discards queued calls and stops what is held. New calls can still queue while follow-up is paused."
+msgstr "Discards queued calls and stops what is held. New calls can still queue while follow-up is paused."
 
 #: src/routes/extensions/connections.tsx
 #: src/routes/extensions/whatsapp-settings.tsx
@@ -2058,20 +2042,16 @@ msgid "Disconnected · provider cleanup pending"
 msgstr "Disconnected · provider cleanup pending"
 
 #: src/routes/extensions/connections.tsx
-msgid "Disconnecting keeps imported records in the workspace. A completed scan can still have pending or failed imports."
-msgstr "Disconnecting keeps imported records in the workspace. A completed scan can still have pending or failed imports."
+msgid "Disconnecting stops imports; imported messages stay. Google keeps the access until you remove it in your Google Account, which may also disconnect Tamloot."
+msgstr "Disconnecting stops imports; imported messages stay. Google keeps the access until you remove it in your Google Account, which may also disconnect Tamloot."
 
 #: src/routes/extensions/connections.tsx
-msgid "Disconnecting stops Gmail imports. Imported messages stay in this workspace. Google’s grant stays active until you remove it in Google Account settings. Removing it may also disconnect Tamloot."
-msgstr "Disconnecting stops Gmail imports. Imported messages stay in this workspace. Google’s grant stays active until you remove it in Google Account settings. Removing it may also disconnect Tamloot."
-
-#: src/routes/extensions/whatsapp-settings.tsx
-msgid "Disconnecting stops imports and replies. Saved conversations keep their existing access and deletion controls."
-msgstr "Disconnecting stops imports and replies. Saved conversations keep their existing access and deletion controls."
+msgid "Disconnecting stops imports; imported records stay."
+msgstr "Disconnecting stops imports; imported records stay."
 
 #: src/routes/extensions/connections.tsx
-msgid "Disconnecting stops imports now and keeps imported records in the workspace. Retainer then gives up this workspace's access in {provider}, retrying for up to a day."
-msgstr "Disconnecting stops imports now and keeps imported records in the workspace. Retainer then gives up this workspace's access in {provider}, retrying for up to a day."
+msgid "Disconnecting stops imports; imported records stay. Retainer then gives up its access in {provider}, retrying for up to a day."
+msgstr "Disconnecting stops imports; imported records stay. Retainer then gives up its access in {provider}, retrying for up to a day."
 
 #: src/routes/extensions/run-details.ts
 msgid "Disconnection"
@@ -2164,18 +2144,10 @@ msgstr "Each call"
 msgid "Each member connects their own {name} account. What it imports from them is visible to everyone in this workspace."
 msgstr "Each member connects their own {name} account. What it imports from them is visible to everyone in this workspace."
 
-#: src/routes/extensions/detail.tsx
-msgid "Each person connects their own account. What it brings in is shared with the workspace."
-msgstr "Each person connects their own account. What it brings in is shared with the workspace."
-
 #. placeholder {0}: limits.runSeconds % 60 === 0 ? count(limits.runSeconds / 60, 'minute', i18n) : count(limits.runSeconds, 'second', i18n)
 #: src/routes/jobs/plain.ts
 msgid "Each run up to {0}."
 msgstr "Each run up to {0}."
-
-#: src/routes/extensions/detail.tsx
-msgid "Each time the extension did work for this workspace, and how it ended."
-msgstr "Each time the extension did work for this workspace, and how it ended."
 
 #: src/routes/jobs/detail.tsx
 msgid "Earlier actions"
@@ -2368,9 +2340,9 @@ msgstr "Every hour at :{0}"
 msgid "Everyone"
 msgstr "Everyone"
 
-#: src/routes/automations/conversations.tsx
-msgid "Everything said in every channel, including people who got in touch first."
-msgstr "Everything said in every channel, including people who got in touch first."
+#: src/routes/extensions/detail.tsx
+msgid "Everyone connects their own account. The workspace shares what it brings in."
+msgstr "Everyone connects their own account. The workspace shares what it brings in."
 
 #: src/routes/automations/pause-dialog.tsx
 msgid "Everything stops until you resume."
@@ -2599,8 +2571,8 @@ msgid "Get suggestions"
 msgstr "Get suggestions"
 
 #: src/routes/automations/setup-tab.tsx
-msgid "Give it a phone number, or a link people can call from a browser."
-msgstr "Give it a phone number, or a link people can call from a browser."
+msgid "Give it a phone number or a web link."
+msgstr "Give it a phone number or a web link."
 
 #: src/routes/extensions/connections.tsx
 msgid "Gmail access ended. Disconnect this account and connect it again."
@@ -2626,6 +2598,10 @@ msgstr "Goal"
 #: src/routes/automations/setup-tab.tsx
 msgid "Goal and instructions"
 msgstr "Goal and instructions"
+
+#: src/routes/extensions/connections.tsx
+msgid "Google may show the name Composio, the service that connects us. It asks for full Gmail access, and may list your contacts and profile. Retainer only imports qualifying email, and drafts or sends only if you allow it below."
+msgstr "Google may show the name Composio, the service that connects us. It asks for full Gmail access, and may list your contacts and profile. Retainer only imports qualifying email, and drafts or sends only if you allow it below."
 
 #: src/routes/automations/failure.tsx
 msgid "Google must grant the Gmail permissions shown on the Composio consent screen. Authorize Gmail again and allow those permissions."
@@ -2740,12 +2716,12 @@ msgid "Import meetings from {0}"
 msgstr "Import meetings from {0}"
 
 #: src/routes/extensions/calendar-sources.tsx
-msgid "Import meetings shares the title, time, guests and other details of every event with teammates, including personal and private ones. Select only Block booking times to share busy time for a whole calendar."
-msgstr "Import meetings shares the title, time, guests and other details of every event with teammates, including personal and private ones. Select only Block booking times to share busy time for a whole calendar."
+msgid "Import meetings shares the details of every event with teammates, including personal and private ones. Block booking times shares only when you’re busy."
+msgstr "Import meetings shares the details of every event with teammates, including personal and private ones. Block booking times shares only when you’re busy."
 
 #: src/routes/extensions/connections.tsx
-msgid "Import only. To draft and send email, disconnect and connect again, allowing it."
-msgstr "Import only. To draft and send email, disconnect and connect again, allowing it."
+msgid "Import only. To send email, disconnect and connect again with sending allowed."
+msgstr "Import only. To send email, disconnect and connect again with sending allowed."
 
 #: src/routes/extensions/connections.tsx
 msgid "Importing…"
@@ -2857,6 +2833,14 @@ msgid "It answers calls."
 msgstr "It answers calls."
 
 #: src/routes/automations/setup-tab.tsx
+msgid "It answers messages, and writes first with templates WhatsApp approved."
+msgstr "It answers messages, and writes first with templates WhatsApp approved."
+
+#: src/routes/automations/setup-tab.tsx
+msgid "It answers messages."
+msgstr "It answers messages."
+
+#: src/routes/automations/setup-tab.tsx
 msgid "It answers whoever calls or writes, also people it doesn’t follow."
 msgstr "It answers whoever calls or writes, also people it doesn’t follow."
 
@@ -2899,14 +2883,6 @@ msgstr "It can’t use {memberName}’s account, so it stays off."
 #: src/routes/automations/copy.ts
 msgid "It can’t use the account until you allow it."
 msgstr "It can’t use the account until you allow it."
-
-#: src/routes/automations/setup-tab.tsx
-msgid "It chats with people who write to it."
-msgstr "It chats with people who write to it."
-
-#: src/routes/automations/setup-tab.tsx
-msgid "It chats with people, and writes first with messages WhatsApp has approved."
-msgstr "It chats with people, and writes first with messages WhatsApp has approved."
 
 #. placeholder {0}: countFocus(focus, waiting)
 #: src/routes/automations/one-page.tsx
@@ -2964,10 +2940,6 @@ msgstr "It is not installed in this workspace, or the address is wrong."
 #: src/routes/jobs/plain.ts
 msgid "It is trying again now."
 msgstr "It is trying again now."
-
-#: src/routes/extensions/detail.tsx
-msgid "It loses its access to this workspace and stops running. The data it brought in, the fields it added and its saved views stay."
-msgstr "It loses its access to this workspace and stops running. The data it brought in, the fields it added and its saved views stay."
 
 #: src/routes/jobs/plain.ts
 msgid "It lost access to an account or record it needs, since {since}. It continues once access is back."
@@ -3059,6 +3031,10 @@ msgstr "It still answers people who get in touch. Everything else waits until th
 msgid "It still answers people who get in touch. Everything else waits until you resume."
 msgstr "It still answers people who get in touch. Everything else waits until you resume."
 
+#: src/routes/extensions/detail.tsx
+msgid "It stops running and loses access. Its data, fields and views stay."
+msgstr "It stops running and loses access. Its data, fields and views stay."
+
 #. placeholder {0}: whenText(error.nextTryAt, now, timeZone, i18n, false)
 #: src/routes/jobs/plain.ts
 msgid "It tries again {0}."
@@ -3077,8 +3053,8 @@ msgid "It wasn’t delivered"
 msgstr "It wasn’t delivered"
 
 #: src/routes/automations/setup-tab.tsx
-msgid "It writes first, with messages WhatsApp has approved."
-msgstr "It writes first, with messages WhatsApp has approved."
+msgid "It writes first, with templates WhatsApp approved."
+msgstr "It writes first, with templates WhatsApp approved."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "It writes to nobody here, and messages get no answer."
@@ -3109,8 +3085,8 @@ msgid "Its filter no longer fits this workspace’s fields, so it starts nothing
 msgstr "Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the automation."
 
 #: src/routes/automations/setup-tab.tsx
-msgid "Its goal and instructions can ask for more, such as hours to write in. It follows those with its own judgment."
-msgstr "Its goal and instructions can ask for more, such as hours to write in. It follows those with its own judgment."
+msgid "Its instructions can ask for more, like hours to write in. It follows those with its own judgment."
+msgstr "Its instructions can ask for more, like hours to write in. It follows those with its own judgment."
 
 #. placeholder {0}: error.failedRuns
 #: src/routes/jobs/plain.ts
@@ -3145,6 +3121,10 @@ msgstr "Its record was deleted."
 msgid "Its record was merged into one that was already in progress."
 msgstr "Its record was merged into one that was already in progress."
 
+#: src/routes/automations/pause-dialog.tsx
+msgid "Just one channel? Turn it off in Setup."
+msgstr "Just one channel? Turn it off in Setup."
+
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Kapso could not confirm full live message coverage."
 msgstr "Kapso could not confirm full live message coverage."
@@ -3164,10 +3144,6 @@ msgstr "Keep what was imported"
 #: src/routes/extensions/detail.tsx
 msgid "Keys and connections"
 msgstr "Keys and connections"
-
-#: src/routes/extensions/detail.tsx
-msgid "Keys and connections the app uses to reach this workspace."
-msgstr "Keys and connections the app uses to reach this workspace."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "Knows"
@@ -3233,10 +3209,6 @@ msgstr "Let them finish"
 #: src/routes/automations/change.tsx
 msgid "Let what is already in progress finish."
 msgstr "Let what is already in progress finish."
-
-#: src/routes/extensions/connections.tsx
-msgid "Lets you and your workspace chat draft and send email from this Gmail account when you ask. To change this later, disconnect and connect again."
-msgstr "Lets you and your workspace chat draft and send email from this Gmail account when you ask. To change this later, disconnect and connect again."
 
 #: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/draft-review.tsx
@@ -3429,6 +3401,10 @@ msgstr "Meant to finish ({0}), but news had arrived, so it runs again"
 msgid "Member connections"
 msgstr "Member connections"
 
+#: src/routes/extensions/connections.tsx
+msgid "Members and agents who can read Conversations will see the text of qualifying messages. Addresses added later bring in history up to the workspace limit at that time. Imported messages stay if you disconnect."
+msgstr "Members and agents who can read Conversations will see the text of qualifying messages. Addresses added later bring in history up to the workspace limit at that time. Imported messages stay if you disconnect."
+
 #: src/routes/jobs/plain.ts
 msgid "message"
 msgstr "message"
@@ -3463,8 +3439,8 @@ msgid "Messaging"
 msgstr "Messaging"
 
 #: src/routes/extensions/whatsapp-settings.tsx
-msgid "Meta unlinks companion devices during signup. Relink supported devices afterward. Existing broadcast lists become read-only, and messages from some clients will only appear in WhatsApp."
-msgstr "Meta unlinks companion devices during signup. Relink supported devices afterward. Existing broadcast lists become read-only, and messages from some clients will only appear in WhatsApp."
+msgid "Meta unlinks companion devices during signup, so relink them after. Broadcast lists become read-only, and messages from some clients will only show in WhatsApp."
+msgstr "Meta unlinks companion devices during signup, so relink them after. Broadcast lists become read-only, and messages from some clients will only show in WhatsApp."
 
 #: src/routes/jobs/plain.ts
 msgid "minute"
@@ -3543,6 +3519,10 @@ msgstr "moves"
 #: src/routes/automations/setup-tab.tsx
 msgid "Name"
 msgstr "Name"
+
+#: src/routes/extensions/detail.tsx
+msgid "Need more scopes? Issue a new installation key, or reconnect the app with OAuth."
+msgstr "Need more scopes? Issue a new installation key, or reconnect the app with OAuth."
 
 #: src/routes/automations/copy.ts
 #: src/routes/automations/page.tsx
@@ -3926,6 +3906,10 @@ msgstr "Nothing has ended yet"
 #: src/routes/automations/copy.ts
 msgid "Nothing needs attention"
 msgstr "Nothing needs attention"
+
+#: src/routes/jobs/plan-controls.tsx
+msgid "Nothing new starts. What already started can continue."
+msgstr "Nothing new starts. What already started can continue."
 
 #: src/routes/jobs/starts.tsx
 msgid "Nothing skipped."
@@ -4396,10 +4380,6 @@ msgstr "proposed{by} {0}"
 msgid "Publish"
 msgstr "Publish"
 
-#: src/routes/extensions/connections.tsx
-msgid "Qualifying message text is shared with workspace members and agents that can read Conversations. History for newly added addresses follows the workspace limit at the time they are added."
-msgstr "Qualifying message text is shared with workspace members and agents that can read Conversations. History for newly added addresses follows the workspace limit at the time they are added."
-
 #: src/routes/automations/copy.ts
 msgid "Question assigned to you"
 msgstr "Question assigned to you"
@@ -4675,14 +4655,6 @@ msgstr "Retainer is finishing an earlier attempt. Try again in a moment."
 #: src/routes/extensions/connections.tsx
 msgid "Retainer needs access to your calendar events. Connect again and leave the calendar box ticked."
 msgstr "Retainer needs access to your calendar events. Connect again and leave the calendar box ticked."
-
-#: src/routes/automations/setup-tab.tsx
-msgid "Retainer stops it at these, whatever the instructions say."
-msgstr "Retainer stops it at these, whatever the instructions say."
-
-#: src/routes/extensions/whatsapp-settings.tsx
-msgid "Retainer syncs new messages from the time you connect. Earlier chat history isn't imported, even if you choose to share it in the WhatsApp Business app."
-msgstr "Retainer syncs new messages from the time you connect. Earlier chat history isn't imported, even if you choose to share it in the WhatsApp Business app."
 
 #: src/routes/extensions/detail.tsx
 msgid "Retainer will try for up to a day to give up each member's access in"
@@ -4973,8 +4945,8 @@ msgid "Saves facts about {0}."
 msgstr "Saves facts about {0}."
 
 #: src/routes/extensions/detail.tsx
-msgid "Saving stops pending runs and starts again with the new values. The connection stays on and its app keys keep working."
-msgstr "Saving stops pending runs and starts again with the new values. The connection stays on and its app keys keep working."
+msgid "Saving restarts pending runs with the new values."
+msgstr "Saving restarts pending runs with the new values."
 
 #: src/routes/automations/change.tsx
 #: src/routes/extensions/detail.tsx
@@ -5234,10 +5206,6 @@ msgstr "Showing what was last loaded."
 msgid "Shows what it would do for one"
 msgstr "Shows what it would do for one"
 
-#: src/routes/jobs/preview.tsx
-msgid "Shows what version"
-msgstr "Shows what version"
-
 #: src/routes/extensions/setup.tsx
 msgid "Sign in as a workspace admin to set up WhatsApp."
 msgstr "Sign in as a workspace admin to set up WhatsApp."
@@ -5355,10 +5323,6 @@ msgstr "Start {n}"
 #: src/routes/jobs/batch-approval.tsx
 msgid "Start {name} for {who}?"
 msgstr "Start {name} for {who}?"
-
-#: src/routes/extensions/detail.tsx
-msgid "Start a connection from the app to approve access. Revoke its connection here to disconnect it."
-msgstr "Start a connection from the app to approve access. Revoke its connection here to disconnect it."
 
 #: src/routes/jobs/start-window.tsx
 msgid "Start before"
@@ -5534,10 +5498,6 @@ msgstr "Stop them too"
 msgid "Stop this"
 msgstr "Stop this"
 
-#: src/routes/jobs/plan-controls.tsx
-msgid "Stop what is held with work queued. Their history stays available and the automation stays paused."
-msgstr "Stop what is held with work queued. Their history stays available and the automation stays paused."
-
 #: src/routes/automations/change.tsx
 msgid "stopped"
 msgstr "stopped"
@@ -5571,6 +5531,10 @@ msgstr "Stopped: its record matches the stop rule"
 #: src/routes/jobs/decision.tsx
 msgid "Stopped. Anything it already sent stays sent."
 msgstr "Stopped. Anything it already sent stays sent."
+
+#: src/routes/jobs/plan-controls.tsx
+msgid "Stops what is held with work queued. History stays, and the automation stays paused."
+msgstr "Stops what is held with work queued. History stays, and the automation stays paused."
 
 #: src/routes/jobs/plain.ts
 msgid "Stops when"
@@ -5606,20 +5570,25 @@ msgid "Sync"
 msgstr "Sync"
 
 #: src/routes/extensions/whatsapp-settings.tsx
-msgid "Sync one-to-one text from your existing WhatsApp Business number when the customer has one matching Person in this workspace. Workspace members and agents with access to the conversation can read its messages. Imported conversations remain after disconnect."
-msgstr "Sync one-to-one text from your existing WhatsApp Business number when the customer has one matching Person in this workspace. Workspace members and agents with access to the conversation can read its messages. Imported conversations remain after disconnect."
-
-#: src/routes/extensions/whatsapp-settings.tsx
 msgid "Sync paused"
 msgstr "Sync paused"
+
+#: src/routes/extensions/connections.tsx
+msgid "Synced data is shared with the workspace."
+msgstr "Synced data is shared with the workspace."
+
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Syncs new one-to-one texts you send and receive when the customer matches one Person here. Members and agents with access to the conversation can read them. Earlier chat history isn't imported. Imported conversations stay after you disconnect."
+msgstr "Syncs new one-to-one texts you send and receive when the customer matches one Person here. Members and agents with access to the conversation can read them. Earlier chat history isn't imported. Imported conversations stay after you disconnect."
 
 #: src/routes/jobs/plain.ts
 msgid "Takes new kinds of action"
 msgstr "Takes new kinds of action"
 
+#. placeholder {0}: installation.settings.historyDays ?? 90
 #: src/routes/extensions/connections.tsx
-msgid "Teammates can see the title, time, guests, location, meeting link and description of every event on calendars you choose to import, including personal and private ones. Sync starts with your primary calendar and covers the past"
-msgstr "Teammates can see the title, time, guests, location, meeting link and description of every event on calendars you choose to import, including personal and private ones. Sync starts with your primary calendar and covers the past"
+msgid "Teammates can see the title, time, guests, location, meeting link and description of every event on calendars you choose to import, including personal and private ones. Sync starts with your primary calendar: the past {0} days and the year ahead."
+msgstr "Teammates can see the title, time, guests, location, meeting link and description of every event on calendars you choose to import, including personal and private ones. Sync starts with your primary calendar: the past {0} days and the year ahead."
 
 #: src/routes/extensions/bindings.tsx
 #: src/routes/extensions/run-history.tsx
@@ -5961,9 +5930,9 @@ msgstr "Then waited until"
 msgid "There is nothing left to decide."
 msgstr "There is nothing left to decide."
 
-#: src/routes/extensions/detail.tsx
-msgid "These credentials work for this app in this workspace. They have no access to personal memory."
-msgstr "These credentials work for this app in this workspace. They have no access to personal memory."
+#: src/routes/automations/setup-tab.tsx
+msgid "These hold whatever its instructions say."
+msgstr "These hold whatever its instructions say."
 
 #: src/routes/automations/copy.ts
 msgid "They wait for your answer."
@@ -6141,14 +6110,14 @@ msgstr "This server no longer offers the installed version."
 msgid "This setup is no longer open."
 msgstr "This setup is no longer open."
 
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "This stops imports and replies. Saved conversations stay."
+msgstr "This stops imports and replies. Saved conversations stay."
+
 #: src/routes/automations/setup.tsx
 #: src/routes/jobs/draft-decision.tsx
 msgid "This takes a few seconds."
 msgstr "This takes a few seconds."
-
-#: src/routes/jobs/plan-controls.tsx
-msgid "This turns off its start rules and closes it to new starts. What already started can continue."
-msgstr "This turns off its start rules and closes it to new starts. What already started can continue."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "This version is live."
@@ -6169,14 +6138,6 @@ msgstr "This workspace has no free phone number. It can still get a web link."
 #: src/routes/extensions/inbox-address.tsx
 msgid "This workspace keeps the address it had. It can’t be changed."
 msgstr "This workspace keeps the address it had. It can’t be changed."
-
-#: src/routes/automations/pause-dialog.tsx
-msgid "To stop only one channel, turn it off in Setup."
-msgstr "To stop only one channel, turn it off in Setup."
-
-#: src/routes/extensions/detail.tsx
-msgid "To use additional scopes, issue a new installation key or reconnect the app with OAuth."
-msgstr "To use additional scopes, issue a new installation key or reconnect the app with OAuth."
 
 #: src/routes/jobs/plain.ts
 msgid "today"
@@ -6279,6 +6240,10 @@ msgstr "Turned on by {agent}"
 msgid "Turning on {name}"
 msgstr "Turning on {name}"
 
+#: src/routes/jobs/plan-controls.tsx
+msgid "Turns off its start rules, stops everything in progress and discards held work. History stays."
+msgstr "Turns off its start rules, stops everything in progress and discards held work. History stays."
+
 #: src/routes/extensions/detail.tsx
 #: src/routes/extensions/list.tsx
 msgid "Unavailable extension"
@@ -6343,8 +6308,8 @@ msgid "Unknown: may have gone out"
 msgstr "Unknown: may have gone out"
 
 #: src/routes/extensions/calendar-sources.tsx
-msgid "Unticking takes a calendar’s meetings off your schedule immediately. New choices sync within five minutes."
-msgstr "Unticking takes a calendar’s meetings off your schedule immediately. New choices sync within five minutes."
+msgid "Unticking removes its meetings now. New choices sync within five minutes."
+msgstr "Unticking removes its meetings now. New choices sync within five minutes."
 
 #: src/routes/automations/copy.ts
 msgid "Untitled automation"
@@ -6510,6 +6475,11 @@ msgid "Version {0} of "
 msgstr "Version {0} of "
 
 #. placeholder {0}: version.number
+#: src/routes/jobs/preview.tsx
+msgid "Version {0} on sample data. Nothing is sent or changed."
+msgstr "Version {0} on sample data. Nothing is sent or changed."
+
+#. placeholder {0}: version.number
 #. placeholder {1}: versionOrigin(version, now, timeZone, i18n, true)
 #: src/routes/jobs/plain.ts
 msgid "Version {0}, {1}"
@@ -6667,6 +6637,10 @@ msgstr "What it can do on its own."
 msgid "What it did"
 msgstr "What it did"
 
+#: src/routes/extensions/detail.tsx
+msgid "What it did, and how it went."
+msgstr "What it did, and how it went."
+
 #: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/how.tsx
 msgid "What it does"
@@ -6677,10 +6651,6 @@ msgid "What it imports from {name} is visible to everyone in this workspace."
 msgstr "What it imports from {name} is visible to everyone in this workspace."
 
 #: src/routes/automations/setup-tab.tsx
-msgid "What it is for, and how it goes about it."
-msgstr "What it is for, and how it goes about it."
-
-#: src/routes/automations/setup-tab.tsx
 msgid "What it may do"
 msgstr "What it may do"
 
@@ -6688,14 +6658,22 @@ msgstr "What it may do"
 msgid "What it tried"
 msgstr "What it tried"
 
+#: src/routes/automations/setup-tab.tsx
+msgid "What it’s for, and how it works."
+msgstr "What it’s for, and how it works."
+
 #. placeholder {0}: run.number
 #: src/routes/jobs/detail.tsx
 msgid "What run {0} did"
 msgstr "What run {0} did"
 
 #: src/routes/automations/setup-tab.tsx
-msgid "What sets it to work, and when it is finished."
-msgstr "What sets it to work, and when it is finished."
+msgid "What starts it, and when it’s done."
+msgstr "What starts it, and when it’s done."
+
+#: src/routes/extensions/detail.tsx
+msgid "What the app uses to reach this workspace. It can’t read personal memory."
+msgstr "What the app uses to reach this workspace. It can’t read personal memory."
 
 #: src/routes/automations/people.tsx
 msgid "What to show"
@@ -6847,16 +6825,16 @@ msgid "Where data goes"
 msgstr "Where data goes"
 
 #: src/routes/extensions/detail.tsx
+msgid "Where each value it finds is saved."
+msgstr "Where each value it finds is saved."
+
+#: src/routes/extensions/detail.tsx
 msgid "Where it runs"
 msgstr "Where it runs"
 
 #: src/routes/automations/people.tsx
 msgid "Where it stands"
 msgstr "Where it stands"
-
-#: src/routes/extensions/detail.tsx
-msgid "Which field each value this extension finds is written to."
-msgstr "Which field each value this extension finds is written to."
 
 #: src/routes/jobs/plain.ts
 msgid "Whoever starts it"
@@ -6891,10 +6869,6 @@ msgstr "Workspace setup is still running. Connect after it finishes."
 #: src/routes/jobs/plain.ts
 msgid "Would {0}."
 msgstr "Would {0}."
-
-#: src/routes/jobs/preview.tsx
-msgid "would do with sample data. Nothing is sent or changed."
-msgstr "would do with sample data. Nothing is sent or changed."
 
 #: src/routes/builds/preview.tsx
 msgid "Write access is required to keep this draft."
@@ -6932,6 +6906,10 @@ msgid "Yesterday"
 msgstr "Yesterday"
 
 #: src/routes/extensions/connections.tsx
+msgid "You and your workspace chat can draft and send from this account when you ask. To change this later, disconnect and connect again."
+msgstr "You and your workspace chat can draft and send from this account when you ask. To change this later, disconnect and connect again."
+
+#: src/routes/extensions/connections.tsx
 msgid "You approved a different {provider} account. Connect again with the first one, or disconnect to switch."
 msgstr "You approved a different {provider} account. Connect again with the first one, or disconnect to switch."
 
@@ -6946,6 +6924,10 @@ msgstr "You don’t have access to make this change."
 #: src/routes/extensions/connections.tsx
 msgid "Your {provider} connection"
 msgstr "Your {provider} connection"
+
+#: src/routes/extensions/connections.tsx
+msgid "Your account’s data is shared with this workspace."
+msgstr "Your account’s data is shared with this workspace."
 
 #: src/routes/extensions/calendar-sources.tsx
 msgid "Your calendar list changed while you were choosing. Review it and save again."
