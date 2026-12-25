@@ -164,8 +164,8 @@ const call = await retainer.calls.place(
   At answer time, whole CRM brief entries fill the remaining space up to
   15,500 estimated tokens. This leaves room below GPT-Live’s 16,384-token
   instructions limit and 500-token limit for an appended greeting. An incoming
-  call is trimmed the same way, but counted only above 31,000 characters: the
-  count could otherwise make the runtime miss its time to answer.
+  call is trimmed the same way, but counted only when a rough estimate says
+  it may be too long: the count could otherwise make the runtime miss its time to answer.
 - **Job scope is required,** as for any send. The plan's check refuses a
   call step with batch scope, rather than failing the run
   ([#399](https://github.com/Tamloot-cc/Retainer/issues/399)).

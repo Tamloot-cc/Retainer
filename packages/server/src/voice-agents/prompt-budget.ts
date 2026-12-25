@@ -20,6 +20,11 @@ export async function fitsOutboundPrompt(session: CustomerSession) {
   return tokens(greeting) <= 480 && tokens(instructions) <= 15000;
 }
 
+// Prose takes over two characters a token, Hebrew included. Chinese, Japanese and
+// Korean take fewer, so each of their characters counts as one.
+const roughTokens = (text: string) =>
+  (text.length + (text.match(/[\u2e80-\ud7ff\uf900-\uffef]/g)?.length ?? 0)) / 2;
+
 // Brief entries are ordered by priority, handles first. Never cut JSON or a goal.
 export async function fitPhoneBrief(
   compile: (brief: string) => CustomerSession,
@@ -28,8 +33,7 @@ export async function fitPhoneBrief(
   inbound = false,
 ) {
   const instructions = liveInstructions(compile('[]'));
-  // Prose takes well over two characters a token, Hebrew included.
-  if (inbound && instructions.length + brief.length <= 31000) return brief;
+  if (inbound && roughTokens(instructions + brief) <= 15500) return brief;
   if (Buffer.byteLength(instructions) + Buffer.byteLength(brief) <= 15500) return brief;
   const tokens = await tokenizer();
   const remaining = 15500 - tokens(instructions);

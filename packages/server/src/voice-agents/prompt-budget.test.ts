@@ -89,5 +89,15 @@ it('keeps an incoming call with a long goal within what the phone model takes', 
   // An ordinary prompt keeps its whole brief, without the slow count.
   const usual = JSON.stringify([{ note: 'שלום '.repeat(2000) }]);
   expect(await fitPhoneBrief(inbound, usual, true)).toBe(usual);
+  // Fewer characters, but more tokens for each.
+  const dense = JSON.stringify([
+    { record: 'r1' },
+    ...Array(20).fill({ note: '診療所の予約。'.repeat(90) }),
+  ]);
+  expect(dense.length).toBeLessThan(15_000);
+  expect(countTokens(liveInstructions(inbound(dense)))).toBeGreaterThan(16_000);
+  expect(
+    countTokens(liveInstructions(inbound(await fitPhoneBrief(inbound, dense, true)))),
+  ).toBeLessThan(16_000);
   expect(countTokens(liveInstructions(inbound(fitted)))).toBeLessThan(16_000);
 });
