@@ -2,7 +2,7 @@ import { createEvent, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderLocalized as render } from '../test-render.js';
-import { Tooltip } from './tooltip.js';
+import { Tooltip, WithHint } from './tooltip.js';
 
 const tap = (target: Element) => userEvent.pointer({ keys: '[TouchA]', target });
 
@@ -26,5 +26,42 @@ describe('Tooltip', () => {
     const click = createEvent.click(link);
     fireEvent(link, click);
     expect(click.defaultPrevented).toBe(false);
+  });
+});
+
+describe('WithHint', () => {
+  it('keeps the guidance out of the heading and behind the button', async () => {
+    render(
+      <WithHint label="Memory" hint="Only you see this.">
+        <h2>Memory</h2>
+      </WithHint>,
+    );
+    expect(screen.getByRole('heading', { name: 'Memory' })).toBeTruthy();
+    expect(screen.queryByText('Only you see this.')).toBeNull();
+    await tap(screen.getByRole('button', { name: /^About / }));
+    expect((await screen.findByRole('tooltip')).textContent).toContain('Only you see this.');
+  });
+
+  // The browser test for recording settings covers the keyboard: user-event
+  // sends no focus to anything inside a disabled fieldset.
+  it('still opens inside a disabled form section', async () => {
+    render(
+      <fieldset disabled>
+        <WithHint label="Memory" hint="Only you see this.">
+          <h2>Memory</h2>
+        </WithHint>
+      </fieldset>,
+    );
+    await tap(screen.getByRole('button', { name: /^About / }));
+    expect((await screen.findByRole('tooltip')).textContent).toContain('Only you see this.');
+  });
+
+  it('adds no button without guidance', () => {
+    render(
+      <WithHint label="Memory">
+        <h2>Memory</h2>
+      </WithHint>,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

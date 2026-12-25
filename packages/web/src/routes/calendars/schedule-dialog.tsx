@@ -34,7 +34,7 @@ export function ScheduleDialog({
         if (!open) onClose();
       }}
       title={t`Ask agent to schedule`}
-      description={t`Times are in ${zone}. You can edit the draft in Chat before sending it.`}
+      description={t`Times are in ${zone}. You can edit the draft in Chat.`}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
         returnFocus();

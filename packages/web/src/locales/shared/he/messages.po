@@ -75,10 +75,6 @@ msgstr "תצוגת סוכן"
 msgid "All ({total})"
 msgstr "הכול ({total})"
 
-#: src/ui/review.tsx
-msgid "Answer so the automation knows for its next run."
-msgstr "התשובה תשמש את האוטומציה בהרצה הבאה."
-
 #: src/ui/shell.tsx
 msgid "Apps"
 msgstr "אפליקציות"
@@ -107,10 +103,6 @@ msgstr "צ׳אט"
 msgid "Check the fields or filters and try again."
 msgstr "יש לבדוק את השדות או המסננים ולנסות שוב."
 
-#: src/ui/review.tsx
-msgid "Check the records and what would be deleted with them, then approve or decline the whole request."
-msgstr "יש לבדוק את הרשומות ואת מה שיימחק יחד איתן, ואז לאשר או לדחות את הבקשה כולה."
-
 #: src/ui/calendar.tsx
 msgid "Choose a date"
 msgstr "בחירת תאריך"
@@ -138,12 +130,8 @@ msgid "Collapse sidebar"
 msgstr "צמצום סרגל הצד"
 
 #: src/ui/review.tsx
-msgid "Compare the current and proposed values, then accept or reject the suggestion."
-msgstr "אפשר להשוות בין הערך הנוכחי לערך המוצע, ואז לאשר או לדחות את ההצעה."
-
-#: src/ui/review.tsx
-msgid "Compare the records and choose which values to keep. The older record is kept automatically."
-msgstr "אפשר להשוות בין הרשומות ולבחור אילו ערכים לשמור. הרשומה הוותיקה נשמרת אוטומטית."
+msgid "Compare the values, then accept or reject."
+msgstr "משווים בין הערכים, ואז מאשרים או דוחים."
 
 #: src/ui/layout.tsx
 msgid "Copied"
@@ -235,10 +223,6 @@ msgstr "הרחבת סרגל הצד"
 msgid "Extension operations are paused while Retainer updates."
 msgstr "פעולות הרחבות מושהות בזמן העדכון של Retainer."
 
-#: src/ui/review.tsx
-msgid "For example, adding a Deal type or a Renewal date field. Workspace admins approve these changes."
-msgstr "למשל, הוספת סוג עסקה או שדה תאריך חידוש. מנהלי סביבת העבודה מאשרים את השינויים האלה."
-
 #: src/ui/shell.tsx
 msgid "Home"
 msgstr "בית"
@@ -263,10 +247,6 @@ msgstr "ממש עכשיו"
 #: src/ui/shortcuts.tsx
 msgid "Keyboard shortcuts"
 msgstr "קיצורי מקלדת"
-
-#: src/ui/review.tsx
-msgid "Keyboard: j / k move · x select · a accept · r reject"
-msgstr "מקלדת: j / k מעבר · x בחירה · a אישור · r דחייה"
 
 #: src/ui/diagram.tsx
 msgid "Label field"
@@ -328,6 +308,10 @@ msgstr "ממתין לבדיקה"
 msgid "New"
 msgstr "יצירה"
 
+#: src/ui/review.tsx
+msgid "New types and fields, like a Deal or a renewal date."
+msgstr "סוגים ושדות חדשים, כמו עסקה או תאריך חידוש."
+
 #: src/ui/shell.tsx
 msgid "New workspace"
 msgstr "סביבת עבודה חדשה"
@@ -365,6 +349,18 @@ msgstr "התראות"
 msgid "now "
 msgstr "כעת "
 
+#: src/ui/review.tsx
+msgid "Only a workspace admin can act on these."
+msgstr "רק מנהל סביבת העבודה יכול לטפל בהם."
+
+#: src/ui/review.tsx
+msgid "Only someone with write access can act on these."
+msgstr "רק מי שיש לו הרשאת כתיבה יכול לטפל בהם."
+
+#: src/ui/review.tsx
+msgid "Only someone with write access can answer these."
+msgstr "רק מי שיש לו הרשאת כתיבה יכול לענות."
+
 #: src/ui/calendar.tsx
 msgid "Open {label}"
 msgstr "פתיחת {label}"
@@ -382,8 +378,8 @@ msgid "Open navigation"
 msgstr "פתיחת הניווט"
 
 #: src/ui/review.tsx
-msgid "Open the related activity to check its participants. These items are handled in the activity details."
-msgstr "יש לפתוח את הפעילות המקושרת כדי לבדוק את המשתתפים. הפריטים האלה מטופלים בפרטי הפעילות."
+msgid "Open the activity to fix its participants."
+msgstr "פותחים את הפעילות כדי לתקן את המשתתפים."
 
 #: src/ui/shell.tsx
 msgid "Pages"
@@ -392,6 +388,10 @@ msgstr "דפים"
 #: src/ui/review.tsx
 msgid "Participant issues"
 msgstr "בעיות במשתתפים"
+
+#: src/ui/review.tsx
+msgid "Pick which values to keep. The older record stays."
+msgstr "בוחרים אילו ערכים לשמור. הרשומה הישנה יותר נשארת."
 
 #: src/ui/review.tsx
 msgid "Possible duplicates"
@@ -506,6 +506,10 @@ msgstr "חיפוש…"
 msgid "Sections"
 msgstr "סעיפים"
 
+#: src/ui/review.tsx
+msgid "See what else would go with them. You approve or decline it all."
+msgstr "אפשר לראות מה עוד יימחק. מאשרים או דוחים הכול יחד."
+
 #. placeholder {0}: display(r.label)
 #: src/ui/data-grid.tsx
 msgid "Select {0}"
@@ -539,10 +543,6 @@ msgstr "הצגת עוד"
 msgid "Sign in to continue."
 msgstr "יש להתחבר כדי להמשיך."
 
-#: src/ui/sign-in-frame.tsx
-msgid "Sign in with your personal API key."
-msgstr "יש להתחבר עם מפתח ה־API האישי שלך."
-
 #: src/ui/shell.tsx
 msgid "Sign out"
 msgstr "התנתקות"
@@ -558,10 +558,6 @@ msgstr "תצוגה פשוטה"
 #: src/api/maintenance.tsx
 msgid "Some information is temporarily unavailable while Retainer updates."
 msgstr "מידע מסוים אינו זמין זמנית בזמן העדכון של Retainer."
-
-#: src/ui/review.tsx
-msgid "Someone with write access can answer these questions."
-msgstr "אפשר להשיב לשאלות האלה עם הרשאת כתיבה."
 
 #. placeholder {0}: display(c.label)
 #: src/ui/data-grid.tsx
@@ -583,6 +579,10 @@ msgstr "שינויי מבנה"
 #: src/ui/theme.ts
 msgid "System"
 msgstr "מערכת"
+
+#: src/ui/review.tsx
+msgid "The automation uses your answer on its next run."
+msgstr "האוטומציה תשתמש בתשובה בהרצה הבאה."
 
 #: src/api/read-errors.ts
 msgid "The request could not be completed."
@@ -644,14 +644,6 @@ msgstr "סביבות עבודה"
 #: src/ui/layout.tsx
 msgid "Yes"
 msgstr "כן"
-
-#: src/ui/review.tsx
-msgid "You can view these suggestions. A workspace admin can act on them."
-msgstr "אפשר לצפות בהצעות האלה. מנהל סביבת עבודה יכול לטפל בהן."
-
-#: src/ui/review.tsx
-msgid "You can view these suggestions. Someone with write access can act on them."
-msgstr "אפשר לצפות בהצעות האלה. מי שיש לו הרשאת כתיבה יכול לטפל בהן."
 
 #: src/api/read-errors.ts
 msgid "You don’t have access to this information."

@@ -464,8 +464,8 @@ msgid "a {text}"
 msgstr "{text}"
 
 #: src/routes/extensions/detail.tsx
-msgid "A completed scan can still have pending or failed imports. See Runs for details."
-msgstr "ייתכנו ייבואים ממתינים או כושלים גם לאחר סריקה שהושלמה. הפרטים מופיעים בהרצות."
+msgid "A completed scan can still have pending or failed imports."
+msgstr "גם אחרי סריקה שהושלמה ייתכנו ייבואים ממתינים או כאלה שנכשלו."
 
 #: src/routes/jobs/plain.ts
 msgid "a field"
@@ -702,8 +702,8 @@ msgstr "הכול"
 
 #. placeholder {0}: focus.many
 #: src/routes/jobs/plan-controls.tsx
-msgid "All {0} in progress stop. Their history stays available. Its start rules can still start new ones."
-msgstr "כל ה{0} בתהליך ייעצרו. ההיסטוריה נשמרת. כללי ההתחלה עדיין יכולים להתחיל חדשים."
+msgid "All {0} in progress stop. Its start rules can still start new ones."
+msgstr "כל ה{0} שבתהליך נעצרים. כללי ההתחלה עדיין יכולים להתחיל חדשים."
 
 #: src/routes/extensions/detail.tsx
 #: src/routes/extensions/setup.tsx
@@ -929,10 +929,6 @@ msgctxt "Automation list filter"
 msgid "Archived"
 msgstr "בארכיון"
 
-#: src/routes/jobs/plan-controls.tsx
-msgid "Archiving turns off its start rules, stops everything in progress, and discards held work. The history stays available."
-msgstr "העברה לארכיון מכבה את כללי ההתחלה, עוצרת את כל מה שבתהליך ומוחקת עבודה ממתינה. ההיסטוריה נשמרת."
-
 #: src/routes/automations/setup-tab.tsx
 msgid "As its instructions say"
 msgstr "לפי ההנחיות"
@@ -1033,8 +1029,8 @@ msgid "Automations with steps are unavailable on this server."
 msgstr "אוטומציות עם שלבים אינן זמינות בשרת הזה."
 
 #: src/routes/jobs/record-start.tsx
-msgid "Automations working on this record. Open one to see everything it did. Calls and outcomes appear in the timeline."
-msgstr "אוטומציות שעובדות על הרשומה. בפתיחת אחת רואים את כל מה שנעשה. שיחות ותוצאות מופיעות בציר הזמן."
+msgid "Automations working on this record. Open one to see what it did."
+msgstr "אוטומציות שעובדות על הרשומה. בפתיחת אחת רואים מה נעשה."
 
 #: src/routes/extensions/inbox-address.tsx
 #: src/routes/extensions/list.tsx
@@ -1552,10 +1548,6 @@ msgstr "להתחברות ל־Gmail יש להשלים את ההרשאה ב־Googl
 msgid "Completed"
 msgstr "הסתיימו"
 
-#: src/routes/extensions/connections.tsx
-msgid "Composio connects Retainer to Gmail and keeps your authorization current. Google may show Composio’s name. The consent screen asks for full Gmail access and may also list access to your Google contacts and profile. Retainer imports qualifying email and uses Gmail to draft or send only if you enable that below."
-msgstr "Composio מחבר את Retainer ל־Gmail ושומר על תוקף ההרשאה. במסך Google עשוי להופיע השם Composio. מסך ההסכמה מבקש גישה מלאה ל־Gmail ועשוי לבקש גם גישה לאנשי הקשר ולפרופיל ב־Google. Retainer מייבא הודעות מתאימות ומשתמש ב־Gmail לכתיבת טיוטות או לשליחה רק אם מופעלת ההרשאה להלן."
-
 #: src/routes/extensions/run-details.ts
 msgid "Configuration"
 msgstr "הגדרה"
@@ -1567,6 +1559,10 @@ msgstr "אישור ניתוק"
 #: src/routes/extensions/connections.tsx
 msgid "Connect account"
 msgstr "חיבור חשבון"
+
+#: src/routes/extensions/detail.tsx
+msgid "Connect from the app. Revoke the connection here."
+msgstr "מתחברים מתוך האפליקציה. מבטלים את החיבור כאן."
 
 #: src/routes/extensions/connections.tsx
 msgid "Connect Gmail"
@@ -1583,10 +1579,6 @@ msgstr "חיבור חשבון {provider} שלך"
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Connect your business number"
 msgstr "חיבור המספר העסקי"
-
-#: src/routes/extensions/connections.tsx
-msgid "Connect your own account to share its data with this workspace."
-msgstr "אפשר לחבר חשבון אישי ולשתף את הנתונים שלו עם סביבת העבודה."
 
 #: src/routes/extensions/decisions.tsx
 #: src/routes/extensions/model.ts
@@ -1873,10 +1865,6 @@ msgstr "נקטע כשהעבודה נעצרה או השתנתה"
 msgid "Dashboard"
 msgstr "לוח מחוונים"
 
-#: src/routes/extensions/connections.tsx
-msgid "Data synced from this account is shared with the workspace."
-msgstr "נתונים שמסונכרנים מחשבון זה משותפים עם סביבת העבודה."
-
 #: src/routes/automations/change.tsx
 msgid "Data that will be deleted"
 msgstr "נתונים שיימחקו"
@@ -1888,10 +1876,6 @@ msgstr "יום"
 #: src/routes/jobs/plain.ts
 msgid "days"
 msgstr "ימים"
-
-#: src/routes/extensions/connections.tsx
-msgid "days through the year ahead. You can also use a whole calendar to block booking times only."
-msgstr " ימים ועד שנה קדימה. אפשר גם להשתמש ביומן שלם לחסימת זמני הזמנה בלבד."
 
 #: src/routes/automations/setup.tsx
 msgid "Decision"
@@ -2007,10 +1991,6 @@ msgstr "לבטל עבודה ממתינה"
 msgid "Discard held work…"
 msgstr "ביטול עבודה ממתינה…"
 
-#: src/routes/jobs/plan-controls.tsx
-msgid "Discard queued calls and stop what is held with work queued. New calls after this decision can still queue while follow-up is paused."
-msgstr "מחיקת השיחות שבתור ועצירת מה שממתין. שיחות חדשות אחרי ההחלטה עדיין ייכנסו לתור כל עוד ההמשך מושהה."
-
 #: src/routes/jobs/draft-decision.tsx
 msgid "Discard waiting starts?"
 msgstr "לבטל התחלות ממתינות?"
@@ -2026,6 +2006,10 @@ msgstr "בוטלה עבודה שהמתינה"
 #: src/routes/jobs/plan-controls.tsx
 msgid "Discarded one that was waiting"
 msgstr "נמחק אחד שהמתין"
+
+#: src/routes/jobs/plan-controls.tsx
+msgid "Discards queued calls and stops what is held. New calls can still queue while follow-up is paused."
+msgstr "השיחות שבתור נמחקות ומה שממתין נעצר. שיחות חדשות עדיין ייכנסו לתור כל עוד ההמשך מושהה."
 
 #: src/routes/extensions/connections.tsx
 #: src/routes/extensions/whatsapp-settings.tsx
@@ -2049,20 +2033,16 @@ msgid "Disconnected · provider cleanup pending"
 msgstr "מנותק · ממתין לסיום הטיפול אצל הספק"
 
 #: src/routes/extensions/connections.tsx
-msgid "Disconnecting keeps imported records in the workspace. A completed scan can still have pending or failed imports."
-msgstr "ניתוק שומר את הרשומות שיובאו בסביבת העבודה. גם לאחר סריקה שהושלמה ייתכנו ייבואים ממתינים או כושלים."
+msgid "Disconnecting stops imports; imported messages stay. Google keeps the access until you remove it in your Google Account, which may also disconnect Tamloot."
+msgstr "הניתוק מפסיק את הייבוא. הודעות שיובאו נשארות. הגישה ב־Google נשארת עד להסרתה בחשבון Google, והסרתה עשויה לנתק גם את Tamloot."
 
 #: src/routes/extensions/connections.tsx
-msgid "Disconnecting stops Gmail imports. Imported messages stay in this workspace. Google’s grant stays active until you remove it in Google Account settings. Removing it may also disconnect Tamloot."
-msgstr "הניתוק מפסיק את הייבוא מ־Gmail. הודעות שיובאו נשארות בסביבת העבודה. ההרשאה ב־Google נשארת פעילה עד להסרתה בהגדרות החשבון. הסרתה עשויה לנתק גם את Tamloot."
-
-#: src/routes/extensions/whatsapp-settings.tsx
-msgid "Disconnecting stops imports and replies. Saved conversations keep their existing access and deletion controls."
-msgstr "ניתוק מפסיק ייבוא ותשובות. השיחות שנשמרו שומרות על בקרות הגישה והמחיקה הקיימות."
+msgid "Disconnecting stops imports; imported records stay."
+msgstr "הניתוק מפסיק את הייבוא. רשומות שיובאו נשארות."
 
 #: src/routes/extensions/connections.tsx
-msgid "Disconnecting stops imports now and keeps imported records in the workspace. Retainer then gives up this workspace's access in {provider}, retrying for up to a day."
-msgstr "ניתוק מפסיק כעת את הייבוא ושומר על הרשומות שיובאו בסביבת העבודה. Retainer מוותר על הגישה של סביבת העבודה ב־{provider}, עם ניסיונות חוזרים למשך יום לכל היותר."
+msgid "Disconnecting stops imports; imported records stay. Retainer then gives up its access in {provider}, retrying for up to a day."
+msgstr "הניתוק מפסיק את הייבוא. רשומות שיובאו נשארות. לאחר מכן Retainer מוותר על הגישה ב־{provider}, עם ניסיונות חוזרים עד יממה."
 
 #: src/routes/extensions/run-details.ts
 msgid "Disconnection"
@@ -2155,18 +2135,10 @@ msgstr "כל שיחה"
 msgid "Each member connects their own {name} account. What it imports from them is visible to everyone in this workspace."
 msgstr "כל חבר מחבר חשבון {name} משלו. מה שמיובא ממנו גלוי לכולם בסביבת העבודה הזו."
 
-#: src/routes/extensions/detail.tsx
-msgid "Each person connects their own account. What it brings in is shared with the workspace."
-msgstr "כל אדם מחבר את החשבון שלו. הנתונים שהוא מביא משותפים עם סביבת העבודה."
-
 #. placeholder {0}: limits.runSeconds % 60 === 0 ? count(limits.runSeconds / 60, 'minute', i18n) : count(limits.runSeconds, 'second', i18n)
 #: src/routes/jobs/plain.ts
 msgid "Each run up to {0}."
 msgstr "כל הרצה עד {0}."
-
-#: src/routes/extensions/detail.tsx
-msgid "Each time the extension did work for this workspace, and how it ended."
-msgstr "כל פעם שההרחבה עבדה עבור סביבת העבודה, וכיצד הסתיימה העבודה."
 
 #: src/routes/jobs/detail.tsx
 msgid "Earlier actions"
@@ -2359,9 +2331,9 @@ msgstr "כל שעה בדקה {0}"
 msgid "Everyone"
 msgstr "כולם"
 
-#: src/routes/automations/conversations.tsx
-msgid "Everything said in every channel, including people who got in touch first."
-msgstr "כל מה שנאמר בכל הערוצים, גם עם מי שפנו ראשונים."
+#: src/routes/extensions/detail.tsx
+msgid "Everyone connects their own account. The workspace shares what it brings in."
+msgstr "כל אחד מחבר חשבון משלו. מה שמיובא ממנו משותף עם סביבת העבודה."
 
 #: src/routes/automations/pause-dialog.tsx
 msgid "Everything stops until you resume."
@@ -2590,8 +2562,8 @@ msgid "Get suggestions"
 msgstr "קבלת הצעות"
 
 #: src/routes/automations/setup-tab.tsx
-msgid "Give it a phone number, or a link people can call from a browser."
-msgstr "אפשר להוסיף מספר טלפון, או קישור לשיחה מהדפדפן."
+msgid "Give it a phone number or a web link."
+msgstr "צריך לחבר מספר טלפון או קישור אינטרנט."
 
 #: src/routes/extensions/connections.tsx
 msgid "Gmail access ended. Disconnect this account and connect it again."
@@ -2617,6 +2589,10 @@ msgstr "יעד"
 #: src/routes/automations/setup-tab.tsx
 msgid "Goal and instructions"
 msgstr "מטרה והנחיות"
+
+#: src/routes/extensions/connections.tsx
+msgid "Google may show the name Composio, the service that connects us. It asks for full Gmail access, and may list your contacts and profile. Retainer only imports qualifying email, and drafts or sends only if you allow it below."
+msgstr "במסך Google עשוי להופיע השם Composio, השירות שמחבר בינינו. הוא מבקש גישה מלאה ל־Gmail, ועשוי לבקש גם גישה לאנשי הקשר ולפרופיל. Retainer מייבא רק הודעות מתאימות, וכותב טיוטות או שולח רק אם ההרשאה להלן מופעלת."
 
 #: src/routes/automations/failure.tsx
 msgid "Google must grant the Gmail permissions shown on the Composio consent screen. Authorize Gmail again and allow those permissions."
@@ -2731,12 +2707,12 @@ msgid "Import meetings from {0}"
 msgstr "ייבוא פגישות מ־{0}"
 
 #: src/routes/extensions/calendar-sources.tsx
-msgid "Import meetings shares the title, time, guests and other details of every event with teammates, including personal and private ones. Select only Block booking times to share busy time for a whole calendar."
-msgstr "ייבוא פגישות משתף עם עמיתים את הכותרת, השעה, המשתתפים ושאר הפרטים של כל אירוע, כולל אירועים אישיים ופרטיים. לבחירה בשיתוף זמן תפוס בלבד יש לבחור רק חסימת זמני הזמנה."
+msgid "Import meetings shares the details of every event with teammates, including personal and private ones. Block booking times shares only when you’re busy."
+msgstr "ייבוא פגישות משתף עם עמיתים את הפרטים של כל אירוע, כולל אירועים אישיים ופרטיים. חסימת זמני הזמנה משתפת רק מתי הזמן תפוס."
 
 #: src/routes/extensions/connections.tsx
-msgid "Import only. To draft and send email, disconnect and connect again, allowing it."
-msgstr "ייבוא בלבד. כדי לכתוב טיוטות ולשלוח דוא״ל, יש לנתק ולחבר שוב עם ההרשאה המתאימה."
+msgid "Import only. To send email, disconnect and connect again with sending allowed."
+msgstr "ייבוא בלבד. כדי לשלוח אימייל יש לנתק ולחבר מחדש עם הרשאת שליחה."
 
 #: src/routes/extensions/connections.tsx
 msgid "Importing…"
@@ -2848,6 +2824,14 @@ msgid "It answers calls."
 msgstr "עונה לשיחות."
 
 #: src/routes/automations/setup-tab.tsx
+msgid "It answers messages, and writes first with templates WhatsApp approved."
+msgstr "עונה להודעות, ופונה ראשונה בתבניות ש־WhatsApp אישרה."
+
+#: src/routes/automations/setup-tab.tsx
+msgid "It answers messages."
+msgstr "עונה להודעות."
+
+#: src/routes/automations/setup-tab.tsx
 msgid "It answers whoever calls or writes, also people it doesn’t follow."
 msgstr "עונה לכל מי שמתקשרים או כותבים, גם למי שאינה מלווה."
 
@@ -2890,14 +2874,6 @@ msgstr "אין אישור לשימוש בחשבון של {memberName}, ולכן 
 #: src/routes/automations/copy.ts
 msgid "It can’t use the account until you allow it."
 msgstr "היא לא תשתמש בחשבון עד שתאשרו."
-
-#: src/routes/automations/setup-tab.tsx
-msgid "It chats with people who write to it."
-msgstr "מתכתבת עם מי שכותבים אליה."
-
-#: src/routes/automations/setup-tab.tsx
-msgid "It chats with people, and writes first with messages WhatsApp has approved."
-msgstr "מתכתבת עם אנשים, ופונה ראשונה בהודעות ש־WhatsApp אישרה."
 
 #. placeholder {0}: countFocus(focus, waiting)
 #: src/routes/automations/one-page.tsx
@@ -2955,10 +2931,6 @@ msgstr "ההרחבה אינה מותקנת בסביבת העבודה הזו או
 #: src/routes/jobs/plain.ts
 msgid "It is trying again now."
 msgstr "מתבצע עכשיו ניסיון נוסף."
-
-#: src/routes/extensions/detail.tsx
-msgid "It loses its access to this workspace and stops running. The data it brought in, the fields it added and its saved views stay."
-msgstr "ההרחבה מאבדת גישה לסביבת העבודה ומפסיקה לפעול. הנתונים שיובאו, השדות שנוספו והתצוגות השמורות נשארים."
 
 #: src/routes/jobs/plain.ts
 msgid "It lost access to an account or record it needs, since {since}. It continues once access is back."
@@ -3050,6 +3022,10 @@ msgstr "היא עדיין עונה לפונים. כל השאר ימתין עד �
 msgid "It still answers people who get in touch. Everything else waits until you resume."
 msgstr "היא עדיין עונה לפונים. כל השאר ימתין עד לחידוש."
 
+#: src/routes/extensions/detail.tsx
+msgid "It stops running and loses access. Its data, fields and views stay."
+msgstr "ההרחבה מפסיקה לפעול והגישה שלה נחסמת. הנתונים, השדות והתצוגות שלה נשארים."
+
 #. placeholder {0}: whenText(error.nextTryAt, now, timeZone, i18n, false)
 #: src/routes/jobs/plain.ts
 msgid "It tries again {0}."
@@ -3068,8 +3044,8 @@ msgid "It wasn’t delivered"
 msgstr "לא הגיע ליעד"
 
 #: src/routes/automations/setup-tab.tsx
-msgid "It writes first, with messages WhatsApp has approved."
-msgstr "פונה ראשונה, בהודעות ש־WhatsApp אישרה."
+msgid "It writes first, with templates WhatsApp approved."
+msgstr "פונה ראשונה, בתבניות ש־WhatsApp אישרה."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "It writes to nobody here, and messages get no answer."
@@ -3100,8 +3076,8 @@ msgid "Its filter no longer fits this workspace’s fields, so it starts nothing
 msgstr "הסינון כבר לא מתאים לשדות בסביבת העבודה, ולכן הכלל לא מתחיל דבר. אפשר לבקש מהסוכן לתקן את האוטומציה."
 
 #: src/routes/automations/setup-tab.tsx
-msgid "Its goal and instructions can ask for more, such as hours to write in. It follows those with its own judgment."
-msgstr "המטרה וההנחיות יכולות לבקש יותר, למשל באילו שעות לכתוב. אותן היא מיישמת לפי שיקול דעתה."
+msgid "Its instructions can ask for more, like hours to write in. It follows those with its own judgment."
+msgstr "ההנחיות יכולות לבקש עוד, כמו שעות לכתיבה. האוטומציה פועלת לפיהן בשיקול דעת."
 
 #. placeholder {0}: error.failedRuns
 #: src/routes/jobs/plain.ts
@@ -3136,6 +3112,10 @@ msgstr "הרשומה נמחקה."
 msgid "Its record was merged into one that was already in progress."
 msgstr "הרשומה מוזגה לרשומה שכבר בתהליך."
 
+#: src/routes/automations/pause-dialog.tsx
+msgid "Just one channel? Turn it off in Setup."
+msgstr "רק ערוץ אחד? אפשר לכבות אותו בהגדרות."
+
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Kapso could not confirm full live message coverage."
 msgstr "Kapso לא הצליחה לאשר כיסוי מלא של ההודעות בזמן אמת."
@@ -3155,10 +3135,6 @@ msgstr "שמירת מה שיובא"
 #: src/routes/extensions/detail.tsx
 msgid "Keys and connections"
 msgstr "מפתחות וחיבורים"
-
-#: src/routes/extensions/detail.tsx
-msgid "Keys and connections the app uses to reach this workspace."
-msgstr "מפתחות וחיבורים שבעזרתם האפליקציה ניגשת לסביבת העבודה."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "Knows"
@@ -3224,10 +3200,6 @@ msgstr "לאפשר למשימות להסתיים"
 #: src/routes/automations/change.tsx
 msgid "Let what is already in progress finish."
 msgstr "לאפשר למה שכבר בתהליך להסתיים."
-
-#: src/routes/extensions/connections.tsx
-msgid "Lets you and your workspace chat draft and send email from this Gmail account when you ask. To change this later, disconnect and connect again."
-msgstr "מאפשר לך ולצ׳אט של סביבת העבודה לכתוב טיוטות ולשלוח דוא״ל מחשבון Gmail זה לפי בקשתך. כדי לשנות זאת בהמשך יש לנתק ולחבר מחדש."
 
 #: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/draft-review.tsx
@@ -3420,6 +3392,10 @@ msgstr "נועד להסתיים ({0}), אבל הגיע עדכון חדש ולכ�
 msgid "Member connections"
 msgstr "חיבורי חברים"
 
+#: src/routes/extensions/connections.tsx
+msgid "Members and agents who can read Conversations will see the text of qualifying messages. Addresses added later bring in history up to the workspace limit at that time. Imported messages stay if you disconnect."
+msgstr "חברים וסוכנים עם גישה לשיחות יראו את הטקסט של הודעות מתאימות. כתובות שיתווספו בהמשך יביאו היסטוריה לפי המגבלה של סביבת העבודה באותו זמן. הודעות שיובאו נשארות גם אחרי ניתוק."
+
 #: src/routes/jobs/plain.ts
 msgid "message"
 msgstr "הודעה"
@@ -3454,8 +3430,8 @@ msgid "Messaging"
 msgstr "הודעות"
 
 #: src/routes/extensions/whatsapp-settings.tsx
-msgid "Meta unlinks companion devices during signup. Relink supported devices afterward. Existing broadcast lists become read-only, and messages from some clients will only appear in WhatsApp."
-msgstr "Meta מנתקת מכשירים נלווים במהלך ההרשמה. יש לחבר מחדש מכשירים נתמכים לאחר מכן. רשימות תפוצה קיימות יהפכו לקריאה בלבד, והודעות מלקוחות מסוימים יופיעו רק ב־WhatsApp."
+msgid "Meta unlinks companion devices during signup, so relink them after. Broadcast lists become read-only, and messages from some clients will only show in WhatsApp."
+msgstr "Meta מנתקת מכשירים נלווים במהלך ההרשמה, ויש לחבר אותם מחדש לאחר מכן. רשימות תפוצה יהפכו לקריאה בלבד, והודעות מאפליקציות מסוימות יופיעו רק ב־WhatsApp."
 
 #: src/routes/jobs/plain.ts
 msgid "minute"
@@ -3534,6 +3510,10 @@ msgstr "מזיז"
 #: src/routes/automations/setup-tab.tsx
 msgid "Name"
 msgstr "שם"
+
+#: src/routes/extensions/detail.tsx
+msgid "Need more scopes? Issue a new installation key, or reconnect the app with OAuth."
+msgstr "נדרשות הרשאות נוספות? אפשר להנפיק מפתח התקנה חדש או לחבר מחדש את האפליקציה עם OAuth."
 
 #: src/routes/automations/copy.ts
 #: src/routes/automations/page.tsx
@@ -3917,6 +3897,10 @@ msgstr "עוד לא הסתיים דבר"
 #: src/routes/automations/copy.ts
 msgid "Nothing needs attention"
 msgstr "אין פריטים לטיפול"
+
+#: src/routes/jobs/plan-controls.tsx
+msgid "Nothing new starts. What already started can continue."
+msgstr "דבר חדש לא יתחיל. מה שכבר התחיל יכול להמשיך."
 
 #: src/routes/jobs/starts.tsx
 msgid "Nothing skipped."
@@ -4387,10 +4371,6 @@ msgstr "הוצע{by} {0}"
 msgid "Publish"
 msgstr "פרסום"
 
-#: src/routes/extensions/connections.tsx
-msgid "Qualifying message text is shared with workspace members and agents that can read Conversations. History for newly added addresses follows the workspace limit at the time they are added."
-msgstr "טקסט של הודעות מתאימות משותף עם חברי סביבת העבודה וסוכנים שמורשים לקרוא שיחות. היסטוריית כתובות שנוספו לאחרונה כפופה למגבלת סביבת העבודה במועד הוספתן."
-
 #: src/routes/automations/copy.ts
 msgid "Question assigned to you"
 msgstr "שאלה שממתינה למענה שלך"
@@ -4666,14 +4646,6 @@ msgstr "Retainer משלים ניסיון קודם. אפשר לנסות שוב ב
 #: src/routes/extensions/connections.tsx
 msgid "Retainer needs access to your calendar events. Connect again and leave the calendar box ticked."
 msgstr "Retainer זקוק לגישה לאירועי היומן שלך. יש להתחבר שוב ולוודא שתיבת היומן מסומנת."
-
-#: src/routes/automations/setup-tab.tsx
-msgid "Retainer stops it at these, whatever the instructions say."
-msgstr "Retainer עוצרת אותה במגבלות האלה, בלי קשר להנחיות."
-
-#: src/routes/extensions/whatsapp-settings.tsx
-msgid "Retainer syncs new messages from the time you connect. Earlier chat history isn't imported, even if you choose to share it in the WhatsApp Business app."
-msgstr "Retainer מסנכרן הודעות חדשות מרגע החיבור. היסטוריית הצ׳אט הקודמת אינה מיובאת, גם אם נבחר שיתוף שלה באפליקציית WhatsApp Business."
 
 #: src/routes/extensions/detail.tsx
 msgid "Retainer will try for up to a day to give up each member's access in"
@@ -4964,8 +4936,8 @@ msgid "Saves facts about {0}."
 msgstr "שומר עובדות על {0}."
 
 #: src/routes/extensions/detail.tsx
-msgid "Saving stops pending runs and starts again with the new values. The connection stays on and its app keys keep working."
-msgstr "שמירה מפסיקה הרצות ממתינות ומתחילה שוב עם הערכים החדשים. החיבור נשאר פעיל ומפתחות האפליקציה ממשיכים לעבוד."
+msgid "Saving restarts pending runs with the new values."
+msgstr "שמירה מתחילה מחדש הרצות ממתינות עם הערכים החדשים."
 
 #: src/routes/automations/change.tsx
 #: src/routes/extensions/detail.tsx
@@ -5225,10 +5197,6 @@ msgstr "מוצג המידע האחרון שנטען."
 msgid "Shows what it would do for one"
 msgstr "מציג מה יקרה עבור"
 
-#: src/routes/jobs/preview.tsx
-msgid "Shows what version"
-msgstr "מציג מה גרסה"
-
 #: src/routes/extensions/setup.tsx
 msgid "Sign in as a workspace admin to set up WhatsApp."
 msgstr "להגדרת WhatsApp יש להתחבר כמנהל סביבת העבודה."
@@ -5346,10 +5314,6 @@ msgstr "התחלת {n}"
 #: src/routes/jobs/batch-approval.tsx
 msgid "Start {name} for {who}?"
 msgstr "להתחיל את {name} עבור {who}?"
-
-#: src/routes/extensions/detail.tsx
-msgid "Start a connection from the app to approve access. Revoke its connection here to disconnect it."
-msgstr "כדי לאשר גישה מתחילים חיבור מתוך האפליקציה. לניתוק מבטלים את החיבור כאן."
 
 #: src/routes/jobs/start-window.tsx
 msgid "Start before"
@@ -5525,10 +5489,6 @@ msgstr "לעצור גם את המשימות"
 msgid "Stop this"
 msgstr "עצירה"
 
-#: src/routes/jobs/plan-controls.tsx
-msgid "Stop what is held with work queued. Their history stays available and the automation stays paused."
-msgstr "עצירת מה שממתין עם עבודה בתור. ההיסטוריה נשמרת והאוטומציה נשארת מושהית."
-
 #: src/routes/automations/change.tsx
 msgid "stopped"
 msgstr "נעצרו"
@@ -5562,6 +5522,10 @@ msgstr "נעצר: הרשומה מתאימה לכלל העצירה"
 #: src/routes/jobs/decision.tsx
 msgid "Stopped. Anything it already sent stays sent."
 msgstr "נעצר. כל מה שכבר נשלח נשאר."
+
+#: src/routes/jobs/plan-controls.tsx
+msgid "Stops what is held with work queued. History stays, and the automation stays paused."
+msgstr "עוצר את מה שממתין עם עבודה בתור. ההיסטוריה נשמרת והאוטומציה נשארת מושהית."
 
 #: src/routes/jobs/plain.ts
 msgid "Stops when"
@@ -5597,20 +5561,25 @@ msgid "Sync"
 msgstr "סנכרון"
 
 #: src/routes/extensions/whatsapp-settings.tsx
-msgid "Sync one-to-one text from your existing WhatsApp Business number when the customer has one matching Person in this workspace. Workspace members and agents with access to the conversation can read its messages. Imported conversations remain after disconnect."
-msgstr "סנכרון הודעות אישיות ממספר WhatsApp Business הקיים כאשר ללקוח יש Person מתאים אחד בסביבת העבודה. חברים וסוכנים עם הרשאות לשיחה יכולים לקרוא את הודעותיה. השיחות שיובאו נשארות לאחר ניתוק."
-
-#: src/routes/extensions/whatsapp-settings.tsx
 msgid "Sync paused"
 msgstr "הסנכרון מושהה"
+
+#: src/routes/extensions/connections.tsx
+msgid "Synced data is shared with the workspace."
+msgstr "נתונים מסונכרנים משותפים עם סביבת העבודה."
+
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Syncs new one-to-one texts you send and receive when the customer matches one Person here. Members and agents with access to the conversation can read them. Earlier chat history isn't imported. Imported conversations stay after you disconnect."
+msgstr "מסנכרן הודעות אישיות חדשות שנשלחות ומתקבלות, כשללקוח יש Person מתאים אחד כאן. חברים וסוכנים עם הרשאות לשיחה יכולים לקרוא אותן. היסטוריית צ׳אט קודמת לא מיובאת. שיחות שיובאו נשארות אחרי ניתוק."
 
 #: src/routes/jobs/plain.ts
 msgid "Takes new kinds of action"
 msgstr "מבצעת סוגי פעולות חדשים"
 
+#. placeholder {0}: installation.settings.historyDays ?? 90
 #: src/routes/extensions/connections.tsx
-msgid "Teammates can see the title, time, guests, location, meeting link and description of every event on calendars you choose to import, including personal and private ones. Sync starts with your primary calendar and covers the past"
-msgstr "עמיתים יכולים לראות את הכותרת, השעה, המשתתפים, המיקום, קישור הפגישה ותיאור כל אירוע ביומנים שנבחרו לייבוא, כולל אירועים אישיים ופרטיים. הסנכרון מתחיל ביומן הראשי וכולל את"
+msgid "Teammates can see the title, time, guests, location, meeting link and description of every event on calendars you choose to import, including personal and private ones. Sync starts with your primary calendar: the past {0} days and the year ahead."
+msgstr "עמיתים יכולים לראות את הכותרת, השעה, המשתתפים, המיקום, קישור הפגישה והתיאור של כל אירוע ביומנים שנבחרו לייבוא, כולל אירועים אישיים ופרטיים. הסנכרון מתחיל ביומן הראשי: {0} הימים האחרונים והשנה הקרובה."
 
 #: src/routes/extensions/bindings.tsx
 #: src/routes/extensions/run-history.tsx
@@ -5952,9 +5921,9 @@ msgstr "לאחר מכן המתין עד"
 msgid "There is nothing left to decide."
 msgstr "לא נותרו החלטות."
 
-#: src/routes/extensions/detail.tsx
-msgid "These credentials work for this app in this workspace. They have no access to personal memory."
-msgstr "פרטי התחברות אלה משמשים את האפליקציה בסביבת העבודה הזו. אין להם גישה לזיכרון אישי."
+#: src/routes/automations/setup-tab.tsx
+msgid "These hold whatever its instructions say."
+msgstr "אלה תקפות בלי קשר להנחיות."
 
 #: src/routes/automations/copy.ts
 msgid "They wait for your answer."
@@ -6132,14 +6101,14 @@ msgstr "השרת הזה כבר לא מספק את הגרסה המותקנת."
 msgid "This setup is no longer open."
 msgstr "ההגדרה אינה פתוחה עוד."
 
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "This stops imports and replies. Saved conversations stay."
+msgstr "הייבוא והתשובות נפסקים. שיחות שנשמרו נשארות."
+
 #: src/routes/automations/setup.tsx
 #: src/routes/jobs/draft-decision.tsx
 msgid "This takes a few seconds."
 msgstr "התהליך אורך כמה שניות."
-
-#: src/routes/jobs/plan-controls.tsx
-msgid "This turns off its start rules and closes it to new starts. What already started can continue."
-msgstr "כללי ההתחלה ייכבו ולא יהיו התחלות חדשות. מה שכבר התחיל יכול להמשיך."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "This version is live."
@@ -6160,14 +6129,6 @@ msgstr "אין בסביבת העבודה מספר טלפון פנוי. עדיי�
 #: src/routes/extensions/inbox-address.tsx
 msgid "This workspace keeps the address it had. It can’t be changed."
 msgstr "סביבת העבודה שומרת על הכתובת שהייתה לה. אי אפשר לשנות אותה."
-
-#: src/routes/automations/pause-dialog.tsx
-msgid "To stop only one channel, turn it off in Setup."
-msgstr "כדי לעצור ערוץ אחד בלבד, אפשר לכבות אותו בהגדרות."
-
-#: src/routes/extensions/detail.tsx
-msgid "To use additional scopes, issue a new installation key or reconnect the app with OAuth."
-msgstr "לשימוש בהרשאות נוספות יש ליצור מפתח התקנה חדש או לחבר שוב את האפליקציה ב־OAuth."
 
 #: src/routes/jobs/plain.ts
 msgid "today"
@@ -6270,6 +6231,10 @@ msgstr "הופעל על ידי {agent}"
 msgid "Turning on {name}"
 msgstr "{name} בהפעלה"
 
+#: src/routes/jobs/plan-controls.tsx
+msgid "Turns off its start rules, stops everything in progress and discards held work. History stays."
+msgstr "מכבה את כללי ההתחלה, עוצר את כל מה שבתהליך ומוחק עבודה ממתינה. ההיסטוריה נשמרת."
+
 #: src/routes/extensions/detail.tsx
 #: src/routes/extensions/list.tsx
 msgid "Unavailable extension"
@@ -6334,8 +6299,8 @@ msgid "Unknown: may have gone out"
 msgstr "לא ידוע: ייתכן שנשלח"
 
 #: src/routes/extensions/calendar-sources.tsx
-msgid "Unticking takes a calendar’s meetings off your schedule immediately. New choices sync within five minutes."
-msgstr "ביטול סימון מסיר מיד את פגישות היומן מלוח הזמנים שלך. בחירות חדשות מסתנכרנות תוך חמש דקות."
+msgid "Unticking removes its meetings now. New choices sync within five minutes."
+msgstr "ביטול סימון מסיר את הפגישות מיד. בחירות חדשות מסתנכרנות תוך חמש דקות."
 
 #: src/routes/automations/copy.ts
 msgid "Untitled automation"
@@ -6501,6 +6466,11 @@ msgid "Version {0} of "
 msgstr "גרסה {0} של "
 
 #. placeholder {0}: version.number
+#: src/routes/jobs/preview.tsx
+msgid "Version {0} on sample data. Nothing is sent or changed."
+msgstr "גרסה {0} על נתוני דוגמה. דבר לא נשלח ולא משתנה."
+
+#. placeholder {0}: version.number
 #. placeholder {1}: versionOrigin(version, now, timeZone, i18n, true)
 #: src/routes/jobs/plain.ts
 msgid "Version {0}, {1}"
@@ -6658,6 +6628,10 @@ msgstr "מה היא יכולה לעשות בעצמה."
 msgid "What it did"
 msgstr "מה נעשה"
 
+#: src/routes/extensions/detail.tsx
+msgid "What it did, and how it went."
+msgstr "מה נעשה, ואיך זה הסתיים."
+
 #: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/how.tsx
 msgid "What it does"
@@ -6668,10 +6642,6 @@ msgid "What it imports from {name} is visible to everyone in this workspace."
 msgstr "הנתונים שמיובאים מ־{name} גלויים לכולם בסביבת העבודה הזו."
 
 #: src/routes/automations/setup-tab.tsx
-msgid "What it is for, and how it goes about it."
-msgstr "למה היא נועדה, ואיך היא פועלת."
-
-#: src/routes/automations/setup-tab.tsx
 msgid "What it may do"
 msgstr "מה מותר לה לעשות"
 
@@ -6679,14 +6649,22 @@ msgstr "מה מותר לה לעשות"
 msgid "What it tried"
 msgstr "מה ניסתה לעשות"
 
+#: src/routes/automations/setup-tab.tsx
+msgid "What it’s for, and how it works."
+msgstr "למה היא נועדה, ואיך היא פועלת."
+
 #. placeholder {0}: run.number
 #: src/routes/jobs/detail.tsx
 msgid "What run {0} did"
 msgstr "מה עשתה הרצה {0}"
 
 #: src/routes/automations/setup-tab.tsx
-msgid "What sets it to work, and when it is finished."
+msgid "What starts it, and when it’s done."
 msgstr "מה מתחיל אותה, ומתי היא מסיימת."
+
+#: src/routes/extensions/detail.tsx
+msgid "What the app uses to reach this workspace. It can’t read personal memory."
+msgstr "מה שהאפליקציה משתמשת בו כדי להתחבר לסביבת העבודה. אין לו גישה לזיכרון אישי."
 
 #: src/routes/automations/people.tsx
 msgid "What to show"
@@ -6838,16 +6816,16 @@ msgid "Where data goes"
 msgstr "לאן הנתונים עוברים"
 
 #: src/routes/extensions/detail.tsx
+msgid "Where each value it finds is saved."
+msgstr "היכן נשמר כל ערך שנמצא."
+
+#: src/routes/extensions/detail.tsx
 msgid "Where it runs"
 msgstr "היכן פועלת"
 
 #: src/routes/automations/people.tsx
 msgid "Where it stands"
 msgstr "איפה זה עומד"
-
-#: src/routes/extensions/detail.tsx
-msgid "Which field each value this extension finds is written to."
-msgstr "השדה שאליו נכתב כל ערך שההרחבה מוצאת."
 
 #: src/routes/jobs/plain.ts
 msgid "Whoever starts it"
@@ -6882,10 +6860,6 @@ msgstr "הגדרת סביבת העבודה עדיין מתבצעת. אפשר ל�
 #: src/routes/jobs/plain.ts
 msgid "Would {0}."
 msgstr "יבצע {0}."
-
-#: src/routes/jobs/preview.tsx
-msgid "would do with sample data. Nothing is sent or changed."
-msgstr " תעשה עם נתוני דוגמה. דבר לא נשלח ולא משתנה."
 
 #: src/routes/builds/preview.tsx
 msgid "Write access is required to keep this draft."
@@ -6923,6 +6897,10 @@ msgid "Yesterday"
 msgstr "אתמול"
 
 #: src/routes/extensions/connections.tsx
+msgid "You and your workspace chat can draft and send from this account when you ask. To change this later, disconnect and connect again."
+msgstr "טיוטות ושליחה מהחשבון הזה, על ידך או דרך הצ׳אט של סביבת העבודה, רק לפי בקשתך. לשינוי יש לנתק ולחבר מחדש."
+
+#: src/routes/extensions/connections.tsx
 msgid "You approved a different {provider} account. Connect again with the first one, or disconnect to switch."
 msgstr "אושר חשבון {provider} אחר. יש להתחבר שוב עם החשבון הראשון או לנתק כדי להחליף."
 
@@ -6937,6 +6915,10 @@ msgstr "אין לך הרשאה לבצע שינוי זה."
 #: src/routes/extensions/connections.tsx
 msgid "Your {provider} connection"
 msgstr "חיבור {provider} שלך"
+
+#: src/routes/extensions/connections.tsx
+msgid "Your account’s data is shared with this workspace."
+msgstr "נתוני החשבון שלך משותפים עם סביבת העבודה."
 
 #: src/routes/extensions/calendar-sources.tsx
 msgid "Your calendar list changed while you were choosing. Review it and save again."

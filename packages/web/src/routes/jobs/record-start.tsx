@@ -380,7 +380,7 @@ export function RecordJobs({ recordId }: { recordId: string }) {
   return (
     <Section
       title={t`Automations`}
-      hint={t`Automations working on this record. Open one to see everything it did. Calls and outcomes appear in the timeline.`}
+      hint={t`Automations working on this record. Open one to see what it did.`}
     >
       <EntryList label={t`Automations on this record`}>
         {rows.map((job) => (

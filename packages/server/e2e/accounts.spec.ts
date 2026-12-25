@@ -4,7 +4,7 @@ import { createOrganization, setOrganizationMember } from '../src/workspaces/org
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { callTool } from '../test/helpers/app.js';
 import { expect, test } from './accounts-fixtures.js';
-import { selectViewLevel } from './helpers.js';
+import { expectHint, selectViewLevel } from './helpers.js';
 
 // Accounts mode in the browser (accounts spec 5, 8). Google is faked; the
 // web app and the server are the real ones.
@@ -104,10 +104,9 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(page).toHaveURL(/\/settings/);
   const settingsSections = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(settingsSections.getByRole('button', { name: 'Workspace' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  await expect(
+    settingsSections.getByRole('button', { name: 'Workspace', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
   await expect(settingsSections.getByRole('button', { name: 'Connections' })).toBeVisible();
   const title = page.getByRole('heading', { name: 'Settings', exact: true });
   const tabsPosition = await settingsSections.boundingBox();
@@ -121,11 +120,13 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
   }
   await expect(settingsSections.getByRole('button', { name: 'Organization' })).not.toBeVisible();
   await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
-  const workspaceName = page.getByLabel('Workspace name');
+  const workspaceName = page.getByLabel('Workspace name', { exact: true });
   await expect(workspaceName).toHaveValue('Ana Sales');
-  await expect(
-    page.getByText('Renaming keeps the workspace address, so links and agents keep working.'),
-  ).toBeVisible();
+  await expectHint(
+    page,
+    'Workspace name',
+    'The address stays the same, so links and agents keep working.',
+  );
   await expect(page.getByRole('heading', { name: 'Delete workspace' })).toBeVisible();
   const settingsAddress = page.url();
   await workspaceName.fill('Ana Sales Team');
@@ -187,12 +188,11 @@ test('an invited person accepts with the link and gets the role they were given'
   // The old Members link still opens the member list for editors.
   await ben.goto(`${workspaceUrl}settings?tab=members`);
   const settingsSections = ben.getByRole('navigation', { name: 'Settings sections' });
-  await expect(settingsSections.getByRole('button', { name: 'Workspace' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  await expect(
+    settingsSections.getByRole('button', { name: 'Workspace', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
   await expect(settingsSections.getByRole('button', { name: 'Connections' })).not.toBeVisible();
-  await expect(ben.getByLabel('Workspace name')).not.toBeVisible();
+  await expect(ben.getByLabel('Workspace name', { exact: true })).not.toBeVisible();
   await expect(ben.getByText('To invite someone new, ask \u2068Olga Owner\u2069.')).toBeVisible();
 
   // The owner downgrades Ben; it applies at his next request.

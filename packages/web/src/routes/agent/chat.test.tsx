@@ -874,8 +874,8 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
 
   it.each([
     ['dashboard', {}, /Pin it to keep it/, 'Dashboard'],
-    ['view', { object: 'company' }, /Save it to keep it/, 'View · \u2068Companies\u2069'],
-    ['automation', {}, /review the details before it goes live/, 'Automation'],
+    ['view', { object: 'company' }, /Save the view to keep it/, 'View · \u2068Companies\u2069'],
+    ['automation', {}, /It can go live as soon as its checks pass/, 'Automation'],
   ] as const)('opens with the %s skill, creating no chat', async (kind, extra, about, badge) => {
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
     const create = vi.spyOn(api, 'createAgentChat');
@@ -886,7 +886,10 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
       expect(screen.queryByText('No chats yet')).toBeNull();
       expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
     } else expect(await screen.findByText('No chats yet')).toBeTruthy();
-    expect(screen.getByText(about)).toBeTruthy();
+    // The feature's steps wait behind the title's info button.
+    expect(screen.queryByText(about)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^About / }));
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(about);
     expect(screen.getByRole('button', { name: `Remove ${badge} skill` })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Suggestions' })).toBeNull();
     expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).value).toBe(
@@ -905,7 +908,10 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
     await userEvent.type(input, 'Remind me');
     await userEvent.click(screen.getByRole('button', { name: 'Remove Automation skill' }));
     expect(await screen.findByText('No chats yet')).toBeTruthy();
-    expect(screen.queryByText(/review the details before it goes live/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^About / }));
+    expect((await screen.findByRole('tooltip')).textContent).toContain(
+      'Only you can see your chats.',
+    );
     expect(input).toHaveProperty('value', 'Remind me');
   });
 

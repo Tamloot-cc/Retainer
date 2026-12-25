@@ -59,7 +59,6 @@ import {
   ReviewGroup,
   ReviewIcon,
   ReviewIntroduction,
-  ReviewKeyboard,
   ReviewNote,
   ReviewQueueFilter,
   ReviewReason,
@@ -828,16 +827,15 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         (simple ? total - (counts.schema ?? 0) > 0 : pending.length > 0) ? (
           <Muted>
             {simple
-              ? t`Someone with write access can act on record decisions.`
-              : t`Someone with write access can act on proposed updates.`}
+              ? t`Only someone with write access can act on record decisions.`
+              : t`Only someone with write access can act on proposed updates.`}
           </Muted>
         ) : null}
         {filter === 'all' && !canAdmin && (counts.schema ?? 0) > 0 ? (
           <Muted>
-            <Trans>A workspace admin can act on structure changes.</Trans>
+            <Trans>Only a workspace admin can act on structure changes.</Trans>
           </Muted>
         ) : null}
-        {assertionShortcuts ? <ReviewKeyboard /> : null}
         {outcomes.map((outcome) => {
           const item = outcome.item;
           const field = item

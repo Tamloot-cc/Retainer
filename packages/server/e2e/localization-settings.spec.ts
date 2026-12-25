@@ -102,7 +102,7 @@ for (const width of [1440, 320]) {
         await page.goto(settings);
         await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
         await expect(page.getByText(mixed, { exact: true })).toBeVisible();
-        await expect(page.getByLabel('Workspace name')).toHaveValue(workspaceName);
+        await expect(page.getByLabel('Workspace name', { exact: true })).toHaveValue(workspaceName);
         await evidence(page, info, `workspace-en-${width}`);
         const sections = page.getByRole('navigation', { name: 'Settings sections' });
         await activate(sections.getByRole('button', { name: 'Memory', exact: true }));
@@ -125,7 +125,9 @@ for (const width of [1440, 320]) {
         await openAccountLanguage(page, a.url, 'he');
         await page.goto(settings);
         await expect(page.getByRole('heading', { name: 'חברים', exact: true })).toBeVisible();
-        await expect(page.getByLabel('שם סביבת העבודה')).toHaveValue(workspaceName);
+        await expect(page.getByLabel('שם סביבת העבודה', { exact: true })).toHaveValue(
+          workspaceName,
+        );
         await expect(page.getByText(mixed, { exact: true })).toBeVisible();
         await evidence(page, info, `workspace-he-${width}`);
         const zone = page.getByRole('button', { name: 'אזור זמן UTC', exact: true });
@@ -244,7 +246,7 @@ for (const width of [1440, 320]) {
         await readerPage.goto(settings);
         await expect(readerPage.getByRole('heading', { name: 'חברים' })).toBeVisible();
         await expect(readerPage.getByRole('button', { name: 'ארגון', exact: true })).toHaveCount(0);
-        await expect(readerPage.getByLabel('שם סביבת העבודה')).toHaveCount(0);
+        await expect(readerPage.getByLabel('שם סביבת העבודה', { exact: true })).toHaveCount(0);
         await expect(readerPage.getByRole('button', { name: 'הזמנה', exact: true })).toHaveCount(0);
         await expect(readerPage.getByRole('row', { name: new RegExp(member.email) })).toContainText(
           'צופה',
@@ -345,6 +347,7 @@ for (const width of [1440, 320]) {
         await expect(page.getByText('אין עדיין מפתחות API')).toBeVisible();
         // Real server and database, synthetic Meta egress only.
         await activate(page.getByRole('button', { name: 'חיבור WhatsApp', exact: true }));
+        await expect(page.getByText(/^החיבור יפעל ב.*עם ההרשאות שלך\.$/)).toBeVisible();
         await page.getByRole('textbox', { name: 'מספר WhatsApp', exact: true }).fill('123');
         await activate(page.getByRole('button', { name: 'שליחת קוד ב־WhatsApp' }));
         await expect(page.getByRole('alert')).toContainText('קידומת מדינה');
@@ -448,7 +451,7 @@ test('creates, renames and deletes a workspace from the organization Settings jo
   >`select id, slug from workspaces where organization_id=${org.id} and name='צוות Acme'`;
   if (!created) throw new Error('Missing created workspace');
   await page.goto(`${a.url}/app/w/${created.slug}/settings`);
-  const rename = page.getByLabel('שם סביבת העבודה');
+  const rename = page.getByLabel('שם סביבת העבודה', { exact: true });
   await expect(rename).toHaveValue('צוות Acme');
   await rename.fill('Studio דנה');
   const renameRequest = page.waitForRequest(
@@ -456,7 +459,7 @@ test('creates, renames and deletes a workspace from the organization Settings jo
   );
   await rename.press('ControlOrMeta+s');
   expect((await renameRequest).postDataJSON()).toEqual({ name: 'Studio דנה' });
-  await expect(page.getByLabel('שם סביבת העבודה')).toHaveValue('Studio דנה');
+  await expect(page.getByLabel('שם סביבת העבודה', { exact: true })).toHaveValue('Studio דנה');
   await expect
     .poll(async () => await a.owner`select name from workspaces where id=${created.id}`)
     .toEqual([{ name: 'Studio דנה' }]);

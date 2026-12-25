@@ -19,7 +19,7 @@ export function MemoryTab() {
     <Stack>
       <SettingsSection
         title={t`About this workspace`}
-        description={t`Shared with workspace members and their agents.`}
+        hint={t`Everyone in the workspace and their agents see this.`}
       >
         <FactsPanel
           recordId="workspace"
@@ -28,7 +28,7 @@ export function MemoryTab() {
         />
       </SettingsSection>
       {session.person ? (
-        <SettingsSection title={t`About you`} description={t`Visible only to you and your agents.`}>
+        <SettingsSection title={t`About you`} hint={t`Only you and your agents see this.`}>
           <FactsPanel recordId="me" canRetract words={words(i18n, 'me')} />
         </SettingsSection>
       ) : null}

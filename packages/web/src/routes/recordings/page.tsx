@@ -23,6 +23,7 @@ import {
   Page,
   Panel,
   Radio,
+  WithHint,
 } from '../../ui/index.js';
 import { QueryError, ReadMore, useReport } from '../state.js';
 import { RecordingList } from './list.js';
@@ -355,27 +356,21 @@ function StartRecording({
   const heading = useId();
   return (
     <section className={cn(CARD, 'flex flex-col gap-4')} aria-labelledby={heading}>
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-3">
         <span
           aria-hidden
           className="flex size-10 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive"
         >
           <Mic size={18} />
         </span>
-        <div className="min-w-0">
+        <WithHint
+          label={t`Record a meeting`}
+          hint={t`For meetings in the room. It records your microphone.`}
+        >
           <h2 id={heading} className="text-base font-semibold">
             <Trans>Record a meeting</Trans>
           </h2>
-          <p className="mt-0.5 text-sm text-secondary-foreground">
-            <Trans>
-              Records the microphone, for a meeting in the room. The recording goes to{' '}
-              <strong>
-                <bdi>{workspaceName}</bdi>
-              </strong>
-              .
-            </Trans>
-          </p>
-        </div>
+        </WithHint>
       </div>
       {entries.length ? (
         <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
@@ -472,8 +467,8 @@ function StartRecording({
       <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
         <Eye size={14} aria-hidden className="mt-px shrink-0" />
         {config.transcription
-          ? t`The text of this meeting will be visible to your workspace.`
-          : t`This recording will be visible to your workspace.`}
+          ? t`Everyone in ${isolate(workspaceName)} will be able to read the text.`
+          : t`Everyone in ${isolate(workspaceName)} will be able to open the recording.`}
       </p>
     </section>
   );
@@ -538,7 +533,7 @@ function LiveRecording({
           <strong>
             <bdi>{workspaceName}</bdi>
           </strong>
-          . You can leave this page; the recording goes on.
+          . You can leave this page.
         </Trans>
       </Muted>
       {live.phase === 'recording' && live.alsoRecording.length ? (

@@ -47,9 +47,7 @@ export function MemberAssignmentsNotice({ userId }: { userId: string }) {
   return (
     <div className="space-y-2 text-sm">
       <p>
-        <Trans>
-          These records in this workspace stay assigned to them until someone reassigns them:
-        </Trans>
+        <Trans>These stay assigned to them until someone reassigns them:</Trans>
       </p>
       <ul className="space-y-1" aria-label={t`Records assigned to them`}>
         {rows.map(({ object, field, count }) => (

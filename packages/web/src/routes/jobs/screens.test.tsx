@@ -698,9 +698,7 @@ it('opens only the requested version and scopes its dry run to that version', as
   expect(versions.getByText('Live')).toBeTruthy();
   expect(screen.getByText('Version 1 is live')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Dry run' }));
-  expect(
-    screen.getByText('Shows what version 2 would do with sample data. Nothing is sent or changed.'),
-  ).toBeTruthy();
+  expect(screen.getByText('Version 2 on sample data. Nothing is sent or changed.')).toBeTruthy();
   expect(
     within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', {
       name: 'Automations',

@@ -43,16 +43,16 @@ msgid " to keep going."
 msgstr "כדי להמשיך."
 
 #: src/routes/events/event-list.tsx
-msgid "; an integration sends "
-msgstr "; שילוב חיצוני שולח "
+msgid ", integrations with "
+msgstr ", ואינטגרציות באמצעות "
 
 #: src/routes/events/event-details.tsx
 msgid "."
 msgstr "."
 
 #: src/routes/events/event-list.tsx
-msgid ". Logging the same source and external ID again adds to the same event."
-msgstr ". רישום חוזר של אותו מקור ומזהה חיצוני מוסיף מידע לאותו אירוע."
+msgid ". The same source and external ID adds to the same event."
+msgstr ". אותו מקור ומזהה חיצוני מתווספים לאותו אירוע."
 
 #: src/routes/recordings/event-recording.tsx
 msgid ". The text stays."
@@ -321,6 +321,10 @@ msgstr "פרטי הפעולות והרצת ניסיון לאחר שיחה"
 msgid "Agent"
 msgstr "סוכן"
 
+#: src/routes/events/event-list.tsx
+msgid "Agents log events with"
+msgstr "סוכנים מתעדים אירועים באמצעות"
+
 #: src/routes/recordings/event-notes.tsx
 #: src/routes/recordings/notes-settings.tsx
 msgid "AI notes"
@@ -416,12 +420,8 @@ msgid "Ask {others} for access"
 msgstr "בקשת גישה עבור {others}"
 
 #: src/routes/agent/chat.tsx
-msgid "Ask the agent about your workspace. It reads your records, searches the web and saves what it learns, as an agent working for you. Its changes never outrank a person’s."
-msgstr "אפשר לשאול את הסוכן על סביבת העבודה. הוא קורא רשומות, מחפש ברשת ושומר את מה שלמד עבורכם. שינויי הסוכן אינם גוברים על שינויי אדם."
-
-#: src/routes/agent/chat.tsx
-msgid "Ask the agent what you want to change about this automation."
-msgstr "אפשר לבקש מהסוכן לשנות את האוטומציה."
+msgid "Ask anything about your workspace."
+msgstr "אפשר לשאול כל דבר על סביבת העבודה."
 
 #: src/routes/agent/composer.tsx
 msgid "Ask the agent…"
@@ -441,8 +441,8 @@ msgstr "קובץ שמע להעלאה"
 
 #. placeholder {0}: current.provider ?? t`speech service`
 #: src/routes/recordings/settings.tsx
-msgid "Audio is sent to {0} to turn it into text your workspace can read."
-msgstr "השמע נשלח אל {0} כדי להמיר אותו לטקסט קריא בסביבת העבודה."
+msgid "Audio is sent to {0} for transcription. Your workspace can read the text."
+msgstr "השמע נשלח אל {0} לתמלול. כל סביבת העבודה יכולה לקרוא את הטקסט."
 
 #: src/routes/agent/skills.ts
 #: src/routes/voice-agents/page.tsx
@@ -666,8 +666,8 @@ msgid "Correct synced event"
 msgstr "תיקון אירוע מסונכרן"
 
 #: src/routes/events/event-details.tsx
-msgid "Corrections stay in place after syncing. Empty a field to restore its source value."
-msgstr "התיקונים נשמרים גם לאחר סנכרון. ניתן לרוקן שדה כדי לשחזר את הערך מהמקור."
+msgid "Corrections survive syncing. Empty a field to restore its source value."
+msgstr "התיקונים נשמרים גם אחרי סנכרון. ריקון שדה משחזר את ערך המקור."
 
 #: src/routes/recordings/event-notes.tsx
 msgid "Could not load the notes. "
@@ -925,10 +925,6 @@ msgstr "לוח המחוונים נמחק"
 msgid "Deleted the view"
 msgstr "התצוגה נמחקה"
 
-#: src/routes/recordings/settings.tsx
-msgid "Deleting a recording's event also deletes its audio."
-msgstr "מחיקת האירוע של ההקלטה מוחקת גם את השמע שלה."
-
 #: src/routes/agent/model.ts
 msgid "Deleting the dashboard"
 msgstr "מוחק את לוח המחוונים"
@@ -957,14 +953,6 @@ msgstr "מסירה"
 msgid "Delivery failed"
 msgstr "המסירה נכשלה"
 
-#: src/routes/agent/starter.ts
-msgid "Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. Pin it to keep it; only you see it until you share it."
-msgstr "אפשר לתאר לוח מחוונים והסוכן יכין טיוטה על בסיס נתוני סביבת העבודה. הוא יופיע כאן בזמן אמת עם נתונים אמיתיים. אפשר להצמיד אותו לשמירה, ורק לך תהיה גישה עד לשיתוף."
-
-#: src/routes/agent/starter.ts
-msgid "Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. Pin it to share it with the workspace."
-msgstr "אפשר לתאר לוח מחוונים והסוכן יכין טיוטה על בסיס נתוני סביבת העבודה. הוא יופיע כאן בזמן אמת עם נתונים אמיתיים. אפשר להצמיד אותו כדי לשתף בסביבת העבודה."
-
 #: src/routes/agent/skills.ts
 msgid "Describe a dashboard…"
 msgstr "תיאור לוח מחוונים…"
@@ -974,21 +962,25 @@ msgstr "תיאור לוח מחוונים…"
 msgid "Describe a view of {0}…"
 msgstr "תיאור תצוגה של {0}…"
 
-#: src/routes/agent/starter.ts
-msgid "Describe a view of {plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. Save it to keep it; only you see it until you share it."
-msgstr "אפשר לתאר תצוגה של {plural} והסוכן יכין טיוטה עם הרשומות, סדר המיון והקיבוץ. השורות הראשונות יופיעו כאן וניתן לפתוח את התצוגה בעמוד. לאחר השמירה רק לך תהיה גישה עד לשיתוף."
-
-#: src/routes/agent/starter.ts
-msgid "Describe a view of {plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. Save it to share it with the workspace."
-msgstr "אפשר לתאר תצוגה של {plural} והסוכן יכין טיוטה עם הרשומות, סדר המיון והקיבוץ. השורות הראשונות יופיעו כאן וניתן לפתוח את התצוגה בעמוד. שמירה תשתף את התצוגה בסביבת העבודה."
-
 #: src/routes/agent/skills.ts
 msgid "Describe a view…"
 msgstr "תיאור תצוגה…"
 
 #: src/routes/agent/starter.ts
-msgid "Describe what should happen and when. You’ll review the details before it goes live."
-msgstr "אפשר לתאר מה צריך לקרות ומתי. לפני ההפעלה הפרטים יופיעו לבדיקה."
+msgid "Describe it and the agent drafts it with your real numbers. Pin it to keep it. Only you see it until you share it."
+msgstr "מתארים, והסוכן מכין טיוטה עם הנתונים האמיתיים. הצמדה שומרת אותה, ורק לך יש גישה עד לשיתוף."
+
+#: src/routes/agent/starter.ts
+msgid "Describe it and the agent drafts it with your real numbers. Pin it to share it with the workspace."
+msgstr "מתארים, והסוכן מכין טיוטה עם הנתונים האמיתיים. הצמדה משתפת אותה עם סביבת העבודה."
+
+#: src/routes/agent/starter.ts
+msgid "Describe the {plural} you want to see, and how to sort or group them. Save the view to keep it. Only you see it until you share it."
+msgstr "מתארים אילו {plural} להציג, ואיך למיין או לקבץ. שמירה שומרת את התצוגה, ורק לך יש גישה עד לשיתוף."
+
+#: src/routes/agent/starter.ts
+msgid "Describe the {plural} you want to see, and how to sort or group them. Save the view to share it with the workspace."
+msgstr "מתארים אילו {plural} להציג, ואיך למיין או לקבץ. שמירה משתפת את התצוגה עם סביבת העבודה."
 
 #: src/routes/agent/skills.ts
 msgid "Describe what you want done…"
@@ -1036,6 +1028,14 @@ msgstr "הכנת טיוטת הגדרות קול…"
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Each call"
 msgstr "כל שיחה"
+
+#: src/routes/recordings/list.tsx
+msgid "Each recording becomes an event with its text."
+msgstr "כל הקלטה הופכת לאירוע עם הטקסט שלה."
+
+#: src/routes/events/activity.tsx
+msgid "Earlier values come back where possible. Newer edits stay."
+msgstr "ערכים קודמים חוזרים כשאפשר. עריכות חדשות יותר נשארות."
 
 #: src/routes/agent/messages.tsx
 msgid "Edit and send again"
@@ -1095,9 +1095,15 @@ msgstr "האירוע נמחק. בוטלו {0} טענות, עודכנו {1} רש�
 msgid "Events"
 msgstr "אירועים"
 
-#: src/routes/events/event-list.tsx
-msgid "Events are written by agents and integrations as they happen, not created here. An agent logs one with the MCP tool"
-msgstr "אירועים נרשמים על ידי סוכנים ושילובים בזמן התרחשותם. סוכן רושם אירוע באמצעות כלי ה־MCP"
+#. placeholder {0}: isolate(workspaceName)
+#: src/routes/recordings/page.tsx
+msgid "Everyone in {0} will be able to open the recording."
+msgstr "לכל חברי {0} תהיה גישה להקלטה."
+
+#. placeholder {0}: isolate(workspaceName)
+#: src/routes/recordings/page.tsx
+msgid "Everyone in {0} will be able to read the text."
+msgstr "לכל חברי {0} תהיה גישה לטקסט."
 
 #: src/routes/events/activity-state.ts
 msgid "Everything"
@@ -1181,6 +1187,10 @@ msgstr "סיום כעת: {name}"
 msgid "Follow up with someone"
 msgstr "מעקב עם מישהו"
 
+#: src/routes/recordings/page.tsx
+msgid "For meetings in the room. It records your microphone."
+msgstr "לפגישות פנים אל פנים. ההקלטה היא מהמיקרופון."
+
 #: src/routes/recordings/settings.tsx
 msgid "Forever"
 msgstr "ללא הגבלת זמן"
@@ -1208,8 +1218,8 @@ msgid "gmail, zoom, web…"
 msgstr "gmail, zoom, web…"
 
 #: src/routes/recordings/page.tsx
-msgid "Going to <0><1>{workspaceName}</1></0>. You can leave this page; the recording goes on."
-msgstr "ההקלטה נשמרת ב־<0><1>{workspaceName}</1></0>. אפשר לעזוב את העמוד וההקלטה תימשך."
+msgid "Going to <0><1>{workspaceName}</1></0>. You can leave this page."
+msgstr "נשמר אל <0><1>{workspaceName}</1></0>. אפשר לעזוב את העמוד."
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Greeting"
@@ -1278,6 +1288,10 @@ msgstr "לא ניתן להוסיף את ההקלטה לציר הזמן. אפשר
 #: src/routes/agent/model.ts
 msgid "it failed"
 msgstr "הפעולה נכשלה"
+
+#: src/routes/agent/chat.tsx
+msgid "It reads your records, searches the web and saves what it learns. It never overrides a person’s changes. Only you can see your chats."
+msgstr "הסוכן קורא את הרשומות, מחפש ברשת ושומר את מה שלמד. הוא לא דורס שינויים של אנשים. רק לך יש גישה לצ׳אטים שלך."
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "It uses accounts of {others}, who must allow it first."
@@ -1418,8 +1432,8 @@ msgid "Meeting audio"
 msgstr "שמע הפגישה"
 
 #: src/routes/recordings/settings.tsx
-msgid "Meeting history stays after audio expires. "
-msgstr "היסטוריית הפגישה נשמרת לאחר תפוגת השמע. "
+msgid "Meeting history stays after audio expires. Deleting a recording’s event deletes its audio too."
+msgstr "היסטוריית הפגישות נשארת גם אחרי שתוקף השמע פג. מחיקת אירוע של הקלטה מוחקת גם את השמע."
 
 #: src/routes/agent/composer.tsx
 #: src/routes/voice-agents/preview.tsx
@@ -1475,8 +1489,8 @@ msgid "New recordings require approved workspace destinations."
 msgstr "הקלטות חדשות דורשות יעדים מאושרים בסביבת העבודה."
 
 #: src/routes/events/activity.tsx
-msgid "New records, conversations, and updates from your agents will appear here."
-msgstr "רשומות חדשות, שיחות ועדכונים מהסוכנים שלך יופיעו כאן."
+msgid "New records, conversations and agent updates show up here."
+msgstr "רשומות חדשות, שיחות ועדכוני סוכנים מופיעים כאן."
 
 #: src/routes/events/activity.tsx
 msgid "Next / previous activity"
@@ -1626,10 +1640,6 @@ msgstr "כבוי"
 #: src/routes/voice-agents/web-links.tsx
 msgid "Off. "
 msgstr "כבוי. "
-
-#: src/routes/agent/chat.tsx
-msgid "Only you can see your chats."
-msgstr "רק לך יש גישה לצ׳אטים שלך."
 
 #: src/routes/recordings/list.tsx
 msgid "Open"
@@ -1931,10 +1941,6 @@ msgstr "משך ההקלטה"
 msgid "Recordings"
 msgstr "הקלטות"
 
-#: src/routes/recordings/list.tsx
-msgid "Recordings appear here. When one is done, it opens as an event with its text."
-msgstr "ההקלטות יופיעו כאן. כשהקלטה מוכנה, היא נפתחת כאירוע עם הטקסט שלה."
-
 #: src/routes/recordings/settings.tsx
 msgid "Recordings are stored as audio only."
 msgstr "הקלטות נשמרות כשמע בלבד."
@@ -1950,10 +1956,6 @@ msgstr "רשומות"
 #: src/routes/events/event-list.tsx
 msgid "Records the event concerns"
 msgstr "הרשומות שהאירוע נוגע להן"
-
-#: src/routes/recordings/page.tsx
-msgid "Records the microphone, for a meeting in the room. The recording goes to <0><1>{workspaceName}</1></0>."
-msgstr "הקלטה מהמיקרופון לפגישה בחדר. ההקלטה נשמרת ב־<0><1>{workspaceName}</1></0>."
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Refused"
@@ -2020,10 +2022,6 @@ msgstr "ניסיון נוסף: {name}"
 #: src/routes/events/activity.tsx
 msgid "Retrying…"
 msgstr "מתבצע ניסיון נוסף…"
-
-#: src/routes/events/activity.tsx
-msgid "Revert the field changes on this card. Retainer will restore earlier values where possible and keep newer edits."
-msgstr "ביטול שינויי השדות בכרטיס. Retainer ישחזר ערכים קודמים במידת האפשר וישמור עריכות חדשות יותר."
 
 #: src/routes/events/activity.tsx
 msgid "Revert this update?"
@@ -2145,6 +2143,10 @@ msgstr "שמירה בסביבת העבודה שלך…"
 #: src/routes/recordings/page.tsx
 msgid "Saving…"
 msgstr "בשמירה…"
+
+#: src/routes/agent/starter.ts
+msgid "Say what should happen and when. It can go live as soon as its checks pass, and you can undo that."
+msgstr "מתארים מה צריך לקרות ומתי. היא יכולה לעלות לאוויר מיד אחרי שהבדיקות עוברות, ואפשר לבטל זאת."
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Says first"
@@ -2424,8 +2426,8 @@ msgid "Test customer"
 msgstr "לקוח לבדיקה"
 
 #: src/routes/voice-agents/preview.tsx
-msgid "Tests can read records but won’t make changes or send messages."
-msgstr "הבדיקות יכולות לקרוא רשומות אך לא לבצע שינויים או לשלוח הודעות."
+msgid "Tests read live data. Nothing is changed or sent."
+msgstr "הבדיקות קוראות נתונים אמיתיים. דבר לא משתנה ולא נשלח."
 
 #: src/routes/recordings/parts.ts
 msgid "That audio format is unsupported. Try uploading a supported audio file."
@@ -2522,10 +2524,6 @@ msgstr "השיחה הסתיימה."
 #: src/routes/voice-agents/listed-members.tsx
 msgid "The caller chooses. The agent can’t assign anyone else."
 msgstr "הבחירה היא של מי שמתקשר. הסוכן לא יכול לשייך לאף אחד אחר."
-
-#: src/routes/agent/chat.tsx
-msgid "The chat and everything in it are erased. This can’t be undone. What the agent saved to your workspace stays."
-msgstr "הצ׳אט וכל תוכנו יימחקו. לא ניתן לבטל זאת. מידע שהסוכן שמר בסביבת העבודה יישאר."
 
 #: src/routes/agent/chat.tsx
 msgid "The chat couldn’t be deleted. Try again."
@@ -2645,10 +2643,6 @@ msgstr "לא ניתן לאשר את תשובת הבדיקה. יש לבדוק א�
 msgid "The text could not be written out."
 msgstr "לא ניתן היה לתמלל את ההקלטה."
 
-#: src/routes/recordings/page.tsx
-msgid "The text of this meeting will be visible to your workspace."
-msgstr "התמלול של הפגישה יהיה גלוי בסביבת העבודה."
-
 #: src/routes/voice-agents/chat-block.tsx
 msgid "The voice draft is not valid JSON."
 msgstr "טיוטת הגדרות הקול אינה JSON תקין."
@@ -2692,6 +2686,10 @@ msgstr "הדפדפן הזה אינו יכול לנגן את קובץ השמע."
 #: src/routes/recordings/parts.ts
 msgid "This browser cannot record audio."
 msgstr "הדפדפן הזה אינו תומך בהקלטת שמע."
+
+#: src/routes/agent/chat.tsx
+msgid "This can’t be undone. What the agent saved to your workspace stays."
+msgstr "לא ניתן לבטל זאת. מה שהסוכן שמר בסביבת העבודה נשאר."
 
 #: src/routes/voice-agents/page.tsx
 msgid "This change is already decided, or is out of date."
@@ -2756,10 +2754,6 @@ msgstr "ההקלטה עדיין מתבצעת בכרטיסייה אחרת. יש �
 #: src/routes/recordings/page.tsx
 msgid "This recording stopped before it was all sent. It is saved on this device."
 msgstr "ההקלטה הופסקה לפני שנשלחה במלואה. היא שמורה במכשיר הזה."
-
-#: src/routes/recordings/page.tsx
-msgid "This recording will be visible to your workspace."
-msgstr "ההקלטה תהיה גלויה בסביבת העבודה."
 
 #: src/routes/agent/messages.tsx
 msgid "Thought"
@@ -3000,6 +2994,10 @@ msgid "What do you remember about me?"
 msgstr "מה זכור לך עליי?"
 
 #: src/routes/agent/chat.tsx
+msgid "What do you want to change?"
+msgstr "מה לשנות?"
+
+#: src/routes/agent/chat.tsx
 msgid "What happened in my recent conversations?"
 msgstr "מה קרה בשיחות האחרונות שלי?"
 
@@ -3125,8 +3123,8 @@ msgid "Writing the notes"
 msgstr "כתיבת הסיכום"
 
 #: src/routes/recordings/event-notes.tsx
-msgid "Written by AI from the transcript. Check it before you rely on it."
-msgstr "נכתב על ידי AI מתוך התמלול. יש לבדוק אותו לפני שימוש."
+msgid "Written by AI from the transcript. Check before you rely on it."
+msgstr "נכתב על ידי AI מתוך התמלול. כדאי לבדוק לפני שמסתמכים."
 
 #: src/routes/events/activity-state.ts
 msgid "Yesterday"

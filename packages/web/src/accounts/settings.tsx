@@ -64,7 +64,7 @@ import { SettingsDialog } from './settings-dialog.js';
 import { type SettingsFailure, SettingsWriteError, useSettingsWrite } from './settings-errors.js';
 import { SettingsFrame, useSettingsNavigation } from './settings-navigation.js';
 import { SimpleSidebarSetting } from './simple-sidebar.js';
-import { TimeZoneSetting } from './time-zone.js';
+import { TimeZoneSection } from './time-zone.js';
 import { AgentWhatsAppSettings } from './whatsapp.js';
 import { WorkspaceTemplateField } from './workspace-template.js';
 
@@ -109,11 +109,7 @@ export function SettingsPage() {
         <Stack>
           {(openedAdvanced || search.tab === 'memory') && <MemoryTab />}
           {(openedAdvanced || search.tab === 'recording') && <RecordingSettingsPanel canEdit />}
-          {session.jobsAvailable ? (
-            <SettingsSection title={t`Time zone`}>
-              <TimeZoneSetting />
-            </SettingsSection>
-          ) : null}
+          <TimeZoneSection />
         </Stack>
       </SettingsFrame>
     );
@@ -164,7 +160,7 @@ export function SettingsPage() {
               </div>
               <SettingsSection
                 title={t`Connected apps`}
-                description={t`An app can only do what its permissions and the connected person’s role allow.`}
+                hint={t`Each app is limited by its permissions and the role of whoever connected it.`}
               >
                 <WorkspaceConnectedApps
                   workspaceId={state.workspace.id}
@@ -382,7 +378,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
         closeDisabled={change.busy}
         onOpenChange={(open) => !open && !change.busy && setRemoving(null)}
         title={t`Remove ${display(removing?.name ?? '')} from ${display(state.workspace.name)}?`}
-        description={t`They lose access at their next request. Agent keys they created keep working, and their past changes keep their name.`}
+        description={t`They lose access now. Agent keys they created keep working.`}
       >
         {removing ? <MemberAssignmentsNotice userId={removing.userId} /> : null}
         <Button
@@ -545,7 +541,7 @@ function InviteDialog({
       closeDisabled={write.busy}
       onOpenChange={changeOpen}
       title={workspace ? t`Invite someone to ${display(workspace.name)}` : t`Invite someone`}
-      description={t`Retainer gives you a link to send them. They sign in with the ${providers} account for that email to accept.`}
+      description={t`You get a link to send. They accept with the ${providers} account for that email.`}
     >
       {link ? (
         <Stack>
@@ -556,7 +552,7 @@ function InviteDialog({
             <CopyButton value={link} label={t`Copy invitation link`} />
           </div>
           <Muted small>
-            <Trans>The link works once, for 7 days. You won't see it again.</Trans>
+            <Trans>Works once, for 7 days. You won't see it again.</Trans>
           </Muted>
           <Button touch={true} onClick={() => changeOpen(false)}>
             <Trans>Done</Trans>
@@ -789,7 +785,7 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
         closeDisabled={write.busy}
         onOpenChange={(open) => !open && !write.busy && setRevoking(null)}
         title={t`Revoke ${display(revoking?.name ?? '')}?`}
-        description={t`It stops working at once. Anything using it will need a new key.`}
+        description={t`Anything using it stops working now.`}
       >
         <Button
           touch={true}
@@ -879,11 +875,7 @@ function CreateKey({
       closeDisabled={write.busy}
       onOpenChange={changeOpen}
       title={created ? t`Your new key` : t`Create an API key`}
-      description={
-        created
-          ? t`Copy it now. You won't see it again; if it's lost, revoke it and create another.`
-          : t`Name it after the agent or app that will use it.`
-      }
+      description={created ? t`Copy it now. You won't see it again.` : undefined}
     >
       {created ? (
         <Stack>
@@ -931,7 +923,7 @@ function CreateKey({
               checked={worksForMe}
               onChange={(e) => setWorksForMe(e.target.checked)}
               label={t`This agent works for me`}
-              description={t`It can read and write your personal memory here, which only you and your agents see. Leave it off for a key a team or a service shares.`}
+              description={t`It can read and write your personal memory here. Leave off for shared keys.`}
             />
             <SettingsWriteError failure={write.failure} />
             <Button
@@ -994,7 +986,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
     <>
       <SettingsSection
         title={t`Workspace name`}
-        description={t`Renaming keeps the workspace address, so links and agents keep working.`}
+        hint={t`The address stays the same, so links and agents keep working.`}
       >
         <form
           method="post"
@@ -1027,11 +1019,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
           </Stack>
         </form>
       </SettingsSection>
-      {session.jobsAvailable ? (
-        <SettingsSection title={t`Time zone`}>
-          <TimeZoneSetting />
-        </SettingsSection>
-      ) : null}
+      <TimeZoneSection />
       <SimpleSidebarSetting />
       {canDelete ? <DeleteWorkspace state={state} /> : null}
     </>
@@ -1062,7 +1050,6 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
   return (
     <SettingsSection
       title={t`Delete workspace`}
-      description={t`Remove access for everyone. An operator can restore the workspace within 7 days.`}
       actions={
         <ActionGroup>
           <Button
@@ -1088,7 +1075,7 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
           }
         }}
         title={t`Delete ${display(name)}?`}
-        description={t`Everyone loses access immediately, including API keys and connected apps. An operator can restore the workspace within 7 days. After that, its data is permanently deleted.`}
+        description={t`Everyone loses access now, including API keys and connected apps. An operator can restore it for 7 days, then its data is permanently deleted.`}
       >
         <form
           method="post"
@@ -1359,7 +1346,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
         closeDisabled={change.busy}
         onOpenChange={(open) => !open && !change.busy && setRemoving(null)}
         title={t`Remove ${display(removing?.name ?? '')} from ${display(org.name)}?`}
-        description={t`This ends their role in every workspace at their next request. Agent keys they created keep working, and their past changes keep their name.`}
+        description={t`They lose access to every workspace now. Agent keys they created keep working.`}
       >
         {removing ? <MemberAssignmentsNotice userId={removing.userId} /> : null}
         <Button

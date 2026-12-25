@@ -38,9 +38,11 @@ export function useSettingsNavigation() {
       value: 'workspace',
       label: t`Workspace`,
       hint:
-        !state || state.staff || admin
-          ? t`Workspace preferences and administration`
-          : t`Who has access to this workspace, and their roles`,
+        !state || state.staff
+          ? undefined
+          : admin
+            ? t`Members, their roles and the workspace’s name`
+            : t`Who has access to this workspace, and their roles`,
     },
   ];
   if (state && !state.staff) {

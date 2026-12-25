@@ -10,10 +10,11 @@ import {
 
 /** The same card anatomy used in the workspace review inbox. */
 export function ExtensionCard(
-  props: { title: string; children: ReactNode; actions?: ReactNode } & (
-    | { icon: LucideIcon }
-    | { leading: ReactNode }
-  ),
+  props: {
+    title: string;
+    children: ReactNode;
+    actions?: ReactNode;
+  } & ({ icon: LucideIcon } | { leading: ReactNode }),
 ) {
   const { title, children, actions } = props;
   const leading = 'icon' in props ? <ReviewIcon icon={props.icon} /> : props.leading;

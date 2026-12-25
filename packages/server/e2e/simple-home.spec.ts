@@ -240,9 +240,11 @@ test('a read-only reviewer can see all record and structure decisions with recov
   await r.request('/deletion-requests', { recordIds: [patient.id], reason: 'Check this example' });
   await signIn(page, r.url, r.keys.reader);
   await expect(
-    page.getByText('Someone with write access can act on record decisions.'),
+    page.getByText('Only someone with write access can act on record decisions.'),
   ).toBeVisible();
-  await expect(page.getByText('A workspace admin can act on structure changes.')).toBeVisible();
+  await expect(
+    page.getByText('Only a workspace admin can act on structure changes.'),
+  ).toBeVisible();
   await expect(
     page.getByRole('heading', { name: /Update phone number.*Dana Cohen/ }),
   ).toBeVisible();

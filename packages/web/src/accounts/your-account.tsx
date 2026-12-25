@@ -79,23 +79,20 @@ export function YourAccount({ account }: { account: Account }) {
   }, []);
   return (
     <AccountFrame title={t`Your account`} account={account}>
-      <Panel title={t`You`}>
+      <Panel
+        title={t`You`}
+        hint={t`Your name and email come from the ${providers} account you first signed in with. Change them there.`}
+      >
         <p className="text-sm font-medium wrap-anywhere" dir="auto">
           {account.user.name}
         </p>
         <p className="text-sm text-muted-foreground wrap-anywhere">
           <bdi dir="ltr">{account.user.email}</bdi>
         </p>
-        <Muted small>
-          <Trans>
-            Your name and email come from the {providers} account you first signed in with; change
-            them there.
-          </Trans>
-        </Muted>
       </Panel>
       <AccountLanguage />
       <Passkeys providers={account.providers} />
-      <Panel title={t`Connected apps`}>
+      <Panel title={t`Connected apps`} hint={t`An app can never do more than you can.`}>
         <ConnectedApps showWorkspace onConnectionsLoaded={connectionsLoaded} />
       </Panel>
       <Elevations account={account} connectedLogins={connectedLogins} accessPanel={accessPanel} />
@@ -422,14 +419,11 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
     (error !== null && !error.retryable);
   const provider = providerNames(providers, i18n);
   return (
-    <Panel title={t`Passkeys`}>
+    <Panel
+      title={t`Passkeys`}
+      hint={t`Sign in with your fingerprint, face or device PIN. ${provider} still works too.`}
+    >
       <Stack>
-        <Muted small>
-          <Trans>
-            A passkey signs you in with your fingerprint, face or device PIN. Signing in with{' '}
-            {provider} keeps working either way.
-          </Trans>
-        </Muted>
         {passkeys === null ? (
           !loadError ? (
             <Notice>
@@ -626,9 +620,6 @@ function SignOutEverywhere() {
   return (
     <Panel title={t`Sign out everywhere`}>
       <Stack>
-        <Muted small>
-          <Trans>Ends every session you have, on every device, including this one.</Trans>
-        </Muted>
         {error ? <ReloadAccountFailure failure={error} reloadRef={reload} /> : null}
         <div>
           <Button
@@ -652,7 +643,7 @@ function SignOutEverywhere() {
           focusOpener(trigger.current, reload.current);
         }}
         title={t`Sign out everywhere?`}
-        description={t`You'll need to sign in again on every device. Agent keys keep working.`}
+        description={t`This ends every session, including this one. Agent keys keep working.`}
       >
         <Button variant="destructive" touch={true} disabled={busy} onClick={() => void signOut()}>
           <Trans>Sign out everywhere</Trans>

@@ -31,6 +31,7 @@ import {
   Table,
   Td,
   Tr,
+  WithHint,
 } from '../../ui/index.js';
 import { CONTEXT_BUDGETS } from '../records/agent-context.js';
 import { QueryError } from '../state.js';
@@ -144,13 +145,11 @@ export function BriefingPage() {
   const missing = useMemo(() => missingDescriptions(schema), [schema]);
   const missingTotal = missingCount(missing);
   return (
-    <Page title={t`What agents are told`} eyebrow={t`Agent view`}>
-      <p className="m-0 max-w-prose text-sm text-secondary-foreground">
-        <Trans>
-          This is what Retainer gives an agent that connects to this workspace. The agent also has
-          its own instructions and tools from the app it runs in; Retainer cannot see those.
-        </Trans>
-      </p>
+    <Page
+      title={t`What agents are told`}
+      eyebrow={t`Agent view`}
+      hint={t`What Retainer gives every agent that connects. The agent’s own app adds instructions and tools Retainer can’t see.`}
+    >
       <SplitView
         nav={
           <SectionNav
@@ -164,10 +163,10 @@ export function BriefingPage() {
           />
         }
       >
-        <BriefingSection id="instructions">
-          <Muted small>
-            <Trans>The text every agent gets when it connects, in full.</Trans>
-          </Muted>
+        <BriefingSection
+          id="instructions"
+          hint={t`The full text every agent gets when it connects.`}
+        >
           {briefing.data ? (
             <pre
               dir="ltr"
@@ -179,29 +178,14 @@ export function BriefingPage() {
             <BriefingState query={briefing} />
           )}
         </BriefingSection>
-        <BriefingSection id="memory">
-          <Muted small>
-            {profiles.includes('me') ? (
-              <Trans>
-                What get_context returns for workspace memory and your personal memory, at the
-                default budget.
-              </Trans>
-            ) : (
-              <Trans>What get_context returns for workspace memory, at the default budget.</Trans>
-            )}
-            {account ? (
-              <>
-                {' '}
-                <Trans>
-                  Facts are removed in{' '}
-                  <Link to="/settings" search={{ tab: 'memory' }} className="underline">
-                    Settings → Memory
-                  </Link>
-                  .
-                </Trans>
-              </>
-            ) : null}
-          </Muted>
+        <BriefingSection
+          id="memory"
+          hint={
+            account
+              ? t`What get_context returns at the default budget. Remove facts in Settings → Memory.`
+              : t`What get_context returns at the default budget.`
+          }
+        >
           <ProfileMemory profile="workspace" workspaceId={session.workspace.id} />
           {profiles.includes('me') ? (
             <ProfileMemory profile="me" workspaceId={session.workspace.id} />
@@ -210,13 +194,11 @@ export function BriefingPage() {
         <BriefingSection id="schema">
           <SchemaAsRead schema={schema} />
         </BriefingSection>
-        <BriefingSection id="missing" count={missingTotal}>
-          <Muted small>
-            <Trans>
-              Without a description, an agent has only the field’s name to decide what belongs in
-              it.
-            </Trans>
-          </Muted>
+        <BriefingSection
+          id="missing"
+          count={missingTotal}
+          hint={t`Without one, an agent only has the field’s name to go on.`}
+        >
           {missing.length ? (
             <ul
               aria-label={t`Missing descriptions`}
@@ -297,10 +279,12 @@ function jumpTo(heading: string) {
 function BriefingSection({
   id,
   count,
+  hint,
   children,
 }: {
   id: SectionId;
   count?: number;
+  hint?: string;
   children: ReactNode;
 }) {
   const { i18n } = useLingui();
@@ -313,10 +297,12 @@ function BriefingSection({
       tabIndex={-1}
       className="flex scroll-mt-16 flex-col gap-3 outline-none"
     >
-      <h2 id={headingId(id)} className="m-0 text-base font-semibold">
-        {i18n._(SECTION_TITLES[id])}
-        {count === undefined ? '' : ` (${format.number(count)})`}
-      </h2>
+      <WithHint label={i18n._(SECTION_TITLES[id])} hint={hint}>
+        <h2 id={headingId(id)} className="m-0 text-base font-semibold">
+          {i18n._(SECTION_TITLES[id])}
+          {count === undefined ? '' : ` (${format.number(count)})`}
+        </h2>
+      </WithHint>
       {children}
     </section>
   );

@@ -52,7 +52,7 @@ export function PauseDialog({
       ) : null}
       {channels.length > 1 ? (
         <p className="text-sm text-muted-foreground">
-          <Trans>To stop only one channel, turn it off in Setup.</Trans>
+          <Trans>Just one channel? Turn it off in Setup.</Trans>
         </p>
       ) : null}
       <div className="flex justify-end gap-2">

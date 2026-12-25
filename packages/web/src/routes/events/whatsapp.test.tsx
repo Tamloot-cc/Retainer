@@ -74,6 +74,8 @@ it('starts a new-messages-only signup without offering history import', async ()
   const go = vi.spyOn(navigation, 'assign').mockImplementation(() => {});
   const user = mount(<WhatsAppSettings />);
   expect(await screen.findByText(/Earlier chat history isn't imported/)).toBeTruthy();
+  expect(screen.getByText(/texts you send and receive/)).toBeTruthy();
+  expect(screen.getByText(/Imported conversations stay after you disconnect/)).toBeTruthy();
   expect(screen.getByText(/Meta unlinks companion devices/)).toBeTruthy();
   expect(screen.queryByRole('radio')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Continue to WhatsApp' }));

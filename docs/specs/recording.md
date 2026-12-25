@@ -719,10 +719,10 @@ is searchable by every member and agent that can see it.
 
 - **Decided: Record shares.** A recorded meeting is workspace memory, like
   a meeting on the shared calendar and like the meetings the Tamloot
-  extension imports. The recorder says so before the first recording: "The
-  text of this meeting will be visible to your workspace." On a server that
-  writes out no text it says "This recording will be visible to your
-  workspace."
+  extension imports. The recorder says so before the first recording:
+  "Everyone in <workspace> will be able to read the text." On a server that
+  writes out no text it says "Everyone in <workspace> will be able to open
+  the recording."
 - **Not built: share after review.** The transcript would be ready but
   seen only by its owner, and the event logged when they press Share. It
   fits the design as one more wait before `done`. It costs a step after

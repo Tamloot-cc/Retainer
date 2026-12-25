@@ -5,6 +5,7 @@ import { api, canMutate, useWorkspace } from '../api/client.js';
 import { failedToLoad, QueryError } from '../routes/state.js';
 import { ActionGroup, Button, Muted, Notice, SelectMenu, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
+import { SettingsSection } from '../ui/settings-section.js';
 import { SettingsDialog } from './settings-dialog.js';
 import { SettingsWriteError, settingsFailureBlocked } from './settings-errors.js';
 
@@ -33,6 +34,18 @@ function zones() {
     label: zone.replaceAll('_', ' '),
     keywords: zone,
   }));
+}
+
+/** The time zone in Settings. Only a server that runs jobs has a use for it. */
+export function TimeZoneSection() {
+  const { t } = useLingui();
+  const { session } = useWorkspace();
+  if (!session.jobsAvailable) return null;
+  return (
+    <SettingsSection title={t`Time zone`} hint={t`Workspace schedules use this time zone.`}>
+      <TimeZoneSetting />
+    </SettingsSection>
+  );
 }
 
 /**
@@ -78,9 +91,6 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
   const value = chosen ?? current.data;
   return (
     <Stack>
-      <Muted>
-        <Trans>Workspace schedules use this time zone.</Trans>
-      </Muted>
       {admin ? (
         <>
           <ActionGroup>

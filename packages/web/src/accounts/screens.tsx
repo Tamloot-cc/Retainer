@@ -103,7 +103,7 @@ export function AccountSignIn({ returnTo }: { returnTo?: string } = {}) {
     setBusy(null);
   }
   return (
-    <SignInFrame subtitle={t`Sign in to see what your agents remember.`}>
+    <SignInFrame>
       <Stack>
         {(providers ?? []).map((provider) => (
           <BadgedButton
@@ -141,8 +141,7 @@ export function AccountSignIn({ returnTo }: { returnTo?: string } = {}) {
         {providers ? (
           <Muted>
             <Trans>
-              New here? Continue with {providerNames(providers, i18n)} to create your account. A
-              passkey works once you have added one.
+              New here? Continue with {providerNames(providers, i18n)} to create an account.
             </Trans>
           </Muted>
         ) : null}
@@ -286,11 +285,7 @@ export function FirstRun({ account }: { account: Account }) {
     }
   }
   return (
-    <AccountFrame
-      title={welcomeTitle(account, i18n)}
-      description={t`A workspace holds the records your agents and your team keep.`}
-      account={account}
-    >
+    <AccountFrame title={welcomeTitle(account, i18n)} account={account}>
       {account.invitations.length ? (
         <section className="flex flex-col gap-2">
           <h2 className="text-sm font-medium">
@@ -328,11 +323,6 @@ export function FirstRun({ account }: { account: Account }) {
             <Button type="submit" variant="primary" touch={true} disabled={busy}>
               {busy ? t`Creating…` : t`Create workspace`}
             </Button>
-            <Muted>
-              <Trans>
-                You can rename it later, and add records, people and agents once it exists.
-              </Trans>
-            </Muted>
           </Stack>
         </form>
       ) : (
@@ -477,7 +467,7 @@ export function NoAccess({ account }: { account: Account }) {
   return (
     <AccountFrame
       title={t`You can't open this workspace`}
-      description={t`It doesn't exist, or you don't have a role in it. Ask one of its admins to add you.`}
+      description={t`It doesn't exist, or you're not in it. Ask one of its admins to add you.`}
       account={account}
     >
       {reachable.length ? (

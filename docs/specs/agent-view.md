@@ -145,11 +145,10 @@ from the docs site's "On this page": a line beside the list lights up the
 sections whose headings are in view and slides as the page scrolls; when no
 heading is in view, the section being read stays lit. Picking an item jumps
 to its section. Below `md` the list is a scrolling strip above the content.
-It opens with one paragraph:
+The info button beside its title says:
 
-> This is what Retainer gives an agent that connects to this workspace. The
-> agent also has its own instructions and tools from the app it runs in;
-> Retainer cannot see those.
+> What Retainer gives every agent that connects. The agent's own app adds
+> instructions and tools Retainer can't see.
 
 ### 6.1 Connection instructions
 
@@ -181,8 +180,8 @@ with a count in the section title. Inverse relation fields are left out,
 since they are read only and described by their other side. Each item links
 to the field on the Schema page.
 
-One line explains why it matters: "Without a description, an agent has only
-the field's name to decide what belongs in it."
+The info button beside it says why it matters: "Without one, an agent only
+has the field's name to go on."
 
 It is a list, not a warning: a field called Name needs no description, and
 the page does not guess which ones do.

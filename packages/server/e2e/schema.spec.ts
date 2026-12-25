@@ -165,7 +165,10 @@ test('renders Markdown in event fields defined with the format', async ({ page, 
   await signIn(page, r.url, r.keys.user);
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto(`${r.url}/app/e/${meeting.id}`);
-  const summary = page.getByRole('heading', { name: 'Summary', exact: true }).locator('..');
+  const summary = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Summary', exact: true }) })
+    .last();
   const paragraph = summary.locator('p');
   await expect(paragraph).toHaveCSS('white-space', 'pre-line');
   expect(await paragraph.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(

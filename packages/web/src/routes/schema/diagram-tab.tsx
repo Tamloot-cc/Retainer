@@ -110,12 +110,7 @@ export function DiagramTab() {
   const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
   if (!schema.objects.length) {
-    return (
-      <Empty
-        title={t`No objects yet`}
-        description={t`The diagram appears once the workspace has objects.`}
-      />
-    );
+    return <Empty title={t`No objects yet`} />;
   }
   return (
     <ReactFlowProvider>

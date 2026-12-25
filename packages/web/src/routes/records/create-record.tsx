@@ -318,33 +318,26 @@ export function CreateRecordDialog({
               </Row>
             </Notice>
           ) : null}
-          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-            {list.length > 0 ? (
-              <p className="me-auto text-xs text-muted-foreground">
-                <Trans>Values are recorded as yours.</Trans>
-              </p>
-            ) : null}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                variant="ghost"
-                className="h-9 pointer-coarse:min-h-11"
-                disabled={busy}
-                shortcut={DISMISS_SHORTCUT}
-                onClick={dismiss}
-              >
-                <Trans>Cancel</Trans>
-              </Button>
-              <Button
-                type="submit"
-                shortcut={SUBMIT_SHORTCUT}
-                variant="primary"
-                className="h-auto min-h-9 rounded-lg whitespace-normal px-3.5 py-1.5 pointer-coarse:min-h-11"
-                disabled={busy}
-              >
-                {busy ? t`Creating…` : t`Create ${noun}`}
-                {busy ? null : <ArrowRight size={14} aria-hidden className="rtl:rotate-180" />}
-              </Button>
-            </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              variant="ghost"
+              className="h-9 pointer-coarse:min-h-11"
+              disabled={busy}
+              shortcut={DISMISS_SHORTCUT}
+              onClick={dismiss}
+            >
+              <Trans>Cancel</Trans>
+            </Button>
+            <Button
+              type="submit"
+              shortcut={SUBMIT_SHORTCUT}
+              variant="primary"
+              className="h-auto min-h-9 rounded-lg whitespace-normal px-3.5 py-1.5 pointer-coarse:min-h-11"
+              disabled={busy}
+            >
+              {busy ? t`Creating…` : t`Create ${noun}`}
+              {busy ? null : <ArrowRight size={14} aria-hidden className="rtl:rotate-180" />}
+            </Button>
           </div>
         </div>
       </Form>
@@ -413,7 +406,7 @@ function DraftField({
       label={field.label}
       apiName={apiName}
       descriptionLine={descriptionLine}
-      hint={field.isNullable ? undefined : t`Required`}
+      note={field.isNullable ? undefined : t`Required`}
       error={error}
       errorId={errorId}
       className="pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_input:not([type=checkbox],[type=radio])]:min-h-11 pointer-coarse:[&_input:not([type=checkbox],[type=radio])]:text-base"

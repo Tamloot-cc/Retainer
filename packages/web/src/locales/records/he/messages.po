@@ -28,8 +28,8 @@ msgid " set to"
 msgstr " הוגדר לערך"
 
 #: src/routes/records/merge.tsx
-msgid "“Newest wins” keeps the value observed last, unless a person or integration set the other one. Lists of emails, phones and links are combined."
-msgstr "האפשרות ״הערך החדש ביותר״ שומרת את הערך שנצפה לאחרונה, אלא אם אדם או אינטגרציה קבעו ערך אחר. רשימות דוא״ל, טלפונים וקישורים משולבות."
+msgid "“Newest wins” keeps the latest value, unless a person or integration set the other one."
+msgstr "״הערך החדש ביותר״ שומר את הערך האחרון, אלא אם אדם או אינטגרציה הגדירו את הערך האחר."
 
 #: src/fields/member/member.tsx
 msgid "(left)"
@@ -40,16 +40,12 @@ msgid "(no access)"
 msgstr "(ללא גישה)"
 
 #: src/routes/schema/objects-tab.tsx
-msgid "), and people create and edit them here."
-msgstr "), ואנשים יוצרים ועורכים אותם כאן."
+msgid "). People edit them here."
+msgstr "). אנשים עורכים אותן כאן."
 
 #: src/routes/schema/objects-tab.tsx
-msgid "), with their participants and the records they are about."
-msgstr "), יחד עם המשתתפים והרשומות הקשורות אליהם."
-
-#: src/routes/schema/objects-tab.tsx
-msgid "); logging the same source and ID again adds to the same event. People write notes here."
-msgstr "); רישום חוזר של אותו מקור ומזהה מוסיף לאותו אירוע. כאן ניתן לכתוב הערות."
+msgid "). The same source and ID adds to the same event."
+msgstr "). אותו מקור ומזהה מתווספים לאותו אירוע."
 
 #. placeholder {0}: changes.data.total
 #: src/routes/schema/history-tab.tsx
@@ -221,9 +217,9 @@ msgstr "אדם או אינטגרציה כבר קבעו ערך לשדה זה"
 msgid "A record may already have been created from this form. Check the list before creating another."
 msgstr "ייתכן שכבר נוצרה רשומה מטופס זה. יש לבדוק את הרשימה לפני יצירת רשומה נוספת."
 
-#: src/routes/review/review.tsx
-msgid "A workspace admin can act on structure changes."
-msgstr "מנהלי סביבת העבודה יכולים לטפל בשינויי מבנה."
+#: src/routes/schema/objects-tab.tsx
+msgid "A workspace admin can add the first ones."
+msgstr "מנהל סביבת העבודה יכול להוסיף את הראשונים."
 
 #: src/routes/schema/diagram-model.ts
 msgid "about"
@@ -371,6 +367,10 @@ msgstr "נוסף על ידי תבנית או אדם"
 #: src/fields/index.ts
 msgid "Address"
 msgstr "כתובת"
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Adds ready-made objects and fields."
+msgstr "מוסיף אובייקטים ושדות מוכנים."
 
 #: src/provenance/index.tsx
 msgid "agent"
@@ -883,10 +883,6 @@ msgstr "שיחה: {0}. הערות: {1}."
 msgid "Conversations, appointments and updates will appear here."
 msgstr "שיחות, פגישות ועדכונים יופיעו כאן."
 
-#: src/routes/records/record-memory.tsx
-msgid "Conversations, past appointments, automation outcomes, field changes and team comments. Filter by activity or source."
-msgstr "שיחות, תורים קודמים, תוצאות של אוטומציות, שינויים בשדות והערות צוות. אפשר לסנן לפי פעילות או מקור."
-
 #. placeholder {0}: v.lat
 #. placeholder {1}: v.lng
 #: src/fields/common.tsx
@@ -909,10 +905,6 @@ msgstr "העתקת JSON"
 #: src/routes/records/actions.tsx
 msgid "Copy link"
 msgstr "העתקת קישור"
-
-#: src/routes/schema/objects-tab.tsx
-msgid "Copy the objects and fields for a kind of work into this empty workspace."
-msgstr "העתקת האובייקטים והשדות של סוג פעילות אל סביבת העבודה הריקה."
 
 #: src/routes/records/actions.tsx
 msgid "Copy value"
@@ -1389,15 +1381,6 @@ msgstr "סוג אירוע"
 msgid "Events"
 msgstr "אירועים"
 
-#: src/routes/schema/objects-tab.tsx
-msgid "Events are what happened: conversations, notes and anything else with a time. Each has a source, participants and the records it is about, and is the evidence values and facts cite. Agents and integrations log them with "
-msgstr "אירועים הם דברים שקרו: שיחות, הערות וכל דבר שיש לו זמן. לכל אירוע מקור, משתתפים ורשומות קשורות, והוא משמש אסמכתה לערכים ולעובדות. סוכנים ואינטגרציות מתעדים אותם באמצעות "
-
-#. placeholder {0}: object.labelSingular
-#: src/routes/schema/field-sheet.tsx
-msgid "Events attached to a {0} also appear on the record it points to. Turn it on only when regrouping old events after a reassignment is right."
-msgstr "אירועים המשויכים ל־{0} מוצגים גם ברשומה שאליה הוא מקושר. מומלץ להפעיל רק אם שיוך מחדש של אירועים ישנים אכן רצוי."
-
 #: src/routes/schema/diagram-inspector.tsx
 msgid "Events can be about records of any entity type in this workspace."
 msgstr "אירועים יכולים להיות קשורים לרשומות מכל סוג ישות בסביבת העבודה."
@@ -1406,14 +1389,17 @@ msgstr "אירועים יכולים להיות קשורים לרשומות מכ�
 msgid "Events in the pack"
 msgstr "אירועים בחבילת ההקשר"
 
-#. placeholder {0}: object.labelSingular
 #: src/routes/schema/objects-tab.tsx
-msgid "Every {0} has these besides its fields. Events are created only by logging them ("
-msgstr "לכל {0} יש את אלה בנוסף לשדות שלו. אירועים נוצרים רק באמצעות רישום ("
+msgid "Every event has these. Agents fill them with log_event."
+msgstr "קיימות בכל אירוע. סוכנים ממלאים אותן באמצעות log_event."
 
 #: src/routes/schema/field-sheet.tsx
 msgid "Every record must have a value"
 msgstr "לכל רשומה חייב להיות ערך"
+
+#: src/routes/records/record-memory.tsx
+msgid "Everything that happened: conversations, changes, comments and automations."
+msgstr "כל מה שקרה: שיחות, שינויים, תגובות ואוטומציות."
 
 #: src/routes/schema/diagram-tab.tsx
 msgid "Exit full screen"
@@ -1553,8 +1539,8 @@ msgstr "חיפוש אובייקט…"
 
 #. placeholder {0}: object ? isolate(object.labelSingular) : t`record`
 #: src/routes/records/merge.tsx
-msgid "Find the other {0}. You’ll compare the two before anything changes."
-msgstr "חיפוש {0} נוסף. ניתן להשוות בין השניים לפני ביצוע שינויים."
+msgid "Find the other {0}. You compare them before anything changes."
+msgstr "חיפוש {0} נוסף. אפשר להשוות לפני שמשהו משתנה."
 
 #: src/fields/common.tsx
 msgid "First name"
@@ -1648,6 +1634,10 @@ msgstr "איך סוכנים משתמשים בו"
 msgid "How records and activity work"
 msgstr "איך פועלים רשומות ופעילות"
 
+#: src/routes/records/record-memory.tsx
+msgid "How these values changed, and who changed them."
+msgstr "איך הערכים השתנו, ומי שינה אותם."
+
 #: src/routes/schema/field-sheet.tsx
 #: src/routes/schema/schema-model.ts
 msgid "If target is deleted"
@@ -1715,13 +1705,17 @@ msgstr "הוא שדה חובה"
 msgid "It disappears for everyone on the team. This can't be undone here."
 msgstr "התגובה תיעלם לכל חברי הצוות. לא ניתן לבטל את הפעולה כאן."
 
-#: src/routes/records/record-actions.tsx
-msgid "It disappears from lists, search and the records that link to it. Its history stays stored, but it can’t be restored from the app."
-msgstr "הרשומה תיעלם מרשימות, חיפוש ורשומות המקשרות אליה. ההיסטוריה נשמרת, אך לא ניתן לשחזר אותה מהאפליקציה."
-
 #: src/routes/records/record-memory.tsx
 msgid "It will disappear from current memory. Its history remains stored."
 msgstr "העובדה תיעלם מהזיכרון הנוכחי. ההיסטוריה שלה נשארת שמורה."
+
+#: src/routes/records/record-actions.tsx
+msgid "It’s hidden from the workspace and can’t be restored from the app. Its history stays stored."
+msgstr "הרשומה תוסתר מסביבת העבודה ולא ניתן לשחזר אותה מהאפליקציה. ההיסטוריה שלה נשמרת."
+
+#: src/routes/schema/field-sheet.tsx
+msgid "Its events also appear on the record it points to. Reassigning it moves old events too."
+msgstr "האירועים שלה מופיעים גם ברשומה שאליה היא מקושרת. שינוי הקישור מעביר גם אירועים ישנים."
 
 #: src/routes/schema/objects-tab.tsx
 msgid "Its ID in that channel; logging it again adds to the same event"
@@ -2273,10 +2267,6 @@ msgstr "אובייקטים"
 msgid "Objects and their relations"
 msgstr "אובייקטים והקשרים ביניהם"
 
-#: src/routes/schema/objects-tab.tsx
-msgid "Objects appear here once a template is applied or an agent’s proposal is approved."
-msgstr "אובייקטים יופיעו כאן לאחר החלת תבנית או אישור הצעה של סוכן."
-
 #: src/routes/records/agent-context.tsx
 msgid "Observed"
 msgstr "נצפה"
@@ -2333,6 +2323,18 @@ msgstr "רשומה אחת: {targets}"
 #: src/routes/schema/field-sheet.tsx
 msgid "One member"
 msgstr "חבר אחד"
+
+#: src/routes/review/review.tsx
+msgid "Only a workspace admin can act on structure changes."
+msgstr "רק מנהל סביבת העבודה יכול לטפל בשינויי מבנה."
+
+#: src/routes/review/review.tsx
+msgid "Only someone with write access can act on proposed updates."
+msgstr "רק מי שיש לו הרשאת כתיבה יכול לטפל בעדכונים המוצעים."
+
+#: src/routes/review/review.tsx
+msgid "Only someone with write access can act on record decisions."
+msgstr "רק מי שיש לו הרשאת כתיבה יכול לטפל בהחלטות על רשומות."
 
 #: src/routes/records/actions.tsx
 #: src/routes/review/agent-question.tsx
@@ -2674,13 +2676,9 @@ msgstr "רשומות"
 msgid "Records"
 msgstr "רשומות"
 
-#: src/routes/schema/objects-tab.tsx
-msgid "Records are the things the workspace keeps track of: people, companies, deals. Each holds fields that change over time, and every value keeps who wrote it and why. Agents write them with "
-msgstr "רשומות הן הפריטים שסביבת העבודה עוקבת אחריהם, כגון אנשים, חברות ועסקאות. בכל רשומה שדות שמשתנים עם הזמן, וכל ערך שומר מי כתב אותו ומדוע. סוכנים כותבים אותם באמצעות "
-
 #: src/routes/records/record-memory.tsx
-msgid "Records connected to this one through a relation field in either direction."
-msgstr "רשומות המקושרות לרשומה זו דרך שדה קשר, בכל אחד מהכיוונים."
+msgid "Records connected to this one."
+msgstr "רשומות שמקושרות לרשומה הזו."
 
 #: src/routes/review/review.tsx
 msgid "Records in the way:"
@@ -3113,14 +3111,6 @@ msgstr "מישהו במרחב העבודה הזה"
 msgid "Someone who can edit this workspace can answer: {0}."
 msgstr "מי שיש לו הרשאת עריכה בסביבת העבודה יכול לענות: {0}."
 
-#: src/routes/review/review.tsx
-msgid "Someone with write access can act on proposed updates."
-msgstr "מי שיש לו הרשאת כתיבה יכול לטפל בעדכונים המוצעים."
-
-#: src/routes/review/review.tsx
-msgid "Someone with write access can act on record decisions."
-msgstr "מי שיש לו הרשאת כתיבה יכול לטפל בהחלטות על רשומות."
-
 #: src/provenance/index.tsx
 #: src/routes/schema/objects-tab.tsx
 msgid "Source"
@@ -3219,8 +3209,8 @@ msgid "Team comments"
 msgstr "תגובות צוות"
 
 #: src/routes/records/record-memory.tsx
-msgid "Team notes. Agents can read comments but never cite them."
-msgstr "הערות צוות. סוכנים יכולים לקרוא תגובות, אך לא לצטט אותן."
+msgid "Team notes. Agents can read them but never cite them."
+msgstr "הערות צוות. סוכנים יכולים לקרוא אותן, אך לא לצטט אותן."
 
 #: src/fields/index.ts
 msgid "Text"
@@ -3250,10 +3240,6 @@ msgstr "לא ניתן לאמת שהשינוי בוצע. יש לבדוק את ה�
 msgid "The change failed. Review the current schema before trying again."
 msgstr "השינוי נכשל. יש לבדוק את הסכמה הנוכחית לפני ניסיון נוסף."
 
-#: src/routes/schema/diagram-tab.tsx
-msgid "The diagram appears once the workspace has objects."
-msgstr "התרשים יופיע כשיהיו אובייקטים בסביבת העבודה."
-
 #: src/routes/records/record-history.tsx
 msgid "The history changed since this page was loaded."
 msgstr "ההיסטוריה השתנתה מאז שהעמוד נטען."
@@ -3269,8 +3255,8 @@ msgid "the linked record"
 msgstr "הרשומה המקושרת"
 
 #: src/routes/records/merge.tsx
-msgid "The older record is kept, combining values, facts, events, history and links from both records. Choose which values to keep below. Existing links still work. A merge cannot be undone."
-msgstr "הרשומה הישנה יותר נשמרת עם שילוב הערכים, העובדות, האירועים, ההיסטוריה והקישורים משתי הרשומות. ניתן לבחור למטה אילו ערכים לשמור. קישורים קיימים ימשיכו לעבוד. לא ניתן לבטל מיזוג."
+msgid "The older record stays and gets everything from both. Choose which values to keep. A merge cannot be undone."
+msgstr "הרשומה הישנה יותר נשארת ומקבלת הכול משתיהן. יש לבחור אילו ערכים לשמור. לא ניתן לבטל מיזוג."
 
 #: src/routes/records/words.ts
 msgid "The record has changed. Check the latest values before trying again."
@@ -3305,10 +3291,6 @@ msgstr "הרשומה שנשארת שומרת את ההיסטוריה והערכ�
 msgid "The two records hold the same values."
 msgstr "שתי הרשומות מכילות ערכים זהים."
 
-#: src/routes/records/record-actions.tsx
-msgid "The values it recorded are retracted and affected records recomputed. Facts with no other live sources are hidden. It can’t be restored from the app."
-msgstr "הערכים שנרשמו בה מבוטלים והרשומות שהושפעו מחושבות מחדש. עובדות שאין להן מקור פעיל אחר מוסתרות. לא ניתן לשחזר מהאפליקציה."
-
 #: src/routes/records/merge.tsx
 msgid "These are already one record."
 msgstr "זוהי כבר רשומה אחת."
@@ -3318,8 +3300,12 @@ msgid "These records, or the ones deleted with them, changed since this was requ
 msgstr "רשומות אלו, או אלו שיימחקו יחד איתן, השתנו מאז הגשת הבקשה. יש לבדוק אותן שוב לפני האישור."
 
 #: src/routes/records/record-actions.tsx
-msgid "They disappear from lists, search and the records that link to them. Their history stays stored, but they can’t be restored from the app."
-msgstr "הרשומות ייעלמו מרשימות, חיפוש ורשומות המקשרות אליהן. ההיסטוריה שלהן תישמר, אך לא ניתן לשחזר אותן מהאפליקציה."
+msgid "They’re hidden from the workspace and can’t be restored from the app. Their history stays stored."
+msgstr "הרשומות יוסתרו מסביבת העבודה ולא ניתן לשחזר אותן מהאפליקציה. ההיסטוריה שלהן נשמרת."
+
+#: src/routes/schema/objects-tab.tsx
+msgid "Things you track, like people, companies and deals. Every value keeps who wrote it and why. Agents write them with "
+msgstr "דברים שעוקבים אחריהם, כמו אנשים, חברות ועסקאות. לכל ערך נשמר מי כתב אותו ולמה. סוכנים כותבים אותן באמצעות "
 
 #: src/routes/review/review.tsx
 msgid "This changes parts of the workspace that already hold data. Renames, deletions and new rules can affect existing records and the agents that use them."
@@ -3537,12 +3523,8 @@ msgid "Values"
 msgstr "ערכים"
 
 #: src/routes/records/record-memory.tsx
-msgid "Values and facts on other records that cite this event appear here."
-msgstr "ערכים ועובדות ברשומות אחרות שמצטטים אירוע זה מופיעים כאן."
-
-#: src/routes/records/create-record.tsx
-msgid "Values are recorded as yours."
-msgstr "הערכים נרשמים על שמך."
+msgid "Values and facts this event added to other records. Outdated ones are marked."
+msgstr "ערכים ועובדות שהאירוע הוסיף לרשומות אחרות. מה שאינו עדכני מסומן."
 
 #: src/routes/schema/field-sheet.tsx
 msgid "Values can repeat"
@@ -3552,13 +3534,13 @@ msgstr "ערכים יכולים לחזור"
 msgid "Values citing this event"
 msgstr "ערכים המצטטים אירוע זה"
 
+#: src/routes/records/record-actions.tsx
+msgid "Values it gave other records are retracted. Facts with no other live source are hidden. It can’t be restored from the app."
+msgstr "ערכים שהאירוע נתן לרשומות אחרות יבוטלו. עובדות ללא מקור פעיל אחר יוסתרו. לא ניתן לשחזר אותו מהאפליקציה."
+
 #: src/routes/records/record-history.tsx
 msgid "Values set on these fields appear here, newest first."
 msgstr "ערכים שהוגדרו בשדות אלו מופיעים כאן, מהחדש לישן."
-
-#: src/routes/records/record-memory.tsx
-msgid "Values set on these fields over time, and who set them."
-msgstr "ערכים שהוגדרו בשדות אלו לאורך זמן, ומי הגדיר אותם."
 
 #. placeholder {0}: schema.workspace.schemaVersion
 #: src/routes/schema/schema.tsx
@@ -3615,20 +3597,20 @@ msgid "What an agent gets when it reads this record"
 msgstr "מה סוכן מקבל כשהוא קורא רשומה זו"
 
 #: src/routes/records/record-memory.tsx
-msgid "What came out of this event: field values and facts saved on other records because of it. A value that is no longer current is marked."
-msgstr "מה נוצר בעקבות האירוע: ערכי שדות ועובדות שנשמרו ברשומות אחרות. ערך שאינו נוכחי עוד מסומן."
+msgid "What an agent gets when it reads this record with get_context."
+msgstr "מה סוכן מקבל כשהוא קורא את הרשומה באמצעות get_context."
 
 #: src/routes/schema/change-details.tsx
 msgid "What changes"
 msgstr "מה משתנה"
 
-#: src/routes/records/record-memory.tsx
-msgid "What is known about this record, in plain words. Each fact shows where it came from."
-msgstr "מה ידוע על רשומה זו, במילים פשוטות. כל עובדה כוללת את המקור שלה."
+#: src/routes/schema/objects-tab.tsx
+msgid "What happened, like conversations and notes. Values and facts cite them as evidence. Agents and integrations log them with "
+msgstr "מה שקרה, כמו שיחות והערות. ערכים ועובדות מצטטים אותם כראיה. סוכנים ואינטגרציות מתעדים אותם באמצעות "
 
 #: src/routes/records/record-memory.tsx
-msgid "What Retainer sends an agent that reads this record with get_context: its values, linked records, facts and recent events, fitted to a size budget."
-msgstr "מה Retainer שולח לסוכן הקורא רשומה זו באמצעות get_context: ערכים, רשומות מקושרות, עובדות ואירועים אחרונים, במסגרת תקציב גודל."
+msgid "What’s known about this record, and where it came from."
+msgstr "מה שידוע על הרשומה, ומאיפה זה הגיע."
 
 #: src/routes/schema/objects-tab.tsx
 msgid "When it happened"
