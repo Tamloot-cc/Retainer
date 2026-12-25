@@ -1067,6 +1067,10 @@ msgid "Background job"
 msgstr "משימת רקע"
 
 #: src/routes/automations/setup-tab.tsx
+msgid "between conversations"
+msgstr "בין שיחות"
+
+#: src/routes/automations/setup-tab.tsx
 msgid "Between conversations"
 msgstr "בין שיחות"
 
@@ -4085,8 +4089,8 @@ msgid "Only {memberName} can start this."
 msgstr "רק {memberName} יכול להתחיל את זה."
 
 #: src/routes/automations/abilities.ts
-msgid "Only here: {list}"
-msgstr "רק כאן: {list}"
+msgid "Only between conversations"
+msgstr "רק בין שיחות"
 
 #: src/routes/automations/abilities.ts
 msgid "Only in a live conversation"
@@ -4099,6 +4103,10 @@ msgstr "רק אנשים שיצרת איתם קשר תחילה"
 #: src/routes/automations/setup-tab.tsx
 msgid "Only talk"
 msgstr "רק לשוחח"
+
+#: src/routes/automations/abilities.ts
+msgid "Only: {list}"
+msgstr "רק: {list}"
 
 #: src/routes/automations/copy.ts
 #: src/routes/builds/preview.tsx
@@ -5954,8 +5962,8 @@ msgid "The same in every channel."
 msgstr "זהה בכל הערוצים."
 
 #: src/routes/automations/setup-tab.tsx
-msgid "The same wherever it works."
-msgstr "אותן יכולות בכל מקום שבו הוא פועל."
+msgid "The same wherever it works, except where noted."
+msgstr "אותן יכולות בכל מקום שבו הוא פועל, אלא אם צוין אחרת."
 
 #: src/routes/jobs/plain.ts
 msgid "The sender or recipient has changed"

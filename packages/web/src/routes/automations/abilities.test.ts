@@ -11,7 +11,7 @@ const everywhere = [
 const places = [
   { place: 'phone', label: 'Phone' },
   { place: 'whatsapp', label: 'WhatsApp' },
-  { place: 'work', label: 'Between conversations' },
+  { place: 'work', label: 'between conversations' },
 ] as const;
 
 function list(action: { kind: string } & Record<string, unknown>, where: AgentCapability['where']) {
@@ -52,7 +52,11 @@ it('gives the reason the server gave where the agent lacks a capability', () => 
       ]),
     );
   expect(abilityNote(missing('contact_details'), places)).toBe('Only in a live conversation');
-  expect(abilityNote(missing('other_channels_only'), places)).toBe('Only here: Phone and WhatsApp');
+  expect(abilityNote(missing('other_channels_only'), places)).toBe('Only: Phone and WhatsApp');
+  const work = only(
+    list({ kind: 'read', object: patients.id }, [{ place: 'assignments', available: true }]),
+  );
+  expect(abilityNote(work, places)).toBe('Only between conversations');
   const nowhere = everywhere.map(({ place }) => ({
     place,
     available: false,

@@ -367,14 +367,18 @@ function MaySection({
   return (
     <Section
       title={t`What the agent can do`}
-      text={definition ? t`The same wherever it works.` : t`What it can do on its own.`}
+      text={
+        definition
+          ? t`The same wherever it works, except where noted.`
+          : t`What it can do on its own.`
+      }
     >
       {table.length ? (
         <AbilityList
           abilities={table}
           places={[
             ...talks.map(({ kind }) => ({ place: kind, label: i18n._(channelNames[kind]) })),
-            ...(active ? [{ place: 'work' as const, label: t`Between conversations` }] : []),
+            ...(active ? [{ place: 'work' as const, label: t`between conversations` }] : []),
           ]}
         />
       ) : null}

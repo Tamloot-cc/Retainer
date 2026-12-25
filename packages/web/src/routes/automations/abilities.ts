@@ -160,6 +160,7 @@ export function abilityNote(
     (limits.includes('contact_details') || limits.includes('new_person'))
   )
     return t(i18n)`Only in a live conversation`;
+  if (where.length === 1 && where[0] === 'work') return t(i18n)`Only between conversations`;
   const list = new Intl.ListFormat(i18n.locale, { type: 'conjunction' }).format(only);
-  return t(i18n)`Only here: ${list}`;
+  return t(i18n)`Only: ${list}`;
 }

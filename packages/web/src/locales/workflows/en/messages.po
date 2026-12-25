@@ -1067,6 +1067,10 @@ msgid "Background job"
 msgstr "Background job"
 
 #: src/routes/automations/setup-tab.tsx
+msgid "between conversations"
+msgstr "between conversations"
+
+#: src/routes/automations/setup-tab.tsx
 msgid "Between conversations"
 msgstr "Between conversations"
 
@@ -4085,8 +4089,8 @@ msgid "Only {memberName} can start this."
 msgstr "Only {memberName} can start this."
 
 #: src/routes/automations/abilities.ts
-msgid "Only here: {list}"
-msgstr "Only here: {list}"
+msgid "Only between conversations"
+msgstr "Only between conversations"
 
 #: src/routes/automations/abilities.ts
 msgid "Only in a live conversation"
@@ -4099,6 +4103,10 @@ msgstr "Only people you contacted first"
 #: src/routes/automations/setup-tab.tsx
 msgid "Only talk"
 msgstr "Only talk"
+
+#: src/routes/automations/abilities.ts
+msgid "Only: {list}"
+msgstr "Only: {list}"
 
 #: src/routes/automations/copy.ts
 #: src/routes/builds/preview.tsx
@@ -5954,8 +5962,8 @@ msgid "The same in every channel."
 msgstr "The same in every channel."
 
 #: src/routes/automations/setup-tab.tsx
-msgid "The same wherever it works."
-msgstr "The same wherever it works."
+msgid "The same wherever it works, except where noted."
+msgstr "The same wherever it works, except where noted."
 
 #: src/routes/jobs/plain.ts
 msgid "The sender or recipient has changed"
