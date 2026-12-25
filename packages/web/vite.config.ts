@@ -54,6 +54,26 @@ export default defineConfig({
     tailwindcss(),
     precompress(),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        // Without groups, every icon and helper that two pages share becomes
+        // its own file, and opening Home asked for about 50 at once. The
+        // hosted service serves each from the API function, whose concurrency
+        // is limited, so a burst like that had some of them refused.
+        // `shared` takes only what many pages use: a lower count also takes
+        // screens that load on demand, such as Home's record sheet.
+        codeSplitting: {
+          groups: [
+            // First, so code that only later pages share stays out of startup.
+            { name: 'startup', tags: ['$initial'], priority: 1 },
+            { name: 'icons', test: /[\\/]lucide-react[\\/]/, minShareCount: 2 },
+            { name: 'shared', test: /[\\/]packages[\\/](web|shared|sdk)[\\/]/, minShareCount: 8 },
+          ],
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       '/v1': api,

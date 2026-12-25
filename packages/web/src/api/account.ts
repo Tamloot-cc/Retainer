@@ -157,10 +157,14 @@ export type InvitationPreview = {
   forYou: boolean;
 };
 
-async function call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+async function call<T>(
+  path: string,
+  init: { method?: string; body?: unknown; signal?: AbortSignal | undefined } = {},
+): Promise<T> {
   const response = await updatingFetch(path, {
     method: init.method ?? 'GET',
     credentials: 'same-origin',
+    signal: init.signal ?? null,
     headers: {
       'X-Retainer-Client': 'web',
       ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
@@ -190,7 +194,7 @@ const org = (id: string) => `/account/organizations/${encodeURIComponent(id)}`;
 
 export const account = {
   /** The person; 401 when signed out, 404 in key mode. */
-  me: () => call<Account>('/account'),
+  me: (signal?: AbortSignal) => call<Account>('/account', { signal }),
   setUiLanguage: (uiLanguage: UiLocale) =>
     call<{ uiLanguage: UiLocale }>('/account/preferences', {
       method: 'PATCH',
