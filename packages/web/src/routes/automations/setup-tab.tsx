@@ -14,6 +14,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Notice, WithHint } from '../../ui/index.js';
+import { TemplatePreview } from '../../ui/whatsapp-message.js';
 import { linkClass } from '../jobs/decision.js';
 import { Clamped, Fact, Group, Lines } from '../jobs/how.js';
 import { useJobWords } from '../jobs/model.js';
@@ -633,14 +634,12 @@ function WhatsAppFacts({ channel, onSection, ...parts }: ChannelFacts) {
           <Fact label={t`When it writes first`}>
             <ul className="flex flex-col gap-3">
               {templates.map((template) => (
-                <li
-                  key={`${template.name} ${template.language}`}
-                  dir="auto"
-                  className="whitespace-pre-line wrap-anywhere"
-                >
-                  {template.name
-                    ? [template.header, template.body, template.footer].filter(Boolean).join('\n')
-                    : t`Unavailable WhatsApp template`}
+                <li key={template.templateId}>
+                  {template.name ? (
+                    <TemplatePreview template={template} />
+                  ) : (
+                    t`Unavailable WhatsApp template`
+                  )}
                 </li>
               ))}
             </ul>
