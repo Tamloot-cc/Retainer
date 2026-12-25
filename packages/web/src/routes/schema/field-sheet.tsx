@@ -124,7 +124,7 @@ export function FieldDetails({
       yes:
         isInverseRelation(field) && target && inverse
           ? msg`The inverse side; write ${target.labelSingular} → ${inverse.label} instead`
-          : msg`Written by the server, not directly`,
+          : msg`Filled in by Retainer`,
       no: msg`Agents and people can write it`,
     },
   ];
@@ -365,7 +365,7 @@ export function RollUpEventsSwitch({ object, field }: { object: ObjectView; fiel
         { op: 'update_field', object: object.nameSingular, field: field.name, rollUpEvents: next },
       ]);
       if (result.status === 'failed')
-        setError(t`The change failed. Review the current schema before trying again.`);
+        setError(t`Couldn’t make this change. Reload to see the latest version.`);
       else if (result.status === 'proposed') setError(t`Proposed: it applies once approved`);
       await client.invalidateQueries({ queryKey: [session.workspace.id] });
     } catch (e) {

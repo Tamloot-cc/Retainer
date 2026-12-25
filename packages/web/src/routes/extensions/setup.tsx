@@ -313,7 +313,7 @@ export function ExtensionInstallPage() {
       <SetupPage title={t`Set up an extension`}>
         <Empty
           title={t`Extension not found`}
-          description={t`This server does not offer this extension.`}
+          description={t`This extension isn’t available here.`}
         />
       </SetupPage>
     );
@@ -445,9 +445,9 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
       : !release
         ? mode === 'upgrade'
           ? t`This extension is already on the newest version.`
-          : t`This server no longer offers the installed version.`
+          : t`The installed version is no longer available.`
         : mode === 'bindings' && !release.manifest.bindings
-          ? t`This extension has no bindings to edit.`
+          ? t`This extension has no destinations to edit.`
           : null;
   if (problem || !installation || !release)
     return (

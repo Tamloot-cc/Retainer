@@ -779,10 +779,6 @@ msgstr "מודל בינה מלאכותית"
 msgid "An editor of this workspace can turn it on."
 msgstr "עורך במרחב העבודה יכול להפעיל אותה."
 
-#: src/routes/automations/one-page.tsx
-msgid "An operator paused this automation on"
-msgstr "מפעיל השהה את האוטומציה ב־"
-
 #: src/routes/automations/people.tsx
 msgid "And {more} more"
 msgstr "ועוד {more}"
@@ -1016,8 +1012,8 @@ msgid "automations that call."
 msgstr "אוטומציות שמתקשרות."
 
 #: src/routes/automations/copy.ts
-msgid "Automations with steps are unavailable on this server."
-msgstr "אוטומציות עם שלבים אינן זמינות בשרת הזה."
+msgid "Automations with steps aren’t available here."
+msgstr "אוטומציות עם שלבים אינן זמינות כאן."
 
 #: src/routes/jobs/record-start.tsx
 msgid "Automations working on this record. Open one to see what it did."
@@ -1179,8 +1175,8 @@ msgid "Callers hear that the line is unavailable right now."
 msgstr "מתקשרים שומעים שהקו לא זמין כרגע."
 
 #: src/routes/automations/copy.ts
-msgid "Calling is unavailable on this server."
-msgstr "שיחות אינן זמינות בשרת זה."
+msgid "Calling isn’t set up."
+msgstr "השיחות אינן מוגדרות."
 
 #: src/routes/jobs/plain.ts
 msgid "calls"
@@ -1435,8 +1431,8 @@ msgid "Check signup"
 msgstr "בדיקת הרשמה"
 
 #: src/routes/jobs/input-fields.tsx
-msgid "Check the answers. Make sure required values are present and match the expected type."
-msgstr "צריך לבדוק את התשובות: שכל ערכי החובה קיימים ומתאימים לסוג הנדרש."
+msgid "Check the answers. Some are missing or the wrong kind."
+msgstr "יש לבדוק את התשובות. חלקן חסרות או מהסוג הלא נכון."
 
 #: src/routes/automations/failure.tsx
 msgid "Check the entered values and try again."
@@ -1669,6 +1665,10 @@ msgstr "העתקת מזהה הרצה"
 msgid "Copy this key now. It is shown only once."
 msgstr "יש להעתיק את המפתח עכשיו. הוא מוצג פעם אחת בלבד."
 
+#: src/routes/extensions/run-details.ts
+msgid "Couldn’t check the match: the model was unavailable."
+msgstr "בדיקת ההתאמה נכשלה: המודל לא היה זמין."
+
 #. placeholder {0}: button.label
 #: src/routes/extensions/record-buttons.tsx
 msgid "Couldn’t check the status of “<0>{0}</0>”."
@@ -1677,6 +1677,10 @@ msgstr "בדיקת המצב של ״<0>{0}</0>״ נכשלה."
 #: src/routes/extensions/inbox-address.tsx
 msgid "Couldn’t check this name. You can still try to save it."
 msgstr "לא הצלחנו לבדוק את השם. עדיין אפשר לנסות לשמור אותו."
+
+#: src/routes/automations/failure.tsx
+msgid "Couldn’t confirm that worked. Check before trying again."
+msgstr "לא ניתן לוודא שהפעולה הצליחה. יש לבדוק לפני ניסיון נוסף."
 
 #: src/routes/jobs/triggers.tsx
 msgid "Couldn’t count matches:"
@@ -1819,6 +1823,14 @@ msgstr "רענון ההרחבות נכשל"
 msgid "Couldn’t refresh the conversations"
 msgstr "לא ניתן היה לרענן את השיחות"
 
+#: src/routes/automations/failure.tsx
+msgid "Couldn’t save the dashboard. Ask the agent to fix the draft."
+msgstr "שמירת לוח המחוונים נכשלה. אפשר לבקש מהסוכן לתקן את הטיוטה."
+
+#: src/routes/automations/failure.tsx
+msgid "Couldn’t save the destinations. Check your choices and the records affected."
+msgstr "שמירת היעדים נכשלה. יש לבדוק את הבחירות ואת הרשומות המושפעות."
+
 #. placeholder {0}: button.label
 #: src/routes/extensions/record-buttons.tsx
 msgid "Couldn’t start “<0>{0}</0>”."
@@ -1918,8 +1930,8 @@ msgid "Destination suggestions are ready to review."
 msgstr "הצעות היעדים מוכנות לבדיקה."
 
 #: src/routes/extensions/run-details.ts
-msgid "Destination suggestions are ready using schema field names."
-msgstr "הצעות היעדים מוכנות לפי שמות השדות בסכמה."
+msgid "Destination suggestions are ready, based on your field names."
+msgstr "הצעות היעדים מוכנות, לפי שמות השדות שלך."
 
 #: src/routes/extensions/detail.tsx
 msgid "Destinations"
@@ -2016,8 +2028,8 @@ msgid "Disconnected"
 msgstr "מנותק"
 
 #: src/routes/extensions/whatsapp-settings.tsx
-msgid "Disconnected · provider cleanup pending"
-msgstr "מנותק · ממתין לסיום הטיפול אצל הספק"
+msgid "Disconnected · still finishing"
+msgstr "מנותק · הניתוק עדיין מסתיים"
 
 #: src/routes/extensions/connections.tsx
 msgid "Disconnecting stops imports; imported messages stay. Google keeps the access until you remove it in your Google Account, which may also disconnect Tamloot."
@@ -2178,6 +2190,10 @@ msgstr "כתובת אימייל (חובה)"
 #: src/routes/automations/channel.ts
 msgid "Email from {who}"
 msgstr "מייל מאת {who}"
+
+#: src/routes/automations/failure.tsx
+msgid "Email isn’t set up yet. Ask whoever runs Retainer for you."
+msgstr "הדוא״ל עדיין לא הוגדר. יש לפנות למי שמפעיל עבורך את Retainer."
 
 #: src/routes/automations/channel.ts
 msgid "Email received"
@@ -2447,6 +2463,10 @@ msgstr "חיפוש זמנים פנויים"
 msgid "Finding suggestions…"
 msgstr "מחפש הצעות…"
 
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Finish disconnecting"
+msgstr "השלמת הניתוק"
+
 #: src/routes/jobs/plain.ts
 msgid "Finished"
 msgstr "הסתיים"
@@ -2564,6 +2584,10 @@ msgstr "ההרשאה ל־Gmail הושלמה."
 msgid "Gmail authorization expired. Try again."
 msgstr "תוקף ההרשאה ל־Gmail פג. אפשר לנסות שוב."
 
+#: src/routes/automations/failure.tsx
+msgid "Gmail needs more access. Connect again and allow access to all your email."
+msgstr "ל־Gmail נדרשת גישה נוספת. יש להתחבר שוב ולאשר גישה לכל הדוא״ל שלך."
+
 #: src/routes/automations/change-list.tsx
 msgid "Go back to this"
 msgstr "חזרה לגרסה הזאת"
@@ -2580,10 +2604,6 @@ msgstr "מטרה והנחיות"
 #: src/routes/extensions/connections.tsx
 msgid "Google may show the name Composio, the service that connects us. It asks for full Gmail access, and may list your contacts and profile. Retainer only imports qualifying email, and drafts or sends only if you allow it below."
 msgstr "במסך Google עשוי להופיע השם Composio, השירות שמחבר בינינו. הוא מבקש גישה מלאה ל־Gmail, ועשוי לבקש גם גישה לאנשי הקשר ולפרופיל. Retainer מייבא רק הודעות מתאימות, וכותב טיוטות או שולח רק אם ההרשאה להלן מופעלת."
-
-#: src/routes/automations/failure.tsx
-msgid "Google must grant the Gmail permissions shown on the Composio consent screen. Authorize Gmail again and allow those permissions."
-msgstr "Google חייבת להעניק את הרשאות Gmail שמוצגות במסך ההסכמה של Composio. בצעו שוב את ההרשאה ל־Gmail ואפשרו את ההרשאות האלה."
 
 #. placeholder {0}: voice.silenceSeconds
 #: src/routes/automations/setup-tab.tsx
@@ -2757,6 +2777,10 @@ msgstr "קלט"
 #: src/routes/extensions/detail.tsx
 msgid "Input tokens"
 msgstr "טוקנים של קלט"
+
+#: src/routes/extensions/detail.tsx
+msgid "Inside Retainer."
+msgstr "בתוך Retainer."
 
 #: src/routes/extensions/setup.tsx
 msgid "Install"
@@ -3104,12 +3128,8 @@ msgid "Just one channel? Turn it off in Setup."
 msgstr "רק ערוץ אחד? אפשר לכבות אותו בהגדרות."
 
 #: src/routes/extensions/whatsapp-settings.tsx
-msgid "Kapso could not confirm full live message coverage."
-msgstr "Kapso לא הצליחה לאשר כיסוי מלא של ההודעות בזמן אמת."
-
-#: src/routes/extensions/whatsapp-settings.tsx
-msgid "Kapso sent an unexpected webhook payload. Check the subscription configuration."
-msgstr "Kapso שלחה נתוני Webhook לא צפויים. יש לבדוק את הגדרות המינוי."
+msgid "Kapso sent something unexpected. Check the WhatsApp setup in Kapso."
+msgstr "התקבל מ־Kapso מידע לא צפוי. יש לבדוק את הגדרת WhatsApp ב־Kapso."
 
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Keep connection"
@@ -3202,10 +3222,6 @@ msgstr "המשכי טיפול מקושרים ·"
 #: src/routes/jobs/version-page.tsx
 msgid "Live"
 msgstr "פעיל"
-
-#: src/routes/extensions/whatsapp-settings.tsx
-msgid "Live sync is stalled at its saved checkpoint."
-msgstr "הסנכרון בזמן אמת נתקע בנקודה האחרונה שנשמרה."
 
 #: src/routes/automations/one-page.tsx
 #: src/routes/jobs/plan.tsx
@@ -3395,6 +3411,10 @@ msgstr "הודעה"
 msgid "message or call"
 msgstr "הודעה או שיחה"
 
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Message sync is stuck."
+msgstr "סנכרון ההודעות תקוע."
+
 #: src/routes/jobs/plain.ts
 msgid "messages"
 msgstr "שולח הודעות"
@@ -3503,8 +3523,8 @@ msgid "Name"
 msgstr "שם"
 
 #: src/routes/extensions/detail.tsx
-msgid "Need more scopes? Issue a new installation key, or reconnect the app with OAuth."
-msgstr "נדרשות הרשאות נוספות? אפשר להנפיק מפתח התקנה חדש או לחבר מחדש את האפליקציה עם OAuth."
+msgid "Need more access? Create a new key, or reconnect the app."
+msgstr "נדרשת גישה נוספת? אפשר ליצור מפתח חדש או לחבר את האפליקציה מחדש."
 
 #: src/routes/automations/abilities.ts
 msgid "Needs a WhatsApp number"
@@ -4025,10 +4045,6 @@ msgstr "בשיחה"
 msgid "On this line, when the caller matches one record."
 msgstr "בקו שאושר, כשזוהה איש קשר אחד."
 
-#: src/routes/extensions/detail.tsx
-msgid "On this server."
-msgstr "בשרת זה."
-
 #: src/routes/automations/setup-tab.tsx
 msgid "On, when the line allows it"
 msgstr "פעילה, כשהקו מאפשר זאת"
@@ -4189,10 +4205,6 @@ msgstr "פותח החלטה…"
 msgid "Opening WhatsApp…"
 msgstr "פותח WhatsApp…"
 
-#: src/routes/jobs/version-page.tsx
-msgid "Operator paused this automation on"
-msgstr "מפעיל השהה אוטומציה זו ב־"
-
 #: src/routes/extensions/decisions.tsx
 msgid "Other destinations"
 msgstr "יעדים נוספים"
@@ -4272,6 +4284,11 @@ msgstr "הושהתה בעקבות כשלים"
 #: src/routes/automations/copy.ts
 msgid "Paused after five failures"
 msgstr "הושהתה אחרי חמישה כישלונות"
+
+#: src/routes/automations/one-page.tsx
+#: src/routes/jobs/version-page.tsx
+msgid "Paused by whoever runs Retainer for you on"
+msgstr "האוטומציה הושהתה על ידי מי שמפעיל עבורך את Retainer ב־"
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "Paused. It starts nothing until you resume it."
@@ -4710,10 +4727,6 @@ msgstr "ניסיון חוזר אושר"
 #: src/routes/jobs/detail.tsx
 msgid "Retry now"
 msgstr "ניסיון נוסף עכשיו"
-
-#: src/routes/extensions/whatsapp-settings.tsx
-msgid "Retry provider cleanup"
-msgstr "ניסיון נוסף לביטול הרשאה אצל הספק"
 
 #: src/routes/extensions/run-history.tsx
 msgid "Retry run"
@@ -5277,6 +5290,14 @@ msgstr "דולג מכיוון שהרשומה השתנתה במהלך ההעשר�
 msgid "Skipped: {0}."
 msgstr "דולגו: {0}."
 
+#: src/routes/extensions/whatsapp-settings.tsx
+msgid "Some new messages may be missing."
+msgstr "ייתכן שחסרות הודעות חדשות."
+
+#: src/routes/automations/failure.tsx
+msgid "Some settings aren’t valid. Check them and try again."
+msgstr "חלק מההגדרות אינן תקינות. יש לבדוק אותן ולנסות שוב."
+
 #: src/routes/jobs/draft-decision.tsx
 msgid "Some starts"
 msgstr "כמה התחלות"
@@ -5694,10 +5715,6 @@ msgstr "הסוכן שוב יענה לשיחות ולהודעות חדשות. א�
 msgid "The agent will stop answering new calls and messages. Follow-up for calls already taken continues."
 msgstr "הסוכן יפסיק לענות לשיחות ולהודעות חדשות. המשך הטיפול בשיחות שכבר נענו יימשך."
 
-#: src/routes/automations/failure.tsx
-msgid "The authorization expired. Open the connection and authorize it again."
-msgstr "תוקף ההרשאה פג. יש לפתוח את החיבור ולאשר אותו מחדש."
-
 #: src/routes/jobs/draft-decision.tsx
 msgid "The automation changed after this was prepared. Ask the agent to prepare it again."
 msgstr "האוטומציה השתנתה מאז ההכנה. בקשו מהסוכן להכין אותה שוב."
@@ -5759,14 +5776,6 @@ msgstr "כבר לא ניתן היה לזהות את המתקשר בוודאות.
 msgid "The caller hung up early"
 msgstr "המתקשר ניתק מוקדם"
 
-#: src/routes/automations/failure.tsx
-msgid "The change conflicts with the current state. Reload the item and review the change again."
-msgstr "השינוי מתנגש עם המצב הנוכחי. יש לטעון את הפריט מחדש ולבדוק שוב את השינוי."
-
-#: src/routes/automations/failure.tsx
-msgid "The change could not be confirmed. Check its current state before trying again."
-msgstr "לא ניתן היה לאשר את החלת השינוי. יש לבדוק את המצב הנוכחי לפני ניסיון נוסף."
-
 #: src/routes/jobs/draft-decision.tsx
 #: src/routes/jobs/start-card.tsx
 msgid "The check found a problem. Ask the agent to fix it."
@@ -5780,10 +5789,6 @@ msgstr "החיבור נותק בזמן השליחה. היא ממתינה לתש�
 msgid "The connection dropped while sending. They wait for your answer."
 msgstr "החיבור נותק בזמן השליחה. הן ממתינות לתשובה שלך."
 
-#: src/routes/automations/failure.tsx
-msgid "The connection was interrupted. Check whether the change was applied before trying again."
-msgstr "החיבור נקטע. יש לבדוק אם השינוי הוחל לפני ניסיון נוסף."
-
 #: src/routes/jobs/triggers.tsx
 msgid "The contact matched the automation’s stop condition."
 msgstr "איש הקשר תואם את תנאי העצירה של האוטומציה."
@@ -5791,10 +5796,6 @@ msgstr "איש הקשר תואם את תנאי העצירה של האוטומצ�
 #: src/routes/jobs/triggers.tsx
 msgid "The conversation did not qualify as an answered call."
 msgstr "השיחה לא עמדה בתנאי שיחה שנענתה."
-
-#: src/routes/automations/failure.tsx
-msgid "The dashboard could not be saved. Ask the agent to correct the draft."
-msgstr "שמירת לוח המחוונים נכשלה. יש לבקש מהסוכן לתקן את הטיוטה."
 
 #: src/routes/jobs/decision.tsx
 msgid "The draft needs corrections. Ask the agent to fix it using the details below."
@@ -5809,8 +5810,8 @@ msgid "The enrichment destination is missing."
 msgstr "יעד ההעשרה חסר."
 
 #: src/routes/extensions/run-details.ts
-msgid "The enrichment destination needs to be updated to match the workspace schema."
-msgstr "יש לעדכן את יעד ההעשרה כדי להתאימו לסכמה של סביבת העבודה."
+msgid "The enrichment destination no longer matches your workspace’s fields."
+msgstr "יעד ההעשרה כבר אינו תואם לשדות בסביבת העבודה."
 
 #: src/routes/jobs/triggers.tsx
 msgid "The event came from this automation."
@@ -5820,17 +5821,9 @@ msgstr "האירוע הגיע מאוטומציה זו."
 msgid "The Exa service credentials are missing."
 msgstr "פרטי ההתחברות לשירות Exa חסרים."
 
-#: src/routes/automations/failure.tsx
-msgid "The extension destinations could not be applied. Review the destination choices and the records affected, then try again."
-msgstr "לא ניתן היה להחיל את יעדי ההרחבה. בדקו את בחירת היעדים ואת הרשומות המושפעות ונסו שוב."
-
-#: src/routes/automations/failure.tsx
-msgid "The extension settings are invalid. Review the required settings and try again."
-msgstr "הגדרות ההרחבה אינן תקינות. בדקו את ההגדרות הנדרשות ונסו שוב."
-
 #: src/routes/jobs/detail.tsx
-msgid "The first attempt may have reached the provider. Retrying could repeat it."
-msgstr "ייתכן שהניסיון הראשון הגיע לספק. ניסיון נוסף עלול לחזור על הפעולה."
+msgid "The first attempt may have gone through. Retrying could repeat it."
+msgstr "ייתכן שהניסיון הראשון הצליח. ניסיון נוסף עלול לחזור על הפעולה."
 
 #: src/routes/jobs/start-window.tsx
 msgid "The first run must begin within this window. Calls or messages may happen later."
@@ -5840,17 +5833,14 @@ msgstr "ההרצה הראשונה צריכה להתחיל בחלון הזמן ה
 msgid "The follow-up rule was inactive."
 msgstr "כלל המשך הטיפול לא היה פעיל."
 
-#: src/routes/automations/failure.tsx
-msgid "The item changed. Reload its current state and review the change again."
-msgstr "הפריט השתנה. יש לטעון את מצבו הנוכחי ולבדוק את השינוי מחדש."
+#: src/routes/extensions/detail.tsx
+#: src/routes/extensions/setup.tsx
+msgid "The installed version is no longer available."
+msgstr "הגרסה המותקנת כבר אינה זמינה."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "The mailbox of whoever starts it"
 msgstr "התיבה של מי שהתחיל אותה"
-
-#: src/routes/extensions/run-details.ts
-msgid "The match could not be checked because the model was unavailable."
-msgstr "לא ניתן היה לבדוק התאמה מכיוון שהמודל לא היה זמין."
 
 #: src/routes/extensions/run-details.ts
 msgid "The model could not confirm a match."
@@ -5907,10 +5897,6 @@ msgstr "הרשומה נמחקה לפני סיום ההעשרה."
 #: src/routes/extensions/run-details.ts
 msgid "The record was merged before enrichment could finish."
 msgstr "הרשומה מוזגה לפני סיום ההעשרה."
-
-#: src/routes/extensions/model.ts
-msgid "The release conflicts with the workspace schema."
-msgstr "הגרסה מתנגשת עם הסכמה של סביבת העבודה."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "The same in every channel."
@@ -5973,8 +5959,8 @@ msgid "This address can’t be changed later."
 msgstr "אי אפשר לשנות את הכתובת בהמשך."
 
 #: src/routes/jobs/draft-decision.tsx
-msgid "This automation cannot be published yet."
-msgstr "עדיין אי אפשר לפרסם את האוטומציה הזו."
+msgid "This automation can’t be published yet."
+msgstr "עדיין אי אפשר לפרסם את האוטומציה."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "This automation is paused. Ask the agent to fix it while keeping the current start rules, or prepare a confirmed discard of the waiting starts."
@@ -6004,6 +5990,14 @@ msgstr "השינוי שומר על כללי ההתחלה הקיימים."
 msgid "This changed. Check it again before you start it."
 msgstr "חל שינוי. צריך לבדוק שוב לפני ההתחלה."
 
+#: src/routes/automations/failure.tsx
+msgid "This changed. Reload and check it again."
+msgstr "חל כאן שינוי. יש לטעון את הדף מחדש ולבדוק שוב."
+
+#: src/routes/automations/failure.tsx
+msgid "This connection expired. Connect it again."
+msgstr "תוקף החיבור פג. יש להתחבר שוב."
+
 #: src/routes/extensions/connections.tsx
 msgid "This connection needs attention. Review its status and reconnect if necessary."
 msgstr "החיבור דורש טיפול. יש לבדוק את מצבו ולחבר מחדש במידת הצורך."
@@ -6032,9 +6026,13 @@ msgstr "כתובת האימייל הזאת לא זמינה. בחרו שם אחר
 msgid "This extension can access data throughout this workspace."
 msgstr "ההרחבה יכולה לגשת לנתונים בכל סביבת העבודה."
 
+#: src/routes/extensions/detail.tsx
+msgid "This extension can’t run right now. Pending work is saved. Ask whoever runs Retainer for you to restore it."
+msgstr "ההרחבה אינה יכולה לפעול כרגע. העבודה הממתינה נשמרת. יש לבקש ממי שמפעיל עבורך את Retainer להחזיר אותה לפעולה."
+
 #: src/routes/extensions/setup.tsx
-msgid "This extension has no bindings to edit."
-msgstr "להרחבה הזו אין שיוכים לעריכה."
+msgid "This extension has no destinations to edit."
+msgstr "להרחבה הזו אין יעדים לעריכה."
 
 #: src/routes/extensions/setup.tsx
 msgid "This extension is already on the newest version."
@@ -6043,6 +6041,10 @@ msgstr "ההרחבה הזו כבר בגרסה העדכנית ביותר."
 #: src/routes/extensions/setup.tsx
 msgid "This extension is not installed in this workspace."
 msgstr "ההרחבה הזו אינה מותקנת במרחב העבודה."
+
+#: src/routes/extensions/setup.tsx
+msgid "This extension isn’t available here."
+msgstr "ההרחבה אינה זמינה כאן."
 
 #: src/routes/automations/manage.tsx
 msgid "This follow-up pauses. Calls are still answered."
@@ -6104,22 +6106,6 @@ msgstr "ההרצה נכשלה"
 msgid "This run had no applicable records or destination."
 msgstr "לא נמצאו רשומות או יעד מתאימים להרצה זו."
 
-#: src/routes/extensions/setup.tsx
-msgid "This server does not offer this extension."
-msgstr "השרת אינו מציע הרחבה זו."
-
-#: src/routes/automations/failure.tsx
-msgid "This server has no email domain set up. Ask its operator to set one."
-msgstr "בשרת הזה לא הוגדר דומיין אימייל. בקשו ממי שמפעיל את השרת להגדיר דומיין."
-
-#: src/routes/extensions/detail.tsx
-msgid "This server no longer offers the installed version of this extension."
-msgstr "השרת אינו מציע עוד את הגרסה המותקנת של ההרחבה."
-
-#: src/routes/extensions/setup.tsx
-msgid "This server no longer offers the installed version."
-msgstr "השרת הזה כבר לא מספק את הגרסה המותקנת."
-
 #: src/routes/automations/setup.tsx
 msgid "This setup is no longer open."
 msgstr "ההגדרה אינה פתוחה עוד."
@@ -6132,6 +6118,10 @@ msgstr "הייבוא והתשובות נפסקים. שיחות שנשמרו נש
 #: src/routes/jobs/draft-decision.tsx
 msgid "This takes a few seconds."
 msgstr "התהליך אורך כמה שניות."
+
+#: src/routes/extensions/model.ts
+msgid "This update conflicts with your workspace’s fields."
+msgstr "העדכון מתנגש עם השדות בסביבת העבודה."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "This version is live."
@@ -6850,6 +6840,10 @@ msgstr "היכן פועלת"
 msgid "Where it stands"
 msgstr "איפה זה עומד"
 
+#: src/routes/extensions/list.tsx
+msgid "Whoever runs Retainer for you can add extensions."
+msgstr "מי שמפעיל עבורך את Retainer יכול להוסיף הרחבות."
+
 #: src/routes/jobs/plain.ts
 msgid "Whoever starts it"
 msgstr "מי שמתחיל אותה"
@@ -6959,14 +6953,6 @@ msgstr "החשבון המחובר שלך"
 msgid "Your key no longer works. Reconnect with a new key."
 msgstr "המפתח שלך אינו עובד עוד. יש לחבר מחדש עם מפתח חדש."
 
-#: src/routes/extensions/list.tsx
-msgid "Your operator has not made any extensions available on this server."
-msgstr "מפעיל השרת לא הפך הרחבות לזמינות בשרת זה."
-
 #: src/routes/extensions/calendar-sources.tsx
 msgid "Your role can't change which calendars sync."
 msgstr "אין לך הרשאה לשנות אילו יומנים מסונכרנים."
-
-#: src/routes/extensions/detail.tsx
-msgid "Your server cannot run this extension right now. Pending work is saved. Contact your server operator to restore it."
-msgstr "השרת אינו יכול להריץ את ההרחבה כרגע. עבודה ממתינה נשמרת. יש לפנות למפעיל השרת לשחזור."

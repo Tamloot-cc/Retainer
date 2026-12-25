@@ -190,9 +190,7 @@ test('a saved Hebrew preference with an unavailable catalog leaves the account u
     await page.route('**/assets/he-catalog-*.js', (route) => route.abort());
     await page.goto(`${a.url}/app/account`);
     await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
-    await expect(
-      page.getByText('Could not load the interface language. Reload the page to try again.'),
-    ).toBeVisible();
+    await expect(page.getByText('Couldn’t load your language. Reload to try again.')).toBeVisible();
     expect(await a.owner`select ui_language from users where email=${email}`).toEqual([
       { ui_language: 'he' },
     ]);

@@ -60,13 +60,13 @@ describe('shell entry translations', () => {
 
   it('gives localized recovery for a provider callback and an unknown write outcome', () => {
     const i18n = createUiI18n('he');
-    expect(signInError('email_not_verified', i18n)).toContain('אין לחשבון הזה כתובת דוא״ל מאומתת');
+    expect(signInError('email_not_verified', i18n)).toContain('לחשבון הזה אין כתובת דוא״ל מאומתת');
     const failure = {
       error: new Error('internal diagnostic'),
       message: entryMessages.createWorkspace,
     };
     expect(entryFailure(i18n, failure)).toBe(
-      'לא ניתן לוודא שסביבת העבודה נוצרה. יש לרענן את הדף ולבדוק זאת לפני יצירת סביבה נוספת.',
+      'ייתכן שסביבת העבודה נוצרה. יש לטעון את הדף מחדש ולבדוק לפני יצירת סביבה נוספת.',
     );
     expect(
       entryFailure(i18n, {
@@ -92,7 +92,7 @@ describe('shell entry translations', () => {
       'כדי ליצור סביבות עבודה יש לפנות לבעלי הארגון או למנהל הארגון.',
     );
     expect(show(entryMessages.acceptInvitation, 403, 'forbidden')).toBe(
-      'יש להתחבר באמצעות החשבון של כתובת הדוא״ל שהוזמנה כדי לקבל את ההזמנה.',
+      'כדי לקבל את ההזמנה יש להיכנס עם כתובת הדוא״ל שהוזמנה.',
     );
     expect(
       show(entryMessages.createWorkspace, 409, 'limit_reached', { kind: 'workspaces' }),
@@ -101,7 +101,7 @@ describe('shell entry translations', () => {
       show(entryMessages.acceptInvitation, 409, 'limit_reached', { kind: 'members' }),
     ).toContain('מגבלת החברים');
     expect(show(entryMessages.renameWorkspace, 400, 'invalid_request')).toBe(
-      'השם לא נשמר. יש להזין שם תקף לסביבת העבודה.',
+      'יש להזין שם תקין לסביבת העבודה.',
     );
   });
 
@@ -146,7 +146,7 @@ describe('shell entry translations', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'אישור' }));
       expect(decide).toHaveBeenCalledWith('proposal', 'approve');
       expect(
-        await screen.findByText('לא ניתן להחיל את מבנה הנתונים. כדאי לבדוק את ההצעה עם הסוכן שלך.'),
+        await screen.findByText('החלת ההגדרה נכשלה. אפשר לבקש מהסוכן לתקן אותה.'),
       ).toBeTruthy();
       const disclosure = screen.getByText('פרטים').closest('details');
       expect(disclosure?.open).toBe(false);

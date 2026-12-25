@@ -270,9 +270,7 @@ for (const width of [1440, 320]) {
         );
         await disconnect.click();
         await disconnectDialog.getByRole('button', { name: 'ניתוק', exact: true }).click();
-        await expect(
-          page.getByText('לא ניתן לוודא שהאפליקציה נותקה.', { exact: false }),
-        ).toBeVisible();
+        await expect(page.getByText('ניתוק האפליקציה נכשל.', { exact: false })).toBeVisible();
         await expect(disconnect).toBeDisabled();
         await expect(page.getByText('HTTP 502', { exact: true })).not.toBeVisible();
         await page.getByText('פרטים טכניים', { exact: true }).click();
@@ -399,12 +397,12 @@ test('recent sign-in and unknown sign-out result have localized recovery', async
       .getByRole('button', { name: 'Sign out everywhere' })
       .click();
     await expect(
-      page.getByText('Could not confirm that every session ended.', { exact: false }),
+      page.getByText('Some devices may still be signed in.', { exact: false }),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Reload page', exact: true })).toBeFocused();
     await chooseAccountLanguage(page, 'he');
     await expect(
-      page.getByText('לא ניתן לוודא שכל החיבורים הסתיימו.', { exact: false }),
+      page.getByText('ייתכן שחלק מהמכשירים עדיין מחוברים.', { exact: false }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'טעינת הדף מחדש' }).click();
     await page.getByRole('button', { name: 'יציאה מכל המכשירים', exact: true }).click();
@@ -455,7 +453,7 @@ test('read failures, permissions and a lost rename result recover with the real 
   await chooseAccountLanguage(page, 'he');
   await expect(page.getByText('לא ניתן לטעון את האפליקציות המחוברות')).toBeVisible();
   await expect(page.getByText('אין לך גישה למידע הזה.', { exact: true })).toBeVisible();
-  await expect(page.getByText('לא ניתן לטעון את מפתחות הגישה שלך.')).toBeVisible();
+  await expect(page.getByText('טעינת מפתחות הגישה נכשלה.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'הוספת מפתח גישה' })).toBeDisabled();
   await expect(page.getByText('private diagnostic')).toHaveCount(0);
   await evidence(page, info, 'read-errors-he');
@@ -500,7 +498,9 @@ test('read failures, permissions and a lost rename result recover with the real 
     { times: 1 },
   );
   await dialog.getByRole('button', { name: 'שמירה' }).click();
-  await expect(dialog.getByText('לא ניתן לוודא שהשם החדש נשמר.', { exact: false })).toBeVisible();
+  await expect(
+    dialog.getByText('השמירה נכשלה. אפשר לטעון את הדף מחדש ולנסות שוב.', { exact: false }),
+  ).toBeVisible();
   await expect(dialog.getByRole('textbox', { name: 'שם' })).toHaveValue(passkeyName);
   await expect(dialog.getByRole('button', { name: 'שמירה' })).toBeDisabled();
   await evidence(page, info, 'rename-error-he');

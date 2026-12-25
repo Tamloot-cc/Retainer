@@ -54,7 +54,7 @@ export function buildDiagram(schemaObjects: ObjectView[], i18n: I18n = englishI1
                     id: ABOUT_ROW,
                     icon: Link2,
                     label: t(i18n)`About`,
-                    detail: t(i18n)`Any entities`,
+                    detail: t(i18n)`Any records`,
                   },
                 ]
               : []),
@@ -67,7 +67,7 @@ export function buildDiagram(schemaObjects: ObjectView[], i18n: I18n = englishI1
             {
               id: ANY_RECORD_NODE,
               icon: Asterisk,
-              label: t(i18n)`Any entity`,
+              label: t(i18n)`Any record`,
               meta: t(i18n)`about`,
               variant: 'any' as const,
               rows: [],

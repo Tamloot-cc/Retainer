@@ -288,12 +288,10 @@ describe('recording words and pieces', () => {
     const changed = recordingActionMessage(
       new RetainerApiError(409, 'recording_not_open', 'raw detail'),
     );
-    expect(english._(changed)).toBe(
-      'The recording’s status changed. Check the available actions below.',
-    );
-    expect(hebrew._(changed)).toBe('מצב ההקלטה השתנה. אפשר לבדוק את הפעולות הזמינות שלהלן.');
+    expect(english._(changed)).toBe('This recording changed. Check it below.');
+    expect(hebrew._(changed)).toBe('ההקלטה השתנתה. אפשר לבדוק אותה למטה.');
     expect(hebrew._(recordingActionMessage(new Error('secret raw detail')))).toBe(
-      'לא ניתן לאשר שההקלטה עודכנה. כדאי לבדוק את מצבה לפני ניסיון נוסף.',
+      'לא ניתן לוודא שהפעולה הצליחה. יש לבדוק את ההקלטה לפני ניסיון נוסף.',
     );
     for (const [name, englishText, hebrewText] of [
       [
@@ -308,13 +306,13 @@ describe('recording words and pieces', () => {
       ],
       [
         'DiscardStillPending',
-        'The recording could not be discarded yet. Retainer keeps trying, and sends nothing more of it.',
-        'ההקלטה טרם נמחקה. Retainer ממשיכה לנסות למחוק אותה, ולא שולחת חלקים נוספים ממנה.',
+        'Not discarded yet. Retainer keeps trying and sends nothing more.',
+        'ההקלטה עדיין לא נמחקה. Retainer ממשיכה לנסות ולא שולחת ממנה דבר נוסף.',
       ],
       [
         'AlreadyFinishedOnServer',
-        'The recording was already finished on the server, so it was not discarded.',
-        'ההקלטה כבר הסתיימה בשרת ולכן לא נמחקה.',
+        'The recording had already finished, so it wasn’t discarded.',
+        'ההקלטה כבר הסתיימה, ולכן לא נמחקה.',
       ],
     ]) {
       const descriptor = recordingActionMessage(

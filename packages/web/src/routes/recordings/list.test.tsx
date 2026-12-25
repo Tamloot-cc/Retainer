@@ -44,7 +44,7 @@ it('rerenders the same list and exact accessible name when the locale changes', 
   act(() => i18n.activate('he'));
   expect(screen.getByRole('button', { name: `ניסיון נוסף: ${isolatedName(title)}` })).toBe(button);
   expect(screen.getByText('הקלטה אחת')).toBeTruthy();
-  expect(screen.getByText('לא ניתן היה לחבר את חלקי השמע.')).toBeTruthy();
+  expect(screen.getByText('חיבור חלקי השמע נכשל.')).toBeTruthy();
   expect(screen.getByText(title)).toBeTruthy();
 });
 

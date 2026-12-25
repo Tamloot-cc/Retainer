@@ -175,7 +175,7 @@ export function aboutEdges(objects: ObjectView[], i18n: I18n = englishI18n()): D
       to: { node: ANY_RECORD_NODE },
       toEnd: 'many' as const,
       dashed: true,
-      description: t(i18n)`About: each ${o.labelSingular} can be about any number of entities.`,
+      description: t(i18n)`About: each ${o.labelSingular} can be about any number of records.`,
     }));
 }
 

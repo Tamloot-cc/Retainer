@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import type {
   FeedFact,
@@ -46,6 +47,7 @@ import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js'
 import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
 import { AgentChangesSection } from '../automations/agent-changes.js';
 import { useSimple } from '../developer.js';
+import { recordWriteFailure } from '../records/words.js';
 import { loadModule } from '../route-loading.js';
 import {
   byCursor,
@@ -341,9 +343,9 @@ export function ActivityPage() {
         closeDisabled={revert.isPending}
       >
         {revert.error ? (
-          <Notice
-            error
-          >{t`Couldn’t confirm the update was reverted. Check the activity before trying again.`}</Notice>
+          <Notice error>
+            {i18n._(recordWriteFailure(revert.error, msg`Couldn’t revert this. Try again.`))}
+          </Notice>
         ) : null}
         <div className="flex justify-end gap-2">
           <Button

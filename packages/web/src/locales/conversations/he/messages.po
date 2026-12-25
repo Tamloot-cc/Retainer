@@ -31,8 +31,8 @@ msgid " (Twilio {0})"
 msgstr "(Twilio {0})"
 
 #: src/routes/events/event-details.tsx
-msgid " Previous evidence:"
-msgstr "ראיה קודמת:"
+msgid " Previous version:"
+msgstr " גרסה קודמת:"
 
 #: src/routes/voice-agents/preview.tsx
 msgid " Test calls aren’t recorded."
@@ -242,9 +242,9 @@ msgstr "30 ימים"
 msgid "90 days"
 msgstr "90 ימים"
 
-#: src/routes/events/whatsapp-reply.tsx
-msgid "A previous send is unresolved. Check the Business App."
-msgstr "השליחה הקודמת טרם הוכרעה. יש לבדוק באפליקציית Business."
+#: src/routes/events/event-details.tsx
+msgid "A newer version replaced this one. What came from it stays in history."
+msgstr "גרסה חדשה יותר החליפה את זו. מה שנלמד ממנה נשאר בהיסטוריה."
 
 #: src/routes/recordings/page.tsx
 msgid "A second recording becomes a second event."
@@ -330,6 +330,10 @@ msgstr "סוכנים מתעדים אירועים באמצעות"
 msgid "AI notes"
 msgstr "סיכום AI"
 
+#: src/routes/recordings/notes-settings.tsx
+msgid "AI notes need an optional text field. Ask your agent to add one."
+msgstr "לסיכום AI נדרש שדה טקסט אופציונלי. אפשר לבקש מהסוכן להוסיף אחד."
+
 #: src/routes/events/feed-filters.tsx
 msgid "All events"
 msgstr "כל האירועים"
@@ -350,6 +354,10 @@ msgstr "אישור"
 msgid "Allow microphone access to talk in your browser."
 msgstr "יש לאפשר גישה למיקרופון כדי לדבר דרך הדפדפן."
 
+#: src/routes/recordings/parts.ts
+msgid "Allow the microphone in the address bar, then try again."
+msgstr "יש לאפשר גישה למיקרופון בשורת הכתובת ולנסות שוב."
+
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Also affects"
 msgstr "משפיע גם על"
@@ -358,13 +366,9 @@ msgstr "משפיע גם על"
 msgid "Always assigned."
 msgstr "משויכים תמיד."
 
-#: src/routes/voice-agents/web-links.tsx
-msgid "An operator must set up voice and bot protection first."
-msgstr "תחילה נדרשת הגדרת שירות הקול וההגנה מבוטים על ידי מפעיל."
-
-#: src/routes/recordings/notes-settings.tsx
-msgid "An optional text field is needed for AI notes. Ask your agent to check the recording schema."
-msgstr "נדרש שדה טקסט אופציונלי לסיכום AI. יש לבקש מהסוכן לבדוק את סכמת ההקלטה."
+#: src/routes/events/whatsapp-reply.tsx
+msgid "An earlier reply is unconfirmed. Check the Business App."
+msgstr "תשובה קודמת עדיין לא אומתה. יש לבדוק ב־Business App."
 
 #: src/routes/voice-agents/numbers.tsx
 msgid "Another phone number"
@@ -419,6 +423,10 @@ msgstr "אינם זמינים בסביבת עבודה זו."
 msgid "Ask {others} for access"
 msgstr "בקשת גישה עבור {others}"
 
+#: src/routes/recordings/page.tsx
+msgid "Ask a workspace admin to set it up."
+msgstr "אפשר לבקש ממנהל של סביבת העבודה להגדיר אותה."
+
 #: src/routes/agent/chat.tsx
 msgid "Ask anything about your workspace."
 msgstr "אפשר לשאול כל דבר על סביבת העבודה."
@@ -428,12 +436,12 @@ msgid "Ask the agent…"
 msgstr "שאלה לסוכן…"
 
 #: src/routes/recordings/settings.tsx
-msgid "Ask your agent to propose contact and conversation destinations for an admin to approve."
-msgstr "יש לבקש מהסוכן להציע יעדים לאנשי קשר ולשיחות לאישור מנהל מערכת."
+msgid "Ask your agent to set up where contacts and conversations are saved. An admin approves it."
+msgstr "אפשר לבקש מהסוכן להגדיר היכן נשמרים אנשי קשר ושיחות. מנהל מאשר את ההגדרה."
 
 #: src/routes/recordings/parts.ts
-msgid "Ask your workspace agent to set up recording destinations before recording."
-msgstr "יש לבקש מסוכן סביבת העבודה להגדיר את יעדי ההקלטה לפני שמתחילים להקליט."
+msgid "Ask your agent to set up where recordings are saved first."
+msgstr "קודם יש לבקש מהסוכן להגדיר היכן נשמרות ההקלטות."
 
 #: src/routes/recordings/page.tsx
 msgid "Audio file to upload"
@@ -629,10 +637,6 @@ msgid "Company field"
 msgstr "שדה חברה"
 
 #: src/routes/voice-agents/preview.tsx
-msgid "Complete workspace schema setup before publishing a voice agent."
-msgstr "יש להשלים את הגדרת סכמת סביבת העבודה לפני פרסום סוכן קולי."
-
-#: src/routes/voice-agents/preview.tsx
 #: src/routes/voice-agents/public-call.tsx
 msgid "Connecting…"
 msgstr "מתבצע חיבור…"
@@ -669,73 +673,49 @@ msgstr "תיקון אירוע מסונכרן"
 msgid "Corrections survive syncing. Empty a field to restore its source value."
 msgstr "התיקונים נשמרים גם אחרי סנכרון. ריקון שדה משחזר את ערך המקור."
 
-#: src/routes/recordings/event-notes.tsx
-msgid "Could not load the notes. "
-msgstr "לא ניתן לטעון את הסיכום. "
+#: src/routes/recordings/parts.ts
+msgid "Couldn’t add it to the timeline. An admin can check Settings → Recording."
+msgstr "ההוספה לציר הזמן נכשלה. מנהל יכול לבדוק בהגדרות ← הקלטה."
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "Couldn’t change the number. Try again."
+msgstr "החלפת המספר נכשלה. אפשר לנסות שוב."
 
 #: src/routes/events/activity.tsx
 msgid "Couldn’t check for new activity. "
 msgstr "לא ניתן לבדוק אם יש פעילות חדשה. "
 
-#: src/routes/events/whatsapp-reply.tsx
-msgid "Couldn’t confirm the consent update. Check the customer’s current consent before trying again."
-msgstr "לא ניתן לאשר את עדכון ההסכמה. יש לבדוק את ההסכמה הנוכחית של הלקוח לפני ניסיון נוסף."
-
-#: src/routes/events/event-details.tsx
-msgid "Couldn’t confirm the correction. Check the event’s current details before trying again."
-msgstr "לא ניתן לאשר את התיקון. יש לבדוק את פרטי האירוע לפני ניסיון נוסף."
-
-#: src/routes/events/event-details.tsx
-msgid "Couldn’t confirm the event update. Check the event’s current details before trying again."
-msgstr "לא ניתן לאשר את עדכון האירוע. יש לבדוק את פרטי האירוע לפני ניסיון נוסף."
-
-#: src/routes/recordings/event-notes.tsx
-msgid "Couldn’t confirm the fact was retracted. Reload and check whether it is still visible."
-msgstr "לא ניתן לאשר את ביטול העובדה. יש לטעון מחדש ולבדוק אם היא עדיין מופיעה."
-
-#: src/routes/voice-agents/numbers.tsx
-msgid "Couldn’t confirm the phone number. Reload to check who answers it."
-msgstr "לא ניתן לאשר את שינוי המספר. טענו מחדש את הדף כדי לבדוק מי עונה בו."
-
-#: src/routes/recordings/settings.tsx
-msgid "Couldn’t confirm the recording settings update. Reload and check the current settings before trying again."
-msgstr "לא ניתן לאשר את עדכון הגדרות ההקלטה. יש לטעון מחדש ולבדוק את ההגדרות לפני ניסיון נוסף."
+#: src/routes/events/event.tsx
+msgid "Couldn’t check the event. Try again."
+msgstr "בדיקת האירוע נכשלה. אפשר לנסות שוב."
 
 #: src/routes/recordings/parts.ts
-msgid "Couldn’t confirm the recording update. Check its current status before trying again."
-msgstr "לא ניתן לאשר שההקלטה עודכנה. כדאי לבדוק את מצבה לפני ניסיון נוסף."
-
-#: src/routes/events/whatsapp-reply.tsx
-msgid "Couldn’t confirm the reply update. Check the Business App and the current status before trying again."
-msgstr "לא ניתן לאשר את עדכון התשובה. יש לבדוק באפליקציית Business ובמצב הנוכחי לפני ניסיון נוסף."
-
-#: src/routes/recordings/event-recording.tsx
-msgid "Couldn’t confirm the speaker name update. Reload and check the current name."
-msgstr "לא ניתן לאשר את עדכון שם הדובר. יש לטעון מחדש ולבדוק את השם הנוכחי."
-
-#: src/routes/recordings/event-recording.tsx
-msgid "Couldn’t confirm the transcription request. Reload and check the transcript status."
-msgstr "לא ניתן לאשר את בקשת התמלול. יש לטעון מחדש ולבדוק את מצב התמלול."
-
-#: src/routes/events/activity.tsx
-msgid "Couldn’t confirm the update was reverted. Check the activity before trying again."
-msgstr "לא ניתן לאשר את ביטול העדכון. יש לבדוק את הפעילות לפני ניסיון נוסף."
+msgid "Couldn’t confirm that worked. Check the recording before trying again."
+msgstr "לא ניתן לוודא שהפעולה הצליחה. יש לבדוק את ההקלטה לפני ניסיון נוסף."
 
 #: src/routes/voice-agents/chat-block.tsx
-msgid "Couldn’t confirm the voice preview was prepared. Check the chat for a saved preview before trying again."
-msgstr "לא ניתן לאשר שהוכנה תצוגה מקדימה של הסוכן הקולי. יש לבדוק אם היא נשמרה בצ׳אט לפני ניסיון נוסף."
+msgid "Couldn’t confirm the preview. Check the chat before trying again."
+msgstr "לא ניתן לוודא שהתצוגה המקדימה הוכנה. יש לבדוק בצ׳אט לפני ניסיון נוסף."
 
-#: src/routes/voice-agents/web-links.tsx
-msgid "Couldn’t confirm the web link update. Reload to check the current link."
-msgstr "לא ניתן לאשר את עדכון קישור האינטרנט. יש לטעון מחדש ולבדוק את הקישור הנוכחי."
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Couldn’t confirm the reply. Check the Business App before trying again."
+msgstr "לא ניתן לאמת את התשובה. יש לבדוק ב־Business App לפני ניסיון נוסף."
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Couldn’t confirm the reply. Check the conversation before trying again."
+msgstr "לא ניתן לאמת את התשובה. יש לבדוק את השיחה לפני ניסיון נוסף."
+
+#: src/routes/events/whatsapp-reply.tsx
+msgid "Couldn’t confirm this was saved. Check the customer’s consent before trying again."
+msgstr "לא ניתן לוודא שהשינוי נשמר. יש לבדוק את הסכמת הלקוח לפני ניסיון נוסף."
 
 #: src/routes/voice-agents/decision-card.tsx
-msgid "Couldn’t confirm your decision. Reload and check the decision status before trying again."
-msgstr "לא ניתן לאשר את ההחלטה. יש לטעון מחדש ולבדוק את מצבה לפני ניסיון נוסף."
+msgid "Couldn’t confirm your decision. Reload to check."
+msgstr "לא ניתן לוודא שההחלטה נשמרה. יש לטעון את הדף מחדש ולבדוק."
 
 #: src/routes/events/event.tsx
-msgid "Couldn’t delete the event. Check your access and the event’s current status."
-msgstr "לא ניתן למחוק את האירוע. יש לבדוק את הרשאות הגישה ואת מצב האירוע הנוכחי."
+msgid "Couldn’t delete the event. Try again."
+msgstr "מחיקת האירוע נכשלה. אפשר לנסות שוב."
 
 #: src/routes/events/activity.tsx
 msgid "Couldn’t load activity"
@@ -777,6 +757,10 @@ msgstr "לא ניתן לטעון את הגדרות ההקלטה"
 msgid "Couldn’t load recordings"
 msgstr "לא ניתן לטעון את ההקלטות"
 
+#: src/routes/voice-agents/public-call.tsx
+msgid "Couldn’t load the browser check. Reload to try again."
+msgstr "טעינת בדיקת הדפדפן נכשלה. אפשר לטעון את הדף מחדש ולנסות שוב."
+
 #: src/routes/events/event-details.tsx
 msgid "Couldn’t load the full text. Try again."
 msgstr "לא ניתן לטעון את הטקסט המלא. אפשר לנסות שוב."
@@ -788,6 +772,14 @@ msgstr "לא ניתן לטעון את החברים. כדאי לנסות שוב."
 #: src/routes/recordings/notes-settings.tsx
 msgid "Couldn’t load the notes plan"
 msgstr "לא ניתן לטעון את תוכנית הסיכום"
+
+#: src/routes/recordings/event-notes.tsx
+msgid "Couldn’t load the notes. "
+msgstr "טעינת הסיכום נכשלה. "
+
+#: src/routes/voice-agents/numbers.tsx
+msgid "Couldn’t load the numbers. Reload to try again."
+msgstr "טעינת המספרים נכשלה. אפשר לטעון את הדף מחדש ולנסות שוב."
 
 #: src/routes/recordings/event-recording.tsx
 msgid "Couldn’t load the transcript"
@@ -818,8 +810,12 @@ msgid "Couldn’t open the call. Check your connection and reload."
 msgstr "לא ניתן לפתוח את השיחה. יש לבדוק את החיבור ולטעון מחדש."
 
 #: src/routes/events/event-details.tsx
-msgid "Couldn’t open the edit chat. Check your connection and try again."
-msgstr "לא ניתן לפתוח את צ׳אט העריכה. יש לבדוק את החיבור ולנסות שוב."
+msgid "Couldn’t open the chat. Try again."
+msgstr "פתיחת הצ׳אט נכשלה. אפשר לנסות שוב."
+
+#: src/routes/recordings/parts.ts
+msgid "Couldn’t put the audio together."
+msgstr "חיבור חלקי השמע נכשל."
 
 #: src/routes/events/activity.tsx
 msgid "Couldn’t refresh activity"
@@ -837,17 +833,54 @@ msgstr "לא ניתן היה לרענן את האוטומציה"
 msgid "Couldn’t refresh what the agent did"
 msgstr "לא ניתן לרענן את פעולות הסוכן"
 
-#: src/routes/voice-agents/listed-members.tsx
-msgid "Couldn’t save the change. Reload the page and try again."
-msgstr "לא ניתן לשמור את השינוי. יש לטעון את הדף מחדש ולנסות שוב."
+#: src/routes/recordings/event-notes.tsx
+msgid "Couldn’t remove the fact. Try again."
+msgstr "הסרת העובדה נכשלה. אפשר לנסות שוב."
+
+#: src/routes/voice-agents/web-links.tsx
+msgid "Couldn’t remove the link. Try again."
+msgstr "הסרת הקישור נכשלה. אפשר לנסות שוב."
+
+#: src/routes/events/activity.tsx
+msgid "Couldn’t revert this. Try again."
+msgstr "החזרת הערכים הקודמים נכשלה. אפשר לנסות שוב."
 
 #: src/routes/recordings/page.tsx
-msgid "Couldn’t save the recording status on this device. Check the recordings below before finishing or discarding."
-msgstr "לא ניתן לשמור את מצב ההקלטה במכשיר הזה. יש לבדוק את ההקלטות שלמטה לפני סיום או מחיקה."
+msgid "Couldn’t save on this device. Check the recordings below before finishing or discarding."
+msgstr "השמירה במכשיר הזה נכשלה. יש לבדוק את ההקלטות שלמטה לפני סיום או מחיקה."
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Couldn’t save the name. Try again."
+msgstr "שמירת השם נכשלה. אפשר לנסות שוב."
+
+#: src/routes/voice-agents/listed-members.tsx
+msgid "Couldn’t save. Reload and try again."
+msgstr "השמירה נכשלה. אפשר לטעון את הדף מחדש ולנסות שוב."
+
+#: src/routes/recordings/settings.tsx
+msgid "Couldn’t save. Try again."
+msgstr "השמירה נכשלה. אפשר לנסות שוב."
+
+#: src/routes/recordings/parts.ts
+msgid "Couldn’t send the audio to be written out."
+msgstr "שליחת השמע לתמלול נכשלה."
 
 #: src/routes/voice-agents/public-call.tsx
-msgid "Couldn’t start the call. Check microphone access and your connection before trying again."
-msgstr "לא ניתן להתחיל את השיחה. יש לבדוק גישה למיקרופון ואת החיבור לפני ניסיון נוסף."
+msgid "Couldn’t start the call. Check your microphone and connection."
+msgstr "התחלת השיחה נכשלה. כדאי לבדוק את המיקרופון ואת החיבור לאינטרנט."
+
+#: src/routes/recordings/event-recording.tsx
+msgid "Couldn’t start the transcription. Reload and try again."
+msgstr "התחלת התמלול נכשלה. אפשר לטעון את הדף מחדש ולנסות שוב."
+
+#: src/routes/recordings/event-recording.tsx
+#: src/routes/recordings/parts.ts
+msgid "Couldn’t write out the text."
+msgstr "תמלול ההקלטה נכשל."
+
+#: src/routes/recordings/event-notes.tsx
+msgid "Couldn’t write the notes."
+msgstr "כתיבת הסיכום נכשלה."
 
 #: src/routes/recordings/notes-settings.tsx
 msgid "Create contacts for eligible guests"
@@ -1088,8 +1121,8 @@ msgstr "האירוע נמחק"
 #. placeholder {1}: result.recomputedRecordIds.length
 #. placeholder {2}: result.hiddenFactIds.length
 #: src/routes/events/event.tsx
-msgid "Event deleted: {0} assertions retracted, {1} records recomputed, {2} facts hidden."
-msgstr "האירוע נמחק. בוטלו {0} טענות, עודכנו {1} רשומות והוסתרו {2} עובדות."
+msgid "Event deleted: {0, plural, one {# value removed} other {# values removed}}, {1, plural, one {# record updated} other {# records updated}}, {2, plural, one {# fact hidden} other {# facts hidden}}."
+msgstr "האירוע נמחק: {0, plural, one {ערך אחד הוסר} two {שני ערכים הוסרו} other {# ערכים הוסרו}}, {1, plural, one {רשומה אחת עודכנה} two {שתי רשומות עודכנו} other {# רשומות עודכנו}}, {2, plural, one {עובדה אחת הוסתרה} two {שתי עובדות הוסתרו} other {# עובדות הוסתרו}}."
 
 #: src/routes/events/activity-state.ts
 msgid "Events"
@@ -1182,6 +1215,14 @@ msgstr "סיום כעת"
 #: src/routes/recordings/list.tsx
 msgid "Finish now: {name}"
 msgstr "סיום כעת: {name}"
+
+#: src/routes/voice-agents/preview.tsx
+msgid "Finish setting up the workspace before publishing."
+msgstr "יש להשלים את הגדרת סביבת העבודה לפני הפרסום."
+
+#: src/routes/recordings/settings.tsx
+msgid "First, set up where recordings are saved."
+msgstr "קודם יש להגדיר היכן נשמרות ההקלטות."
 
 #: src/routes/agent/chat.tsx
 msgid "Follow up with someone"
@@ -1281,10 +1322,6 @@ msgstr "הוראות"
 msgid "Instructions for notes"
 msgstr "הוראות לסיכום"
 
-#: src/routes/recordings/parts.ts
-msgid "It could not be added to the timeline. An admin can check Settings → Recording."
-msgstr "לא ניתן להוסיף את ההקלטה לציר הזמן. אפשר לפנות למנהל מערכת לבדיקת הגדרות ההקלטה."
-
 #: src/routes/agent/model.ts
 msgid "it failed"
 msgstr "הפעולה נכשלה"
@@ -1360,10 +1397,6 @@ msgstr "טעינת אוטומציות…"
 msgid "Loading event…"
 msgstr "טעינת אירוע…"
 
-#: src/routes/recordings/notes-settings.tsx
-msgid "Loading notes destinations…"
-msgstr "טעינת יעדים לסיכום…"
-
 #: src/routes/agent/chat-blocks.tsx
 #: src/routes/agent/tool-results.tsx
 msgid "Loading preview…"
@@ -1396,6 +1429,10 @@ msgstr "טעינת הטקסט…"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Loading what the agent did…"
 msgstr "טעינת פעולות הסוכן…"
+
+#: src/routes/recordings/notes-settings.tsx
+msgid "Loading where notes are saved…"
+msgstr "בודק היכן נשמר הסיכום…"
 
 #: src/routes/agent/chat.tsx
 msgid "Loading your chats…"
@@ -1493,10 +1530,6 @@ msgstr "צ׳אט חדש"
 msgid "New contacts are saved as {0} records."
 msgstr "אנשי קשר חדשים נשמרים כרשומות מסוג {0}."
 
-#: src/routes/recordings/settings.tsx
-msgid "New recordings require approved workspace destinations."
-msgstr "הקלטות חדשות דורשות יעדים מאושרים בסביבת העבודה."
-
 #: src/routes/events/activity.tsx
 msgid "Next / previous activity"
 msgstr "פעילות הבאה / הקודמת"
@@ -1537,10 +1570,6 @@ msgstr "לא נמצא מיקרופון."
 msgid "No notes"
 msgstr "ללא סיכום"
 
-#: src/routes/recordings/notes-settings.tsx
-msgid "No notes destination"
-msgstr "אין יעד לסיכום"
-
 #: src/routes/voice-agents/numbers.tsx
 msgid "No number yet"
 msgstr "אין עדיין מספר"
@@ -1550,8 +1579,8 @@ msgid "No number yet. An Admin chooses one."
 msgstr "אין מספר עדיין. מנהל מערכת בוחר אותו."
 
 #: src/routes/voice-agents/numbers.tsx
-msgid "No number yet. An operator adds numbers to the workspace."
-msgstr "אין מספר עדיין. מפעיל המערכת מוסיף מספרים לסביבת העבודה."
+msgid "No number yet. Ask whoever runs Retainer for you to add one."
+msgstr "אין מספר עדיין. אפשר לבקש ממי שמפעיל עבורך את Retainer להוסיף מספר."
 
 #: src/routes/events/event-details.tsx
 msgid "No participants"
@@ -1586,6 +1615,10 @@ msgstr "אין"
 msgid "Not about any record"
 msgstr "לא מקושר לרשומה"
 
+#: src/routes/recordings/parts.ts
+msgid "Not discarded yet. Retainer keeps trying and sends nothing more."
+msgstr "ההקלטה עדיין לא נמחקה. Retainer ממשיכה לנסות ולא שולחת ממנה דבר נוסף."
+
 #: src/routes/agent/model.ts
 msgid "not found"
 msgstr "לא נמצא"
@@ -1610,9 +1643,9 @@ msgstr "הערך כבר אינו עדכני"
 msgid "Notes are ready."
 msgstr "הסיכום מוכן."
 
-#: src/routes/recordings/event-notes.tsx
-msgid "Notes could not be written."
-msgstr "לא ניתן היה לכתוב את הסיכום."
+#: src/routes/recordings/notes-settings.tsx
+msgid "Notes aren’t saved here"
+msgstr "הסיכום לא נשמר כאן"
 
 #. placeholder {0}: entry.label
 #: src/routes/recordings/notes-settings.tsx
@@ -1934,8 +1967,12 @@ msgid "Recording is unavailable. Ask an admin to check the recording settings."
 msgstr "הקלטה אינה זמינה. אפשר לפנות למנהל מערכת לבדיקת הגדרות ההקלטה."
 
 #: src/routes/recordings/page.tsx
-msgid "Recording isn’t available on this server"
-msgstr "הקלטה אינה זמינה בשרת הזה"
+msgid "Recording isn’t set up yet"
+msgstr "ההקלטה עדיין לא הוגדרה"
+
+#: src/routes/recordings/settings.tsx
+msgid "Recording isn’t set up yet."
+msgstr "ההקלטה עדיין לא הוגדרה."
 
 #: src/routes/recordings/page.tsx
 msgid "Recording now"
@@ -1990,6 +2027,10 @@ msgstr "הסרת {0}"
 msgid "Remove {badge} skill"
 msgstr "הסרת מיומנות {badge}"
 
+#: src/routes/recordings/event-notes.tsx
+msgid "Remove fact"
+msgstr "הסרת העובדה"
+
 #: src/routes/voice-agents/web-links.tsx
 msgid "Remove link"
 msgstr "הסרת קישור"
@@ -2010,10 +2051,6 @@ msgstr "תוצאה"
 #: src/routes/recordings/page.tsx
 msgid "Retainer is trying to send the saved recording again."
 msgstr "מתבצע ניסיון נוסף לשליחת ההקלטה שנשמרה."
-
-#: src/routes/recordings/event-notes.tsx
-msgid "Retract fact"
-msgstr "ביטול עובדה"
 
 #: src/routes/recordings/page.tsx
 msgid "Retry discard"
@@ -2266,10 +2303,9 @@ msgstr "נשלח"
 msgid "Sent to WhatsApp"
 msgstr "נשלח ל־WhatsApp"
 
-#: src/routes/recordings/page.tsx
 #: src/routes/recordings/settings.tsx
-msgid "Set up file storage with RETAINER_FILE_STORAGE to enable recording."
-msgstr "יש להגדיר אחסון קבצים עם RETAINER_FILE_STORAGE כדי לאפשר הקלטה."
+msgid "Set <0>RETAINER_FILE_STORAGE</0> on the server."
+msgstr "יש להגדיר <0>RETAINER_FILE_STORAGE</0> בשרת."
 
 #: src/routes/events/event-details.tsx
 msgid "Several possible records"
@@ -2448,8 +2484,8 @@ msgid "Tests read live data. Nothing is changed or sent."
 msgstr "הבדיקות קוראות נתונים אמיתיים. דבר לא משתנה ולא נשלח."
 
 #: src/routes/recordings/parts.ts
-msgid "That audio format is unsupported. Try uploading a supported audio file."
-msgstr "פורמט השמע אינו נתמך. כדאי להעלות קובץ שמע בפורמט נתמך."
+msgid "That audio format isn’t supported. Choose another file."
+msgstr "פורמט השמע אינו נתמך. אפשר לבחור קובץ אחר."
 
 #: src/routes/recordings/parts.ts
 msgid "That file is not an audio format Retainer takes."
@@ -2458,6 +2494,10 @@ msgstr "פורמט קובץ השמע אינו נתמך ב־Retainer."
 #: src/routes/recordings/parts.ts
 msgid "That file is too large to upload."
 msgstr "הקובץ גדול מדי להעלאה."
+
+#: src/routes/recordings/parts.ts
+msgid "That meeting is no longer available. Choose another."
+msgstr "הפגישה כבר אינה זמינה. אפשר לבחור פגישה אחרת."
 
 #: src/routes/agent/messages.tsx
 msgid "The agent"
@@ -2504,28 +2544,12 @@ msgid "The answer was cut short."
 msgstr "לא ניתן לטעון את המודל כרגע. אפשר לשלוח שוב את ההודעה בעוד רגע."
 
 #: src/routes/recordings/parts.ts
-msgid "The audio could not be put together."
-msgstr "לא ניתן היה לחבר את חלקי השמע."
-
-#: src/routes/recordings/parts.ts
-msgid "The audio could not be sent to be written out."
-msgstr "לא ניתן היה לשלוח את השמע לתמלול."
-
-#: src/routes/recordings/parts.ts
-msgid "The audio has been erased, so the recording cannot be transcribed."
-msgstr "השמע נמחק ולכן לא ניתן לתמלל את ההקלטה."
+msgid "The audio was deleted, so it can’t be transcribed."
+msgstr "השמע נמחק, ולכן אי אפשר לתמלל אותו."
 
 #: src/routes/recordings/event-recording.tsx
 msgid "The audio was erased"
 msgstr "השמע נמחק"
-
-#: src/routes/voice-agents/public-call.tsx
-msgid "The browser check could not load. Reload to try again."
-msgstr "לא ניתן לטעון את בדיקת הדפדפן. יש לטעון מחדש ולנסות שוב."
-
-#: src/routes/recordings/parts.ts
-msgid "The browser was not allowed to use the microphone. Allow it in the address bar, then try again."
-msgstr "אין לדפדפן הרשאה להשתמש במיקרופון. אפשר לתת הרשאה בשורת הכתובת ולנסות שוב."
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "The business number is disconnected."
@@ -2534,6 +2558,10 @@ msgstr "מספר העסק מנותק."
 #: src/routes/voice-agents/preview.tsx
 msgid "The calendar account owner must connect their account."
 msgstr "בעל החשבון של היומן צריך לחבר את החשבון."
+
+#: src/routes/voice-agents/audio.ts
+msgid "The call couldn’t connect."
+msgstr "השיחה לא התחברה."
 
 #: src/routes/voice-agents/audio.ts
 msgid "The call ended."
@@ -2560,6 +2588,10 @@ msgid "The event has been deleted."
 msgstr "האירוע נמחק."
 
 #: src/routes/events/event.tsx
+msgid "The event may have been deleted."
+msgstr "ייתכן שהאירוע נמחק."
+
+#: src/routes/events/event.tsx
 msgid "The event still exists. You can try deleting it again."
 msgstr "האירוע עדיין קיים. אפשר לנסות למחוק אותו שוב."
 
@@ -2570,6 +2602,10 @@ msgstr "ההרחבה כבר אינה מותקנת"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "The hand-off failed"
 msgstr "העברת הטיפול נכשלה"
+
+#: src/routes/voice-agents/web-links.tsx
+msgid "The link may have been added. Reload to check before adding another."
+msgstr "ייתכן שהקישור נוסף. יש לטעון את הדף מחדש ולבדוק לפני הוספת קישור נוסף."
 
 #: src/routes/agent/model.ts
 msgid "The message couldn't be sent. Check your connection and try again."
@@ -2588,24 +2624,16 @@ msgid "The person who recorded it can no longer add to this workspace."
 msgstr "למי שביצע את ההקלטה אין עוד הרשאה להוסיף לסביבת העבודה."
 
 #: src/routes/voice-agents/preview.tsx
-msgid "The phone agent cannot be published yet."
-msgstr "עדיין לא ניתן לפרסם את הסוכן הטלפוני."
+msgid "The phone agent can’t be published yet."
+msgstr "עדיין אי אפשר לפרסם את הסוכן הטלפוני."
 
 #: src/routes/voice-agents/preview.tsx
 msgid "The phone agent needs changes before it can be published."
 msgstr "נדרשים שינויים בסוכן הטלפוני לפני הפרסום."
 
-#: src/routes/events/whatsapp-reply.tsx
-msgid "The recipient is no longer uniquely associated with this Person."
-msgstr "הנמען כבר אינו משויך באופן חד־משמעי לאדם זה."
-
 #: src/routes/recordings/parts.ts
-msgid "The recording could not be discarded yet. Retainer keeps trying, and sends nothing more of it."
-msgstr "ההקלטה טרם נמחקה. Retainer ממשיכה לנסות למחוק אותה, ולא שולחת חלקים נוספים ממנה."
-
-#: src/routes/recordings/page.tsx
-msgid "The recording reached the server’s size limit. The recording stopped and the audio already sent is kept."
-msgstr "ההקלטה הגיעה להגבלת הגודל של השרת ונעצרה. השמע שכבר נשלח נשמר."
+msgid "The recording had already finished, so it wasn’t discarded."
+msgstr "ההקלטה כבר הסתיימה, ולכן לא נמחקה."
 
 #. placeholder {0}: clock(notice.durationMs)
 #: src/routes/recordings/page.tsx
@@ -2620,21 +2648,21 @@ msgstr "ההקלטה נעצרה לאחר שהגיעה למספר מקטעי הש
 msgid "The recording stopped at the size limit for one recording."
 msgstr "ההקלטה נעצרה לאחר שהגיעה להגבלת הגודל להקלטה אחת."
 
+#: src/routes/recordings/page.tsx
+msgid "The recording stopped at the size limit. The audio already sent is kept."
+msgstr "ההקלטה נעצרה בהגבלת הגודל. השמע שכבר נשלח נשמר."
+
+#: src/routes/recordings/page.tsx
+msgid "The recording stopped because audio storage is full. The audio already sent is kept."
+msgstr "ההקלטה נעצרה כי אחסון השמע מלא. השמע שכבר נשלח נשמר."
+
 #: src/routes/recordings/event-recording.tsx
 msgid "The recording stopped early: this is the audio that arrived."
 msgstr "ההקלטה הסתיימה מוקדם. זהו השמע שהתקבל."
 
-#: src/routes/recordings/parts.ts
-msgid "The recording was already finished on the server, so it was not discarded."
-msgstr "ההקלטה כבר הסתיימה בשרת ולכן לא נמחקה."
-
-#: src/routes/recordings/parts.ts
-msgid "The recording’s status changed. Check the available actions below."
-msgstr "מצב ההקלטה השתנה. אפשר לבדוק את הפעולות הזמינות שלהלן."
-
 #: src/routes/events/whatsapp-reply.tsx
-msgid "The reply was not accepted. Check the delivery status before trying again."
-msgstr "התשובה לא התקבלה. יש לבדוק את מצב המסירה לפני ניסיון נוסף."
+msgid "The reply wasn’t accepted. Check its status before trying again."
+msgstr "התשובה לא התקבלה. יש לבדוק את הסטטוס שלה לפני ניסיון נוסף."
 
 #: src/routes/agent/model.ts
 msgid "the request was not valid"
@@ -2644,38 +2672,9 @@ msgstr "הבקשה לא הייתה תקינה"
 msgid "The same for people linked to a matching record, such as their children, and the records linked to them"
 msgstr "המידע הזה זמין גם לגבי אנשים המקושרים לרשומה תואמת, למשל ילדיהם, והרשומות המקושרות אליהם"
 
-#: src/routes/recordings/parts.ts
-msgid "The selected meeting is no longer available. Choose another meeting."
-msgstr "הפגישה שנבחרה כבר אינה זמינה. יש לבחור פגישה אחרת."
-
 #: src/routes/voice-agents/preview.tsx
-msgid "The test call could not continue. Check the connection and microphone before starting another."
-msgstr "שיחת הבדיקה לא יכלה להמשיך. יש לבדוק את החיבור והמיקרופון לפני שיחה נוספת."
-
-#: src/routes/voice-agents/preview.tsx
-msgid "The test reply could not be confirmed. Check the conversation before trying again."
-msgstr "לא ניתן לאשר את תשובת הבדיקה. יש לבדוק את השיחה לפני ניסיון נוסף."
-
-#: src/routes/recordings/event-recording.tsx
-#: src/routes/recordings/parts.ts
-msgid "The text could not be written out."
-msgstr "לא ניתן היה לתמלל את ההקלטה."
-
-#: src/routes/voice-agents/chat-block.tsx
-msgid "The voice draft is not valid JSON."
-msgstr "טיוטת הגדרות הקול אינה JSON תקין."
-
-#: src/routes/voice-agents/audio.ts
-msgid "The voice runtime could not connect."
-msgstr "לא ניתן להתחבר לשירות הקול."
-
-#: src/routes/recordings/page.tsx
-msgid "The workspace audio storage limit was reached. The recording stopped and the audio already sent is kept."
-msgstr "סביבת העבודה הגיעה להגבלת אחסון השמע. ההקלטה נעצרה והשמע שכבר נשלח נשמר."
-
-#: src/routes/recordings/parts.ts
-msgid "There is no room for more audio in this workspace. Ask an admin to check audio storage."
-msgstr "אין מקום לשמע נוסף בסביבת העבודה. אפשר לפנות למנהל מערכת לבדיקת אחסון השמע."
+msgid "The test call stopped. Check your microphone and connection."
+msgstr "שיחת הבדיקה נעצרה. כדאי לבדוק את המיקרופון ואת החיבור לאינטרנט."
 
 #: src/routes/voice-agents/proposal-link.tsx
 msgid "They change how it answers from the next call."
@@ -2730,12 +2729,12 @@ msgid "This chat isn't available any more. Reload the page."
 msgstr "הצ׳אט הזה כבר אינו זמין. יש לטעון את העמוד מחדש."
 
 #: src/routes/events/event.tsx
-msgid "This deletes every message of the conversation and stops it from syncing from Companion again. You cannot undo this. The values it recorded are retracted and affected records recomputed."
-msgstr "הפעולה מוחקת את כל הודעות השיחה ומפסיקה את הסנכרון שלה מ־Companion. לא ניתן לבטל זאת. הערכים שנרשמו ממנה יבוטלו והרשומות המושפעות יעודכנו."
+msgid "This deletes every message of the conversation and stops it from syncing from Companion again. Values it added to other records are removed. You can’t undo this."
+msgstr "הפעולה מוחקת את כל ההודעות בשיחה ומפסיקה את הסנכרון שלה מ־Companion. ערכים שהשיחה הוסיפה לרשומות אחרות יוסרו. אי אפשר לבטל את הפעולה."
 
 #: src/routes/events/event-details.tsx
-msgid "This is the current provider revision. Edits are imported as new evidence."
-msgstr "זוהי הגרסה העדכנית מהספק. עריכות מיובאות כראיות חדשות."
+msgid "This is the latest version. Later edits arrive as a new version."
+msgstr "זו הגרסה העדכנית. עריכות נוספות יגיעו כגרסה חדשה."
 
 #: src/routes/voice-agents/public-call.tsx
 msgid "This link is not available."
@@ -2745,9 +2744,9 @@ msgstr "הקישור הזה אינו זמין."
 msgid "this needs a CLI elevation"
 msgstr "נדרשת הרשאה מוגברת ל־CLI"
 
-#: src/routes/events/event-details.tsx
-msgid "This provider revision was superseded. Existing citations remain available in history."
-msgstr "גרסה זו מהספק הוחלפה. ציטוטים קיימים נשארים בהיסטוריה."
+#: src/routes/events/whatsapp-reply.tsx
+msgid "This number no longer matches just one person."
+msgstr "המספר כבר לא שייך לאדם אחד בלבד."
 
 #: src/routes/events/event.tsx
 msgid "This record is not an event."
@@ -2756,6 +2755,10 @@ msgstr "רשומה זו אינה אירוע."
 #: src/routes/recordings/parts.ts
 msgid "This recording can no longer be retried."
 msgstr "לא ניתן לנסות לעבד את ההקלטה שוב."
+
+#: src/routes/recordings/parts.ts
+msgid "This recording changed. Check it below."
+msgstr "ההקלטה השתנתה. אפשר לבדוק אותה למטה."
 
 #: src/routes/recordings/parts.ts
 msgid "This recording is already on the timeline. Open its event to manage it."
@@ -2773,6 +2776,14 @@ msgstr "ההקלטה עדיין מתבצעת בכרטיסייה אחרת. יש �
 msgid "This recording stopped before it was all sent. It is saved on this device."
 msgstr "ההקלטה הופסקה לפני שנשלחה במלואה. היא שמורה במכשיר הזה."
 
+#: src/routes/voice-agents/chat-block.tsx
+msgid "This voice draft can’t be read. Ask the agent to prepare it again."
+msgstr "לא ניתן לקרוא את טיוטת הקול. אפשר לבקש מהסוכן להכין אותה שוב."
+
+#: src/routes/recordings/parts.ts
+msgid "This workspace has no room for more audio. Ask an admin for help."
+msgstr "אין מקום לעוד שמע בסביבת העבודה. אפשר לפנות למנהל."
+
 #: src/routes/agent/messages.tsx
 msgid "Thought"
 msgstr "חשב"
@@ -2788,6 +2799,10 @@ msgstr "כותרת"
 #: src/routes/events/feed-filters.tsx
 msgid "To"
 msgstr "עד"
+
+#: src/routes/recordings/page.tsx
+msgid "To turn it on, set RETAINER_FILE_STORAGE on the server."
+msgstr "כדי להפעיל אותה, יש להגדיר RETAINER_FILE_STORAGE בשרת."
 
 #: src/routes/events/activity-state.ts
 msgid "Today"
@@ -2971,6 +2986,10 @@ msgstr "תצוגה"
 msgid "Voice"
 msgstr "קול"
 
+#: src/routes/voice-agents/web-links.tsx
+msgid "Voice and bot protection must be set up on the server first."
+msgstr "קודם יש להגדיר בשרת קול והגנה מפני בוטים."
+
 #: src/routes/voice-agents/preview.tsx
 msgid "Voice and chat tests are unavailable in this workspace."
 msgstr "בדיקות קול וצ׳אט אינן זמינות בסביבת העבודה הזו."
@@ -2983,13 +3002,9 @@ msgstr "בדיקת קול"
 msgid "Waiting for {others}"
 msgstr "ממתין ל־{others}"
 
-#: src/routes/events/event.tsx
-msgid "We couldn’t check the event. Check your connection and try again."
-msgstr "לא ניתן היה לבדוק את האירוע. יש לבדוק את החיבור ולנסות שוב."
-
-#: src/routes/events/event.tsx
-msgid "We couldn’t confirm whether the event was deleted."
-msgstr "לא ניתן היה לאשר אם האירוע נמחק."
+#: src/routes/voice-agents/web-links.tsx
+msgid "Web calls aren’t set up yet."
+msgstr "שיחות מהאינטרנט עדיין לא הוגדרו."
 
 #: src/routes/voice-agents/preview.tsx
 msgid "What a caller can reach"

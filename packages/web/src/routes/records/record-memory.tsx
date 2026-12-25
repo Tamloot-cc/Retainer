@@ -100,7 +100,7 @@ export function useMemoryNav(): MemoryNav {
 
 /** What each tab holds, in plain words, for its info button. */
 const TAB_HINTS = {
-  comments: msg`Team notes. Agents can read them but never cite them.`,
+  comments: msg`Team notes. Agents can read them but don’t use them as a source.`,
   facts: msg`What’s known about this record, and where it came from.`,
   calendar: msg`Scheduled meetings linked to this record.`,
   events: msg`Everything that happened: conversations, changes, comments and automations.`,
@@ -147,7 +147,7 @@ export function memoryTabs(
   const tabs: MemoryTab[] = isEvent
     ? [
         comments,
-        { value: 'claims', label: translate(i18n)`Claims` },
+        { value: 'claims', label: translate(i18n)`What it added` },
         { value: 'history', label: translate(i18n)`History` },
         ...(counts?.facts ? [{ value: 'facts' as const, label: translate(i18n)`Facts` }] : []),
       ]
@@ -285,6 +285,7 @@ function FactRow({
   children?: React.ReactNode;
 }) {
   const { t, i18n } = useLingui();
+  const developer = useDeveloper();
   return (
     <Entry
       icon={Lightbulb}
@@ -297,7 +298,7 @@ function FactRow({
             </Badge>
           ) : null}
           {fact.status && fact.status !== 'current' ? (
-            <Badge>{recordStatus(fact.status, i18n)}</Badge>
+            <Badge>{recordStatus(fact.status, i18n, developer)}</Badge>
           ) : null}
         </>
       }
@@ -307,8 +308,8 @@ function FactRow({
           <Button
             variant="ghost"
             size="iconSmall"
-            aria-label={retractLabel ?? t`Retract fact`}
-            title={retractLabel ?? t`Retract fact`}
+            aria-label={retractLabel ?? t`Remove fact`}
+            title={retractLabel ?? t`Remove fact`}
             onClick={onRetract}
           >
             <Undo2 size={13} />
@@ -343,14 +344,14 @@ function recordFactWords(i18n: I18n): FactsWords {
   return {
     list: translate(i18n)`Facts`,
     empty: translate(i18n)`No facts yet`,
-    retract: translate(i18n)`Retract fact`,
+    retract: translate(i18n)`Remove fact`,
     confirm: {
-      title: translate(i18n)`Retract this fact?`,
+      title: translate(i18n)`Remove this fact?`,
       description: translate(
         i18n,
       )`It will disappear from current memory. Its history remains stored.`,
     },
-    done: translate(i18n)`Fact retracted`,
+    done: translate(i18n)`Fact removed`,
   };
 }
 
@@ -412,7 +413,7 @@ export function FactsPanel({
       setMessage('done');
       await client.invalidateQueries({ queryKey: [session.workspace.id] });
     } catch (e) {
-      setMessage(recordWriteFailure(e));
+      setMessage(recordWriteFailure(e, msg`Couldn’t remove the fact. Try again.`));
     } finally {
       setBusy(false);
     }
@@ -545,6 +546,7 @@ function LinkedPanel({ recordId, anchorObject }: { recordId: string; anchorObjec
 
 /** A value another record's field took from this event. */
 function ClaimRow({ assertion }: { assertion: AssertionView }) {
+  const developer = useDeveloper();
   const { i18n } = useLingui();
   const { schema } = useWorkspace();
   const field = objectByName(schema, assertion.object)?.fields.find(
@@ -560,7 +562,7 @@ function ClaimRow({ assertion }: { assertion: AssertionView }) {
             {recordTitle({ label: assertion.recordLabel })}
           </RecordLink>
           {assertion.status === 'active' ? null : (
-            <Badge>{recordStatus(assertion.status, i18n)}</Badge>
+            <Badge>{recordStatus(assertion.status, i18n, developer)}</Badge>
           )}
         </>
       }
@@ -614,16 +616,18 @@ function ClaimsPanel({ eventId }: { eventId: string }) {
       {error ? (
         <QueryError
           error={error}
-          title={t`Couldn’t load claims`}
+          title={t`Couldn’t load what this event added`}
           retry={() => {
             void values.refetch();
             void facts.refetch();
           }}
         />
       ) : null}
-      {values.isPending || facts.isPending ? <EntryLoading label={t`Loading claims…`} /> : null}
+      {values.isPending || facts.isPending ? (
+        <EntryLoading label={t`Loading what this event added…`} />
+      ) : null}
       {values.data && facts.data && !assertions.length && !cited.length ? (
-        <Empty title={t`No claims yet`} />
+        <Empty title={t`Nothing added yet`} />
       ) : null}
       {assertions.length ? (
         <Section title={t`Values`}>

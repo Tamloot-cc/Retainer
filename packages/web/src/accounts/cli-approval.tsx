@@ -118,8 +118,8 @@ function describeAction(
 }
 
 type DecisionFailure = { error: unknown; writeStarted: boolean };
-const writeFailure = msg`Could not confirm that the decision was saved. Check the request status before making another decision.`;
-const verificationFailure = msg`Device verification could not be completed. Try again or use another device.`;
+const writeFailure = msg`Couldn’t confirm your decision. Check the request before deciding again.`;
+const verificationFailure = msg`Couldn’t verify your device. Try again or use another one.`;
 
 function decisionMessage(i18n: I18n, failure: DecisionFailure) {
   if (!failure.writeStarted)
@@ -131,25 +131,21 @@ function decisionMessage(i18n: I18n, failure: DecisionFailure) {
   if (error instanceof RetainerApiError) {
     switch (error.code) {
       case 'approval_closed':
-        return i18n._(msg`This request was already decided or expired. Check the request status.`);
+        return i18n._(msg`This request expired or was already decided.`);
       case 'passkey_required':
-        return i18n._(
-          msg`This request requires a passkey. Check your passkeys in Your account, then check the request status.`,
-        );
+        return i18n._(msg`This request needs a passkey. Check your passkeys in Your account.`);
       case 'sign_in_required':
         return i18n._(msg`Sign in again to approve this request.`);
       case 'email_not_configured':
         return i18n._(
-          msg`Outbound email is not configured. Ask an administrator to enable email before allowing unattended work.`,
+          msg`Email isn’t set up. Ask an admin to turn it on before allowing unattended work.`,
         );
       case 'verified_email_required':
         return i18n._(msg`Verify your account email before approving unattended work.`);
     }
     if (error.status === 401) return i18n._(msg`Sign in to continue.`);
     if (error.status === 403)
-      return i18n._(
-        msg`This request could not be authorized. Check your account and the request status.`,
-      );
+      return i18n._(msg`You don’t have access to approve this. Check which account you’re using.`);
   }
   return i18n._(writeFailure);
 }

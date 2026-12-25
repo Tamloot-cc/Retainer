@@ -173,11 +173,7 @@ export function VoiceDecisionCard({
           <Trans>{review.declinedOwners.join(', ')} declined access.</Trans>
         </Notice>
       ) : null}
-      {error ? (
-        <Notice
-          error
-        >{t`Couldn’t confirm your decision. Reload and check the decision status before trying again.`}</Notice>
-      ) : null}
+      {error ? <Notice error>{t`Couldn’t confirm your decision. Reload to check.`}</Notice> : null}
     </DecisionCard>
   );
 }

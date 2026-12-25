@@ -35,7 +35,7 @@ function FileLink({ id }: { id: string }) {
       link.click();
       link.remove();
     } catch (_e) {
-      setError(t`File unavailable. Reload the record before downloading again.`);
+      setError(t`This file isn’t available. Reload and try again.`);
     } finally {
       setBusy(false);
     }

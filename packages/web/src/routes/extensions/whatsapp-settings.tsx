@@ -15,9 +15,9 @@ import { queryKey as extensionsQueryKey } from './model.js';
 import { ExtensionCard } from './surface.js';
 
 const syncIssueText = {
-  coverage: msg`Kapso could not confirm full live message coverage.`,
-  stalled: msg`Live sync is stalled at its saved checkpoint.`,
-  subscription: msg`Kapso sent an unexpected webhook payload. Check the subscription configuration.`,
+  coverage: msg`Some new messages may be missing.`,
+  stalled: msg`Message sync is stuck.`,
+  subscription: msg`Kapso sent something unexpected. Check the WhatsApp setup in Kapso.`,
 };
 
 export function WhatsAppSettings({ review }: { review?: ReactNode }) {
@@ -113,7 +113,7 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
     binding: t`Finishing setup`,
     active: t`Connected`,
     attention: t`Needs attention`,
-    cleanup: t`Disconnected · provider cleanup pending`,
+    cleanup: t`Disconnected · still finishing`,
     expired: t`Signup expired or failed`,
   };
   const Frame = review ? WhatsAppSetupCard : Section;
@@ -223,7 +223,7 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
                 }
               >
                 {state === 'cleanup'
-                  ? t`Retry provider cleanup`
+                  ? t`Finish disconnecting`
                   : state === 'setup' || state === 'verified'
                     ? t`Cancel signup`
                     : t`Disconnect`}

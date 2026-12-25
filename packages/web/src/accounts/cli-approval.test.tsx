@@ -71,14 +71,14 @@ it('rechecks a lost decision response before another decision and translates the
   await userEvent.click(deny);
   expect(
     await screen.findByText(
-      'Could not confirm that the decision was saved. Check the request status before making another decision.',
+      'Couldn’t confirm your decision. Check the request before deciding again.',
     ),
   ).toBeTruthy();
   expect((deny as HTMLButtonElement).disabled).toBe(true);
   await act(async () => i18n.activate('he'));
   expect(screen.getByRole('button', { name: 'דחייה' })).toBe(deny);
   expect(
-    screen.getByText('לא ניתן לוודא שההחלטה נשמרה. יש לבדוק את מצב הבקשה לפני קבלת החלטה נוספת.'),
+    screen.getByText('לא ניתן לוודא שההחלטה נשמרה. יש לבדוק את הבקשה לפני החלטה נוספת.'),
   ).toBeTruthy();
   expect(screen.queryByText('internal server diagnostic')).toBeNull();
   read.mockResolvedValue({ ...approval, status: 'denied' });

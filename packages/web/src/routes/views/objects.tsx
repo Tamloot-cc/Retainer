@@ -737,7 +737,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     if (base) return amend({ columns: next });
     setLocalPrefs(next);
     if (!saveColumnPrefs(() => localStorage, workspace, name, next))
-      setError(msg`Column preferences could not be saved in this browser`);
+      setError(msg`Couldn’t save your columns in this browser`);
   }
   /** Changes some preferences and keeps the rest. */
   const patchPrefs = (patch: Partial<ColumnPrefs>) =>

@@ -52,8 +52,8 @@ export function SignIn({ onSession }: { onSession: (session: Session) => void })
             <div id="key-error">
               <Notice error>
                 {unknownKey
-                  ? t`This API key is unknown or revoked. Enter a valid personal API key.`
-                  : t`Could not sign in. Check your connection and enter your key again.`}
+                  ? t`This API key is wrong or was revoked.`
+                  : t`Couldn’t sign in. Check your connection and try again.`}
               </Notice>
             </div>
           ) : null}
@@ -61,7 +61,7 @@ export function SignIn({ onSession }: { onSession: (session: Session) => void })
             {busy ? t`Signing in…` : t`Sign in`}
           </Button>
           <Muted>
-            <Trans>No key? Ask your operator for one.</Trans>
+            <Trans>No key? Ask whoever runs Retainer for you.</Trans>
           </Muted>
         </Stack>
       </form>

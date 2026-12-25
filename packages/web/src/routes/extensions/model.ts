@@ -173,7 +173,7 @@ export const upgradeRelease = (releases: Release[], installation: Installation) 
 const HOLD_TEXT: Record<string, MessageDescriptor> = {
   input_required: msg`Supply the required settings to finish this update.`,
   ai_review_required: msg`Review the new AI access before applying this update.`,
-  upgrade_conflict: msg`The release conflicts with the workspace schema.`,
+  upgrade_conflict: msg`This update conflicts with your workspace’s fields.`,
   downgraded: msg`An admin chose an earlier release.`,
 };
 /** Plain words for why an upgrade waits for an admin; other reasons are error codes. */

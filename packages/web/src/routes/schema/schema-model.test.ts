@@ -446,7 +446,7 @@ describe('the diagram’s about lines', () => {
       [{ node: 'conversation', row: ABOUT_ROW }, { node: ANY_RECORD_NODE }, true],
       [{ node: 'note', row: ABOUT_ROW }, { node: ANY_RECORD_NODE }, true],
     ]);
-    expect(edges[0]?.description).toMatch(/Conversation can be about any number of entities/);
+    expect(edges[0]?.description).toMatch(/Conversation can be about any number of records/);
     expect(aboutEdges([object({ nameSingular: 'company' })])).toEqual([]);
   });
 });

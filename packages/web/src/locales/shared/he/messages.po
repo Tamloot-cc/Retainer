@@ -147,8 +147,8 @@ msgid "Copy failed"
 msgstr "ההעתקה נכשלה"
 
 #: src/ui/key-language.tsx
-msgid "Could not change the language. Try again."
-msgstr "לא ניתן לשנות את השפה. אפשר לנסות שוב."
+msgid "Couldn’t change the language. Try again."
+msgstr "החלפת השפה נכשלה. אפשר לנסות שוב."
 
 #: src/api/read-errors.ts
 msgid "Couldn’t reach Retainer. Check your connection."
@@ -559,6 +559,10 @@ msgstr "תצוגה פשוטה"
 msgid "Some information is temporarily unavailable while Retainer updates."
 msgstr "מידע מסוים אינו זמין זמנית בזמן העדכון של Retainer."
 
+#: src/api/read-errors.ts
+msgid "Something went wrong."
+msgstr "משהו השתבש."
+
 #. placeholder {0}: display(c.label)
 #: src/ui/data-grid.tsx
 msgid "Sort by {0}"
@@ -583,10 +587,6 @@ msgstr "מערכת"
 #: src/ui/review.tsx
 msgid "The automation uses your answer on its next run."
 msgstr "האוטומציה תשתמש בתשובה בהרצה הבאה."
-
-#: src/api/read-errors.ts
-msgid "The request could not be completed."
-msgstr "לא ניתן להשלים את הבקשה."
 
 #: src/ui/shell.tsx
 msgid "Theme"

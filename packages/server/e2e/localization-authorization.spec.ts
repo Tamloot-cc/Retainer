@@ -213,7 +213,7 @@ for (const width of [1440, 320]) {
       await page.getByRole('button', { name: 'אישור', exact: true }).click();
       await expect(
         page.getByText(
-          'לא ניתן לוודא שהחיבור הושלם. יש לבדוק את האפליקציות המחוברות בחשבון שלך לפני יצירת חיבור נוסף.',
+          'ייתכן שהאפליקציה כבר מחוברת. יש לבדוק ב״אפליקציות מחוברות״ בחשבון שלך לפני חיבור נוסף.',
         ),
       ).toBeVisible();
       await expect(page.getByText('secret diagnostic')).toHaveCount(0);
@@ -472,7 +472,7 @@ for (const width of [1440, 320]) {
       });
       await page.getByRole('button', { name: 'דחייה', exact: true }).click();
       await expect(
-        page.getByText('לא ניתן לוודא שההחלטה נשמרה. יש לבדוק את מצב הבקשה לפני קבלת החלטה נוספת.'),
+        page.getByText('לא ניתן לוודא שההחלטה נשמרה. יש לבדוק את הבקשה לפני החלטה נוספת.'),
       ).toBeVisible();
       await expect(page.getByRole('button', { name: 'אישור', exact: true })).toBeDisabled();
       await expect(page.getByRole('button', { name: 'דחייה', exact: true })).toBeDisabled();

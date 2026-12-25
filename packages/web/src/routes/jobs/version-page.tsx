@@ -229,8 +229,8 @@ function VersionLayout({
         {chat.error ? <Notice error>{<OperationFailure error={chat.error} />}</Notice> : null}
         {plan.operatorPauses?.map((pause) => (
           <Notice warning key={pause.at} announce={false}>
-            <Trans>Operator paused this automation on</Trans> {format.timestamp(new Date(pause.at))}
-            . {pause.reason}
+            <Trans>Paused by whoever runs Retainer for you on</Trans>{' '}
+            {format.timestamp(new Date(pause.at))}. {pause.reason}
           </Notice>
         ))}
         {restore.data ? (

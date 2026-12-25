@@ -74,7 +74,7 @@ export function VoiceNumbers({
           {!admin
             ? t`No number yet. An Admin chooses one.`
             : all.data && !others.length
-              ? t`No number yet. An operator adds numbers to the workspace.`
+              ? t`No number yet. Ask whoever runs Retainer for you to add one.`
               : t`No number yet`}
         </p>
       )}
@@ -117,9 +117,11 @@ export function VoiceNumbers({
         </p>
       ) : null}
       {set.error || all.error ? (
-        <Notice
-          error
-        >{t`Couldn’t confirm the phone number. Reload to check who answers it.`}</Notice>
+        <Notice error>
+          {set.error
+            ? t`Couldn’t change the number. Try again.`
+            : t`Couldn’t load the numbers. Reload to try again.`}
+        </Notice>
       ) : null}
     </div>
   );

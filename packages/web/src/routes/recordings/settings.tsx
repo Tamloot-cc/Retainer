@@ -6,8 +6,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, useWorkspace } from '../../api/client.js';
 import { FormField, Muted, Notice, Segmented, Stack, Switch } from '../../ui/index.js';
 import { SettingsSection } from '../../ui/settings-section.js';
+
 import { QueryError } from '../state.js';
 import { NotesSettings } from './notes-settings.js';
+import { recordingActionMessage } from './parts.js';
 import { useRecordingConfig } from './use-recorder.js';
 
 /**
@@ -77,7 +79,7 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
     });
   };
   const saveError = save.error
-    ? t`Couldn’t confirm the recording settings update. Reload and check the current settings before trying again.`
+    ? i18n._(recordingActionMessage(save.error, msg`Couldn’t save. Try again.`))
     : undefined;
   const notesError = save.variables?.notes ? saveError : undefined;
   return (
@@ -85,7 +87,15 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
       <SettingsSection>
         {!config.data.available ? (
           <Notice announce={false}>
-            <Trans>Set up file storage with RETAINER_FILE_STORAGE to enable recording.</Trans>
+            <Trans>Recording isn’t set up yet.</Trans>
+            {canEdit ? (
+              <>
+                {' '}
+                <Trans>
+                  Set <code dir="ltr">RETAINER_FILE_STORAGE</code> on the server.
+                </Trans>
+              </>
+            ) : null}
           </Notice>
         ) : null}
         <Switch
@@ -98,7 +108,7 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
               ? current.transcription
                 ? t`Audio is sent to ${current.provider ?? t`speech service`} for transcription. Your workspace can read the text.`
                 : t`Recordings are stored as audio only.`
-              : t`New recordings require approved workspace destinations.`
+              : t`First, set up where recordings are saved.`
           }
         />
         <fieldset
@@ -112,7 +122,7 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
             </p>
             <Muted>
               {current.eventType?.label ??
-                t`Ask your agent to propose contact and conversation destinations for an admin to approve.`}
+                t`Ask your agent to set up where contacts and conversations are saved. An admin approves it.`}
             </Muted>
           </div>
           <FormField

@@ -205,7 +205,7 @@ describe('EventDetailsView', () => {
         editable
       />,
     );
-    expect(screen.getByText(/This provider revision was superseded/)).toBeTruthy();
+    expect(screen.getByText(/A newer version replaced this one/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add participant…' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
   });

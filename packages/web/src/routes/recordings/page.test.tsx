@@ -250,7 +250,7 @@ it('gives staff no recorder even when the settings are already cached', async ()
 it('tells a server without file storage from Recording turned off', async () => {
   vi.mocked(api.recordingConfig).mockResolvedValue({ ...config, available: false } as never);
   open();
-  expect(await screen.findByText(/^Recording isn’t available on this server\./)).toBeTruthy();
+  expect(await screen.findByText(/^Recording isn’t set up yet\./)).toBeTruthy();
 });
 
 it('scopes an error to its page only while the member is there, and translates it on screen', async () => {

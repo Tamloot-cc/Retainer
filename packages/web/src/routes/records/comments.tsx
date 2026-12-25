@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Actor, PresentedComment, Session } from '@retainer/shared';
 import { MAX_COMMENT_LENGTH, sameActor } from '@retainer/shared';
@@ -177,7 +178,7 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
       setConfirm(false);
       await refreshComments(client, session.workspace.id, comment.record);
     } catch (e) {
-      setError(i18n._(recordWriteFailure(e)));
+      setError(i18n._(recordWriteFailure(e, msg`Couldn’t delete. Try again.`)));
     } finally {
       setBusy(false);
     }
@@ -381,7 +382,7 @@ function CommentBox({ recordId, onPosted }: { recordId: string; onPosted: () => 
       onPosted();
       await refreshComments(client, session.workspace.id, recordId);
     } catch (_e) {
-      setError(t`Your comment could not be confirmed. Try again; it posts once.`);
+      setError(t`Couldn’t post your comment. Try again.`);
     } finally {
       setBusy(false);
     }

@@ -167,7 +167,7 @@ test.describe('with a Pages address', () => {
       'PATCH',
     );
     await page.getByRole('button', { name: 'Save draft' }).click();
-    await expect(page.getByText(/Someone changed this page since you opened it/)).toBeVisible();
+    await expect(page.getByText(/Someone else changed this page/)).toBeVisible();
     await expect(page.getByLabel('Title')).toHaveValue('Mine');
     await page.reload();
     await expect(page.getByLabel('Title')).toHaveValue('Shared');
@@ -190,7 +190,7 @@ test.describe('with a Pages address', () => {
     );
     const publish = page.getByRole('button', { name: 'Publish page' });
     await publish.click();
-    await expect(page.getByText(/Someone changed this page since you opened it/)).toBeVisible();
+    await expect(page.getByText(/Someone else changed this page/)).toBeVisible();
     await refreshVisiblePage(page);
     await expect(page.getByText(/Someone saved a newer draft/)).toBeVisible();
     await expect(publish).toBeDisabled();

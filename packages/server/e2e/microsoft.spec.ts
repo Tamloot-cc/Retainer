@@ -35,7 +35,7 @@ test('a work account whose address Microsoft has not verified is told why', asyn
   await page.getByRole('button', { name: 'Continue with Microsoft' }).click();
   await expect(page).toHaveURL(/error=email_not_verified/);
   await expect(page.getByText('That account has no verified email address')).toBeVisible();
-  await expect(page.getByText('your IT admin can verify your email domain')).toBeVisible();
+  await expect(page.getByText('IT admin to verify your email domain')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue with Microsoft' })).toBeEnabled();
 });
 
@@ -53,7 +53,7 @@ test('an unverified Microsoft address does not reach the Google person who has i
   a.microsoft?.signInNextAs(workAccount('vic@acme.test', { verified: false, name: 'Impostor' }));
   await page.getByRole('button', { name: 'Continue with Microsoft' }).click();
   await expect(page).toHaveURL(/error=account_not_linked/);
-  await expect(page.getByText('Sign in the way you did before')).toBeVisible();
+  await expect(page.getByText('already signs in another way')).toBeVisible();
   const cookies = await context.cookies();
   expect(cookies.some((c) => c.name.endsWith('.session_token'))).toBe(false);
 });

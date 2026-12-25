@@ -106,7 +106,7 @@ export function PublicCall({ slug }: { slug: string }) {
         });
         widget.current = { turnstile, id };
       },
-      () => !cancelled && setError(msg`The browser check could not load. Reload to try again.`),
+      () => !cancelled && setError(msg`Couldn’t load the browser check. Reload to try again.`),
     );
     return () => {
       cancelled = true;
@@ -142,9 +142,7 @@ export function PublicCall({ slug }: { slug: string }) {
       setOpen(true);
     } catch {
       if (!controller.signal.aborted)
-        setError(
-          msg`Couldn’t start the call. Check microphone access and your connection before trying again.`,
-        );
+        setError(msg`Couldn’t start the call. Check your microphone and connection.`);
     } finally {
       if (startRequest.current === controller) {
         startRequest.current = undefined;

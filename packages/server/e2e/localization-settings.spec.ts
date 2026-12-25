@@ -170,7 +170,7 @@ for (const width of [1440, 320]) {
         await expect(
           page.getByRole('heading', { name: 'על סביבת העבודה', exact: true }),
         ).toBeVisible();
-        await expect(page.getByText('אין עדיין עובדות', { exact: true })).toHaveCount(2);
+        await expect(page.getByText('אין עובדות עדיין', { exact: true })).toHaveCount(2);
         await evidence(page, info, `memory-he-${width}`);
         await activate(heSections.getByRole('button', { name: 'סביבת עבודה', exact: true }));
         // Switch a workspace role using the stored member ID and enum.
@@ -321,7 +321,7 @@ for (const width of [1440, 320]) {
           access: 'read',
           worksForMe: false,
         });
-        await expect(keyDialog.getByRole('alert')).toContainText('לא ניתן לוודא שהמפתח נוצר');
+        await expect(keyDialog.getByRole('alert')).toContainText('ייתכן שהמפתח נוצר');
         await expect(
           keyDialog.getByRole('button', { name: 'יצירת מפתח', exact: true }),
         ).toBeDisabled();
@@ -382,7 +382,7 @@ for (const width of [1440, 320]) {
         if (!realCode) throw new Error('Missing fixture code');
         await code.fill(realCode === '000000' ? '111111' : '000000');
         await activate(page.getByRole('button', { name: 'אימות וחיבור' }));
-        await expect(page.getByRole('alert')).toContainText('הקוד שגוי או שפג תוקפו');
+        await expect(page.getByRole('alert')).toContainText('הקוד שגוי או שתוקפו פג');
         await expect(code).toHaveAttribute('aria-invalid', 'true');
         await expect(code).toBeFocused();
         await code.fill(realCode);

@@ -80,7 +80,7 @@ for (const width of [1440, 320]) {
           await expect(
             page.getByText(
               hebrew
-                ? /אין לחשבון הזה כתובת דוא״ל מאומתת/
+                ? /לחשבון הזה אין כתובת דוא״ל מאומתת/
                 : /That account has no verified email address/,
             ),
           ).toBeVisible();
@@ -148,8 +148,8 @@ for (const width of [1440, 320]) {
           await expect(
             page.getByText(
               hebrew
-                ? 'לא ניתן לטעון את ההזמנה. כדאי לבדוק את הקישור או לבקש הזמנה חדשה.'
-                : 'Could not load the invitation. Check the link or ask for a new invitation.',
+                ? 'טעינת ההזמנה נכשלה. אפשר לבדוק את הקישור או לבקש הזמנה חדשה.'
+                : 'Couldn’t load the invitation. Check the link or ask for a new one.',
               { exact: true },
             ),
           ).toBeVisible();
@@ -222,8 +222,8 @@ test('the root boot failure has localized recovery and the same page can be relo
           .getByRole('alert')
           .getByText(
             locale === 'he'
-              ? 'לא ניתן להתחבר ל־Retainer. יש לרענן את הדף ולנסות שוב.'
-              : 'Retainer could not be reached. Reload the page to try again.',
+              ? 'לא ניתן להתחבר ל־Retainer. אפשר לטעון את הדף מחדש ולנסות שוב.'
+              : 'Couldn’t reach Retainer. Reload to try again.',
             { exact: true },
           ),
       ).toBeVisible();

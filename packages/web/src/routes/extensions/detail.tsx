@@ -288,9 +288,7 @@ function InstalledExtension({
       </Row>
       {release?.manifest.execution === 'standalone' && installation.state === 'active' ? (
         <Muted>
-          <Trans>
-            Need more scopes? Issue a new installation key, or reconnect the app with OAuth.
-          </Trans>
+          <Trans>Need more access? Create a new key, or reconnect the app.</Trans>
         </Muted>
       ) : null}
       {action.error ? <Notice error>{<OperationFailure error={action.error} />}</Notice> : null}
@@ -312,8 +310,8 @@ function InstalledExtension({
       {runtimeMissing(installation) ? (
         <Notice warning>
           <Trans>
-            Your server cannot run this extension right now. Pending work is saved. Contact your
-            server operator to restore it.
+            This extension can’t run right now. Pending work is saved. Ask whoever runs Retainer for
+            you to restore it.
           </Trans>
         </Notice>
       ) : null}
@@ -447,11 +445,11 @@ function Overview({
           <p className="text-sm">
             {release.manifest.execution === 'standalone'
               ? t`As its own app, which reaches this workspace with its app credentials.`
-              : t`On this server.`}
+              : t`Inside Retainer.`}
           </p>
         ) : (
           <Muted>
-            <Trans>This server no longer offers the installed version of this extension.</Trans>
+            <Trans>The installed version is no longer available.</Trans>
           </Muted>
         )}
       </ExtensionCard>

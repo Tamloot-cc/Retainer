@@ -609,7 +609,7 @@ function SignOutEverywhere() {
       setError({
         error: failure,
         message: revokedAll
-          ? msg`Your other sessions ended. Reload the page to check this session.`
+          ? msg`Your other devices are signed out. Reload to check this one.`
           : accountFailures.signOut,
       });
     } finally {

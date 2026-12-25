@@ -21,7 +21,7 @@ test('comments on a company: posted once despite a lost response, edited, delete
   });
   await page.getByRole('button', { name: 'Post comment' }).click();
   await expect(
-    page.getByText('Your comment could not be confirmed. Try again; it posts once.', {
+    page.getByText('Couldn’t post your comment. Try again.', {
       exact: true,
     }),
   ).toBeVisible();

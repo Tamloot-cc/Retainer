@@ -996,7 +996,7 @@ function ActionRetry({
           <Trans>Authorize another attempt?</Trans>
         </h1>
         <p id={description} className="my-3 text-sm">
-          <Trans>The first attempt may have reached the provider. Retrying could repeat it.</Trans>
+          <Trans>The first attempt may have gone through. Retrying could repeat it.</Trans>
         </p>
         <form method="dialog" className="flex justify-end gap-2">
           <Button type="submit" variant="outline" autoFocus>

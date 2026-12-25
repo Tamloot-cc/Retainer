@@ -55,7 +55,7 @@ export function isInitialWorkspaceSetup(change: SchemaChange) {
 }
 
 function destinations(bindings: WorkspaceBindingsInput | null, i18n: I18n) {
-  if (!bindings) return translate(i18n)`No destinations configured`;
+  if (!bindings) return translate(i18n)`Not set`;
   const { contact, conversation } = bindings;
   const fields = [contact.emails, contact.phones, contact.linkedin].filter(Boolean).join(', ');
   return translate(
@@ -68,7 +68,7 @@ export function WorkspaceBindingChanges({ diff }: { diff: WorkspaceBindingsDiff 
   return (
     <Stack>
       <p className="text-sm font-medium">
-        <Trans>Workspace destinations</Trans>
+        <Trans>Where contacts and conversations are saved</Trans>
       </p>
       <Muted>
         <Trans>Previous: {destinations(diff.from, i18n)}</Trans>
@@ -79,7 +79,7 @@ export function WorkspaceBindingChanges({ diff }: { diff: WorkspaceBindingsDiff 
       {diff.affectedVoiceAgents.length > 0 && (
         <p className="text-sm">
           <Trans>
-            Calling automations that would lose their notes destination:{' '}
+            Calling automations that would stop saving notes:{' '}
             {diff.affectedVoiceAgents.map((agent) => agent.name).join(', ')}
           </Trans>
         </p>

@@ -118,14 +118,14 @@ function signInErrorMessage(code: string) {
   switch (code.toLowerCase()) {
     case 'email_not_verified':
     case 'email_not_found':
-      return msg`That account has no verified email address, so it cannot be used to sign in. With a work or school Microsoft account, your IT admin can verify your email domain with Microsoft; until then, sign in another way.`;
+      return msg`That account has no verified email address. Sign in another way, or ask your IT admin to verify your email domain with Microsoft.`;
     case 'account_not_linked':
-      return msg`Someone already signs in to Retainer with this email address another way, and this account cannot be added to theirs. Sign in the way you did before.`;
+      return msg`This email address already signs in another way. Use that instead.`;
     case 'unable_to_create_user':
     case 'unable_to_link_account':
       return msg`Your account was just set up in another tab or window. Sign in again.`;
     default:
-      return msg`Signing in did not work. Try again.`;
+      return msg`Couldn’t sign in. Try again.`;
   }
 }
 

@@ -386,7 +386,7 @@ function DiagramWorkspace() {
             </DiagramKey>
             {events && showEvents ? (
               <DiagramDashedKey>
-                <Trans>About (any entity)</Trans>
+                <Trans>About (any record)</Trans>
               </DiagramDashedKey>
             ) : null}
             <span className="ms-auto tabular-nums">

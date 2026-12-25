@@ -84,7 +84,7 @@ export default function ViewChatBlock({
     },
   });
   const message = parsed.error ? (
-    t`The view draft cannot be read. Ask the agent to prepare it again.`
+    t`This view draft can’t be read. Ask the agent to prepare it again.`
   ) : checked.error ? (
     <OperationFailure error={checked.error} read />
   ) : complete ? undefined : (

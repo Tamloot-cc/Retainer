@@ -1,3 +1,4 @@
+import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { MergeSuggestion, PresentedRecord, RecordReference } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -104,7 +105,7 @@ export function MergeDialog({
         ),
       );
     } catch (e) {
-      setError(i18n._(recordWriteFailure(e)));
+      setError(i18n._(recordWriteFailure(e, msg`Couldn’t merge. Try again.`)));
     } finally {
       setBusy(false);
     }

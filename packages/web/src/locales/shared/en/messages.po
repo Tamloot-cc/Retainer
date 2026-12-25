@@ -147,8 +147,8 @@ msgid "Copy failed"
 msgstr "Copy failed"
 
 #: src/ui/key-language.tsx
-msgid "Could not change the language. Try again."
-msgstr "Could not change the language. Try again."
+msgid "Couldn’t change the language. Try again."
+msgstr "Couldn’t change the language. Try again."
 
 #: src/api/read-errors.ts
 msgid "Couldn’t reach Retainer. Check your connection."
@@ -559,6 +559,10 @@ msgstr "Simple view"
 msgid "Some information is temporarily unavailable while Retainer updates."
 msgstr "Some information is temporarily unavailable while Retainer updates."
 
+#: src/api/read-errors.ts
+msgid "Something went wrong."
+msgstr "Something went wrong."
+
 #. placeholder {0}: display(c.label)
 #: src/ui/data-grid.tsx
 msgid "Sort by {0}"
@@ -583,10 +587,6 @@ msgstr "System"
 #: src/ui/review.tsx
 msgid "The automation uses your answer on its next run."
 msgstr "The automation uses your answer on its next run."
-
-#: src/api/read-errors.ts
-msgid "The request could not be completed."
-msgstr "The request could not be completed."
 
 #: src/ui/shell.tsx
 msgid "Theme"

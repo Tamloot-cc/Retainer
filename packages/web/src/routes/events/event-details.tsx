@@ -40,6 +40,7 @@ import { useApiName } from '../developer.js';
 import { EventNotes } from '../recordings/event-notes.js';
 import { EventRecording } from '../recordings/event-recording.js';
 import { CandidateRecord } from '../records/record-actions.js';
+import { recordWriteFailure } from '../records/words.js';
 import {
   eventChannelLabel,
   objectByName,
@@ -228,10 +229,8 @@ export function EventDetailsView({
       await run();
       await client.invalidateQueries({ queryKey: [session.workspace.id] });
       return true;
-    } catch {
-      setError(
-        msg`Couldn’t confirm the event update. Check the event’s current details before trying again.`,
-      );
+    } catch (e) {
+      setError(recordWriteFailure(e));
       return false;
     } finally {
       setBusy(false);
@@ -257,11 +256,11 @@ export function EventDetailsView({
       {event.source ? (
         <Notice>
           {event.source.current
-            ? t`This is the current provider revision. Edits are imported as new evidence.`
-            : t`This provider revision was superseded. Existing citations remain available in history.`}
+            ? t`This is the latest version. Later edits arrive as a new version.`
+            : t`A newer version replaced this one. What came from it stays in history.`}
           {event.source.previousEventId ? (
             <>
-              <Trans> Previous evidence:</Trans>{' '}
+              <Trans> Previous version:</Trans>{' '}
               <CandidateRecord id={event.source.previousEventId} />
               <Trans>.</Trans>
             </>
@@ -541,7 +540,7 @@ function SyncedEventCorrection({
   title,
   summary,
 }: Pick<EventDetails, 'title' | 'summary'> & { eventId: string }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const client = useQueryClient();
   const labelId = useId();
@@ -637,11 +636,7 @@ function SyncedEventCorrection({
                   prose
                 />
               </label>
-              {save.error ? (
-                <Notice
-                  error
-                >{t`Couldn’t confirm the correction. Check the event’s current details before trying again.`}</Notice>
-              ) : null}
+              {save.error ? <Notice error>{i18n._(recordWriteFailure(save.error))}</Notice> : null}
               <div className="flex justify-end">
                 <Button type="submit" shortcut={SAVE_OR_SUBMIT_SHORTCUT} disabled={save.isPending}>
                   {save.isPending ? t`Saving…` : t`Save correction`}
@@ -682,11 +677,7 @@ function CustomerEventActions({ id, event }: { id: string; event: EventDetails }
       {session.agentAvailable && canMutate(session) && (
         <EditWithAgent pending={edit.isPending} onClick={() => edit.mutate()} />
       )}
-      {edit.error && (
-        <Notice
-          error
-        >{t`Couldn’t open the edit chat. Check your connection and try again.`}</Notice>
-      )}
+      {edit.error && <Notice error>{t`Couldn’t open the chat. Try again.`}</Notice>}
     </Row>
   );
 }

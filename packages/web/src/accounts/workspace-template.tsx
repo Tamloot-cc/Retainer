@@ -31,7 +31,7 @@ export function WorkspaceTemplateField() {
       {templates.error ? (
         <QueryError
           error={templates.error}
-          title={t`Could not load workspace templates`}
+          title={t`Couldn’t load workspace templates`}
           retry={() => void templates.refetch()}
           retrying={templates.isFetching}
         />

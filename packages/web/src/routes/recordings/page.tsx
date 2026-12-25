@@ -117,8 +117,12 @@ export function RecordingsPage() {
           />
         ) : !config.data?.available ? (
           <Empty
-            title={t`Recording isn’t available on this server`}
-            description={t`Set up file storage with RETAINER_FILE_STORAGE to enable recording.`}
+            title={t`Recording isn’t set up yet`}
+            description={
+              admin
+                ? t`To turn it on, set RETAINER_FILE_STORAGE on the server.`
+                : t`Ask a workspace admin to set it up.`
+            }
           />
         ) : (
           <Empty
@@ -185,8 +189,8 @@ export function RecordingsPage() {
                 <Muted small>
                   {recorder.error === 'save_local' ? (
                     <Trans>
-                      Couldn’t save the recording status on this device. Check the recordings below
-                      before finishing or discarding.
+                      Couldn’t save on this device. Check the recordings below before finishing or
+                      discarding.
                     </Trans>
                   ) : (
                     <Trans>Retainer is trying to send the saved recording again.</Trans>
@@ -255,14 +259,10 @@ function RecorderNoticeText({ notice }: { notice: RecorderNotice }) {
   if (notice.kind === 'remote_limit')
     return notice.code === 'storage_quota_exceeded' ? (
       <Trans>
-        The workspace audio storage limit was reached. The recording stopped and the audio already
-        sent is kept.
+        The recording stopped because audio storage is full. The audio already sent is kept.
       </Trans>
     ) : (
-      <Trans>
-        The recording reached the server’s size limit. The recording stopped and the audio already
-        sent is kept.
-      </Trans>
+      <Trans>The recording stopped at the size limit. The audio already sent is kept.</Trans>
     );
   switch (notice.limit) {
     case 'duration':

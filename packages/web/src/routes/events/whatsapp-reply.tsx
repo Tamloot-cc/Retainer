@@ -23,7 +23,7 @@ const attemptLabel: Record<WhatsAppAttempt['state'], MessageDescriptor> = {
 };
 
 const replyBlockers = {
-  recipient_unlinked: msg`The recipient is no longer uniquely associated with this Person.`,
+  recipient_unlinked: msg`This number no longer matches just one person.`,
   business_disconnected: msg`The business number is disconnected.`,
   replies_disabled: msg`Workspace replies are disabled.`,
   window_closed: msg`The customer service window is closed.`,
@@ -100,16 +100,14 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
         setAttempt(result);
         if (result.state === 'accepted') setDraft((current) => (current === text ? '' : current));
         if (result.reason)
-          setDraftError(
-            msg`The reply was not accepted. Check the delivery status before trying again.`,
-          );
+          setDraftError(msg`The reply wasn’t accepted. Check its status before trying again.`);
       })
       .catch((error: Error) => {
         if (error instanceof RetainerApiError && error.status < 500) {
           setInterrupted(undefined);
           setAttempt((current) => (current?.id === requestId ? undefined : current));
           setDraftError(
-            msg`Couldn’t confirm the reply update. Check the Business App and the current status before trying again.`,
+            msg`Couldn’t confirm the reply. Check the Business App before trying again.`,
           );
         } else {
           setInterrupted({ id: requestId, text });
@@ -171,7 +169,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                   })
                   .catch(() =>
                     setConsentError(
-                      msg`Couldn’t confirm the consent update. Check the customer’s current consent before trying again.`,
+                      msg`Couldn’t confirm this was saved. Check the customer’s consent before trying again.`,
                     ),
                   )
                   .finally(() => setSaving(false));
@@ -263,7 +261,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
               ) : null}
               {unresolved && !status ? (
                 <Notice warning>
-                  <Trans>A previous send is unresolved. Check the Business App.</Trans>
+                  <Trans>An earlier reply is unconfirmed. Check the Business App.</Trans>
                 </Notice>
               ) : null}
               <Row>
@@ -309,7 +307,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                       .then(() => queryClient.invalidateQueries({ queryKey: key }))
                       .catch(() =>
                         setDraftError(
-                          msg`Couldn’t confirm the reply update. Check the Business App and the current status before trying again.`,
+                          msg`Couldn’t confirm the reply. Check the Business App before trying again.`,
                         ),
                       )
                       .finally(() => setAcknowledging(false));
