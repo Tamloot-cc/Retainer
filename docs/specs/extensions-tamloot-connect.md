@@ -1152,9 +1152,8 @@ hold the previous session.
 Reconnecting an OAuth connection is the same button, with the connection's
 ID and generation. It shows the same inline settings, filled with the current
 values. "Disconnect account" and "View your runs" stay. The note under the
-card becomes: "Disconnecting stops imports now and keeps imported records in
-the workspace. Retainer then gives up this workspace's access in Tamloot,
-retrying for up to a day."
+card becomes: "Disconnecting stops imports; imported records stay. Retainer
+then gives up its access in Tamloot, retrying for up to a day."
 
 When `releaseNotice` is set, the tab shows it above the card, or above the
 connect button when the member has no connection, until they dismiss it:

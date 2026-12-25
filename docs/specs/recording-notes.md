@@ -727,8 +727,8 @@ and it cannot replace a person's fact.
 ### 11.3 The web app
 
 - **The event page** shows the notes above the transcript, as Markdown,
-  with "Written by AI from the transcript. Check it before you rely on
-  it." While `pending` it says "Writing the notes"; when `failed`, that
+  under the heading **AI notes**. The info button beside it says "Written by
+  AI from the transcript. Check before you rely on it." While `pending` it says "Writing the notes"; when `failed`, that
   they could not be written.
 - **What this meeting added.** Under the notes: the facts that cite the
   event, which `GET /v1/events/:id/claims` already returns, and the
