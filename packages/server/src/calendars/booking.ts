@@ -1,12 +1,49 @@
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
-import { readRecordBlock } from './object-items.js';
+import { readBlockedIntervals, readRecordBlock } from './object-items.js';
 import { CALENDAR_RANGE_MS, queryCalendarInTransaction } from './read.js';
 
 /** Competing bookings for the same member wait until the checked write commits. */
 export async function lockBookingMember(tx: Tx, workspace: string, member: string) {
   await tx`select pg_advisory_xact_lock(21058::int4, hashtext(${workspace + ':' + member}))`;
+}
+
+/** Each member's busy time, left out when their calendar's coverage is unknown. */
+export async function readSchedules(
+  tx: Tx,
+  schema: CompiledSchema,
+  caller: Caller,
+  members: readonly { member: string; calendar: boolean }[],
+  from: Date,
+  to: Date,
+  ignore: readonly string[] = [],
+) {
+  const synced = members.filter((m) => m.calendar).map((m) => m.member);
+  const recordsOnly = members.filter((m) => !m.calendar).map((m) => m.member);
+  // A records-only schedule never consults a linked meeting on the member's calendar.
+  const schedules = await readBlockedIntervals(
+    tx,
+    schema,
+    caller.workspaceId,
+    from,
+    to,
+    recordsOnly,
+    false,
+    ignore,
+  );
+  if (synced.length) {
+    const { availability } = await queryCalendarInTransaction(
+      tx,
+      schema,
+      caller,
+      { members: synced, from: from.toISOString(), to: to.toISOString(), busyOnly: true },
+      ignore,
+    );
+    for (const { id, coverage, busy } of availability)
+      if (coverage === 'complete') schedules.set(id, busy);
+  }
+  return schedules;
 }
 
 /**
@@ -20,6 +57,8 @@ export async function bookingFits(
   schema: CompiledSchema,
   caller: Caller,
   record: { id: string; object: CompiledObject },
+  /** Members whose time was offered from Retainer's records alone, whatever their calendar says. */
+  recordsOnly: readonly string[] = [],
 ) {
   const block = await readRecordBlock(tx, schema, caller.workspaceId, record);
   if (!block) return true;
@@ -27,12 +66,14 @@ export async function bookingFits(
   if (Date.parse(block.endsAt) - +from > CALENDAR_RANGE_MS) return false;
   for (const member of block.members.toSorted())
     await lockBookingMember(tx, caller.workspaceId, member);
-  const { availability } = await queryCalendarInTransaction(
+  const schedules = await readSchedules(
     tx,
     schema,
     caller,
-    { members: block.members, from: from.toISOString(), to: block.endsAt, busyOnly: true },
+    block.members.map((member) => ({ member, calendar: !recordsOnly.includes(member) })),
+    from,
+    new Date(block.endsAt),
     [record.id],
   );
-  return availability.every(({ coverage, busy }) => coverage === 'complete' && !busy.length);
+  return block.members.every((member) => schedules.get(member)?.length === 0);
 }

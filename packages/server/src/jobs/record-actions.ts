@@ -181,7 +181,13 @@ export function jobRecordActions(sql: Sql) {
             touchesTime(object, writes, !input.id) &&
             (await isAssignment(tx, lease.workspaceId, lease.jobId)) &&
             !(await beyondFamily(tx, scope, () =>
-              bookingFits(tx, context.schema, caller, { id: record.id, object }),
+              bookingFits(
+                tx,
+                context.schema,
+                caller,
+                { id: record.id, object },
+                request.capability?.recordsOnly,
+              ),
             ))
           )
             throw new AppError(

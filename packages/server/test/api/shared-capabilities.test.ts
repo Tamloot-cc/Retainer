@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   type AgentCapability,
   type CustomerAction,
+  GOOGLE_CALENDAR_REGISTRATION_ID,
   JOB_SDK_VERSION,
   type JobPlanVersionInput,
   type VoiceAgentDefinition,
@@ -883,6 +884,23 @@ it('books only a time the search would offer, notice included', async () => {
       },
     ];
   });
+  // The search reads records alone, so a meeting on a connected calendar changes nothing.
+  const { workspaceId, owner } = world;
+  const install = randomUUID();
+  const account = randomUUID();
+  const connection = randomUUID();
+  const calendar = randomUUID();
+  const actor = db.owner.json({ type: 'user', id: owner.userId });
+  await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
+    values(${install},${workspaceId},${GOOGLE_CALENDAR_REGISTRATION_ID},'1.0.0',${'a'.repeat(64)},'active','ok','integration','["read","write"]',${actor})`;
+  await db.owner`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
+    values(${account},${workspaceId},${GOOGLE_CALENDAR_REGISTRATION_ID},'fixture',${account},${account})`;
+  await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,source_account_id)
+    values(${connection},${workspaceId},${install},${actor},${owner.userId},'active',${account})`;
+  await db.owner`insert into calendars(id,workspace_id,kind,owner_id,owner_email,name,installation_id,connection_id,source_account_id,sync_interval,synced_at,covered_from,covered_to,state)
+    values(${calendar},${workspaceId},'member',${owner.userId},'boss@example.com','Calendar',${install},${connection},${account},300,now(),now()-interval '1 day',now()+interval '9 days','active')`;
+  await db.owner`insert into calendar_busy(workspace_id,calendar_id,source_item_id,starts_at,ends_at)
+    values(${workspaceId},${calendar},'away',now(),now()+interval '8 days')`;
   const job = await assignment(world);
   const { slots } = output(await job.use('find_visit'));
   const [first] = slots.map(({ slot }: { slot: string }) => slot).sort();

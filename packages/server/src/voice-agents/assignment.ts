@@ -168,6 +168,11 @@ const slotToken = ({
   accountOwner: string;
 }) => `${start}/${end}/${accountOwner}`;
 
+type CheckedSlots = Map<
+  string,
+  { start: string; end: string; accountOwner: string; calendar: boolean }
+>;
+
 export class AssignmentCapabilities {
   constructor(
     private readonly sql: Sql,
@@ -550,7 +555,7 @@ export class AssignmentCapabilities {
     binding: CustomerBinding,
     input: Args,
     /** The times checked so far. One time often fills a start, an end and a member. */
-    slots: Map<string, Awaited<ReturnType<AssignmentCapabilities['slot']>>>,
+    slots: CheckedSlots,
     target?: string,
   ) {
     const { tx, schema } = context;
@@ -583,9 +588,14 @@ export class AssignmentCapabilities {
     }
   }
 
-  private async values(context: Context, action: CustomerAction, input: Args, target?: string) {
+  private async values(
+    context: Context,
+    action: CustomerAction,
+    input: Args,
+    target?: string,
+    slots: CheckedSlots = new Map(),
+  ) {
     const values: Args = {};
-    const slots = new Map();
     for (const [key, binding] of Object.entries(actionBindings(action)))
       values[key] = await this.value(context, action, key, binding, input, slots, target);
     return values;
@@ -616,7 +626,8 @@ export class AssignmentCapabilities {
         const object = this.object(context, action.object);
         const target =
           action.kind === 'update' ? this.record(context, input.record, object.id) : undefined;
-        const values = await this.values(context, action, input, target?.id);
+        const slots: CheckedSlots = new Map();
+        const values = await this.values(context, action, input, target?.id, slots);
         const stored: Args = {};
         for (const [id, value] of Object.entries(values)) {
           const field = activeField(schema, id)?.field;
@@ -636,6 +647,9 @@ export class AssignmentCapabilities {
             .parse({ object: object.name, ...(target && { id: target.id }), values: stored }),
           capability: this.capability(context, action, {
             records: [{ operation, objectTypeId: object.id }],
+            recordsOnly: [...slots.values()]
+              .filter(({ calendar }) => !calendar)
+              .map(({ accountOwner }) => accountOwner),
           }),
         };
       }

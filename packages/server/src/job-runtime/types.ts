@@ -129,6 +129,8 @@ export type JobCapability = {
   outputs?: string[];
   /** The booking a WhatsApp confirmation is about, checked again as it goes out. */
   booking?: string;
+  /** Members whose time was offered from records alone, so their calendar is not consulted. */
+  recordsOnly?: string[];
 };
 export type JobOperation = JobOperationKind & { capability?: JobCapability };
 type JobOperationKind =

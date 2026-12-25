@@ -6,8 +6,7 @@ import {
   memberHandleIndex,
 } from '@retainer/shared';
 import { z } from 'zod';
-import { readBlockedIntervals } from '../calendars/object-items.js';
-import { queryCalendarInTransaction } from '../calendars/read.js';
+import { readSchedules } from '../calendars/booking.js';
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { hasBlockingObjects } from '../schema/calendar.js';
@@ -26,43 +25,6 @@ export const timePreference = z
   .refine(({ fromDate, toDate }) => !fromDate || !toDate || fromDate <= toDate);
 
 type TimePreference = z.infer<typeof timePreference>;
-
-/** Each member's busy time, left out when their calendar's coverage is unknown. */
-async function readSchedules(
-  tx: Tx,
-  schema: CompiledSchema,
-  caller: Caller,
-  members: readonly { member: string; calendar: boolean }[],
-  from: Date,
-  to: Date,
-  ignore: readonly string[] = [],
-) {
-  const synced = members.filter((m) => m.calendar).map((m) => m.member);
-  const recordsOnly = members.filter((m) => !m.calendar).map((m) => m.member);
-  // A records-only schedule never consults a linked meeting on the member's calendar.
-  const schedules = await readBlockedIntervals(
-    tx,
-    schema,
-    caller.workspaceId,
-    from,
-    to,
-    recordsOnly,
-    false,
-    ignore,
-  );
-  if (synced.length) {
-    const { availability } = await queryCalendarInTransaction(
-      tx,
-      schema,
-      caller,
-      { members: synced, from: from.toISOString(), to: to.toISOString(), busyOnly: true },
-      ignore,
-    );
-    for (const { id, coverage, busy } of availability)
-      if (coverage === 'complete') schedules.set(id, busy);
-  }
-  return schedules;
-}
 
 export async function findCustomerTimes(
   tx: Tx,
