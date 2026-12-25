@@ -58,10 +58,6 @@
   border-radius: 22%;
 }
 
-/* The square keeps its original orientation relative to the ring. */
-.retainer-mark[data-mood="idle"] .mark-turn {
-  transform: rotate(-43.7deg);
-}
 .retainer-mark[data-mood="stopping"] {
   --mark-bottom: 136.3deg;
 }
@@ -74,9 +70,10 @@
     will-change: transform;
   }
 
-  /* idle: the square levitates above the gap. */
-  .retainer-mark[data-mood="idle"] .mark-move {
-    animation: retainer-mark-drift var(--mark-cycle) ease-in-out infinite;
+  /* idle: at rest as the plain logo, with a small turn and back every 7 seconds.
+     The square turns with the ring, keeping its orientation relative to it. */
+  .retainer-mark[data-mood="idle"] .mark-turn {
+    animation: retainer-mark-nudge var(--mark-cycle) ease-in-out infinite;
   }
 
   /* listening: the whole mark breathes in. */
@@ -156,13 +153,19 @@
   }
 }
 
-@keyframes retainer-mark-drift {
+@keyframes retainer-mark-nudge {
   0%,
-  100% {
-    transform: translate(18px, -19px);
+  78% {
+    transform: none;
   }
-  50% {
-    transform: translate(84px, -88px);
+  86% {
+    transform: rotate(-40deg);
+  }
+  95% {
+    transform: rotate(8deg);
+  }
+  100% {
+    transform: none;
   }
 }
 @keyframes retainer-mark-breathe {

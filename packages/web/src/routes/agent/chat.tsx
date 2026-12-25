@@ -537,15 +537,15 @@ function Conversation({
           <MessageScrollerItem messageId="intro">
             <div className="flex flex-col gap-4">
               <div className="flex items-start gap-3">
-                <LogoMark mood={mood} size={32} className="shrink-0" />
-                <p className="pt-1.5 text-sm text-muted-foreground">
+                <LogoMark mood={mood} />
+                <p className="pt-1 text-sm text-muted-foreground">
                   {panelTitle
                     ? t`Ask the agent what you want to change about this automation.`
                     : i18n._(ABOUT)}
                 </p>
               </div>
               {locked || panelTitle ? null : (
-                <div className="ps-11">
+                <div className="ps-10">
                   <Suggestions onSend={send} />
                 </div>
               )}
