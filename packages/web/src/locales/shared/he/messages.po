@@ -129,6 +129,10 @@ msgstr "סגירה"
 msgid "Close navigation"
 msgstr "סגירת הניווט"
 
+#: src/ui/index.tsx
+msgid "Close side panel"
+msgstr "סגירת חלונית הצד"
+
 #: src/ui/shell.tsx
 msgid "Collapse sidebar"
 msgstr "צמצום סרגל הצד"

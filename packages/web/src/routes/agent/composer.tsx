@@ -13,6 +13,7 @@ import {
 import { useWorkspace } from '../../api/client.js';
 import { useDisplay } from '../../locales/format.js';
 import { cn, PANEL, PLACEMENT } from '../../ui/core.js';
+import { textDirection } from '../../ui/direction.js';
 import { Button } from '../../ui/index.js';
 import { composing, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
@@ -300,7 +301,7 @@ export function Composer({
             onFocus={() => setOpen(true)}
             onBlur={() => setOpen(false)}
             onKeyDown={key}
-            dir="auto"
+            dir={textDirection(text)}
             className="max-h-48 min-h-11 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-2 px-2 pb-2">
@@ -385,7 +386,9 @@ export function Composer({
               >
                 <Icon size={16} aria-hidden className="shrink-0 text-muted-foreground" />
                 <div className="flex min-w-0 flex-col">
-                  <span className="text-sm font-medium">{label}</span>
+                  <span dir="auto" className="max-w-full self-start text-sm font-medium">
+                    {label}
+                  </span>
                   {detail && (
                     <span className="line-clamp-2 text-xs text-muted-foreground">{detail}</span>
                   )}

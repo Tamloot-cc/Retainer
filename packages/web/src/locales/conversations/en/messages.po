@@ -624,10 +624,6 @@ msgstr "cleared"
 msgid "Close"
 msgstr "Close"
 
-#: src/routes/agent/automation.tsx
-msgid "Close chat"
-msgstr "Close chat"
-
 #: src/routes/recordings/notes-settings.tsx
 msgid "Company field"
 msgstr "Company field"

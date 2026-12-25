@@ -3,13 +3,20 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import type { JobDraftReview, JobPlanDetail, JobPlanVersion } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { useUiFormat } from '../../locales/format.js';
-import { Badge, Button, Loading, Notice, Page, SelectMenu } from '../../ui/index.js';
-import { EditWithAgent } from '../agent/automation.js';
+import {
+  Badge,
+  Button,
+  Loading,
+  Notice,
+  Page,
+  SelectMenu,
+  SidePanelLayout,
+} from '../../ui/index.js';
+import { AutomationChatPanel, EditChatToggle, useEditChat } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
-import { ChatThread } from '../agent/chat.js';
 import { decisionLink } from '../automations/decision-link.js';
 import { OperationFailure } from '../automations/failure.js';
 import { AutomationLink } from '../automations/link.js';
@@ -133,11 +140,7 @@ function VersionLayout({
   const focus = focusWords(objects, planFocus(version, plan.triggers, objects), i18n);
   const origin = versionOrigin(version, now, undefined, i18n);
   const { controls, feedback } = usePlanControls({ plan, live: 0, focus });
-  const [chatId, setChatId] = useState<string>();
-  const edit = useMutation({
-    mutationFn: () => api.automationChat(plan.id),
-    onSuccess: (chat) => setChatId(chat.id),
-  });
+  const chat = useEditChat(() => api.automationChat(plan.id));
   const restore = useMutation({
     mutationFn: async () => {
       const target = { kind: 'plan', id: plan.id } as const;
@@ -172,141 +175,126 @@ function VersionLayout({
   const problems = version.validation.status === 'valid' ? [] : (version.validation.problems ?? []);
   const voice = version.grantCeiling.calls;
   return (
-    <Page
-      breadcrumbs={
-        overview ? (
-          <AutomationBreadcrumbs current={version.name} />
-        ) : (
-          <AutomationBreadcrumbs
-            planId={plan.id}
-            planName={plan.name}
-            current={`Version ${version.number}`}
-          />
-        )
-      }
-      title={version.name}
-      description={
-        <StatusLine>
-          {badge || !overview ? (
-            <Badge tone={badge?.tone ?? status.tone}>{badge?.label ?? status.badge}</Badge>
+    <SidePanelLayout panel={<AutomationChatPanel chat={chat} name={version.name} />}>
+      <Page
+        breadcrumbs={
+          overview ? (
+            <AutomationBreadcrumbs current={version.name} />
           ) : (
-            <PlanStatusBadge plan={plan} />
-          )}
-          <span>{origin.charAt(0).toUpperCase() + origin.slice(1)}</span>
-          {active && active.id !== version.id ? (
-            <span>
-              <Trans>Version</Trans> {active.number} <Trans>is live</Trans>
-            </span>
+            <AutomationBreadcrumbs
+              planId={plan.id}
+              planName={plan.name}
+              current={`Version ${version.number}`}
+            />
+          )
+        }
+        title={version.name}
+        description={
+          <StatusLine>
+            {badge || !overview ? (
+              <Badge tone={badge?.tone ?? status.tone}>{badge?.label ?? status.badge}</Badge>
+            ) : (
+              <PlanStatusBadge plan={plan} />
+            )}
+            <span>{origin.charAt(0).toUpperCase() + origin.slice(1)}</span>
+            {active && active.id !== version.id ? (
+              <span>
+                <Trans>Version</Trans> {active.number} <Trans>is live</Trans>
+              </span>
+            ) : null}
+          </StatusLine>
+        }
+        titleActions={
+          overview ? (
+            controls
+          ) : (
+            <SelectMenu
+              label={t`Version`}
+              className="pointer-coarse:min-h-11"
+              value={version.id}
+              options={versions.map((v) => ({
+                value: v.id,
+                label: t`Version ${v.number} · ${versionStatus(v, plan, i18n).label}`,
+              }))}
+              onChange={(id) =>
+                void navigate({
+                  to: '/jobs/plans/$planId',
+                  params: { planId: plan.id },
+                  search: { version: id },
+                })
+              }
+            />
+          )
+        }
+        actions={<EditChatToggle chat={chat} canStart={canAskAgent} />}
+      >
+        {readError}
+        {overview ? feedback : null}
+        {chat.error ? <Notice error>{<OperationFailure error={chat.error} />}</Notice> : null}
+        {plan.operatorPauses?.map((pause) => (
+          <Notice key={pause.at} announce={false}>
+            <Trans>Operator paused this automation on</Trans> {format.timestamp(new Date(pause.at))}
+            . {pause.reason}
+          </Notice>
+        ))}
+        {restore.data ? (
+          <AutomationSetup requestId={restore.data.requestId} redirectDecision />
+        ) : canRestore ? (
+          <Strip
+            title={t`Restore this version?`}
+            text={`It becomes a new version and replaces version ${active.number}. You can undo it.`}
+          >
+            <Button touch disabled={restore.isPending} onClick={() => restore.mutate()}>
+              <Trans>Restore version</Trans>
+            </Button>
+          </Strip>
+        ) : null}
+        {restore.error ? <Notice error>{<OperationFailure error={restore.error} />}</Notice> : null}
+        {decision ?? <ProblemList problems={problems} />}
+        <div className="flex max-w-[860px] flex-col gap-8">
+          {version.note ? (
+            <p dir="auto" className="text-sm text-muted-foreground wrap-anywhere">
+              {version.note}
+            </p>
           ) : null}
-        </StatusLine>
-      }
-      titleActions={
-        overview ? (
-          controls
-        ) : (
-          <SelectMenu
-            label={t`Version`}
-            className="pointer-coarse:min-h-11"
-            value={version.id}
-            options={versions.map((v) => ({
-              value: v.id,
-              label: t`Version ${v.number} · ${versionStatus(v, plan, i18n).label}`,
-            }))}
-            onChange={(id) =>
-              void navigate({
-                to: '/jobs/plans/$planId',
-                params: { planId: plan.id },
-                search: { version: id },
-              })
+          {version.description ? (
+            <p dir="auto" className="text-[15px] leading-6 wrap-anywhere">
+              {version.description}
+            </p>
+          ) : null}
+          {starts ??
+            (overview && plan.triggers.length ? (
+              <JobTriggers planId={plan.id} triggers={plan.triggers} />
+            ) : null)}
+          <VersionGroups
+            rows={versionRows(version, { objects, tools, focus }, i18n)}
+            changes={changes}
+            extra={
+              voice
+                ? {
+                    messages: (
+                      <AutomationLink
+                        target={{ kind: 'voice_agent', id: voice.agentId }}
+                        className={linkClass}
+                      >
+                        <Trans>Voice settings</Trans>
+                      </AutomationLink>
+                    ),
+                  }
+                : {}
             }
           />
-        )
-      }
-      actions={
-        canAskAgent ? <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} /> : null
-      }
-    >
-      {chatId && (
-        <aside
-          aria-label={t`${version.name} chat`}
-          className="fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background md:w-[420px]"
-        >
-          <div className="flex justify-end border-b border-border p-2">
-            <Button touch onClick={() => setChatId(undefined)}>
-              <Trans>Close chat</Trans>
-            </Button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-hidden [--page-height:100%]">
-            <ChatThread id={chatId} panelTitle={version.name} />
-          </div>
-        </aside>
-      )}
-      {readError}
-      {overview ? feedback : null}
-      {edit.error ? <Notice error>{<OperationFailure error={edit.error} />}</Notice> : null}
-      {plan.operatorPauses?.map((pause) => (
-        <Notice key={pause.at} announce={false}>
-          <Trans>Operator paused this automation on</Trans> {format.timestamp(new Date(pause.at))}.{' '}
-          {pause.reason}
-        </Notice>
-      ))}
-      {restore.data ? (
-        <AutomationSetup requestId={restore.data.requestId} redirectDecision />
-      ) : canRestore ? (
-        <Strip
-          title={t`Restore this version?`}
-          text={`It becomes a new version and replaces version ${active.number}. You can undo it.`}
-        >
-          <Button touch disabled={restore.isPending} onClick={() => restore.mutate()}>
-            <Trans>Restore version</Trans>
-          </Button>
-        </Strip>
-      ) : null}
-      {restore.error ? <Notice error>{<OperationFailure error={restore.error} />}</Notice> : null}
-      {decision ?? <ProblemList problems={problems} />}
-      <div className="flex max-w-[860px] flex-col gap-8">
-        {version.note ? (
-          <p dir="auto" className="text-sm text-muted-foreground wrap-anywhere">
-            {version.note}
-          </p>
-        ) : null}
-        {version.description ? (
-          <p dir="auto" className="text-[15px] leading-6 wrap-anywhere">
-            {version.description}
-          </p>
-        ) : null}
-        {starts ??
-          (overview && plan.triggers.length ? (
-            <JobTriggers planId={plan.id} triggers={plan.triggers} />
-          ) : null)}
-        <VersionGroups
-          rows={versionRows(version, { objects, tools, focus }, i18n)}
-          changes={changes}
-          extra={
-            voice
-              ? {
-                  messages: (
-                    <AutomationLink
-                      target={{ kind: 'voice_agent', id: voice.agentId }}
-                      className={linkClass}
-                    >
-                      <Trans>Voice settings</Trans>
-                    </AutomationLink>
-                  ),
-                }
-              : {}
-          }
-        />
-        {versions.length > 1 ? (
-          <VersionList versions={versions} current={version} plan={plan} now={now} />
-        ) : null}
-        {canPreview ? <DryRun version={version} focus={focus} /> : null}
-        <PlanCode source={version.source} />
-        {overview ? (
-          <AutomationManagement target={{ kind: 'plan', id: plan.id }} actions={['delete']} />
-        ) : null}
-      </div>
-    </Page>
+          {versions.length > 1 ? (
+            <VersionList versions={versions} current={version} plan={plan} now={now} />
+          ) : null}
+          {canPreview ? <DryRun version={version} focus={focus} /> : null}
+          <PlanCode source={version.source} />
+          {overview ? (
+            <AutomationManagement target={{ kind: 'plan', id: plan.id }} actions={['delete']} />
+          ) : null}
+        </div>
+      </Page>
+    </SidePanelLayout>
   );
 }
 

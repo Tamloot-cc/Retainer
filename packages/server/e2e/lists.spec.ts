@@ -569,6 +569,7 @@ test.describe('Sales workspace', () => {
     await card.press('Enter');
     await expect(page.getByRole('dialog', { name: 'Globex pilot' })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Globex pilot' })).toBeHidden();
     await expect(card).toBeFocused();
     await page.screenshot({ path: '/tmp/retainer-web-board.png' });
 
@@ -620,6 +621,7 @@ test.describe('Sales workspace', () => {
     await movedEntry.click();
     await expect(page.getByRole('dialog', { name: 'Acme renewal' })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Acme renewal' })).toBeHidden();
     await expect(movedEntry).toBeFocused();
     const nextMonth = page.getByRole('button', { name: 'Next month' });
     const position = await nextMonth.boundingBox();

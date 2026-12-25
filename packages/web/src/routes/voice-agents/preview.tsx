@@ -15,6 +15,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { isolate } from '../../locales/format.js';
 import { englishI18n } from '../../locales/i18n.js';
+import { textDirection } from '../../ui/direction.js';
 import { Button, Checkbox, Muted, Notice } from '../../ui/index.js';
 import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
@@ -466,9 +467,13 @@ export function CustomerPreview({
             {history.map((turn) => (
               <li
                 key={turn.key}
+                dir={textDirection(turn.text)}
                 className="whitespace-pre-wrap wrap-anywhere rounded bg-muted/50 p-2"
               >
-                <strong>{turn.role === 'agent' ? definition.name : t`You`}</strong> {turn.text}
+                <strong>
+                  <bdi>{turn.role === 'agent' ? definition.name : t`You`}</bdi>
+                </strong>{' '}
+                {turn.text}
               </li>
             ))}
           </ol>
@@ -484,7 +489,7 @@ export function CustomerPreview({
                     {result.outcome.replaceAll('_', ' ')}
                     {result.reason && <div>{result.reason}</div>}
                     {result.output && (
-                      <pre className="whitespace-pre-wrap break-all">
+                      <pre dir="ltr" className="whitespace-pre-wrap break-all">
                         {JSON.stringify(result.output, null, 2)}
                       </pre>
                     )}
@@ -513,6 +518,7 @@ export function CustomerPreview({
               required
               maxLength={8000}
               value={text}
+              dir={textDirection(text)}
               onChange={(event) => write({ text: event.target.value, identify, number })}
               className="block min-h-16 w-full rounded border border-border bg-background p-2 text-sm"
             />

@@ -136,7 +136,9 @@ export default function ViewChatBlock({
           {preview?.name ?? t`View draft`}
         </h3>
         {preview?.description && (
-          <p className="text-sm text-muted-foreground">{preview.description}</p>
+          <p dir="auto" className="text-sm text-muted-foreground">
+            {preview.description}
+          </p>
         )}
       </div>
       {streaming ? (
@@ -238,10 +240,15 @@ export function ViewBuildPreview({
         {preview.groupBy
           ? groups?.slice(0, 5).map((group) => (
               <li key={group.overflow ? 'overflow' : (group.value ?? 'empty')}>
-                {groupDisplayLabel(group, groupField, i18n)} · {uiFormat.number(group.total)}
+                <bdi>{groupDisplayLabel(group, groupField, i18n)}</bdi> ·{' '}
+                {uiFormat.number(group.total)}
               </li>
             ))
-          : records.data?.records.map((record) => <li key={record.id}>{recordTitle(record)}</li>)}
+          : records.data?.records.map((record) => (
+              <li key={record.id}>
+                <bdi>{recordTitle(record)}</bdi>
+              </li>
+            ))}
       </ul>
     </>
   );

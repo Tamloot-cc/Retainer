@@ -66,6 +66,12 @@
       transform: translateX(var(--sheet-enter, 100%));
     }
   }
+  --animate-sheet-out: sheet-out 200ms cubic-bezier(0.32, 0.72, 0, 1);
+  @keyframes sheet-out {
+    to {
+      transform: translateX(var(--sheet-enter, 100%));
+    }
+  }
   --animate-bottom-sheet-in: bottom-sheet-in 240ms cubic-bezier(0.32, 0.72, 0, 1);
   @keyframes bottom-sheet-in {
     from {
@@ -162,6 +168,11 @@ input,
 select,
 textarea {
   touch-action: manipulation;
+}
+/* An empty field has no text to take a direction from, and would show a Hebrew placeholder left to
+   right. It follows the page until someone types. */
+:is(input, textarea)[dir="auto"]:placeholder-shown {
+  direction: inherit;
 }
 @media (pointer: coarse) {
   /* iOS zooms into fields with small text when they receive focus. */

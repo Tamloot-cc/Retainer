@@ -18,6 +18,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useMemo, useState } from 'react';
+import { textDirection } from '../../ui/direction.js';
 import { Button, CopyButton, JsonBlock, LogoMark, type LogoMood, Notice } from '../../ui/index.js';
 import {
   Bubble,
@@ -147,8 +148,8 @@ function ReasoningStep({
   return (
     <TraceCollapsible {...openState}>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="whitespace-pre-wrap text-xs" dir="auto">
-        {text}
+      <TraceCollapsibleContent className="whitespace-pre-wrap text-xs">
+        <div dir={textDirection(text)}>{text}</div>
       </TraceCollapsibleContent>
     </TraceCollapsible>
   );
@@ -222,7 +223,9 @@ function ToolStep({
               <JsonBlock label={t`Result`} value={part.output} />
             ) : null}
             {part.state === 'output-error' && part.errorText ? (
-              <p className="text-destructive">{part.errorText}</p>
+              <p dir="auto" className="text-destructive">
+                {part.errorText}
+              </p>
             ) : null}
           </>
         )}
@@ -379,7 +382,7 @@ function Sources({ parts }: { parts: ChatPart[] }) {
                     </span>
                   </TraceTitle>
                   <TraceIcon>
-                    <ArrowUpRight />
+                    <ArrowUpRight className="rtl:-scale-x-100" />
                   </TraceIcon>
                 </TraceLine>
               </a>

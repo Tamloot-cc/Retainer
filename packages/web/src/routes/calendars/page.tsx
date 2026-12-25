@@ -24,7 +24,7 @@ import { isolate } from '../../locales/format.js';
 import { CalendarHeader } from '../../ui/calendar.js';
 import { type CalendarColor, objectColor } from '../../ui/colors.js';
 import { ColorDot } from '../../ui/identity.js';
-import { Button, Inset, Loading, Notice, Page, Truncate } from '../../ui/index.js';
+import { Button, Inset, Loading, Notice, Page, SheetPresence, Truncate } from '../../ui/index.js';
 import { isPageKey, usePageKeys } from '../../ui/keyboard.js';
 import { Menu, MenuAction, MenuChoice, MenuChoices, MenuSeparator } from '../../ui/menu.js';
 import { NativeSelect } from '../../ui/native-select.js';
@@ -674,14 +674,16 @@ export function CalendarsPage() {
           ) : null}
         </div>
       </PhoneLayout.Provider>
-      {entry ? (
-        <RecordSheet
-          id={entry.id}
-          onClose={() => setEntry(undefined)}
-          readOnly={entry.readOnly}
-          calendarBlocking={blocking}
-        />
-      ) : null}
+      <SheetPresence item={entry}>
+        {(item) => (
+          <RecordSheet
+            id={item.id}
+            onClose={() => setEntry(undefined)}
+            readOnly={item.readOnly}
+            calendarBlocking={blocking}
+          />
+        )}
+      </SheetPresence>
       {slot ? (
         <ScheduleDialog
           slot={slot}

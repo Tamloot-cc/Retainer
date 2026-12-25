@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { signIn, submitKey } from './helpers.js';
+import { chooseKeyLanguage } from './localization-helpers.js';
 
 const chatLink = (page: import('@playwright/test').Page) =>
   page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Chat' });
@@ -180,6 +181,61 @@ test.describe('with the agent', () => {
     await expect(end).not.toBeInViewport();
     await page.getByRole('button', { name: 'Scroll to the latest message' }).click();
     await expect(end).toBeInViewport();
+  });
+
+  test('reads right to left in Hebrew, with English names in the text', async ({
+    page,
+    retainer: r,
+  }, info) => {
+    r.anthropic?.enqueue(
+      {
+        blocks: [{ type: 'tool_use', id: 'toolu_1', name: 'search', input: { query: 'Acme' } }],
+        stopReason: 'tool_use',
+      },
+      {
+        blocks: [
+          {
+            type: 'text',
+            text: [
+              'WhatsApp מחובר לסוכן, והנה הלקוחות:',
+              '',
+              '1. דנה לוי',
+              '2. Acme Robotics',
+              '',
+              '| שם | סטטוס |',
+              '| --- | --- |',
+              '| דנה לוי | פעילה |',
+              '| Acme Robotics | On hold. |',
+            ].join('\n'),
+          },
+        ],
+        stopReason: 'end_turn',
+      },
+    );
+    await signIn(page, r.url, r.keys.user);
+    await page.goto(`${r.url}/app/chat`);
+    await chooseKeyLanguage(page, 'he');
+    await page.getByRole('textbox', { name: 'הודעה' }).fill('WhatsApp מחובר?');
+    await page.getByRole('button', { name: 'שליחה', exact: true }).click();
+    const table = page.getByRole('table');
+    await expect(table).toHaveCSS('direction', 'rtl');
+    await expect(page.getByText('WhatsApp מחובר?').last()).toHaveCSS('direction', 'rtl');
+    const answer = page.getByText('WhatsApp מחובר לסוכן');
+    await expect(answer).toHaveCSS('direction', 'rtl');
+    // The first column is on the right, and list numbers sit inside the answer's right edge.
+    const first = await table.getByRole('columnheader', { name: 'שם' }).boundingBox();
+    const second = await table.getByRole('columnheader', { name: 'סטטוס' }).boundingBox();
+    expect(first?.x).toBeGreaterThan(second?.x ?? Number.POSITIVE_INFINITY);
+    const edge = (box: { x: number; width: number } | null) => (box ? box.x + box.width : 0);
+    expect(
+      edge(await page.getByRole('listitem').filter({ hasText: 'דנה לוי' }).boundingBox()),
+    ).toBeLessThan(edge(await answer.boundingBox()) - 10);
+    const step = page.getByRole('button', { name: /Acme/ }).first();
+    await step.click();
+    await page.mouse.move(0, 0);
+    const path = info.outputPath('chat-hebrew.png');
+    await page.screenshot({ path, animations: 'disabled' });
+    await info.attach('chat-hebrew', { path, contentType: 'image/png' });
   });
 
   test('scrolls a wide Markdown table inside a narrow chat', async ({ page, retainer: r }) => {
