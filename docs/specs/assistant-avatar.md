@@ -41,11 +41,12 @@ the palette.
 
 Every motion runs in the logo's 800 viewBox around the ring's center
 (400, 400) or the square's center (613, 177). While the ring turns, the square
-turns back by the same amount, so it travels the circle without rotating.
+turns back by the same amount, so it travels the circle without rotating. In idle
+and stopping it turns with the ring instead.
 
 | Mood      | Motion                                                                                 | Cycle |
 | --------- | -------------------------------------------------------------------------------------- | ----- |
-| idle      | The plain logo at rest; near the end of each cycle, a small turn (40°) and back        | 7 s   |
+| idle      | The plain logo at rest, then a small turn (40°) and back, ring and square as one piece | 7 s   |
 | listening | The whole mark breathes in, to 106%                                                    | 1.6 s |
 | thinking  | The square compresses during a wind-up, then grows as it sweeps counterclockwise      | 1.4 s |
 | reading   | The gap scans back and forth, pausing at each end                                      | 2.4 s |

@@ -70,8 +70,9 @@
     will-change: transform;
   }
 
-  /* idle: at rest as the plain logo, with a small turn and back every 7 seconds. */
-  .retainer-mark[data-mood="idle"] :is(.mark-turn, .mark-upright) {
+  /* idle: at rest as the plain logo, with a small turn and back every 7 seconds.
+     The square turns with the ring, keeping its orientation relative to it. */
+  .retainer-mark[data-mood="idle"] .mark-turn {
     animation: retainer-mark-nudge var(--mark-cycle) ease-in-out infinite;
   }
 
@@ -158,10 +159,10 @@
     transform: none;
   }
   86% {
-    transform: rotate(calc(-40deg * var(--dir)));
+    transform: rotate(-40deg);
   }
   95% {
-    transform: rotate(calc(8deg * var(--dir)));
+    transform: rotate(8deg);
   }
   100% {
     transform: none;
