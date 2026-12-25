@@ -1,6 +1,5 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { RING_PATH } from './brand.js';
-import { cn } from './core.js';
 
 /**
  * Each mood has a main animation in logo-mark.css and a duration (`--mark-cycle`).
@@ -8,7 +7,7 @@ import { cn } from './core.js';
  * its final pose until the caller changes the mood.
  */
 export const CYCLE = {
-  idle: { name: 'retainer-mark-drift', ms: 3200, once: false },
+  idle: { name: 'retainer-mark-nudge', ms: 7000, once: false },
   listening: { name: 'retainer-mark-breathe', ms: 1600, once: false },
   thinking: { name: 'retainer-mark-spin', ms: 1400, once: false },
   reading: { name: 'retainer-mark-scan', ms: 2400, once: false },
@@ -33,7 +32,7 @@ export type MoodEvent =
   | { type: 'cycle'; name: string; ended: boolean };
 
 /**
- * Most moods change at rest. Idle holds a different orientation and can leave
+ * Most moods change at rest. Idle rests most of its long cycle, so it leaves
  * immediately. Error and Stopping interrupt the current animation so people see
  * the result immediately. One-shot moods return to idle unless another waits.
  */
@@ -71,17 +70,15 @@ const POSE_LAYERS = ['breathe', 'turn', 'move', 'pop', 'upright'] as const;
  */
 export function LogoMark({
   mood = 'idle',
-  size = 32,
+  size = 28,
   tile = false,
   label,
-  className,
 }: {
   mood?: LogoMood;
-  /** Width and height in CSS pixels. Below 32 the square gets hard to see. */
+  /** Width and height in CSS pixels. Below 28 the square gets hard to see. */
   size?: number;
   tile?: boolean;
   label?: string;
-  className?: string;
 }) {
   const [state, dispatch] = useReducer(moodReducer, { shown: mood, next: null });
   const mark = useRef<HTMLSpanElement>(null);
@@ -128,7 +125,7 @@ export function LogoMark({
   return (
     <span
       ref={mark}
-      className={cn('retainer-mark', className)}
+      className="retainer-mark"
       data-mood={state.shown}
       data-tile={tile ? '' : undefined}
       style={{ width: size, height: size, '--mark-cycle': `${cycle.ms}ms` } as CSSProperties}

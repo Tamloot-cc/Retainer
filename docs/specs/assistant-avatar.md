@@ -41,11 +41,12 @@ the palette.
 
 Every motion runs in the logo's 800 viewBox around the ring's center
 (400, 400) or the square's center (613, 177). While the ring turns, the square
-turns back by the same amount, so it travels the circle without rotating.
+turns back by the same amount, so it travels the circle without rotating. In idle
+and stopping it turns with the ring instead.
 
 | Mood      | Motion                                                                                 | Cycle |
 | --------- | -------------------------------------------------------------------------------------- | ----- |
-| idle      | The tilted square levitates vertically above the top gap                              | 3.2 s |
+| idle      | The plain logo at rest, then a small turn (40°) and back, ring and square as one piece | 7 s   |
 | listening | The whole mark breathes in, to 106%                                                    | 1.6 s |
 | thinking  | The square compresses during a wind-up, then grows as it sweeps counterclockwise      | 1.4 s |
 | reading   | The gap scans back and forth, pausing at each end                                      | 2.4 s |
@@ -60,8 +61,8 @@ turn followed by a 0.48-second pause, with `cubic-bezier(0.65, 0, 0.35, 1)`.
 
 ## 4. Changing mood
 
-Most moods wait for the shown one to finish its cycle. Idle can leave its
-upright pose immediately. Error appears immediately, and Stopping starts and
+Most moods wait for the shown one to finish its cycle. Idle rests most of
+its long cycle, so it leaves immediately. Error appears immediately, and Stopping starts and
 ends as soon as the cancellation state changes. Both start from the current
 pose. Error finishes restoring the original pose before shaking. `moodReducer` holds the rule and
 has its own tests. The end of a cycle comes from the mood's main animation
@@ -75,7 +76,7 @@ changes the mood away and back, or remounts the mark.
 ## 5. Reduced motion
 
 With `prefers-reduced-motion: reduce` nothing animates. Each mood has a still
-pose: idle with the square at the top, thinking and working turned a quarter,
+pose: idle as the plain logo, thinking and working turned a quarter,
 reading turned to one end of its scan, saving with the square inside the ring,
 stopping with the square at the bottom, and error in coral. A mood changes at once.
 Callers say what is happening in words next to the mark, so the pose is never
@@ -84,8 +85,8 @@ the only signal.
 ## 6. Size and use
 
 - The mark fills its box. Without a tile it fills 92% of it; on the tile, 64%.
-- Use 32 px or more. At 28 px the square is about 2 px and the moods that move
-  only the square (idle, saving, error) are hard to tell apart.
+- The chat avatar is 28 px, the default. Don't go smaller: the square is about
+  3.5 px there, and saving, which moves mostly the square, gets hard to read.
 - It is decorative unless given a `label`. Next to a status text, leave the
   label out; the text is the accessible name.
 - `Loading` (in `ui/index.tsx`) is the page-level loading state: the mark

@@ -18,6 +18,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useMemo, useState } from 'react';
+import { textDirection } from '../../ui/direction.js';
 import { Button, CopyButton, JsonBlock, LogoMark, type LogoMood, Notice } from '../../ui/index.js';
 import {
   Bubble,
@@ -147,8 +148,8 @@ function ReasoningStep({
   return (
     <TraceCollapsible {...openState}>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="whitespace-pre-wrap text-xs" dir="auto">
-        {text}
+      <TraceCollapsibleContent className="whitespace-pre-wrap text-xs">
+        <div dir={textDirection(text)}>{text}</div>
       </TraceCollapsibleContent>
     </TraceCollapsible>
   );
@@ -222,7 +223,9 @@ function ToolStep({
               <JsonBlock label={t`Result`} value={part.output} />
             ) : null}
             {part.state === 'output-error' && part.errorText ? (
-              <p className="text-destructive">{part.errorText}</p>
+              <p dir="auto" className="text-destructive">
+                {part.errorText}
+              </p>
             ) : null}
           </>
         )}
@@ -379,7 +382,7 @@ function Sources({ parts }: { parts: ChatPart[] }) {
                     </span>
                   </TraceTitle>
                   <TraceIcon>
-                    <ArrowUpRight />
+                    <ArrowUpRight className="rtl:-scale-x-100" />
                   </TraceIcon>
                 </TraceLine>
               </a>
@@ -493,8 +496,8 @@ function AgentTurn({ mark, children }: { mark?: ReactNode; children: ReactNode }
   const { t } = useLingui();
   return (
     <Message aria-label={t`The agent`}>
-      {mark ?? <span aria-hidden className="w-8 shrink-0" />}
-      <MessageContent className="pt-1.5">{children}</MessageContent>
+      {mark ?? <span aria-hidden className="w-7 shrink-0" />}
+      <MessageContent className="pt-1">{children}</MessageContent>
     </Message>
   );
 }
@@ -570,7 +573,7 @@ const AgentMessage = memo(function AgentMessage({
   const { t } = useLingui();
   const answer = answerText(message);
   return (
-    <AgentTurn mark={mood ? <LogoMark mood={mood} size={32} className="shrink-0" /> : undefined}>
+    <AgentTurn mark={mood ? <LogoMark mood={mood} /> : undefined}>
       <AssistantParts
         message={message}
         streaming={answering}
@@ -719,7 +722,7 @@ export function ChatMessages({
       id: 'waiting',
       user: false,
       node: (
-        <AgentTurn mark={<LogoMark mood="thinking" size={32} className="shrink-0" />}>
+        <AgentTurn mark={<LogoMark mood="thinking" />}>
           <Trace>
             <TraceLine status="running">
               <TraceTitle>

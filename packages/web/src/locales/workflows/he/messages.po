@@ -200,11 +200,6 @@ msgstr "{0} ניסיונות"
 msgid "{0} changes"
 msgstr "{0} משתנה"
 
-#. placeholder {0}: version.name
-#: src/routes/jobs/version-page.tsx
-msgid "{0} chat"
-msgstr "צ׳אט {0}"
-
 #. placeholder {0}: error.remaining
 #: src/routes/automations/failure.tsx
 msgid "{0} couldn’t be stopped. Try again."
@@ -1536,10 +1531,6 @@ msgstr "בחירה…"
 #: src/routes/jobs/preview.tsx
 msgid "Close"
 msgstr "סגירה"
-
-#: src/routes/jobs/version-page.tsx
-msgid "Close chat"
-msgstr "סגירת צ׳אט"
 
 #: src/routes/jobs/plan-controls.tsx
 msgid "Close for now"

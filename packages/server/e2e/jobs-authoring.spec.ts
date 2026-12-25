@@ -1669,8 +1669,22 @@ test('turns on a new automation in its chat, keeps its thread and applies a late
     { chat_id: string }[]
   >`select chat_id from job_plans where id=${planId ?? ''}`;
   expect(attached?.chat_id).toBe(chatId);
-  await panel.getByRole('button', { name: 'Close chat' }).click();
-  await page.getByRole('button', { name: 'Edit with agent' }).click();
+  const toggle = page.getByRole('button', { name: 'Edit with agent' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  // It slides out without making the page scroll sideways.
+  await expect(panel).toHaveCSS('animation-name', 'sheet-out');
+  expect(await page.evaluate('document.documentElement.scrollWidth')).toBe(1440);
+  await expect(panel).toBeHidden();
+  await toggle.click();
+  await expect(panel.getByText('The reminder is ready.')).toBeVisible();
+  // On a phone the chat covers the page's button, so it carries the same one.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await panel.getByRole('button', { name: 'Edit with agent' }).click();
+  await expect(panel).toBeHidden();
+  await toggle.click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(panel.getByRole('button', { name: 'Edit with agent' })).toBeHidden();
   await expect(panel.getByText('The reminder is ready.')).toBeVisible();
   const detail = await request<AutomationDetail>(`/v1/automations/plan/${planId}`);
   accounts.anthropic.enqueue(

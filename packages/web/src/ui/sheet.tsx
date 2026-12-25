@@ -1,15 +1,41 @@
 import { useLingui } from '@lingui/react/macro';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { type ReactNode, useRef } from 'react';
+import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from 'react';
+import { cn } from './core.js';
 import { Button } from './index.js';
 import { composing, DISMISS_SHORTCUT, SHORTCUT_LAYER } from './keyboard.js';
 import { ShortcutSheetContext } from './shortcut-page.js';
+import { SIDE_SLIDE } from './side-panel.js';
+
+const Presence = createContext({ open: true, onClosed: () => {} });
+
+/**
+ * Lets a `Sheet` slide out. Keep it mounted and give it the open item, or undefined when there is
+ * none; it renders the last one until its sheet is gone. Items are compared by reference, so an
+ * item must be stable between renders.
+ */
+export function SheetPresence<T>({
+  item,
+  children,
+}: {
+  item: T | undefined;
+  children: (item: T) => ReactNode;
+}) {
+  const [last, setLast] = useState(item);
+  if (item !== undefined && item !== last) setLast(item);
+  const open = item !== undefined;
+  const state = useMemo(() => ({ open, onClosed: () => setLast(undefined) }), [open]);
+  const shown = item ?? last;
+  return shown === undefined ? null : (
+    <Presence.Provider value={state}>{children(shown)}</Presence.Provider>
+  );
+}
 
 /**
  * A panel that slides in from the right edge over the page, for a record
- * opened from a list. Render it to open it. It is non-modal: the page
- * behind stays usable, so opening another row swaps the content without
+ * opened from a list. Render it to open it, inside a `SheetPresence` so it can
+ * slide out when it closes. It is non-modal: the page behind stays usable, so opening another row swaps the content without
  * closing the sheet first. The close button and Escape call `onClose`;
  * layers inside it (an inline editor, a dialog) get Escape first.
  */
@@ -37,13 +63,14 @@ export function Sheet({
   children: ReactNode;
 }) {
   const { t } = useLingui();
+  const { open, onClosed } = useContext(Presence);
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
   return (
     <DialogPrimitive.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
       }}
       modal={false}
     >
@@ -65,6 +92,7 @@ export function Sheet({
             if (document.activeElement === document.body) {
               getReturnFocus?.(opener.current)?.focus({ preventScroll: true });
             }
+            if (!open) onClosed();
           }}
           // Clicking the list behind opens another record; it must not close the sheet.
           onInteractOutside={(e) => {
@@ -76,7 +104,10 @@ export function Sheet({
               opener.current = document.activeElement;
             e.preventDefault();
           }}
-          className="fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background shadow-[-6px_0_20px_var(--shadow-ink)] outline-none sm:w-[min(38rem,92vw)] motion-safe:animate-sheet-in rtl:shadow-[6px_0_20px_var(--shadow-ink)] rtl:[--sheet-enter:-100%]"
+          className={cn(
+            SIDE_SLIDE,
+            'fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background shadow-[-6px_0_20px_var(--shadow-ink)] outline-none sm:w-[min(38rem,92vw)] rtl:shadow-[6px_0_20px_var(--shadow-ink)]',
+          )}
         >
           <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border ps-4 pe-2">
             <div className="min-w-0 flex-1 truncate text-sm text-muted-foreground first-letter:uppercase">

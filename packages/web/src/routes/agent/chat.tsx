@@ -8,6 +8,7 @@ import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/
 import { MessageSquarePlus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { textDirection } from '../../ui/direction.js';
 import { Button, Dialog, Loading, LogoMark, Notice, Page, RelativeTime } from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
 import { dashboardKey } from '../dashboards/keys.js';
@@ -201,8 +202,10 @@ export function ChatsPage() {
                   params={{ id: chat.id }}
                   className="flex items-center gap-3 px-3 py-2.5 text-sm hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <span className="min-w-0 flex-1 truncate" dir="auto">
-                    {chat.title || t`Untitled chat`}
+                  <span className="flex min-w-0 flex-1">
+                    <span className="truncate" dir={textDirection(chat.title ?? '')}>
+                      {chat.title || t`Untitled chat`}
+                    </span>
                   </span>
                   {chat.client === 'whatsapp' ? (
                     <span className="shrink-0 text-xs text-muted-foreground">
@@ -497,6 +500,7 @@ function Conversation({
     (exchangeKeys.current.get(question.id) ?? question.id) === replyOffer.questionId
       ? replyOffer.replies
       : [];
+  const title = panelTitle || chat.title || t`New chat`;
   // Stable, so the memoized answers don't render again on every keystroke.
   const again = useRef(() => {});
   again.current = () => send(lastQuestion);
@@ -506,7 +510,11 @@ function Conversation({
       layout="fill"
       eyebrow={t`Chat`}
       eyebrowLink={{ to: '/chat' }}
-      title={panelTitle || chat.title || t`New chat`}
+      title={
+        <span dir={textDirection(title)} className="block truncate">
+          {title}
+        </span>
+      }
       actions={
         panelTitle ? undefined : (
           <>
@@ -534,15 +542,15 @@ function Conversation({
           <MessageScrollerItem messageId="intro">
             <div className="flex flex-col gap-4">
               <div className="flex items-start gap-3">
-                <LogoMark mood={mood} size={32} className="shrink-0" />
-                <p className="pt-1.5 text-sm text-muted-foreground">
+                <LogoMark mood={mood} />
+                <p className="pt-1 text-sm text-muted-foreground">
                   {panelTitle
                     ? t`What do you want to change?`
                     : t`Ask anything about your workspace.`}
                 </p>
               </div>
               {locked || panelTitle ? null : (
-                <div className="ps-11">
+                <div className="ps-10">
                   <Suggestions onSend={send} />
                 </div>
               )}

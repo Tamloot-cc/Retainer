@@ -6,6 +6,7 @@ import { MessageScroller as Scroller } from '@shadcn/react/message-scroller';
 import { ArrowDown } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { cn } from './core.js';
+import { textDirection } from './direction.js';
 import { Button } from './index.js';
 
 /** One turn in a chat. `end` is the person's side. */
@@ -64,17 +65,23 @@ export function MessageFooter({
 }
 
 /** The person's words in a chat, in a soft box on their side. */
-export function Bubble({ className, ...props }: ComponentProps<'div'>) {
+export function Bubble({
+  className,
+  children,
+  ...props
+}: Omit<ComponentProps<'div'>, 'children'> & { children: string }) {
   return (
     <div
       data-slot="bubble"
-      dir="auto"
+      dir={textDirection(children)}
       className={cn(
         'w-fit min-w-0 max-w-[85%] whitespace-pre-wrap rounded-2xl bg-muted px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere]',
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </div>
   );
 }
 

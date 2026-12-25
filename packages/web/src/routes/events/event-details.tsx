@@ -680,7 +680,7 @@ function CustomerEventActions({ id, event }: { id: string; event: EventDetails }
     <Row>
       <Badge>{event.conversation.outcome.replaceAll('_', ' ')}</Badge>
       {session.agentAvailable && canMutate(session) && (
-        <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} />
+        <EditWithAgent pending={edit.isPending} onClick={() => edit.mutate()} />
       )}
       {edit.error && (
         <Notice

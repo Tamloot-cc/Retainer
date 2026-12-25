@@ -5,8 +5,18 @@ import { Link, useLocation, useParams, useSearch } from '@tanstack/react-router'
 import { Ellipsis } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Badge, Button, Loading, Menu, MenuAction, Muted, Notice, Page } from '../../ui/index.js';
-import { AutomationChatPanel, EditWithAgent } from '../agent/automation.js';
+import {
+  Badge,
+  Button,
+  Loading,
+  Menu,
+  MenuAction,
+  Muted,
+  Notice,
+  Page,
+  SidePanelLayout,
+} from '../../ui/index.js';
+import { AutomationChatPanel, EditChatToggle, useEditChat } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
 import { decisionLink } from '../automations/decision-link.js';
 import { OperationFailure } from '../automations/failure.js';
@@ -71,11 +81,7 @@ function DraftAgent({
   const changeLabel = useChangeLabel();
   const changes = useAutomationChanges({ kind: 'voice_agent', id });
   const initialChat = useLocation({ select: (location) => location.state.automationChatId });
-  const [chatId, setChatId] = useState(initialChat);
-  const edit = useMutation({
-    mutationFn: () => api.voiceAutomationChat(id),
-    onSuccess: (chat) => setChatId(chat.id),
-  });
+  const chat = useEditChat(() => api.voiceAutomationChat(id), initialChat);
   const { agent, proposals } = data;
   const { name } = agent;
   const active = !!agent.active_version_id;
@@ -92,83 +98,79 @@ function DraftAgent({
           ['archive', 'delete', 'restore_archive'].includes(action),
       );
   return (
-    <div className="flex min-w-0">
-      <div className="min-w-0 flex-1">
-        <Page
-          title={<bdi>{name}</bdi>}
-          breadcrumbs={<AutomationBreadcrumbs current={name} />}
-          description={
-            archived ? (
-              <Badge>{simple ? t`Off` : t`Archived`}</Badge>
-            ) : active ? undefined : (
-              <Badge>
-                <Trans>Draft</Trans>
-              </Badge>
-            )
-          }
-          titleActions={
-            menu.length ? (
-              <Menu
-                label={t`More actions`}
-                align="end"
-                trigger={
-                  <Button size="icon" variant="ghost" aria-label={t`More actions`} touch>
-                    <Ellipsis size={18} aria-hidden />
-                  </Button>
-                }
-              >
-                {menu.map((option) => (
-                  <MenuAction
-                    key={option.action}
-                    destructive={option.action === 'delete'}
-                    disabled={changes.pending}
-                    onSelect={() => changes.run(option)}
-                  >
-                    {changeLabel(option, simple)}
-                  </MenuAction>
-                ))}
-              </Menu>
-            ) : null
-          }
-          actions={
-            !failure && !archived && session.agentAvailable && canMutate(session) ? (
-              <EditWithAgent pending={edit.isPending} onEdit={() => edit.mutate()} />
-            ) : null
-          }
-        >
-          {failure}
-          {changes.confirmation}
-          {changes.feedback}
-          {edit.error ? <Notice error>{<OperationFailure error={edit.error} />}</Notice> : null}
-          {selected && !shown.length ? (
-            <DoneStrip>
-              <Trans>This change is already decided, or is out of date.</Trans>{' '}
-              <Link className={linkClass} to="/automations/$id" params={{ id }}>
-                <Trans>Open the automation</Trans>
-              </Link>
-            </DoneStrip>
-          ) : null}
-          {!selected && !shown.length ? (
-            <Muted>
-              <Trans>Nothing is set up yet. Ask the agent to continue.</Trans>
-            </Muted>
-          ) : null}
-          {shown.map((proposal) => (
-            <ProposalReview
-              key={proposal.id}
-              id={id}
-              data={data}
-              proposal={proposal}
-              edit={active}
-              changeable={!failure && !archived && !proposal.automationRequestId}
-            />
-          ))}
-        </Page>
-      </div>
-      {chatId ? (
-        <AutomationChatPanel id={chatId} name={name} onClose={() => setChatId(undefined)} />
-      ) : null}
-    </div>
+    <SidePanelLayout panel={<AutomationChatPanel chat={chat} name={name} />}>
+      <Page
+        title={<bdi>{name}</bdi>}
+        breadcrumbs={<AutomationBreadcrumbs current={name} />}
+        description={
+          archived ? (
+            <Badge>{simple ? t`Off` : t`Archived`}</Badge>
+          ) : active ? undefined : (
+            <Badge>
+              <Trans>Draft</Trans>
+            </Badge>
+          )
+        }
+        titleActions={
+          menu.length ? (
+            <Menu
+              label={t`More actions`}
+              align="end"
+              trigger={
+                <Button size="icon" variant="ghost" aria-label={t`More actions`} touch>
+                  <Ellipsis size={18} aria-hidden />
+                </Button>
+              }
+            >
+              {menu.map((option) => (
+                <MenuAction
+                  key={option.action}
+                  destructive={option.action === 'delete'}
+                  disabled={changes.pending}
+                  onSelect={() => changes.run(option)}
+                >
+                  {changeLabel(option, simple)}
+                </MenuAction>
+              ))}
+            </Menu>
+          ) : null
+        }
+        actions={
+          <EditChatToggle
+            chat={chat}
+            canStart={!failure && !archived && session.agentAvailable && canMutate(session)}
+          />
+        }
+      >
+        {failure}
+        {changes.confirmation}
+        {changes.feedback}
+        {chat.error ? <Notice error>{<OperationFailure error={chat.error} />}</Notice> : null}
+        {selected && !shown.length ? (
+          <DoneStrip>
+            <Trans>This change is already decided, or is out of date.</Trans>{' '}
+            <Link className={linkClass} to="/automations/$id" params={{ id }}>
+              <Trans>Open the automation</Trans>
+            </Link>
+          </DoneStrip>
+        ) : null}
+        {!selected && !shown.length ? (
+          <Muted>
+            <Trans>Nothing is set up yet. Ask the agent to continue.</Trans>
+          </Muted>
+        ) : null}
+        {shown.map((proposal) => (
+          <ProposalReview
+            key={proposal.id}
+            id={id}
+            data={data}
+            proposal={proposal}
+            edit={active}
+            changeable={!failure && !archived && !proposal.automationRequestId}
+          />
+        ))}
+      </Page>
+    </SidePanelLayout>
   );
 }
 

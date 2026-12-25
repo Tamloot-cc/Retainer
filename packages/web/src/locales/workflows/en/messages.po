@@ -200,11 +200,6 @@ msgstr "{0} attempts"
 msgid "{0} changes"
 msgstr "{0} changes"
 
-#. placeholder {0}: version.name
-#: src/routes/jobs/version-page.tsx
-msgid "{0} chat"
-msgstr "{0} chat"
-
 #. placeholder {0}: error.remaining
 #: src/routes/automations/failure.tsx
 msgid "{0} couldn’t be stopped. Try again."
@@ -1536,10 +1531,6 @@ msgstr "Choose…"
 #: src/routes/jobs/preview.tsx
 msgid "Close"
 msgstr "Close"
-
-#: src/routes/jobs/version-page.tsx
-msgid "Close chat"
-msgstr "Close chat"
 
 #: src/routes/jobs/plan-controls.tsx
 msgid "Close for now"

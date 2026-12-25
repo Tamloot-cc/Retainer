@@ -624,10 +624,6 @@ msgstr "נוקה"
 msgid "Close"
 msgstr "סגירה"
 
-#: src/routes/agent/automation.tsx
-msgid "Close chat"
-msgstr "סגירת צ׳אט"
-
 #: src/routes/recordings/notes-settings.tsx
 msgid "Company field"
 msgstr "שדה חברה"
