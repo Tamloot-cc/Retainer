@@ -132,6 +132,13 @@ function actionKey(messageId: string, name: string, input: Args) {
     .digest('hex');
 }
 
+/** The final text says what the actions did, so it stays whole and the earlier words get the rest. */
+function wholeReply(before: string[], final: string, limit: number) {
+  const room = Math.max(0, limit - final.length - 2);
+  const earlier = before.join('\n\n').slice(0, room).trimEnd();
+  return (earlier ? `${earlier}\n\n${final}` : final).slice(0, limit);
+}
+
 export async function runCustomerReply({
   session,
   model,
@@ -186,15 +193,16 @@ export async function runCustomerReply({
         const response = await model(session, messages, signal);
         for (const kind of Object.keys(usage) as (keyof Usage)[])
           usage[kind] += response.usage[kind];
-        if (response.text.trim()) written.push(response.text.trim());
-        if (!response.calls.length && response.text.trim())
+        const said = response.text.trim();
+        if (!response.calls.length && said)
           return {
             status: 'reply_ready' as const,
-            text: written.join('\n\n').slice(0, session.limits.replyLength),
+            text: wholeReply(written, said, session.limits.replyLength),
             actions,
             usage,
           };
         if (!response.calls.length) throw new Error('The model did not reply');
+        if (said) written.push(said);
         messages.push({ calls: response.calls, text: response.text });
         const results: Array<Call & { result: CustomerActionResult }> = [];
         for (const call of response.calls) {

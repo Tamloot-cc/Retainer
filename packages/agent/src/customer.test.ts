@@ -74,6 +74,28 @@ it('sends what the agent wrote beside an action, and nothing from a failed attem
   });
 });
 
+it('keeps the final text whole when the agent wrote too much before it', async () => {
+  const answer = async (before: string, final: string) => {
+    const outcome = await runCustomerReply({
+      session: session(),
+      model: vi
+        .fn<CustomerTextModel>()
+        .mockResolvedValueOnce({ ...result, text: before })
+        .mockResolvedValueOnce({ ...reply, text: final }),
+      action: vi.fn().mockResolvedValue({ outcome: 'refused' }),
+      text: 'Book me in',
+      messageId: 'message',
+    });
+    return 'text' in outcome ? outcome.text : '';
+  };
+  const refused = 'That time was taken.';
+  const long = await answer(`First. ${'a'.repeat(3000)}`, refused);
+  expect(long).toHaveLength(1500);
+  expect(long.startsWith('First.')).toBe(true);
+  expect(long.endsWith(`\n\n${refused}`)).toBe(true);
+  expect(await answer('Early words.', 'b'.repeat(2000))).toBe('b'.repeat(1500));
+});
+
 it('retries before an effect, and fences failures after an effect', async () => {
   const action = vi.fn().mockResolvedValue({ outcome: 'done' });
   const model = vi
