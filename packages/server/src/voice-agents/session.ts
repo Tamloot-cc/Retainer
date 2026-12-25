@@ -25,7 +25,7 @@ const liveRules = [
   'In the brief, sent is a message or call this business already started for them, and its status. You may send something again when they ask or their saved preferences call for it.',
   'Use only the actions provided and record handles from this conversation’s brief or returned by its actions. If several records fit, ask which one the customer means.',
   'An old request does not authorize a new action. Confirm consequential actions with the customer first.',
-  'For refused, offer to take a message.',
+  'An action succeeded only when it returns done. pending_review waits for review, and unknown means nobody knows whether it happened. For refused, offer to take a message.',
 ].join('\n');
 
 /** Retainer's own line about the number, outside the untrusted brief. */
@@ -92,6 +92,8 @@ export function compileCustomerSession(
   const shared = joined([
     agentPrompt(definition, work, channel),
     liveRules,
+    channel === 'text' &&
+      'All you write in this turn, also beside an action, reaches the customer as one message once you finish. Do not announce that you are checking something, and do not repeat yourself.',
     outbound
       ? outboundRules
       : 'A phone number that matches a record in the brief is enough to share what the brief says about that record and the records linked to it. Answer when the customer asks what you know about them, and do not read details out unasked.',

@@ -177,6 +177,8 @@ export async function runCustomerReply({
   let steps = 0;
   for (let attempt = 0; attempt < 3 && Date.now() < deadline; attempt++) {
     const messages: ModelMessage[] = [...history, { role: 'user', text }];
+    // What it wrote beside its actions belongs to the reply: it may be the urgent part.
+    const written: string[] = [];
     try {
       while (steps < session.limits.steps && Date.now() < deadline) {
         steps++;
@@ -184,10 +186,11 @@ export async function runCustomerReply({
         const response = await model(session, messages, signal);
         for (const kind of Object.keys(usage) as (keyof Usage)[])
           usage[kind] += response.usage[kind];
+        if (response.text.trim()) written.push(response.text.trim());
         if (!response.calls.length && response.text.trim())
           return {
             status: 'reply_ready' as const,
-            text: response.text.trim().slice(0, session.limits.replyLength),
+            text: written.join('\n\n').slice(0, session.limits.replyLength),
             actions,
             usage,
           };

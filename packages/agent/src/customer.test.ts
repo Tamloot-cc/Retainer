@@ -54,6 +54,26 @@ it('runs only the listed actions and shows their results with the reply', async 
   });
 });
 
+it('sends what the agent wrote beside an action, and nothing from a failed attempt', async () => {
+  const model = vi
+    .fn<CustomerTextModel>()
+    .mockResolvedValueOnce({ ...result, text: 'Lost words.', calls: [{ ...call, name: 'gone' }] })
+    .mockRejectedValueOnce(new Error('lost model'))
+    .mockResolvedValueOnce({ ...result, text: 'Call 101 now.' })
+    .mockResolvedValueOnce(reply);
+  const outcome = await runCustomerReply({
+    session: session(),
+    model,
+    action: vi.fn().mockResolvedValue({ outcome: 'done' }),
+    text: 'My face is swollen',
+    messageId: 'message',
+  });
+  expect(outcome).toMatchObject({
+    status: 'reply_ready',
+    text: `Call 101 now.\n\n${reply.text}`,
+  });
+});
+
 it('retries before an effect, and fences failures after an effect', async () => {
   const action = vi.fn().mockResolvedValue({ outcome: 'done' });
   const model = vi

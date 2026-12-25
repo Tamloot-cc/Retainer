@@ -450,6 +450,8 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
           { system_blocks: string[] }[]
         >`select system_blocks from agent_sessions where id=${sessionId}`;
         expect(session?.system_blocks.join('\n')).toContain(playbook);
+        // A visit's tools report success in their own shape, not with `done`.
+        expect(session?.system_blocks[0]).toContain('ok: true');
         const message = String(claim.body.task.firstMessage);
         expect(JSON.parse(required(message.match(/<input>\n([\s\S]+)\n<\/input>/)?.[1]))).toEqual({
           context: null,

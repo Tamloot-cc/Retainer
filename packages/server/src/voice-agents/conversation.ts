@@ -464,8 +464,10 @@ export class CustomerConversations {
       const tools = row.preview_by
         ? (await this.agents.checkInTransaction(tx, row.workspace_id, definition)).contracts
         : contracts.tools;
-      const members = await memberChoices(tx, schema, definition);
-      const work = await agentGoal(tx, row.workspace_id, row.agent_id);
+      const [members, work] = await Promise.all([
+        memberChoices(tx, schema, definition),
+        agentGoal(tx, row.workspace_id, row.agent_id),
+      ]);
       const compile = (brief: string) =>
         compileCustomerSession(
           definition,
@@ -492,7 +494,8 @@ export class CustomerConversations {
                 person: called?.label ?? null,
               },
         );
-      if (row.channel === 'voice') prepared.brief = await fitPhoneBrief(compile, prepared.brief);
+      if (row.channel === 'voice')
+        prepared.brief = await fitPhoneBrief(compile, prepared.brief, row.direction === 'inbound');
       const session = compile(prepared.brief);
       const ensureTime = () => {
         if (signal?.aborted || (row.channel === 'voice' && Date.now() >= voiceDeadline))

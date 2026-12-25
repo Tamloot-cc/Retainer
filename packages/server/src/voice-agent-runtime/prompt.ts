@@ -1,11 +1,7 @@
 import type { VoiceAgentDefinition } from '@retainer/shared';
 import type { AgentGoal } from '../db/agent-work.js';
 
-export type PromptChannel = 'voice' | 'text' | 'email';
-type PromptAgent = Pick<
-  VoiceAgentDefinition,
-  'name' | 'language' | 'instructions' | 'knowledge' | 'voice' | 'text' | 'email'
->;
+type PromptChannel = 'voice' | 'text' | 'email';
 
 export const joined = (parts: (string | false | undefined)[]) => parts.filter(Boolean).join('\n\n');
 
@@ -18,14 +14,9 @@ const rules = [
   'You need not say that you are an AI. If someone asks whether you are a person, a machine or an AI, say truthfully that you are an AI assistant.',
 ].join('\n');
 
-/** How a live action answers. A visit's tools answer in another shape (`jobs/agent-bridge.ts`). */
-const liveResult =
-  'An action succeeded only when it returns done. pending_review waits for review, and unknown means nobody knows whether it happened.';
-const channelRule: Record<PromptChannel, string> = {
-  voice: `Use short spoken sentences and ask one question at a time. ${liveResult}`,
-  text: `Use short paragraphs without stage directions. ${liveResult}`,
-  email:
-    'This is a visit between conversations, and nobody is waiting on the line. An action succeeded only when it returns ok: true. Otherwise its error says why, and whether it may already have happened.',
+const manner = {
+  voice: 'Use short spoken sentences and ask one question at a time.',
+  text: 'Use short paragraphs without stage directions.',
 };
 
 /**
@@ -33,7 +24,7 @@ const channelRule: Record<PromptChannel, string> = {
  * (voice agents spec §5.1). Nothing here may depend on the channel, the
  * person or the time.
  */
-export function agentCore(agent: PromptAgent, work: AgentGoal | undefined) {
+export function agentCore(agent: VoiceAgentDefinition, work: AgentGoal | undefined) {
   return joined([
     `You are the agent this team calls ${JSON.stringify(agent.name)}. You work with people in calls, WhatsApp chats and email, and are the same agent in all of them. Speak and write ${agent.language} unless they use or ask for another language.`,
     rules,
@@ -46,9 +37,16 @@ export function agentCore(agent: PromptAgent, work: AgentGoal | undefined) {
 
 /** The core and the channel's small addition: all that one agent's prompts share on a channel. */
 export function agentPrompt(
-  agent: PromptAgent,
+  agent: VoiceAgentDefinition,
   work: AgentGoal | undefined,
   channel: PromptChannel,
 ) {
-  return joined([agentCore(agent, work), channelRule[channel], agent[channel]?.style]);
+  const { style } = agent[channel] ?? {};
+  return joined([
+    agentCore(agent, work),
+    // A visit may do more than write email, so the style says what it is for.
+    channel === 'email'
+      ? style && `When you write an email:\n${style}`
+      : joined([manner[channel], style]),
+  ]);
 }

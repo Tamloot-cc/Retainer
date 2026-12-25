@@ -24,9 +24,6 @@ it('starts every channel with the same words and adds only that channel’s styl
     expect(prompt.startsWith(core)).toBe(true);
     return prompt.slice(core.length);
   });
-  // A live action and a visit's tool report success in different words.
-  expect(added.map((text) => text.includes('ok: true'))).toEqual([false, false, true]);
-  expect(added.map((text) => text.includes('returns done'))).toEqual([true, true, false]);
   expect(added.map((text) => text.match(/\w+ tone\./g))).toEqual([
     ['Voice tone.'],
     ['Text tone.'],

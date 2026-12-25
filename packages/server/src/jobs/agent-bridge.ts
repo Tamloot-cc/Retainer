@@ -492,6 +492,7 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
       extensionTools: {},
       baseSystemPrompt: [
         'Work on this job for one bounded visit. Use only the offered tools and intent slots.',
+        'This is a visit between conversations, and nobody is waiting on the line. An action succeeded only when it returns ok: true. Otherwise its error says why, and whether it may already have happened.',
         'An Unknown send may have happened. Do not repeat it or use a new slot to send it again.',
         ...(capabilities.length
           ? [

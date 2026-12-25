@@ -21,8 +21,15 @@ export async function fitsOutboundPrompt(session: CustomerSession) {
 }
 
 // Brief entries are ordered by priority, handles first. Never cut JSON or a goal.
-export async function fitPhoneBrief(compile: (brief: string) => CustomerSession, brief: string) {
+export async function fitPhoneBrief(
+  compile: (brief: string) => CustomerSession,
+  brief: string,
+  /** Someone is waiting for the answer, so count only a prompt that may really be too long. */
+  inbound = false,
+) {
   const instructions = liveInstructions(compile('[]'));
+  // Prose takes well over two characters a token, Hebrew included.
+  if (inbound && instructions.length + brief.length <= 31000) return brief;
   if (Buffer.byteLength(instructions) + Buffer.byteLength(brief) <= 15500) return brief;
   const tokens = await tokenizer();
   const remaining = 15500 - tokens(instructions);

@@ -84,7 +84,10 @@ it('keeps an incoming call with a long goal within what the phone model takes', 
     );
   const brief = JSON.stringify([{ record: 'r1' }, ...Array(20).fill({ note: '5 '.repeat(500) })]);
   expect(countTokens(liveInstructions(inbound(brief)))).toBeGreaterThan(16_384);
-  const fitted = await fitPhoneBrief(inbound, brief);
+  const fitted = await fitPhoneBrief(inbound, brief, true);
   expect(JSON.parse(fitted).length).toBeGreaterThan(1);
+  // An ordinary prompt keeps its whole brief, without the slow count.
+  const usual = JSON.stringify([{ note: 'שלום '.repeat(2000) }]);
+  expect(await fitPhoneBrief(inbound, usual, true)).toBe(usual);
   expect(countTokens(liveInstructions(inbound(fitted)))).toBeLessThan(16_000);
 });

@@ -227,6 +227,7 @@ For each channel:
 | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Voice   | The voice, the greeting, a few lines of spoken style, the longest call, the silence that ends one, whether calls are recorded |
 | Text    | A few lines of written style                                                                                                  |
+| Email   | A few lines of style for the email it writes in its assignments                                                               |
 
 - **Knowledge is given upfront, not looked up.** The spikes found that an
   agent with the whole business card in its instructions answers price and
@@ -358,11 +359,12 @@ in writing.
   (`voice-agent-runtime/prompt.ts`): the agent's name and language, Retainer's
   common rules, the goal and the completion criteria of the plan that belongs
   to the agent, its instructions, and the business knowledge. The channel then
-  adds one rule of Retainer's and its own style (`voice`, `text` or `email`).
-  A conversation goes on with the live rules and the brief, and a visit with
-  what its plan says to do in that visit. The goal is the live plan's in a
+  adds its manner and its own style (`voice`, `text` or `email`). How the work
+  runs, such as what an action returns, is told where it runs: a conversation
+  goes on with the live rules and the brief, and a visit with what its plan
+  says to do in that visit. The goal is the live plan's in a
   conversation and the job's own version in a visit.
-- **Assembling it calls no model. It is fixed text and the version's own
+- **Assembling it calls no model.** It is fixed text and the version's own
   fields put together, so it stays in the core.
 - **The fixed rules** are Retainer's and the same for every agent. A number
   that matches a record is enough to share what the brief says about that
@@ -378,6 +380,9 @@ in writing.
   gives another. It also says whether the number matches no record, one or
   several, or that the lookup was too slow to tell. A conversation without a
   number has no such line. A preview with a chosen number has the same one.
+- **A written reply is all the agent wrote.** The model often writes beside an
+  action, and that text can be the urgent part. The text runtime joins it with
+  the final text into one message, and the prompt says so.
 - **Message actions are marked.** A tool has `message: true` when it is the
   hand-over (§8.7) or another `create` action for the same object. The voice
   runtime uses the mark after a call (§5.3).
