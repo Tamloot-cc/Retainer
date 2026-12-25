@@ -513,10 +513,9 @@ function ChannelSection({
       ? channel.starts
         ? t`It answers calls, and calls people.`
         : t`It answers calls.`
-      : isSetUp(channel)
-        ? t`It calls people.`
-        : '',
+      : t`It calls people.`,
   };
+  const needsNumber = kind === 'phone' && !isSetUp(channel);
   const canTry = kind !== 'email' && !!definition && !!overview.agentId && canMutate(session);
   return (
     <Section
@@ -526,10 +525,8 @@ function ChannelSection({
           {!isSetUp(channel) ? t`Not set up` : on ? t`On` : t`Off`}
         </Badge>
       }
-      hint={texts[kind]}
-      text={
-        kind === 'phone' && !isSetUp(channel) ? t`Give it a phone number or a web link.` : undefined
-      }
+      hint={needsNumber ? undefined : texts[kind]}
+      text={needsNumber ? t`Give it a phone number or a web link.` : undefined}
       actions={
         <>
           {toggle && editable && isSetUp(channel) ? (

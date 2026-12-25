@@ -12,17 +12,15 @@ import {
 export function ExtensionCard(
   props: {
     title: string;
-    /** Guidance behind an info button beside the title. */
-    hint?: string | undefined;
     children: ReactNode;
     actions?: ReactNode;
   } & ({ icon: LucideIcon } | { leading: ReactNode }),
 ) {
-  const { title, hint, children, actions } = props;
+  const { title, children, actions } = props;
   const leading = 'icon' in props ? <ReviewIcon icon={props.icon} /> : props.leading;
   return (
     <ReviewCard>
-      <ReviewCardHeader title={title} hint={hint} leading={leading} />
+      <ReviewCardHeader title={title} leading={leading} />
       <ReviewCardBody>{children}</ReviewCardBody>
       {actions ? <ReviewCardFooter>{actions}</ReviewCardFooter> : null}
     </ReviewCard>

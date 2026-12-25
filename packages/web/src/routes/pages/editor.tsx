@@ -14,11 +14,11 @@ import {
   ActionGroup,
   Button,
   Disclosure,
+  FormField,
   Input,
   Label,
   Notice,
   Page,
-  WithHint,
 } from '../../ui/index.js';
 import { useDraft } from '../draft.js';
 import { objectByName } from '../state.js';
@@ -108,15 +108,10 @@ function SourceFields({
           onChange={(event) => onChange({ ...value, title: event.target.value })}
         />
       </Label>
-      <div className="grid gap-1.5">
-        <WithHint
-          label={t`HTML file`}
-          hint={t`One file, with its styles, scripts and images inside. Your agent can write it for you.`}
-        >
-          <span className="text-sm font-medium">
-            <Trans>HTML file</Trans>
-          </span>
-        </WithHint>
+      <FormField
+        label={t`HTML file`}
+        hint={t`One file, with its styles, scripts and images inside. Your agent can write it for you.`}
+      >
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-muted-foreground">
             <bdi>{size ? t`${size} KB` : t`No file chosen`}</bdi>
@@ -149,7 +144,7 @@ function SourceFields({
               : t`This file isn’t UTF-8 text, so it can’t be used.`}
           </Notice>
         ) : null}
-      </div>
+      </FormField>
       <Disclosure summary={t`Personalize each link`}>
         <div className="grid gap-3 px-3 pb-3">
           <p className="text-sm text-muted-foreground">

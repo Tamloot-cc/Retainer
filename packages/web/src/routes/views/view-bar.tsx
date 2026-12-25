@@ -719,7 +719,7 @@ export function ViewDialog({
         {fieldKind && layout ? (
           <FormField
             label={i18n._(layout.label)}
-            info={i18n._(layout.hint)}
+            hint={i18n._(layout.hint)}
             error={!candidates.length ? missing : undefined}
           >
             {candidates.length ? (
@@ -734,7 +734,7 @@ export function ViewDialog({
         ) : null}
         <FormField
           label={t`Who can see it`}
-          hint={ownsIt ? undefined : t`Only its creator can change this`}
+          note={ownsIt ? undefined : t`Only its creator can change this`}
         >
           {ownsIt ? (
             <Segmented

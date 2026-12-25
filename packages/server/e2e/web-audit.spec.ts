@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.js';
-import { refreshVisiblePage, signIn } from './helpers.js';
+import { expectHint, refreshVisiblePage, signIn } from './helpers.js';
 import { selectInitialView } from './view-fixture.js';
 
 const mainLink = (page: Page, name: string) =>
@@ -672,9 +672,7 @@ test.describe('chat drafts and first-run actions', () => {
     await page.getByRole('link', { name: 'New dashboard' }).click();
     await expect(page).toHaveURL(/\/chat\?new=dashboard$/);
     await page.goto(`${r.url}/app/chat`);
-    await page.getByRole('button', { name: /^About / }).click();
-    await expect(page.getByRole('tooltip')).toContainText('Only you can see your chats.');
-    await page.keyboard.press('Escape');
+    await expectHint(page, 'Chat', 'Only you can see your chats.');
     await expect(page.getByRole('list', { name: 'Suggestions' })).toBeVisible();
     await expect(
       page.getByText('Ask a question above to start one.', { exact: false }),

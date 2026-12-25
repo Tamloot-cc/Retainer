@@ -161,7 +161,7 @@ export function ParameterEditor({
                 </label>
                 <FormField
                   label={t`Fields the visitor can see`}
-                  info={t`Leave empty to only link the record to the answers.`}
+                  hint={t`Leave empty to only link the record to the answers.`}
                   {...(repeats(row)
                     ? {
                         error: t`Give each field its own name in the page.`,

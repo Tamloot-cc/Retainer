@@ -92,7 +92,7 @@ export function PersonalizeFields({
           <FormField
             key={key}
             label={label}
-            hint={
+            note={
               isRecipient(parameter) ? t`Recipient` : parameter.required ? t`Required` : t`Optional`
             }
           >
@@ -137,7 +137,7 @@ export function PersonalizeFields({
         </div>
       )}
       {hasRecipient(parameters) ? null : (
-        <FormField label={t`Recipient`} hint={t`Optional`}>
+        <FormField label={t`Recipient`} note={t`Optional`}>
           <RecordSelect
             label={t`Recipient`}
             value={value.recipient}
@@ -147,8 +147,8 @@ export function PersonalizeFields({
       )}
       <FormField
         label={t`Related records`}
-        hint={t`Optional`}
-        info={t`Linked to the answers. Nothing shows on the page.`}
+        note={t`Optional`}
+        hint={t`Linked to the answers. Nothing shows on the page.`}
       >
         <RecordSelect
           label={t`Related records`}

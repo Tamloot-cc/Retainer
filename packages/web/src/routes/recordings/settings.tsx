@@ -4,7 +4,7 @@ import type { RecordingSettingsInput } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, useWorkspace } from '../../api/client.js';
-import { Muted, Notice, Segmented, Stack, Switch, WithHint } from '../../ui/index.js';
+import { FormField, Muted, Notice, Segmented, Stack, Switch } from '../../ui/index.js';
 import { SettingsSection } from '../../ui/settings-section.js';
 import { QueryError } from '../state.js';
 import { NotesSettings } from './notes-settings.js';
@@ -115,15 +115,10 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
                 t`Ask your agent to propose contact and conversation destinations for an admin to approve.`}
             </Muted>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <WithHint
-              label={t`Keep audio`}
-              hint={t`Meeting history stays after audio expires. Deleting a recording’s event deletes its audio too.`}
-            >
-              <p className="text-sm font-medium">
-                <Trans>Keep audio</Trans>
-              </p>
-            </WithHint>
+          <FormField
+            label={t`Keep audio`}
+            hint={t`Meeting history stays after audio expires. Deleting a recording’s event deletes its audio too.`}
+          >
             {canEdit ? (
               <Segmented
                 label={t`Keep audio`}
@@ -136,7 +131,7 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
             ) : (
               <Muted>{i18n._((KEEP.find((k) => k.value === keep) ?? KEEP[0]).label)}</Muted>
             )}
-          </div>
+          </FormField>
         </fieldset>
         {save.error && !save.variables?.notes ? <Notice error>{saveError}</Notice> : null}
       </SettingsSection>

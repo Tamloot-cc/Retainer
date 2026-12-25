@@ -194,14 +194,11 @@ export function ReviewCard({
 export function ReviewCardHeader({
   leading,
   title,
-  hint,
   meta,
   status,
 }: {
   leading?: ReactNode;
   title: ReactNode;
-  /** Guidance behind an info button beside a title that is plain text. */
-  hint?: string | undefined;
   meta?: ReactNode;
   status?: ReactNode;
 }) {
@@ -211,14 +208,12 @@ export function ReviewCardHeader({
       {leading}
       <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
         <div className="min-w-0 flex-1 basis-60 space-y-1">
-          <WithHint label={typeof title === 'string' ? title : ''} hint={hint}>
-            <h3
-              id={id}
-              className="min-w-0 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]"
-            >
-              {title}
-            </h3>
-          </WithHint>
+          <h3
+            id={id}
+            className="min-w-0 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]"
+          >
+            {title}
+          </h3>
           {meta ? (
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground [&>*]:min-w-0 [&>*]:max-w-full">
               {meta}

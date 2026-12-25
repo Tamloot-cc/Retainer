@@ -64,7 +64,7 @@ import { SettingsDialog } from './settings-dialog.js';
 import { type SettingsFailure, SettingsWriteError, useSettingsWrite } from './settings-errors.js';
 import { SettingsFrame, useSettingsNavigation } from './settings-navigation.js';
 import { SimpleSidebarSetting } from './simple-sidebar.js';
-import { TimeZoneSetting } from './time-zone.js';
+import { TimeZoneSection } from './time-zone.js';
 import { AgentWhatsAppSettings } from './whatsapp.js';
 import { WorkspaceTemplateField } from './workspace-template.js';
 
@@ -109,11 +109,7 @@ export function SettingsPage() {
         <Stack>
           {(openedAdvanced || search.tab === 'memory') && <MemoryTab />}
           {(openedAdvanced || search.tab === 'recording') && <RecordingSettingsPanel canEdit />}
-          {session.jobsAvailable ? (
-            <SettingsSection title={t`Time zone`} hint={t`Workspace schedules use this time zone.`}>
-              <TimeZoneSetting />
-            </SettingsSection>
-          ) : null}
+          <TimeZoneSection />
         </Stack>
       </SettingsFrame>
     );
@@ -1023,11 +1019,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
           </Stack>
         </form>
       </SettingsSection>
-      {session.jobsAvailable ? (
-        <SettingsSection title={t`Time zone`} hint={t`Workspace schedules use this time zone.`}>
-          <TimeZoneSetting />
-        </SettingsSection>
-      ) : null}
+      <TimeZoneSection />
       <SimpleSidebarSetting />
       {canDelete ? <DeleteWorkspace state={state} /> : null}
     </>

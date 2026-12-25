@@ -439,7 +439,7 @@ function AddParticipant({
           onChange={(e) => setHandle(e.target.value)}
         />
       </FormField>
-      <FormField label={t`Role`} hint={t`Optional`}>
+      <FormField label={t`Role`} note={t`Optional`}>
         <Input
           aria-label={t`Participant role`}
           value={role}

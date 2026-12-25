@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { refreshVisiblePage, signIn } from './helpers.js';
+import { expectHint, refreshVisiblePage, signIn } from './helpers.js';
 
 /**
  * Recording in the web app (recording spec §12, §16.2 "Web"): record with a
@@ -179,8 +179,6 @@ test('uses the workspace notes destination and renders pending, failed and ready
   await page.reload();
   const notes = page.getByRole('heading', { name: 'AI notes' }).locator('../..');
   await expect(notes.getByRole('heading', { name: 'Decision' })).toBeVisible();
-  await notes.getByRole('button', { name: /^About / }).click();
-  await expect(page.getByRole('tooltip')).toContainText('Written by AI from the transcript.');
-  await page.keyboard.press('Escape');
+  await expectHint(notes, 'AI notes', 'Written by AI from the transcript.');
   await expect(notes.getByText('Launch in June.', { exact: true })).toBeVisible();
 });

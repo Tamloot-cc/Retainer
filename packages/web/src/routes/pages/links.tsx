@@ -374,7 +374,7 @@ export function CreateLinkDialog({
           {mode === 'personalized' ? (
             <PersonalizeFields parameters={parameters} value={personal} onChange={setPersonal} />
           ) : null}
-          <FormField label={t`Your note`} hint={t`Optional. Visitors never see it.`}>
+          <FormField label={t`Your note`} note={t`Optional. Visitors never see it.`}>
             <Input
               touch
               aria-label={t`Your note`}
@@ -386,7 +386,7 @@ export function CreateLinkDialog({
           </FormField>
           <FormField
             label={t`Stops working on`}
-            hint={t`Optional, in your time zone`}
+            note={t`Optional, in your time zone`}
             {...(past ? { error: t`Choose a time in the future.`, errorId: `${id}-past` } : {})}
           >
             <Input

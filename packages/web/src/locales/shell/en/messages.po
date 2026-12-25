@@ -2741,7 +2741,6 @@ msgstr "This server doesn’t run the workspace agent."
 msgid "This version has no permission to send."
 msgstr "This version has no permission to send."
 
-#: src/accounts/settings.tsx
 #: src/accounts/time-zone.tsx
 msgid "Time zone"
 msgstr "Time zone"
@@ -3062,7 +3061,7 @@ msgstr "Workspace overview"
 msgid "Workspace results"
 msgstr "Workspace results"
 
-#: src/accounts/settings.tsx
+#: src/accounts/time-zone.tsx
 msgid "Workspace schedules use this time zone."
 msgstr "Workspace schedules use this time zone."
 

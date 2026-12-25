@@ -2741,7 +2741,6 @@ msgstr "שרת זה אינו מפעיל את הסוכן של סביבת העבו
 msgid "This version has no permission to send."
 msgstr "לגרסה הזאת אין הרשאת שליחה."
 
-#: src/accounts/settings.tsx
 #: src/accounts/time-zone.tsx
 msgid "Time zone"
 msgstr "אזור זמן"
@@ -3062,7 +3061,7 @@ msgstr "סקירת סביבת העבודה"
 msgid "Workspace results"
 msgstr "תוצאות חיפוש סביבות עבודה"
 
-#: src/accounts/settings.tsx
+#: src/accounts/time-zone.tsx
 msgid "Workspace schedules use this time zone."
 msgstr "לוחות הזמנים בסביבת העבודה משתמשים באזור הזמן הזה."
 

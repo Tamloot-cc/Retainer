@@ -4,7 +4,7 @@ import { createOrganization, setOrganizationMember } from '../src/workspaces/org
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { callTool } from '../test/helpers/app.js';
 import { expect, test } from './accounts-fixtures.js';
-import { selectViewLevel } from './helpers.js';
+import { expectHint, selectViewLevel } from './helpers.js';
 
 // Accounts mode in the browser (accounts spec 5, 8). Google is faked; the
 // web app and the server are the real ones.
@@ -122,11 +122,11 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
   await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
   const workspaceName = page.getByLabel('Workspace name', { exact: true });
   await expect(workspaceName).toHaveValue('Ana Sales');
-  await page.getByRole('button', { name: /^About .*Workspace name/ }).click();
-  await expect(page.getByRole('tooltip')).toContainText(
+  await expectHint(
+    page,
+    'Workspace name',
     'The address stays the same, so links and agents keep working.',
   );
-  await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { name: 'Delete workspace' })).toBeVisible();
   const settingsAddress = page.url();
   await workspaceName.fill('Ana Sales Team');

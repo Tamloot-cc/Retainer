@@ -382,8 +382,8 @@ export function FormField({
   label,
   apiName,
   descriptionLine,
+  note,
   hint,
-  info,
   error,
   errorId,
   className,
@@ -396,9 +396,9 @@ export function FormField({
   /** Agent view: the description, as a muted line under the label. */
   descriptionLine?: string | undefined;
   /** A word or two always in view, such as Required. */
+  note?: string;
+  /** Guidance behind an info button. */
   hint?: string;
-  /** Longer guidance, behind an info button. */
-  info?: string;
   error?: string;
   errorId?: string;
   className?: string;
@@ -412,10 +412,10 @@ export function FormField({
           {label}
           {apiName ? <ApiName>{apiName}</ApiName> : null}
         </span>
-        {hint ? <span className="text-xs font-normal text-muted-foreground">{hint}</span> : null}
-        {info ? (
+        {note ? <span className="text-xs font-normal text-muted-foreground">{note}</span> : null}
+        {hint ? (
           <span className="-ms-2 self-center">
-            <InfoHint label={label}>{info}</InfoHint>
+            <InfoHint label={label}>{hint}</InfoHint>
           </span>
         ) : null}
       </div>
@@ -1022,7 +1022,7 @@ export function ExternalLink({ href, children }: { href: string; children: React
     <span>{children}</span>
   );
 }
-export { InfoHint, Tooltip, WithHint };
+export { Tooltip, WithHint };
 export function Sourced({ children }: { children: ReactNode }) {
   return <span className="underline decoration-dotted underline-offset-4">{children}</span>;
 }
