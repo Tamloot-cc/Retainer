@@ -45,7 +45,7 @@ import { logWhatsAppEvent } from '../memory/whatsapp-event.js';
 import { findLiveRecord } from '../records/read.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
-import { whatsappRefusal } from './capabilities.js';
+import { confirmedContacts, whatsappRefusal } from './capabilities.js';
 import { activeField, definitionObject } from './definition.js';
 import { callableNumbers } from './scope.js';
 import {
@@ -133,17 +133,10 @@ async function capabilityRefusal(
     return 'whatsapp_template_unavailable';
   if (whatsappRefusal(schema, action, contact.data)) return 'whatsapp_no_consent';
   if (action.kind === 'whatsapp_send') return null;
-  const status = activeField(schema, action.bookingStatus)?.field.key;
-  const link = activeField(schema, action.bookingContact)?.field.id;
-  const [record] =
-    booking && link
-      ? await tx<{ data: Record<string, unknown> }[]>`select r.data from records r
-          join record_links l on l.source_record_id=r.id and l.field_id=${link}
-          where r.id=${booking} and r.deleted_at is null and l.target_record_id=${contact.id}`
-      : [];
-  return status && record?.data[status] === action.confirmedValue
-    ? null
-    : 'whatsapp_booking_changed';
+  const [record] = await tx<{ id: string; data: Record<string, unknown> }[]>`select id,data
+    from records where id=${booking ?? null} and deleted_at is null`;
+  const contacts = record && (await confirmedContacts(tx, schema, action, record));
+  return contacts?.includes(contact.id) ? null : 'whatsapp_booking_changed';
 }
 
 export class OutboundWhatsApp {
@@ -237,7 +230,10 @@ export class OutboundWhatsApp {
     if (locked) {
       await lockPhoneBudget(tx);
       // Number reassignment and the operator's WhatsApp switch share this lock.
-      const [active] = await whatsappLines(tx, workspace, grant.numberId, true);
+      const [active] = await whatsappLines(tx, workspace, {
+        numberId: grant.numberId,
+        lockAgent: true,
+      });
       if (!active || active.version !== line.version || active.number !== line.number)
         return 'whatsapp_line_unavailable' as const;
     }

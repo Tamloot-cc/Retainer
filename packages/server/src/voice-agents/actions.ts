@@ -45,12 +45,12 @@ import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { stableJson } from '../stable-json.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
 import {
+  confirmedContacts,
   dateRange,
   LIST_LIMIT,
   peopleTypes,
   personConversations,
   presentFields,
-  sameCapability,
   templateValues,
   whatsappRefusal,
 } from './capabilities.js';
@@ -67,6 +67,7 @@ import {
   definitionObject,
   takesMessage,
 } from './definition.js';
+import { sameAction } from './power.js';
 import { callableNumbers, currentScope, resolveScope, type ScopedRecord } from './scope.js';
 import {
   type CustomerAuthority,
@@ -97,12 +98,17 @@ type TemplateApproval = { sid: string; contentHash: string } | null;
 type TemplateDispatch = {
   reservation: string;
   request: Parameters<WhatsAppProvider['send']>[0];
-  /** What to put on the timeline once the provider accepts it. */
-  event?: Omit<Parameters<typeof logWhatsAppEvent>[3], 'at'>;
-  actor?: Actor;
+  /** What to put on the timeline once the provider accepts it, and whose send it is. */
+  timeline?: { event: Omit<Parameters<typeof logWhatsAppEvent>[3], 'at'>; actor: Actor };
 };
 type Execution =
-  | { result: CustomerActionResult; touched?: string[]; dispatch?: TemplateDispatch }
+  | {
+      result: CustomerActionResult;
+      touched?: string[];
+      dispatch?: TemplateDispatch;
+      /** A page link's address, which is never stored. */
+      url?: string;
+    }
   | { jobId: string; touched: string[] }
   | { lookup: string };
 type ActionContext = {
@@ -192,7 +198,7 @@ export function storedValue(
   return isMemberSet(field) && !Array.isArray(value) ? memberIdsIn(value) : value;
 }
 
-export function filterOutputs(action: Extract<CustomerAction, { kind: 'tool' }>, output: unknown) {
+function filterOutputs(action: Extract<CustomerAction, { kind: 'tool' }>, output: unknown) {
   if (!output || typeof output !== 'object' || Array.isArray(output)) return {};
   return Object.fromEntries(
     action.outputs.flatMap((key) =>
@@ -415,7 +421,7 @@ async function stillHas(tx: Tx, row: ConversationRow, action: CustomerAction) {
   if (live.version_id === row.version_id) return true;
   const { definition } = await loadCustomerVersion(tx, live.version_id);
   const now = definition.actions.find(({ name }) => name === action.name);
-  return !!now && actionInChannel(now, row.channel) && sameCapability(action, now);
+  return !!now && actionInChannel(now, row.channel) && sameAction(action, now);
 }
 
 export class CustomerActions {
@@ -523,10 +529,14 @@ export class CustomerActions {
           const resolved =
             row.scope ??
             (await resolveScope(tx, row.workspace_id, schema, definition, row.caller_number));
-          const scope = await reach(
-            resolved,
-            action.kind === 'list' ? definitionObject(schema, action.object)?.id : undefined,
-          );
+          // A time search names no record, so it needs no fresh look at what is in reach.
+          const scope =
+            action.kind === 'find_times'
+              ? resolved
+              : await reach(
+                  resolved,
+                  action.kind === 'list' ? definitionObject(schema, action.object)?.id : undefined,
+                );
           // Records that left stay in the stored scope, so no handle is ever used twice.
           const joined = scope.filter(({ id }) => !resolved.some((entry) => entry.id === id));
           const known = [...resolved, ...joined];
@@ -624,7 +634,7 @@ export class CustomerActions {
           if (!call) throw new Error('Customer action insertion returned no timestamp');
           return {
             result,
-            url: await address(result),
+            url: 'url' in execution ? execution.url : undefined,
             dispatch: 'dispatch' in execution ? execution.dispatch : undefined,
             job_id: job,
             action,
@@ -916,8 +926,8 @@ export class CustomerActions {
             example: true,
           },
         };
-      const { id } = await this.pageLink(context, action, scope, { inputs: values });
-      return { result: { outcome: 'done', output: { link: id } }, touched: referenced };
+      const { id, url } = await this.pageLink(context, action, scope, { inputs: values });
+      return { result: { outcome: 'done', output: { link: id } }, touched: referenced, url };
     }
     if (!object) return refused('This object is unavailable');
     const stored = locked?.data ?? target?.example;
@@ -1090,12 +1100,11 @@ export class CustomerActions {
     )
       return 'Booking or consent fields are unavailable';
     const data = (await scopedData(tx, [booking])).get(booking.id)?.data;
-    if (data?.[statusField.field.key] !== action.confirmedValue)
-      return 'Confirm the booking before sending a message';
-    const [link] = await tx<{ target_record_id: string }[]>`select target_record_id
-      from record_links where source_record_id=${booking.id} and field_id=${contactField.field.id}`;
+    const contacts =
+      data && (await confirmedContacts(tx, schema, action, { id: booking.id, data }));
+    if (!contacts) return 'Confirm the booking before sending a message';
     const contact = scope.find(
-      (entry) => entry.id === link?.target_record_id && (entry.matched || entry.createdContact),
+      (entry) => entry.id === contacts[0] && (entry.matched || entry.createdContact),
     );
     if (!contact || contact.object !== consentField.object.id)
       return 'The booking contact must match this conversation';
@@ -1198,23 +1207,26 @@ export class CustomerActions {
         request: { from: line.number, to, sid: template.sid, variables },
         ...(!confirms &&
           event && {
-            event: {
-              id: reservation,
-              eventType: event.id,
-              focus: null,
-              summary: `The business sent a WhatsApp message.\n${text}`,
-              recordId: contact.id,
-              to,
+            timeline: {
+              event: {
+                id: reservation,
+                eventType: event.id,
+                focus: null,
+                summary: `The business sent a WhatsApp message.\n${text}`,
+                recordId: contact.id,
+                to,
+              },
+              actor: context.caller.actor,
             },
-            actor: context.caller.actor,
           }),
       },
     };
   }
 
   /** Acceptance is already saved. A schema or event error leaves it intact. */
-  private async logDispatch(workspace: string, { event, actor }: TemplateDispatch) {
-    if (!event || !actor) return;
+  private async logDispatch(workspace: string, { timeline }: TemplateDispatch) {
+    if (!timeline) return;
+    const { event, actor } = timeline;
     await inWorkspace(this.conversations.agents.sql, workspace, async (tx) => {
       await lockSchemaShared(tx, workspace);
       await lockJobConfiguration(tx, workspace);

@@ -9,6 +9,7 @@ import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
 import { type CallForJobs, deliverJobCall, deliverToAssignments } from '../job-runtime/calls.js';
+import { withoutPageAddresses } from '../page-address.js';
 import { configuredNotesField, readNotesSettings } from '../recordings/notes-settings.js';
 import type { WriteContext } from '../records/write.js';
 import { getSchema } from '../schema/compiled.js';
@@ -175,7 +176,7 @@ export async function logCustomerEvent(
         channel: VOICE_AGENT_CHANNEL,
         externalId: row.id,
         title: definition.name,
-        summary: finish.summary,
+        summary: withoutPageAddresses(finish.summary),
         occurredAt: occurredAt.toISOString(),
         fields,
         participants:

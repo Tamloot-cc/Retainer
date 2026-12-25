@@ -22,6 +22,7 @@ import {
   toolContract,
 } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
+import { failedRuns } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import { familyScope } from '../job-runtime/family-fence.js';
 import type {
@@ -45,16 +46,17 @@ import {
 } from './actions.js';
 import {
   assignmentLimit,
+  confirmedContacts,
   dateRange,
   LIST_LIMIT,
   peopleTypes,
   personConversations,
   presentFields,
-  sameCapability,
   templateValues,
   whatsappRefusal,
 } from './capabilities.js';
 import { actionBindings, activeField, customerTool, definitionObject } from './definition.js';
+import { sameAction } from './power.js';
 import { scopeOfCall } from './scope.js';
 import {
   type CustomerAuthority,
@@ -83,12 +85,12 @@ export type JobToolContracts = {
 };
 
 /** The effects an assignment has, as the job broker performs them. */
-export type CapabilityBroker = {
+type CapabilityBroker = {
   invoke(lease: JobLease, request: JobEffect, guard?: Guard): Promise<JobActionResult>;
   poll(lease: JobLease, actionId: string, guard?: Guard): Promise<JobActionResult>;
 };
 
-export type CapabilityOutcome = { output: unknown } | { effect: JobActionResult };
+type CapabilityOutcome = { output: unknown } | { effect: JobActionResult };
 
 const invalid = (message: string, code = 'invalid_capability_input') =>
   new AppError(422, code, message);
@@ -232,7 +234,7 @@ export class AssignmentCapabilities {
       const action = named(found?.version);
       const offered =
         found?.version.id === versionId ? action : named(await loadCustomerVersion(tx, versionId));
-      if (!found || !action || !offered || !sameCapability(offered, action))
+      if (!found || !action || !offered || !sameAction(offered, action))
         throw new AppError(
           403,
           'job_capability_unavailable',
@@ -252,14 +254,12 @@ export class AssignmentCapabilities {
         throw invalid(
           unknown ? `${name} has no argument "${unknown}"` : `${name} needs "${missing}"`,
         );
-      if (authority.fence) {
-        const scope = await familyScope(tx, lease);
-        if (scope && assignmentLimit(schema, action, scope.types))
-          throw invalid(
-            `${name} works only in a live conversation, where the person is the one asking`,
-            'live_conversation_only',
-          );
-      }
+      const scope = await reach(tx, lease, schema, version);
+      if (scope.events && assignmentLimit(schema, action, scope.types))
+        throw invalid(
+          `${name} works only in a live conversation, where the person is the one asking`,
+          'live_conversation_only',
+        );
       const context: Context = {
         tx,
         lease,
@@ -267,7 +267,7 @@ export class AssignmentCapabilities {
         version,
         authority,
         timeZone: await workspaceZone(tx, lease.workspaceId),
-        ...(await reach(tx, lease, schema, version)),
+        ...scope,
       };
       const reads = await this.read(context, action, input);
       if (reads) return { output: reads.output };
@@ -317,9 +317,7 @@ export class AssignmentCapabilities {
     { tx, lease }: Context,
     intent: Awaited<ReturnType<AssignmentCapabilities['intent']>>,
   ) {
-    const failed = await tx<{ id: string }[]>`select id from job_runs where job_id=${lease.jobId}
-      and state in ('failed','fenced') and number>(select coalesce(max(number),0) from job_runs
-        where job_id=${lease.jobId} and state='settled')`;
+    const failed = await failedRuns(tx, lease);
     const keys = [lease.runId, ...failed.map(({ id }) => id)].map((id) => jobIntentKey(id, intent));
     const [action] = await tx<{ id: string }[]>`select id from job_actions
       where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
@@ -546,6 +544,8 @@ export class AssignmentCapabilities {
     key: string,
     binding: CustomerBinding,
     input: Args,
+    /** The times checked so far. One time often fills a start, an end and a member. */
+    slots: Map<string, Awaited<ReturnType<AssignmentCapabilities['slot']>>>,
     target?: string,
   ) {
     const { tx, schema } = context;
@@ -560,7 +560,10 @@ export class AssignmentCapabilities {
       }
       case 'slot': {
         const owner = 'accountOwner' in action ? action.accountOwner : undefined;
-        const slot = await this.slot(context, value, owner, target ? [target] : []);
+        const key = String(value);
+        const slot =
+          slots.get(key) ?? (await this.slot(context, value, owner, target ? [target] : []));
+        slots.set(key, slot);
         return binding.part === 'member' ? slot.accountOwner : slot[binding.part];
       }
       case 'record': {
@@ -577,8 +580,9 @@ export class AssignmentCapabilities {
 
   private async values(context: Context, action: CustomerAction, input: Args, target?: string) {
     const values: Args = {};
+    const slots = new Map();
     for (const [key, binding] of Object.entries(actionBindings(action)))
-      values[key] = await this.value(context, action, key, binding, input, target);
+      values[key] = await this.value(context, action, key, binding, input, slots, target);
     return values;
   }
 
@@ -683,11 +687,7 @@ export class AssignmentCapabilities {
           timeZone: context.timeZone,
         });
         if (!variables) throw invalid('The record does not contain all template values');
-        const lines = await tx<{ id: string }[]>`select number_id as id from voice_agent_lines
-          where workspace_id=${lease.workspaceId} and agent_id=${agentId} and detached_at is null`;
-        const line = (await whatsappLines(tx, lease.workspaceId)).find(({ numberId }) =>
-          lines.some(({ id }) => id === numberId),
-        );
+        const [line] = await whatsappLines(tx, lease.workspaceId, { agentId });
         if (!line) throw invalid('This agent has no WhatsApp number in use', 'whatsapp_no_line');
         return {
           kind: 'whatsapp',
@@ -741,12 +741,10 @@ export class AssignmentCapabilities {
     }
     const { tx, schema } = context;
     const status = activeField(schema, action.bookingStatus);
-    const link = activeField(schema, action.bookingContact);
     const record = this.record(context, input.booking, status?.object.id);
-    if (!status || !link?.field.id || record.data[status.field.key] !== action.confirmedValue)
+    const contacts = await confirmedContacts(tx, schema, action, record);
+    if (!contacts)
       throw invalid('Confirm the booking before sending a message', 'booking_not_confirmed');
-    const [target] = await tx<{ id: string }[]>`select target_record_id as id from record_links
-      where source_record_id=${record.id} and field_id=${link.field.id}`;
-    return { contact: this.record(context, target?.id), record };
+    return { contact: this.record(context, contacts[0]), record };
   }
 }

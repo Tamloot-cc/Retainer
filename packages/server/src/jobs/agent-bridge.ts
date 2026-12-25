@@ -43,6 +43,7 @@ import type {
 } from '../job-runtime/types.js';
 import { DEFAULT_TOKEN_BUDGET, MAX_TOKEN_BUDGET } from '../retrieval/context.js';
 import { getSchema } from '../schema/compiled.js';
+import type { AssignmentCapabilities } from '../voice-agents/assignment.js';
 import { type JobActionBroker, readGrant } from './action-broker.js';
 import { readsMembers } from './members.js';
 import { jobToolReady, matchesJobTool } from './tool-contracts.js';
@@ -118,27 +119,7 @@ export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffec
 }
 
 /** What the agent behind an assignment can do everywhere it works (shared-agent-capabilities). */
-export type JobAgentCapabilities = {
-  offer(
-    tx: Tx,
-    lease: JobLease,
-  ): Promise<
-    {
-      kind: string;
-      name: string;
-      /** The agent version it was offered from, pinned with the turn's tools. */
-      versionId: string;
-      description: string;
-      inputSchema: unknown;
-    }[]
-  >;
-  use(
-    lease: JobLease,
-    offered: { name: string; versionId: string },
-    input: unknown,
-    guard: (tx: Tx) => Promise<void>,
-  ): Promise<{ output: unknown } | { effect: JobActionResult }>;
-};
+export type JobAgentCapabilities = Pick<AssignmentCapabilities, 'offer' | 'use'>;
 
 type AgentWorkerOptions = {
   sql: Sql;
@@ -644,7 +625,12 @@ export function jobAgentTool(
       };
     const mutation = mutations.find((tool) => tool.name === name);
     const granted = grantedTools.find((tool) => tool.name === name);
-    const versionId = capabilities && (await offeredVersion(sql, binding, parent, name, guard));
+    // The names of the plan's own tools are never capabilities.
+    const versionId =
+      capabilities &&
+      !mutation &&
+      !granted &&
+      (await offeredVersion(sql, binding, parent, name, guard));
     if (capabilities && versionId) {
       const used = await capabilities.use(lease, { name, versionId }, input, guard);
       return 'output' in used ? { ok: true, output: used.output } : settle(used.effect);

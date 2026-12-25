@@ -6,9 +6,10 @@ import {
 import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 import { withoutPageAddresses } from '../page-address.js';
+import { textOf } from '../records/derive.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
-import { stableJson } from '../stable-json.js';
-import { activeField } from './definition.js';
+import { relationTargetIds } from '../schema/types.js';
+import { activeField, definitionObject } from './definition.js';
 import { memberNames } from './scope.js';
 import { localTime } from './times.js';
 
@@ -113,12 +114,6 @@ export async function personConversations(
   };
 }
 
-/** Whether a later version still has a capability as it was offered, whatever its description says. */
-export function sameCapability(offered: CustomerAction, now: CustomerAction | undefined) {
-  const binding = ({ description: _d, channels: _c, ...rest }: CustomerAction) => stableJson(rest);
-  return !!now && binding(offered) === binding(now);
-}
-
 type TemplateAction = Extract<CustomerAction, { kind: 'whatsapp_send' | 'whatsapp_template' }>;
 
 /** Why this person may not be messaged on WhatsApp, or null. */
@@ -136,6 +131,22 @@ export function whatsappRefusal(
     (optOut && contact[optOut.field.key] === true)
     ? 'WhatsApp consent is not recorded or the contact opted out'
     : null;
+}
+
+/** The contacts a booking names, or undefined while it is not confirmed. */
+export async function confirmedContacts(
+  tx: Tx,
+  schema: CompiledSchema,
+  action: Extract<CustomerAction, { kind: 'whatsapp_template' }>,
+  booking: { id: string; data: Data },
+) {
+  const status = activeField(schema, action.bookingStatus);
+  const contact = activeField(schema, action.bookingContact);
+  if (!status || !contact?.field.id || booking.data[status.field.key] !== action.confirmedValue)
+    return undefined;
+  const links = await tx<{ id: string }[]>`select target_record_id as id from record_links
+    where source_record_id=${booking.id} and field_id=${contact.field.id}`;
+  return links.map(({ id }) => id);
 }
 
 /** The template's values, or null when one is missing. `record` holds the fields they name. */
@@ -160,14 +171,7 @@ export function templateValues(
     if ('contactName' in binding) {
       const name = contact.object.labelField;
       const value = name && contact.data[name.key];
-      if (name?.type !== 'full_name') return [key, value];
-      const parsed = z
-        .object({ first: z.string().optional(), last: z.string().optional() })
-        .safeParse(value);
-      return [
-        key,
-        parsed.success ? [parsed.data.first, parsed.data.last].filter(Boolean).join(' ') : null,
-      ];
+      return [key, name?.type === 'full_name' ? textOf(name, value) : value];
     }
     const field = activeField(schema, binding.field);
     const value = field?.object.id === record.object ? record.data[field.field.key] : null;
@@ -202,18 +206,16 @@ export function assignmentLimit(
   people: readonly string[],
 ): 'contact_details' | 'new_person' | null {
   if (action.kind !== 'create' && action.kind !== 'update') return null;
-  const object =
-    schema.objectsByUniversalId.get(action.object) ?? schema.objectsById.get(action.object);
+  const object = definitionObject(schema, action.object);
   if (action.kind === 'create' && object && people.includes(object.id)) return 'new_person';
   const fields = Object.keys(action.values).flatMap((id) => activeField(schema, id)?.field ?? []);
   if (fields.some(({ type }) => type === 'emails' || type === 'phones')) return 'contact_details';
   const toPeople = fields.some(
     (field) =>
       field.type === 'relation' &&
-      people.some((id) => {
-        const universal = schema.objectsById.get(id)?.state.universalId;
-        return field.settings.targetObjectId === universal;
-      }),
+      relationTargetIds(field.settings).some((target) =>
+        people.includes(definitionObject(schema, target)?.id ?? ''),
+      ),
   );
   return action.kind === 'update' && toPeople ? 'contact_details' : null;
 }

@@ -95,7 +95,21 @@ export async function agentPlaybook(tx: Tx, workspaceId: string, jobId: string) 
     .join('\n\n');
 }
 
-export type RecentSend = {
+/** Whether the owner of an account still allows an agent to use it, locked until the end. */
+export async function ownerConsents(
+  tx: Tx,
+  workspaceId: string,
+  { proposalId, ownerId }: { proposalId: string; ownerId: string },
+) {
+  const [consent] = await tx`select 1 from voice_agent_proposals
+    where workspace_id=${workspaceId} and id=${proposalId}
+      and account_decisions->${ownerId}::text->>'allowed'='true'
+      and account_decisions->${ownerId}::text->>'revokedAt' is null
+    for share`;
+  return !!consent;
+}
+
+type RecentSend = {
   kind: string;
   operation: string;
   status: string;

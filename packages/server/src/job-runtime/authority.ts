@@ -1,4 +1,5 @@
 import { WORKSPACE_ROLE_SCOPES, type WorkspaceRole } from '@retainer/shared';
+import { ownerConsents } from '../db/agent-work.js';
 import { lockExtension, lockSchemaShared, lockWhatsAppAuthorization, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { getSchema } from '../schema/compiled.js';
@@ -144,14 +145,8 @@ async function capabilityAdmission(
       `the agent no longer has the capability ${capability.name} as it was offered`,
     );
   if (!live) throw unavailable();
-  if (capability.consent) {
-    const { proposalId, ownerId } = capability.consent;
-    const [consent] = await tx`select 1 from voice_agent_proposals
-      where workspace_id=${workspaceId} and id=${proposalId}
-        and account_decisions->${ownerId}::text->>'allowed'='true'
-        and account_decisions->${ownerId}::text->>'revokedAt' is null for share`;
-    if (!consent) throw unavailable();
-  }
+  if (capability.consent && !(await ownerConsents(tx, workspaceId, capability.consent)))
+    throw unavailable();
   for (const account of capability.accounts)
     if (
       !(await checkJobAccount(

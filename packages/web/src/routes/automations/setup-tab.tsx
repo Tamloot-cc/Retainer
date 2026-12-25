@@ -415,7 +415,8 @@ function AbilityList({
 }) {
   const { t, i18n } = useLingui();
   return (
-    <ul aria-label={t`What the agent can do`} className="flex flex-col text-sm">
+    // biome-ignore lint/a11y/noRedundantRoles: Safari drops the list role from an unstyled ul
+    <ul role="list" aria-label={t`What the agent can do`} className="text-sm">
       {abilities.map((ability) => {
         const note = abilityNote(ability, places, i18n);
         return (

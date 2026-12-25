@@ -21,7 +21,11 @@ export function workspaceTemplates(tx: Tx, workspace: string, ids?: readonly str
 
 export type WhatsAppLine = { numberId: string; number: string; agent: string; version: string };
 
-export function whatsappLines(tx: Tx, workspace: string, numberId?: string, lockAgent = false) {
+export function whatsappLines(
+  tx: Tx,
+  workspace: string,
+  { numberId, agentId, lockAgent }: { numberId?: string; agentId?: string; lockAgent?: true } = {},
+) {
   return tx<WhatsAppLine[]>`select n.id as "numberId", n.number, a.name as agent,
     a.active_version_id as version
     from customer_numbers n join voice_agent_lines l on l.workspace_id=n.workspace_id and l.number_id=n.id
@@ -29,7 +33,8 @@ export function whatsappLines(tx: Tx, workspace: string, numberId?: string, lock
     where n.workspace_id=${workspace} and n.provider='twilio' and n.whatsapp
       and n.unassigned_at is null and l.detached_at is null and a.pause_reason is null
       and a.active_version_id is not null
-      ${numberId ? tx`and n.id=${numberId}` : tx``} order by n.number
+      ${numberId ? tx`and n.id=${numberId}` : tx``}
+      ${agentId ? tx`and a.id=${agentId}` : tx``} order by n.number
       ${lockAgent ? tx`for share of a` : tx``}`;
 }
 
@@ -41,7 +46,7 @@ export async function jobWhatsAppAccess(
   if (!grant.messages) return undefined;
   const { numberId, templates } = grant.messages;
   const [[line], registered] = await Promise.all([
-    whatsappLines(tx, workspace, numberId),
+    whatsappLines(tx, workspace, { numberId }),
     workspaceTemplates(tx, workspace, templates),
   ]);
   const sender = line ? `${line.number} (${line.agent})` : 'an unavailable sender';

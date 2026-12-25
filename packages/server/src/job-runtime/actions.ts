@@ -182,6 +182,13 @@ const actionHash = (
     account,
   });
 
+/** The failed runs whose work a new run takes up: those since one last settled. */
+export function failedRuns(tx: Tx, lease: JobLease) {
+  return tx<{ id: string }[]>`select id from job_runs where job_id=${lease.jobId}
+    and state in ('failed','fenced') and number>(select coalesce(max(number),0) from job_runs
+      where job_id=${lease.jobId} and state='settled')`;
+}
+
 /**
  * A batch write belongs to its run, and a failed run's deliveries come back in a
  * new one. The same write asked again there gets the entry the failed run left,
@@ -194,9 +201,7 @@ async function failedRunWrite(
   intent: JobActionRequest['intent'],
   hash: string,
 ) {
-  const runs = await tx<{ id: string }[]>`select id from job_runs where job_id=${lease.jobId}
-    and state in ('failed','fenced') and number>(select coalesce(max(number),0) from job_runs
-      where job_id=${lease.jobId} and state='settled')`;
+  const runs = await failedRuns(tx, lease);
   if (!runs.length) return undefined;
   const [action] = await tx<
     JobAction[]
