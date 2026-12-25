@@ -35,7 +35,7 @@ try {
     },
     text: {
       secret: config.RETAINER_AGENT_RUNTIME_SECRET,
-      model: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+      model: { provider: 'anthropic', model: 'claude-sonnet-5-6' },
     },
   });
   const event = (await agents.capabilities(caller)).objects.find(

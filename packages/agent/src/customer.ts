@@ -58,7 +58,9 @@ export function anthropicCustomerModel(): CustomerTextModel {
     const response = await model.doGenerate({
       prompt,
       abortSignal,
-      maxOutputTokens: 1200,
+      // Thinking counts against this too. `replyLength` holds the reply itself.
+      maxOutputTokens: 4000,
+      providerOptions: { anthropic: { effort: 'medium' } },
       tools: session.tools.map((tool) => ({
         type: 'function',
         name: tool.name,

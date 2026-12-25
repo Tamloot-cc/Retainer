@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ANTHROPIC_PROVIDER_OPTIONS } from '../src/agent.js';
 import { RuntimeApi, type StepReport } from '../src/api-client.js';
 import { setLogSink } from '../src/logger.js';
@@ -39,11 +39,12 @@ describe.skipIf(!live)('PR 1 checks against Anthropic', () => {
     );
     db = await createMastraTestDatabase();
     api = await new FakeApi().start();
+    pinned = api.tools;
     client = new RuntimeApi({ origin: api.url, runtimeSecret: RUNTIME_SECRET });
     api.limits = { ...api.limits, maxSteps: 8, maxOutputTokens: 4000 };
   });
   /**
-   * Sonnet 5.5 at the runtime's `medium` effort rarely thinks on prompts this
+   * Sonnet 5.6 at the runtime's `medium` effort rarely thinks on prompts this
    * small, so the thinking checks raise it to `max` to get a thinking block.
    */
   const withEffort = async <T>(effort: string, run: () => Promise<T>) => {
@@ -56,6 +57,10 @@ describe.skipIf(!live)('PR 1 checks against Anthropic', () => {
       options.effort = before;
     }
   };
+  let pinned: FakeApi['tools'];
+  beforeEach(() => {
+    api.tools = [...pinned];
+  });
   /** Pinned tools without web search, for the checks that don't need it. */
   const withoutWeb = () => {
     api.tools = api.tools.filter((tool) => tool.kind !== 'web_search');

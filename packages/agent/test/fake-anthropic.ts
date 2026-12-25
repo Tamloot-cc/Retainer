@@ -131,7 +131,7 @@ function sseEvents(answer: Extract<FakeAnswer, { blocks: FakeBlock[] }>): Array<
           id: `msg_${Math.random().toString(36).slice(2)}`,
           type: 'message',
           role: 'assistant',
-          model: 'claude-sonnet-5-5',
+          model: 'claude-sonnet-5-6',
           content: [],
           stop_reason: null,
           stop_sequence: null,

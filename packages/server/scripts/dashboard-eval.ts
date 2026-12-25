@@ -28,7 +28,7 @@ const admin = createSql(inputUrl, { max: 1 });
 const owner = createSql(url.toString(), { max: 1 });
 const runtime = createSql(url.toString(), { role: RUNTIME_ROLE, max: 2 });
 const anthropic = new Anthropic({ maxRetries: 1, timeout: 90_000 });
-const model = 'claude-sonnet-5-5';
+const model = 'claude-sonnet-5-6';
 const cases = [
   {
     prompts: [

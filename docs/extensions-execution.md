@@ -123,7 +123,7 @@ On disconnect, the self-hosted proxy aborts the upstream request and records `pa
 
 
 - `RETAINER_JOB_MODEL`: the model for job actions.
-  Defaults to `claude-opus-5-5`.
+  Defaults to `claude-opus-5-6`.
 - `RETAINER_JOB_MODEL_CALLS_PER_DAY`: job model calls per workspace
   per UTC day. Defaults to 1000.
 - `RETAINER_MODEL_USAGE_SECRET`: hosted service only, set on the `model` and

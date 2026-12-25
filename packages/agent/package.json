@@ -18,7 +18,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.125",
+    "@ai-sdk/anthropic": "4.0.128",
     "@aws-sdk/rds-signer": "3.1194.0",
     "@hono/node-server": "^2.1.13",
     "@mastra/ai-sdk": "1.12.4",

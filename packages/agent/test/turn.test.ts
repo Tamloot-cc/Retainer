@@ -140,7 +140,7 @@ describe('a chat turn', () => {
 
     // The request shape (spec §3.4, §3.5, §10.1).
     const first = anthropic.requests[0]!;
-    expect(first.body.model).toBe('claude-sonnet-5-5');
+    expect(first.body.model).toBe('claude-sonnet-5-6');
     expect(first.body.max_tokens).toBe(32000);
     expect(first.body.thinking).toEqual({
       type: 'adaptive',
@@ -241,6 +241,67 @@ describe('a chat turn', () => {
     expect(JSON.stringify(m3)).toContain('"signature":"sig-2"');
     // A later turn of the same day carries the API's added parts only when given.
     expect(r3!.cache_control).toEqual({ type: 'ephemeral' });
+  });
+
+  /** Each assistant message of a request, with every block as its signature, text or type. */
+  const assistantBlocks = (index: number) =>
+    (
+      anthropic.requests[index]!.body.messages as {
+        role: string;
+        content: { type: string; text?: string; signature?: string }[];
+      }[]
+    )
+      .filter((m) => m.role === 'assistant')
+      .map((m) => m.content.map((part) => part.signature ?? part.text ?? part.type));
+
+  it('replays blank text beside thinking blocks exactly as the model wrote it', async () => {
+    const sessionId = crypto.randomUUID();
+    const blank = { type: 'text' as const, text: '\n\n' };
+    const step: FakeAnswer = {
+      blocks: [
+        blank,
+        thinking(1),
+        blank,
+        thinking(2),
+        { type: 'tool_use', id: 'toolu_blank', name: 'search', input: { query: 'acme' } },
+      ],
+      stopReason: 'tool_use',
+    };
+    const answer: FakeAnswer = {
+      blocks: [thinking(3), blank, thinking(4), { type: 'text', text: 'Done.' }],
+      stopReason: 'end_turn',
+    };
+    anthropic.enqueue(step, answer);
+    await turn(sessionId, 'One');
+    anthropic.enqueue({ blocks: [{ type: 'text', text: 'Yes.' }], stopReason: 'end_turn' });
+    await turn(sessionId, 'Two');
+    const first = ['\n\n', 'sig-1', '\n\n', 'sig-2', 'tool_use'];
+    expect(assistantBlocks(1)).toEqual([first]);
+    expect(assistantBlocks(2)).toEqual([first, ['sig-3', '\n\n', 'sig-4', 'Done.']]);
+  });
+
+  it('replays text repeated in a later step', async () => {
+    const sessionId = crypto.randomUUID();
+    const step = (n: number): FakeAnswer => ({
+      blocks: [
+        thinking(n),
+        { type: 'text', text: 'Let me check.' },
+        thinking(n + 1),
+        { type: 'tool_use', id: `toolu_r${n}`, name: 'search', input: { query: `q${n}` } },
+      ],
+      stopReason: 'tool_use',
+    });
+    anthropic.enqueue(step(1), step(3), answerStep('Done.', 5));
+    await turn(sessionId, 'One');
+    anthropic.enqueue(answerStep('Yes.', 6));
+    await turn(sessionId, 'Two');
+    const text = 'Let me check.';
+    const steps = [
+      ['sig-1', text, 'sig-2', 'tool_use'],
+      ['sig-3', text, 'sig-4', 'tool_use'],
+    ];
+    expect(assistantBlocks(2)).toEqual(steps);
+    expect(assistantBlocks(3).slice(0, 2)).toEqual(steps);
   });
 
   it('loads a 40-step turn and a long all-text chat whole on the next turn', async () => {
@@ -658,6 +719,20 @@ describe('a task turn', () => {
 
   it('ends a second answer that misses the schema as invalid_output', async () => {
     anthropic.enqueue(json({ wrong: 1 }), json({ wrong: 2 }));
+    const outcome = await task(crypto.randomUUID(), 'Find the round.');
+    expect(outcome).toMatchObject({ status: 'failed', errorCode: 'invalid_output' });
+    expect(outcome.answer).toBeUndefined();
+  });
+
+  it('repairs an answer Anthropic stopped for missing the schema, once', async () => {
+    // Discarded even when the text happens to parse (§3.4).
+    const missed = { ...json({ round: 'Cut' }), stopReason: 'schema_enforcement_failed' };
+    anthropic.enqueue(missed, json({ round: 'Seed' }));
+    expect(await task(crypto.randomUUID(), 'Find the round.')).toMatchObject({
+      status: 'completed',
+      answer: { round: 'Seed' },
+    });
+    anthropic.enqueue(missed, missed);
     const outcome = await task(crypto.randomUUID(), 'Find the round.');
     expect(outcome).toMatchObject({ status: 'failed', errorCode: 'invalid_output' });
     expect(outcome.answer).toBeUndefined();

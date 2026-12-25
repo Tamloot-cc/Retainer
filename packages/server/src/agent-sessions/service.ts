@@ -101,7 +101,7 @@ const EXTENSION_CALL_MS = 5 * 60_000;
  */
 const EXTENSION_WAIT_MS = 20_000;
 /** The model every agent session runs on (§3.4), for usage rows without one. */
-const AGENT_MODEL = 'claude-sonnet-5-5';
+const AGENT_MODEL = 'claude-sonnet-5-6';
 const TITLE_LENGTH = 80;
 
 export type AgentConfig = {

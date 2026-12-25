@@ -60,7 +60,7 @@ const text = createServer((request, response) => {
         id: 'msg_fixture',
         type: 'message',
         role: 'assistant',
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         content: [{ type: 'text', text: 'The help desk is open today.' }],
         stop_reason: 'end_turn',
         stop_sequence: null,
