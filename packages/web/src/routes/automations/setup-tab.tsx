@@ -580,7 +580,7 @@ function Addresses({ list }: { list: string[] }) {
 
 function EmailFacts({ channel, onSection, ...parts }: ChannelFacts) {
   const { t } = useLingui();
-  const { active } = parts;
+  const { active, definition } = parts;
   // Calls and WhatsApp have sections of their own.
   const rows = usePlanRows({
     ...parts,
@@ -603,11 +603,15 @@ function EmailFacts({ channel, onSection, ...parts }: ChannelFacts) {
         <Fact label={t`When people reply`}>{t`It reads the reply and answers.`}</Fact>
       </Group>
       <Group title={t`How it writes`}>
-        <Fact label={t`Style`}>
-          <button type="button" className={linkClass} onClick={() => onSection('goal')}>
-            <Trans>As its instructions say</Trans>
-          </button>
-        </Fact>
+        {definition?.email?.style ? (
+          <Said label={t`Writing style`} text={definition.email.style} />
+        ) : (
+          <Fact label={t`Style`}>
+            <button type="button" className={linkClass} onClick={() => onSection('goal')}>
+              <Trans>As its instructions say</Trans>
+            </button>
+          </Fact>
+        )}
         <Rows rows={rows('messages', 'pages')} />
       </Group>
     </>

@@ -24,7 +24,7 @@ import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { Automations } from '../../src/automations/service.js';
 import { FeatureBuilds } from '../../src/builds/service.js';
 import type { Caller } from '../../src/caller.js';
-import { agentPlaybook } from '../../src/db/agent-work.js';
+import { agentGoal, jobAgent } from '../../src/db/agent-work.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -55,6 +55,7 @@ import { JobReads } from '../../src/reads/jobs.js';
 import { createRecord, mergeRecord, patchRecord, withRead } from '../../src/records/service.js';
 import { recordActivity } from '../../src/retrieval/activity.js';
 import { applyTemplate, seedWorkspace } from '../../src/templates/apply.js';
+import { agentCore } from '../../src/voice-agent-runtime/prompt.js';
 import { CustomerActions } from '../../src/voice-agents/actions.js';
 import { outboundCalls } from '../../src/voice-agents/calls.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
@@ -2899,16 +2900,26 @@ it('gives every agent turn of an owned plan the live instructions of its agent',
   const world = await clinicWorkspace();
   const focus = await world.person('Dana', dana);
   const j = await job(world, focus, { shared: true });
-  const playbook = () =>
-    inWorkspace(world.sql, world.workspaceId, (tx) =>
-      agentPlaybook(tx, world.workspaceId, j.jobId),
-    );
-  expect(await playbook()).toBe('');
+  const core = () =>
+    inWorkspace(world.sql, world.workspaceId, async (tx) => {
+      const agent = await jobAgent(tx, world.workspaceId, j.jobId);
+      return agent && agentCore(agent.definition, agent.work);
+    });
+  expect(await core()).toBeUndefined();
   await db.owner`update job_plans set agent_id=${world.agentId} where id=${j.planId}`;
-  expect(await playbook()).toContain(world.definition.instructions);
+  expect(await core()).toContain(world.definition.instructions);
+  expect(await core()).toContain('Book a visit');
+  // A call opens with the same words as the visit, so one edit changes both.
+  expect((await inboundCall(world)).claim.session.instructions).toContain(await core());
   await db.owner`update voice_agent_versions set definition=jsonb_set(definition,'{instructions}','"Be brief."')
     where agent_id=${world.agentId}`;
-  expect(await playbook()).toContain('Be brief.');
+  expect(await core()).toContain('Be brief.');
+  // Without its plan the agent has no goal, and still works.
+  await db.owner`update job_plans set status='archived' where id=${j.planId}`;
+  const goal = await inWorkspace(world.sql, world.workspaceId, (tx) =>
+    agentGoal(tx, world.workspaceId, world.agentId),
+  );
+  expect(goal).toBeUndefined();
 });
 
 /** A live assignment: a job of the plan that belongs to the world's agent. */

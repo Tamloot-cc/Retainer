@@ -21,7 +21,7 @@ export async function fitsOutboundPrompt(session: CustomerSession) {
 }
 
 // Brief entries are ordered by priority, handles first. Never cut JSON or a goal.
-export async function fitOutboundBrief(compile: (brief: string) => CustomerSession, brief: string) {
+export async function fitPhoneBrief(compile: (brief: string) => CustomerSession, brief: string) {
   const instructions = liveInstructions(compile('[]'));
   if (Buffer.byteLength(instructions) + Buffer.byteLength(brief) <= 15500) return brief;
   const tokens = await tokenizer();

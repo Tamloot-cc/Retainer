@@ -1,4 +1,4 @@
-import type { AutomationChannel } from '@retainer/shared';
+import type { AutomationChannel, VoiceAgentDefinition } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Tx } from './tx.js';
 
@@ -71,28 +71,30 @@ export async function isAssignment(tx: Tx, workspaceId: string, jobId: string) {
   return !!row;
 }
 
-/**
- * What the agent behind a job was told to be and to know, in its live version.
- * Every channel reads the same text, so one edit changes them all.
- */
-export async function agentPlaybook(tx: Tx, workspaceId: string, jobId: string) {
-  const [agent] = await tx<
-    { name: string; language: string; instructions: string; knowledge: string | null }[]
-  >`select a.name,v.definition->>'language' as language,
-      v.definition->>'instructions' as instructions,v.definition->>'knowledge' as knowledge
+/** What the agent works toward, from the plan that belongs to it. */
+export type AgentGoal = { goal: string; completionCriteria: string };
+
+/** The live version of the agent behind a job, and the goal that job works toward. */
+export async function jobAgent(tx: Tx, workspaceId: string, jobId: string) {
+  const [agent] = await tx<{ definition: VoiceAgentDefinition; work: AgentGoal }[]>`
+    select v.definition||jsonb_build_object('name',a.name) as definition,
+      jsonb_build_object('goal',w.goal,'completionCriteria',w.completion_criteria) as work
     from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    join job_plan_versions w on w.workspace_id=j.workspace_id and w.id=j.version_id
     join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
     join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id
     where j.workspace_id=${workspaceId} and j.id=${jobId}`;
-  if (!agent) return '';
-  return [
-    `You are ${agent.name}. You work with people in calls, WhatsApp chats and email, and this visit is part of that work. Write to them in ${agent.language} unless they use another language.`,
-    `Your instructions, the same in every channel:\n${agent.instructions}`,
-    agent.knowledge ? `Business knowledge:\n${agent.knowledge}` : '',
-    'What to do in this visit:',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  return agent;
+}
+
+/** The goal an agent's live plan sets, for its conversations. */
+export async function agentGoal(tx: Tx, workspaceId: string, agentId: string | null) {
+  if (!agentId) return;
+  const [work] = await tx<AgentGoal[]>`
+    select v.goal,v.completion_criteria as "completionCriteria" from job_plans p
+    join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+    where p.workspace_id=${workspaceId} and p.agent_id=${agentId} and p.status<>'archived'`;
+  return work;
 }
 
 /** Whether the owner of an account still allows an agent to use it, locked until the end. */
@@ -148,16 +150,14 @@ export async function agentAssignments(tx: Tx, agentId: string, recordIds: reado
   return tx<
     {
       focus: string;
-      goal: string;
       started_at: Date;
       next_at: Date | null;
       next_reason: string | null;
       notes: Record<string, unknown>;
     }[]
-  >`select j.focus_record_id as focus,v.goal,j.started_at,j.timer_at as next_at,
+  >`select j.focus_record_id as focus,j.started_at,j.timer_at as next_at,
       j.timer_reason as next_reason,j.notes
     from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
-    join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     where p.agent_id=${agentId} and j.ended_at is null
       and j.focus_record_id=any(${[...recordIds]}::uuid[])
     order by j.started_at desc,j.id limit 3`;

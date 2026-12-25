@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { type CustomerSession, jobCallRequestSchema } from '@retainer/shared';
+import {
+  type CustomerSession,
+  jobCallRequestSchema,
+  liveInstructions,
+  voiceAgentDefinition,
+} from '@retainer/shared';
+import { countTokens } from 'gpt-tokenizer/encoding/o200k_base';
 import { expect, it } from 'vitest';
-import { fitOutboundBrief, fitsOutboundPrompt } from './prompt-budget.js';
+import { fitPhoneBrief, fitsOutboundPrompt } from './prompt-budget.js';
+import { compileCustomerSession } from './session.js';
 
 const compile = (brief: string): CustomerSession => ({
   instructions: ' hello'.repeat(14000) + brief,
@@ -45,7 +52,39 @@ it('counts delegation instructions and treats special token spellings as text', 
 it('keeps whole brief entries in priority order within the remaining budget', async () => {
   const handle = { record: 'r1' };
   const brief = JSON.stringify([handle, { note: '🦄'.repeat(2000) }, { note: 'recent' }]);
-  const fitted = await fitOutboundBrief(compile, brief);
+  const fitted = await fitPhoneBrief(compile, brief);
   expect(JSON.parse(fitted)).toEqual([handle, { note: 'recent' }]);
-  expect(await fitOutboundBrief(compile, fitted)).toBe(fitted);
+  expect(await fitPhoneBrief(compile, fitted)).toBe(fitted);
+});
+
+it('keeps an incoming call with a long goal within what the phone model takes', async () => {
+  const agent = voiceAgentDefinition.parse({
+    name: 'Front desk',
+    language: 'English',
+    instructions: '1 '.repeat(2000),
+    knowledge: '2 '.repeat(2000),
+    event: randomUUID(),
+    voice: { greeting: 'Hello.' },
+  });
+  const inbound = (brief: string) =>
+    compileCustomerSession(
+      agent,
+      {},
+      { names: {}, several: () => false },
+      'voice',
+      { number: '+12025550123', matches: 1 },
+      brief,
+      [],
+      new Date(),
+      { provider: 'fake', model: 'fake' },
+      false,
+      false,
+      'UTC',
+      { goal: '3 '.repeat(1500), completionCriteria: '4 '.repeat(500) },
+    );
+  const brief = JSON.stringify([{ record: 'r1' }, ...Array(20).fill({ note: '5 '.repeat(500) })]);
+  expect(countTokens(liveInstructions(inbound(brief)))).toBeGreaterThan(16_384);
+  const fitted = await fitPhoneBrief(inbound, brief);
+  expect(JSON.parse(fitted).length).toBeGreaterThan(1);
+  expect(countTokens(liveInstructions(inbound(fitted)))).toBeLessThan(16_000);
 });

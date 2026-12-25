@@ -7,6 +7,7 @@ import {
 } from '@retainer/shared';
 import { isRuntimeCredential } from '../agent-runtime/tokens.js';
 import type { Caller } from '../caller.js';
+import { agentGoal } from '../db/agent-work.js';
 import { memberCanWrite } from '../db/member-write.js';
 import { admitStaff } from '../db/platform-admin.js';
 import {
@@ -35,7 +36,7 @@ import { memberChoices, requireDefinition } from './definition.js';
 import { closeLineConversation, lineJob, lineTranscript } from './lines.js';
 import { tryLogMissedCustomerEvent } from './missed.js';
 import { forgetMailbox, isUnanswered, jobStopped, unansweredSummary } from './outbound.js';
-import { fitOutboundBrief } from './prompt-budget.js';
+import { fitPhoneBrief } from './prompt-budget.js';
 import {
   type ConversationRow,
   callRecordingLogsEvent,
@@ -464,6 +465,7 @@ export class CustomerConversations {
         ? (await this.agents.checkInTransaction(tx, row.workspace_id, definition)).contracts
         : contracts.tools;
       const members = await memberChoices(tx, schema, definition);
+      const work = await agentGoal(tx, row.workspace_id, row.agent_id);
       const compile = (brief: string) =>
         compileCustomerSession(
           definition,
@@ -481,6 +483,7 @@ export class CustomerConversations {
             !!this.agents.options.speechAvailable,
           !!row.preview_by,
           timeZone,
+          work,
           row.goal === null
             ? undefined
             : {
@@ -489,8 +492,7 @@ export class CustomerConversations {
                 person: called?.label ?? null,
               },
         );
-      if (row.direction === 'outbound')
-        prepared.brief = await fitOutboundBrief(compile, prepared.brief);
+      if (row.channel === 'voice') prepared.brief = await fitPhoneBrief(compile, prepared.brief);
       const session = compile(prepared.brief);
       const ensureTime = () => {
         if (signal?.aborted || (row.channel === 'voice' && Date.now() >= voiceDeadline))

@@ -8,6 +8,7 @@ import {
   jobCallRequestSchema,
   type VoiceAgentDefinition,
 } from '@retainer/shared';
+import { agentGoal } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden } from '../errors.js';
@@ -290,6 +291,7 @@ export class OutboundCalls {
       false,
       false,
       'UTC',
+      await agentGoal(tx, workspace, grant.agentId),
       { goal: input.goal, opening: input.opening, person: record.label },
     );
     if (!(await fitsOutboundPrompt(prompt))) return 'call_prompt_too_long';

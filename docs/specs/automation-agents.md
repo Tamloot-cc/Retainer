@@ -350,7 +350,8 @@ one such plan that is not archived. Plan, job and run keep their engine.
 | Part             | Change                                                                                                   |
 | ---------------- | -------------------------------------------------------------------------------------------------------- |
 | Ownership        | `job_plans.agent_id`, optional, to the agent in the same workspace                                       |
-| Instructions     | Written once, on the agent. An `agent.turn` in its plan receives them before the plan's own instructions |
+| Instructions     | Written once, on the agent. An `agent.turn` in its plan receives them, with the plan's goal and         |
+|                  | completion criteria, before the plan's own instructions                                                  |
 | Authoring        | One `prepare_automation` create with `work` makes the agent and its plan. Each is then edited by itself  |
 | List and page    | One row and one page: instructions, channels, tools and assignments. The plan has no row of its own      |
 | Pause            | One state, on the agent. While it is paused, by a person or by a fault, the engine holds the plan's work |

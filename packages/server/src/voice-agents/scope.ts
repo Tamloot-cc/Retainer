@@ -384,7 +384,6 @@ export async function prepareBrief(
     ? (await agentAssignments(tx, agent, recordIds)).map((assignment) => ({
         assignment: {
           for: handleOf.get(assignment.focus),
-          goal: cut(assignment.goal, summaryLimit),
           since: localTime(assignment.started_at, timeZone),
           ...(assignment.next_at && {
             nextStep: localTime(assignment.next_at, timeZone),

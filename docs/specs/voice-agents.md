@@ -347,13 +347,22 @@ in writing.
 
 | Part         | Holds                                                                                             |
 | ------------ | ------------------------------------------------------------------------------------------------- |
-| Instructions | Retainer's fixed rules, the version's instructions, the channel's style, the knowledge, the customer's number, the brief |
+| Instructions | The agent's prompt (below), the rules of a live conversation, the time, the customer's number, the brief |
 | Tools        | One tool for each action of this channel (§8)                                                     |
 | Opening      | Voice: the greeting. Text: the earlier turns (§7)                                                 |
 | Limits       | The deadline and the channel's limits (§12)                                                       |
 | Model        | The provider, the model and, for voice, the voice                                                 |
 
-- **Assembling it calls no model.** It is fixed text and the version's own
+- **One prompt in every channel.** A call, a chat and a visit of an assignment
+  start with the same words, from one builder
+  (`voice-agent-runtime/prompt.ts`): the agent's name and language, Retainer's
+  common rules, the goal and the completion criteria of the plan that belongs
+  to the agent, its instructions, and the business knowledge. The channel then
+  adds one rule of Retainer's and its own style (`voice`, `text` or `email`).
+  A conversation goes on with the live rules and the brief, and a visit with
+  what its plan says to do in that visit. The goal is the live plan's in a
+  conversation and the job's own version in a visit.
+- **Assembling it calls no model. It is fixed text and the version's own
   fields put together, so it stays in the core.
 - **The fixed rules** are Retainer's and the same for every agent. A number
   that matches a record is enough to share what the brief says about that
@@ -1099,8 +1108,7 @@ They start low and are raised from real use.
 - **Usage.** Each conversation records its seconds or its replies and the
   model's usage, as `ai_usage` rows of kind `voice_agent`.
 - **Prompt caching.** The compiled instructions start with the part every
-  customer of the agent and channel shares: the rules, the agent's own
-  instructions and the business knowledge. The time, the customer's number
+  customer of the agent and channel shares: the agent's prompt and the live rules. The time, the customer's number
   and the brief come after it, and `sharedLength` marks where they start.
   The text runtime caches the tools and that shared part for 5 minutes, so
   one customer's message can read what another's wrote. It also turns on

@@ -105,6 +105,7 @@ test('one automation has one page: its people, its conversations and its setup',
           greeting: 'Hello, this is Cedar Clinic.',
           outboundGreeting: 'Hello, it’s Cedar Clinic.',
         },
+        email: { style: 'Short emails, signed by the clinic.' },
       }),
     )},${actor})`;
   await db`update voice_agents set active_version_id=${version} where id=${agent}`;
@@ -269,6 +270,8 @@ test('one automation has one page: its people, its conversations and its setup',
   ] as const) {
     await setup.getByRole('button', { name: new RegExp(`^${section}`) }).click();
     await expect(page.getByRole('region', { name: heading, exact: true })).toBeVisible();
+    if (section === 'Email')
+      await expect(page.getByText('Short emails, signed by the clinic.')).toBeVisible();
     await captureState(page, `automation-setup-${section.toLowerCase().replaceAll(' ', '-')}`);
   }
 
