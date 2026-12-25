@@ -1,5 +1,5 @@
 import { msg } from '@lingui/core/macro';
-import { RetainerApiError, RetainerNetworkError } from '@retainer/sdk';
+import { RetainerApiError, RetainerNetworkError, waitForRetry } from '@retainer/sdk';
 import type { QueryFunctionContext } from '@tanstack/react-query';
 
 export { RetainerNetworkError as NetworkError };
@@ -10,6 +10,33 @@ export function isTransientReadError(error: unknown) {
     (error instanceof RetainerApiError &&
       (error.status >= 500 || [408, 429].includes(error.status)))
   );
+}
+
+// The app cannot open without its startup reads, so a brief failure of one is
+// tried again before it shows.
+const RETRY_DELAYS_MS = [300, 1000];
+
+/** For a startup read that is a query. */
+export const startupRetry = {
+  retry: (failures: number, error: Error) =>
+    failures < RETRY_DELAYS_MS.length && isTransientReadError(error),
+  retryDelay: (failures: number) => RETRY_DELAYS_MS[failures] ?? 0,
+};
+
+/** For a startup read that is not. */
+export async function retryRead<T>(
+  read: (signal?: AbortSignal) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  for (const delay of RETRY_DELAYS_MS) {
+    try {
+      return await read(signal);
+    } catch (error) {
+      if (!isTransientReadError(error)) throw error;
+      await waitForRetry(delay, signal);
+    }
+  }
+  return read(signal);
 }
 
 /** A failed read may keep its snapshot only while the failure is transient. */

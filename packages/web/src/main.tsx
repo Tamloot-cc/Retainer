@@ -19,6 +19,7 @@ import {
   createRoute,
   createRouter,
   Link,
+  type LocationRewrite,
   Navigate,
   notFound,
   Outlet,
@@ -72,7 +73,7 @@ import {
   WorkspaceContext,
 } from './api/client.js';
 import { UpdatingBanner } from './api/maintenance.js';
-import { isTransientReadError } from './api/read-errors.js';
+import { isTransientReadError, retryRead, startupRetry } from './api/read-errors.js';
 import { SignIn } from './auth/sign-in.js';
 import { useUiLanguage } from './locales/context.js';
 import { isolate } from './locales/format.js';
@@ -126,6 +127,7 @@ const LazyNewWorkspace = lazy(() =>
 
 function workspaceSchemaQuery(client: QueryClient, workspaceId: string) {
   return queryOptions({
+    ...startupRetry,
     queryKey: [workspaceId, 'schema'],
     queryFn: async ({ signal }) => {
       const result = await api.schema(signal);
@@ -1065,35 +1067,39 @@ const routeTree = rootRoute.addChildren([
 ]);
 /**
  * In accounts mode a workspace's pages live under `/app/w/<slug>/`; in key
- * mode under `/app/`. Read once: switching workspaces is a full page load.
+ * mode under `/app/`. Set once, here or by `enterWorkspace`: switching
+ * workspaces is a full page load.
  */
 const workspacePath = /^\/app(\/(?:staff\/)?w\/([^/]+))/.exec(window.location.pathname);
-const workspaceSlug = workspacePath?.[2];
-const workspacePrefix = workspacePath?.[1];
+let workspaceSlug = workspacePath?.[2];
+// Account settings have one public URL across workspaces. All other
+// workspace routes keep their /w/<slug> prefix in the address bar.
+const workspaceRewrite = (prefix: string): LocationRewrite => ({
+  input: ({ url }) => {
+    if (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))
+      url.pathname = url.pathname.slice(prefix.length) || '/';
+  },
+  output: ({ url }) => {
+    if (url.pathname !== '/account') url.pathname = `${prefix}${url.pathname}`;
+  },
+});
 const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
   basepath: '/app',
-  // Account settings have one public URL across workspaces. All other
-  // workspace routes keep their /w/<slug> prefix in the address bar.
-  ...(workspacePrefix && {
-    rewrite: {
-      input: ({ url }) => {
-        const prefix = workspacePrefix;
-        if (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))
-          url.pathname = url.pathname.slice(prefix.length) || '/';
-      },
-      output: ({ url }) => {
-        if (url.pathname !== '/account') url.pathname = `${workspacePrefix}${url.pathname}`;
-      },
-    },
-  }),
+  ...(workspacePath?.[1] && { rewrite: workspaceRewrite(workspacePath[1]) }),
 });
 // Fetch the first page's code now, alongside the session and workspace
 // requests, rather than after them. A failure here only means the router
 // fetches it again when the page renders.
 for (const route of router.getMatchedRoutes(router.latestLocation.pathname)[0])
   void router.loadRouteChunk(route)?.catch(() => {});
+/** Opens a workspace from an address that names none, without loading the page again. */
+function enterWorkspace(slug: string) {
+  workspaceSlug = slug;
+  window.history.replaceState(null, '', workspaceHref(slug));
+  router.update({ ...router.options, rewrite: workspaceRewrite(`/w/${slug}`) });
+}
 declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router;
@@ -1109,8 +1115,7 @@ function KeyApp() {
   const [client, setClient] = useState(newQueryClient);
   useEffect(() => {
     const controller = new AbortController();
-    void api
-      .me(controller.signal)
+    void retryRead((signal) => api.me(signal), controller.signal)
       .then(async (s) => {
         await apply(keyLanguage());
         if (!controller.signal.aborted) {
@@ -1222,8 +1227,7 @@ function AccountWorkspaceApp({ state }: { state: AccountState }) {
     // request after the session resolves, even if the schema is still in flight.
     const schema = workspaceSchemaQuery(client, state.workspace.id);
     void client.prefetchQuery(schema);
-    api
-      .me(controller.signal)
+    retryRead((signal) => api.me(signal), controller.signal)
       .then((s) => {
         if (!controller.signal.aborted) setSession(s);
       })
@@ -1423,18 +1427,17 @@ function AccountsApp({ account }: { account: Account }) {
     window.location.replace(workspaceHref(destination.workspace.slug, review[1]));
     return null;
   }
+  if (!workspaceSlug) {
+    const last = lastWorkspace();
+    const next = reachable.find(({ workspace }) => workspace.slug === last) ?? reachable[0];
+    if (next) enterWorkspace(next.workspace.slug);
+  }
   if (workspaceSlug) {
     const here = reachable.find(({ workspace }) => workspace.slug === workspaceSlug);
     if (!here) return <LazyNoAccess account={account} />;
     rememberWorkspace(here.workspace.slug);
     openWorkspace(here.workspace.id);
     return <AccountWorkspaceApp state={{ account, ...here }} />;
-  }
-  const last = lastWorkspace();
-  const next = reachable.find(({ workspace }) => workspace.slug === last) ?? reachable[0];
-  if (next) {
-    window.location.replace(workspaceHref(next.workspace.slug));
-    return null;
   }
   if (account.platformAdmin) {
     window.location.replace(staffDirectoryHref);
@@ -1466,25 +1469,30 @@ function App() {
   const [accountClient] = useState(newQueryClient);
   useEffect(watchTheme, []);
   useEffect(() => {
-    accountApi
-      .me()
+    const controller = new AbortController();
+    const { signal } = controller;
+    const failed = (e: Error) => {
+      if (!signal.aborted) setBoot({ mode: 'error', message: e.message });
+    };
+    retryRead(accountApi.me, signal)
       .then(
         async (account) => {
           await apply(account.user.uiLanguage);
+          if (signal.aborted) return;
           setBoot({ mode: 'account', account });
           // Not awaited: a failed refresh only means the next load tries again.
           void refreshSession().catch(() => {});
         },
-        (e: Error) =>
-          setBoot(
-            e instanceof RetainerApiError && e.status === 404
-              ? { mode: 'key' }
-              : e instanceof RetainerApiError && e.status === 401
-                ? { mode: 'signed-out' }
-                : { mode: 'error', message: e.message },
-          ),
+        (e: Error) => {
+          if (signal.aborted) return;
+          const status = e instanceof RetainerApiError ? e.status : undefined;
+          if (status === 404) setBoot({ mode: 'key' });
+          else if (status === 401) setBoot({ mode: 'signed-out' });
+          else failed(e);
+        },
       )
-      .catch((e: Error) => setBoot({ mode: 'error', message: e.message }));
+      .catch(failed);
+    return () => controller.abort();
   }, [apply]);
   const loading = <Splash label={t`Checking session…`} />;
   if (boot.mode === 'loading') return loading;
