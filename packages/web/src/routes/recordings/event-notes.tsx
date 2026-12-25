@@ -81,11 +81,9 @@ export function EventNotes({
         {current === 'ready' ? t`Notes are ready.` : null}
       </div>
       {current === 'ready' && notes.data?.text ? (
-        <>
-          <div dir="auto">
-            <Markdown>{notes.data.text}</Markdown>
-          </div>
-        </>
+        <div dir="auto">
+          <Markdown>{notes.data.text}</Markdown>
+        </div>
       ) : null}
       {facts.length || people.length ? (
         <Stack gap="small">

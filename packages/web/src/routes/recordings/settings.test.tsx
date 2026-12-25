@@ -28,8 +28,9 @@ function renderAs(
   notes?: RecordingSettings['notes'],
   beforeSave?: Promise<void>,
   locale: 'en' | 'he' = 'en',
+  { canEdit = true, available = true } = {},
 ) {
-  vi.spyOn(api, 'recordingConfig').mockResolvedValue({ available: true, enabled: false } as never);
+  vi.spyOn(api, 'recordingConfig').mockResolvedValue({ available, enabled: false } as never);
   let saved = { ...off, ...(notes ? { notes } : {}) };
   vi.spyOn(api, 'recordingSettings').mockImplementation(async () => saved);
   const update = vi.spyOn(api, 'updateRecordingSettings').mockImplementation(async (input) => {
@@ -60,7 +61,7 @@ function renderAs(
           } as unknown as SchemaDescription,
         }}
       >
-        <RecordingSettingsPanel canEdit />
+        <RecordingSettingsPanel canEdit={canEdit} />
       </WorkspaceContext.Provider>
     </QueryClientProvider>,
     { locale },
@@ -82,6 +83,19 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
       enabled: true,
       keepAudioDays: null,
     });
+  });
+
+  it.each([
+    ['a member who cannot edit', { canEdit: false }],
+    ['an admin on a server without file storage', { available: false }],
+  ])('explains what deleting an event does to %s', async (_who, options) => {
+    renderAs({}, undefined, undefined, 'en', options);
+    await userEvent.click(await screen.findByRole('button', { name: /^About .*Keep audio/ }));
+    expect((await screen.findByRole('tooltip')).textContent).toContain(
+      'Deleting a recording’s event deletes its audio too.',
+    );
+    const choice = screen.queryByRole('button', { name: '30 days' });
+    if (choice) expect(choice.matches(':disabled')).toBe(true);
   });
 
   it('shows the workspace destination read-only', async () => {
