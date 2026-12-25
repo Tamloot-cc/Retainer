@@ -4,8 +4,8 @@ import { screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { renderLocalized as render } from '../../test-render.js';
+import { TemplatePreview } from '../../ui/whatsapp-message.js';
 import { AutomationSetup } from './setup.js';
-import { TemplatePreview } from './setup-tab.js';
 
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<object>()),

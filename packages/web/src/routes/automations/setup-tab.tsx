@@ -14,6 +14,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Notice, WithHint } from '../../ui/index.js';
+import { TemplatePreview } from '../../ui/whatsapp-message.js';
 import { linkClass } from '../jobs/decision.js';
 import { Clamped, Fact, Group, Lines } from '../jobs/how.js';
 import { useJobWords } from '../jobs/model.js';
@@ -610,38 +611,6 @@ function EmailFacts({ channel, onSection, ...parts }: ChannelFacts) {
         <Rows rows={rows('messages', 'pages')} />
       </Group>
     </>
-  );
-}
-
-type Template = Extract<JobPlanVersion['access'][number], { kind: 'whatsapp_template' }>;
-
-export function TemplatePreview({ template }: { template: Template }) {
-  return (
-    <div className="w-fit max-w-full rounded-2xl rounded-bl-sm border border-black/10 bg-white text-black shadow-sm wrap-anywhere dark:border-white/10 dark:bg-[#242626] dark:text-[#fafafa]">
-      <div className="space-y-1 whitespace-pre-wrap px-3 py-2">
-        {template.header && (
-          <p dir="auto" className="font-semibold">
-            {template.header}
-          </p>
-        )}
-        <p dir="auto">{template.body}</p>
-        {template.footer && (
-          <p dir="auto" className="text-xs opacity-75">
-            {template.footer}
-          </p>
-        )}
-      </div>
-      {template.buttons.map((button, index) => (
-        <div
-          dir="auto"
-          // biome-ignore lint/suspicious/noArrayIndexKey: static template slots can repeat labels.
-          key={index}
-          className="border-t border-current/10 px-3 py-2 text-center font-medium text-[#107b49] dark:text-[#19c665]"
-        >
-          {button.text}
-        </div>
-      ))}
-    </div>
   );
 }
 
