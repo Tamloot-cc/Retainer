@@ -34,11 +34,22 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
   const request = useRef<{ fingerprint: string; key: string } | undefined>(undefined);
   const [cursor, setCursor] = useState<string>();
   const [confirmation, setConfirmation] = useState<AutomationControlOption>();
+  const queryKey = [
+    session.workspace.id,
+    'automations',
+    'manage',
+    target,
+    cursor,
+    resourceRevision,
+  ];
   const query = useQuery({
-    queryKey: [session.workspace.id, 'automations', 'manage', target, cursor, resourceRevision],
+    queryKey,
     queryFn: ({ signal }) => api.getAutomation(target, { signal, historyCursor: cursor }),
     enabled: !!accounts && !staff && canMutate(session),
   });
+  // Each control carries the revision it was read at, and the server refuses an older one.
+  // So after a change here, the controls wait for the new ones.
+  const outdated = query.isFetching && !!client.getQueryState(queryKey)?.isInvalidated;
   const prepare = useMutation({
     mutationFn: (option: AutomationControlOption) => {
       const fingerprint = JSON.stringify([target, option]);
@@ -62,6 +73,8 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
         params: { requestId: result.requestId },
       });
     },
+    // Someone else may have changed it: read the controls again, so a second try can work.
+    onError: () => void client.invalidateQueries({ queryKey }),
   });
   const error = query.error ?? prepare.error;
   return {
@@ -79,7 +92,8 @@ export function useAutomationChanges(target: AutomationRef, resourceRevision?: s
     },
     /** Asks for a change without the question `run` puts first in Simple. */
     apply: (option: AutomationControlOption) => prepare.mutate(option),
-    pending: prepare.isPending,
+    /** A change is being made, or the controls are being read again after one. */
+    pending: prepare.isPending || outdated,
     /** The change just applied here, if any. */
     applied: applied?.option,
     failure: error ? <Notice error>{<OperationFailure error={error} />}</Notice> : null,

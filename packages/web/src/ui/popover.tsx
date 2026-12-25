@@ -1,7 +1,7 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { ChevronLeft } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
-import { cn, focusFirst, PANEL, PLACEMENT } from './core.js';
+import { cn, focusFirst, keepMovedFocus, PANEL, PLACEMENT } from './core.js';
 import { submitOnShortcut } from './keyboard.js';
 import { ActionTooltip } from './tooltip.js';
 
@@ -30,9 +30,12 @@ export function Popover({
   onOpenAutoFocus?: (event: Event) => void;
   children: ReactNode;
 }) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange}>
-      <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
+      <PopoverPrimitive.Trigger asChild ref={triggerRef}>
+        {trigger}
+      </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
           data-shortcut-layer=""
@@ -40,6 +43,7 @@ export function Popover({
           align={align}
           side={side}
           onOpenAutoFocus={onOpenAutoFocus}
+          onCloseAutoFocus={(event) => keepMovedFocus(event, triggerRef.current)}
           {...PLACEMENT}
           className={cn(
             PANEL,

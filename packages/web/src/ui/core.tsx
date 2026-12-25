@@ -15,6 +15,16 @@ export const PANEL =
 /** Where floating panels sit against their trigger. */
 export const PLACEMENT = { sideOffset: 4, collisionPadding: 12 } as const;
 
+/**
+ * For `onCloseAutoFocus`: hands focus back to `trigger` only if nobody has moved
+ * it. Radix does so a moment after closing, and taking focus then would close
+ * what the person has just opened. When a panel goes, focus falls to the page or
+ * to the dialog it was in, and both contain the trigger.
+ */
+export function keepMovedFocus(event: Event, trigger: Element | null) {
+  if (!document.activeElement?.contains(trigger)) event.preventDefault();
+}
+
 /** Focuses the first control in `root`, selecting a text box's contents. */
 export function focusFirst(root: HTMLElement | null) {
   const first = root?.querySelector<HTMLElement>(

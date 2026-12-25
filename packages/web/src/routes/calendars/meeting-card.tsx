@@ -16,7 +16,7 @@ import {
   useState,
 } from 'react';
 import { BottomSheet } from '../../ui/bottom-sheet.js';
-import { cn, PANEL, PLACEMENT } from '../../ui/core.js';
+import { cn, keepMovedFocus, PANEL, PLACEMENT } from '../../ui/core.js';
 import { Button } from '../../ui/index.js';
 import { useRecord } from '../records/record-view.js';
 import { englishI18n } from '../records/words.js';
@@ -185,6 +185,7 @@ export function MeetingPeek({
   };
   const handOff = (event: Event) => {
     if (handingOff.current) event.preventDefault();
+    else keepMovedFocus(event, trigger.current);
   };
   // The bottom sheet is rendered to open, so it has no trigger to return focus to.
   const closeSheetFocus = (event: Event) => {
@@ -252,8 +253,8 @@ export function MeetingPeek({
           aria-label={item.label}
           aria-describedby={detailsId}
           onOpenAutoFocus={focusOpen}
-          // Radix returns focus to the meeting on Escape, and leaves it where an
-          // outside click put it; only the hand-off to the record sheet keeps it.
+          // Focus returns to the meeting on Escape, and stays where an outside
+          // click, another meeting's card or the record sheet put it.
           onCloseAutoFocus={handOff}
           className={cn(
             PANEL,
