@@ -318,6 +318,8 @@ test('one automation has one page: its people, its conversations and its setup',
   ] as const) {
     await page.goto(`${app}${path}`);
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await expect(page.getByText(/^טוען/)).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('אוטומציה');
     await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible();
     await captureState(page, `automation-he-${state}`);
   }
