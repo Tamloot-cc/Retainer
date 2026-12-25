@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { expectHint, refreshVisiblePage, signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 /**
  * Recording in the web app (recording spec §12, §16.2 "Web"): record with a
@@ -116,6 +117,32 @@ test('finishes a recording saved on this device after Recording is turned off', 
   await expect
     .poll(async () => (await r.request(`/recordings/${id}`, undefined, r.keys.user)).status)
     .toBe('sealed');
+});
+
+test('keeps the recording info text open to read on a server without file storage', async ({
+  browser,
+  retainer: r,
+}) => {
+  const phone = await browser.newContext({ hasTouch: true });
+  const page = await phone.newPage();
+  await page.route('**/v1/recordings/config', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), available: false } });
+  });
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(new URL('settings?tab=recording', page.url()).href);
+  const about = page.getByRole('button', { name: `About ${isolatedName('Keep audio')}` });
+  const text = page.getByRole('tooltip').filter({ hasText: 'deletes its audio too' });
+  await expect(page.getByRole('button', { name: '30 days' })).toBeDisabled();
+  await about.focus();
+  await expect(text).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(text).toHaveCount(0);
+  const box = await about.boundingBox();
+  if (!box) throw new Error('The info button is not on screen');
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(text).toBeVisible();
+  await phone.close();
 });
 
 test('uses the workspace notes destination and renders pending, failed and ready notes above the transcript', async ({

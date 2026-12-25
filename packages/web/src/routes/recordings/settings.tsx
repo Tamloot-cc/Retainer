@@ -101,10 +101,10 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
               : t`New recordings require approved workspace destinations.`
           }
         />
-        {/* Not a disabled fieldset: that would lock the info button too. */}
-        <div
+        <fieldset
+          disabled={unavailable}
           aria-busy={save.isPending}
-          className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4"
+          className="m-0 flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4 border-0 p-0 disabled:opacity-50"
         >
           <div className="flex flex-col gap-1.5">
             <p className="text-sm font-medium">
@@ -121,8 +121,6 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
           >
             {canEdit ? (
               <Segmented
-                disabled={unavailable}
-                className="disabled:opacity-50"
                 label={t`Keep audio`}
                 value={keep}
                 options={KEEP.map((option) => ({ ...option, label: i18n._(option.label) }))}
@@ -134,7 +132,7 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
               <Muted>{i18n._((KEEP.find((k) => k.value === keep) ?? KEEP[0]).label)}</Muted>
             )}
           </FormField>
-        </div>
+        </fieldset>
         {save.error && !save.variables?.notes ? <Notice error>{saveError}</Notice> : null}
       </SettingsSection>
       {current.eventType && current.notes && canEdit ? (

@@ -18,7 +18,6 @@ export function Tooltip({
   content: ReactNode;
   triggerLabel?: string;
 }) {
-  const Trigger = triggerLabel ? 'button' : 'span';
   const [open, setOpen] = useState(false);
   // On a tap, focus arrives after the press and opens the tooltip, so a plain
   // toggle on click would shut it again. The click goes by whether it was open
@@ -29,9 +28,9 @@ export function Tooltip({
     <TooltipPrimitive.Provider delayDuration={150}>
       <TooltipPrimitive.Root open={open} onOpenChange={setOpen}>
         <TooltipPrimitive.Trigger asChild>
-          <Trigger
-            type={triggerLabel ? 'button' : undefined}
-            role={triggerLabel ? undefined : 'button'}
+          {/* Not a native button: a disabled fieldset would lock the help inside it. */}
+          <span
+            role="button"
             aria-label={triggerLabel}
             tabIndex={0}
             aria-expanded={open}
@@ -58,7 +57,7 @@ export function Tooltip({
             }
           >
             {children}
-          </Trigger>
+          </span>
         </TooltipPrimitive.Trigger>
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content

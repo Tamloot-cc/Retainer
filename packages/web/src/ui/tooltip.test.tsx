@@ -42,6 +42,20 @@ describe('WithHint', () => {
     expect((await screen.findByRole('tooltip')).textContent).toContain('Only you see this.');
   });
 
+  // The browser test for recording settings covers the keyboard: user-event
+  // sends no focus to anything inside a disabled fieldset.
+  it('still opens inside a disabled form section', async () => {
+    render(
+      <fieldset disabled>
+        <WithHint label="Memory" hint="Only you see this.">
+          <h2>Memory</h2>
+        </WithHint>
+      </fieldset>,
+    );
+    await tap(screen.getByRole('button', { name: /^About / }));
+    expect((await screen.findByRole('tooltip')).textContent).toContain('Only you see this.');
+  });
+
   it('adds no button without guidance', () => {
     render(
       <WithHint label="Memory">
