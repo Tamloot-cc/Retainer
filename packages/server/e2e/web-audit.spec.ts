@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.js';
 import { expectHint, refreshVisiblePage, signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 import { selectInitialView } from './view-fixture.js';
 
 const mainLink = (page: Page, name: string) =>
@@ -694,6 +695,12 @@ test.describe('chat drafts and first-run actions', () => {
       for (const width of [320, 390]) {
         await mobile.setViewportSize({ width, height: width === 320 ? 568 : 844 });
         await touchTarget(mobile.getByRole('button', { name: 'New chat' }));
+        // The info text fits the screen, however narrow.
+        await mobile.getByRole('button', { name: `About ${isolatedName('Chat')}` }).tap();
+        const box = await mobile.getByRole('tooltip').locator('..').boundingBox();
+        expect(box?.x).toBeGreaterThanOrEqual(0);
+        expect((box?.x ?? 0) + (box?.width ?? width)).toBeLessThanOrEqual(width);
+        await mobile.keyboard.press('Escape');
       }
       const writer = await browser.newContext({ hasTouch: true, isMobile: true });
       try {

@@ -63,7 +63,8 @@ export function Tooltip({
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
             sideOffset={5}
-            className="z-50 max-w-sm rounded-lg border border-border bg-popover p-3 text-sm text-foreground shadow-md"
+            collisionPadding={12}
+            className="z-50 max-w-[min(24rem,calc(100vw-1.5rem))] rounded-lg border border-border bg-popover p-3 text-sm text-foreground shadow-md"
           >
             {content}
           </TooltipPrimitive.Content>
