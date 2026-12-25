@@ -79,6 +79,8 @@ test('a remembered workspace the person cannot reach gives way to one they can',
   await expect(page).toHaveURL(workspaceUrl);
 
   // Signed out, sign-in starts from the plain address, not the old workspace.
+  // Leave first: an open workspace reloads itself when its session ends.
+  await page.goto('about:blank');
   await context.clearCookies();
   await page.goto(`${a.url}/app/`);
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
