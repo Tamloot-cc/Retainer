@@ -1237,7 +1237,7 @@ this:
   put a bordered box inside another. A `Notice` has a frame only for a warning
   or an error; loading, saved and explanatory lines are plain text.
 - A `Badge` marks an exception, or a state to act on or tell apart. The normal
-  case, such as Active or Done, is `<Badge quiet>`: plain text.
+  case, such as Active or Done, is `<Badge tone="quiet">`: plain text.
 
 ---
 

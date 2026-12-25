@@ -76,7 +76,7 @@ function AssertionCard({ assertion }: { assertion: AssertionView }) {
     <Panel>
       <Stack>
         <Row>
-          <Badge quiet={assertion.status === 'active'}>
+          <Badge tone={assertion.status === 'active' ? 'quiet' : 'neutral'}>
             {recordStatus(assertion.status, i18n)}
           </Badge>
           <RecordLink id={assertion.recordId}>

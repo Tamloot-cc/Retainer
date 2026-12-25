@@ -20,15 +20,15 @@ import { englishI18n } from '../records/words.js';
 import { jobErrorLabel, jobErrorText, stateReasonText } from './plain.js';
 
 const states = {
-  running: [msg`Running`, 'neutral', CircleDot],
-  waiting: [msg`Waiting`, 'neutral', Clock],
+  running: [msg`Running`, 'quiet', CircleDot],
+  waiting: [msg`Waiting`, 'quiet', Clock],
   needs_you: [msg`Needs you`, 'pending', MessageCircleQuestionMark],
-  done: [msg`Done`, 'success', CircleCheck],
-  stopped: [msg`Stopped`, 'neutral', CircleStop],
-  expired: [msg`Expired`, 'neutral', Hourglass],
+  done: [msg`Done`, 'quiet', CircleCheck],
+  stopped: [msg`Stopped`, 'quiet', CircleStop],
+  expired: [msg`Expired`, 'quiet', Hourglass],
 } as const satisfies Record<
   JobState,
-  readonly [MessageDescriptor, 'neutral' | 'pending' | 'error' | 'success', typeof Clock]
+  readonly [MessageDescriptor, 'quiet' | 'pending', typeof Clock]
 >;
 
 /** A job state in words, such as "Needs you". */
@@ -65,13 +65,9 @@ export function JobStateBadge({
         {copy.reasons.missed_start}
       </Badge>
     );
-  if (startStatus) return <Badge quiet>{copy.states[startStatus]}</Badge>;
+  if (startStatus) return <Badge tone="quiet">{copy.states[startStatus]}</Badge>;
   const [label, tone] = states[state];
-  return (
-    <Badge quiet={state !== 'needs_you'} tone={tone}>
-      {i18n._(label)}
-    </Badge>
-  );
+  return <Badge tone={tone}>{i18n._(label)}</Badge>;
 }
 
 /** A plan's status, with a self-pause called out. */
@@ -92,7 +88,7 @@ export function PlanStatusBadge({ plan }: { plan: Pick<JobPlan, 'status' | 'paus
       </Badge>
     );
   if (plan.status === 'archived') return <Badge>{simple ? t`Off` : t`Archived`}</Badge>;
-  return <Badge tone="success">{simple ? t`On` : t`Active`}</Badge>;
+  return <Badge tone="quiet">{simple ? t`On` : t`Active`}</Badge>;
 }
 
 /**

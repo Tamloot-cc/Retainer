@@ -23,14 +23,7 @@ const KEEP = [
 ] as const;
 type Keep = (typeof KEEP)[number]['value'];
 
-export function RecordingSettingsPanel({
-  canEdit,
-  alone = false,
-}: {
-  canEdit: boolean;
-  /** On the Recording tab, whose name already says what this is. */
-  alone?: boolean;
-}) {
+export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
   const { t, i18n } = useLingui();
   const { session } = useWorkspace();
   const workspace = session.workspace.id;
@@ -89,7 +82,7 @@ export function RecordingSettingsPanel({
   const notesError = save.variables?.notes ? saveError : undefined;
   return (
     <Stack>
-      <SettingsSection {...(alone ? {} : { title: t`Recording` })}>
+      <SettingsSection>
         {!config.data.available ? (
           <Notice announce={false}>
             <Trans>Set up file storage with RETAINER_FILE_STORAGE to enable recording.</Trans>

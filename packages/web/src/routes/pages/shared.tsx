@@ -11,7 +11,7 @@ import type {
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useCallback } from 'react';
 import { useWorkspace } from '../../api/client.js';
-import { Badge, Muted, Notice, RecordLink, type Tone } from '../../ui/index.js';
+import { Badge, type BadgeTone, Muted, Notice, RecordLink } from '../../ui/index.js';
 import { OperationFailure } from '../automations/failure.js';
 import { objectByName, recordTitle } from '../state.js';
 import type { PagesSearch } from './search.js';
@@ -30,9 +30,9 @@ export function usePagesSearch() {
 }
 
 const STATES = { draft: msg`Draft`, published: msg`Published`, unpublished: msg`Unpublished` };
-const STATE_TONES: Record<PageState, Tone> = {
+const STATE_TONES: Record<PageState, BadgeTone> = {
   draft: 'neutral',
-  published: 'success',
+  published: 'quiet',
   unpublished: 'pending',
 };
 export function PageStateBadges({
@@ -43,9 +43,7 @@ export function PageStateBadges({
   const { i18n } = useLingui();
   return (
     <>
-      <Badge quiet={page.state === 'published'} tone={STATE_TONES[page.state]}>
-        {i18n._(STATES[page.state])}
-      </Badge>
+      <Badge tone={STATE_TONES[page.state]}>{i18n._(STATES[page.state])}</Badge>
       {page.unpublishedEdits && page.state !== 'draft' ? (
         <Badge tone="pending">
           <Trans>Unpublished edits</Trans>
@@ -61,19 +59,15 @@ const LINK_STATUS = {
   expired: msg`Expired`,
   revoked: msg`Revoked`,
 };
-const LINK_TONES: Record<PageLinkStatus, Tone> = {
-  active: 'success',
+const LINK_TONES: Record<PageLinkStatus, BadgeTone> = {
+  active: 'quiet',
   paused: 'pending',
   expired: 'neutral',
   revoked: 'neutral',
 };
 export function LinkStatusBadge({ status }: { status: PageLinkStatus }) {
   const { i18n } = useLingui();
-  return (
-    <Badge quiet={status === 'active'} tone={LINK_TONES[status]}>
-      {i18n._(LINK_STATUS[status])}
-    </Badge>
-  );
+  return <Badge tone={LINK_TONES[status]}>{i18n._(LINK_STATUS[status])}</Badge>;
 }
 
 /** What to call a link: its note, who it is for, or its kind. */

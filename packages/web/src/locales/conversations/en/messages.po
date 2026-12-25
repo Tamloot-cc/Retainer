@@ -1909,7 +1909,6 @@ msgid "recorded as"
 msgstr "recorded as"
 
 #: src/routes/recordings/event-recording.tsx
-#: src/routes/recordings/settings.tsx
 msgid "Recording"
 msgstr "Recording"
 

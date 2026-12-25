@@ -156,12 +156,7 @@ export function SettingsPage() {
           {admin ? (
             <>
               {/* Hidden, not removed: a key dialog stays open across a level switch. */}
-              <div
-                hidden={simple}
-                className={whatsappStatus ? 'border-t border-border pt-4' : undefined}
-              >
-                <WorkspaceKeys state={state} />
-              </div>
+              <WorkspaceKeys state={state} hidden={simple} />
               <SettingsSection
                 title={t`Connected apps`}
                 hint={t`Each app is limited by its permissions and the role of whoever connected it.`}
@@ -175,7 +170,7 @@ export function SettingsPage() {
           ) : null}
         </Stack>
       ) : tab === 'recording' ? (
-        <RecordingSettingsPanel canEdit={admin} alone />
+        <RecordingSettingsPanel canEdit={admin} />
       ) : (
         <OrganizationTab state={state} />
       )}
@@ -672,7 +667,7 @@ function Invitations({
 // Connections
 // ---------------------------------------------------------------------------
 
-function WorkspaceKeys({ state }: { state: AccountState }) {
+function WorkspaceKeys({ state, hidden }: { state: AccountState; hidden: boolean }) {
   const { t, i18n } = useLingui();
 
   const display = useDisplay();
@@ -699,6 +694,7 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
   );
   return (
     <SettingsSection
+      hidden={hidden}
       title={t`API keys`}
       actions={
         <Button

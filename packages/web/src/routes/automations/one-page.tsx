@@ -479,7 +479,7 @@ function AutomationView({
 function StateBadge({ state }: { state: AutomationOverview['state'] }) {
   const { t } = useLingui();
   const simple = useSimple();
-  if (state === 'on') return <Badge tone="success">{t`On`}</Badge>;
+  if (state === 'on') return <Badge tone="quiet">{t`On`}</Badge>;
   if (state === 'paused') return <Badge tone="pending">{t`Paused`}</Badge>;
   if (state === 'draft') return <Badge>{t`Draft`}</Badge>;
   return <Badge>{simple ? t`Off` : t`Archived`}</Badge>;

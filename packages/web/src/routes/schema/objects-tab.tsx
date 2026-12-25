@@ -555,17 +555,17 @@ function CompactField({
           </span>
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {isLabel ? (
-              <Badge quiet>
+              <Badge tone="quiet">
                 <Trans>Label field</Trans>
               </Badge>
             ) : null}
             {FLAGS.filter((flag) => flag.on(field)).map((flag) => (
-              <Badge quiet key={flag.label.id}>
+              <Badge tone="quiet" key={flag.label.id}>
                 {i18n._(flag.label)}
               </Badge>
             ))}
             {field.readOnly ? (
-              <Badge quiet>
+              <Badge tone="quiet">
                 <Trans>Read only</Trans>
               </Badge>
             ) : null}

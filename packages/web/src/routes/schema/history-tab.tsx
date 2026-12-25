@@ -136,9 +136,7 @@ function ChangeItem({ change, canDecide }: { change: SchemaChange; canDecide: bo
   return (
     <TimelineItem icon={s.icon} tone={s.tone}>
       <Row>
-        <Badge quiet={change.status === 'applied'} tone={s.tone}>
-          {i18n._(s.label)}
-        </Badge>
+        <Badge tone={change.status === 'applied' ? 'quiet' : s.tone}>{i18n._(s.label)}</Badge>
         {change.appliedVersion ? (
           <Muted>
             <Trans>v{change.appliedVersion}</Trans>

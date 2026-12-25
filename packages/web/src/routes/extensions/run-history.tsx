@@ -36,7 +36,7 @@ type Filter = (typeof filters)[number];
 const statusStyles = {
   succeeded: {
     icon: Check,
-    tone: 'success',
+    tone: 'quiet',
     color: 'bg-success/10 text-success',
   },
   failed: { icon: CircleAlert, tone: 'error', color: 'bg-destructive/10 text-destructive' },
@@ -102,9 +102,7 @@ function RunRow({
           </span>
           <span className="col-start-2 row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 sm:contents">
             <span>
-              <Badge quiet={run.status === 'succeeded'} tone={status.tone}>
-                {stateLabel(run.status, i18n)}
-              </Badge>
+              <Badge tone={status.tone}>{stateLabel(run.status, i18n)}</Badge>
             </span>
             <time
               dateTime={run.createdAt}

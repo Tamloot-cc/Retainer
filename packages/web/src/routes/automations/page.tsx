@@ -820,11 +820,12 @@ function AutomationRow({
               <Badge tone="pending">{copy.reasons.missed_start}</Badge>
             ) : !quiet || origin.filter ? (
               <Badge
-                quiet={state === 'done' || state === 'active'}
                 tone={
-                  state === 'blocked' || state === 'paused' || state === 'needs_you'
-                    ? 'pending'
-                    : undefined
+                  state === 'done' || state === 'active'
+                    ? 'quiet'
+                    : state === 'blocked' || state === 'paused' || state === 'needs_you'
+                      ? 'pending'
+                      : undefined
                 }
               >
                 {copy.states[state]}

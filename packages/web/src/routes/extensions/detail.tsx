@@ -281,9 +281,7 @@ function InstalledExtension({
       }
     >
       <Row>
-        <Badge quiet={tone === 'success'} tone={tone}>
-          {label}
-        </Badge>
+        <Badge tone={tone}>{label}</Badge>
         <Muted>
           <Trans>Version</Trans> {installation.version}
         </Muted>

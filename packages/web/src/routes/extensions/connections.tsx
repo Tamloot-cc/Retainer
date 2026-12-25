@@ -432,7 +432,7 @@ function ConnectionBadges({ connection: { state, health } }: { connection: Exten
   const { i18n } = useLingui();
   return (
     <Row>
-      <Badge quiet={state === 'active'}>{label(state, i18n)}</Badge>
+      <Badge tone={state === 'active' ? 'quiet' : 'neutral'}>{label(state, i18n)}</Badge>
       {health !== 'ok' && health !== state ? (
         <Badge tone="pending">{label(health, i18n)}</Badge>
       ) : null}

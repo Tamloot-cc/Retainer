@@ -87,19 +87,19 @@ export function ViaLabel({
   switch (via.kind) {
     case 'participant':
       return (
-        <Badge quiet>
+        <Badge tone="quiet">
           <Trans>Participant</Trans>
         </Badge>
       );
     case 'about':
       return (
-        <Badge quiet>
+        <Badge tone="quiet">
           <Trans>About</Trans>
         </Badge>
       );
     case 'field':
       return (
-        <Badge quiet>
+        <Badge tone="quiet">
           <Trans>Via field {display(fieldLabel(eventObject, via.field))}</Trans>
         </Badge>
       );
@@ -339,7 +339,7 @@ export function EventDetailsView({
               <Row key={p.id}>
                 <CandidateRecord id={p.recordId} />
                 {p.handle ? <Muted>{p.handle}</Muted> : null}
-                {p.role ? <Badge quiet>{p.role}</Badge> : null}
+                {p.role ? <Badge tone="quiet">{p.role}</Badge> : null}
                 {remove(p.handle || 'participant', () => api.removeParticipant(id, p.id))}
               </Row>
             ))}
@@ -347,7 +347,7 @@ export function EventDetailsView({
               <Row key={p.id}>
                 <span>{p.handle || t`Unknown participant`}</span>
                 <Badge tone="pending">{i18n._(REASONS[p.reason]) ?? p.reason}</Badge>
-                {p.role ? <Badge quiet>{p.role}</Badge> : null}
+                {p.role ? <Badge tone="quiet">{p.role}</Badge> : null}
                 {p.candidates?.map((candidate) => (
                   <CandidateRecord key={candidate} id={candidate} />
                 ))}
@@ -678,7 +678,7 @@ function CustomerEventActions({ id, event }: { id: string; event: EventDetails }
   if (!event.conversation) return null;
   return (
     <Row>
-      <Badge quiet>{event.conversation.outcome.replaceAll('_', ' ')}</Badge>
+      <Badge tone="quiet">{event.conversation.outcome.replaceAll('_', ' ')}</Badge>
       {session.agentAvailable && canMutate(session) && (
         <EditWithAgent pending={edit.isPending} onClick={() => edit.mutate()} />
       )}

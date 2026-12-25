@@ -947,7 +947,7 @@ function ToolStep({
 
 const actionStatus = {
   pending: [msg`In progress`, 'neutral'],
-  done: [msg`Done`, 'success'],
+  done: [msg`Done`, 'quiet'],
   failed: [msg`Not done`, 'error'],
   unknown: [msg`Unknown: may have gone out`, 'pending'],
 } as const;
@@ -955,11 +955,7 @@ const actionStatus = {
 function ActionStatus({ action }: { action: JobActionView }) {
   const { i18n } = useLingui();
   const [label, tone] = actionStatus[action.status];
-  return (
-    <Badge quiet={action.status === 'done'} tone={tone}>
-      {i18n._(label)}
-    </Badge>
-  );
+  return <Badge tone={tone}>{i18n._(label)}</Badge>;
 }
 
 function ActionRetry({

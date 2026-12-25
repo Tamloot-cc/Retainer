@@ -24,7 +24,7 @@ export function AutomationBreadcrumbs({
             to="/automations"
             search={search ?? {}}
             state={{ automationItem: state?.automationItem }}
-            className="inline-flex items-center gap-1 pointer-coarse:min-h-11 hover:underline"
+            className="inline-flex items-center gap-1 rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           >
             {planId ? null : (
               <ChevronLeft aria-hidden size={14} className="shrink-0 rtl:rotate-180" />

@@ -107,8 +107,13 @@ export function RecordingList({
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-3">
                   <Badge
-                    quiet={r.status === 'done' && r.transcript !== 'pending'}
-                    tone={r.status === 'failed' ? 'error' : 'pending'}
+                    tone={
+                      r.status === 'failed'
+                        ? 'error'
+                        : r.status === 'done' && r.transcript !== 'pending'
+                          ? 'quiet'
+                          : 'pending'
+                    }
                   >
                     {i18n._(statusWords(r))}
                   </Badge>

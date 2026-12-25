@@ -10,7 +10,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { fields as fieldTypes } from '../../fields/index.js';
 import { useUiFormat } from '../../locales/format.js';
-import { Badge, EntryDay, JsonBlock, Loading, Muted, type Tone } from '../../ui/index.js';
+import { Badge, type BadgeTone, EntryDay, JsonBlock, Loading, Muted } from '../../ui/index.js';
 import {
   Trace,
   TraceCollapsible,
@@ -260,9 +260,9 @@ function HandoffStep({ step: { state, text, ms, ran } }: { step: StepOf<'handoff
 
 const OUTCOMES: Record<
   NonNullable<StepOf<'action'>['outcome']>,
-  { label: MessageDescriptor; tone: Tone }
+  { label: MessageDescriptor; tone: BadgeTone }
 > = {
-  done: { label: msg`Done`, tone: 'success' },
+  done: { label: msg`Done`, tone: 'quiet' },
   pending_review: { label: msg`Awaiting review`, tone: 'pending' },
   refused: { label: msg`Refused`, tone: 'error' },
   unknown: { label: msg`Outcome unknown`, tone: 'pending' },
@@ -286,9 +286,7 @@ function ActionStep({ step }: { step: StepOf<'action'> }) {
           <TraceTitle className={`${WRAP} font-medium text-foreground`}>
             {plainName(name)}
           </TraceTitle>
-          <Badge quiet={outcome === 'done'} tone={tone}>
-            {i18n._(label)}
-          </Badge>
+          <Badge tone={tone}>{i18n._(label)}</Badge>
           {afterCall ? (
             <Badge tone="pending">
               <Trans>After the call</Trans>

@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
-import type { Tone } from '../../ui/index.js';
+import type { BadgeTone } from '../../ui/index.js';
 import { englishI18n } from '../records/words.js';
 
 export type Release = Awaited<ReturnType<typeof api.extensionCatalog>>['releases'][number];
@@ -195,11 +195,11 @@ export const runtimeMissing = (installation: Installation) =>
 export function status(
   installation: Installation,
   i18n = englishI18n(),
-): { label: string; tone: Tone } {
+): { label: string; tone: BadgeTone } {
   if (installation.state === 'setup_failed') return { label: t(i18n)`Setup failed`, tone: 'error' };
   if (installation.state === 'active' && (installation.lastError || runtimeMissing(installation)))
     return { label: t(i18n)`Needs attention`, tone: 'error' };
-  if (installation.state === 'active') return { label: t(i18n)`Active`, tone: 'success' };
+  if (installation.state === 'active') return { label: t(i18n)`Active`, tone: 'quiet' };
   if (BUSY.includes(installation.state))
     return { label: stateLabel(installation.state, i18n), tone: 'pending' };
   return { label: stateLabel(installation.state, i18n), tone: 'neutral' };

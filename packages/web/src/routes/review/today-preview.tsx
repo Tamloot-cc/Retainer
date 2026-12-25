@@ -58,6 +58,7 @@ export function TodayPreview() {
   const connected = calendars.some(
     (item) => item.owner === member && item.connected && !item.needsReconnect,
   );
+  const needsReconnect = calendars.some((item) => item.needsReconnect);
   const stale = calendars.some((item) => item.freshness !== 'fresh' || item.needsReconnect);
   const incomplete = calendar.data?.availability.some((item) => item.coverage === 'unknown');
   const upcoming = upcomingToday(calendarItems(calendars, member), date, now, zone);
@@ -93,8 +94,8 @@ export function TodayPreview() {
         </Loading>
       )}
       {calendar.data && !connected && (
-        <Notice warning={calendars.some((item) => item.needsReconnect)}>
-          {calendars.some((item) => item.needsReconnect)
+        <Notice warning={needsReconnect}>
+          {needsReconnect
             ? t`Your calendar stopped syncing. Reconnect it to see upcoming meetings.`
             : t`Your calendar is not connected. Open Calendar to connect it.`}{' '}
           <Link to="/calendar" search={{ period: 'day', date }}>

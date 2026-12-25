@@ -28,6 +28,7 @@ import {
   CardPreview,
   ColumnNote,
   DragArea,
+  Empty,
   Inset,
   Notice,
 } from '../../ui/index.js';
@@ -184,16 +185,13 @@ export function BoardView({
       )}
       {totals.data && !groups.length ? (
         <Inset>
-          <Notice>
-            {view.hideEmptyGroups === false || field.type !== 'member' ? (
-              <Trans>No groups to show</Trans>
-            ) : (
-              <Trans>
-                No columns have records. To show a column for every member, turn off Hide empty
-                groups in Board options.
-              </Trans>
-            )}
-          </Notice>
+          <Empty
+            title={
+              view.hideEmptyGroups === false || field.type !== 'member'
+                ? t`No groups to show`
+                : t`No columns have records. To show a column for every member, turn off Hide empty groups in Board options.`
+            }
+          />
         </Inset>
       ) : null}
       <DragArea<Card>

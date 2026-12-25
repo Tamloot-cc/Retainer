@@ -24,7 +24,7 @@ export function OwnerBadge({ owner, quiet = false }: { owner: SchemaOwner; quiet
   const { i18n } = useLingui();
   const { label, icon: Icon } = OWNERS[owner];
   return (
-    <Badge quiet={quiet}>
+    <Badge tone={quiet ? 'quiet' : undefined}>
       <Icon size={12} aria-hidden />
       {i18n._(label)}
     </Badge>

@@ -2,7 +2,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { Keyboard, Search } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ShortcutKeys } from './core.js';
-import { Dialog, Input } from './index.js';
+import { Dialog, Empty, Input } from './index.js';
 import {
   composing,
   HELP_SHORTCUT,
@@ -129,9 +129,9 @@ export function ShortcutsDialog({
           </section>
         ))}
         {!visibleGroups.length && (
-          <p role="status" className="text-sm text-muted-foreground">
-            <Trans>No matching shortcuts</Trans>
-          </p>
+          <div role="status">
+            <Empty title={t`No matching shortcuts`} />
+          </div>
         )}
       </div>
     </Dialog>

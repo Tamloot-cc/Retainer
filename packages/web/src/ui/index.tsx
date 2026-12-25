@@ -496,7 +496,7 @@ export function Page({
 }: {
   /** The pages this one belongs to, in place of `eyebrow`. */
   breadcrumbs?: ReactNode;
-  /** With a way back in the bar: controls beside the title, such as Pause and a menu. */
+  /** Controls beside the page's title, such as Pause and a menu. */
   titleActions?: ReactNode;
   dir?: 'ltr' | 'rtl';
   lang?: string;
@@ -648,15 +648,17 @@ export function Page({
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       ) : (
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
-          {parent ? (
+          {parent || avatar || description || titleActions ? (
             <div className="flex min-w-0 items-start gap-3">
               {avatar}
               <div className="min-w-0 flex-1">
-                <WithHint label={typeof title === 'string' ? title : ''} hint={hint}>
-                  <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
-                    {title}
-                  </h1>
-                </WithHint>
+                {parent ? (
+                  <WithHint label={typeof title === 'string' ? title : ''} hint={hint}>
+                    <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+                      {title}
+                    </h1>
+                  </WithHint>
+                ) : null}
                 {description ? (
                   <div className="mt-1 max-w-2xl text-sm text-secondary-foreground">
                     {description}
@@ -703,8 +705,9 @@ export function Panel({
 }
 /**
  * A list with nothing in it: one line, and the button that starts the thing if
- * this person may and the page's top bar does not already have it. Word it "No pages yet", or "No matching pages" when a search
- * or filter hides them. A list that failed to load is an error, never this.
+ * this person may and the page's top bar does not already have it. Word it
+ * "No pages yet", or "No matching pages" when a search or filter hides them. A
+ * list that failed to load is an error, never this.
  */
 export function Empty({
   title,
@@ -1256,7 +1259,7 @@ export {
   MoreEntries,
 } from './calendar.js';
 export { Checkbox, Radio, Switch } from './choice.js';
-export { Badge, CategoryTag, type Tone } from './core.js';
+export { Badge, type BadgeTone, CategoryTag, type Tone } from './core.js';
 export {
   CopyableCell,
   DataGrid,

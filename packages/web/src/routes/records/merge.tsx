@@ -295,7 +295,7 @@ export function MergeSuggestionCard({ suggestion }: { suggestion: MergeSuggestio
             <RelativeTime at={suggestion.createdAt} />
           </span>
         }
-        status={<Badge quiet>{suggestion.reason}</Badge>}
+        status={<Badge tone="quiet">{suggestion.reason}</Badge>}
       />
       <ReviewCardBody>
         <ReviewPair

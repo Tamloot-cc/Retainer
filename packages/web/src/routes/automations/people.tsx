@@ -12,7 +12,7 @@ import { Link } from '@tanstack/react-router';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 import { Fragment, type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Badge, Button, Loading, Notice } from '../../ui/index.js';
+import { Badge, Button, Empty, Loading, Notice } from '../../ui/index.js';
 import { JobDialog } from '../jobs/dialog.js';
 import { planKey, useJobWords, useRefreshJobs } from '../jobs/model.js';
 import {
@@ -290,9 +290,7 @@ export function AutomationPeople({
         </Loading>
       ) : null}
       {jobs.data && !rows.length ? (
-        <p className="text-sm text-muted-foreground">
-          {live ? t`None in progress` : t`None have ended yet`}
-        </p>
+        <Empty title={live ? t`None in progress` : t`None have ended yet`} />
       ) : null}
       {rows.length ? (
         <div className="@container/automation-people text-sm">

@@ -319,7 +319,7 @@ function DestinationRow({
           <span>{label}</span>
         )}
         {pending && suggested && value === suggested.id ? (
-          <Badge quiet>
+          <Badge tone="quiet">
             <Trans>Suggested</Trans>
           </Badge>
         ) : null}

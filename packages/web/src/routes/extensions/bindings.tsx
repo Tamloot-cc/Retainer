@@ -202,17 +202,17 @@ function FieldCounts({ fields }: { fields: Record<string, FieldChoice> }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       {counts.existing ? (
-        <Badge quiet>
+        <Badge tone="quiet">
           {counts.existing} <Trans>existing</Trans>
         </Badge>
       ) : null}
       {counts.create ? (
-        <Badge quiet>
+        <Badge tone="quiet">
           {counts.create} <Trans>new</Trans>
         </Badge>
       ) : null}
       {counts.skip ? (
-        <Badge quiet>
+        <Badge tone="quiet">
           {counts.skip} <Trans>skipped</Trans>
         </Badge>
       ) : null}

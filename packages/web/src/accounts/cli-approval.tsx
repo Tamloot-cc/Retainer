@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { type Account, account as accountApi, type CliBrowserApproval } from '../api/account.js';
 import { staleRead } from '../api/read-errors.js';
 import { useUiFormat } from '../locales/format.js';
-import { Button, Notice } from '../ui/index.js';
+import { Button, Empty, Notice } from '../ui/index.js';
 import { AccountFailureDetails, accountFailureMessage } from './account-errors.js';
 import { ApprovalActions, ApprovalCard } from './approval-card.js';
 import {
@@ -501,9 +501,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                     })}
                   </ul>
                 ) : (
-                  <p>
-                    <Trans>No actions yet</Trans>
-                  </p>
+                  <Empty title={t`No actions yet`} />
                 )}
               </section>
             ) : null}

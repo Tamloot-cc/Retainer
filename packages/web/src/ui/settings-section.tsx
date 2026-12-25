@@ -22,7 +22,7 @@ export function SettingsSection({
   return (
     <section
       {...props}
-      className="flex min-w-0 flex-col gap-4 border-t border-border pt-6 pb-3 first:border-t-0 first:pt-2"
+      className="flex min-w-0 flex-col gap-4 border-border pt-2 pb-3 [:not([hidden])~&]:border-t [:not([hidden])~&]:pt-6"
     >
       {title ? (
         <div className="flex flex-wrap items-center justify-between gap-2">

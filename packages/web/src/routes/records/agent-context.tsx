@@ -356,7 +356,7 @@ export function AgentContextView({
                         <EventLink id={event.id} title>
                           {eventTitle(event)}
                         </EventLink>
-                        <Badge quiet>{objectLabel(schema, event.type)}</Badge>
+                        <Badge tone="quiet">{objectLabel(schema, event.type)}</Badge>
                         <ViaLabel
                           via={event.via}
                           eventObject={objectByName(schema, event.type)}

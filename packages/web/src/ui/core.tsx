@@ -76,21 +76,14 @@ export function ShortcutKeys({ keys }: { keys: string }) {
   );
 }
 
+export type BadgeTone = Tone | 'quiet';
 /**
  * A short label in a box; `tone` colours it by status. The box marks an
- * exception or something to act on. `quiet` drops it for the normal case, such
- * as Active or Done, which is then plain text.
+ * exception or something to act on. The `quiet` tone drops it for the normal
+ * case, such as Active or Done, which is then plain text.
  */
-export function Badge({
-  children,
-  tone = 'neutral',
-  quiet = false,
-}: {
-  children: ReactNode;
-  tone?: Tone;
-  quiet?: boolean;
-}) {
-  if (quiet)
+export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: BadgeTone }) {
+  if (tone === 'quiet')
     return (
       <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
         {children}
