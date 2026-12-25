@@ -206,8 +206,10 @@ export async function recordUsage(
       ${usage.inputTokens},${usage.outputTokens},${usage.cacheReadTokens ?? 0},${cacheWrite},${tx.json(
         {
           ...usage,
-          // Anthropic's own shape, which prices a cache write by its lifetime.
-          ...(cacheWrite && { cache_creation: { ephemeral_5m_input_tokens: cacheWrite } }),
+          // Anthropic's own shape. The cost report needs both lifetimes to price a cache write.
+          ...(cacheWrite && {
+            cache_creation: { ephemeral_5m_input_tokens: cacheWrite, ephemeral_1h_input_tokens: 0 },
+          }),
           channel: row.channel,
           ...(input.seconds === undefined
             ? { replies: input.replies ?? 0 }

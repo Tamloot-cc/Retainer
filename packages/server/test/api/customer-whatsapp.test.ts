@@ -313,7 +313,7 @@ it('answers in order, sends through the provider and logs one event after an hou
     input_tokens: 10 * steps,
     cache_read_tokens: 30 * steps,
     cache_write_tokens: 2 * steps,
-    cache_creation: { ephemeral_5m_input_tokens: 2 * steps },
+    cache_creation: { ephemeral_5m_input_tokens: 2 * steps, ephemeral_1h_input_tokens: 0 },
   });
   expect(used).toEqual([row(2), row(2), row(1)]);
   expect(
