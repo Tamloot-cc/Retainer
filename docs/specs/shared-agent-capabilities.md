@@ -1,6 +1,6 @@
 # One set of capabilities per agent
 
-**Status** · Proposed, 2026-12-25. Extends the [clinic agent](automation-agents.md)
+**Status** · Accepted, 2026-12-25. Implementation started. Extends the [clinic agent](automation-agents.md)
 and specifies the shared tools in [Persistent agents §6](persistent-agents.md#6-tools-and-channels).
 Works with the current Jobs and live conversation engines. The
 [recovery experiment](persistent-agents-evaluation.md) can proceed independently.
@@ -29,10 +29,13 @@ Three questions have different answers.
 A phone call can initiate a WhatsApp send. Turning off WhatsApp blocks that
 send from every context. It leaves saving a fact during the call available.
 Ending a call requires an open call. Missing implementation in one engine
-is a product gap and cannot be declared a channel restriction.
+is a product gap and cannot be declared a channel restriction. The one
+exception for now is changing contact details and family (§4).
 
 This covers customer-facing automation agents, including agents without a
-plan. Standalone Jobs, the signed-in member's Assistant and its WhatsApp
+plan. Email requires a message routed to an existing assignment or a
+trigger that starts one. Connecting a mailbox alone does not start work.
+Standalone Jobs, the signed-in member's Assistant and its WhatsApp
 client keep their own authority. No new scheduler, routing model or approvals.
 
 ## 2. What changes
@@ -50,7 +53,7 @@ Workspace catalog ── choose and bind tools ──► Published agent version
                                                        │
                          ┌─────────────────────────────┴─────────────┐
                   Assignment run                         Live conversation
-            email, timer, other wake                     WhatsApp or phone
+            email, timer, other wake                     WhatsApp, phone or browser
                          └─────────────────────────────┬─────────────┘
                                             Shared tool dispatch
                                                        │
@@ -77,12 +80,17 @@ execution context. Neither owns CRM permissions.
    applicable. Preserve multiple uses of one operation, such as booking a
    consultation and booking a checkup with different fixed values. Compare
    stable IDs and bindings, never translated labels. Store channel connections
-   separately. No per-channel copy of a grant.
+   separately. No per-channel copy of a grant. Give each binding a distinct
+   model tool name or an unambiguous selector. Resolve it within the pinned
+   version and the tools offered for this turn. Never select a binding by
+   operation alone or let arguments override fixed values.
 3. **Publish.** Resolve schema IDs, accounts, dependencies and tool contracts
    together. Validate against every applicable runtime, including provider
-   schema and tool limits. Reject unsupported configurations with the exact
-   capability and remedy. Never truncate the list. Reuse existing publication,
-   [trust](agent-trust.md), account consent and undo rules. Show the actual
+   schema and tool limits. Today a live agent takes at most 30 actions, and
+   outbound calls budget 15,000 tokens for instructions and 480 for
+   the greeting. Recheck the assembled prompt at call time. Reject unsupported
+   configurations with the exact capability and remedy. Never truncate the
+   list. Reuse existing publication, [trust](agent-trust.md), account consent and undo rules. Show the actual
    increase in access, including new ways to invoke an existing operation.
 4. **Offer.** Resolve a server-owned context from the assignment or live
    session. Generate model tools from the published bindings. The same
@@ -118,7 +126,6 @@ capabilities:
   - id: treatment_proposal
     operation: create_page_link
     page: treatment_proposal
-    version: 3
     inputs: { patient: current_patient }
   - id: send_proposal
     operation: whatsapp.send
@@ -126,6 +133,9 @@ capabilities:
     recipient: current_patient
     template: proposal_ready
 ```
+
+The page binding names no version. As in Jobs today, a new link uses the
+page's published version and then stays on it.
 
 This excerpt assumes the necessary patient reads are granted. Publishing
 must identify missing dependencies instead of adding permissions implicitly.
@@ -143,11 +153,41 @@ another assignment's recipients. A caller without a match can still use
 public knowledge, availability and explicitly allowed intake actions.
 An ambiguous recipient must be resolved before disclosure or delivery.
 
+A public browser call starts with no matched records. A name or number
+supplied in conversation cannot establish a match. Intake adds only the
+new record to that conversation, without following links or looking up
+existing records. Invalidate its handle on merge.
+
+The two scopes differ today, so sharing tools does not by itself make them
+behave the same.
+
+| | Assignment run | Live conversation |
+| --- | --- | --- |
+| Starts from | The focus record | Records matching the number, or the called record and the assignment's focus |
+| Reaches | `fence.family` and records pointing at the family | `records.links`, up to 50 records |
+| Resolved | At every read and action | When the conversation starts, plus records it creates |
+| Contact details and family links | Never writable | Writable when an action binds the field |
+| New family member | Never | Allowed by a `create` action |
+
+**Keep these two scopes for now.** Each engine passes its existing scope to the
+shared dispatch, so there is no new scope to store or convert. Assignments
+keep the "Never" rows. A live conversation can still change contact details or
+family links, or add a family member, when the agent has an action for it.
+Show those capabilities as "Only in a live conversation". This accepts that a
+caller using a patient's phone could change that patient's contact details.
+One fence for both, as in [Automation agents §3.5](automation-agents.md#35-the-fence),
+is later work.
+
 - Apply scope to the initial brief, tools, queries, linked records, event
   participants, page inputs, results and outbound recipients. Enforce it
-  before pagination and aggregation. Recheck current links at write time.
-  Preserve the fence against changing contact details or relations to acquire
-  access. Keep outside correspondence confined to its authorized thread.
+  before pagination and aggregation. Recheck current links on reads and
+  writes. A handle identifies a record but never proves continued access.
+  A scoped query can discover a new appointment linked to the matched
+  patient without adding a new patient to the conversation.
+  Preserve the assignment fence against changing contact details or relations
+  to acquire access. A change made in a live conversation never adds existing
+  records to that conversation. Keep outside correspondence confined to its
+  authorized thread.
 - A tool may initiate delivery through any enabled, bound destination.
   Check consent, opt-out, recipient, template or reply window, sending limits,
   channel state and account access at dispatch. Never substitute a different
@@ -156,6 +196,14 @@ An ambiguous recipient must be resolved before disclosure or delivery.
   current authority on every invocation. Revocations, pause, disconnects and
   narrower bindings apply immediately. New powers wait for the next session
   or eligible run. Keep existing assignment authority ceilings until upgraded.
+- **The agent decides whether to repeat an action.** Give it the person's
+  recent sends, calls and bookings from every channel and assignment,
+  including pending ones, and let it check again before acting. The server
+  does not block a second send because another engine made a similar one.
+  Dana may ask for the proposal again, or ask to always get information on
+  both WhatsApp and email. The agent can save that preference and follow it
+  through its enabled destinations. The protection below only stops one
+  action from running twice through a technical retry.
 - Preserve Jobs' stable intents and live action deduplication. Reserve each
   effect durably before execution. Reuse its identity across provider retries,
   reconnects and handoff to a worker. Persist the outcome before reporting
@@ -170,11 +218,16 @@ An ambiguous recipient must be resolved before disclosure or delivery.
 Generate the owned plan's maximum authority from the agent version. A plan
 may use less through deterministic code. Its direct calls must pass the same
 policy. Existing plan code cannot add powers or decide the model's tool list.
+An agent without a plan has no assignment runs. Its capabilities apply to
+live conversations until it gets a plan, and inspection says so.
 
 For each enabled effect, compile the required intent steps and allocate
 stable slots through the existing Jobs mechanism before a model turn. Keep
 job-wide identities for once-only effects and bounded, distinct identities
 for repeatable ones. Preserve any existing stricter intent and usage limits.
+In particular, flag turns that deliberately omit effects during conversion.
+Require a revision before converting a plan that relies on those omissions
+for safety. Never fill in missing slots on an existing plan revision.
 Persist the allocation for replay of the same turn. Exhaustion returns a
 limit result. Never mint a fresh slot to retry an uncertain action. If a
 legacy plan's intent semantics cannot be preserved, require a plan revision
@@ -183,8 +236,9 @@ before conversion. Removing slots belongs to the separate recovery work.
 ## 5. Clinic acceptance case
 
 Use a synthetic workspace with patients, appointments, tasks and conversation
-events. The following seven rows must work in all three channels and in an
-assignment run, given the same authorized patient and prerequisites.
+events. Exercise all seven rows in phone calls, WhatsApp messages and calls,
+email-triggered runs and timer-triggered runs, given the same authorized
+patient and prerequisites.
 
 | Capability | Required behavior |
 | --- | --- |
@@ -196,8 +250,11 @@ assignment run, given the same authorized patient and prerequisites.
 | Read conversations | Query scoped conversation events, including dates and summaries. Exclude unrelated group events. Full content requires separate authority. |
 | Share a personal page | Issue a link for the bound published page and authorized inputs, then deliver it through an allowed route. |
 
-The first four are already expressible as live actions. The last three
-require shared runtime support. Recent summaries in the brief do not satisfy
+Live actions can already read and update patients and tasks that were in
+scope when the conversation started. Listing current appointments or tasks
+needs a scoped query, because a live `read` takes one record handle and new
+records from elsewhere do not appear mid-conversation. The last three rows
+have no live action at all. Recent summaries in the brief do not satisfy
 a request to search conversations.
 
 **Example.** During a call Dana asks for the proposal on WhatsApp. Check
@@ -207,6 +264,12 @@ send fails definitively, reuse the still-valid link on a permitted retry.
 If acceptance is unknown, reconcile first. If WhatsApp is off, explain that
 and offer an available alternative. Never say “sent” after link creation
 alone. The same flow works when Dana asks by email or WhatsApp.
+
+This send is new work. The live `whatsapp_template` action only confirms a
+booking, on an inbound conversation, to the caller's own number, with consent
+recorded. Jobs can send any approved template it is granted. The shared
+operation must cover both and keep the consent check. Today's limit of one
+confirmation per booking becomes the agent's judgment, as described in §4.
 
 Include the reverse direction. A booking or intake action defined for live
 service must be callable in a run when its prerequisites and fence allow it.
@@ -227,8 +290,10 @@ bindings, effective tools for a sample context, reasons for exclusions and
 the version diff. Return display names beside IDs. Give actionable errors
 without leaking hidden accounts or records. Support edit, restore and undo
 through the same flow. Keep the web app on the SDK. Update agent guides,
-examples and English and Hebrew UI copy. Preview uses synthetic effects
-and must never send, book, save a fact or issue a usable link.
+examples and English and Hebrew UI copy. Limit real preview reads to the
+intersection of the tester's access and the sample context's scope.
+Preview uses synthetic effects and must never send, book, save a fact
+or issue a usable link.
 
 ## 7. Migration and rollout
 
@@ -240,7 +305,9 @@ and must never send, book, save a fact or issue a usable link.
    before offering conversion. New agents use one definition. For existing
    agents, propose a version with the combined capabilities and a precise
    access diff. Never silently take the union or drop actions. Require
-   explicit resolution of incompatible bindings. Keep the existing version
+   explicit resolution of incompatible bindings. When a member's account
+   becomes usable in another engine or on another line, get that member's
+   consent before publishing. Keep the existing version
    active until the replacement passes publication checks. Use normal edit and trust rules for publication.
 3. Publish the agent and any derived owned-plan revision together under
    expected revisions. A conflict or failed check leaves both unchanged.
@@ -259,10 +326,16 @@ and must never send, book, save a fact or issue a usable link.
   offered operations, normalized schemas, authorization decisions and
   results across adapters. Require a declared prerequisite and a failing
   fixture for every omission. A newly registered CRM operation appears in
-  both engines without an adapter change.
+  both engines without an adapter change. Exercise two bindings of the
+  same operation with different fixed values and reject attempts to mix them.
+  Contact and family changes work in a live conversation and are refused in
+  an assignment run.
 - **Real Postgres** exercise all seven rows, inbound and outbound calls,
   an unmatched caller, a related child, another family, an outside thread,
-  revoked access mid-call and forged handles. Race two bookings, two
+  revoked access mid-call and forged handles. Test a public browser caller
+  giving an existing patient's number and an appointment reassigned after
+  the brief. Deny access to the existing patient and the reassigned
+  appointment respectively. Race two bookings, two
   publications, link issuance retries and fact finalization. Verify one
   effect per intent and no cross-family data in context or results.
 - **Recovery** interrupt after link creation, after provider acceptance and
