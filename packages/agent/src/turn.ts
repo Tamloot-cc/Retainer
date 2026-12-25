@@ -132,6 +132,9 @@ export function classifyModelError(error: unknown): { status: TurnStatus; code: 
   return { status: 'failed', code: 'model_error' };
 }
 
+/** The output never matched the schema, so none of it can be used. */
+const SCHEMA_FAILED = 'schema_enforcement_failed';
+
 /**
  * How a turn ends from the last step's stop reason (spec §3.4). A cut
  * answer is never reported as finished.
@@ -152,6 +155,8 @@ export function statusFromStop(
       return { status: 'context_limit_reached', code: 'context_limit_reached' };
     case 'refusal':
       return { status: 'refused', code: 'refused' };
+    case SCHEMA_FAILED:
+      return { status: 'failed', code: 'invalid_output' };
     case 'pause_turn':
       return { status: 'incomplete', code: 'pause_turn' };
     case null:
@@ -585,7 +590,7 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
               modelSettings: { maxOutputTokens: claim.limits.maxOutputTokens },
               providerOptions: { anthropic: ANTHROPIC_PROVIDER_OPTIONS as never },
               // A task's typed answer: native structured output, never a forced
-              // tool, which Sonnet 5.5 refuses (spec §3.4).
+              // tool, which Sonnet 5.6 refuses (spec §3.4).
               ...(input.task
                 ? {
                     structuredOutput: {
@@ -689,10 +694,10 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
           !input.task ||
           stopCause ||
           modelError ||
-          (ended !== 'end_turn' && ended !== 'stop_sequence')
+          (ended !== 'end_turn' && ended !== 'stop_sequence' && ended !== SCHEMA_FAILED)
         )
           break;
-        answer = lastOutput ? await readAnswer(lastOutput) : undefined;
+        answer = lastOutput && ended !== SCHEMA_FAILED ? await readAnswer(lastOutput) : undefined;
         const problem = answer
           ? answerProblem(input.task.outputSchema, answer.value)
           : 'the answer was not JSON';

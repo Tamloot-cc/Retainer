@@ -294,7 +294,7 @@ describe('job model settings', () => {
           ? {}
           : { RETAINER_JOB_MODEL: value, RETAINER_JOB_MODEL_CALLS_PER_DAY: value }),
       });
-      expect(config.RETAINER_JOB_MODEL).toBe('claude-opus-5-5');
+      expect(config.RETAINER_JOB_MODEL).toBe('claude-opus-5-6');
       expect(config.RETAINER_JOB_MODEL_CALLS_PER_DAY).toBe(1000);
     }
     expect(

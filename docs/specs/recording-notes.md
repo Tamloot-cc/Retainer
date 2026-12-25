@@ -82,7 +82,7 @@ Decided with the product owner on 2026-12-05:
 - **No review step.** What the run writes goes straight in, and people
   look it over afterwards. The Home feed is not changed for it in this
   version (§11.3).
-- **`claude-sonnet-5-5`**, the model the workspace agent uses.
+- **`claude-sonnet-5-6`**, the model the workspace agent uses.
 - **A notes call's trace is for operators only**, because it holds text
   from the recorder's `me` (§9.4).
 - **A title the run writes is written as the member** (§5.2).
@@ -339,9 +339,9 @@ See §7.
 
 ### 6.1 One call, through the model proxy
 
-- **Model**: `claude-sonnet-5-5`, the model the workspace agent uses. It
+- **Model**: `claude-sonnet-5-6`, the model the workspace agent uses. It
   is read from `RETAINER_NOTES_MODEL`, as routines read
-  `RETAINER_ROUTINE_MODEL`. Routines default to `claude-opus-5-5`; the
+  `RETAINER_ROUTINE_MODEL`. Routines default to `claude-opus-5-6`; the
   evaluation (§13.3) runs both, and changing it is one setting.
 - **One call** to `/v1/messages` for each attempt, streamed, with a
   structured answer (`output_config.format`, a JSON schema). No tools.

@@ -303,7 +303,7 @@ hours an organization transcribes a month.
 key pair and public origin as for transcription. In **Settings → Recording**,
 choose a notes field for each event type and whether to create new people.
 The worker uses the configured model proxy and defaults to
-`claude-sonnet-5-5` (`RETAINER_NOTES_MODEL`). Set
+`claude-sonnet-5-6` (`RETAINER_NOTES_MODEL`). Set
 `RETAINER_NOTES_RUNS_PER_DAY` and `RETAINER_NOTES_RUNS_PER_MONTH` to change
 the default limits of 500 and 5,000 model attempts per workspace.
 

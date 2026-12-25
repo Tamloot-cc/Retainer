@@ -198,7 +198,7 @@ Decided 2026-11-25 by the product owner, after the second review round:
 - **D6. The agent runs in its own function, and calls Anthropic directly
   (revised 2026-11-26).** Hosted, the `agent` function, with a function URL
   for the chat stream; self-hosted, the `agent` container (D3). Mastra's
-  model string, `anthropic/claude-sonnet-5-5`, with the key from
+  model string, `anthropic/claude-sonnet-5-6`, with the key from
   `ANTHROPIC_API_KEY`: no provider instance of our own and no custom
   `fetch`. Thinking, effort and caching are set in the agent's
   `providerOptions.anthropic`. The provider version is the one Mastra
@@ -245,7 +245,7 @@ spec:
   - **No compaction.** The 1M-token context is enough (§5.5).
   - **No conformance suite for Mastra's store**, which is used as shipped
     (§3.3), and no extra lock in the workspace purge (§5.4).
-  - **Fixed on Anthropic and Sonnet 5.5.** The design leans on that
+  - **Fixed on Anthropic and Sonnet 5.6.** The design leans on that
     model's rules (§3.4, §3.5). Accepted: what a switch needs is worked
     out when one is wanted.
 
@@ -289,7 +289,7 @@ would be thrown away once suspend and resume exists.
 | Need                                 | Decision         | How                                                                                                                                                                                                                     |
 | ------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The agent loop                       | Built-in         | `Agent` with `stream()`, for chats and tasks alike; the runtime reads its full stream (§3.4)                                                                                                                            |
-| Model access                         | Built-in         | Mastra's model string `anthropic/claude-sonnet-5-5` (§3.4), the key from `ANTHROPIC_API_KEY`; no provider instance or `fetch` of our own (D6)                                                                           |
+| Model access                         | Built-in         | Mastra's model string `anthropic/claude-sonnet-5-6` (§3.4), the key from `ANTHROPIC_API_KEY`; no provider instance or `fetch` of our own (D6)                                                                           |
 | Anthropic options                    | Built-in         | `providerOptions.anthropic`: adaptive thinking with summaries shown, the history check's drop setting, effort, caching (§3.4, §3.5). No refusal fallbacks (D1), no context management, which would edit history (§3.5)  |
 | Message history                      | Built-in         | `Memory` with `savePerStep: true`, stored by `@mastra/pg` in the agent runtime (§3.2). No trimming: `lastMessages: Number.MAX_SAFE_INTEGER` (§5.5). The person's message is saved before the first model request (§6.2) |
 | Semantic recall                      | Off              | Retainer has no embeddings (`semanticRecall: false`, no vector store, no embedder)                                                                                                                                      |
@@ -404,9 +404,10 @@ Checked on 2026-11-25 against `@mastra/core` 1.86.0, its `LICENSE.md`, the
   Mastra's migrations (§5.2) and the licence check. Mastra's store is used
   as shipped, so it gets no conformance suite of ours (D9).
 
-### 3.4 The model: Claude Sonnet 5.5
+### 3.4 The model: Claude Sonnet 5.6
 
-Every agent session runs on **Claude Sonnet 5.5** (`claude-sonnet-5-5`):
+Every agent session runs on **Claude Sonnet 5.6** (`claude-sonnet-5-6`; Sonnet
+5.5 until 2026-12-25, whose thinking blocks it still reads):
 chats, tasks and repairs. Callers never choose a model, extensions
 included (decided 2026-11-25). Routines' plain `ai.generate` calls keep their
 own model (`routines.md` §4.5). What it means for the harness:
@@ -414,8 +415,7 @@ own model (`routines.md` §4.5). What it means for the harness:
 - **Thinking** is adaptive and always on (`thinking: { type: "disabled" }`
   is refused on this model). The chat shows it, so the request sets
   `display: "summarized"`; without it the reasoning streams as empty blocks.
-  Effort is `medium` for every request, sent explicitly, since the model's
-  default is `high` (decided 2026-11-25).
+  Effort is `medium` for every request, sent explicitly (decided 2026-11-25).
 - **Thinking blocks go back unchanged, and history only grows.** On Sonnet
   5.5 a thinking block is valid only in the conversation that produced it,
   and edits to anything before it can invalidate it, the tool definitions
@@ -425,8 +425,8 @@ own model (`routines.md` §4.5). What it means for the harness:
   Mastra stores and replays thinking blocks with their signatures.
 - **A block that fails the check is dropped, not refused (D9).** Anthropic
   checks that the system prompt, the tools and every earlier message are
-  unchanged since a thinking block was produced. It enforces this by
-  default only for accounts created on or after 2026-08-31. There, a
+  unchanged since a thinking block was produced. On Sonnet 5.6 it enforces
+  this by default for every account. There, a
   replayed block that fails is a `400`, on every later request of that
   chat: a bug of ours, or a Mastra upgrade that renders stored messages
   differently, could break every existing chat at once. So every request
@@ -435,12 +435,18 @@ own model (`routines.md` §4.5). What it means for the harness:
   `thinking-binding-controls-2026-08-01`. Anthropic then drops the failing
   block and the thinking blocks after it, and the request goes on: the
   chat loses some earlier reasoning and one cache read, and continues.
-  Setting the field also turns the check on for older accounts, so hosted
-  and self-hosted behave alike. PR 1 checks that Mastra's bundled provider
+  PR 1 checks that Mastra's bundled provider
   can send the field and the beta. If it can't, the `400` (`Invalid
   signature in thinking block`) ends the turn as `history_rejected`, and
   the chat says to start a new one; no `fetch` of ours is added for it
   (D6).
+- **Blank text beside thinking goes back too.** Sonnet 5.6 can write a text
+  block of only newlines between two thinking blocks. Mastra
+  leaves it out of the prompt, and Anthropic then answers `400` ("thinking
+  blocks in the latest assistant message cannot be modified") on every later
+  request of the chat; `drop_block` doesn't cover that. A processor
+  notes each blank on the block after it and puts it back in the prompt
+  (`packages/agent/src/blank-text.ts`, 2026-12-25, Mastra 1.91.0).
 - **No forced tool choice.** `tool_choice` `any` and `tool` are refused, so
   a task's typed answer must use native structured output
   (`output_config.format`), not a forced tool. PR 2 checks which one
@@ -463,6 +469,9 @@ own model (`routines.md` §4.5). What it means for the harness:
   finish ends the turn as `incomplete`. A cut answer is never reported as
   finished. (`generate()` isn't used: it sends an unstreamed request and
   reports `pause_turn` as an ordinary stop.)
+- **A schema the answer never matches.** Sonnet 5.6 can stop with
+  `schema_enforcement_failed`, and that output is discarded. A task gets its
+  one repair turn (§9.3), then ends as `invalid_output`.
 - **Refusals.** No `fallbacks` (D1). A fallback answer would come from
   another model, and it leaves a `fallback` block that later requests must
   replay in place, which nothing shows Mastra or the AI SDK keep. A refused
@@ -475,7 +484,7 @@ own model (`routines.md` §4.5). What it means for the harness:
 ### 3.5 Prompt caching
 
 Every step of a turn resends the whole chat, so caching decides most of the
-cost: on Sonnet 5.5 a cache read costs 0.05 of the input price. The cache
+cost: on Sonnet 5.6 a cache read costs 0.05 of the input price. The cache
 matches the request's prefix byte for byte, in the order tools, system,
 messages, and a change anywhere invalidates everything after it.
 
@@ -1168,7 +1177,7 @@ Nothing a session can do in v1 (D9):
 
 ### 8.3 A session's tools are fixed
 
-On Sonnet 5.5 a replayed thinking block is checked against everything
+On Sonnet 5.6 a replayed thinking block is checked against everything
 before it, the tool definitions included (§3.4). A chat whose tool list
 changed between turns would lose its earlier thinking, or get a `400`.
 
@@ -1181,7 +1190,7 @@ changed between turns would lose its earlier thinking, or get a `400`.
   `elevation_required`, `role` or `extension_removed`.
 - **New tools reach new sessions.** An extension installed or upgraded, or
   a new Retainer tool, appears in chats created after it.
-- **Later: tools added mid-chat.** Sonnet 5.5 accepts `tool_addition` and
+- **Later: tools added mid-chat.** Sonnet 5.6 accepts `tool_addition` and
   `tool_removal` blocks in an appended system message (beta
   `mid-conversation-tool-changes-2026-07-01`), which change the tools
   without invalidating earlier thinking. Once Mastra or the AI SDK can send
@@ -1233,7 +1242,7 @@ const { round } = await retainer.ai.agent({
 | `output`       | Yes      | A JSON schema for the answer, passed to Mastra's `structuredOutput`                                                        |
 | `limits`       | No       | Lower limits than the defaults (§10)                                                                                       |
 
-Code never names a model; every task runs on Claude Sonnet 5.5 (§3.4).
+Code never names a model; every task runs on Claude Sonnet 5.6 (§3.4).
 
 ### 9.2 Suspend and resume
 
@@ -1865,7 +1874,7 @@ Built differently in PR 2:
 
 Answered 2026-11-25:
 
-- Model: Claude Sonnet 5.5 for every session, effort `medium`; extensions
+- Model: Claude Sonnet 5.6 for every session, effort `medium`; extensions
   don't choose (§3.4).
 - Chats from the CLI: ordinary writes use the member's current role;
   extension sends require elevation, and the chat reaches no decision
@@ -1908,4 +1917,4 @@ Answered 2026-11-25:
   `write` or `send` tools yet (§6.4); a task is one job of at most 14
   minutes (§9.3); transient model errors are retried (§10.2); a thinking
   block that fails Anthropic's history check is dropped (§3.4); the design
-  stays fixed on Anthropic and Sonnet 5.5.
+  stays fixed on Anthropic and Sonnet 5.6.

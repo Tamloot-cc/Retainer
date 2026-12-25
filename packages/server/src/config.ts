@@ -474,13 +474,13 @@ const configSchema = z
     RETAINER_NOTES_SETUP_MODEL_PUBLIC_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
     RETAINER_JOB_MODEL: z.preprocess(
       emptyToUndefined,
-      z.string().min(1).max(200).default('claude-opus-5-5'),
+      z.string().min(1).max(200).default('claude-opus-5-6'),
     ),
     RETAINER_JOB_MODEL_CALLS_PER_DAY: z.preprocess(
       emptyToUndefined,
       z.coerce.number().int().min(0).max(1000000).default(1000),
     ),
-    RETAINER_NOTES_MODEL: z.string().min(1).max(200).default('claude-sonnet-5-5'),
+    RETAINER_NOTES_MODEL: z.string().min(1).max(200).default('claude-sonnet-5-6'),
     RETAINER_NOTES_RUNS_PER_DAY: z.coerce
       .number()
       .int()

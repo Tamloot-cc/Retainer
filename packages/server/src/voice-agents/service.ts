@@ -108,7 +108,7 @@ export type CustomerPreviewRunner = (job: {
   text: string;
 }) => Promise<{ ok: true; result: object } | { ok: false; reason: 'unavailable' | 'failed' }>;
 
-export const CUSTOMER_TEXT_MODEL = { provider: 'anthropic', model: 'claude-sonnet-5-5' };
+export const CUSTOMER_TEXT_MODEL = { provider: 'anthropic', model: 'claude-sonnet-5-6' };
 
 export type AgentRow = {
   id: string;

@@ -5,11 +5,12 @@ import type { MastraCompositeStore } from '@mastra/core/storage';
 import { createTool } from '@mastra/core/tools';
 import { Memory } from '@mastra/memory';
 import { type RuntimeApi, TurnFencedError } from './api-client.js';
+import { blankTextProcessor } from './blank-text.js';
 import { TURN_CREDENTIAL_KEY, TurnCredential } from './credential.js';
 import type { PinnedTool } from './tools.js';
 
-/** Every session runs on Claude Sonnet 5.5, by Mastra's model string (spec §3.4, D6). */
-export const AGENT_MODEL = 'anthropic/claude-sonnet-5-5';
+/** Every session runs on Claude Sonnet 5.6, by Mastra's model string (spec §3.4, D6). */
+export const AGENT_MODEL = 'anthropic/claude-sonnet-5-6';
 
 /** A request that got no response (429, 5xx, a connection error) is sent again, up to twice (D9). */
 export const MODEL_MAX_RETRIES = 2;
@@ -150,6 +151,7 @@ export function createRetainerAgent(options: AgentOptions): Agent {
       generateTitle: false,
     },
   });
+  const blankText = blankTextProcessor();
   const agent = new Agent({
     id: 'retainer-agent',
     name: 'Retainer agent',
@@ -162,6 +164,8 @@ export function createRetainerAgent(options: AgentOptions): Agent {
     memory,
     // biome-ignore lint/suspicious/noExplicitAny: Mastra's ToolsInput accepts provider tools too.
     tools: options.tools as any,
+    inputProcessors: [blankText],
+    outputProcessors: [blankText],
     durable: false,
     // Mastra's default error processors retry a step whose stream already
     // started and rewrite history on some errors; neither fits (spec §3.4,
