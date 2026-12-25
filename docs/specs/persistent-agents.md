@@ -268,6 +268,9 @@ remain visible without silently reopening finished work.
 
 ## 6. Tools and channels
 
+See [One set of capabilities per agent](shared-agent-capabilities.md) for the
+proposed consolidation of live and background tools.
+
 One registry describes native CRM operations, installed extension functions,
 pre-written business functions and assignment tools. Expose descriptions,
 input and result schemas, effects and required connections. Builders can
