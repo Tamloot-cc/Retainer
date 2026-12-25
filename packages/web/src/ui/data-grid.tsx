@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { useDisplay } from '../locales/format.js';
 import { Checkbox } from './choice.js';
-import { cn, isPlainClick, PLACEMENT, ROW_STATE } from './core.js';
+import { cn, isPlainClick, keepMovedFocus, PLACEMENT, ROW_STATE } from './core.js';
 import { composing } from './keyboard.js';
 import { ApiName, CopyButton } from './layout.js';
 import { type EditorHandlers, EditorHostContext, isViewControl } from './property.js';
@@ -420,6 +420,7 @@ export function EditableCell({
   const { t } = useLingui();
   const display = useDisplay();
   const handlers = useRef<EditorHandlers | null>(null);
+  const pencil = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
   return (
     <PopoverPrimitive.Root
@@ -445,7 +446,7 @@ export function EditableCell({
           </span>
           {copyValue ? <CellCopyButton label={label} value={copyValue} besideAction /> : null}
           <ActionTooltip label={t`Edit ${display(label)}`}>
-            <PopoverPrimitive.Trigger asChild>
+            <PopoverPrimitive.Trigger asChild ref={pencil}>
               <button
                 type="button"
                 aria-label={t`Edit ${display(label)}`}
@@ -469,9 +470,7 @@ export function EditableCell({
           onOpenAutoFocus={(e) => e.preventDefault()}
           // A save can finish after the person moved on. Handing focus back to
           // the pencil then would close the menu they just opened.
-          onCloseAutoFocus={(e) => {
-            if (document.activeElement !== document.body) e.preventDefault();
-          }}
+          onCloseAutoFocus={(e) => keepMovedFocus(e, pencil.current)}
           onInteractOutside={(event) => {
             const original = event.detail.originalEvent;
             // Focus may travel through a menu or a portal after leaving the

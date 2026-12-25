@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useWorkspace } from '../../api/client.js';
 import { Command, CommandInput, CommandItem } from '../../ui/command.js';
+import { keepMovedFocus } from '../../ui/core.js';
 import { DIAGRAM_FIT_VIEW, Diagram } from '../../ui/diagram.js';
 import {
   Button,
@@ -37,9 +38,10 @@ function FindObject({
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const picked = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
+      <Popover.Trigger asChild ref={trigger}>
         <Button className="pointer-coarse:min-h-11" size="default">
           <Search size={15} aria-hidden />
           <Trans>Find object…</Trans>
@@ -57,6 +59,7 @@ function FindObject({
         }}
         onCloseAutoFocus={(event) => {
           if (picked.current) event.preventDefault();
+          else keepMovedFocus(event, trigger.current);
         }}
         className="z-30 w-[min(22rem,calc(100dvw-2rem))] rounded-lg border border-border bg-background shadow-lg"
       >
