@@ -161,6 +161,12 @@ describe('LogoMark', () => {
     expect(mood(mark(container))).toBe('error');
   });
 
+  it('is 28 px by default, the room the chat leaves beside earlier answers', () => {
+    const { container } = render(<LogoMark />);
+    expect(mark(container).style.width).toBe('28px');
+    expect(mark(container).querySelector('svg')?.getAttribute('width')).toBe('28');
+  });
+
   it('is decorative unless labelled', () => {
     const { container } = render(<LogoMark />);
     expect(mark(container).getAttribute('aria-hidden')).toBe('true');
@@ -173,6 +179,7 @@ describe('loading indicators', () => {
   it('uses the turn-and-pause mood for inline loading', () => {
     const { container } = render(<Loading>Loading records…</Loading>);
     expect(mood(mark(container))).toBe('working');
+    expect(mark(container).style.width).toBe('32px');
     expect(screen.getByRole('status').textContent).toBe('Loading records…');
   });
 });
