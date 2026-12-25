@@ -4,7 +4,7 @@ import type { Allowed, Blocker, ToolRole } from './jobs-api.js';
 
 const ids = z.array(z.uuid()).max(30);
 const name = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/);
-const handle = /^(?:r[1-9][0-9]?|c-[a-f0-9]{24})$/;
+const handle = /^(?:r[1-9][0-9]{0,2}|c-[a-f0-9]{24})$/;
 export const customerPhone = /^\+[1-9]\d{7,14}$/;
 export const customerChannel = z.enum(['voice', 'text']);
 export const customerCallerValue = z.enum([
@@ -53,8 +53,23 @@ const bindings = z
 const baseAction = z.strictObject({
   name,
   description: z.string().trim().min(1).max(1000),
-  channels: z.array(customerChannel).min(1).max(2),
+  /**
+   * Left out, the agent has this capability wherever it works: calls, chats and
+   * its assignments. Versions written before that list the live channels, and
+   * keep exactly those.
+   */
+  channels: z.array(customerChannel).min(1).max(2).optional(),
 });
+const templateVariables = z.record(
+  z.string().regex(/^[1-9][0-9]{0,2}$/),
+  z.union([
+    z.strictObject({ field: z.uuid(), format: z.enum(['date', 'time']).optional() }),
+    z.strictObject({ contactName: z.literal(true) }),
+    z.strictObject({ value: z.string().min(1).max(1024) }),
+    /** Text the agent supplies, such as the address of a page link it just made. */
+    z.strictObject({ argument: name }),
+  ]),
+);
 const hours = z
   .strictObject({
     days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
@@ -111,16 +126,29 @@ export const customerAction = z.discriminatedUnion('kind', [
     confirmedValue: z.string().min(1).max(100),
     consent: z.uuid(),
     optOut: z.uuid().optional(),
-    variables: z.record(
-      z.string().regex(/^[1-9][0-9]{0,2}$/),
-      z.union([
-        z.strictObject({ field: z.uuid(), format: z.enum(['date', 'time']).optional() }),
-        z.strictObject({ contactName: z.literal(true) }),
-        z.strictObject({ value: z.string().min(1).max(1024) }),
-      ]),
-    ),
+    variables: templateVariables,
   }),
-  baseAction.extend({ kind: z.literal('end'), channels: z.tuple([z.literal('voice')]) }),
+  /** The current records of one object linked to the person, with these fields. */
+  baseAction.extend({ kind: z.literal('list'), object: z.uuid(), fields: ids.min(1) }),
+  /** Save a plain-language fact on a record of this object. */
+  baseAction.extend({ kind: z.literal('remember'), object: z.uuid() }),
+  /** Dates and summaries of the person's own conversations. */
+  baseAction.extend({ kind: z.literal('conversations') }),
+  /** Make a personal link to a published page. Making it sends nothing. */
+  baseAction.extend({ kind: z.literal('page_link'), page: z.uuid(), inputs: bindings }),
+  /** Send a registered WhatsApp template to a record of this object. */
+  baseAction.extend({
+    kind: z.literal('whatsapp_send'),
+    object: z.uuid(),
+    template: z.uuid(),
+    consent: z.uuid(),
+    optOut: z.uuid().optional(),
+    variables: templateVariables,
+  }),
+  baseAction.extend({
+    kind: z.literal('end'),
+    channels: z.tuple([z.literal('voice')]).optional(),
+  }),
 ]);
 export const voiceAgentDefinition = z.strictObject({
   name: z.string().trim().min(1).max(100),
@@ -152,6 +180,46 @@ export const voiceAgentDefinition = z.strictObject({
 
 export type VoiceAgentDefinition = z.infer<typeof voiceAgentDefinition>;
 export type CustomerAction = z.infer<typeof customerAction>;
+
+/** Whether a live conversation on this channel offers the action. */
+export function actionInChannel(
+  action: Pick<CustomerAction, 'kind' | 'channels'>,
+  channel: CustomerChannel,
+) {
+  if (action.kind === 'end') return channel === 'voice';
+  return !action.channels || action.channels.some((entry) => entry === channel);
+}
+/** Whether the agent has the action in its assignments too, and not only while it talks. */
+export const isSharedAction = (action: Pick<CustomerAction, 'kind' | 'channels'>) =>
+  action.kind !== 'end' && !action.channels;
+/** Why a capability is missing somewhere the agent works. */
+export const capabilityLimit = z.enum([
+  /** The version lists other channels for it. Leave `channels` out to have it everywhere. */
+  'other_channels_only',
+  'active_call_only',
+  /** The agent has no work between conversations. */
+  'no_assignments',
+  /** Phone numbers, emails and family links change only while the person is there. */
+  'contact_details',
+  'new_person',
+  'pages_unavailable',
+  'no_whatsapp_number',
+]);
+export type CapabilityLimit = z.infer<typeof capabilityLimit>;
+/** One thing an agent can do, and each place it works. */
+export const agentCapability = z.strictObject({
+  name: z.string(),
+  kind: z.string(),
+  description: z.string(),
+  where: z.array(
+    z.strictObject({
+      place: z.enum(['phone', 'whatsapp', 'assignments']),
+      available: z.boolean(),
+      reason: capabilityLimit.optional(),
+    }),
+  ),
+});
+export type AgentCapability = z.infer<typeof agentCapability>;
 export const customerTimeMembers = (action: Extract<CustomerAction, { kind: 'find_times' }>) =>
   action.members ?? (action.accountOwner ? [{ member: action.accountOwner, calendar: true }] : []);
 
@@ -437,6 +505,7 @@ export type CustomerDisclosure = {
     | ({ kind: 'field' } & VoiceDisclosureField)
     | { kind: 'record_history'; linked: boolean }
     | { kind: 'family_history' | 'conversation_history' | 'text_history' }
+    | { kind: 'conversations' }
     | { kind: 'calendar_times'; memberName?: string; calendar?: boolean }
     | { kind: 'tool_output'; registrationId: string | null; operation: string; output: string }
   ))[];
@@ -456,7 +525,9 @@ export type CustomerDisclosure = {
         label: string;
         role: ToolRole | null;
       }
-    | { kind: 'whatsapp_confirmation'; templateId: string; name: string }
+    | { kind: 'remember'; objectTypeId: string; object: string }
+    | { kind: 'page_link'; pageId: string; name: string }
+    | { kind: 'whatsapp_send' | 'whatsapp_confirmation'; templateId: string; name: string }
   ))[];
   accounts: string[];
   calls?: boolean;

@@ -1,4 +1,3 @@
-import type { JobEffectRequest } from '@retainer/shared';
 import { z } from 'zod';
 import { bookingFits } from '../calendars/booking.js';
 import type { Caller } from '../caller.js';
@@ -18,7 +17,7 @@ import {
   lockFamilyWriteScope,
   restrictFamily,
 } from '../job-runtime/family-fence.js';
-import type { JobAction, JobActionRequest, JobLease } from '../job-runtime/types.js';
+import type { JobAction, JobActionRequest, JobEffect, JobLease } from '../job-runtime/types.js';
 import { lockSource } from '../memory/events.js';
 import { planRemember, rememberFact, rememberInputSchema } from '../memory/facts.js';
 import { requireObject, withWrite } from '../records/service.js';
@@ -67,7 +66,7 @@ function touchesTime(
 export function jobRecordActions(sql: Sql) {
   return async (
     lease: JobLease,
-    request: JobEffectRequest,
+    request: JobEffect,
     guard?: JobActionGuard,
   ): Promise<JobAction> => {
     const operation = request.operation;
@@ -90,7 +89,12 @@ export function jobRecordActions(sql: Sql) {
           const object = requireObject(context.schema, input.object);
           const action: JobActionRequest = {
             intent: request.intent,
-            operation: { kind: 'record_write', operation, objectTypeId: object.id },
+            operation: {
+              kind: 'record_write',
+              operation,
+              objectTypeId: object.id,
+              ...(request.capability && { capability: request.capability }),
+            },
             input,
           };
           if (await hasRecordAction(tx, lease, action)) {
@@ -213,7 +217,7 @@ export function jobRecordActions(sql: Sql) {
 async function remember(
   sql: Sql,
   lease: JobLease,
-  request: JobEffectRequest,
+  request: JobEffect,
   guard?: JobActionGuard,
 ): Promise<JobAction> {
   const input = rememberAction.parse(request.input);
@@ -236,6 +240,7 @@ async function remember(
             kind: 'record_write',
             operation: 'records.remember',
             objectTypeId: object.id,
+            ...(request.capability && { capability: request.capability }),
           },
           input,
         };

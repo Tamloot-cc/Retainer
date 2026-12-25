@@ -1,17 +1,17 @@
-import type { JobEffectRequest } from '@retainer/shared';
 import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools } from '../extensions/tools.js';
-import { claimJobThread, reserveJobAction } from '../job-runtime/actions.js';
+import { actionOperation, claimJobThread, reserveJobAction } from '../job-runtime/actions.js';
 import { accessLost, admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { lockJobThread } from '../job-runtime/delivery.js';
 import { checkFamilyTool } from '../job-runtime/family-fence.js';
 import {
   type JobAction,
   type JobAuthority,
+  type JobEffect,
   type JobLease,
   type JobRun,
   jobThreadAccount,
@@ -30,10 +30,7 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
     if (action.account_binding?.provider === 'gmail' && action.operation === 'gmail_send_email')
       return gmail.retry(tx, lease, action);
 
-    const { authority, account } = await admitJob(tx, lease, {
-      kind: 'tool',
-      operation: action.operation,
-    });
+    const { authority, account } = await admitJob(tx, lease, actionOperation(action));
     const grant = authority.tools.find((tool) => tool.operation === action.operation);
     const tool = (await installedTools(tx, catalog)).find(
       (candidate) =>
@@ -74,12 +71,13 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
   }
 
   /** The thread a call replies in, when its tool names the message it replies to. */
-  async function replyThread(tx: Tx, lease: JobLease, request: JobEffectRequest) {
+  async function replyThread(tx: Tx, lease: JobLease, request: JobEffect) {
     const [job] = await tx<{ authority: JobAuthority }[]>`
       select authority from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
-    const grant = job?.authority.tools.find(({ operation }) => operation === request.operation);
+    const allowed = request.capability ?? job?.authority;
+    const grant = allowed?.tools.find(({ operation }) => operation === request.operation);
     if (grant?.effectClass !== 'send') return;
-    const account = job?.authority.accounts.find(
+    const account = allowed?.accounts.find(
       ({ registrationId }) => registrationId === grant.registrationId,
     );
     const tool = (await installedTools(tx, catalog)).find(
@@ -108,8 +106,12 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
   }
 
   return {
-    async enqueue(tx: Tx, lease: JobLease, request: JobEffectRequest, guard?: JobActionGuard) {
-      const operation = { kind: 'tool', operation: request.operation } as const;
+    async enqueue(tx: Tx, lease: JobLease, request: JobEffect, guard?: JobActionGuard) {
+      const operation = {
+        kind: 'tool',
+        operation: request.operation,
+        ...(request.capability && { capability: request.capability }),
+      } as const;
       if (request.operation === 'gmail_send_email') return gmail.enqueue(tx, lease, request, guard);
       // Grant locks, then thread, then job and action, as a thread claim takes them.
       await lockJobAdmission(tx, lease);

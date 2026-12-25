@@ -69,8 +69,10 @@ export async function reserveJobAction(
     !stepSchema.safeParse(intent.step).success ||
     !intent.item ||
     Buffer.byteLength(intent.item) > 160 ||
-    declared?.scope !== intent.scope ||
-    declared.operation !== operation.operation ||
+    // The server names a capability's intent itself, after the capability.
+    (operation.capability
+      ? intent.step !== operation.capability.name
+      : declared?.scope !== intent.scope || declared.operation !== operation.operation) ||
     operation.kind === 'record_read'
   ) {
     throw new AppError(422, 'invalid_intent', 'use a declared step, scope and stable item ID');
@@ -154,8 +156,16 @@ export async function reserveJobAction(
   return action;
 }
 
-const actionHash = ({ operation, input }: JobActionRequest, account: JobAdmission['account']) =>
-  requestHash({ operation, input, account });
+/** A newer agent version with the same capability asks for the same thing. */
+const actionHash = (
+  { operation: { capability, ...operation }, input }: JobActionRequest,
+  account: JobAdmission['account'],
+) =>
+  requestHash({
+    operation: capability ? { ...operation, capability: capability.name } : operation,
+    input,
+    account,
+  });
 
 /**
  * A batch write belongs to its run, and a failed run's deliveries come back in a
@@ -267,7 +277,7 @@ export async function readAction(
   return action;
 }
 
-function actionOperation(action: JobAction): JobOperation {
+export function actionOperation(action: JobAction): JobOperation {
   // The transaction that reserved this row saved a checked operation, not provider input.
   return (action.request as { operation: JobOperation }).operation;
 }

@@ -6,6 +6,7 @@ import {
   type JOB_SDK_VERSION,
   type JOB_WHATSAPP_OPERATION,
   type JobDeliveryKind,
+  type JobEffectRequest,
   type JobFence,
   type JobPlanRules,
   type JobRecordActionConfig,
@@ -107,7 +108,26 @@ export const intentStepsSchema = z.record(
 export type IntentSteps = z.infer<typeof intentStepsSchema>;
 export type JobIntent = { scope: 'batch' | 'job'; step: string; item: string };
 export type JobLease = { workspaceId: string; jobId: string; runId: string; fence: string };
-export type JobOperation =
+/**
+ * What one capability of the job's agent allows, built by the server from the
+ * agent's published version (shared-agent-capabilities §3). Only an agent turn
+ * carries one: plan code cannot name a capability, so it gains nothing by it.
+ */
+export type JobCapability = {
+  name: string;
+  /** The agent version it was offered from. The live version must still hold it unchanged. */
+  versionId: string;
+  records: JobGrantCeiling['records'];
+  tools: JobGrantCeiling['tools'];
+  accounts: JobAccountBinding[];
+  /** The owner's consent to use their account, as the agent's publication recorded it. */
+  consent?: { proposalId: string; ownerId: string };
+  messages?: NonNullable<JobGrantCeiling['messages']>;
+  pages?: string[];
+  calendar?: true;
+};
+export type JobOperation = JobOperationKind & { capability?: JobCapability };
+type JobOperationKind =
   | { kind: 'record_read' | 'record_write'; operation: string; objectTypeId: string }
   | { kind: 'model' | 'agent_call'; operation: string }
   | { kind: 'calendar_read'; operation: 'calendar.get' }
@@ -115,6 +135,8 @@ export type JobOperation =
   | { kind: 'call'; operation: typeof JOB_CALL_OPERATION }
   | { kind: 'page_link'; operation: typeof JOB_PAGE_LINK_OPERATION; page: string }
   | { kind: 'tool'; operation: string };
+/** An effect to perform. Only the server adds a capability, for its agent's own turn. */
+export type JobEffect = JobEffectRequest & { capability?: JobCapability };
 export type JobAdmission = {
   actor: Actor;
   authority: JobAuthority;

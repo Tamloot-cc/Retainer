@@ -893,6 +893,10 @@ msgstr "תאריכים וסיכומים של אירועים אחרונים בר�
 msgid "Dates and summaries of recent events on matching records"
 msgstr "תאריכים וסיכומים של אירועים אחרונים ברשומות תואמות"
 
+#: src/routes/voice-agents/preview.tsx
+msgid "Dates, titles and summaries of the person’s own conversations"
+msgstr "תאריכים, כותרות וסיכומים של השיחות של אותו אדם"
+
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Decline"
 msgstr "דחייה"
@@ -1416,6 +1420,11 @@ msgstr "נסרקו {object}"
 #: src/routes/agent/model.ts
 msgid "Looking through {object}"
 msgstr "סריקה של {object}"
+
+#. placeholder {0}: item.name
+#: src/routes/voice-agents/preview.tsx
+msgid "Makes personal links to the page {0}"
+msgstr "יצירת קישורים אישיים לדף {0}"
 
 #: src/routes/recordings/event-recording.tsx
 msgid "Meeting audio"
@@ -2115,6 +2124,11 @@ msgstr "לוח המחוונים נשמר"
 msgid "Saved the view"
 msgstr "התצוגה נשמרה"
 
+#. placeholder {0}: item.object
+#: src/routes/voice-agents/preview.tsx
+msgid "Saves facts about {0}"
+msgstr "שמירת עובדות על {0}"
+
 #: src/routes/recordings/parts.ts
 msgctxt "recording status"
 msgid "Saving"
@@ -2240,6 +2254,11 @@ msgstr "השליחה אינה זמינה. יש לבדוק את הסכמת הלק
 #: src/routes/voice-agents/preview.tsx
 msgid "Sends email"
 msgstr "שליחת אימייל"
+
+#. placeholder {0}: item.name
+#: src/routes/voice-agents/preview.tsx
+msgid "Sends the WhatsApp template {0}"
+msgstr "שליחת תבנית WhatsApp ‏{0}"
 
 #: src/routes/events/event-details.tsx
 #: src/routes/voice-agents/conversation-trace.tsx

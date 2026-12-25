@@ -1,12 +1,13 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { VoiceAgentDetail } from '@retainer/sdk';
-import type {
-  AutomationChannel,
-  AutomationChannelView,
-  AutomationOverview,
-  JobPlanDetail,
-  JobPlanVersion,
-  VoiceAgentDefinition,
+import {
+  type AutomationChannel,
+  type AutomationChannelView,
+  type AutomationOverview,
+  actionInChannel,
+  type JobPlanDetail,
+  type JobPlanVersion,
+  type VoiceAgentDefinition,
 } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -24,7 +25,13 @@ import { VoiceNumbers } from '../voice-agents/numbers.js';
 import { CustomerPreview } from '../voice-agents/preview.js';
 import { WebLinks } from '../voice-agents/web-links.js';
 import { actionSentences, callLengthText, languageText } from '../voice-agents/words.js';
-import { type Ability, abilities, type NamedObject } from './abilities.js';
+import {
+  type Ability,
+  type AbilityPlace,
+  abilities,
+  abilityNote,
+  type NamedObject,
+} from './abilities.js';
 import { AutomationChangeList } from './change-list.js';
 import { channelIcons, channelNames } from './channel.js';
 import type { useAutomationChanges } from './manage.js';
@@ -77,7 +84,7 @@ export function AutomationSetupTab({
       items: [
         { value: 'goal', label: t`Goal and instructions` },
         { value: 'starts', label: t`Starts and ends` },
-        { value: 'may', label: t`What it may do` },
+        { value: 'may', label: t`What the agent can do` },
         { value: 'limits', label: t`Limits` },
       ],
     },
@@ -344,22 +351,31 @@ function MaySection({
   const objects = useNamedObjects(!!definition);
   const rows = usePlanRows(parts);
   const table = definition
-    ? abilities({ definition, grant: active?.grantCeiling, objects, jobObjects, tools }, i18n)
+    ? abilities(
+        {
+          definition,
+          capabilities: agent?.capabilities ?? [],
+          grant: active?.grantCeiling,
+          objects,
+          jobObjects,
+          tools,
+        },
+        i18n,
+      )
     : [];
   const talks = overview.channels.filter(({ kind }) => kind !== 'email');
   return (
-    <Section title={t`What it may do`} text={t`What it can do on its own.`}>
+    <Section
+      title={t`What the agent can do`}
+      text={definition ? t`The same wherever it works.` : t`What it can do on its own.`}
+    >
       {table.length ? (
-        <AbilityTable
+        <AbilityList
           abilities={table}
-          talks={talks.map(({ kind }) => kind)}
-          work={
-            active
-              ? overview.channels.some(({ kind }) => kind === 'email')
-                ? i18n._(channelNames.email)
-                : t`Between conversations`
-              : null
-          }
+          places={[
+            ...talks.map(({ kind }) => ({ place: kind, label: i18n._(channelNames[kind]) })),
+            ...(active ? [{ place: 'work' as const, label: t`Between conversations` }] : []),
+          ]}
         />
       ) : null}
       {active ? (
@@ -385,60 +401,29 @@ function MaySection({
   );
 }
 
-function AbilityTable({
+/** One list, whatever the channel. A row says so only when the agent cannot do it everywhere. */
+function AbilityList({
   abilities,
-  talks,
-  work,
+  places,
 }: {
   abilities: Ability[];
-  talks: AutomationChannel[];
-  /** The column for what it does between conversations, or null when it only talks. */
-  work: string | null;
+  places: { place: AbilityPlace; label: string }[];
 }) {
   const { t, i18n } = useLingui();
-  const columns = [
-    ...(work ? [{ key: 'work' as const, label: work }] : []),
-    ...talks.map((kind) => ({ key: kind, label: i18n._(channelNames[kind]) })),
-  ];
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-start text-sm">
-        <thead>
-          <tr className="border-b border-border">
-            <th scope="col" className="py-2">
-              <span className="sr-only">{t`Action`}</span>
-            </th>
-            {columns.map(({ key, label }) => (
-              <th
-                key={key}
-                scope="col"
-                className="w-16 px-1 py-2 text-start text-xs sm:w-24 sm:px-2 font-medium text-muted-foreground"
-              >
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {abilities.map((ability) => (
-            <tr key={ability.key} className="border-b border-border">
-              <th scope="row" className="py-2.5 text-start font-medium wrap-anywhere">
-                <span dir="auto">{ability.label}</span>
-              </th>
-              {columns.map(({ key }) => (
-                <td key={key} className="px-1 py-2.5 sm:px-2">
-                  {ability.where.includes(key) ? (
-                    t`Yes`
-                  ) : (
-                    <span className="text-muted-foreground">{t`No`}</span>
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ul aria-label={t`What the agent can do`} className="flex flex-col text-sm">
+      {abilities.map((ability) => {
+        const note = abilityNote(ability, places, i18n);
+        return (
+          <li key={ability.key} className="flex flex-col gap-0.5 border-b border-border py-2.5">
+            <span dir="auto" className="font-medium wrap-anywhere">
+              {ability.label}
+            </span>
+            {note ? <span className="text-muted-foreground">{note}</span> : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -627,8 +612,7 @@ function WhatsAppFacts({ channel, onSection, ...parts }: ChannelFacts) {
   const templates = (active?.access ?? []).flatMap((item) =>
     item.kind === 'whatsapp_template' ? [item] : [],
   );
-  const can =
-    definition?.actions.filter(({ channels }) => channels.some((kind) => kind === 'text')) ?? [];
+  const can = definition?.actions.filter((action) => actionInChannel(action, 'text')) ?? [];
   return (
     <>
       <Group title={t`Number`}>
@@ -678,7 +662,7 @@ function OnTheSpot({
     <Fact label={t`Can do on the spot`}>
       {sentences.length ? <Lines items={sentences} /> : <p>{t`Only talk`}</p>}
       <button type="button" className={linkClass} onClick={() => onSection('may')}>
-        <Trans>What it may do</Trans>
+        <Trans>What the agent can do</Trans>
       </button>
     </Fact>
   );
@@ -708,9 +692,7 @@ function PhoneFacts({ channel, onSection, ...parts }: ChannelFacts) {
     );
   const { voice, actions } = definition;
   const handOver = actions.find(({ name }) => name === definition.handOver);
-  const can = actions.filter(
-    (action) => action.channels.some((kind) => kind === 'voice') && action !== handOver,
-  );
+  const can = actions.filter((action) => actionInChannel(action, 'voice') && action !== handOver);
   return (
     <>
       <Group title={t`Number`}>

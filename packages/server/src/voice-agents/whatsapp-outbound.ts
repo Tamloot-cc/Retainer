@@ -1,6 +1,5 @@
 import {
   JOB_WHATSAPP_OPERATION,
-  type JobEffectRequest,
   jobWhatsAppRequestSchema,
   type WhatsAppDeliveryStatus,
   whatsappDeliveryStatus,
@@ -11,6 +10,7 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import {
+  actionOperation,
   readAction,
   refuseReservedSend,
   reserveJobAction,
@@ -29,6 +29,7 @@ import { lockJob } from '../job-runtime/state.js';
 import type {
   JobAction,
   JobAuthority,
+  JobEffect,
   JobLease,
   JobRules,
   SendRefusal,
@@ -49,7 +50,12 @@ import { availableWhatsAppLines, CustomerSendRefused, type VoiceAgents } from '.
 import { renderWhatsAppTemplate, type WhatsAppProvider } from './whatsapp-provider.js';
 
 export const whatsappStatusPath = '/voice-agents/hooks/twilio/whatsapp-status';
-const operation = { kind: 'whatsapp', operation: JOB_WHATSAPP_OPERATION } as const;
+const whatsappOperation = ({ capability }: Pick<JobEffect, 'capability'>) =>
+  ({
+    kind: 'whatsapp',
+    operation: JOB_WHATSAPP_OPERATION,
+    ...(capability && { capability }),
+  }) as const;
 
 const envelopeSchema = z.object({
   numberId: z.uuid(),
@@ -116,15 +122,11 @@ export class OutboundWhatsApp {
     private readonly rules: JobRules,
   ) {}
 
-  async enqueue(
-    tx: Tx,
-    lease: JobLease,
-    request: JobEffectRequest,
-    guard?: (tx: Tx) => Promise<void>,
-  ) {
+  async enqueue(tx: Tx, lease: JobLease, request: JobEffect, guard?: (tx: Tx) => Promise<void>) {
     if (request.operation !== JOB_WHATSAPP_OPERATION)
       throw forbidden('this job operation has no approved adapter');
     const input = jobWhatsAppRequestSchema.parse(request.input);
+    const operation = whatsappOperation(request);
     const { authority } = await admitJob(tx, lease, operation);
     await guard?.(tx);
     let envelope: Envelope | undefined;
@@ -234,7 +236,7 @@ export class OutboundWhatsApp {
       // Record mutations and deletes take this lock before touching their jobs.
       await tx`select id from records where workspace_id=${lease.workspaceId}
         and id=${envelope.recordId} for share`;
-      const { authority } = await admitJob(tx, lease, operation);
+      const { authority } = await admitJob(tx, lease, actionOperation(initial));
       const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
       if (action.status !== 'pending' || action.dispatch_state !== 'reserved') return;
       const refuse = async (reason: SendRefusal) => {

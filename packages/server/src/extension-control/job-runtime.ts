@@ -11,6 +11,8 @@ import { reserveModelAction } from '../jobs/model-actions.js';
 import { jobPageLinks } from '../jobs/page-links.js';
 import { jobRecordActions } from '../jobs/record-actions.js';
 import { jobRules } from '../jobs/rules.js';
+import { jobToolBinding, jobToolGrant, jobToolReady } from '../jobs/tool-contracts.js';
+import { AssignmentCapabilities } from '../voice-agents/assignment.js';
 import { outboundCalls } from '../voice-agents/calls.js';
 import { type CustomerDialer, VoiceAgents } from '../voice-agents/service.js';
 import { OutboundWhatsApp } from '../voice-agents/whatsapp-outbound.js';
@@ -60,9 +62,15 @@ export function jobRuntimeFrom(
       ? { model: { enqueue: reserveModelAction } }
       : {}),
   });
+  const capabilities = new AssignmentCapabilities(
+    sql,
+    agents,
+    { ready: jobToolReady, grant: jobToolGrant, binding: jobToolBinding },
+    broker,
+  );
   return Object.assign(
     broker,
-    agent ? { agentTool: jobAgentTool(sql, broker) } : {},
+    agent ? { agentTool: jobAgentTool(sql, broker, capabilities), capabilities } : {},
     whatsapp ? { whatsapp } : {},
   );
 }

@@ -606,10 +606,6 @@ msgstr "Accounts"
 msgid "Acknowledge missed start"
 msgstr "Acknowledge missed start"
 
-#: src/routes/automations/setup-tab.tsx
-msgid "Action"
-msgstr "Action"
-
 #: src/routes/jobs/detail.tsx
 msgid "Actions"
 msgstr "Actions"
@@ -3379,6 +3375,10 @@ msgstr "Make a change"
 msgid "Make a page link"
 msgstr "Make a page link"
 
+#: src/routes/automations/abilities.ts
+msgid "Make a personal page link"
+msgstr "Make a personal page link"
+
 #: src/routes/jobs/detail.tsx
 msgid "Make reusable"
 msgstr "Make reusable"
@@ -3544,6 +3544,10 @@ msgstr "moves"
 msgid "Name"
 msgstr "Name"
 
+#: src/routes/automations/abilities.ts
+msgid "Needs a WhatsApp number"
+msgstr "Needs a WhatsApp number"
+
 #: src/routes/automations/copy.ts
 #: src/routes/automations/page.tsx
 #: src/routes/extensions/model.ts
@@ -3562,6 +3566,10 @@ msgstr "Needs input"
 #: src/routes/jobs/plain.ts
 msgid "Needs its account allowed again"
 msgstr "Needs its account allowed again"
+
+#: src/routes/automations/abilities.ts
+msgid "Needs Pages, which is not set up here"
+msgstr "Needs Pages, which is not set up here"
 
 #: src/routes/automations/access-requests.tsx
 msgid "Needs permission to use your connected account."
@@ -3834,6 +3842,10 @@ msgstr "not approved yet"
 msgid "Not available"
 msgstr "Not available"
 
+#: src/routes/automations/abilities.ts
+msgid "Not available now"
+msgstr "Not available now"
+
 #: src/routes/jobs/plain.ts
 msgid "Not called: shorten the opening, goal or voice instructions"
 msgstr "Not called: shorten the opening, goal or voice instructions"
@@ -4071,6 +4083,14 @@ msgstr "Only {fence}."
 #: src/routes/jobs/draft-decision.tsx
 msgid "Only {memberName} can start this."
 msgstr "Only {memberName} can start this."
+
+#: src/routes/automations/abilities.ts
+msgid "Only here: {list}"
+msgstr "Only here: {list}"
+
+#: src/routes/automations/abilities.ts
+msgid "Only in a live conversation"
+msgstr "Only in a live conversation"
 
 #: src/routes/extensions/model.ts
 msgid "Only people you contacted first"
@@ -4455,6 +4475,10 @@ msgstr "Reaches people by"
 #: src/routes/automations/abilities.ts
 msgid "Read {0}"
 msgstr "Read {0}"
+
+#: src/routes/automations/abilities.ts
+msgid "Read past conversations"
+msgstr "Read past conversations"
 
 #: src/routes/extensions/detail.tsx
 msgid "Read workspace data"
@@ -5068,10 +5092,6 @@ msgstr "Send"
 #: src/routes/jobs/plain.ts
 msgid "Send a message"
 msgstr "Send a message"
-
-#: src/routes/automations/abilities.ts
-msgid "Send a personal page link"
-msgstr "Send a personal page link"
 
 #: src/routes/jobs/plain.ts
 msgid "Send a WhatsApp template"
@@ -5933,6 +5953,10 @@ msgstr "The release conflicts with the workspace schema."
 msgid "The same in every channel."
 msgstr "The same in every channel."
 
+#: src/routes/automations/setup-tab.tsx
+msgid "The same wherever it works."
+msgstr "The same wherever it works."
+
 #: src/routes/jobs/plain.ts
 msgid "The sender or recipient has changed"
 msgstr "The sender or recipient has changed"
@@ -6680,10 +6704,6 @@ msgstr "What it imports from {name} is visible to everyone in this workspace."
 msgid "What it is for, and how it goes about it."
 msgstr "What it is for, and how it goes about it."
 
-#: src/routes/automations/setup-tab.tsx
-msgid "What it may do"
-msgstr "What it may do"
-
 #: src/routes/jobs/preview.tsx
 msgid "What it tried"
 msgstr "What it tried"
@@ -6696,6 +6716,10 @@ msgstr "What run {0} did"
 #: src/routes/automations/setup-tab.tsx
 msgid "What sets it to work, and when it is finished."
 msgstr "What sets it to work, and when it is finished."
+
+#: src/routes/automations/setup-tab.tsx
+msgid "What the agent can do"
+msgstr "What the agent can do"
 
 #: src/routes/automations/people.tsx
 msgid "What to show"
@@ -6916,7 +6940,6 @@ msgstr "Writes first"
 msgid "Writing style"
 msgstr "Writing style"
 
-#: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/input-fields.tsx
 #: src/routes/jobs/plain.ts
 msgid "Yes"

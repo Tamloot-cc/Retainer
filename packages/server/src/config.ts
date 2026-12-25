@@ -777,6 +777,7 @@ export function customerApiConfig(config: Config, verify?: VerifyCustomerChallen
     config.RETAINER_VOICE_PUBLIC_ORIGIN &&
     config.RETAINER_VOICE_MODEL;
   return {
+    pagesOrigin: config.RETAINER_PAGES_ORIGIN,
     ...(voice && {
       voice: {
         secret: config.RETAINER_VOICE_RUNTIME_SECRET as string,

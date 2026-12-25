@@ -260,7 +260,7 @@ test('one automation has one page: its people, its conversations and its setup',
   for (const [section, heading] of [
     ['Goal and instructions', 'Goal and instructions'],
     ['Starts and ends', 'Starts and ends'],
-    ['What it may do', 'What it may do'],
+    ['What the agent can do', 'What the agent can do'],
     ['Limits', 'Limits'],
     ['Email', 'Email'],
     ['WhatsApp', 'WhatsApp'],

@@ -95,6 +95,39 @@ export async function agentPlaybook(tx: Tx, workspaceId: string, jobId: string) 
     .join('\n\n');
 }
 
+export type RecentSend = {
+  kind: string;
+  operation: string;
+  status: string;
+  at: Date;
+};
+
+/**
+ * What the workspace's agents sent or started sending these people lately, in
+ * conversations and in assignments. It informs the agent and blocks nothing
+ * (shared-agent-capabilities §6): someone may want the same thing sent twice.
+ */
+export function recentSends(tx: Tx, recordIds: readonly string[], exceptJob: string | null = null) {
+  const ids = [...recordIds];
+  return tx<RecentSend[]>`
+    (select a.kind,a.operation,a.status,a.created_at as at from jobs j
+      join job_actions a on a.workspace_id=j.workspace_id and a.job_id=j.id
+      where j.focus_record_id=any(${ids}::uuid[]) and a.effect_class='send'
+        and a.status<>'failed' and a.created_at>now()-interval '7 days'
+        and j.id is distinct from ${exceptJob}::uuid
+      order by a.created_at desc limit 5)
+    union all
+    (select 'conversation' as kind,a.name as operation,
+        case a.result->>'outcome' when 'done' then 'done' when 'unknown' then 'unknown'
+          else 'pending' end as status,a.created_at as at
+      from customer_action_calls a
+      where a.effect='send' and a.touched_records ?| ${ids}::text[]
+        and a.created_at>now()-interval '7 days'
+        and coalesce(a.result->>'outcome','')<>'refused'
+      order by a.created_at desc limit 5)
+    order by at desc limit 5`;
+}
+
 /** An agent's live assignments about the people in a conversation, most recent first. */
 export async function agentAssignments(tx: Tx, agentId: string, recordIds: readonly string[]) {
   if (!recordIds.length) return [];

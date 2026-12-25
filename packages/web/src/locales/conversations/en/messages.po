@@ -893,6 +893,10 @@ msgstr "Dates and summaries of recent events on matching and linked records"
 msgid "Dates and summaries of recent events on matching records"
 msgstr "Dates and summaries of recent events on matching records"
 
+#: src/routes/voice-agents/preview.tsx
+msgid "Dates, titles and summaries of the person’s own conversations"
+msgstr "Dates, titles and summaries of the person’s own conversations"
+
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Decline"
 msgstr "Decline"
@@ -1416,6 +1420,11 @@ msgstr "Looked through {object}"
 #: src/routes/agent/model.ts
 msgid "Looking through {object}"
 msgstr "Looking through {object}"
+
+#. placeholder {0}: item.name
+#: src/routes/voice-agents/preview.tsx
+msgid "Makes personal links to the page {0}"
+msgstr "Makes personal links to the page {0}"
 
 #: src/routes/recordings/event-recording.tsx
 msgid "Meeting audio"
@@ -2115,6 +2124,11 @@ msgstr "Saved the dashboard"
 msgid "Saved the view"
 msgstr "Saved the view"
 
+#. placeholder {0}: item.object
+#: src/routes/voice-agents/preview.tsx
+msgid "Saves facts about {0}"
+msgstr "Saves facts about {0}"
+
 #: src/routes/recordings/parts.ts
 msgctxt "recording status"
 msgid "Saving"
@@ -2240,6 +2254,11 @@ msgstr "Sending is unavailable. Check the customer’s consent, connection and r
 #: src/routes/voice-agents/preview.tsx
 msgid "Sends email"
 msgstr "Sends email"
+
+#. placeholder {0}: item.name
+#: src/routes/voice-agents/preview.tsx
+msgid "Sends the WhatsApp template {0}"
+msgstr "Sends the WhatsApp template {0}"
 
 #: src/routes/events/event-details.tsx
 #: src/routes/voice-agents/conversation-trace.tsx

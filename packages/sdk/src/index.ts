@@ -354,6 +354,8 @@ export type VoiceAgentDetail = VoiceAgentMembers & {
   agent: VoiceAgentItem;
   /** Conversations with customers, without tests: all of them, and the last 30 days'. */
   calls: { total: number; last30Days: number };
+  /** What the live version can do and where, with the reason when it cannot. */
+  capabilities: import('@retainer/shared').AgentCapability[];
   phoneNumbers: string[];
   /** The numbers among phoneNumbers that also take WhatsApp messages and calls. */
   whatsappNumbers: string[];

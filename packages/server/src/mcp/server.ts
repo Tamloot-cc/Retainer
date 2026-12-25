@@ -118,6 +118,7 @@ export function createMcpServer(
       new VoiceAgents(sql, {
         accounts: !!options.accounts,
         catalog: extensions.catalog.runtime,
+        pagesOrigin: options.pagesOrigin,
       }),
     );
   if (options.buildSurface)

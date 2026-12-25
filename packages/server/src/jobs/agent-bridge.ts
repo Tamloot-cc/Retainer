@@ -5,6 +5,7 @@ import {
   JOB_PAGE_LINK_OPERATION,
   JOB_RUNTIME_LIMITS,
   JOB_WHATSAPP_OPERATION,
+  type JobActionResult,
   type JobEffectRequest,
   type JobRuntimeContext,
   jobAgentAnswerSchema,
@@ -25,7 +26,7 @@ import { admitAgentTurn } from '../agent-runtime/turns.js';
 import type { AgentTaskDriver } from '../agent-sessions/dispatch.js';
 import type { RetainerToolResult } from '../agent-sessions/tools.js';
 import type { AgentBinding } from '../caller.js';
-import { agentPlaybook } from '../db/agent-work.js';
+import { agentPlaybook, recentSends } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -116,11 +117,26 @@ export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffec
   return saved;
 }
 
+/** What the agent behind an assignment can do everywhere it works (shared-agent-capabilities). */
+export type JobAgentCapabilities = {
+  offer(
+    tx: Tx,
+    lease: JobLease,
+  ): Promise<{ kind: string; name: string; description: string; inputSchema: unknown }[]>;
+  use(
+    lease: JobLease,
+    name: string,
+    input: unknown,
+    guard: (tx: Tx) => Promise<void>,
+  ): Promise<{ output: unknown } | { effect: JobActionResult } | undefined>;
+};
+
 type AgentWorkerOptions = {
   sql: Sql;
   driver: AgentTaskDriver;
   catalog: RuntimeCatalog;
   context: (lease: JobLease) => Promise<JobRuntimeContext>;
+  capabilities?: JobAgentCapabilities;
   /** The focus record's context pack, or null when the job may not read it. */
   focus?: (lease: JobLease, recordId: string) => Promise<unknown>;
 };
@@ -424,8 +440,15 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
     const action = await submitJobAction(tx, lease, candidate.id);
     if (!action.dispatchGranted || !action.dispatch_nonce) return;
     const outsideContacts = data.authority.fence?.outsideContacts;
+    // What other visits, calls and chats already sent them, so a repeat is a choice (§6).
+    const sent = data.run.focus_at_claim
+      ? await recentSends(tx, [data.run.focus_at_claim], lease.jobId)
+      : [];
     const agentInput = z.json().parse({
       context,
+      ...(sent.length
+        ? { sent: sent.map(({ at, ...rest }) => ({ ...rest, at: at.toISOString() })) }
+        : {}),
       ...(outsideContacts?.length ? { outsideContacts } : {}),
       ...(focus ? { focus } : {}),
       input: request.input ?? null,
@@ -451,6 +474,11 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
       await installedTools(tx, options.catalog),
       readsMembers(await getSchema(tx, lease.workspaceId), data.authority.records),
     );
+    // The plan's own tools keep their names; a capability never takes one over.
+    const planned = new Set([...reservedToolNames, ...tools.map(({ name }) => name)]);
+    const capabilities = ((await options.capabilities?.offer(tx, lease)) ?? []).filter(
+      ({ name }) => !planned.has(name),
+    );
     const playbook = await agentPlaybook(tx, lease.workspaceId, lease.jobId);
     await createTask(tx, lease.workspaceId, {
       key: `job-action:${action.id}:${lease.fence}`,
@@ -464,11 +492,21 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
         tools: ['retainer.read'],
       },
       owner: `job:${lease.jobId}`,
-      tools,
+      tools: [...tools, ...capabilities],
       extensionTools: {},
       baseSystemPrompt: [
         'Work on this job for one bounded visit. Use only the offered tools and intent slots.',
         'An Unknown send may have happened. Do not repeat it or use a new slot to send it again.',
+        ...(capabilities.length
+          ? [
+              `These are your capabilities, the same ones you have in calls and chats, and they take no slot: ${capabilities.map(({ name }) => name).join(', ')}.`,
+            ]
+          : []),
+        ...(sent.length
+          ? [
+              'sent lists messages and calls already started for this person elsewhere. Repeat one only when they asked or prefer it.',
+            ]
+          : []),
         ...(outsideContacts?.length
           ? [
               'outsideContacts lists additional approved email recipients. Use their exact email addresses, never a record ID. Start a new thread for new outside recipients. Read and answer only your own threads with them.',
@@ -559,7 +597,11 @@ export function jobFocusContext(sql: Sql, broker: Pick<JobActionBroker, 'read'>)
 }
 
 /** A model chooses a slot. Only the plan supplies its logical intent and operation. */
-export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
+export function jobAgentTool(
+  sql: Sql,
+  broker: JobActionBroker,
+  capabilities?: JobAgentCapabilities,
+) {
   return async (
     binding: AgentBinding,
     name: string,
@@ -593,6 +635,10 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
       };
     const mutation = mutations.find((tool) => tool.name === name);
     const granted = grantedTools.find((tool) => tool.name === name);
+    if (capabilities && !mutation && !granted && !(await isPlannedTool(sql, parent, name, guard))) {
+      const used = await capabilities.use(lease, name, input, guard);
+      if (used) return 'output' in used ? { ok: true, output: used.output } : settle(used.effect);
+    }
     const operation = mutation?.operation ?? granted?.operation ?? name;
     const selected = slotRequest.parse(input);
     const intent = await inWorkspace(sql, lease.workspaceId, async (tx) => {
@@ -628,22 +674,44 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
       guard,
     );
     if (outcome.status === 'pending') outcome = await broker.poll(lease, outcome.actionId, guard);
-    if (outcome.status === 'pending') {
-      await delay(workerInterval);
-      return { pending: true };
-    }
-    if (outcome.status === 'done') return { ok: true, output: outcome.result ?? null };
-    return {
-      ok: false,
-      error: {
-        code: outcome.errorCode ?? 'job_effect_failed',
-        message:
-          outcome.status === 'unknown'
-            ? 'The effect may already have happened. Keep this slot and report the uncertainty.'
-            : outcome.errorCode === 'channel_off'
-              ? 'A person turned this channel off for the automation, so nothing was sent. Do not retry it. Use another channel you have, or end the visit waiting.'
-              : 'The job could not apply this effect.',
-      },
-    };
+    return settle(outcome);
+  };
+}
+
+/** Whether the plan offered this extension tool with a slot of its own. */
+function isPlannedTool(
+  sql: Sql,
+  parent: JobAgentParent,
+  name: string,
+  guard: (tx: Tx) => Promise<void>,
+) {
+  return inWorkspace(sql, parent.workspaceId, async (tx) => {
+    const { action } = await admitJobAgentParent(tx, parent);
+    await guard(tx);
+    const { slots } = jobAgentRequestSchema.parse(action.resolved_input);
+    const [version] = await tx<{ intent_steps: IntentSteps }[]>`select v.intent_steps from jobs j
+      join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+      where j.id=${parent.jobId}`;
+    return !!slots?.some(({ step }) => version?.intent_steps[step]?.operation === name);
+  });
+}
+
+async function settle(outcome: JobActionResult): Promise<RetainerToolResult | { pending: true }> {
+  if (outcome.status === 'pending') {
+    await delay(workerInterval);
+    return { pending: true };
+  }
+  if (outcome.status === 'done') return { ok: true, output: outcome.result ?? null };
+  return {
+    ok: false,
+    error: {
+      code: outcome.errorCode ?? 'job_effect_failed',
+      message:
+        outcome.status === 'unknown'
+          ? 'The effect may already have happened. Keep this slot and report the uncertainty.'
+          : outcome.errorCode === 'channel_off'
+            ? 'A person turned this channel off for the automation, so nothing was sent. Do not retry it. Use another channel you have, or end the visit waiting.'
+            : 'The job could not apply this effect.',
+    },
   };
 }

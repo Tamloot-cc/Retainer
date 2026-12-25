@@ -1,9 +1,11 @@
 import {
+  actionInChannel,
   type CustomerAction,
   type CustomerBinding,
   type CustomerDisclosure,
   type CustomerTool,
   customerAccountIds,
+  customerChannel,
   customerHandlePattern,
   customerPhone,
   customerTimeMembers,
@@ -26,6 +28,7 @@ import { calendarOwnerTool, installedTools, toolContract } from '../extensions/t
 import { validTimeZone } from '../job-runtime/cron.js';
 import { toolRole } from '../job-runtime/review.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
+import { publishedPages } from '../pages/service.js';
 import { memberIdsIn, memberReferences } from '../records/members.js';
 import { normalizeFieldValue } from '../records/values.js';
 import { relationTargets } from '../records/write.js';
@@ -79,6 +82,7 @@ export function actionBindings(action: CustomerAction) {
     case 'update':
       return action.values;
     case 'tool':
+    case 'page_link':
       return action.inputs;
     default:
       return {};
@@ -182,12 +186,26 @@ export function customerTool(
   action: CustomerAction,
   contracts: CustomerContracts,
   members: MemberChoices = { names: {}, several: () => false },
+  /** A conversation names records by its own handles, and an assignment by their IDs. */
+  recordIds = false,
 ): CustomerTool {
   const offered = new Set<string>();
   const properties: CustomerTool['parameters']['properties'] = Object.create(null);
-  const record = { type: 'string' as const, pattern: customerHandlePattern };
-  if (action.kind === 'read' || action.kind === 'update') properties.record = record;
+  const record = recordIds
+    ? { type: 'string' as const, description: 'A record ID.' }
+    : { type: 'string' as const, pattern: customerHandlePattern };
+  if (['read', 'update', 'remember', 'whatsapp_send'].includes(action.kind))
+    properties.record = record;
   if (action.kind === 'whatsapp_template') properties.booking = record;
+  if (action.kind === 'remember')
+    properties.text = {
+      type: 'string',
+      maxLength: 1500,
+      description: 'One plain-language fact, such as "Prefers calls after four".',
+    };
+  if (action.kind === 'whatsapp_send' || action.kind === 'whatsapp_template')
+    for (const binding of Object.values(action.variables))
+      if ('argument' in binding) properties[binding.argument] = { type: 'string', maxLength: 1024 };
   for (const [key, binding] of Object.entries(actionBindings(action))) {
     if (binding.source === 'member') {
       const choices = offeredMembers(binding, members.names);
@@ -260,14 +278,24 @@ export function customerTool(
         'Optional: morning (before noon), afternoon (noon to 5 PM), or evening (5 PM onward).',
     };
   }
+  if (action.kind === 'conversations') {
+    properties.fromDate = {
+      type: 'string',
+      description: 'Optional first date (inclusive), YYYY-MM-DD in the workspace time zone.',
+    };
+    properties.toDate = {
+      type: 'string',
+      description: 'Optional last date (inclusive), YYYY-MM-DD in the workspace time zone.',
+    };
+  }
   // The model that speaks sees only descriptions, so it learns here whom it can offer.
   const people = offered.size ? ` People to choose from: ${[...offered].join(', ')}.` : '';
   const effect =
-    action.kind === 'whatsapp_template'
+    action.kind === 'whatsapp_template' || action.kind === 'whatsapp_send'
       ? 'send'
       : action.kind === 'tool'
         ? (contracts[action.name]?.effect ?? 'write')
-        : action.kind === 'read' || action.kind === 'find_times'
+        : ['read', 'list', 'conversations', 'find_times'].includes(action.kind)
           ? 'read'
           : action.kind === 'end'
             ? 'none'
@@ -281,7 +309,10 @@ export function customerTool(
     parameters: {
       type: 'object',
       properties,
-      required: action.kind === 'find_times' ? [] : Object.keys(properties),
+      required:
+        action.kind === 'find_times' || action.kind === 'conversations'
+          ? []
+          : Object.keys(properties),
       additionalProperties: false,
     },
     effect,
@@ -352,6 +383,26 @@ function checkValues(
         problem(field.id, 'Bind this required field');
 }
 
+/** Whether a template's values come from fixed text, the agent or readable fields of one object. */
+function checkVariables(
+  schema: CompiledSchema,
+  object: CompiledObject | undefined,
+  variables: Extract<CustomerAction, { kind: 'whatsapp_send' }>['variables'],
+  problem: (path: string, message: string) => void,
+) {
+  for (const binding of Object.values(variables)) {
+    if (!('field' in binding)) continue;
+    const info = activeField(schema, binding.field);
+    if (
+      !info ||
+      info.object.id !== object?.id ||
+      !['text', 'date', 'date_time', 'select'].includes(info.field.type) ||
+      (binding.format && info.field.type !== 'date_time')
+    )
+      problem('variables', 'Use fixed text or a text, date, or select field on the same record');
+  }
+}
+
 /** Whether the binding fits a member field. Who the members are is checked for the whole draft. */
 function checkMemberBinding(
   schema: CompiledSchema,
@@ -399,6 +450,7 @@ export async function checkDefinition(
   const problem = (path: string, message: string) => problems.push({ path, message });
   const contracts: CustomerContracts = Object.create(null);
   const templateNames = new Map<string, string>();
+  const pageNames = new Map<string, string>();
   if (JSON.stringify(definition).length > 64_000)
     problem('definition', 'Use at most 64,000 characters');
   if (!schema.eventTypeIds.includes(definitionObject(schema, definition.event)?.id ?? ''))
@@ -435,7 +487,11 @@ export async function checkDefinition(
   const tools = toolActions ? await installedTools(tx, catalog) : [];
   const names = new Set<string>();
   const slotChannels = new Set(
-    definition.actions.flatMap((action) => (action.kind === 'find_times' ? action.channels : [])),
+    customerChannel.options.filter((channel) =>
+      definition.actions.some(
+        (action) => action.kind === 'find_times' && actionInChannel(action, channel),
+      ),
+    ),
   );
   for (const [index, action] of definition.actions.entries()) {
     const path = `actions.${index}`;
@@ -444,10 +500,19 @@ export async function checkDefinition(
     if (names.has(action.name)) at('name', 'Action names must be unique');
     names.add(action.name);
     if (action.name === 'voicemail') at('name', 'voicemail is reserved for calls the agent places');
-    if (new Set(action.channels).size !== action.channels.length)
+    if (action.channels && new Set(action.channels).size !== action.channels.length)
       at('channels', 'List each channel once');
     const argumentsUsed = new Map<string, string>();
-    if (action.kind === 'update') argumentsUsed.set('record', 'record');
+    if (['update', 'remember', 'whatsapp_send'].includes(action.kind))
+      argumentsUsed.set('record', 'record');
+    if (action.kind === 'whatsapp_template') argumentsUsed.set('booking', 'record');
+    if (action.kind === 'whatsapp_send' || action.kind === 'whatsapp_template')
+      for (const binding of Object.values(action.variables)) {
+        if (!('argument' in binding)) continue;
+        if ((argumentsUsed.get(binding.argument) ?? 'string') !== 'string')
+          at('variables', 'An argument must have one type');
+        argumentsUsed.set(binding.argument, 'string');
+      }
     for (const [key, binding] of Object.entries(actionBindings(action))) {
       if (binding.source === 'fixed') continue;
       const target = activeField(schema, key)?.field;
@@ -468,14 +533,32 @@ export async function checkDefinition(
       }
       if (
         binding.source === 'slot' &&
-        action.channels.some((channel) => !slotChannels.has(channel))
+        customerChannel.options.some(
+          (channel) => actionInChannel(action, channel) && !slotChannels.has(channel),
+        )
       )
         at(key, 'Add find_times on every channel that uses a slot');
     }
     if ('object' in action) {
       const object = entity(schema, action.object);
       if (!object) at('object', 'Choose an active entity object');
-      else if (action.kind === 'read') {
+      else if (action.kind === 'remember') {
+        // Any entity record can hold a fact.
+      } else if (action.kind === 'whatsapp_send') {
+        const phones = definition.records.match.some(
+          (id) => activeField(schema, id)?.object.id === object.id,
+        );
+        if (!phones) at('object', 'Choose an object whose phone field is in records.match');
+        for (const [key, id] of [
+          ['consent', action.consent],
+          ['optOut', action.optOut],
+        ] as const) {
+          const info = id && activeField(schema, id);
+          if (id && (!info || info.field.type !== 'boolean' || info.object.id !== object.id))
+            at(key, `Choose a yes/no field on ${object.name}`);
+        }
+        checkVariables(schema, object, action.variables, at);
+      } else if (action.kind === 'read' || action.kind === 'list') {
         for (const id of action.fields) {
           const info = activeField(schema, id);
           if (!info || info.object.id !== object.id || !displayable(info.field))
@@ -597,18 +680,9 @@ export async function checkDefinition(
         (!optOut || optOut.field.type !== 'boolean' || optOut.object.id !== consent?.object.id)
       )
         at('optOut', 'Choose an opt-out field on the booking contact');
-      for (const binding of Object.values(action.variables)) {
-        if ('field' in binding) {
-          const info = activeField(schema, binding.field);
-          if (
-            !info ||
-            info.object.id !== status?.object.id ||
-            !['text', 'date', 'date_time', 'select'].includes(info.field.type) ||
-            (binding.format && info.field.type !== 'date_time')
-          )
-            at('variables', 'Use fixed text or a text, date, or select field on the booking');
-        }
-      }
+      checkVariables(schema, status?.object, action.variables, at);
+    }
+    if (action.kind === 'whatsapp_template' || action.kind === 'whatsapp_send') {
       if (draft) {
         const [template] = await workspaceTemplates(tx, workspace, [action.template]);
         if (template) templateNames.set(action.template, template.content.name);
@@ -618,6 +692,30 @@ export async function checkDefinition(
           template.content.variables.some((key) => !Object.hasOwn(action.variables, key))
         )
           at('template', 'Choose a registered WhatsApp template and bind every placeholder');
+      }
+    }
+    if (action.kind === 'page_link') {
+      for (const [key, binding] of Object.entries(action.inputs))
+        if (
+          !(
+            binding.source === 'fixed' ||
+            binding.source === 'caller' ||
+            (binding.source === 'record' && !binding.field)
+          )
+        )
+          at(`inputs.${key}`, 'Bind a page input to a fixed value, a record or the caller');
+      if (draft) {
+        const [page] = await publishedPages(tx, schema, [action.page]);
+        if (!page) at('page', 'Choose a published page from get_automation_capabilities');
+        else {
+          pageNames.set(action.page, page.title);
+          for (const parameter of page.parameters)
+            if (parameter.required && !Object.hasOwn(action.inputs, parameter.key))
+              at(`inputs.${parameter.key}`, 'Bind this required page input');
+          for (const key of Object.keys(action.inputs))
+            if (!page.parameters.some((parameter) => parameter.key === key))
+              at(`inputs.${key}`, 'Bind an input declared by the page');
+        }
       }
     }
     if (action.kind !== 'tool') continue;
@@ -681,7 +779,7 @@ export async function checkDefinition(
     problems,
     warnings,
     contracts,
-    disclosure: disclosure(schema, definition, templateNames, contracts, members),
+    disclosure: disclosure(schema, definition, templateNames, pageNames, contracts, members),
   };
 }
 
@@ -689,6 +787,7 @@ function disclosure(
   schema: CompiledSchema,
   definition: VoiceAgentDefinition,
   templateNames: ReadonlyMap<string, string>,
+  pageNames: ReadonlyMap<string, string>,
   contracts: CustomerContracts,
   members: MemberReferences,
 ): CustomerDisclosure {
@@ -746,7 +845,14 @@ function disclosure(
     ...definition.records.brief.map((id) => ({ kind: 'field' as const, ...field(id) })),
     ...history,
     ...definition.actions.flatMap((action): CustomerDisclosure['hear'] => {
-      if (action.kind === 'read')
+      if (action.kind === 'conversations')
+        return [
+          {
+            kind: 'conversations',
+            text: 'Dates, titles and summaries of the person’s own conversations',
+          },
+        ];
+      if (action.kind === 'read' || action.kind === 'list')
         return action.fields.map((id) => ({ kind: 'field', ...field(id) }));
       if (action.kind === 'tool')
         return action.outputs.map((output) => ({
@@ -809,6 +915,35 @@ function disclosure(
             label: action.tool,
             role: registrationId ? toolRole(registrationId, action.tool) : null,
             text: action.tool,
+          },
+        ];
+      }
+      if (action.kind === 'remember') {
+        const object = definitionObject(schema, action.object);
+        const label = object?.state.labelSingular ?? action.object;
+        return [
+          {
+            kind: 'remember',
+            objectTypeId: object?.id ?? action.object,
+            object: label,
+            text: `Save facts · ${label}`,
+          },
+        ];
+      }
+      if (action.kind === 'page_link') {
+        const name = pageNames.get(action.page) ?? action.page;
+        return [
+          { kind: 'page_link', pageId: action.page, name, text: `Make personal links · ${name}` },
+        ];
+      }
+      if (action.kind === 'whatsapp_send') {
+        const name = templateNames.get(action.template) ?? action.template;
+        return [
+          {
+            kind: 'whatsapp_send',
+            templateId: action.template,
+            name,
+            text: `Send WhatsApp template · ${name}`,
           },
         ];
       }

@@ -606,10 +606,6 @@ msgstr "חשבונות"
 msgid "Acknowledge missed start"
 msgstr "אישור שמועד ההתחלה הוחמץ"
 
-#: src/routes/automations/setup-tab.tsx
-msgid "Action"
-msgstr "פעולה"
-
 #: src/routes/jobs/detail.tsx
 msgid "Actions"
 msgstr "פעולות"
@@ -3379,6 +3375,10 @@ msgstr "ביצוע שינוי"
 msgid "Make a page link"
 msgstr "יצירת קישור לדף"
 
+#: src/routes/automations/abilities.ts
+msgid "Make a personal page link"
+msgstr "יצירת קישור אישי לדף"
+
 #: src/routes/jobs/detail.tsx
 msgid "Make reusable"
 msgstr "הפיכה לשימוש חוזר"
@@ -3544,6 +3544,10 @@ msgstr "מזיז"
 msgid "Name"
 msgstr "שם"
 
+#: src/routes/automations/abilities.ts
+msgid "Needs a WhatsApp number"
+msgstr "נדרש מספר WhatsApp"
+
 #: src/routes/automations/copy.ts
 #: src/routes/automations/page.tsx
 #: src/routes/extensions/model.ts
@@ -3562,6 +3566,10 @@ msgstr "דורש קלט"
 #: src/routes/jobs/plain.ts
 msgid "Needs its account allowed again"
 msgstr "זקוקה לאישור מחודש לחשבון"
+
+#: src/routes/automations/abilities.ts
+msgid "Needs Pages, which is not set up here"
+msgstr "נדרשת הגדרה של דפים, שאינה קיימת כאן"
 
 #: src/routes/automations/access-requests.tsx
 msgid "Needs permission to use your connected account."
@@ -3834,6 +3842,10 @@ msgstr "עדיין לא אושר"
 msgid "Not available"
 msgstr "לא זמין"
 
+#: src/routes/automations/abilities.ts
+msgid "Not available now"
+msgstr "לא זמין כרגע"
+
 #: src/routes/jobs/plain.ts
 msgid "Not called: shorten the opening, goal or voice instructions"
 msgstr "לא התקיימה שיחה: יש לקצר את הפתיחה, היעד או הוראות הקול"
@@ -4071,6 +4083,14 @@ msgstr "רק {fence}."
 #: src/routes/jobs/draft-decision.tsx
 msgid "Only {memberName} can start this."
 msgstr "רק {memberName} יכול להתחיל את זה."
+
+#: src/routes/automations/abilities.ts
+msgid "Only here: {list}"
+msgstr "רק כאן: {list}"
+
+#: src/routes/automations/abilities.ts
+msgid "Only in a live conversation"
+msgstr "רק בשיחה פעילה"
 
 #: src/routes/extensions/model.ts
 msgid "Only people you contacted first"
@@ -4455,6 +4475,10 @@ msgstr "דרכי קשר"
 #: src/routes/automations/abilities.ts
 msgid "Read {0}"
 msgstr "קריאת {0}"
+
+#: src/routes/automations/abilities.ts
+msgid "Read past conversations"
+msgstr "קריאת שיחות קודמות"
 
 #: src/routes/extensions/detail.tsx
 msgid "Read workspace data"
@@ -5068,10 +5092,6 @@ msgstr "שליחה"
 #: src/routes/jobs/plain.ts
 msgid "Send a message"
 msgstr "שליחת הודעה"
-
-#: src/routes/automations/abilities.ts
-msgid "Send a personal page link"
-msgstr "שליחת קישור לדף אישי"
 
 #: src/routes/jobs/plain.ts
 msgid "Send a WhatsApp template"
@@ -5933,6 +5953,10 @@ msgstr "הגרסה מתנגשת עם הסכמה של סביבת העבודה."
 msgid "The same in every channel."
 msgstr "זהה בכל הערוצים."
 
+#: src/routes/automations/setup-tab.tsx
+msgid "The same wherever it works."
+msgstr "אותן יכולות בכל מקום שבו הוא פועל."
+
 #: src/routes/jobs/plain.ts
 msgid "The sender or recipient has changed"
 msgstr "השולח או הנמען השתנו"
@@ -6661,7 +6685,7 @@ msgstr "פעולות אפשריות"
 
 #: src/routes/automations/setup-tab.tsx
 msgid "What it can do on its own."
-msgstr "מה היא יכולה לעשות בעצמה."
+msgstr "מה הוא יכול לעשות בעצמו."
 
 #: src/routes/automations/conversations.tsx
 msgid "What it did"
@@ -6680,10 +6704,6 @@ msgstr "הנתונים שמיובאים מ־{name} גלויים לכולם בס�
 msgid "What it is for, and how it goes about it."
 msgstr "למה היא נועדה, ואיך היא פועלת."
 
-#: src/routes/automations/setup-tab.tsx
-msgid "What it may do"
-msgstr "מה מותר לה לעשות"
-
 #: src/routes/jobs/preview.tsx
 msgid "What it tried"
 msgstr "מה ניסתה לעשות"
@@ -6696,6 +6716,10 @@ msgstr "מה עשתה הרצה {0}"
 #: src/routes/automations/setup-tab.tsx
 msgid "What sets it to work, and when it is finished."
 msgstr "מה מתחיל אותה, ומתי היא מסיימת."
+
+#: src/routes/automations/setup-tab.tsx
+msgid "What the agent can do"
+msgstr "מה הסוכן יכול לעשות"
 
 #: src/routes/automations/people.tsx
 msgid "What to show"
@@ -6916,7 +6940,6 @@ msgstr "פונה ראשונה"
 msgid "Writing style"
 msgstr "סגנון כתיבה"
 
-#: src/routes/automations/setup-tab.tsx
 #: src/routes/jobs/input-fields.tsx
 #: src/routes/jobs/plain.ts
 msgid "Yes"

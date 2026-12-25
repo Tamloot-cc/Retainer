@@ -59,6 +59,7 @@ import {
   type VoiceEditTarget,
   voiceAutomationImpact,
 } from './automation-impact.js';
+import { agentCapabilities } from './availability.js';
 import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js';
 import {
   type CustomerContracts,
@@ -276,6 +277,8 @@ export type VoiceAgentOptions = {
     | { secret: string; verify?: VerifyCustomerChallenge }
     | { verify: VerifyCustomerChallenge; secret?: never }
   );
+  /** RETAINER_PAGES_ORIGIN, for the links an agent makes to pages. */
+  pagesOrigin?: string | undefined;
   voice?: { secret: string; origin: string; model: CustomerModel; voices?: readonly string[] };
   text?: { secret: string; model: CustomerModel; preview?: CustomerPreviewRunner };
   limits?: {
@@ -604,6 +607,16 @@ export class VoiceAgents {
       return {
         ...listed,
         agent,
+        capabilities: active
+          ? await agentCapabilities(
+              tx,
+              caller.workspaceId,
+              schema,
+              id,
+              active.definition,
+              !!this.options.pagesOrigin,
+            )
+          : [],
         calls: calls ?? { total: 0, last30Days: 0 },
         phoneNumbers: numbers.map(({ number }) => number),
         whatsappNumbers: numbers.filter(({ whatsapp }) => whatsapp).map(({ number }) => number),

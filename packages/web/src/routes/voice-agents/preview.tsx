@@ -85,6 +85,8 @@ function hearText(item: CustomerDisclosure['hear'][number], i18n: I18n) {
       return translate(
         i18n,
       )`Up to 12 turns of a previous text conversation from the same number within 48 hours`;
+    case 'conversations':
+      return translate(i18n)`Dates, titles and summaries of the person’s own conversations`;
     case 'calendar_times':
       return item.memberName
         ? item.calendar
@@ -124,6 +126,12 @@ function changeText(item: CustomerDisclosure['change'][number], i18n: I18n) {
         default:
           return item.label;
       }
+    case 'remember':
+      return translate(i18n)`Saves facts about ${item.object}`;
+    case 'page_link':
+      return translate(i18n)`Makes personal links to the page ${item.name}`;
+    case 'whatsapp_send':
+      return translate(i18n)`Sends the WhatsApp template ${item.name}`;
     case 'whatsapp_confirmation':
       return translate(i18n)`Send WhatsApp booking confirmation · ${item.name}`;
   }
