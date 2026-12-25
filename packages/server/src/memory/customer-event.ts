@@ -9,11 +9,14 @@ import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
 import { type CallForJobs, deliverJobCall, deliverToAssignments } from '../job-runtime/calls.js';
+import { withoutPageAddresses } from '../page-address.js';
 import { configuredNotesField, readNotesSettings } from '../recordings/notes-settings.js';
+import type { WriteContext } from '../records/write.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { storeEventBody } from './event-bodies.js';
 import { logEvent, mediumFields, VOICE_AGENT_CHANNEL } from './events.js';
+import { planRemember, rememberFact } from './facts.js';
 
 export type CustomerEventRow = CallForJobs & {
   agent_id: string | null;
@@ -30,6 +33,48 @@ export function transcriptText(transcript: CustomerFinish['transcript']) {
   return transcript.map(({ at, role, text }) => `${at} ${role}: ${text}`).join('\n');
 }
 
+/**
+ * Saves what the agent chose to remember, once, citing the conversation when it
+ * has an event. A record merged since holds the fact under the one it became,
+ * and one that is gone holds nothing.
+ */
+async function saveFacts(
+  tx: Tx,
+  row: CustomerEventRow,
+  definition: VoiceAgentDefinition,
+  context: Omit<WriteContext, 'changes'>,
+  source: string | null,
+) {
+  const names = definition.actions.flatMap(({ kind, name }) => (kind === 'remember' ? [name] : []));
+  if (!names.length) return;
+  const facts = await tx<{ key: string; text: string; record: string }[]>`
+    select a.key, a.input->>'text' as text, r.id as record from customer_action_calls a
+      join records source on source.workspace_id = a.workspace_id
+        and source.id = (a.touched_records->>0)::uuid
+      join records r on r.workspace_id = source.workspace_id
+        and r.id = coalesce(source.merged_into_id, source.id)
+    where a.workspace_id = ${row.workspace_id} and a.conversation_id = ${row.id}
+      and a.name = any(${names}::text[]) and a.result->>'outcome' = 'done'
+      and a.result->'output'->>'fact' is null
+      and r.deleted_at is null and r.private_to_user is null
+    order by r.id, a.created_at, a.key for update of a`;
+  if (!facts.length) return;
+  const changes = await ChangeCollector.forCaller(
+    tx,
+    { workspaceId: row.workspace_id, actor: context.actor, scopes: ['write'] },
+    context.schema,
+  );
+  const write = { ...context, changes };
+  for (const { key, text, record } of facts) {
+    const input = { text: text.trim(), ...(source && { source }) };
+    const plan = await planRemember(tx, write, record, input);
+    const { fact } = await rememberFact(tx, write, plan, input);
+    await tx`update customer_action_calls
+      set result = result || ${tx.json({ output: { fact: fact.id } })}
+      where workspace_id = ${row.workspace_id} and conversation_id = ${row.id} and key = ${key}`;
+  }
+}
+
 export async function logCustomerEvent(
   tx: Tx,
   row: CustomerEventRow,
@@ -44,7 +89,9 @@ export async function logCustomerEvent(
   const schema = await getSchema(tx, workspace);
   const object =
     schema.objectsByUniversalId.get(definition.event) ?? schema.objectsById.get(definition.event);
+  const context = { workspaceId: workspace, actor, schema, confidenceThreshold: 0.5 };
   const cannotLog = async () => {
+    await saveFacts(tx, row, definition, context, null);
     await tx`update customer_conversations set status = 'log_failed'
       where id = ${row.id} and status = 'ended'`;
     await tx`update voice_agents set pause_reason = 'schema_changed', updated_at = now()
@@ -129,7 +176,7 @@ export async function logCustomerEvent(
         channel: VOICE_AGENT_CHANNEL,
         externalId: row.id,
         title: definition.name,
-        summary: finish.summary,
+        summary: withoutPageAddresses(finish.summary),
         occurredAt: occurredAt.toISOString(),
         fields,
         participants:
@@ -153,6 +200,7 @@ export async function logCustomerEvent(
       throw error;
     return cannotLog();
   }
+  await saveFacts(tx, row, definition, context, id);
   const body = skipBody
     ? ''
     : (bodyOverride ?? transcriptText(finish.transcript)).slice(0, EVENT_CONTENT_MAX);

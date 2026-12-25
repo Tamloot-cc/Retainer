@@ -90,7 +90,9 @@ export function registerBuildTools(
       {
         description:
           'Read a voice agent and its active version before preparing an edit. members names the ' +
-          'member IDs in its versions, and warnings says which of them can no longer be assigned.',
+          'member IDs in its versions, and warnings says which of them can no longer be assigned. ' +
+          'capabilities says what it can do in calls, in WhatsApp chats and in its assignments, and ' +
+          'the reason where it cannot.',
         inputSchema: z.strictObject({ id: z.uuid() }),
         annotations: { readOnlyHint: true, openWorldHint: false },
       },

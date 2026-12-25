@@ -2,6 +2,7 @@ import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import type { RunBinding } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { actionOperation } from './actions.js';
 import { admitJob, lockJobAdmission } from './authority.js';
 import { lockJob, staleLease } from './state.js';
 import type { JobAction, JobLease } from './types.js';
@@ -35,7 +36,7 @@ export async function lockExtensionJobParent(tx: Tx, lease: JobLease) {
 export async function admitExtensionJob(tx: Tx, workspaceId: string, extensionJobId: string) {
   const parent = await extensionJobAction(tx, workspaceId, extensionJobId);
   if (!parent) return;
-  await admitJob(tx, parent.lease, { kind: 'tool', operation: parent.action.operation });
+  await admitJob(tx, parent.lease, actionOperation(parent.action));
   const [live] = await tx`select 1 from job_actions where id=${parent.action.id}
     and dispatch_state='submitted' and status='pending'`;
   if (!live) throw staleLease();
@@ -67,6 +68,11 @@ export async function admitCalendarCopyReceipt(tx: Tx, workspaceId: string, run:
 export function extensionJobFenced(error: unknown) {
   return (
     error instanceof AppError &&
-    ['stale_lease', 'job_authority_lost', 'job_operation_forbidden'].includes(error.code)
+    [
+      'stale_lease',
+      'job_authority_lost',
+      'job_operation_forbidden',
+      'job_capability_unavailable',
+    ].includes(error.code)
   );
 }

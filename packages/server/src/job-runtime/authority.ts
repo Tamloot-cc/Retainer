@@ -1,4 +1,5 @@
 import { WORKSPACE_ROLE_SCOPES, type WorkspaceRole } from '@retainer/shared';
+import { ownerConsents } from '../db/agent-work.js';
 import { lockExtension, lockSchemaShared, lockWhatsAppAuthorization, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { getSchema } from '../schema/compiled.js';
@@ -8,6 +9,7 @@ import type {
   JobAccountBinding,
   JobAdmission,
   JobAuthority,
+  JobCapability,
   JobGrantCeiling,
   JobLease,
   JobOperation,
@@ -113,12 +115,72 @@ export async function checkLiveAuthority(
   };
 }
 
-export async function checkOperation(
+/**
+ * The job's authority for one capability of its agent, and nothing beside it.
+ * The agent's live version must still hold that capability exactly as offered,
+ * so an edit, a withdrawn consent or a disconnected account applies at once.
+ */
+async function capabilityAdmission(
   tx: Tx,
   workspaceId: string,
   admission: JobAdmission,
+  capability: JobCapability,
+): Promise<JobAdmission> {
+  const [live] = await tx`select 1 from jobs j
+    join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id and a.pause_reason is null
+    join voice_agent_versions v on v.workspace_id=a.workspace_id and v.id=a.active_version_id
+    join voice_agent_versions offered on offered.workspace_id=a.workspace_id
+      and offered.agent_id=a.id and offered.id=${capability.versionId}
+    cross join lateral jsonb_array_elements(v.definition->'actions') now_has
+    cross join lateral jsonb_array_elements(offered.definition->'actions') had
+    where j.workspace_id=${workspaceId} and j.id=${admission.actor.id}
+      and now_has->>'name'=${capability.name} and had->>'name'=${capability.name}
+      and now_has - 'description' = had - 'description' and not now_has ? 'channels'
+    for share of a`;
+  const unavailable = () =>
+    new AppError(
+      403,
+      'job_capability_unavailable',
+      `the agent no longer has the capability ${capability.name} as it was offered`,
+    );
+  if (!live) throw unavailable();
+  if (capability.consent && !(await ownerConsents(tx, workspaceId, capability.consent)))
+    throw unavailable();
+  for (const account of capability.accounts)
+    if (
+      !(await checkJobAccount(
+        tx,
+        workspaceId,
+        account,
+        jobAccountEffect(capability.tools, account),
+      ))
+    )
+      throw unavailable();
+  const { calendar: _c, calls: _p, messages: _m, pages: _l, ...rest } = admission.authority;
+  return {
+    ...admission,
+    authority: {
+      ...rest,
+      records: capability.records,
+      tools: capability.tools,
+      accounts: capability.accounts,
+      ...(capability.calendar && { calendar: capability.calendar }),
+      ...(capability.messages && { messages: capability.messages }),
+      ...(capability.pages && { pages: capability.pages }),
+    },
+  };
+}
+
+export async function checkOperation(
+  tx: Tx,
+  workspaceId: string,
+  base: JobAdmission,
   op: JobOperation,
 ): Promise<JobAdmission> {
+  const admission = op.capability
+    ? await capabilityAdmission(tx, workspaceId, base, op.capability)
+    : base;
   const { authority, scopes } = admission;
   if (op.kind === 'record_read' || op.kind === 'record_write') {
     const object = (await getSchema(tx, workspaceId)).visibleObjectIds.includes(op.objectTypeId);

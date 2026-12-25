@@ -328,14 +328,22 @@ it('sends one approved WhatsApp confirmation after booking with the inbound cont
   expect(await send('whatsapp-off')).toMatchObject({ outcome: 'refused' });
   expect(templateSender.send).not.toHaveBeenCalled();
   await db.owner`update voice_agents set channels_off='{}' where id=${id}`;
-  const outcomes = await Promise.all([send('first'), send('second')]);
-  expect(outcomes.map(({ outcome }) => outcome).sort()).toEqual(['done', 'refused']);
+  // One request retried is one message. Asking again is the agent's decision.
+  const outcomes = await Promise.all([send('first'), send('first')]);
+  expect(outcomes.map(({ outcome }) => outcome)).toContain('done');
+  expect(await send('first')).toMatchObject({ outcome: 'done' });
   expect(templateSender.send).toHaveBeenCalledExactlyOnceWith({
     from: number,
     to: caller,
     sid,
     variables: { 1: 'First consultation', 2: '09:00', 3: 'Dana' },
   });
+  expect(await send('sent again on request')).toMatchObject({ outcome: 'done' });
+  expect(templateSender.send).toHaveBeenCalledTimes(2);
+  templateSender.send.mockRejectedValueOnce(new Error('connection lost'));
+  expect(await send('lost')).toMatchObject({ outcome: 'unknown' });
+  expect(await send('after an unknown send')).toMatchObject({ outcome: 'refused' });
+  expect(templateSender.send).toHaveBeenCalledTimes(3);
 });
 
 it('lets an Editor publish and edit a Voice in the same browser review, with paused work preserved', async () => {

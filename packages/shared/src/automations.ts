@@ -15,7 +15,7 @@ import {
   jobPreviewInput,
   type jobTriggerDraft,
 } from './jobs-api.js';
-import { customerOutcome, voiceAgentDefinition } from './voice-agents.js';
+import { agentCapability, customerOutcome, voiceAgentDefinition } from './voice-agents.js';
 
 /** The ways an automation reaches people. */
 export const automationChannel = z.enum(['email', 'whatsapp', 'phone']);
@@ -819,6 +819,8 @@ export const automationDetail = z.strictObject({
       versionId: z.uuid().nullable(),
       status: z.string(),
       definition: voiceAgentDefinition.optional(),
+      /** What the agent can do and where, with the reason when it cannot. */
+      capabilities: z.array(agentCapability).optional(),
       lines: z.array(
         z.strictObject({
           id: z.uuid(),

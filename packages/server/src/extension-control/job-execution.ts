@@ -101,6 +101,7 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
             driver: agentDriver,
             context: (lease) => runtime.context(lease),
             focus: jobFocusContext(sql, runtime),
+            ...('capabilities' in runtime && { capabilities: runtime.capabilities }),
           }),
         ]
       : []),

@@ -16,6 +16,7 @@ afterEach(() => vi.restoreAllMocks());
 it('checks the exact saved proposal before reporting an agent as published', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000 } } });
   const cached: VoiceAgentDetail = {
+    capabilities: [],
     agent: { id: 'agent', name: 'Bookings', active_version_id: 'v1', pause_reason: null },
     phoneNumbers: [],
     calls: { total: 0, last30Days: 0 },

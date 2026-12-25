@@ -1,6 +1,7 @@
 # One set of capabilities per agent
 
-**Status** · Accepted, 2026-12-25. Implementation started. Extends the [clinic agent](automation-agents.md)
+**Status** · Accepted, 2026-12-25. First version built, see [§9](#9-what-the-first-version-does)
+for how it differs from the design. Extends the [clinic agent](automation-agents.md)
 and specifies the shared tools in [Persistent agents §6](persistent-agents.md#6-tools-and-channels).
 Works with the current Jobs and live conversation engines. The
 [recovery experiment](persistent-agents-evaluation.md) can proceed independently.
@@ -346,3 +347,48 @@ or issue a usable link.
   a timer. Disable one destination, restore a version and compare actual
   tools against preview and settings in both reading directions. Test a
   legacy conversion with conflicting bindings and a rollback with active work.
+
+## 9. What the first version does
+
+The agent version's `actions` are its capabilities. **An action without
+`channels` is shared:** the agent has it in calls, WhatsApp chats and its
+assignments, with the same name, arguments and result. An action that lists
+channels keeps exactly those live channels, so published versions behave as
+before. Leaving `channels` out counts as new power, and an account owner whose
+calendar or mailbox it uses must consent again.
+
+| Part | Where |
+| --- | --- |
+| Contract, including the new `list`, `remember`, `conversations`, `page_link` and `whatsapp_send` kinds | `packages/shared/src/voice-agents.ts` |
+| What a capability reads and sends, for both engines | `voice-agents/capabilities.ts` |
+| Live conversations, with links to the person rechecked on every action | `voice-agents/actions.ts`, `scope.ts` |
+| Assignment runs | `voice-agents/assignment.ts`, offered through `jobs/agent-bridge.ts` |
+| Where each capability works, and why not | `voice-agents/availability.ts`, returned as `capabilities` by `get_voice_agent` and `get_automation` |
+
+It is simpler than the design above in these ways.
+
+- **No separate catalog.** The action kinds are the catalog, and each engine
+  has its own executor over the shared helpers. A new kind needs a case in
+  both. The contract test in `shared-capabilities.test.ts` compares what each
+  engine offers with what the status reports, and the arguments of both.
+- **The plan's grant stays separate.** It is reviewed as before and covers
+  the plan's own code and its slots. A capability is checked against the live
+  agent version instead, on every use, and never widens the grant. Pausing
+  the agent, or publishing a version that drops or changes the capability,
+  ends it at once, in open calls too. A turn keeps the version it was offered,
+  so a changed capability never runs under its old instructions.
+- **No slots for capabilities.** The server names one intent per distinct
+  request, so a retry has one effect. A send can be repeated in a later run.
+  One run has at most 20 effects through capabilities, and the plan's send
+  limits still count. Plans with slots work unchanged.
+- **Consent is checked twice** for a WhatsApp message from an assignment: when
+  the agent asks, and again as it goes out.
+- **A page link's key** stays out of conversation summaries and action logs.
+  They show `/p/…`.
+- **Names.** A shared capability cannot take the name of a tool assignments
+  already have. Publishing says so.
+- **Assignments name records by ID** and conversations by handle.
+- **No conversion tool.** Edit the agent and leave `channels` out. The usual
+  version diff and consent apply.
+- **Email** has no kind of its own. An agent sends it with a `tool` action or
+  the plan's slots, as before.

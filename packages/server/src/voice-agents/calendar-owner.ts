@@ -12,8 +12,10 @@ export async function calendarOwnerConnection(
   sourceAccountId?: string,
 ) {
   if (!(await memberCanWrite(tx, workspace, member))) return undefined;
-  const [connection] = await tx<{ id: string; owner: Actor; source_account_id: string }[]>`
-    select id,owner,source_account_id from extension_connections where workspace_id=${workspace}
+  const [connection] = await tx<
+    { id: string; owner: Actor; source_account_id: string; generation: number }[]
+  >`
+    select id,owner,source_account_id,generation from extension_connections where workspace_id=${workspace}
       and installation_id=${installation} and owner_id=${member} and state='active'
       and source_account_id is not null and (${sourceAccountId ?? null}::uuid is null or source_account_id=${sourceAccountId ?? null}::uuid)`;
   return connection;

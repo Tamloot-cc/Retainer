@@ -340,8 +340,8 @@ Decided with the product owner on 2026-12-23. The clinic demo is on
 
 ### 9.2 Design
 
-See [One set of capabilities per agent](shared-agent-capabilities.md) for the
-proposed consolidation of live and background tools.
+An agent's capabilities work in its conversations and in its assignments. See
+[One set of capabilities per agent](shared-agent-capabilities.md).
 
 The agent is the existing voice agent record. A shared plan can **belong to**
 an agent, and holds how it works between conversations. An agent has at most

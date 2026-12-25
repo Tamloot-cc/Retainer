@@ -34,3 +34,15 @@ it.each([
 ])('sees %s as new power', (_name, after) => {
   expect(addsVoicePower(before, after)).toBe(true);
 });
+
+it('counts a new place for the same action as power, and fewer places as none', () => {
+  const at = (channels?: ('voice' | 'text')[]) =>
+    ({
+      ...before,
+      actions: [{ kind: 'book', description: 'Book a visit', ...(channels && { channels }) }],
+    }) as unknown as VoiceAgentDefinition;
+  expect(addsVoicePower(at(['voice']), at(['voice', 'text']))).toBe(true);
+  expect(addsVoicePower(at(['voice', 'text']), at())).toBe(true);
+  expect(addsVoicePower(at(), at(['voice']))).toBe(false);
+  expect(addsVoicePower(at(['voice', 'text']), at(['text']))).toBe(false);
+});

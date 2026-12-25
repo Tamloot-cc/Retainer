@@ -1,28 +1,35 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+  type Actor,
+  actionInChannel,
   type CustomerAction,
   type CustomerActionResult,
   type CustomerBinding,
+  createPageLinkSchema,
   customerPhone,
   customerTimeMembers,
   isMemberSet,
+  isSharedAction,
   memberHandle,
   memberHandleIndex,
   primaryCopyValue,
   type VoiceAgentDefinition,
-  whatsappVariables,
 } from '@retainer/shared';
 import { z } from 'zod';
 import { lockBookingMember } from '../calendars/booking.js';
 import type { Caller } from '../caller.js';
 import { ChangeCollector } from '../changes/collect.js';
-import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools, sameContract, toolContract } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
+import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { lockWorkspaceTemplates, workspaceTemplates } from '../job-runtime/whatsapp.js';
+import { log } from '../log.js';
+import { logWhatsAppEvent } from '../memory/whatsapp-event.js';
+import { type AuthorizeRecords, issuePageLink, sharedPageLink } from '../pages/service.js';
 import { memberIdsIn, memberReferences } from '../records/members.js';
 import { prepareValues } from '../records/values.js';
 import {
@@ -38,6 +45,16 @@ import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { stableJson } from '../stable-json.js';
 import { lockPhoneIngress } from '../voice-agent-runtime/phone-lock.js';
 import {
+  confirmedContacts,
+  dateRange,
+  LIST_LIMIT,
+  peopleTypes,
+  personConversations,
+  presentFields,
+  templateValues,
+  whatsappRefusal,
+} from './capabilities.js';
+import {
   type ConversationRow,
   type CustomerConversations,
   conversationVersion,
@@ -50,12 +67,14 @@ import {
   definitionObject,
   takesMessage,
 } from './definition.js';
-import { callableNumbers, memberNames, resolveScope, type ScopedRecord } from './scope.js';
+import { sameAction } from './power.js';
+import { callableNumbers, currentScope, resolveScope, type ScopedRecord } from './scope.js';
 import {
   type CustomerAuthority,
   CustomerSendRefused,
   customerOwnerConnection,
   hasUsableListedSchedule,
+  loadCustomerVersion,
   usableTimeMembers,
 } from './service.js';
 import { findCustomerTimes, slotStillFree, timePreference } from './slots.js';
@@ -79,9 +98,17 @@ type TemplateApproval = { sid: string; contentHash: string } | null;
 type TemplateDispatch = {
   reservation: string;
   request: Parameters<WhatsAppProvider['send']>[0];
+  /** What to put on the timeline once the provider accepts it, and whose send it is. */
+  timeline?: { event: Omit<Parameters<typeof logWhatsAppEvent>[3], 'at'>; actor: Actor };
 };
 type Execution =
-  | { result: CustomerActionResult; touched?: string[]; dispatch?: TemplateDispatch }
+  | {
+      result: CustomerActionResult;
+      touched?: string[];
+      dispatch?: TemplateDispatch;
+      /** A page link's address, which is never stored. */
+      url?: string;
+    }
   | { jobId: string; touched: string[] }
   | { lookup: string };
 type ActionContext = {
@@ -96,6 +123,8 @@ type ActionContext = {
 
 /** A refusal whose message tells the agent what to fix or ask for. */
 class RefusedInput extends AppError {}
+
+const confirmationOf = (booking: string, template: string) => requestHash({ booking, template });
 
 const refused = (reason: string, code?: CustomerActionResult['code']): Execution => ({
   result: { outcome: 'refused', ...(code && { code }), reason },
@@ -141,7 +170,7 @@ export function callerValue(
 }
 
 /** A tool takes one address or number as text, so it gets the record's primary one. */
-function toolValue(field: FieldState, value: unknown) {
+export function toolValue(field: FieldState, value: unknown) {
   if (field.type !== 'emails' && field.type !== 'phones') return value;
   const primary = primaryCopyValue(field.type, value);
   if (!primary)
@@ -153,6 +182,20 @@ function toolValue(field: FieldState, value: unknown) {
         : 'No phone number is on file for this record. Ask for one or offer to take a message',
     );
   return primary;
+}
+
+/** A bound value in the shape its field holds. */
+export function storedValue(
+  field: FieldState,
+  binding: CustomerBinding | undefined,
+  value: unknown,
+) {
+  if (binding?.source === 'caller' && binding.type === 'phone' && field.type === 'phones')
+    return { primary: { number: value }, additional: [] };
+  if (field.type === 'relation' && field.settings.relationCardinality === 'many_to_many')
+    return [value];
+  // A record's one member, or none, for a field that holds several.
+  return isMemberSet(field) && !Array.isArray(value) ? memberIdsIn(value) : value;
 }
 
 function filterOutputs(action: Extract<CustomerAction, { kind: 'tool' }>, output: unknown) {
@@ -171,7 +214,7 @@ const namesNobody = (value: unknown) => memberIdsIn(value).length === 0;
  * The listed members a customer chose, by handle. Only the version's own list
  * is accepted. One who has left since is refused by name, with who is left.
  */
-async function chosenMembers(
+export async function chosenMembers(
   tx: Tx,
   binding: Extract<CustomerBinding, { source: 'member' }>,
   value: unknown,
@@ -208,7 +251,7 @@ async function chosenMembers(
  * A fixed member, or the one a record holds, who can no longer be assigned.
  * `held` is what the updated record has now, which it may keep.
  */
-async function requireAssignable(tx: Tx, label: string, value: unknown, held: unknown) {
+export async function requireAssignable(tx: Tx, label: string, value: unknown, held: unknown) {
   const kept = memberIdsIn(held);
   const members = await memberReferences(
     tx,
@@ -355,6 +398,34 @@ async function resolveInputs(
   return { values, slotIds, referenced: [...new Set(referenced.map(({ id }) => id))] };
 }
 
+/** Actions whose stored result shows something, rather than saying what was done. */
+const REVEALS = new Set<CustomerAction['kind']>([
+  'read',
+  'list',
+  'conversations',
+  'find_times',
+  'page_link',
+]);
+
+const noLongerHas = 'The agent no longer has this action. Go on without it';
+
+/**
+ * Whether the agent is running and its live version still has this capability
+ * here, unchanged. Read without a lock: an action already under way when the
+ * agent is paused counts as done before it.
+ */
+async function stillHas(tx: Tx, row: ConversationRow, action: CustomerAction) {
+  const [live] = await tx<
+    { version_id: string | null }[]
+  >`select active_version_id as version_id from voice_agents
+    where workspace_id=${row.workspace_id} and id=${row.agent_id} and pause_reason is null`;
+  if (!live?.version_id) return false;
+  if (live.version_id === row.version_id) return true;
+  const { definition } = await loadCustomerVersion(tx, live.version_id);
+  const now = definition.actions.find(({ name }) => name === action.name);
+  return !!now && actionInChannel(now, row.channel) && sameAction(action, now);
+}
+
 export class CustomerActions {
   private readonly queue: ExtensionQueue;
   private readonly templateSender: WhatsAppProvider | undefined;
@@ -389,9 +460,41 @@ export class CustomerActions {
         where conversation_id = ${id} and key = ${key}`;
           const { definition, contracts } = await conversationVersion(tx, row);
           const action = definition.actions.find(
-            (entry) =>
-              entry.name === name && entry.channels.some((channel) => channel === row.channel),
+            (entry) => entry.name === name && actionInChannel(entry, row.channel),
           );
+          const schema = await getSchema(tx, row.workspace_id);
+          const actor = customerActor(row, definition.name);
+          const caller: Caller = { workspaceId: row.workspace_id, actor, scopes: ['write'] };
+          // A handle names a record. Whether it is still this person's is read each time.
+          const reach = (known: ScopedRecord[], add?: string) =>
+            row.preview_by
+              ? known
+              : currentScope(
+                  tx,
+                  row.workspace_id,
+                  schema,
+                  definition,
+                  known,
+                  { called: row.called_record_id, job: row.job_id },
+                  add,
+                );
+          const address = async (result: CustomerActionResult | null) => {
+            const link =
+              action?.kind === 'page_link' && result && 'output' in result && result.output?.link;
+            if (action?.kind !== 'page_link' || typeof link !== 'string') return undefined;
+            const scope = await reach(row.scope ?? []);
+            return (await this.pageLink({ tx, caller, schema }, action, scope, { link })).url;
+          };
+          // A shared capability ends at once for calls already open (shared-agent-capabilities §4).
+          const lost =
+            !!action &&
+            !row.preview_by &&
+            isSharedAction(action) &&
+            !(await stillHas(tx, row, action));
+          const ended: CustomerActionResult = {
+            outcome: 'refused',
+            reason: noLongerHas,
+          };
           if (prior) {
             if (prior.name !== name || stableJson(prior.input) !== stableJson(input))
               throw new AppError(
@@ -399,7 +502,15 @@ export class CustomerActions {
                 'customer_action_key_conflict',
                 'This action key has a different input',
               );
-            return { ...prior, workspace: row.workspace_id, action, channel: row.channel };
+            // What was done stays done. What was read, or a link's address, is not given again.
+            if (lost && REVEALS.has(action.kind)) return { result: ended };
+            return {
+              ...prior,
+              url: await address(prior.result),
+              workspace: row.workspace_id,
+              action,
+              channel: row.channel,
+            };
           }
           // A mailbox answered, or the job was stopped. The line may take a moment to close.
           if (row.hangup_reason)
@@ -416,14 +527,24 @@ export class CustomerActions {
                 reason: 'This action is unavailable',
               } satisfies CustomerActionResult,
             };
-          const schema = await getSchema(tx, row.workspace_id);
-          const actor = customerActor(row, definition.name);
-          const caller: Caller = { workspaceId: row.workspace_id, actor, scopes: ['write'] };
-          const scope =
+          if (lost) return { result: ended };
+          const resolved =
             row.scope ??
             (await resolveScope(tx, row.workspace_id, schema, definition, row.caller_number));
-          if (!row.scope)
-            await tx`update customer_conversations set scope = ${tx.json(jsonValue(scope))} where id = ${id}`;
+          // A time search names no record, so it needs no fresh look at what is in reach.
+          const scope =
+            action.kind === 'find_times'
+              ? resolved
+              : await reach(
+                  resolved,
+                  action.kind === 'list' ? definitionObject(schema, action.object)?.id : undefined,
+                );
+          // Records that left stay in the stored scope, so no handle is ever used twice.
+          const joined = scope.filter(({ id }) => !resolved.some((entry) => entry.id === id));
+          const known = [...resolved, ...joined];
+          if (!row.scope || joined.length)
+            await tx`update customer_conversations set scope = ${tx.json(jsonValue(known))} where id = ${id}`;
+          row.scope = known;
           const authority =
             row.preview_by && action.kind === 'tool'
               ? {
@@ -515,6 +636,7 @@ export class CustomerActions {
           if (!call) throw new Error('Customer action insertion returned no timestamp');
           return {
             result,
+            url: 'url' in execution ? execution.url : undefined,
             dispatch: 'dispatch' in execution ? execution.dispatch : undefined,
             job_id: job,
             action,
@@ -549,11 +671,14 @@ export class CustomerActions {
           }),
         )} where conversation_id=${id} and key=${key}`;
       });
+      if (result.outcome === 'done') await this.logDispatch(attempt.workspace, dispatch);
       return result;
     }
     if (attempt.result) {
+      if (attempt.url) return { ...attempt.result, output: { url: attempt.url } };
       if (
-        attempt.action?.kind !== 'whatsapp_template' ||
+        (attempt.action?.kind !== 'whatsapp_template' &&
+          attempt.action?.kind !== 'whatsapp_send') ||
         !('output' in attempt.result) ||
         !attempt.result.output
       )
@@ -584,8 +709,8 @@ export class CustomerActions {
   ): Promise<Execution> {
     const { tx, row, schema, caller } = context;
     if (action.kind === 'end') return refused('This action runs in the voice runtime');
-    if (action.kind === 'whatsapp_template')
-      return this.prepareTemplate(context, action, scope, input.booking, approval);
+    if (action.kind === 'whatsapp_template' || action.kind === 'whatsapp_send')
+      return this.prepareTemplate(context, action, scope, input, approval);
     const object = 'object' in action ? definitionObject(schema, action.object) : undefined;
     if ('object' in action && (!object || !schema.entityTypeIds.includes(object.id)))
       return refused('This object is unavailable');
@@ -593,28 +718,67 @@ export class CustomerActions {
       const record = requireHandle(scope, input.record, object?.id);
       const data = (await scopedData(tx, [record])).get(record.id)?.data;
       if (!data) return refused('This record is no longer available');
-      const timeZone = await workspaceZone(tx, row.workspace_id);
-      const fields = action.fields.flatMap((id) => activeField(schema, id)?.field ?? []);
-      const nameOf = await memberNames(tx, fields, [data]);
-      const output = Object.fromEntries(
-        fields.flatMap((field) => {
-          if (field.type === 'relation' || field.type === 'files') return [];
-          const value = data[field.key] ?? null;
-          if (field.type === 'member') return [[field.name, nameOf(field, value)]];
-          return [
-            [
-              field.name,
-              field.type === 'date_time' && typeof value === 'string'
-                ? localTime(value, timeZone)
-                : value,
-            ],
-          ];
-        }),
-      );
+      const zone = await workspaceZone(tx, row.workspace_id);
+      const [output] = await presentFields(tx, schema, action.fields, [data], zone);
       return {
         result: { outcome: 'done', output, ...(record.example && { example: true }) },
         touched: record.example ? [] : [record.id],
       };
+    }
+    if (action.kind === 'list') {
+      const listed = scope.filter((entry) => entry.object === object?.id);
+      const data = await scopedData(tx, listed);
+      const live = listed.filter(({ id }) => data.has(id));
+      const page = live.slice(0, LIST_LIMIT);
+      const values = await presentFields(
+        tx,
+        schema,
+        action.fields,
+        page.map(({ id }) => data.get(id)?.data ?? {}),
+        await workspaceZone(tx, row.workspace_id),
+      );
+      return {
+        result: {
+          outcome: 'done',
+          output: {
+            records: page.map(({ handle }, index) => ({ record: handle, fields: values[index] })),
+            more: live.length > page.length,
+          },
+          ...(row.preview_by && { example: true }),
+        },
+      };
+    }
+    if (action.kind === 'conversations') {
+      const range = dateRange.safeParse(input);
+      if (!range.success) return refused('Give an ordered date range as YYYY-MM-DD, or omit it');
+      if (row.preview_by)
+        return {
+          result: { outcome: 'done', output: { conversations: [], more: false }, example: true },
+        };
+      const types = peopleTypes(schema, context.definition);
+      const zone = await workspaceZone(tx, row.workspace_id);
+      const output = await personConversations(
+        tx,
+        schema,
+        {
+          records: scope.map(({ id }) => id),
+          people: scope.flatMap(({ id, object }) => (types.includes(object) ? [id] : [])),
+          types,
+        },
+        range.data,
+        zone,
+      );
+      return { result: { outcome: 'done', output } };
+    }
+    if (action.kind === 'remember') {
+      const record = requireHandle(scope, input.record, object?.id);
+      if (!z.string().trim().min(1).max(1500).safeParse(input.text).success)
+        return refused('Give one short fact as text');
+      if (!(await scopedData(tx, [record])).has(record.id))
+        return refused('This record is no longer available');
+      if (row.preview_by) return { result: { outcome: 'done', example: true } };
+      // Written once, citing the conversation, when the conversation is logged.
+      return { result: { outcome: 'done' }, touched: [record.id] };
     }
     if (action.kind === 'find_times') {
       const preference = timePreference.safeParse(input);
@@ -755,6 +919,18 @@ export class CustomerActions {
       target?.id,
     );
     if (action.kind === 'tool') return this.callTool(context, action, values, referenced);
+    if (action.kind === 'page_link') {
+      if (row.preview_by)
+        return {
+          result: {
+            outcome: 'done',
+            output: { url: 'https://example.com/personal-link' },
+            example: true,
+          },
+        };
+      const { id, url } = await this.pageLink(context, action, scope, { inputs: values });
+      return { result: { outcome: 'done', output: { link: id } }, touched: referenced, url };
+    }
     if (!object) return refused('This object is unavailable');
     const stored = locked?.data ?? target?.example;
     for (const [id, binding] of Object.entries(action.values)) {
@@ -779,17 +955,7 @@ export class CustomerActions {
               'This record cannot be used for this relation',
             );
         }
-        const converted =
-          binding?.source === 'caller' && binding.type === 'phone' && info.field.type === 'phones'
-            ? { primary: { number: value }, additional: [] }
-            : info.field.type === 'relation' &&
-                info.field.settings.relationCardinality === 'many_to_many'
-              ? [value]
-              : // A record's one member, or none, for a field that holds several.
-                isMemberSet(info.field) && !Array.isArray(value)
-                ? memberIdsIn(value)
-                : value;
-        return [info.field.name, converted];
+        return [info.field.name, storedValue(info.field, binding, value)];
       }),
     );
     const writes = prepareValues(object, fieldValues, action.kind);
@@ -806,7 +972,7 @@ export class CustomerActions {
         return { result: { outcome: 'done', example: true } };
       }
       return {
-        result: await this.addCreatedRecord(context, scope, randomUUID(), object.id, example),
+        result: await this.addCreatedRecord(context, randomUUID(), object.id, example),
       };
     }
     const write = {
@@ -833,7 +999,7 @@ export class CustomerActions {
     const touched = [...new Set([record.id, ...referenced])];
     if (action.kind === 'create' && outcome === 'done')
       return {
-        result: await this.addCreatedRecord(context, scope, record.id, object.id),
+        result: await this.addCreatedRecord(context, record.id, object.id),
         touched,
       };
     return { result: { outcome }, touched };
@@ -841,7 +1007,6 @@ export class CustomerActions {
 
   private async addCreatedRecord(
     { tx, row }: ActionContext,
-    scope: ScopedRecord[],
     id: string,
     object: string,
     example?: Args,
@@ -856,7 +1021,7 @@ export class CustomerActions {
       ...(bindings?.contact.object === object && { createdContact: true }),
       ...(example && { example }),
     };
-    await tx`update customer_conversations set scope = ${tx.json(jsonValue([...scope, record]))}
+    await tx`update customer_conversations set scope = ${tx.json(jsonValue([...(row.scope ?? []), record]))}
       where id = ${row.id}`;
     return {
       outcome: 'done',
@@ -917,31 +1082,55 @@ export class CustomerActions {
     return { jobId, touched: referenced };
   }
 
-  private async prepareTemplate(
+  /** The booking a confirmation is about, and the caller it belongs to. */
+  private async confirmedBooking(
     { tx, row, schema }: ActionContext,
     action: Extract<CustomerAction, { kind: 'whatsapp_template' }>,
     scope: ScopedRecord[],
     handle: unknown,
-    approval?: TemplateApproval,
-  ): Promise<Execution> {
-    if (row.preview_by) return { result: { outcome: 'done', example: true } };
-    const sender = this.templateSender;
-    if (!sender || !row.line_id || !row.caller_number || row.direction !== 'inbound')
-      return refused('WhatsApp confirmation is unavailable for this conversation');
+  ) {
     const booking = requireHandle(scope, handle);
     const contactField = activeField(schema, action.bookingContact);
     const statusField = activeField(schema, action.bookingStatus);
     const consentField = activeField(schema, action.consent);
-    const optOut = action.optOut ? activeField(schema, action.optOut) : undefined;
     if (
       !contactField?.field.id ||
       !statusField ||
       !consentField ||
-      (action.optOut && !optOut) ||
       contactField.object.id !== booking.object ||
       statusField.object.id !== booking.object
     )
-      return refused('Booking or consent fields are unavailable');
+      return 'Booking or consent fields are unavailable';
+    const data = (await scopedData(tx, [booking])).get(booking.id)?.data;
+    const contacts =
+      data && (await confirmedContacts(tx, schema, action, { id: booking.id, data }));
+    if (!contacts) return 'Confirm the booking before sending a message';
+    const contact = scope.find(
+      (entry) => entry.id === contacts[0] && (entry.matched || entry.createdContact),
+    );
+    if (!contact || contact.object !== consentField.object.id)
+      return 'The booking contact must match this conversation';
+    // Only an uncertain earlier attempt stops another: the agent may resend what it is asked to.
+    const [uncertain] = await tx`select 1 from customer_action_calls
+      where workspace_id=${row.workspace_id} and effect='send' and result->>'outcome'='unknown'
+      and result->'output'->>'reservation'=${confirmationOf(booking.id, action.template)} limit 1`;
+    if (uncertain) return 'An earlier confirmation for this booking may already have been sent';
+    return { contact, record: { id: booking.id, object: booking.object, data } };
+  }
+
+  private async prepareTemplate(
+    context: ActionContext,
+    action: Extract<CustomerAction, { kind: 'whatsapp_send' | 'whatsapp_template' }>,
+    scope: ScopedRecord[],
+    input: Args,
+    approval?: TemplateApproval,
+  ): Promise<Execution> {
+    const { tx, row, schema, definition, key } = context;
+    if (row.preview_by) return { result: { outcome: 'done', example: true } };
+    const confirms = action.kind === 'whatsapp_template';
+    if (!this.templateSender) return refused('WhatsApp is unavailable');
+    if (confirms && (!row.line_id || !row.caller_number || row.direction !== 'inbound'))
+      return refused('WhatsApp confirmation is unavailable for this conversation');
     if (approval === undefined) {
       const [candidate] = await workspaceTemplates(tx, row.workspace_id, [action.template]);
       return candidate
@@ -949,104 +1138,138 @@ export class CustomerActions {
         : refused('The approved WhatsApp template is unavailable');
     }
     if (!approval) return refused('The approved WhatsApp template could not be verified');
-    const bookingData = (await scopedData(tx, [booking])).get(booking.id)?.data;
-    if (bookingData?.[statusField.field.key] !== action.confirmedValue)
-      return refused('Confirm the booking before sending a message');
-    const [link] = await tx<{ target_record_id: string }[]>`select target_record_id
-      from record_links where source_record_id=${booking.id} and field_id=${contactField.field.id}`;
-    const contact = scope.find(
-      (entry) => entry.id === link?.target_record_id && (entry.matched || entry.createdContact),
+    let contact: ScopedRecord;
+    let record: { id: string; object: string; data: Args } | undefined;
+    if (confirms) {
+      const booking = await this.confirmedBooking(context, action, scope, input.booking);
+      if (typeof booking === 'string') return refused(booking);
+      ({ contact, record } = booking);
+    } else {
+      contact = requireHandle(scope, input.record, definitionObject(schema, action.object)?.id);
+    }
+    const object = schema.objectsById.get(contact.object);
+    const data = (await scopedData(tx, [contact])).get(contact.id)?.data;
+    if (!object || !data) return refused('This record is no longer available');
+    const stop = whatsappRefusal(schema, action, data);
+    if (stop) return refused(stop);
+    const [to, ...others] = await callableNumbers(
+      tx,
+      row.workspace_id,
+      schema,
+      definition,
+      contact.id,
     );
-    if (!contact || contact.object !== consentField.object.id)
-      return refused('The booking contact must match this conversation');
-    const contactData = (await scopedData(tx, [contact])).get(contact.id)?.data;
-    const defaultOptOut = consentField.object.fieldsByName.get('doNotContact');
-    if (
-      contactData?.[consentField.field.key] !== true ||
-      (defaultOptOut?.type === 'boolean' && contactData[defaultOptOut.key] === true) ||
-      (optOut && contactData[optOut.field.key] === true)
-    )
-      return refused('WhatsApp consent is not recorded or the contact opted out');
-    const { definition } = await conversationVersion(tx, row);
-    const numbers = await callableNumbers(tx, row.workspace_id, schema, definition, contact.id);
-    if (numbers.length !== 1 || numbers[0] !== row.caller_number)
+    if (confirms && (others.length || to !== row.caller_number))
       return refused('The booking contact no longer matches the caller number');
-    const zone = await workspaceZone(tx, row.workspace_id);
-    const variables = whatsappVariables.safeParse(
-      Object.fromEntries(
-        Object.entries(action.variables).map(([key, binding]) => {
-          if ('value' in binding) return [key, binding.value];
-          if ('contactName' in binding) {
-            const name = consentField.object.labelField;
-            const value = name && contactData[name.key];
-            if (name?.type === 'full_name') {
-              const parsed = z
-                .object({ first: z.string().optional(), last: z.string().optional() })
-                .safeParse(value);
-              return [
-                key,
-                parsed.success
-                  ? [parsed.data.first, parsed.data.last].filter(Boolean).join(' ')
-                  : null,
-              ];
-            }
-            return [key, value];
-          }
-          const field = activeField(schema, binding.field);
-          const value = field?.object.id === booking.object ? bookingData[field.field.key] : null;
-          return [
-            key,
-            field?.field.type === 'date_time' && typeof value === 'string'
-              ? binding.format
-                ? new Intl.DateTimeFormat('en-GB', {
-                    timeZone: zone,
-                    ...(binding.format === 'date'
-                      ? { dateStyle: 'short' }
-                      : { timeStyle: 'short' }),
-                  }).format(new Date(value))
-                : localTime(value, zone)
-              : value,
-          ];
-        }),
-      ),
-    );
-    if (!variables.success) return refused('The booking does not contain all template values');
+    if (!to || others.length)
+      return refused(
+        to ? 'This record has more than one phone number' : 'This record has no phone number',
+      );
+    record ??= { id: contact.id, object: contact.object, data };
+    const variables = templateValues(schema, action.variables, {
+      record,
+      contact: { object, data },
+      input,
+      timeZone: await workspaceZone(tx, row.workspace_id),
+    });
+    if (!variables) return refused('The record does not contain all template values');
     const [template] = await workspaceTemplates(tx, row.workspace_id, [action.template]);
-    if (
-      !template ||
-      template.sid !== approval.sid ||
-      requestHash(template.content) !== approval.contentHash ||
-      !renderWhatsAppTemplate(template.content, variables.data)
-    )
+    const text =
+      template?.sid === approval.sid &&
+      requestHash(template.content) === approval.contentHash &&
+      renderWhatsAppTemplate(template.content, variables);
+    if (!template || !text)
       return refused('The approved WhatsApp template or its values are unavailable');
     const [line] = await tx<{ number: string }[]>`select n.number from voice_agent_lines l
       join customer_numbers n on n.id=l.number_id and n.workspace_id=l.workspace_id
       join voice_agents a on a.id=l.agent_id and a.workspace_id=l.workspace_id
-      where l.id=${row.line_id} and l.agent_id=${row.agent_id} and l.detached_at is null
+      where l.agent_id=${row.agent_id} and l.detached_at is null
+      ${confirms ? tx`and l.id=${row.line_id}` : tx``}
       and n.provider='twilio' and n.whatsapp and n.unassigned_at is null
-      and a.active_version_id=${row.version_id} and a.pause_reason is null
-      and not 'whatsapp'=any(a.channels_off) for share of a`;
-    if (!line) return refused('This line is no longer available for WhatsApp');
-    const reservation = requestHash({ booking: booking.id, template: action.template });
+      ${isSharedAction(action) ? tx`` : tx`and a.active_version_id=${row.version_id}`}
+      and a.pause_reason is null and not 'whatsapp'=any(a.channels_off)
+      order by (l.id=${row.line_id}) desc nulls last,n.number limit 1 for share of a`;
+    if (!line)
+      return refused(
+        confirms
+          ? 'This line is no longer available for WhatsApp'
+          : 'This agent has no WhatsApp number in use',
+      );
+    // The agent is locked now. A later version may send for this one only if the action is the same.
+    if (isSharedAction(action) && !(await stillHas(tx, row, action))) return refused(noLongerHas);
     // The provider call starts only after this reservation commits. Never
     // replay a reserved send, even if the runtime lost its provider response.
-    const [prior] = await tx`select 1 from customer_action_calls
-      where workspace_id=${row.workspace_id} and effect='send'
-      and result->'output'->>'reservation'=${reservation} limit 1`;
-    if (prior) return refused('A confirmation for this booking has already been attempted');
+    const reservation = confirms
+      ? confirmationOf(record.id, action.template)
+      : requestHash({ conversation: row.id, key });
+    const event = definitionObject(schema, definition.event);
     return {
       result: { outcome: 'unknown', output: { reservation } },
-      touched: [booking.id, contact.id],
+      touched: [...new Set([record.id, contact.id])],
       dispatch: {
         reservation,
-        request: {
-          from: line.number,
-          to: row.caller_number,
-          sid: template.sid,
-          variables: variables.data,
-        },
+        request: { from: line.number, to, sid: template.sid, variables },
+        ...(!confirms &&
+          event && {
+            timeline: {
+              event: {
+                id: reservation,
+                eventType: event.id,
+                focus: null,
+                summary: `The business sent a WhatsApp message.\n${text}`,
+                recordId: contact.id,
+                to,
+              },
+              actor: context.caller.actor,
+            },
+          }),
       },
     };
+  }
+
+  /** Acceptance is already saved. A schema or event error leaves it intact. */
+  private async logDispatch(workspace: string, { timeline }: TemplateDispatch) {
+    if (!timeline) return;
+    const { event, actor } = timeline;
+    await inWorkspace(this.conversations.agents.sql, workspace, async (tx) => {
+      await lockSchemaShared(tx, workspace);
+      await lockJobConfiguration(tx, workspace);
+      await logWhatsAppEvent(tx, workspace, actor, { ...event, at: new Date() });
+    }).catch(() => log.warn(`Could not log WhatsApp message ${event.id} on the timeline`));
+  }
+
+  /** A link's address is a key to it: read again each time, and never stored. */
+  private async pageLink(
+    { tx, caller, schema }: Pick<ActionContext, 'tx' | 'caller' | 'schema'>,
+    action: Extract<CustomerAction, { kind: 'page_link' }>,
+    scope: ScopedRecord[],
+    source: { inputs: Args } | { link: string },
+  ) {
+    const origin = this.conversations.agents.options.pagesOrigin;
+    if (!origin) throw new RefusedInput(422, 'pages_not_configured', 'Page links are unavailable');
+    const pages = { tx, caller, schema };
+    const authorize: AuthorizeRecords = async (named) => {
+      const live = await scopedData(
+        tx,
+        scope.filter(({ id }) => named.some((record) => record.id === id)),
+      );
+      return new Map(
+        named.map(({ id }) => {
+          if (!live.has(id))
+            throw new RefusedInput(422, 'unknown_handle', 'This record is no longer available');
+          return [id, id];
+        }),
+      );
+    };
+    return 'link' in source
+      ? sharedPageLink(pages, source.link, origin, authorize)
+      : issuePageLink(
+          pages,
+          action.page,
+          { inputs: createPageLinkSchema.shape.inputs.parse(source.inputs) },
+          origin,
+          authorize,
+        );
   }
 
   private async dispatchTemplate(dispatch: TemplateDispatch): Promise<CustomerActionResult> {
@@ -1055,11 +1278,11 @@ export class CustomerActions {
     try {
       const sent = await sender.send(dispatch.request);
       if (sent.errorCode || ['failed', 'undelivered', 'canceled'].includes(sent.status))
-        return { outcome: 'refused', reason: 'The provider rejected the confirmation' };
+        return { outcome: 'refused', reason: 'The provider rejected the message' };
       return { outcome: 'done', output: { status: 'accepted' } };
     } catch (error) {
       return error instanceof CustomerSendRefused
-        ? { outcome: 'refused', reason: 'The provider rejected the confirmation' }
+        ? { outcome: 'refused', reason: 'The provider rejected the message' }
         : { outcome: 'unknown', reason: 'WhatsApp acceptance could not be verified' };
     }
   }

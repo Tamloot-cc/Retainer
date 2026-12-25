@@ -5,7 +5,7 @@ import {
   type VoiceAgentDefinition,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
-import { agentAssignments } from '../db/agent-work.js';
+import { agentAssignments, recentSends } from '../db/agent-work.js';
 import type { Tx } from '../db/tx.js';
 import { normalizePhone } from '../records/derive.js';
 import { memberIdsIn, memberReferences } from '../records/members.js';
@@ -72,6 +72,7 @@ async function linkedScope(
   definition: VoiceAgentDefinition,
   roots: ReturnType<Tx>,
   family: boolean,
+  limit = scopeLimit,
 ): Promise<CustomerScope> {
   const edges = definition.records.links.flatMap((id) => relationEdge(schema, id) ?? []);
   const forward = edges.filter((edge) => !edge.inverse).map((edge) => edge.id);
@@ -86,7 +87,7 @@ async function linkedScope(
       where l.workspace_id = ${workspace} and l.field_id = any(${inverse}::uuid[])`;
   const live = tx`r.workspace_id = ${workspace} and r.deleted_at is null
     and r.object_type_id = any(${schema.entityTypeIds}::uuid[])`;
-  const nearest = tx`order by step, matched desc, updated_at desc, id limit ${scopeLimit}`;
+  const nearest = tx`order by step, matched desc, updated_at desc, id limit ${limit}`;
   const rows = await tx<
     { id: string; object_type_id: string; matched: boolean; owners: string[] | null }[]
   >`
@@ -134,6 +135,71 @@ async function linkedScope(
       ...(linkedTo?.length && { linkedTo }),
     };
   });
+}
+
+/** More than anyone's records, so a check of current links never misses one for being old. */
+const reachLimit = 1000;
+
+/**
+ * The conversation's records as they are linked now. A handle names a record
+ * and proves nothing about it later: one that was linked to the person and no
+ * longer is has left. With `add`, records of that object linked since join it,
+ * but never another person: only the caller's number or a create does that.
+ */
+export async function currentScope(
+  tx: Tx,
+  workspace: string,
+  schema: CompiledSchema,
+  definition: VoiceAgentDefinition,
+  scope: CustomerScope,
+  call: { called: string | null; job: string | null },
+  add?: string,
+): Promise<CustomerScope> {
+  const [job] = call.job
+    ? await tx<{ focus: string | null }[]>`select focus_record_id as focus from jobs
+        where workspace_id = ${workspace} and id = ${call.job}`
+    : [];
+  const matched = scope.filter((entry) => entry.matched && !entry.example).map(({ id }) => id);
+  const roots = call.called ? [call.called, ...(job?.focus ? [job.focus] : [])] : matched;
+  const reached = roots.length
+    ? await linkedScope(
+        tx,
+        workspace,
+        schema,
+        definition,
+        tx`select id, id = any(${matched}::uuid[]) as matched from records
+          where workspace_id = ${workspace} and id = any(${roots}::uuid[]) and deleted_at is null
+            and private_to_user is null`,
+        !call.called,
+        reachLimit,
+      )
+    : [];
+  const live = new Set(reached.map(({ id }) => id));
+  const kept = scope.filter(
+    ({ id, matched, created, example }) => matched || created || example || live.has(id),
+  );
+  if (!add) return kept;
+  const people = new Set(scope.flatMap(({ matched, object }) => (matched ? [object] : [])));
+  const known = new Set(scope.map(({ id }) => id));
+  // Never reuse a handle of a record that left.
+  let last = Math.max(0, ...scope.map(({ handle }) => Number(/^r(\d+)$/.exec(handle)?.[1] ?? 0)));
+  const handles = new Map(scope.map(({ id, handle }) => [id, handle]));
+  const owners = new Map(reached.map(({ id, handle }) => [handle, id]));
+  const joined = reached
+    .filter(({ id, object }) => object === add && !people.has(object) && !known.has(id))
+    .slice(0, Math.max(0, 999 - last))
+    .map(({ id, object, linkedTo }): ScopedRecord => {
+      last += 1;
+      const linked = linkedTo?.flatMap((from) => handles.get(owners.get(from) ?? '') ?? []);
+      return {
+        handle: `r${last}`,
+        id,
+        object,
+        matched: false,
+        ...(linked?.length && { linkedTo: linked }),
+      };
+    });
+  return [...kept, ...joined];
 }
 
 /** The numbers of one record in the phone fields a version matches. */
@@ -328,10 +394,20 @@ export async function prepareBrief(
         },
       }))
     : [];
+  const sent = recordIds.length
+    ? (await recentSends(tx, recordIds)).map(({ kind, operation, status, at }) => ({
+        sent: {
+          what: kind === 'call' ? 'phone call' : operation,
+          status,
+          at: localTime(at, timeZone),
+        },
+      }))
+    : [];
   return boundedBrief([
     ...handles.filter(({ created }) => created),
     ...handles.filter(({ created }) => !created),
     ...assignments,
+    ...sent,
     ...fields,
     ...history,
   ]);

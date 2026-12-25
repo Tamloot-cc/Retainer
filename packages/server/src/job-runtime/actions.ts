@@ -28,6 +28,9 @@ import {
   stepSchema,
 } from './types.js';
 
+/** The most effects one visit may have through capabilities, so a confused agent stops early. */
+const VISIT_EFFECTS = 20;
+
 const intentConflict = () =>
   new AppError(409, 'intent_conflict', 'this job intent is already bound to a different request');
 
@@ -69,8 +72,10 @@ export async function reserveJobAction(
     !stepSchema.safeParse(intent.step).success ||
     !intent.item ||
     Buffer.byteLength(intent.item) > 160 ||
-    declared?.scope !== intent.scope ||
-    declared.operation !== operation.operation ||
+    // The server names a capability's intent itself, after the capability.
+    (operation.capability
+      ? intent.step !== operation.capability.name
+      : declared?.scope !== intent.scope || declared.operation !== operation.operation) ||
     operation.kind === 'record_read'
   ) {
     throw new AppError(422, 'invalid_intent', 'use a declared step, scope and stable item ID');
@@ -103,6 +108,18 @@ export async function reserveJobAction(
   if (!prior && effect === 'write' && intent.scope === 'batch') {
     const done = await failedRunWrite(tx, lease, intent, hash);
     if (done) return done;
+  }
+  // Counted under the job's lock, and only for a new effect: a retry always gets its result.
+  if (!prior && operation.capability) {
+    const [used] = await tx<{ count: number }[]>`select count(*)::int as count from job_actions
+      where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
+        and first_run_id=${lease.runId} and request->'operation' ? 'capability'`;
+    if ((used?.count ?? 0) >= VISIT_EFFECTS)
+      throw new AppError(
+        422,
+        'visit_limit',
+        'This visit has reached its limit of changes. End it now',
+      );
   }
   const refusal =
     effect === 'send'
@@ -154,8 +171,23 @@ export async function reserveJobAction(
   return action;
 }
 
-const actionHash = ({ operation, input }: JobActionRequest, account: JobAdmission['account']) =>
-  requestHash({ operation, input, account });
+/** A newer agent version with the same capability asks for the same thing. */
+const actionHash = (
+  { operation: { capability, ...operation }, input }: JobActionRequest,
+  account: JobAdmission['account'],
+) =>
+  requestHash({
+    operation: capability ? { ...operation, capability: capability.name } : operation,
+    input,
+    account,
+  });
+
+/** The failed runs whose work a new run takes up: those since one last settled. */
+export function failedRuns(tx: Tx, lease: JobLease) {
+  return tx<{ id: string }[]>`select id from job_runs where job_id=${lease.jobId}
+    and state in ('failed','fenced') and number>(select coalesce(max(number),0) from job_runs
+      where job_id=${lease.jobId} and state='settled')`;
+}
 
 /**
  * A batch write belongs to its run, and a failed run's deliveries come back in a
@@ -169,9 +201,7 @@ async function failedRunWrite(
   intent: JobActionRequest['intent'],
   hash: string,
 ) {
-  const runs = await tx<{ id: string }[]>`select id from job_runs where job_id=${lease.jobId}
-    and state in ('failed','fenced') and number>(select coalesce(max(number),0) from job_runs
-      where job_id=${lease.jobId} and state='settled')`;
+  const runs = await failedRuns(tx, lease);
   if (!runs.length) return undefined;
   const [action] = await tx<
     JobAction[]
@@ -267,7 +297,7 @@ export async function readAction(
   return action;
 }
 
-function actionOperation(action: JobAction): JobOperation {
+export function actionOperation(action: JobAction): JobOperation {
   // The transaction that reserved this row saved a checked operation, not provider input.
   return (action.request as { operation: JobOperation }).operation;
 }

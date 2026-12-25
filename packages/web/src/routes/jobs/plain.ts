@@ -442,6 +442,8 @@ const errorWords: Record<string, MessageDescriptor> = {
   whatsapp_no_number: msg`The record has no matching phone number`,
   whatsapp_number_ambiguous: msg`The record has more than one matching phone number`,
   whatsapp_invalid_variables: msg`The placeholder values do not match the template`,
+  whatsapp_no_consent: msg`Not sent: WhatsApp consent is missing or was withdrawn`,
+  whatsapp_booking_changed: msg`Not sent: the booking is no longer confirmed for this person`,
   send_gap: msg`Not sent: too soon after the last message`,
   stop_rule: msg`Not sent: the record matches the stop rule`,
   calls_busy: msg`Not called: too many calls right now, or the day’s minutes are used up`,

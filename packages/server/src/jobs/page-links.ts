@@ -1,8 +1,4 @@
-import {
-  JOB_PAGE_LINK_OPERATION,
-  type JobEffectRequest,
-  jobPageLinkRequestSchema,
-} from '@retainer/shared';
+import { JOB_PAGE_LINK_OPERATION, jobPageLinkRequestSchema } from '@retainer/shared';
 import { z } from 'zod';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
@@ -26,6 +22,7 @@ import type {
   JobAction,
   JobActionRequest,
   JobAdmission,
+  JobEffect,
   JobLease,
   JobView,
 } from '../job-runtime/types.js';
@@ -109,7 +106,7 @@ function recordCheck(
 export function jobPageLinks(sql: Sql, origin: string) {
   const link = async (
     lease: JobLease,
-    request: JobEffectRequest,
+    request: JobEffect,
     guard?: JobActionGuard,
   ): Promise<JobAction> => {
     if (request.operation !== JOB_PAGE_LINK_OPERATION)
@@ -117,14 +114,19 @@ export function jobPageLinks(sql: Sql, origin: string) {
     const input = jobPageLinkRequestSchema.parse(request.input);
     const action: JobActionRequest = {
       intent: request.intent,
-      operation: { kind: 'page_link', operation: JOB_PAGE_LINK_OPERATION, page: input.page },
+      operation: {
+        kind: 'page_link',
+        operation: JOB_PAGE_LINK_OPERATION,
+        page: input.page,
+        ...(request.capability && { capability: request.capability }),
+      },
       input: request.input,
     };
     return inWorkspace(sql, lease.workspaceId, async (tx) => {
       await lockJobAdmission(tx, lease);
       // Before the page is looked up, so a page outside the plan is refused the same way whatever it is.
-      const { name, admission } = await currentAdmission(tx, lease);
-      await checkOperation(tx, lease.workspaceId, admission, action.operation);
+      const { name, admission: live } = await currentAdmission(tx, lease);
+      const admission = await checkOperation(tx, lease.workspaceId, live, action.operation);
       const scope: PagesScope = {
         tx,
         caller: {
@@ -162,7 +164,7 @@ export function jobPageLinks(sql: Sql, origin: string) {
       );
     });
   };
-  return async (lease: JobLease, request: JobEffectRequest, guard?: JobActionGuard) => {
+  return async (lease: JobLease, request: JobEffect, guard?: JobActionGuard) => {
     try {
       return await link(lease, request, guard);
     } catch (error) {

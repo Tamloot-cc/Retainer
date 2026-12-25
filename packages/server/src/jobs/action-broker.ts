@@ -1,7 +1,6 @@
 import {
   calendarQuerySchema,
   type JobActionResult,
-  type JobEffectRequest,
   type JobEnding,
   type JobRuntimeContext,
   jobMembersRequestSchema,
@@ -13,12 +12,17 @@ import { queryCalendarInTransaction } from '../calendars/read.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
-import { readAction, refuseReservedSend, ruleRefusal } from '../job-runtime/actions.js';
+import {
+  actionOperation,
+  readAction,
+  refuseReservedSend,
+  ruleRefusal,
+} from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type { JobEngine } from '../job-runtime/engine.js';
 import { familyCanRead, familyScope, restrictFamilyReads } from '../job-runtime/family-fence.js';
 import { planPrevious, sendAllowedAt } from '../job-runtime/plan-rules.js';
-import type { JobAction, JobLease, Json } from '../job-runtime/types.js';
+import type { JobAction, JobEffect, JobLease, Json } from '../job-runtime/types.js';
 import { keyed, mapFilter } from '../records/plan-data.js';
 import { queryInputSchema, queryRecords } from '../records/query.js';
 import { findLiveRecord, getRecord } from '../records/read.js';
@@ -33,12 +37,7 @@ import { jobRules } from './rules.js';
 type ReadRequest = z.infer<typeof jobReadRequestSchema>;
 export type JobActionGuard = (tx: Tx) => Promise<void>;
 type Adapter = {
-  enqueue(
-    tx: Tx,
-    lease: JobLease,
-    request: JobEffectRequest,
-    guard?: JobActionGuard,
-  ): Promise<JobAction>;
+  enqueue(tx: Tx, lease: JobLease, request: JobEffect, guard?: JobActionGuard): Promise<JobAction>;
   retry(tx: Tx, lease: JobLease, action: JobAction): Promise<JobAction>;
 };
 type OutboundAdapter = Adapter & { dispatch(lease: JobLease, actionId: string): Promise<unknown> };
@@ -48,11 +47,7 @@ type Options = {
   tool: Adapter;
   wakeTools?: () => Promise<void>;
   model?: Pick<Adapter, 'enqueue'>;
-  recordWrite: (
-    lease: JobLease,
-    request: JobEffectRequest,
-    guard?: JobActionGuard,
-  ) => Promise<JobAction>;
+  recordWrite: (lease: JobLease, request: JobEffect, guard?: JobActionGuard) => Promise<JobAction>;
   /** Page links: made in one transaction, like a record write. */
   pageLink?: Options['recordWrite'];
   agent?: Pick<Adapter, 'enqueue'>;
@@ -61,11 +56,19 @@ type Options = {
   whatsapp?: OutboundAdapter;
 };
 
+/** What an action returned. A capability shows only the properties its agent publishes. */
+function visibleResult(action: JobAction) {
+  const outputs = actionOperation(action).capability?.outputs;
+  if (!outputs) return action.result;
+  const all = z.record(z.string(), z.json()).safeParse(action.result).data ?? {};
+  return Object.fromEntries(Object.entries(all).filter(([key]) => outputs.includes(key)));
+}
+
 function result(action: JobAction): JobActionResult {
   return {
     actionId: action.id,
     status: action.status,
-    ...(action.status === 'done' ? { result: action.result } : {}),
+    ...(action.status === 'done' ? { result: visibleResult(action) } : {}),
     ...(action.error_code ? { errorCode: action.error_code } : {}),
   };
 }
@@ -352,7 +355,7 @@ export class JobActionBroker {
 
   async invoke(
     lease: JobLease,
-    request: JobEffectRequest,
+    request: JobEffect,
     guard?: JobActionGuard,
   ): Promise<JobActionResult> {
     const write =

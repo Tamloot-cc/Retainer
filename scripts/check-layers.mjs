@@ -27,6 +27,7 @@ const LAYERS = [
       'version',
       'stable-json',
       'idempotency',
+      'page-address',
       'db',
       'schema',
       'extension-runtime',

@@ -17,7 +17,7 @@ import {
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { VerifyCustomerChallenge } from '../config.js';
-import { agentPlan } from '../db/agent-work.js';
+import { agentPlan, ownerConsents } from '../db/agent-work.js';
 import { requestAccessNotice } from '../db/automation-access.js';
 import {
   automationDecisionAudience,
@@ -59,6 +59,7 @@ import {
   type VoiceEditTarget,
   voiceAutomationImpact,
 } from './automation-impact.js';
+import { agentCapabilities } from './availability.js';
 import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js';
 import {
   type CustomerContracts,
@@ -208,14 +209,11 @@ export async function customerOwnerConnection(
   owner: CustomerOwner | undefined,
 ) {
   if (!owner) return undefined;
-  if (owner.consentId) {
-    const [consent] = await tx`select 1 from voice_agent_proposals
-      where workspace_id=${workspace} and id=${owner.consentId}
-        and account_decisions->${owner.id}::text->>'allowed'='true'
-        and account_decisions->${owner.id}::text->>'revokedAt' is null
-      for share`;
-    if (!consent) return undefined;
-  }
+  if (
+    owner.consentId &&
+    !(await ownerConsents(tx, workspace, { proposalId: owner.consentId, ownerId: owner.id }))
+  )
+    return undefined;
   return calendarOwnerConnection(
     tx,
     workspace,
@@ -276,6 +274,8 @@ export type VoiceAgentOptions = {
     | { secret: string; verify?: VerifyCustomerChallenge }
     | { verify: VerifyCustomerChallenge; secret?: never }
   );
+  /** RETAINER_PAGES_ORIGIN, for the links an agent makes to pages. */
+  pagesOrigin?: string | undefined;
   voice?: { secret: string; origin: string; model: CustomerModel; voices?: readonly string[] };
   text?: { secret: string; model: CustomerModel; preview?: CustomerPreviewRunner };
   limits?: {
@@ -409,7 +409,7 @@ export async function availableWhatsAppLines(
   catalog: RuntimeCatalog,
   numberId?: string,
 ) {
-  const lines = await whatsappLines(tx, workspace, numberId);
+  const lines = await whatsappLines(tx, workspace, { ...(numberId && { numberId }) });
   const checked = await Promise.all(
     lines.map(async (line) => {
       const version = await loadCustomerVersion(tx, line.version);
@@ -604,6 +604,16 @@ export class VoiceAgents {
       return {
         ...listed,
         agent,
+        capabilities: active
+          ? await agentCapabilities(
+              tx,
+              caller.workspaceId,
+              schema,
+              id,
+              active.definition,
+              !!this.options.pagesOrigin,
+            )
+          : [],
         calls: calls ?? { total: 0, last30Days: 0 },
         phoneNumbers: numbers.map(({ number }) => number),
         whatsappNumbers: numbers.filter(({ whatsapp }) => whatsapp).map(({ number }) => number),

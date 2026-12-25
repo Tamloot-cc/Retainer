@@ -685,7 +685,21 @@ name and a description the builder writes for the model.
   and slot member until commit, checks again, then writes. Later updates
   and tools can reuse the slot and ignore its own booking. Create the
   blocking record before calling the calendar tool.
-- An action lists the channels it applies to. `end` is voice only.
+- **An action without `channels` works everywhere the agent does:** calls,
+  chats and its assignments ([one set of capabilities](shared-agent-capabilities.md)).
+  One that lists channels works in those live channels only, as versions
+  written before that do. `end` needs a call.
+- **`list`** returns the current records of one object linked to the person,
+  up to 50. **`conversations`** returns dates, titles and summaries of the
+  person's own conversations, up to 20. Both say when there are more.
+- **`remember`** saves one fact on a record in scope. It is written with the
+  conversation's event, citing it.
+- **`page_link`** makes a personal link to a published page and sends nothing.
+  **`whatsapp_send`** sends a registered template to a person in scope who
+  agreed to WhatsApp messages.
+- **Repeating a send is the agent's decision.** It sees what was sent to the
+  person lately. Only an earlier send of a booking confirmation whose outcome
+  is unknown stops another.
 
 ### 8.2 Inputs and outputs
 

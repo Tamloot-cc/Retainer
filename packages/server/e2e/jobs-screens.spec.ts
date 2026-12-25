@@ -612,7 +612,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       'Per patient: up to 40 runs and 45 days. Each run up to 5 minutes.',
     ),
   ).toBeVisible();
-  const can = await open('What it may do');
+  const can = await open('What the agent can do');
   await expect(
     can.getByText(
       'Reads patients and searches tasks. Updates patients and saves facts about them. Only the patient and their own records.',

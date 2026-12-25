@@ -62,6 +62,7 @@ import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { actForPerson, trustConnection } from '../trust.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
 import { type VoiceEditTarget, voiceAutomationImpact } from '../voice-agents/automation-impact.js';
+import { agentCapabilities } from '../voice-agents/availability.js';
 import { attachNumber, workspaceNumbers } from '../voice-agents/numbers.js';
 import type { VoiceAgents } from '../voice-agents/service.js';
 import { testVoiceAgent } from '../voice-agents/typed-test.js';
@@ -418,6 +419,16 @@ export class Automations {
           throw notFound('voice automation');
         return {
           ...voice,
+          capabilities:
+            voice.definition &&
+            (await agentCapabilities(
+              tx,
+              workspace,
+              await getSchema(tx, workspace),
+              id,
+              voice.definition,
+              !!this.voice.options.pagesOrigin,
+            )),
           followUps,
           work,
           setupRequestId,
@@ -494,7 +505,10 @@ export class Automations {
         usedBy,
         ...(access &&
           access.role !== 'viewer' &&
-          current.definition && { definition: current.definition }),
+          current.definition && {
+            definition: current.definition,
+            capabilities: current.capabilities ?? [],
+          }),
       },
       ...(current.setupRequestId && { setupRequestId: current.setupRequestId }),
     };

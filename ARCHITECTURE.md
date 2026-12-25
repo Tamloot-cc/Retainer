@@ -2471,7 +2471,7 @@ from its own layer and the ones below it:
 | Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `agent-sessions`, `voice-agents`, `builds`, `automations`, `undo`                                                                        | Changing a schema, creating workspaces, extensions, jobs, agent sessions and feature builds |
 | Features   | `views`, `dashboards`, `pages`, `comments`, `retrieval`, `reads`                                                                                                                    | Built on records and memory                                                       |
 | Core       | `calendars`, `recordings`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                      | The write rules                                                                   |
-| Foundation | `db`, `schema`, `caller`, `trust`, `idempotency`, `stable-json`, `config`, `errors`, `hostname`, `log`, `version`, `extension-runtime`, `job-runtime`, `agent-runtime`, `voice-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |
+| Foundation | `db`, `schema`, `caller`, `trust`, `idempotency`, `page-address`, `stable-json`, `config`, `errors`, `hostname`, `log`, `version`, `extension-runtime`, `job-runtime`, `agent-runtime`, `voice-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |
 
 The schema engine sits above the records because a schema change rewrites
 records and views, while records only need to read a schema: `schema` holds the

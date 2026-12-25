@@ -6,8 +6,7 @@ import {
   memberHandleIndex,
 } from '@retainer/shared';
 import { z } from 'zod';
-import { readBlockedIntervals } from '../calendars/object-items.js';
-import { queryCalendarInTransaction } from '../calendars/read.js';
+import { readSchedules } from '../calendars/booking.js';
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { hasBlockingObjects } from '../schema/calendar.js';
@@ -26,43 +25,6 @@ export const timePreference = z
   .refine(({ fromDate, toDate }) => !fromDate || !toDate || fromDate <= toDate);
 
 type TimePreference = z.infer<typeof timePreference>;
-
-/** Each member's busy time, left out when their calendar's coverage is unknown. */
-async function readSchedules(
-  tx: Tx,
-  schema: CompiledSchema,
-  caller: Caller,
-  members: readonly { member: string; calendar: boolean }[],
-  from: Date,
-  to: Date,
-  ignore: readonly string[] = [],
-) {
-  const synced = members.filter((m) => m.calendar).map((m) => m.member);
-  const recordsOnly = members.filter((m) => !m.calendar).map((m) => m.member);
-  // A records-only schedule never consults a linked meeting on the member's calendar.
-  const schedules = await readBlockedIntervals(
-    tx,
-    schema,
-    caller.workspaceId,
-    from,
-    to,
-    recordsOnly,
-    false,
-    ignore,
-  );
-  if (synced.length) {
-    const { availability } = await queryCalendarInTransaction(
-      tx,
-      schema,
-      caller,
-      { members: synced, from: from.toISOString(), to: to.toISOString(), busyOnly: true },
-      ignore,
-    );
-    for (const { id, coverage, busy } of availability)
-      if (coverage === 'complete') schedules.set(id, busy);
-  }
-  return schedules;
-}
 
 export async function findCustomerTimes(
   tx: Tx,
@@ -107,13 +69,9 @@ export async function findCustomerTimes(
   return { ...found, unavailable };
 }
 
-export function selectCustomerTimes(
-  settings: FindTimes,
-  preference: TimePreference,
-  timeZone: string,
-  start: number,
-  until: number,
-  schedules: { member: string; calendar: boolean; busy: CalendarInterval[] }[],
+/** Whether a whole appointment starting at this instant is one the settings offer. */
+export function inHours(
+  settings: Pick<FindTimes, 'timeZone' | 'hours' | 'durationMinutes' | 'stepMinutes'>,
 ) {
   const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone: settings.timeZone,
@@ -122,6 +80,34 @@ export function selectCustomerTimes(
     hour: 'numeric',
     minute: 'numeric',
   });
+  const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  return (time: number) => {
+    const local = Object.fromEntries(
+      formatter.formatToParts(time).map(({ type, value }) => [type, value]),
+    );
+    const minute = Number(local.hour) * 60 + Number(local.minute);
+    return (
+      time % 60_000 === 0 &&
+      settings.hours.some(
+        (hours) =>
+          hours.days.includes(weekdays.indexOf(local.weekday ?? '')) &&
+          minute >= hours.start &&
+          minute + settings.durationMinutes <= hours.end &&
+          (minute - hours.start) % settings.stepMinutes === 0,
+      )
+    );
+  };
+}
+
+export function selectCustomerTimes(
+  settings: FindTimes,
+  preference: TimePreference,
+  timeZone: string,
+  start: number,
+  until: number,
+  schedules: { member: string; calendar: boolean; busy: CalendarInterval[] }[],
+) {
+  const open = inHours(settings);
   const customerFormatter = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     hourCycle: 'h23',
@@ -140,25 +126,11 @@ export function selectCustomerTimes(
     })),
   }));
   const duration = settings.durationMinutes * 60_000;
-  const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const slots: Record<string, Slot> = {};
   // Walk real instants, deriving schedule offsets in the account's time zone.
   // This skips nonexistent local times and distinguishes repeated instants.
   for (let time = Math.ceil(start / 60_000) * 60_000; time + duration <= until; time += 60_000) {
-    const local = Object.fromEntries(
-      formatter.formatToParts(time).map(({ type, value }) => [type, value]),
-    );
-    const minute = Number(local.hour) * 60 + Number(local.minute);
-    if (
-      !settings.hours.some(
-        (hours) =>
-          hours.days.includes(weekdays.indexOf(local.weekday ?? '')) &&
-          minute >= hours.start &&
-          minute + settings.durationMinutes <= hours.end &&
-          (minute - hours.start) % settings.stepMinutes === 0,
-      )
-    )
-      continue;
+    if (!open(time)) continue;
     const end = time + duration;
     const owner = available.find(
       (schedule) =>

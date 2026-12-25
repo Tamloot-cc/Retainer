@@ -1,5 +1,11 @@
 import { t } from '@lingui/core/macro';
-import type { AutomationChannel, JobGrantCeiling, VoiceAgentDefinition } from '@retainer/shared';
+import type {
+  AgentCapability,
+  AutomationChannel,
+  CapabilityLimit,
+  JobGrantCeiling,
+  VoiceAgentDefinition,
+} from '@retainer/shared';
 import { englishI18n } from '../../locales/i18n.js';
 import type { JobObjects, messageLines } from '../jobs/plain.js';
 import { actionSentences } from '../voice-agents/words.js';
@@ -14,22 +20,31 @@ export type NamedObject = {
 };
 
 /** One thing it can do, and where: in a chat, on a call, or in its work between them. */
-export type Ability = { key: string; label: string; where: (AutomationChannel | 'work')[] };
+export type Ability = {
+  key: string;
+  label: string;
+  where: AbilityPlace[];
+  /** Why the agent lacks it somewhere it works. */
+  limits: CapabilityLimit[];
+};
+export type AbilityPlace = AutomationChannel | 'work';
 
 /**
  * What an automation can do, one row each, from what its agent may do while it
  * talks and what its plan may do between conversations. The same thing in both
- * is one row.
+ * is one row. The server says where each capability works.
  */
 export function abilities(
   {
     definition,
+    capabilities,
     grant,
     objects,
     jobObjects,
     tools,
   }: {
     definition: Pick<VoiceAgentDefinition, 'actions'>;
+    capabilities: AgentCapability[];
     grant: JobGrantCeiling | undefined;
     objects: NamedObject[];
     jobObjects: JobObjects;
@@ -38,10 +53,19 @@ export function abilities(
   i18n = englishI18n(),
 ): Ability[] {
   const rows = new Map<string, Ability>();
-  const add = (key: string, label: string, where: Ability['where']) => {
+  const add = (
+    key: string,
+    label: string,
+    where: Ability['where'],
+    limits: CapabilityLimit[] = [],
+  ) => {
     const row = rows.get(key);
-    if (row) row.where = [...new Set([...row.where, ...where])];
-    else rows.set(key, { key, label, where });
+    rows.set(key, {
+      key,
+      label,
+      where: [...new Set([...(row?.where ?? []), ...where])],
+      limits: [...new Set([...(row?.limits ?? []), ...limits])],
+    });
   };
   const words = {
     read: (many: string) => t(i18n)`Read ${many.toLowerCase()}`,
@@ -65,16 +89,29 @@ export function abilities(
     );
   for (const action of definition.actions) {
     if (action.kind === 'end') continue;
-    const where = action.channels.map(
-      (kind): AutomationChannel => (kind === 'voice' ? 'phone' : 'whatsapp'),
+    const places = capabilities.find(({ name }) => name === action.name)?.where ?? [];
+    const where = places.flatMap(({ place, available }): AbilityPlace[] =>
+      available ? [place === 'assignments' ? 'work' : place] : [],
     );
+    const limits = places.flatMap(({ reason }) => reason ?? []);
     const sentence = (actionSentences([action])[0] ?? action.name).replace(/\.$/, '');
-    if (action.kind === 'read' || action.kind === 'update' || action.kind === 'create') {
+    if (
+      action.kind === 'read' ||
+      action.kind === 'list' ||
+      action.kind === 'update' ||
+      action.kind === 'create' ||
+      action.kind === 'remember'
+    ) {
+      const kind = action.kind === 'list' ? 'read' : action.kind;
       const object = objects.find(({ id }) => id === action.object);
-      if (object) add(`${action.kind}:${object.name}`, words[action.kind](object.many), where);
-      else add(`action:${action.name}`, sentence, where);
-    } else if (action.kind === 'find_times') add('times', t(i18n)`Find free times`, where);
-    else add(`action:${action.name}`, sentence, where);
+      if (object) add(`${kind}:${object.name}`, words[kind](object.many), where, limits);
+      else add(`action:${action.name}`, sentence, where, limits);
+    } else if (action.kind === 'find_times') add('times', t(i18n)`Find free times`, where, limits);
+    else if (action.kind === 'conversations')
+      add('conversations', t(i18n)`Read past conversations`, where, limits);
+    else if (action.kind === 'page_link')
+      add('pages', t(i18n)`Make a personal page link`, where, limits);
+    else add(`action:${action.name}`, sentence, where, limits);
   }
   for (const { operation, objectTypeId } of grant?.records ?? []) {
     const view = jobObjects.get(objectTypeId)?.view;
@@ -99,6 +136,32 @@ export function abilities(
       ['work'],
     );
   }
-  if (grant?.pages) add('pages', t(i18n)`Send a personal page link`, ['work']);
+  if (grant?.pages) add('pages', t(i18n)`Make a personal page link`, ['work']);
   return [...rows.values()];
+}
+
+/** What to say beside something the agent cannot do everywhere it works, or null. */
+export function abilityNote(
+  { where, limits }: Ability,
+  /** Each place this agent works, with the words for it. */
+  places: readonly { place: AbilityPlace; label: string }[],
+  i18n = englishI18n(),
+) {
+  const missing = places.filter(({ place }) => !where.includes(place));
+  if (!missing.length) return null;
+  const only = places.filter(({ place }) => where.includes(place)).map(({ label }) => label);
+  if (!only.length) {
+    if (limits.includes('no_whatsapp_number')) return t(i18n)`Needs a WhatsApp number`;
+    if (limits.includes('whatsapp_off')) return t(i18n)`WhatsApp is turned off`;
+    if (limits.includes('pages_unavailable')) return t(i18n)`Needs Pages, which is not set up here`;
+    return t(i18n)`Not available now`;
+  }
+  if (
+    missing.every(({ place }) => place === 'work') &&
+    (limits.includes('contact_details') || limits.includes('new_person'))
+  )
+    return t(i18n)`Only in a live conversation`;
+  if (where.length === 1 && where[0] === 'work') return t(i18n)`Only between conversations`;
+  const list = new Intl.ListFormat(i18n.locale, { type: 'conjunction' }).format(only);
+  return t(i18n)`Only: ${list}`;
 }
