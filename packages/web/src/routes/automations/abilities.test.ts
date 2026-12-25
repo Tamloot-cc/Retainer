@@ -14,8 +14,8 @@ const places = [
   { place: 'work', label: 'Between conversations' },
 ] as const;
 
-function list(action: object, where: AgentCapability['where']) {
-  const named = { name: 'act', description: 'Do it', ...action } as { name: string; kind: string };
+function list(action: { kind: string } & Record<string, unknown>, where: AgentCapability['where']) {
+  const named = { name: 'act', description: 'Do it', ...action };
   return abilities({
     definition: { actions: [named] } as unknown as Pick<VoiceAgentDefinition, 'actions'>,
     capabilities: [{ name: 'act', kind: named.kind, description: 'Do it', where: [...where] }],
