@@ -346,7 +346,7 @@ it('shares the start of the instructions between customers and times', async () 
   expect(new Set(sessions.map((s) => s.instructions)).size).toBeGreaterThan(1);
   expect(new Set(shared).size).toBe(1);
   expect(new Set(sessions.map((s) => JSON.stringify(s.tools))).size).toBe(1);
-  expect(shared[0]).toContain('You are speaking with a customer.');
+  expect(shared[0]).toContain('You are speaking with a customer now.');
   const [own] = sessions.map((s) => s.instructions.slice(s.sharedLength));
   expect(own).toMatch(/^\n\nIt is now /);
 });

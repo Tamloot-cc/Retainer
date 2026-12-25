@@ -26,7 +26,7 @@ import { admitAgentTurn } from '../agent-runtime/turns.js';
 import type { AgentTaskDriver } from '../agent-sessions/dispatch.js';
 import type { RetainerToolResult } from '../agent-sessions/tools.js';
 import type { AgentBinding } from '../caller.js';
-import { agentPlaybook, recentSends } from '../db/agent-work.js';
+import { jobAgent, recentSends } from '../db/agent-work.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -43,6 +43,7 @@ import type {
 } from '../job-runtime/types.js';
 import { DEFAULT_TOKEN_BUDGET, MAX_TOKEN_BUDGET } from '../retrieval/context.js';
 import { getSchema } from '../schema/compiled.js';
+import { agentPrompt, joined } from '../voice-agent-runtime/prompt.js';
 import type { AssignmentCapabilities } from '../voice-agents/assignment.js';
 import { type JobActionBroker, readGrant } from './action-broker.js';
 import { readsMembers } from './members.js';
@@ -469,14 +470,19 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
     const capabilities = ((await options.capabilities?.offer(tx, lease)) ?? []).filter(
       ({ name }) => !planned.has(name),
     );
-    const playbook = await agentPlaybook(tx, lease.workspaceId, lease.jobId);
+    const agent = await jobAgent(tx, lease.workspaceId, lease.jobId);
     await createTask(tx, lease.workspaceId, {
       key: `job-action:${action.id}:${lease.fence}`,
       parent,
       mode: 'run',
       state: 'queued',
       request: {
-        instructions: playbook ? `${playbook}\n${request.instructions}` : request.instructions,
+        instructions: agent
+          ? joined([
+              agentPrompt(agent.definition, agent.work, 'email'),
+              `What to do in this visit:\n${request.instructions}`,
+            ])
+          : request.instructions,
         input: agentInput,
         output: jobAgentAnswerSchema(request.output),
         tools: ['retainer.read'],
@@ -486,6 +492,7 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
       extensionTools: {},
       baseSystemPrompt: [
         'Work on this job for one bounded visit. Use only the offered tools and intent slots.',
+        'This is a visit between conversations, and nobody is waiting on the line. An action succeeded only when it returns ok: true. Otherwise its error says why, and whether it may already have happened.',
         'An Unknown send may have happened. Do not repeat it or use a new slot to send it again.',
         ...(capabilities.length
           ? [

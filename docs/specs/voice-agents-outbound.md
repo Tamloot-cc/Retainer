@@ -158,12 +158,14 @@ const call = await retainer.calls.place(
   call. Use up to 2,000 characters and 480 estimated tokens. Name the business
   and ask for the person. Leave private details in the goal.
 - **Prompt budget.** Before dialing, Retainer estimates tokens with o200k_base.
-  The rules, published instructions, tools, opening and goal together must fit
-  15,000 tokens. A longer prompt or an opening over the token budget returns
+  The rules, published instructions, the plan's goal and completion criteria,
+  tools, opening and the call's goal together must fit 15,000 tokens. A longer prompt or an opening over the token budget returns
   `call_prompt_too_long` without consuming a send. Shorten the request and retry.
   At answer time, whole CRM brief entries fill the remaining space up to
   15,500 estimated tokens. This leaves room below GPT-Live’s 16,384-token
-  instructions limit and 500-token limit for an appended greeting.
+  instructions limit and 500-token limit for an appended greeting. An incoming
+  call is trimmed the same way, but counted only when a rough estimate says
+  it may be too long: the count could otherwise make the runtime miss its time to answer.
 - **Job scope is required,** as for any send. The plan's check refuses a
   call step with batch scope, rather than failing the run
   ([#399](https://github.com/Tamloot-cc/Retainer/issues/399)).

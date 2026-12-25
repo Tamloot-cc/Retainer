@@ -176,6 +176,8 @@ export const voiceAgentDefinition = z.strictObject({
     record: z.boolean().default(true),
   }),
   text: z.strictObject({ style: z.string().max(1000).default('') }).default({ style: '' }),
+  /** How the agent writes email in its assignments. */
+  email: z.strictObject({ style: z.string().max(1000).default('') }).optional(),
 });
 
 export type VoiceAgentDefinition = z.infer<typeof voiceAgentDefinition>;

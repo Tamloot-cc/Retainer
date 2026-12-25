@@ -20,9 +20,20 @@ export async function fitsOutboundPrompt(session: CustomerSession) {
   return tokens(greeting) <= 480 && tokens(instructions) <= 15000;
 }
 
+// Latin, Greek, Cyrillic, Armenian, Hebrew and Arabic prose takes over two characters
+// a token. Any other script may take two tokens a character, as Amharic nearly does.
+const roughTokens = (text: string) =>
+  text.length / 2 + (text.match(/[\u0800-\uffff]/g)?.length ?? 0) * 1.5;
+
 // Brief entries are ordered by priority, handles first. Never cut JSON or a goal.
-export async function fitOutboundBrief(compile: (brief: string) => CustomerSession, brief: string) {
+export async function fitPhoneBrief(
+  compile: (brief: string) => CustomerSession,
+  brief: string,
+  /** Someone is waiting for the answer, so count only a prompt that may really be too long. */
+  inbound = false,
+) {
   const instructions = liveInstructions(compile('[]'));
+  if (inbound && roughTokens(instructions + brief) <= 15500) return brief;
   if (Buffer.byteLength(instructions) + Buffer.byteLength(brief) <= 15500) return brief;
   const tokens = await tokenizer();
   const remaining = 15500 - tokens(instructions);

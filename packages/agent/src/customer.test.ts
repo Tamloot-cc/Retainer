@@ -54,6 +54,48 @@ it('runs only the listed actions and shows their results with the reply', async 
   });
 });
 
+it('sends what the agent wrote beside an action, and nothing from a failed attempt', async () => {
+  const model = vi
+    .fn<CustomerTextModel>()
+    .mockResolvedValueOnce({ ...result, text: 'Lost words.', calls: [{ ...call, name: 'gone' }] })
+    .mockRejectedValueOnce(new Error('lost model'))
+    .mockResolvedValueOnce({ ...result, text: 'Call 101 now.' })
+    .mockResolvedValueOnce(reply);
+  const outcome = await runCustomerReply({
+    session: session(),
+    model,
+    action: vi.fn().mockResolvedValue({ outcome: 'done' }),
+    text: 'My face is swollen',
+    messageId: 'message',
+  });
+  expect(outcome).toMatchObject({
+    status: 'reply_ready',
+    text: `Call 101 now.\n\n${reply.text}`,
+  });
+});
+
+it('keeps the final text whole when the agent wrote too much before it', async () => {
+  const answer = async (before: string, final: string) => {
+    const outcome = await runCustomerReply({
+      session: session(),
+      model: vi
+        .fn<CustomerTextModel>()
+        .mockResolvedValueOnce({ ...result, text: before })
+        .mockResolvedValueOnce({ ...reply, text: final }),
+      action: vi.fn().mockResolvedValue({ outcome: 'refused' }),
+      text: 'Book me in',
+      messageId: 'message',
+    });
+    return 'text' in outcome ? outcome.text : '';
+  };
+  const refused = 'That time was taken.';
+  const long = await answer(`First. ${'a'.repeat(3000)}`, refused);
+  expect(long).toHaveLength(1500);
+  expect(long.startsWith('First.')).toBe(true);
+  expect(long.endsWith(`\n\n${refused}`)).toBe(true);
+  expect(await answer('Early words.', 'b'.repeat(2000))).toBe('b'.repeat(1500));
+});
+
 it('retries before an effect, and fences failures after an effect', async () => {
   const action = vi.fn().mockResolvedValue({ outcome: 'done' });
   const model = vi
