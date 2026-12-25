@@ -419,8 +419,8 @@ it('keeps empty values visible and sets direction per Markdown block', async () 
   await userEvent.click(
     screen.getByRole('button', { name: `Render Markdown for ${isolatedName('Notes')}` }),
   );
-  expect(screen.getByText('שלום').getAttribute('dir')).toBe('auto');
-  expect(screen.getByText('שתיים').getAttribute('dir')).toBe('auto');
+  expect(screen.getByText('שלום').closest('[dir]')?.getAttribute('dir')).toBe('rtl');
+  expect(screen.getByText('שתיים').closest('[dir]')?.getAttribute('dir')).toBe('rtl');
   rerender(show(''));
   expect(screen.getByText('—')).toBeTruthy();
 });

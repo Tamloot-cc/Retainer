@@ -237,6 +237,30 @@ test('opens records from the list in a side sheet and edits fields inline', asyn
   await page.keyboard.press('Enter');
   await expect(noaSheet).toBeVisible();
 
+  // Closing slides it out. Another row opened meanwhile keeps it open, showing that record.
+  await page
+    .locator('html')
+    .evaluate((root) => root.style.setProperty('--animate-sheet-out', 'sheet-out 3s'));
+  await noaSheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(noaSheet).toHaveCSS('animation-name', 'sheet-out');
+  await danaLink.click();
+  await expect(sheet).toHaveAttribute('data-state', 'open');
+  expect(new URL(page.url()).searchParams.get('record')).toBe(dana.id);
+
+  // The open row's icon closes its sheet; other rows still offer to open theirs.
+  await noaLink.click();
+  await expect(noaSheet).toBeVisible();
+  const row = (name: string) => grid.getByRole('row').filter({ hasText: name });
+  await expect(row('Dana Levi').getByRole('link', { name: 'Open in side panel' })).toHaveCount(1);
+  await noaLink.hover();
+  await row('Noa Cohen').getByRole('link', { name: 'Close side panel' }).click();
+  await expect(noaSheet).toHaveCSS('animation-name', 'sheet-out');
+  expect(new URL(page.url()).searchParams.get('record')).toBeNull();
+  await expect(noaSheet).toBeHidden();
+  await expect(noaLink).toBeFocused();
+  await row('Noa Cohen').getByRole('link', { name: 'Open in side panel' }).click();
+  await expect(noaSheet).toHaveAttribute('data-state', 'open');
+
   // The full page is one click away and edits the same way.
   await noaSheet.getByRole('link', { name: 'Open full page' }).click();
   await expect(page.getByRole('heading', { name: 'Noa Cohen', level: 1 })).toBeVisible();

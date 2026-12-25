@@ -24,7 +24,7 @@ import { isolate } from '../../locales/format.js';
 import { CalendarHeader } from '../../ui/calendar.js';
 import { type CalendarColor, objectColor } from '../../ui/colors.js';
 import { ColorDot } from '../../ui/identity.js';
-import { Button, Inset, Loading, Notice, Page, Truncate } from '../../ui/index.js';
+import { Button, Inset, Loading, Notice, Page, Truncate, useSheetItem } from '../../ui/index.js';
 import { isPageKey, usePageKeys } from '../../ui/keyboard.js';
 import { Menu, MenuAction, MenuChoice, MenuChoices, MenuSeparator } from '../../ui/menu.js';
 import { NativeSelect } from '../../ui/native-select.js';
@@ -127,6 +127,7 @@ export function CalendarsPage() {
   const [now, setNow] = useState(() => new Date());
   const [teammates, setTeammates] = useState<string[]>([]);
   const [entry, setEntry] = useState<{ id: string; readOnly: boolean }>();
+  const sheet = useSheetItem(entry);
   const [slot, setSlot] = useState<Slot>();
   const scheduleOpener = useRef<HTMLElement | null>(null);
   const scroll = useRef<number | undefined>(undefined);
@@ -674,11 +675,12 @@ export function CalendarsPage() {
           ) : null}
         </div>
       </PhoneLayout.Provider>
-      {entry ? (
+      {sheet.item ? (
         <RecordSheet
-          id={entry.id}
+          id={sheet.item.id}
+          state={sheet.state}
           onClose={() => setEntry(undefined)}
-          readOnly={entry.readOnly}
+          readOnly={sheet.item.readOnly}
           calendarBlocking={blocking}
         />
       ) : null}

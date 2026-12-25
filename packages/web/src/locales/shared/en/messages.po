@@ -129,6 +129,10 @@ msgstr "Close"
 msgid "Close navigation"
 msgstr "Close navigation"
 
+#: src/ui/index.tsx
+msgid "Close side panel"
+msgstr "Close side panel"
+
 #: src/ui/shell.tsx
 msgid "Collapse sidebar"
 msgstr "Collapse sidebar"

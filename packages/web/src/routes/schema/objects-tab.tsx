@@ -14,7 +14,7 @@ import {
   MessageSquare,
   ShieldCheck,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { objectColor } from '../../ui/colors.js';
 import {
@@ -43,6 +43,7 @@ import {
   TextButton,
   Tooltip,
   Tr,
+  useSheetItem,
 } from '../../ui/index.js';
 import { NativeSelect } from '../../ui/native-select.js';
 import { recordWriteFailure } from '../records/words.js';
@@ -88,6 +89,8 @@ export function ObjectsTab() {
   // With no objects yet, the built-ins are still there to look at.
   const builtIn = named ?? (object ? undefined : builtIns[0]);
   const field = object?.fields.find((f) => f.name === search.field);
+  const opened = useMemo(() => (object && field ? { object, field } : undefined), [object, field]);
+  const sheet = useSheetItem(opened);
   const offerTemplates = objects.every((object) => object.class === 'calendar');
   const select = (object: string, field?: string) => void setSearch({ object, field });
   const entities = objects.filter((o) => o.class !== 'event'),
@@ -193,10 +196,10 @@ export function ObjectsTab() {
           ) : null}
         </SplitView>
       ) : null}
-      {object && field ? (
+      {sheet.item ? (
         <FieldSheet
-          object={object}
-          field={field}
+          {...sheet.item}
+          state={sheet.state}
           onClose={() => void setSearch({ field: undefined })}
           onNavigate={select}
         />

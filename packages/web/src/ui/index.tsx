@@ -8,6 +8,7 @@ import {
   type LinkProps,
   useLocation,
   useRouter,
+  useSearch,
 } from '@tanstack/react-router';
 import { cva } from 'class-variance-authority';
 import {
@@ -17,6 +18,7 @@ import {
   Inbox,
   Maximize2,
   Menu,
+  PanelRightClose,
   PanelRightOpen,
   TriangleAlert,
   X,
@@ -865,10 +867,13 @@ function ListRecordLink(props: RecordLinkProps) {
   const sheet = inSheet && !phone;
   const { className, content } = recordLinkLook(props);
   const page = recordPage(id, event);
+  const isOpen = useSearch({ strict: false, select: (search) => search.record === id }) && sheet;
   const sheetLink = {
     to: '.',
     search: (prev: Record<string, unknown>) => ({ ...prev, record: id }),
   } as const;
+  const toggleLabel = isOpen ? t`Close side panel` : t`Open in side panel`;
+  const ToggleIcon = isOpen ? PanelRightClose : PanelRightOpen;
   // The marker returns focus to the row, even when it opened the page.
   const link = (
     <Link
@@ -891,11 +896,21 @@ function ListRecordLink(props: RecordLinkProps) {
             variant="ghost"
             size="iconSmall"
             touch
-            tooltip={t`Open in side panel`}
+            tooltip={toggleLabel}
             className="text-muted-foreground"
           >
-            <Link {...sheetLink} tabIndex={-1} aria-label={t`Open in side panel`}>
-              <PanelRightOpen size={14} aria-hidden className="rtl:-scale-x-100" />
+            <Link
+              to="."
+              search={(prev: Record<string, unknown>) => ({
+                ...prev,
+                record: isOpen ? undefined : id,
+              })}
+              tabIndex={-1}
+              aria-label={toggleLabel}
+              // Leaves focus in the sheet, which hands it to the row's link once closed.
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              <ToggleIcon size={14} aria-hidden className="rtl:-scale-x-100" />
             </Link>
           </Button>
         )}
@@ -1296,7 +1311,8 @@ export {
 } from './popover.js';
 export { Property, PropertyEditor, PropertyList, Section } from './property.js';
 export { SectionNav } from './section-nav.js';
-export { Sheet } from './sheet.js';
+export { Sheet, type SheetState, useSheetItem } from './sheet.js';
 export { objectIcon, Shell } from './shell.js';
+export { SidePanel, SidePanelLayout, SidePanelToggle } from './side-panel.js';
 export { SignInFrame } from './sign-in-frame.js';
 export { ItemCard, ItemCards, StepActions, StepFlow, StepHeader } from './steps.js';

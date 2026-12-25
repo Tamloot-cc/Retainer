@@ -40,6 +40,7 @@ import {
   Row,
   Section,
   Sheet,
+  type SheetState,
   Stack,
 } from '../../ui/index.js';
 import { DISMISS_SHORTCUT, SAVE_OR_SUBMIT_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
@@ -125,11 +126,13 @@ export function polymorphicLinksTo(objects: ObjectView[], object: string) {
 /** A record opened from a list, in a sheet over it. */
 export function RecordSheet({
   id,
+  state,
   onClose,
   readOnly = false,
   calendarBlocking,
 }: {
   id: string;
+  state: SheetState;
   onClose: () => void;
   readOnly?: boolean;
   calendarBlocking?: string;
@@ -153,6 +156,7 @@ export function RecordSheet({
   return (
     <Sheet
       onClose={onClose}
+      {...state}
       getReturnFocus={(opener) => recordSheetReturnFocus(id, opener)}
       eyebrow={simple ? object?.labelSingular : classLabel(object, i18n)}
       title={

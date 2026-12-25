@@ -39,6 +39,7 @@ import {
   Row,
   Sheet,
   Stack,
+  useSheetItem,
 } from '../../ui/index.js';
 import { nextIndex, usePageKeys } from '../../ui/keyboard.js';
 import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
@@ -87,7 +88,8 @@ export function ActivityPage() {
   // open when the person clears that last filter or closes its record sheet.
   const setSearch: typeof updateSearch = (change, options) =>
     updateSearch({ ...change, ...(simple ? { home: 'activity' } : {}) }, options);
-  const recordId = search.record;
+  const sheet = useSheetItem(search.record);
+  const recordId = sheet.item;
   const closeRecord = () => void setSearch({ record: undefined });
   const client = useQueryClient();
   const [revertTarget, setRevertTarget] = useState<WorkspaceFeedItem | null>(null);
@@ -378,6 +380,7 @@ export function ActivityPage() {
             <Sheet
               title={t({ message: 'Record', context: 'CRM entry' })}
               description={t`Record details`}
+              {...sheet.state}
               onClose={closeRecord}
               getReturnFocus={(opener) => recordSheetReturnFocus(recordId, opener)}
             >
@@ -387,7 +390,7 @@ export function ActivityPage() {
             </Sheet>
           }
         >
-          <RecordSheet id={recordId} onClose={closeRecord} />
+          <RecordSheet id={recordId} state={sheet.state} onClose={closeRecord} />
         </Suspense>
       ) : null}
     </Page>

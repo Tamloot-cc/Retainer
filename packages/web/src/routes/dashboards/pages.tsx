@@ -2,13 +2,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { type SavedDashboard, sameActor, type UpdateDashboard } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import {
-  Ellipsis,
-  LayoutDashboard,
-  MessageSquare,
-  MessageSquarePlus,
-  Sparkles,
-} from 'lucide-react';
+import { Ellipsis, LayoutDashboard, MessageSquare, MessageSquarePlus } from 'lucide-react';
 import { lazy, Suspense, useContext, useId, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
@@ -232,7 +226,7 @@ function DashboardDetail({
               disabled={openChat.isPending}
               onClick={() => openChat.mutate()}
             >
-              <Sparkles size={14} aria-hidden />
+              <MessageSquare size={14} aria-hidden />
               {dashboard.issues.length ? t`Fix with agent` : t`Edit with agent`}
             </Button>
           )}
