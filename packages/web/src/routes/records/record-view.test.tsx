@@ -102,6 +102,48 @@ describe('InlineEditor', () => {
   });
 });
 
+describe('FieldProperty', () => {
+  function saving() {
+    let finish: (value: unknown) => void = () => {};
+    vi.spyOn(api, 'patchRecord').mockReturnValue(
+      new Promise((resolve) => (finish = resolve)) as never,
+    );
+    const workspace = {
+      session: { workspace: { id: 'w1' } } as unknown as Session,
+      schema: { objects: [] } as unknown as SchemaDescription,
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkspaceContext.Provider value={workspace}>
+          <input aria-label="Search" />
+          <FieldProperty record={record} field={stage} editable onHistory={vi.fn()} />
+        </WorkspaceContext.Provider>
+      </QueryClientProvider>,
+    );
+    return () => finish({ fields: { stage: 'applied' } });
+  }
+  const pencil = () => screen.findByRole('button', { name: /^Edit .*Stage/ });
+
+  it('leaves focus where a click put it while the save was in flight', async () => {
+    const finish = saving();
+    await userEvent.click(await pencil());
+    await userEvent.click(screen.getByRole('option', { name: 'Ready' }));
+    await userEvent.click(screen.getByRole('textbox', { name: 'Search' }));
+    finish();
+    await pencil();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Search' }));
+  });
+
+  it('gives focus back to the pencil after a save nobody clicked away from', async () => {
+    const finish = saving();
+    await userEvent.click(await pencil());
+    await userEvent.click(screen.getByRole('option', { name: 'Ready' }));
+    finish();
+    const button = await pencil();
+    await vi.waitFor(() => expect(document.activeElement).toBe(button));
+  });
+});
+
 describe('InlineEditor on a many-to-many set', () => {
   const A = '10000000-0000-4000-8000-00000000000a',
     B = '10000000-0000-4000-8000-00000000000b',

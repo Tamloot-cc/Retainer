@@ -1,0 +1,1 @@
+CREATE INDEX "customer_action_calls_sends_idx" ON "customer_action_calls" USING btree ("workspace_id","created_at") WHERE "customer_action_calls"."effect"='send';

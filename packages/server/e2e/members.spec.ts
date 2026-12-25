@@ -140,7 +140,9 @@ test('assigns, reassigns and clears from the table and the record, by keyboard, 
   await shot(page, 'table-picker-en');
   await search.fill(s.omer.email.slice(0, 12));
   await search.press('Enter');
-  await expect(offer.getByText('Omer Katz').first()).toBeVisible();
+  // Omer reviews this task too, so look at the assignee's own cell.
+  await expect(offer.locator('[data-column="assignee"]').getByText('Omer Katz')).toBeVisible();
+  await expect(search).toHaveCount(0);
 
   // Filter by Me from the menu: nothing yet, then the record page assigns it.
   await page.getByRole('button', { name: 'Filter', exact: true }).click();

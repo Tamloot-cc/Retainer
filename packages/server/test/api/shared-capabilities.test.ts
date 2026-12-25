@@ -991,6 +991,19 @@ it('sends a link on WhatsApp from either side, and again when the person asks', 
   expect(provider.send).toHaveBeenCalledTimes(3);
 });
 
+it('finds recent sends by index under row security', async () => {
+  const world = await clinic();
+  const plan = await inWorkspace(world.sql, world.workspaceId, async (tx) => {
+    // The tables are nearly empty here, so a scan would win on cost alone.
+    await tx`set local enable_seqscan=off`;
+    return tx<{ 'QUERY PLAN': string }[]>`explain ${recentSends(tx, [world.dana])}`;
+  });
+  const text = plan.map((row) => row['QUERY PLAN']).join('\n');
+  expect(text).toMatch(
+    /customer_action_calls_sends_idx[\s\S]*Index Cond: \(\(workspace_id = [\s\S]*created_at >/,
+  );
+});
+
 it('gives an agent turn its capabilities as tools beside the plan, with no slot', async () => {
   const world = await clinic();
   const job = await assignment(world);

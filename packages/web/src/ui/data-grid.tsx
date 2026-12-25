@@ -467,6 +467,11 @@ export function EditableCell({
           {...PLACEMENT}
           // The editor takes focus itself.
           onOpenAutoFocus={(e) => e.preventDefault()}
+          // A save can finish after the person moved on. Handing focus back to
+          // the pencil then would close the menu they just opened.
+          onCloseAutoFocus={(e) => {
+            if (document.activeElement !== document.body) e.preventDefault();
+          }}
           onInteractOutside={(event) => {
             const original = event.detail.originalEvent;
             // Focus may travel through a menu or a portal after leaving the
