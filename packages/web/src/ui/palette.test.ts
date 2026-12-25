@@ -8,10 +8,11 @@ const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../palet
 
 const roots = [...css.matchAll(/:root(?:\.dark)?\s*\{([^}]+)\}/g)].map((match) =>
   Object.fromEntries(
-    [...(match[1] ?? '').matchAll(/(--[\w-]+):\s*(#[\da-f]+|var\(--[\w-]+\));/gi)].map((token) => [
-      token[1],
-      token[2],
-    ]),
+    [
+      ...(match[1] ?? '').matchAll(
+        /(--[\w-]+):\s*(#[\da-f]+|var\(--[\w-]+\)|color-mix\([^;]+\));/gi,
+      ),
+    ].map((token) => [token[1], token[2]]),
   ),
 );
 const channels = (hex: string) =>
@@ -29,7 +30,14 @@ function luminance(hex: string) {
 function resolveColor(tokens: Record<string, string>, name: string): string {
   const value = tokens[name];
   if (!value) throw new Error(`Missing contrast token: ${name}`);
-  return value.startsWith('var(') ? resolveColor(tokens, value.slice(4, -1)) : value;
+  const mixed = value.match(/^color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, var\((--[\w-]+)\)\)$/);
+  if (mixed) {
+    const [, a = '', share, b = ''] = mixed;
+    return mix(resolveColor(tokens, a), Number(share) / 100, resolveColor(tokens, b));
+  }
+  if (value.startsWith('var(')) return resolveColor(tokens, value.slice(4, -1));
+  if (value.startsWith('#')) return value;
+  throw new Error(`Unsupported color for ${name}: ${value}`);
 }
 
 function ratio(foreground: string, background: string) {
@@ -67,10 +75,15 @@ function hue(hex: string) {
 for (const [index, mode] of ['light', 'dark'].entries()) {
   describe(`${mode} palette accessibility`, () => {
     const tokens = { ...roots[0], ...roots[index] };
+    it('keeps the selection visible against the background', () => {
+      expect(contrast(tokens, '--selection', '--background')).toBeGreaterThanOrEqual(1.1);
+    });
+
     it('keeps text and action labels at AA contrast', () => {
-      for (const surface of ['--background', '--surface']) {
+      for (const surface of ['--background', '--surface', '--selection']) {
         for (const text of [
           '--foreground',
+          '--selection-foreground',
           '--secondary-foreground',
           '--accent',
           '--success',

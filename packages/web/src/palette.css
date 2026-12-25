@@ -63,6 +63,8 @@
   --border: #27272a;
   --input: #71717a;
   --primary: #a74f81;
+  /* Black swallows the light theme's 8% tint, so dark needs a stronger mix. */
+  --selection: color-mix(in srgb, var(--primary) 30%, var(--background));
   --accent: var(--brand-pink);
   --accent-foreground: var(--black);
   --success: var(--brand-square-base);
