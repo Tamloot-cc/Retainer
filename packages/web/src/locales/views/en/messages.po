@@ -285,10 +285,6 @@ msgstr "Add view"
 msgid "Additional search"
 msgstr "Additional search"
 
-#: src/routes/views/objects.tsx
-msgid "Adjust the filters or switch views."
-msgstr "Adjust the filters or switch views."
-
 #: src/routes/calendars/agenda.tsx
 #: src/routes/calendars/page.tsx
 msgid "Agenda"
@@ -334,10 +330,6 @@ msgid "Answers"
 msgstr "Answers"
 
 #: src/routes/pages/submissions.tsx
-msgid "Answers appear here when someone sends a form on a published page."
-msgstr "Answers appear here when someone sends a form on a published page."
-
-#: src/routes/pages/submissions.tsx
 msgid "Answers deleted. You can restore them for 30 days."
 msgstr "Answers deleted. You can restore them for 30 days."
 
@@ -378,21 +370,9 @@ msgstr "Ask agent to schedule"
 msgid "Ask Chat to create a view"
 msgstr "Ask Chat to create a view"
 
-#: src/routes/dashboards/pages.tsx
-msgid "Ask the agent for one, like “deals by stage this quarter”."
-msgstr "Ask the agent for one, like “deals by stage this quarter”."
-
 #: src/routes/views/view-bar.tsx
 msgid "Ask the agent to create a view…"
 msgstr "Ask the agent to create a view…"
-
-#: src/routes/views/objects.tsx
-msgid "Ask your agent to add {plural}."
-msgstr "Ask your agent to add {plural}."
-
-#: src/routes/views/objects.tsx
-msgid "Ask your agent to log {plural}."
-msgstr "Ask your agent to log {plural}."
 
 #: src/routes/calendars/page.tsx
 msgid "Availability incomplete for {coverageLabel}."
@@ -579,17 +559,9 @@ msgstr "Choose an HTML file"
 msgid "Choose another field"
 msgstr "Choose another field"
 
-#: src/routes/views/objects.tsx
-msgid "Choose another view or show all records."
-msgstr "Choose another view or show all records."
-
 #: src/routes/views/list-controls.tsx
 msgid "Choose how to sort"
 msgstr "Choose how to sort"
-
-#: src/routes/views/objects.tsx
-msgid "Choose New {singular} to add your first one."
-msgstr "Choose New {singular} to add your first one."
 
 #: src/routes/views/views-state.ts
 msgid "Choose the date field to place records by"
@@ -884,10 +856,6 @@ msgstr "Dashboard actions"
 msgid "Dashboards"
 msgstr "Dashboards"
 
-#: src/routes/dashboards/pages.tsx
-msgid "Dashboards shared with you will appear here."
-msgstr "Dashboards shared with you will appear here."
-
 #: src/routes/pages/parameters.tsx
 msgid "Date"
 msgstr "Date"
@@ -961,10 +929,6 @@ msgstr "Deleted <0>{title}</0>, with {links, plural, one {# link} other {# links
 #: src/routes/pages/shared.tsx
 msgid "Deleted or hidden record"
 msgstr "Deleted or hidden record"
-
-#: src/routes/pages/pages.tsx
-msgid "Deleted pages stay here for 30 days."
-msgstr "Deleted pages stay here for 30 days."
 
 #: src/routes/views/view-bar.tsx
 msgid "Deleting…"
@@ -1170,10 +1134,6 @@ msgstr "From {0}. Only the time is shared."
 #: src/routes/pages/parameters.tsx
 msgid "Give each field its own name in the page."
 msgstr "Give each field its own name in the page."
-
-#: src/routes/views/objects.tsx
-msgid "Go back to see earlier results."
-msgstr "Go back to see earlier results."
 
 #: src/routes/calendars/page.tsx
 msgid "Google Calendar stopped syncing. Reconnect it to see your meetings here"
@@ -1451,10 +1411,6 @@ msgstr "Loading…"
 msgid "Location:"
 msgstr "Location:"
 
-#: src/routes/pages/links.tsx
-msgid "Make one for everyone, or one for each person."
-msgstr "Make one for everyone, or one for each person."
-
 #: src/routes/dashboards/pages.tsx
 msgid "Make private"
 msgstr "Make private"
@@ -1618,30 +1574,17 @@ msgstr "No"
 msgid "No {0}"
 msgstr "No {0}"
 
-#. placeholder {0}: isolate(input.search)
-#: src/routes/views/objects.tsx
-msgid "No {plural} match “{0}”"
-msgstr "No {plural} match “{0}”"
-
-#: src/routes/views/objects.tsx
-msgid "No {plural} match this view"
-msgstr "No {plural} match this view"
-
 #: src/routes/views/objects.tsx
 msgid "No {plural} yet"
 msgstr "No {plural} yet"
-
-#: src/routes/pages/submissions.tsx
-msgid "No answers match these filters"
-msgstr "No answers match these filters"
 
 #: src/routes/pages/submissions.tsx
 msgid "No answers yet"
 msgstr "No answers yet"
 
 #: src/routes/calendars/agenda.tsx
-msgid "No calendar items available for this week."
-msgstr "No calendar items available for this week."
+msgid "No calendar items available for this week"
+msgstr "No calendar items available for this week"
 
 #: src/routes/views/board-view.tsx
 msgid "No columns have records. To show a column for every member, turn off Hide empty groups in Board options."
@@ -1678,12 +1621,20 @@ msgstr "No file chosen"
 
 #: src/routes/views/board-view.tsx
 #: src/routes/views/grouped-table.tsx
-msgid "No groups to display."
-msgstr "No groups to display."
+msgid "No groups to show"
+msgstr "No groups to show"
 
 #: src/routes/pages/links.tsx
 msgid "No links yet"
 msgstr "No links yet"
+
+#: src/routes/views/objects.tsx
+msgid "No matching {plural}"
+msgstr "No matching {plural}"
+
+#: src/routes/pages/submissions.tsx
+msgid "No matching answers"
+msgstr "No matching answers"
 
 #: src/routes/views/settings-summary.tsx
 #: src/routes/views/views-state.ts
@@ -1712,10 +1663,6 @@ msgstr "No records"
 msgid "No response"
 msgstr "No response"
 
-#: src/routes/views/objects.tsx
-msgid "No results on this page"
-msgstr "No results on this page"
-
 #: src/routes/calendars/record-calendar.tsx
 msgid "No upcoming meetings"
 msgstr "No upcoming meetings"
@@ -1727,8 +1674,8 @@ msgid "No value"
 msgstr "No value"
 
 #: src/routes/calendars/agenda.tsx
-msgid "No visible calendar items this week."
-msgstr "No visible calendar items this week."
+msgid "No visible calendar items this week"
+msgstr "No visible calendar items this week"
 
 #. placeholder {0}: describeFilter(condition, object, recordName, i18n, memberName)
 #: src/routes/views/settings-summary.tsx
@@ -1750,6 +1697,10 @@ msgstr "Not syncing: reconnect your calendar"
 #: src/routes/pages/submissions.tsx
 msgid "Not verified: anyone with the link can answer."
 msgstr "Not verified: anyone with the link can answer."
+
+#: src/routes/views/objects.tsx
+msgid "Nothing on this page. Go back to see earlier results."
+msgstr "Nothing on this page. Go back to see earlier results."
 
 #: src/routes/pages/shared.tsx
 msgid "Nothing personal: every visitor sees the same page."
@@ -2739,10 +2690,6 @@ msgstr "Today"
 msgid "tomorrow"
 msgstr "tomorrow"
 
-#: src/routes/views/objects.tsx
-msgid "Try a different search."
-msgstr "Try a different search."
-
 #: src/routes/pages/parameters.tsx
 msgid "Type"
 msgstr "Type"
@@ -2941,7 +2888,3 @@ msgstr "You have unsaved changes"
 #: src/routes/pages/links.tsx
 msgid "Your note"
 msgstr "Your note"
-
-#: src/routes/pages/pages.tsx
-msgid "Your own HTML, shared by link. It can greet people and collect answers."
-msgstr "Your own HTML, shared by link. It can greet people and collect answers."

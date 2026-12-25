@@ -485,7 +485,7 @@ test('shows Linked even on an entity with no relations', async ({ page, retainer
     'Facts',
     'Linked',
   ]);
-  await expect(page.getByText('No linked records')).toBeVisible();
+  await expect(page.getByText('No linked records yet')).toBeVisible();
 });
 
 test('the record sheet keeps long text inside it, and its tabs still as they change', async ({

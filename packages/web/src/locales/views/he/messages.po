@@ -285,10 +285,6 @@ msgstr "הוספת תצוגה"
 msgid "Additional search"
 msgstr "חיפוש נוסף"
 
-#: src/routes/views/objects.tsx
-msgid "Adjust the filters or switch views."
-msgstr "אפשר לשנות את המסננים או להחליף תצוגה."
-
 #: src/routes/calendars/agenda.tsx
 #: src/routes/calendars/page.tsx
 msgid "Agenda"
@@ -334,10 +330,6 @@ msgid "Answers"
 msgstr "תשובות"
 
 #: src/routes/pages/submissions.tsx
-msgid "Answers appear here when someone sends a form on a published page."
-msgstr "תשובות יופיעו כאן כשיישלח טופס בדף שפורסם."
-
-#: src/routes/pages/submissions.tsx
 msgid "Answers deleted. You can restore them for 30 days."
 msgstr "התשובות נמחקו. אפשר לשחזר אותן במשך 30 יום."
 
@@ -378,21 +370,9 @@ msgstr "בקשה מהסוכן לתאם"
 msgid "Ask Chat to create a view"
 msgstr "בקשה בצ׳אט ליצור תצוגה"
 
-#: src/routes/dashboards/pages.tsx
-msgid "Ask the agent for one, like “deals by stage this quarter”."
-msgstr "אפשר לבקש מהסוכן, למשל ״עסקאות לפי שלב ברבעון הזה״."
-
 #: src/routes/views/view-bar.tsx
 msgid "Ask the agent to create a view…"
 msgstr "בקשה מהסוכן ליצור תצוגה…"
-
-#: src/routes/views/objects.tsx
-msgid "Ask your agent to add {plural}."
-msgstr "אפשר לבקש מהסוכן להוסיף {plural}."
-
-#: src/routes/views/objects.tsx
-msgid "Ask your agent to log {plural}."
-msgstr "אפשר לבקש מהסוכן לתעד {plural}."
 
 #: src/routes/calendars/page.tsx
 msgid "Availability incomplete for {coverageLabel}."
@@ -579,17 +559,9 @@ msgstr "בחירת קובץ HTML"
 msgid "Choose another field"
 msgstr "בחירת שדה אחר"
 
-#: src/routes/views/objects.tsx
-msgid "Choose another view or show all records."
-msgstr "אפשר לבחור תצוגה אחרת או להציג את כל הרשומות."
-
 #: src/routes/views/list-controls.tsx
 msgid "Choose how to sort"
 msgstr "בחירת סדר המיון"
-
-#: src/routes/views/objects.tsx
-msgid "Choose New {singular} to add your first one."
-msgstr "בחרו {singular} חדש כדי להוסיף פריט ראשון."
 
 #: src/routes/views/views-state.ts
 msgid "Choose the date field to place records by"
@@ -884,10 +856,6 @@ msgstr "פעולות בלוח המחוונים"
 msgid "Dashboards"
 msgstr "לוחות מחוונים"
 
-#: src/routes/dashboards/pages.tsx
-msgid "Dashboards shared with you will appear here."
-msgstr "לוחות מחוונים ששותפו איתך יופיעו כאן."
-
 #: src/routes/pages/parameters.tsx
 msgid "Date"
 msgstr "תאריך"
@@ -961,10 +929,6 @@ msgstr "הדף <0>{title}</0> נמחק, עם {links, plural, one {קישור א�
 #: src/routes/pages/shared.tsx
 msgid "Deleted or hidden record"
 msgstr "רשומה שנמחקה או מוסתרת"
-
-#: src/routes/pages/pages.tsx
-msgid "Deleted pages stay here for 30 days."
-msgstr "דפים שנמחקו נשארים כאן 30 יום."
 
 #: src/routes/views/view-bar.tsx
 msgid "Deleting…"
@@ -1170,10 +1134,6 @@ msgstr "מאת {0}. מוצג הזמן בלבד."
 #: src/routes/pages/parameters.tsx
 msgid "Give each field its own name in the page."
 msgstr "יש לתת לכל שדה שם משלו בדף."
-
-#: src/routes/views/objects.tsx
-msgid "Go back to see earlier results."
-msgstr "חזרה לתוצאות קודמות."
 
 #: src/routes/calendars/page.tsx
 msgid "Google Calendar stopped syncing. Reconnect it to see your meetings here"
@@ -1451,10 +1411,6 @@ msgstr "בטעינה…"
 msgid "Location:"
 msgstr "מיקום:"
 
-#: src/routes/pages/links.tsx
-msgid "Make one for everyone, or one for each person."
-msgstr "אפשר ליצור קישור אחד לכולם, או קישור לכל אדם."
-
 #: src/routes/dashboards/pages.tsx
 msgid "Make private"
 msgstr "הפיכה לפרטי"
@@ -1618,30 +1574,17 @@ msgstr "לא"
 msgid "No {0}"
 msgstr "ללא {0}"
 
-#. placeholder {0}: isolate(input.search)
-#: src/routes/views/objects.tsx
-msgid "No {plural} match “{0}”"
-msgstr "אין {plural} שתואמים ל־״{0}״"
-
-#: src/routes/views/objects.tsx
-msgid "No {plural} match this view"
-msgstr "אין {plural} שמתאימים לתצוגה הזו"
-
 #: src/routes/views/objects.tsx
 msgid "No {plural} yet"
 msgstr "אין עדיין {plural}"
-
-#: src/routes/pages/submissions.tsx
-msgid "No answers match these filters"
-msgstr "אין תשובות שמתאימות לסינון"
 
 #: src/routes/pages/submissions.tsx
 msgid "No answers yet"
 msgstr "אין עדיין תשובות"
 
 #: src/routes/calendars/agenda.tsx
-msgid "No calendar items available for this week."
-msgstr "אין פריטים ביומן לשבוע זה."
+msgid "No calendar items available for this week"
+msgstr "אין פריטים ביומן לשבוע זה"
 
 #: src/routes/views/board-view.tsx
 msgid "No columns have records. To show a column for every member, turn off Hide empty groups in Board options."
@@ -1678,12 +1621,20 @@ msgstr "לא נבחר קובץ"
 
 #: src/routes/views/board-view.tsx
 #: src/routes/views/grouped-table.tsx
-msgid "No groups to display."
-msgstr "אין קבוצות להצגה."
+msgid "No groups to show"
+msgstr "אין קבוצות להצגה"
 
 #: src/routes/pages/links.tsx
 msgid "No links yet"
 msgstr "אין עדיין קישורים"
+
+#: src/routes/views/objects.tsx
+msgid "No matching {plural}"
+msgstr "אין {plural} בהתאמה לחיפוש או לסינון"
+
+#: src/routes/pages/submissions.tsx
+msgid "No matching answers"
+msgstr "אין תשובות תואמות"
 
 #: src/routes/views/settings-summary.tsx
 #: src/routes/views/views-state.ts
@@ -1712,10 +1663,6 @@ msgstr "אין רשומות"
 msgid "No response"
 msgstr "אין תשובה"
 
-#: src/routes/views/objects.tsx
-msgid "No results on this page"
-msgstr "אין תוצאות בעמוד זה"
-
 #: src/routes/calendars/record-calendar.tsx
 msgid "No upcoming meetings"
 msgstr "אין פגישות קרובות"
@@ -1727,8 +1674,8 @@ msgid "No value"
 msgstr "ללא ערך"
 
 #: src/routes/calendars/agenda.tsx
-msgid "No visible calendar items this week."
-msgstr "אין פריטים מוצגים בלוח השנה השבוע."
+msgid "No visible calendar items this week"
+msgstr "אין פריטים מוצגים בלוח השנה השבוע"
 
 #. placeholder {0}: describeFilter(condition, object, recordName, i18n, memberName)
 #: src/routes/views/settings-summary.tsx
@@ -1750,6 +1697,10 @@ msgstr "לא מסונכרן: יש לחבר מחדש את היומן"
 #: src/routes/pages/submissions.tsx
 msgid "Not verified: anyone with the link can answer."
 msgstr "לא מאומת: כל מי שהקישור בידיו יכול לענות."
+
+#: src/routes/views/objects.tsx
+msgid "Nothing on this page. Go back to see earlier results."
+msgstr "אין תוצאות בעמוד הזה. אפשר לחזור לתוצאות הקודמות."
 
 #: src/routes/pages/shared.tsx
 msgid "Nothing personal: every visitor sees the same page."
@@ -2739,10 +2690,6 @@ msgstr "היום"
 msgid "tomorrow"
 msgstr "מחר"
 
-#: src/routes/views/objects.tsx
-msgid "Try a different search."
-msgstr "אפשר לנסות חיפוש אחר."
-
 #: src/routes/pages/parameters.tsx
 msgid "Type"
 msgstr "סוג"
@@ -2941,7 +2888,3 @@ msgstr "יש שינויים שלא נשמרו"
 #: src/routes/pages/links.tsx
 msgid "Your note"
 msgstr "הערה שלך"
-
-#: src/routes/pages/pages.tsx
-msgid "Your own HTML, shared by link. It can greet people and collect answers."
-msgstr "HTML משלך, שמשותף בקישור. אפשר לפנות בו לאנשים בשמם ולאסוף תשובות."

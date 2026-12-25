@@ -43,7 +43,9 @@ export function PageStateBadges({
   const { i18n } = useLingui();
   return (
     <>
-      <Badge tone={STATE_TONES[page.state]}>{i18n._(STATES[page.state])}</Badge>
+      <Badge quiet={page.state === 'published'} tone={STATE_TONES[page.state]}>
+        {i18n._(STATES[page.state])}
+      </Badge>
       {page.unpublishedEdits && page.state !== 'draft' ? (
         <Badge tone="pending">
           <Trans>Unpublished edits</Trans>
@@ -67,7 +69,11 @@ const LINK_TONES: Record<PageLinkStatus, Tone> = {
 };
 export function LinkStatusBadge({ status }: { status: PageLinkStatus }) {
   const { i18n } = useLingui();
-  return <Badge tone={LINK_TONES[status]}>{i18n._(LINK_STATUS[status])}</Badge>;
+  return (
+    <Badge quiet={status === 'active'} tone={LINK_TONES[status]}>
+      {i18n._(LINK_STATUS[status])}
+    </Badge>
+  );
 }
 
 /** What to call a link: its note, who it is for, or its kind. */

@@ -7,6 +7,7 @@ import { api, useWorkspace } from '../api/client.js';
 import { recordingOn, useRecordingConfig } from '../routes/recordings/use-recorder.js';
 import { failedToLoad, QueryError } from '../routes/state.js';
 import { Button, Checkbox, Muted, Notice, Stack } from '../ui/index.js';
+import { commonMessages } from '../ui/messages.js';
 import { SettingsSection } from '../ui/settings-section.js';
 import { SettingsWriteError, settingsFailureBlocked } from './settings-errors.js';
 
@@ -89,14 +90,13 @@ export function SimpleSidebarSetting() {
           }}
         >
           <Stack>
-            <fieldset disabled={blocked} className="grid gap-2 sm:grid-cols-2">
+            <fieldset disabled={blocked} className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
               <legend className="sr-only">
                 <Trans>Sidebar links</Trans>
               </legend>
               {tools.map((tool) => (
                 <Checkbox
                   key={tool}
-                  variant="card"
                   label={i18n._(toolLabels[tool])}
                   checked={selection.tools.includes(tool)}
                   onChange={(event) =>
@@ -110,7 +110,6 @@ export function SimpleSidebarSetting() {
               {current.objects.map((object) => (
                 <Checkbox
                   key={object.id}
-                  variant="card"
                   label={<bdi dir="auto">{object.label}</bdi>}
                   description={object.required ? t`Workspace contact list` : undefined}
                   disabled={object.required}
@@ -129,8 +128,14 @@ export function SimpleSidebarSetting() {
               ))}
             </fieldset>
             <div>
-              <Button touch={true} variant="primary" type="submit" disabled={!draft || blocked}>
-                {save.isPending ? t`Saving…` : t`Save sidebar`}
+              <Button
+                touch={true}
+                variant="primary"
+                type="submit"
+                aria-label={t`Save sidebar`}
+                disabled={!draft || blocked}
+              >
+                {save.isPending ? t`Saving…` : i18n._(commonMessages.save)}
               </Button>
             </div>
             <SettingsWriteError failure={failure} />

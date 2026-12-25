@@ -221,9 +221,7 @@ export function BindingDecisions({
                 <Trans>Needs review</Trans> <Badge tone="pending">{count}</Badge>
               </>
             ) : (
-              <Badge tone="success">
-                <Trans>No pending decisions</Trans>
-              </Badge>
+              <Trans>No pending decisions</Trans>
             )}
           </h2>
           {groups.length > 0 && canSuggest ? (
@@ -321,7 +319,7 @@ function DestinationRow({
           <span>{label}</span>
         )}
         {pending && suggested && value === suggested.id ? (
-          <Badge>
+          <Badge quiet>
             <Trans>Suggested</Trans>
           </Badge>
         ) : null}

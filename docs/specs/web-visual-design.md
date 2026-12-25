@@ -102,7 +102,7 @@ Each category has foreground and tinted background variants in both themes.
   a unique identifier. Do not infer status from words such as "won" or "lost".
 - Carry option colors into board stage markers/headings and calendar categories.
   Prefer small dots/tags to saturated column or card backgrounds.
-- Table empty states should be quiet and sit within the table context. Keep
+- Empty lists are one quiet line within their context (`FRONTEND.md` section 8). Keep
   useful recovery/create actions where applicable. Do not remove error notices.
 
 ## Record identity and wide sheet

@@ -41,7 +41,7 @@ export function MemberAssignmentsNotice({ userId }: { userId: string }) {
   if (!rows.length)
     return (
       <p className="text-sm text-muted-foreground">
-        <Trans>No records in this workspace are assigned to them.</Trans>
+        <Trans>No records assigned to them</Trans>
       </p>
     );
   return (

@@ -29,6 +29,7 @@ import {
   Code,
   CopyButton,
   Disclosure,
+  Empty,
   Input,
   Label,
   Muted,
@@ -155,7 +156,10 @@ export function SettingsPage() {
           {admin ? (
             <>
               {/* Hidden, not removed: a key dialog stays open across a level switch. */}
-              <div hidden={simple}>
+              <div
+                hidden={simple}
+                className={whatsappStatus ? 'border-t border-border pt-4' : undefined}
+              >
                 <WorkspaceKeys state={state} />
               </div>
               <SettingsSection
@@ -171,7 +175,7 @@ export function SettingsPage() {
           ) : null}
         </Stack>
       ) : tab === 'recording' ? (
-        <RecordingSettingsPanel canEdit={admin} />
+        <RecordingSettingsPanel canEdit={admin} alone />
       ) : (
         <OrganizationTab state={state} />
       )}
@@ -199,7 +203,7 @@ function RoleGuide({ scope }: { scope: 'workspace' | 'organization' }) {
         scope === 'workspace' ? t`What workspace roles can do` : t`What organization roles can do`
       }
     >
-      <dl className="space-y-2 px-3 pb-3 text-sm">
+      <dl className="space-y-2 pt-2 text-sm">
         {options.map(({ value, label, hint }) => (
           <div className="sm:grid sm:grid-cols-[5rem_1fr] sm:gap-2" key={value}>
             <dt className="font-medium">{label}</dt>
@@ -718,9 +722,7 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
           </Notice>
         )
       ) : active.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          <Trans>No API keys yet</Trans>
-        </p>
+        <Empty title={t`No API keys yet`} />
       ) : (
         <Table
           stackOnMobile={true}
@@ -1048,21 +1050,16 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
     });
   }
   return (
-    <SettingsSection
-      title={t`Delete workspace`}
-      actions={
-        <ActionGroup>
-          <Button
-            touch={true}
-            variant="ghost"
-            className="text-destructive hover:text-destructive"
-            onClick={() => setOpen(true)}
-          >
-            <Trans>Delete workspace</Trans>
-          </Button>
-        </ActionGroup>
-      }
-    >
+    <SettingsSection>
+      <ActionGroup>
+        <Button
+          touch={true}
+          className="text-destructive hover:text-destructive"
+          onClick={() => setOpen(true)}
+        >
+          <Trans>Delete workspace</Trans>
+        </Button>
+      </ActionGroup>
       <SettingsDialog
         open={open}
         closeDisabled={write.busy}

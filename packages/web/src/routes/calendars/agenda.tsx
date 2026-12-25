@@ -76,11 +76,10 @@ export function Agenda({
   if (!occupied.length)
     return (
       <Empty
-        quiet
         title={
           complete
-            ? t`No visible calendar items this week.`
-            : t`No calendar items available for this week.`
+            ? t`No visible calendar items this week`
+            : t`No calendar items available for this week`
         }
       />
     );

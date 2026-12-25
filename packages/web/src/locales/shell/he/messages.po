@@ -310,10 +310,6 @@ msgstr "תדריך לסוכן"
 msgid "Agent view"
 msgstr "תצוגת סוכן"
 
-#: src/accounts/memory.tsx
-msgid "Agents add what they learn about this team here."
-msgstr "כאן הסוכנים שומרים את מה שלמדו על הצוות."
-
 #: src/accounts/cli-approval.tsx
 msgid "Agents controlling this browser can approve requests. Add a passkey in <0>Your account</0> to require device verification."
 msgstr "סוכנים ששולטים בדפדפן הזה יכולים לאשר בקשות. כדי לחייב אימות במכשיר, יש להוסיף מפתח גישה ב<0>חשבון שלך</0>."
@@ -321,10 +317,6 @@ msgstr "סוכנים ששולטים בדפדפן הזה יכולים לאשר ב
 #: src/accounts/memory.tsx
 msgid "Agents stop seeing it at once."
 msgstr "המידע יפסיק להיות גלוי לסוכנים מיד."
-
-#: src/accounts/memory.tsx
-msgid "Agents that work for you add what they learn about you here."
-msgstr "כאן הסוכנים שעובדים עבורך שומרים את מה שלמדו עליך."
 
 #: src/accounts/connections.tsx
 msgid "All workspaces you can open"
@@ -620,10 +612,6 @@ msgstr "חיבור {appName} ל־Retainer"
 #: src/accounts/oauth.tsx
 msgid "Connect {name} to this workspace"
 msgstr "חיבור {name} לסביבת העבודה הזאת"
-
-#: src/accounts/connections.tsx
-msgid "Connect an app like Claude and it shows up here."
-msgstr "אפליקציות שמחברים, כמו Claude, מופיעות כאן."
 
 #: src/accounts/onboarding.tsx
 msgid "Connect Codex or Claude Code"
@@ -1613,49 +1601,54 @@ msgid "No"
 msgstr "לא"
 
 #: src/accounts/cli-approval.tsx
-msgid "No actions recorded."
-msgstr "לא תועדו פעולות."
+msgid "No actions yet"
+msgstr "אין עדיין פעולות"
 
 #: src/accounts/settings.tsx
 msgid "No API keys yet"
 msgstr "אין עדיין מפתחות API"
 
 #: src/accounts/connections.tsx
-msgid "No connected apps"
-msgstr "אין אפליקציות מחוברות"
+msgid "No connected apps yet"
+msgstr "אין עדיין אפליקציות מחוברות"
 
 #: src/routes/briefing/briefing.tsx
-msgid "No description."
-msgstr "אין תיאור."
+msgid "No description"
+msgstr "אין תיאור"
+
+#: src/accounts/memory.tsx
+#: src/routes/briefing/briefing.tsx
+msgid "No facts yet"
+msgstr "אין עדיין עובדות"
 
 #: src/routes/briefing/briefing.tsx
-msgid "No facts."
-msgstr "אין עובדות."
-
-#: src/routes/briefing/briefing.tsx
-msgid "No inputs."
-msgstr "אין קלטים."
+msgid "No inputs"
+msgstr "אין קלטים"
 
 #: src/auth/sign-in.tsx
 msgid "No key? Ask your operator for one."
 msgstr "אין מפתח? אפשר לבקש ממפעיל המערכת."
 
+#: src/accounts/platform-admin.tsx
+msgid "No matching workspaces"
+msgstr "אין סביבות עבודה תואמות"
+
 #: src/accounts/whatsapp.tsx
-msgid "No member connections."
-msgstr "אין חיבורים של חברים."
+msgid "No member connections yet"
+msgstr "אין עדיין חיבורים של חברים"
+
+#: src/accounts/your-account.tsx
+msgid "No passkeys yet"
+msgstr "אין עדיין מפתחות גישה"
 
 #: src/accounts/member-assignments.tsx
-msgid "No records in this workspace are assigned to them."
-msgstr "אין במרחב העבודה הזה רשומות המשויכות אליהם."
+msgid "No records assigned to them"
+msgstr "אין רשומות המשויכות אליהם"
 
 #. placeholder {0}: display(typed)
 #: src/routes/command.tsx
 msgid "No results for “{0}”"
 msgstr "אין תוצאות עבור ״{0}״"
-
-#: src/accounts/platform-admin.tsx
-msgid "No workspaces found."
-msgstr "לא נמצאו סביבות עבודה."
 
 #: src/accounts/settings.tsx
 msgid "None yet"
@@ -3120,10 +3113,6 @@ msgstr "אין לך גישה למידע הזה."
 #: src/accounts/settings.tsx
 msgid "You get a link to send. They accept with the {providers} account for that email."
 msgstr "יתקבל קישור לשליחה. ההצטרפות היא עם חשבון {providers} של אותה כתובת אימייל."
-
-#: src/accounts/your-account.tsx
-msgid "You have no passkeys yet."
-msgstr "אין לך עדיין מפתחות גישה."
 
 #: src/accounts/oauth.tsx
 msgid "You have no workspace yet. <0>Create one</0>, then connect <1>{name}</1> again."

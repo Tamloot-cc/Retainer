@@ -362,7 +362,7 @@ function WhatsAppMembers({
       ) : null}
       {channels.data && members.data && !rows.length ? (
         <Muted>
-          <Trans>No member connections.</Trans>
+          <Trans>No member connections yet</Trans>
         </Muted>
       ) : null}
       {rows.length ? (

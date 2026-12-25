@@ -4,8 +4,9 @@ import { account } from '../api/account.js';
 import { useUiLanguage } from '../locales/context.js';
 import { loadUiLocale } from '../locales/i18n.js';
 import type { UiLocale } from '../locales/preference.js';
-import { Button, Notice, Panel } from '../ui/index.js';
+import { Button, Notice } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
+import { SettingsSection } from '../ui/settings-section.js';
 
 /** Each language is shown under its own name in every UI language. */
 const LANGUAGES = [
@@ -34,7 +35,7 @@ export function AccountLanguage() {
   }
 
   return (
-    <Panel title={t`Language`}>
+    <SettingsSection title={t`Language`}>
       <fieldset className="flex flex-wrap gap-2 border-0 p-0">
         <legend className="sr-only">
           <Trans>Language</Trans>
@@ -68,6 +69,6 @@ export function AccountLanguage() {
           </Button>
         </Notice>
       ) : null}
-    </Panel>
+    </SettingsSection>
   );
 }

@@ -837,7 +837,7 @@ test('Automations keeps filters across details and recovers from a failed read o
     const page = await member.newPage();
     const app = `${accounts.url}/app/w/browser-jobs`;
     const endpoint = '**/v1/automations?**';
-    const empty = page.getByRole('heading', { name: 'No active automations' });
+    const empty = page.getByText('No active automations');
     let release!: () => void;
     const delayed = new Promise<void>((resolve) => {
       release = resolve;
@@ -1623,9 +1623,9 @@ test('turns on a new automation in its chat, keeps its thread and applies a late
     limits: { ...version.limits, maxRuns: 3 },
   };
   await page.goto(`${app}/automations`);
-  await expect(page.getByRole('link', { name: 'New automation', exact: true })).toHaveCount(2);
+  await expect(page.getByRole('link', { name: 'New automation', exact: true })).toHaveCount(1);
   if (screenshots) await page.screenshot({ path: join(screenshots, 'empty-automations.png') });
-  await page.getByRole('link', { name: 'New automation', exact: true }).last().click();
+  await page.getByRole('link', { name: 'New automation', exact: true }).click();
   accounts.anthropic.enqueue(
     tool('prepare_automation', {
       request: {

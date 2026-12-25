@@ -666,7 +666,7 @@ test.describe('chat drafts and first-run actions', () => {
   }) => {
     await signIn(page, r.url, r.keys.user);
     await page.goto(`${r.url}/app/dashboards`);
-    await expect(page.getByRole('heading', { name: 'No dashboards yet' })).toBeVisible();
+    await expect(page.getByText('No dashboards yet')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Open chat' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'New dashboard' })).toHaveCount(1);
     await capture(page, 'dashboard-empty');

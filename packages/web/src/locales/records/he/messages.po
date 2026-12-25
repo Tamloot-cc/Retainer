@@ -692,10 +692,6 @@ msgstr "לשנות את מבנה סביבת העבודה?"
 msgid "changes"
 msgstr "שינויים"
 
-#: src/routes/schema/history-tab.tsx
-msgid "Changes appear here when an agent proposes one or a template is applied."
-msgstr "שינויים מופיעים כאן כשסוכן מציע שינוי או כשתבנית מוחלת."
-
 #: src/routes/review/today-preview.tsx
 msgid "Check calendar connection"
 msgstr "בדיקת החיבור ליומן"
@@ -878,10 +874,6 @@ msgstr "איש קשר: {0} ({fields}). שיחה: {1} ({2})."
 #: src/routes/schema/schema.tsx
 msgid "Conversation: {0}. Notes: {1}."
 msgstr "שיחה: {0}. הערות: {1}."
-
-#: src/routes/records/record-activity.tsx
-msgid "Conversations, appointments and updates will appear here."
-msgstr "שיחות, פגישות ועדכונים יופיעו כאן."
 
 #. placeholder {0}: v.lat
 #. placeholder {1}: v.lng
@@ -1585,10 +1577,6 @@ msgstr "מסך מלא"
 msgid "Go to "
 msgstr "מעבר אל "
 
-#: src/routes/review/review.tsx
-msgid "Go to the first page to see what still needs review."
-msgstr "יש לחזור לעמוד הראשון כדי לראות מה עדיין דורש בדיקה."
-
 #: src/routes/schema/calendar-settings.tsx
 msgid "Hidden records do not block time."
 msgstr "רשומות מוסתרות אינן חוסמות זמן."
@@ -2092,8 +2080,8 @@ msgid "No activity yet"
 msgstr "אין עדיין פעילות"
 
 #: src/routes/records/record-view.tsx
-msgid "No assertions for this field."
-msgstr "אין טענות עבור שדה זה."
+msgid "No assertions for this field"
+msgstr "אין טענות עבור שדה זה"
 
 #: src/routes/schema/schema-model.ts
 msgid "no changes"
@@ -2117,52 +2105,42 @@ msgid "No destinations configured"
 msgstr "לא הוגדרו יעדים"
 
 #: src/routes/records/agent-context.tsx
-msgid "No events."
-msgstr "אין אירועים."
+msgid "No events yet"
+msgstr "אין עדיין אירועים"
 
+#: src/routes/records/agent-context.tsx
 #: src/routes/records/record-memory.tsx
 msgid "No facts yet"
-msgstr "אין עובדות עדיין"
-
-#: src/routes/records/agent-context.tsx
-msgid "No facts."
-msgstr "אין עובדות."
+msgstr "אין עדיין עובדות"
 
 #: src/routes/schema/objects-tab.tsx
-msgid "No fields"
-msgstr "אין שדות"
-
-#: src/routes/review/review.tsx
-msgid "No items in this category"
-msgstr "אין פריטים בקטגוריה זו"
-
-#: src/routes/review/review.tsx
-msgid "No items on this page"
-msgstr "אין פריטים בעמוד זה"
-
-#: src/routes/records/record-memory.tsx
-msgid "No linked records"
-msgstr "אין רשומות מקושרות"
+msgid "No fields yet"
+msgstr "אין עדיין שדות"
 
 #: src/routes/records/agent-context.tsx
-msgid "No linked records."
-msgstr "אין רשומות מקושרות."
+#: src/routes/records/record-memory.tsx
+msgid "No linked records yet"
+msgstr "אין עדיין רשומות מקושרות"
 
 #: src/routes/records/record-activity.tsx
 msgid "No matching activity"
 msgstr "לא נמצאה פעילות תואמת"
 
+#: src/routes/records/record-history.tsx
+msgid "No matching changes"
+msgstr "אין שינויים תואמים"
+
 #: src/routes/schema/objects-tab.tsx
 msgid "No matching fields"
 msgstr "לא נמצאו שדות תואמים"
 
+#: src/routes/schema/diagram-tab.tsx
+msgid "No matching objects"
+msgstr "אין אובייקטים תואמים"
+
 #: src/fields/member/member.tsx
 msgid "No members found"
 msgstr "לא נמצאו חברים"
-
-#: src/routes/schema/diagram-tab.tsx
-msgid "No objects found."
-msgstr "לא נמצאו אובייקטים."
 
 #: src/routes/schema/diagram-tab.tsx
 #: src/routes/schema/objects-tab.tsx
@@ -2174,16 +2152,16 @@ msgid "No one"
 msgstr "אף אחד"
 
 #: src/routes/schema/field-sheet.tsx
-msgid "No options yet."
-msgstr "אין אפשרויות עדיין."
+msgid "No options yet"
+msgstr "אין עדיין אפשרויות"
 
 #: src/routes/records/merge.tsx
-msgid "No other matching records."
-msgstr "לא נמצאו רשומות תואמות נוספות."
+msgid "No other matching records"
+msgstr "אין רשומות תואמות נוספות"
 
 #: src/routes/schema/diagram-inspector.tsx
-msgid "No relationships shown."
-msgstr "אין קשרים להצגה."
+msgid "No relationships shown"
+msgstr "אין קשרים להצגה"
 
 #: src/provenance/index.tsx
 #: src/routes/records/agent-context.tsx
@@ -2194,13 +2172,9 @@ msgstr "אין אירוע מקור"
 msgid "No two records can share a value"
 msgstr "אין שתי רשומות שיכולות להכיל ערך זהה"
 
-#: src/routes/review/today-preview.tsx
-msgid "No upcoming calendar entries today."
-msgstr "אין פריטים נוספים ביומן להיום."
-
 #: src/routes/records/agent-context.tsx
-msgid "No values."
-msgstr "אין ערכים."
+msgid "No values yet"
+msgstr "אין עדיין ערכים"
 
 #: src/routes/schema/calendar-settings.tsx
 msgid "Nobody"
@@ -2238,18 +2212,21 @@ msgstr "הערך כבר אינו עדכני"
 msgid "not unique"
 msgstr "לא ייחודי"
 
-#. placeholder {0}: object.labelPlural
-#: src/routes/schema/objects-tab.tsx
-msgid "Nothing in {0} matches “{query}”."
-msgstr "אין התאמה ל־״{query}״ ב־{0}."
-
-#: src/routes/records/record-history.tsx
-msgid "Nothing matches these filters"
-msgstr "אין התאמות למסננים אלה"
+#: src/routes/review/today-preview.tsx
+msgid "Nothing else on the calendar today"
+msgstr "אין עוד פריטים ביומן להיום"
 
 #: src/routes/review/assigned-to-you.tsx
 msgid "Nothing new was assigned to you in the last 14 days."
 msgstr "לא שויך אליך שום דבר חדש ב־14 הימים האחרונים."
+
+#: src/routes/review/review.tsx
+msgid "Nothing on this page. Go to the first page to see what still needs review."
+msgstr "אין פריטים בעמוד הזה. בעמוד הראשון אפשר לראות מה עדיין דורש בדיקה."
+
+#: src/routes/review/review.tsx
+msgid "Nothing to review here"
+msgstr "אין כאן מה לבדוק"
 
 #: src/fields/index.ts
 msgid "Number"
@@ -2420,7 +2397,6 @@ msgid "Outgoing chat"
 msgstr "צ׳אט יוצא"
 
 #: src/routes/schema/field-sheet.tsx
-#: src/routes/schema/objects-tab.tsx
 msgid "Owner"
 msgstr "בעלים"
 
@@ -3372,10 +3348,6 @@ msgstr "תקציב טוקנים"
 msgid "Try again"
 msgstr "ניסיון נוסף"
 
-#: src/routes/records/record-activity.tsx
-msgid "Try another search or change the filters."
-msgstr "אפשר לנסות חיפוש אחר או לשנות את המסננים."
-
 #: src/routes/schema/field-sheet.tsx
 #: src/routes/schema/objects-tab.tsx
 msgid "Type"
@@ -3538,10 +3510,6 @@ msgstr "ערכים המצטטים אירוע זה"
 msgid "Values it gave other records are retracted. Facts with no other live source are hidden. It can’t be restored from the app."
 msgstr "ערכים שהאירוע נתן לרשומות אחרות יבוטלו. עובדות ללא מקור פעיל אחר יוסתרו. לא ניתן לשחזר אותו מהאפליקציה."
 
-#: src/routes/records/record-history.tsx
-msgid "Values set on these fields appear here, newest first."
-msgstr "ערכים שהוגדרו בשדות אלו מופיעים כאן, מהחדש לישן."
-
 #. placeholder {0}: schema.workspace.schemaVersion
 #: src/routes/schema/schema.tsx
 msgid "Version {0}"
@@ -3587,10 +3555,6 @@ msgstr "הצגת הרשומה"
 #: src/routes/review/review.tsx
 msgid "We couldn’t link this participant to an active record."
 msgstr "לא ניתן היה לקשר את המשתתף לרשומה פעילה."
-
-#: src/routes/records/record-memory.tsx
-msgid "What agents learn about this record appears here, with where they read it."
-msgstr "מה שסוכנים לומדים על רשומה זו מופיע כאן, כולל המקורות שקראו."
 
 #: src/routes/records/agent-context.tsx
 msgid "What an agent gets when it reads this record"

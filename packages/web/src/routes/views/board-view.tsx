@@ -186,7 +186,7 @@ export function BoardView({
         <Inset>
           <Notice>
             {view.hideEmptyGroups === false || field.type !== 'member' ? (
-              <Trans>No groups to display.</Trans>
+              <Trans>No groups to show</Trans>
             ) : (
               <Trans>
                 No columns have records. To show a column for every member, turn off Hide empty

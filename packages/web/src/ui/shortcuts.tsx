@@ -130,7 +130,7 @@ export function ShortcutsDialog({
         ))}
         {!visibleGroups.length && (
           <p role="status" className="text-sm text-muted-foreground">
-            <Trans>No matching shortcuts.</Trans>
+            <Trans>No matching shortcuts</Trans>
           </p>
         )}
       </div>

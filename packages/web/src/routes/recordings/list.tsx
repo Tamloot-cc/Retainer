@@ -107,13 +107,8 @@ export function RecordingList({
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-3">
                   <Badge
-                    tone={
-                      r.status === 'failed'
-                        ? 'error'
-                        : r.status === 'done' && r.transcript !== 'pending'
-                          ? 'success'
-                          : 'pending'
-                    }
+                    quiet={r.status === 'done' && r.transcript !== 'pending'}
+                    tone={r.status === 'failed' ? 'error' : 'pending'}
                   >
                     {i18n._(statusWords(r))}
                   </Badge>
@@ -136,10 +131,7 @@ export function RecordingList({
           })}
         </ul>
       ) : (
-        <Empty
-          title={t`Nothing recorded yet`}
-          description={t`Each recording becomes an event with its text.`}
-        />
+        <Empty title={t`No recordings yet`} />
       )}
       {more}
     </section>

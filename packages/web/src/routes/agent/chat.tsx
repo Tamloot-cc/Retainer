@@ -133,7 +133,7 @@ export function ChatsPage() {
   return (
     <Page
       title={title}
-      breadcrumbs={creating ? <AutomationBreadcrumbs current={title} /> : undefined}
+      breadcrumbs={creating ? <AutomationBreadcrumbs /> : undefined}
       hint={(kind === starter?.skill.kind && starter?.about) || i18n._(ABOUT)}
       actions={
         !creating && (

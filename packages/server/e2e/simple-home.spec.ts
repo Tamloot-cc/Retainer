@@ -201,7 +201,7 @@ test('legacy activity links stay in Activity when filters clear, and Standard Ho
     .getByRole('navigation', { name: 'Main navigation' })
     .getByRole('link', { name: 'Home' })
     .click();
-  await expect(page.getByText('Your workspace story starts here')).toBeVisible();
+  await expect(page.getByText('No activity yet')).toBeVisible();
 });
 
 test('a read-only reviewer can see all record and structure decisions with recovery paths', async ({
@@ -366,7 +366,7 @@ test('Simple shows actual renamed business lists and removes deprecated lists af
   await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('combobox').fill('home');
   await page.getByRole('option', { name: /^Home / }).click();
-  await expect(page.getByText('Your workspace story starts here')).toBeVisible();
+  await expect(page.getByText('No activity yet')).toBeVisible();
 });
 
 test.describe('a key workspace awaiting setup', () => {
@@ -374,7 +374,7 @@ test.describe('a key workspace awaiting setup', () => {
   test('preserves the existing setup surface in Simple', async ({ page, retainer: r }) => {
     await signIn(page, r.url, r.keys.user);
     await expect(page.getByRole('button', { name: /^Account: / })).toContainText('Simple view');
-    await expect(page.getByText('Your workspace story starts here')).toBeVisible();
+    await expect(page.getByText('No activity yet')).toBeVisible();
     await page
       .getByRole('navigation', { name: 'Main navigation' })
       .getByRole('link', { name: 'Settings' })

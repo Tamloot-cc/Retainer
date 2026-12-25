@@ -198,9 +198,7 @@ export function JobBulkReviewPage({ planId, reviewId }: { planId: string; review
   return (
     <Page
       title={t`Start`}
-      breadcrumbs={
-        <AutomationBreadcrumbs planId={planId} planName={plan?.name} current="Start jobs" />
-      }
+      breadcrumbs={<AutomationBreadcrumbs planId={planId} planName={plan?.name} />}
     >
       {instead}
     </Page>
@@ -221,9 +219,7 @@ function BulkPage({
   const { start, decline } = review.decide(evidence);
   return (
     <Page
-      breadcrumbs={
-        <AutomationBreadcrumbs planId={planId} planName={evidence.name} current="Start jobs" />
-      }
+      breadcrumbs={<AutomationBreadcrumbs planId={planId} planName={evidence.name} />}
       title={t`Start for ${words.who}`}
       description={
         <StatusLine>

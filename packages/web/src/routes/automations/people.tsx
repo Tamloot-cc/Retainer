@@ -291,7 +291,7 @@ export function AutomationPeople({
       ) : null}
       {jobs.data && !rows.length ? (
         <p className="text-sm text-muted-foreground">
-          {live ? t`None in progress.` : t`None have ended yet.`}
+          {live ? t`None in progress` : t`None have ended yet`}
         </p>
       ) : null}
       {rows.length ? (

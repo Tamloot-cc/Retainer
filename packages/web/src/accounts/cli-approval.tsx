@@ -502,7 +502,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                   </ul>
                 ) : (
                   <p>
-                    <Trans>No actions recorded.</Trans>
+                    <Trans>No actions yet</Trans>
                   </p>
                 )}
               </section>
@@ -520,7 +520,7 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                     </Trans>
                   </Notice>
                 ) : !approval.passkey ? (
-                  <Notice>
+                  <Notice warning>
                     <Trans>
                       Agents controlling this browser can approve requests. Add a passkey in{' '}
                       <a href="/app/account" className="underline">

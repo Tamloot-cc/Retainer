@@ -295,7 +295,7 @@ export function MergeSuggestionCard({ suggestion }: { suggestion: MergeSuggestio
             <RelativeTime at={suggestion.createdAt} />
           </span>
         }
-        status={<Badge tone="pending">{suggestion.reason}</Badge>}
+        status={<Badge quiet>{suggestion.reason}</Badge>}
       />
       <ReviewCardBody>
         <ReviewPair
@@ -374,7 +374,7 @@ export function MergePicker({ record, onClose }: { record: PresentedRecord; onCl
         ))}
         {candidates.data && !list.length ? (
           <Muted>
-            <Trans>No other matching records.</Trans>
+            <Trans>No other matching records</Trans>
           </Muted>
         ) : null}
       </Stack>

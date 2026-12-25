@@ -333,8 +333,7 @@ function FactRow({
 /** What a facts list says: a record's facts by default, or a profile's (Settings → Memory). */
 export type FactsWords = {
   list: string;
-  /** A string shows as one plain line instead of the full empty state. */
-  empty: string | { title: string; description: string };
+  empty: string;
   retract: string;
   confirm: { title: string; description: string };
   done: string;
@@ -343,12 +342,7 @@ export type FactsWords = {
 function recordFactWords(i18n: I18n): FactsWords {
   return {
     list: translate(i18n)`Facts`,
-    empty: {
-      title: translate(i18n)`No facts yet`,
-      description: translate(
-        i18n,
-      )`What agents learn about this record appears here, with where they read it.`,
-    },
+    empty: translate(i18n)`No facts yet`,
     retract: translate(i18n)`Retract fact`,
     confirm: {
       title: translate(i18n)`Retract this fact?`,
@@ -435,13 +429,7 @@ export function FactsPanel({
         />
       ) : null}
       {facts.isPending ? <EntryLoading label={t`Loading facts…`} /> : null}
-      {facts.data && !items.length ? (
-        typeof words.empty === 'string' ? (
-          <p className="text-sm text-muted-foreground">{words.empty}</p>
-        ) : (
-          <Empty quiet {...words.empty} />
-        )
-      ) : null}
+      {facts.data && !items.length ? <Empty title={words.empty} /> : null}
       {items.length ? (
         <EntryList label={words.list}>
           {items.map((f) => (
@@ -505,7 +493,7 @@ function LinkedPanel({ recordId, anchorObject }: { recordId: string; anchorObjec
         />
       ) : null}
       {linked.isPending ? <EntryLoading label={t`Loading linked records…`} /> : null}
-      {linked.data && !groups.size ? <Empty quiet title={t`No linked records`} /> : null}
+      {linked.data && !groups.size ? <Empty title={t`No linked records yet`} /> : null}
       {[...groups].map(([name, items]) => {
         const object = objectByName(schema, name);
         const label = object?.labelPlural ?? name;
@@ -635,7 +623,7 @@ function ClaimsPanel({ eventId }: { eventId: string }) {
       ) : null}
       {values.isPending || facts.isPending ? <EntryLoading label={t`Loading claims…`} /> : null}
       {values.data && facts.data && !assertions.length && !cited.length ? (
-        <Empty quiet title={t`No claims yet`} />
+        <Empty title={t`No claims yet`} />
       ) : null}
       {assertions.length ? (
         <Section title={t`Values`}>

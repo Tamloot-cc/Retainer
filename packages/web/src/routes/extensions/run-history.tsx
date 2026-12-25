@@ -25,7 +25,7 @@ import { type ExtensionRun, runDetails } from './run-details.js';
 import { RunInspection, RunSection } from './run-inspection.js';
 
 const filters = [
-  { value: 'all', label: msg`All runs`, empty: msg`No runs yet.` },
+  { value: 'all', label: msg`All runs`, empty: msg`No runs yet` },
   { value: 'active', label: msg`In progress`, empty: msg`No runs in progress` },
   { value: 'succeeded', label: msg`Succeeded`, empty: msg`No successful runs` },
   { value: 'failed', label: msg`Failed`, empty: msg`No failed runs` },
@@ -102,7 +102,9 @@ function RunRow({
           </span>
           <span className="col-start-2 row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 sm:contents">
             <span>
-              <Badge tone={status.tone}>{stateLabel(run.status, i18n)}</Badge>
+              <Badge quiet={run.status === 'succeeded'} tone={status.tone}>
+                {stateLabel(run.status, i18n)}
+              </Badge>
             </span>
             <time
               dateTime={run.createdAt}
@@ -281,17 +283,7 @@ export function RunHistory({
         </Loading>
       ) : null}
       {runs.data && !days.size ? (
-        <div className="rounded-lg border border-border bg-card px-4 py-6">
-          <Empty
-            quiet
-            title={cursor ? t`No runs on this page` : i18n._(filter.empty)}
-            description={
-              filter.value === 'all' && !cursor
-                ? t`Runs appear here as the extension does work.`
-                : undefined
-            }
-          />
-        </div>
+        <Empty title={cursor ? t`No runs on this page` : i18n._(filter.empty)} />
       ) : null}
       {Array.from(days, ([day, group]) => (
         <section key={day} aria-labelledby={`runs-${day}`} className="space-y-2">

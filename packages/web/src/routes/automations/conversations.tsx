@@ -98,7 +98,7 @@ export function AutomationConversations({
       ) : null}
       {query.isSuccess && !items.length ? (
         <p className="text-muted-foreground">
-          <Trans>No conversations yet.</Trans>
+          <Trans>No conversations yet</Trans>
         </p>
       ) : null}
       {days.map(({ day, items }) => (

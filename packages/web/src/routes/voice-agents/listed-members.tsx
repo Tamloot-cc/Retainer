@@ -243,12 +243,14 @@ export function MemberWarnings({ data, active }: { data: Detail; active: VoiceAg
   return (
     <>
       {gone.length ? (
-        <Notice>{t`This agent can no longer assign ${names}. Edit it to choose someone else.`}</Notice>
+        <Notice
+          warning
+        >{t`This agent can no longer assign ${names}. Edit it to choose someone else.`}</Notice>
       ) : null}
       {[...calendarWarnings].map(([key, { member, reason }]) => {
         const name = memberText(data.members[member.toLowerCase()], i18n);
         return (
-          <Notice key={key}>
+          <Notice warning key={key}>
             {reason === 'ignored'
               ? t`${name}: the connected calendar is not being read.`
               : reason === 'unavailable'

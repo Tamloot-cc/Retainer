@@ -131,7 +131,7 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
           </Muted>
         ) : null}
         {connection?.syncIssue ? (
-          <Notice>{i18n._(syncIssueText[connection.syncIssue])}</Notice>
+          <Notice warning>{i18n._(syncIssueText[connection.syncIssue])}</Notice>
         ) : null}
         {settings.data.bindingError ? (
           <Notice error>

@@ -106,7 +106,7 @@ describe('Pages list', () => {
   it('explains a server without a Pages address, and hides writing from a reader', async () => {
     vi.spyOn(api, 'pages').mockResolvedValue({ items: [], nextCursor: null });
     show(<PagesPage />, { pagesAvailable: false, scopes: ['read'] });
-    await screen.findByRole('heading', { name: 'No pages yet' });
+    await screen.findByText('No pages yet');
     expect(screen.getByText('RETAINER_PAGES_ORIGIN')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'New page' })).toBeNull();
   });
@@ -187,6 +187,15 @@ describe('Answers', () => {
     expect(screen.queryByRole('option', { name: 'Desk old' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show more links' }));
     await screen.findByRole('option', { name: 'Desk old' });
+  });
+
+  it('does not say nothing was deleted when a filter may hide it', async () => {
+    vi.spyOn(api, 'pageSubmissions').mockResolvedValue({ items: [], nextCursor: null });
+    vi.spyOn(api, 'pageLinks').mockResolvedValue({ items: [], nextCursor: null });
+    router.search = { deleted: true, version: '2' };
+    show(<Submissions page={{ id: 'page', versions: [] } as unknown as PageDetail} />);
+    await screen.findByText('No matching answers');
+    expect(screen.queryByText('No deleted answers')).toBeNull();
   });
 });
 

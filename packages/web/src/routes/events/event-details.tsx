@@ -87,19 +87,19 @@ export function ViaLabel({
   switch (via.kind) {
     case 'participant':
       return (
-        <Badge>
+        <Badge quiet>
           <Trans>Participant</Trans>
         </Badge>
       );
     case 'about':
       return (
-        <Badge>
+        <Badge quiet>
           <Trans>About</Trans>
         </Badge>
       );
     case 'field':
       return (
-        <Badge>
+        <Badge quiet>
           <Trans>Via field {display(fieldLabel(eventObject, via.field))}</Trans>
         </Badge>
       );
@@ -339,7 +339,7 @@ export function EventDetailsView({
               <Row key={p.id}>
                 <CandidateRecord id={p.recordId} />
                 {p.handle ? <Muted>{p.handle}</Muted> : null}
-                {p.role ? <Badge>{p.role}</Badge> : null}
+                {p.role ? <Badge quiet>{p.role}</Badge> : null}
                 {remove(p.handle || 'participant', () => api.removeParticipant(id, p.id))}
               </Row>
             ))}
@@ -347,7 +347,7 @@ export function EventDetailsView({
               <Row key={p.id}>
                 <span>{p.handle || t`Unknown participant`}</span>
                 <Badge tone="pending">{i18n._(REASONS[p.reason]) ?? p.reason}</Badge>
-                {p.role ? <Badge>{p.role}</Badge> : null}
+                {p.role ? <Badge quiet>{p.role}</Badge> : null}
                 {p.candidates?.map((candidate) => (
                   <CandidateRecord key={candidate} id={candidate} />
                 ))}
@@ -524,7 +524,7 @@ export function AddAbout({
       ))}
       {query && results.data && !hits.length ? (
         <Muted>
-          <Trans>No records match.</Trans>
+          <Trans>No matching records</Trans>
         </Muted>
       ) : null}
       <Row>
@@ -678,7 +678,7 @@ function CustomerEventActions({ id, event }: { id: string; event: EventDetails }
   if (!event.conversation) return null;
   return (
     <Row>
-      <Badge>{event.conversation.outcome.replaceAll('_', ' ')}</Badge>
+      <Badge quiet>{event.conversation.outcome.replaceAll('_', ' ')}</Badge>
       {session.agentAvailable && canMutate(session) && (
         <EditWithAgent pending={edit.isPending} onClick={() => edit.mutate()} />
       )}

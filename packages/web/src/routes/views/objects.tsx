@@ -1344,7 +1344,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             </Notice>
           ) : null}
           {!blocked && active?.issues.length ? (
-            <Notice>
+            <Notice warning>
               <Trans>
                 Some saved view fields are no longer available. Review the view settings.
               </Trans>
@@ -1463,36 +1463,17 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         ) : query.data && !query.error ? (
           <Inset>
             <Empty
-              quiet
               title={
                 search.cursor
-                  ? t`No results on this page`
-                  : input.search
-                    ? t`No ${plural} match “${isolate(input.search)}”`
-                    : base || effective.filter
-                      ? t`No ${plural} match this view`
-                      : t`No ${plural} yet`
-              }
-              description={
-                search.cursor
-                  ? t`Go back to see earlier results.`
-                  : input.search
-                    ? t`Try a different search.`
-                    : base || effective.filter
-                      ? simple
-                        ? t`Choose another view or show all records.`
-                        : t`Adjust the filters or switch views.`
-                      : isEvent
-                        ? t`Ask your agent to log ${plural}.`
-                        : canCreate
-                          ? t`Choose New ${singular} to add your first one.`
-                          : t`Ask your agent to add ${plural}.`
+                  ? t`Nothing on this page. Go back to see earlier results.`
+                  : input.search || base || effective.filter
+                    ? t`No matching ${plural}`
+                    : t`No ${plural} yet`
               }
               action={
                 (simple ? temporaryText : input.search) ? (
                   <Button
                     touch
-                    variant="primary"
                     onClick={() => {
                       if (temporaryText) setTemporarySearch('');
                       else if (configuredSearch) amend({ search: '' });

@@ -15,7 +15,7 @@ export function useJobTimingCopy() {
     close: t`Start before`,
     explanation: t`The first run must begin within this window. Calls or messages may happen later.`,
     missedExplanation: t`It never started. Schedule it again to review a new time.`,
-    noRunsYet: t`No runs yet.`,
+    noRunsYet: t`No runs yet`,
     neverRan: t`This never ran.`,
     requested: t`Requested`,
     now: t`Now`,

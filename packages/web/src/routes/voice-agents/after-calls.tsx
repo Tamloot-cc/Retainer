@@ -97,7 +97,7 @@ export function AfterCalls({
                     >
                       <bdi>{followUp.name ?? copy.untitled}</bdi>
                     </AutomationLink>
-                    <Badge tone={followUp.state === 'active' ? 'success' : 'neutral'}>
+                    <Badge quiet={followUp.state === 'active'}>
                       {copy.followUpState[followUp.state]}
                     </Badge>
                   </p>

@@ -177,7 +177,7 @@ it('keeps the timer and Stop when the microphone level cannot be shown', async (
   expect(screen.getByRole('button', { name: 'Stop recording' })).toBeTruthy();
   expect(close).toHaveBeenCalledOnce();
   // The only recording is the one above, so the list does not say there is none.
-  expect(screen.queryByText('Nothing recorded yet')).toBeNull();
+  expect(screen.queryByText('No recordings yet')).toBeNull();
 });
 
 it('releases the microphone level when the page is left, not the recording', async () => {
@@ -221,12 +221,12 @@ it('does not say nothing was recorded beside a recording saved on this device', 
   open();
   expect(await screen.findByText('Not sent yet')).toBeTruthy();
   await waitFor(() => expect(screen.queryByText('Loading recordings…')).toBeNull());
-  expect(screen.queryByText('Nothing recorded yet')).toBeNull();
+  expect(screen.queryByText('No recordings yet')).toBeNull();
 });
 
 it('says nothing was recorded when the list is empty', async () => {
   open();
-  expect(await screen.findByText('Nothing recorded yet')).toBeTruthy();
+  expect(await screen.findByText('No recordings yet')).toBeTruthy();
 });
 
 it.each([
@@ -234,7 +234,7 @@ it.each([
   ['a member who can only read', { scopes: ['read'] }],
 ])('offers no recorder to %s', async (_, who) => {
   open(who);
-  expect(await screen.findByText('You can’t record in this workspace.')).toBeTruthy();
+  expect(await screen.findByText(/^You can’t record in this workspace\./)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Start recording' })).toBeNull();
   expect(api.recordings).not.toHaveBeenCalled();
 });
@@ -250,7 +250,7 @@ it('gives staff no recorder even when the settings are already cached', async ()
 it('tells a server without file storage from Recording turned off', async () => {
   vi.mocked(api.recordingConfig).mockResolvedValue({ ...config, available: false } as never);
   open();
-  expect(await screen.findByText('Recording isn’t available on this server.')).toBeTruthy();
+  expect(await screen.findByText(/^Recording isn’t available on this server\./)).toBeTruthy();
 });
 
 it('scopes an error to its page only while the member is there, and translates it on screen', async () => {

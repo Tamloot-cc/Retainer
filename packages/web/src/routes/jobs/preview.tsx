@@ -209,7 +209,7 @@ function SampleRecord({
           ))}
           {!matches.length ? (
             <li className="text-sm text-muted-foreground">
-              <Trans>No matching records or events.</Trans>
+              <Trans>No matching records or events</Trans>
             </li>
           ) : null}
         </ul>

@@ -199,16 +199,7 @@ export function ConnectedApps({
       ) : null}
       {list.isError ? loadFailure(list.error) : null}
       {list.data.length === 0 ? (
-        workspaceId ? (
-          <p className="text-sm text-muted-foreground">
-            <Trans>No connected apps</Trans>
-          </p>
-        ) : (
-          <Empty
-            title={t`No connected apps`}
-            description={t`Connect an app like Claude and it shows up here.`}
-          />
-        )
+        <Empty title={t`No connected apps yet`} />
       ) : showWorkspace ? (
         <div className="space-y-3">
           {groupByApp(list.data).map(({ key, connections }) => {

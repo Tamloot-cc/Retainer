@@ -21,7 +21,7 @@ export function QuestionPage() {
     enabled: answered !== id,
   });
   return (
-    <Page title={t`Question`} breadcrumbs={<AutomationBreadcrumbs current="Question" />}>
+    <Page title={t`Question`} breadcrumbs={<AutomationBreadcrumbs />}>
       {query.error && answered !== id ? (
         <QueryError
           error={query.error}

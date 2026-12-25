@@ -95,17 +95,14 @@ export function HistoryTab() {
           title={
             status ? t`No ${i18n._(STATUS[status].label).toLowerCase()} changes` : t`No changes yet`
           }
-          description={t`Changes appear here when an agent proposes one or a template is applied.`}
         />
       ) : null}
       {changes.data?.changes.length ? (
-        <Panel>
-          <Timeline label={t`Schema changes`}>
-            {changes.data.changes.map((c) => (
-              <ChangeItem key={c.id} change={c} canDecide={canAdmin} />
-            ))}
-          </Timeline>
-        </Panel>
+        <Timeline label={t`Schema changes`}>
+          {changes.data.changes.map((c) => (
+            <ChangeItem key={c.id} change={c} canDecide={canAdmin} />
+          ))}
+        </Timeline>
       ) : null}
       {search.cursor || changes.data?.nextCursor ? (
         <Row>
@@ -139,7 +136,9 @@ function ChangeItem({ change, canDecide }: { change: SchemaChange; canDecide: bo
   return (
     <TimelineItem icon={s.icon} tone={s.tone}>
       <Row>
-        <Badge tone={s.tone}>{i18n._(s.label)}</Badge>
+        <Badge quiet={change.status === 'applied'} tone={s.tone}>
+          {i18n._(s.label)}
+        </Badge>
         {change.appliedVersion ? (
           <Muted>
             <Trans>v{change.appliedVersion}</Trans>

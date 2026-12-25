@@ -123,7 +123,7 @@ export function GroupedTable({
         ))}
         {!groups.length && (
           <Notice>
-            <Trans>No groups to display.</Trans>
+            <Trans>No groups to show</Trans>
           </Notice>
         )}
       </div>

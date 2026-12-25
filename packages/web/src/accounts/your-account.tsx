@@ -27,9 +27,10 @@ import {
 } from '../api/account.js';
 import { useUiLanguage } from '../locales/context.js';
 import { isolate, useUiFormat } from '../locales/format.js';
-import { Button, Dialog, Input, Label, Muted, Notice, Panel, Stack } from '../ui/index.js';
+import { Button, Dialog, Empty, Input, Label, Muted, Notice, Stack } from '../ui/index.js';
 import { SAVE_SHORTCUT, submitOnShortcut } from '../ui/keyboard.js';
 import { commonMessages } from '../ui/messages.js';
+import { SettingsSection } from '../ui/settings-section.js';
 import {
   type AccountFailure,
   AccountFailureNotice,
@@ -79,70 +80,73 @@ export function YourAccount({ account }: { account: Account }) {
   }, []);
   return (
     <AccountFrame title={t`Your account`} account={account}>
-      <Panel
+      <SettingsSection
         title={t`You`}
         hint={t`Your name and email come from the ${providers} account you first signed in with. Change them there.`}
       >
-        <p className="text-sm font-medium wrap-anywhere" dir="auto">
-          {account.user.name}
+        <p className="text-sm font-medium wrap-anywhere">
+          <bdi>{account.user.name}</bdi>
         </p>
         <p className="text-sm text-muted-foreground wrap-anywhere">
           <bdi dir="ltr">{account.user.email}</bdi>
         </p>
-      </Panel>
+      </SettingsSection>
       <AccountLanguage />
       <Passkeys providers={account.providers} />
-      <Panel title={t`Connected apps`} hint={t`An app can never do more than you can.`}>
+      <SettingsSection title={t`Connected apps`} hint={t`An app can never do more than you can.`}>
         <ConnectedApps showWorkspace onConnectionsLoaded={connectionsLoaded} />
-      </Panel>
+      </SettingsSection>
       <Elevations account={account} connectedLogins={connectedLogins} accessPanel={accessPanel} />
       {account.platformAdmin ? (
-        <Panel>
+        <SettingsSection>
           <a className="underline" href={staffDirectoryHref}>
             <Trans>Manage workspaces</Trans>
           </a>
-        </Panel>
+        </SettingsSection>
       ) : null}
-      <section ref={accessPanel} tabIndex={-1} aria-label={t`Where you have access`}>
-        <Panel title={t`Where you have access`}>
-          {account.organizations.length === 0 ? (
-            <Muted>
-              <Trans>You're not in any workspace yet.</Trans>
-            </Muted>
-          ) : (
-            <div className="flex flex-col gap-4">
-              {account.organizations.map((organization) => (
-                <div key={organization.id} className="flex flex-col gap-1.5 text-sm wrap-anywhere">
-                  {account.organizations.length > 1 || organization.role !== 'member' ? (
-                    <p>
-                      <strong>
-                        <bdi dir="auto">{organization.name}</bdi>
-                      </strong>
+      <SettingsSection
+        ref={accessPanel}
+        tabIndex={-1}
+        aria-label={t`Where you have access`}
+        title={t`Where you have access`}
+      >
+        {account.organizations.length === 0 ? (
+          <Muted>
+            <Trans>You're not in any workspace yet.</Trans>
+          </Muted>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {account.organizations.map((organization) => (
+              <div key={organization.id} className="flex flex-col gap-1.5 text-sm wrap-anywhere">
+                {account.organizations.length > 1 || organization.role !== 'member' ? (
+                  <p>
+                    <strong>
+                      <bdi dir="auto">{organization.name}</bdi>
+                    </strong>
+                    <span className="text-muted-foreground">
+                      {' '}
+                      · {localizedOrganizationRole(i18n, organization.role)}
+                    </span>
+                  </p>
+                ) : null}
+                <ul className="flex flex-col gap-1">
+                  {organization.workspaces.map((workspace) => (
+                    <li key={workspace.id}>
+                      <a className="underline" href={workspaceHref(workspace.slug)}>
+                        <bdi dir="auto">{workspace.name}</bdi>
+                      </a>
                       <span className="text-muted-foreground">
                         {' '}
-                        · {localizedOrganizationRole(i18n, organization.role)}
+                        — {localizedWorkspaceRole(i18n, workspace.role)}
                       </span>
-                    </p>
-                  ) : null}
-                  <ul className="flex flex-col gap-1">
-                    {organization.workspaces.map((workspace) => (
-                      <li key={workspace.id}>
-                        <a className="underline" href={workspaceHref(workspace.slug)}>
-                          <bdi dir="auto">{workspace.name}</bdi>
-                        </a>
-                        <span className="text-muted-foreground">
-                          {' '}
-                          — {localizedWorkspaceRole(i18n, workspace.role)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          )}
-        </Panel>
-      </section>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </SettingsSection>
       <SignOutEverywhere />
     </AccountFrame>
   );
@@ -216,7 +220,7 @@ function Elevations({
     }
   }
   return (
-    <Panel title={t`Active Retainer CLI windows`}>
+    <SettingsSection title={t`Active Retainer CLI windows`}>
       {error ? <ReloadAccountFailure failure={error} /> : null}
       <div ref={list}>
         {visible.map((row) => {
@@ -263,7 +267,7 @@ function Elevations({
           );
         })}
       </div>
-    </Panel>
+    </SettingsSection>
   );
 }
 
@@ -419,7 +423,7 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
     (error !== null && !error.retryable);
   const provider = providerNames(providers, i18n);
   return (
-    <Panel
+    <SettingsSection
       title={t`Passkeys`}
       hint={t`Sign in with your fingerprint, face or device PIN. ${provider} still works too.`}
     >
@@ -431,20 +435,15 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
             </Notice>
           ) : null
         ) : passkeys.length === 0 ? (
-          <Muted>
-            <Trans>You have no passkeys yet.</Trans>
-          </Muted>
+          <Empty title={t`No passkeys yet`} />
         ) : (
-          <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
+          <ul className="flex flex-col divide-y divide-border">
             {passkeys.map((passkey) => {
               const name = passkey.name || t`Passkey`;
               const date = shortDate(passkey.createdAt);
               const label = isolate(name);
               return (
-                <li
-                  key={passkey.id}
-                  className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
-                >
+                <li key={passkey.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
                   <span className="min-w-0 flex-1 wrap-anywhere">
                     <bdi dir="auto">{name}</bdi>
                     <span className="text-muted-foreground">
@@ -570,7 +569,7 @@ function Passkeys({ providers }: { providers: Account['providers'] }) {
           </Stack>
         </form>
       </Dialog>
-    </Panel>
+    </SettingsSection>
   );
 }
 
@@ -618,7 +617,7 @@ function SignOutEverywhere() {
     }
   }
   return (
-    <Panel title={t`Sign out everywhere`}>
+    <SettingsSection>
       <Stack>
         {error ? <ReloadAccountFailure failure={error} reloadRef={reload} /> : null}
         <div>
@@ -649,6 +648,6 @@ function SignOutEverywhere() {
           <Trans>Sign out everywhere</Trans>
         </Button>
       </Dialog>
-    </Panel>
+    </SettingsSection>
   );
 }

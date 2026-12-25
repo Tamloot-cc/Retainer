@@ -76,7 +76,9 @@ function AssertionCard({ assertion }: { assertion: AssertionView }) {
     <Panel>
       <Stack>
         <Row>
-          <Badge>{recordStatus(assertion.status, i18n)}</Badge>
+          <Badge quiet={assertion.status === 'active'}>
+            {recordStatus(assertion.status, i18n)}
+          </Badge>
           <RecordLink id={assertion.recordId}>
             {recordTitle({ label: assertion.recordLabel })}
           </RecordLink>
@@ -476,7 +478,7 @@ export function FieldHistoryDialog({
         ))}
         {hist.data && !hist.data.items.length ? (
           <Muted>
-            <Trans>No assertions for this field.</Trans>
+            <Trans>No assertions for this field</Trans>
           </Muted>
         ) : null}
         <Row>

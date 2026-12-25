@@ -65,9 +65,13 @@ export function JobStateBadge({
         {copy.reasons.missed_start}
       </Badge>
     );
-  if (startStatus) return <Badge>{copy.states[startStatus]}</Badge>;
+  if (startStatus) return <Badge quiet>{copy.states[startStatus]}</Badge>;
   const [label, tone] = states[state];
-  return <Badge tone={tone}>{i18n._(label)}</Badge>;
+  return (
+    <Badge quiet={state !== 'needs_you'} tone={tone}>
+      {i18n._(label)}
+    </Badge>
+  );
 }
 
 /** A plan's status, with a self-pause called out. */

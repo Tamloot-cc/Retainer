@@ -127,7 +127,9 @@ export function ExtensionsPage() {
                       }
                     />
                     <Row>
-                      <Badge tone={tone}>{label}</Badge>
+                      <Badge quiet={tone === 'success'} tone={tone}>
+                        {label}
+                      </Badge>
                       {upgrade ? (
                         <Badge>
                           {upgrade.reason === 'ai_review_required'

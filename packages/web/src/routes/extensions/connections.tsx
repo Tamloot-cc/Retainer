@@ -283,7 +283,7 @@ export function MemberConnectionPanel({
               ) : null}
               <ConnectionScan connection={own} />
               {own.lastError ? (
-                <Notice>
+                <Notice warning>
                   {gmail && own.lastError === 'provider_unauthorized'
                     ? t`Gmail access ended. Disconnect this account and connect it again.`
                     : connectionError(own.lastError, undefined, undefined, i18n)}
@@ -373,7 +373,10 @@ export function MemberConnectionPanel({
       ) : null}
       {members?.length ? (
         <ExtensionCard title={t`Member connections`} icon={UsersRound}>
-          <ul aria-label={t`Other member connections`} className="@container space-y-2">
+          <ul
+            aria-label={t`Other member connections`}
+            className="@container divide-y divide-border"
+          >
             {members.map((c) => {
               const owner = c.owner.name ?? c.owner.id;
               const reason = c.releaseIncompleteAt
@@ -382,7 +385,7 @@ export function MemberConnectionPanel({
                   ? connectionError(c.lastError, c, provider, i18n)
                   : null;
               return (
-                <li key={c.id} className="space-y-3 rounded-md border border-border px-3 py-3">
+                <li key={c.id} className="space-y-3 py-3 first:pt-0 last:pb-0">
                   <div className="grid gap-3 @min-[40rem]:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)] @min-[40rem]:items-center">
                     <div className="min-w-0 space-y-1">
                       <p dir="auto" className="text-sm font-semibold wrap-anywhere">
@@ -429,7 +432,7 @@ function ConnectionBadges({ connection: { state, health } }: { connection: Exten
   const { i18n } = useLingui();
   return (
     <Row>
-      <Badge tone={state === 'active' ? 'success' : 'neutral'}>{label(state, i18n)}</Badge>
+      <Badge quiet={state === 'active'}>{label(state, i18n)}</Badge>
       {health !== 'ok' && health !== state ? (
         <Badge tone="pending">{label(health, i18n)}</Badge>
       ) : null}
@@ -889,7 +892,9 @@ function OAuthConnection({
           {scanLine}
         </>
       )}
-      {c.lastError ? <Notice>{connectionError(c.lastError, c, provider, i18n)}</Notice> : null}
+      {c.lastError ? (
+        <Notice warning>{connectionError(c.lastError, c, provider, i18n)}</Notice>
+      ) : null}
       {broken ? (
         <Muted small>
           <Trans>

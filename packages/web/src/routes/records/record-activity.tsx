@@ -537,22 +537,16 @@ export function RecordActivity({
         ) : null}
         {activity.isPending ? <EntryLoading label={t`Loading activity…`} /> : null}
         {activity.data && !items.length ? (
-          <div className="flex flex-col items-center">
-            <Empty
-              quiet
-              title={filtered ? t`No matching activity` : t`No activity yet`}
-              description={
-                filtered
-                  ? t`Try another search or change the filters.`
-                  : t`Conversations, appointments and updates will appear here.`
-              }
-            />
-            {filtered ? (
-              <Button size="small" variant="ghost" onClick={reset}>
-                <Trans>Show all activity</Trans>
-              </Button>
-            ) : null}
-          </div>
+          <Empty
+            title={filtered ? t`No matching activity` : t`No activity yet`}
+            action={
+              filtered ? (
+                <Button size="small" onClick={reset}>
+                  <Trans>Show all activity</Trans>
+                </Button>
+              ) : undefined
+            }
+          />
         ) : null}
         {groupByDay(items).map((group) => (
           <section key={group.day}>

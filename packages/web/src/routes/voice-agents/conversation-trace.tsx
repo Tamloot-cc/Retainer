@@ -286,7 +286,9 @@ function ActionStep({ step }: { step: StepOf<'action'> }) {
           <TraceTitle className={`${WRAP} font-medium text-foreground`}>
             {plainName(name)}
           </TraceTitle>
-          <Badge tone={tone}>{i18n._(label)}</Badge>
+          <Badge quiet={outcome === 'done'} tone={tone}>
+            {i18n._(label)}
+          </Badge>
           {afterCall ? (
             <Badge tone="pending">
               <Trans>After the call</Trans>

@@ -1033,10 +1033,6 @@ msgstr "הכנת טיוטת הגדרות קול…"
 msgid "Each call"
 msgstr "כל שיחה"
 
-#: src/routes/recordings/list.tsx
-msgid "Each recording becomes an event with its text."
-msgstr "כל הקלטה הופכת לאירוע עם הטקסט שלה."
-
 #: src/routes/events/activity.tsx
 msgid "Earlier values come back where possible. Newer edits stay."
 msgstr "ערכים קודמים חוזרים כשאפשר. עריכות חדשות יותר נשארות."
@@ -1297,6 +1293,10 @@ msgstr "הפעולה נכשלה"
 msgid "It reads your records, searches the web and saves what it learns. It never overrides a person’s changes. Only you can see your chats."
 msgstr "הסוכן קורא את הרשומות, מחפש ברשת ושומר את מה שלמד. הוא לא דורס שינויים של אנשים. רק לך יש גישה לצ׳אטים שלך."
 
+#: src/routes/recordings/page.tsx
+msgid "It takes permission to make changes."
+msgstr "נדרשת הרשאה לביצוע שינויים."
+
 #: src/routes/voice-agents/decision-card.tsx
 msgid "It uses accounts of {others}, who must allow it first."
 msgstr "הסוכן משתמש בחשבונות של {others}, שנדרש אישור מהם תחילה."
@@ -1498,20 +1498,20 @@ msgid "New recordings require approved workspace destinations."
 msgstr "הקלטות חדשות דורשות יעדים מאושרים בסביבת העבודה."
 
 #: src/routes/events/activity.tsx
-msgid "New records, conversations and agent updates show up here."
-msgstr "רשומות חדשות, שיחות ועדכוני סוכנים מופיעים כאן."
-
-#: src/routes/events/activity.tsx
 msgid "Next / previous activity"
 msgstr "פעילות הבאה / הקודמת"
 
 #: src/routes/events/activity.tsx
-msgid "No activity matches your search"
-msgstr "לא נמצאה פעילות התואמת לחיפוש"
+msgid "No activity yet"
+msgstr "אין עדיין פעילות"
 
 #: src/routes/agent/chat.tsx
 msgid "No chats yet"
 msgstr "עדיין אין צ׳אטים"
+
+#: src/routes/events/activity.tsx
+msgid "No matching activity"
+msgstr "לא נמצאה פעילות תואמת"
 
 #: src/routes/agent/mentions.ts
 msgid "No matching contacts"
@@ -1520,6 +1520,10 @@ msgstr "לא נמצאו אנשי קשר מתאימים"
 #: src/routes/events/event-details.tsx
 msgid "No matching record"
 msgstr "לא נמצאה רשומה מתאימה"
+
+#: src/routes/events/event-details.tsx
+msgid "No matching records"
+msgstr "אין רשומות תואמות"
 
 #: src/routes/agent/composer.tsx
 msgid "No matching skills"
@@ -1538,8 +1542,8 @@ msgid "No notes destination"
 msgstr "אין יעד לסיכום"
 
 #: src/routes/voice-agents/numbers.tsx
-msgid "No number yet."
-msgstr "אין מספר עדיין."
+msgid "No number yet"
+msgstr "אין עדיין מספר"
 
 #: src/routes/voice-agents/numbers.tsx
 msgid "No number yet. An Admin chooses one."
@@ -1553,9 +1557,9 @@ msgstr "אין מספר עדיין. מפעיל המערכת מוסיף מספר�
 msgid "No participants"
 msgstr "אין משתתפים"
 
-#: src/routes/events/event-details.tsx
-msgid "No records match."
-msgstr "לא נמצאו רשומות מתאימות."
+#: src/routes/recordings/list.tsx
+msgid "No recordings yet"
+msgstr "אין עדיין הקלטות"
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "No result came back"
@@ -1618,10 +1622,6 @@ msgstr "סיכום עבור {0}"
 #: src/routes/voice-agents/page.tsx
 msgid "Nothing is set up yet. Ask the agent to continue."
 msgstr "עוד לא הוגדר דבר. אפשר לבקש מהסוכן להמשיך."
-
-#: src/routes/recordings/list.tsx
-msgid "Nothing recorded yet"
-msgstr "עדיין אין הקלטות"
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Nothing to show yet. A call shows here once it ends."
@@ -1919,8 +1919,8 @@ msgid "Recording"
 msgstr "בהקלטה"
 
 #: src/routes/recordings/page.tsx
-msgid "Recording is for workspace members who can make changes."
-msgstr "הקלטה זמינה לחברי סביבת העבודה שיכולים לבצע שינויים."
+msgid "Recording is off in this workspace"
+msgstr "ההקלטה כבויה בסביבת העבודה הזו"
 
 #: src/routes/recordings/page.tsx
 msgid "Recording is turned off in this workspace."
@@ -1935,8 +1935,8 @@ msgid "Recording is unavailable. Ask an admin to check the recording settings."
 msgstr "הקלטה אינה זמינה. אפשר לפנות למנהל מערכת לבדיקת הגדרות ההקלטה."
 
 #: src/routes/recordings/page.tsx
-msgid "Recording isn’t available on this server."
-msgstr "הקלטה אינה זמינה בשרת הזה."
+msgid "Recording isn’t available on this server"
+msgstr "הקלטה אינה זמינה בשרת הזה"
 
 #: src/routes/recordings/page.tsx
 msgid "Recording now"
@@ -2826,17 +2826,9 @@ msgstr "ניסה, אך הפעולה נכשלה"
 msgid "Try again"
 msgstr "ניסיון נוסף"
 
-#: src/routes/events/activity.tsx
-msgid "Try another search or remove a filter."
-msgstr "אפשר לנסות חיפוש אחר או להסיר סינון."
-
 #: src/routes/voice-agents/page.tsx
 msgid "Try it"
 msgstr "ניסיון"
-
-#: src/routes/recordings/page.tsx
-msgid "Turn it on in Settings to record meetings and upload audio."
-msgstr "אפשר להפעיל אותה בהגדרות כדי להקליט פגישות ולהעלות קובצי שמע."
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Turn on"
@@ -3159,8 +3151,8 @@ msgid "You are already recording this meeting."
 msgstr "כבר מתבצעת הקלטה של הפגישה שלך."
 
 #: src/routes/recordings/page.tsx
-msgid "You can’t record in this workspace."
-msgstr "לא ניתן להקליט בסביבת העבודה הזו."
+msgid "You can’t record in this workspace"
+msgstr "לא ניתן להקליט בסביבת העבודה הזו"
 
 #: src/routes/recordings/parts.ts
 msgid "You don’t have permission to change this recording."
@@ -3185,7 +3177,3 @@ msgstr "ההקלטות שלך"
 #: src/routes/agent/model.ts
 msgid "your role doesn't allow it"
 msgstr "התפקיד שלך אינו מאפשר זאת"
-
-#: src/routes/events/activity.tsx
-msgid "Your workspace story starts here"
-msgstr "הסיפור של סביבת העבודה מתחיל כאן"

@@ -262,7 +262,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                 </Muted>
               ) : null}
               {unresolved && !status ? (
-                <Notice>
+                <Notice warning>
                   <Trans>A previous send is unresolved. Check the Business App.</Trans>
                 </Notice>
               ) : null}

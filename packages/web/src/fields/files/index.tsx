@@ -164,7 +164,7 @@ export function Input({ field, value, onChange, onBusyChange, controlState }: In
           }}
         />
       </label>
-      {error ? <Notice>{error}</Notice> : null}
+      {error ? <Notice error>{error}</Notice> : null}
     </Stack>
   );
 }

@@ -154,7 +154,7 @@ export function FieldDetails({
           ) : null}
           <Property label={t`Owner`}>
             <Row>
-              <OwnerBadge owner={field.owner} />
+              <OwnerBadge owner={field.owner} quiet />
               <Muted>{i18n._(OWNERS[field.owner].hint)}</Muted>
             </Row>
           </Property>
@@ -276,7 +276,7 @@ export function FieldDetails({
             </PropertyList>
           ) : (
             <Muted>
-              <Trans>No options yet.</Trans>
+              <Trans>No options yet</Trans>
             </Muted>
           )}
         </Section>

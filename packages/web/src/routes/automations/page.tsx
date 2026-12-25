@@ -119,7 +119,6 @@ export function AutomationsPage() {
   return (
     <Page
       title={copy.title}
-      titleInHeader
       {...(hebrew && { dir: 'rtl', lang: 'he' })}
       actions={canCreate && <NewAutomation origin={search} />}
     >
@@ -223,21 +222,7 @@ export function AutomationsPage() {
             </div>
           )}
           {query.isSuccess && !items.length && !setups.length && (
-            <Empty
-              title={search.q ? copy.noMatch : copy.empty[filter]}
-              action={
-                !search.q && canCreate && filter === 'active' ? (
-                  <NewAutomation origin={search} />
-                ) : undefined
-              }
-              description={
-                search.q
-                  ? copy.changeSearch
-                  : filter === 'active' && canCreate
-                    ? copy.gettingStarted
-                    : undefined
-              }
-            />
+            <Empty title={search.q ? copy.noMatch : copy.empty[filter]} />
           )}
           <ReadMore query={query} label={copy.more} failure={copy.moreError} />
         </section>
@@ -835,12 +820,11 @@ function AutomationRow({
               <Badge tone="pending">{copy.reasons.missed_start}</Badge>
             ) : !quiet || origin.filter ? (
               <Badge
+                quiet={state === 'done' || state === 'active'}
                 tone={
-                  state === 'done' || state === 'active'
-                    ? 'success'
-                    : state === 'blocked' || state === 'paused' || state === 'needs_you'
-                      ? 'pending'
-                      : undefined
+                  state === 'blocked' || state === 'paused' || state === 'needs_you'
+                    ? 'pending'
+                    : undefined
                 }
               >
                 {copy.states[state]}

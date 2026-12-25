@@ -187,7 +187,10 @@ export function JobTriggers({ planId, triggers }: { planId: string; triggers: Jo
           return (
             <li key={trigger.id} className="space-y-1 py-2 text-sm">
               <div className="flex flex-wrap items-start gap-2">
-                <Badge tone={trigger.status === 'blocked' ? 'error' : 'neutral'}>
+                <Badge
+                  quiet={trigger.status === 'enabled'}
+                  tone={trigger.status === 'blocked' ? 'error' : 'neutral'}
+                >
                   {i18n._(statusWords[trigger.status])}
                 </Badge>
                 <div className="min-w-0 flex-1 space-y-0.5">

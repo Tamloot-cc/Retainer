@@ -181,7 +181,7 @@ export function DiagramInspector({
           </section>
         ) : !selection.row ? (
           <Muted>
-            <Trans>No relationships shown.</Trans>
+            <Trans>No relationships shown</Trans>
           </Muted>
         ) : null}
 

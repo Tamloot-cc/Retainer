@@ -43,7 +43,7 @@ function PlanPage({ planId }: { planId: string }) {
     );
   const title = plan?.name ?? t`Automation`;
   return (
-    <Page title={title} breadcrumbs={<AutomationBreadcrumbs current={title} />}>
+    <Page title={title} breadcrumbs={<AutomationBreadcrumbs />}>
       {readError ??
         (plan ? (
           <Notice error>

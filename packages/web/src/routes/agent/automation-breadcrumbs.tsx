@@ -1,17 +1,16 @@
 import { useLingui } from '@lingui/react/macro';
 import { Link, useLocation } from '@tanstack/react-router';
-import { ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useAutomationCopy } from '../automations/copy.js';
 
+/** The way back from an automation's page; the page's own title is its heading. */
 export function AutomationBreadcrumbs({
   planId,
   planName,
-  current,
 }: {
   planId?: string;
   planName?: string | null;
-  current: string;
 }) {
   const { t } = useLingui();
   const copy = useAutomationCopy();
@@ -25,8 +24,11 @@ export function AutomationBreadcrumbs({
             to="/automations"
             search={search ?? {}}
             state={{ automationItem: state?.automationItem }}
-            className="inline-flex items-center pointer-coarse:min-h-11 hover:underline"
+            className="inline-flex items-center gap-1 pointer-coarse:min-h-11 hover:underline"
           >
+            {planId ? null : (
+              <ChevronLeft aria-hidden size={14} className="shrink-0 rtl:rotate-180" />
+            )}
             {copy.title}
           </Link>
         </li>
@@ -42,11 +44,6 @@ export function AutomationBreadcrumbs({
             </Link>
           </Crumb>
         ) : null}
-        <Crumb>
-          <span aria-current="page" className="truncate font-medium text-foreground">
-            <bdi>{current}</bdi>
-          </span>
-        </Crumb>
       </ol>
     </nav>
   );

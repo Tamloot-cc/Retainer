@@ -701,11 +701,6 @@ msgstr "הכול"
 msgid "All {0} in progress stop. Its start rules can still start new ones."
 msgstr "כל ה{0} שבתהליך נעצרים. כללי ההתחלה עדיין יכולים להתחיל חדשים."
 
-#: src/routes/extensions/detail.tsx
-#: src/routes/extensions/setup.tsx
-msgid "All extensions"
-msgstr "כל ההרחבות"
-
 #: src/routes/extensions/run-history.tsx
 msgid "All runs"
 msgstr "כל ההרצות"
@@ -1878,10 +1873,6 @@ msgid "days"
 msgstr "ימים"
 
 #: src/routes/automations/setup.tsx
-msgid "Decision"
-msgstr "החלטה"
-
-#: src/routes/automations/setup.tsx
 #: src/routes/jobs/bulk-review.tsx
 #: src/routes/jobs/draft-decision.tsx
 msgid "Decline"
@@ -1917,10 +1908,6 @@ msgstr "מחיקה לצמיתות"
 #: src/routes/automations/agent-changes.tsx
 msgid "Deleted by {agent}"
 msgstr "נמחק על ידי {agent}"
-
-#: src/routes/automations/copy.ts
-msgid "Describe what you want Retainer to do in Chat."
-msgstr "אפשר לתאר בצ׳אט מה תרצו ש־Retainer יעשה."
 
 #: src/routes/extensions/bindings.tsx
 msgid "Destination"
@@ -3688,12 +3675,8 @@ msgid "No archived automations"
 msgstr "אין אוטומציות בארכיון"
 
 #: src/routes/automations/copy.ts
-msgid "No automations are off"
+msgid "No automations that are off"
 msgstr "אין אוטומציות כבויות"
-
-#: src/routes/automations/copy.ts
-msgid "No automations match your search"
-msgstr "לא נמצאו אוטומציות מתאימות"
 
 #: src/routes/extensions/run-history.tsx
 msgid "No cancelled runs"
@@ -3708,8 +3691,12 @@ msgid "No completed scan yet"
 msgstr "טרם הושלמה סריקה"
 
 #: src/routes/automations/conversations.tsx
-msgid "No conversations yet."
-msgstr "אין עדיין שיחות."
+msgid "No conversations yet"
+msgstr "אין עדיין שיחות"
+
+#: src/routes/automations/copy.ts
+msgid "No ended automations"
+msgstr "אין אוטומציות שהסתיימו"
 
 #: src/routes/extensions/list.tsx
 msgid "No extensions available"
@@ -3739,17 +3726,21 @@ msgstr "מפסיק להמתין בין {what}."
 msgid "No mapped fields were eligible to fill."
 msgstr "לא נמצאו שדות ממופים שניתן למלא."
 
+#: src/routes/automations/copy.ts
+msgid "No matching automations"
+msgstr "אין אוטומציות תואמות"
+
 #: src/routes/jobs/preview.tsx
-msgid "No matching records or events."
-msgstr "לא נמצאו רשומות או אירועים מתאימים."
+msgid "No matching records or events"
+msgstr "אין רשומות או אירועים תואמים"
 
 #: src/routes/extensions/detail.tsx
-msgid "No model calls yet this month."
-msgstr "אין עדיין קריאות למודלים החודש."
+msgid "No model calls this month yet"
+msgstr "אין עדיין קריאות למודלים החודש"
 
 #: src/routes/automations/setup-tab.tsx
-msgid "No number yet."
-msgstr "אין מספר עדיין."
+msgid "No number yet"
+msgstr "אין עדיין מספר"
 
 #: src/routes/automations/copy.ts
 msgid "No paused automations"
@@ -3777,16 +3768,20 @@ msgstr "אין הרצות בעמוד זה"
 
 #: src/routes/extensions/run-history.tsx
 #: src/routes/jobs/start-window.tsx
-msgid "No runs yet."
-msgstr "אין עדיין הרצות."
+msgid "No runs yet"
+msgstr "אין עדיין הרצות"
+
+#: src/routes/extensions/detail.tsx
+msgid "No settings"
+msgstr "אין הגדרות"
 
 #: src/routes/extensions/run-history.tsx
 msgid "No successful runs"
 msgstr "אין הרצות מוצלחות"
 
 #: src/routes/extensions/detail.tsx
-msgid "No successful source scan yet."
-msgstr "עדיין לא הושלמה סריקה מוצלחת של המקור."
+msgid "No successful source scan yet"
+msgstr "עדיין לא הושלמה סריקה מוצלחת של המקור"
 
 #: src/routes/jobs/input-fields.tsx
 msgid "No value"
@@ -3802,12 +3797,12 @@ msgid "None could be retried. Open them to see why."
 msgstr "לא ניתן היה לנסות שוב. פתחו כדי לראות למה."
 
 #: src/routes/automations/people.tsx
-msgid "None have ended yet."
-msgstr "עוד לא הסתיים דבר."
+msgid "None have ended yet"
+msgstr "עוד לא הסתיים דבר"
 
 #: src/routes/automations/people.tsx
-msgid "None in progress."
-msgstr "אין כרגע דבר בתהליך."
+msgid "None in progress"
+msgstr "אין כרגע דבר בתהליך"
 
 #: src/routes/jobs/plain.ts
 msgid "not approved yet"
@@ -3913,10 +3908,6 @@ msgstr "לא בוצע שינוי."
 #: src/routes/automations/copy.ts
 msgid "Nothing goes out until it is fixed and resumed."
 msgstr "שום דבר לא יוצא עד שהיא מתוקנת ומחודשת."
-
-#: src/routes/automations/copy.ts
-msgid "Nothing has ended yet"
-msgstr "עוד לא הסתיים דבר"
 
 #: src/routes/automations/copy.ts
 msgid "Nothing needs attention"
@@ -4898,10 +4889,6 @@ msgstr "הרצות"
 #: src/routes/extensions/detail.tsx
 msgid "Runs"
 msgstr "הרצות"
-
-#: src/routes/extensions/run-history.tsx
-msgid "Runs appear here as the extension does work."
-msgstr "הרצות מופיעות כאן כשההרחבה עובדת."
 
 #: src/routes/jobs/plan-controls.tsx
 msgid "Runs once, now, from"
@@ -6049,10 +6036,6 @@ msgstr "ההרחבה יכולה לגשת לנתונים בכל סביבת העב
 msgid "This extension has no bindings to edit."
 msgstr "להרחבה הזו אין שיוכים לעריכה."
 
-#: src/routes/extensions/detail.tsx
-msgid "This extension has no settings"
-msgstr "אין הגדרות להרחבה זו"
-
 #: src/routes/extensions/setup.tsx
 msgid "This extension is already on the newest version."
 msgstr "ההרחבה הזו כבר בגרסה העדכנית ביותר."
@@ -6210,10 +6193,6 @@ msgstr "ניסיון נוסף"
 #: src/routes/jobs/plan-controls.tsx
 msgid "Try again to recover the run with the same inputs."
 msgstr "אפשר לנסות שוב כדי לשחזר את ההרצה עם אותו קלט."
-
-#: src/routes/automations/copy.ts
-msgid "Try another name or clear the search."
-msgstr "אפשר לנסות שם אחר או לנקות את החיפוש."
 
 #: src/routes/jobs/preview.tsx
 msgid "Try it"

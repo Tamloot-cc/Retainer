@@ -52,7 +52,7 @@ test('Mac help describes the active list and preserves selection, typing and foc
   await expect(help.getByText('Search workspace')).toBeVisible();
   await expect(help.getByText(`New ${isolatedName('Person')}`)).toHaveCount(0);
   await search.fill('no such shortcut');
-  await expect(help.getByText('No matching shortcuts.')).toBeVisible();
+  await expect(help.getByText('No matching shortcuts')).toBeVisible();
   await keys(page).press('Escape');
   await expect(first).toBeFocused();
 
@@ -85,9 +85,7 @@ test('Mac help describes the active list and preserves selection, typing and foc
   await expect(listSearch).toHaveValue('cjk?');
   await expect(help).toHaveCount(0);
   await listSearch.fill('No matching name');
-  await expect(
-    page.getByText(`No ${isolatedName('People')} match “${isolatedName('No matching name')}”`),
-  ).toBeVisible();
+  await expect(page.getByText(`No matching ${isolatedName('People')}`)).toBeVisible();
   await listSearch.fill('Dana');
   await expect(second).toBeVisible();
   await expect(first).toHaveCount(0);

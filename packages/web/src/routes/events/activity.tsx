@@ -277,16 +277,7 @@ export function ActivityPage() {
         ) : null}
         {feed.data && !feed.error && !days.length ? (
           <Empty
-            title={
-              narrowed(filters) || search.q
-                ? t`No activity matches your search`
-                : t`Your workspace story starts here`
-            }
-            description={
-              narrowed(filters) || search.q
-                ? t`Try another search or remove a filter.`
-                : t`New records, conversations and agent updates show up here.`
-            }
+            title={narrowed(filters) || search.q ? t`No matching activity` : t`No activity yet`}
           />
         ) : null}
         <div ref={activityRows} className="contents">

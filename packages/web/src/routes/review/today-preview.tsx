@@ -93,7 +93,7 @@ export function TodayPreview() {
         </Loading>
       )}
       {calendar.data && !connected && (
-        <Notice>
+        <Notice warning={calendars.some((item) => item.needsReconnect)}>
           {calendars.some((item) => item.needsReconnect)
             ? t`Your calendar stopped syncing. Reconnect it to see upcoming meetings.`
             : t`Your calendar is not connected. Open Calendar to connect it.`}{' '}
@@ -130,7 +130,7 @@ export function TodayPreview() {
         </ul>
       ) : calendar.isSuccess && connected && !stale && !incomplete ? (
         <Muted>
-          <Trans>No upcoming calendar entries today.</Trans>
+          <Trans>Nothing else on the calendar today</Trans>
         </Muted>
       ) : null}
     </section>

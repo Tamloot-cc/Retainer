@@ -338,8 +338,8 @@ msgid "No matches"
 msgstr "No matches"
 
 #: src/ui/shortcuts.tsx
-msgid "No matching shortcuts."
-msgstr "No matching shortcuts."
+msgid "No matching shortcuts"
+msgstr "No matching shortcuts"
 
 #: src/ui/toaster.tsx
 msgid "Notifications"

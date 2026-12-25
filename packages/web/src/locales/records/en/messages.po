@@ -692,10 +692,6 @@ msgstr "Change workspace structure?"
 msgid "changes"
 msgstr "changes"
 
-#: src/routes/schema/history-tab.tsx
-msgid "Changes appear here when an agent proposes one or a template is applied."
-msgstr "Changes appear here when an agent proposes one or a template is applied."
-
 #: src/routes/review/today-preview.tsx
 msgid "Check calendar connection"
 msgstr "Check calendar connection"
@@ -878,10 +874,6 @@ msgstr "Contact: {0} ({fields}). Conversation: {1} ({2})."
 #: src/routes/schema/schema.tsx
 msgid "Conversation: {0}. Notes: {1}."
 msgstr "Conversation: {0}. Notes: {1}."
-
-#: src/routes/records/record-activity.tsx
-msgid "Conversations, appointments and updates will appear here."
-msgstr "Conversations, appointments and updates will appear here."
 
 #. placeholder {0}: v.lat
 #. placeholder {1}: v.lng
@@ -1585,10 +1577,6 @@ msgstr "Full screen"
 msgid "Go to "
 msgstr "Go to "
 
-#: src/routes/review/review.tsx
-msgid "Go to the first page to see what still needs review."
-msgstr "Go to the first page to see what still needs review."
-
 #: src/routes/schema/calendar-settings.tsx
 msgid "Hidden records do not block time."
 msgstr "Hidden records do not block time."
@@ -2092,8 +2080,8 @@ msgid "No activity yet"
 msgstr "No activity yet"
 
 #: src/routes/records/record-view.tsx
-msgid "No assertions for this field."
-msgstr "No assertions for this field."
+msgid "No assertions for this field"
+msgstr "No assertions for this field"
 
 #: src/routes/schema/schema-model.ts
 msgid "no changes"
@@ -2117,52 +2105,42 @@ msgid "No destinations configured"
 msgstr "No destinations configured"
 
 #: src/routes/records/agent-context.tsx
-msgid "No events."
-msgstr "No events."
+msgid "No events yet"
+msgstr "No events yet"
 
+#: src/routes/records/agent-context.tsx
 #: src/routes/records/record-memory.tsx
 msgid "No facts yet"
 msgstr "No facts yet"
 
-#: src/routes/records/agent-context.tsx
-msgid "No facts."
-msgstr "No facts."
-
 #: src/routes/schema/objects-tab.tsx
-msgid "No fields"
-msgstr "No fields"
-
-#: src/routes/review/review.tsx
-msgid "No items in this category"
-msgstr "No items in this category"
-
-#: src/routes/review/review.tsx
-msgid "No items on this page"
-msgstr "No items on this page"
-
-#: src/routes/records/record-memory.tsx
-msgid "No linked records"
-msgstr "No linked records"
+msgid "No fields yet"
+msgstr "No fields yet"
 
 #: src/routes/records/agent-context.tsx
-msgid "No linked records."
-msgstr "No linked records."
+#: src/routes/records/record-memory.tsx
+msgid "No linked records yet"
+msgstr "No linked records yet"
 
 #: src/routes/records/record-activity.tsx
 msgid "No matching activity"
 msgstr "No matching activity"
 
+#: src/routes/records/record-history.tsx
+msgid "No matching changes"
+msgstr "No matching changes"
+
 #: src/routes/schema/objects-tab.tsx
 msgid "No matching fields"
 msgstr "No matching fields"
 
+#: src/routes/schema/diagram-tab.tsx
+msgid "No matching objects"
+msgstr "No matching objects"
+
 #: src/fields/member/member.tsx
 msgid "No members found"
 msgstr "No members found"
-
-#: src/routes/schema/diagram-tab.tsx
-msgid "No objects found."
-msgstr "No objects found."
 
 #: src/routes/schema/diagram-tab.tsx
 #: src/routes/schema/objects-tab.tsx
@@ -2174,16 +2152,16 @@ msgid "No one"
 msgstr "No one"
 
 #: src/routes/schema/field-sheet.tsx
-msgid "No options yet."
-msgstr "No options yet."
+msgid "No options yet"
+msgstr "No options yet"
 
 #: src/routes/records/merge.tsx
-msgid "No other matching records."
-msgstr "No other matching records."
+msgid "No other matching records"
+msgstr "No other matching records"
 
 #: src/routes/schema/diagram-inspector.tsx
-msgid "No relationships shown."
-msgstr "No relationships shown."
+msgid "No relationships shown"
+msgstr "No relationships shown"
 
 #: src/provenance/index.tsx
 #: src/routes/records/agent-context.tsx
@@ -2194,13 +2172,9 @@ msgstr "No source event"
 msgid "No two records can share a value"
 msgstr "No two records can share a value"
 
-#: src/routes/review/today-preview.tsx
-msgid "No upcoming calendar entries today."
-msgstr "No upcoming calendar entries today."
-
 #: src/routes/records/agent-context.tsx
-msgid "No values."
-msgstr "No values."
+msgid "No values yet"
+msgstr "No values yet"
 
 #: src/routes/schema/calendar-settings.tsx
 msgid "Nobody"
@@ -2238,18 +2212,21 @@ msgstr "Not the current value"
 msgid "not unique"
 msgstr "not unique"
 
-#. placeholder {0}: object.labelPlural
-#: src/routes/schema/objects-tab.tsx
-msgid "Nothing in {0} matches “{query}”."
-msgstr "Nothing in {0} matches “{query}”."
-
-#: src/routes/records/record-history.tsx
-msgid "Nothing matches these filters"
-msgstr "Nothing matches these filters"
+#: src/routes/review/today-preview.tsx
+msgid "Nothing else on the calendar today"
+msgstr "Nothing else on the calendar today"
 
 #: src/routes/review/assigned-to-you.tsx
 msgid "Nothing new was assigned to you in the last 14 days."
 msgstr "Nothing new was assigned to you in the last 14 days."
+
+#: src/routes/review/review.tsx
+msgid "Nothing on this page. Go to the first page to see what still needs review."
+msgstr "Nothing on this page. Go to the first page to see what still needs review."
+
+#: src/routes/review/review.tsx
+msgid "Nothing to review here"
+msgstr "Nothing to review here"
 
 #: src/fields/index.ts
 msgid "Number"
@@ -2420,7 +2397,6 @@ msgid "Outgoing chat"
 msgstr "Outgoing chat"
 
 #: src/routes/schema/field-sheet.tsx
-#: src/routes/schema/objects-tab.tsx
 msgid "Owner"
 msgstr "Owner"
 
@@ -3372,10 +3348,6 @@ msgstr "Token budget"
 msgid "Try again"
 msgstr "Try again"
 
-#: src/routes/records/record-activity.tsx
-msgid "Try another search or change the filters."
-msgstr "Try another search or change the filters."
-
 #: src/routes/schema/field-sheet.tsx
 #: src/routes/schema/objects-tab.tsx
 msgid "Type"
@@ -3538,10 +3510,6 @@ msgstr "Values citing this event"
 msgid "Values it gave other records are retracted. Facts with no other live source are hidden. It can’t be restored from the app."
 msgstr "Values it gave other records are retracted. Facts with no other live source are hidden. It can’t be restored from the app."
 
-#: src/routes/records/record-history.tsx
-msgid "Values set on these fields appear here, newest first."
-msgstr "Values set on these fields appear here, newest first."
-
 #. placeholder {0}: schema.workspace.schemaVersion
 #: src/routes/schema/schema.tsx
 msgid "Version {0}"
@@ -3587,10 +3555,6 @@ msgstr "View that record"
 #: src/routes/review/review.tsx
 msgid "We couldn’t link this participant to an active record."
 msgstr "We couldn’t link this participant to an active record."
-
-#: src/routes/records/record-memory.tsx
-msgid "What agents learn about this record appears here, with where they read it."
-msgstr "What agents learn about this record appears here, with where they read it."
 
 #: src/routes/records/agent-context.tsx
 msgid "What an agent gets when it reads this record"

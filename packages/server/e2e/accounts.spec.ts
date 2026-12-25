@@ -127,7 +127,7 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
     'Workspace name',
     'The address stays the same, so links and agents keep working.',
   );
-  await expect(page.getByRole('heading', { name: 'Delete workspace' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete workspace' })).toBeVisible();
   const settingsAddress = page.url();
   await workspaceName.fill('Ana Sales Team');
   await Promise.all([
@@ -374,7 +374,7 @@ test('a person adds a passkey and signs in with it', async ({
   const workspaceUrl = page.url();
 
   await page.goto(`${a.url}/app/account`);
-  await expect(page.getByText('You have no passkeys yet.')).toBeVisible();
+  await expect(page.getByText('No passkeys yet')).toBeVisible();
   // A day after signing in, adding one asks for a fresh sign-in instead of failing.
   await a.owner`update sessions set created_at = now() - interval '2 days'`;
   await page.getByRole('button', { name: 'Add a passkey' }).click();

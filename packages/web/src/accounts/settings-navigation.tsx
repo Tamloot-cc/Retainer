@@ -118,7 +118,6 @@ export function SettingsFrame({
   const { session } = useWorkspace();
   return (
     <Page
-      titleInHeader
       title={
         <>
           <Trans>Settings</Trans>

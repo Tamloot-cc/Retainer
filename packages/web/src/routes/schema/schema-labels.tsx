@@ -20,11 +20,11 @@ export const OWNERS: Record<
   agent: { label: msg`Agent`, icon: Bot, hint: msg`Proposed by an agent and approved` },
 };
 
-export function OwnerBadge({ owner }: { owner: SchemaOwner }) {
+export function OwnerBadge({ owner, quiet = false }: { owner: SchemaOwner; quiet?: boolean }) {
   const { i18n } = useLingui();
   const { label, icon: Icon } = OWNERS[owner];
   return (
-    <Badge>
+    <Badge quiet={quiet}>
       <Icon size={12} aria-hidden />
       {i18n._(label)}
     </Badge>

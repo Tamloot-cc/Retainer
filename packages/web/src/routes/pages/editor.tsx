@@ -146,7 +146,7 @@ function SourceFields({
         ) : null}
       </FormField>
       <Disclosure summary={t`Personalize each link`}>
-        <div className="grid gap-3 px-3 pb-3">
+        <div className="grid gap-3 pt-2">
           <p className="text-sm text-muted-foreground">
             <Trans>
               Filled in for each link, in <code dir="ltr">window.retainer.data</code>. The visitor

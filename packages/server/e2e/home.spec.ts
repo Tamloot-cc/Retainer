@@ -527,7 +527,7 @@ test('an empty workspace welcomes people, and old activity and review links stil
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  await expect(page.getByText('Your workspace story starts here')).toBeVisible();
+  await expect(page.getByText('No activity yet')).toBeVisible();
   await page.goto(`${r.url}/app/activity?tab=events&channel=zoom`);
   await expect(page).toHaveURL(/\/app\/\?.*tab=events.*channel=zoom/);
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
@@ -539,7 +539,7 @@ test('an empty workspace welcomes people, and old activity and review links stil
 test('new activity waits for the person to refresh the feed', async ({ page, retainer: r }) => {
   await page.clock.install();
   await signIn(page, r.url, r.keys.user);
-  await expect(page.getByText('Your workspace story starts here')).toBeVisible();
+  await expect(page.getByText('No activity yet')).toBeVisible();
   await r.request('/events', {
     type: 'conversation',
     channel: 'gmail',

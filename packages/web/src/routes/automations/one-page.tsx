@@ -79,10 +79,7 @@ export function AutomationPage() {
   ) : null;
   if (!overview || (agentId && !agentData && !agent.error) || (planId && !plan && !planQuery.error))
     return (
-      <Page
-        title={overview?.name ?? t`Automation`}
-        breadcrumbs={<AutomationBreadcrumbs current={overview?.name ?? t`Automation`} />}
-      >
+      <Page title={overview?.name ?? t`Automation`} breadcrumbs={<AutomationBreadcrumbs />}>
         {failure ?? (
           <Loading>
             <Trans>Loading automation…</Trans>
@@ -260,7 +257,7 @@ function AutomationView({
     <SidePanelLayout panel={<AutomationChatPanel chat={chat} name={name} note={recentNote} />}>
       <Page
         title={<bdi>{name}</bdi>}
-        breadcrumbs={<AutomationBreadcrumbs current={name} />}
+        breadcrumbs={<AutomationBreadcrumbs />}
         titleActions={
           <fieldset className="flex items-center justify-end gap-1">
             <legend className="sr-only">
@@ -348,14 +345,16 @@ function AutomationView({
         ) : null}
         {chat.error ? <Notice error>{<OperationFailure error={chat.error} />}</Notice> : null}
         {plan?.operatorPauses?.map((pause) => (
-          <Notice key={pause.at} announce={false}>
+          <Notice warning key={pause.at} announce={false}>
             <Trans>An operator paused this automation on</Trans>{' '}
             {formatFor(i18n).timestamp(new Date(pause.at))}. {pause.reason}
           </Notice>
         ))}
         {paused ? <PausedStrip overview={overview} focus={focus} fix={fixWithAgent} /> : null}
         {paused && plan?.heldInboundCalls ? (
-          <Notice announce={false}>{copy.heldCalls(plan.heldInboundCalls)}</Notice>
+          <Notice warning announce={false}>
+            {copy.heldCalls(plan.heldInboundCalls)}
+          </Notice>
         ) : null}
         {blocked.length ? (
           <Strip
