@@ -1,6 +1,5 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { RING_PATH } from './brand.js';
-import { cn } from './core.js';
 
 /**
  * Each mood has a main animation in logo-mark.css and a duration (`--mark-cycle`).
@@ -74,14 +73,12 @@ export function LogoMark({
   size = 28,
   tile = false,
   label,
-  className,
 }: {
   mood?: LogoMood;
   /** Width and height in CSS pixels. Below 28 the square gets hard to see. */
   size?: number;
   tile?: boolean;
   label?: string;
-  className?: string;
 }) {
   const [state, dispatch] = useReducer(moodReducer, { shown: mood, next: null });
   const mark = useRef<HTMLSpanElement>(null);
@@ -128,7 +125,7 @@ export function LogoMark({
   return (
     <span
       ref={mark}
-      className={cn('retainer-mark', className)}
+      className="retainer-mark"
       data-mood={state.shown}
       data-tile={tile ? '' : undefined}
       style={{ width: size, height: size, '--mark-cycle': `${cycle.ms}ms` } as CSSProperties}
