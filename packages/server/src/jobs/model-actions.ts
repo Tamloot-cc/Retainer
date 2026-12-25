@@ -73,7 +73,8 @@ async function callModel(
       body: JSON.stringify({
         model: options.model,
         max_tokens: JOB_RUNTIME_LIMITS.modelOutputTokens,
-        system: input.instructions,
+        // A plan sends the same instructions for every record it runs on.
+        system: [{ type: 'text', text: input.instructions, cache_control: { type: 'ephemeral' } }],
         messages: [{ role: 'user', content: JSON.stringify(input.input ?? null) }],
         output_config: {
           effort: 'low',

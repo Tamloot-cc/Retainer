@@ -53,7 +53,12 @@ const fakeModel = vi.fn(async (session: CustomerSession, messages: object[]) => 
     usage: usage(),
   };
 });
-const usage = () => ({ inputTokens: 10, outputTokens: 5 });
+const usage = () => ({
+  inputTokens: 10,
+  cacheReadTokens: 30,
+  cacheWriteTokens: 2,
+  outputTokens: 5,
+});
 
 async function fixture(
   options: {
@@ -296,9 +301,21 @@ it('answers in order, sends through the provider and logs one event after an hou
     summary: 'Summary sentence.',
     brief: [],
     trace: null,
-    // Two replies of two model steps each, and the summary.
-    usage: { inputTokens: 50, outputTokens: 25 },
+    // Two replies of two model steps each, and the summary, cached tokens included.
+    usage: { inputTokens: 210, outputTokens: 25 },
   });
+  // The cost report prices cached tokens on their own.
+  const used = await db.owner`
+    select input_tokens::int, cache_read_tokens::int, cache_write_tokens::int,
+      usage->'cache_creation' as cache_creation
+    from ai_usage where customer_conversation_id = ${closed?.id as string} order by created_at`;
+  const row = (steps: number) => ({
+    input_tokens: 10 * steps,
+    cache_read_tokens: 30 * steps,
+    cache_write_tokens: 2 * steps,
+    cache_creation: { ephemeral_5m_input_tokens: 2 * steps },
+  });
+  expect(used).toEqual([row(2), row(2), row(1)]);
   expect(
     body.transcript.map(({ role, text }: { role: string; text: string }) => [role, text]),
   ).toEqual([
@@ -314,6 +331,24 @@ it('answers in order, sends through the provider and logs one event after an hou
   expect(await conversations()).toHaveLength(2);
   const last = fakeModel.mock.calls.findLast(([session]) => session.tools.length);
   expect(JSON.stringify(last?.[0].opening)).toContain('Second question');
+});
+
+it('shares the start of the instructions between customers and times', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  fakeModel.mockClear();
+  await message(f, 'Hello');
+  await f.drain();
+  await message(f, 'Hello', { From: 'whatsapp:+12025550177' });
+  await f.drain();
+  const sessions = fakeModel.mock.calls.flatMap(([s]) => (s.tools.length ? [s] : []));
+  const shared = sessions.map((s) => s.instructions.slice(0, s.sharedLength));
+  expect(new Set(sessions.map((s) => s.instructions)).size).toBeGreaterThan(1);
+  expect(new Set(shared).size).toBe(1);
+  expect(new Set(sessions.map((s) => JSON.stringify(s.tools))).size).toBe(1);
+  expect(shared[0]).toContain('You are speaking with a customer.');
+  const [own] = sessions.map((s) => s.instructions.slice(s.sharedLength));
+  expect(own).toMatch(/^\n\nIt is now /);
 });
 
 it('dispatches messages and sends ready replies when the application clock trails Postgres', async () => {

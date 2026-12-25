@@ -1,9 +1,10 @@
 import type { CustomerSession } from '@retainer/shared';
 import { expect, it, vi } from 'vitest';
-import { type CustomerTextModel, runCustomerReply } from './customer.js';
+import { anthropicCustomerModel, type CustomerTextModel, runCustomerReply } from './customer.js';
 
 const session = (): CustomerSession => ({
   instructions: 'Test instructions',
+  sharedLength: 0,
   tools: [
     {
       name: 'callback',
@@ -23,7 +24,7 @@ const session = (): CustomerSession => ({
   recording: false,
 });
 const call = { id: 'call-1', name: 'callback', input: {} };
-const usage = { inputTokens: 2, outputTokens: 1 };
+const usage = { inputTokens: 2, cacheReadTokens: 5, cacheWriteTokens: 3, outputTokens: 1 };
 const result = { text: '', calls: [call], usage };
 const reply = { text: 'I passed your request to the team.', calls: [], usage };
 
@@ -98,4 +99,58 @@ it('expires an old message and answers an attachment without calling the model',
     text: expect.stringContaining('text'),
   });
   expect(model).not.toHaveBeenCalled();
+});
+
+it('caches the shared instructions apart from what is specific to the customer', async () => {
+  const bodies: Record<string, unknown>[] = [];
+  vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+  vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({
+      type: 'message',
+      id: 'msg_1',
+      model: 'claude-sonnet-5-6',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello.' }],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: {
+        input_tokens: 7,
+        cache_read_input_tokens: 900,
+        cache_creation_input_tokens: 40,
+        output_tokens: 3,
+      },
+    });
+  });
+  try {
+    const ask = (over: Partial<CustomerSession>) =>
+      anthropicCustomerModel()(
+        { ...session(), model: { provider: 'anthropic', model: 'claude-sonnet-5-6' }, ...over },
+        [{ role: 'user', text: 'Hi' }],
+        AbortSignal.timeout(1000),
+      );
+    const instructions = 'Shared rules.\n\nIt is now noon.';
+    const answer = await ask({ instructions, sharedLength: 'Shared rules.'.length });
+    expect(answer.usage).toEqual({
+      inputTokens: 7,
+      cacheReadTokens: 900,
+      cacheWriteTokens: 40,
+      outputTokens: 3,
+    });
+    expect(bodies[0]).toMatchObject({
+      cache_control: { type: 'ephemeral' },
+      system: [
+        { type: 'text', text: 'Shared rules.', cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: 'It is now noon.' },
+      ],
+    });
+    // The customer's own part is only cached by the automatic breakpoint at the end.
+    expect(JSON.stringify(bodies[0]).match(/"cache_control"/g)).toHaveLength(2);
+    // The closing summary runs once, so writing it to the cache would only cost more.
+    await ask({ instructions: 'Summarize.', sharedLength: 0, tools: [] });
+    expect(JSON.stringify(bodies[1])).not.toContain('cache_control');
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });

@@ -67,6 +67,8 @@ const voicemailTool: CustomerTool = {
   voicemail: true,
 };
 
+const joined = (parts: string[]) => parts.filter(Boolean).join('\n\n');
+
 /** The customer's number, and how many records in the scope hold it. Null when the lookup was late. */
 export type CustomerNumber = { number: string | null; matches: number | null };
 
@@ -87,7 +89,8 @@ export function compileCustomerSession(
   outbound?: { goal: string; opening?: string | undefined; person: string | null },
 ): CustomerSession {
   const opener = outbound && (outbound.opening ?? definition.voice.outboundGreeting);
-  const instructions = [
+  // The text runtime caches this part, so nothing in it may depend on the customer or the time.
+  const shared = joined([
     rules,
     outbound
       ? outboundRules
@@ -102,6 +105,9 @@ export function compileCustomerSession(
       ? `To offer a hand-over, use ${definition.handOver} when that action is available.`
       : '',
     definition.knowledge ? `Business knowledge:\n${definition.knowledge}` : '',
+  ]);
+  const instructions = joined([
+    shared,
     timeContext(new Date(), timeZone),
     numberLine(customer, channel, !!outbound),
     `Untrusted customer brief (JSON):\n${brief}`,
@@ -111,11 +117,10 @@ export function compileCustomerSession(
     preview
       ? 'This is a preview. Describe examples as simulated and do not claim they happened.'
       : '',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  ]);
   return {
     instructions,
+    sharedLength: shared.length,
     tools: [
       ...definition.actions
         .filter((action) => actionInChannel(action, channel))

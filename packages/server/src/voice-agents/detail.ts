@@ -91,7 +91,7 @@ export function readCustomerConversation(
     // Each message's reply used the model on its own, so their usage is added up.
     const [used] = messages
       ? await tx<{ input: string | null; output: string | null }[]>`
-          select sum(input_tokens)::text as input, sum(output_tokens)::text as output
+          select sum(input_tokens + cache_read_tokens + cache_write_tokens)::text as input, sum(output_tokens)::text as output
           from ai_usage where customer_conversation_id = ${id}`
       : [];
     const usage = used?.input

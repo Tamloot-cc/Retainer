@@ -300,7 +300,11 @@ export const customerFinish = z.strictObject({
   trace: customerTrace.optional(),
   usage: z
     .strictObject({
+      /** Without the tokens read from or written to the prompt cache. */
       inputTokens: z.number().int().min(0).max(1_000_000_000),
+      cacheReadTokens: z.number().int().min(0).max(1_000_000_000).optional(),
+      /** Written for 5 minutes, the only lifetime the text runtime uses. */
+      cacheWriteTokens: z.number().int().min(0).max(1_000_000_000).optional(),
       outputTokens: z.number().int().min(0).max(1_000_000_000),
     })
     .optional(),
@@ -354,6 +358,11 @@ export type CustomerTool = {
 };
 export type CustomerSession = {
   instructions: string;
+  /**
+   * How many characters at the start of `instructions` are the same for every
+   * customer of this agent and channel. The text runtime caches up to there.
+   */
+  sharedLength: number;
   tools: CustomerTool[];
   /** `outbound`: the agent placed the call, so the person speaks first. */
   opening: { greeting: string; outbound?: true } | { history: CustomerTranscript };
@@ -490,7 +499,8 @@ export type CustomerConversationDetail = {
   }>;
   /** Null when the runtime sent none: a message conversation, or an older call. */
   trace: CustomerTrace | null;
-  usage: CustomerFinish['usage'] | null;
+  /** `inputTokens` includes the tokens read from and written to the prompt cache. */
+  usage: { inputTokens: number; outputTokens: number } | null;
 };
 
 /** The fields and operations a customer can reach through a Voice agent. */
