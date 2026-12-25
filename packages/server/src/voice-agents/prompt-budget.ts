@@ -20,10 +20,10 @@ export async function fitsOutboundPrompt(session: CustomerSession) {
   return tokens(greeting) <= 480 && tokens(instructions) <= 15000;
 }
 
-// Prose takes over two characters a token, Hebrew included. Chinese, Japanese and
-// Korean take fewer, so each of their characters counts as one.
+// Latin, Greek, Cyrillic, Armenian, Hebrew and Arabic prose takes over two characters
+// a token. Any other script may take two tokens a character, as Amharic nearly does.
 const roughTokens = (text: string) =>
-  (text.length + (text.match(/[\u2e80-\ud7ff\uf900-\uffef]/g)?.length ?? 0)) / 2;
+  text.length / 2 + (text.match(/[\u0800-\uffff]/g)?.length ?? 0) * 1.5;
 
 // Brief entries are ordered by priority, handles first. Never cut JSON or a goal.
 export async function fitPhoneBrief(

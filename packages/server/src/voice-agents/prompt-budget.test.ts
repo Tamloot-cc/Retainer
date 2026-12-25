@@ -90,14 +90,11 @@ it('keeps an incoming call with a long goal within what the phone model takes', 
   const usual = JSON.stringify([{ note: 'שלום '.repeat(2000) }]);
   expect(await fitPhoneBrief(inbound, usual, true)).toBe(usual);
   // Fewer characters, but more tokens for each.
-  const dense = JSON.stringify([
-    { record: 'r1' },
-    ...Array(20).fill({ note: '診療所の予約。'.repeat(90) }),
-  ]);
-  expect(dense.length).toBeLessThan(15_000);
-  expect(countTokens(liveInstructions(inbound(dense)))).toBeGreaterThan(16_000);
-  expect(
-    countTokens(liveInstructions(inbound(await fitPhoneBrief(inbound, dense, true)))),
-  ).toBeLessThan(16_000);
-  expect(countTokens(liveInstructions(inbound(fitted)))).toBeLessThan(16_000);
+  for (const text of ['診療所の予約。'.repeat(90), 'ክሊኒኩ ከእሁድ እስከ ሐሙስ ክፍት ነው። '.repeat(12)]) {
+    const dense = JSON.stringify([{ record: 'r1' }, ...Array(20).fill({ note: text })]);
+    expect(dense.length).toBeLessThan(15_000);
+    expect(countTokens(liveInstructions(inbound(dense)))).toBeGreaterThan(16_384);
+    const kept = await fitPhoneBrief(inbound, dense, true);
+    expect(countTokens(liveInstructions(inbound(kept)))).toBeLessThan(16_000);
+  }
 });
