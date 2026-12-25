@@ -868,16 +868,14 @@ function ListRecordLink(props: RecordLinkProps) {
   const { className, content } = recordLinkLook(props);
   const page = recordPage(id, event);
   const isOpen = useSearch({ strict: false, select: (search) => search.record === id }) && sheet;
-  const sheetLink = {
-    to: '.',
-    search: (prev: Record<string, unknown>) => ({ ...prev, record: id }),
-  } as const;
+  const sheetLink = (record?: string) =>
+    ({ to: '.', search: (prev: Record<string, unknown>) => ({ ...prev, record }) }) as const;
   const toggleLabel = isOpen ? t`Close side panel` : t`Open in side panel`;
   const ToggleIcon = isOpen ? PanelRightClose : PanelRightOpen;
   // The marker returns focus to the row, even when it opened the page.
   const link = (
     <Link
-      {...(sheet ? sheetLink : page)}
+      {...(sheet ? sheetLink(id) : page)}
       data-record-sheet-trigger={inSheet ? id : undefined}
       className={className}
     >
@@ -900,11 +898,7 @@ function ListRecordLink(props: RecordLinkProps) {
             className="text-muted-foreground"
           >
             <Link
-              to="."
-              search={(prev: Record<string, unknown>) => ({
-                ...prev,
-                record: isOpen ? undefined : id,
-              })}
+              {...sheetLink(isOpen ? undefined : id)}
               tabIndex={-1}
               aria-label={toggleLabel}
               // Leaves focus in the sheet, which hands it to the row's link once closed.
@@ -1311,7 +1305,7 @@ export {
 } from './popover.js';
 export { Property, PropertyEditor, PropertyList, Section } from './property.js';
 export { SectionNav } from './section-nav.js';
-export { Sheet, type SheetState, useSheetItem } from './sheet.js';
+export { Sheet, SheetPresence } from './sheet.js';
 export { objectIcon, Shell } from './shell.js';
 export { SidePanel, SidePanelLayout, SidePanelToggle } from './side-panel.js';
 export { SignInFrame } from './sign-in-frame.js';

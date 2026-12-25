@@ -1,45 +1,46 @@
 import { useLingui } from '@lingui/react/macro';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from 'react';
 import { cn } from './core.js';
 import { Button } from './index.js';
 import { composing, DISMISS_SHORTCUT, SHORTCUT_LAYER } from './keyboard.js';
 import { ShortcutSheetContext } from './shortcut-page.js';
 import { SIDE_SLIDE } from './side-panel.js';
 
-/** What a `Sheet` needs to slide out before it is gone; see `useSheetItem`. */
-export type SheetState = { open: boolean; onClosed: () => void };
+const Presence = createContext({ open: true, onClosed: () => {} });
 
 /**
- * Keeps the item a sheet shows while the sheet slides out. Pass the open item, or undefined when
- * there is none. Render the sheet while `item` is set, and spread `state` on it. The item is
- * compared by reference, so it must be stable between renders.
+ * Lets a `Sheet` slide out. Keep it mounted and give it the open item, or undefined when there is
+ * none; it renders the last one until its sheet is gone. Items are compared by reference, so an
+ * item must be stable between renders.
  */
-export function useSheetItem<T>(current: T | undefined): {
+export function SheetPresence<T>({
+  item,
+  children,
+}: {
   item: T | undefined;
-  state: SheetState;
-} {
-  const [last, setLast] = useState(current);
-  if (current !== undefined && current !== last) setLast(current);
-  return {
-    item: current ?? last,
-    state: { open: current !== undefined, onClosed: () => setLast(undefined) },
-  };
+  children: (item: T) => ReactNode;
+}) {
+  const [last, setLast] = useState(item);
+  if (item !== undefined && item !== last) setLast(item);
+  const open = item !== undefined;
+  const state = useMemo(() => ({ open, onClosed: () => setLast(undefined) }), [open]);
+  const shown = item ?? last;
+  return shown === undefined ? null : (
+    <Presence.Provider value={state}>{children(shown)}</Presence.Provider>
+  );
 }
 
 /**
  * A panel that slides in from the right edge over the page, for a record
- * opened from a list. Render it to open it, and use `useSheetItem` to let it
- * slide out when it closes. It is non-modal: the page
- * behind stays usable, so opening another row swaps the content without
+ * opened from a list. Render it to open it, inside a `SheetPresence` so it can
+ * slide out when it closes. It is non-modal: the page behind stays usable, so opening another row swaps the content without
  * closing the sheet first. The close button and Escape call `onClose`;
  * layers inside it (an inline editor, a dialog) get Escape first.
  */
 export function Sheet({
-  open = true,
   onClose,
-  onClosed,
   eyebrow,
   title,
   description,
@@ -49,10 +50,7 @@ export function Sheet({
   getReturnFocus,
   children,
 }: {
-  open?: boolean;
   onClose: () => void;
-  /** Runs once a sheet with `open` false has slid out. */
-  onClosed?: () => void;
   eyebrow?: string;
   /** Read by assistive technology as the sheet's name; shown as the heading. */
   title: string;
@@ -65,6 +63,7 @@ export function Sheet({
   children: ReactNode;
 }) {
   const { t } = useLingui();
+  const { open, onClosed } = useContext(Presence);
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
   return (
@@ -93,7 +92,7 @@ export function Sheet({
             if (document.activeElement === document.body) {
               getReturnFocus?.(opener.current)?.focus({ preventScroll: true });
             }
-            if (!open) onClosed?.();
+            if (!open) onClosed();
           }}
           // Clicking the list behind opens another record; it must not close the sheet.
           onInteractOutside={(e) => {

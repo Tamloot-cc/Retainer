@@ -1,3 +1,5 @@
+export type Direction = 'ltr' | 'rtl' | undefined;
+
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 const WORD = /\p{L}[\p{L}\p{M}'’"״׳]*/gu;
 
@@ -19,10 +21,7 @@ export const isAddress = (text: string) => !/\s/.test(text) && addressAt(text) =
  * are enough. Inside text of a known direction (`base`), a part needs a clear reason to differ.
  * Addresses don't count as words, but text with nothing else reads left to right on its own.
  */
-export function textDirection(
-  text: string,
-  base?: 'ltr' | 'rtl' | undefined,
-): 'ltr' | 'rtl' | undefined {
+export function textDirection(text: string, base?: Direction): Direction {
   let addresses = false;
   const words = text.split(/\s+/).flatMap((word) => {
     const address = addressAt(word);

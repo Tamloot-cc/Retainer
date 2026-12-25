@@ -16,7 +16,7 @@ export function SidePanelToggle({
   children,
 }: {
   open: boolean;
-  /** The panel is being prepared. An open panel can always be closed. */
+  /** The panel is being prepared. */
   pending?: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -25,7 +25,7 @@ export function SidePanelToggle({
   return (
     <Button
       touch
-      disabled={pending && !open}
+      disabled={pending}
       aria-expanded={open}
       className="aria-expanded:bg-hover"
       onClick={onClick}
@@ -48,19 +48,21 @@ export function SidePanelLayout({ panel, children }: { panel: ReactNode; childre
 
 /**
  * A panel beside the page on a wide screen, where the page's header has its toggle. On a narrower
- * one it covers the page, so it shows `toggle` itself. Only the panel moves: the page takes its new
+ * one it covers the page, so it shows that button itself. Only the panel moves: the page takes its new
  * width once, not on every frame. A page that loads with the panel open shows it without sliding.
  */
 export function SidePanel({
   open,
   label,
-  toggle,
+  toggleLabel,
+  onClose,
   children,
 }: {
   open: boolean;
   /** Read by assistive technology as the panel's name. */
   label: string;
-  toggle: ReactNode;
+  toggleLabel: string;
+  onClose: () => void;
   children: ReactNode;
 }) {
   return (
@@ -73,7 +75,11 @@ export function SidePanel({
             '[--side-panel:420px] fixed inset-y-0 end-0 z-40 flex w-full flex-col border-s border-border bg-background md:w-(--side-panel) lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:data-[state=closed]:ms-[calc(var(--side-panel)*-1)]',
           )}
         >
-          <div className="flex justify-end border-b border-border p-2 lg:hidden">{toggle}</div>
+          <div className="flex justify-end border-b border-border p-2 lg:hidden">
+            <SidePanelToggle open={open} onClick={onClose}>
+              {toggleLabel}
+            </SidePanelToggle>
+          </div>
           {children}
         </aside>
       </Collapsible.Content>

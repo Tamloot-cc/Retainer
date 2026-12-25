@@ -1,6 +1,5 @@
-import { isAddress, textDirection } from './direction.js';
+import { type Direction, isAddress, textDirection } from './direction.js';
 
-type Direction = ReturnType<typeof textDirection>;
 type Node = {
   type: string;
   tagName?: string;
@@ -51,7 +50,7 @@ function visit(node: Node, base: Direction, inList: boolean) {
     if (tagName === 'a' && isAddress(words(child)))
       child.properties = { ...child.properties, dir: 'ltr' };
     let next = base;
-    if (LISTS.has(tagName) ? !inList : BLOCKS.has(tagName) && !inList) {
+    if (!inList && (LISTS.has(tagName) || BLOCKS.has(tagName))) {
       next = textDirection(words(child), base) ?? base;
       if (next) child.properties = { ...child.properties, dir: next };
     }

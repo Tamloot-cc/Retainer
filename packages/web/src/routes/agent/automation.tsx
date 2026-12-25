@@ -42,13 +42,15 @@ export function useEditChat(start: () => Promise<{ id: string }>, initial?: stri
   const open = () => {
     if (!isOpen) edit.mutate();
   };
+  const close = () => setOpen(false);
   return {
     chatId,
     isOpen,
     pending: edit.isPending,
     error: edit.error,
     open,
-    toggle: () => (isOpen ? setOpen(false) : open()),
+    close,
+    toggle: isOpen ? close : open,
   };
 }
 
@@ -81,7 +83,7 @@ export function EditChatToggle({
   chat: EditChat;
   canStart: boolean | undefined;
 }) {
-  const label = useEditLabel(chat.pending && !chat.isOpen);
+  const label = useEditLabel(chat.pending);
   if (!canStart && !chat.isOpen) return null;
   return (
     <SidePanelToggle open={chat.isOpen} pending={chat.pending} onClick={chat.toggle}>
@@ -105,7 +107,8 @@ export function AutomationChatPanel({
     <SidePanel
       open={chat.isOpen}
       label={t`${name} chat`}
-      toggle={<EditChatToggle chat={chat} canStart={false} />}
+      toggleLabel={t`Edit with agent`}
+      onClose={chat.close}
     >
       {note ? (
         <p dir="auto" className="max-h-24 overflow-auto px-3 py-2 text-sm text-muted-foreground">

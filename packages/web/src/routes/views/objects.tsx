@@ -36,7 +36,7 @@ import {
   RecordAvatar,
   RecordLink,
   recordPage,
-  useSheetItem,
+  SheetPresence,
 } from '../../ui/index.js';
 import { composing, nextIndex, usePageKeys } from '../../ui/keyboard.js';
 import { usePhoneLayout } from '../../ui/phone-layout.js';
@@ -172,7 +172,6 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace();
   const { search, setSearch } = useView();
-  const sheet = useSheetItem(search.record);
   const client = useQueryClient();
   const navigate = useNavigate();
   const apiName = useApiName();
@@ -1599,13 +1598,9 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         />
       ) : null}
       {!blocked && menu.element}
-      {!blocked && sheet.item ? (
-        <RecordSheet
-          id={sheet.item}
-          state={sheet.state}
-          onClose={() => void setSearch({ record: undefined })}
-        />
-      ) : null}
+      <SheetPresence item={blocked ? undefined : search.record}>
+        {(id) => <RecordSheet id={id} onClose={() => void setSearch({ record: undefined })} />}
+      </SheetPresence>
     </Page>
   );
 }

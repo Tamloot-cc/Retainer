@@ -22,7 +22,6 @@ import {
   Row,
   Section,
   Sheet,
-  type SheetState,
   Stack,
   Switch,
   TextButton,
@@ -74,13 +73,11 @@ export const FLAGS: {
 export function FieldSheet({
   object,
   field,
-  state,
   onClose,
   onNavigate,
 }: {
   object: ObjectView;
   field: FieldView;
-  state: SheetState;
   onClose: () => void;
   onNavigate: (object: string, field?: string) => void;
 }) {
@@ -91,7 +88,6 @@ export function FieldSheet({
       title={field.label}
       description={t`Definition of the ${isolate(field.label)} field`}
       onClose={onClose}
-      {...state}
       getReturnFocus={() =>
         Array.from(
           document.querySelectorAll<HTMLButtonElement>(
