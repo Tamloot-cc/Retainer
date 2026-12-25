@@ -116,17 +116,17 @@ describe('LogoMark', () => {
   });
 
   it('captures the live pose before switching to error', () => {
-    const { container, rerender } = render(<LogoMark mood="idle" />);
+    const { container, rerender } = render(<LogoMark mood="saving" />);
     const logo = mark(container);
     const turn = logo.querySelector<SVGGElement>('svg > .mark-breathe .mark-turn');
     const move = logo.querySelector<SVGGElement>('.mark-move');
     if (!turn || !move) throw new Error('Missing SVG layers');
-    turn.style.transform = 'rotate(-43.7deg)';
+    turn.style.transform = 'rotate(-35deg)';
     move.style.transform = 'translate(18px, -19px)';
 
     rerender(<LogoMark mood="error" />);
     expect(mood(logo)).toBe('error');
-    expect(logo.style.getPropertyValue('--mark-from-turn')).toBe('rotate(-43.7deg)');
+    expect(logo.style.getPropertyValue('--mark-from-turn')).toBe('rotate(-35deg)');
     expect(logo.style.getPropertyValue('--mark-from-move')).toBe('translate(18px, -19px)');
   });
 
@@ -161,6 +161,12 @@ describe('LogoMark', () => {
     expect(mood(mark(container))).toBe('error');
   });
 
+  it('is 28 px by default, the room the chat leaves beside earlier answers', () => {
+    const { container } = render(<LogoMark />);
+    expect(mark(container).style.width).toBe('28px');
+    expect(mark(container).querySelector('svg')?.getAttribute('width')).toBe('28');
+  });
+
   it('is decorative unless labelled', () => {
     const { container } = render(<LogoMark />);
     expect(mark(container).getAttribute('aria-hidden')).toBe('true');
@@ -173,6 +179,7 @@ describe('loading indicators', () => {
   it('uses the turn-and-pause mood for inline loading', () => {
     const { container } = render(<Loading>Loading records…</Loading>);
     expect(mood(mark(container))).toBe('working');
+    expect(mark(container).style.width).toBe('32px');
     expect(screen.getByRole('status').textContent).toBe('Loading records…');
   });
 });
