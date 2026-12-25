@@ -10,6 +10,7 @@ import {
   customerPhone,
   customerTimeMembers,
   isMemberSet,
+  isSharedAction,
   memberHandle,
   memberHandleIndex,
   primaryCopyValue,
@@ -49,6 +50,7 @@ import {
   peopleTypes,
   personConversations,
   presentFields,
+  sameCapability,
   templateValues,
   whatsappRefusal,
 } from './capabilities.js';
@@ -71,6 +73,7 @@ import {
   CustomerSendRefused,
   customerOwnerConnection,
   hasUsableListedSchedule,
+  loadCustomerVersion,
   usableTimeMembers,
 } from './service.js';
 import { findCustomerTimes, slotStillFree, timePreference } from './slots.js';
@@ -389,6 +392,32 @@ async function resolveInputs(
   return { values, slotIds, referenced: [...new Set(referenced.map(({ id }) => id))] };
 }
 
+/** Actions whose stored result shows something, rather than saying what was done. */
+const REVEALS = new Set<CustomerAction['kind']>([
+  'read',
+  'list',
+  'conversations',
+  'find_times',
+  'page_link',
+]);
+
+/**
+ * Whether the agent is running and its live version still has this capability
+ * here, unchanged. Read without a lock: an action already under way when the
+ * agent is paused counts as done before it.
+ */
+async function stillHas(tx: Tx, row: ConversationRow, action: CustomerAction) {
+  const [live] = await tx<
+    { version_id: string | null }[]
+  >`select active_version_id as version_id from voice_agents
+    where workspace_id=${row.workspace_id} and id=${row.agent_id} and pause_reason is null`;
+  if (!live?.version_id) return false;
+  if (live.version_id === row.version_id) return true;
+  const { definition } = await loadCustomerVersion(tx, live.version_id);
+  const now = definition.actions.find(({ name }) => name === action.name);
+  return !!now && actionInChannel(now, row.channel) && sameCapability(action, now);
+}
+
 export class CustomerActions {
   private readonly queue: ExtensionQueue;
   private readonly templateSender: WhatsAppProvider | undefined;
@@ -448,6 +477,16 @@ export class CustomerActions {
             const scope = await reach(row.scope ?? []);
             return (await this.pageLink({ tx, caller, schema }, action, scope, { link })).url;
           };
+          // A shared capability ends at once for calls already open (shared-agent-capabilities §4).
+          const lost =
+            !!action &&
+            !row.preview_by &&
+            isSharedAction(action) &&
+            !(await stillHas(tx, row, action));
+          const ended: CustomerActionResult = {
+            outcome: 'refused',
+            reason: 'The agent no longer has this action. Go on without it',
+          };
           if (prior) {
             if (prior.name !== name || stableJson(prior.input) !== stableJson(input))
               throw new AppError(
@@ -455,6 +494,8 @@ export class CustomerActions {
                 'customer_action_key_conflict',
                 'This action key has a different input',
               );
+            // What was done stays done. What was read, or a link's address, is not given again.
+            if (lost && REVEALS.has(action.kind)) return { result: ended };
             return {
               ...prior,
               url: await address(prior.result),
@@ -478,6 +519,7 @@ export class CustomerActions {
                 reason: 'This action is unavailable',
               } satisfies CustomerActionResult,
             };
+          if (lost) return { result: ended };
           const resolved =
             row.scope ??
             (await resolveScope(tx, row.workspace_id, schema, definition, row.caller_number));

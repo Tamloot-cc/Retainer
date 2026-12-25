@@ -3891,6 +3891,10 @@ msgid "Not live"
 msgstr "לא פעיל"
 
 #: src/routes/jobs/plain.ts
+msgid "Not sent: the booking is no longer confirmed for this person"
+msgstr "לא נשלח: התור כבר לא מאושר עבור האדם הזה"
+
+#: src/routes/jobs/plain.ts
 msgid "Not sent: the record matches the stop rule"
 msgstr "לא נשלח: הרשומה מתאימה לכלל העצירה"
 
@@ -3901,6 +3905,10 @@ msgstr "לא נשלח: הערוץ כבוי"
 #: src/routes/jobs/plain.ts
 msgid "Not sent: too soon after the last message"
 msgstr "לא נשלח: מוקדם מדי אחרי ההודעה האחרונה"
+
+#: src/routes/jobs/plain.ts
+msgid "Not sent: WhatsApp consent is missing or was withdrawn"
+msgstr "לא נשלח: אין הסכמה לקבל הודעות WhatsApp, או שהיא בוטלה"
 
 #: src/routes/extensions/bindings.tsx
 #: src/routes/extensions/decisions.tsx
@@ -6741,6 +6749,10 @@ msgstr "WhatsApp"
 #: src/routes/automations/channel.ts
 msgid "WhatsApp from {who}"
 msgstr "הודעת WhatsApp מאת {who}"
+
+#: src/routes/automations/abilities.ts
+msgid "WhatsApp is turned off"
+msgstr "WhatsApp כבוי"
 
 #: src/routes/jobs/plain.ts
 msgid "WhatsApp message"

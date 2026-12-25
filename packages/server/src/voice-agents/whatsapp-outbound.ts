@@ -29,6 +29,7 @@ import { lockJob } from '../job-runtime/state.js';
 import type {
   JobAction,
   JobAuthority,
+  JobCapability,
   JobEffect,
   JobLease,
   JobRules,
@@ -42,11 +43,17 @@ import {
 import { log } from '../log.js';
 import { logWhatsAppEvent } from '../memory/whatsapp-event.js';
 import { findLiveRecord } from '../records/read.js';
-import { getSchema } from '../schema/compiled.js';
+import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { lockPhoneBudget } from '../voice-agent-runtime/phone-lock.js';
-import { definitionObject } from './definition.js';
+import { whatsappRefusal } from './capabilities.js';
+import { activeField, definitionObject } from './definition.js';
 import { callableNumbers } from './scope.js';
-import { availableWhatsAppLines, CustomerSendRefused, type VoiceAgents } from './service.js';
+import {
+  availableWhatsAppLines,
+  CustomerSendRefused,
+  loadCustomerVersion,
+  type VoiceAgents,
+} from './service.js';
 import { renderWhatsAppTemplate, type WhatsAppProvider } from './whatsapp-provider.js';
 
 export const whatsappStatusPath = '/voice-agents/hooks/twilio/whatsapp-status';
@@ -113,6 +120,32 @@ type Receipt = {
   errorCode?: string;
 };
 
+/** Why a capability's message may no longer go out: consent or its booking changed while it waited. */
+async function capabilityRefusal(
+  tx: Tx,
+  schema: CompiledSchema,
+  { name, versionId, booking }: JobCapability,
+  contact: { id: string; data: Record<string, unknown> },
+): Promise<SendRefusal | null> {
+  const { definition } = await loadCustomerVersion(tx, versionId);
+  const action = definition.actions.find((entry) => entry.name === name);
+  if (action?.kind !== 'whatsapp_send' && action?.kind !== 'whatsapp_template')
+    return 'whatsapp_template_unavailable';
+  if (whatsappRefusal(schema, action, contact.data)) return 'whatsapp_no_consent';
+  if (action.kind === 'whatsapp_send') return null;
+  const status = activeField(schema, action.bookingStatus)?.field.key;
+  const link = activeField(schema, action.bookingContact)?.field.id;
+  const [record] =
+    booking && link
+      ? await tx<{ data: Record<string, unknown> }[]>`select r.data from records r
+          join record_links l on l.source_record_id=r.id and l.field_id=${link}
+          where r.id=${booking} and r.deleted_at is null and l.target_record_id=${contact.id}`
+      : [];
+  return status && record?.data[status] === action.confirmedValue
+    ? null
+    : 'whatsapp_booking_changed';
+}
+
 export class OutboundWhatsApp {
   constructor(
     private readonly sql: Sql,
@@ -137,7 +170,7 @@ export class OutboundWhatsApp {
       input,
       pinned: (prior) => envelopeSchema.safeParse(prior.resolved_input).success,
       refuse: async () => {
-        const current = await this.resolve(tx, lease, authority, input);
+        const current = await this.resolve(tx, lease, authority, input, request.capability);
         if (typeof current === 'string') return current;
         envelope = current.envelope;
         return null;
@@ -164,6 +197,7 @@ export class OutboundWhatsApp {
     lease: JobLease,
     authority: JobAuthority,
     input: z.infer<typeof jobWhatsAppRequestSchema>,
+    capability: JobCapability | undefined,
     locked = false,
   ) {
     const workspace = lease.workspaceId;
@@ -194,6 +228,8 @@ export class OutboundWhatsApp {
     });
     if (!record || record.object_type_id !== object.id) return 'whatsapp_no_number' as const;
     if (scope) requireFamilyRecord(scope, record.id, true);
+    const stop = capability && (await capabilityRefusal(tx, schema, capability, record));
+    if (stop) return stop;
     const numbers = await callableNumbers(tx, workspace, schema, line.definition, record.id);
     const [to] = numbers;
     if (numbers.length > 1) return 'whatsapp_number_ambiguous' as const;
@@ -234,8 +270,10 @@ export class OutboundWhatsApp {
     const prepared = await inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       await lockJobAdmission(tx, lease);
       // Record mutations and deletes take this lock before touching their jobs.
+      const { capability } = actionOperation(initial);
+      const held = [envelope.recordId, ...(capability?.booking ? [capability.booking] : [])];
       await tx`select id from records where workspace_id=${lease.workspaceId}
-        and id=${envelope.recordId} for share`;
+        and id=any(${held}::uuid[]) order by id for share`;
       const { authority } = await admitJob(tx, lease, actionOperation(initial));
       const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
       if (action.status !== 'pending' || action.dispatch_state !== 'reserved') return;
@@ -248,7 +286,7 @@ export class OutboundWhatsApp {
       if (!approval) return refuse('whatsapp_template_unavailable');
       const [job] = await tx<{ focus_record_id: string | null }[]>`select focus_record_id
         from jobs where id=${lease.jobId}`;
-      const current = await this.resolve(tx, lease, authority, input, true);
+      const current = await this.resolve(tx, lease, authority, input, capability, true);
       if (typeof current === 'string') return refuse(current);
       if (requestHash(approval) !== requestHash(current.template.content))
         return refuse('whatsapp_template_unavailable');

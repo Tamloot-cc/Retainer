@@ -39,7 +39,6 @@ import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import {
   callerValue,
   chosenMembers,
-  filterOutputs,
   requireAssignable,
   storedValue,
   toolValue,
@@ -51,6 +50,7 @@ import {
   peopleTypes,
   personConversations,
   presentFields,
+  sameCapability,
   templateValues,
   whatsappRefusal,
 } from './capabilities.js';
@@ -70,9 +70,6 @@ type Args = Record<string, unknown>;
 type FindTimes = Extract<CustomerAction, { kind: 'find_times' }>;
 type Guard = (tx: Tx) => Promise<void>;
 type Version = Awaited<ReturnType<typeof loadCustomerVersion>>;
-
-/** The most effects one visit may have through capabilities, so a confused agent stops early. */
-const VISIT_EFFECTS = 20;
 
 /** How the jobs layer describes an extension tool. It is above this one, so it passes them in. */
 export type JobToolContracts = {
@@ -107,6 +104,8 @@ type Context = {
   records: { id: string; object_type_id: string; data: Args }[];
   people: string[];
   types: string[];
+  /** The events a fence lets it read. */
+  events: string[] | undefined;
 };
 
 /** The live version of the agent this assignment belongs to, or undefined for any other job. */
@@ -149,6 +148,7 @@ async function reach(tx: Tx, lease: JobLease, schema: CompiledSchema, version: V
   return {
     records,
     types: fence?.types ?? types,
+    events: fence ? [...fence.records, ...fence.mail.keys()] : undefined,
     people:
       people ??
       records.filter((record) => types.includes(record.object_type_id)).map(({ id }) => id),
@@ -207,6 +207,7 @@ export class AssignmentCapabilities {
         {
           kind: 'retainer',
           name: tool.name,
+          versionId: version.id,
           description: tool.description,
           inputSchema: tool.parameters,
         },
@@ -214,22 +215,29 @@ export class AssignmentCapabilities {
     });
   }
 
-  /** Uses one capability, or returns undefined when the agent has none by this name. */
+  /** Uses one capability, as long as the agent still has it as this visit was offered it. */
   async use(
     lease: JobLease,
-    name: string,
+    { name, versionId }: { name: string; versionId: string },
     raw: unknown,
     guard: Guard,
-  ): Promise<CapabilityOutcome | undefined> {
+  ): Promise<CapabilityOutcome> {
     const input = z.record(z.string(), z.json()).parse(raw ?? {});
     const prepared = await inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       const { authority } = await admitJob(tx, lease);
       await guard(tx);
       const found = await assignmentVersion(tx, lease);
-      const action = found?.version.definition.actions.find(
-        (entry) => entry.name === name && isSharedAction(entry),
-      );
-      if (!found || !action) return undefined;
+      const named = (version: Version | undefined) =>
+        version?.definition.actions.find((entry) => entry.name === name && isSharedAction(entry));
+      const action = named(found?.version);
+      const offered =
+        found?.version.id === versionId ? action : named(await loadCustomerVersion(tx, versionId));
+      if (!found || !action || !offered || !sameCapability(offered, action))
+        throw new AppError(
+          403,
+          'job_capability_unavailable',
+          `the agent no longer has the capability ${name} as it was offered. Go on without it`,
+        );
       const { version, agentId } = found;
       const schema = await getSchema(tx, lease.workspaceId);
       const { parameters } = customerTool(
@@ -266,30 +274,14 @@ export class AssignmentCapabilities {
       const intent = await this.intent(context, action, input);
       const earlier = action.kind === 'page_link' ? undefined : await this.earlier(context, intent);
       if (earlier) return { earlier };
-      const [used] = await tx<{ count: number }[]>`select count(*)::int as count from job_actions
-        where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
-          and first_run_id=${lease.runId} and request->'operation' ? 'capability'`;
-      if ((used?.count ?? 0) >= VISIT_EFFECTS)
-        throw invalid('This visit has reached its limit of changes. End it now', 'visit_limit');
       const effect = await this.effect(context, action, input, agentId);
-      return { action, effect: { ...effect, intent } };
+      return { effect: { ...effect, intent } };
     });
-    if (!prepared) return undefined;
     if ('output' in prepared) return { output: prepared.output };
     if ('earlier' in prepared)
       return { effect: await this.broker.poll(lease, prepared.earlier as string, guard) };
-    const { action, effect } = prepared;
-    let result = await this.broker.invoke(lease, effect, guard);
+    let result = await this.broker.invoke(lease, prepared.effect, guard);
     if (result.status === 'pending') result = await this.broker.poll(lease, result.actionId, guard);
-    if (result.status !== 'done') return { effect: result };
-    if (action.kind === 'tool')
-      return {
-        effect: { ...result, result: z.json().parse(filterOutputs(action, result.result)) },
-      };
-    if (action.kind === 'page_link') {
-      const { url } = z.object({ url: z.string() }).parse(result.result);
-      return { effect: { ...result, result: { url } } };
-    }
     return { effect: result };
   }
 
@@ -430,7 +422,12 @@ export class AssignmentCapabilities {
           output: await personConversations(
             tx,
             schema,
-            { records: records.map(({ id }) => id), people: context.people, types: context.types },
+            {
+              records: records.map(({ id }) => id),
+              people: context.people,
+              types: context.types,
+              events: context.events,
+            },
             range.data,
             timeZone,
           ),
@@ -648,6 +645,7 @@ export class AssignmentCapabilities {
           input: z.json().parse({ page: action.page, inputs }),
           capability: this.capability(context, action, {
             pages: [action.page],
+            outputs: ['url'],
             records: [...named].map((objectTypeId) => ({
               operation: 'records.get',
               objectTypeId,
@@ -663,6 +661,7 @@ export class AssignmentCapabilities {
           input: z.json().parse(await this.values(context, action, input)),
           capability: this.capability(context, action, {
             tools: [this.tools.grant(tool)],
+            outputs: action.outputs,
             accounts: [this.tools.binding(tool, connection, owner?.id)],
             ...(owner?.consentId && {
               consent: { proposalId: owner.consentId, ownerId: owner.id },
@@ -697,6 +696,7 @@ export class AssignmentCapabilities {
           capability: this.capability(context, action, {
             records: [{ operation: 'records.get', objectTypeId: object.id }],
             messages: { numberId: line.numberId, templates: [action.template] },
+            ...(action.kind === 'whatsapp_template' && { booking: record.id }),
           }),
         };
       }

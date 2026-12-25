@@ -12,6 +12,7 @@ import {
   GOOGLE_CALENDAR_REGISTRATION_ID,
   isMemberSet,
   isRecordId,
+  isSharedAction,
   type MemberReferences,
   memberHandle,
   type ToolContract,
@@ -25,6 +26,7 @@ import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { validateInput } from '../extension-runtime/queue.js';
 import { calendarOwnerTool, installedTools, toolContract } from '../extensions/tools.js';
+import { JOB_AGENT_TOOL_NAMES } from '../job-runtime/agent-tool-names.js';
 import { validTimeZone } from '../job-runtime/cron.js';
 import { toolRole } from '../job-runtime/review.js';
 import { workspaceTemplates } from '../job-runtime/whatsapp.js';
@@ -484,7 +486,8 @@ export async function checkDefinition(
       : [],
   );
   const toolActions = definition.actions.some((action) => action.kind === 'tool');
-  const tools = toolActions ? await installedTools(tx, catalog) : [];
+  const shared = draft && definition.actions.some(isSharedAction);
+  const tools = toolActions || shared ? await installedTools(tx, catalog) : [];
   const names = new Set<string>();
   const slotChannels = new Set(
     customerChannel.options.filter((channel) =>
@@ -500,6 +503,15 @@ export async function checkDefinition(
     if (names.has(action.name)) at('name', 'Action names must be unique');
     names.add(action.name);
     if (action.name === 'voicemail') at('name', 'voicemail is reserved for calls the agent places');
+    if (
+      draft &&
+      isSharedAction(action) &&
+      (JOB_AGENT_TOOL_NAMES.includes(action.name) || tools.some(({ name }) => name === action.name))
+    )
+      at(
+        'name',
+        `${action.name} is already the name of a tool in assignments. Choose another name`,
+      );
     if (action.channels && new Set(action.channels).size !== action.channels.length)
       at('channels', 'List each channel once');
     const argumentsUsed = new Map<string, string>();

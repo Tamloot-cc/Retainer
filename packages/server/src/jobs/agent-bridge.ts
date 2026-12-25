@@ -122,13 +122,22 @@ export type JobAgentCapabilities = {
   offer(
     tx: Tx,
     lease: JobLease,
-  ): Promise<{ kind: string; name: string; description: string; inputSchema: unknown }[]>;
+  ): Promise<
+    {
+      kind: string;
+      name: string;
+      /** The agent version it was offered from, pinned with the turn's tools. */
+      versionId: string;
+      description: string;
+      inputSchema: unknown;
+    }[]
+  >;
   use(
     lease: JobLease,
-    name: string,
+    offered: { name: string; versionId: string },
     input: unknown,
     guard: (tx: Tx) => Promise<void>,
-  ): Promise<{ output: unknown } | { effect: JobActionResult } | undefined>;
+  ): Promise<{ output: unknown } | { effect: JobActionResult }>;
 };
 
 type AgentWorkerOptions = {
@@ -332,7 +341,7 @@ const recordMutationInput = {
     source: { type: 'string' },
   },
 };
-const reservedToolNames = new Set([
+export const reservedToolNames = new Set([
   historyTool.name,
   calendarTool.name,
   membersTool.name,
@@ -474,7 +483,7 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
       await installedTools(tx, options.catalog),
       readsMembers(await getSchema(tx, lease.workspaceId), data.authority.records),
     );
-    // The plan's own tools keep their names; a capability never takes one over.
+    // Publishing refuses these names. An extension installed since then still keeps its own.
     const planned = new Set([...reservedToolNames, ...tools.map(({ name }) => name)]);
     const capabilities = ((await options.capabilities?.offer(tx, lease)) ?? []).filter(
       ({ name }) => !planned.has(name),
@@ -635,9 +644,10 @@ export function jobAgentTool(
       };
     const mutation = mutations.find((tool) => tool.name === name);
     const granted = grantedTools.find((tool) => tool.name === name);
-    if (capabilities && !mutation && !granted && !(await isPlannedTool(sql, parent, name, guard))) {
-      const used = await capabilities.use(lease, name, input, guard);
-      if (used) return 'output' in used ? { ok: true, output: used.output } : settle(used.effect);
+    const versionId = capabilities && (await offeredVersion(sql, binding, parent, name, guard));
+    if (capabilities && versionId) {
+      const used = await capabilities.use(lease, { name, versionId }, input, guard);
+      return 'output' in used ? { ok: true, output: used.output } : settle(used.effect);
     }
     const operation = mutation?.operation ?? granted?.operation ?? name;
     const selected = slotRequest.parse(input);
@@ -678,21 +688,22 @@ export function jobAgentTool(
   };
 }
 
-/** Whether the plan offered this extension tool with a slot of its own. */
-function isPlannedTool(
+/** The agent version this turn's tool was offered from, when the tool is a capability. */
+function offeredVersion(
   sql: Sql,
+  binding: AgentBinding,
   parent: JobAgentParent,
   name: string,
   guard: (tx: Tx) => Promise<void>,
 ) {
   return inWorkspace(sql, parent.workspaceId, async (tx) => {
-    const { action } = await admitJobAgentParent(tx, parent);
+    await admitJobAgentParent(tx, parent);
     await guard(tx);
-    const { slots } = jobAgentRequestSchema.parse(action.resolved_input);
-    const [version] = await tx<{ intent_steps: IntentSteps }[]>`select v.intent_steps from jobs j
-      join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
-      where j.id=${parent.jobId}`;
-    return !!slots?.some(({ step }) => version?.intent_steps[step]?.operation === name);
+    const [tool] = await tx<{ version: string | null }[]>`select tool->>'versionId' as version
+      from agent_sessions s cross join lateral jsonb_array_elements(s.tools) tool
+      where s.workspace_id=${parent.workspaceId} and s.id=${binding.sessionId}
+        and tool->>'name'=${name}`;
+    return tool?.version;
   });
 }
 

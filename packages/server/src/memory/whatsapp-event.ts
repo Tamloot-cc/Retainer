@@ -1,6 +1,7 @@
 import { type Actor, WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
+import { withoutPageAddresses } from '../page-address.js';
 import { getSchema } from '../schema/compiled.js';
 import { logEvent, mediumFields } from './events.js';
 
@@ -45,7 +46,7 @@ export async function logWhatsAppEvent(
       channel: WHATSAPP_TEMPLATE_CHANNEL,
       externalId: send.id,
       title: 'WhatsApp message',
-      summary: send.summary,
+      summary: withoutPageAddresses(send.summary),
       occurredAt: send.at.toISOString(),
       fields: mediumFields(event, 'message'),
       participants: [{ handle: send.to, recordId: contact, role: 'customer' }],

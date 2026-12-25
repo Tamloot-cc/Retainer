@@ -9,6 +9,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { notFound } from '../errors.js';
 import { customerActionOutcome } from '../memory/event-links.js';
+import { withoutPageAddresses } from '../page-address.js';
 import { memberReferences } from '../records/members.js';
 import { conversationVersion } from './conversation.js';
 import { actionBindings } from './definition.js';
@@ -46,6 +47,10 @@ async function chosenMembers(
       : undefined,
   );
 }
+
+/** An action's arguments, without the key of a page link it passed on. */
+const shownInput = (input: Record<string, unknown>): Record<string, unknown> =>
+  JSON.parse(withoutPageAddresses(JSON.stringify(input)));
 
 /**
  * One conversation with what the agent knew, said and did (spec §11). Previews
@@ -118,7 +123,7 @@ export function readCustomerConversation(
         key,
         name,
         at: created_at.toISOString(),
-        input,
+        input: shownInput(input),
         ...(chosen[index] && { members: chosen[index] }),
         result: outcome && { ...result, outcome },
       })),

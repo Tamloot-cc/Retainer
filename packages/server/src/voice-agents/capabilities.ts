@@ -5,7 +5,9 @@ import {
 } from '@retainer/shared';
 import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
+import { withoutPageAddresses } from '../page-address.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
+import { stableJson } from '../stable-json.js';
 import { activeField } from './definition.js';
 import { memberNames } from './scope.js';
 import { localTime } from './times.js';
@@ -69,6 +71,8 @@ export async function personConversations(
     /** The people among them, and the object types that hold people. */
     people: readonly string[];
     types: readonly string[];
+    /** In a fenced assignment, the only events it may read. */
+    events?: readonly string[] | undefined;
   },
   range: z.infer<typeof dateRange>,
   timeZone: string,
@@ -79,6 +83,8 @@ export async function personConversations(
         from event_records e join records r on r.id = e.record_id
         where r.deleted_at is null and r.private_to_user is null
           and r.object_type_id = any(${schema.eventTypeIds}::uuid[])
+          and (${person.events ? [...person.events] : null}::uuid[] is null
+            or r.id = any(${person.events ? [...person.events] : null}::uuid[]))
           and exists (select 1 from event_links l where l.event_id = r.id
             and l.private_to_user is null and l.record_id = any(${[...person.records]}::uuid[]))
           and not exists (select 1 from event_links l join records other on other.id = l.record_id
@@ -91,7 +97,8 @@ export async function personConversations(
             or (e.occurred_at at time zone ${timeZone})::date <= ${range.toDate ?? null}::date)
         order by e.occurred_at desc, e.record_id limit ${CONVERSATION_LIMIT + 1}`
     : [];
-  const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, 1000) : null);
+  const text = (value: unknown) =>
+    typeof value === 'string' ? withoutPageAddresses(value).slice(0, 1000) : null;
   return {
     conversations: rows.slice(0, CONVERSATION_LIMIT).map((row) => {
       const core = schema.objectsById.get(row.object_type_id)?.core;
@@ -104,6 +111,12 @@ export async function personConversations(
     }),
     more: rows.length > CONVERSATION_LIMIT,
   };
+}
+
+/** Whether a later version still has a capability as it was offered, whatever its description says. */
+export function sameCapability(offered: CustomerAction, now: CustomerAction | undefined) {
+  const binding = ({ description: _d, channels: _c, ...rest }: CustomerAction) => stableJson(rest);
+  return !!now && binding(offered) === binding(now);
 }
 
 type TemplateAction = Extract<CustomerAction, { kind: 'whatsapp_send' | 'whatsapp_template' }>;

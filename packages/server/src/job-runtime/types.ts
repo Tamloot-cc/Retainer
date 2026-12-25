@@ -125,6 +125,10 @@ export type JobCapability = {
   messages?: NonNullable<JobGrantCeiling['messages']>;
   pages?: string[];
   calendar?: true;
+  /** The only properties of the result anyone reads through this action. */
+  outputs?: string[];
+  /** The booking a WhatsApp confirmation is about, checked again as it goes out. */
+  booking?: string;
 };
 export type JobOperation = JobOperationKind & { capability?: JobCapability };
 type JobOperationKind =
@@ -347,6 +351,8 @@ export const SEND_REFUSALS = [
   'whatsapp_no_number',
   'whatsapp_number_ambiguous',
   'whatsapp_invalid_variables',
+  'whatsapp_no_consent',
+  'whatsapp_booking_changed',
 ] as const;
 export type SendRefusal = (typeof SEND_REFUSALS)[number];
 export type JobDispatch = {

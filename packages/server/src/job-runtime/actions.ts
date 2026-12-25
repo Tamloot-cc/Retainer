@@ -28,6 +28,9 @@ import {
   stepSchema,
 } from './types.js';
 
+/** The most effects one visit may have through capabilities, so a confused agent stops early. */
+const VISIT_EFFECTS = 20;
+
 const intentConflict = () =>
   new AppError(409, 'intent_conflict', 'this job intent is already bound to a different request');
 
@@ -105,6 +108,18 @@ export async function reserveJobAction(
   if (!prior && effect === 'write' && intent.scope === 'batch') {
     const done = await failedRunWrite(tx, lease, intent, hash);
     if (done) return done;
+  }
+  // Counted under the job's lock, and only for a new effect: a retry always gets its result.
+  if (!prior && operation.capability) {
+    const [used] = await tx<{ count: number }[]>`select count(*)::int as count from job_actions
+      where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
+        and first_run_id=${lease.runId} and request->'operation' ? 'capability'`;
+    if ((used?.count ?? 0) >= VISIT_EFFECTS)
+      throw new AppError(
+        422,
+        'visit_limit',
+        'This visit has reached its limit of changes. End it now',
+      );
   }
   const refusal =
     effect === 'send'

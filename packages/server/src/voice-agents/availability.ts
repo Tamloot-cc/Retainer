@@ -43,11 +43,15 @@ export async function agentCapabilities(
   definition: VoiceAgentDefinition,
   pages: boolean,
 ): Promise<AgentCapability[]> {
-  const [setup] = await tx<{ whatsapp: boolean; work: boolean; fence: JobFence | null }[]>`
+  const [setup] = await tx<
+    { whatsapp: boolean; off: boolean; work: boolean; fence: JobFence | null }[]
+  >`
     select exists(select 1 from voice_agent_lines l
         join customer_numbers n on n.workspace_id=l.workspace_id and n.id=l.number_id
         where l.workspace_id=${workspaceId} and l.agent_id=${agentId} and l.detached_at is null
           and n.whatsapp and n.unassigned_at is null) as whatsapp,
+      exists(select 1 from voice_agents a where a.workspace_id=${workspaceId} and a.id=${agentId}
+        and 'whatsapp'=any(a.channels_off)) as off,
       p.id is not null as work, v.grant_ceiling->'fence' as fence
     from (select 1) one
     left join job_plans p on p.workspace_id=${workspaceId} and p.agent_id=${agentId}
@@ -56,11 +60,10 @@ export async function agentCapabilities(
   const people = setup?.fence ? fencedTypes(schema, definition, setup.fence) : null;
   const needs = (action: CustomerAction): CapabilityLimit | null => {
     if (action.kind === 'page_link' && !pages) return 'pages_unavailable';
-    if (
-      (action.kind === 'whatsapp_send' || action.kind === 'whatsapp_template') &&
-      !setup?.whatsapp
-    )
-      return 'no_whatsapp_number';
+    if (action.kind === 'whatsapp_send' || action.kind === 'whatsapp_template') {
+      if (!setup?.whatsapp) return 'no_whatsapp_number';
+      if (setup.off) return 'whatsapp_off';
+    }
     return null;
   };
   return definition.actions.map((action) => {

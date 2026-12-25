@@ -12,6 +12,7 @@ import type { Caller } from '../caller.js';
 import type { StoredPageParameter } from '../db/schema.js';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, invalid, notFound } from '../errors.js';
+import { pageAddress } from '../page-address.js';
 import {
   inPages,
   type PagesHost,
@@ -84,7 +85,7 @@ async function loadLink(
   return {
     ...link,
     data: row.data,
-    ...(origin && opens ? { url: `${origin}/p/${row.token}` } : {}),
+    ...(origin && opens ? { url: pageAddress(origin, row.token) } : {}),
   };
 }
 

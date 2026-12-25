@@ -12,7 +12,12 @@ import { queryCalendarInTransaction } from '../calendars/read.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
-import { readAction, refuseReservedSend, ruleRefusal } from '../job-runtime/actions.js';
+import {
+  actionOperation,
+  readAction,
+  refuseReservedSend,
+  ruleRefusal,
+} from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type { JobEngine } from '../job-runtime/engine.js';
 import { familyCanRead, familyScope, restrictFamilyReads } from '../job-runtime/family-fence.js';
@@ -51,11 +56,19 @@ type Options = {
   whatsapp?: OutboundAdapter;
 };
 
+/** What an action returned. A capability shows only the properties its agent publishes. */
+function visibleResult(action: JobAction) {
+  const outputs = actionOperation(action).capability?.outputs;
+  if (!outputs) return action.result;
+  const all = z.record(z.string(), z.json()).safeParse(action.result).data ?? {};
+  return Object.fromEntries(Object.entries(all).filter(([key]) => outputs.includes(key)));
+}
+
 function result(action: JobAction): JobActionResult {
   return {
     actionId: action.id,
     status: action.status,
-    ...(action.status === 'done' ? { result: action.result } : {}),
+    ...(action.status === 'done' ? { result: visibleResult(action) } : {}),
     ...(action.error_code ? { errorCode: action.error_code } : {}),
   };
 }

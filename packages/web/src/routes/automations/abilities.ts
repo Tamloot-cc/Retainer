@@ -152,6 +152,7 @@ export function abilityNote(
   const only = places.filter(({ place }) => where.includes(place)).map(({ label }) => label);
   if (!only.length) {
     if (limits.includes('no_whatsapp_number')) return t(i18n)`Needs a WhatsApp number`;
+    if (limits.includes('whatsapp_off')) return t(i18n)`WhatsApp is turned off`;
     if (limits.includes('pages_unavailable')) return t(i18n)`Needs Pages, which is not set up here`;
     return t(i18n)`Not available now`;
   }

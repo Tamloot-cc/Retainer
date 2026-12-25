@@ -374,11 +374,19 @@ It is simpler than the design above in these ways.
 - **The plan's grant stays separate.** It is reviewed as before and covers
   the plan's own code and its slots. A capability is checked against the live
   agent version instead, on every use, and never widens the grant. Pausing
-  the agent or publishing a version without the capability ends it at once.
+  the agent, or publishing a version that drops or changes the capability,
+  ends it at once, in open calls too. A turn keeps the version it was offered,
+  so a changed capability never runs under its old instructions.
 - **No slots for capabilities.** The server names one intent per distinct
   request, so a retry has one effect. A send can be repeated in a later run.
   One run has at most 20 effects through capabilities, and the plan's send
   limits still count. Plans with slots work unchanged.
+- **Consent is checked twice** for a WhatsApp message from an assignment: when
+  the agent asks, and again as it goes out.
+- **A page link's key** stays out of conversation summaries and action logs.
+  They show `/p/…`.
+- **Names.** A shared capability cannot take the name of a tool assignments
+  already have. Publishing says so.
 - **Assignments name records by ID** and conversations by handle.
 - **No conversion tool.** Edit the agent and leave `channels` out. The usual
   version diff and consent apply.

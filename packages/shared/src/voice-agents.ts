@@ -204,6 +204,8 @@ export const capabilityLimit = z.enum([
   'new_person',
   'pages_unavailable',
   'no_whatsapp_number',
+  /** A person turned WhatsApp off for the agent. */
+  'whatsapp_off',
 ]);
 export type CapabilityLimit = z.infer<typeof capabilityLimit>;
 /** One thing an agent can do, and each place it works. */

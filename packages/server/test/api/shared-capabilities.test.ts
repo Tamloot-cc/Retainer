@@ -15,10 +15,16 @@ import { recentSends } from '../../src/db/agent-work.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { JOB_AGENT_TOOL_NAMES } from '../../src/job-runtime/agent-tool-names.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
 import type { JobLease } from '../../src/job-runtime/types.js';
 import { JobActionBroker } from '../../src/jobs/action-broker.js';
-import { enqueueJobAgent, jobAgentTool, jobAgentWorker } from '../../src/jobs/agent-bridge.js';
+import {
+  enqueueJobAgent,
+  jobAgentTool,
+  jobAgentWorker,
+  reservedToolNames,
+} from '../../src/jobs/agent-bridge.js';
 import { jobPageLinks } from '../../src/jobs/page-links.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { jobRules } from '../../src/jobs/rules.js';
@@ -37,6 +43,7 @@ import { CustomerActions } from '../../src/voice-agents/actions.js';
 import { AssignmentCapabilities } from '../../src/voice-agents/assignment.js';
 import { agentCapabilities } from '../../src/voice-agents/availability.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
+import { readCustomerConversation } from '../../src/voice-agents/detail.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
 import { OutboundWhatsApp } from '../../src/voice-agents/whatsapp-outbound.js';
 import { startTestApp } from '../helpers/app.js';
@@ -407,15 +414,13 @@ async function assignment(world: World, fenced = true) {
     dispatch: (id: string) => whatsapp.dispatch(lease, id),
     offer: () => inWorkspace(sql, workspaceId, (tx) => capabilities.offer(tx, lease)),
     use: (name: string, input: Record<string, unknown> = {}) =>
-      capabilities.use(lease, name, input, noGuard),
+      // Pinned when the visit began, as its turn's tools are.
+      capabilities.use(lease, { name, versionId: world.agent.versionId }, input, noGuard),
   };
 }
 
 const output = (result: Awaited<ReturnType<Awaited<ReturnType<typeof assignment>>['use']>>) =>
-  required(result && 'output' in result ? result.output : result?.effect.result) as Record<
-    string,
-    any
-  >;
+  required('output' in result ? result.output : result.effect.result) as Record<string, any>;
 
 it('offers one list of capabilities in calls and in assignments, or says why not', async () => {
   const world = await clinic();
@@ -467,7 +472,9 @@ it('keeps a version that lists channels out of assignments, unchanged in calls',
   expect(talk.session.tools.map(({ name }) => name)).toContain('read_patient');
   const job = await assignment(world);
   expect(await job.offer()).toEqual([]);
-  expect(await job.use('read_patient', { record: world.dana })).toBeUndefined();
+  await expect(job.use('read_patient', { record: world.dana })).rejects.toMatchObject({
+    code: 'job_capability_unavailable',
+  });
 });
 
 it('reads, lists, updates and books for the same patient on both sides', async () => {
@@ -634,10 +641,171 @@ it('drops a capability from a running assignment when the agent loses it or is p
     },
     { id: world.agent.id, expectedVersionId: world.agent.versionId },
   );
-  expect(await rename('Two')).toBeUndefined();
+  await expect(rename('Two')).rejects.toMatchObject({ code: 'job_capability_unavailable' });
   expect((await job.offer()).map(({ name }) => name)).not.toContain('rename_task');
   await world.agents.pause(world.owner, world.agent.id, true);
   await vi.waitFor(async () => expect(await job.offer()).toEqual([]));
+});
+
+const swap = (world: World, name: string, next: (action: CustomerAction) => CustomerAction[]) =>
+  world.publish(
+    {
+      ...world.definition,
+      actions: world.definition.actions.flatMap((a) => (a.name === name ? next(a) : [a])),
+    },
+    { id: world.agent.id, expectedVersionId: world.agent.versionId },
+  );
+
+it('never swaps in a changed capability under the same name', async () => {
+  const world = await clinic();
+  const job = await assignment(world);
+  const talk = await world.talk();
+  await swap(world, 'book_checkup', (action) =>
+    action.kind === 'create'
+      ? [
+          {
+            ...action,
+            description: 'Book something else',
+            values: Object.fromEntries(
+              Object.entries(action.values).map(([key, value]) => [
+                key,
+                value.source === 'fixed' ? { ...value, value: 'Surgery' } : value,
+              ]),
+            ),
+          },
+        ]
+      : [],
+  );
+  const time = '2030-02-02T09:00:00Z';
+  await expect(job.use('book_checkup', { patient: world.dana, time })).rejects.toMatchObject({
+    code: 'job_capability_unavailable',
+  });
+  expect(await talk.run('book_checkup', { patient: 'r1', time })).toMatchObject({
+    outcome: 'refused',
+  });
+  // What did not change goes on under the new version.
+  expect(await job.use('book_consultation', { patient: world.dana, time })).toMatchObject({
+    effect: { status: 'done' },
+  });
+  expect(await talk.run('read_patient', { record: 'r1' })).toMatchObject({ outcome: 'done' });
+});
+
+it('ends a capability in an open call when the agent loses it or is paused', async () => {
+  const world = await clinic();
+  const talk = await world.talk();
+  const link = (key: string) => talk.run('proposal_link', { patient: 'r1' }, key);
+  expect(await link('before')).toMatchObject({ output: { url: expect.any(String) } });
+  await swap(world, 'proposal_link', () => []);
+  const gone = { outcome: 'refused', reason: expect.stringContaining('no longer has') };
+  expect(await link('after')).toEqual(gone);
+  // The address made earlier is not given again either.
+  expect(await link('before')).toEqual(gone);
+  const fact = { record: 'r1', text: 'Likes mornings.' };
+  expect(await talk.run('remember_patient', fact, 'fact')).toMatchObject({ outcome: 'done' });
+  await world.agents.pause(world.owner, world.agent.id, true);
+  expect(await talk.run('read_patient', { record: 'r1' })).toEqual(gone);
+  // What was already done is still reported as done.
+  expect(await talk.run('remember_patient', fact, 'fact')).toMatchObject({ outcome: 'done' });
+});
+
+it('sends nothing when consent is withdrawn while the message waits to go out', async () => {
+  const world = await clinic();
+  const job = await assignment(world);
+  world.provider.lookup.mockImplementationOnce(async () => {
+    await patchRecord(world.sql, world.owner, world.dana, { values: { whatsappConsent: false } });
+    return {
+      name: 'proposal_ready',
+      language: 'en',
+      body: 'Hello {{1}}, your proposal: {{2}} is ready.',
+      variables: ['1', '2'],
+      buttons: [],
+    };
+  });
+  const sent = await job.use('send_proposal', { record: world.dana, url: 'https://example.com' });
+  expect(sent).toMatchObject({ effect: { status: 'failed', errorCode: 'whatsapp_no_consent' } });
+  expect(world.provider.send).not.toHaveBeenCalled();
+});
+
+it('says WhatsApp is off, and sends nothing from either side', async () => {
+  const world = await clinic();
+  const talk = await world.talk();
+  const job = await assignment(world);
+  await db.owner`update voice_agents set channels_off='{whatsapp}' where id=${world.agent.id}`;
+  const status = await inWorkspace(world.sql, world.workspaceId, async (tx) =>
+    agentCapabilities(
+      tx,
+      world.workspaceId,
+      await getSchema(tx, world.workspaceId),
+      world.agent.id,
+      world.definition,
+      true,
+    ),
+  );
+  expect(status.find(({ name }) => name === 'send_proposal')?.where).toEqual(
+    ['phone', 'whatsapp', 'assignments'].map((place) => ({
+      place,
+      available: false,
+      reason: 'whatsapp_off',
+    })),
+  );
+  const url = 'https://example.com';
+  expect(await talk.run('send_proposal', { record: 'r1', url })).toMatchObject({
+    outcome: 'refused',
+  });
+  expect(await job.use('send_proposal', { record: world.dana, url })).toMatchObject({
+    effect: { status: 'failed', errorCode: 'channel_off' },
+  });
+  expect(world.provider.send).not.toHaveBeenCalled();
+});
+
+it('keeps the key of a delivered page link out of conversations and action logs', async () => {
+  const world = await clinic();
+  const talk = await world.talk();
+  const job = await assignment(world);
+  const live = (await talk.run('proposal_link', { patient: 'r1' })).output?.url as string;
+  await talk.run('send_proposal', { record: 'r1', url: live });
+  const own = output(await job.use('proposal_link', { patient: world.dana })).url as string;
+  await job.use('send_proposal', { record: world.dana, url: own });
+  expect(world.provider.send).toHaveBeenCalledTimes(2);
+  const past = output(await job.use('past_conversations')).conversations;
+  expect(past).toHaveLength(2);
+  const detail = await readCustomerConversation(world.sql, world.owner, talk.id);
+  const shown = JSON.stringify([past, detail.actions]);
+  expect(shown).toContain('your proposal: https://pages.invalid/p/… is ready');
+  for (const url of [live, own]) expect(shown).not.toContain(required(url.split('/p/')[1]));
+});
+
+it('stops a visit at twenty effects, even in a race, and still answers a retry', async () => {
+  const world = await clinic();
+  const job = await assignment(world);
+  const link = () => job.use('proposal_link', { patient: world.dana });
+  const fact = (n: number) =>
+    job.use('remember_patient', { record: world.dana, text: `Fact number ${n}.` });
+  const { url } = output(await link());
+  for (let n = 0; n < 18; n++) await fact(n);
+  const race = await Promise.allSettled([fact(18), fact(19)]);
+  expect(race.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+  expect(race.find((entry) => entry.status === 'rejected')).toMatchObject({
+    reason: { code: 'visit_limit' },
+  });
+  expect(output(await link()).url).toBe(url);
+  const [count] = await db.owner`select count(*)::int as n from job_actions
+    where job_id=${job.jobId} and request->'operation' ? 'capability'`;
+  expect(count).toEqual({ n: 20 });
+}, 60_000);
+
+it('refuses a shared name that assignments already use', async () => {
+  expect([...reservedToolNames].sort()).toEqual([...JOB_AGENT_TOOL_NAMES].sort());
+  const world = await clinic();
+  await expect(
+    swap(world, 'proposal_link', (action) => [{ ...action, name: 'create_page_link' }]),
+  ).rejects.toMatchObject({
+    details: { problems: [{ message: expect.stringContaining('Choose another name') }] },
+  });
+  // Limited to calls, it never meets the assignment's own tool.
+  await swap(world, 'proposal_link', (action) => [
+    { ...action, name: 'create_page_link', channels: ['voice'] },
+  ]);
 });
 
 it('sends a link on WhatsApp from either side, and again when the person asks', async () => {
@@ -663,7 +831,7 @@ it('sends a link on WhatsApp from either side, and again when the person asks', 
   expect(sent).toHaveLength(2);
   const input = { record: world.dana, url };
   const first = await job.use('send_proposal', input);
-  const id = required(first && 'effect' in first ? first.effect.actionId : undefined);
+  const id = required('effect' in first ? first.effect.actionId : undefined);
   await job.dispatch(id);
   expect(provider.send).toHaveBeenCalledTimes(3);
   // The same request in the same visit is the same send.

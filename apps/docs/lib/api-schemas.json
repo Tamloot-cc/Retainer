@@ -12473,7 +12473,8 @@
                             "contact_details",
                             "new_person",
                             "pages_unavailable",
-                            "no_whatsapp_number"
+                            "no_whatsapp_number",
+                            "whatsapp_off"
                           ]
                         }
                       },

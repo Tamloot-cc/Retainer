@@ -65,6 +65,10 @@ it('gives the reason the server gave where the agent lacks a capability', () => 
   expect(abilityNote(only(list({ kind: 'whatsapp_send' }, nowhere)), places)).toBe(
     'Needs a WhatsApp number',
   );
+  const off = nowhere.map((entry) => ({ ...entry, reason: 'whatsapp_off' as const }));
+  expect(abilityNote(only(list({ kind: 'whatsapp_send' }, off)), places)).toBe(
+    'WhatsApp is turned off',
+  );
 });
 
 it('leaves hanging up out of the list', () => {

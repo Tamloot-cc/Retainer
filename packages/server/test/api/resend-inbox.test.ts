@@ -29,7 +29,7 @@ import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { JobSources } from '../../src/jobs/sources.js';
-import { jobToolBinding, jobToolGrant } from '../../src/jobs/tool-contracts.js';
+import { jobToolBinding, jobToolGrant, jobToolReady } from '../../src/jobs/tool-contracts.js';
 import {
   assignCustomerNumber,
   setCustomerNumberWhatsApp,
@@ -37,6 +37,7 @@ import {
 import { changeWhatsAppTemplate } from '../../src/operator/whatsapp-templates.js';
 import { listAutomationConversations } from '../../src/reads/automation-overview.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
+import { AssignmentCapabilities } from '../../src/voice-agents/assignment.js';
 import { outboundCalls } from '../../src/voice-agents/calls.js';
 import { CustomerConversations } from '../../src/voice-agents/conversation.js';
 import { type CustomerDialer, VoiceAgents } from '../../src/voice-agents/service.js';
@@ -1943,6 +1944,116 @@ it('accompanies one person by email, WhatsApp and phone, as one agent with one a
   expect(
     await db.owner`select count(*)::integer as n from jobs where plan_id=${w.plan.planId}`,
   ).toEqual([{ n: 1 }]);
+});
+
+it('runs an agent’s email capability as a queued tool, and searches only its own conversations', async () => {
+  const d = await deployment();
+  const w = await jobInbox(d);
+  const { workspaceId, sql } = w;
+  const admin: Caller = { workspaceId, actor: w.actor, scopes: ['admin'] };
+  const agents = new VoiceAgents(sql, { accounts: false, catalog: d.catalog.runtime });
+  const { objects } = await agents.capabilities(admin);
+  const person = objects.find(({ name }) => name === 'person');
+  const event = objects.find(({ name }) => name === 'conversation');
+  const field = (name: string) => person?.fields.find((f) => f.name === name)?.id as string;
+  const caller = (argument: string) => ({ source: 'caller', argument, type: 'string' });
+  const definition = voiceAgentDefinition.parse({
+    name: 'Mail agent',
+    instructions: 'Help.',
+    language: 'English',
+    event: event?.id,
+    voice: { greeting: 'Hello.' },
+    records: { match: [field('phones')], brief: [field('name')] },
+    actions: [
+      { kind: 'conversations', name: 'past_conversations', description: 'Earlier conversations' },
+      {
+        kind: 'tool',
+        name: 'email_patient',
+        description: 'Email the patient',
+        tool: 'inbox_send_email',
+        inputs: { to: caller('to'), subject: caller('subject'), body: caller('body') },
+        outputs: ['from'],
+        example: { emailId: 'example', from: 'clinic@example.com' },
+      },
+    ],
+  });
+  const proposal = await inWorkspace(sql, workspaceId, async (tx) => {
+    await lockSchemaShared(tx, workspaceId);
+    return agents.propose(tx, admin, definition);
+  });
+  const { versionId } = await agents.publish(admin, proposal.id, proposal.updatedAt);
+  const plan = await w.plan(undefined, { family: [], outsideContacts: [imaging] });
+  await db.owner`update job_plans set agent_id=${proposal.id} where id=${plan.planId}`;
+  const capabilities = new AssignmentCapabilities(
+    sql,
+    agents,
+    { ready: jobToolReady, grant: jobToolGrant, binding: jobToolBinding },
+    w.broker,
+  );
+  const use = (lease: JobLease, name: string, input: object) =>
+    capabilities.use(lease, { name, versionId }, input, async () => {});
+
+  // Another assignment writes to an outside contact, whose answer copies Dana.
+  const dana = await w.person('Dana', 'dana@example.com');
+  const other = await w.start(plan, await w.person('Noa', 'noa@example.com'));
+  const scan = { to: imaging.email, subject: 'Scan', body: 'For Noa' };
+  const { thread } = await w.send(other.lease, 'send', scan);
+  d.resend.deliver(
+    w.inbox.id,
+    {
+      direction: 'inbound',
+      from: imaging.email,
+      to: [w.inbox.address],
+      cc: ['dana@example.com'],
+      reply_to: [],
+      subject: 'Private scan result',
+      text: 'About Noa.',
+      html: null,
+      attachments: [],
+    },
+    thread,
+  );
+  w.receive('Dana <dana@example.com>');
+  await w.sync();
+
+  // The plan itself grants no tool: only the capability allows this one.
+  const bare = { ...plan, authority: { ...plan.authority, tools: [], accounts: [] } };
+  const { lease } = await w.start(bare, dana);
+  const [leaked] = await db.owner`select 1 from event_links l join records r on r.id=l.event_id
+    where l.record_id=${dana} and r.data::text like '%Private scan result%'`;
+  expect(leaked).toBeDefined();
+  const past = await use(lease, 'past_conversations', {});
+  expect(past).toMatchObject({ output: { conversations: [{ title: 'Re: your visit' }] } });
+
+  const message = { to: 'dana@example.com', subject: 'Your visit', body: 'See you.' };
+  const queued = await use(lease, 'email_patient', message);
+  if (!('effect' in queued)) throw new Error('missing effect');
+  expect(queued.effect.status).toBe('pending');
+  const [row] = await db.owner<{ extension_job_id: string }[]>`
+    select extension_job_id from job_actions where id=${queued.effect.actionId}`;
+  await w.run(row?.extension_job_id ?? '');
+  const done = await use(lease, 'email_patient', message);
+  expect(done).toMatchObject({ effect: { status: 'done', actionId: queued.effect.actionId } });
+  // Only the published output, however the result is read.
+  const [stored] = await db.owner<{ result: object }[]>`
+    select result from job_actions where id=${queued.effect.actionId}`;
+  expect(Object.keys(stored?.result ?? {})).toContain('emailId');
+  for (const effect of [
+    'effect' in done ? done.effect : undefined,
+    await w.broker.poll(lease, queued.effect.actionId),
+  ])
+    expect(Object.keys(effect?.result ?? {})).toEqual(['from']);
+
+  // A capability withdrawn while its tool waits ends the tool, and nothing goes out.
+  const waiting = await use(lease, 'email_patient', { ...message, body: 'Again.' });
+  if (!('effect' in waiting)) throw new Error('missing effect');
+  const [late] = await db.owner<{ extension_job_id: string }[]>`
+    select extension_job_id from job_actions where id=${waiting.effect.actionId}`;
+  await db.owner`update voice_agents set pause_reason='admin' where id=${proposal.id}`;
+  await expect(w.run(late?.extension_job_id ?? '')).rejects.toThrow('missing claim');
+  expect(
+    await db.owner`select status from extension_jobs where id=${late?.extension_job_id ?? ''}`,
+  ).toEqual([{ status: 'cancelled' }]);
 });
 
 it('keeps simultaneous replies from one outside person private to the sending assignments', async () => {

@@ -27,7 +27,7 @@ import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
+import { actionOperation, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import {
   admitExtensionJob,
@@ -1081,7 +1081,7 @@ export class ExtensionQueue {
       let parentLive = true;
       if (parent?.action.dispatch_state === 'reserved') {
         try {
-          await admitJob(tx, parent.lease, { kind: 'tool', operation: parent.action.operation });
+          await admitJob(tx, parent.lease, actionOperation(parent.action));
         } catch (error) {
           if (!extensionJobFenced(error)) throw error;
           parentLive = false;
