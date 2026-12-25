@@ -77,7 +77,9 @@ function Entries({ record, period }: { record: string; period: 'upcoming' | 'pas
             startsAt={entry.startsAt}
             details={
               <>
-                <Badge>{entry.via.link === 'participant' ? t`Participant` : t`About`}</Badge>
+                <Badge tone="quiet">
+                  {entry.via.link === 'participant' ? t`Participant` : t`About`}
+                </Badge>
                 {entry.via.through ? (
                   <span>
                     <Trans>Through</Trans>{' '}
@@ -170,7 +172,7 @@ export function CalendarEntryDetails({
               </p>
             ) : null}
             {typeof entry.fields.status === 'string' ? (
-              <Badge>
+              <Badge tone={entry.fields.status === 'confirmed' ? 'quiet' : 'neutral'}>
                 {entry.fields.status === 'confirmed'
                   ? t`confirmed`
                   : entry.fields.status === 'tentative'
@@ -233,12 +235,14 @@ export function CalendarEntryDetails({
                         : person.role}
                   </Muted>
                 ) : null}
-                {person.response ? <Badge>{i18n._(statuses[person.response])}</Badge> : null}
+                {person.response ? (
+                  <Badge tone="quiet">{i18n._(statuses[person.response])}</Badge>
+                ) : null}
               </li>
             ))}
           </ul>
         ) : (
-          <Empty title={t`No participants`} />
+          <Muted>{t`No participants`}</Muted>
         )}
         {about.length ? (
           <>

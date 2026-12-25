@@ -904,16 +904,13 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
         ) : null}
         {emptyPage ? (
           <Empty
-            title={t`No items on this page`}
-            description={t`Go to the first page to see what still needs review.`}
+            title={t`Nothing on this page. Go to the first page to see what still needs review.`}
           />
         ) : null}
         {empty && !questions.length && !(filter === 'all' && accessRequests.data?.items.length) ? (
           <Empty
             title={
-              filter === 'all' || total === 0
-                ? t`You're all caught up`
-                : t`No items in this category`
+              filter === 'all' || total === 0 ? t`You're all caught up` : t`Nothing to review here`
             }
           />
         ) : null}

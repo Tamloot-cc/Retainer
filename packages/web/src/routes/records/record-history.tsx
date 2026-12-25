@@ -124,11 +124,7 @@ export function RecordHistory({
       ) : null}
       {history.isPending ? <EntryLoading label={t`Loading history…`} /> : null}
       {history.data && !items.length ? (
-        <Empty
-          quiet
-          title={chosen.length ? t`Nothing matches these filters` : t`No changes yet`}
-          description={t`Values set on these fields appear here, newest first.`}
-        />
+        <Empty title={chosen.length ? t`No matching changes` : t`No changes yet`} />
       ) : null}
       {groupByDay(items).map((group) => (
         <section key={group.day}>

@@ -12,7 +12,7 @@ import {
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { Button, GridFooter, Inset, Notice } from '../../ui/index.js';
+import { Button, Empty, GridFooter, Inset, Notice } from '../../ui/index.js';
 import { byCursor, failedToLoad, QueryError } from '../state.js';
 import { formatAggregate } from './list-state.js';
 import { groupDisplayLabel } from './views-state.js';
@@ -121,11 +121,7 @@ export function GroupedTable({
             render={render}
           />
         ))}
-        {!groups.length && (
-          <Notice>
-            <Trans>No groups to display.</Trans>
-          </Notice>
-        )}
+        {!groups.length && <Empty title={t`No groups to show`} />}
       </div>
       <GridFooter>
         {totals.data.total.toLocaleString()} {totals.data.total === 1 ? t`record` : t`records`}

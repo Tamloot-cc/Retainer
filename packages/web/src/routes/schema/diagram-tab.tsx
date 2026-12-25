@@ -81,7 +81,7 @@ function FindObject({
           </div>
           <CommandPrimitive.List className="max-h-[min(18rem,var(--radix-popover-content-available-height)-3rem)] overflow-y-auto overscroll-contain p-1.5">
             <CommandPrimitive.Empty className="px-2 py-3 text-sm text-muted-foreground">
-              <Trans>No objects found.</Trans>
+              <Trans>No matching objects</Trans>
             </CommandPrimitive.Empty>
             {entries.map(({ node, names }) => (
               <CommandItem

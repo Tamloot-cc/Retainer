@@ -179,13 +179,9 @@ function VersionLayout({
       <Page
         breadcrumbs={
           overview ? (
-            <AutomationBreadcrumbs current={version.name} />
+            <AutomationBreadcrumbs />
           ) : (
-            <AutomationBreadcrumbs
-              planId={plan.id}
-              planName={plan.name}
-              current={`Version ${version.number}`}
-            />
+            <AutomationBreadcrumbs planId={plan.id} planName={plan.name} />
           )
         }
         title={version.name}
@@ -232,7 +228,7 @@ function VersionLayout({
         {overview ? feedback : null}
         {chat.error ? <Notice error>{<OperationFailure error={chat.error} />}</Notice> : null}
         {plan.operatorPauses?.map((pause) => (
-          <Notice key={pause.at} announce={false}>
+          <Notice warning key={pause.at} announce={false}>
             <Trans>Paused by whoever runs Retainer for you on</Trans>{' '}
             {format.timestamp(new Date(pause.at))}. {pause.reason}
           </Notice>

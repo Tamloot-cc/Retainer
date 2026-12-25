@@ -310,10 +310,6 @@ msgstr "Agent briefing"
 msgid "Agent view"
 msgstr "Agent view"
 
-#: src/accounts/memory.tsx
-msgid "Agents add what they learn about this team here."
-msgstr "Agents add what they learn about this team here."
-
 #: src/accounts/cli-approval.tsx
 msgid "Agents controlling this browser can approve requests. Add a passkey in <0>Your account</0> to require device verification."
 msgstr "Agents controlling this browser can approve requests. Add a passkey in <0>Your account</0> to require device verification."
@@ -321,10 +317,6 @@ msgstr "Agents controlling this browser can approve requests. Add a passkey in <
 #: src/accounts/memory.tsx
 msgid "Agents stop seeing it at once."
 msgstr "Agents stop seeing it at once."
-
-#: src/accounts/memory.tsx
-msgid "Agents that work for you add what they learn about you here."
-msgstr "Agents that work for you add what they learn about you here."
 
 #: src/accounts/connections.tsx
 msgid "All workspaces you can open"
@@ -624,10 +616,6 @@ msgstr "Connect {appName} to Retainer"
 #: src/accounts/oauth.tsx
 msgid "Connect {name} to this workspace"
 msgstr "Connect {name} to this workspace"
-
-#: src/accounts/connections.tsx
-msgid "Connect an app like Claude and it shows up here."
-msgstr "Connect an app like Claude and it shows up here."
 
 #: src/accounts/onboarding.tsx
 msgid "Connect Codex or Claude Code"
@@ -1592,49 +1580,54 @@ msgid "No"
 msgstr "No"
 
 #: src/accounts/cli-approval.tsx
-msgid "No actions recorded."
-msgstr "No actions recorded."
+msgid "No actions yet"
+msgstr "No actions yet"
 
 #: src/accounts/settings.tsx
 msgid "No API keys yet"
 msgstr "No API keys yet"
 
 #: src/accounts/connections.tsx
-msgid "No connected apps"
-msgstr "No connected apps"
+msgid "No connected apps yet"
+msgstr "No connected apps yet"
 
 #: src/routes/briefing/briefing.tsx
-msgid "No description."
-msgstr "No description."
+msgid "No description"
+msgstr "No description"
+
+#: src/accounts/memory.tsx
+#: src/routes/briefing/briefing.tsx
+msgid "No facts yet"
+msgstr "No facts yet"
 
 #: src/routes/briefing/briefing.tsx
-msgid "No facts."
-msgstr "No facts."
-
-#: src/routes/briefing/briefing.tsx
-msgid "No inputs."
-msgstr "No inputs."
+msgid "No inputs"
+msgstr "No inputs"
 
 #: src/auth/sign-in.tsx
 msgid "No key? Ask whoever runs Retainer for you."
 msgstr "No key? Ask whoever runs Retainer for you."
 
+#: src/accounts/platform-admin.tsx
+msgid "No matching workspaces"
+msgstr "No matching workspaces"
+
 #: src/accounts/whatsapp.tsx
-msgid "No member connections."
-msgstr "No member connections."
+msgid "No member connections yet"
+msgstr "No member connections yet"
+
+#: src/accounts/your-account.tsx
+msgid "No passkeys yet"
+msgstr "No passkeys yet"
 
 #: src/accounts/member-assignments.tsx
-msgid "No records in this workspace are assigned to them."
-msgstr "No records in this workspace are assigned to them."
+msgid "No records assigned to them"
+msgstr "No records assigned to them"
 
 #. placeholder {0}: display(typed)
 #: src/routes/command.tsx
 msgid "No results for “{0}”"
 msgstr "No results for “{0}”"
-
-#: src/accounts/platform-admin.tsx
-msgid "No workspaces found."
-msgstr "No workspaces found."
 
 #: src/accounts/settings.tsx
 msgid "None yet"
@@ -3111,10 +3104,6 @@ msgstr "You don’t have access to this information."
 #: src/accounts/settings.tsx
 msgid "You get a link to send. They accept with the {providers} account for that email."
 msgstr "You get a link to send. They accept with the {providers} account for that email."
-
-#: src/accounts/your-account.tsx
-msgid "You have no passkeys yet."
-msgstr "You have no passkeys yet."
 
 #: src/accounts/oauth.tsx
 msgid "You have no workspace yet. <0>Create one</0>, then connect <1>{name}</1> again."

@@ -122,14 +122,7 @@ function PageList() {
           )}
         </ul>
       ) : list.isSuccess ? (
-        <Empty
-          title={deleted ? t`No deleted pages` : t`No pages yet`}
-          description={
-            deleted
-              ? t`Deleted pages stay here for 30 days.`
-              : t`Your own HTML, shared by link. It can greet people and collect answers.`
-          }
-        />
+        <Empty title={deleted ? t`No deleted pages` : t`No pages yet`} />
       ) : null}
       <ReadMore query={list} label={t`Show more pages`} failure={t`Couldn’t load more pages`} />
     </>

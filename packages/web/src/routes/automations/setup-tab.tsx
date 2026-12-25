@@ -625,7 +625,7 @@ function WhatsAppFacts({ channel, onSection, ...parts }: ChannelFacts) {
     <>
       <Group title={t`Number`}>
         <Fact label={t`WhatsApp number`}>
-          {channel.addresses.length ? <Addresses list={channel.addresses} /> : t`No number yet.`}
+          {channel.addresses.length ? <Addresses list={channel.addresses} /> : t`No number yet`}
         </Fact>
         {channel.answers ? (
           <Fact label={t`When people write`}>{t`It answers, at any hour.`}</Fact>

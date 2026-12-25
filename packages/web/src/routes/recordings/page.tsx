@@ -112,12 +112,12 @@ export function RecordingsPage() {
           />
         ) : !allowed ? (
           <Empty
-            title={t`You can’t record in this workspace.`}
-            description={t`Recording is for workspace members who can make changes.`}
+            title={t`You can’t record in this workspace`}
+            description={t`It takes permission to make changes.`}
           />
         ) : !config.data?.available ? (
           <Empty
-            title={t`Recording isn’t set up yet.`}
+            title={t`Recording isn’t set up yet`}
             description={
               admin
                 ? t`To turn it on, set RETAINER_FILE_STORAGE on the server.`
@@ -126,12 +126,8 @@ export function RecordingsPage() {
           />
         ) : (
           <Empty
-            title={t`Recording is turned off in this workspace.`}
-            description={
-              admin
-                ? t`Turn it on in Settings to record meetings and upload audio.`
-                : t`A workspace admin can turn it on in Settings.`
-            }
+            title={t`Recording is off in this workspace`}
+            description={admin ? undefined : t`A workspace admin can turn it on in Settings.`}
             action={
               admin ? (
                 <Button asChild touch>

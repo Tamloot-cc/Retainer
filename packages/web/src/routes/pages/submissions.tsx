@@ -110,16 +110,7 @@ export function Submissions({ page }: { page?: PageDetail }) {
       ) : list.isSuccess ? (
         <Empty
           title={
-            deleted
-              ? t`No deleted answers`
-              : filtered
-                ? t`No answers match these filters`
-                : t`No answers yet`
-          }
-          description={
-            deleted || filtered
-              ? undefined
-              : t`Answers appear here when someone sends a form on a published page.`
+            filtered ? t`No matching answers` : deleted ? t`No deleted answers` : t`No answers yet`
           }
         />
       ) : null}

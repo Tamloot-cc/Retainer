@@ -80,7 +80,7 @@ export function JobPage() {
   }, [client, queryKey, dataUpdatedAt]);
   if (!query.data || (query.error && !isTransientReadError(query.error)))
     return (
-      <Page title={t`Automation`} breadcrumbs={<AutomationBreadcrumbs current={t`Automation`} />}>
+      <Page title={t`Automation`} breadcrumbs={<AutomationBreadcrumbs />}>
         {query.error ? (
           <QueryError
             error={query.error}
@@ -162,13 +162,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
   const hasMenu = canStop || canReuse || removals.length > 0;
   return (
     <Page
-      breadcrumbs={
-        <AutomationBreadcrumbs
-          planId={automationPlanId}
-          planName={job.name}
-          current={focus?.label ?? job.name}
-        />
-      }
+      breadcrumbs={<AutomationBreadcrumbs planId={automationPlanId} planName={job.name} />}
       title={title}
       description={
         <StatusLine>
@@ -953,7 +947,7 @@ function ToolStep({
 
 const actionStatus = {
   pending: [msg`In progress`, 'neutral'],
-  done: [msg`Done`, 'success'],
+  done: [msg`Done`, 'quiet'],
   failed: [msg`Not done`, 'error'],
   unknown: [msg`Unknown: may have gone out`, 'pending'],
 } as const;

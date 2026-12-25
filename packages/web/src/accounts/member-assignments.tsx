@@ -4,7 +4,7 @@ import { api, useWorkspace } from '../api/client.js';
 import { memberFilter } from '../fields/member/member.js';
 import { useUiFormat } from '../locales/format.js';
 import { objectByName } from '../routes/state.js';
-import { Loading, ObjectLink } from '../ui/index.js';
+import { Empty, Loading, ObjectLink } from '../ui/index.js';
 
 /**
  * What someone still holds in the open workspace, in the dialog that removes
@@ -38,12 +38,7 @@ export function MemberAssignmentsNotice({ userId }: { userId: string }) {
     const field = object?.fields.find((f) => f.name === fieldName);
     return object && field && count > 0 ? [{ object, field, count }] : [];
   });
-  if (!rows.length)
-    return (
-      <p className="text-sm text-muted-foreground">
-        <Trans>No records in this workspace are assigned to them.</Trans>
-      </p>
-    );
+  if (!rows.length) return <Empty title={t`No records assigned to them`} />;
   return (
     <div className="space-y-2 text-sm">
       <p>

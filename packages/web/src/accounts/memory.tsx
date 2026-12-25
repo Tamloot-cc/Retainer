@@ -38,10 +38,7 @@ export function MemoryTab() {
 
 const words = (i18n: I18n, profile: ProfileAlias): FactsWords => ({
   list: profile === 'me' ? i18n._(msg`About you`) : i18n._(msg`About this workspace`),
-  empty:
-    profile === 'me'
-      ? i18n._(msg`Agents that work for you add what they learn about you here.`)
-      : i18n._(msg`Agents add what they learn about this team here.`),
+  empty: i18n._(msg`No facts yet`),
   retract: i18n._(msg`Remove`),
   confirm: {
     title: i18n._(msg`Remove this?`),

@@ -133,7 +133,7 @@ for (const width of [1440, 320]) {
         await page.goto(`${a.url}/app/account`);
         await chooseAccountLanguage(page, 'en');
         await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
-        await expect(page.getByText('You have no passkeys yet.')).toBeVisible();
+        await expect(page.getByText('No passkeys yet')).toBeVisible();
         const connectionResponse = await page.request.get(`${a.url}/account/connections`);
         const { connections } = (await connectionResponse.json()) as {
           connections: { id: string; app: { name: string }; cliMachineName?: string }[];
@@ -326,7 +326,7 @@ for (const width of [1440, 320]) {
           accountRequests.filter((url) => url.endsWith(`/passkeys/${key.id}/remove`)),
         ).toHaveLength(0);
         await remove.click();
-        await expect(page.getByText('אין לך עדיין מפתחות גישה.')).toBeVisible();
+        await expect(page.getByText('אין עדיין מפתחות גישה')).toBeVisible();
         expect(await a.owner`select id from passkeys where id=${key.id}`).toHaveLength(0);
         if (width === 1440)
           await expect(
@@ -374,7 +374,7 @@ test('recent sign-in and unknown sign-out result have localized recovery', async
     await a.signIn(second, person);
     await page.goto(`${a.url}/app/account`);
     await chooseAccountLanguage(page, 'he');
-    await expect(page.getByText('אין לך עדיין מפתחות גישה.')).toBeVisible();
+    await expect(page.getByText('אין עדיין מפתחות גישה')).toBeVisible();
     await a.owner`update sessions set created_at=now()-interval '2 days'`;
     await page.getByRole('button', { name: 'הוספת מפתח גישה' }).click();
     await expect(
@@ -459,10 +459,10 @@ test('read failures, permissions and a lost rename result recover with the real 
   await evidence(page, info, 'read-errors-he');
   await page.unroute('**/account/auth/passkey/list-user-passkeys');
   await page.getByRole('button', { name: 'ניסיון נוסף', exact: true }).click();
-  await expect(page.getByText('אין לך עדיין מפתחות גישה.')).toBeVisible();
+  await expect(page.getByText('אין עדיין מפתחות גישה')).toBeVisible();
   await page.unroute('**/account/connections');
   await page.reload();
-  await expect(page.getByText('אין אפליקציות מחוברות')).toBeVisible();
+  await expect(page.getByText('אין עדיין אפליקציות מחוברות')).toBeVisible();
   const cdp = await context.newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -548,7 +548,7 @@ test.describe('staff account', () => {
       page.getByRole('link', { name: 'ניהול סביבות עבודה', exact: true }),
     ).toHaveAttribute('href', '/app/staff/workspaces');
     await expect(page.getByText('אין לך עדיין גישה לשום סביבת עבודה.')).toBeVisible();
-    await expect(page.getByText('אין אפליקציות מחוברות')).toBeVisible();
+    await expect(page.getByText('אין עדיין אפליקציות מחוברות')).toBeVisible();
     await evidence(page, info, 'staff-account-he');
     expect(
       await a.owner`select user_id from organization_members where user_id=${user.id}`,

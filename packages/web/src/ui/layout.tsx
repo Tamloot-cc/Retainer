@@ -286,8 +286,8 @@ export function JsonBlock({ value, label }: { value: unknown; label: string }) {
 /** A titled part that starts folded away. */
 export function Disclosure({ summary, children }: { summary: string; children: ReactNode }) {
   return (
-    <details className="group rounded-lg border border-border">
-      <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm font-medium hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <details className="group">
+      <summary className="w-fit max-w-full cursor-pointer rounded-sm py-1 text-sm font-medium hover:underline pointer-coarse:py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {summary}
       </summary>
       {children}
@@ -301,7 +301,7 @@ export function CodeBlock({ code, summary }: { code: string; summary: string }) 
     <Disclosure summary={summary}>
       <pre
         dir="ltr"
-        className="max-h-[70vh] overflow-auto border-t border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed"
+        className="mt-1 max-h-[70vh] overflow-auto rounded-md bg-muted/50 p-3 font-mono text-xs leading-relaxed"
       >
         <code>{code}</code>
       </pre>

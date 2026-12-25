@@ -246,17 +246,13 @@ function SetupPage({
         installation ? <ExtensionIcon registrationId={installation.registrationId} /> : undefined
       }
       actions={
-        <Button variant="ghost" size="small" asChild>
-          {installation ? (
+        installation ? (
+          <Button variant="ghost" size="small" asChild>
             <Link to="/extensions/$id" params={{ id: installation.id }}>
               <Trans>Back to extension</Trans>
             </Link>
-          ) : (
-            <Link to="/extensions">
-              <Trans>All extensions</Trans>
-            </Link>
-          )}
-        </Button>
+          </Button>
+        ) : null
       }
     >
       {children}
@@ -456,7 +452,7 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
   if (problem || !installation || !release)
     return (
       <SetupPage title={title}>
-        <Notice>{problem}</Notice>
+        <Notice warning>{problem}</Notice>
       </SetupPage>
     );
   return (

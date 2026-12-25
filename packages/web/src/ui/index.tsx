@@ -15,7 +15,6 @@ import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
-  Inbox,
   Maximize2,
   Menu,
   PanelRightClose,
@@ -299,7 +298,11 @@ export function BadgedButton({
     </div>
   );
 }
-/** With `onDismiss`, a close button sits at its end. */
+/**
+ * A message in the page. An error or a warning gets a frame; anything else,
+ * such as a wait or a saved change, is a plain line, so frames keep their
+ * meaning. With `onDismiss`, a close button sits at its end.
+ */
 export function Notice({
   children,
   error = false,
@@ -310,7 +313,7 @@ export function Notice({
 }: {
   children: ReactNode;
   error?: boolean;
-  /** A caution before acting, such as a change that alters existing data. */
+  /** A caution, or something that needs a person: a change to existing data, a lost connection. */
   warning?: boolean;
   /** False for a note that is part of the page, not news: it is not a live region. */
   announce?: boolean;
@@ -323,12 +326,13 @@ export function Notice({
     <div
       role={error ? 'alert' : announce ? 'status' : undefined}
       className={cn(
-        'flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm',
+        'flex items-start gap-2 text-sm',
+        (error || warning) && 'rounded-lg border px-3 py-2.5',
         error
           ? 'border-destructive/30 text-destructive'
           : warning
             ? 'border-warning/40 bg-warning/10 text-warning'
-            : 'border-border bg-muted/40 text-muted-foreground',
+            : 'text-muted-foreground',
       )}
     >
       {warning ? <TriangleAlert size={15} aria-hidden className="mt-0.5 shrink-0" /> : null}
@@ -464,7 +468,10 @@ function ViewBadge() {
 }
 
 /**
- * A screen: a slim top bar with breadcrumb and actions, then the content.
+ * A screen: a slim top bar, then the content. Its name shows once. A page
+ * that belongs to another (`eyebrowLink` or `breadcrumbs`) has the way back in
+ * the bar and its name, in full, above the content with its status and
+ * actions. Any other page has its name in the bar and nothing repeats it.
  * `layout="fill"` gives the content the rest of the viewport with no padding,
  * for grids that scroll on their own. Record pages also keep the identity and
  * next appointment in that same header, above the two scrolling columns.
@@ -477,7 +484,6 @@ export function Page({
   eyebrowLink,
   onEyebrow,
   title,
-  titleInHeader = false,
   icon,
   avatar,
   apiName,
@@ -488,8 +494,9 @@ export function Page({
   layout = 'default',
   children,
 }: {
+  /** The pages this one belongs to, in place of `eyebrow`. */
   breadcrumbs?: ReactNode;
-  /** Controls beside the title in the page body, such as Pause and a menu. */
+  /** Controls beside the page's title, such as Pause and a menu. */
   titleActions?: ReactNode;
   dir?: 'ltr' | 'rtl';
   lang?: string;
@@ -499,7 +506,6 @@ export function Page({
   /** Follows the eyebrow crumb instead of its link, such as going back to the list. */
   onEyebrow?: () => void;
   title: ReactNode;
-  titleInHeader?: boolean;
   icon?: ReactNode;
   avatar?: ReactNode;
   /** Developer view: the API name, shown beside the title. */
@@ -525,6 +531,7 @@ export function Page({
   const openNavigation = i18n._(msg`Open navigation`);
   const fill = layout !== 'default';
   const record = layout === 'record';
+  const parent = !fill && Boolean(breadcrumbs || eyebrowLink);
   return (
     <section
       dir={dir}
@@ -589,6 +596,17 @@ export function Page({
                 {description}
               </div>
             </div>
+          ) : parent ? (
+            (breadcrumbs ??
+            (crumbLink ? (
+              <Link
+                {...crumbLink}
+                className="inline-flex min-w-0 items-center gap-1 rounded-sm text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+              >
+                <ChevronLeft size={14} aria-hidden className="shrink-0 rtl:rotate-180" />
+                <bdi className="truncate first-letter:uppercase">{eyebrow}</bdi>
+              </Link>
+            ) : null))
           ) : (
             <>
               {eyebrow ? (
@@ -616,17 +634,9 @@ export function Page({
                 </>
               ) : null}
               {icon}
-              {fill || (titleInHeader && !breadcrumbs) ? (
-                <h1
-                  className={
-                    titleInHeader ? 'truncate text-base font-semibold' : 'truncate font-medium'
-                  }
-                >
-                  {title}
-                </h1>
-              ) : (
-                (breadcrumbs ?? <span className="truncate font-medium">{title}</span>)
-              )}
+              <WithHint label={typeof title === 'string' ? title : ''} hint={hint}>
+                <h1 className="truncate text-base font-semibold">{title}</h1>
+              </WithHint>
             </>
           )}
           {apiName ? <ApiName>{apiName}</ApiName> : null}
@@ -638,26 +648,28 @@ export function Page({
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       ) : (
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
-          {(!titleInHeader || description || avatar) && (
+          {parent || avatar || description || titleActions ? (
             <div className="flex min-w-0 items-start gap-3">
               {avatar}
               <div className="min-w-0 flex-1">
-                {!titleInHeader && (
+                {parent ? (
                   <WithHint label={typeof title === 'string' ? title : ''} hint={hint}>
                     <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
                       {title}
                     </h1>
                   </WithHint>
-                )}
+                ) : null}
                 {description ? (
-                  <p className="mt-1 max-w-2xl text-sm text-secondary-foreground">{description}</p>
+                  <div className="mt-1 max-w-2xl text-sm text-secondary-foreground">
+                    {description}
+                  </div>
                 ) : null}
               </div>
               {titleActions ? (
                 <div className="flex shrink-0 items-center gap-1">{titleActions}</div>
               ) : null}
             </div>
-          )}
+          ) : null}
           {children}
         </div>
       )}
@@ -691,31 +703,29 @@ export function Panel({
     </section>
   );
 }
-/** `quiet` drops the frame, for a tab that is empty inside a panel or a sheet. */
+/**
+ * A list with nothing in it: one line, and the button that starts the thing if
+ * this person may and the page's top bar does not already have it. Word it
+ * "No pages yet", or "No matching pages" when a search or filter hides them. A
+ * list that failed to load is an error, never this.
+ */
 export function Empty({
   title,
   description,
-  quiet = false,
   action,
 }: {
   title: ReactNode;
-  description?: string;
-  quiet?: boolean;
+  /** Only what a person needs to get started; it follows the title on the same line. */
+  description?: string | undefined;
   action?: ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        'flex flex-col items-center justify-center text-center',
-        quiet ? 'px-4 py-10' : 'min-h-48 rounded-lg border border-dashed border-border p-8',
-      )}
-    >
-      <Inbox size={24} strokeWidth={1.4} className="mb-3 text-muted-foreground" />
-      <h2 className="max-w-full text-sm font-medium [overflow-wrap:anywhere]">{title}</h2>
-      {description ? (
-        <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>
-      ) : null}
-      {action ? <div className="mt-3">{action}</div> : null}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2 text-sm text-muted-foreground">
+      <p className="min-w-0 max-w-prose [overflow-wrap:anywhere]">
+        {title}
+        {description ? <>. {description}</> : null}
+      </p>
+      {action}
     </div>
   );
 }
@@ -1249,7 +1259,7 @@ export {
   MoreEntries,
 } from './calendar.js';
 export { Checkbox, Radio, Switch } from './choice.js';
-export { Badge, CategoryTag, type Tone } from './core.js';
+export { Badge, type BadgeTone, CategoryTag, type Tone } from './core.js';
 export {
   CopyableCell,
   DataGrid,

@@ -701,11 +701,6 @@ msgstr "All"
 msgid "All {0} in progress stop. Its start rules can still start new ones."
 msgstr "All {0} in progress stop. Its start rules can still start new ones."
 
-#: src/routes/extensions/detail.tsx
-#: src/routes/extensions/setup.tsx
-msgid "All extensions"
-msgstr "All extensions"
-
 #: src/routes/extensions/run-history.tsx
 msgid "All runs"
 msgstr "All runs"
@@ -1890,10 +1885,6 @@ msgid "days"
 msgstr "days"
 
 #: src/routes/automations/setup.tsx
-msgid "Decision"
-msgstr "Decision"
-
-#: src/routes/automations/setup.tsx
 #: src/routes/jobs/bulk-review.tsx
 #: src/routes/jobs/draft-decision.tsx
 msgid "Decline"
@@ -1929,10 +1920,6 @@ msgstr "Delete permanently"
 #: src/routes/automations/agent-changes.tsx
 msgid "Deleted by {agent}"
 msgstr "Deleted by {agent}"
-
-#: src/routes/automations/copy.ts
-msgid "Describe what you want Retainer to do in Chat."
-msgstr "Describe what you want Retainer to do in Chat."
 
 #: src/routes/extensions/bindings.tsx
 msgid "Destination"
@@ -3708,12 +3695,8 @@ msgid "No archived automations"
 msgstr "No archived automations"
 
 #: src/routes/automations/copy.ts
-msgid "No automations are off"
-msgstr "No automations are off"
-
-#: src/routes/automations/copy.ts
-msgid "No automations match your search"
-msgstr "No automations match your search"
+msgid "No automations that are off"
+msgstr "No automations that are off"
 
 #: src/routes/extensions/run-history.tsx
 msgid "No cancelled runs"
@@ -3728,8 +3711,12 @@ msgid "No completed scan yet"
 msgstr "No completed scan yet"
 
 #: src/routes/automations/conversations.tsx
-msgid "No conversations yet."
-msgstr "No conversations yet."
+msgid "No conversations yet"
+msgstr "No conversations yet"
+
+#: src/routes/automations/copy.ts
+msgid "No ended automations"
+msgstr "No ended automations"
 
 #: src/routes/extensions/list.tsx
 msgid "No extensions available"
@@ -3759,17 +3746,21 @@ msgstr "No longer waits between {what}."
 msgid "No mapped fields were eligible to fill."
 msgstr "No mapped fields were eligible to fill."
 
+#: src/routes/automations/copy.ts
+msgid "No matching automations"
+msgstr "No matching automations"
+
 #: src/routes/jobs/preview.tsx
-msgid "No matching records or events."
-msgstr "No matching records or events."
+msgid "No matching records or events"
+msgstr "No matching records or events"
 
 #: src/routes/extensions/detail.tsx
-msgid "No model calls yet this month."
-msgstr "No model calls yet this month."
+msgid "No model calls this month yet"
+msgstr "No model calls this month yet"
 
 #: src/routes/automations/setup-tab.tsx
-msgid "No number yet."
-msgstr "No number yet."
+msgid "No number yet"
+msgstr "No number yet"
 
 #: src/routes/automations/copy.ts
 msgid "No paused automations"
@@ -3797,16 +3788,20 @@ msgstr "No runs on this page"
 
 #: src/routes/extensions/run-history.tsx
 #: src/routes/jobs/start-window.tsx
-msgid "No runs yet."
-msgstr "No runs yet."
+msgid "No runs yet"
+msgstr "No runs yet"
+
+#: src/routes/extensions/detail.tsx
+msgid "No settings"
+msgstr "No settings"
 
 #: src/routes/extensions/run-history.tsx
 msgid "No successful runs"
 msgstr "No successful runs"
 
 #: src/routes/extensions/detail.tsx
-msgid "No successful source scan yet."
-msgstr "No successful source scan yet."
+msgid "No successful source scan yet"
+msgstr "No successful source scan yet"
 
 #: src/routes/jobs/input-fields.tsx
 msgid "No value"
@@ -3822,12 +3817,12 @@ msgid "None could be retried. Open them to see why."
 msgstr "None could be retried. Open them to see why."
 
 #: src/routes/automations/people.tsx
-msgid "None have ended yet."
-msgstr "None have ended yet."
+msgid "None have ended yet"
+msgstr "None have ended yet"
 
 #: src/routes/automations/people.tsx
-msgid "None in progress."
-msgstr "None in progress."
+msgid "None in progress"
+msgstr "None in progress"
 
 #: src/routes/jobs/plain.ts
 msgid "not approved yet"
@@ -3933,10 +3928,6 @@ msgstr "Nothing changed."
 #: src/routes/automations/copy.ts
 msgid "Nothing goes out until it is fixed and resumed."
 msgstr "Nothing goes out until it is fixed and resumed."
-
-#: src/routes/automations/copy.ts
-msgid "Nothing has ended yet"
-msgstr "Nothing has ended yet"
 
 #: src/routes/automations/copy.ts
 msgid "Nothing needs attention"
@@ -4911,10 +4902,6 @@ msgstr "runs"
 #: src/routes/extensions/detail.tsx
 msgid "Runs"
 msgstr "Runs"
-
-#: src/routes/extensions/run-history.tsx
-msgid "Runs appear here as the extension does work."
-msgstr "Runs appear here as the extension does work."
 
 #: src/routes/jobs/plan-controls.tsx
 msgid "Runs once, now, from"
@@ -6047,10 +6034,6 @@ msgstr "This extension can’t run right now. Pending work is saved. Ask whoever
 msgid "This extension has no destinations to edit."
 msgstr "This extension has no destinations to edit."
 
-#: src/routes/extensions/detail.tsx
-msgid "This extension has no settings"
-msgstr "This extension has no settings"
-
 #: src/routes/extensions/setup.tsx
 msgid "This extension is already on the newest version."
 msgstr "This extension is already on the newest version."
@@ -6200,10 +6183,6 @@ msgstr "Try again"
 #: src/routes/jobs/plan-controls.tsx
 msgid "Try again to recover the run with the same inputs."
 msgstr "Try again to recover the run with the same inputs."
-
-#: src/routes/automations/copy.ts
-msgid "Try another name or clear the search."
-msgstr "Try another name or clear the search."
 
 #: src/routes/jobs/preview.tsx
 msgid "Try it"

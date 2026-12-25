@@ -83,11 +83,7 @@ export function LinksTab({
       ) : links.isSuccess ? (
         <Empty
           title={t`No links yet`}
-          description={
-            page.state === 'published'
-              ? t`Make one for everyone, or one for each person.`
-              : t`Publish the page first.`
-          }
+          description={page.state === 'published' ? undefined : t`Publish the page first.`}
           action={
             onCreate ? (
               <Button touch onClick={onCreate}>

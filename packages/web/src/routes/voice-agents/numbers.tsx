@@ -75,7 +75,7 @@ export function VoiceNumbers({
             ? t`No number yet. An Admin chooses one.`
             : all.data && !others.length
               ? t`No number yet. Ask whoever runs Retainer for you to add one.`
-              : t`No number yet.`}
+              : t`No number yet`}
         </p>
       )}
       {admin && others.length ? (

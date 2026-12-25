@@ -115,9 +115,6 @@ export function ExtensionPage() {
           title={t`Extension not found`}
           description={t`It is not installed in this workspace, or the address is wrong.`}
         />
-        <Link to="/extensions" className="text-sm underline">
-          <Trans>All extensions</Trans>
-        </Link>
       </Page>
     );
   return (
@@ -296,7 +293,7 @@ function InstalledExtension({
       ) : null}
       {action.error ? <Notice error>{<OperationFailure error={action.error} />}</Notice> : null}
       {upgrade ? (
-        <Notice announce={false}>
+        <Notice warning announce={false}>
           <Trans>Version</Trans> {upgrade.version} <Trans>is waiting.</Trans>{' '}
           {holdText(upgrade.reason, i18n)} {upgrade.inputKeys?.join(', ')}
         </Notice>
@@ -311,7 +308,7 @@ function InstalledExtension({
         <BindingDecisions installation={installation} release={release} waitingOnly />
       ) : null}
       {runtimeMissing(installation) ? (
-        <Notice>
+        <Notice warning>
           <Trans>
             This extension can’t run right now. Pending work is saved. Ask whoever runs Retainer for
             you to restore it.
@@ -486,7 +483,7 @@ function ModelUsage({ installationId }: { installationId: string }) {
   if (!model.requests)
     return (
       <Muted>
-        <Trans>No model calls yet this month.</Trans>
+        <Trans>No model calls this month yet</Trans>
       </Muted>
     );
   const number = formatFor(i18n);
@@ -539,7 +536,7 @@ function SettingsForm({
       ? { label: t`Extension settings`, entries: [[t`Save extension settings`, SAVE_SHORTCUT]] }
       : undefined,
   );
-  if (!hasSettings) return <Empty quiet title={t`This extension has no settings`} />;
+  if (!hasSettings) return <Empty title={t`No settings`} />;
   return (
     <form
       className="flex max-w-2xl flex-col gap-4"
@@ -700,7 +697,7 @@ export function SourceSyncStatus({ installationId }: { installationId: string })
       <p>
         {status.data.lastSuccessfulScanAt
           ? t`Last successful scan: ${new Date(status.data.lastSuccessfulScanAt).toLocaleString()}`
-          : t`No successful source scan yet.`}
+          : t`No successful source scan yet`}
       </p>
       {status.data.activeScan ? (
         <p>
@@ -778,7 +775,7 @@ export function InstallationCredentials({
       {!keyMode ? null : issued ? (
         <ExtensionCard title={t`New key`} icon={KeyRound}>
           <Stack>
-            <Notice>
+            <Notice warning>
               <Trans>Copy this key now. It is shown only once.</Trans>
             </Notice>
             <Row nowrap>
@@ -834,15 +831,9 @@ export function InstallationCredentials({
       )}
       {credentials.data?.credentials.length ? (
         <ExtensionCard title={t`Keys and connections`} icon={KeyRound}>
-          <ul
-            aria-label={t`App credentials`}
-            className="flex flex-col divide-y divide-border rounded-lg border border-border"
-          >
+          <ul aria-label={t`App credentials`} className="flex flex-col divide-y divide-border">
             {credentials.data.credentials.map((credential) => (
-              <li
-                key={credential.id}
-                className="flex flex-wrap items-center gap-3 bg-muted/30 px-3 py-2.5 text-sm"
-              >
+              <li key={credential.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   {credential.prefix ?? t`OAuth connection`} ·{' '}
                   {credential.active ? t`Active` : t`Inactive`}

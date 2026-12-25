@@ -89,8 +89,8 @@ it('distinguishes the loaded subset and shows an empty state without a count', (
     />,
   );
   expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
-  expect(screen.queryByText('Nothing recorded yet')).toBeNull();
+  expect(screen.queryByText('No recordings yet')).toBeNull();
   rerender(<RecordingList recordings={[]} stale={false} busy={false} act={vi.fn()} />);
   expect(screen.queryByRole('status')).toBeNull();
-  expect(screen.getByText('Nothing recorded yet')).toBeTruthy();
+  expect(screen.getByText('No recordings yet')).toBeTruthy();
 });

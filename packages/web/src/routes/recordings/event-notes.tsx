@@ -76,7 +76,7 @@ export function EventNotes({
           </Muted>
         ) : null}
         {current === 'failed' ? (
-          <Notice announce={false}>
+          <Notice warning announce={false}>
             <Trans>Couldn’t write the notes.</Trans>
           </Notice>
         ) : null}

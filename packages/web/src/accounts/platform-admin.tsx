@@ -5,7 +5,7 @@ import { type Account, account as accountApi, staffWorkspaceHref } from '../api/
 import { staleRead } from '../api/read-errors.js';
 import { useUiFormat } from '../locales/format.js';
 import { QueryError } from '../routes/state.js';
-import { Button, Input, Label, Muted, Panel, Stack } from '../ui/index.js';
+import { Button, Empty, Input, Label, Muted, Stack } from '../ui/index.js';
 import { AccountFrame } from './screens.js';
 
 export function StaffDirectory({ account }: { account: Account }) {
@@ -51,7 +51,7 @@ export function StaffDirectory({ account }: { account: Account }) {
           retrying={results.isRefetching}
         />
       ) : null}
-      <Panel>
+      <div>
         <div aria-live="polite">
           {results.isPending ? (
             <Muted>
@@ -59,9 +59,7 @@ export function StaffDirectory({ account }: { account: Account }) {
             </Muted>
           ) : null}
           {results.data?.workspaces.length === 0 ? (
-            <Muted>
-              <Trans>No workspaces found.</Trans>
-            </Muted>
+            <Empty title={t`No matching workspaces`} />
           ) : null}
         </div>
         <ul className="divide-y divide-border">
@@ -103,7 +101,7 @@ export function StaffDirectory({ account }: { account: Account }) {
             </Button>
           </nav>
         ) : null}
-      </Panel>
+      </div>
     </AccountFrame>
   );
 }

@@ -152,7 +152,7 @@ test('a person connects Claude to the workspace they pick, then disconnects it',
   expect(await trusted()).toEqual([]);
   await row.getByRole('button', { name: 'Disconnect' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
-  await expect(page.getByText('No connected apps')).toBeVisible();
+  await expect(page.getByText('No connected apps yet')).toBeVisible();
   expect((await mcp(access_token)).status).toBe(401);
   expect(await trusted()).toEqual([]);
 });

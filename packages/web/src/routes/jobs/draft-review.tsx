@@ -60,7 +60,7 @@ export function JobDraftReviewPage() {
   const query = useDraft(draftId);
   if (query.data && !query.error) return <DraftPage key={draftId} draft={query.data} />;
   return (
-    <Page title={t`Details`} breadcrumbs={<AutomationBreadcrumbs current="Details" />}>
+    <Page title={t`Details`} breadcrumbs={<AutomationBreadcrumbs />}>
       {query.error ? (
         <DraftError query={query} />
       ) : (
@@ -82,7 +82,6 @@ function DraftPage({ draft }: { draft: JobDraftReview }) {
       breadcrumbs={
         <AutomationBreadcrumbs
           {...(draft.activeVersionId ? { planId: draft.planId, planName: version.name } : {})}
-          current={draft.activeVersionId ? 'Details' : version.name}
         />
       }
       title={version.name}
@@ -266,7 +265,7 @@ function FollowUpNotices({ draft }: { draft: JobDraftReview }) {
   return (
     <>
       {followUp?.overlaps ? (
-        <Notice announce={false}>
+        <Notice warning announce={false}>
           <Trans>
             Another automation also starts from these events. Check that they don’t do the same
             work.

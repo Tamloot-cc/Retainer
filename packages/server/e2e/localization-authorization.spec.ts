@@ -519,7 +519,7 @@ for (const width of [1440, 320]) {
           },
         });
         await expect(page.getByText('הבקשה אושרה. אפשר לחזור למסוף.')).toBeVisible();
-        await expect(page.getByText('לא תועדו פעולות.')).toBeVisible();
+        await expect(page.getByText('אין עדיין פעולות')).toBeVisible();
         expect(
           await a.owner`select approval_id from cli_windows where approval_id=${elevation.id}`,
         ).toEqual([{ approval_id: elevation.id }]);

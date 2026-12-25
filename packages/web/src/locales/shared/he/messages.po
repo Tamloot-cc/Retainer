@@ -338,8 +338,8 @@ msgid "No matches"
 msgstr "אין תוצאות תואמות"
 
 #: src/ui/shortcuts.tsx
-msgid "No matching shortcuts."
-msgstr "לא נמצאו קיצורים תואמים."
+msgid "No matching shortcuts"
+msgstr "אין קיצורים תואמים"
 
 #: src/ui/toaster.tsx
 msgid "Notifications"

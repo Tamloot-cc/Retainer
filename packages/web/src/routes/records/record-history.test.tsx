@@ -223,7 +223,7 @@ describe('RecordHistory', () => {
     expect(screen.queryByRole('option', { name: 'People' })).toBeNull();
     await userEvent.click(screen.getByRole('option', { name: 'Stage' }));
     await vi.waitFor(() => expect(timeline.mock.calls.at(-1)?.[1]).toEqual(asked(['stage'])));
-    expect(await screen.findByText('Nothing matches these filters')).toBeTruthy();
+    expect(await screen.findByText('No matching changes')).toBeTruthy();
 
     await userEvent.keyboard('{Escape}');
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));

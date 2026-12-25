@@ -289,7 +289,7 @@ export function BuildPreview({
         }
       >
         {data.status === 'expired' && (
-          <Notice>
+          <Notice warning>
             <Trans>This has expired. Ask the agent to prepare it again.</Trans>
           </Notice>
         )}
@@ -299,7 +299,7 @@ export function BuildPreview({
           </Notice>
         )}
         {data.target?.stale && (
-          <Notice>
+          <Notice warning>
             <Trans>The phone agent changed. Ask the agent to prepare this again.</Trans>
           </Notice>
         )}
@@ -445,7 +445,7 @@ export function BuildPreview({
       ) : (
         <>
           {data.status === 'expired' && (
-            <Notice>
+            <Notice warning>
               <Trans>This draft has expired. Ask the agent to prepare it again.</Trans>
             </Notice>
           )}
@@ -469,7 +469,7 @@ export function BuildPreview({
             </p>
           )}
           {data.target?.stale && (
-            <Notice>
+            <Notice warning>
               <Trans>
                 The target changed or is unavailable. Ask the agent to prepare the update again.
               </Trans>
@@ -498,11 +498,7 @@ export function BuildPreview({
   return standalone ? (
     <Page
       title={data?.automationRequestId ? t`Details` : t`Review draft`}
-      breadcrumbs={
-        data?.feature === 'voice_agent' ? (
-          <AutomationBreadcrumbs current={data.title ?? t`Review draft`} />
-        ) : undefined
-      }
+      breadcrumbs={data?.feature === 'voice_agent' ? <AutomationBreadcrumbs /> : undefined}
     >
       {card}
     </Page>

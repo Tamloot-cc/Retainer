@@ -214,11 +214,13 @@ export function ObjectsTab() {
  * (5.8): a record is kept up to date; an event happened once.
  */
 function ClassIntro() {
-  const { t } = useLingui();
   const developer = useDeveloper();
   return (
-    <CardGrid>
-      <Panel title={t`Records`}>
+    <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+      <div className="space-y-1">
+        <h2 className="text-sm font-semibold">
+          <Trans>Records</Trans>
+        </h2>
         <Muted>
           <Trans>
             Things you track, like people, companies and deals. Every value keeps who wrote it and
@@ -233,8 +235,11 @@ function ClassIntro() {
             <Trans>Agents and people keep them up to date.</Trans>
           )}
         </Muted>
-      </Panel>
-      <Panel title={t`Events`}>
+      </div>
+      <div className="space-y-1">
+        <h2 className="text-sm font-semibold">
+          <Trans>Events</Trans>
+        </h2>
         <Muted>
           <Trans>
             What happened, like conversations and notes. They show where values and facts came from.
@@ -248,8 +253,8 @@ function ClassIntro() {
             <Trans>Agents and integrations add them.</Trans>
           )}
         </Muted>
-      </Panel>
-    </CardGrid>
+      </div>
+    </div>
   );
 }
 
@@ -420,6 +425,7 @@ function ObjectDetail({
                 field={field}
                 detail={typeDetail(field, schema.objects, i18n)}
                 isLabel={field.name === object.labelField}
+                objectOwner={object.owner}
                 onOpen={() => onOpenField(field.name)}
               />
             ))}
@@ -431,7 +437,6 @@ function ObjectDetail({
                 { label: t`Field` },
                 { label: t`Type` },
                 ...FLAGS.map((f) => ({ label: i18n._(f.label), align: 'center' as const })),
-                { label: t`Owner` },
               ]}
             >
               {shown.map((f) => {
@@ -477,21 +482,23 @@ function ObjectDetail({
                             />
                           </Tooltip>
                         ) : null}
+                        {f.owner !== object.owner ? <OwnerBadge owner={f.owner} /> : null}
                       </Row>
                       <Code>{f.name}</Code>
                     </Td>
                     <Td>
                       <FieldTypeLabel field={f} />
-                      {detail ? <Muted>{detail}</Muted> : null}
+                      {detail ? (
+                        <div>
+                          <Muted>{detail}</Muted>
+                        </div>
+                      ) : null}
                     </Td>
                     {FLAGS.map((flag) => (
                       <Td key={flag.label.id} align="center">
                         <Check value={flag.on(f)} />
                       </Td>
                     ))}
-                    <Td>
-                      <OwnerBadge owner={f.owner} />
-                    </Td>
                   </Tr>
                 );
               })}
@@ -499,10 +506,7 @@ function ObjectDetail({
           </div>
         </div>
       ) : (
-        <Empty
-          title={query ? t`No matching fields` : t`No fields`}
-          description={query ? t`Nothing in ${object.labelPlural} matches “${query}”.` : undefined}
-        />
+        <Empty title={query ? t`No matching fields` : t`No fields yet`} />
       )}
       {object.class === 'event' ? (
         <Section
@@ -533,11 +537,14 @@ function CompactField({
   field,
   detail,
   isLabel,
+  objectOwner,
   onOpen,
 }: {
   field: FieldView;
   detail: string | null;
   isLabel: boolean;
+  /** A field says who owns it only when that differs from its object. */
+  objectOwner: ObjectView['owner'];
   onOpen: () => void;
 }) {
   const { i18n } = useLingui();
@@ -555,21 +562,23 @@ function CompactField({
             <FieldTypeLabel field={field} />
             {detail ? <span className="min-w-0">{detail}</span> : null}
           </span>
-          <span className="flex flex-wrap gap-1">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {isLabel ? (
-              <Badge>
+              <Badge tone="quiet">
                 <Trans>Label field</Trans>
               </Badge>
             ) : null}
             {FLAGS.filter((flag) => flag.on(field)).map((flag) => (
-              <Badge key={flag.label.id}>{i18n._(flag.label)}</Badge>
+              <Badge tone="quiet" key={flag.label.id}>
+                {i18n._(flag.label)}
+              </Badge>
             ))}
             {field.readOnly ? (
-              <Badge>
+              <Badge tone="quiet">
                 <Trans>Read only</Trans>
               </Badge>
             ) : null}
-            <OwnerBadge owner={field.owner} />
+            {field.owner !== objectOwner ? <OwnerBadge owner={field.owner} /> : null}
           </span>
         </span>
         <ChevronRight size={16} aria-hidden className="shrink-0 text-muted-foreground" />

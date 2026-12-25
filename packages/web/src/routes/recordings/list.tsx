@@ -111,7 +111,7 @@ export function RecordingList({
                       r.status === 'failed'
                         ? 'error'
                         : r.status === 'done' && r.transcript !== 'pending'
-                          ? 'success'
+                          ? 'quiet'
                           : 'pending'
                     }
                   >
@@ -136,10 +136,7 @@ export function RecordingList({
           })}
         </ul>
       ) : (
-        <Empty
-          title={t`Nothing recorded yet`}
-          description={t`Each recording becomes an event with its text.`}
-        />
+        <Empty title={t`No recordings yet`} />
       )}
       {more}
     </section>

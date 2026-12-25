@@ -397,7 +397,7 @@ function CommentBox({ recordId, onPosted }: { recordId: string; onPosted: () => 
     <div className="shrink-0 pt-2">
       {error ? <Notice error>{error}</Notice> : null}
       {body.length >= SHOW_LENGTH_FROM ? (
-        <Badge tone={tooLong ? 'error' : 'neutral'}>
+        <Badge tone={tooLong ? 'error' : 'quiet'}>
           {body.length.toLocaleString()} / {MAX_COMMENT_LENGTH.toLocaleString()}
         </Badge>
       ) : null}

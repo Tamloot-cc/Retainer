@@ -10,7 +10,7 @@ import { Link } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
-import { Badge, Loading } from '../../ui/index.js';
+import { Badge, Empty, Loading } from '../../ui/index.js';
 import { useSimple } from '../developer.js';
 import { linkClass } from '../jobs/decision.js';
 import { useJobWords } from '../jobs/model.js';
@@ -96,11 +96,7 @@ export function AutomationConversations({
           <Trans>Loading conversations…</Trans>
         </Loading>
       ) : null}
-      {query.isSuccess && !items.length ? (
-        <p className="text-muted-foreground">
-          <Trans>No conversations yet.</Trans>
-        </p>
-      ) : null}
+      {query.isSuccess && !items.length ? <Empty title={t`No conversations yet`} /> : null}
       {days.map(({ day, items }) => (
         <section key={day} aria-label={day} className="flex flex-col gap-2">
           <h2 className="text-xs font-medium text-muted-foreground">{day}</h2>

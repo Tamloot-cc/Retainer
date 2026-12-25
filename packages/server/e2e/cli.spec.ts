@@ -421,7 +421,7 @@ test('a passkey verifies the exact approval and step-up protects passkey changes
   await removePasskey.first().click();
   await expect(page.getByText(/added/)).toHaveCount(1);
   await removePasskey.click();
-  await expect(page.getByText('You have no passkeys yet.')).toBeVisible();
+  await expect(page.getByText('No passkeys yet')).toBeVisible();
 });
 
 test('first-passkey registration cannot commit after another passkey was enrolled', async ({
@@ -445,7 +445,7 @@ test('first-passkey registration cannot commit after another passkey was enrolle
   });
   await accounts.signIn(context, { email: 'cli-passkey-race@example.test', name: 'Test person' });
   await page.goto(`${accounts.url}/app/account`);
-  await expect(page.getByText('You have no passkeys yet.')).toBeVisible();
+  await expect(page.getByText('No passkeys yet')).toBeVisible();
   const [user] = await accounts.owner<{ id: string }[]>`select id from users`;
   if (!user) throw new Error('missing user');
   // Pause the first registration after creation options and a browser

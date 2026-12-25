@@ -248,8 +248,8 @@ keyboard movement scrolls the focused item into view.
 
 In Simple, Home previews the same sources with individual decisions and Show more per source, followed by Today’s calendar and a Recent activity link. Standard Home and the inbox share a **Home views** switch: **Needs review**, with its
 count, and **Activity** (5.3c). Explicit category and assertion links open that
-category. Suggested-merge reason badges (including **shared domain**) use the
-pending tone.
+category. A suggested merge shows its reason (including **shared domain**) as
+quiet text.
 
 The badge on Home in the sidebar totals every category. Each category has its own cursor
 and Next page and First page controls (9.1); no category may
@@ -662,7 +662,7 @@ Three areas:
   title, the time at the far end, then the text and who or where it came
   from, divided by a line. Long text wraps inside the row; facts and summaries
   clamp with "Show more". Every list adds its next page in place with "Load
-  more". Empty tabs say what would appear, without a frame, and a first load
+  more". An empty tab is one line (section 8), and a first load
   shows placeholder rows. The tab row sticks under the header while the tab
   scrolls; the panel always fills the screen under it, so switching tabs never
   moves the row, and a tab opened while the row is stuck starts at its top.
@@ -737,8 +737,10 @@ changes are waiting:
   description and a link to its records. Its fields are a table that can be
   filtered: label and API name, type with an icon and what the settings add
   ("Single select · 4 options", "Relation · One Company"), checks for
-  Required, Unique, Filterable and Searchable, and the owner (`system`,
-  `workspace`, `agent`). Clicking a field opens it in a side sheet
+  Required, Unique, Filterable and Searchable. A field shows its owner
+  (`system`, `workspace`, `agent`) only when that differs from its object's,
+  and icons mark protected and read-only fields; the side sheet always names
+  the owner. Clicking a field opens it in a side sheet
   (`?field=`): definition, select options, the relation's target,
   cardinality, other side (linked) and delete behaviour, and each flag in
   words. Entities are listed under **Records** and event types apart under
@@ -1228,6 +1230,18 @@ this:
   (`DESIGN.md`, Steps and disclosure). Use `Dialog`'s `hint` only when the
   dialog focuses a field on opening; otherwise the info button takes the
   focus and its text opens by itself.
+- Say a name once. `Page` puts a top-level page's heading in the top bar and
+  nowhere else; under a parent, the top bar holds the way back and the page
+  shows the heading. A section whose only button already names it has no title.
+- An empty list is one line: `Empty` with "No pages yet", or "No matching
+  pages" when a search or filter hides them. It carries the button that starts
+  the thing only when the top bar doesn't. A failed load is a `QueryError`,
+  never an empty list.
+- Separate groups with space and a thin line, as `SettingsSection` does. Don't
+  put a bordered box inside another. A `Notice` has a frame only for a warning
+  or an error; loading, saved and explanatory lines are plain text.
+- A `Badge` marks an exception, or a state to act on or tell apart. The normal
+  case, such as Active or Done, is `<Badge tone="quiet">`: plain text.
 
 ---
 

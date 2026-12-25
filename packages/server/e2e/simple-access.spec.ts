@@ -41,7 +41,7 @@ test('a hosted viewer remains read-only across Simple and Agent and staff retain
     page.getByRole('heading', { name: 'Companies', level: 1, exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole('heading', { name: `No ${isolatedName('Companies')} yet`, exact: true }),
+    page.getByText(`No ${isolatedName('Companies')} yet`, { exact: true }),
   ).toBeVisible();
   await selectViewLevel(page, 'Simple');
   await expect(page.getByRole('button', { name: 'Search this view' })).toBeVisible();

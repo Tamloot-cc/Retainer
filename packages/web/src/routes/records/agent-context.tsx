@@ -256,7 +256,7 @@ export function AgentContextView({
               </dl>
             ) : (
               <Muted small>
-                <Trans>No values.</Trans>
+                <Trans>No values yet</Trans>
               </Muted>
             )}
             {notSent ? (
@@ -303,7 +303,7 @@ export function AgentContextView({
               ))
             ) : (
               <Muted small>
-                <Trans>No linked records.</Trans>
+                <Trans>No linked records yet</Trans>
               </Muted>
             )}
             {more('linkedRecords')}
@@ -339,7 +339,7 @@ export function AgentContextView({
               </EntryList>
             ) : (
               <Muted small>
-                <Trans>No facts.</Trans>
+                <Trans>No facts yet</Trans>
               </Muted>
             )}
             {more('facts')}
@@ -356,7 +356,7 @@ export function AgentContextView({
                         <EventLink id={event.id} title>
                           {eventTitle(event)}
                         </EventLink>
-                        <Badge>{objectLabel(schema, event.type)}</Badge>
+                        <Badge tone="quiet">{objectLabel(schema, event.type)}</Badge>
                         <ViaLabel
                           via={event.via}
                           eventObject={objectByName(schema, event.type)}
@@ -372,7 +372,7 @@ export function AgentContextView({
               </EntryList>
             ) : (
               <Muted small>
-                <Trans>No events.</Trans>
+                <Trans>No events yet</Trans>
               </Muted>
             )}
             {more('recentEvents')}

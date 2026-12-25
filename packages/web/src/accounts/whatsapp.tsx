@@ -6,7 +6,17 @@ import { account } from '../api/account.js';
 import { type AgentWhatsAppStatus, api } from '../api/client.js';
 import { useUiFormat } from '../locales/format.js';
 import { QueryError } from '../routes/state.js';
-import { ActionGroup, Button, Input, Label, Muted, Notice, Row, Stack } from '../ui/index.js';
+import {
+  ActionGroup,
+  Button,
+  Empty,
+  Input,
+  Label,
+  Muted,
+  Notice,
+  Row,
+  Stack,
+} from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import type { AccountState } from './context.js';
 import { useDisplay } from './format.js';
@@ -361,9 +371,7 @@ function WhatsAppMembers({
         </Muted>
       ) : null}
       {channels.data && members.data && !rows.length ? (
-        <Muted>
-          <Trans>No member connections.</Trans>
-        </Muted>
+        <Empty title={t`No member connections yet`} />
       ) : null}
       {rows.length ? (
         <ul className="divide-y divide-border">

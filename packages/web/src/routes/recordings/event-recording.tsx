@@ -45,7 +45,7 @@ export function EventRecording({ recording, canEdit }: { recording: Recording; c
         <Trans>Recording</Trans>
       </h3>
       {recording.partial ? (
-        <Notice announce={false}>
+        <Notice warning announce={false}>
           <Trans>The recording stopped early: this is the audio that arrived.</Trans>
         </Notice>
       ) : null}

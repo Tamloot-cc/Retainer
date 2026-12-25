@@ -101,11 +101,6 @@ export function DashboardsPage() {
         ) : list.isSuccess ? (
           <Empty
             title={t`No dashboards yet`}
-            description={
-              canBuild
-                ? t`Ask the agent for one, like “deals by stage this quarter”.`
-                : t`Dashboards shared with you will appear here.`
-            }
             action={
               canBuild || (simple && !session.agentAvailable) ? undefined : (
                 <Button asChild touch>

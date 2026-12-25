@@ -46,14 +46,16 @@ test('a person gives an agent their memory, then reviews and removes it', async 
   await about('About this workspace').getByRole('listitem').hover();
   await about('About this workspace').getByRole('button', { name: 'Remove' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
-  await expect(page.getByText('Agents add what they learn about this team here.')).toBeVisible();
+  await expect(about('About this workspace')).toHaveCount(0);
+  await expect(page.getByText('No facts yet').first()).toBeVisible();
 
   // Personal facts go one at a time too: there is no "Clear all".
   await expect(page.getByRole('button', { name: 'Clear all' })).toHaveCount(0);
   await about('About you').getByRole('listitem').hover();
   await about('About you').getByRole('button', { name: 'Remove' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
-  await expect(page.getByText('Agents that work for you add what they learn')).toBeVisible();
+  await expect(about('About you')).toHaveCount(0);
+  await expect(page.getByText('No facts yet', { exact: true })).toHaveCount(2);
   const left = await fetch(`${a.url}/v1/records/me/facts`, {
     headers: { authorization: `Bearer ${key}` },
   });

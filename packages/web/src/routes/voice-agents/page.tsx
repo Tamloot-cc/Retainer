@@ -52,7 +52,7 @@ export function VoiceAgentPage() {
   ) : null;
   if (!data)
     return (
-      <Page title={t`Automation`} breadcrumbs={<AutomationBreadcrumbs current={t`Automation`} />}>
+      <Page title={t`Automation`} breadcrumbs={<AutomationBreadcrumbs />}>
         {failure ?? (
           <Loading>
             <Trans>Loading automation…</Trans>
@@ -101,7 +101,7 @@ function DraftAgent({
     <SidePanelLayout panel={<AutomationChatPanel chat={chat} name={name} />}>
       <Page
         title={<bdi>{name}</bdi>}
-        breadcrumbs={<AutomationBreadcrumbs current={name} />}
+        breadcrumbs={<AutomationBreadcrumbs />}
         description={
           archived ? (
             <Badge>{simple ? t`Off` : t`Archived`}</Badge>

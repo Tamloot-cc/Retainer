@@ -84,7 +84,7 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
   const notesError = save.variables?.notes ? saveError : undefined;
   return (
     <Stack>
-      <SettingsSection title={t`Recording`}>
+      <SettingsSection>
         {!config.data.available ? (
           <Notice announce={false}>
             <Trans>Recording isn’t set up yet.</Trans>

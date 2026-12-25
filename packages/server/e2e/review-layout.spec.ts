@@ -106,7 +106,7 @@ test('shows pending categories together and keeps their cards and actions usable
   const bounds = await accept.boundingBox();
   expect(bounds?.height).toBeGreaterThanOrEqual(44);
   await accept.click();
-  await expect(page.getByText('No items in this category')).toBeVisible();
+  await expect(page.getByText('Nothing to review here')).toBeVisible();
   await expect(queue.locator('option:checked')).toHaveText('Proposed updates (0)');
   await page.reload();
   await expect(queue.locator('option:checked')).toHaveText('Proposed updates (0)');
@@ -166,7 +166,7 @@ test('updates the All queue and preserves the selected filter when its last item
   await queue.selectOption('mergeSuggestions');
   await page.getByRole('button', { name: 'Compare and merge', exact: false }).click();
   await page.getByRole('button', { name: 'Not duplicates' }).click();
-  await expect(page.getByText('No items in this category')).toBeVisible();
+  await expect(page.getByText('Nothing to review here')).toBeVisible();
   await page.reload();
   await expect(queue).toHaveValue('mergeSuggestions');
   await queue.selectOption('all');
@@ -198,7 +198,7 @@ test('an assertion link stays on its proposal and an empty inbox has a stable de
   });
   await page.goto(`${r.url}/app/review?assertion=${assertion.id}`);
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
-  await expect(page.getByText('No items in this category')).toBeVisible();
+  await expect(page.getByText('Nothing to review here')).toBeVisible();
   const filter = page.getByRole('combobox', { name: 'Review queue' });
   await expect(filter).toHaveValue('pendingAssertions');
   await expect(filter.locator('option')).toHaveText([
@@ -246,7 +246,7 @@ test('pages through real proposed updates from the compact Review controls', asy
   await expect(page.getByRole('link', { name: 'Jordan Lee' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Alex Morgan' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Reject', exact: true }).click();
-  await expect(page.getByText('No items on this page', { exact: true })).toBeVisible();
+  await expect(page.getByText('Nothing on this page. Go to the first page')).toBeVisible();
   await pagination.getByRole('button', { name: 'First page' }).click();
   await expect(page.getByRole('link', { name: 'Alex Morgan' })).toBeVisible();
 });

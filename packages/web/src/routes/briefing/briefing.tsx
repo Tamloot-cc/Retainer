@@ -10,7 +10,7 @@ import type {
 import { isInverseRelation } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Lightbulb } from 'lucide-react';
+import { ChevronRight, Lightbulb } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useAccount } from '../../accounts/context.js';
 import { api, useWorkspace } from '../../api/client.js';
@@ -243,7 +243,7 @@ export function BriefingPage() {
         </BriefingSection>
         <BriefingSection id="guides">
           {briefing.data ? (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col divide-y divide-border">
               {briefing.data.guides.map((guide) => (
                 <Disclosure
                   key={guide.name}
@@ -330,16 +330,16 @@ function BriefingState({ query }: { query: { error: Error | null; refetch: () =>
 function Disclosure({ summary, children }: { summary: ReactNode; children: () => ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <details
-      className="group rounded-lg border border-border"
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg px-3 py-2 text-sm hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [overflow-wrap:anywhere]">
+    <details className="group" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-2 gap-y-1 px-1 py-2 text-sm hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [overflow-wrap:anywhere]">
+        <ChevronRight
+          size={14}
+          aria-hidden
+          className="shrink-0 self-center text-muted-foreground group-open:rotate-90 rtl:rotate-180 rtl:group-open:rotate-90"
+        />
         {summary}
       </summary>
-      <div className="flex flex-col gap-3 border-t border-border px-3 py-3 text-sm">
-        {open ? children() : null}
-      </div>
+      <div className="flex flex-col gap-3 px-1 pt-1 pb-4 text-sm">{open ? children() : null}</div>
     </details>
   );
 }
@@ -410,7 +410,7 @@ function ProfileMemory({
         </EntryList>
       ) : (
         <Muted small>
-          <Trans>No facts.</Trans>
+          <Trans>No facts yet</Trans>
         </Muted>
       )}
       {query.data?.omitted.facts ? (
@@ -442,7 +442,7 @@ function SchemaAsRead({ schema }: { schema: SchemaDescription }) {
           </Row>
           {blank(object.description) ? (
             <Muted small>
-              <Trans>No description.</Trans>
+              <Trans>No description</Trans>
             </Muted>
           ) : (
             <p dir="auto" className="m-0 text-sm">
@@ -517,7 +517,7 @@ function SchemaAsRead({ schema }: { schema: SchemaDescription }) {
 
 function Tools({ tools }: { tools: AgentBriefing['tools'] }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col divide-y divide-border">
       {tools.map((tool) => (
         <Disclosure
           key={tool.name}
@@ -574,7 +574,7 @@ function ToolDetails({ tool }: { tool: AgentBriefing['tools'][number] }) {
         </Table>
       ) : (
         <Muted small>
-          <Trans>No inputs.</Trans>
+          <Trans>No inputs</Trans>
         </Muted>
       )}
     </>

@@ -60,7 +60,9 @@ for (const width of [1440, 320]) {
         await search.fill('nothingmatches');
         await search.press('Enter');
         await expect(
-          page.getByText(he ? 'לא נמצאו סביבות עבודה.' : 'No workspaces found.', { exact: true }),
+          page.getByText(he ? 'אין סביבות עבודה תואמות' : 'No matching workspaces', {
+            exact: true,
+          }),
         ).toBeVisible();
         await page.route('**/account/platform-admin/workspaces?**', (route) =>
           route.fulfill({

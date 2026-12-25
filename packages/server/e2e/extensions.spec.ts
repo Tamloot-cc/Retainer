@@ -29,7 +29,7 @@ test('reviews and approves an installation, changes settings, inspects runs and 
     (await r.request(`/extensions/${installed.id}`, undefined, r.keys.user)).settings.enabled,
   ).toBe(false);
   await page.getByRole('button', { name: 'Runs', exact: true }).click();
-  await expect(page.getByText('No runs yet.')).toBeVisible();
+  await expect(page.getByText('No runs yet')).toBeVisible();
   await page.getByRole('button', { name: 'Extension actions' }).click();
   await page.getByRole('menuitem', { name: 'Uninstall' }).click();
   const confirm = page.getByRole('dialog', { name: 'Uninstall browser-fixture?' });

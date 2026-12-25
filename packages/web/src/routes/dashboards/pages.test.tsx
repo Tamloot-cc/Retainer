@@ -36,7 +36,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('Dashboards page entries (chat-builds.md §5.2)', () => {
   it('offers one dashboard starter for a writer', async () => {
     show(['read', 'write']);
-    await screen.findByRole('heading', { name: 'No dashboards yet' });
+    await screen.findByText('No dashboards yet');
     expect(screen.queryByRole('link', { name: 'Open chat' })).toBeNull();
     expect(screen.getByRole('link', { name: 'New dashboard' }).getAttribute('href')).toBe(
       '/chat?new=dashboard',

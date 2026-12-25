@@ -109,12 +109,8 @@ for (const width of [1440, 320]) {
         await expect(
           page.getByRole('heading', { name: 'About this workspace', exact: true }),
         ).toBeVisible();
-        await expect(
-          page.getByText('Agents add what they learn about this team here.'),
-        ).toBeVisible();
-        await expect(
-          page.getByText('Agents that work for you add what they learn about you here.'),
-        ).toBeVisible();
+        // One for the workspace, one for the person.
+        await expect(page.getByText('No facts yet', { exact: true })).toHaveCount(2);
         await evidence(page, info, `memory-en-${width}`);
         await activate(sections.getByRole('button', { name: 'Organization', exact: true }));
         await expect(page.getByLabel('Organization name')).toHaveValue(orgName);
@@ -174,10 +170,7 @@ for (const width of [1440, 320]) {
         await expect(
           page.getByRole('heading', { name: 'על סביבת העבודה', exact: true }),
         ).toBeVisible();
-        await expect(page.getByText('כאן הסוכנים שומרים את מה שלמדו על הצוות.')).toBeVisible();
-        await expect(
-          page.getByText('כאן הסוכנים שעובדים עבורך שומרים את מה שלמדו עליך.'),
-        ).toBeVisible();
+        await expect(page.getByText('אין עובדות עדיין', { exact: true })).toHaveCount(2);
         await evidence(page, info, `memory-he-${width}`);
         await activate(heSections.getByRole('button', { name: 'סביבת עבודה', exact: true }));
         // Switch a workspace role using the stored member ID and enum.

@@ -260,7 +260,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                 </Muted>
               ) : null}
               {unresolved && !status ? (
-                <Notice>
+                <Notice warning>
                   <Trans>An earlier reply is unconfirmed. Check the Business App.</Trans>
                 </Notice>
               ) : null}

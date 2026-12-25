@@ -145,7 +145,7 @@ test('the clinic Home shows genuine calendar entries and decisions, with scoped 
   await tabs.getByRole('button', { name: 'Connections' }).click();
   await expect(page.getByRole('heading', { name: 'Connected apps' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'API keys' })).toHaveCount(0);
-  await expect(page.getByText('No connected apps', { exact: true })).toBeVisible();
+  await expect(page.getByText('No connected apps yet', { exact: true })).toBeVisible();
   if (screenshots) await page.screenshot({ path: join(screenshots, 'settings.png') });
   await page.goto(`${a.url}/app/w/${clinic.slug}/schema`);
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();

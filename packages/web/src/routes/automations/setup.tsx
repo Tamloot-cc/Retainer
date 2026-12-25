@@ -32,16 +32,8 @@ export function AutomationDecisionPage() {
   const { requestId } = useParams({ from: '/automations/decide/$requestId' });
   const { kind, proposal } = useSearch({ from: '/automations/decide/$requestId' });
   return (
-    // The title sits in the card's own column, so the page shows none of its own.
-    <Page
-      title={t`Decision`}
-      titleInHeader
-      breadcrumbs={<AutomationBreadcrumbs current="Decision" />}
-    >
-      <div className="mx-auto flex w-full max-w-[560px] flex-col gap-5">
-        <h1 className="text-xl font-semibold tracking-tight">
-          <Trans>Automation decision</Trans>
-        </h1>
+    <Page title={t`Automation decision`} breadcrumbs={<AutomationBreadcrumbs />}>
+      <div className="flex w-full max-w-[560px] flex-col gap-5">
         {kind === 'job' ? (
           <StandaloneJobDecision key={requestId} draftId={requestId} />
         ) : kind === 'voice' && proposal ? (

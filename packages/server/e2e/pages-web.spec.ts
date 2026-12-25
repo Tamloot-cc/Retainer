@@ -30,7 +30,7 @@ test.describe('with a Pages address', () => {
       await choice.check();
       await form.getByRole('button', { name: 'Save sidebar' }).click();
       await link.click();
-      await expect(page.getByRole('heading', { name: 'No pages yet' })).toBeVisible();
+      await expect(page.getByText('No pages yet')).toBeVisible();
       if (shots) {
         await chooseKeyLanguage(page, 'he');
         await page.screenshot({ path: `${shots}/simple-he.png` });
@@ -46,7 +46,7 @@ test.describe('with a Pages address', () => {
     test.slow();
     await signIn(page, retainer.url, retainer.keys.user);
     await page.getByRole('link', { name: 'Pages', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'No pages yet' })).toBeVisible();
+    await expect(page.getByText('No pages yet')).toBeVisible();
     await page.getByRole('link', { name: 'New page' }).click();
     await page.getByLabel('HTML file', { exact: true }).setInputFiles({
       name: 'survey.html',
@@ -109,10 +109,10 @@ test.describe('with a Pages address', () => {
     await expect(answers.locator('dd')).toHaveText(['<script>alert(1)</script>', 'שלום']);
     if (shots) await page.screenshot({ path: `${shots}/answers.png` });
     await answers.getByRole('button', { name: 'Delete answers' }).click();
-    await expect(page.getByRole('heading', { name: 'No answers yet' })).toBeVisible();
+    await expect(page.getByText('No answers yet')).toBeVisible();
     await page.getByLabel('Show deleted answers').check();
     await page.getByRole('button', { name: /^Restore answers from/ }).click();
-    await expect(page.getByRole('heading', { name: 'No deleted answers' })).toBeVisible();
+    await expect(page.getByText('No deleted answers')).toBeVisible();
 
     // Unpublishing pauses the link, publishing says what it reopens.
     await page.getByRole('button', { name: 'Page actions' }).click();
@@ -333,5 +333,5 @@ test('without a Pages address, drafts work and the screen says what is missing',
   await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.getByRole('heading', { name: 'Later, edited' })).toBeVisible();
   await page.getByRole('button', { name: /^Answers/ }).click();
-  await expect(page.getByRole('heading', { name: 'No answers yet' })).toBeVisible();
+  await expect(page.getByText('No answers yet')).toBeVisible();
 });

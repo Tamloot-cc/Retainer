@@ -108,10 +108,11 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
             <Button
               touch={true}
               variant="primary"
+              aria-label={t`Save time zone`}
               disabled={blocked || value === current.data}
               onClick={() => save.mutate(value)}
             >
-              {save.isPending ? t`Saving…` : t`Save time zone`}
+              {save.isPending ? t`Saving…` : i18n._(commonMessages.save)}
             </Button>
           </ActionGroup>
           <SettingsWriteError failure={failure} />

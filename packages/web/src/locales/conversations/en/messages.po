@@ -1066,10 +1066,6 @@ msgstr "Drafting voice settings…"
 msgid "Each call"
 msgstr "Each call"
 
-#: src/routes/recordings/list.tsx
-msgid "Each recording becomes an event with its text."
-msgstr "Each recording becomes an event with its text."
-
 #: src/routes/events/activity.tsx
 msgid "Earlier values come back where possible. Newer edits stay."
 msgstr "Earlier values come back where possible. Newer edits stay."
@@ -1334,6 +1330,10 @@ msgstr "it failed"
 msgid "It reads your records, searches the web and saves what it learns. It never overrides a person’s changes. Only you can see your chats."
 msgstr "It reads your records, searches the web and saves what it learns. It never overrides a person’s changes. Only you can see your chats."
 
+#: src/routes/recordings/page.tsx
+msgid "It takes permission to make changes."
+msgstr "It takes permission to make changes."
+
 #: src/routes/voice-agents/decision-card.tsx
 msgid "It uses accounts of {others}, who must allow it first."
 msgstr "It uses accounts of {others}, who must allow it first."
@@ -1531,20 +1531,20 @@ msgid "New contacts are saved as {0} records."
 msgstr "New contacts are saved as {0} records."
 
 #: src/routes/events/activity.tsx
-msgid "New records, conversations and agent updates show up here."
-msgstr "New records, conversations and agent updates show up here."
-
-#: src/routes/events/activity.tsx
 msgid "Next / previous activity"
 msgstr "Next / previous activity"
 
 #: src/routes/events/activity.tsx
-msgid "No activity matches your search"
-msgstr "No activity matches your search"
+msgid "No activity yet"
+msgstr "No activity yet"
 
 #: src/routes/agent/chat.tsx
 msgid "No chats yet"
 msgstr "No chats yet"
+
+#: src/routes/events/activity.tsx
+msgid "No matching activity"
+msgstr "No matching activity"
 
 #: src/routes/agent/mentions.ts
 msgid "No matching contacts"
@@ -1553,6 +1553,10 @@ msgstr "No matching contacts"
 #: src/routes/events/event-details.tsx
 msgid "No matching record"
 msgstr "No matching record"
+
+#: src/routes/events/event-details.tsx
+msgid "No matching records"
+msgstr "No matching records"
 
 #: src/routes/agent/composer.tsx
 msgid "No matching skills"
@@ -1567,8 +1571,8 @@ msgid "No notes"
 msgstr "No notes"
 
 #: src/routes/voice-agents/numbers.tsx
-msgid "No number yet."
-msgstr "No number yet."
+msgid "No number yet"
+msgstr "No number yet"
 
 #: src/routes/voice-agents/numbers.tsx
 msgid "No number yet. An Admin chooses one."
@@ -1582,9 +1586,9 @@ msgstr "No number yet. Ask whoever runs Retainer for you to add one."
 msgid "No participants"
 msgstr "No participants"
 
-#: src/routes/events/event-details.tsx
-msgid "No records match."
-msgstr "No records match."
+#: src/routes/recordings/list.tsx
+msgid "No recordings yet"
+msgstr "No recordings yet"
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "No result came back"
@@ -1651,10 +1655,6 @@ msgstr "Notes for {0}"
 #: src/routes/voice-agents/page.tsx
 msgid "Nothing is set up yet. Ask the agent to continue."
 msgstr "Nothing is set up yet. Ask the agent to continue."
-
-#: src/routes/recordings/list.tsx
-msgid "Nothing recorded yet"
-msgstr "Nothing recorded yet"
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Nothing to show yet. A call shows here once it ends."
@@ -1942,7 +1942,6 @@ msgid "recorded as"
 msgstr "recorded as"
 
 #: src/routes/recordings/event-recording.tsx
-#: src/routes/recordings/settings.tsx
 msgid "Recording"
 msgstr "Recording"
 
@@ -1952,8 +1951,8 @@ msgid "Recording"
 msgstr "Recording"
 
 #: src/routes/recordings/page.tsx
-msgid "Recording is for workspace members who can make changes."
-msgstr "Recording is for workspace members who can make changes."
+msgid "Recording is off in this workspace"
+msgstr "Recording is off in this workspace"
 
 #: src/routes/recordings/page.tsx
 msgid "Recording is turned off in this workspace."
@@ -1968,6 +1967,9 @@ msgid "Recording is unavailable. Ask an admin to check the recording settings."
 msgstr "Recording is unavailable. Ask an admin to check the recording settings."
 
 #: src/routes/recordings/page.tsx
+msgid "Recording isn’t set up yet"
+msgstr "Recording isn’t set up yet"
+
 #: src/routes/recordings/settings.tsx
 msgid "Recording isn’t set up yet."
 msgstr "Recording isn’t set up yet."
@@ -2838,17 +2840,9 @@ msgstr "Tried, but it didn't work"
 msgid "Try again"
 msgstr "Try again"
 
-#: src/routes/events/activity.tsx
-msgid "Try another search or remove a filter."
-msgstr "Try another search or remove a filter."
-
 #: src/routes/voice-agents/page.tsx
 msgid "Try it"
 msgstr "Try it"
-
-#: src/routes/recordings/page.tsx
-msgid "Turn it on in Settings to record meetings and upload audio."
-msgstr "Turn it on in Settings to record meetings and upload audio."
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Turn on"
@@ -3171,8 +3165,8 @@ msgid "You are already recording this meeting."
 msgstr "You are already recording this meeting."
 
 #: src/routes/recordings/page.tsx
-msgid "You can’t record in this workspace."
-msgstr "You can’t record in this workspace."
+msgid "You can’t record in this workspace"
+msgstr "You can’t record in this workspace"
 
 #: src/routes/recordings/parts.ts
 msgid "You don’t have permission to change this recording."
@@ -3197,7 +3191,3 @@ msgstr "Your recordings"
 #: src/routes/agent/model.ts
 msgid "your role doesn't allow it"
 msgstr "your role doesn't allow it"
-
-#: src/routes/events/activity.tsx
-msgid "Your workspace story starts here"
-msgstr "Your workspace story starts here"

@@ -292,9 +292,7 @@ test('record lists keep controls during loading and distinguish first use from z
   } finally {
     release();
   }
-  await expect(
-    page.getByRole('heading', { name: `No ${isolatedName('People')} yet` }),
-  ).toBeVisible();
+  await expect(page.getByText(`No ${isolatedName('People')} yet`)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next' })).toHaveCount(0);
   await captureState(page, 'people-first-use');
 
@@ -304,12 +302,7 @@ test('record lists keep controls during loading and distinguish first use from z
   await page.getByRole('button', { name: 'Search this view' }).click();
   const search = page.getByRole('searchbox', { name: 'Search this view' });
   await search.fill('north');
-  await expect(
-    page.getByRole('heading', {
-      name: `No ${isolatedName('Deals')} match “${isolatedName('north')}”`,
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(page.getByText(`No matching ${isolatedName('Deals')}`)).toBeVisible();
   await expect(search).toHaveValue('north');
   await expect(page.getByRole('button', { name: 'Next' })).toHaveCount(0);
   await captureState(page, 'deals-no-matches');

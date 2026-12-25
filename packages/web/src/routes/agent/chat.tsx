@@ -9,7 +9,16 @@ import { MessageSquarePlus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { textDirection } from '../../ui/direction.js';
-import { Button, Dialog, Loading, LogoMark, Notice, Page, RelativeTime } from '../../ui/index.js';
+import {
+  Button,
+  Dialog,
+  Empty,
+  Loading,
+  LogoMark,
+  Notice,
+  Page,
+  RelativeTime,
+} from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
 import { dashboardKey } from '../dashboards/keys.js';
 import { useSimple } from '../developer.js';
@@ -133,7 +142,7 @@ export function ChatsPage() {
   return (
     <Page
       title={title}
-      breadcrumbs={creating ? <AutomationBreadcrumbs current={title} /> : undefined}
+      breadcrumbs={creating ? <AutomationBreadcrumbs /> : undefined}
       hint={(kind === starter?.skill.kind && starter?.about) || i18n._(ABOUT)}
       actions={
         !creating && (
@@ -226,9 +235,7 @@ export function ChatsPage() {
           </ul>
         </section>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          <Trans>No chats yet</Trans>
-        </p>
+        <Empty title={t`No chats yet`} />
       )}
     </Page>
   );

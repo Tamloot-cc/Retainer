@@ -125,7 +125,7 @@ function SourcesTable({
         </Trans>
       </Muted>
       {!calendar.listed ? (
-        <Notice>
+        <Notice warning>
           <Trans>
             Reconnect Google Calendar to choose which of your calendars sync. Until then, only your
             primary calendar syncs.
@@ -185,7 +185,7 @@ function SourcesTable({
         })}
       </Table>
       {conflicted ? (
-        <Notice>
+        <Notice warning>
           <Trans>
             Your calendar list changed while you were choosing. Review it and save again.
           </Trans>
