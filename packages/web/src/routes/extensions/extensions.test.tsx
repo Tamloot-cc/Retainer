@@ -394,7 +394,7 @@ describe('extension pages and human approval', () => {
     });
     router.params = { id: installation.id };
     mount(<ExtensionPage />);
-    expect(await screen.findByText(/Your server cannot run this extension right now/)).toBeTruthy();
+    expect(await screen.findByText(/This extension can’t run right now/)).toBeTruthy();
     expect(screen.getByText('Needs attention')).toBeTruthy();
     expect(screen.getByText(/Pending work is saved/)).toBeTruthy();
     expect(screen.queryByText(/Needs attention:/)).toBeNull();
@@ -584,7 +584,7 @@ describe('extension pages and human approval', () => {
       reason: 'upgrade_conflict',
     });
     await shown.detail();
-    expect(screen.getByText(/conflicts with the workspace schema/)).toBeTruthy();
+    expect(screen.getByText(/conflicts with your workspace’s fields/)).toBeTruthy();
   });
   it('creates only selected app access, shows the returned key once and discards it when closing', async () => {
     const rawKey = 'rti_shown_once_only';
@@ -711,14 +711,14 @@ describe('extension pages and human approval', () => {
   it.each([
     [
       'bindings_invalid',
-      'The extension destinations could not be applied. Review the destination choices and the records affected, then try again.',
-      'לא ניתן היה להחיל את יעדי ההרחבה. בדקו את בחירת היעדים ואת הרשומות המושפעות ונסו שוב.',
+      'Couldn’t save the destinations. Check your choices and the records affected.',
+      'שמירת היעדים נכשלה. יש לבדוק את הבחירות ואת הרשומות המושפעות.',
       'Binding problem. Records: Acme · דנה.',
     ],
     [
       'invalid_settings',
-      'The extension settings are invalid. Review the required settings and try again.',
-      'הגדרות ההרחבה אינן תקינות. בדקו את ההגדרות הנדרשות ונסו שוב.',
+      'Some settings aren’t valid. Check them and try again.',
+      'חלק מההגדרות אינן תקינות. יש לבדוק אותן ולנסות שוב.',
       'Required setting missing: Enabled.',
     ],
   ])(
@@ -761,9 +761,7 @@ describe('extension pages and human approval', () => {
     await userEvent.type(screen.getByLabelText('API key (required)'), 'sensitive-fixture');
     await userEvent.click(screen.getByRole('button', { name: 'Install' }));
     expect(
-      await screen.findByText(
-        'The change could not be confirmed. Check its current state before trying again.',
-      ),
+      await screen.findByText('Couldn’t confirm that worked. Check before trying again.'),
     ).toBeTruthy();
     expect(stage).toHaveBeenCalledWith(expect.objectContaining({ value: 'sensitive-fixture' }));
     expect(plan.mock.calls[0]?.[0]).toMatchObject({

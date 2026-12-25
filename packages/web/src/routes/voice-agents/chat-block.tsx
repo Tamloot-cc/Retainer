@@ -33,7 +33,7 @@ export default function VoiceAgentChatBlock({
   } catch {
     return (
       <Notice error>
-        <Trans>The voice draft is not valid JSON.</Trans>
+        <Trans>This voice draft can’t be read. Ask the agent to prepare it again.</Trans>
       </Notice>
     );
   }
@@ -66,10 +66,7 @@ export default function VoiceAgentChatBlock({
       )}
       {prepare.error && (
         <Notice error>
-          <Trans>
-            Couldn’t confirm the voice preview was prepared. Check the chat for a saved preview
-            before trying again.
-          </Trans>
+          <Trans>Couldn’t confirm the preview. Check the chat before trying again.</Trans>
         </Notice>
       )}
       {prepare.data && !prepare.data.ok && <BuildProblems problems={prepare.data.problems} />}

@@ -615,7 +615,7 @@ Three areas:
   a link to the filtered object list.
 - **Tabs** (`MemoryTabs`), the same on the record page, the event page and
   the side sheet. An entity has Timeline, Comments, Facts and Linked, and
-  opens on Timeline. An event has Comments, Claims and History, and opens on
+  opens on Timeline. An event has Comments, What it added and History, and opens on
   Comments; it also shows Facts when `remember` has stored a fact on it. A
   calendar entry has Comments and History. An info button at the end of the
   row explains the current tab in a tooltip and stays in view while the row
@@ -655,7 +655,7 @@ Three areas:
   - _Agent context_ (`?tab=context`, entity records, Agent view only):
     `GET /v1/records/:id/context`, the pack `get_context` returns, in the
     order the agent receives it (5.8).
-  - _Claims_ (events): `GET /v1/events/:id/claims?own=false`. Values on
+  - _What it added_ (events): `GET /v1/events/:id/claims?own=false`. Values on
     records and facts that cite the event, not the values it logged itself.
 
   One list style across every tab: `Entry` rows in `EntryList`, an icon, a
@@ -709,7 +709,7 @@ it: field assertions and facts (9.1). The UI calls `channel` **Source**
 everywhere.
 Participants and `about` records can be added and removed (a person only).
 Delete (`DELETE /v1/events/:id`) shows the server's counts afterwards:
-retracted assertions, recomputed records and hidden facts. An event opened
+values removed, records updated and facts hidden. An event opened
 as a record (`/app/r/:id`) shows the same details and links here.
 
 A recorded meeting (`recording` in the details) shows a player with the
@@ -804,6 +804,10 @@ At Developer (and Agent):
   `externalId`; in the activity feed, the type's API name, `channel` and
   `externalId`. The Comments tab names its route, and each comment its ID and
   author actor.
+- The Schema page and an event list name the tools and routes that write
+  each kind of record, and a replaced or removed value or fact shows its API
+  status, `superseded` or `retracted`. Below Developer the same places use
+  plain words.
 - A **JSON** tab on record and event pages shows the REST response as
   returned (`?tab=json`; without developer view the address falls back to
   the first tab).

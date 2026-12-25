@@ -10,7 +10,7 @@ import type {
 } from '@retainer/shared';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useCallback } from 'react';
-import { useWorkspace } from '../../api/client.js';
+import { canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Muted, Notice, RecordLink, type Tone } from '../../ui/index.js';
 import { OperationFailure } from '../automations/failure.js';
 import { objectByName, recordTitle } from '../state.js';
@@ -100,7 +100,7 @@ export function PageRecordLink({ record }: { record: PageRecord }) {
 }
 
 const FAILURES: Record<string, ReturnType<typeof msg>> = {
-  page_changed: msg`Someone changed this page since you opened it. Load the latest draft, then make your change again.`,
+  page_changed: msg`Someone else changed this page. Load the latest draft and redo your change.`,
   page_not_published: msg`This page isn’t published. Publish it before creating a link.`,
   page_version_superseded: msg`A newer version was published. Review the link again before creating it.`,
   restore_expired: msg`More than 30 days have passed, so this can’t be restored.`,
@@ -171,13 +171,22 @@ export function PagesFailure({ error }: { error: unknown }) {
 }
 
 export function PagesNotConfigured({ error = false }: { error?: boolean }) {
+  const { session } = useWorkspace();
+  const admin = canMutate(session, 'admin');
   return (
     <Notice error={error} announce={error}>
       <Trans>
-        Pages has no web address of its own yet, so nothing can be previewed, published or shared.
-        Ask whoever runs this server to set <code dir="ltr">RETAINER_PAGES_ORIGIN</code>. Drafts and
-        saved answers still work.
+        Pages isn’t set up yet, so you can’t preview, publish or share. Drafts and saved answers
+        still work.
       </Trans>
+      {admin ? (
+        <>
+          {' '}
+          <Trans>
+            Set <code dir="ltr">RETAINER_PAGES_ORIGIN</code> on the server.
+          </Trans>
+        </>
+      ) : null}
     </Notice>
   );
 }

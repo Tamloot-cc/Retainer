@@ -189,11 +189,10 @@ describe('member connection controls', () => {
     const { user, i18n } = mountGmail();
     await user.click(await screen.findByRole('checkbox', { name: /I agree to share/ }));
     await user.click(screen.getByRole('button', { name: 'Connect Gmail' }));
-    const message =
-      'Google must grant the Gmail permissions shown on the Composio consent screen. Authorize Gmail again and allow those permissions.';
+    const message = 'Gmail needs more access. Connect again and allow access to all your email.';
     expect(await screen.findByText(message)).toBeTruthy();
     act(() => i18n.activate('he'));
-    expect(screen.getByText(/בצעו שוב את ההרשאה ל־Gmail/)).toBeTruthy();
+    expect(screen.getByText(/ל־Gmail נדרשת גישה נוספת/)).toBeTruthy();
   });
   it('stages a private key and connects with only member settings, then disconnects without an admin role', async () => {
     let rows: ExtensionConnection[] = [];
@@ -281,9 +280,7 @@ describe('member connection controls', () => {
       }),
     );
     expect(
-      await within(dialog).findByText(
-        'The change could not be confirmed. Check its current state before trying again.',
-      ),
+      await within(dialog).findByText('Couldn’t confirm that worked. Check before trying again.'),
     ).toBeTruthy();
   });
 });

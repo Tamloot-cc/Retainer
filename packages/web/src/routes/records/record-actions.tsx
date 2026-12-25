@@ -1,5 +1,5 @@
 import type { MessageDescriptor } from '@lingui/core';
-import { plural as countPlural } from '@lingui/core/macro';
+import { plural as countPlural, msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import type { PresentedRecord, RecordReference } from '@retainer/shared';
@@ -44,7 +44,7 @@ export function DeleteDialog({
         // Deleting an event also retracts the claims that cite it (6.4).
         const result = await api.deleteEvent(record.id);
         report(
-          t`Deleted ${isolate(title(record))}: ${countPlural(result.retractedAssertions, { one: '# value retracted', other: '# values retracted' })}, ${countPlural(result.recomputedRecordIds.length, { one: '# record recomputed', other: '# records recomputed' })}, ${countPlural(result.hiddenFactIds.length, { one: '# fact hidden', other: '# facts hidden' })}.`,
+          t`Deleted ${isolate(title(record))}: ${countPlural(result.retractedAssertions, { one: '# value removed', other: '# values removed' })}, ${countPlural(result.recomputedRecordIds.length, { one: '# record updated', other: '# records updated' })}, ${countPlural(result.hiddenFactIds.length, { one: '# fact hidden', other: '# facts hidden' })}.`,
         );
         onGone();
         return;
@@ -58,7 +58,7 @@ export function DeleteDialog({
       );
       onGone();
     } catch (e) {
-      setError(recordWriteFailure(e));
+      setError(recordWriteFailure(e, msg`Couldn’t delete. Try again.`));
       setBusy(false);
     }
   }
@@ -71,7 +71,7 @@ export function DeleteDialog({
       title={t`Delete ${isolate(title(record))}?`}
       description={
         isEvent
-          ? t`Values it gave other records are retracted. Facts with no other live source are hidden. It can’t be restored from the app.`
+          ? t`Values it gave other records are removed. Facts with no other source are hidden. It can’t be restored from the app.`
           : t`It’s hidden from the workspace and can’t be restored from the app. Its history stays stored.`
       }
     >
@@ -167,7 +167,11 @@ export function BulkDeleteDialog({
         // Someone else deleted it meanwhile: it is gone either way.
         if (e instanceof RetainerApiError && (e.status === 404 || e.code === 'record_deleted'))
           gone.add(id);
-        else failed.push({ id, message: i18n._(recordWriteFailure(e)) });
+        else
+          failed.push({
+            id,
+            message: i18n._(recordWriteFailure(e, msg`Couldn’t delete. Try again.`)),
+          });
       }
     }
     const deleted = ids.filter((id) => gone.has(id));

@@ -178,7 +178,7 @@ test('a failed Google sign-in comes back to the connection, not the home page', 
 
   // Google sent the person back with an error: the page says so.
   await page.goto(`${page.url()}&error=access_denied`);
-  await expect(page.getByText('Signing in did not work. Try again.')).toBeVisible();
+  await expect(page.getByText('Couldn’t sign in. Try again.')).toBeVisible();
 
   // Trying again keeps the app's request, both for success and for failure.
   let started: { callbackURL?: string; errorCallbackURL?: string } = {};

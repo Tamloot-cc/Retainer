@@ -633,10 +633,6 @@ msgstr "Clear search"
 msgid "Clear selection"
 msgstr "Clear selection"
 
-#: src/routes/views/objects.tsx
-msgid "Column preferences could not be saved in this browser"
-msgstr "Column preferences could not be saved in this browser"
-
 #: src/routes/views/view-bar.tsx
 msgid "Column total"
 msgstr "Column total"
@@ -830,6 +826,10 @@ msgstr "Couldn’t refresh this page"
 #: src/routes/views/objects.tsx
 msgid "Couldn’t refresh this saved view"
 msgstr "Couldn’t refresh this saved view"
+
+#: src/routes/views/objects.tsx
+msgid "Couldn’t save your columns in this browser"
+msgstr "Couldn’t save your columns in this browser"
 
 #: src/routes/views/view-bar.tsx
 msgid "Count only"
@@ -1911,8 +1911,8 @@ msgid "Pages and answers"
 msgstr "Pages and answers"
 
 #: src/routes/pages/shared.tsx
-msgid "Pages has no web address of its own yet, so nothing can be previewed, published or shared. Ask whoever runs this server to set <0>RETAINER_PAGES_ORIGIN</0>. Drafts and saved answers still work."
-msgstr "Pages has no web address of its own yet, so nothing can be previewed, published or shared. Ask whoever runs this server to set <0>RETAINER_PAGES_ORIGIN</0>. Drafts and saved answers still work."
+msgid "Pages isn’t set up yet, so you can’t preview, publish or share. Drafts and saved answers still work."
+msgstr "Pages isn’t set up yet, so you can’t preview, publish or share. Drafts and saved answers still work."
 
 #: src/routes/calendars/record-calendar.tsx
 msgid "Participant"
@@ -2327,6 +2327,10 @@ msgstr "Select focused record"
 msgid "selected"
 msgstr "selected"
 
+#: src/routes/pages/shared.tsx
+msgid "Set <0>RETAINER_PAGES_ORIGIN</0> on the server."
+msgstr "Set <0>RETAINER_PAGES_ORIGIN</0> on the server."
+
 #: src/routes/dashboards/pages.tsx
 msgid "Share with workspace"
 msgstr "Share with workspace"
@@ -2470,8 +2474,8 @@ msgid "Some saved view fields are no longer available. Review the view settings.
 msgstr "Some saved view fields are no longer available. Review the view settings."
 
 #: src/routes/pages/shared.tsx
-msgid "Someone changed this page since you opened it. Load the latest draft, then make your change again."
-msgstr "Someone changed this page since you opened it. Load the latest draft, then make your change again."
+msgid "Someone else changed this page. Load the latest draft and redo your change."
+msgstr "Someone else changed this page. Load the latest draft and redo your change."
 
 #: src/routes/pages/editor.tsx
 msgid "Someone saved a newer draft while you were editing."
@@ -2626,10 +2630,6 @@ msgid "The records changed since you checked this link. Go back and check it aga
 msgstr "The records changed since you checked this link. Go back and check it again."
 
 #: src/routes/views/chat-block.tsx
-msgid "The view draft cannot be read. Ask the agent to prepare it again."
-msgstr "The view draft cannot be read. Ask the agent to prepare it again."
-
-#: src/routes/views/chat-block.tsx
 msgid "The view draft is incomplete."
 msgstr "The view draft is incomplete."
 
@@ -2697,6 +2697,10 @@ msgstr "This shows the last saved draft. Save your changes to preview them."
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "This time is skipped or repeated in this time zone. Choose another time."
 msgstr "This time is skipped or repeated in this time zone. Choose another time."
+
+#: src/routes/views/chat-block.tsx
+msgid "This view draft can’t be read. Ask the agent to prepare it again."
+msgstr "This view draft can’t be read. Ask the agent to prepare it again."
 
 #: src/routes/views/list-controls.tsx
 msgid "This view has a filter the menu can’t edit."

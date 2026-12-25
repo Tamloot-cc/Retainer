@@ -428,11 +428,7 @@ test('a sign-out the server refuses says so, and the person stays where they are
     route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"down"}' }),
   );
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(
-    page.getByText(
-      'Could not sign out. Check whether you are still signed in before trying again.',
-    ),
-  ).toBeVisible();
+  await expect(page.getByText('Couldn’t sign out. Try again.')).toBeVisible();
   await expect(page).toHaveURL(`${a.url}/app/account`);
 
   await page.unroute('**/account/auth/sign-out');

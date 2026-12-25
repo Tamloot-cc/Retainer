@@ -150,7 +150,7 @@ export function CreateRecordDialog({
       // form changed since.
       setError(
         failure?.code === 'idempotency_key_reused'
-          ? msg`A record may already have been created from this form. Check the list before creating another.`
+          ? msg`This record may already exist. Check the list before creating another.`
           : Object.keys(fieldErrors).length
             ? msg`Some values need a change.`
             : recordWriteFailure(e),

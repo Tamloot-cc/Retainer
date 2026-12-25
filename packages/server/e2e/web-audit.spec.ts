@@ -255,9 +255,7 @@ test('late comment success preserves newer edits, selection and the remounted dr
   await expect(box).toBeFocused();
   expect(await selectionOf(box)).toEqual([3, 7]);
   await box.press('ControlOrMeta+Enter');
-  await expect(page.getByRole('alert')).toContainText(
-    'Your comment could not be confirmed. Try again; it posts once.',
-  );
+  await expect(page.getByRole('alert')).toContainText('Couldn’t post your comment. Try again.');
   await expect(box).toHaveValue('Second update — still typing');
   await capture(page, 'comment-draft');
   await box.press('ControlOrMeta+Enter');
@@ -488,13 +486,13 @@ test.describe('touch and mixed direction', () => {
     const remove = dialog.getByRole('button', { name: 'Delete event' });
     await touchTarget(remove);
     await remove.click();
-    await expect(dialog.getByRole('alert')).toContainText('couldn’t confirm');
+    await expect(dialog.getByRole('alert')).toContainText('may have been deleted');
     await expect(close).toBeFocused();
     await expect(remove).toHaveCount(0);
     await capture(page, 'event-delete-recovery');
     const check = dialog.getByRole('button', { name: 'Check status' });
     await check.click();
-    await expect(dialog.getByRole('alert')).toContainText('couldn’t check');
+    await expect(dialog.getByRole('alert')).toContainText('Couldn’t check the event');
     await close.click();
     await expect(actions).toBeFocused();
     expect(deletes).toBe(1);
@@ -809,7 +807,7 @@ test.describe('customer preview reply drafts', () => {
     await capture(page, 'preview-draft');
     await message.press('ControlOrMeta+Enter');
     await expect(page.getByRole('alert')).toContainText(
-      'The test reply could not be confirmed. Check the conversation before trying again.',
+      'Couldn’t confirm the reply. Check the conversation before trying again.',
     );
     await expect(message).toHaveValue('And tomorrow?');
     await page.getByRole('checkbox', { name: 'Use a number on a record' }).check();

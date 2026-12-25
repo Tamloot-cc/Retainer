@@ -40,7 +40,7 @@ export function KeyLanguageMenu() {
       />
       {failed ? (
         <p role="alert" className="px-2 py-1 text-sm text-destructive">
-          <Trans>Could not change the language. Try again.</Trans>
+          <Trans>Couldn’t change the language. Try again.</Trans>
         </p>
       ) : null}
       <MenuSeparator />

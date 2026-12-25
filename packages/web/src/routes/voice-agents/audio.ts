@@ -5,7 +5,7 @@ import microphoneUrl from './microphone.js?url&no-inline';
 export type BrowserCallState = 'connected' | 'failed' | 'ended' | null;
 export const CALL_STATUS = {
   connected: msg`Call connected`,
-  failed: msg`The voice runtime could not connect.`,
+  failed: msg`The call couldn’t connect.`,
   ended: msg`The call ended.`,
 };
 
@@ -99,7 +99,7 @@ export async function browserCustomerCall(
       state(locallyClosed ? null : !ready ? 'failed' : closeMessage ? 'ended' : null);
     });
     connection.addEventListener('error', () => {
-      closeMessage = 'The voice runtime could not connect.';
+      closeMessage = 'The call couldn’t connect.';
     });
     return close;
   } catch (error) {

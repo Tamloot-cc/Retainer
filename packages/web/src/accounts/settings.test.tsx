@@ -166,7 +166,7 @@ it('translates a mounted key dialog, keeps its draft, and blocks an uncertain cr
   expect(input.value).toBe('דנה Levi · Acme Q4');
   await userEvent.click(screen.getByRole('button', { name: 'קריאה בלבד' }));
   await userEvent.click(screen.getByRole('button', { name: 'יצירת מפתח' }));
-  expect((await screen.findByRole('alert')).textContent).toContain('לא ניתן לוודא שהמפתח נוצר');
+  expect((await screen.findByRole('alert')).textContent).toContain('ייתכן שהמפתח נוצר');
   expect(screen.queryByText('private response detail')).toBeNull();
   expect(create).toHaveBeenCalledWith('w1', {
     name: 'דנה Levi · Acme Q4',
@@ -177,9 +177,7 @@ it('translates a mounted key dialog, keeps its draft, and blocks an uncertain cr
     true,
   );
   act(() => i18n.activate('en'));
-  expect(screen.getByRole('alert').textContent).toContain(
-    'Could not confirm that the key was created',
-  );
+  expect(screen.getByRole('alert').textContent).toContain('The key may have been created');
   expect(create).toHaveBeenCalledTimes(1);
 });
 

@@ -201,7 +201,7 @@ test('uses the workspace notes destination and renders pending, failed and ready
   await expect(page.getByRole('status').filter({ hasText: 'Writing the notes' })).toBeVisible();
   await r.owner`update recordings set notes_status='failed',notes_error='model' where id=${id}`;
   await page.reload();
-  await expect(page.getByText('Notes could not be written.')).toBeVisible();
+  await expect(page.getByText('Couldn’t write the notes.')).toBeVisible();
   await r.owner`update recordings set notes_status='ready',notes_error=null,notes_field_id=${fieldId} where id=${id}`;
   await page.reload();
   const notes = page.getByRole('heading', { name: 'AI notes' }).locator('../..');

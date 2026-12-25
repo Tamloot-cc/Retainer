@@ -109,7 +109,9 @@ function SchemaChangeTitle({
   if (done) return t`Already in place`;
   if (!simple) {
     if (isInitialWorkspaceSetup(change)) return t`Initial workspace setup`;
-    return groups.length ? summarizeSchemaChange(groups, i18n) : t`Change workspace destinations`;
+    return groups.length
+      ? summarizeSchemaChange(groups, i18n)
+      : t`Change where contacts and conversations are saved`;
   }
   const object = groups.length === 1 ? groups[0] : undefined;
   const field = object?.fields.length === 1 ? object.fields[0] : undefined;
@@ -200,10 +202,7 @@ function SchemaChangeCard({
         {change.reason ? <ReviewReason>{change.reason}</ReviewReason> : null}
         {done ? (
           <Notice>
-            <Trans>
-              The schema already matches this proposal. Approving it changes nothing; rejecting it
-              closes it.
-            </Trans>
+            <Trans>This is already in place. Approving changes nothing; rejecting closes it.</Trans>
           </Notice>
         ) : change.isDestructive ? (
           <Notice warning>
@@ -218,9 +217,7 @@ function SchemaChangeCard({
         )}
         {groups.length > 0 && <SchemaChangeDetails groups={groups} />}
         {change.error ? (
-          <Notice
-            error
-          >{t`The structure change could not be applied. Check the affected records or proposal before trying again.`}</Notice>
+          <Notice error>{t`Couldn’t apply this change. Check the records it affects.`}</Notice>
         ) : null}
       </ReviewCardBody>
       {allowed ? (
@@ -509,15 +506,15 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
   usePageShortcuts(
     assertionShortcuts
       ? {
-          label: t`Pending assertions`,
+          label: t`Suggestions`,
           entries: [
-            ['Next / previous assertion', 'J / K'],
-            ['Select assertion', 'X'],
+            [t`Next or previous suggestion`, 'J / K'],
+            [t`Select suggestion`, 'X'],
             ...(busy
               ? []
               : ([
-                  ['Accept assertion', 'A'],
-                  ['Reject assertion', 'R'],
+                  [t`Accept suggestion`, 'A'],
+                  [t`Reject suggestion`, 'R'],
                 ] as const)),
           ],
         }
@@ -611,14 +608,16 @@ export function ReviewPage({ preview = false }: { preview?: boolean } = {}) {
       // records that stand in the way, such as those still holding a removed option.
       setMessages([
         result.status === 'failed'
-          ? t`The structure change could not be applied. Check the affected records or proposal before trying again.`
+          ? t`Couldn’t apply this change. Check the records it affects.`
           : decision === 'approve'
             ? t`Structure change approved`
             : t`Structure change rejected`,
       ]);
       setBlockingRecords(result.status === 'failed' ? (result.recordIds ?? []) : []);
     } catch (e) {
-      setMessages([i18n._(recordWriteFailure(e))]);
+      setMessages([
+        i18n._(recordWriteFailure(e, msg`Couldn’t confirm that worked. Reload to check.`)),
+      ]);
       setBlockingRecords([]);
     }
     await refresh();

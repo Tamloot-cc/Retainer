@@ -15,7 +15,7 @@ it('maps stable settings codes and guards uncertain writes across languages', ()
   expect(settingsFailureBlocked(unknown)).toBe(true);
   i18n.activate('he');
   expect(settingsFailureMessage(i18n, failure)).toContain('קידומת מדינה');
-  expect(settingsFailureMessage(i18n, unknown)).toContain('לפני יצירת מפתח נוסף');
+  expect(settingsFailureMessage(i18n, unknown)).toContain('ייתכן שהמפתח נוצר');
   expect(
     settingsFailureMessage(i18n, {
       error: new RetainerApiError(409, 'limit_reached', 'secret', { kind: 'workspaces' }),
@@ -38,6 +38,25 @@ it('allows a corrective role change after a definite refusal and distinguishes g
       action: 'timeZone',
     }),
   ).toBe('Too many requests. Wait a moment and try again.');
+  // A lost answer to a repeatable change leaves the form open; an uncertain creation locks it.
+  const lost = new Error('offline');
+  for (const action of [
+    'rename',
+    'member',
+    'revokeKey',
+    'revokeInvite',
+    'timeZone',
+    'sidebar',
+  ] as const)
+    expect(settingsFailureBlocked({ error: lost, action })).toBe(false);
+  for (const action of ['createKey', 'invite', 'createWorkspace', 'deleteWorkspace'] as const)
+    expect(settingsFailureBlocked({ error: lost, action })).toBe(true);
+  expect(
+    settingsFailureBlocked({
+      error: new RetainerApiError(403, 'forbidden', 'detail'),
+      action: 'rename',
+    }),
+  ).toBe(true);
   expect(
     settingsFailureBlocked({
       error: new RetainerApiError(422, 'invalid_sidebar', 'detail'),

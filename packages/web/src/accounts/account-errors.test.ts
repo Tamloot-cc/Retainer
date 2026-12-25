@@ -8,7 +8,7 @@ it('renders stable codes and safe, action-specific unknown outcomes in the activ
     error: { status: 502, message: 'internal credential detail' },
     message: accountFailures.add,
   };
-  expect(accountFailureMessage(i18n, failure)).toMatch(/check your passkeys before adding another/);
+  expect(accountFailureMessage(i18n, failure)).toMatch(/check before adding another/);
   i18n.activate('he');
   expect(accountFailureMessage(i18n, failure)).toMatch(/לפני הוספת מפתח נוסף/);
   expect(accountFailureMessage(i18n, { ...failure, error: { status: 401 } })).toMatch(/להתחבר/);
@@ -19,7 +19,7 @@ it('renders stable codes and safe, action-specific unknown outcomes in the activ
     }),
   ).toMatch(/אימות המכשיר בוטל/);
   expect(accountFailureMessage(i18n, { ...failure, error: { status: 404 } })).toMatch(
-    /ייתכן שהפריט כבר הוסר/,
+    /ייתכן שהפריט הוסר/,
   );
 });
 

@@ -82,7 +82,7 @@ describe('which tabs a record has', () => {
   it('gives an event comments, claims and history, and none of what an entity has (5.1)', () => {
     expect(labels(memoryTabs({ ...entity, isEvent: true }))).toEqual([
       'Comments',
-      'Claims',
+      'What it added',
       'History',
     ]);
   });
@@ -104,7 +104,7 @@ describe('which tabs a record has', () => {
     const counts = { comments: 0, facts: 2, linked: 0, claims: 0 };
     expect(labels(memoryTabs({ ...event, counts }))).toEqual([
       'Comments',
-      'Claims',
+      'What it added',
       'History',
       'Facts',
     ]);
@@ -175,7 +175,9 @@ describe('MemoryTabs', () => {
     } as never);
     show(record({ object: 'conversation', event: {} as never }), 'claims');
     expect(screen.queryByRole('button', { name: `About ${isolatedName('Comments')}` })).toBeNull();
-    await userEvent.hover(screen.getByRole('button', { name: `About ${isolatedName('Claims')}` }));
+    await userEvent.hover(
+      screen.getByRole('button', { name: `About ${isolatedName('What it added')}` }),
+    );
     expect((await screen.findByRole('tooltip')).textContent).toContain(
       'Values and facts this event added to other records',
     );

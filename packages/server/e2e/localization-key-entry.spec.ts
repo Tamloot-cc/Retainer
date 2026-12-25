@@ -35,9 +35,7 @@ for (const locale of ['en', 'he'] as const) {
         await activate(button);
         await expect(
           page.getByText(
-            hebrew
-              ? 'מפתח ה־API אינו מוכר או שבוטל. יש להזין מפתח API אישי תקף.'
-              : 'This API key is unknown or revoked. Enter a valid personal API key.',
+            hebrew ? 'מפתח ה־API שגוי או שבוטל.' : 'This API key is wrong or was revoked.',
             { exact: true },
           ),
         ).toBeVisible();

@@ -188,9 +188,7 @@ function ChangeItem({ change, canDecide }: { change: SchemaChange; canDecide: bo
         ) : null}
       </Row>
       {change.error ? (
-        <Notice
-          error
-        >{t`The structure change could not be applied. Check the affected records or proposal before trying again.`}</Notice>
+        <Notice error>{t`Couldn’t apply this change. Check the records it affects.`}</Notice>
       ) : null}
       {canDecide && change.status === 'proposed' ? (
         <Row>

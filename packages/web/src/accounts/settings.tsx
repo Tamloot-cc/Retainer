@@ -92,9 +92,7 @@ export function SettingsPage() {
       <SettingsFrame tabs={tabs} current="workspace">
         <Stack>
           <Notice>
-            <Trans>
-              Your operator manages workspace members and API keys from the command line.
-            </Trans>
+            <Trans>Whoever runs Retainer for you manages members and API keys.</Trans>
           </Notice>
           {canMutate(session, 'admin') ? <SimpleSidebarSetting /> : null}
           {session.scopes.includes('admin') && (openedAdvanced || search.tab === 'recording') ? (
@@ -1075,7 +1073,7 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
           }
         }}
         title={t`Delete ${display(name)}?`}
-        description={t`Everyone loses access now, including API keys and connected apps. An operator can restore it for 7 days, then its data is permanently deleted.`}
+        description={t`Everyone loses access now, including API keys and connected apps. Whoever runs Retainer for you can restore it for 7 days, then its data is permanently deleted.`}
       >
         <form
           method="post"

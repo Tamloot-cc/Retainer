@@ -1,5 +1,5 @@
 import type { MessageDescriptor } from '@lingui/core';
-import { msg } from '@lingui/core/macro';
+import { msg, plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import { isInverseRelation } from '@retainer/shared';
@@ -31,6 +31,7 @@ import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { MemoryTabs, useMemoryNav } from '../records/record-memory.js';
 import { useRecord } from '../records/record-view.js';
+import { recordWriteFailure } from '../records/words.js';
 import {
   classLabel,
   eventChannelLabel,
@@ -94,7 +95,7 @@ function EventView({ id }: { id: string }) {
     try {
       const result = await api.deleteEvent(id);
       await finishDeletion(
-        msg`Event deleted: ${result.retractedAssertions} assertions retracted, ${result.recomputedRecordIds.length} records recomputed, ${result.hiddenFactIds.length} facts hidden.`,
+        msg`Event deleted: ${plural(result.retractedAssertions, { one: '# value removed', other: '# values removed' })}, ${plural(result.recomputedRecordIds.length, { one: '# record updated', other: '# records updated' })}, ${plural(result.hiddenFactIds.length, { one: '# fact hidden', other: '# facts hidden' })}.`,
       );
     } catch (error) {
       if (error instanceof RetainerApiError && error.code === 'record_deleted') {
@@ -106,8 +107,8 @@ function EventView({ id }: { id: string }) {
           uncertain,
           error: true,
           text: uncertain
-            ? msg`We couldn’t confirm whether the event was deleted.`
-            : msg`Couldn’t delete the event. Check your access and the event’s current status.`,
+            ? msg`The event may have been deleted.`
+            : recordWriteFailure(error, msg`Couldn’t delete the event. Try again.`),
         });
       }
     } finally {
@@ -139,7 +140,7 @@ function EventView({ id }: { id: string }) {
         setRecovery({
           uncertain: true,
           error: true,
-          text: msg`We couldn’t check the event. Check your connection and try again.`,
+          text: msg`Couldn’t check the event. Try again.`,
         });
       }
     } finally {
@@ -318,7 +319,7 @@ function EventView({ id }: { id: string }) {
               {title}
             </span>
             {e.linkedInSync
-              ? t`This deletes every message of the conversation and stops it from syncing from Companion again. You cannot undo this. The values it recorded are retracted and affected records recomputed.`
+              ? t`This deletes every message of the conversation and stops it from syncing from Companion again. Values it added to other records are removed. You can’t undo this.`
               : t`Deleting this event removes its contributions to linked records. Facts without another source will be hidden.`}
           </>
         }

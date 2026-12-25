@@ -349,7 +349,7 @@ function AutomationView({
         {chat.error ? <Notice error>{<OperationFailure error={chat.error} />}</Notice> : null}
         {plan?.operatorPauses?.map((pause) => (
           <Notice key={pause.at} announce={false}>
-            <Trans>An operator paused this automation on</Trans>{' '}
+            <Trans>Paused by whoever runs Retainer for you on</Trans>{' '}
             {formatFor(i18n).timestamp(new Date(pause.at))}. {pause.reason}
           </Notice>
         ))}

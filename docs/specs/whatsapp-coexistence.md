@@ -263,7 +263,7 @@ pending work and invalidate the generation immediately. Reject late callbacks
 to the retired URL.
 
 Keep the old provider resource IDs on this connection so the registered
-uninstall job can clean up the exact generation. Show **Disconnected · provider cleanup pending** while removing
+uninstall job can clean up the exact generation. Show **Disconnected · still finishing** while removing
 Retainer's webhook and releasing its Kapso number connection. An accepted
 teardown request may finish asynchronously. Check provider state before
 retrying an uncertain request. Retain the number claim until provider

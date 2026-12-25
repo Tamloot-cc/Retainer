@@ -107,8 +107,16 @@ describe('Pages list', () => {
     vi.spyOn(api, 'pages').mockResolvedValue({ items: [], nextCursor: null });
     show(<PagesPage />, { pagesAvailable: false, scopes: ['read'] });
     await screen.findByRole('heading', { name: 'No pages yet' });
-    expect(screen.getByText('RETAINER_PAGES_ORIGIN')).toBeTruthy();
+    expect(screen.getByText(/Pages isn’t set up yet/)).toBeTruthy();
+    // Only an admin is told which setting is missing.
+    expect(screen.queryByText('RETAINER_PAGES_ORIGIN')).toBeNull();
     expect(screen.queryByRole('link', { name: 'New page' })).toBeNull();
+  });
+
+  it('names the missing server setting to an admin', async () => {
+    vi.spyOn(api, 'pages').mockResolvedValue({ items: [], nextCursor: null });
+    show(<PagesPage />, { pagesAvailable: false, scopes: ['read', 'write', 'admin'] });
+    expect(await screen.findByText('RETAINER_PAGES_ORIGIN')).toBeTruthy();
   });
 });
 

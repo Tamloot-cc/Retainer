@@ -112,7 +112,7 @@ export function DeletionRequestCard({
             copy={
               decide.error instanceof RetainerApiError && decide.error.code === 'record_changed'
                 ? {
-                    detail: t`The records changed since you opened this request. Look at them again before approving.`,
+                    detail: t`The records changed since you opened this. Check them before you approve.`,
                     retry: t`Try again`,
                     retrying: t`Retrying…`,
                   }
@@ -126,8 +126,8 @@ export function DeletionRequestCard({
         ) : pending && changed ? (
           <Notice warning>
             <Trans>
-              These records, or the ones deleted with them, changed since this was requested. Check
-              them again before you approve.
+              These records, or ones deleted with them, changed since this was requested. Check them
+              before you approve.
             </Trans>
           </Notice>
         ) : null}

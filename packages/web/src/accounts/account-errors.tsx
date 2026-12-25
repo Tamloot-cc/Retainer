@@ -5,14 +5,14 @@ import type { ReactNode } from 'react';
 import { Notice } from '../ui/index.js';
 
 export const accountFailures = {
-  loadPasskeys: msg`Your passkeys could not be loaded.`,
-  beforePasskeyWrite: msg`The passkey change could not be started. Try again or use another device.`,
-  add: msg`Could not confirm that the passkey was added. Reload the page and check your passkeys before adding another.`,
-  remove: msg`Could not confirm that the passkey was removed. Reload the page and check your passkeys.`,
-  rename: msg`Could not confirm the new name. Reload the page to check it.`,
-  end: msg`Could not confirm that the CLI window ended. Reload the page to check whether it is still active.`,
-  disconnect: msg`Could not confirm that the app was disconnected. Reload the list to check its access.`,
-  signOut: msg`Could not confirm that every session ended. Reload the page to check this session. If you are still signed in, you can end all sessions again.`,
+  loadPasskeys: msg`Couldn’t load your passkeys.`,
+  beforePasskeyWrite: msg`Couldn’t start. Try again or use another device.`,
+  add: msg`The passkey may have been added. Reload to check before adding another.`,
+  remove: msg`Couldn’t remove the passkey. Reload and try again.`,
+  rename: msg`Couldn’t save. Reload and try again.`,
+  end: msg`Couldn’t end the CLI window. Reload and try again.`,
+  disconnect: msg`Couldn’t disconnect the app. Reload and try again.`,
+  signOut: msg`Some devices may still be signed in. Reload and try again.`,
 };
 
 export type AccountFailure = {
@@ -39,12 +39,10 @@ export function accountFailureMessage(i18n: I18n, failure: AccountFailure) {
     return i18n._(msg`Sign in to continue.`);
   }
   if (code === 'PASSKEY_NOT_FOUND' || status === 404) {
-    return i18n._(msg`This item may have been removed. Reload the list to check.`);
+    return i18n._(msg`This may have been removed. Reload to check.`);
   }
   if (status === 403 || code === 'YOU_ARE_NOT_ALLOWED_TO_REGISTER_THIS_PASSKEY') {
-    return i18n._(
-      msg`This action could not be authorized. Reload the page to check your access before trying again.`,
-    );
+    return i18n._(msg`You may no longer have access to do this. Reload to check.`);
   }
   if (
     code === 'ERROR_CEREMONY_ABORTED' ||
@@ -57,21 +55,17 @@ export function accountFailureMessage(i18n: I18n, failure: AccountFailure) {
     return i18n._(msg`Device verification was canceled or timed out. Try again.`);
   }
   if (code === 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED' || code === 'PREVIOUSLY_REGISTERED') {
-    return i18n._(
-      msg`This passkey is already registered on your device. Check your passkeys or use another device.`,
-    );
+    return i18n._(msg`This device already has a passkey. Use another device.`);
   }
   if (
     code === 'ERROR_AUTHENTICATOR_MISSING_USER_VERIFICATION_SUPPORT' ||
     code === 'ERROR_AUTHENTICATOR_MISSING_DISCOVERABLE_CREDENTIAL_SUPPORT'
   ) {
-    return i18n._(
-      msg`This device does not support the required passkey features. Use another device.`,
-    );
+    return i18n._(msg`This device doesn’t support passkeys. Use another device.`);
   }
   if (code === 'CHALLENGE_NOT_FOUND' || code === 'FAILED_TO_VERIFY_REGISTRATION') {
     return i18n._(
-      msg`The device verification could not be completed. Reload your account and check your passkeys before trying again.`,
+      msg`Couldn’t verify your device. Reload and check your passkeys before trying again.`,
     );
   }
   return i18n._(failure.message);

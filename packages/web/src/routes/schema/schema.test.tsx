@@ -72,7 +72,7 @@ describe('RollUpEventsSwitch', () => {
       { op: 'update_field', object: 'person', field: 'company', rollUpEvents: false },
     ]);
     expect(
-      await screen.findByText('The change failed. Review the current schema before trying again.'),
+      await screen.findByText('Couldn’t make this change. Reload to see the latest version.'),
     ).toBeTruthy();
   });
 

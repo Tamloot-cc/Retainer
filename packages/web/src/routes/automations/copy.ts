@@ -107,8 +107,8 @@ export function useAutomationCopy() {
     onCreate: t`When a record is created`,
     unavailable: {
       chat: t`Chat is unavailable. You can still manage existing automations.`,
-      jobs: t`Automations with steps are unavailable on this server.`,
-      calling: t`Calling is unavailable on this server.`,
+      jobs: t`Automations with steps aren’t available here.`,
+      calling: t`Calling isn’t set up.`,
     },
     empty: {
       attention: t`Nothing needs attention`,
