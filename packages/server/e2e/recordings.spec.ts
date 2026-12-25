@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
-import { refreshVisiblePage, signIn } from './helpers.js';
+import { expectHint, refreshVisiblePage, signIn } from './helpers.js';
+import { isolatedName } from './localization-helpers.js';
 
 /**
  * Recording in the web app (recording spec §12, §16.2 "Web"): record with a
@@ -26,7 +27,9 @@ test('records the microphone, survives a closed tab, finishes, and plays from th
   await page.getByRole('link', { name: 'Recordings', exact: true }).click();
   const panel = page.getByRole('main');
   // No speech key on this server: the notice says the recording, not its text, is shared.
-  await expect(panel.getByText('This recording will be visible to your workspace.')).toBeVisible();
+  await expect(
+    panel.getByText(/^Everyone in .* will be able to open the recording\.$/),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recordings', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/recordings$/);
   await expect(panel.getByText('Acme')).toBeVisible();
@@ -116,6 +119,32 @@ test('finishes a recording saved on this device after Recording is turned off', 
     .toBe('sealed');
 });
 
+test('keeps the recording info text open to read on a server without file storage', async ({
+  browser,
+  retainer: r,
+}) => {
+  const phone = await browser.newContext({ hasTouch: true });
+  const page = await phone.newPage();
+  await page.route('**/v1/recordings/config', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), available: false } });
+  });
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(new URL('settings?tab=recording', page.url()).href);
+  const about = page.getByRole('button', { name: `About ${isolatedName('Keep audio')}` });
+  const text = page.getByRole('tooltip').filter({ hasText: 'deletes its audio too' });
+  await expect(page.getByRole('button', { name: '30 days' })).toBeDisabled();
+  await about.focus();
+  await expect(text).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(text).toHaveCount(0);
+  const box = await about.boundingBox();
+  if (!box) throw new Error('The info button is not on screen');
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(text).toBeVisible();
+  await phone.close();
+});
+
 test('uses the workspace notes destination and renders pending, failed and ready notes above the transcript', async ({
   page,
   retainer: r,
@@ -175,10 +204,8 @@ test('uses the workspace notes destination and renders pending, failed and ready
   await expect(page.getByText('Notes could not be written.')).toBeVisible();
   await r.owner`update recordings set notes_status='ready',notes_error=null,notes_field_id=${fieldId} where id=${id}`;
   await page.reload();
-  const notes = page.getByRole('heading', { name: 'AI notes' }).locator('..');
+  const notes = page.getByRole('heading', { name: 'AI notes' }).locator('../..');
   await expect(notes.getByRole('heading', { name: 'Decision' })).toBeVisible();
-  await expect(
-    notes.getByText('Written by AI from the transcript. Check it before you rely on it.'),
-  ).toBeVisible();
+  await expectHint(notes, 'AI notes', 'Written by AI from the transcript.');
   await expect(notes.getByText('Launch in June.', { exact: true })).toBeVisible();
 });

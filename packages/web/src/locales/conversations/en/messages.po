@@ -43,16 +43,16 @@ msgid " to keep going."
 msgstr " to keep going."
 
 #: src/routes/events/event-list.tsx
-msgid "; an integration sends "
-msgstr "; an integration sends "
+msgid ", integrations with "
+msgstr ", integrations with "
 
 #: src/routes/events/event-details.tsx
 msgid "."
 msgstr "."
 
 #: src/routes/events/event-list.tsx
-msgid ". Logging the same source and external ID again adds to the same event."
-msgstr ". Logging the same source and external ID again adds to the same event."
+msgid ". The same source and external ID adds to the same event."
+msgstr ". The same source and external ID adds to the same event."
 
 #: src/routes/recordings/event-recording.tsx
 msgid ". The text stays."
@@ -321,6 +321,10 @@ msgstr "After-call details and dry run"
 msgid "Agent"
 msgstr "Agent"
 
+#: src/routes/events/event-list.tsx
+msgid "Agents log events with"
+msgstr "Agents log events with"
+
 #: src/routes/recordings/event-notes.tsx
 #: src/routes/recordings/notes-settings.tsx
 msgid "AI notes"
@@ -416,12 +420,8 @@ msgid "Ask {others} for access"
 msgstr "Ask {others} for access"
 
 #: src/routes/agent/chat.tsx
-msgid "Ask the agent about your workspace. It reads your records, searches the web and saves what it learns, as an agent working for you. Its changes never outrank a person’s."
-msgstr "Ask the agent about your workspace. It reads your records, searches the web and saves what it learns, as an agent working for you. Its changes never outrank a person’s."
-
-#: src/routes/agent/chat.tsx
-msgid "Ask the agent what you want to change about this automation."
-msgstr "Ask the agent what you want to change about this automation."
+msgid "Ask anything about your workspace."
+msgstr "Ask anything about your workspace."
 
 #: src/routes/agent/composer.tsx
 msgid "Ask the agent…"
@@ -441,8 +441,8 @@ msgstr "Audio file to upload"
 
 #. placeholder {0}: current.provider ?? t`speech service`
 #: src/routes/recordings/settings.tsx
-msgid "Audio is sent to {0} to turn it into text your workspace can read."
-msgstr "Audio is sent to {0} to turn it into text your workspace can read."
+msgid "Audio is sent to {0} for transcription. Your workspace can read the text."
+msgstr "Audio is sent to {0} for transcription. Your workspace can read the text."
 
 #: src/routes/agent/skills.ts
 #: src/routes/voice-agents/page.tsx
@@ -666,8 +666,8 @@ msgid "Correct synced event"
 msgstr "Correct synced event"
 
 #: src/routes/events/event-details.tsx
-msgid "Corrections stay in place after syncing. Empty a field to restore its source value."
-msgstr "Corrections stay in place after syncing. Empty a field to restore its source value."
+msgid "Corrections survive syncing. Empty a field to restore its source value."
+msgstr "Corrections survive syncing. Empty a field to restore its source value."
 
 #: src/routes/recordings/event-notes.tsx
 msgid "Could not load the notes. "
@@ -929,10 +929,6 @@ msgstr "Deleted the dashboard"
 msgid "Deleted the view"
 msgstr "Deleted the view"
 
-#: src/routes/recordings/settings.tsx
-msgid "Deleting a recording's event also deletes its audio."
-msgstr "Deleting a recording's event also deletes its audio."
-
 #: src/routes/agent/model.ts
 msgid "Deleting the dashboard"
 msgstr "Deleting the dashboard"
@@ -961,14 +957,6 @@ msgstr "Delivery"
 msgid "Delivery failed"
 msgstr "Delivery failed"
 
-#: src/routes/agent/starter.ts
-msgid "Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. Pin it to keep it; only you see it until you share it."
-msgstr "Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. Pin it to keep it; only you see it until you share it."
-
-#: src/routes/agent/starter.ts
-msgid "Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. Pin it to share it with the workspace."
-msgstr "Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. Pin it to share it with the workspace."
-
 #: src/routes/agent/skills.ts
 msgid "Describe a dashboard…"
 msgstr "Describe a dashboard…"
@@ -978,21 +966,25 @@ msgstr "Describe a dashboard…"
 msgid "Describe a view of {0}…"
 msgstr "Describe a view of {0}…"
 
-#: src/routes/agent/starter.ts
-msgid "Describe a view of {plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. Save it to keep it; only you see it until you share it."
-msgstr "Describe a view of {plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. Save it to keep it; only you see it until you share it."
-
-#: src/routes/agent/starter.ts
-msgid "Describe a view of {plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. Save it to share it with the workspace."
-msgstr "Describe a view of {plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. Save it to share it with the workspace."
-
 #: src/routes/agent/skills.ts
 msgid "Describe a view…"
 msgstr "Describe a view…"
 
 #: src/routes/agent/starter.ts
-msgid "Describe what should happen and when. You’ll review the details before it goes live."
-msgstr "Describe what should happen and when. You’ll review the details before it goes live."
+msgid "Describe it and the agent drafts it with your real numbers. Pin it to keep it. Only you see it until you share it."
+msgstr "Describe it and the agent drafts it with your real numbers. Pin it to keep it. Only you see it until you share it."
+
+#: src/routes/agent/starter.ts
+msgid "Describe it and the agent drafts it with your real numbers. Pin it to share it with the workspace."
+msgstr "Describe it and the agent drafts it with your real numbers. Pin it to share it with the workspace."
+
+#: src/routes/agent/starter.ts
+msgid "Describe the {plural} you want to see, and how to sort or group them. Save the view to keep it. Only you see it until you share it."
+msgstr "Describe the {plural} you want to see, and how to sort or group them. Save the view to keep it. Only you see it until you share it."
+
+#: src/routes/agent/starter.ts
+msgid "Describe the {plural} you want to see, and how to sort or group them. Save the view to share it with the workspace."
+msgstr "Describe the {plural} you want to see, and how to sort or group them. Save the view to share it with the workspace."
 
 #: src/routes/agent/skills.ts
 msgid "Describe what you want done…"
@@ -1040,6 +1032,14 @@ msgstr "Drafting voice settings…"
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Each call"
 msgstr "Each call"
+
+#: src/routes/recordings/list.tsx
+msgid "Each recording becomes an event with its text."
+msgstr "Each recording becomes an event with its text."
+
+#: src/routes/events/activity.tsx
+msgid "Earlier values come back where possible. Newer edits stay."
+msgstr "Earlier values come back where possible. Newer edits stay."
 
 #: src/routes/agent/messages.tsx
 msgid "Edit and send again"
@@ -1099,9 +1099,15 @@ msgstr "Event deleted: {0} assertions retracted, {1} records recomputed, {2} fac
 msgid "Events"
 msgstr "Events"
 
-#: src/routes/events/event-list.tsx
-msgid "Events are written by agents and integrations as they happen, not created here. An agent logs one with the MCP tool"
-msgstr "Events are written by agents and integrations as they happen, not created here. An agent logs one with the MCP tool"
+#. placeholder {0}: isolate(workspaceName)
+#: src/routes/recordings/page.tsx
+msgid "Everyone in {0} will be able to open the recording."
+msgstr "Everyone in {0} will be able to open the recording."
+
+#. placeholder {0}: isolate(workspaceName)
+#: src/routes/recordings/page.tsx
+msgid "Everyone in {0} will be able to read the text."
+msgstr "Everyone in {0} will be able to read the text."
 
 #: src/routes/events/activity-state.ts
 msgid "Everything"
@@ -1185,6 +1191,10 @@ msgstr "Finish now: {name}"
 msgid "Follow up with someone"
 msgstr "Follow up with someone"
 
+#: src/routes/recordings/page.tsx
+msgid "For meetings in the room. It records your microphone."
+msgstr "For meetings in the room. It records your microphone."
+
 #: src/routes/recordings/settings.tsx
 msgid "Forever"
 msgstr "Forever"
@@ -1212,8 +1222,8 @@ msgid "gmail, zoom, web…"
 msgstr "gmail, zoom, web…"
 
 #: src/routes/recordings/page.tsx
-msgid "Going to <0><1>{workspaceName}</1></0>. You can leave this page; the recording goes on."
-msgstr "Going to <0><1>{workspaceName}</1></0>. You can leave this page; the recording goes on."
+msgid "Going to <0><1>{workspaceName}</1></0>. You can leave this page."
+msgstr "Going to <0><1>{workspaceName}</1></0>. You can leave this page."
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Greeting"
@@ -1282,6 +1292,10 @@ msgstr "It could not be added to the timeline. An admin can check Settings → R
 #: src/routes/agent/model.ts
 msgid "it failed"
 msgstr "it failed"
+
+#: src/routes/agent/chat.tsx
+msgid "It reads your records, searches the web and saves what it learns. It never overrides a person’s changes. Only you can see your chats."
+msgstr "It reads your records, searches the web and saves what it learns. It never overrides a person’s changes. Only you can see your chats."
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "It uses accounts of {others}, who must allow it first."
@@ -1427,8 +1441,8 @@ msgid "Meeting audio"
 msgstr "Meeting audio"
 
 #: src/routes/recordings/settings.tsx
-msgid "Meeting history stays after audio expires. "
-msgstr "Meeting history stays after audio expires. "
+msgid "Meeting history stays after audio expires. Deleting a recording’s event deletes its audio too."
+msgstr "Meeting history stays after audio expires. Deleting a recording’s event deletes its audio too."
 
 #: src/routes/agent/composer.tsx
 #: src/routes/voice-agents/preview.tsx
@@ -1484,8 +1498,8 @@ msgid "New recordings require approved workspace destinations."
 msgstr "New recordings require approved workspace destinations."
 
 #: src/routes/events/activity.tsx
-msgid "New records, conversations, and updates from your agents will appear here."
-msgstr "New records, conversations, and updates from your agents will appear here."
+msgid "New records, conversations and agent updates show up here."
+msgstr "New records, conversations and agent updates show up here."
 
 #: src/routes/events/activity.tsx
 msgid "Next / previous activity"
@@ -1635,10 +1649,6 @@ msgstr "Off"
 #: src/routes/voice-agents/web-links.tsx
 msgid "Off. "
 msgstr "Off. "
-
-#: src/routes/agent/chat.tsx
-msgid "Only you can see your chats."
-msgstr "Only you can see your chats."
 
 #: src/routes/recordings/list.tsx
 msgid "Open"
@@ -1940,10 +1950,6 @@ msgstr "Recording time"
 msgid "Recordings"
 msgstr "Recordings"
 
-#: src/routes/recordings/list.tsx
-msgid "Recordings appear here. When one is done, it opens as an event with its text."
-msgstr "Recordings appear here. When one is done, it opens as an event with its text."
-
 #: src/routes/recordings/settings.tsx
 msgid "Recordings are stored as audio only."
 msgstr "Recordings are stored as audio only."
@@ -1959,10 +1965,6 @@ msgstr "records"
 #: src/routes/events/event-list.tsx
 msgid "Records the event concerns"
 msgstr "Records the event concerns"
-
-#: src/routes/recordings/page.tsx
-msgid "Records the microphone, for a meeting in the room. The recording goes to <0><1>{workspaceName}</1></0>."
-msgstr "Records the microphone, for a meeting in the room. The recording goes to <0><1>{workspaceName}</1></0>."
 
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Refused"
@@ -2029,10 +2031,6 @@ msgstr "Retry: {name}"
 #: src/routes/events/activity.tsx
 msgid "Retrying…"
 msgstr "Retrying…"
-
-#: src/routes/events/activity.tsx
-msgid "Revert the field changes on this card. Retainer will restore earlier values where possible and keep newer edits."
-msgstr "Revert the field changes on this card. Retainer will restore earlier values where possible and keep newer edits."
 
 #: src/routes/events/activity.tsx
 msgid "Revert this update?"
@@ -2159,6 +2157,10 @@ msgstr "Saving to your workspace…"
 #: src/routes/recordings/page.tsx
 msgid "Saving…"
 msgstr "Saving…"
+
+#: src/routes/agent/starter.ts
+msgid "Say what should happen and when. It can go live as soon as its checks pass, and you can undo that."
+msgstr "Say what should happen and when. It can go live as soon as its checks pass, and you can undo that."
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Says first"
@@ -2443,8 +2445,8 @@ msgid "Test customer"
 msgstr "Test customer"
 
 #: src/routes/voice-agents/preview.tsx
-msgid "Tests can read records but won’t make changes or send messages."
-msgstr "Tests can read records but won’t make changes or send messages."
+msgid "Tests read live data. Nothing is changed or sent."
+msgstr "Tests read live data. Nothing is changed or sent."
 
 #: src/routes/recordings/parts.ts
 msgid "That audio format is unsupported. Try uploading a supported audio file."
@@ -2541,10 +2543,6 @@ msgstr "The call ended."
 #: src/routes/voice-agents/listed-members.tsx
 msgid "The caller chooses. The agent can’t assign anyone else."
 msgstr "The caller chooses. The agent can’t assign anyone else."
-
-#: src/routes/agent/chat.tsx
-msgid "The chat and everything in it are erased. This can’t be undone. What the agent saved to your workspace stays."
-msgstr "The chat and everything in it are erased. This can’t be undone. What the agent saved to your workspace stays."
 
 #: src/routes/agent/chat.tsx
 msgid "The chat couldn’t be deleted. Try again."
@@ -2664,10 +2662,6 @@ msgstr "The test reply could not be confirmed. Check the conversation before try
 msgid "The text could not be written out."
 msgstr "The text could not be written out."
 
-#: src/routes/recordings/page.tsx
-msgid "The text of this meeting will be visible to your workspace."
-msgstr "The text of this meeting will be visible to your workspace."
-
 #: src/routes/voice-agents/chat-block.tsx
 msgid "The voice draft is not valid JSON."
 msgstr "The voice draft is not valid JSON."
@@ -2711,6 +2705,10 @@ msgstr "This browser cannot play this audio file."
 #: src/routes/recordings/parts.ts
 msgid "This browser cannot record audio."
 msgstr "This browser cannot record audio."
+
+#: src/routes/agent/chat.tsx
+msgid "This can’t be undone. What the agent saved to your workspace stays."
+msgstr "This can’t be undone. What the agent saved to your workspace stays."
 
 #: src/routes/voice-agents/page.tsx
 msgid "This change is already decided, or is out of date."
@@ -2775,10 +2773,6 @@ msgstr "This recording is still going in another tab. Switch to that tab to fini
 #: src/routes/recordings/page.tsx
 msgid "This recording stopped before it was all sent. It is saved on this device."
 msgstr "This recording stopped before it was all sent. It is saved on this device."
-
-#: src/routes/recordings/page.tsx
-msgid "This recording will be visible to your workspace."
-msgstr "This recording will be visible to your workspace."
 
 #: src/routes/agent/messages.tsx
 msgid "Thought"
@@ -3019,6 +3013,10 @@ msgid "What do you remember about me?"
 msgstr "What do you remember about me?"
 
 #: src/routes/agent/chat.tsx
+msgid "What do you want to change?"
+msgstr "What do you want to change?"
+
+#: src/routes/agent/chat.tsx
 msgid "What happened in my recent conversations?"
 msgstr "What happened in my recent conversations?"
 
@@ -3144,8 +3142,8 @@ msgid "Writing the notes"
 msgstr "Writing the notes"
 
 #: src/routes/recordings/event-notes.tsx
-msgid "Written by AI from the transcript. Check it before you rely on it."
-msgstr "Written by AI from the transcript. Check it before you rely on it."
+msgid "Written by AI from the transcript. Check before you rely on it."
+msgstr "Written by AI from the transcript. Check before you rely on it."
 
 #: src/routes/events/activity-state.ts
 msgid "Yesterday"

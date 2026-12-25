@@ -1,7 +1,8 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect } from './fixtures.js';
+import { isolatedName } from './localization-helpers.js';
 
 export async function refreshVisiblePage(page: Page) {
   await page.evaluate("window.dispatchEvent(new Event('visibilitychange'))");
@@ -86,4 +87,12 @@ export async function openWorkspacePage(page: Page, name: string) {
 export async function selectCalendarView(page: Page, view: 'Day' | 'Week' | 'Month' | 'Agenda') {
   await page.getByRole('button', { name: /^Calendar view:/ }).click();
   await page.getByRole('menuitemradio', { name: view, exact: true }).click();
+}
+
+/** Open an info button, by what it is about, and check what it says. */
+export async function expectHint(scope: Page | Locator, label: string, text: string) {
+  await scope.getByRole('button', { name: `About ${isolatedName(label)}`, exact: true }).click();
+  const page = 'page' in scope ? scope.page() : scope;
+  await expect(page.getByRole('tooltip')).toContainText(text);
+  await page.keyboard.press('Escape');
 }

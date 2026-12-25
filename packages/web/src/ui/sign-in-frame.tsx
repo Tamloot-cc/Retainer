@@ -1,11 +1,9 @@
-import { Trans, useLingui } from '@lingui/react/macro';
+import { Trans } from '@lingui/react/macro';
 import type { ReactNode } from 'react';
 import { BrandMark } from './brand.js';
 import { cn } from './core.js';
 
-export function SignInFrame({ subtitle, children }: { subtitle?: string; children: ReactNode }) {
-  const { t } = useLingui();
-
+export function SignInFrame({ children }: { children: ReactNode }) {
   return (
     <main className={cn('flex min-h-screen items-center justify-center bg-muted/30', 'p-4 sm:p-6')}>
       <section
@@ -18,16 +16,13 @@ export function SignInFrame({ subtitle, children }: { subtitle?: string; childre
           <BrandMark className="h-8 w-8" />
           Retainer
         </div>
-        <h1 className="mb-2 text-2xl font-semibold tracking-tight">
+        <h1 className="mb-6 text-2xl font-semibold tracking-tight">
           <Trans>
             Your agents remember.
             <br />
             You stay in control.
           </Trans>
         </h1>
-        <p className="mb-6 text-sm text-muted-foreground">
-          {subtitle ?? t`Sign in with your personal API key.`}
-        </p>
         {children}
       </section>
     </main>

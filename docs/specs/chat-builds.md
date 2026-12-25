@@ -194,11 +194,11 @@ manual dialog, which is the only entry when the agent is off.
 stored chat: opening it creates nothing, so leaving it leaves the chat
 list as it was. In place of the general intro and suggestions it shows:
 
-- **A short explanation** of the five steps in the feature's words, three
-  lines at most. For dashboards: "Describe a dashboard and the agent drafts
-  it from your workspace's data. You see it live here, with real numbers.
-  Pin it to keep it; only you see it until you share it." Views say Save;
-  routines say Propose and that an admin approves before anything runs.
+- **A short explanation** in the feature's words, behind the info button
+  beside the title. For dashboards: "Describe it and the agent drafts it
+  with your real numbers. Pin it to keep it. Only you see it until you share
+  it." Views say Save; automations say that one can go live as soon as its
+  checks pass, and that this can be undone.
 - **The composer**, with a removable skill badge and a placeholder naming
   the feature ("Describe a view of Companies…"). A view badge includes
   the record type. The person writes what they want to build.

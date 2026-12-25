@@ -13,7 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Badge, Button, Notice } from '../../ui/index.js';
+import { Badge, Button, Notice, WithHint } from '../../ui/index.js';
 import { linkClass } from '../jobs/decision.js';
 import { Clamped, Fact, Group, Lines } from '../jobs/how.js';
 import { useJobWords } from '../jobs/model.js';
@@ -164,7 +164,7 @@ export function AutomationSetupTab({
         ) : current === 'limits' ? (
           <LimitsSection {...parts} onSection={onSection} />
         ) : current === 'changes' ? (
-          <Section title={t`Changes`} text={t`What changed, and who changed it.`}>
+          <Section title={t`Changes`} hint={t`What changed, and who changed it.`}>
             <AutomationChangeList {...parts} />
           </Section>
         ) : channel ? (
@@ -178,13 +178,17 @@ export function AutomationSetupTab({
 function Section({
   title,
   badge,
+  hint,
   text,
   actions,
   children,
 }: {
   title: string;
   badge?: ReactNode;
-  text: string;
+  /** What the section holds, behind an info button. */
+  hint?: string | undefined;
+  /** What to do next, when the section needs something. */
+  text?: string | undefined;
   actions?: ReactNode;
   children: ReactNode;
 }) {
@@ -192,11 +196,13 @@ function Section({
     <section aria-label={title} className="flex max-w-[860px] flex-col gap-8">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 flex-[1_1_18rem]">
-          <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold">
-            {title}
-            {badge}
-          </h2>
-          <p className="text-sm text-muted-foreground">{text}</p>
+          <WithHint label={title} hint={hint}>
+            <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold">
+              {title}
+              {badge}
+            </h2>
+          </WithHint>
+          {text ? <p className="text-sm text-muted-foreground">{text}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
@@ -237,10 +243,10 @@ function GoalSection({ overview, agent, definition, active }: AutomationParts) {
   return (
     <Section
       title={t`Goal and instructions`}
-      text={
+      hint={
         overview.channels.length > 1
           ? t`The same in every channel.`
-          : t`What it is for, and how it goes about it.`
+          : t`What it’s for, and how it works.`
       }
     >
       {active ? (
@@ -278,7 +284,7 @@ function StartsSection(parts: AutomationParts) {
   const rows = usePlanRows(parts);
   const answers = overview.channels.some((channel) => channel.answers && channel.kind !== 'email');
   return (
-    <Section title={t`Starts and ends`} text={t`What sets it to work, and when it is finished.`}>
+    <Section title={t`Starts and ends`} hint={t`What starts it, and when it’s done.`}>
       <Group title={t`Starts`}>
         {plan?.triggers.length ? (
           <Fact label={t`By itself`}>
@@ -367,7 +373,7 @@ function MaySection({
   return (
     <Section
       title={t`What the agent can do`}
-      text={
+      hint={
         definition
           ? t`The same wherever it works, except where noted.`
           : t`What it can do on its own.`
@@ -440,23 +446,19 @@ function LimitsSection({
   const { definition, active } = parts;
   const rows = usePlanRows(parts);
   return (
-    <Section title={t`Limits`} text={t`How far it may go.`}>
-      <Group title={t`Always enforced`}>
+    <Section title={t`Limits`} hint={t`How far it may go.`}>
+      <Group title={t`Always enforced`} hint={t`These hold whatever its instructions say.`}>
         <Rows rows={rows('limits', 'pace', 'stops')} />
         {definition ? (
           <Fact label={t`Longest call`}>{callLengthText(definition.voice.maxSeconds, i18n)}</Fact>
         ) : null}
-        <p className="text-sm text-muted-foreground">
-          <Trans>Retainer stops it at these, whatever the instructions say.</Trans>
-        </p>
       </Group>
       {active || definition ? (
-        <Group title={t`In its instructions`}>
+        <Group
+          title={t`In its instructions`}
+          hint={t`Its instructions can ask for more, like hours to write in. It follows those with its own judgment.`}
+        >
           <p className="text-sm text-muted-foreground">
-            <Trans>
-              Its goal and instructions can ask for more, such as hours to write in. It follows
-              those with its own judgment.
-            </Trans>{' '}
             <button type="button" className={linkClass} onClick={() => onSection('goal')}>
               <Trans>Goal and instructions</Trans>
             </button>
@@ -494,17 +496,16 @@ function ChannelSection({
     email: t`It writes, and answers when people reply.`,
     whatsapp: channel.answers
       ? channel.starts
-        ? t`It chats with people, and writes first with messages WhatsApp has approved.`
-        : t`It chats with people who write to it.`
-      : t`It writes first, with messages WhatsApp has approved.`,
+        ? t`It answers messages, and writes first with templates WhatsApp approved.`
+        : t`It answers messages.`
+      : t`It writes first, with templates WhatsApp approved.`,
     phone: channel.answers
       ? channel.starts
         ? t`It answers calls, and calls people.`
         : t`It answers calls.`
-      : isSetUp(channel)
-        ? t`It calls people.`
-        : t`Give it a phone number, or a link people can call from a browser.`,
+      : t`It calls people.`,
   };
+  const needsNumber = kind === 'phone' && !isSetUp(channel);
   const canTry = kind !== 'email' && !!definition && !!overview.agentId && canMutate(session);
   return (
     <Section
@@ -514,7 +515,8 @@ function ChannelSection({
           {!isSetUp(channel) ? t`Not set up` : on ? t`On` : t`Off`}
         </Badge>
       }
-      text={texts[kind]}
+      hint={needsNumber ? undefined : texts[kind]}
+      text={needsNumber ? t`Give it a phone number or a web link.` : undefined}
       actions={
         <>
           {toggle && editable && isSetUp(channel) ? (

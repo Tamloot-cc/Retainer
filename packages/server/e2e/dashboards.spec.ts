@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { callTool } from '../test/helpers/app.js';
 import { expect, test } from './fixtures.js';
-import { refreshVisiblePage, signIn, submitKey } from './helpers.js';
+import { expectHint, refreshVisiblePage, signIn, submitKey } from './helpers.js';
 
 const program = [
   'root = Dashboard("Company snapshot", [count, Metric("Deals tracked", pipeline.total), chart])',
@@ -358,7 +358,7 @@ test.describe('saved dashboards', () => {
     await page.getByRole('link', { name: 'Dashboards', exact: true }).click();
     await page.getByRole('link', { name: 'New dashboard' }).click();
     await expect(page).toHaveURL(/\/chat\?new=dashboard$/);
-    await expect(page.getByText(/Pin it to keep it/)).toBeVisible();
+    await expectHint(page, 'Chat', 'Pin it to keep it.');
     await expect(page.getByRole('button', { name: 'Remove Dashboard skill' })).toBeVisible();
     const message = page.getByRole('textbox', { name: 'Message' });
     await expect(message).toBeEmpty();

@@ -73,7 +73,7 @@ test('an invited person signs in with a verified work account and accepts', asyn
   const workspaceUrl = page.url();
   await page.goto(`${workspaceUrl}settings`);
   await page.getByRole('button', { name: 'Invite' }).click();
-  await expect(page.getByText('sign in with the Google or Microsoft account')).toBeVisible();
+  await expect(page.getByText('They accept with the Google or Microsoft account')).toBeVisible();
   await page.getByLabel('Email').fill('nina@fabrikam.test');
   await page.getByRole('button', { name: 'Create invitation link' }).click();
   const link =

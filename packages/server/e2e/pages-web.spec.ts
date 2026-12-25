@@ -48,7 +48,7 @@ test.describe('with a Pages address', () => {
     await page.getByRole('link', { name: 'Pages', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'No pages yet' })).toBeVisible();
     await page.getByRole('link', { name: 'New page' }).click();
-    await page.getByLabel('HTML file').setInputFiles({
+    await page.getByLabel('HTML file', { exact: true }).setInputFiles({
       name: 'survey.html',
       mimeType: 'text/html',
       buffer: Buffer.from(

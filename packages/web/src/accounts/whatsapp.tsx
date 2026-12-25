@@ -173,12 +173,15 @@ export function AgentWhatsAppSettings({
             aria-label={sent ? t`Verify your WhatsApp number` : t`Connect your WhatsApp number`}
             onSubmit={(event) => submit(event, sent ? 'verify' : 'send')}
           >
+            <p className="text-sm text-muted-foreground">
+              {t`It will work in ${display(workspace.name)}, with your permissions.`}
+            </p>
             <div className="space-y-1.5">
               <Label htmlFor={fieldId}>{sent ? t`Verification code` : t`WhatsApp number`}</Label>
               <p id={helpId} className="text-sm text-muted-foreground">
                 {sent
-                  ? t`Open WhatsApp on your primary phone for the six-digit code.`
-                  : t`Include the country code. WhatsApp uses your agent permissions in ${display(workspace.name)}.`}
+                  ? t`Enter the six-digit code we sent you on WhatsApp.`
+                  : t`Include the country code.`}
               </p>
               {sent ? (
                 <input
@@ -269,7 +272,7 @@ export function AgentWhatsAppSettings({
           <TrustSwitch
             trusted={status.trusted}
             target={{ kind: 'whatsapp', workspaceId: workspace.id }}
-            description={t`The Retainer agent on WhatsApp can make decisions I ask for, such as turning on automations and accepting changes. Anyone who can use your WhatsApp can ask it too.`}
+            description={t`The agent on WhatsApp can make decisions I ask for, like turning on automations or accepting changes. So can anyone who uses my WhatsApp.`}
             disabled={blocked}
             save={(on, proof) => account.trustWhatsApp(workspace.id, on, proof)}
             onSaved={refresh}

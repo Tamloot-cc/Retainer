@@ -61,9 +61,6 @@ export function AutomationConversations({
   const days = byDay(items, new Date(), timeZone, i18n);
   return (
     <section aria-label={t`Conversations`} className="flex min-w-0 flex-col gap-4 text-sm">
-      <p className="text-muted-foreground">
-        <Trans>Everything said in every channel, including people who got in touch first.</Trans>
-      </p>
       {kinds.length > 1 ? (
         <div className="flex">
           <Segments

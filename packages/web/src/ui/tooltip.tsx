@@ -7,7 +7,7 @@ import { Info } from 'lucide-react';
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDisplay } from '../locales/format.js';
-import { ShortcutKeys } from './core.js';
+import { cn, ShortcutKeys } from './core.js';
 
 export function Tooltip({
   children,
@@ -18,7 +18,6 @@ export function Tooltip({
   content: ReactNode;
   triggerLabel?: string;
 }) {
-  const Trigger = triggerLabel ? 'button' : 'span';
   const [open, setOpen] = useState(false);
   // On a tap, focus arrives after the press and opens the tooltip, so a plain
   // toggle on click would shut it again. The click goes by whether it was open
@@ -29,9 +28,9 @@ export function Tooltip({
     <TooltipPrimitive.Provider delayDuration={150}>
       <TooltipPrimitive.Root open={open} onOpenChange={setOpen}>
         <TooltipPrimitive.Trigger asChild>
-          <Trigger
-            type={triggerLabel ? 'button' : undefined}
-            role={triggerLabel ? undefined : 'button'}
+          {/* Not a native button: a disabled fieldset would lock the help inside it. */}
+          <span
+            role="button"
             aria-label={triggerLabel}
             tabIndex={0}
             aria-expanded={open}
@@ -58,12 +57,13 @@ export function Tooltip({
             }
           >
             {children}
-          </Trigger>
+          </span>
         </TooltipPrimitive.Trigger>
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
             sideOffset={5}
-            className="z-50 max-w-sm rounded-lg border border-border bg-popover p-3 text-sm text-foreground shadow-md"
+            collisionPadding={12}
+            className="z-50 max-w-[min(24rem,calc(100vw-1.5rem))] rounded-lg border border-border bg-popover p-3 text-sm text-foreground shadow-md"
           >
             {content}
           </TooltipPrimitive.Content>
@@ -86,11 +86,36 @@ export function InfoHint({
   const { t } = useLingui();
   const display = useDisplay();
   return (
-    <span className="flex shrink-0 items-center text-muted-foreground hover:text-foreground">
+    <span className="-my-1 flex shrink-0 items-center text-muted-foreground hover:text-foreground pointer-coarse:-my-3">
       <Tooltip content={children} triggerLabel={accessibleLabel ?? t`About ${display(label)}`}>
         <Info size={13} aria-hidden />
       </Tooltip>
     </span>
+  );
+}
+
+/**
+ * A heading or label with secondary guidance behind an info button beside it.
+ * The button stays outside `children`, so a heading keeps its own name.
+ */
+export function WithHint({
+  label,
+  hint,
+  className,
+  children,
+}: {
+  /** What the button is about, for screen readers. */
+  label: string;
+  hint?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  if (!hint) return children;
+  return (
+    <div className={cn('flex min-w-0 items-center gap-0.5', className)}>
+      {children}
+      <InfoHint label={label}>{hint}</InfoHint>
+    </div>
   );
 }
 

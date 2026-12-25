@@ -116,14 +116,10 @@ export function NeedWorkspace({
 }
 
 export function HostedFirstRun({ account }: { account: Account }) {
-  const { t, i18n } = useLingui();
+  const { i18n } = useLingui();
 
   return (
-    <AccountFrame
-      title={welcomeTitle(account, i18n)}
-      description={t`Retainer gives your agents a place to remember your work.`}
-      account={account}
-    >
+    <AccountFrame title={welcomeTitle(account, i18n)} account={account}>
       <NeedWorkspace account={account} onWorkspace={openCreatedWorkspace} />
     </AccountFrame>
   );
@@ -380,9 +376,8 @@ export function WorkspaceSetup({
             </h2>
             <p className="text-sm">
               <Trans>
-                Copy the prompt and paste it into your agent. It will help you connect and design a
-                workspace around the records you already use. After you agree on a design, a
-                workspace admin reviews and approves the setup here.
+                Paste this prompt into your agent. You design the workspace together, then an admin
+                approves it here.
               </Trans>
             </p>
             <div>
@@ -483,9 +478,6 @@ export function WorkspaceSetup({
           ) : null}
         </Notice>
       ) : null}
-      <Muted>
-        <Trans>Your records will appear here once your first schema is applied.</Trans>
-      </Muted>
     </AccountFrame>
   );
 }

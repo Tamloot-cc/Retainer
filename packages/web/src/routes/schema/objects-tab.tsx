@@ -122,7 +122,7 @@ export function ObjectsTab() {
           description={
             canMutate(session, 'schema:write')
               ? t`Apply a template above, or let an agent propose objects.`
-              : t`Objects appear here once a template is applied or an agent’s proposal is approved.`
+              : t`A workspace admin can add the first ones.`
           }
         />
       )}
@@ -219,9 +219,8 @@ function ClassIntro() {
       <Panel title={t`Records`}>
         <Muted>
           <Trans>
-            Records are the things the workspace keeps track of: people, companies, deals. Each
-            holds fields that change over time, and every value keeps who wrote it and why. Agents
-            write them with{' '}
+            Things you track, like people, companies and deals. Every value keeps who wrote it and
+            why. Agents write them with{' '}
           </Trans>
           <Code>
             <Trans>upsert_record</Trans>
@@ -230,15 +229,14 @@ function ClassIntro() {
           <Code>
             <Trans>POST /v1/objects/:object/upsert</Trans>
           </Code>
-          <Trans>), and people create and edit them here.</Trans>
+          <Trans>). People edit them here.</Trans>
         </Muted>
       </Panel>
       <Panel title={t`Events`}>
         <Muted>
           <Trans>
-            Events are what happened: conversations, notes and anything else with a time. Each has a
-            source, participants and the records it is about, and is the evidence values and facts
-            cite. Agents and integrations log them with{' '}
+            What happened, like conversations and notes. Values and facts cite them as evidence.
+            Agents and integrations log them with{' '}
           </Trans>
           <Code>
             <Trans>log_event</Trans>
@@ -247,9 +245,7 @@ function ClassIntro() {
           <Code>
             <Trans>POST /v1/events</Trans>
           </Code>
-          <Trans>
-            ); logging the same source and ID again adds to the same event. People write notes here.
-          </Trans>
+          <Trans>). The same source and ID adds to the same event.</Trans>
         </Muted>
       </Panel>
     </CardGrid>
@@ -504,17 +500,10 @@ function ObjectDetail({
         />
       )}
       {object.class === 'event' ? (
-        <Section title={t`Event columns`}>
-          <Muted>
-            <Trans>
-              Every {object.labelSingular} has these besides its fields. Events are created only by
-              logging them (
-            </Trans>
-            <Code>
-              <Trans>log_event</Trans>
-            </Code>
-            <Trans>), with their participants and the records they are about.</Trans>
-          </Muted>
+        <Section
+          title={t`Event columns`}
+          hint={t`Every event has these. Agents fill them with log_event.`}
+        >
           <PropertyList>
             {(object.eventColumns ?? []).map((c) => (
               <Property key={c} label={i18n._(EVENT_COLUMN_INFO[c].label)}>
@@ -606,10 +595,7 @@ function TemplatePicker() {
     }
   }
   return (
-    <Section title={t`Start from a template`}>
-      <Muted>
-        <Trans>Copy the objects and fields for a kind of work into this empty workspace.</Trans>
-      </Muted>
+    <Section title={t`Start from a template`} hint={t`Adds ready-made objects and fields.`}>
       {proposed ? (
         <Notice>
           <Trans>Review the proposed template in the review inbox.</Trans>

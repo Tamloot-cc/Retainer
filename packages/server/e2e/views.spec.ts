@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { expectHint, signIn } from './helpers.js';
 import { isolatedName } from './localization-helpers.js';
 
 function prepareView(
@@ -319,7 +319,7 @@ test.describe('the views starter', () => {
     await expect(page.getByRole('menuitem', { name: 'New view…' })).toBeVisible();
     await page.getByRole('menuitem', { name: 'Ask the agent to create a view' }).click();
     await expect(page).toHaveURL(/\/chat\?new=view&object=deal$/);
-    await expect(page.getByText(/Save it to keep it/)).toBeVisible();
+    await expectHint(page, 'Chat', 'Save the view to keep it.');
     await expect(
       page.getByRole('button', { name: 'Remove View · \u2068Deals\u2069 skill' }),
     ).toBeVisible();

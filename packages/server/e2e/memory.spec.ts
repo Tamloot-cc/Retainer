@@ -1,4 +1,5 @@
 import { expect, test } from './accounts-fixtures.js';
+import { expectHint } from './helpers.js';
 
 // Settings → Memory and "This agent works for me" (personal memory spec 4.3,
 // 4.8): an agent key that works for its creator writes both memories, and
@@ -39,7 +40,7 @@ test('a person gives an agent their memory, then reviews and removes it', async 
   const about = (name: string) => page.getByRole('list', { name });
   await expect(about('About this workspace')).toContainText('Deals over $50k need the CFO');
   await expect(about('About you')).toContainText('Noa prefers short emails');
-  await expect(page.getByText('Visible only to you and your agents.')).toBeVisible();
+  await expectHint(page, 'About you', 'Only you and your agents see this.');
 
   // Row actions show on hover, over the time.
   await about('About this workspace').getByRole('listitem').hover();

@@ -130,7 +130,7 @@ test('read-only review and long values fit even a narrow phone', async ({ page, 
   await signIn(page, r.url, r.keys.reader);
   await page.getByRole('link', { name: /^Needs review/ }).click();
   await expect(
-    page.getByText(/Someone with write access can act on proposed updates/),
+    page.getByText(/Only someone with write access can act on proposed updates/),
   ).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);

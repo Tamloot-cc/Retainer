@@ -5,7 +5,7 @@ import { account as accountApi, type Connection } from '../api/account.js';
 import { readWithStaleData } from '../api/read-errors.js';
 import { isolate } from '../locales/format.js';
 import { failedToLoad, QueryError } from '../routes/state.js';
-import { Button, Dialog, Empty, Muted, Notice, Table, Td, Tr } from '../ui/index.js';
+import { Button, Dialog, Empty, Notice, Table, Td, Tr } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import {
   type AccountFailure,
@@ -206,7 +206,7 @@ export function ConnectedApps({
         ) : (
           <Empty
             title={t`No connected apps`}
-            description={t`An app such as Claude appears here once someone connects it by signing in.`}
+            description={t`Connect an app like Claude and it shows up here.`}
           />
         )
       ) : showWorkspace ? (
@@ -303,13 +303,6 @@ export function ConnectedApps({
             ))}
         </Table>
       )}
-      {!workspaceId ? (
-        <Muted small>
-          <Trans>
-            An app can never do more than the person who connected it can do in that workspace.
-          </Trans>
-        </Muted>
-      ) : null}
       <Dialog
         open={ending !== null}
         closeDisabled={disconnect.isPending}
@@ -320,7 +313,7 @@ export function ConnectedApps({
           focusOpener(opener.current, region.current);
         }}
         title={t`Disconnect ${ending ? appName(ending) : ''}?`}
-        description={t`It loses access at its next request. To use it again, connect it again from the app.`}
+        description={t`It loses access now. You can reconnect it from the app.`}
       >
         <Button
           variant="destructive"

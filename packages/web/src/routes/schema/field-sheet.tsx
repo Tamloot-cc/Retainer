@@ -390,8 +390,7 @@ export function RollUpEventsSwitch({ object, field }: { object: ObjectView; fiel
       )}
       <Muted small>
         <Trans>
-          Events attached to a {object.labelSingular} also appear on the record it points to. Turn
-          it on only when regrouping old events after a reassignment is right.
+          Its events also appear on the record it points to. Reassigning it moves old events too.
         </Trans>
       </Muted>
       {error ? <Notice error>{error}</Notice> : null}

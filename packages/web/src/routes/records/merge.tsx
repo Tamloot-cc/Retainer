@@ -128,7 +128,7 @@ export function MergeDialog({
         if (!open && !busy) onClose();
       }}
       title={t`Merge duplicate records`}
-      description={t`The older record is kept, combining values, facts, events, history and links from both records. Choose which values to keep below. Existing links still work. A merge cannot be undone.`}
+      description={t`The older record stays and gets everything from both. Choose which values to keep. A merge cannot be undone.`}
     >
       <Stack>
         {error ? <Notice error>{error}</Notice> : null}
@@ -223,8 +223,8 @@ export function MergeDialog({
             {rows.some((r) => r.conflict) ? (
               <Muted>
                 <Trans>
-                  “Newest wins” keeps the value observed last, unless a person or integration set
-                  the other one. Lists of emails, phones and links are combined.
+                  “Newest wins” keeps the latest value, unless a person or integration set the other
+                  one.
                 </Trans>
               </Muted>
             ) : null}
@@ -349,7 +349,7 @@ export function MergePicker({ record, onClose }: { record: PresentedRecord; onCl
         if (!open) onClose();
       }}
       title={t`Merge a duplicate with ${title(record)}`}
-      description={t`Find the other ${object ? isolate(object.labelSingular) : t`record`}. You’ll compare the two before anything changes.`}
+      description={t`Find the other ${object ? isolate(object.labelSingular) : t`record`}. You compare them before anything changes.`}
     >
       <Stack>
         <Input

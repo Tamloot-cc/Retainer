@@ -689,7 +689,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await page.getByRole('menuitem', { name: 'Discard held work…' }).click();
   const confirmDiscard = page.getByRole('dialog', { name: 'Discard held work' });
   await expect(
-    confirmDiscard.getByText(/Their history stays available and the automation stays paused/),
+    confirmDiscard.getByText(/History stays, and the automation stays paused/),
   ).toBeVisible();
   if (shots) await page.screenshot({ path: join(shots, '3-plan-discard-confirmation-phone.png') });
   await expect(confirmDiscard.getByRole('button', { name: 'Cancel' })).toBeFocused();

@@ -5,7 +5,7 @@ import { Link } from '@tanstack/react-router';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { useUiFormat } from '../../locales/format.js';
-import { ActionGroup, Button, Checkbox, Dialog, Empty, Loading, Notice } from '../../ui/index.js';
+import { ActionGroup, Button, Checkbox, Dialog, Empty, Loading, Muted } from '../../ui/index.js';
 import { NativeSelect } from '../../ui/native-select.js';
 import { byCursor, QueryError, ReadMore, useReport } from '../state.js';
 import { usePageLinks } from './links.js';
@@ -343,11 +343,9 @@ function SubmissionDialog({ id, onClose }: { id: string; onClose: () => void }) 
               </span>
             ) : null}
           </div>
-          <Notice announce={false}>
-            <Trans>
-              Retainer doesn’t check who answered. Anyone with the link can send answers.
-            </Trans>
-          </Notice>
+          <Muted small>
+            <Trans>Not verified: anyone with the link can answer.</Trans>
+          </Muted>
           <Answers answers={data.answers} />
         </>
       ) : null}

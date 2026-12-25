@@ -6,38 +6,39 @@ import { createContext, type ReactNode, useContext, useId } from 'react';
 import { Badge, cn } from './core.js';
 import { EntryQuote } from './entry.js';
 import { NativeSelect } from './native-select.js';
+import { WithHint } from './tooltip.js';
 
 export const REVIEW_CATEGORIES = [
   {
     value: 'pendingAssertions',
     label: msg`Proposed updates`,
-    explanation: msg`Compare the current and proposed values, then accept or reject the suggestion.`,
+    explanation: msg`Compare the values, then accept or reject.`,
   },
   {
     value: 'schema',
     label: msg`Structure changes`,
-    explanation: msg`For example, adding a Deal type or a Renewal date field. Workspace admins approve these changes.`,
+    explanation: msg`New types and fields, like a Deal or a renewal date.`,
   },
   {
     value: 'mergeSuggestions',
     label: msg`Possible duplicates`,
-    explanation: msg`Compare the records and choose which values to keep. The older record is kept automatically.`,
+    explanation: msg`Pick which values to keep. The older record stays.`,
   },
   {
     value: 'deletionRequests',
     label: msg`Deletion requests`,
-    explanation: msg`Check the records and what would be deleted with them, then approve or decline the whole request.`,
+    explanation: msg`See what else would go with them. You approve or decline it all.`,
   },
   {
     value: 'unresolvedParticipants',
     label: msg`Participant issues`,
-    explanation: msg`Open the related activity to check its participants. These items are handled in the activity details.`,
+    explanation: msg`Open the activity to fix its participants.`,
   },
 ] as const;
 const JOB_QUESTIONS = {
   value: 'jobQuestions',
   label: msg`Questions`,
-  explanation: msg`Answer so the automation knows for its next run.`,
+  explanation: msg`The automation uses your answer on its next run.`,
 } as const;
 const REVIEW_WITH_JOBS = [...REVIEW_CATEGORIES, JOB_QUESTIONS] as const;
 export const reviewCategories = (jobsAvailable = false, i18n?: I18n) =>
@@ -132,17 +133,16 @@ export function ReviewIntroduction({
         category === 'pendingAssertions' && !readOnly && 'hidden sm:block',
       )}
     >
-      <h2 className="text-base font-semibold">{i18n._(item.label)}</h2>
-      <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-        {i18n._(item.explanation)}
-      </p>
+      <WithHint label={i18n._(item.label)} hint={i18n._(item.explanation)}>
+        <h2 className="text-base font-semibold">{i18n._(item.label)}</h2>
+      </WithHint>
       {readOnly && category !== 'unresolvedParticipants' ? (
         <p className="text-xs text-muted-foreground">
           {question
-            ? t`Someone with write access can answer these questions.`
+            ? t`Only someone with write access can answer these.`
             : category === 'schema'
-              ? t`You can view these suggestions. A workspace admin can act on them.`
-              : t`You can view these suggestions. Someone with write access can act on them.`}
+              ? t`Only a workspace admin can act on these.`
+              : t`Only someone with write access can act on these.`}
         </p>
       ) : null}
     </div>
@@ -509,13 +509,5 @@ export function ReviewActions({ children }: { children: ReactNode }) {
     <div className="flex flex-wrap gap-2 [&>button]:min-h-11 [&>button]:min-w-0 [&>button]:flex-1 sm:[&>button]:flex-none">
       {children}
     </div>
-  );
-}
-
-export function ReviewKeyboard() {
-  return (
-    <p className="hidden text-xs text-muted-foreground md:block">
-      <Trans>Keyboard: j / k move · x select · a accept · r reject</Trans>
-    </p>
   );
 }

@@ -61,9 +61,7 @@ export function SignIn({ onSession }: { onSession: (session: Session) => void })
             {busy ? t`Signing in…` : t`Sign in`}
           </Button>
           <Muted>
-            <Trans>
-              Your operator can issue a personal user key. It is never saved in browser storage.
-            </Trans>
+            <Trans>No key? Ask your operator for one.</Trans>
           </Muted>
         </Stack>
       </form>

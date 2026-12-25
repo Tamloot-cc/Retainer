@@ -138,7 +138,7 @@ export function RecordingList({
       ) : (
         <Empty
           title={t`Nothing recorded yet`}
-          description={t`Recordings appear here. When one is done, it opens as an event with its text.`}
+          description={t`Each recording becomes an event with its text.`}
         />
       )}
       {more}

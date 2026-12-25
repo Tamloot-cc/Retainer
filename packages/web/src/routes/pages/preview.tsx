@@ -168,7 +168,7 @@ export function PreviewTab({
           <PersonalizeFields parameters={parameters} value={personal} onChange={setPersonal} />
         ) : (
           names.map((name) => (
-            <FormField key={name} label={name} hint={t`Optional`}>
+            <FormField key={name} label={name} note={t`Optional`}>
               <Input
                 touch
                 aria-label={name}

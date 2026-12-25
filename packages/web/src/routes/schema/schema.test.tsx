@@ -52,7 +52,7 @@ describe('RollUpEventsSwitch', () => {
     renderSwitch(employer);
     const toggle = screen.getByRole('switch', { name: 'Roll up events' }) as HTMLInputElement;
     expect(toggle.checked).toBe(false);
-    expect(screen.getByText(/Events attached to a Person also appear on the record/)).toBeTruthy();
+    expect(screen.getByText(/Its events also appear on the record it points to/)).toBeTruthy();
     await userEvent.click(toggle);
     expect(propose).toHaveBeenCalledWith([
       { op: 'update_field', object: 'person', field: 'company', rollUpEvents: true },

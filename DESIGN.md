@@ -48,6 +48,10 @@
 - Keep the target, access, external effects and blockers beside the action.
   Put examples, technical details and optional advice behind a short,
   descriptive control that works by touch and keyboard.
+- Put no explanation under a heading or a control. If people need one, write
+  a sentence or two and put it behind the info button (`hint`). If it repeats
+  what the screen shows, delete it. What stays in view is short: a
+  consequence, who will see the data, a blocker or a live status.
 - Reserve warnings for risks the user can act on. Show routine progress
   and successful outcomes in place. Once a decision is made, lead with
   the result and the next action, with the original details still available.

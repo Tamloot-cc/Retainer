@@ -140,6 +140,10 @@ describe('member connection controls', () => {
       const button = await screen.findByRole('button', { name: 'Connect Gmail' });
       expect(screen.getByText(/up to 2 days of email history/)).toBeTruthy();
       expect(screen.getByText(/asks for full Gmail access/)).toBeTruthy();
+      expect(
+        screen.getByText(/Addresses added later bring in history up to the workspace limit/),
+      ).toBeTruthy();
+      expect(screen.getByText(/Imported messages stay if you disconnect/)).toBeTruthy();
       await user.click(button);
       expect(authorize).not.toHaveBeenCalled();
       expect(open).not.toHaveBeenCalled();
@@ -507,7 +511,7 @@ describe('connecting with OAuth', () => {
     expect(screen.getByText(/No completed scan yet/)).toBeTruthy();
     expect(
       screen.getByText(
-        "Disconnecting stops imports now and keeps imported records in the workspace. Retainer then gives up this workspace's access in Tamloot, retrying for up to a day.",
+        'Disconnecting stops imports; imported records stay. Retainer then gives up its access in Tamloot, retrying for up to a day.',
       ),
     ).toBeTruthy();
     cleanup();
@@ -643,7 +647,7 @@ describe('connecting with OAuth', () => {
   it('offers no connect action when the server offers no method', async () => {
     rows([]);
     mountOAuth({ inst: { ...installation, connectionMethods: [] } });
-    expect(await screen.findByText(/Connect your own account/)).toBeTruthy();
+    expect(await screen.findByText(/Your account’s data is shared/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Connect with Tamloot' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Connect account' })).toBeNull();
   });
