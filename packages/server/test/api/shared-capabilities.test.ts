@@ -14,6 +14,7 @@ import type { Caller } from '../../src/caller.js';
 import { recentSends } from '../../src/db/agent-work.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
+import { validateInput } from '../../src/extension-runtime/queue.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { JOB_AGENT_TOOL_NAMES } from '../../src/job-runtime/agent-tool-names.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
@@ -421,9 +422,16 @@ async function assignment(world: World, fenced = true) {
     capabilities,
     dispatch: (id: string) => whatsapp.dispatch(lease, id),
     offer: () => inWorkspace(sql, workspaceId, (tx) => capabilities.offer(tx, lease)),
-    use: (name: string, input: Record<string, unknown> = {}) =>
+    use: async (name: string, input: Record<string, unknown> = {}) => {
       // Pinned when the visit began, as its turn's tools are.
-      capabilities.use(lease, { name, versionId: world.agent.versionId }, input, noGuard),
+      const { versionId } = world.agent;
+      const used = await capabilities.use(lease, { name, versionId }, input, noGuard);
+      // Whatever works must also fit the arguments the agent is shown.
+      const tools = await inWorkspace(sql, workspaceId, (tx) => capabilities.offer(tx, lease));
+      const tool = tools.find((entry) => entry.name === name);
+      if (tool) validateInput(tool.inputSchema, input);
+      return used;
+    },
   };
 }
 

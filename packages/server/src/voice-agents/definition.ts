@@ -228,7 +228,9 @@ export function customerTool(
           };
     }
     if (binding.source === 'record') properties[binding.argument] = record;
-    if (binding.source === 'slot') properties[binding.argument] = { type: 'string', maxLength: 64 };
+    // An assignment's slot spells out its start, end and member.
+    if (binding.source === 'slot')
+      properties[binding.argument] = { type: 'string', maxLength: 128 };
     if (binding.source === 'caller') {
       properties[binding.argument] = {
         type:
