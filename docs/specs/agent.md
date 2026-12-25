@@ -444,9 +444,10 @@ own model (`routines.md` §4.5). What it means for the harness:
   block of only newlines between two thinking blocks. Mastra
   leaves it out of the prompt, and Anthropic then answers `400` ("thinking
   blocks in the latest assistant message cannot be modified") on every later
-  request of the chat; `drop_block` doesn't cover that. A processor
-  notes each blank on the block after it and puts it back in the prompt
-  (`packages/agent/src/blank-text.ts`, 2026-12-25, Mastra 1.91.0).
+  request of the chat; `drop_block` doesn't cover that. Mastra
+  also stores text repeated in a later step only once. A processor notes
+  such text on the block after it and puts it back in the prompt
+  (`packages/agent/src/dropped-text.ts`, 2026-12-25, Mastra 1.91.0).
 - **No forced tool choice.** `tool_choice` `any` and `tool` are refused, so
   a task's typed answer must use native structured output
   (`output_config.format`), not a forced tool. PR 2 checks which one

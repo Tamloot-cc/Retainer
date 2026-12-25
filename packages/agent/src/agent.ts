@@ -5,8 +5,8 @@ import type { MastraCompositeStore } from '@mastra/core/storage';
 import { createTool } from '@mastra/core/tools';
 import { Memory } from '@mastra/memory';
 import { type RuntimeApi, TurnFencedError } from './api-client.js';
-import { blankTextProcessor } from './blank-text.js';
 import { TURN_CREDENTIAL_KEY, TurnCredential } from './credential.js';
+import { droppedTextProcessor } from './dropped-text.js';
 import type { PinnedTool } from './tools.js';
 
 /** Every session runs on Claude Sonnet 5.6, by Mastra's model string (spec §3.4, D6). */
@@ -151,7 +151,7 @@ export function createRetainerAgent(options: AgentOptions): Agent {
       generateTitle: false,
     },
   });
-  const blankText = blankTextProcessor();
+  const droppedText = droppedTextProcessor();
   const agent = new Agent({
     id: 'retainer-agent',
     name: 'Retainer agent',
@@ -164,8 +164,8 @@ export function createRetainerAgent(options: AgentOptions): Agent {
     memory,
     // biome-ignore lint/suspicious/noExplicitAny: Mastra's ToolsInput accepts provider tools too.
     tools: options.tools as any,
-    inputProcessors: [blankText],
-    outputProcessors: [blankText],
+    inputProcessors: [droppedText],
+    outputProcessors: [droppedText],
     durable: false,
     // Mastra's default error processors retry a step whose stream already
     // started and rewrite history on some errors; neither fits (spec §3.4,

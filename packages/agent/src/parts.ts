@@ -5,7 +5,7 @@
  * endpoint and the stream leave it out, so a person sees only what they wrote.
  * Anthropic ignores provider metadata outside its own namespace.
  */
-const MARKER_NAMESPACE = 'retainer';
+export const MARKER_NAMESPACE = 'retainer';
 
 export type ServerAddedTextPart = {
   type: 'text';

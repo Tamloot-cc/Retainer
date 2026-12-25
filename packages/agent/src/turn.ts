@@ -134,6 +134,8 @@ export function classifyModelError(error: unknown): { status: TurnStatus; code: 
 
 /** The output never matched the schema, so none of it can be used. */
 const SCHEMA_FAILED = 'schema_enforcement_failed';
+/** Whether Claude ended its answer itself, rather than being stopped. */
+const isFinished = (raw: string | null) => raw === 'end_turn' || raw === 'stop_sequence';
 
 /**
  * How a turn ends from the last step's stop reason (spec §3.4). A cut
@@ -694,10 +696,10 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
           !input.task ||
           stopCause ||
           modelError ||
-          (ended !== 'end_turn' && ended !== 'stop_sequence' && ended !== SCHEMA_FAILED)
+          !(isFinished(ended) || ended === SCHEMA_FAILED)
         )
           break;
-        answer = lastOutput && ended !== SCHEMA_FAILED ? await readAnswer(lastOutput) : undefined;
+        answer = lastOutput && isFinished(ended) ? await readAnswer(lastOutput) : undefined;
         const problem = answer
           ? answerProblem(input.task.outputSchema, answer.value)
           : 'the answer was not JSON';
@@ -709,7 +711,7 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
       }
 
       const lastRaw = rawReasons.at(-1) ?? null;
-      const finishedAnswer = lastRaw === 'end_turn' || lastRaw === 'stop_sequence';
+      const finishedAnswer = isFinished(lastRaw);
       let status: TurnStatus;
       let code: string | null;
       const stopped = stopCause && statusFromStopCause(stopCause);

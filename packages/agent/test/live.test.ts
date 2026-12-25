@@ -39,6 +39,7 @@ describe.skipIf(!live)('PR 1 checks against Anthropic', () => {
     );
     db = await createMastraTestDatabase();
     api = await new FakeApi().start();
+    pinned = api.tools;
     client = new RuntimeApi({ origin: api.url, runtimeSecret: RUNTIME_SECRET });
     api.limits = { ...api.limits, maxSteps: 8, maxOutputTokens: 4000 };
   });
@@ -58,7 +59,6 @@ describe.skipIf(!live)('PR 1 checks against Anthropic', () => {
   };
   let pinned: FakeApi['tools'];
   beforeEach(() => {
-    pinned ??= api.tools;
     api.tools = [...pinned];
   });
   /** Pinned tools without web search, for the checks that don't need it. */
