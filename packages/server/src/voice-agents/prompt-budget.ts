@@ -26,7 +26,8 @@ const roughTokens = (text: string) =>
   text.length / 2 + (text.match(/[\u0800-\uffff]/g)?.length ?? 0) * 1.5;
 
 // Brief entries are ordered by priority, handles first. Never cut JSON or a goal.
-export async function fitPhoneBrief(
+// Trims incoming calls too. The hosted deploy's smoke test calls it by this name.
+export async function fitOutboundBrief(
   compile: (brief: string) => CustomerSession,
   brief: string,
   /** Someone is waiting for the answer, so count only a prompt that may really be too long. */

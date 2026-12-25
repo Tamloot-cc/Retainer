@@ -7,7 +7,7 @@ import {
 } from '@retainer/shared';
 import { countTokens } from 'gpt-tokenizer/encoding/o200k_base';
 import { expect, it } from 'vitest';
-import { fitPhoneBrief, fitsOutboundPrompt } from './prompt-budget.js';
+import { fitOutboundBrief, fitsOutboundPrompt } from './prompt-budget.js';
 import { compileCustomerSession } from './session.js';
 
 const compile = (brief: string): CustomerSession => ({
@@ -52,9 +52,9 @@ it('counts delegation instructions and treats special token spellings as text', 
 it('keeps whole brief entries in priority order within the remaining budget', async () => {
   const handle = { record: 'r1' };
   const brief = JSON.stringify([handle, { note: '🦄'.repeat(2000) }, { note: 'recent' }]);
-  const fitted = await fitPhoneBrief(compile, brief);
+  const fitted = await fitOutboundBrief(compile, brief);
   expect(JSON.parse(fitted)).toEqual([handle, { note: 'recent' }]);
-  expect(await fitPhoneBrief(compile, fitted)).toBe(fitted);
+  expect(await fitOutboundBrief(compile, fitted)).toBe(fitted);
 });
 
 it('keeps an incoming call with a long goal within what the phone model takes', async () => {
@@ -84,17 +84,17 @@ it('keeps an incoming call with a long goal within what the phone model takes', 
     );
   const brief = JSON.stringify([{ record: 'r1' }, ...Array(20).fill({ note: '5 '.repeat(500) })]);
   expect(countTokens(liveInstructions(inbound(brief)))).toBeGreaterThan(16_384);
-  const fitted = await fitPhoneBrief(inbound, brief, true);
+  const fitted = await fitOutboundBrief(inbound, brief, true);
   expect(JSON.parse(fitted).length).toBeGreaterThan(1);
   // An ordinary prompt keeps its whole brief, without the slow count.
   const usual = JSON.stringify([{ note: 'שלום '.repeat(2000) }]);
-  expect(await fitPhoneBrief(inbound, usual, true)).toBe(usual);
+  expect(await fitOutboundBrief(inbound, usual, true)).toBe(usual);
   // Fewer characters, but more tokens for each.
   for (const text of ['診療所の予約。'.repeat(90), 'ክሊኒኩ ከእሁድ እስከ ሐሙስ ክፍት ነው። '.repeat(12)]) {
     const dense = JSON.stringify([{ record: 'r1' }, ...Array(20).fill({ note: text })]);
     expect(dense.length).toBeLessThan(15_000);
     expect(countTokens(liveInstructions(inbound(dense)))).toBeGreaterThan(16_384);
-    const kept = await fitPhoneBrief(inbound, dense, true);
+    const kept = await fitOutboundBrief(inbound, dense, true);
     expect(countTokens(liveInstructions(inbound(kept)))).toBeLessThan(16_000);
   }
 });
