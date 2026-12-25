@@ -506,13 +506,17 @@ export class AssignmentCapabilities {
     const from = Date.parse(start);
     if (rest.length || !isUuid(member) || (owner && owner !== member)) throw unknown();
     const now = Date.now();
+    // Every time this visit's searches offered kept the notice from its start or later.
+    const [run] = await tx<{ claimed_at: Date }[]>`select claimed_at from job_runs
+      where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
+    const since = run?.claimed_at.getTime() ?? now;
     const searches = version.definition.actions.filter(
       (action): action is FindTimes =>
         action.kind === 'find_times' &&
         isSharedAction(action) &&
         customerTimeMembers(action).some((entry) => entry.member === member) &&
         from + action.durationMinutes * 60_000 === Date.parse(end) &&
-        from >= now &&
+        from >= Math.max(now, since + action.noticeMinutes * 60_000) &&
         from + action.durationMinutes * 60_000 <= now + action.daysAhead * 86_400_000 &&
         inHours(action)(from),
     );

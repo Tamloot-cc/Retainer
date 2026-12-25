@@ -65,7 +65,15 @@ function required<T>(value: T | null | undefined): T {
 }
 
 /** A clinic, its agent with one list of capabilities, Dana's family and another one. */
-async function clinic(change: (actions: CustomerAction[]) => CustomerAction[] = (a) => a) {
+async function clinic(
+  change: (
+    actions: CustomerAction[],
+    schema: {
+      object: (name: string) => { id: string; field: (name: string) => string };
+      member: string;
+    },
+  ) => CustomerAction[] = (a) => a,
+) {
   const { workspaceId, boss } = await workspaceWithMembers(db.owner, {
     name: 'Shared capabilities',
     template: 'clinic',
@@ -240,7 +248,7 @@ async function clinic(change: (actions: CustomerAction[]) => CustomerAction[] = 
       links: [patient.field('appointments'), patient.field('tasks')],
       brief: [patient.field('name')],
     },
-    actions: change(all),
+    actions: change(all, { object, member: boss.id }),
   });
   const publish = async (
     next: VoiceAgentDefinition,
@@ -806,6 +814,88 @@ it('refuses a shared name that assignments already use', async () => {
   await swap(world, 'proposal_link', (action) => [
     { ...action, name: 'create_page_link', channels: ['voice'] },
   ]);
+});
+
+it('books only a time the search would offer, notice included', async () => {
+  const world = await clinic((actions, { object, member }) => {
+    const appointment = object('appointment');
+    const slot = (part: 'start' | 'end' | 'member') =>
+      ({ source: 'slot', argument: 'slot', part }) as const;
+    return [
+      ...actions,
+      {
+        kind: 'find_times',
+        name: 'find_visit',
+        description: 'Free times',
+        members: [{ member, calendar: false }],
+        timeZone: 'UTC',
+        hours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: 0, end: 1440 }],
+        durationMinutes: 30,
+        stepMinutes: 30,
+        noticeMinutes: 120,
+        daysAhead: 7,
+      },
+      {
+        kind: 'create',
+        name: 'book_visit',
+        description: 'Book a time',
+        object: appointment.id,
+        values: {
+          [appointment.field('title')]: { source: 'fixed', value: 'Visit' },
+          [appointment.field('startsAt')]: slot('start'),
+          [appointment.field('endsAt')]: slot('end'),
+          [appointment.field('practitioner')]: slot('member'),
+          [appointment.field('patient')]: { source: 'record', argument: 'patient' },
+        },
+      },
+    ];
+  });
+  const job = await assignment(world);
+  const { slots } = output(await job.use('find_visit'));
+  const [first] = slots.map(({ slot }: { slot: string }) => slot).sort();
+  const book = (slot: string) => job.use('book_visit', { slot, patient: world.dana });
+  // An hour earlier is free and still to come, but inside the notice.
+  const [start, end, member] = first.split('/');
+  const earlier = (time: string) => new Date(Date.parse(time) - 3_600_000).toISOString();
+  await expect(book(`${earlier(start)}/${earlier(end)}/${member}`)).rejects.toMatchObject({
+    code: 'unknown_slot',
+  });
+  expect(await book(first)).toMatchObject({ effect: { status: 'done' } });
+  // The same request is the same booking. Another one finds the time taken.
+  expect(await book(first)).toMatchObject({ effect: { status: 'done' } });
+  await expect(book(first.replaceAll('.000Z', 'Z'))).rejects.toMatchObject({
+    code: 'slot_unavailable',
+  });
+  const [row] = await db.owner<{ n: number }[]>`select count(*)::int as n from records
+    where workspace_id=${world.workspaceId} and data::text like ${`%${start}%`}`;
+  expect(row?.n).toBe(1);
+});
+
+it('keeps sending on WhatsApp in an open call after an edit that leaves the action as it was', async () => {
+  const world = await clinic();
+  const talk = await world.talk();
+  const send = (key: string) =>
+    talk.run('send_proposal', { record: 'r1', url: 'https://example.com' }, key);
+  const { versionId } = await swap(world, 'send_proposal', (action) => [
+    { ...action, description: 'Send the proposal' },
+  ]);
+  expect(await send('same')).toMatchObject({ outcome: 'done' });
+  await world.publish(
+    {
+      ...world.definition,
+      actions: world.definition.actions.map((action) =>
+        action.kind === 'whatsapp_send'
+          ? { ...action, variables: { ...action.variables, 2: { value: 'Another text' } } }
+          : action,
+      ),
+    },
+    { id: world.agent.id, expectedVersionId: versionId },
+  );
+  expect(await send('changed')).toMatchObject({
+    outcome: 'refused',
+    reason: expect.stringContaining('no longer has'),
+  });
+  expect(world.provider.send).toHaveBeenCalledOnce();
 });
 
 it('sends a link on WhatsApp from either side, and again when the person asks', async () => {

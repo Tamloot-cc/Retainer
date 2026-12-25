@@ -407,6 +407,8 @@ const REVEALS = new Set<CustomerAction['kind']>([
   'page_link',
 ]);
 
+const noLongerHas = 'The agent no longer has this action. Go on without it';
+
 /**
  * Whether the agent is running and its live version still has this capability
  * here, unchanged. Read without a lock: an action already under way when the
@@ -491,7 +493,7 @@ export class CustomerActions {
             !(await stillHas(tx, row, action));
           const ended: CustomerActionResult = {
             outcome: 'refused',
-            reason: 'The agent no longer has this action. Go on without it',
+            reason: noLongerHas,
           };
           if (prior) {
             if (prior.name !== name || stableJson(prior.input) !== stableJson(input))
@@ -1184,8 +1186,8 @@ export class CustomerActions {
       where l.agent_id=${row.agent_id} and l.detached_at is null
       ${confirms ? tx`and l.id=${row.line_id}` : tx``}
       and n.provider='twilio' and n.whatsapp and n.unassigned_at is null
-      and a.active_version_id=${row.version_id} and a.pause_reason is null
-      and not 'whatsapp'=any(a.channels_off)
+      ${isSharedAction(action) ? tx`` : tx`and a.active_version_id=${row.version_id}`}
+      and a.pause_reason is null and not 'whatsapp'=any(a.channels_off)
       order by (l.id=${row.line_id}) desc nulls last,n.number limit 1 for share of a`;
     if (!line)
       return refused(
@@ -1193,6 +1195,8 @@ export class CustomerActions {
           ? 'This line is no longer available for WhatsApp'
           : 'This agent has no WhatsApp number in use',
       );
+    // The agent is locked now. A later version may send for this one only if the action is the same.
+    if (isSharedAction(action) && !(await stillHas(tx, row, action))) return refused(noLongerHas);
     // The provider call starts only after this reservation commits. Never
     // replay a reserved send, even if the runtime lost its provider response.
     const reservation = confirms
