@@ -1,7 +1,7 @@
 import { customerAction } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
-import { callerValue } from './actions.js';
 import { customerTool } from './definition.js';
+import { callerValue } from './values.js';
 
 describe('customer action tool parameters', () => {
   it('takes full names as bounded strings for both create and update', () => {

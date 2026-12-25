@@ -39,13 +39,6 @@ import { publishedPages } from '../pages/service.js';
 import { memberReferences } from '../records/members.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import {
-  callerValue,
-  chosenMembers,
-  requireAssignable,
-  storedValue,
-  toolValue,
-} from './actions.js';
-import {
   assignmentLimit,
   confirmedContacts,
   dateRange,
@@ -68,6 +61,7 @@ import {
 } from './service.js';
 import { findCustomerTimes, inHours, slotStillFree, timePreference } from './slots.js';
 import { localTime, workspaceZone } from './times.js';
+import { callerValue, chosenMembers, requireAssignable, storedValue, toolValue } from './values.js';
 
 type Args = Record<string, unknown>;
 type FindTimes = Extract<CustomerAction, { kind: 'find_times' }>;
