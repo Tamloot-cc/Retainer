@@ -7,7 +7,11 @@ export async function lockQueue(tx: Tx, workspace: string, installation: string)
   await tx`select pg_advisory_xact_lock(21062::int4, hashtext(${`${workspace}:${installation}`}))`;
 }
 
-/** Called with the installation lock exclusive, after admitted operations drain. */
+/**
+ * Called with the installation lock exclusive, after admitted operations drain.
+ * `code` tells people why the runs stopped: an update or a settings change is
+ * routine, while the default says the extension was turned off.
+ */
 export async function cancelRuns(
   tx: Tx,
   installationId: string,

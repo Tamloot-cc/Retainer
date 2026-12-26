@@ -1127,8 +1127,11 @@ export class ExtensionQueue {
         return null;
       }
       if (job.generation !== installation.generation || !sameRelease(installation, job)) {
-        await tx`update extension_jobs set status='cancelled',code='installation_disabled',lease_until=null where id=${id}`;
-        await tx`update extension_attempts set status='cancelled',code='installation_disabled',finished_at=now()
+        const code = sameRelease(installation, job)
+          ? 'installation_disabled'
+          : 'extension_upgraded';
+        await tx`update extension_jobs set status='cancelled',code=${code},lease_until=null where id=${id}`;
+        await tx`update extension_attempts set status='cancelled',code=${code},finished_at=now()
           where job_id=${id} and finished_at is null`;
         return null;
       }

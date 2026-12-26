@@ -1518,7 +1518,14 @@ export class Extensions {
       // A partial job past its deadline is failed with its incident, never just cancelled.
       await lockQueue(tx, caller.workspaceId, plan.existing.id);
       await sweepPartialReleases(tx, plan.existing.id);
-      await cancelRuns(tx, plan.existing.id);
+      await cancelRuns(
+        tx,
+        plan.existing.id,
+        undefined,
+        plan.release.digest === plan.existing.release_digest
+          ? 'installation_changed'
+          : 'extension_upgraded',
+      );
       if (input.reconnect || input.replaceSourceAccount)
         await tx`delete from source_sync_state where installation_id=${plan.existing.id}`;
     }
@@ -2335,7 +2342,7 @@ export class Extensions {
       // Ordinary settings update in place: runs started under the old values are
       // fenced (new generation), but the installation stays enabled and its
       // standalone credentials keep their grant.
-      await cancelRuns(tx, id, current.generation + 1);
+      await cancelRuns(tx, id, current.generation + 1, 'installation_changed');
       // The scan cursor and any open enumeration were computed under the old
       // settings (a backfill window, a filter). Resuming from them could skip
       // items the new settings bring into scope, so the next scan starts over.
