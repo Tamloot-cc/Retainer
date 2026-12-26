@@ -1006,6 +1006,17 @@ describe('sending', () => {
     ]);
   });
 
+  it('sends a designed copy as given, next to the plain text', async () => {
+    const h = await installed();
+    h.reset();
+    const body = 'שלום דנה,\nהצעת הטיפול: https://example.com/p/1';
+    const html = '<p dir="rtl">שלום דנה, <a href="https://example.com/p/1">הצעת הטיפול</a></p>\n';
+    await h.run(RESEND_INBOX.send, { to: 'dana@example.com', subject: 'היי', body, html });
+    expect(h.resendCalls.map((c) => c.body).filter(Boolean)).toEqual([
+      { to: ['dana@example.com'], subject: 'היי', text: body, html },
+    ]);
+  });
+
   it('refuses a job older than the key window with no Resend request', async () => {
     const h = await installed();
     h.reset();
@@ -1027,6 +1038,9 @@ describe('sending', () => {
       { to: 'dana@example.com, eve@example.com', subject: 'Hi', body: 'x' },
       { to: 'dana@example.com', subject: 'Hi', body: 'x', inboxId: h.own().id },
       { to: 'dana@example.com', subject: 's'.repeat(501), body: 'x' },
+      { to: 'dana@example.com', subject: 'Hi', html: '<p>x</p>' },
+      { to: 'dana@example.com', subject: 'Hi', body: 'x', html: ' ' },
+      { to: 'dana@example.com', subject: 'Hi', body: 'x', html: 'x'.repeat(24_001) },
     ])
       expect(await h.run(RESEND_INBOX.send, input)).toEqual({
         status: 'failed',

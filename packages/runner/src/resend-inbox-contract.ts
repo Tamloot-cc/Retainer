@@ -21,9 +21,15 @@ export const RESEND_INBOX_FUNCTION_IDS: readonly string[] = [
 ];
 /**
  * Tool input limits (spec §3.4). A whole invocation must fit in 64 KiB of UTF-8, and Hebrew takes two bytes a
- * character and Chinese three, so the body limit leaves room for any of them.
+ * character and Chinese three, so the body limit leaves room for any of them. A designed copy shares that room:
+ * the queue refuses a message whose two versions don't fit together.
  */
-export const RESEND_INBOX_LIMITS = { subject: 500, body: 18_000, address: 320 } as const;
+export const RESEND_INBOX_LIMITS = {
+  subject: 500,
+  body: 18_000,
+  html: 24_000,
+  address: 320,
+} as const;
 
 export function resendInboxManifest(build: {
   version?: string;
@@ -249,12 +255,16 @@ export function resendInboxManifest(build: {
         'inbox_send_email',
         'Send email from the workspace',
         'send',
-        "Send a new plain-text email from the workspace's own address to one recipient. It starts a new thread. To answer an email in the inbox, use inbox_reply instead. The sent email shows up as a Conversation within a few minutes.",
+        "Send a new email from the workspace's own address to one recipient. It starts a new thread. To answer an email in the inbox, use inbox_reply instead. The sent email shows up as a Conversation within a few minutes.",
         objectInput(
           {
             to: textInput(RESEND_INBOX_LIMITS.address, 'One email address.'),
             subject: textInput(RESEND_INBOX_LIMITS.subject, 'The subject, one line.'),
             body,
+            html: textInput(
+              RESEND_INBOX_LIMITS.html,
+              'Optional: the same message as designed HTML, with inline styles, for buttons, link text and colors. Mail apps show it instead of body, and Conversations keep body, so both must say the same.',
+            ),
           },
           ['to', 'subject', 'body'],
         ),
