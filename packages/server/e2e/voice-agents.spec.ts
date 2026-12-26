@@ -45,6 +45,17 @@ test('tries the draft by typing and talking, then publishes it', async ({ page, 
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('We are open on weekdays.', { exact: false })).toHaveCount(2);
 
+  // It may leave a message unanswered, and the test chat says why.
+  await page.getByRole('textbox', { name: 'Message' }).fill('Thanks!');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('No answer needed')).toBeVisible();
+  await expect(page.getByText('They only said thanks.')).toBeVisible();
+  if (process.env.RETAINER_SCREENSHOT_DIR)
+    await page.screenshot({
+      path: `${process.env.RETAINER_SCREENSHOT_DIR}/no-answer-preview.png`,
+      fullPage: true,
+    });
+
   await expect(page.getByRole('button', { name: 'Start test call' })).toBeEnabled();
   await page.getByRole('button', { name: 'Start test call' }).click();
   await expect(page.getByText('Call connected')).toBeVisible();
@@ -114,11 +125,16 @@ test('tries the draft by typing and talking, then publishes it', async ({ page, 
       '+12025550123', 'ended', 'answered', now(), now(), now() - interval '70 minutes',
       now() - interval '5 minutes', '{}', '{"outcome":"answered","summary":"","transcript":[]}'
     from voice_agents where id = ${agent.id} returning id`;
-  for (const [index, status] of ['sent', 'sent', 'uncertain'].entries())
+  for (const [index, status] of ['sent', 'no_answer', 'uncertain'].entries())
     await retainer.owner`insert into customer_messages
-      (workspace_id, conversation_id, provider, provider_message_id, status, text, reply)
+      (workspace_id, conversation_id, provider, provider_message_id, status, text, reply, no_answer,
+       received_at)
       values (${agent.workspace_id}, ${conversation?.id ?? null}, 'twilio',
-        ${`SM${String(index).repeat(32)}`}, ${status}, 'When are you open?', 'Weekdays, 9 to 5.')`;
+        ${`SM${String(index).repeat(32)}`}, ${status},
+        ${status === 'no_answer' ? 'Thanks!' : 'When are you open?'},
+        ${status === 'no_answer' ? null : 'Weekdays, 9 to 5.'},
+        ${status === 'no_answer' ? 'They only said thanks.' : null},
+        now() - interval '1 hour' + ${index} * interval '1 minute')`;
   await retainer.owner`insert into customer_action_calls
     (workspace_id, conversation_id, key, name, input, effect, result)
     values (${agent.workspace_id}, ${conversation?.id ?? null}, 'one', 'book', '{}', 'write', '{"outcome":"unknown"}')`;
@@ -135,6 +151,12 @@ test('tries the draft by typing and talking, then publishes it', async ({ page, 
   await expect(page.getByText('WhatsApp received')).toBeVisible();
   await expect(page.getByText('Something to check')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/voice-agent-page.png`, fullPage: true });
+  const did = page.getByRole('button', { name: 'What it did' });
+  await did.click();
+  await page.getByRole('button', { name: /^No answer needed/ }).click();
+  await expect(page.getByText('They only said thanks.')).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/no-answer-trace.png`, fullPage: true });
+  await did.click();
   const conversations = /\/v1\/automations\/[^/]+\/conversations/;
   const conversationRow = page.getByText('Something to check');
   await page.route(conversations, (route) => route.abort());

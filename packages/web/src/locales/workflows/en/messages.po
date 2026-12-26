@@ -3783,6 +3783,10 @@ msgstr "No active automations"
 msgid "No answer"
 msgstr "No answer"
 
+#: src/routes/jobs/plain.ts
+msgid "No answer needed"
+msgstr "No answer needed"
+
 #: src/routes/automations/copy.ts
 msgid "No archived automations"
 msgstr "No archived automations"

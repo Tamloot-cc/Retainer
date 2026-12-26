@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { CustomerSendRefused } from '../voice-agents/service.js';
+import { twilioMediaLink } from '../voice-agents/twilio.js';
 import { createCustomerEgressHandler, hostedCustomerEgress } from './customer-egress.js';
 
 afterEach(() => vi.unstubAllEnvs());
@@ -34,6 +35,37 @@ it('sends with the function’s own Twilio account and keeps a definite refusal'
   const refusal = await egress?.send(message).catch((error: unknown) => error);
   expect(refusal).toBeInstanceOf(CustomerSendRefused);
   expect(refusal).toMatchObject({ message: 'Twilio rate limit', retry: true });
+});
+
+it('hands out a file’s temporary address, and never its bytes or the account', async () => {
+  vi.stubEnv('RETAINER_TWILIO_ACCOUNT_SID', 'ACtest');
+  vi.stubEnv('RETAINER_TWILIO_AUTH_TOKEN', 'token-of-sixteen-chars');
+  const file = { message: `MM${'a'.repeat(32)}`, media: `ME${'b'.repeat(32)}` };
+  const signed = 'https://mms.twiliocdn.com/ACtest/file?Signature=x';
+  const transport = vi.fn(
+    async (_url: string | URL | Request, _init?: RequestInit) =>
+      new Response(null, { status: 307, headers: { location: signed } }),
+  );
+  const invoke = through(
+    createCustomerEgressHandler({ media: (sid, token) => twilioMediaLink(sid, token, transport) }),
+  );
+  const egress = hostedCustomerEgress('retainer-customer-egress', invoke);
+  await expect(egress?.mediaLink(file)).resolves.toBe(signed);
+  expect(transport).toHaveBeenCalledWith(
+    `https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages/${file.message}/Media/${file.media}`,
+    expect.objectContaining({ redirect: 'manual' }),
+  );
+  for (const [status, location] of [
+    [307, 'https://files.example.test/file'],
+    [307, 'http://mms.twiliocdn.com/file'],
+    [404, undefined],
+  ] as const) {
+    transport.mockResolvedValueOnce(
+      new Response(null, { status, headers: location ? { location } : {} }),
+    );
+    await expect(egress?.mediaLink(file)).rejects.toThrow();
+  }
+  await expect(egress?.mediaLink({ ...file, media: '../../Calls' })).rejects.toThrow();
 });
 
 it('reports a send that may have happened as an error, never a refusal', async () => {

@@ -421,7 +421,11 @@ export function createApp(deps: AppDeps) {
   const customerLines = new CustomerLines(
     deps.sql,
     voiceAgents.options,
-    { send: voiceAgents.options.lineSender, driver: voiceAgents.options.lineDriver },
+    {
+      send: voiceAgents.options.lineSender,
+      driver: voiceAgents.options.lineDriver,
+      mediaLink: voiceAgents.options.mediaLink,
+    },
     customerConversations,
   );
   if (publicOrigin && !deps.restricted) {

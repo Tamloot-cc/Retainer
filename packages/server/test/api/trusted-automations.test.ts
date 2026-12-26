@@ -1109,12 +1109,14 @@ it('tries a voice agent draft with typed messages before it is prepared', async 
   const { client, call } = await trusted(f);
   const result = await call<AutomationPreviewResult>('preview_automation', {
     definition: await reception(f),
-    messages: ['I want to book', 'Never mind'],
+    messages: ['I want to book', 'Thanks', 'Never mind'],
   });
   expect(result).toMatchObject({
     component: 'voice_agent',
     turns: [
       { message: 'I want to book', reply: 'You said: I want to book' },
+      // Staying silent is a result, so the test goes on.
+      { message: 'Thanks', reply: '', noAnswer: 'Only a thank you' },
       { message: 'Never mind', actions: [{ name: 'book', summary: 'done' }] },
     ],
   });

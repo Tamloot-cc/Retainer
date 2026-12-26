@@ -5,6 +5,7 @@ export {
   anthropicCustomerModel,
   runCustomerLine,
   runCustomerPreview,
+  runCustomerReply,
   WrongCustomerChannel,
 } from './customer.js';
 export { MAX_MESSAGE_CHARS } from './limits.js';

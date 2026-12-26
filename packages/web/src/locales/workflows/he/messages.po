@@ -3783,6 +3783,10 @@ msgstr "אין אוטומציות פעילות"
 msgid "No answer"
 msgstr "ללא מענה"
 
+#: src/routes/jobs/plain.ts
+msgid "No answer needed"
+msgstr "אין צורך במענה"
+
 #: src/routes/automations/copy.ts
 msgid "No archived automations"
 msgstr "אין אוטומציות בארכיון"

@@ -7,7 +7,7 @@ import type {
   FeatureBuildProblem,
   VoicePublicationReview,
 } from '@retainer/sdk';
-import type { Blocker, CustomerTranscript, VoiceAgentDefinition } from '@retainer/shared';
+import type { Blocker, VoiceAgentDefinition } from '@retainer/shared';
 import { skipToken, useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
 import { MessageSquare, Phone, PhoneOff } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -259,6 +259,14 @@ export function VoiceSays({ definition }: { definition: VoiceAgentDefinition }) 
   );
 }
 
+/** One line of a typed test. For `no_answer`, the text says why the agent stayed silent. */
+type PreviewTurn = {
+  key: string;
+  role: 'customer' | 'agent' | 'no_answer';
+  text: string;
+  at: string;
+};
+
 export function CustomerPreview({
   id,
   definition,
@@ -289,7 +297,7 @@ export function CustomerPreview({
   const [number, setNumber] = useState(draft?.value.number ?? '');
   const text = draft?.value.text ?? '';
   const [conversationId, setConversationId] = useState<string>();
-  const [history, setHistory] = useState<Array<CustomerTranscript[number] & { key: string }>>([]);
+  const [history, setHistory] = useState<PreviewTurn[]>([]);
   const [trace, setTrace] = useState<
     Array<CustomerPreviewReply['actions'][number] & { key: string }>
   >([]);
@@ -336,17 +344,19 @@ export function CustomerPreview({
         text: message,
         conversationId,
       });
+      if (answer.status === 'no_answer')
+        return { answer, turn: { role: 'no_answer' as const, text: answer.reason ?? '' } };
       if (answer.status !== 'reply_ready' || !answer.text)
         throw new Error('The agent could not complete the reply.');
-      return { answer, text: answer.text };
+      return { answer, turn: { role: 'agent' as const, text: answer.text } };
     },
-    onSuccess: ({ answer, text }, { message, revision }) => {
+    onSuccess: ({ answer, turn }, { message, revision }) => {
       const at = new Date().toISOString();
       setConversationId(answer.conversationId);
       setHistory((previous) => [
         ...previous,
         { key: crypto.randomUUID(), role: 'customer', text: message, at },
-        { key: crypto.randomUUID(), role: 'agent', text, at },
+        { key: crypto.randomUUID(), ...turn, at },
       ]);
       setTrace((previous) => [
         ...previous,
@@ -466,18 +476,27 @@ export function CustomerPreview({
       {typed && mode === 'text' && (
         <div className="space-y-2">
           <ol aria-live="polite" className="space-y-2 text-sm">
-            {history.map((turn) => (
-              <li
-                key={turn.key}
-                dir={textDirection(turn.text)}
-                className="whitespace-pre-wrap wrap-anywhere rounded bg-muted/50 p-2"
-              >
-                <strong>
-                  <bdi>{turn.role === 'agent' ? definition.name : t`You`}</bdi>
-                </strong>{' '}
-                {turn.text}
-              </li>
-            ))}
+            {history.map((turn) =>
+              turn.role === 'no_answer' ? (
+                <li key={turn.key} className="p-2 wrap-anywhere">
+                  <Muted>
+                    <Trans>No answer needed</Trans>
+                    {turn.text && <bdi className="block">{turn.text}</bdi>}
+                  </Muted>
+                </li>
+              ) : (
+                <li
+                  key={turn.key}
+                  dir={textDirection(turn.text)}
+                  className="whitespace-pre-wrap wrap-anywhere rounded bg-muted/50 p-2"
+                >
+                  <strong>
+                    <bdi>{turn.role === 'agent' ? definition.name : t`You`}</bdi>
+                  </strong>{' '}
+                  {turn.text}
+                </li>
+              ),
+            )}
           </ol>
           {trace.length > 0 && (
             <details className="text-sm">

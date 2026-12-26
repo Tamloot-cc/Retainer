@@ -54,6 +54,12 @@ export function customerRuntimeRoutes(
     await lines.pump(stored.workspace, id);
     return c.json({ status: stored.status });
   });
+  app.post(`${runtime}/messages/:messageId/file`, async (c) => {
+    const token = auth(c.req.header('authorization'));
+    const messageId = c.req.param('messageId');
+    if (!isUuid(messageId)) throw customerUnauthorized();
+    return c.json({ url: await lines.fileLink(idParam(c), token, messageId) });
+  });
   app.post(`${runtime}/claim`, async (c) => {
     const credential = auth(c.req.header('authorization'));
     const { admission, callSid } = await readBody(

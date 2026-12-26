@@ -208,6 +208,27 @@ describe('ConversationTrace', () => {
     expect(screen.queryByRole('button', { name: /^End call/ })).toBeNull();
   });
 
+  it('says when the agent chose not to answer a message, and why', async () => {
+    await open({
+      channel: 'text',
+      trace: null,
+      actions: [],
+      transcript: [
+        { role: 'customer', text: 'תודה!', at: at(0), noAnswer: 'She only said thanks' },
+        { role: 'customer', text: 'אתם פתוחים מחר?', at: at(60) },
+        { role: 'agent', text: 'כן, מתשע.', at: at(65) },
+      ],
+    });
+    expect((await rows()).map((row) => row?.replace(/^[\d:]+( [AP]M)?/, ''))).toEqual([
+      'Customerתודה!',
+      'No answer needed',
+      'Customerאתם פתוחים מחר?',
+      'Agentכן, מתשע.',
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'No answer needed' }));
+    expect(screen.getByText('She only said thanks')).toBeTruthy();
+  });
+
   it('says an action was saved after the call because the agent only promised it', async () => {
     await open();
     await userEvent.click(await screen.findByRole('button', { name: /^Leave message/ }));

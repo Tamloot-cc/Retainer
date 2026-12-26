@@ -85,7 +85,8 @@ call it. It owns two tables that nothing else writes to.
 - **Kind** is `text`, `template` or `attachment`. A template keeps its
   filled-in text and buttons.
 - **Attachments** show as "Photo", "Voice message" or "File", with any
-  caption. We keep Twilio's reference so version 2 can open them.
+  caption. We keep Twilio's reference so version 2 can open them here. An
+  automation's agent already sees photos and PDFs (§6.2).
 - **The number, not its assignment, identifies a chat.** Unassigning a
   number leaves its chats readable. Another workspace that gets the number
   starts empty.
@@ -202,7 +203,8 @@ messages go out as planned.
 
 ### 6.2 The update in Automations
 
-Its own small PR, useful without this page and with no mention of it.
+Its own PR, useful without this page and with no mention of it. Built on
+2026-12-26, except the check of §6.1, which needs the channel.
 
 - **No answer needed** becomes a result of a WhatsApp message, next to an
   answer and a failure. The agent chooses it on purpose and gives a short
@@ -213,10 +215,20 @@ Its own small PR, useful without this page and with no mention of it.
   reason, so an Admin can see why. The typed preview shows it too.
 - **After an action with an effect it must answer.** Booking a visit in
   silence is not an option.
-- **Photos and other attachments go to the agent as well.** Today each one gets
-  a fixed "I can read text here" without the agent deciding, even when a
-  member has just asked for the photo. The agent is told that an attachment
-  came, with its caption, and answers or doesn't.
+- **The agent sees photos and PDFs.** They go to the model with the message,
+  and it answers or doesn't. Before, every attachment got a fixed "I can read
+  text here", even when a member had just asked for the photo.
+  - It also gets the latest files sent before the message in the same
+    conversation, four in all, because people often send a photo and then ask
+    about it. It sees a file as far back as it sees the text, the last 24
+    lines.
+  - Images up to 7 MB (JPEG, PNG, WebP, GIF) and PDFs up to 16 MB.
+  - Of a voice note, a video, a Word or Excel file, or a file that can't be
+    opened, the agent knows only that it came, with its caption. It can ask
+    for the content in writing.
+  - We store Twilio's reference and the type, never the file. The server
+    trades the reference for Twilio's temporary address, and the agent runtime
+    downloads from there, without our Twilio credentials.
 - **A default rule** joins the prompt every WhatsApp agent shares, so nobody
   has to edit an automation:
 

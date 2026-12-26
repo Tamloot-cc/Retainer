@@ -6,8 +6,9 @@ import type { VoiceAgents } from './service.js';
 
 /** What the text runtime returns for one typed turn. */
 type Reply = {
-  status: 'reply_ready' | 'failed' | 'uncertain' | 'expired';
+  status: 'reply_ready' | 'no_answer' | 'failed' | 'uncertain' | 'expired';
   text?: string;
+  reason?: string;
   actions?: { name: string; result: { outcome: string; reason?: string; example?: true } }[];
 };
 
@@ -70,22 +71,25 @@ export async function testVoiceAgent(
     turns.push({
       message: text,
       reply: reply.status === 'reply_ready' ? (reply.text ?? '') : '',
+      ...(reply.status === 'no_answer' && { noAnswer: reply.reason ?? '' }),
       actions: (reply.actions ?? []).map(({ name, result }) => ({
         name,
         summary: result.reason ? `${result.outcome}: ${result.reason}` : result.outcome,
       })),
     });
-    if (reply.status !== 'reply_ready') break;
+    if (reply.status !== 'reply_ready' && reply.status !== 'no_answer') break;
   }
+  const last = turns.at(-1);
   const left = messages.length - turns.length;
   return {
     component: 'voice_agent',
     state: 'available',
-    explanation: !turns.at(-1)?.reply
-      ? 'The agent could not answer the last message. Change the draft or try again.'
-      : left
-        ? `Time ran out after ${turns.length} of ${messages.length} messages. Send the rest with this conversationId.`
-        : 'Nothing was sent, called or saved.',
+    explanation:
+      !last?.reply && last?.noAnswer === undefined
+        ? 'The agent could not answer the last message. Change the draft or try again.'
+        : left
+          ? `Time ran out after ${turns.length} of ${messages.length} messages. Send the rest with this conversationId.`
+          : 'Nothing was sent, called or saved.',
     turns,
     ...(conversationId && { conversationId }),
   };

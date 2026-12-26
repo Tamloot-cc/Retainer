@@ -635,9 +635,15 @@ export const test = base.extend<
         mastraUrl: dbUrl.toString(),
         pollIntervalMs: 500,
         ...(voiceAgentFixture && {
-          customerModel: async () => ({
-            text: 'We are open on weekdays.',
-            calls: [],
+          customerModel: async (_session, messages) => ({
+            ...(JSON.stringify(messages.at(-1)).includes('Thanks')
+              ? {
+                  text: '',
+                  calls: [
+                    { id: 'quiet', name: 'no_answer', input: { reason: 'They only said thanks.' } },
+                  ],
+                }
+              : { text: 'We are open on weekdays.', calls: [] }),
             usage: { inputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 6 },
           }),
         }),

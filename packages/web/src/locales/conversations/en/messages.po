@@ -1546,6 +1546,11 @@ msgstr "Next / previous activity"
 msgid "No activity yet"
 msgstr "No activity yet"
 
+#: src/routes/voice-agents/conversation-trace.tsx
+#: src/routes/voice-agents/preview.tsx
+msgid "No answer needed"
+msgstr "No answer needed"
+
 #: src/routes/agent/chat.tsx
 msgid "No chats yet"
 msgstr "No chats yet"

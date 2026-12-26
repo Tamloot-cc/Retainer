@@ -678,6 +678,8 @@ export const automationPreviewResult = z.strictObject({
       z.strictObject({
         message: z.string(),
         reply: z.string(),
+        /** The agent chose not to answer, and why. `reply` is empty. */
+        noAnswer: z.string().optional(),
         actions: z.array(z.strictObject({ name: z.string(), summary: z.string() })),
       }),
     )

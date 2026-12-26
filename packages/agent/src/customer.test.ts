@@ -130,17 +130,184 @@ it('retries before an effect, and fences failures after an effect', async () => 
   expect(model).toHaveBeenCalledTimes(2);
 });
 
-it('expires an old message and answers an attachment without calling the model', async () => {
+it('expires an old message without calling the model', async () => {
   const model = vi.fn<CustomerTextModel>();
-  const input = { session: session(), model, action: vi.fn(), text: '', messageId: 'a' };
+  const input = { session: session(), model, action: vi.fn(), text: 'Hi', messageId: 'a' };
   expect((await runCustomerReply({ ...input, receivedAt: Date.now() - 86400_000 })).status).toBe(
     'expired',
   );
-  expect(await runCustomerReply({ ...input, attached: true })).toMatchObject({
-    status: 'reply_ready',
-    text: expect.stringContaining('text'),
-  });
   expect(model).not.toHaveBeenCalled();
+});
+
+const quiet = (): CustomerSession => ({
+  ...session(),
+  tools: [
+    ...session().tools,
+    {
+      name: 'no_answer',
+      description: 'Leave it unanswered',
+      effect: 'none',
+      noAnswer: true,
+      parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    },
+  ],
+});
+const silence = {
+  text: '',
+  calls: [{ id: 'quiet', name: 'no_answer', input: { reason: 'Only a thank you' } }],
+  usage,
+};
+
+it('leaves a message unanswered on purpose, and says why', async () => {
+  const model = vi
+    .fn<CustomerTextModel>()
+    .mockResolvedValueOnce({ ...silence, text: 'They only said thanks.' });
+  const action = vi.fn();
+  const outcome = await runCustomerReply({
+    session: quiet(),
+    model,
+    action,
+    text: 'Thanks!',
+    messageId: 'a',
+  });
+  expect(outcome).toEqual({
+    status: 'no_answer',
+    reason: 'Only a thank you',
+    actions: [],
+    usage: { inputTokens: 2, cacheReadTokens: 5, cacheWriteTokens: 3, outputTokens: 1 },
+  });
+  expect(action).not.toHaveBeenCalled();
+});
+
+it('stays silent only with a reason', async () => {
+  for (const reason of [undefined, '  ', 7]) {
+    const model = vi
+      .fn<CustomerTextModel>()
+      .mockResolvedValueOnce({ ...silence, calls: [{ ...silence.calls[0], input: { reason } }] })
+      .mockResolvedValueOnce(reply);
+    const outcome = await runCustomerReply({
+      session: quiet(),
+      model,
+      action: vi.fn(),
+      text: 'Are you open?',
+      messageId: 'a',
+    });
+    expect(outcome).toMatchObject({ status: 'reply_ready', text: reply.text });
+    expect(JSON.stringify(model.mock.lastCall?.[1])).toContain('Say why');
+  }
+});
+
+it('must answer after an action with an effect', async () => {
+  for (const turns of [
+    [result, silence, reply],
+    // Asked for both at once: the action runs, and the silence is refused.
+    [{ ...silence, calls: [...silence.calls, call] }, reply],
+  ]) {
+    const model = vi.fn<CustomerTextModel>();
+    for (const turn of turns) model.mockResolvedValueOnce(turn);
+    const outcome = await runCustomerReply({
+      session: quiet(),
+      model,
+      action: vi.fn().mockResolvedValue({ outcome: 'done' }),
+      text: 'Please call back',
+      messageId: 'a',
+    });
+    expect(outcome).toMatchObject({ status: 'reply_ready', text: reply.text });
+    expect(JSON.stringify(model.mock.lastCall?.[1])).toContain('You already did something');
+  }
+});
+
+it('shows the model each file with its message, and goes on without one it cannot read', async () => {
+  const at = new Date().toISOString();
+  const photo = { mediaType: 'image/jpeg', data: new Uint8Array([1]) };
+  const pdf = { mediaType: 'application/pdf', data: new Uint8Array([2]) };
+  const input = {
+    session: {
+      ...session(),
+      opening: { history: [{ role: 'customer' as const, text: '[photo]', at, messageId: 'b' }] },
+    },
+    action: vi.fn(),
+    text: '[PDF] And this?',
+    files: new Map([
+      ['b', photo],
+      ['a', pdf],
+    ]),
+    // Both came in the same moment, and each keeps its own file.
+    receivedAt: Date.parse(at),
+    messageId: 'a',
+  };
+  const withFiles = [
+    { role: 'user', text: '[photo]', file: photo },
+    { role: 'user', text: '[PDF] And this?', file: pdf },
+  ];
+  const withoutFiles = withFiles.map(({ role, text }) => ({ role, text }));
+  const tried = async (statusCode: number) => {
+    const model = vi
+      .fn<CustomerTextModel>()
+      .mockRejectedValueOnce(Object.assign(new Error('provider'), { statusCode }))
+      .mockResolvedValueOnce(reply);
+    expect((await runCustomerReply({ ...input, model })).status).toBe('reply_ready');
+    return model.mock.calls.map(([, messages]) => messages);
+  };
+  expect(await tried(400)).toEqual([withFiles, withoutFiles]);
+  // A busy provider says nothing about the file.
+  expect(await tried(529)).toEqual([withFiles, withFiles]);
+});
+
+it('sends photos and PDFs in the provider’s own format', async () => {
+  let body: { messages: unknown[] } | undefined;
+  vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+  vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
+    body = JSON.parse(String(init.body));
+    return Response.json({
+      type: 'message',
+      id: 'msg_1',
+      model: 'claude-sonnet-5-6',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello.' }],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    });
+  });
+  try {
+    await anthropicCustomerModel()(
+      { ...session(), model: { provider: 'anthropic', model: 'claude-sonnet-5-6' } },
+      [
+        { role: 'user', text: '[photo]', file: { mediaType: 'image/png', data: Buffer.from('a') } },
+        { role: 'assistant', text: 'Got it.' },
+        {
+          role: 'user',
+          text: '[PDF] Read this',
+          file: { mediaType: 'application/pdf', data: Buffer.from('b') },
+        },
+      ],
+      AbortSignal.timeout(1000),
+    );
+    expect(body?.messages).toMatchObject([
+      {
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'YQ==' } },
+          { type: 'text', text: '[photo]' },
+        ],
+      },
+      { role: 'assistant' },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'document',
+            source: { type: 'base64', media_type: 'application/pdf', data: 'Yg==' },
+          },
+          { type: 'text', text: '[PDF] Read this' },
+        ],
+      },
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });
 
 it('caches the shared instructions apart from what is specific to the customer', async () => {

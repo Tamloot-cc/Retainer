@@ -68,6 +68,8 @@ async function fixture(
     shared?: boolean;
     limits?: { deploymentReplies?: number };
     booking?: boolean;
+    /** What the provider's temporary address of a file answers. */
+    file?: (address: string) => Response;
   } = {},
 ) {
   if (!options.shared) {
@@ -92,6 +94,7 @@ async function fixture(
       twilio,
       lineDriver: driver,
       lineSender: send,
+      mediaLink: async ({ message, media }) => `https://mms.twiliocdn.com/${message}/${media}`,
       ...(options.limits && { limits: options.limits }),
     },
   });
@@ -146,9 +149,15 @@ async function fixture(
       agent: agentId,
       confirmWorkspace: workspace.id,
     });
-  const runtime = new CustomerRuntimeApi(apiOrigin, text.secret, async (input, init) =>
-    t.app.request(input.toString(), init),
-  );
+  const runtime = new CustomerRuntimeApi(apiOrigin, text.secret, async (input, init) => {
+    const address = input.toString();
+    if (!address.startsWith(apiOrigin)) {
+      // The runtime's credentials stay with Retainer.
+      expect(init?.headers).toBeUndefined();
+      return options.file?.(address) ?? new Response(null, { status: 404 });
+    }
+    return t.app.request(address, init);
+  });
   /** Runs handed-out jobs one at a time, as the agent runtime would. */
   const drain = async () => {
     let ran = 0;
@@ -855,4 +864,216 @@ it('never sends a stored reply after an agent with assignments is paused', async
   await f.sweep();
   expect((await messages()).map(({ status }) => status)).toEqual(['failed']);
   expect(f.send).toHaveBeenCalledTimes(1);
+});
+
+const quietModel = (reason: string) =>
+  vi.fn(async (session: CustomerSession, _messages: object[]) => ({
+    text: session.tools.length ? '' : 'Summary sentence.',
+    calls: session.tools.some(({ noAnswer }) => noAnswer)
+      ? [{ id: randomUUID(), name: 'no_answer', input: { reason } }]
+      : [],
+    usage: usage(),
+  }));
+
+it('leaves a message unanswered when the agent decides so, and keeps the reason', async () => {
+  const model = quietModel('Only a thank you');
+  const f = await fixture({ model });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Thanks!');
+  await message(f, 'Bye');
+  // Settled at once, so the next message is not held up, and nothing is tried again.
+  expect(await f.drain()).toBe(2);
+  await f.sweep();
+  expect(f.jobs).toHaveLength(0);
+  expect(f.send).not.toHaveBeenCalled();
+  expect(await messages()).toEqual([
+    { status: 'no_answer', text: 'Thanks!', reply: null },
+    { status: 'no_answer', text: 'Bye', reply: null },
+  ]);
+
+  await db.owner`update customer_messages set received_at = received_at - interval '61 minutes'`;
+  await f.sweep();
+  expect(await f.drain()).toBe(1);
+  const [closed] = await conversations();
+  expect(closed).toMatchObject({
+    status: 'logged',
+    outcome: 'no_answer_needed',
+    event_id: expect.any(String),
+  });
+  const { body } = await f.request(`/v1/customer-conversations/${closed?.id}`, { key: f.adminKey });
+  expect(body.transcript).toMatchObject([
+    { role: 'customer', text: 'Thanks!', noAnswer: 'Only a thank you' },
+    { role: 'customer', text: 'Bye', noAnswer: 'Only a thank you' },
+  ]);
+});
+
+const media = (type: string, sidValue = `MM${randomUUID().replaceAll('-', '')}`) => ({
+  MessageSid: sidValue,
+  NumMedia: '1',
+  MediaContentType0: type,
+  MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/${twilio.accountSid}/Messages/${sidValue}/Media/ME${randomUUID().replaceAll('-', '')}`,
+});
+
+type Shown = { role?: string; text?: string; file?: { mediaType: string } }[];
+/** The fake model, keeping what it was shown first for each message. */
+function watchedModel() {
+  const shown: Shown[] = [];
+  const model = vi.fn(async (session: CustomerSession, sent: object[]) => {
+    if ((sent as Shown).at(-1)?.role === 'user') shown.push([...sent] as Shown);
+    return fakeModel(session, sent);
+  });
+  return { shown, model };
+}
+
+it('shows the agent photos and PDFs, also with the next message, and names other files', async () => {
+  const opened: string[] = [];
+  const { shown, model } = watchedModel();
+  const f = await fixture({
+    model,
+    file: (address) => {
+      opened.push(address);
+      return new Response('file bytes');
+    },
+  });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  const photo = media('image/jpeg');
+  await message(f, '', photo);
+  await f.drain();
+  await message(f, 'Is this the right cream?');
+  await message(f, 'My form', media('application/pdf; charset=binary'));
+  await message(f, '', media('audio/ogg'));
+  // A file it cannot name is still a file, and never opened.
+  await message(f, '', { ...media('image/png'), MessageSid: sid() });
+  await f.drain();
+
+  const seen = shown.map((sent) =>
+    sent
+      .filter(({ role }) => role === 'user')
+      .map(({ text: words, file }) => [words, file?.mediaType]),
+  );
+  const first = ['[photo]', 'image/jpeg'];
+  const question = ['Is this the right cream?', undefined];
+  const form = ['[PDF] My form', 'application/pdf'];
+  const voiceNote = ['[voice note]', undefined];
+  expect(seen).toEqual([
+    [first],
+    [first, question],
+    [first, question, form],
+    [first, question, form, voiceNote],
+    [first, question, form, voiceNote, ['[photo]', undefined]],
+  ]);
+  expect(opened[0]).toBe(
+    `https://mms.twiliocdn.com/${photo.MessageSid}/${photo.MediaUrl0.split('/').at(-1)}`,
+  );
+  expect((await messages()).map(({ status }) => status)).toEqual(Array(5).fill('sent'));
+});
+
+it('keeps each file with its own message when two arrive in the same moment', async () => {
+  const { shown, model } = watchedModel();
+  const f = await fixture({ model, file: (address) => new Response(address) });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  const [photo, form] = [media('image/jpeg'), media('application/pdf')];
+  await message(f, 'One', photo);
+  await message(f, 'Two', form);
+  // Microseconds apart, which a JavaScript date cannot tell apart.
+  await db.owner`update customer_messages set received_at = date_trunc('milliseconds', now())
+    + case when text = 'One' then interval '100 microseconds' else interval '200 microseconds' end`;
+  await f.drain();
+  const files = (shown.at(-1) as Array<{ role?: string; file?: { data: Uint8Array } }>)
+    .filter(({ role }) => role === 'user')
+    .map(({ file }) => Buffer.from(file?.data ?? []).toString());
+  expect(files).toEqual([
+    expect.stringContaining(photo.MessageSid),
+    expect.stringContaining(form.MessageSid),
+  ]);
+});
+
+it('opens no file from before the messages the model still sees', async () => {
+  const opened: string[] = [];
+  const { shown, model } = watchedModel();
+  const f = await fixture({
+    model,
+    file: (address) => {
+      opened.push(address);
+      return new Response('file bytes');
+    },
+  });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, '', media('image/jpeg'));
+  await f.drain();
+  const [first] = await db.owner<{ conversation_id: string; workspace_id: string }[]>`
+    select conversation_id, workspace_id from customer_messages`;
+  for (let index = 0; index < 24; index++)
+    await db.owner`insert into customer_messages
+      (workspace_id, conversation_id, provider, provider_message_id, status, text, reply)
+      values (${first?.workspace_id ?? null}, ${first?.conversation_id ?? null}, 'twilio',
+        ${sid()}, 'sent', ${`Later ${index}`}, 'Fine.')`;
+  await message(f, 'And the photo?');
+  await f.drain();
+  expect(shown).toHaveLength(2);
+  expect(opened).toHaveLength(1);
+});
+
+it('refuses a silence without a reason', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Hi');
+  const [job] = f.jobs as Job[];
+  const call = async (path: string, token: string, body: object) =>
+    f.app.request(`/v1/voice-agents/runtime/conversations/${job?.conversationId}/${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const claim = (await (
+    await call('claim', text.secret, { admission: job?.admission })
+  ).json()) as {
+    token: string;
+    line: { message: { id: string } };
+  };
+  const path = `messages/${claim.line.message.id}/reply`;
+  for (const reason of [undefined, ' '])
+    expect((await call(path, claim.token, { status: 'no_answer', reason })).status).toBe(400);
+  expect((await messages()).map(({ status }) => status)).toEqual(['processing']);
+});
+
+it('still answers when a file cannot be opened or is too large', async () => {
+  const answers = [
+    () => new Response(null, { status: 403 }),
+    () => new Response(new Uint8Array(7_000_001)),
+  ];
+  const { shown, model } = watchedModel();
+  const f = await fixture({ model, file: () => answers.shift()?.() ?? new Response(null) });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'See this', media('image/jpeg'));
+  await f.drain();
+  expect(shown).toEqual([[{ role: 'user', text: '[photo] See this' }]]);
+  await message(f, 'And this', media('image/jpeg'));
+  await f.drain();
+  expect(shown).toHaveLength(2);
+  expect(JSON.stringify(shown)).not.toContain('mediaType');
+  expect(f.sent).toHaveLength(2);
+});
+
+it('opens a file only for the conversation it was sent in', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, '', media('image/jpeg'));
+  const [theirs] = await db.owner<{ id: string }[]>`select id from customer_messages`;
+  await message(f, 'Hi', { From: 'whatsapp:+12025550199' });
+  const job = f.jobs.at(-1) as Job;
+  const claim = (await (
+    await f.app.request(`/v1/voice-agents/runtime/conversations/${job.conversationId}/claim`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${text.secret}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ admission: job.admission }),
+    })
+  ).json()) as { token: string };
+  const open = (token: string) =>
+    f.app.request(
+      `/v1/voice-agents/runtime/conversations/${job.conversationId}/messages/${theirs?.id}/file`,
+      { method: 'POST', headers: { authorization: `Bearer ${token}` } },
+    );
+  expect((await open(claim.token)).status).toBe(404);
+  expect((await open(text.secret)).status).toBe(401);
 });
