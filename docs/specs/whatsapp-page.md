@@ -2,7 +2,7 @@
 
 Status: **proposed** 2026-12-26, revised the same day: the page and Automations
 don't depend on each other, and the feature stays out of existing code (§3.2).
-Only §6.2 is built. A read-only [version 0](whatsapp-page-v0.md) comes first.
+Only §6.2 is built, and the read-only [version 0](whatsapp-page-v0.md).
 High level: what it does and what it must hold. It says how to build it only
 where that keeps the feature separate.
 

@@ -89,3 +89,19 @@ test('nothing may import Mastra Enterprise code', () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /imports Mastra Enterprise code \(@mastra\/core\/auth\)/);
 });
+
+const chats = { 'whatsapp-chats/service.ts': 'export const chats = 1;\n' };
+const importsChats =
+  "import { chats } from '../whatsapp-chats/service.js';\nexport const x = chats;\n";
+
+for (const file of ['voice-agents/service.ts', 'jobs/service.ts', 'reads/automations.ts'])
+  test(`${file} may not import the WhatsApp page`, () => {
+    const result = check({ ...chats, [file]: importsChats });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /only the interfaces and entry layers may import whatsapp-chats/);
+  });
+
+test('the interfaces may import the WhatsApp page', () => {
+  const result = check({ ...chats, 'api/app.ts': importsChats, 'mcp/server.ts': importsChats });
+  assert.equal(result.status, 0, result.stderr);
+});

@@ -491,6 +491,7 @@ export function Page({
   actions,
   titleActions,
   layout = 'default',
+  bareOnPhone = false,
   children,
 }: {
   /** The pages this one belongs to, in place of `eyebrow`. */
@@ -510,16 +511,18 @@ export function Page({
   /** Agent view: the API name, shown beside the title. */
   apiName?: string;
   actions?: ReactNode;
+  /** Guidance about the page, behind an info button beside its title. */
+  hint?: string | undefined;
+  /** Leaves out the top bar on a phone, for a screen that has its own way back. */
+  bareOnPhone?: boolean;
   children: ReactNode;
 } & (
   | {
       layout?: 'default' | 'record';
       /** What people need in view, such as a status. */
       description?: ReactNode;
-      /** Guidance about the page, behind an info button beside its title. */
-      hint?: string | undefined;
     }
-  | { layout: 'fill'; description?: never; hint?: never }
+  | { layout: 'fill'; description?: never }
 )) {
   const hasNavigation = useContext(NavigationContext);
   const { i18n } = useLingui();
@@ -545,6 +548,7 @@ export function Page({
         className={cn(
           'sticky top-0 z-30 flex shrink-0 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur md:px-5 md:before:pointer-events-none md:before:absolute md:before:inset-y-0 md:before:start-0 md:before:w-px md:before:bg-background',
           record ? 'min-h-16 flex-wrap gap-y-0 py-2 @[46rem]/record:flex-nowrap' : 'h-12',
+          bareOnPhone && 'max-md:hidden',
         )}
       >
         {hasNavigation ? (
@@ -1257,6 +1261,23 @@ export {
   MonthGrid,
   MoreEntries,
 } from './calendar.js';
+export {
+  ChatBlank,
+  ChatFilters,
+  ChatFoot,
+  ChatGhosts,
+  ChatHead,
+  ChatMessage,
+  ChatNote,
+  ChatRow,
+  ChatRows,
+  ChatSearch,
+  ChatSplit,
+  ChatTools,
+  ContactAvatar,
+  NewChats,
+  ReachEnd,
+} from './chats.js';
 export { Checkbox, Radio, Switch } from './choice.js';
 export { Badge, type BadgeTone, CategoryTag, type Tone } from './core.js';
 export {

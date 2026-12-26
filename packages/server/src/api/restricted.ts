@@ -13,6 +13,7 @@ const dashboard = new RegExp(`^/v1/dashboards(?:/${uuid})?$`);
 const page = new RegExp(
   `^/v1/(?:pages(?:/${uuid}(?:/links)?)?|page-links/${uuid}|page-submissions(?:/${uuid})?)$`,
 );
+const whatsappChats = new RegExp(`^/v1/whatsapp-chats(?:/(?:page|${uuid}))?$`);
 const recordQuery = /^\/v1\/objects\/[a-z0-9_-]+\/(query|aggregate)$/;
 const memberAssignments = new RegExp(`^/v1/members/${uuid}/assignments$`);
 const mcp = new RegExp(`^/mcp(?:/w/${uuid})?$`);
@@ -52,6 +53,9 @@ const mcpTools = new Set([
   'get_page_link',
   'list_page_submissions',
   'get_page_submission',
+  'list_whatsapp_chats',
+  'get_whatsapp_chat',
+  'get_whatsapp_page',
 ]);
 
 /** Only audited paths reach their usual auth, validation and services. */
@@ -67,6 +71,7 @@ export const admitRestrictedApi = createMiddleware<AppEnv>(async (c, next) => {
       view.test(path) ||
       dashboard.test(path) ||
       page.test(path) ||
+      whatsappChats.test(path) ||
       event.test(path) ||
       memberAssignments.test(path)
     )

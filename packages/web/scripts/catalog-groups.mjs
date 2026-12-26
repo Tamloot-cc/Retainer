@@ -8,7 +8,7 @@ const owned = {
   records: /^(fields\/|provenance\/|routes\/(records|schema|review)\/)/,
   views: /^routes\/(views|calendars|dashboards|pages)\//,
   workflows: /^routes\/(automations|jobs|extensions|builds)\//,
-  conversations: /^routes\/(agent|events|recordings|voice-agents)\//,
+  conversations: /^routes\/(agent|events|recordings|voice-agents|whatsapp)\//,
 };
 
 export const groups = [...Object.keys(owned), 'shared'];

@@ -2227,6 +2227,20 @@
       "when": 1798316764845,
       "tag": "0317_whatsapp_channel_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 318,
+      "version": "7",
+      "when": 1798318521848,
+      "tag": "0318_whatsapp_page",
+      "breakpoints": true
+    },
+    {
+      "idx": 319,
+      "version": "7",
+      "when": 1798318525172,
+      "tag": "0319_whatsapp_page_grants",
+      "breakpoints": true
     }
   ]
 }

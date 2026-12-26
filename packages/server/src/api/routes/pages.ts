@@ -11,7 +11,7 @@ import {
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { requireScope } from '../../auth/middleware.js';
-import { idParam, limitParam, readBody, zodError } from '../../http/request.js';
+import { idParam, limitParam, queryFlag, readBody, readQuery } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import {
   createPage,
@@ -38,13 +38,12 @@ import {
 const SOURCE_BYTES = PAGE_LIMITS.htmlBytes * 2 + 64 * 1024;
 const INPUT_BYTES = 256 * 1024;
 
-const flag = z.enum(['true', 'false']).transform((value) => value === 'true');
 const number = z
   .string()
   .regex(/^[1-9]\d{0,8}$/)
   .transform(Number);
 const listQuery = { cursor: z.string().max(500).optional(), limit: z.string().optional() };
-const pagesQuery = z.strictObject({ ...listQuery, deleted: flag.default(false) });
+const pagesQuery = z.strictObject({ ...listQuery, deleted: queryFlag.default(false) });
 const pageQuery = z
   .strictObject({ include: z.literal('source').optional(), version: number.optional() })
   .refine((query) => query.version === undefined || query.include, {
@@ -58,15 +57,8 @@ const submissionsQuery = z.strictObject({
   version: number.optional(),
   link: z.uuid().optional(),
   record: z.uuid().optional(),
-  deleted: flag.default(false),
+  deleted: queryFlag.default(false),
 });
-
-/** A misspelled filter is refused, never ignored: ignoring it would widen the list. */
-function query<T extends z.ZodType>(c: Context, schema: T): z.infer<T> {
-  const parsed = schema.safeParse(c.req.query());
-  if (!parsed.success) throw zodError(parsed.error);
-  return parsed.data;
-}
 
 const pageSize = (c: Context) => limitParam(c, 50, 100);
 const key = (c: Context) => c.req.header('idempotency-key');
@@ -81,7 +73,7 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
   const write = requireScope('write');
 
   app.get('/pages', read, async (c) => {
-    const { deleted, cursor } = query(c, pagesQuery);
+    const { deleted, cursor } = readQuery(c, pagesQuery);
     return c.json(await listPages(host, c.get('caller'), { deleted, cursor, limit: pageSize(c) }));
   });
   app.post('/pages', write, async (c) =>
@@ -96,7 +88,7 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
     ),
   );
   app.get('/pages/:id', read, async (c) => {
-    const { include, version } = query(c, pageQuery);
+    const { include, version } = readQuery(c, pageQuery);
     return c.json(await getPage(host, c.get('caller'), idParam(c), { source: !!include, version }));
   });
   app.patch('/pages/:id', write, async (c) =>
@@ -136,7 +128,7 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
   );
 
   app.get('/pages/:id/links', read, async (c) => {
-    const { cursor } = query(c, linksQuery);
+    const { cursor } = readQuery(c, linksQuery);
     return c.json(
       await listPageLinks(host, c.get('caller'), idParam(c), { cursor, limit: pageSize(c) }),
     );
@@ -155,7 +147,7 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
   );
   // `include=url` reveals the visitor's address, which the service limits to writers.
   app.get('/page-links/:id', read, async (c) => {
-    const { include } = query(c, linkQuery);
+    const { include } = readQuery(c, linkQuery);
     return c.json(await getPageLink(host, c.get('caller'), idParam(c), { reveal: !!include }));
   });
   app.post('/page-links/:id/revoke', write, async (c) =>
@@ -163,7 +155,7 @@ export function pageRoutes(app: Hono<AppEnv>, host: PagesHost) {
   );
 
   app.get('/page-submissions', read, async (c) => {
-    const { cursor, limit: _limit, ...filters } = query(c, submissionsQuery);
+    const { cursor, limit: _limit, ...filters } = readQuery(c, submissionsQuery);
     return c.json(
       await listPageSubmissions(host, c.get('caller'), filters, { cursor, limit: pageSize(c) }),
     );

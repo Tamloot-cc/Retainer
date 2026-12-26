@@ -3,12 +3,14 @@ import { Link } from '@tanstack/react-router';
 import { linkClass } from '../routes/jobs/decision.js';
 import { QueryError } from '../routes/state.js';
 import { useVoiceNumbers } from '../routes/voice-agents/numbers.js';
+import { WhatsAppPageSwitch } from '../routes/whatsapp/switch.js';
 import { Badge, Empty, Muted, Notice, Table, Td, Tr } from '../ui/index.js';
 import { SettingsSection } from '../ui/settings-section.js';
 
 /**
- * The workspace's phone numbers and the automation that answers each. Read-only:
- * the operator adds numbers, and an automation's Setup chooses the ones it answers.
+ * The workspace's phone numbers and the automation that answers each, with
+ * the WhatsApp page's switch. The operator adds numbers, and an automation's Setup
+ * chooses the ones it answers.
  */
 export function WorkspaceNumbers() {
   const { t } = useLingui();
@@ -83,6 +85,7 @@ export function WorkspaceNumbers() {
           ))}
         </Table>
       )}
+      <WhatsAppPageSwitch />
     </SettingsSection>
   );
 }

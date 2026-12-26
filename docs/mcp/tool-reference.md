@@ -17,6 +17,8 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 | Publish or pause a page, delete or restore it | `publish_page`, `unpublish_page`, `delete_page`, `restore_page` |
 | Share a page and manage its links | `create_page_link`, `list_page_links`, `get_page_link`, `revoke_page_link` |
 | Read, delete or restore a page's answers | `list_page_submissions`, `get_page_submission`, `delete_page_submission`, `restore_page_submission` |
+| Read the workspace's WhatsApp chats | `list_whatsapp_chats`, `get_whatsapp_chat` |
+| See whether the WhatsApp page is on, or turn it on or off for an Admin | `get_whatsapp_page`, `set_whatsapp_page` |
 | Prepare a draft for the person to look at first | `prepare_build`, `get_build_status` |
 | Check a voice agent | `get_voice_agent_capabilities`, `check_voice_agent` |
 | Preview a merge or a bulk delete | `preview_record_action`, `preview_bulk_delete` |

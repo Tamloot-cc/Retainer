@@ -141,6 +141,8 @@ type ShellProps = {
   /** The workspace agent's chat runs on this server (agent spec §6). */
   agentAvailable?: boolean;
   pagesAvailable?: boolean;
+  /** An Admin turned on the page of WhatsApp chats. */
+  whatsappOn?: boolean;
   /** Apps installed in the workspace that people open signed in, each on its own site. */
   apps?: ShellApp[];
   /** The View control in the account menu: Simple, Standard or Agent. */
@@ -447,6 +449,7 @@ function Sidebar({
   settingsActive,
   agentAvailable,
   pagesAvailable,
+  whatsappOn,
   apps,
   viewLevel,
   onViewLevelChange,
@@ -652,6 +655,15 @@ function Sidebar({
             to="/chat"
             icon={chatAnimation}
             label={t`Chat`}
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
+        ) : null}
+        {whatsappOn && showTool('whatsapp') ? (
+          <NavLink
+            to="/whatsapp"
+            icon={messageSquareAnimation}
+            label={t`WhatsApp`}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -1136,6 +1148,7 @@ function NavLink({
     | '/briefing'
     | '/automations'
     | '/chat'
+    | '/whatsapp'
     | '/dashboards'
     | '/pages'
     | '/recordings'

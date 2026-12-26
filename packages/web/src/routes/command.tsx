@@ -67,6 +67,7 @@ import {
   useDebounced,
   type ViewSearch,
 } from './state.js';
+import { useWhatsAppOn } from './whatsapp/state.js';
 
 const CreateRecordDialog = lazy(() =>
   import('./records/create-record.js').then((m) => ({ default: m.CreateRecordDialog })),
@@ -177,6 +178,7 @@ function PaletteContents({
   const display = useDisplay();
   const format = useUiFormat();
   const { session, schema } = useWorkspace();
+  const whatsappOn = useWhatsAppOn();
   const { recorder } = useRecorder(session);
   const titleOf = (record: { label: string | null }) => recordTitle(record, t`Untitled record`);
   const account = useAccount();
@@ -253,6 +255,9 @@ function PaletteContents({
     { id: 'automations', title: t`Automations`, icon: <Workflow size={17} />, to: '/automations' },
     // Always here, so a server without a Pages address can say how to set one.
     { id: 'pages', title: t`Pages`, icon: <FileText size={17} />, to: '/pages' },
+    ...(whatsappOn
+      ? [{ id: 'whatsapp', title: t`WhatsApp`, icon: <MessageSquare size={17} />, to: '/whatsapp' }]
+      : []),
     // The same test as the sidebar's link.
     ...(recorder
       ? [{ id: 'recordings', title: t`Recordings`, icon: <Disc size={17} />, to: '/recordings' }]

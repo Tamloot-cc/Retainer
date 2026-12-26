@@ -63,8 +63,15 @@ const PAGE_TOOLS = [
   'delete_page_submission',
   'restore_page_submission',
 ];
+const WHATSAPP_CHAT_TOOLS = [
+  'list_whatsapp_chats',
+  'get_whatsapp_chat',
+  'get_whatsapp_page',
+  'set_whatsapp_page',
+];
 const TOOLS = [
   ...PAGE_TOOLS,
+  ...WHATSAPP_CHAT_TOOLS,
   'aggregate_records',
   'apply_template',
   'change_extension',
@@ -512,6 +519,12 @@ describe('the discover_schema guide', () => {
         pages: ['create_page', 'publish_page', 'create_page_link', 'list_page_submissions'],
         jobs: JOB_GUIDE_TOOLS,
         voice_agents: ['check_voice_agent'],
+        whatsapp_chats: [
+          'list_whatsapp_chats',
+          'get_whatsapp_chat',
+          'get_whatsapp_page',
+          'set_whatsapp_page',
+        ],
       };
       expect([...named]).toEqual(expect.arrayContaining(entry[name] ?? ['log_event']));
       expect([...named].filter((word) => !known.has(word))).toEqual([]);

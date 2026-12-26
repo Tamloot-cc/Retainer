@@ -35,6 +35,8 @@ export type Session = {
   agentAvailable?: true;
   /** Pages has an origin, so drafts can be previewed, published and shared. */
   pagesAvailable?: true;
+  /** An Admin turned the WhatsApp page on, so members can read the chats. */
+  whatsappPage?: true;
 };
 export type FieldView = Omit<FieldDefinition, 'description' | 'settings'> & {
   description: string | null;
@@ -123,6 +125,7 @@ export const WORKSPACE_BINDING_REQUIREMENTS = {
 
 export const SIMPLE_SIDEBAR_TOOLS = [
   'chat',
+  'whatsapp',
   'calendar',
   'dashboards',
   'pages',

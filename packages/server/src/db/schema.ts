@@ -5174,6 +5174,18 @@ export const whatsappNumberMessages = pgTable(
   ],
 ).enableRLS();
 
+/** Whether a workspace's members can read its chats. Only `whatsapp-chats` uses it. */
+export const whatsappPage = pgTable(
+  'whatsapp_page',
+  {
+    workspaceId: workspaceId().primaryKey(),
+    isOn: boolean('is_on').notNull(),
+    changedBy: jsonb('changed_by').$type<Actor>().notNull(),
+    changedAt: timestamptz('changed_at').notNull().defaultNow(),
+  },
+  (t) => [tenantPolicy('whatsapp_page_workspace', t.workspaceId)],
+).enableRLS();
+
 // Ingress and maintenance resolve identities and due work before a workspace
 // is known. Ordinary workspace transactions retain the workspace policy.
 function agentWhatsAppRegistryPolicy(name: string) {

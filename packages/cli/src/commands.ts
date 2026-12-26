@@ -695,6 +695,29 @@ export const commandGroups = [
     ],
   },
   {
+    title: 'WhatsApp',
+    commands: [
+      [
+        'whatsapp chats',
+        '[--query <text>] [--object <name> | --unmatched] [--record <id>] [--number <phone>] [--cursor <cursor>]',
+        'Workspace · read. Newest first; --unmatched lists chats with nobody in Retainer. Nothing here sends a message',
+        'whatsapp chats --query dana',
+      ],
+      [
+        'whatsapp chat',
+        '<chat> [--cursor <cursor>]',
+        'Workspace · read. Messages newest first; --cursor continues to older ones',
+        'whatsapp chat <chat>',
+      ],
+      [
+        'whatsapp page',
+        '[on|off]',
+        'Workspace admin · acts for you, or elevation. On lets everyone in the workspace read the chats; without a value it shows the state',
+        'whatsapp page on',
+      ],
+    ],
+  },
+  {
     title: 'Workspace agent',
     commands: [
       [

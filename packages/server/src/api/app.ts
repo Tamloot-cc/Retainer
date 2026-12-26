@@ -47,6 +47,7 @@ import { outboundCalls } from '../voice-agents/calls.js';
 import { CustomerConversations } from '../voice-agents/conversation.js';
 import { CustomerLines } from '../voice-agents/lines.js';
 import { CustomerLinks } from '../voice-agents/links.js';
+import { whatsappNumbers } from '../voice-agents/numbers.js';
 import { httpCustomerPreview } from '../voice-agents/preview.js';
 import {
   CUSTOMER_TEXT_MODEL,
@@ -95,6 +96,7 @@ import { customerRuntimeRoutes, voiceAgentRoutes } from './routes/voice-agents.j
 import { webReadRoutes } from './routes/web-read.js';
 import { webhookIngress, webhookRuntime } from './routes/webhooks.js';
 import { whatsappRoutes } from './routes/whatsapp.js';
+import { whatsappChatRoutes } from './routes/whatsapp-chats.js';
 import { workspaceSimpleSidebarRoutes } from './routes/workspace-simple-sidebar.js';
 import { workspaceTimeZoneRoutes } from './routes/workspace-time-zone.js';
 
@@ -522,6 +524,7 @@ export function createApp(deps: AppDeps) {
   viewRoutes(v1, deps.sql);
   dashboardRoutes(v1, deps.sql);
   pageRoutes(v1, { sql: deps.sql, origin: deps.pagesOrigin });
+  whatsappChatRoutes(v1, { sql: deps.sql, whatsappNumbers });
   buildRoutes(v1, builds);
   voiceAgentRoutes(v1, customerConversations, builds);
   featureActivityRoutes(v1, deps.sql);

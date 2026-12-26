@@ -1521,6 +1521,16 @@
       "required": ["revision"],
       "additionalProperties": false
     },
+    "set-whatsapp-page": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": ["on"],
+      "additionalProperties": false
+    },
     "create-record": {
       "type": "object",
       "properties": {
@@ -16212,6 +16222,10 @@
         "pagesAvailable": {
           "type": "boolean",
           "const": true
+        },
+        "whatsappPage": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": ["workspace", "actor", "scopes", "person"]
@@ -22277,6 +22291,200 @@
         "program",
         "issues"
       ]
+    },
+    "WhatsAppChat": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "number": {
+          "type": "string",
+          "description": "The workspace’s number."
+        },
+        "contact": {
+          "type": "object",
+          "properties": {
+            "phone": {
+              "description": "Null when the person hides their number.",
+              "type": ["string", "null"]
+            },
+            "name": {
+              "description": "The name on their WhatsApp profile.",
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["phone", "name"]
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RecordReference"
+          },
+          "description": "Every record with the contact’s number."
+        },
+        "lastMessage": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WhatsAppChatMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastMessageAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "unsavedMessages": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "About how many messages came too fast to save."
+        }
+      },
+      "required": [
+        "id",
+        "number",
+        "contact",
+        "records",
+        "lastMessage",
+        "lastMessageAt",
+        "unsavedMessages"
+      ]
+    },
+    "WhatsAppChatMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["in", "out"],
+          "description": "in is from the contact, out from the workspace."
+        },
+        "author": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Actor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who sent it, or null for the contact."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["text", "template", "attachment"]
+        },
+        "text": {
+          "type": ["string", "null"]
+        },
+        "buttons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The labels of a template’s buttons."
+        },
+        "attachment": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["type"]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The file’s MIME type. The file itself is not kept."
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["sent", "failed", "uncertain"]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What was sent, not what arrived. Null for a received message."
+        },
+        "sentAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "direction",
+        "author",
+        "kind",
+        "text",
+        "buttons",
+        "attachment",
+        "status",
+        "sentAt"
+      ]
+    },
+    "WhatsAppPageState": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "numbers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "number": {
+                "type": "string"
+              },
+              "connected": {
+                "type": "boolean",
+                "description": "False once the number left the workspace."
+              }
+            },
+            "required": ["number", "connected"]
+          }
+        },
+        "changedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Actor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "changedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["on", "numbers", "changedBy", "changedAt"]
     },
     "PageSummary": {
       "type": "object",

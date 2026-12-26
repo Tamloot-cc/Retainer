@@ -1,6 +1,6 @@
 # WhatsApp page, version 0: read-only
 
-Status: **partly built** 2026-12-26: the channel (§3). The page is not built.
+Status: **built** 2026-12-26. The live check in §9 is still open.
 
 A page where members, and their agents, read every WhatsApp chat of the
 workspace. Nobody writes from it. It is the first part of
@@ -103,7 +103,7 @@ Worked out when read, never stored (v1 §4):
 
 - **One match:** a record of any object with this number in a phone field. The
   chat shows its name, avatar and object. The name opens the record's side
-  sheet.
+  sheet. Events don't name a chat, only the lists under **Records** do.
 - **Several:** all of them.
 - **None:** the WhatsApp profile name and the number, if it is visible. Adding
   the number to a record, in the usual way, names the chat at once.
@@ -150,6 +150,7 @@ version 1. Version 0 is the same without the composer, **Needs a reply**,
 | --- | --- | --- |
 | `list_whatsapp_chats` | `retainer whatsapp chats` | Chats with matched records and the last message. Same search and filter as the page, and by record |
 | `get_whatsapp_chat` | `retainer whatsapp chat <chat>` | Messages, newest first, with authors and status |
+| `get_whatsapp_page` | `retainer whatsapp page` | Whether the page is on, and its numbers |
 | `set_whatsapp_page` | `retainer whatsapp page on`, or `off` | Turns the page on or off, for an Admin |
 
 - Both read tools return a limited page of results, with a cursor for the next.

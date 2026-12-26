@@ -419,8 +419,9 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
 ### 5.3a Shell
 
 - The sidebar starts with the workspace switcher and **Search** (⌘K).
-  The main links are **Home**, **Chat**, **Calendar**, **Dashboards**,
-  **Pages** and **Automations**. Chat and Dashboards appear when the workspace agent is
+  The main links are **Home**, **Chat**, **WhatsApp**, **Calendar**,
+  **Dashboards**, **Pages** and **Automations**. WhatsApp appears while an Admin
+  has its page on. Chat and Dashboards appear when the workspace agent is
   available, and Pages when the server has a Pages address, except in Simple. Home carries the count of items waiting for review. In Simple it opens Needs you, Today and Recent activity. In Standard and above it opens the inbox when there are items, otherwise the activity feed.
 - **Record** follows Automations for members who can write, once an admin
   turns Recording on ([recording spec](docs/specs/recording.md) §12). It
@@ -1078,6 +1079,28 @@ workspace. A page has four tabs: **Content**, **Preview**, **Links** and
   which says what the operator must set and keeps drafts and answers readable.
 
 Screens are in `routes/pages/`. See the [Pages spec](docs/specs/pages.md).
+
+### 5.16 WhatsApp — `/app/whatsapp`
+
+The chats on the workspace's WhatsApp numbers, to read. `/app/whatsapp/:chat`
+opens one beside the list. On a phone, the list and the chat are separate
+screens. The search and the filters are in the address.
+
+- The list is polled every 10 seconds and the open chat every 5, while the tab
+  is visible. Each refresh reads every part that was scrolled to, so longer
+  lists refresh less often.
+- **No row moves under the pointer.** While someone points at the list, moves
+  through it by keyboard or has scrolled it, rows update where they are. New
+  chats, and chats that would move up, wait behind an "N new" button.
+- The chat opens at its newest message and follows new ones from there. Older
+  messages load above without moving what is being read.
+- Each message reads in its own direction. The person is on the start side and
+  the workspace on the end side.
+- An Admin's switch is in **Settings → Connections → Phone numbers**. The
+  sidebar follows it at once, and other open tabs on their next load.
+
+Screens are in `routes/whatsapp/`, their looks in `ui/chats.tsx`. See the
+[spec](docs/specs/whatsapp-page-v0.md).
 
 ### Not in v1
 
