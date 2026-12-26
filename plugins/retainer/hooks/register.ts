@@ -70,6 +70,7 @@ const READ_TOOLS = [
   'get_page_submission',
   'list_whatsapp_chats',
   'get_whatsapp_chat',
+  'get_whatsapp_page',
   'get_voice_agent_capabilities',
   'get_voice_agent',
   'get_voice_conversation',

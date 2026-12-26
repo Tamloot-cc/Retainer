@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Caller } from '../../caller.js';
 import {
   getWhatsAppChat,
+  getWhatsAppPage,
   listWhatsAppChats,
   setWhatsAppPage,
   type WhatsAppChatsHost,
@@ -44,6 +45,17 @@ export function registerWhatsAppChatTools(
       annotations: read,
     },
     ({ id, ...options }) => run(caller, 'read', () => getWhatsAppChat(host, caller, id, options)),
+  );
+  server.registerTool(
+    'get_whatsapp_page',
+    {
+      title: 'Check the WhatsApp page',
+      description:
+        'Whether the WhatsApp page is on, who last changed it, and the numbers it covers. connected says whether a number has WhatsApp in this workspace now; one that does not keeps its earlier chats readable.',
+      inputSchema: z.strictObject({}),
+      annotations: read,
+    },
+    () => run(caller, 'read', () => getWhatsAppPage(host, caller)),
   );
   server.registerTool(
     'set_whatsapp_page',

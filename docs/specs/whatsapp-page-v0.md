@@ -150,6 +150,7 @@ version 1. Version 0 is the same without the composer, **Needs a reply**,
 | --- | --- | --- |
 | `list_whatsapp_chats` | `retainer whatsapp chats` | Chats with matched records and the last message. Same search and filter as the page, and by record |
 | `get_whatsapp_chat` | `retainer whatsapp chat <chat>` | Messages, newest first, with authors and status |
+| `get_whatsapp_page` | `retainer whatsapp page` | Whether the page is on, and its numbers |
 | `set_whatsapp_page` | `retainer whatsapp page on`, or `off` | Turns the page on or off, for an Admin |
 
 - Both read tools return a limited page of results, with a cursor for the next.

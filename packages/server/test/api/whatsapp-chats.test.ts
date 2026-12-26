@@ -278,6 +278,7 @@ it('gives an agent the same chat over MCP, and keeps saving while the page is of
   expect(chat.body).toEqual(await f.sdk.whatsAppChat(id));
   expect(chat.body.messages.map(({ text }) => text)).toEqual(['Yes', 'Can I come at 5?']);
   expect((await agent.call('get_guide', { name: 'whatsapp_chats' })).body).toContain('only read');
+  expect((await agent.call('get_whatsapp_page', {})).body).toEqual(await f.sdk.whatsAppPage());
   expect((await agent.call('set_whatsapp_page', { on: false })).isError).toBe(true);
 
   await f.sdk.setWhatsAppPage(false);

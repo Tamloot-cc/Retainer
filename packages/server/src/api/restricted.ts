@@ -55,6 +55,7 @@ const mcpTools = new Set([
   'get_page_submission',
   'list_whatsapp_chats',
   'get_whatsapp_chat',
+  'get_whatsapp_page',
 ]);
 
 /** Only audited paths reach their usual auth, validation and services. */
