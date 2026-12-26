@@ -1,5 +1,7 @@
 import { EVENT_CONTENT_MAX, isoDateTimeSchema } from '@retainer/shared';
 import { z } from 'zod';
+import { parseHandle } from '../memory/handles.js';
+import { phoneTail } from '../records/derive.js';
 
 export const sourceBindingSchema = z.strictObject({
   accountId: z.string().min(1).max(500).optional(),
@@ -17,6 +19,25 @@ export const reserveSourceBatchSchema = z
   .refine((input) => new Set(input.externalIds).size === input.externalIds.length, {
     message: 'duplicate source identities',
   });
+const emailAddress = z
+  .email()
+  .max(320)
+  .transform((s) => s.toLowerCase());
+const phoneNumbers = z
+  .array(
+    z
+      .string()
+      .max(64)
+      .refine(
+        (s) => {
+          const handle = parseHandle(s);
+          return handle?.kind === 'phone' && phoneTail(handle.value) !== null;
+        },
+        { message: 'not a full phone number' },
+      ),
+  )
+  .max(200);
+
 export const prepareSourceSchema = z.strictObject({
   participants: z
     .array(
@@ -54,19 +75,28 @@ export const sourceEventSchema = z.strictObject({
     fields: z.record(z.string(), z.unknown()).default({}),
     participants: z
       .array(
-        z.strictObject({
-          email: z
-            .email()
-            .max(320)
-            .transform((s) => s.toLowerCase()),
-          name: z.string().max(200).optional(),
-          /** Trusted provider evidence, accepted only from a release-pinned ingestion function. */
-          contacted: z.boolean().default(false),
-        }),
+        z
+          .strictObject({
+            email: emailAddress.optional(),
+            /** The same person's other addresses. */
+            otherEmails: z.array(emailAddress).max(200).optional(),
+            /** The same person's numbers, tried when no email matches. */
+            phones: phoneNumbers.optional(),
+            name: z.string().max(200).optional(),
+            /** Trusted provider evidence, accepted only from a release-pinned ingestion function. */
+            contacted: z.boolean().default(false),
+          })
+          .refine((p) => p.email || p.otherEmails?.length || p.phones?.length, {
+            message: 'give an email or a phone',
+          }),
       )
       .max(200)
       .default([]),
     about: z.array(z.uuid()).max(200).default([]),
+    /** Skip an event not imported yet when nobody in it is already in the workspace. */
+    onlyKnownPeople: z.boolean().optional(),
+    /** Remember who nobody matched, so a scan can find this item once they are in the workspace. */
+    awaitPeople: z.boolean().optional(),
   }),
 });
 export type SourceEventInput = z.infer<typeof sourceEventSchema>;
@@ -96,14 +126,9 @@ export const sourceTaskBatchSchema = z
           externalId: z.string().min(1).max(500),
           title: z.string().min(1).max(20000),
           status: z.enum(['open', 'done']),
-          contactEmails: z
-            .array(
-              z
-                .email()
-                .max(320)
-                .transform((s) => s.toLowerCase()),
-            )
-            .max(200),
+          contactEmails: z.array(emailAddress).max(200),
+          /** Tried when no email matches. */
+          contactPhones: phoneNumbers.optional(),
         }),
       )
       .max(500),

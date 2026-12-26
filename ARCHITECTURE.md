@@ -1196,8 +1196,10 @@ the response lists the unmatched ones so the agent can create those people
 itself or leave them. After creating a person, the agent re-logs the same event
 with the same handle and role plus the new record ID to link that participant.
 Recording notes can create a person for a guest identified by a unique email. Phones are not unique (numbers are shared and reassigned), so a participant known only
-by phone stays unresolved unless the agent passes its record ID. Matching a
-phone held by exactly one live record is a later option.
+by phone stays unresolved unless the agent passes its record ID. Source
+extensions are the exception: when a contact's emails match nobody, the importer
+links the one live person holding their phone, with or without a country code
+(`sources/people.ts`). A number held by several people links to none of them.
 
 A record ID the agent passes, as a participant or in `about`, is used as
 given, after following merges; an unknown or deleted one fails the call,

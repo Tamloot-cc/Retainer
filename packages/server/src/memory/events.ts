@@ -406,6 +406,40 @@ export async function addEventLinks(
 }
 
 /**
+ * Points a managed event's unresolved participants at people added since it was
+ * imported. Only its importer calls this. What the source said stays as it was:
+ * no participant is added, removed or moved to another record.
+ */
+export async function resolveSourceParticipants(
+  tx: Tx,
+  context: WriteContext,
+  eventId: string,
+  people: ReadonlyMap<string, string>,
+): Promise<void> {
+  const [event] = await tx`
+    select id from records
+    where id = ${eventId} and workspace_id = ${context.workspaceId} and deleted_at is null
+    for no key update`;
+  if (!event) return;
+  const open = await tx<{ id: string; handle: string }[]>`
+    select id, handle from event_links
+    where workspace_id = ${context.workspaceId} and event_id = ${eventId}
+      and link = 'participant' and record_id is null
+      and handle = any(${[...people.keys()]}::text[])`;
+  if (!open.length) return;
+  const targets = await lockLinkTargets(tx, context.workspaceId, context.schema, [
+    ...new Set(people.values()),
+  ]);
+  await context.changes?.capture(tx, eventId);
+  for (const { id, handle } of open) {
+    const target = targets.get(people.get(handle) ?? '');
+    if (target && !target.deleted && !target.isEvent)
+      await tx`update event_links set record_id = ${target.id}, unmatched_reason = null
+        where id = ${id} and record_id is null`;
+  }
+}
+
+/**
  * Removes one participant, or one record from the `about` list, from an
  * event (1.3). Only a person removes links: what an agent logged stays
  * until someone decides otherwise.

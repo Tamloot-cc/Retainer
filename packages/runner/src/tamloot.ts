@@ -39,10 +39,19 @@ const DAY = 86400000,
   PAGE = 'tamloot-scan';
 const settingsSchema = z.object({
   shareMeetings: z.literal(true),
-  backfillDays: z.number().int().min(1).max(3650),
+  backfillDays: z.number().int().min(0).max(3650),
   createPeople: z.enum(['never', 'everyone']),
+  onlyKnownPeople: z.boolean().default(false),
 });
-const feedSchema = z.object({ cursor: z.string().min(1).max(8000) });
+const feedSchema = z.object({
+  cursor: z.string().min(1).max(8000),
+  /**
+   * The start of the history the member chose. The feed also reports edits to
+   * older meetings, which aren't imported unless they already were. Absent on
+   * connections made before it was kept: those import any edited meeting.
+   */
+  since: z.iso.datetime().optional(),
+});
 const progressSchema = z.strictObject({
   scanId: z.uuid(),
   epoch: z.uuid(),
@@ -64,6 +73,13 @@ const importChild = (item: string, key: string): Child => ({
   input: { sourceItemId: item },
   dedupeKey: `sync:${key}:${item}`,
 });
+/** Covers the chosen history, and everything since the last scan when the feed lost its place. */
+function recoveryScan(days: number, lastSuccessfulScanAt: string | null): SourceScan {
+  const scan = backfill(days);
+  return lastSuccessfulScanAt && Date.parse(lastSuccessfulScanAt) < Date.parse(scan.from)
+    ? { ...scan, from: new Date(lastSuccessfulScanAt).toISOString() }
+    : scan;
+}
 function backfill(days: number): SourceScan {
   const now = Date.now();
   return {
@@ -106,6 +122,18 @@ async function start(
   await sdk.beginSourceScan(id, scan);
   await sdk.extensionCheckpoint(id, { children: [scanChild(scan, `kick:${scan.scanId}:${kick}`)] });
 }
+/** Imports again the meetings with someone added to the workspace since. */
+async function importAwaited(sdk: RetainerClient, id: string) {
+  const { items } = await sdk.awaitedSourceItems(id);
+  if (!items.length) return;
+  // One that keeps failing is tried again hourly, or at once when someone else in it is added.
+  const hour = Math.floor(Date.now() / 3600000);
+  await sdk.extensionCheckpoint(id, {
+    children: items.map(({ sourceItemId, people }) =>
+      importChild(sourceItemId, `awaited:${hour}:${digest(people.join())}`),
+    ),
+  });
+}
 async function scanPage(
   sdk: RetainerClient,
   id: string,
@@ -127,7 +155,7 @@ async function scanPage(
       parsed = feedSchema.safeParse(saved?.value);
     if (!parsed.success) {
       const head = await provider.request('/v1/changes/head', tamlootHead),
-        recovery = backfill(days);
+        recovery = recoveryScan(days, status.lastSuccessfulScanAt);
       await sdk.extensionCheckpoint(id, {
         scanComplete: { scanId: scan.scanId, through: scan.through },
         kv: {
@@ -148,10 +176,14 @@ async function scanPage(
     } catch (error) {
       if (!(error instanceof TamlootError) || error.code !== 'provider_cursor_expired') throw error;
       const head = await provider.request('/v1/changes/head', tamlootHead),
-        recovery = backfill(days);
+        recovery = recoveryScan(days, status.lastSuccessfulScanAt);
       await sdk.extensionCheckpoint(id, {
         scanComplete: { scanId: scan.scanId, through: scan.through },
-        kv: { key: FEED, expectedRevision: saved!.revision, value: { cursor: head.data.cursor } },
+        kv: {
+          key: FEED,
+          expectedRevision: saved!.revision,
+          value: { ...parsed.data, cursor: head.data.cursor },
+        },
         children: [scanChild(recovery, `recovery:${recovery.scanId}`)],
       });
       return;
@@ -172,7 +204,11 @@ async function scanPage(
       children.push(scanChild(scan, `feed:${scan.scanId}:${digest(page.next_cursor)}`));
     await sdk.extensionCheckpoint(id, {
       children,
-      kv: { key: FEED, expectedRevision: saved!.revision, value: { cursor: page.next_cursor } },
+      kv: {
+        key: FEED,
+        expectedRevision: saved!.revision,
+        value: { ...parsed.data, cursor: page.next_cursor },
+      },
       ...(!page.has_more ? { scanComplete: { scanId: scan.scanId, through: scan.through } } : {}),
     });
     return;
@@ -186,7 +222,8 @@ async function scanPage(
           scanId: scan.scanId,
           epoch: randomUUID(),
           page: 0,
-          pass: 0,
+          // No history was asked for: only meetings imported before are checked again.
+          pass: scan.from === scan.through ? 2 : 0,
           offset: 0,
           localCursor: null,
           done: false,
@@ -239,12 +276,19 @@ async function scanPage(
   });
 }
 export function tamlootParticipants(session: z.infer<typeof tamlootSession>['data']) {
-  const people = new Map<string, { email: string; name?: string; contacted: boolean }>();
-  for (const person of session.participants)
-    for (const email of person.emails)
-      people.set(email, { email, ...(person.name ? { name: person.name } : {}), contacted: false });
-  if (people.size > 200) throw new TamlootError('provider_participants_exceed_limit');
-  return [...people.values()];
+  return session.participants.flatMap(({ name, emails, phones }) => {
+    const [email, ...otherEmails] = emails;
+    if (!email && !phones.length) return [];
+    return [
+      {
+        ...(email ? { email } : {}),
+        ...(otherEmails.length ? { otherEmails } : {}),
+        ...(phones.length ? { phones } : {}),
+        ...(name ? { name } : {}),
+        contacted: false,
+      },
+    ];
+  });
 }
 export function tamlootSummary(notes: z.infer<typeof tamlootSession>['data']['notes']) {
   return notes
@@ -282,6 +326,7 @@ async function importSession(
   id: string,
   provider: TamlootProvider,
   itemId: string,
+  onlyKnownPeople: boolean,
   approvedBindings?: Invocation['bindings'],
 ) {
   const bindings = approvedBindings ?? (await sdk.extensionBindings(id));
@@ -298,6 +343,10 @@ async function importSession(
     ).data;
     if (session.id !== item.externalId) throw new TamlootError('provider_identity_mismatch');
     if (session.recording_status !== 'completed') return;
+    if (!item.revisionId) {
+      const { since } = feedSchema.safeParse((await sdk.extensionKv(id, FEED))?.value).data ?? {};
+      if (since && Date.parse(session.session_date) < Date.parse(since)) return;
+    }
     snapshot = syncTasks
       ? await provider.request('/v1/tasks', tamlootTasks, { session_id: session.id })
       : { data: [] };
@@ -314,7 +363,7 @@ async function importSession(
   await sdk.prepareSourceItem(
     id,
     itemId,
-    participants.map((p) => p.email),
+    participants.flatMap((p) => p.email ?? []),
   );
   const result = await sdk.syncSourceEvent(id, {
     sourceItemId: itemId,
@@ -326,6 +375,8 @@ async function importSession(
       title: session.title ?? 'Tamloot meeting',
       summary: tamlootSummary(session.notes),
       participants,
+      ...(onlyKnownPeople ? { onlyKnownPeople } : {}),
+      awaitPeople: true,
     },
   });
   if ('skipped' in result || result.stale || !syncTasks) return;
@@ -340,6 +391,7 @@ async function importSession(
       title: task.content,
       status: task.status,
       contactEmails: task.contact_emails,
+      ...(task.contact_phones.length ? { contactPhones: task.contact_phones } : {}),
     })),
     snapshot.data.length < 500,
   );
@@ -415,10 +467,28 @@ export async function executeTamloot(
           // Retried setup can reuse that scan, and a poll cannot overtake its backfill.
           await sdk.extensionCheckpoint(id, {
             children: [scanChild(scan, `connect:${scan.scanId}`)],
-            kv: { key: FEED, expectedRevision: null, value: { cursor: head.data.cursor } },
+            kv: {
+              key: FEED,
+              expectedRevision: null,
+              value: { cursor: head.data.cursor, since: scan.from },
+            },
           });
           await sdk.beginSourceScan(id, scan);
-        } else await start(sdk, id, settings.data.backfillDays, invocation.runId, true);
+        } else {
+          // Reconnecting can reach further back, never less: meetings held while disconnected count.
+          const feed = feedSchema.safeParse(cursor.value),
+            from = backfill(settings.data.backfillDays).from;
+          if (feed.success && feed.data.since && Date.parse(from) < Date.parse(feed.data.since))
+            await sdk.extensionCheckpoint(id, {
+              children: [],
+              kv: {
+                key: FEED,
+                expectedRevision: cursor.revision,
+                value: { ...feed.data, since: from },
+              },
+            });
+          await start(sdk, id, settings.data.backfillDays, invocation.runId, true);
+        }
       };
       if (invocation.functionId === TAMLOOT.connect) {
         if (access) {
@@ -445,9 +515,10 @@ export async function executeTamloot(
         if (!access.store?.current) throw new TamlootError('provider_unauthorized');
         await access.drain();
       }
-      if (invocation.functionId === TAMLOOT.poll)
+      if (invocation.functionId === TAMLOOT.poll) {
         await start(sdk, id, settings.data.backfillDays, invocation.runId, false);
-      else if (invocation.functionId === TAMLOOT.scan)
+        await importAwaited(sdk, id);
+      } else if (invocation.functionId === TAMLOOT.scan)
         await scanPage(
           sdk,
           id,
@@ -461,6 +532,7 @@ export async function executeTamloot(
           id,
           provider,
           z.strictObject({ sourceItemId: z.uuid() }).parse(invocation.input).sourceItemId,
+          settings.data.onlyKnownPeople,
           invocation.bindings,
         );
       return { status: 'succeeded' };

@@ -27,7 +27,11 @@ beforeAll(async () => {
     new SecretCipher('test', new Map([['test', randomBytes(32)]])),
   );
 });
-async function fixture(createPeople: 'never' | 'everyone' = 'everyone', custom = false) {
+async function fixture(
+  createPeople: 'never' | 'everyone' = 'everyone',
+  custom = false,
+  settings: { onlyKnownPeople?: boolean; backfillDays?: number } = {},
+) {
   const manifest = tamlootManifest({
       packageDigest: 'a'.repeat(64),
       handlerDigest: 'b'.repeat(64),
@@ -158,7 +162,11 @@ async function fixture(createPeople: 'never' | 'everyone' = 'everyone', custom =
   const input = {
     registrationId: manifest.universalId,
     version: manifest.version,
-    settings: { shareMeetings: true, createPeople },
+    settings: {
+      shareMeetings: true,
+      createPeople,
+      onlyKnownPeople: settings.onlyKnownPeople ?? false,
+    },
     bindings: custom
       ? {
           person: {
@@ -212,10 +220,20 @@ async function fixture(createPeople: 'never' | 'everyone' = 'everyone', custom =
     accountId = randomUUID(),
     task1 = randomUUID(),
     task2 = randomUUID();
+  let participants: { name: string; emails: string[]; phones?: string[] }[] = [
+    { name: 'Participant', emails: ['participant@tamloot.test'] },
+  ];
+  let sessionDate = new Date(Date.now() - 86400000).toISOString();
   let version = 1,
     status = 200,
     expire = false,
-    taskRows = [
+    taskRows: {
+      id: string;
+      content: string;
+      status: string;
+      contact_emails: string[];
+      contact_phones?: string[];
+    }[] = [
       {
         id: task1,
         content: 'First action',
@@ -289,10 +307,10 @@ async function fixture(createPeople: 'never' | 'everyone' = 'everyone', custom =
         data: {
           id: sessionId,
           revision: version,
-          session_date: '2026-11-01T12:00:00Z',
+          session_date: sessionDate,
           title: `Meeting ${version}`,
           recording_status: 'completed',
-          participants: [{ name: 'Participant', emails: ['participant@tamloot.test'] }],
+          participants,
           notes: [{ title: 'Notes', content: 'a'.repeat(22000) }],
           transcript: 'NEVER IMPORT TRANSCRIPT',
           google_doc_link: 'NEVER IMPORT LINK',
@@ -354,7 +372,10 @@ async function fixture(createPeople: 'never' | 'everyone' = 'everyone', custom =
     expect(stage.status).toBe(201);
     const connected = await app.request(`${base}/connections`, {
       key: keys.member,
-      body: { settings: { backfillDays: 31 }, secretRefs: { apiKey: stage.body.pendingSecretId } },
+      body: {
+        settings: { backfillDays: settings.backfillDays ?? 31 },
+        secretRefs: { apiKey: stage.body.pendingSecretId },
+      },
     });
     expect(connected.status).toBe(201);
     return connected.body.id as string;
@@ -392,6 +413,12 @@ async function fixture(createPeople: 'never' | 'everyone' = 'everyone', custom =
       const run = await queue.claim(workspace.id, next.id, 'tamloot-step');
       if (!run) throw new Error('missing next fixture claim');
       return { functionId: run.functionId, result: await execute(run) };
+    },
+    setParticipants: (v: typeof participants) => {
+      participants = v;
+    },
+    setSessionDate: (v: string) => {
+      sessionDate = v;
     },
     setVersion: (v: number) => {
       version = v;
@@ -767,5 +794,177 @@ describe('Tamloot supported contact creation policies', () => {
     expect(await db.owner`select id from source_tasks where installation_id=${h.id}`).toHaveLength(
       2,
     );
+  }, 60000);
+});
+
+describe('Tamloot people matching', () => {
+  type Harness = Awaited<ReturnType<typeof fixture>>;
+  const person = async (h: Harness, values: Record<string, unknown>) => {
+    const created = await h.app.request('/v1/objects/person/records', {
+      key: h.keys.admin,
+      body: { values },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    return created.body.id as string;
+  };
+  const people = async (h: Harness) =>
+    (await h.app.request('/v1/objects/person/query', { key: h.keys.admin, body: {} })).body
+      .records as { id: string; data?: unknown }[];
+  const meetings = async (h: Harness) =>
+    (
+      await h.app.request('/v1/events/query', {
+        key: h.keys.admin,
+        body: { filter: { type: { eq: 'meeting' } } },
+      })
+    ).body.records as { id: string }[];
+  const links = (h: Harness) => db.owner<{ handle: string; record_id: string | null }[]>`
+    select l.handle, l.record_id from event_links l
+    join source_revisions r on r.event_id = l.event_id and r.is_current
+    where l.workspace_id = ${h.workspace} and l.link = 'participant' order by l.handle`;
+  const allSucceeded = (results: { status: string }[]) =>
+    expect(results.filter((r) => r.status !== 'succeeded')).toEqual([]);
+
+  it('falls back to the phone, saved with or without a country code, for meetings and tasks', async () => {
+    const h = await fixture();
+    const id = await person(h, { name: 'Dana', phones: '+972 50-123-4567' });
+    const local = await person(h, { name: 'Noa', phones: '050-7654321' });
+    h.setParticipants([
+      { name: 'Dana', emails: ['new@tamloot.test'], phones: ['050-1234567'] },
+      { name: 'Noa', emails: [], phones: ['972507654321'] },
+    ]);
+    h.setTasks([
+      {
+        id: h.task1,
+        content: 'Call Noa',
+        status: 'open',
+        contact_emails: [],
+        contact_phones: ['+972507654321'],
+      },
+    ]);
+    await h.connect();
+    allSucceeded(await h.drain());
+    expect(new Set((await links(h)).map((l) => l.record_id))).toEqual(new Set([id, local]));
+    expect(await people(h)).toHaveLength(2);
+    const context = await h.app.request(`/v1/records/${local}/context`, { key: h.keys.admin });
+    expect(context.body.linkedRecords).toMatchObject([
+      { object: 'task', items: [expect.objectContaining({ title: 'Call Noa' })] },
+    ]);
+  }, 60000);
+
+  it('prefers the email, and does not guess between people who share a number', async () => {
+    const h = await fixture('never');
+    const byEmail = await person(h, { name: 'Dana', emails: 'dana@tamloot.test' });
+    await person(h, { name: 'Parent', phones: '0501234567' });
+    await person(h, { name: 'Child', phones: '+972501234567' });
+    h.setParticipants([
+      { name: 'Dana', emails: ['dana@tamloot.test'], phones: ['0501234567'] },
+      { name: 'Unclear', emails: [], phones: ['972501234567'] },
+    ]);
+    await h.connect();
+    allSucceeded(await h.drain());
+    expect(await links(h)).toEqual([
+      { handle: '972501234567', record_id: null },
+      { handle: 'dana@tamloot.test', record_id: byEmail },
+    ]);
+    expect(await people(h)).toHaveLength(3);
+  }, 60000);
+
+  it('creates one person for a contact with two emails and a phone, and finds them again', async () => {
+    const h = await fixture();
+    h.setParticipants([
+      { name: 'Dana', emails: ['dana@tamloot.test', 'dana@home.test'], phones: ['0501234567'] },
+      { name: 'Noa', emails: [], phones: ['0507654321'] },
+    ]);
+    await h.connect();
+    allSucceeded(await h.drain());
+    expect(await people(h)).toHaveLength(2);
+    h.setParticipants([
+      { name: 'Dana', emails: ['dana@home.test'] },
+      { name: 'Noa', emails: [], phones: ['+972507654321'] },
+    ]);
+    h.setVersion(2);
+    allSucceeded(await h.poll());
+    expect(await people(h)).toHaveLength(2);
+    expect((await links(h)).every((l) => l.record_id)).toBe(true);
+  }, 60000);
+
+  it('imports only meetings with someone already in the workspace when asked to', async () => {
+    const h = await fixture('everyone', false, { onlyKnownPeople: true });
+    await h.connect();
+    allSucceeded(await h.drain());
+    expect(await meetings(h)).toHaveLength(0);
+    expect(await people(h)).toHaveLength(0);
+    expect(await db.owner`select 1 from source_tasks where installation_id = ${h.id}`).toHaveLength(
+      0,
+    );
+    await person(h, { name: 'Participant', emails: 'participant@tamloot.test' });
+    h.setVersion(2);
+    allSucceeded(await h.poll());
+    expect(await meetings(h)).toHaveLength(1);
+  }, 60000);
+
+  it('imports no history with 0 days, even when an old meeting is edited', async () => {
+    const h = await fixture('everyone', false, { backfillDays: 0 });
+    await h.connect();
+    allSucceeded(await h.drain());
+    expect(h.requests).not.toContain('/v1/sessions');
+    allSucceeded(await h.poll());
+    expect(await meetings(h)).toHaveLength(0);
+    h.setSessionDate(new Date(Date.now() + 60000).toISOString());
+    h.setVersion(2);
+    allSucceeded(await h.poll());
+    expect(await meetings(h)).toHaveLength(1);
+  }, 60000);
+
+  const awaited = (h: Harness) =>
+    db.owner`select handle from source_awaited_people where workspace_id = ${h.workspace}`;
+
+  it('imports a skipped meeting once its patient is added, by phone, and forgets the details', async () => {
+    const h = await fixture('everyone', false, { onlyKnownPeople: true });
+    h.setParticipants([{ name: 'Dana', emails: ['dana@tamloot.test'], phones: ['050-1234567'] }]);
+    await h.connect();
+    allSucceeded(await h.drain());
+    allSucceeded(await h.poll());
+    expect(await meetings(h)).toHaveLength(0);
+    expect(await awaited(h)).toHaveLength(1);
+    const found = await h.app.request('/v1/search?q=dana', { key: h.keys.admin });
+    expect(JSON.stringify(found.body)).not.toContain('dana@tamloot.test');
+    const id = await person(h, { name: 'Dana', phones: '+972501234567' });
+    allSucceeded(await h.poll());
+    expect(await meetings(h)).toHaveLength(1);
+    expect(await links(h)).toEqual([{ handle: 'dana@tamloot.test', record_id: id }]);
+    expect(await awaited(h)).toHaveLength(0);
+    expect(await people(h)).toHaveLength(1);
+  }, 60000);
+
+  it('links an imported meeting and its task to a person added later', async () => {
+    const h = await fixture('never');
+    await h.connect();
+    allSucceeded(await h.drain());
+    expect(await links(h)).toEqual([{ handle: 'participant@tamloot.test', record_id: null }]);
+    const id = await person(h, { name: 'Participant', emails: 'participant@tamloot.test' });
+    allSucceeded(await h.poll());
+    expect(await meetings(h)).toHaveLength(1);
+    expect(await links(h)).toEqual([{ handle: 'participant@tamloot.test', record_id: id }]);
+    expect(await awaited(h)).toHaveLength(0);
+    const context = await h.app.request(`/v1/records/${id}/context`, { key: h.keys.admin });
+    expect(context.body.linkedRecords).toMatchObject([
+      { object: 'task', items: [expect.objectContaining({ title: 'First action' })] },
+    ]);
+  }, 60000);
+
+  it('forgets who a meeting waited for when it is deleted or the account is disconnected', async () => {
+    const h = await fixture('never');
+    await h.connect();
+    allSucceeded(await h.drain());
+    expect(await awaited(h)).toHaveLength(1);
+    await db.owner`delete from source_bindings where installation_id = ${h.id}`;
+    expect(await awaited(h)).toHaveLength(0);
+    const other = await fixture('never');
+    await other.connect();
+    allSucceeded(await other.drain());
+    other.setStatus(410);
+    allSucceeded(await other.poll());
+    expect(await awaited(other)).toHaveLength(0);
   }, 60000);
 });
