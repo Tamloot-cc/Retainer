@@ -10,7 +10,6 @@ import {
   type RecordActivityItem,
   type RecordActivityKind,
   type RecordReference,
-  WHATSAPP_TEMPLATE_CHANNEL,
 } from '@retainer/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -32,6 +31,7 @@ import { type ReactNode, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, useWorkspace } from '../../api/client.js';
 import { useUiFormat } from '../../locales/format.js';
+import { actorName } from '../../provenance/actor.js';
 import {
   Badge,
   Button,
@@ -56,7 +56,9 @@ import { fieldLabel, REASONS, ViaLabel } from '../events/event-details.js';
 import { JobStateBadge } from '../jobs/state.js';
 import {
   byCursor,
+  eventChannelLabel,
   eventTitle,
+  isExtensionChannel,
   joined,
   list,
   objectByName,
@@ -65,22 +67,9 @@ import {
   useDebounced,
 } from '../state.js';
 import { clockTime } from '../views/views-state.js';
-import { authorName } from './comments.js';
 import { CandidateRecord } from './record-actions.js';
 import { FieldChange, groupByDay } from './record-history.js';
 import type { MemoryNav } from './record-memory.js';
-
-const sourceNames = new Map([
-  ['gmail', 'Gmail'],
-  ['zoom', 'Zoom'],
-  ['whatsapp', 'WhatsApp'],
-  [WHATSAPP_TEMPLATE_CHANNEL, 'WhatsApp'],
-  ['linkedin', 'LinkedIn'],
-]);
-const sourceLabel = (channel: string, i18n: I18n) =>
-  channel === 'voice_agent'
-    ? i18n._(msg`Calling automation`)
-    : (sourceNames.get(channel) ?? channel);
 
 function JobLink({ job }: { job: ActivityJob }) {
   return (
@@ -129,7 +118,9 @@ function Communication({
         <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [overflow-wrap:anywhere]">
             <bdi className="font-medium">
-              {event.channel ? sourceLabel(event.channel, i18n) : objectLabel(schema, e.object)}
+              {event.channel
+                ? eventChannelLabel(event.channel, i18n)
+                : objectLabel(schema, e.object)}
             </bdi>
             {event.conversation ? (
               <span>
@@ -323,7 +314,7 @@ function ActivityRow({
           time={time}
           title={
             <>
-              <bdi className="font-medium">{authorName(item.author)}</bdi>
+              <bdi className="font-medium">{actorName(item.author, i18n)}</bdi>
               <button
                 type="button"
                 onClick={() => nav.set({ tab: 'comments' })}
@@ -430,7 +421,20 @@ export function RecordActivity({
                 options={[
                   { value: '', label: t`All sources` },
                   ...(channel && !sources.includes(channel) ? [channel, ...sources] : sources).map(
-                    (value) => ({ value, label: sourceLabel(value, i18n) }),
+                    (value, _, all) => {
+                      const label = eventChannelLabel(value, i18n);
+                      // An extension can share its name with what agents log themselves.
+                      const shared = all.some(
+                        (other) => other !== value && eventChannelLabel(other, i18n) === label,
+                      );
+                      return {
+                        value,
+                        label:
+                          shared && isExtensionChannel(value)
+                            ? `${label} · ${t`Integration`}`
+                            : label,
+                      };
+                    },
                   ),
                 ]}
                 value={channel}

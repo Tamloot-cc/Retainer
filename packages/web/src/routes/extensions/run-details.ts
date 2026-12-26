@@ -1,8 +1,8 @@
 import { msg, t } from '@lingui/core/macro';
 import type { api } from '../../api/client.js';
 import { englishI18n } from '../records/words.js';
-import { exaRegistrationId } from './branding.js';
 import { stateLabel } from './model.js';
+import { exaRegistrationId } from './names.js';
 
 export type ExtensionRun = Awaited<ReturnType<typeof api.extensionRuns>>['runs'][number];
 

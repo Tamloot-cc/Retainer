@@ -80,6 +80,7 @@ import { isolate } from './locales/format.js';
 import { loadUiLocale } from './locales/i18n.js';
 import { keyLanguage, resolveLocale, type UiLocale } from './locales/preference.js';
 import { UiLanguageProvider } from './locales/provider.js';
+import { actorName } from './provenance/actor.js';
 import { validateChatsSearch } from './routes/agent/chats-search.js';
 import { accessRequestsQuery } from './routes/automations/access-requests.js';
 import { validateAutomationSearch } from './routes/automations/one.js';
@@ -498,7 +499,7 @@ function Layout() {
             agentAvailable={session.agentAvailable === true}
             pagesAvailable={session.pagesAvailable === true}
             user={{
-              name: session.actor.name || session.actor.id,
+              name: actorName(session.actor, i18n),
               detail: accountState?.staff
                 ? t`Platform admin`
                 : i18n._(actorRoleMessages[accountState?.workspace.role ?? session.actor.type]),

@@ -14,27 +14,26 @@ import resend from './logos/resend.webp?no-inline';
 import tamloot from './logos/tamloot.webp?no-inline';
 import treg from './logos/treg.svg?no-inline';
 import whatsapp from './logos/whatsapp.webp?no-inline';
+import {
+  exaRegistrationId,
+  gmailRegistrationId,
+  granolaRegistrationId,
+  tregRegistrationId,
+} from './names.js';
 
-export const exaRegistrationId = '9796c2c7-46f3-4006-8f35-059d5ef3553e';
-
-// Registration IDs identify the same extension across releases and catalogs.
-const branding = new Map<string, { name: string; logo?: string }>([
-  [exaRegistrationId, { name: 'Exa Enrichment', logo: exa }],
-  ['4c60fc8e-45f9-49c8-919e-5c05c947a9aa', { name: 'Gmail', logo: gmail }],
-  [GOOGLE_CALENDAR_REGISTRATION_ID, { name: 'Google Calendar', logo: googleCalendar }],
-  ['9e427713-3c8a-4981-872c-c8db69703113', { name: 'Granola', logo: granola }],
-  [RESEND_INBOX_REGISTRATION_ID, { name: 'Resend Inbox', logo: resend }],
-  [WHATSAPP_REGISTRATION_ID, { name: 'WhatsApp', logo: whatsapp }],
-  [TAMLOOT_REGISTRATION_ID, { name: 'Tamloot', logo: tamloot }],
-  ['dc2031d7-eea9-49c8-9996-fe5b2721f8c6', { name: 'treg', logo: treg }],
+const logos = new Map<string, string>([
+  [exaRegistrationId, exa],
+  [gmailRegistrationId, gmail],
+  [GOOGLE_CALENDAR_REGISTRATION_ID, googleCalendar],
+  [granolaRegistrationId, granola],
+  [RESEND_INBOX_REGISTRATION_ID, resend],
+  [WHATSAPP_REGISTRATION_ID, whatsapp],
+  [TAMLOOT_REGISTRATION_ID, tamloot],
+  [tregRegistrationId, treg],
 ]);
 
-export function extensionName(registrationId: string, fallback: string) {
-  return branding.get(registrationId)?.name ?? fallback;
-}
-
 export function ExtensionIcon({ registrationId }: { registrationId: string }) {
-  const logo = branding.get(registrationId)?.logo;
+  const logo = logos.get(registrationId);
   if (logo)
     return <img src={logo} width={26} height={26} alt="" className="rounded object-contain" />;
 

@@ -196,7 +196,11 @@ test('actor attribution keeps its identity from review into record history', asy
   await capture(page, 'review-dark');
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
   await page.goto(`${r.url}/app/r/${record.id}?tab=history`);
-  const historyActor = page.locator('.category-tag').filter({ hasText: 'inbox' }).first();
+  // History names the actor in a tooltip on its icon.
+  const historyActor = page
+    .getByRole('button', { name: 'inbox · agent' })
+    .first()
+    .locator('.category-tag');
   await expect(historyActor).toBeVisible();
   await expect(historyActor).toHaveAttribute('data-color', color as string);
   await capture(page, 'history-dark');

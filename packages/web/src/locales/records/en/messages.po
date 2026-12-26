@@ -110,14 +110,14 @@ msgid "{0} was already merged into "
 msgstr "{0} was already merged into "
 
 #. placeholder {0}: isolate(field.label)
-#. placeholder {1}: isolate(assignedBy.name || assignedBy.id)
+#. placeholder {1}: isolate(actorName(assignedBy, i18n))
 #: src/routes/review/assigned-to-you.tsx
 msgid "{0}, set by {1}"
 msgstr "{0}, set by {1}"
 
 #. placeholder {0}: isolate(name)
 #. placeholder {1}: isolate(actor.via)
-#: src/provenance/index.tsx
+#: src/provenance/actor.ts
 msgid "{0}, through {1}"
 msgstr "{0}, through {1}"
 
@@ -355,7 +355,7 @@ msgstr "Address"
 msgid "Adds ready-made objects and fields."
 msgstr "Adds ready-made objects and fields."
 
-#: src/provenance/index.tsx
+#: src/provenance/actor.ts
 msgid "agent"
 msgstr "agent"
 
@@ -588,10 +588,6 @@ msgstr "Calendar entry"
 #: src/routes/records/record-view.tsx
 msgid "Calendar entry details"
 msgstr "Calendar entry details"
-
-#: src/routes/records/record-activity.tsx
-msgid "Calling automation"
-msgstr "Calling automation"
 
 #. placeholder {0}: diff.affectedVoiceAgents.map((agent) => agent.name).join(', ')
 #: src/routes/schema/change-details.tsx
@@ -1708,9 +1704,13 @@ msgstr "Initial workspace setup"
 msgid "Inspect "
 msgstr "Inspect "
 
-#: src/provenance/index.tsx
+#: src/provenance/actor.ts
 msgid "integration"
 msgstr "integration"
+
+#: src/routes/records/record-activity.tsx
+msgid "Integration"
+msgstr "Integration"
 
 #: src/routes/schema/field-sheet.tsx
 msgid "Inverse: derived from the other side, read only"
@@ -3215,7 +3215,7 @@ msgstr "Suggestions"
 msgid "superseded"
 msgstr "superseded"
 
-#: src/provenance/index.tsx
+#: src/provenance/actor.ts
 msgid "system"
 msgstr "system"
 
@@ -3508,7 +3508,7 @@ msgstr "URL {0}"
 msgid "Use a nonempty JSON array"
 msgstr "Use a nonempty JSON array"
 
-#: src/provenance/index.tsx
+#: src/provenance/actor.ts
 msgid "user"
 msgstr "user"
 

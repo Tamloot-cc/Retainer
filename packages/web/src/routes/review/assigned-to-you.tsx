@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, useWorkspace } from '../../api/client.js';
 import { memberFilter } from '../../fields/member/member.js';
 import { isolate } from '../../locales/format.js';
+import { actorName } from '../../provenance/actor.js';
 import {
   Loading,
   Muted,
@@ -20,7 +21,7 @@ import { objectByName, QueryError, recordTitle, sortObjects } from '../state.js'
  * everything assigned to them.
  */
 export function AssignedToYou() {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { session, schema } = useWorkspace();
   const lists = sortObjects(schema.objects).flatMap((object) => {
     const fields = object.fields.filter((f) => f.type === 'member' && f.isFilterable);
@@ -95,7 +96,7 @@ export function AssignedToYou() {
                 </RecordLink>
                 <Muted small>
                   <Trans>
-                    {isolate(field.label)}, set by {isolate(assignedBy.name || assignedBy.id)}
+                    {isolate(field.label)}, set by {isolate(actorName(assignedBy, i18n))}
                   </Trans>
                   {' · '}
                   <RelativeTime at={assignedAt} />

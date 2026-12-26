@@ -428,6 +428,7 @@ msgid "Ask whoever runs Retainer for you to add one."
 msgstr "Ask whoever runs Retainer for you to add one."
 
 #: src/accounts/numbers.tsx
+#: src/routes/state.tsx
 msgid "Automation"
 msgstr "Automation"
 
@@ -1316,6 +1317,7 @@ msgid "Installed extensions and available services"
 msgstr "Installed extensions and available services"
 
 #: src/main.tsx
+#: src/routes/state.tsx
 msgid "Integration"
 msgstr "Integration"
 

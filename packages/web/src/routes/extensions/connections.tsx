@@ -13,11 +13,11 @@ import { type RefObject, useEffect, useEffectEvent, useId, useRef, useState } fr
 import { useAccount } from '../../accounts/context.js';
 import { api, useWorkspace } from '../../api/client.js';
 import { useUiFormat } from '../../locales/format.js';
+import { actorName } from '../../provenance/actor.js';
 import { ActionGroup, Badge, Button, Checkbox, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { OperationFailure, operationFailure } from '../automations/failure.js';
 import { englishI18n } from '../records/words.js';
 import { QueryError } from '../state.js';
-import { extensionName } from './branding.js';
 import { CalendarSourcesPicker } from './calendar-sources.js';
 import {
   forgetAttempt,
@@ -27,6 +27,7 @@ import {
   savedAttempts,
 } from './connect-return.js';
 import { stateLabel as label } from './model.js';
+import { extensionName } from './names.js';
 import { SettingFields } from './setting-fields.js';
 import { ExtensionCard, ExtensionFacts } from './surface.js';
 
@@ -378,7 +379,7 @@ export function MemberConnectionPanel({
             className="@container divide-y divide-border"
           >
             {members.map((c) => {
-              const owner = c.owner.name ?? c.owner.id;
+              const owner = actorName(c.owner, i18n);
               const reason = c.releaseIncompleteAt
                 ? `${provider} access may remain. The member can revoke Retainer in ${provider}.`
                 : c.lastError

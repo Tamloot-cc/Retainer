@@ -428,6 +428,7 @@ msgid "Ask whoever runs Retainer for you to add one."
 msgstr "אפשר לבקש ממי שמפעיל עבורך את Retainer להוסיף מספר."
 
 #: src/accounts/numbers.tsx
+#: src/routes/state.tsx
 msgid "Automation"
 msgstr "אוטומציה"
 
@@ -1316,6 +1317,7 @@ msgid "Installed extensions and available services"
 msgstr "הרחבות מותקנות ושירותים זמינים"
 
 #: src/main.tsx
+#: src/routes/state.tsx
 msgid "Integration"
 msgstr "אינטגרציה"
 

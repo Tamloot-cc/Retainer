@@ -14,7 +14,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { fields } from '../../fields/index.js';
 import { useUiFormat } from '../../locales/format.js';
-import { ActorBadge } from '../../provenance/index.js';
+import { ActorMark } from '../../provenance/index.js';
 import { EntryQuote } from '../../ui/entry.js';
 import {
   HomeCard,
@@ -194,7 +194,7 @@ export function ActivityPage() {
           {filters.channel ? (
             <FilterChip
               field={t`Source`}
-              value={eventChannelLabel(filters.channel)}
+              value={eventChannelLabel(filters.channel, i18n)}
               onRemove={() => void setSearch({ channel: undefined })}
             />
           ) : null}
@@ -433,7 +433,7 @@ function FactCard({
       }
       footer={
         <>
-          <ActorBadge actor={item.actor} />
+          <ActorMark actor={item.actor} />
           <Link to="/r/$id" params={{ id: record.id }}>
             {record.event ? t`Open conversation` : t`Open record`}
           </Link>
@@ -530,8 +530,8 @@ function ActivityCard({
       }
       footer={
         <>
-          <ActorBadge actor={item.actor} />
-          {event?.channel ? <span>{eventChannelLabel(event.channel)}</span> : null}
+          <ActorMark actor={item.actor} />
+          {event?.channel ? <span>{eventChannelLabel(event.channel, i18n)}</span> : null}
           {source ? (
             <EventLink id={source.id}>{eventTitle(source, t`Untitled event`)}</EventLink>
           ) : null}
