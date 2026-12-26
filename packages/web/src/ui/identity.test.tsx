@@ -3,7 +3,7 @@ import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { actorName } from '../provenance/actor.js';
 import { ActorBadge, ActorMark, SourceBadge } from '../provenance/index.js';
-import { displayValue, eventColumnField } from '../routes/events/event-list.js';
+import { displayValue, eventColumnField, isSourceColumn } from '../routes/events/event-list.js';
 import { gmailRegistrationId } from '../routes/extensions/names.js';
 import { channelOptions, eventChannelLabel } from '../routes/state.js';
 import { describeClause } from '../routes/views/list-state.js';
@@ -162,8 +162,15 @@ describe('record and source identity', () => {
       expect(describeFilter({ channel }, object)).toBe(`Source is ${shown}`);
     }
     // A workspace's own field is never renamed.
-    const own = { ...source, readOnly: false };
-    expect(displayValue(own, 'source:x', i18n)).toBe('source:x');
+    for (const own of [
+      { ...source, readOnly: false },
+      { ...source, owner: 'workspace' as const },
+      { ...source, type: 'relation' as const },
+    ]) {
+      expect(isSourceColumn(own)).toBe(false);
+      expect(displayValue(own, 'zoom', i18n)).toBe('zoom');
+    }
+    expect(isSourceColumn(source)).toBe(true);
   });
 
   it('reads an active source filter as the picker named it', () => {

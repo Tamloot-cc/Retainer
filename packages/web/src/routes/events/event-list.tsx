@@ -183,9 +183,17 @@ export function withEventValues<T extends PresentedRecord>(record: T): T {
   };
 }
 
-/** Whether a list column is an event's source, rather than a field of the workspace. */
+/**
+ * Whether a list column is an event's source. Only events reserve the name: a
+ * record can have its own `channel`, read-only too, such as the other side of a
+ * relation or a field an extension owns.
+ */
 export const isSourceColumn = (field: FieldView | undefined): boolean =>
-  !!field?.readOnly && field.name === 'channel';
+  field?.name === 'channel' &&
+  field.type === 'text' &&
+  field.owner === 'system' &&
+  field.isProtected &&
+  field.readOnly;
 
 /** A field's value to display, in a cell or a filter: an event's source by name. */
 export const displayValue = (field: FieldView | undefined, value: unknown, i18n: I18n) =>
