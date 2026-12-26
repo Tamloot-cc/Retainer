@@ -57,6 +57,29 @@ export function savedTabOrder(key: string): unknown {
   }
 }
 
+/** What this browser opens first, kept under `key`. */
+export function usePinned(key: string) {
+  const [pinned, setPinned] = useState(() => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  });
+  return [
+    pinned,
+    (id: string | null) => {
+      setPinned(id);
+      try {
+        if (id === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, id);
+      } catch {
+        /* Storage may be disabled. */
+      }
+    },
+  ] as const;
+}
+
 /**
  * The tabs over a page that shows one saved thing at a time: a list's views, or
  * the dashboards. The open tab is also its menu. Tabs scroll sideways, and in a

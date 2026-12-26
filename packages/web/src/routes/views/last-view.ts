@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ViewSearch } from '../state.js';
+import { usePinned } from '../tab-strip.js';
 
 /** Remembers the view last shown for an object; `''` for all records. */
 const lastViewKey = (workspace: string, object: string) =>
@@ -7,29 +8,6 @@ const lastViewKey = (workspace: string, object: string) =>
 
 export function usePinnedView(workspace: string, object: string) {
   return usePinned(`retainer:pinned-view:v1:${workspace}:${object}`);
-}
-
-/** What this browser opens first, kept under `key`. */
-export function usePinned(key: string) {
-  const [pinned, setPinned] = useState(() => {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  });
-  return [
-    pinned,
-    (id: string | null) => {
-      setPinned(id);
-      try {
-        if (id === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, id);
-      } catch {
-        /* Storage may be disabled. */
-      }
-    },
-  ] as const;
 }
 
 export function rememberView(workspace: string, object: string, id: string | undefined) {

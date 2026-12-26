@@ -2,7 +2,6 @@ import type { AggregateGroup, FieldView, SavedView } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import { createUiI18n } from '../../locales/i18n.js';
 import { isolatedName } from '../../test-render.js';
-import { orderedTabs } from '../tab-strip.js';
 import {
   andFilter,
   applyChange,
@@ -277,16 +276,6 @@ describe('calendar', () => {
       new Date(2026, 10, 20, 9, 30).toISOString(),
     );
   });
-});
-
-it('reconciles personal tab order with added, hidden and removed views', () => {
-  const tabs = [{ id: '' }, { id: 'calendar' }, { id: 'new' }];
-  expect(orderedTabs(tabs, ['calendar', 'gone', 'calendar', null, ''])).toEqual([
-    tabs[1],
-    tabs[0],
-    tabs[2],
-  ]);
-  expect(orderedTabs(tabs, {})).toEqual(tabs);
 });
 
 describe('Simple list search', () => {

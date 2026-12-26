@@ -17,7 +17,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useContext, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
@@ -30,9 +30,8 @@ import { newChat } from '../agent/first-message.js';
 import { skillMessage } from '../agent/skills.js';
 import { OperationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
-import { type StripTab, TabStrip } from '../tab-strip.js';
+import { type StripTab, TabStrip, usePinned } from '../tab-strip.js';
 import { AgentLine, useSimple, ViewContext } from '../view.js';
-import { usePinned } from '../views/last-view.js';
 import {
   type DashboardDialog,
   DeleteDashboard,
@@ -193,14 +192,7 @@ function firstDashboardMessage(dashboard: SavedDashboard) {
   ].join('\n\n');
 }
 
-function DashboardBody({
-  dashboard,
-  failure,
-}: {
-  dashboard: SavedDashboard;
-  /** What went wrong with the last action or refresh. */
-  failure: ReactNode;
-}) {
+function DashboardBody({ dashboard }: { dashboard: SavedDashboard }) {
   const { t } = useLingui();
   useSavedFeatureOpen('dashboard', dashboard.id, dashboard.issues.length > 0);
   const { session } = useWorkspace();
@@ -212,7 +204,6 @@ function DashboardBody({
   );
   return (
     <>
-      {failure}
       {simple && dashboard.issues.length > 0 && !canStart('dashboard', session) && (
         <Notice>
           {hasScope(session, 'write') ? (
@@ -289,14 +280,21 @@ export function DashboardPage() {
     null;
   const tab = (dashboard: DashboardSummary): StripTab => ({
     id: dashboard.id,
-    name: dashboard.id === id && data ? data.name : dashboard.name,
+    name: dashboard.name,
     icon: LayoutDashboard,
-    onlyYou: (dashboard.id === id && data ? data : dashboard).visibility === 'private',
+    onlyYou: dashboard.visibility === 'private',
   });
   const tabs = [
-    ...(dashboards ?? []).map(tab),
+    ...(dashboards ?? []).map((dashboard) => tab((dashboard === listed && data) || dashboard)),
     // One the list lacks: just saved, or no longer there.
-    ...(listed ? [] : [data ? { ...tab(data), fixed: true } : missingTab(id, t`Dashboard`)]),
+    ...(listed
+      ? []
+      : [
+          {
+            ...(data ? tab(data) : { id, name: t`Dashboard`, icon: LayoutDashboard }),
+            fixed: true,
+          },
+        ]),
   ];
   const failure = (
     <>
@@ -317,7 +315,8 @@ export function DashboardPage() {
       ) : null}
     </>
   );
-  const showSource = !!current?.chatId && (!simple || session.agentAvailable);
+  const sourceChat = !simple || session.agentAvailable ? current?.chatId : undefined;
+  const ActiveDialog = dialog?.kind === 'rename' ? RenameDashboard : DeleteDashboard;
   return (
     <Page
       layout="fill"
@@ -390,11 +389,11 @@ export function DashboardPage() {
                 )
               }
             >
-              {showSource && current?.chatId ? (
+              {current && sourceChat ? (
                 <MenuLink>
                   <Link
                     to="/chat/$id"
-                    params={{ id: current.chatId }}
+                    params={{ id: sourceChat }}
                     search={{ dashboard: current.id, dashboardRevision: current.updatedAt }}
                   >
                     <MessageSquare size={14} aria-hidden />
@@ -437,32 +436,18 @@ export function DashboardPage() {
         </nav>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 md:px-5 md:py-4">
+        {failure}
         {data ? (
-          <DashboardBody key={id} dashboard={data} failure={failure} />
-        ) : (
-          <>
-            {failure}
-            {detail.isPending && (
-              <Loading>
-                <Trans>Loading dashboard…</Trans>
-              </Loading>
-            )}
-          </>
-        )}
+          <DashboardBody key={id} dashboard={data} />
+        ) : detail.isPending ? (
+          <Loading>
+            <Trans>Loading dashboard…</Trans>
+          </Loading>
+        ) : null}
       </div>
-      {dialog?.dashboard.id === id && dialog.kind === 'rename' ? (
-        <RenameDashboard dashboard={dialog.dashboard} onClose={() => setDialog(undefined)} />
-      ) : null}
-      {dialog?.dashboard.id === id && dialog.kind === 'delete' ? (
-        <DeleteDashboard dashboard={dialog.dashboard} onClose={() => setDialog(undefined)} />
-      ) : null}
+      {dialog?.dashboard.id === id && (
+        <ActiveDialog dashboard={dialog.dashboard} onClose={() => setDialog(undefined)} />
+      )}
     </Page>
   );
 }
-
-const missingTab = (id: string, name: string): StripTab => ({
-  id,
-  name,
-  icon: LayoutDashboard,
-  fixed: true,
-});
