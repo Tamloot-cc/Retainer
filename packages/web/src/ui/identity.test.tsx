@@ -123,7 +123,7 @@ describe('record and source identity', () => {
     const object = { fields: [source] } as ObjectView;
     const none = { clauses: [], custom: [] };
     const typed = (value: string, operator = 'eq', parts: FilterParts = none) =>
-      addFilter(parts, { field: 'channel', operator, value }, source, i18n);
+      addFilter(parts, { field: 'channel', operator, value }, source, i18n) as FilterParts;
     const resend = `source:${RESEND_INBOX_REGISTRATION_ID}`;
     for (const channel of [resend, 'zoom', 'voice_agent', 'slack']) {
       const shown = String(displayValue(source, channel, i18n));
@@ -149,10 +149,16 @@ describe('record and source identity', () => {
       describeFilter(without.custom[0] ?? {}, object, undefined, i18n).match(/Gmail/g),
     ).toHaveLength(1);
 
+    // The fallback name is no particular source, so it is refused rather than matching nothing.
+    const unknown = String(displayValue(source, 'source:unknown', i18n));
+    expect(typed(unknown)).toBeUndefined();
+    expect(typed(unknown, 'neq')).toBeUndefined();
+    expect(typed('source:unknown').clauses[0]?.value).toBe('source:unknown');
+
     // A workspace's own text field keeps what was typed.
     const own = { ...source, name: 'platform' };
     const clause = { field: 'platform', operator: 'eq', value: 'Gmail' };
-    expect(addFilter(none, clause, own, i18n).clauses).toEqual([clause]);
+    expect(addFilter(none, clause, own, i18n)?.clauses).toEqual([clause]);
     expect(displayValue(own, 'zoom', i18n)).toBe('zoom');
   });
 

@@ -37,6 +37,10 @@ msgstr "· מוצג הזמן בלבד"
 msgid "“{0}” will be removed from Dashboards."
 msgstr "״{0}״ יוסר מלוחות המחוונים."
 
+#: src/routes/views/objects.tsx
+msgid "“Integration” can mean several sources, so you can’t filter by it."
+msgstr "״אינטגרציה״ יכולה להתייחס לכמה מקורות, ולכן אי אפשר לסנן לפיה."
+
 #. placeholder {0}: dateLabel(first, DAY_OPTIONS, i18n)
 #: src/routes/calendars/meeting-card.tsx
 msgid "{0} · All day"

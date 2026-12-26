@@ -222,19 +222,21 @@ export function addClause(clauses: FilterClause[], clause: FilterClause): Filter
 
 /**
  * Adds a clause a person typed. A source is typed by name, so it covers every
- * stored source of that name, and replaces the source chosen before it.
+ * stored source of that name, and replaces the source chosen before it. Returns
+ * nothing for a name that stands for no particular source.
  */
 export function addFilter(
   { clauses, custom }: FilterParts,
   clause: FilterClause,
   field: FieldView | undefined,
   i18n: I18n,
-): FilterParts {
+): FilterParts | undefined {
   const channels =
     isSourceColumn(field) && typeof clause.value === 'string'
       ? eventChannelsNamed(clause.value, i18n)
       : undefined;
   if (!channels) return { clauses: addClause(clauses, clause), custom };
+  if (!channels.length) return undefined;
   const [only] = channels;
   if (clause.operator === 'neq') {
     if (channels.length === 1)

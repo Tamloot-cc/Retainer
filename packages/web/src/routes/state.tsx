@@ -102,6 +102,7 @@ export const eventChannelLabel = (channel: string, i18n: I18n) => {
 /**
  * Every stored channel a reader sees under the typed name: "Gmail" is both what
  * agents log and what the Gmail extension does. Anything else is taken as stored.
+ * None for "Integration", which stands for any extension without a known name.
  */
 export const eventChannelsNamed = (text: string, i18n: I18n) => {
   const name = text.trim().toLowerCase();
@@ -110,6 +111,7 @@ export const eventChannelsNamed = (text: string, i18n: I18n) => {
     'voice_agent',
     ...extensionIds.map((id) => EXTENSION_CHANNEL_PREFIX + id),
   ].filter((channel) => eventChannelLabel(channel, i18n).toLowerCase() === name);
+  if (name === i18n._(msg`Integration`).toLowerCase()) return [];
   return found.length ? found : [text];
 };
 /** The object (or event type) by its singular API name. */

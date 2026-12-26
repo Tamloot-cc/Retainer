@@ -37,6 +37,10 @@ msgstr "· Only the time is shared"
 msgid "“{0}” will be removed from Dashboards."
 msgstr "“{0}” will be removed from Dashboards."
 
+#: src/routes/views/objects.tsx
+msgid "“Integration” can mean several sources, so you can’t filter by it."
+msgstr "“Integration” can mean several sources, so you can’t filter by it."
+
 #. placeholder {0}: dateLabel(first, DAY_OPTIONS, i18n)
 #: src/routes/calendars/meeting-card.tsx
 msgid "{0} · All day"
