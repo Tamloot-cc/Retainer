@@ -12,9 +12,10 @@ import { normalizePhone } from '../records/derive.js';
 
 /** Past this, a sender's messages in one hour are only counted. */
 const SAVED_PER_HOUR = 300;
-/** How long a caller waits for a copy, and how long one statement may run. */
+/** How long a caller waits for a copy. */
 const SAVE_WAIT_MS = 2000;
-const STATEMENT_MS = 1500;
+/** How long a copy waits for each lock, so all its statements together fit in that time. */
+const LOCK_MS = 300;
 
 export type ReceivedMessage = {
   /** The workspace's number. */
@@ -45,10 +46,11 @@ export type SentMessage = {
 };
 
 export function saveReceived(sql: Sql, message: ReceivedMessage): Promise<void> {
+  const deadline = Date.now() + SAVE_WAIT_MS;
   return withoutFailing(
     sql.begin(async (transaction) => {
       const tx = transaction as unknown as Tx;
-      await limitTime(tx);
+      await limitTime(tx, deadline);
       const number = normalizePhone(message.to);
       const [route] = await tx<{ workspace: string | null }[]>`
         select retainer_customer_message_workspace(${number}, ${message.sid}) as workspace`;
@@ -88,9 +90,10 @@ async function receive(tx: Tx, workspace: string, number: string, message: Recei
 
 export function saveSent(sql: Sql, message: SentMessage): Promise<void> {
   const { workspace } = message;
+  const deadline = Date.now() + SAVE_WAIT_MS;
   return withoutFailing(
     inWorkspace(sql, workspace, async (tx) => {
-      await limitTime(tx);
+      await limitTime(tx, deadline);
       const chat = await lockChat(tx, workspace, message.from, message.to, message.at);
       // A later try updates its message, and nothing takes back one that was sent.
       await tx`insert into whatsapp_number_messages
@@ -122,14 +125,22 @@ async function lockChat(tx: Tx, workspace: string, number: string, contact: stri
   return chat.id;
 }
 
-/** Frees the connection soon after the caller stopped waiting. */
-const limitTime = (tx: Tx) =>
-  tx`select set_config('statement_timeout', ${String(STATEMENT_MS)}, true)`;
+/**
+ * Gives the connection back by the time the caller stops waiting, as a pool
+ * may have only one: a copy that got its connection too late does nothing.
+ */
+async function limitTime(tx: Tx, deadline: number) {
+  if (Date.now() >= deadline) throw tooLate();
+  await tx`select set_config('lock_timeout', ${String(LOCK_MS)}, true),
+    set_config('statement_timeout', ${String(SAVE_WAIT_MS / 2)}, true)`;
+}
+
+const tooLate = () => new Error('it took too long');
 
 async function withoutFailing(save: Promise<unknown>) {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('it took too long')), SAVE_WAIT_MS);
+    timer = setTimeout(() => reject(tooLate()), SAVE_WAIT_MS);
   });
   try {
     await Promise.race([save, late]);

@@ -1198,3 +1198,23 @@ it('counts a flood past 300 messages an hour without keeping it', async () => {
     await db.owner`select unsaved_messages, last_inbound_at from whatsapp_number_chats`;
   expect(chat).toEqual({ unsaved_messages: 2, last_inbound_at: at });
 });
+
+it('frees a one-connection pool when a copy cannot be saved in time', async () => {
+  await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  const sql = db.connect({ max: 1 });
+  let release = () => {};
+  const busy = sql.begin(async () => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  });
+  const at = new Date();
+  // The caller goes on after its wait, though the only connection is taken.
+  await saveReceived(sql, { to: line, from: customer, sid: sid(), body: 'Late', at });
+  expect(Date.now() - at.getTime()).toBeLessThan(4000);
+  release();
+  await busy;
+  await sql`select 1`;
+  expect(await copies()).toEqual([]);
+});
