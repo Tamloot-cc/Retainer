@@ -1172,8 +1172,11 @@ They start low and are raised from real use.
   For the numbers the operator assigns, [whatsapp-page.md](whatsapp-page.md)
   §6 proposes no rule: people's messages are logged on the record, and the
   agent decides.
-- **An answer of nothing.** An agent on WhatsApp must reply to every message
-  today (§5.4). It should be able to decide that none is needed.
+- **No answer needed.** An agent on WhatsApp must reply to every message
+  today, and an attachment gets a fixed reply (§5.4).
+  [whatsapp-page.md](whatsapp-page.md) §6.2 specifies how it can decide that
+  no answer is needed, with a default rule for when the team is talking with
+  the person.
 - **A typed chat on the web,** and a talk button to embed in the
   workspace's own site.
 - **Handing a call to a person,** keypad input, and live text of a call in

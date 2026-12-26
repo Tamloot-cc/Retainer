@@ -158,6 +158,9 @@ Twilio accepts it. The channel logs it through `memory`, like any other event.
   reply.
 - It has the workspace's conversation event type, the medium `message`, the
   member as its author, and the message's ID, so it is logged once.
+- Its summary starts with who wrote, such as "Maya, from the team, on
+  WhatsApp: …". An automation reads an event's date and summary, not its
+  author.
 - One chat's events read as one conversation and show as one card on the
   timeline.
 - It goes on every record the chat matches. With no match, it keeps only the
@@ -166,30 +169,81 @@ Twilio accepts it. The channel logs it through `memory`, like any other event.
 - A failed message isn't logged. A problem with logging never blocks or
   repeats a send. Maintenance logs it later.
 
-**An automation picks it up as it does any event.** Nothing new is needed for
-this:
+**An automation picks it up as it does any event.** Reading it needs nothing
+new:
 
 - Before each answer it reads the latest events on the person's records, so
   the next time the person writes, it knows what the team said.
 - An assignment that listens for conversations is woken by it, and one can
   start from it.
-- It then decides: answer, act, wait, or leave it to the team. The workspace
-  says how in the automation's instructions, such as "if someone on the team
-  is already talking with the patient, don't answer".
 
-**One gap, in Automations.** A WhatsApp agent can't choose to say nothing
-today. An answer without text counts as a failure and is tried again. It needs
-an outcome for "no answer needed". That is useful without this page, for a
-"thanks", and is its own change with no mention of the page.
+### 6.1 When both could answer
 
-**What we accept:**
+The automation decides whether an answer is needed (§6.2), and the channel
+checks once more just before sending.
 
-- A member and an automation may both answer the same message. Each one's
-  words appear in the chat within seconds, and on the record.
-- An automation whose instructions say nothing about the team keeps answering
-  as it does now.
+**The check covers a member who replies while the automation is still
+writing.**
+
+1. When the automation starts on a message, it notes the newest message in
+   the chat, then reads the record. Only messages already logged count, so
+   one still on its way is new.
+2. It hands its answer to the channel with that note.
+3. If anyone has sent the person something since, the channel refuses the
+   answer. It doesn't say or know who. The person writing again is no reason
+   to refuse.
+4. The automation reads the record again and decides again, within its usual
+   three attempts. After that the chat stays in **Needs a reply**.
+
+If the automation has already done something, such as booking a visit, its
+answer is sent anyway. The person needs to know, and the action must not run
+twice. The check is for answers only. Templates and an assignment's planned
+messages go out as planned.
+
+### 6.2 The update in Automations
+
+Its own small PR, useful without this page and with no mention of it.
+
+- **No answer needed** becomes a result of a WhatsApp message, next to an
+  answer and a failure. The agent chooses it on purpose and gives a short
+  reason. A model that just returns no text has still failed, and is tried
+  again.
+- **Nothing is sent**, and the message is settled: not retried, and not
+  counted as failed. The conversation shows "No answer needed" with the
+  reason, so an Admin can see why. The typed preview shows it too.
+- **After an action with an effect it must answer.** Booking a visit in
+  silence is not an option.
+- **Photos and other attachments go to the agent as well.** Today each one gets
+  a fixed "I can read text here" without the agent deciding, even when a
+  member has just asked for the photo. The agent is told that an attachment
+  came, with its caption, and answers or doesn't.
+- **A default rule** joins the prompt every WhatsApp agent shares, so nobody
+  has to edit an automation:
+
+  > If someone from the team wrote to this person recently, and the new
+  > message continues that conversation, don't answer. If it is a new question
+  > you can handle, answer it. If no answer is needed, such as after a
+  > "thanks", don't answer.
+
+- **A workspace's own instructions win** over the default rule, for example
+  to answer always, or never once the team has stepped in.
+
+| Maya asked Dana about her cream. Dana writes | The automation |
+| --- | --- |
+| "It's called X", or a photo of it | Doesn't answer. The chat waits for Maya |
+| "Are you open on Friday?" | Answers |
+
+### 6.3 What we accept
+
+- The rule relies on the model's judgment. It will sometimes answer when it
+  shouldn't. A wrong silence stays in **Needs a reply**.
+- A "thanks" that got no answer stays there too, until someone presses **Mark
+  as done**. Better a chat too many in the list than one missed.
+- There is no lock and no fixed pause after a member writes. A pause would
+  also block simple questions. If wrong answers prove common, it can become an
+  optional setting (§13).
 - An automation reads events on records. It doesn't learn what was said to a
-  number that matches no record.
+  number that matches no record, so there both may answer.
 
 ## 7. Needs a reply
 
@@ -226,7 +280,8 @@ A chat needs a reply when its newest message is the person's.
   `uncertain` and is never resent on its own. A later signed delivery report
   settles it.
 - **Late or repeated reports** never move a message backwards.
-- Automations' answers use the same path, so they show delivery too.
+- Automations' answers use the same path, so they show delivery too, after
+  the check in §6.1.
 
 **Formatting** is WhatsApp's own: bold, italic, strikethrough, monospace,
 lists and quotes. The composer is a text box with buttons and shortcuts that
@@ -320,6 +375,7 @@ Functionality:
 | Adding a number to an existing record from the chat | Edit the record |
 | A timeline event for a message nobody answers | The chat, on the page and through agents |
 | Automations answering people who hide their number, and joining their chat to an earlier one with the number | The team answers from the page |
+| A fixed pause for an automation after a member writes | It judges each message (§6.2) |
 | WhatsApp calls in the chat | The call on the timeline |
 | Saved replies, reactions, replying to one message | Plain messages |
 
@@ -336,13 +392,15 @@ Governance, privacy and security:
 ## 14. Delivery
 
 1. **The channel.** The two tables, the migration, one sender with delivery
-   reports, and username senders. Automations send through it. Useful alone:
-   every message is stored, and automations' answers show delivery.
-2. **The page.** Page, switch, logging on the record, MCP tools, CLI, guide,
+   reports, the check before an automation's answer (§6.1), and username
+   senders. Automations send through it. Useful alone: every message is
+   stored, and automations' answers show delivery.
+2. **The update in Automations** (§6.2). It depends on neither of the others
+   and can land first.
+3. **The page.** Page, switch, logging on the record, MCP tools, CLI, guide,
    and Hebrew.
 
-**No answer needed** (§6) is a small Automations PR of its own. It can land
-before or after these.
+The first two are live before the page is turned on in a real workspace.
 
 ## 15. Done when
 
@@ -352,6 +410,14 @@ before or after these.
 - These run concurrently: a member's send and an automation's answer in one
   chat, the same send twice, and a delivery report before the send's
   response.
+- An automation's answer is refused when a member's message was sent, or was
+  still on its way, after the automation started. It is sent when only the
+  person wrote again, and when an action already ran.
+- "No answer needed" sends nothing, isn't retried, keeps its reason, and is
+  refused after an action with an effect. An empty answer is still a failure.
+- An evaluation with the real model covers §6.2's examples in English and
+  Hebrew: a reply to the team, a photo the team asked for, a new question, a
+  "thanks", and instructions that override the rule.
 - A message to a number nothing answers is stored, and so is one from a
   sender with no phone number.
 - A member's message is logged as exactly one event, linked to every matching
@@ -366,8 +432,9 @@ before or after these.
 - An agent does the same over MCP and over the CLI, and is refused after the
   window closes.
 - **Live:** on a demo workspace with two numbers, a phone writes, the
-  automation answers, and a member replies. The phone writes again, and the
-  automation shows it knew what the member said.
+  automation answers, and a member asks something. The phone answers the
+  member, and the automation stays quiet. The phone asks something new, and
+  the automation answers, knowing what the member said.
 
 ## 16. Decided
 
@@ -379,3 +446,5 @@ By the owner, 2026-12-26:
 3. **The simpler way for people who hide their number:** stored, and answered
    from the page (§3).
 4. **MCP and the CLI are part of version 1** (§11).
+5. **When both could answer,** the automation judges, with a default rule and a
+   check just before sending. No lock and no fixed pause (§6.1, §6.2).
