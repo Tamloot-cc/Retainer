@@ -240,7 +240,7 @@ export const commandGroups = [
       [
         'records aggregate',
         '<object> [--file <path|->]',
-        'Workspace · read',
+        'Workspace · read, totals or groups; {"groupBy":"channel"} lists an event type’s sources',
         'records aggregate deal',
       ],
       [

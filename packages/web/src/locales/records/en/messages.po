@@ -1708,10 +1708,6 @@ msgstr "Inspect "
 msgid "integration"
 msgstr "integration"
 
-#: src/routes/records/record-activity.tsx
-msgid "Integration"
-msgstr "Integration"
-
 #: src/routes/schema/field-sheet.tsx
 msgid "Inverse: derived from the other side, read only"
 msgstr "Inverse: derived from the other side, read only"

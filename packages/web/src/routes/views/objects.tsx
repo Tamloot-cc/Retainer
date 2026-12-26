@@ -52,6 +52,7 @@ import {
   LoggedByAgents,
   occurredCalendar,
   ParticipantsCell,
+  useNamedSources,
   withEventValues,
 } from '../events/event-list.js';
 import {
@@ -801,12 +802,13 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       },
     );
   }
+  const named = useNamedSources(object, view.query.filter);
   const memberName = useMemberNames(filterMemberIds(view.query.filter, object));
   const filters = clauses.map((c, i) => ({
     id: JSON.stringify(c),
     ...describeClause(
       c,
-      object.fields.find((f) => f.name === c.field),
+      named.fields.find((f) => f.name === c.field),
       references,
       schema.objects,
       i18n,
@@ -816,7 +818,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   }));
   const extraFilters = custom.map((part, index) => ({
     id: JSON.stringify(part),
-    text: describeFilter(part, object, undefined, i18n, memberName),
+    text: describeFilter(part, named, undefined, i18n, memberName),
     remove: () => removeCustom(index),
   }));
   const filterCount = filters.length + extraFilters.length;
@@ -1217,7 +1219,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           {simple && (!active || filtersChanged) && (filterText.trim() || filterCount > 0) && (
             <SimpleFilterSummary
               filter={view.query.filter}
-              object={object}
+              object={named}
               search={filterText}
               onClear={() => {
                 // Back to the view as saved: no link filter, unsaved search or temporary search.
@@ -1292,7 +1294,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
             custom.map((part, index) => (
               <FilterChip
                 key={JSON.stringify(part)}
-                field={describeFilter(part, object, undefined, i18n, memberName)}
+                field={describeFilter(part, named, undefined, i18n, memberName)}
                 value=""
                 onRemove={() => removeCustom(index)}
               />

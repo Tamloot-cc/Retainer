@@ -2486,6 +2486,10 @@ msgstr "פרטים טכניים"
 msgid "Template"
 msgstr "תבנית"
 
+#: src/routes/state.tsx
+msgid "Templates"
+msgstr "תבניות"
+
 #: src/accounts/format.ts
 msgid "That account has no verified email address. Sign in another way, or ask your IT admin to verify your email domain with Microsoft."
 msgstr "לחשבון הזה אין כתובת דוא״ל מאומתת. אפשר להיכנס בדרך אחרת, או לבקש ממנהל ה־IT לאמת את דומיין הדוא״ל מול Microsoft."

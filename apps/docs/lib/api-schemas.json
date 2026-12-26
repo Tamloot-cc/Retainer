@@ -113,7 +113,7 @@
           }
         },
         "groupBy": {
-          "description": "Group by a filterable select, date, single relation or single member, or by createdAt, updatedAt or occurredAt.",
+          "description": "Group by a filterable select, date, single relation or single member, or by createdAt, updatedAt or an event type's occurredAt or channel (its source).",
           "type": "string"
         },
         "granularity": {

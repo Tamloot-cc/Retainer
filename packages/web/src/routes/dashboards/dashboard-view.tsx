@@ -26,10 +26,10 @@ export function DashboardView({
   live?: boolean;
   build?: BuildContext | undefined;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
   const [errors, setErrors] = useState<OpenUIError[]>([]);
-  const providers = useMemo(() => dashboardTools(api, schema), [schema]);
+  const providers = useMemo(() => dashboardTools(api, schema, i18n), [schema, i18n.locale, i18n]);
   const safe = useMemo(() => {
     try {
       return renderableProgram(program, issues, { saved, live });

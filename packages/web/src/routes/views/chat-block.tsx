@@ -11,6 +11,7 @@ import { useUiFormat } from '../../locales/format.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { OperationFailure } from '../automations/failure.js';
+import { eventListObject, useNamedSources } from '../events/event-list.js';
 import { objectByName, recordTitle } from '../state.js';
 import { describeFilter, filterMemberIds, SettingsSummary } from './settings-summary.js';
 import { parseViewDraft, viewSettings } from './view-draft.js';
@@ -215,8 +216,9 @@ export function ViewBuildPreview({
     },
     enabled: !preview.groupBy,
   });
+  const named = useNamedSources(object && eventListObject(object, schema, i18n), preview.filter);
   const memberName = useMemberNames(object ? filterMemberIds(preview.filter, object) : []);
-  if (!object) return null;
+  if (!object || !named) return null;
   const groupField = object.fields.find((f) => f.name === preview.groupBy);
   return (
     <>
@@ -226,7 +228,7 @@ export function ViewBuildPreview({
         object={object}
         filters={
           preview.filter
-            ? [{ text: describeFilter(preview.filter, object, undefined, i18n, memberName) }]
+            ? [{ text: describeFilter(preview.filter, named, undefined, i18n, memberName) }]
             : []
         }
       />

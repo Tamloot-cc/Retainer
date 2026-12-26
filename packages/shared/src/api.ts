@@ -1217,6 +1217,10 @@ export function aggregateOps(field: {
 }
 /** How a date grouping buckets its periods. */
 export const AGGREGATE_GRANULARITIES = ['day', 'week', 'month', 'quarter', 'year'] as const;
+/** An extension's events hold its registration ID as their channel, after this. */
+export const EXTENSION_CHANNEL_PREFIX = 'source:';
+/** The label of an extension's channel group when nothing names the extension. */
+export const UNNAMED_EXTENSION = 'Integration';
 /** The most groups one grouped aggregate returns. */
 export const AGGREGATE_MAX_GROUPS = 200;
 export const AGGREGATE_MAX_MEASURES = 50;

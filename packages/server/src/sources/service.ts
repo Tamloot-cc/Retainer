@@ -1,6 +1,7 @@
 import { type ExtensionManifest, sourceDeletePolicy } from '@retainer/extension';
 import { WHATSAPP } from '@retainer/extension/whatsapp-provider';
 import {
+  EXTENSION_CHANNEL_PREFIX,
   type SourceScan,
   type SourceSyncStatus,
   sourceScanSchema,
@@ -1086,7 +1087,7 @@ export class Sources {
             { ...context, sourceItemId: item.id },
             {
               type: normalized.object.name,
-              channel: `source:${manifest.universalId}`,
+              channel: `${EXTENSION_CHANNEL_PREFIX}${manifest.universalId}`,
               occurredAt: input.event.occurredAt,
               title: input.event.title,
               ...(input.event.summary !== undefined ? { summary: input.event.summary } : {}),

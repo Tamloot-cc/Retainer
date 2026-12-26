@@ -3,8 +3,9 @@ import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { actorName } from '../provenance/actor.js';
 import { ActorBadge, ActorMark, SourceBadge } from '../provenance/index.js';
-import { displayValue, eventColumnField } from '../routes/events/event-list.js';
-import { eventChannelLabel } from '../routes/state.js';
+import { displayValue, eventColumnField, isSourceColumn } from '../routes/events/event-list.js';
+import { gmailRegistrationId } from '../routes/extensions/names.js';
+import { channelOptions, eventChannelLabel } from '../routes/state.js';
 import { describeClause } from '../routes/views/list-state.js';
 import { describeFilter } from '../routes/views/settings-summary.js';
 import { isolatedName, renderLocalized as render } from '../test-render.js';
@@ -111,14 +112,49 @@ describe('record and source identity', () => {
     expect(eventChannelLabel('slack', i18n)).toBe('slack');
   });
 
-  it('names only an extension’s source in lists and filters, which take the stored text', () => {
+  it('tells sources that share a name apart, without an ID', () => {
+    const unknown = (n: number) => `source:0a2e53b7-0000-4000-8000-00000000000${n}`;
+    const channels = [
+      { value: 'gmail' },
+      { value: `source:${gmailRegistrationId}`, name: 'Gmail' },
+      { value: 'whatsapp' },
+      { value: 'whatsapp_template' },
+      { value: 'zoom' },
+      { value: 'Zoom' },
+      { value: 'linkedin' },
+      { value: unknown(1), name: 'Acme' },
+      { value: unknown(2), name: 'Integration' },
+      { value: unknown(3) },
+    ];
+    const labels = (locale: 'en' | 'he') =>
+      channelOptions(channels, render(<span />, { locale }).i18n).map(({ label }) => label);
+    expect(labels('en')).toEqual([
+      'Gmail',
+      'Gmail · Integration',
+      'WhatsApp',
+      'WhatsApp · Templates',
+      'Zoom · zoom',
+      'Zoom · Zoom',
+      'LinkedIn',
+      'Integration · Acme',
+      'Integration 1',
+      'Integration 2',
+    ]);
+    expect(new Set(labels('he')).size).toBe(channels.length);
+    // The server's English stand-in for an unnamed extension is not shown.
+    expect(labels('he')).toContain('אינטגרציה 1');
+    expect(labels('he').join()).not.toMatch(/source:|0a2e53b7/);
+  });
+
+  it('names every source in lists and filters, which take the stored text', () => {
     const { i18n } = render(<span />);
     const source = eventColumnField({ objects: [] }, 'channel', i18n);
     const object = { fields: [source] } as ObjectView;
     for (const [channel, shown] of [
       [`source:${RESEND_INBOX_REGISTRATION_ID}`, 'Resend Inbox'],
-      ['zoom', 'zoom'],
-      ['voice_agent', 'voice_agent'],
+      ['zoom', 'Zoom'],
+      ['voice_agent', 'Automation'],
+      ['slack', 'slack'],
     ] as const) {
       expect(displayValue(source, channel, i18n)).toBe(shown);
       const clause = { field: 'channel', operator: 'eq', value: channel };
@@ -126,8 +162,30 @@ describe('record and source identity', () => {
       expect(describeFilter({ channel }, object)).toBe(`Source is ${shown}`);
     }
     // A workspace's own field is never renamed.
-    const own = { ...source, readOnly: false };
-    expect(displayValue(own, 'source:x', i18n)).toBe('source:x');
+    for (const own of [
+      { ...source, readOnly: false },
+      { ...source, owner: 'workspace' as const },
+      { ...source, type: 'relation' as const },
+    ]) {
+      expect(isSourceColumn(own)).toBe(false);
+      expect(displayValue(own, 'zoom', i18n)).toBe('zoom');
+    }
+    expect(isSourceColumn(source)).toBe(true);
+  });
+
+  it('reads an active source filter as the picker named it', () => {
+    const { i18n } = render(<span />);
+    const source = eventColumnField({ objects: [] }, 'channel', i18n);
+    const channel = `source:${gmailRegistrationId}`;
+    const named = {
+      ...source,
+      settings: { options: channelOptions([{ value: 'gmail' }, { value: channel }], i18n) },
+    } as FieldView;
+    const clause = { field: 'channel', operator: 'eq', value: channel };
+    expect(describeClause(clause, named).value).toBe('Gmail · Integration');
+    expect(describeFilter({ or: [{ channel }] }, { fields: [named] } as ObjectView)).toBe(
+      'Source is Gmail · Integration',
+    );
   });
 
   it('uses the event object color for source attribution', () => {

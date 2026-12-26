@@ -181,7 +181,7 @@ export function registerReadTools(server: McpServer, sql: Sql, caller: Caller): 
     {
       title: 'Aggregate records',
       description:
-        'Count records that match a filter or search and calculate aggregates over them. Group by a filterable select, date, single relation or single member, or a built-in date. An optional as identifies each aggregate in the response.',
+        'Count records that match a filter or search and calculate aggregates over them. Group by a filterable select, date, single relation or single member, a built-in date, or an event type’s channel to list its sources. An optional as identifies each aggregate in the response.',
       inputSchema: viewAggregateSchema
         .omit({ viewGroups: true })
         .extend({ object: objectName.optional() }),

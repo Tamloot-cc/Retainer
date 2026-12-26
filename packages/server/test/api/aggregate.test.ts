@@ -263,6 +263,86 @@ describe('POST /v1/objects/:object/aggregate', () => {
     }
   });
 
+  it('lists the sources events came from, naming an extension beside its ID', async () => {
+    const extension = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const unnamed = 'aaaaaaaa-0000-4000-8000-000000000002';
+    const [workspace] = await db.owner<{ id: string }[]>`
+      select id from workspaces where name = 'Other'`;
+    // The other workspace's installation of the same extension must not name ours.
+    for (const [ws, registration, name] of [
+      [workspaceId, extension, 'Acme mail'],
+      [workspace?.id as string, extension, 'Theirs'],
+      [workspace?.id as string, unnamed, 'Theirs too'],
+    ] as const)
+      await db.owner`insert into extension_installations
+        (workspace_id,registration_id,version,release_digest,state,granted_actor,granted_scopes,created_by,settings,bindings)
+        values(${ws},${registration},'1.0.0',${'c'.repeat(64)},'uninstalled','integration','["read"]',
+          ${db.owner.json({ type: 'user', id: 'dana' })},'{}',${db.owner.json({ extension: name })})`;
+    const log = async (channel: string, externalId: string) => {
+      const res = await t.request('/v1/events', {
+        key: keys.agent,
+        body: {
+          type: 'conversation',
+          channel,
+          externalId,
+          title: 'Source fixture',
+          occurredAt: '2026-01-05T10:00:00Z',
+        },
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+    };
+    await log('gmail', 's1');
+    await log('gmail', 's2');
+    await log(`source:${extension}`, 's3');
+    await log(`source:${unnamed}`, 's4');
+    await log('Zoom', 's5');
+    const filter = { occurredAt: { lt: '2026-02-01T00:00:00Z' } };
+    for (const object of ['conversation', 'event']) {
+      const res = await aggregate(object, { groupBy: 'channel', filter });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(
+        res.body.groups.map((g: { value: string; label: string; total: number }) => [
+          g.value,
+          g.label,
+          g.total,
+        ]),
+      ).toEqual([
+        ['gmail', 'gmail', 2],
+        [`source:${extension}`, 'Acme mail', 1],
+        [`source:${unnamed}`, 'Integration', 1],
+        ['Zoom', 'Zoom', 1],
+      ]);
+      // Every value filters the same events back.
+      for (const group of res.body.groups)
+        expect(
+          (await aggregate(object, { filter: { ...filter, channel: group.value } })).body.total,
+        ).toBe(group.total);
+    }
+    expect(
+      (await aggregate('conversation', { groupBy: 'channel', filter, limit: 1 })).body,
+    ).toMatchObject({ groups: [{ value: 'gmail' }], tooManyGroups: true });
+    // Another workspace sees none of them, and only events have a source.
+    const other = await t.request('/v1/objects/event/aggregate', {
+      key: otherKey,
+      body: { groupBy: 'channel' },
+    });
+    expect(other.body).toMatchObject({ total: 0, groups: [] });
+    expect((await aggregate('deal', { groupBy: 'channel' })).status).toBe(422);
+    const mcp = await t.mcpClient(keys.reader);
+    try {
+      const listed = await mcp.call('aggregate_records', {
+        object: 'conversation',
+        groupBy: 'channel',
+        filter,
+      });
+      expect(listed.body).toMatchObject({
+        groups: [{ value: 'gmail' }, { label: 'Acme mail' }, {}, {}],
+      });
+    } finally {
+      await mcp.close();
+    }
+  });
+
   it('keeps the biggest relation groups and uses the related record labels', async () => {
     const res = await aggregate('deal', {
       groupBy: 'company',
