@@ -45,11 +45,13 @@ import {
 } from './availability.js';
 import { recordButtonsFor, type StoredBindingPlan, waitingOutputs } from './bindings.js';
 import {
+  degradeInstallation,
   failInstallation,
   finishMemberCleanup,
   isPartialReleaseJob,
   recordCleanupFailure,
   recordReleaseIncidents,
+  refreshHealth,
   supersedePartialRelease,
   sweepPartialReleases,
 } from './lifecycle.js';
@@ -261,6 +263,15 @@ export function validateLifecycleInput(
   if (!valid)
     throw new AppError(422, 'invalid_input', 'lifecycle input does not match its server contract');
 }
+
+/** What a dispatch pass records on its installation, and a later full pass clears. */
+const DISPATCH_ERRORS = new Set([
+  'quota_exceeded',
+  'trigger_throttled',
+  'cursor_expired',
+  'binding_unavailable',
+  'dispatch_unavailable',
+]);
 
 /** Durable queue. No method executes provider code or accepts a workspace-supplied executable. */
 export class ExtensionQueue {
@@ -885,14 +896,10 @@ export class ExtensionQueue {
         }
         if (dispatched)
           await tx`update change_dispatch set position=${dispatched}::bigint,blocked_cycles=blocked_cycles+${blocked} where installation_id=${id}`;
-        if (cycles)
-          await tx`update extension_installations set last_error='trigger_cycle_blocked',connection_health='degraded' where id=${id}`;
-        if (deferred)
-          await tx`update extension_installations set last_error=${deferred},connection_health='degraded' where id=${id}`;
-        else if (!cycles)
-          await tx`update extension_installations set connection_health='ok',last_error=null where id=${id}
-        and last_error in ('quota_exceeded','trigger_throttled','cursor_expired','binding_unavailable','dispatch_unavailable')
-        and not exists(select 1 from extension_jobs where installation_id=${id} and generation=${installation.generation} and status='failed')`;
+        if (cycles) await degradeInstallation(tx, installation, 'trigger_cycle_blocked');
+        if (deferred) await degradeInstallation(tx, installation, deferred);
+        else if (!cycles && DISPATCH_ERRORS.has(installation.last_error ?? ''))
+          await refreshHealth(tx, installation, null);
         return {
           queued,
           blocked,
@@ -916,7 +923,7 @@ export class ExtensionQueue {
               ['quota_exceeded', 'cursor_expired', 'binding_unavailable'].includes(error.code)
                 ? error.code
                 : 'dispatch_unavailable';
-            await tx`update extension_installations set connection_health='degraded',last_error=${code} where id=${id} and generation=${failedGeneration} and state='active'`;
+            await degradeInstallation(tx, { id, generation: failedGeneration }, code);
           });
         } catch {
           /* The durable cursor remains pending even if diagnostics cannot be updated. */
@@ -991,8 +998,7 @@ export class ExtensionQueue {
               error instanceof AppError && error.code === 'quota_exceeded'
                 ? 'quota_exceeded'
                 : 'maintenance_unavailable';
-            await tx`update extension_installations set connection_health='degraded',last_error=${code}
-              where id=${current.id} and generation=${failedGeneration} and state in ('active','uninstalling')`;
+            await degradeInstallation(tx, { id: current.id, generation: failedGeneration }, code);
           });
         } catch {
           /* Pending maintenance is durable even when diagnostics cannot be written. */
@@ -1187,7 +1193,7 @@ export class ExtensionQueue {
       const [exhausted] =
         await tx`select 1 where ${job.expires_at}<=clock_timestamp() or ${job.cycle_attempt}>=10`;
       if (exhausted) {
-        await tx`update extension_jobs set status='failed',code='retry_exhausted',lease_until=null where id=${id}`;
+        await tx`update extension_jobs set status='failed',code='retry_exhausted',lease_until=null,updated_at=clock_timestamp() where id=${id}`;
         await tx`update extension_attempts set status='failed',code='retry_exhausted',finished_at=now() where job_id=${id} and finished_at is null`;
         await this.finishLifecycle(tx, installation, job, 'failed', 'retry_exhausted');
         return null;
@@ -1248,7 +1254,7 @@ export class ExtensionQueue {
         job.function_id === SYSTEM_LIFECYCLE_FUNCTION_ID &&
         ['install', 'uninstall'].includes(job.trigger_kind);
       if (!system && fn?.trigger.kind !== job.trigger_kind) {
-        await tx`update extension_jobs set status='failed',code='incompatible_runtime',lease_owner=null,lease_until=null,run_until=null where id=${id}`;
+        await tx`update extension_jobs set status='failed',code='incompatible_runtime',lease_owner=null,lease_until=null,run_until=null,updated_at=clock_timestamp() where id=${id}`;
         await tx`update extension_attempts set status='failed',code='incompatible_runtime',finished_at=now() where job_id=${id} and finished_at is null`;
         await this.finishLifecycle(tx, installation, job, 'failed', 'incompatible_runtime');
         return null;
@@ -1269,7 +1275,7 @@ export class ExtensionQueue {
       if (parent?.action.effect_class === 'read')
         scopes = scopes.filter((scope) => scope === 'read');
       if (!scopes.length) {
-        await tx`update extension_jobs set status='failed',code='forbidden',lease_owner=null,lease_until=null,run_until=null where id=${id}`;
+        await tx`update extension_jobs set status='failed',code='forbidden',lease_owner=null,lease_until=null,run_until=null,updated_at=clock_timestamp() where id=${id}`;
         await tx`update extension_attempts set status='failed',code='forbidden',finished_at=now() where job_id=${id} and finished_at is null`;
         await this.finishLifecycle(tx, installation, job, 'failed', 'forbidden');
         return null;
@@ -1472,10 +1478,10 @@ export class ExtensionQueue {
           await tx`select retainer_finish_extension_cleanup(${installation.id}::uuid)`;
         }
       }
-      const [failed] =
-        await tx`select 1 from extension_jobs where connection_id=${job.connection_id} and connection_generation=${job.connection_generation} and status='failed' limit 1`;
-      if (!failed)
-        await tx`update extension_connections set health='ok',last_error=null where id=${job.connection_id}`;
+      await refreshHealth(tx, installation, {
+        id: job.connection_id,
+        generation: job.connection_generation,
+      });
       return false;
     }
     if (job.trigger_kind === 'configure') return false;
@@ -1489,12 +1495,7 @@ export class ExtensionQueue {
       return false;
     }
     if (!['configure', 'install', 'uninstall'].includes(job.trigger_kind)) {
-      if (status === 'succeeded') {
-        const [failed] =
-          await tx`select id from extension_jobs where installation_id=${installation.id} and generation=${installation.generation} and status='failed' limit 1`;
-        if (!failed)
-          await tx`update extension_installations set connection_health='ok',last_error=null where id=${installation.id}`;
-      }
+      if (status === 'succeeded') await refreshHealth(tx, installation, null);
       return false;
     }
     if (status !== 'succeeded') return false;
@@ -1690,7 +1691,7 @@ export class ExtensionQueue {
           ),
         );
         await tx`update extension_jobs set status=${status},code=${code},lease_owner=null,lease_until=null,
-        cycle_attempt=${cycleAttempt},available_at=now()+${delay}*interval '1 second',updated_at=now() where id=${job.id}`;
+        cycle_attempt=${cycleAttempt},available_at=now()+${delay}*interval '1 second',updated_at=clock_timestamp() where id=${job.id}`;
         await tx`update extension_attempts set status=${result.status},code=${code},finished_at=now() where job_id=${job.id} and attempt=${job.attempt}`;
         // Reported with any status; recorded once per connection (spec 4.7).
         if (job.connection_id && result.releaseIncomplete?.length)

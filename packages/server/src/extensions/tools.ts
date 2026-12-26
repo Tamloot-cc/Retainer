@@ -21,7 +21,7 @@ export type InstalledTool = {
   connection: ToolContract['connection'];
   model: boolean;
   extension: string;
-  status: 'ready' | 'not_connected' | 'unhealthy' | 'member_only' | 'conflict';
+  status: 'ready' | 'not_connected' | 'member_only' | 'conflict';
   installationId: string;
   registrationId: string;
   functionId: string;
@@ -83,9 +83,7 @@ export async function installedTools(tx: Tx, catalog: RuntimeCatalog): Promise<I
             ? 'member_only'
             : !connected || row.connection_health === 'needs_reconnect'
               ? 'not_connected'
-              : row.connection_health === 'ok'
-                ? 'ready'
-                : 'unhealthy',
+              : 'ready',
         inputSchema: fn.inputSchema as JsonSchemaSubset,
         outputSchema: fn.trigger.outputSchema as JsonSchemaSubset,
         installationId: row.id,

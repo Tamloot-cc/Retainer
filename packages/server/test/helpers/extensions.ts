@@ -8,6 +8,9 @@ import {
   type ExtensionManifest,
   mergeBindingChoices,
 } from '@retainer/extension';
+import type { Sql } from '../../src/db/client.js';
+import { inWorkspace } from '../../src/db/tx.js';
+import { checkJobAccount } from '../../src/job-runtime/authority.js';
 import { VERSION } from '../../src/version.js';
 
 export function extensionFixture(overrides: Partial<ExtensionManifest> = {}) {
@@ -163,4 +166,34 @@ export async function installReviewed(
   });
   if (installed.status !== 201) throw new Error(JSON.stringify(installed.body));
   return installed.body as { id: string; [field: string]: unknown };
+}
+
+/** Whether Jobs may read through an installation, or through one member's connection. */
+export function usableByJobs(
+  sql: Sql,
+  workspaceId: string,
+  installationId: string,
+  connectionId: string | null = null,
+) {
+  return inWorkspace(sql, workspaceId, async (tx) => {
+    const [row] = await tx<
+      { registration_id: string; owner_id: string | null; generation: number | null }[]
+    >`select i.registration_id,c.owner_id,c.generation from extension_installations i
+      left join extension_connections c on c.installation_id=i.id and c.id=${connectionId}
+      where i.id=${installationId}`;
+    if (!row) throw new Error('installation missing');
+    return checkJobAccount(
+      tx,
+      workspaceId,
+      {
+        provider: 'fixture',
+        installationId,
+        registrationId: row.registration_id,
+        connectionId,
+        ownerId: row.owner_id,
+        generation: row.generation,
+      },
+      'read',
+    );
+  });
 }

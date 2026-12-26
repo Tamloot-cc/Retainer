@@ -15,7 +15,7 @@ import { Extensions } from '../../src/extensions/service.js';
 import { ChangeMaintenance } from '../../src/worker/changes.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
-import { extensionFixture } from '../helpers/extensions.js';
+import { extensionFixture, usableByJobs } from '../helpers/extensions.js';
 import { sessionCaller, team } from '../helpers/people.js';
 import { sourceTestBindings, sourceTestChoices } from '../helpers/source-bindings.js';
 
@@ -123,7 +123,7 @@ const manifest = extensionFixture({
   functions: [
     fn(connectId, 'connect', { kind: 'connect' }),
     fn(disconnectId, 'disconnect', { kind: 'disconnect' }),
-    fn(workId, 'work', { kind: 'job' }),
+    { ...fn(workId, 'work', { kind: 'job' }), mappedWrite: 'task' },
     fn(
       syncId,
       'sync',
@@ -429,6 +429,119 @@ describe('member connection API, broker and execution with real Postgres', () =>
     expect(
       await db.owner`select connection_id from extension_jobs where installation_id=${h.id} and trigger_kind='schedule'`,
     ).toHaveLength(2);
+  });
+
+  /** A connected account with helpers to run its poll, and to read what Jobs and people see. */
+  async function polled() {
+    const h = await setup(),
+      c = await connecting(h, h.keys.dana, 'health-key'),
+      child = await activate(h, c, 'health-account');
+    await h.queue.scheduleTick(h.workspace, h.id);
+    const queuePoll = async () => {
+      await db.owner`update extension_schedules set next_due_at=now()-interval '5 minutes' where connection_id=${c.cid}`;
+      await h.queue.scheduleTick(h.workspace, h.id);
+      const [job] =
+        await db.owner`select id from extension_jobs where connection_id=${c.cid} and trigger_kind='schedule' and status='queued'`;
+      return work(h, job?.id);
+    };
+    const poll = async (result: { status: 'succeeded' | 'failed'; code?: string }) => {
+      const { run } = await queuePoll();
+      await h.queue.complete(run, result);
+      return run.jobId;
+    };
+    const health = async () =>
+      (
+        await db.owner`select state,health,last_error from extension_connections where id=${c.cid}`
+      )[0];
+    const jobsCanUse = () => usableByJobs(t.sql, h.workspace, h.id, c.cid);
+    const retry = (id: string) =>
+      t.request(`${h.base}/runs/${id}/retry`, {
+        key: h.keys.admin,
+        method: 'POST',
+        headers: { 'Idempotency-Key': randomUUID() },
+      });
+    return { h, c, child, queuePoll, poll, health, jobsCanUse, retry };
+  }
+
+  it('recovers from a failed poll on the next successful one, and keeps the failed run retryable', async () => {
+    const p = await polled();
+    await p.h.queue.complete((await work(p.h, p.child)).run, { status: 'succeeded' });
+    const failed = await p.poll({ status: 'failed', code: 'handler_failed' });
+    expect(await p.health()).toMatchObject({ health: 'degraded', last_error: 'handler_failed' });
+    expect(await p.jobsCanUse()).toBe(true);
+    await p.poll({ status: 'succeeded' });
+    expect(await p.health()).toEqual({ state: 'active', health: 'ok', last_error: null });
+    const { runs } = (await t.request(`${p.h.base}/runs`, { key: p.h.keys.admin })).body;
+    expect(runs.find((run: { id: string }) => run.id === failed)).toMatchObject({
+      status: 'failed',
+      code: 'handler_failed',
+    });
+    expect((await p.retry(failed)).status).toBe(200);
+  });
+
+  it('keeps a failed item visible after successful polls without blocking Jobs, until its retry succeeds', async () => {
+    const p = await polled();
+    await p.h.queue.complete((await work(p.h, p.child)).run, {
+      status: 'failed',
+      code: 'handler_failed',
+    });
+    await p.poll({ status: 'succeeded' });
+    expect(await p.health()).toMatchObject({ health: 'degraded', last_error: 'handler_failed' });
+    expect(await p.jobsCanUse()).toBe(true);
+    expect((await p.retry(p.child)).status).toBe(200);
+    await p.h.queue.complete((await work(p.h, p.child)).run, { status: 'succeeded' });
+    expect(await p.health()).toMatchObject({ health: 'ok', last_error: null });
+  });
+
+  it('a rejected credential blocks Jobs until the account reconnects', async () => {
+    const p = await polled();
+    await p.poll({ status: 'failed', code: 'provider_unauthorized' });
+    expect(await p.health()).toEqual({
+      state: 'needs_reconnect',
+      health: 'needs_reconnect',
+      last_error: 'provider_unauthorized',
+    });
+    expect(await p.jobsCanUse()).toBe(false);
+  });
+
+  it("a member's failed import marks their own connection, never the installation", async () => {
+    const p = await polled();
+    const installation = async () =>
+      (
+        await db.owner`select connection_health,last_error from extension_installations where id=${p.h.id}`
+      )[0];
+    const { run, token } = await work(p.h, p.child);
+    await db.owner`update extension_installations
+      set bindings=jsonb_set(bindings,'{destinations,task,objects}',${db.owner.json([randomUUID()])}) where id=${p.h.id}`;
+    const write = await t.request(`${p.h.base}/runtime/mapped-writes`, {
+      key: token,
+      body: { binding: 'task', recordId: randomUUID(), values: {} },
+    });
+    expect(write.body.error.code).toBe('binding_unavailable');
+    await p.h.queue.complete(run, { status: 'failed', code: 'binding_unavailable' });
+    expect(await p.health()).toMatchObject({
+      health: 'degraded',
+      last_error: 'binding_unavailable',
+    });
+    expect(await installation()).toEqual({ connection_health: 'ok', last_error: null });
+  });
+
+  it('a poll that succeeds while maintenance expires an item never hides the expired item', async () => {
+    const p = await polled();
+    const { run } = await p.queuePoll();
+    await db.owner`update extension_jobs set expires_at=now()-interval '1 second' where id=${p.child}`;
+    const discovery = db.connect({ role: 'retainer_executor' });
+    try {
+      const [, tick] = await Promise.all([
+        p.h.queue.complete(run, { status: 'succeeded' }),
+        new ChangeMaintenance(t.sql, discovery).tick(),
+      ]);
+      expect(tick.failed).toBe(0);
+    } finally {
+      await discovery.end();
+    }
+    expect(await p.health()).toMatchObject({ health: 'degraded', last_error: 'job_expired' });
+    expect(await p.jobsCanUse()).toBe(true);
   });
 
   it('recovery reads enumerate only the pinned scanner account, including unsynced reservations', async () => {

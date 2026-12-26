@@ -1,9 +1,8 @@
 import type { Sql } from '../db/client.js';
+import { RECONNECT_CODES } from '../extension-runtime/lifecycle.js';
 
 /** `connect` failures that mean Tamloot access may have been left behind (spec 5.8). */
 const LEAK_CODES = ['release_backlog', 'lost_backlog', 'exchange_interrupted'] as const;
-/** The failure codes that move a connection to `needs_reconnect` (extension-runtime/lifecycle.ts). */
-const RECONNECT_CODES = ['connection_required', 'invalid_connection', 'provider_unauthorized'];
 
 /**
  * Connect with Tamloot's success measures for the last `days` days, per
@@ -45,7 +44,7 @@ export async function connectionMeasures(owner: Sql, days: number) {
       join extension_installations i on i.id=c.installation_id and i.workspace_id=c.workspace_id
       where c.credential='oauth' and j.status='failed' and j.updated_at>=(select t from since)
         and j.trigger_kind not in ('connect','disconnect','configure')
-        and j.code=any(${[...RECONNECT_CODES]}::text[]))
+        and j.code=any(${RECONNECT_CODES}::text[]))
     select r.registration_id,
       (select count(*)::int from connections c where c.registration_id=r.registration_id and c.credential='oauth') as oauth,
       (select count(*)::int from connections c where c.registration_id=r.registration_id and c.credential='key') as key,

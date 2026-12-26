@@ -10,6 +10,7 @@ import {
   type StoredBindingPlan,
   visibleObject,
 } from '../extension-runtime/bindings.js';
+import { degradeInstallation } from '../extension-runtime/lifecycle.js';
 import { withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
 import { type LockedRecord, writeFields } from '../records/write.js';
@@ -233,15 +234,15 @@ export async function mappedWrite(
     });
   } catch (error) {
     // The run fails on a broken binding, and the admin sees it on the installation.
+    // A member's run fails on their own connection instead.
     if (
+      !run.connectionId &&
       error instanceof AppError &&
       ['schema_binding_conflict', 'binding_unavailable'].includes(error.code)
     )
-      await inWorkspace(sql, caller.workspaceId, async (tx) => {
-        await tx`update extension_installations set connection_health = 'degraded',
-            last_error = ${error.code}, updated_at = now()
-          where id = ${run.installationId} and generation = ${run.generation}`;
-      });
+      await inWorkspace(sql, caller.workspaceId, (tx) =>
+        degradeInstallation(tx, { id: run.installationId, generation: run.generation }, error.code),
+      );
     throw error;
   }
 }

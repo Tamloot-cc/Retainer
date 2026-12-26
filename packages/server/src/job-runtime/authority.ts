@@ -47,6 +47,11 @@ export async function lockAuthorities(
 export const lockAuthority = (tx: Tx, workspaceId: string, authority: JobAuthority) =>
   lockAuthorities(tx, workspaceId, [authority]);
 
+/**
+ * Whether a job can act through an account now: connected, unchanged and with
+ * its access granted. `degraded` means a background run failed, not that the
+ * account stopped working, so only `needs_reconnect` blocks.
+ */
 export async function checkJobAccount(
   tx: Tx,
   workspaceId: string,
@@ -56,8 +61,8 @@ export async function checkJobAccount(
   const [row] = await tx<{ allowed: boolean }[]>`select
     i.state='active' and i.registration_id=${binding.registrationId}
     and coalesce(i.granted_scopes ? ${effect === 'read' ? 'read' : 'write'},false)
-    and (case when ${binding.connectionId}::uuid is null then i.connection_health='ok'
-      else coalesce(c.state='active' and c.health='ok' and c.generation=${binding.generation}
+    and (case when ${binding.connectionId}::uuid is null then i.connection_health<>'needs_reconnect'
+      else coalesce(c.state='active' and c.health<>'needs_reconnect' and c.generation=${binding.generation}
         and c.owner_id=${binding.ownerId}
         and (not ${effect === 'send' && binding.provider === 'gmail'} or coalesce(c.settings->'gmailCompose'='true'::jsonb,false)),false) end) as allowed
     from extension_installations i left join extension_connections c

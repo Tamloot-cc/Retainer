@@ -134,6 +134,86 @@ async function queuePartialRelease(
     on conflict do nothing`;
 }
 
+/** The failure codes that mean the provider no longer accepts the account's credential. */
+export const RECONNECT_CODES = [
+  'connection_required',
+  'invalid_connection',
+  'provider_unauthorized',
+];
+
+const healthFor = (code: string) =>
+  RECONNECT_CODES.includes(code) ? 'needs_reconnect' : 'degraded';
+
+type HealthOwner = { id: string; generation: number | null };
+
+/**
+ * The code of the failed background run that still counts against a connection,
+ * or against the installation itself when `connection` is null: a rejected
+ * credential first, then the newest. Only current-generation runs count, the
+ * ones a person can still retry. A later successful run of the same scheduled
+ * function supersedes a failed one, since each tick repeats the same work. It
+ * proves nothing about a rejected credential or a failed run of one item, so
+ * those count until they are retried or the account reconnects. Tool calls,
+ * configure runs and partial releases never change health.
+ */
+async function unresolvedFailure(
+  tx: Tx,
+  installation: { id: string; generation: number },
+  connection: HealthOwner | null,
+): Promise<string | null> {
+  const scope = tx`installation_id=${installation.id} and generation=${installation.generation} and ${
+    connection
+      ? tx`connection_id=${connection.id} and connection_generation=${connection.generation}`
+      : tx`connection_id is null`
+  }`;
+  const [failed] = await tx<{ code: string }[]>`
+    with recovered as (select function_id,max(updated_at) as at from extension_jobs
+      where ${scope} and trigger_kind='schedule' and status='succeeded' group by function_id),
+    failed as (select function_id,trigger_kind,updated_at,coalesce(code,'run_failed') as code,
+        coalesce(code=any(${RECONNECT_CODES}::text[]),false) as credential
+      from extension_jobs where ${scope} and status='failed' and trigger_kind not in ('tool','configure')
+        and not retainer_partial_release_job(trigger_kind,input))
+    select f.code from failed f left join recovered r using (function_id)
+    where f.credential or f.trigger_kind<>'schedule' or coalesce(r.at<=f.updated_at,true)
+    order by f.credential desc,f.updated_at desc limit 1`;
+  return failed?.code ?? null;
+}
+
+/**
+ * After a successful run: `ok`, or what the failures it did not resolve still
+ * say. A healthy account has none to look for.
+ */
+export async function refreshHealth(
+  tx: Tx,
+  installation: { id: string; generation: number },
+  connection: HealthOwner | null,
+) {
+  const [unhealthy] = connection
+    ? await tx`select 1 from extension_connections where id=${connection.id} and (health<>'ok' or last_error is not null)`
+    : await tx`select 1 from extension_installations where id=${installation.id} and (connection_health<>'ok' or last_error is not null)`;
+  if (!unhealthy) return;
+  const code = await unresolvedFailure(tx, installation, connection);
+  const health = code ? healthFor(code) : 'ok';
+  if (connection)
+    await tx`update extension_connections set health=${health},last_error=${code} where id=${connection.id}`;
+  else
+    await tx`update extension_installations set connection_health=${health},last_error=${code} where id=${installation.id}`;
+}
+
+/**
+ * Marks an installation `degraded`. It never hides a rejected credential,
+ * which alone blocks Jobs and tools.
+ */
+export async function degradeInstallation(
+  tx: Tx,
+  installation: { id: string; generation: number },
+  code: string,
+) {
+  await tx`update extension_installations set connection_health='degraded',last_error=${code}
+    where id=${installation.id} and generation=${installation.generation}
+      and state in ('active','uninstalling') and connection_health<>'needs_reconnect'`;
+}
+
 /** Called under the installation and queue locks, including expiration without a live executor. */
 export async function failInstallation(
   tx: Tx,
@@ -156,11 +236,7 @@ export async function failInstallation(
     job.release_digest !== installation.release_digest
   )
     return;
-  const health = ['connection_required', 'invalid_connection', 'provider_unauthorized'].includes(
-    code,
-  )
-    ? 'needs_reconnect'
-    : 'degraded';
+  const health = healthFor(code);
   if (job.connection_id) {
     const connectionGeneration = job.connection_generation ?? null;
     const [c] =
@@ -176,7 +252,8 @@ export async function failInstallation(
       if (health === 'needs_reconnect')
         await tx`delete from extension_schedules where connection_id=${job.connection_id}`;
       await tx`update extension_connections set state=case when ${health}='needs_reconnect' and state='active' then 'needs_reconnect' else state end,
-        health=${health},last_error=${code} where id=${job.connection_id}`;
+        health=${health},last_error=${code} where id=${job.connection_id}
+        and (${health}='needs_reconnect' or health<>'needs_reconnect')`;
       if (health === 'needs_reconnect' && c.state === 'active')
         await queuePartialRelease(tx, installation, job.connection_id);
     }
@@ -188,7 +265,9 @@ export async function failInstallation(
       connection_health=${health},last_error=${code},updated_at=now()
       where id=${installation.id} and generation=${job.generation} and release_digest=${job.release_digest} and state in ('installing','upgrading')`;
   } else {
+    // An ordinary failure never hides a rejected credential, which alone blocks Jobs and tools.
     await tx`update extension_installations set connection_health=${health},last_error=${code},updated_at=now()
-      where id=${installation.id} and generation=${job.generation} and release_digest=${job.release_digest} and state in ('active','uninstalling')`;
+      where id=${installation.id} and generation=${job.generation} and release_digest=${job.release_digest} and state in ('active','uninstalling')
+      and (${health}='needs_reconnect' or connection_health<>'needs_reconnect')`;
   }
 }

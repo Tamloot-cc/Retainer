@@ -784,7 +784,9 @@ first three such releases of a job do not consume one. A lost lease is recorded
 as `lease_lost`. The bundled adapters retry Retainer API 429s, 5xx, non-JSON
 replies, lost connections and only the transient 409s (`revision_conflict`,
 `scan_conflict`, `source_revision_conflict`, `lease_expired`). Failed jobs remain visible and can be replayed by an
-admin after fixing the cause. Expiration closes unfinished attempts and uses the
+admin after fixing the cause. A failed run marks the connection `degraded`, which is shown
+but never blocks Jobs or tools; only `needs_reconnect` does
+([connection health](../extensions-execution.md#connection-health)). Expiration closes unfinished attempts and uses the
 same lifecycle failure transition as execution: an expired install becomes
 `setup_failed`, and an expired upgrade becomes `disabled`, so an admin can retry.
 Retain minimal run diagnostics for 30 days; retain
