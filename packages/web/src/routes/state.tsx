@@ -1,7 +1,7 @@
 import type { I18n } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
-import type { FieldView, ObjectView, SchemaDescription } from '@retainer/shared';
+import type { AggregateGroup, FieldView, ObjectView, SchemaDescription } from '@retainer/shared';
 import { isInverseRelation, relationTargets, WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { type NavigateOptions, useNavigate, useSearch } from '@tanstack/react-router';
@@ -99,6 +99,47 @@ export const eventChannelLabel = (channel: string, i18n: I18n) => {
     return extensionName(channel.slice(EXTENSION_CHANNEL_PREFIX.length), i18n._(msg`Integration`));
   return channelNames.get(channel) ?? channel;
 };
+/**
+ * Stored channels as choices, for a menu or a chart. Several can share a name,
+ * so those say what sets them apart: never an extension's ID. `name` is what
+ * the server calls the channel.
+ */
+export function channelOptions(channels: { value: string; name?: string }[], i18n: I18n) {
+  const integration = i18n._(msg`Integration`);
+  const named = channels.map((channel) => ({
+    ...channel,
+    label: eventChannelLabel(channel.value, i18n),
+  }));
+  const isPlain = ({ value }: { value: string }) =>
+    !isExtensionChannel(value) && value !== WHATSAPP_TEMPLATE_CHANNEL;
+  const options = named.map((channel) => {
+    const { value, name, label } = channel;
+    const twins = named.filter((other) => other !== channel && other.label === label);
+    let detail: string | undefined;
+    // An extension this app can't name goes by its installed name.
+    if (isExtensionChannel(value) && label === integration)
+      detail = name === integration ? undefined : name;
+    else if (!twins.length) detail = undefined;
+    else if (isExtensionChannel(value)) detail = integration;
+    else if (value === WHATSAPP_TEMPLATE_CHANNEL) detail = i18n._(msg`Templates`);
+    // Logged under two spellings, such as `zoom` and `Zoom`: text an agent wrote, not an ID.
+    else if (twins.some(isPlain)) detail = value;
+    return { value, label: detail ? `${label} · ${detail}` : label };
+  });
+  // Extensions nobody can name are numbered.
+  return options.map((option) => {
+    const same = options.filter(({ label }) => label === option.label);
+    return same.length > 1
+      ? { ...option, label: `${option.label} ${same.indexOf(option) + 1}` }
+      : option;
+  });
+}
+/** The sources of a `groupBy: "channel"` aggregate as choices. Events without one have no choice. */
+export const sourceOptions = (groups: Pick<AggregateGroup, 'value' | 'label'>[], i18n: I18n) =>
+  channelOptions(
+    groups.flatMap(({ value, label }) => (value === null ? [] : [{ value, name: label }])),
+    i18n,
+  );
 /** The object (or event type) by its singular API name. */
 export const objectByName = (
   schema: Pick<SchemaDescription, 'objects'>,

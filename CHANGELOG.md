@@ -14,9 +14,16 @@ include breaking changes.
 - **Phone numbers in Settings.** Admins see the workspace's phone numbers under
   **Settings → Connections**, whether each works with WhatsApp, and the
   automation it belongs to.
+- **Pick an event list's source.** The Source filter of an event list offers
+  the sources the list has, by name, instead of taking stored text. Agents and
+  scripts list them with `groupBy: "channel"` on `aggregate_records`,
+  `POST /v1/objects/{type}/aggregate` and `retainer records aggregate`.
 
 ### Changed
 
+- **Event lists name every source.** The Source column reads "Zoom" and
+  "Automation" instead of `zoom` and `voice_agent`. Saved filters and links are
+  unchanged.
 - **Developer view is now part of Agent view.** The View control has three
   levels: Simple, Standard and Agent. Agent view shows everything Developer
   view did, and also how agents read each record, list, dashboard, page and

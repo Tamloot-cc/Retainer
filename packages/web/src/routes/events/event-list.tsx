@@ -10,15 +10,16 @@ import type {
   SavedView,
   SchemaDescription,
 } from '@retainer/shared';
-import { filterOperatorsFor } from '@retainer/shared';
+import { AGGREGATE_MAX_GROUPS, filterOperatorsFor } from '@retainer/shared';
+import { useQuery } from '@tanstack/react-query';
 import { CircleHelp } from 'lucide-react';
 import { useContext } from 'react';
-import { WorkspaceContext } from '../../api/client.js';
+import { api, useWorkspace, WorkspaceContext } from '../../api/client.js';
 import { relationItems } from '../../fields/common.js';
 import { fields } from '../../fields/index.js';
 import { englishI18n } from '../../locales/i18n.js';
-import { Code, FitList, Muted, PanelBody, Popover, Stack } from '../../ui/index.js';
-import { eventChannelLabel, isExtensionChannel } from '../state.js';
+import { Code, FitList, Muted, PanelBody, Popover, SelectMenu, Stack } from '../../ui/index.js';
+import { eventChannelLabel, failedToLoad, QueryError, sourceOptions } from '../state.js';
 import { useAgentView } from '../view.js';
 
 // Event type lists (5.3): the grid of an object list, with an event's
@@ -182,18 +183,88 @@ export function withEventValues<T extends PresentedRecord>(record: T): T {
   };
 }
 
-/**
- * A field's value to display, in a cell or a filter. An event's source reads as
- * stored, since a filter takes the stored text, except an extension's, which
- * holds an ID and is named.
- */
+/** Whether a list column is an event's source, rather than a field of the workspace. */
+export const isSourceColumn = (field: FieldView | undefined): boolean =>
+  !!field?.readOnly && field.name === 'channel';
+
+/** A field's value to display, in a cell or a filter: an event's source by name. */
 export const displayValue = (field: FieldView | undefined, value: unknown, i18n: I18n) =>
-  field?.name === 'channel' &&
-  field.readOnly &&
-  typeof value === 'string' &&
-  isExtensionChannel(value)
-    ? eventChannelLabel(value, i18n)
+  isSourceColumn(field) && typeof value === 'string'
+    ? (field?.settings.options?.find((o) => o.value === value)?.label ??
+      eventChannelLabel(value, i18n))
     : value;
+
+/** The sources an event type has, most used first. */
+function useSources(object: string, enabled = true) {
+  const { session } = useWorkspace();
+  return useQuery({
+    queryKey: [session.workspace.id, 'aggregate', object, 'sources'],
+    queryFn: ({ signal }) =>
+      api.aggregate(object, { groupBy: 'channel', limit: AGGREGATE_MAX_GROUPS }, signal),
+    enabled,
+  });
+}
+
+/**
+ * An event list whose Source column knows the sources' names, so an active
+ * filter reads as it did in the picker. Until they load, or if they can't, a
+ * source keeps its plain name.
+ */
+export function useNamedSources<T extends ObjectView | undefined>(object: T, filter: unknown): T {
+  const { i18n } = useLingui();
+  const filtered = !!filter && JSON.stringify(filter).includes('"channel"');
+  const { data } = useSources(object?.nameSingular ?? '', object?.class === 'event' && filtered);
+  if (!object || !filtered || !data?.groups) return object;
+  const options = sourceOptions(data.groups, i18n);
+  return {
+    ...object,
+    fields: object.fields.map((field) =>
+      isSourceColumn(field) ? { ...field, settings: { ...field.settings, options } } : field,
+    ),
+  };
+}
+
+/**
+ * Picks one of the sources an event type has: people see names, the filter
+ * takes the stored channel. Fetched when the filter opens.
+ */
+export function SourceFilter({
+  object,
+  value,
+  onChange,
+}: {
+  object: string;
+  value: string;
+  onChange: (channel: string) => void;
+}) {
+  const { t, i18n } = useLingui();
+  const sources = useSources(object);
+  if (failedToLoad(sources))
+    return (
+      <QueryError
+        error={sources.error}
+        title={t`Couldn’t load sources`}
+        retry={() => void sources.refetch()}
+        retrying={sources.isFetching}
+      />
+    );
+  return (
+    <SelectMenu
+      label={t`Source`}
+      fill
+      value={value}
+      options={sourceOptions(sources.data?.groups ?? [], i18n)}
+      status={
+        sources.isPending
+          ? t`Loading sources…`
+          : sources.data?.tooManyGroups
+            ? t`Only the most used sources are listed.`
+            : undefined
+      }
+      onChange={onChange}
+    />
+  );
+}
 
 /** The operators the query engine takes on a built-in column; fields keep their own. */
 export function listFilterOperators(field: FieldView): readonly string[] {

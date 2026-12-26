@@ -493,13 +493,19 @@ the related records, labelled with their labels, largest total first.
 Collection relations (`many_to_many`) and inverse relations cannot group:
 one record would count in several groups.
 
-### 7.3 Many groups
+### 7.3 By source
 
-Date and relation groupings return at most 50 groups by default (`limit`,
+On an event type, or on `event`, `groupBy` may name `channel`. Groups are the
+stored channels, largest total first. An extension's channel holds an ID, so
+its label is the extension's name.
+
+### 7.4 Many groups
+
+Date, relation and channel groupings return at most 50 groups by default (`limit`,
 at most 200, so that a chart can show a quarter by day); a select grouping
 returns all its options unless `limit` is set. Past the limit, the response sets
 `tooManyGroups: true` and the tile says how many it shows. Which groups
-stay depends on the grouping: for options and relations, the largest; for
+stay depends on the grouping: for options, relations and channels, the largest; for
 dates, the latest periods, still shown oldest first, since a chart over
 time that drops its newest months would mislead. Records with no value
 group under `value: null`, labelled "No value". A pie chart keeps its six

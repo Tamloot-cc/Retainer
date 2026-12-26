@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.js';
 import { expandSidebarSection, openRecordType, selectViewLevel, signIn } from './helpers.js';
+import { chooseKeyLanguage } from './localization-helpers.js';
 
 test('deletes an event and refreshes the affected memory', async ({ page, retainer: r }) => {
   const record = (await r.request('/objects/person/records', { values: { name: 'Dana Levi' } }))
@@ -86,7 +87,7 @@ test('groups the sidebar into Records and Activity, and explains what event list
   await expect(grid.getByRole('columnheader', { name: 'Summary' })).toHaveCount(0);
   await expect(grid.getByRole('link', { name: 'Dana Levi' }).first()).toBeVisible();
   await expect(grid.getByRole('link', { name: 'Acme' }).first()).toBeVisible();
-  await expect(grid.getByText('gmail').first()).toBeVisible();
+  await expect(grid.getByText('Gmail', { exact: true }).first()).toBeVisible();
   // No New button, and a line that says why.
   await expect(page.getByRole('button', { name: /^New / })).toHaveCount(0);
   await expect(page.getByText('Logged by agents and integrations.')).toBeVisible();
@@ -355,4 +356,68 @@ test('an event is about entities only: another event is refused and not offered'
   await expect
     .poll(async () => (await r.request(`/events/${followUp.id}`)).event.about)
     .toEqual([acme.id]);
+});
+
+test('picks an event list’s source from the ones it has, in both languages', async ({
+  page,
+  retainer: r,
+}) => {
+  const gmail = 'source:4c60fc8e-45f9-49c8-919e-5c05c947a9aa';
+  for (const [title, channel] of [
+    ['Agent email', 'gmail'],
+    ['Synced email', gmail],
+    ['Zoom call', 'zoom'],
+  ])
+    await r.request('/events', {
+      type: 'conversation',
+      channel,
+      externalId: title,
+      occurredAt: '2026-10-20T10:00:00Z',
+      title,
+    });
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/o/conversation`);
+  const titles = page
+    .getByRole('region')
+    .getByRole('link', { name: /^(Agent email|Synced email|Zoom call)$/ });
+  await expect(titles).toHaveCount(3);
+  await expect(page.getByText('Zoom', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('option', { name: 'Source', exact: true }).click();
+  // Applying without a choice says so and changes nothing.
+  await page.getByRole('button', { name: 'Apply filter' }).click();
+  await expect(page.getByText('Choose a source')).toBeVisible();
+  await page
+    .locator('form')
+    .getByRole('button', { name: /^Source/ })
+    .click();
+  await expect(page.getByRole('option')).toHaveText(['Gmail', 'Gmail · Integration', 'Zoom']);
+  await page.getByRole('option', { name: 'Gmail · Integration' }).click();
+  await page.getByRole('button', { name: 'Apply filter' }).click();
+  await expect(titles).toHaveText(['Synced email']);
+  // The address holds the stored source; the screen never shows it.
+  expect(decodeURIComponent(page.url())).toContain(gmail);
+  await expect(page.locator('body')).not.toContainText(gmail);
+
+  // An active filter reads as it was picked, also when its address is opened again.
+  const picked = page.url();
+  const chip = page.getByText('Gmail · Integration', { exact: true });
+  await expect(chip).toBeVisible();
+  await page.reload();
+  await expect(chip).toBeVisible();
+
+  // An address that names a stored source still works.
+  await page.goto(picked.replace(encodeURIComponent(gmail), 'zoom').replace(gmail, 'zoom'));
+  await expect(titles).toHaveText(['Zoom call']);
+  await expect(page.getByRole('button', { name: /^Remove filter/ })).toBeVisible();
+
+  await page.goto(`${r.url}/app/o/conversation`);
+  await chooseKeyLanguage(page, 'he');
+  await page.getByRole('button', { name: 'סינון', exact: true }).click();
+  await page.getByRole('option', { name: 'מקור', exact: true }).click();
+  await page.locator('form').getByRole('button', { name: /^מקור/ }).click();
+  await page.getByRole('option', { name: 'Gmail · אינטגרציה' }).click();
+  await page.locator('form').getByRole('button', { name: 'החלת סינון' }).click();
+  await expect(titles).toHaveText(['Synced email']);
 });

@@ -757,6 +757,10 @@ msgstr "לא ניתן לטעון את הגדרות ההקלטה"
 msgid "Couldn’t load recordings"
 msgstr "לא ניתן לטעון את ההקלטות"
 
+#: src/routes/events/event-list.tsx
+msgid "Couldn’t load sources"
+msgstr "לא ניתן לטעון את המקורות"
+
 #: src/routes/voice-agents/public-call.tsx
 msgid "Couldn’t load the browser check. Reload to try again."
 msgstr "טעינת בדיקת הדפדפן נכשלה. אפשר לטעון את הדף מחדש ולנסות שוב."
@@ -1410,6 +1414,10 @@ msgstr "טעינת רשומה…"
 msgid "Loading recordings…"
 msgstr "ההקלטות בטעינה…"
 
+#: src/routes/events/event-list.tsx
+msgid "Loading sources…"
+msgstr "המקורות נטענים…"
+
 #: src/routes/recordings/event-recording.tsx
 msgid "Loading the audio…"
 msgstr "טעינת השמע…"
@@ -1682,6 +1690,10 @@ msgstr "כבוי"
 #: src/routes/voice-agents/web-links.tsx
 msgid "Off. "
 msgstr "כבוי. "
+
+#: src/routes/events/event-list.tsx
+msgid "Only the most used sources are listed."
+msgstr "מוצגים רק המקורות הנפוצים ביותר."
 
 #: src/routes/recordings/list.tsx
 msgid "Open"

@@ -267,7 +267,8 @@ Things worth knowing:
   (`conversation` filtered by `medium`). With `object: "event"` it lists
   events of every type at once, filtered by `type`, `occurredAt`, `channel`
   and `externalId`: everything logged this week, or every event about a
-  company.
+  company. `aggregate_records` with `groupBy: "channel"` lists the sources
+  they came from, with the stored value to filter by.
 - **Comments.** People write comments to each other on records; an agent
   reads them with `get_record` and `list_comments`, and gets 403 if it tries
   to write one. They are context, not evidence: nothing can cite one. If a

@@ -48,7 +48,7 @@ export const aggregateInputSchema = queryInputSchema.pick({ search: true, filter
     .string()
     .optional()
     .describe(
-      'Group by a filterable select, date, single relation or single member, or by createdAt, updatedAt or occurredAt.',
+      "Group by a filterable select, date, single relation or single member, or by createdAt, updatedAt or an event type's occurredAt or channel (its source).",
     ),
   granularity: z.enum(AGGREGATE_GRANULARITIES).optional(),
   limit: z.number().int().min(1).max(AGGREGATE_MAX_GROUPS).optional(),
@@ -151,13 +151,15 @@ function planAggregateGrouping(
         ? typed(tx, field)
         : undefined;
   if (dateColumn) return { kind: 'date' as const, dateColumn, field };
+  if (builtin && name === 'channel')
+    return { kind: 'channel' as const, column: builtin.expr, field: undefined };
   if (field && canGroupByRelation(field)) return { kind: 'relation' as const, field };
   if (field && canGroupByMember(field)) return { kind: 'member' as const, field };
   if (field && canGroupBy(field)) return { kind: 'select' as const, field };
   throw invalidAggregate(
     field && isMemberSet(field)
       ? `${name} holds several members, so one record would be in several groups; group by a field with one member`
-      : `groupBy requires a filterable select, date, single relation or single member; "${name}" is not one`,
+      : `groupBy requires a filterable select, date, single relation or single member, or an event's channel; "${name}" is not one`,
     { field: name },
   );
 }
@@ -276,6 +278,10 @@ export async function aggregateRecords(
     const labels = await references(tx, schema, ids);
     for (const id of ids) options.set(id, labels[id]?.label ?? 'Unnamed record');
   }
+  if (grouping.kind === 'channel') {
+    const channels = groups.flatMap(({ value }) => (value ? [value] : []));
+    for (const [channel, name] of await extensionSources(tx, channels)) options.set(channel, name);
+  }
   // Groups come by size, so a cut keeps the ones with most records.
   const kept = groups.slice(0, limit ?? undefined);
   const member = grouping.kind === 'member';
@@ -325,6 +331,22 @@ export async function aggregateRecords(
     groups: visible,
     ...(tooManyGroups ? { tooManyGroups: true as const } : {}),
   };
+}
+
+/**
+ * Names for the channels extensions log to, which hold a registration ID. The
+ * name is the installation's own, kept after it is uninstalled.
+ */
+async function extensionSources(tx: Tx, channels: string[]): Promise<Map<string, string>> {
+  const prefix = 'source:';
+  const sources = channels.filter((channel) => channel.startsWith(prefix));
+  if (!sources.length) return new Map();
+  const rows = await tx<{ channel: string; name: string | null }[]>`
+    select ${prefix}::text || registration_id::text as channel, bindings ->> 'extension' as name
+    from extension_installations
+    where ${prefix}::text || registration_id::text = any(${sources}::text[])`;
+  const names = new Map(rows.map((row) => [row.channel, row.name]));
+  return new Map(sources.map((source) => [source, names.get(source) ?? 'Integration']));
 }
 
 /**
@@ -401,6 +423,7 @@ function groupExpression(
   if (grouping.kind === 'relation')
     return tx`(select l.target_record_id ${liveLinks(tx, grouping.field)}
       and t.object_type_id = any(${schema.visibleObjectIds}::uuid[]) limit 1)`;
+  if (grouping.kind === 'channel') return grouping.column;
   return tx`r.data ->> ${grouping.field.key}`;
 }
 

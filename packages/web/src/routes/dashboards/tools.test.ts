@@ -4,6 +4,7 @@ import {
   type SchemaDescription,
 } from '@retainer/shared';
 import { expect, it, vi } from 'vitest';
+import { englishI18n } from '../../locales/i18n.js';
 import { dashboardTools, isDashboardResult } from './tools.js';
 
 const field = (type: FieldView['type'], settings = {}) => ({ type, settings }) as FieldView;
@@ -88,7 +89,7 @@ it('projects record fields and group measures under the program’s aliases', as
       },
     ],
   } as SchemaDescription;
-  const reads = dashboardTools(api, schema);
+  const reads = dashboardTools(api, schema, englishI18n());
   const result = await reads.query_records({
     object: 'deal',
     fields: { dealAmount: 'amount', stageName: 'stage' },
@@ -119,5 +120,25 @@ it('projects record fields and group measures under the program’s aliases', as
     values: { pipeline: { mixedCurrencies: true } },
     groups: [{ value: 'lead', label: 'Lead', total: 1, pipeline: { amount: 3, currency: 'USD' } }],
     tooManyGroups: true,
+  });
+});
+
+it('names the sources of an event breakdown, never an extension’s ID', async () => {
+  const group = (value: string | null, label: string) => ({ value, label, total: 1, values: [] });
+  const api = {
+    queryRecords: vi.fn(),
+    aggregate: vi.fn().mockResolvedValue({
+      total: 3,
+      values: [],
+      groups: [
+        group('voice_agent', 'voice_agent'),
+        group('source:0a2e53b7-0000-4000-8000-000000000000', 'Acme'),
+        group(null, 'No value'),
+      ],
+    }),
+  };
+  const reads = dashboardTools(api, { objects: [] } as unknown as SchemaDescription, englishI18n());
+  expect(await reads.aggregate_records?.({ object: 'event', groupBy: 'channel' })).toMatchObject({
+    groups: [{ label: 'Automation' }, { label: 'Integration · Acme' }, { label: 'No value' }],
   });
 });

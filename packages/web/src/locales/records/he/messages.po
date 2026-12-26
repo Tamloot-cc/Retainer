@@ -1708,10 +1708,6 @@ msgstr "בדיקת "
 msgid "integration"
 msgstr "אינטגרציה"
 
-#: src/routes/records/record-activity.tsx
-msgid "Integration"
-msgstr "אינטגרציה"
-
 #: src/routes/schema/field-sheet.tsx
 msgid "Inverse: derived from the other side, read only"
 msgstr "קשר הפוך: נגזר מהצד השני, לקריאה בלבד"

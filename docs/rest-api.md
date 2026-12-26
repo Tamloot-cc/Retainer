@@ -241,14 +241,16 @@ Money totals are `{ amountMicros, currency }`, or `null` with
 Each aggregate can include an `as` alias, which the result echoes. A
 `groupBy` returns `groups: [{ "value", "label", "total", "values" }]`. It
 accepts a filterable select, date, date-time, single relation or single member field, or a
-built-in timestamp such as `createdAt` or an event's `occurredAt`. Use
+built-in timestamp such as `createdAt` or an event's `occurredAt`. On events it
+also accepts `channel`, which lists their sources: filter by a group's `value`,
+and show its `label`, which names an extension. Use
 `/v1/objects/event/aggregate` to aggregate across event types. Date groups use
 the workspace time zone and fill empty periods. `granularity` accepts
 `day`, `week` (starting Monday), `month` (default), `quarter` or `year`.
-Date and relation groupings default to 50 groups, and a select grouping
+Date, relation and channel groupings default to 50 groups, and a select grouping
 returns every option; `limit` accepts up to 200. `tooManyGroups` marks
-truncation. Date groups keep the latest periods, and select or relation
-groups keep the largest groups. Missing values have the label “No value”.
+truncation. Date groups keep the latest periods, and select, relation
+or channel groups keep the largest groups. Missing values have the label “No value”.
 Member groups come by name with a `memberStatus`: current members, then people
 who left and still hold matching records, then “No one”. They keep up to 200
 groups by default.

@@ -2486,6 +2486,10 @@ msgstr "Technical details"
 msgid "Template"
 msgstr "Template"
 
+#: src/routes/state.tsx
+msgid "Templates"
+msgstr "Templates"
+
 #: src/accounts/format.ts
 msgid "That account has no verified email address. Sign in another way, or ask your IT admin to verify your email domain with Microsoft."
 msgstr "That account has no verified email address. Sign in another way, or ask your IT admin to verify your email domain with Microsoft."

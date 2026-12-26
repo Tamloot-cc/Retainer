@@ -533,6 +533,10 @@ msgstr "Choose a record…"
 msgid "Choose a select, member or single relation to group the board by."
 msgstr "Choose a select, member or single relation to group the board by."
 
+#: src/routes/views/list-controls.tsx
+msgid "Choose a source"
+msgstr "Choose a source"
+
 #: src/routes/calendars/calendar-model.ts
 #: src/routes/calendars/schedule-dialog.tsx
 msgid "Choose a start and end time."

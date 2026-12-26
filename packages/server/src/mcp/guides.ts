@@ -56,6 +56,9 @@ const DESIGN_RULES = `### Use what Retainer already has
 - To find events by type, channel, date or linked record, use
   query_records with object "event" (every type) or on one event type, with
   linked; there is no need for a field like "meeting count".
+- To see which sources an event type has, use aggregate_records on it (or on
+  "event") with groupBy "channel". Each group's value is the stored channel to
+  filter by; its label names an extension, whose channel holds an ID.
 - One-off knowledge ("prefers WhatsApp after 6pm") is a fact: store it with
   remember. A field is for something you would filter, sort or fill in for
   every record.

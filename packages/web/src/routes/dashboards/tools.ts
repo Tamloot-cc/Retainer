@@ -1,3 +1,4 @@
+import type { I18n } from '@lingui/core';
 import type { RetainerClient } from '@retainer/sdk';
 import {
   dashboardAggregateData,
@@ -6,6 +7,7 @@ import {
   dashboardRecordsSchema,
   type SchemaDescription,
 } from '@retainer/shared';
+import { sourceOptions } from '../state.js';
 
 // OpenUI exposes defaults through the same accessor as live data. Track
 // successful results by identity so arbitrary defaults cannot look loaded.
@@ -18,6 +20,7 @@ export function isDashboardResult(data: unknown) {
 export function dashboardTools(
   client: Pick<RetainerClient, 'queryRecords' | 'aggregate'>,
   schema: SchemaDescription,
+  i18n: I18n,
 ) {
   const definitions = new Map(
     schema.objects.map((entry) => [
@@ -44,7 +47,15 @@ export function dashboardTools(
       },
       async aggregate_records(args: Record<string, unknown>) {
         const { object, ...input } = dashboardAggregateSchema.parse(args);
-        const data = dashboardAggregateData(await client.aggregate(object, input));
+        const result = await client.aggregate(object, input);
+        const data = dashboardAggregateData(result);
+        if (input.groupBy === 'channel') {
+          const names = new Map(
+            sourceOptions(result.groups ?? [], i18n).map(({ value, label }) => [value, label]),
+          );
+          for (const group of data.groups)
+            group.label = names.get(group.value ?? '') ?? group.label;
+        }
         results.add(data);
         return data;
       },

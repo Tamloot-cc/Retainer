@@ -307,7 +307,7 @@ it('rejects the same invalid query options as direct record and event reads', as
     ['aggregate', 'deal', { groupBy: 'memo' }],
     ['aggregate', 'deal', { groupBy: 'id' }],
     ['aggregate', 'event', { groupBy: 'type' }],
-    ['aggregate', 'event', { groupBy: 'channel' }],
+    ['aggregate', 'event', { groupBy: 'externalId' }],
     ['aggregate', 'deal', { groupBy: 'stage', granularity: 'month' }],
     ['aggregate', 'deal', { granularity: 'month' }],
   ] as const;
@@ -336,6 +336,7 @@ it('rejects the same invalid query options as direct record and event reads', as
     ['aggregate', 'deal', { groupBy: 'createdAt', granularity: 'month' }],
     ['aggregate', 'event', { groupBy: 'occurredAt', granularity: 'day' }],
     ['aggregate', 'deal', { groupBy: 'company' }],
+    ['aggregate', 'event', { groupBy: 'channel' }],
     ['query', 'deal', { sort: [{ field: 'createdAt' }] }],
   ] as const) {
     expect((await create(keys.owner, { program: queryProgram(tool, object, args) })).status).toBe(

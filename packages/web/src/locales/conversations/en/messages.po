@@ -757,6 +757,10 @@ msgstr "Couldn’t load recording settings"
 msgid "Couldn’t load recordings"
 msgstr "Couldn’t load recordings"
 
+#: src/routes/events/event-list.tsx
+msgid "Couldn’t load sources"
+msgstr "Couldn’t load sources"
+
 #: src/routes/voice-agents/public-call.tsx
 msgid "Couldn’t load the browser check. Reload to try again."
 msgstr "Couldn’t load the browser check. Reload to try again."
@@ -1410,6 +1414,10 @@ msgstr "Loading record…"
 msgid "Loading recordings…"
 msgstr "Loading recordings…"
 
+#: src/routes/events/event-list.tsx
+msgid "Loading sources…"
+msgstr "Loading sources…"
+
 #: src/routes/recordings/event-recording.tsx
 msgid "Loading the audio…"
 msgstr "Loading the audio…"
@@ -1682,6 +1690,10 @@ msgstr "Off"
 #: src/routes/voice-agents/web-links.tsx
 msgid "Off. "
 msgstr "Off. "
+
+#: src/routes/events/event-list.tsx
+msgid "Only the most used sources are listed."
+msgstr "Only the most used sources are listed."
 
 #: src/routes/recordings/list.tsx
 msgid "Open"

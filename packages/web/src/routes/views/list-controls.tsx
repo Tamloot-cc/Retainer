@@ -33,7 +33,7 @@ import {
   Segmented,
   SelectMenu,
 } from '../../ui/index.js';
-import { listFilterOperators } from '../events/event-list.js';
+import { isSourceColumn, listFilterOperators, SourceFilter } from '../events/event-list.js';
 import { useAgentDescription, useApiName } from '../view.js';
 import {
   type FilterClause,
@@ -198,6 +198,7 @@ export function FilterMenu({
   }
   function apply() {
     if (!selected) return;
+    if (isSourceColumn(selected) && !value) return onError(msg`Choose a source`);
     try {
       onApply({ field: selected.name, operator, value: filterValue(selected, operator, value) });
       if (mobile) mobile.onOpenChange(false);
@@ -458,6 +459,14 @@ function FilterControl(props: {
   onChange: (v: unknown) => void;
   object: string;
 }) {
+  if (isSourceColumn(props.field))
+    return (
+      <SourceFilter
+        object={props.object}
+        value={String(props.value ?? '')}
+        onChange={props.onChange}
+      />
+    );
   const Filter = fields[props.field.type].Filter;
   return <Filter {...props} />;
 }
