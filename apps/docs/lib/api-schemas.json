@@ -7469,6 +7469,7 @@
                 "abandoned",
                 "missed",
                 "failed",
+                "no_answer_needed",
                 "no_answer",
                 "busy",
                 "voicemail",
@@ -13625,6 +13626,9 @@
               "reply": {
                 "type": "string"
               },
+              "noAnswer": {
+                "type": "string"
+              },
               "actions": {
                 "type": "array",
                 "items": {
@@ -17216,6 +17220,7 @@
                 "abandoned",
                 "missed",
                 "failed",
+                "no_answer_needed",
                 "no_answer",
                 "busy",
                 "voicemail",

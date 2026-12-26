@@ -11,6 +11,8 @@ type TraceAction = Extract<CustomerTrace[number], { type: 'action' }>;
 /** One thing that happened in a conversation, at its moment. */
 export type ConversationStep = { key: string; at: string } & (
   | { type: 'said'; role: CustomerTranscript[number]['role']; text: string }
+  /** The agent chose not to answer the message before it. */
+  | { type: 'no_answer'; reason: string }
   | { type: 'wait'; ms: number }
   | {
       type: 'handoff';
@@ -98,15 +100,12 @@ export function conversationSteps({
   const saved = new Map(actions.map((action) => [action.key, action]));
   const tracedKeys = new Set(traced.map(({ key }) => key));
   const steps: ConversationStep[] = [
-    ...lines.map(
-      ({ role, text, at }, index): ConversationStep => ({
-        type: 'said',
-        key: `said:${index}`,
-        at,
-        role,
-        text,
-      }),
-    ),
+    ...lines.flatMap(({ role, text, at, noAnswer }, index): ConversationStep[] => [
+      { type: 'said', key: `said:${index}`, at, role, text },
+      ...(noAnswer === undefined
+        ? []
+        : [{ type: 'no_answer' as const, key: `no-answer:${index}`, at, reason: noAnswer }]),
+    ]),
     ...longWaits(lines),
     ...(trace ?? [])
       .filter((entry) => entry.type === 'handoff')

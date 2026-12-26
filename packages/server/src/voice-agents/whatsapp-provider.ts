@@ -7,7 +7,7 @@ import {
 } from '@retainer/shared';
 import twilio from 'twilio';
 import { z } from 'zod';
-import { refusalOr } from './twilio.js';
+import { refusalOr, twilioAuthorization } from './twilio.js';
 import type { WhatsAppProvider } from './whatsapp-transport.js';
 
 export { type WhatsAppProvider, whatsappDispatch } from './whatsapp-transport.js';
@@ -142,7 +142,7 @@ export function twilioTemplates(accountSid: string, authToken: string): WhatsApp
   async function read(path: string) {
     const response = await fetch(`https://content.twilio.com/v1/Content/${path}`, {
       headers: {
-        authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`,
+        authorization: twilioAuthorization(accountSid, authToken),
       },
       signal: AbortSignal.timeout(8_000),
     });

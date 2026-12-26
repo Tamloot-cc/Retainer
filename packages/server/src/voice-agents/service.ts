@@ -92,6 +92,9 @@ export type CustomerMessageSender = (message: {
   body: string;
 }) => Promise<void>;
 
+/** A temporary address for a file a customer sent, which opens without credentials. */
+export type CustomerMediaLink = (media: { message: string; media: string }) => Promise<string>;
+
 /** Hands one message or close job to the agent runtime, answered at once. */
 export type CustomerLineDriver = {
   deliverCustomer(job: { conversationId: string; admission: string }): Promise<void>;
@@ -294,6 +297,7 @@ export type VoiceAgentOptions = {
   lineDriver?: CustomerLineDriver | undefined;
   /** Sends WhatsApp replies; defaults to Twilio with the operator's account. */
   lineSender?: CustomerMessageSender | undefined;
+  mediaLink?: CustomerMediaLink | undefined;
   /** Places calls; defaults to Twilio with the operator's account. */
   dialer?: CustomerDialer | undefined;
 };

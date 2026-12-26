@@ -451,14 +451,7 @@ export class CustomerConversations {
             : [
                 ...(await previousTurns(tx, row.agent_id, row.caller_number)),
                 ...(line?.task === 'reply'
-                  ? (
-                      await lineTranscript(
-                        tx,
-                        row.id,
-                        { id: line.message.id, receivedAt: new Date(line.message.receivedAt) },
-                        24,
-                      )
-                    ).slice(-24)
+                  ? (await lineTranscript(tx, row.id, line.message.id, 24)).slice(-24)
                   : row.text_history),
               ];
       const tools = row.preview_by

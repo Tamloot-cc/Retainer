@@ -1,5 +1,10 @@
 import twilio from 'twilio';
-import { type CustomerDialer, type CustomerMessageSender, CustomerSendRefused } from './service.js';
+import {
+  type CustomerDialer,
+  type CustomerMediaLink,
+  type CustomerMessageSender,
+  CustomerSendRefused,
+} from './service.js';
 
 /** Twilio's codes for a sender or account over its rate (sent again later). */
 const RATE_LIMITED = new Set([20429, 63018, 63038]);
@@ -27,6 +32,39 @@ export function twilioWhatsAppSender(accountSid: string, authToken: string): Cus
         throw new CustomerSendRefused(`Twilio refused the message (${code ?? status})`, false);
       throw error;
     }
+  };
+}
+
+/** For the Twilio addresses its client does not cover. */
+export const twilioAuthorization = (accountSid: string, authToken: string) =>
+  `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`;
+
+/** Where Twilio keeps media: signed addresses, or S3 for an account without media authentication. */
+const MEDIA_HOSTS = new Set(['mms.twiliocdn.com', 's3-external-1.amazonaws.com']);
+
+/** Trades a message's file for the temporary address Twilio redirects to, good for four hours. */
+export function twilioMediaLink(
+  accountSid: string,
+  authToken: string,
+  transport: typeof fetch = fetch,
+): CustomerMediaLink {
+  const authorization = twilioAuthorization(accountSid, authToken);
+  return async ({ message, media }) => {
+    const response = await transport(
+      `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages/${message}/Media/${media}`,
+      { headers: { authorization }, redirect: 'manual', signal: AbortSignal.timeout(10_000) },
+    );
+    await response.body?.cancel().catch(() => {});
+    const location = response.headers.get('location');
+    const url = location && URL.canParse(location) ? new URL(location) : undefined;
+    if (
+      response.status < 300 ||
+      response.status >= 400 ||
+      url?.protocol !== 'https:' ||
+      !MEDIA_HOSTS.has(url.host)
+    )
+      throw new Error(`Twilio gave no address for the file (${response.status})`);
+    return url.href;
   };
 }
 

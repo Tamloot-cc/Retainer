@@ -1546,6 +1546,11 @@ msgstr "פעילות הבאה / הקודמת"
 msgid "No activity yet"
 msgstr "אין עדיין פעילות"
 
+#: src/routes/voice-agents/conversation-trace.tsx
+#: src/routes/voice-agents/preview.tsx
+msgid "No answer needed"
+msgstr "אין צורך במענה"
+
 #: src/routes/agent/chat.tsx
 msgid "No chats yet"
 msgstr "עדיין אין צ׳אטים"

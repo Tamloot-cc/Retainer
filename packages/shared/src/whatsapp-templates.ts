@@ -4,6 +4,7 @@ export const WHATSAPP_TEMPLATE_CHANNEL = 'whatsapp_template';
 
 export const whatsappTemplateSid = z.string().regex(/^HX[a-fA-F0-9]{32}$/);
 export const whatsappMessageSid = z.string().regex(/^(SM|MM)[a-fA-F0-9]{32}$/);
+export const whatsappMediaSid = z.string().regex(/^ME[a-fA-F0-9]{32}$/);
 export const whatsappVariables = z.record(
   z.string().regex(/^[1-9][0-9]{0,2}$/),
   z

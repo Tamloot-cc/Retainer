@@ -141,6 +141,7 @@ function hostedVoiceAgents(config: Config) {
     }),
     ...(egress && {
       lineSender: egress.send,
+      mediaLink: egress.mediaLink,
       dialer: egress.dialer,
       templateSender: egress.templates,
     }),

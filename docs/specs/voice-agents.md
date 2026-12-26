@@ -468,6 +468,7 @@ messages, with a different claim: a published version instead of a person.
 | `reply_ready` | The reply is stored                                   |
 | `sending`     | The API is handing the reply to the provider          |
 | `sent`        | The provider accepted it                              |
+| `no_answer`   | The agent chose not to answer, and gave a reason      |
 | `failed`      | It failed before anything was done or sent            |
 | `uncertain`   | An action or the send may have happened; nobody knows |
 | `expired`     | It waited past the provider's reply window            |
@@ -501,8 +502,13 @@ What may be tried again, from the Node spike:
 - A send the provider refused for its rate limit is sent again from the
   stored reply, without running the actions again.
 - A message that waited 23 hours is `expired` and gets no reply.
-- An attachment or a voice note gets a short answer that the agent reads
-  text only.
+
+An answer is not always needed. The agent can call `no_answer` with a short
+reason. Nothing is sent, and the message is settled as `no_answer`. After an
+action with an effect the call is refused, and the agent must answer. A
+conversation in which every message ended this way has the outcome
+`no_answer_needed`. The default rule and what the agent sees of photos, PDFs
+and other files are in [whatsapp-page.md](whatsapp-page.md) §6.2.
 
 ### 5.5 A lost runtime
 
@@ -1172,11 +1178,6 @@ They start low and are raised from real use.
   For the numbers the operator assigns, [whatsapp-page.md](whatsapp-page.md)
   §6 proposes no rule: people's messages are logged on the record, and the
   agent decides.
-- **No answer needed.** An agent on WhatsApp must reply to every message
-  today, and an attachment gets a fixed reply (§5.4).
-  [whatsapp-page.md](whatsapp-page.md) §6.2 specifies how it can decide that
-  no answer is needed, with a default rule for when the team is talking with
-  the person.
 - **A typed chat on the web,** and a talk button to embed in the
   workspace's own site.
 - **Handing a call to a person,** keypad input, and live text of a call in
@@ -1231,7 +1232,8 @@ Tests:
 - **The text driver**, against a fake model: a reply with an action; a
   failure before an action, which is retried; a failure after one, which
   becomes `uncertain` and is not; a refused send that is sent again from
-  the stored reply; an expired message; an attachment.
+  the stored reply; an expired message; a message left unanswered; a file
+  the model can read, and one it can't.
 - **`pnpm test:docker`** with `compose.voice.yml` and `compose.agent.yml`:
   a web call and a message, each from start to a logged event, with the
   fakes.

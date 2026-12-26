@@ -410,6 +410,7 @@ export type CustomerConversationItem = {
       | 'reply_ready'
       | 'sending'
       | 'sent'
+      | 'no_answer'
       | 'failed'
       | 'uncertain'
       | 'expired',
@@ -423,8 +424,10 @@ export type CustomerConversationList = {
 };
 export type CustomerPreviewReply = {
   conversationId: string;
-  status: 'reply_ready' | 'failed' | 'uncertain';
+  status: 'reply_ready' | 'no_answer' | 'failed' | 'uncertain';
   text?: string;
+  /** With `no_answer`: why the message needed none. */
+  reason?: string;
   actions: Array<{ name: string; result: import('@retainer/shared').CustomerActionResult }>;
 };
 export type FeatureBuildAction =

@@ -5059,6 +5059,11 @@ export const customerMessages = pgTable(
     text: text('text'),
     reply: text('reply'),
     attachment: boolean('attachment').notNull().default(false),
+    /** The attached file at the provider, and its MIME type. The file itself is not kept. */
+    mediaId: text('media_id'),
+    mediaType: text('media_type'),
+    /** Why the agent chose not to answer. */
+    noAnswer: text('no_answer'),
     receivedAt: timestamptz('received_at').notNull().defaultNow(),
     dueAt: timestamptz('due_at').notNull().defaultNow(),
     leaseUntil: timestamptz('lease_until'),
@@ -5091,7 +5096,7 @@ export const customerMessages = pgTable(
     ),
     check(
       'customer_messages_status',
-      sql`${t.status} in ('queued','processing','reply_ready','sending','sent','failed','uncertain','expired')`,
+      sql`${t.status} in ('queued','processing','reply_ready','sending','sent','no_answer','failed','uncertain','expired')`,
     ),
     tenantPolicy('customer_messages_workspace', t.workspaceId),
   ],

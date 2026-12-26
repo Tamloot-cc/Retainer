@@ -1,8 +1,8 @@
 import type {
   CustomerFinish,
+  CustomerHistory,
   CustomerLineJob,
   CustomerLineReply,
-  CustomerTranscript,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { agentPlan } from '../db/agent-work.js';
@@ -32,6 +32,7 @@ import {
 import { customerNumber } from './scope.js';
 import {
   type CustomerLineDriver,
+  type CustomerMediaLink,
   type CustomerMessageSender,
   CustomerSendRefused,
   loadAgent,
@@ -39,7 +40,7 @@ import {
   type VoiceAgentOptions,
   type VoiceAgents,
 } from './service.js';
-import { twilioWhatsAppSender } from './twilio.js';
+import { twilioMediaLink, twilioWhatsAppSender } from './twilio.js';
 
 export { CustomerSendRefused } from './service.js';
 
@@ -72,7 +73,15 @@ const REPLY_SECONDS = 180;
 const CLOSE_SECONDS = 120;
 
 export type MessageStatus =
-  'queued' | 'processing' | 'reply_ready' | 'sending' | 'sent' | 'failed' | 'uncertain' | 'expired';
+  | 'queued'
+  | 'processing'
+  | 'reply_ready'
+  | 'sending'
+  | 'sent'
+  | 'no_answer'
+  | 'failed'
+  | 'uncertain'
+  | 'expired';
 
 type MessageRow = {
   id: string;
@@ -81,6 +90,8 @@ type MessageRow = {
   text: string | null;
   reply: string | null;
   attachment: boolean;
+  media_id: string | null;
+  media_type: string | null;
   received_at: Date;
   due_at: Date;
   dispatched_at: Date | null;
@@ -89,37 +100,62 @@ type MessageRow = {
   delivery_attempts: number;
 };
 
+type MessageContent = Pick<MessageRow, 'text' | 'attachment' | 'media_id' | 'media_type'>;
+
+const FILE_NAMES: Record<string, string | undefined> = {
+  image: 'photo',
+  audio: 'voice note',
+  video: 'video',
+};
+
+/** A message in words: what kind of file came, if any, and what the customer wrote. */
+function messageText({ text, attachment, media_type: type }: MessageContent) {
+  if (text && !attachment) return text;
+  const named = type === 'application/pdf' ? 'PDF' : FILE_NAMES[type?.split('/')[0] ?? ''];
+  const kind = named ?? (attachment ? 'file' : 'message without text');
+  return `[${kind}]${text ? ` ${text}` : ''}`.slice(0, 8000);
+}
+
+const messageFile = ({
+  id,
+  media_id,
+  media_type,
+}: Pick<MessageRow, 'id' | 'media_id' | 'media_type'>) =>
+  media_id && media_type ? { file: { messageId: id, type: media_type } } : undefined;
+
 /**
  * The conversation from its stored messages, oldest first. Messages still
  * queued are not part of it yet. With `before`, only the exchanges that came
- * before that message, so a model never sees what the customer wrote later.
+ * before that message, so a model never sees what the customer wrote later, each
+ * with the file that came with it.
  */
 export async function lineTranscript(
   tx: Tx,
   id: string,
-  before?: { id: string; receivedAt: Date },
+  before?: string,
   /** The most recent messages to read, for a model's context. */
   limit?: number,
-): Promise<CustomerTranscript> {
+): Promise<CustomerHistory> {
   const rows = await tx<
-    {
-      text: string | null;
-      reply: string | null;
-      status: MessageStatus;
-      received_at: Date;
-      replied_at: Date;
-    }[]
-  >`select text, reply, status, received_at, due_at as replied_at from customer_messages
+    (MessageContent &
+      Pick<MessageRow, 'id' | 'reply' | 'status' | 'received_at'> & {
+        no_answer: string | null;
+        replied_at: Date;
+      })[]
+  >`select id, text, attachment, media_id, media_type, reply, no_answer, status, received_at, due_at as replied_at
+    from customer_messages
     where conversation_id = ${id} and status <> 'queued'
-      ${before ? tx`and (received_at, id) < (${before.receivedAt}, ${before.id})` : tx``}
+      ${before ? tx`and (received_at, id) < (select received_at, id from customer_messages where id = ${before})` : tx``}
     order by received_at desc, id desc ${limit ? tx`limit ${limit}` : tx``}`;
   rows.reverse();
-  const transcript: CustomerTranscript = [];
+  const transcript: CustomerHistory = [];
   for (const row of rows) {
     transcript.push({
       role: 'customer',
-      text: (row.text ?? '[attachment]').slice(0, 8000),
+      text: messageText(row),
       at: row.received_at.toISOString(),
+      ...(row.status === 'no_answer' && { noAnswer: row.no_answer ?? '' }),
+      ...(before && messageFile(row)),
     });
     if (row.reply && ['sending', 'sent', 'uncertain'].includes(row.status))
       transcript.push({
@@ -140,9 +176,9 @@ export async function lineJob(tx: Tx, row: ConversationRow): Promise<CustomerLin
     task: 'reply',
     message: {
       id: message.id,
-      text: message.text ?? '',
-      attached: message.attachment,
+      text: messageText(message),
       receivedAt: message.received_at.toISOString(),
+      ...messageFile(message),
     },
   };
 }
@@ -156,15 +192,22 @@ export class CustomerLines {
   constructor(
     private readonly sql: Sql,
     private readonly options: Pick<VoiceAgentOptions, 'text' | 'limits' | 'twilio'>,
-    deps: { send?: CustomerMessageSender | undefined; driver?: CustomerLineDriver | undefined },
+    deps: {
+      send?: CustomerMessageSender | undefined;
+      driver?: CustomerLineDriver | undefined;
+      mediaLink?: CustomerMediaLink | undefined;
+    },
     /** The API's conversations, for the webhook and the runtime's reply. */
     private readonly conversations?: LineApi,
   ) {
     const twilio = options.twilio;
     this.send = deps.send ?? (twilio && twilioWhatsAppSender(twilio.accountSid, twilio.authToken));
     this.driver = deps.driver;
+    this.mediaLink =
+      deps.mediaLink ?? (twilio && twilioMediaLink(twilio.accountSid, twilio.authToken));
   }
 
+  private readonly mediaLink: CustomerMediaLink | undefined;
   private readonly send: CustomerMessageSender | undefined;
   private readonly driver: CustomerLineDriver | undefined;
 
@@ -188,7 +231,8 @@ export class CustomerLines {
     from: string;
     sid: string;
     body: string;
-    media: number;
+    /** Whether a file came, and which, when the provider says. */
+    attachment?: { id?: string; type?: string } | undefined;
   }): Promise<{ workspace: string; conversation: string } | null> {
     const to = customerNumber(message.to);
     const from = customerNumber(message.from);
@@ -222,7 +266,12 @@ export class CustomerLines {
         await tx`select pg_advisory_xact_lock(17237, hashtext(${`${line.id}:${from}`}))`;
 
         const text = message.body.trim().slice(0, 8000) || null;
-        const attachment = message.media > 0;
+        const content: MessageContent = {
+          text,
+          attachment: !!message.attachment,
+          media_id: message.attachment?.id ?? null,
+          media_type: message.attachment?.type ?? null,
+        };
         // A sender over the hourly limit is dropped before anything is
         // stored, whether or not anyone could answer, so a flood adds no rows.
         const [recent] = await tx<{ count: number }[]>`
@@ -233,7 +282,7 @@ export class CustomerLines {
         if ((recent?.count ?? 0) >= SENDER_MESSAGES_PER_HOUR) return null;
         const live = await this.liveConversation(tx, line.id, from);
         if (live) {
-          await this.file(tx, workspace, live.id, message.sid, text, attachment, 'queued');
+          await this.file(tx, workspace, live.id, message.sid, content, 'queued');
           return { workspace, conversation: live.id };
         }
 
@@ -266,7 +315,7 @@ export class CustomerLines {
             caller_number: from,
             model: this.options.text?.model ?? ({} as ConversationRow['model']),
           });
-          await this.file(tx, workspace, created, message.sid, text, attachment, 'queued');
+          await this.file(tx, workspace, created, message.sid, content, 'queued');
           return { workspace, conversation: created };
         }
 
@@ -277,7 +326,7 @@ export class CustomerLines {
             and outcome = 'missed' and created_at > now() - interval '1 hour'
           order by created_at desc limit 1`;
         if (missed) {
-          await this.file(tx, workspace, missed.id, message.sid, text, attachment, 'failed');
+          await this.file(tx, workspace, missed.id, message.sid, content, 'failed');
           return { workspace, conversation: missed.id };
         }
         if (!version) return null;
@@ -287,7 +336,7 @@ export class CustomerLines {
           transcript: [
             {
               role: 'customer',
-              text: (text ?? '[attachment]').slice(0, 8000),
+              text: messageText(content),
               at: new Date().toISOString(),
             },
           ],
@@ -299,7 +348,7 @@ export class CustomerLines {
             now(), now(), now(), '{}', 'missed', ${tx.json(jsonValue(finish))})
           returning id`;
         if (!row) throw new Error('Missed conversation insertion returned no row');
-        await this.file(tx, workspace, row.id, message.sid, text, attachment, 'failed');
+        await this.file(tx, workspace, row.id, message.sid, content, 'failed');
         return { workspace, conversation: row.id, logMissed: true };
       });
     });
@@ -333,14 +382,14 @@ export class CustomerLines {
     workspace: string,
     conversation: string,
     sid: string,
-    text: string | null,
-    attachment: boolean,
+    { text, attachment, media_id, media_type }: MessageContent,
     status: MessageStatus,
   ) {
     await tx`insert into customer_messages
-      (workspace_id, conversation_id, provider, provider_message_id, status, text, attachment, received_at)
+      (workspace_id, conversation_id, provider, provider_message_id, status, text, attachment,
+        media_id, media_type, received_at)
       values (${workspace}, ${conversation}, 'twilio', ${sid}, ${status}, ${text}, ${attachment},
-        clock_timestamp())
+        ${media_id}, ${media_type}, clock_timestamp())
       on conflict (provider, provider_message_id) do nothing`;
   }
 
@@ -473,11 +522,33 @@ export class CustomerLines {
           ? 'failed'
           : reply.status;
       await tx`update customer_messages set status = ${status},
-        reply = ${text ?? null}, lease_until = null, due_at = now() where id = ${messageId}`;
+        reply = ${text ?? null}, no_answer = ${status === 'no_answer' ? (reply.reason ?? null) : null},
+        lease_until = null, due_at = now() where id = ${messageId}`;
       await tx`update customer_conversations set status = 'waiting', token_hash = null,
         admission_hash = null where id = ${id} and status = 'open'`;
-      await recordUsage(tx, row, reply.usage, { partial: status !== 'reply_ready', replies: 1 });
+      await recordUsage(tx, row, reply.usage, {
+        partial: status !== 'reply_ready' && status !== 'no_answer',
+        replies: 1,
+      });
       return { workspace: row.workspace_id, status };
+    });
+  }
+
+  /** A temporary address for a file in the conversation, so its bytes never pass through here. */
+  async fileLink(id: string, token: string, messageId: string) {
+    const file = await this.api().withToken(id, token, async (tx) => {
+      const [found] = await tx<{ message: string; media: string }[]>`
+        select provider_message_id as message, media_id as media from customer_messages
+        where id = ${messageId} and conversation_id = ${id} and media_id is not null`;
+      return found;
+    });
+    if (!file || !this.mediaLink)
+      throw new AppError(404, 'customer_file_not_found', 'The message has no file to open');
+    return this.mediaLink(file).catch((error: unknown) => {
+      log.warn(
+        `Opening a file of customer message ${messageId} failed: ${(error as Error).message}`,
+      );
+      throw new AppError(503, 'customer_file_unavailable', 'The file could not be opened');
     });
   }
 
@@ -719,13 +790,14 @@ export async function closeLineConversation(tx: Tx, row: ConversationRow, result
         where conversation_id = ${row.id} and status = 'queued'`;
   }
   const transcript = await lineTranscript(tx, row.id);
-  const [delivered] = await tx<{ sent: boolean }[]>`select
-      bool_or(status = 'sent' or (status = 'uncertain' and reply is not null))
-      as sent from customer_messages where conversation_id = ${row.id}`;
+  const [delivered] = await tx<{ sent: boolean; quiet: boolean }[]>`select
+      bool_or(status = 'sent' or (status = 'uncertain' and reply is not null)) as sent,
+      bool_and(status = 'no_answer') as quiet
+      from customer_messages where conversation_id = ${row.id}`;
   // The outcome follows what reached the customer, not the runtime's say.
   const finish: CustomerFinish = {
     ...result,
-    outcome: delivered?.sent ? 'answered' : 'failed',
+    outcome: delivered?.sent ? 'answered' : delivered?.quiet ? 'no_answer_needed' : 'failed',
     transcript,
   };
   const [ended] = await tx<ConversationRow[]>`update customer_conversations

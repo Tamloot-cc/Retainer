@@ -1500,7 +1500,7 @@ it('reserves the last voice slot once and counts typed previews without writing 
   const response = await f.conversations.claim(preview.id, preview.admission, text.secret);
   expect(response.session.instructions).toContain('Text tone.');
   expect(response.session.instructions).not.toContain('Voice tone.');
-  expect(response.session.tools.map(({ name }) => name)).toEqual(['lookup']);
+  expect(response.session.tools.map(({ name }) => name)).toEqual(['lookup', 'no_answer']);
   expect(response.session.recording).toBe(false);
   expect(
     await f.conversations.finish(preview.id, response.token, {

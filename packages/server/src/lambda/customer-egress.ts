@@ -1,5 +1,6 @@
 import {
   twilioCallSid,
+  whatsappMediaSid,
   whatsappMessageSid,
   whatsappTemplateContent,
   whatsappTemplateSid,
@@ -8,10 +9,11 @@ import { z } from 'zod';
 import { verifyTurnstile } from '../voice-agents/links.js';
 import {
   type CustomerDialer,
+  type CustomerMediaLink,
   type CustomerMessageSender,
   CustomerSendRefused,
 } from '../voice-agents/service.js';
-import { twilioDialer, twilioWhatsAppSender } from '../voice-agents/twilio.js';
+import { twilioDialer, twilioMediaLink, twilioWhatsAppSender } from '../voice-agents/twilio.js';
 import {
   twilioTemplates,
   type WhatsAppProvider,
@@ -21,8 +23,9 @@ import { invokeLambda, type LambdaInvoke } from '../worker/lambda-driver.js';
 
 /**
  * Voice agents' calls out of the hosted VPC (spec §9). The API and the
- * consolidator run without a route out, so they send WhatsApp replies, place
- * calls and check Turnstile tokens through this IAM-invoked function. Only it
+ * consolidator run without a route out, so they send WhatsApp replies, get the
+ * address of a file a customer sent, place calls and check Turnstile tokens
+ * through this IAM-invoked function. Only it
  * makes the request; the event cannot choose the provider's host, account or secret.
  */
 const DEADLINE_MS = 12_000;
@@ -35,6 +38,11 @@ const eventSchema = z.strictObject({
       from: z.string().regex(/^\+[1-9]\d{6,14}$/),
       to: z.string().regex(/^\+[1-9]\d{6,14}$/),
       body: z.string().min(1).max(4096),
+    }),
+    z.strictObject({
+      kind: z.literal('whatsapp_media'),
+      message: whatsappMessageSid,
+      media: whatsappMediaSid,
     }),
     whatsappDispatch.extend({ kind: z.literal('whatsapp_template_send') }),
     z.strictObject({ kind: z.literal('whatsapp_template_lookup'), sid: whatsappTemplateSid }),
@@ -68,6 +76,7 @@ const eventSchema = z.strictObject({
 
 const resultSchema = z.union([
   z.strictObject({ result: z.literal('sent') }),
+  z.strictObject({ result: z.literal('whatsapp_media'), url: z.url({ protocol: /^https$/ }) }),
   z.strictObject({ result: z.literal('whatsapp_template'), content: whatsappTemplateContent }),
   z.strictObject({
     result: z.literal('whatsapp_submitted'),
@@ -92,12 +101,14 @@ export function createCustomerEgressHandler(
     sender?: (accountSid: string, authToken: string) => CustomerMessageSender;
     verify?: typeof verifyTurnstile;
     dialer?: (accountSid: string, authToken: string) => CustomerDialer;
+    media?: (accountSid: string, authToken: string) => CustomerMediaLink;
     templates?: (accountSid: string, authToken: string) => WhatsAppProvider;
   } = {},
 ) {
   const sender = deps.sender ?? twilioWhatsAppSender;
   const verify = deps.verify ?? verifyTurnstile;
   const dialer = deps.dialer ?? twilioDialer;
+  const media = deps.media ?? twilioMediaLink;
   const templates = deps.templates ?? twilioTemplates;
   return async (event: unknown): Promise<Result> => {
     const { request, deadlineAt } = eventSchema.parse(event);
@@ -111,6 +122,10 @@ export function createCustomerEgressHandler(
     const authToken = process.env.RETAINER_TWILIO_AUTH_TOKEN;
     if (!accountSid || !authToken) throw new Error('Twilio is not configured');
     try {
+      if (request.kind === 'whatsapp_media') {
+        const { kind: _, ...file } = request;
+        return { result: 'whatsapp_media', url: await media(accountSid, authToken)(file) };
+      }
       if (request.kind === 'whatsapp_template_lookup')
         return {
           result: 'whatsapp_template',
@@ -174,6 +189,11 @@ export function hostedCustomerEgress(functionName?: string, invoke: LambdaInvoke
     if (result.result === 'refused') throw new CustomerSendRefused(result.reason, result.retry);
     if (result.result !== 'sent') throw new Error('Unexpected customer egress result');
   };
+  const mediaLink: CustomerMediaLink = async (file) => {
+    const result = await call(functionName, invoke, { kind: 'whatsapp_media', ...file });
+    if (result.result !== 'whatsapp_media') throw new Error('Unexpected customer egress result');
+    return result.url;
+  };
   const verify = async (token: string, remoteIp: string | undefined) => {
     try {
       const result = await call(functionName, invoke, {
@@ -218,5 +238,5 @@ export function hostedCustomerEgress(functionName?: string, invoke: LambdaInvoke
       return accepted;
     },
   };
-  return { send, verify, dialer, templates };
+  return { send, mediaLink, verify, dialer, templates };
 }

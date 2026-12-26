@@ -471,6 +471,7 @@ const callWords: Record<CustomerOutcome, MessageDescriptor> = {
   canceled: msg`Stopped before anyone answered`,
   missed: msg`Missed`,
   failed: msg`The call failed`,
+  no_answer_needed: msg`No answer needed`,
 };
 
 /** How a job's phone call went. Null before Retainer knows a phone rang. */

@@ -1,9 +1,8 @@
-import { twilioCallSid, whatsappMessageSid } from '@retainer/shared';
+import { readCapped, twilioCallSid, whatsappMediaSid, whatsappMessageSid } from '@retainer/shared';
 import type { Context, Hono } from 'hono';
 import twilio from 'twilio';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
-import { readCapped } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import type { CustomerConversations } from '../../voice-agents/conversation.js';
 import type { CustomerLines } from '../../voice-agents/lines.js';
@@ -39,7 +38,21 @@ const message = z.object({
   From: whatsappAddress,
   Body: z.string().max(16_000).default(''),
   NumMedia: z.coerce.number().int().min(0).max(100).default(0),
+  // A WhatsApp message carries at most one file.
+  MediaUrl0: z.string().max(2048).optional(),
+  MediaContentType0: z.string().max(255).optional(),
 });
+
+/** The message's file. One we cannot name still counts as a file, only not one to open. */
+function attachment(fields: z.infer<typeof message>) {
+  if (!fields.NumMedia) return undefined;
+  const [, from, id] = /\/Messages\/([^/]+)\/Media\/([^/]+)$/.exec(fields.MediaUrl0 ?? '') ?? [];
+  const type = fields.MediaContentType0?.split(';')[0]?.trim().toLowerCase();
+  return {
+    ...(from === fields.MessageSid && whatsappMediaSid.safeParse(id).success && { id }),
+    ...(type && /^[a-z]+\/[a-z0-9.+-]+$/.test(type) && { type }),
+  };
+}
 
 const callStatus = z.object({
   AccountSid: z.string(),
@@ -182,14 +195,14 @@ export function customerPhoneWebhook(
     const parsed = message.safeParse(await signedForm(c, messagePath, publicOrigin, credentials));
     if (!parsed.success || parsed.data.AccountSid !== credentials.accountSid)
       throw new AppError(400, 'invalid_request', 'Invalid inbound Twilio message');
-    const { To, From, MessageSid, Body, NumMedia } = parsed.data;
+    const { To, From, MessageSid, Body } = parsed.data;
     // Stored before Twilio is answered, so a retry finds it and changes nothing.
     const filed = await lines.receive({
       to: plain(To),
       from: plain(From),
       sid: MessageSid,
       body: Body,
-      media: NumMedia,
+      attachment: attachment(parsed.data),
     });
     // The reply is sent separately; the webhook answers with no message.
     if (filed) await lines.pump(filed.workspace, filed.conversation);

@@ -76,6 +76,11 @@ function typedAgent(db: ReturnType<typeof useTestDatabase>) {
     run: async ({ conversationId, text }: { conversationId: string; text: string }) => {
       asked.push({ conversationId, text });
       await db.owner`update customer_conversations set status='ended',ended_at=now() where id=${conversationId}`;
+      if (text === 'Thanks')
+        return {
+          ok: true as const,
+          result: { status: 'no_answer', reason: 'Only a thank you', actions: [] },
+        };
       return {
         ok: true as const,
         result: {

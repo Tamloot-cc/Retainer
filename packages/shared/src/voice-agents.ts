@@ -247,6 +247,8 @@ export const customerTranscript = z
       at: z.iso.datetime(),
       /** When the line ended, on a call. The gap to the next line is how long the reply took. */
       endedAt: z.iso.datetime().optional(),
+      /** The agent chose not to answer this message, and why. */
+      noAnswer: z.string().max(500).optional(),
     }),
   )
   .max(250);
@@ -259,6 +261,8 @@ export const customerOutcome = z.enum([
   'abandoned',
   'missed',
   'failed',
+  /** The agent read every message and chose to answer none of them. */
+  'no_answer_needed',
   ...CUSTOMER_UNANSWERED,
 ]);
 export type CustomerOutcome = z.infer<typeof customerOutcome>;
@@ -312,21 +316,32 @@ export const customerFinish = z.strictObject({
     .optional(),
 });
 
-export const customerLineReply = z.strictObject({
-  status: z.enum(['reply_ready', 'failed', 'uncertain', 'expired']),
-  text: z.string().max(8000).optional(),
-  usage: customerFinish.shape.usage,
-});
+export const customerLineReply = z
+  .strictObject({
+    status: z.enum(['reply_ready', 'no_answer', 'failed', 'uncertain', 'expired']),
+    text: z.string().max(8000).optional(),
+    /** With `no_answer`: why the message needed none. */
+    reason: z.string().trim().min(1).max(500).optional(),
+    usage: customerFinish.shape.usage,
+  })
+  .refine(({ status, reason }) => status !== 'no_answer' || reason, {
+    path: ['reason'],
+    message: 'no_answer needs a reason',
+  });
+/** A file that came with a WhatsApp message, for the runtime to open by the message's ID. */
+export type CustomerFile = { messageId: string; type: string };
 /** What a claimed message-line job asks of the text runtime (spec §5.4). */
 export type CustomerLineJob =
   | {
       task: 'reply';
-      message: { id: string; text: string; attached: boolean; receivedAt: string };
+      message: { id: string; text: string; receivedAt: string; file?: CustomerFile };
     }
   | { task: 'close' };
 
 export type CustomerLineReply = z.infer<typeof customerLineReply>;
 export type CustomerTranscript = z.infer<typeof customerTranscript>;
+/** The earlier lines a text model reads, each with the file that came with it. */
+export type CustomerHistory = Array<CustomerTranscript[number] & { file?: CustomerFile }>;
 export type CustomerTrace = z.infer<typeof customerTrace>;
 export type CustomerFinish = z.infer<typeof customerFinish>;
 export type CustomerModel = { provider: string; model: string; voice?: string };
@@ -355,6 +370,8 @@ export type CustomerTool = {
   end?: true;
   /** Ends a call the agent placed, in silence, because a mailbox or recording answered. */
   voicemail?: true;
+  /** Ends a written turn without an answer. */
+  noAnswer?: true;
   /** Saves a message for the team: the hand-over action, or another that creates the same object. */
   message?: true;
 };
@@ -367,7 +384,11 @@ export type CustomerSession = {
   sharedLength: number;
   tools: CustomerTool[];
   /** `outbound`: the agent placed the call, so the person speaks first. */
-  opening: { greeting: string; outbound?: true } | { history: CustomerTranscript };
+  opening:
+    | { greeting: string; outbound?: true }
+    | {
+        history: CustomerHistory;
+      };
   limits: { deadline: string; silenceSeconds: number; replyLength: number; steps: number };
   model: CustomerModel;
   recording: boolean;

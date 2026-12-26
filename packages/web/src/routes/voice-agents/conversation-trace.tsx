@@ -4,7 +4,15 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import type { CustomerConversationDetail, FieldView } from '@retainer/shared';
 import { validateFieldValue } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRightLeft, BookOpen, CircleAlert, Hourglass, ListTree, Wrench } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  BookOpen,
+  CircleAlert,
+  Hourglass,
+  ListTree,
+  MessageSquareOff,
+  Wrench,
+} from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
@@ -184,6 +192,23 @@ function Step({ step, oneRow }: { step: ConversationStep; oneRow: boolean }) {
             {step.text}
           </p>
         </div>
+      );
+    case 'no_answer':
+      return (
+        <Opens
+          line={
+            <TraceLine>
+              <TraceIcon>
+                <MessageSquareOff />
+              </TraceIcon>
+              <TraceTitle>
+                <Trans>No answer needed</Trans>
+              </TraceTitle>
+            </TraceLine>
+          }
+        >
+          {step.reason ? <Text>{step.reason}</Text> : null}
+        </Opens>
       );
     case 'wait':
       return (

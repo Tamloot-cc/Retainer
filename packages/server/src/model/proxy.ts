@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readCapped } from '@retainer/shared';
 import { bearerToken } from '../auth/middleware.js';
 import {
   type ModelClaims,
@@ -6,7 +7,6 @@ import {
   type RunTokens,
   type VerifiedModelToken,
 } from '../extension-runtime/tokens.js';
-import { readCapped } from '../http/request.js';
 import { allowedPath, MODEL_ID, refusedBeta, refusedBody, refusedScopedBody } from './allowlist.js';
 import { type CapturePolicy, captureFor } from './capture.js';
 import type { ModelTrace, RecordTrace } from './trace.js';

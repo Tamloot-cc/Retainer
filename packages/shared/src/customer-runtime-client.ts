@@ -91,6 +91,12 @@ export class CustomerRuntimeApi {
     );
   }
 
+  /** A temporary address for the file of a message. It needs no credential. */
+  async fileLink(id: string, token: string, messageId: string, signal: AbortSignal) {
+    const path = `messages/${encodeURIComponent(messageId)}/file`;
+    return (await this.post<{ url: string }>(id, path, token, {}, signal)).url;
+  }
+
   finish(id: string, token: string, result: CustomerFinish) {
     return this.post<{ outcome: CustomerFinish['outcome']; eventId: string | null }>(
       id,

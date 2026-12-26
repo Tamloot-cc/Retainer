@@ -505,6 +505,8 @@ export async function checkDefinition(
     if (names.has(action.name)) at('name', 'Action names must be unique');
     names.add(action.name);
     if (action.name === 'voicemail') at('name', 'voicemail is reserved for calls the agent places');
+    if (action.name === 'no_answer')
+      at('name', 'no_answer is reserved for WhatsApp messages the agent leaves unanswered');
     if (
       draft &&
       isSharedAction(action) &&
