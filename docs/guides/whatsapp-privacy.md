@@ -43,7 +43,7 @@ We keep the link while connected and expire it after 90 days of inactivity. We k
 ## Delete your data
 
 1. In Retainer, open the linked workspace and go to **Settings → Connections**.
-   Under **Workspace agent on WhatsApp**, choose **Disconnect** to remove the
+   Under **Chat with the agent on WhatsApp**, choose **Disconnect** to remove the
    active link and stop new WhatsApp messages from reaching your agent.
 2. To remove your Retainer conversation, open it in **Chat** and choose
    **Delete chat**. To delete copies in your WhatsApp app, use WhatsApp's

@@ -79,6 +79,8 @@ test.describe('Settings', () => {
         { id: string }[]
       >`select id from users where email=${candidate.email}`;
       if (!candidateUser) throw new Error('Missing candidate fixture');
+      await a.owner`insert into customer_numbers (workspace_id,number,provider,provider_id,assigned_by,whatsapp)
+        values (${workspace.id},'+12025550123','twilio',${`PN${'d'.repeat(32)}`},${a.owner.json({ type: 'system', id: 'operator' })},true)`;
       const settings = `${a.url}/app/w/${workspace.slug}/settings`;
       const memberPath = `/account/workspaces/${workspace.id}/members/${target.id}`;
       const invitationPath = `/account/organizations/${org.id}/invitations`;
@@ -101,6 +103,9 @@ test.describe('Settings', () => {
       await evidence(page, info, 'organization-en');
       await sections.getByRole('button', { name: 'Connections', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'API keys' })).toBeVisible();
+      const numbers = page.getByRole('region', { name: 'Phone numbers', exact: true });
+      await expect(numbers.getByText('+12025550123')).toBeVisible();
+      await expect(numbers.getByText('Not answered')).toBeVisible();
       await evidence(page, info, 'connections-en');
       await saveLanguage(a.owner, owner.email, 'he');
       await page.goto(settings);

@@ -1,7 +1,7 @@
-import type { WorkspaceRole } from '@retainer/shared';
+import type { VoiceNumber, WorkspaceRole } from '@retainer/shared';
 import { WORKSPACE_BINDING_REQUIREMENTS } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { account } from '../api/account.js';
@@ -32,7 +32,12 @@ const available = {
   trusted: false,
 } satisfies AgentWhatsAppStatus;
 
-function openSettings(role: WorkspaceRole, tab: string, whatsapp: AgentWhatsAppStatus) {
+function openSettings(
+  role: WorkspaceRole,
+  tab: string,
+  whatsapp: AgentWhatsAppStatus,
+  numbers: VoiceNumber[] = [],
+) {
   router.search = { tab };
   const user = { id: 'dana', name: 'Dana', email: 'dana@example.test', uiLanguage: null };
   const state: AccountState = {
@@ -45,6 +50,7 @@ function openSettings(role: WorkspaceRole, tab: string, whatsapp: AgentWhatsAppS
     },
   };
   vi.spyOn(api, 'agentWhatsApp').mockResolvedValue(whatsapp);
+  vi.spyOn(api, 'voiceNumbers').mockResolvedValue({ numbers });
   vi.spyOn(api, 'agentWhatsAppMembers').mockResolvedValue({ links: [], blocked: [] });
   vi.spyOn(account, 'members').mockResolvedValue({
     role,
@@ -120,9 +126,11 @@ it('puts WhatsApp before credentials and apps for an admin following the old Age
   );
   expect(
     screen
-      .getAllByRole('heading', { name: /^(Workspace agent on WhatsApp|API keys|Connected apps)$/ })
+      .getAllByRole('heading', {
+        name: /^(Chat with the agent on WhatsApp|Phone numbers|API keys|Connected apps)$/,
+      })
       .map((heading) => heading.textContent),
-  ).toEqual(['Workspace agent on WhatsApp', 'API keys', 'Connected apps']);
+  ).toEqual(['Chat with the agent on WhatsApp', 'Phone numbers', 'API keys', 'Connected apps']);
 });
 
 it('opens WhatsApp for an editor following the old WhatsApp link', async () => {
@@ -134,7 +142,7 @@ it('opens WhatsApp for an editor following the old WhatsApp link', async () => {
   );
   expect(screen.queryByRole('heading', { name: 'API keys' })).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Connected apps' })).toBeNull();
-  expect(screen.queryByRole('heading', { name: 'Member connections' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Members using WhatsApp' })).toBeNull();
   expect(account.keys).not.toHaveBeenCalled();
   expect(account.workspaceConnections).not.toHaveBeenCalled();
   expect(api.agentWhatsAppMembers).not.toHaveBeenCalled();
@@ -215,4 +223,34 @@ it('renders organization workspace membership counts in both languages including
   act(() => i18n.activate('he'));
   for (const name of ['אין חברים משויכים', 'חבר אחד משויך', 'שני חברים משויכים', '3 חברים משויכים'])
     expect(screen.getByText(name, { exact: true })).toBeTruthy();
+});
+
+it('lists the workspace’s numbers with who answers each, for admins only', async () => {
+  const numbers = [
+    {
+      id: 'n1',
+      number: '+12025550100',
+      whatsapp: true,
+      answeredBy: { agentId: 'desk', name: 'Front desk' },
+    },
+    { id: 'n2', number: '+12025550101', whatsapp: false, answeredBy: null },
+  ];
+  const { unmount } = openSettings('admin', 'connections', available);
+  await screen.findByText('No phone numbers yet', { exact: false });
+  unmount();
+  openSettings('admin', 'connections', available, numbers);
+  const answered = (await screen.findByText('+12025550100')).closest('tr');
+  const free = screen.getByText('+12025550101').closest('tr');
+  if (!answered || !free) throw new Error('Missing number rows');
+  within(answered).getByText('WhatsApp');
+  within(answered).getByRole('link', { name: 'Front desk' });
+  within(free).getByText('Not answered');
+  expect(within(free).queryByText('WhatsApp')).toBeNull();
+});
+
+it('does not read the numbers for an editor', async () => {
+  openSettings('editor', 'connections', available);
+  await screen.findByRole('button', { name: 'Connect WhatsApp' });
+  expect(screen.queryByRole('heading', { name: 'Phone numbers' })).toBeNull();
+  expect(api.voiceNumbers).not.toHaveBeenCalled();
 });

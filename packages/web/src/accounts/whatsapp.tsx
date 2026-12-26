@@ -1,22 +1,12 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RetainerApiError } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { account } from '../api/account.js';
 import { type AgentWhatsAppStatus, api } from '../api/client.js';
 import { useUiFormat } from '../locales/format.js';
 import { QueryError } from '../routes/state.js';
-import {
-  ActionGroup,
-  Button,
-  Empty,
-  Input,
-  Label,
-  Muted,
-  Notice,
-  Row,
-  Stack,
-} from '../ui/index.js';
+import { ActionGroup, Button, Input, Label, Muted, Notice, Row, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import type { AccountState } from './context.js';
 import { useDisplay } from './format.js';
@@ -141,41 +131,38 @@ export function AgentWhatsAppSettings({
             </Row>
           </div>
         ) : status.connectedElsewhere ? (
-          <>
-            <Muted>
-              <Trans>Your number is connected to another workspace.</Trans>
-            </Muted>
-            {confirmSwitch ? (
-              <Stack>
-                <p>
-                  <Trans>
-                    Switch WhatsApp to{' '}
-                    <bdi dir="auto" className="wrap-anywhere">
-                      {workspace.name}
-                    </bdi>
-                    ? Earlier messages remain visible in WhatsApp.
-                  </Trans>
-                </p>
-                <ActionGroup>
-                  <Button
-                    touch={true}
-                    variant="primary"
-                    disabled={blocked}
-                    onClick={() => mutation.mutate('switch')}
-                  >
-                    <Trans>Switch workspace</Trans>
-                  </Button>
-                  <Button touch={true} disabled={blocked} onClick={() => setConfirmSwitch(false)}>
-                    {i18n._(commonMessages.cancel)}
-                  </Button>
-                </ActionGroup>
-              </Stack>
-            ) : (
+          confirmSwitch ? (
+            <div className="space-y-3">
+              <p className="max-w-prose">
+                <Trans>
+                  Switch WhatsApp to{' '}
+                  <bdi dir="auto" className="wrap-anywhere">
+                    {workspace.name}
+                  </bdi>
+                  ? Earlier messages remain visible in WhatsApp.
+                </Trans>
+              </p>
+              <ActionGroup>
+                <Button
+                  touch={true}
+                  variant="primary"
+                  disabled={blocked}
+                  onClick={() => mutation.mutate('switch')}
+                >
+                  <Trans>Switch workspace</Trans>
+                </Button>
+                <Button touch={true} disabled={blocked} onClick={() => setConfirmSwitch(false)}>
+                  {i18n._(commonMessages.cancel)}
+                </Button>
+              </ActionGroup>
+            </div>
+          ) : (
+            <StatusRow text={t`Your number is connected to another workspace.`}>
               <Button touch={true} disabled={blocked} onClick={() => setConfirmSwitch(true)}>
                 <Trans>Switch workspace</Trans>
               </Button>
-            )}
-          </>
+            </StatusRow>
+          )
         ) : editing ? (
           <form
             className="max-w-xs space-y-3"
@@ -269,14 +256,16 @@ export function AgentWhatsAppSettings({
             </div>
           </form>
         ) : (
-          <Button
-            touch={true}
-            variant="primary"
-            disabled={blocked}
-            onClick={() => setEditing(true)}
-          >
-            <Trans>Connect WhatsApp</Trans>
-          </Button>
+          <StatusRow text={t`Your number isn’t connected.`}>
+            <Button
+              touch={true}
+              variant="primary"
+              disabled={blocked}
+              onClick={() => setEditing(true)}
+            >
+              <Trans>Connect WhatsApp</Trans>
+            </Button>
+          </StatusRow>
         )}
         {status.connected && workspace.role !== 'viewer' ? (
           <TrustSwitch
@@ -302,6 +291,16 @@ export function AgentWhatsAppSettings({
         />
       ) : null}
     </Stack>
+  );
+}
+
+/** Where the person's own number stands, with the one thing to do about it at the end of the line. */
+function StatusRow({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <p className="min-w-0 text-muted-foreground">{text}</p>
+      {children}
+    </div>
   );
 }
 
@@ -349,10 +348,12 @@ function WhatsAppMembers({
     members.data?.members.filter(
       (member) => links.has(member.userId) || blocked.has(member.userId),
     ) ?? [];
+  // Nobody to manage yet: the person's own row above says all there is.
+  if (channels.data && members.data && !readError && !rows.length) return null;
   return (
-    <section className="space-y-2 border-t border-border pt-3">
+    <section className="space-y-2 pt-4">
       <h3 className="text-sm font-medium">
-        <Trans>Member connections</Trans>
+        <Trans>Members using WhatsApp</Trans>
       </h3>
       {readError ? (
         <QueryError
@@ -369,9 +370,6 @@ function WhatsAppMembers({
         <Muted>
           <Trans>Loading member connections…</Trans>
         </Muted>
-      ) : null}
-      {channels.data && members.data && !rows.length ? (
-        <Empty title={t`No member connections yet`} />
       ) : null}
       {rows.length ? (
         <ul className="divide-y divide-border">
