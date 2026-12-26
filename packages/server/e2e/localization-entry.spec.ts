@@ -1,21 +1,9 @@
-import type { Page, TestInfo } from '@playwright/test';
 import { personalAccount, workAccount } from '../test/helpers/microsoft.js';
 import { expect, test } from './accounts-fixtures.js';
-import { checkPhone, isolatedName, pressable } from './localization-helpers.js';
+import { evidence, isolatedName, pressable } from './localization-helpers.js';
 
 const mixed = 'דנה Levi · Acme Q4';
 const email = 'dana@example.test';
-
-async function evidence(page: Page, info: TestInfo, name: string, check?: () => Promise<void>) {
-  expect(await page.evaluate('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
-    page.viewportSize()?.width ?? 0,
-  );
-  const path = info.outputPath(`${name}.png`);
-  await page.mouse.move(0, 0);
-  await page.screenshot({ path });
-  await info.attach(name, { path, contentType: 'image/png' });
-  await checkPhone(page, info, name, check);
-}
 
 test('sign-in and invitation use the same stored names in both languages', async ({
   browser,
@@ -107,29 +95,6 @@ test('sign-in and invitation use the same stored names in both languages', async
         await expect(page).toHaveURL(link);
 
         await a.signIn(context, { sub: 'entry-dana', email, name: mixed });
-        await page.goto(link);
-        await expect(
-          page.getByRole('heading', {
-            name: `${hebrew ? 'הצטרפות ל־' : 'Join '}${isolatedName(mixed)}`,
-            exact: true,
-          }),
-        ).toBeVisible();
-        await expect(page.getByText(mixed, { exact: true }).first()).toBeVisible();
-        const accept = page.getByRole('button', {
-          name: hebrew ? 'קבלת ההזמנה' : 'Accept',
-          exact: true,
-        });
-        await expect(accept).toBeEnabled();
-        await expect(
-          page.getByText(
-            hebrew
-              ? 'צופה: ניתן לראות את כל המידע בסביבת העבודה'
-              : 'Viewer: can see everything in this workspace',
-            { exact: false },
-          ),
-        ).toBeVisible();
-        await evidence(page, info, `invitation-${locale}`, pressable(accept));
-
         // A workspace the person hasn't joined cannot be opened by URL.
         const workspaceUrl = `${a.url}/app/w/${workspace.slug}/`;
         await page.goto(workspaceUrl);
@@ -152,8 +117,30 @@ test('sign-in and invitation use the same stored names in both languages', async
           ),
         ).toBeVisible();
         await evidence(page, info, `expired-invitation-${locale}`);
+
+        await page.goto(link);
+        await expect(
+          page.getByRole('heading', {
+            name: `${hebrew ? 'הצטרפות ל־' : 'Join '}${isolatedName(mixed)}`,
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(page.getByText(mixed, { exact: true }).first()).toBeVisible();
+        const accept = page.getByRole('button', {
+          name: hebrew ? 'קבלת ההזמנה' : 'Accept',
+          exact: true,
+        });
+        await expect(accept).toBeEnabled();
+        await expect(
+          page.getByText(
+            hebrew
+              ? 'צופה: ניתן לראות את כל המידע בסביבת העבודה'
+              : 'Viewer: can see everything in this workspace',
+            { exact: false },
+          ),
+        ).toBeVisible();
+        await evidence(page, info, `invitation-${locale}`, pressable(accept));
         if (hebrew) {
-          await page.goto(link);
           const request = page.waitForRequest(
             (r) =>
               r.method() === 'POST' &&

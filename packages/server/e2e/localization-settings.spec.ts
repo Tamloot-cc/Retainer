@@ -1,4 +1,3 @@
-import type { Page, TestInfo } from '@playwright/test';
 import {
   createOrganization,
   setOrganizationLimits,
@@ -10,9 +9,10 @@ import { expect, test } from './accounts-fixtures.js';
 import { refreshVisiblePage } from './helpers.js';
 import {
   checkPhone,
-  chooseAccountLanguage,
+  evidence,
   isolatedName,
   pressable,
+  saveLanguage,
 } from './localization-helpers.js';
 
 const mixed = 'דנה Levi · Acme Q4';
@@ -23,22 +23,6 @@ const member = { name: mixed, email: 'member-settings@example.test' };
 const candidate = { name: 'Ben Candidate', email: 'candidate-settings@example.test' };
 const appName = 'Claude · צוות';
 const iso = isolatedName;
-
-async function evidence(page: Page, info: TestInfo, filename: string, check?: () => Promise<void>) {
-  expect(await page.evaluate('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
-    page.viewportSize()?.width ?? 0,
-  );
-  const path = info.outputPath(`${filename}.png`);
-  await page.mouse.move(0, 0);
-  await page.screenshot({ path, fullPage: !(await page.getByRole('dialog').isVisible()) });
-  await info.attach(filename, { path, contentType: 'image/png' });
-  await checkPhone(page, info, filename, check);
-}
-
-async function openAccountLanguage(page: Page, url: string, language: 'en' | 'he') {
-  await page.goto(`${url}/app/account`);
-  await chooseAccountLanguage(page, language);
-}
 
 test.describe('Settings', () => {
   test.use({
@@ -118,7 +102,7 @@ test.describe('Settings', () => {
       await sections.getByRole('button', { name: 'Connections', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'API keys' })).toBeVisible();
       await evidence(page, info, 'connections-en');
-      await openAccountLanguage(page, a.url, 'he');
+      await saveLanguage(a.owner, owner.email, 'he');
       await page.goto(settings);
       await expect(page.getByRole('heading', { name: 'חברים', exact: true })).toBeVisible();
       await expect(page.getByLabel('שם סביבת העבודה', { exact: true })).toHaveValue(workspaceName);
@@ -424,7 +408,7 @@ test('creates, renames and deletes a workspace from the organization Settings jo
     template: 'starter',
   });
   await createWorkspace(a.owner, { organization: org.id, name: 'Second', template: 'starter' });
-  await openAccountLanguage(page, a.url, 'he');
+  await saveLanguage(a.owner, owner.email, 'he');
   await page.goto(`${a.url}/app/w/${first.slug}/settings?tab=organization`);
   await expect(page.getByLabel('שם הארגון')).toHaveValue(orgName);
   // The workspace switcher is owned by shared navigation; the dialog is shell-owned.

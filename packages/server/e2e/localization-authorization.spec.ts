@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { ensureCliClient } from '../src/accounts/cli-logins.js';
 import {
   createOrganization,
@@ -10,12 +10,7 @@ import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { CLAUDE_CLIENT_ID, CLAUDE_REDIRECT } from '../test/helpers/oauth.js';
 import { expect, test } from './accounts-fixtures.js';
 import { refreshVisiblePage } from './helpers.js';
-import {
-  checkPhone,
-  chooseAccountLanguage,
-  isolatedName,
-  pressable,
-} from './localization-helpers.js';
+import { evidence, isolatedName, pressable, saveLanguage } from './localization-helpers.js';
 
 const owner = {
   sub: 'localization-approval-owner',
@@ -46,25 +41,9 @@ function authorize(
   })}`;
 }
 
-async function language(page: Page, origin: string, locale: 'en' | 'he') {
-  await page.goto(`${origin}/app/account`);
-  await chooseAccountLanguage(page, locale);
-}
-
 async function consent(page: Page, address: string) {
   await page.goto(address);
   await expect(page).toHaveURL(/\/app\/oauth\/consent\?/);
-}
-
-async function evidence(page: Page, info: TestInfo, name: string, check?: () => Promise<void>) {
-  expect(await page.evaluate('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
-    page.viewportSize()?.width ?? 0,
-  );
-  await page.mouse.move(0, 0);
-  const path = info.outputPath(`${name}.png`);
-  await page.screenshot({ path, fullPage: true });
-  await info.attach(name, { path, contentType: 'image/png' });
-  await checkPhone(page, info, name, check);
 }
 
 test.describe('authorization', () => {
@@ -114,7 +93,11 @@ test.describe('authorization', () => {
       randomBytes(32).toString('base64url'),
     );
     for (const locale of ['en', 'he'] as const) {
-      if (locale === 'he') await language(page, a.url, locale);
+      if (locale === 'he') await saveLanguage(a.owner, owner.email, locale);
+      const allow = page.getByRole('button', {
+        name: locale === 'he' ? 'אישור' : 'Allow',
+        exact: true,
+      });
       await consent(page, address);
       await expect(
         page.getByRole('heading', {
@@ -125,9 +108,7 @@ test.describe('authorization', () => {
           exact: true,
         }),
       ).toBeVisible();
-      await expect(
-        page.getByRole('button', { name: locale === 'he' ? 'אישור' : 'Allow', exact: true }),
-      ).toBeDisabled();
+      await expect(allow).toBeDisabled();
       await page.getByRole('radio', { name: mixed, exact: true }).check();
       const trust = page.getByRole('switch', {
         name: locale === 'he' ? 'יכול לפעול בשמי' : 'Can act for me',
@@ -135,14 +116,7 @@ test.describe('authorization', () => {
       });
       await expect(trust).toBeChecked();
       await expect(page.getByText('claude.ai', { exact: true })).toBeVisible();
-      await evidence(
-        page,
-        info,
-        `personal-${locale}`,
-        pressable(
-          page.getByRole('button', { name: locale === 'he' ? 'אישור' : 'Allow', exact: true }),
-        ),
-      );
+      await evidence(page, info, `personal-${locale}`, pressable(allow));
       await consent(page, recorderAddress);
       await page.getByRole('radio', { name: mixed, exact: true }).check();
       const linkedIn = page.getByRole('checkbox', {
@@ -154,14 +128,7 @@ test.describe('authorization', () => {
       await page.getByRole('radio', { name: mixed, exact: true }).check();
       await expect(linkedIn).not.toBeChecked();
       await linkedIn.check();
-      await evidence(
-        page,
-        info,
-        `recorder-${locale}`,
-        pressable(
-          page.getByRole('button', { name: locale === 'he' ? 'אישור' : 'Allow', exact: true }),
-        ),
-      );
+      await evidence(page, info, `recorder-${locale}`, pressable(allow));
     }
     const recorderQuery = new URL(page.url()).search.slice(1);
     const recorderWrite = page.waitForRequest(
@@ -294,7 +261,11 @@ test.describe('authorization', () => {
       'read write offline_access',
     );
     for (const locale of ['en', 'he'] as const) {
-      if (locale === 'he') await language(page, a.url, locale);
+      if (locale === 'he') await saveLanguage(a.owner, owner.email, locale);
+      const allow = page.getByRole('button', {
+        name: locale === 'he' ? 'אישור' : 'Allow',
+        exact: true,
+      });
       await consent(page, address);
       await expect(
         page.getByRole('heading', {
@@ -311,17 +282,8 @@ test.describe('authorization', () => {
           exact: true,
         }),
       ).toHaveValue(workspace.id);
-      await expect(
-        page.getByRole('button', { name: locale === 'he' ? 'אישור' : 'Allow', exact: true }),
-      ).toBeEnabled();
-      await evidence(
-        page,
-        info,
-        `installation-${locale}`,
-        pressable(
-          page.getByRole('button', { name: locale === 'he' ? 'אישור' : 'Allow', exact: true }),
-        ),
-      );
+      await expect(allow).toBeEnabled();
+      await evidence(page, info, `installation-${locale}`, pressable(allow));
     }
     const query = new URL(page.url()).search.slice(1);
     const write = page.waitForRequest(
@@ -356,7 +318,6 @@ test.describe('authorization', () => {
         role: 'viewer',
       });
       const other = await reader.newPage();
-      await other.setViewportSize({ width: 1440, height: 1000 });
       await consent(other, address);
       await expect(
         other.getByText('רק מנהל מערכת בסביבת העבודה יכול לחבר את האפליקציה הזאת.'),
@@ -399,7 +360,7 @@ test.describe('authorization', () => {
       state,
     );
     for (const locale of ['en', 'he'] as const) {
-      if (locale === 'he') await language(page, a.url, locale);
+      if (locale === 'he') await saveLanguage(a.owner, owner.email, locale);
       await consent(page, address);
       await expect(
         page.getByRole('heading', {
@@ -473,7 +434,7 @@ test.describe('authorization', () => {
       (${login.id},'action',${workspace.id},'{"operation":"archive job plan","arguments":{"name":"Renewals · לקוחות","id":"01900000-0000-7000-8000-000000000000"}}','archive',now()+interval '10 minutes') returning id`;
     if (!elevation || !action) throw new Error('Missing CLI requests');
     for (const locale of ['en', 'he'] as const) {
-      await language(page, a.url, locale);
+      await saveLanguage(a.owner, owner.email, locale);
       await page.goto(`${a.url}/app/cli/approve/${elevation.id}`);
       await expect(
         page.getByRole('heading', {
@@ -581,7 +542,7 @@ test.describe('authorization', () => {
             undo: { kind: 'command', command },
           })})`;
       for (const locale of ['he', 'en'] as const) {
-        if (locale === 'en') await language(page, a.url, locale);
+        if (locale === 'en') await saveLanguage(a.owner, owner.email, locale);
         await page.goto(`${a.url}/app/cli/approve/${elevation.id}`);
         await expect(
           page.getByRole('heading', {

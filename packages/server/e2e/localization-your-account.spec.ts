@@ -1,4 +1,3 @@
-import type { Page, TestInfo } from '@playwright/test';
 import { runCli } from '../src/operator/commands.js';
 import {
   createOrganization,
@@ -8,8 +7,8 @@ import {
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
 import {
-  checkPhone,
   chooseAccountLanguage,
+  evidence,
   isolatedName,
   pressable,
 } from './localization-helpers.js';
@@ -24,17 +23,6 @@ const appName = 'Claude · צוות';
 const machine = 'MacBook דנה';
 const passkeyName = 'מחשב Dana Q4';
 const iso = isolatedName;
-
-async function evidence(page: Page, info: TestInfo, name: string, check?: () => Promise<void>) {
-  expect(await page.evaluate('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
-    page.viewportSize()?.width ?? 0,
-  );
-  const path = info.outputPath(`${name}.png`);
-  await page.mouse.move(0, 0);
-  await page.screenshot({ path, fullPage: !(await page.getByRole('dialog').isVisible()) });
-  await info.attach(name, { path, contentType: 'image/png' });
-  await checkPhone(page, info, name, check);
-}
 
 test.describe('account', () => {
   test.use({
@@ -217,7 +205,13 @@ test.describe('account', () => {
       await expect(
         page.getByText('סנכרון הודעות LinkedIn עם אנשי קשר תואמים', { exact: false }),
       ).toBeVisible();
-      await evidence(page, info, 'account-he');
+      const disconnect = page.getByRole('button', {
+        name: `ניתוק ${iso(appName)} של ${iso(person.name)} בסביבת העבודה ${iso(workspaceName)}`,
+        exact: true,
+      });
+      await evidence(page, info, 'account-he', async () => {
+        expect((await disconnect.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      });
       const heRename = page.getByRole('button', {
         name: `שינוי השם של ${iso(key.name)}`,
         exact: true,
@@ -239,13 +233,6 @@ test.describe('account', () => {
       expect(await a.owner`select name from passkeys where id=${key.id}`).toEqual([
         { name: passkeyName },
       ]);
-      const disconnect = page.getByRole('button', {
-        name: `ניתוק ${iso(appName)} של ${iso(person.name)} בסביבת העבודה ${iso(workspaceName)}`,
-        exact: true,
-      });
-      await checkPhone(page, info, 'disconnect-button-he', async () => {
-        expect((await disconnect.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-      });
       await disconnect.click();
       const disconnectDialog = page.getByRole('dialog', {
         name: `לנתק את ${iso(appName)}?`,

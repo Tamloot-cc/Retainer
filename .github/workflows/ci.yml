@@ -107,12 +107,12 @@ jobs:
       - run: pnpm test
 
   web:
-    name: Web app (Playwright ${{ matrix.shard }}/2)
+    name: Web app (Playwright ${{ matrix.shard }}/${{ strategy.job-total }})
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:go')
     runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     strategy:
-      # A failure in one half still lets the other half report its own.
+      # A failure in one shard still lets the other report its own.
       fail-fast: false
       matrix:
         shard: [1, 2]
@@ -154,7 +154,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm --filter @retainer/server exec playwright install --with-deps chromium
-      - run: pnpm test:web --shard=${{ matrix.shard }}/2
+      - run: pnpm test:web --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

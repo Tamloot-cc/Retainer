@@ -1,6 +1,6 @@
 import type { JobDraftReference, JobPlanVersionInput } from '@retainer/shared';
 import { expect, test } from './accounts-fixtures.js';
-import { checkPhone, chooseAccountLanguage, isolatedName } from './localization-helpers.js';
+import { evidence, isolatedName, saveLanguage } from './localization-helpers.js';
 
 const profile = {
   name: 'דנה Levi',
@@ -19,67 +19,61 @@ const version = {
   intentSteps: {},
 } satisfies JobPlanVersionInput;
 
-test.use({ jobsAuthoring: true, withMicrosoft: false, initialView: 'off' });
-
-test.describe('job draft language', () => {
-  test.use({
-    viewport: { width: 1440, height: 850 },
-    locale: 'en-GB',
+test.use({
+  jobsAuthoring: true,
+  withMicrosoft: false,
+  initialView: 'off',
+  viewport: { width: 1440, height: 850 },
+  locale: 'en-GB',
+});
+test('shows the same scheduled draft in both languages', async ({
+  accounts,
+  context,
+  page,
+}, info) => {
+  await accounts.signIn(context, profile);
+  const created = await context.request.post(`${accounts.url}/account/workspaces`, {
+    headers: { origin: accounts.url, 'x-retainer-client': 'web' },
+    data: { name: 'Localization job workspace', template: 'sales' },
   });
-  test('shows the same scheduled draft in both languages', async ({
-    accounts,
-    context,
-    page,
-  }, info) => {
-    await accounts.signIn(context, profile);
-    const created = await context.request.post(`${accounts.url}/account/workspaces`, {
-      headers: { origin: accounts.url, 'x-retainer-client': 'web' },
-      data: { name: 'Localization job workspace', template: 'sales' },
-    });
-    expect(created.status()).toBe(201);
-    const workspace = (await created.json()) as { id: string; slug: string };
-    const response = await context.request.post(`${accounts.url}/v1/job-drafts`, {
-      headers: {
-        origin: accounts.url,
-        'x-retainer-client': 'web',
-        'x-retainer-workspace': workspace.id,
-      },
-      data: {
-        kind: 'shared',
-        version,
-        triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 9 * * 1' } }],
-      },
-    });
-    expect(response.ok(), await response.text()).toBe(true);
-    const draft = (await response.json()) as JobDraftReference;
-    await accounts.checkJobDrafts(workspace.id);
-    for (const locale of ['en', 'he'] as const) {
-      if (locale === 'he') {
-        await page.goto(`${accounts.url}/app/account`);
-        await chooseAccountLanguage(page, locale);
-      }
-      await page.goto(new URL(draft.reviewPath, accounts.url).href);
-      await expect(page.getByRole('heading', { name: version.name, exact: true })).toBeVisible();
-      await expect(
-        page.getByRole('region', {
-          name:
-            locale === 'he'
-              ? `להפעיל את ${isolatedName(version.name)}?`
-              : `Turn on ${isolatedName(version.name)}?`,
-        }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole('link', { name: locale === 'he' ? 'פתיחת החלטה' : 'Open decision' }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole('region', { name: locale === 'he' ? 'מתי מתחילה' : 'When it starts' }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole('region', { name: locale === 'he' ? 'פעולות אפשריות' : 'What it can do' }),
-      ).toBeVisible();
-      await page.screenshot({ path: info.outputPath(`job-draft-${locale}.png`) });
-      await checkPhone(page, info, `job-draft-${locale}`);
-      expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
-    }
+  expect(created.status()).toBe(201);
+  const workspace = (await created.json()) as { id: string; slug: string };
+  const response = await context.request.post(`${accounts.url}/v1/job-drafts`, {
+    headers: {
+      origin: accounts.url,
+      'x-retainer-client': 'web',
+      'x-retainer-workspace': workspace.id,
+    },
+    data: {
+      kind: 'shared',
+      version,
+      triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 9 * * 1' } }],
+    },
   });
+  expect(response.ok(), await response.text()).toBe(true);
+  const draft = (await response.json()) as JobDraftReference;
+  await accounts.checkJobDrafts(workspace.id);
+  for (const locale of ['en', 'he'] as const) {
+    if (locale === 'he') await saveLanguage(accounts.owner, profile.email, locale);
+    await page.goto(new URL(draft.reviewPath, accounts.url).href);
+    await expect(page.getByRole('heading', { name: version.name, exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('region', {
+        name:
+          locale === 'he'
+            ? `להפעיל את ${isolatedName(version.name)}?`
+            : `Turn on ${isolatedName(version.name)}?`,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: locale === 'he' ? 'פתיחת החלטה' : 'Open decision' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: locale === 'he' ? 'מתי מתחילה' : 'When it starts' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: locale === 'he' ? 'פעולות אפשריות' : 'What it can do' }),
+    ).toBeVisible();
+    await evidence(page, info, `job-draft-${locale}`);
+  }
 });
