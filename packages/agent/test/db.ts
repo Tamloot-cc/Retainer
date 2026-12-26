@@ -22,19 +22,20 @@ function withDatabase(url: string, database: string, user?: { name: string; pass
 }
 
 /**
- * `pool.end()` resolves before its sockets close, and a forced drop that gets
- * there first kills the session, which a pool with no error listener throws. A
- * connection still open after the wait is a leak: the forced drop shows it.
+ * Waits for a database's connections to close: `pool.end()` resolves before its
+ * sockets do, and a forced drop that gets there first kills the session, which a
+ * pool with no error listener throws. False when one is still open after 5 s.
  */
-async function connectionsClosed(admin: pg.Client, database: string): Promise<void> {
+async function connectionsClosed(admin: pg.Client, database: string): Promise<boolean> {
   for (const until = Date.now() + 5_000; Date.now() < until; ) {
     const { rowCount } = await admin.query(
       'select 1 from pg_stat_activity where datname = $1 limit 1',
       [database],
     );
-    if (!rowCount) return;
+    if (!rowCount) return true;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
+  return false;
 }
 
 /**
@@ -75,9 +76,10 @@ export async function createMastraTestDatabase(): Promise<MastraTestDatabase> {
       const a = new pg.Client({ connectionString: adminUrl });
       await a.connect();
       try {
-        await connectionsClosed(a, name);
+        const closed = await connectionsClosed(a, name);
         await a.query(`drop database if exists "${name}" with (force)`);
         await a.query(`drop role if exists "${role.name}"`);
+        if (!closed) throw new Error(`a connection to ${name} was left open`);
       } finally {
         await a.end();
       }
