@@ -155,7 +155,10 @@ test('tries the draft by typing and talking, then publishes it', async ({ page, 
   await did.click();
   await page.getByRole('button', { name: /^No answer needed/ }).click();
   await expect(page.getByText('They only said thanks.')).toBeVisible();
-  if (shots) await page.screenshot({ path: `${shots}/no-answer-trace.png`, fullPage: true });
+  if (shots) {
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${shots}/no-answer-trace.png`, fullPage: true });
+  }
   await did.click();
   const conversations = /\/v1\/automations\/[^/]+\/conversations/;
   const conversationRow = page.getByText('Something to check');
