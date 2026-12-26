@@ -202,7 +202,7 @@ it('sends one approved WhatsApp confirmation after booking with the inbound cont
     language: 'en',
     body: 'Confirmed: {{1}} at {{2}} for {{3}}',
     variables: ['1', '2', '3'],
-    buttons: [],
+    buttons: [{ type: 'reply' as const, text: 'Change it' }],
   };
   const templateSender = {
     lookup: vi.fn(async () => content),
@@ -344,6 +344,16 @@ it('sends one approved WhatsApp confirmation after booking with the inbound cont
   expect(await send('lost')).toMatchObject({ outcome: 'unknown' });
   expect(await send('after an unknown send')).toMatchObject({ outcome: 'refused' });
   expect(templateSender.send).toHaveBeenCalledTimes(3);
+  // Each message has one copy for the WhatsApp page.
+  const copy = {
+    kind: 'template',
+    text: 'Confirmed: First consultation at 09:00 for Dana',
+    buttons: ['Change it'],
+  };
+  expect(
+    await db.owner`select kind, text, buttons, status, author->>'type' as author
+      from whatsapp_number_messages order by sent_at, id`,
+  ).toEqual(['sent', 'sent', 'uncertain'].map((status) => ({ ...copy, status, author: 'agent' })));
 });
 
 it('lets an Editor publish and edit a Voice in the same browser review, with paused work preserved', async () => {

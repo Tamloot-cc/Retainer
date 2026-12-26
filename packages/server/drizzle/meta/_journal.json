@@ -2213,6 +2213,20 @@
       "when": 1798298083327,
       "tag": "0315_customer_message_files",
       "breakpoints": true
+    },
+    {
+      "idx": 316,
+      "version": "7",
+      "when": 1798316761802,
+      "tag": "0316_whatsapp_channel",
+      "breakpoints": true
+    },
+    {
+      "idx": 317,
+      "version": "7",
+      "when": 1798316764845,
+      "tag": "0317_whatsapp_channel_grants",
+      "breakpoints": true
     }
   ]
 }

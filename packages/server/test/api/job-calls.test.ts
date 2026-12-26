@@ -2132,6 +2132,24 @@ it('sends one template for concurrent calls, then tracks late failure on its eve
     status: 'done',
     result: { status: 'sent' },
   });
+  // Its copy for the WhatsApp page.
+  expect(
+    await db.owner`select c.contact, m.kind, m.status, m.provider_message_id, m.buttons,
+        m.author->>'name' = v.name as named, m.text like '%Monday%' as filled
+      from whatsapp_number_messages m join whatsapp_number_chats c on c.id = m.chat_id
+      join jobs j on j.id = ${j.jobId} join job_plan_versions v on v.id = j.version_id
+      where m.key = ${`job:${first.actionId}`}`,
+  ).toEqual([
+    {
+      contact: dana,
+      kind: 'template',
+      status: 'sent',
+      provider_message_id: messageSid,
+      buttons: booking.buttons.map(({ text }) => text),
+      named: true,
+      filled: true,
+    },
+  ]);
   expect((await world.callback('failed', {}, false)).status).toBe(403);
   expect((await world.callback('failed', { MessageSid: `MM${'f'.repeat(32)}` })).status).toBe(204);
   expect(await world.broker.poll(j.lease, first.actionId)).toMatchObject({

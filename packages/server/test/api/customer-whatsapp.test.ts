@@ -15,6 +15,7 @@ import {
 } from '../../src/operator/customer-numbers.js';
 import { CustomerLines, CustomerSendRefused } from '../../src/voice-agents/lines.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
+import { saveReceived } from '../../src/whatsapp-channel/messages.js';
 import { sweepVoiceAgents } from '../../src/worker/voice-agents.js';
 import { startTestApp } from '../helpers/app.js';
 import { bookingActions } from '../helpers/customer-booking.js';
@@ -235,6 +236,30 @@ function message(
 const messages = () =>
   db.owner<{ status: string; text: string | null; reply: string | null }[]>`
     select status, text, reply from customer_messages order by received_at, id`;
+/** What the WhatsApp page would show (whatsapp-page-v0 spec §3). */
+const copies = () =>
+  db.owner<Record<string, unknown>[]>`
+    select c.contact, c.contact_name as name, m.direction, m.kind, m.text, m.status,
+      m.author->>'name' as author
+    from whatsapp_number_messages m join whatsapp_number_chats c on c.id = m.chat_id
+    order by m.sent_at, m.id`;
+const incoming = (text: string | null, fields: object = {}) => ({
+  contact: customer,
+  name: null,
+  direction: 'in',
+  kind: 'text',
+  text,
+  status: null,
+  author: null,
+  ...fields,
+});
+const outgoing = (status: string, fields: object = {}) => ({
+  ...incoming('Thanks, noted.'),
+  direction: 'out',
+  status,
+  author: 'Front desk',
+  ...fields,
+});
 const conversations = () =>
   db.owner<{ id: string; status: string; outcome: string | null; event_id: string | null }[]>`
     select id, status, outcome, event_id from customer_conversations order by created_at, id`;
@@ -475,6 +500,13 @@ it('retries a rate-limited send from the stored reply and never resends an uncle
   await message(f, 'Two');
   await f.drain();
   expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'uncertain']);
+  // The page's copy: the refused answer and its second try are one message.
+  expect(await copies()).toEqual([
+    incoming('One'),
+    outgoing('sent'),
+    incoming('Two'),
+    outgoing('uncertain'),
+  ]);
   // A send whose process died is unconfirmed and is not sent again.
   await db.owner`update customer_messages set status = 'sending', lease_until = now() - interval '1 second'
     where status = 'sent'`;
@@ -1062,4 +1094,107 @@ it('opens a file only for the conversation it was sent in', async () => {
     f.runtime.fileLink(job.conversationId, key, theirs?.id ?? '', AbortSignal.timeout(5000));
   await expect(open(token)).rejects.toMatchObject({ status: 404 });
   await expect(open(text.secret)).rejects.toMatchObject({ status: 401 });
+});
+
+it('copies each message once for the WhatsApp page, with the profile name and the file', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  const photo = {
+    MessageSid: sid(),
+    ProfileName: ' Dana L ',
+    NumMedia: '1',
+    MediaContentType0: 'image/jpeg',
+  };
+  const name = 'Dana L';
+  // Twilio delivers the same message twice at once.
+  await Promise.all([message(f, 'My cream', photo), message(f, 'My cream', photo)]);
+  await f.drain();
+  // A message without a profile name keeps the one we have.
+  await message(f, 'Thanks');
+  expect(await copies()).toEqual([
+    incoming('My cream', { kind: 'attachment', name }),
+    outgoing('sent', { name }),
+    incoming('Thanks', { name }),
+  ]);
+  const seen = (workspace: string) =>
+    inWorkspace(f.sql, workspace, async (tx) => {
+      const chats = await tx`select 1 from whatsapp_number_chats`;
+      return [chats.length, (await tx`select 1 from whatsapp_number_messages`).length];
+    });
+  expect(await seen(f.workspace.id)).toEqual([1, 3]);
+  expect(await seen(randomUUID())).toEqual([0, 0]);
+});
+
+it('copies messages nobody answers, and from people who hide their number', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  const hidden = `US.${'1A2B'.repeat(10)}`;
+  const from = `whatsapp:${hidden}`;
+  expect((await message(f, 'Hello', { From: from, ExternalUserId: from })).status).toBe(200);
+  expect(f.jobs).toHaveLength(0);
+  expect(await messages()).toEqual([]);
+  // A visible number is answered, though WhatsApp sends its ID too.
+  await message(f, 'Hi', { ExternalUserId: from });
+  expect(await f.drain()).toBe(1);
+
+  await db.owner`update voice_agent_lines set detached_at = now()`;
+  await message(f, 'Anyone there?');
+  expect(await messages()).toHaveLength(1);
+  expect(await copies()).toEqual([
+    incoming('Hello', { contact: hidden }),
+    incoming('Hi'),
+    outgoing('sent'),
+    incoming('Anyone there?'),
+  ]);
+  await setCustomerNumberWhatsApp(db.owner, line, false);
+  await message(f, 'Not on WhatsApp');
+  expect(await copies()).toHaveLength(4);
+  expect((await message(f, 'Hi', { From: 'whatsapp:someone' })).status).toBe(400);
+});
+
+it.each(['fails', 'hangs'])('answers exactly once while saving a copy %s', async (problem) => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  let release = () => {};
+  let held: Promise<unknown> = Promise.resolve();
+  if (problem === 'fails') {
+    await db.owner`alter table whatsapp_number_chats rename to missing_chats`;
+  } else {
+    await new Promise<void>((locked) => {
+      held = db.owner.begin(async (tx) => {
+        await tx`lock table whatsapp_number_chats in access exclusive mode`;
+        locked();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+    });
+  }
+  expect((await message(f, 'Are you open?')).status).toBe(200);
+  expect(await f.drain()).toBe(1);
+  await f.sweep();
+  release();
+  await held;
+  // The page misses both, and nothing saves them late.
+  if (problem === 'hangs') expect(await copies()).toEqual([]);
+  expect(f.sent).toEqual([{ from: line, to: customer, body: 'Thanks, noted.' }]);
+  expect((await messages()).map(({ status }) => status)).toEqual(['sent']);
+});
+
+it('counts a flood past 300 messages an hour without keeping it', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  const at = new Date();
+  const save = (body: string) =>
+    saveReceived(f.sql, { to: line, from: customer, sid: sid(), body, at });
+  await save('First');
+  await db.owner`insert into whatsapp_number_messages
+      (workspace_id, chat_id, key, direction, kind, text, sent_at)
+    select workspace_id, id, 'flood-' || i, 'in', 'text', 'Flood', ${at}
+    from whatsapp_number_chats, generate_series(1, 298) i`;
+  await Promise.all([save('A'), save('B'), save('C')]);
+  expect(await copies()).toHaveLength(300);
+  const [chat] =
+    await db.owner`select unsaved_messages, last_inbound_at from whatsapp_number_chats`;
+  expect(chat).toEqual({ unsaved_messages: 2, last_inbound_at: at });
 });

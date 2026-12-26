@@ -82,6 +82,7 @@ import {
   storedValue,
   toolValue,
 } from './values.js';
+import { type MessageCopy, providerRejected, sendWithCopy } from './whatsapp-copy.js';
 import {
   renderWhatsAppTemplate,
   twilioTemplates,
@@ -101,6 +102,7 @@ type TemplateApproval = { sid: string; contentHash: string } | null;
 type TemplateDispatch = {
   reservation: string;
   request: Parameters<WhatsAppProvider['send']>[0];
+  copy: MessageCopy;
   /** What to put on the timeline once the provider accepts it, and whose send it is. */
   timeline?: { event: Omit<Parameters<typeof logWhatsAppEvent>[3], 'at'>; actor: Actor };
 };
@@ -1083,6 +1085,16 @@ export class CustomerActions {
       dispatch: {
         reservation,
         request: { from: line.number, to, sid: template.sid, variables },
+        copy: {
+          workspace: row.workspace_id,
+          from: line.number,
+          to,
+          key: `action:${row.id}:${key}`,
+          author: context.caller.actor,
+          kind: 'template',
+          text,
+          buttons: template.content.buttons.map((button) => button.text),
+        },
         ...(!confirms &&
           event && {
             timeline: {
@@ -1150,8 +1162,10 @@ export class CustomerActions {
     const sender = this.templateSender;
     if (!sender) return { outcome: 'refused', reason: 'WhatsApp is unavailable' };
     try {
-      const sent = await sender.send(dispatch.request);
-      if (sent.errorCode || ['failed', 'undelivered', 'canceled'].includes(sent.status))
+      const sent = await sendWithCopy(this.conversations.agents.sql, dispatch.copy, () =>
+        sender.send(dispatch.request),
+      );
+      if (providerRejected(sent))
         return { outcome: 'refused', reason: 'The provider rejected the message' };
       return { outcome: 'done', output: { status: 'accepted' } };
     } catch (error) {
