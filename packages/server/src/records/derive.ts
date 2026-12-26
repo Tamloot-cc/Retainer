@@ -49,7 +49,7 @@ function phoneReadings(phone: string) {
   const parsed = digits.startsWith('0') ? undefined : parsePhoneNumberFromString(`+${digits}`);
   const full = international || parsed?.isValid() ? digits : null;
   const national = full && parsed ? withoutZeros(parsed.nationalNumber) : null;
-  return { international, full, national, local: international ? null : withoutZeros(digits) };
+  return { full, national, local: international ? null : withoutZeros(digits) };
 }
 
 /**
@@ -62,7 +62,7 @@ export function samePhone(a: string, b: string): boolean {
   if (!phoneTail(a) || !phoneTail(b)) return false;
   const [x, y] = [phoneReadings(a), phoneReadings(b)];
   if (x.full && x.full === y.full) return true;
-  if (x.international && y.international) return false;
+  // Only a number without a plus sign has a local reading.
   return (
     (!!x.local && (x.local === y.local || x.local === y.national)) ||
     (!!y.local && y.local === x.national)

@@ -153,7 +153,8 @@ async function scanPage(
   if (scan.mode === 'updated') {
     const saved = await sdk.extensionKv(id, FEED),
       parsed = feedSchema.safeParse(saved?.value);
-    if (!parsed.success) {
+    // The feed lost its place: start again from its head, and scan what may have been missed.
+    const recover = async () => {
       const head = await provider.request('/v1/changes/head', tamlootHead),
         recovery = recoveryScan(days, status.lastSuccessfulScanAt);
       await sdk.extensionCheckpoint(id, {
@@ -161,12 +162,12 @@ async function scanPage(
         kv: {
           key: FEED,
           expectedRevision: saved?.revision ?? null,
-          value: { cursor: head.data.cursor },
+          value: { ...parsed.data, cursor: head.data.cursor },
         },
         children: [scanChild(recovery, `recovery:${recovery.scanId}`)],
       });
-      return;
-    }
+    };
+    if (!parsed.success) return recover();
     let page: z.infer<typeof tamlootChanges>;
     try {
       page = await provider.request('/v1/changes', tamlootChanges, {
@@ -175,18 +176,7 @@ async function scanPage(
       });
     } catch (error) {
       if (!(error instanceof TamlootError) || error.code !== 'provider_cursor_expired') throw error;
-      const head = await provider.request('/v1/changes/head', tamlootHead),
-        recovery = recoveryScan(days, status.lastSuccessfulScanAt);
-      await sdk.extensionCheckpoint(id, {
-        scanComplete: { scanId: scan.scanId, through: scan.through },
-        kv: {
-          key: FEED,
-          expectedRevision: saved!.revision,
-          value: { ...parsed.data, cursor: head.data.cursor },
-        },
-        children: [scanChild(recovery, `recovery:${recovery.scanId}`)],
-      });
-      return;
+      return recover();
     }
     if (page.has_more && page.next_cursor === parsed.data.cursor)
       throw new TamlootError('provider_pagination_stalled');

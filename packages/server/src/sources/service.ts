@@ -56,6 +56,7 @@ import {
   linkAwaited,
   matchContacts,
   participantsByEmail,
+  peopleTarget,
   type SourceContact,
   sourceContacts,
 } from './people.js';
@@ -724,14 +725,12 @@ export class Sources {
     contacts: readonly SourceContact[],
     onlyKnown: boolean,
   ): Promise<{ handle: string; recordId?: string }[] | null> {
-    const declaration = policy.plan.declarations.find((entry) => entry.key === policy.people);
-    const binding = declaration && policy.plan.destinations[declaration.key];
-    if (!declaration || !binding || !declaration.match || !binding.fields[declaration.match])
+    const target = peopleTarget(context.schema, policy);
+    if (!target)
       return onlyKnown ? null : contacts.map((contact) => ({ handle: contactHandle(contact) }));
-    const object = context.schema.objectsByUniversalId.get(binding.objects[0] ?? '');
+    const { declaration, binding, object, field } = target;
     const bound = (key: string) =>
       object?.activeFields.find((f) => f.universalId === binding.fields[key]?.id);
-    const field = bound(declaration.match);
     if (!object || !field?.id)
       throw conflict('binding_unavailable', 'The approved contact matching field is unavailable.');
     const name = bound('name');
@@ -740,10 +739,6 @@ export class Sources {
     // Match everyone before creating anyone: an event nobody known is in may be skipped.
     const matched = await matchContacts(tx, context.workspaceId, context.schema, policy, contacts);
     if (onlyKnown && !matched.some(({ recordId }) => recordId)) return null;
-    const output: { handle: string; recordId?: string }[] = matched.map(({ handle, recordId }) => ({
-      handle,
-      ...(recordId ? { recordId } : {}),
-    }));
     let created = false;
     // Whoever has an email first: someone listed again by phone alone is then found, not added twice.
     const order = [...matched.keys()].sort(
@@ -752,19 +747,14 @@ export class Sources {
     );
     for (const index of order) {
       let match = matched[index];
-      if (!match || match.recordId || !match.free) continue;
-      if (created && !match.contact.emails.length) {
+      if (created && match?.free && !match.contact.emails.length) {
         [match] = await matchContacts(tx, context.workspaceId, context.schema, policy, [
           match.contact,
         ]);
-        if (!match) continue;
-        output[index] = {
-          handle: match.handle,
-          ...(match.recordId ? { recordId: match.recordId } : {}),
-        };
-        if (match.recordId || !match.free) continue;
+        if (match) matched[index] = match;
       }
-      const { contact, handle } = match;
+      if (!match?.free || match.recordId) continue;
+      const { contact } = match;
       const [email, ...otherEmails] = contact.emails;
       const [phone, ...otherPhones] = contact.phones;
       if (
@@ -796,11 +786,11 @@ export class Sources {
         const values = prepareValues(object, data, 'create');
         const record = await insertRecord(tx, context, object);
         await writeFields(tx, context, object, record, values);
-        output[index] = { handle, recordId: record.id };
+        match.recordId = record.id;
         created = true;
       }
     }
-    return output;
+    return matched.map(({ handle, recordId }) => ({ handle, ...(recordId ? { recordId } : {}) }));
   }
   async taskSchema(caller: Caller, id: string) {
     const run = this.runtime(caller, id);

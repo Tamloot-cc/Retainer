@@ -1,16 +1,8 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useMutation, useQuery } from '@tanstack/react-query';
 import { useId } from 'react';
-import { api } from '../../api/client.js';
 import { Label, Muted, Notice, SelectMenu } from '../../ui/index.js';
 import { OperationFailure } from '../automations/failure.js';
-import {
-  detailKey,
-  type Installation,
-  optionLabel,
-  type Release,
-  useRefreshExtensions,
-} from './model.js';
+import { type Installation, optionLabel, type Release, useBindingUpdate } from './model.js';
 
 export const asksCreatePeople = (release: Release) =>
   !!release.manifest.settings.createPeople?.options;
@@ -27,35 +19,16 @@ export function CreatePeopleSetting({
   release: Release;
 }) {
   const { i18n } = useLingui();
-  const refresh = useRefreshExtensions();
   const describedBy = useId();
   const setting = release.manifest.settings.createPeople;
-  const detail = useQuery({
-    queryKey: detailKey(installation.id),
-    queryFn: ({ signal }) => api.extension(installation.id, signal),
-  });
-  const save = useMutation({
-    mutationFn: (createPeople: 'never' | 'contacted_first' | 'everyone') => {
-      if (detail.data?.bindingsRevision === undefined) throw new Error('Refresh the destinations.');
-      return api.updateExtensionBindings(installation.id, {
-        releaseDigest: detail.data.releaseDigest,
-        revision: detail.data.bindingsRevision,
-        changes: [],
-        createPeople,
-      });
-    },
-    onSettled: async () => {
-      await detail.refetch();
-      await refresh();
-    },
-  });
+  const { detail, apply } = useBindingUpdate(installation);
   if (!setting?.options) return null;
   const current = detail.data ?? installation;
   return (
     <div className="flex flex-col gap-2">
-      {save.error ? (
+      {apply.error ? (
         <Notice error>
-          <OperationFailure error={save.error} />
+          <OperationFailure error={apply.error} />
         </Notice>
       ) : null}
       <Label>
@@ -63,7 +36,7 @@ export function CreatePeopleSetting({
         <fieldset
           aria-describedby={describedBy}
           disabled={
-            save.isPending ||
+            apply.isPending ||
             detail.data?.bindingsRevision === undefined ||
             detail.data.state !== 'active'
           }
@@ -79,7 +52,7 @@ export function CreatePeopleSetting({
               const policy = (['never', 'contacted_first', 'everyone'] as const).find(
                 (choice) => choice === value,
               );
-              if (policy) save.mutate(policy);
+              if (policy) apply.mutate({ changes: [], createPeople: policy });
             }}
             fill
           />

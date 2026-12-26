@@ -22,7 +22,6 @@ export type SourcePolicy = Omit<ManifestSource, 'tasks'> & {
     titleFieldId: string;
     statusFieldId: string;
     personFieldId?: string;
-    matchFieldId?: string;
     statuses: { open: string; done: string };
   };
   plan: StoredBindingPlan;
@@ -59,7 +58,6 @@ export function resolveSourcePolicy(
             titleFieldId: title.id,
             statusFieldId: status.id,
             personFieldId: matchFieldId ? keys?.person?.id : undefined,
-            matchFieldId: matchFieldId || undefined,
             statuses: { open, done },
           }
         : undefined,

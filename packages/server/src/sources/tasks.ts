@@ -19,7 +19,7 @@ import {
   writeFields,
 } from '../records/write.js';
 import type { CompiledSchema } from '../schema/compiled.js';
-import { matchPhones, phoneMatchField } from './people.js';
+import { matchContacts, peopleTarget } from './people.js';
 import type { SourcePolicy } from './policy.js';
 import { detachEditedTasks } from './task-detach.js';
 
@@ -180,29 +180,24 @@ export async function reconcileTasks(
     }
     let personId: string | null = null;
     if (personObject && (task.contactEmails.length || task.contactPhones?.length)) {
-      const matchField = personObject.activeFields.find(
-        (field) => field.universalId === definition.matchFieldId,
-      );
-      if (!matchField?.id)
+      const target = peopleTarget(context.schema, policy);
+      if (!target?.field?.id)
         throw new AppError(
           409,
           'binding_unavailable',
           'The task contact match field is unavailable.',
         );
-      const matches = await tx<
-        { record_id: string }[]
-      >`select distinct i.record_id from record_identifiers i join records r on r.id=i.record_id where i.workspace_id=${context.workspaceId} and i.kind='email' and i.field_id=${matchField.id} and i.value=any(${task.contactEmails}::text[]) and r.object_type_id=${personObject.id} and r.deleted_at is null and r.merged_into_id is null limit 2`;
-      if (matches.length === 1) personId = matches[0]!.record_id;
-      else if (!matches.length && task.contactPhones?.length) {
-        const { live } = await matchPhones(
-          tx,
-          context.workspaceId,
-          personObject,
-          phoneMatchField(personObject, policy.plan.destinations[policy.people ?? '']),
-          task.contactPhones.map((phone) => normalizePhone(phone)),
-        );
-        if (live.length === 1) personId = live[0]!;
-      }
+      const [match] =
+        target.object?.id === personObject.id
+          ? await matchContacts(tx, context.workspaceId, context.schema, policy, [
+              {
+                emails: task.contactEmails,
+                phones: (task.contactPhones ?? []).map((phone) => normalizePhone(phone)),
+                contacted: false,
+              },
+            ])
+          : [];
+      personId = match?.recordId ?? null;
     }
     const digest = requestHash({ eventId, title: task.title, status: task.status, personId });
     if (

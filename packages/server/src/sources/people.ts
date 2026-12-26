@@ -88,11 +88,8 @@ export function participantsByEmail(participants: Participants) {
  * choice is still waiting, the only phone field there is. Never a guess
  * between several, since one may hold someone else's number.
  */
-export function phoneMatchField(
-  object: CompiledObject,
-  destination: Destination | null | undefined,
-): FieldState | undefined {
-  if (destination && Object.hasOwn(destination.fields, 'phones')) {
+function phoneMatchField(object: CompiledObject, destination: Destination): FieldState | undefined {
+  if (Object.hasOwn(destination.fields, 'phones')) {
     const chosen = destination.fields.phones;
     return chosen ? object.activeFields.find((f) => f.universalId === chosen.id) : undefined;
   }
@@ -100,21 +97,22 @@ export function phoneMatchField(
   return phones.length === 1 ? phones[0] : undefined;
 }
 
+type Holder = { value: string; record_id: string | null };
+
 /**
- * The records holding one of these numbers, however either side wrote it.
- * `found` is also true when only a deleted or private record holds it, so
- * nobody recreates that person.
+ * Who holds these emails, or numbers ending in these digits. A row without a
+ * record is held only by a deleted or private one.
  */
-export async function matchPhones(
+async function identifierHolders(
   tx: Tx,
   workspaceId: string,
   object: CompiledObject,
   field: FieldState | undefined,
-  phones: readonly string[],
-): Promise<{ live: string[]; found: boolean }> {
-  const tails = [...new Set(phones.flatMap((phone) => phoneTail(phone) ?? []))];
-  if (!field?.id || !object.id || !tails.length) return { live: [], found: false };
-  const rows = await tx<{ value: string; record_id: string | null }[]>`
+  kind: 'email' | 'phone',
+  values: readonly string[],
+): Promise<Holder[]> {
+  if (!field?.id || !object.id || !values.length) return [];
+  return tx<Holder[]>`
     select distinct i.value, canonical.id as record_id
     from record_identifiers i
     join records r on r.id = i.record_id and r.workspace_id = i.workspace_id
@@ -122,13 +120,30 @@ export async function matchPhones(
       and canonical.workspace_id = i.workspace_id and canonical.object_type_id = ${object.id}
       and canonical.deleted_at is null and canonical.merged_into_id is null
       and canonical.private_to_user is null
-    where i.workspace_id = ${workspaceId} and i.field_id = ${field.id} and i.kind = 'phone'
-      and right(i.value, 7) = any(${tails}::text[]) and r.object_type_id = ${object.id}`;
-  const same = rows.filter((row) => phones.some((phone) => samePhone(phone, row.value)));
-  return {
-    live: [...new Set(same.flatMap((row) => row.record_id ?? []))],
-    found: same.length > 0,
-  };
+    where i.workspace_id = ${workspaceId} and i.field_id = ${field.id} and i.kind = ${kind}
+      and ${kind === 'email' ? tx`i.value` : tx`right(i.value, 7)`} = any(${[...new Set(values)]}::text[])
+      and r.object_type_id = ${object.id}`;
+}
+
+function holdersBy(rows: readonly Holder[], key: (row: Holder) => string | null) {
+  const groups = new Map<string | null, Holder[]>();
+  for (const row of rows) {
+    const group = groups.get(key(row));
+    if (group) group.push(row);
+    else groups.set(key(row), [row]);
+  }
+  return groups;
+}
+
+/** Where people go, and the field their emails are matched in. */
+export function peopleTarget(schema: CompiledSchema, policy: SourcePolicy) {
+  const declaration = policy.plan.declarations.find((entry) => entry.key === policy.people);
+  const binding = declaration && policy.plan.destinations[declaration.key];
+  const matchId = binding?.fields[declaration?.match ?? '']?.id;
+  if (!declaration || !binding || !matchId) return null;
+  const object = schema.objectsByUniversalId.get(binding.objects[0] ?? '');
+  const field = object?.activeFields.find((f) => f.universalId === matchId);
+  return { declaration, binding, object, field };
 }
 
 export type ContactMatch = {
@@ -147,59 +162,58 @@ export async function matchContacts(
   policy: SourcePolicy,
   contacts: readonly SourceContact[],
 ): Promise<ContactMatch[]> {
-  const declaration = policy.plan.declarations.find((entry) => entry.key === policy.people);
-  const binding = declaration && policy.plan.destinations[declaration.key];
-  const object = binding && schema.objectsByUniversalId.get(binding.objects[0] ?? '');
-  const field = object?.activeFields.find(
-    (f) => f.universalId === binding?.fields[declaration?.match ?? '']?.id,
-  );
-  if (!object?.id || !field?.id)
+  const target = peopleTarget(schema, policy);
+  const object = target?.object;
+  if (!object?.id || !target?.field?.id)
     return contacts.map((contact) => ({ contact, handle: contactHandle(contact), free: false }));
-  const matched: ContactMatch[] = [];
-  for (const contact of contacts) {
-    const rows = contact.emails.length
-      ? await tx<{ value: string; record_id: string | null }[]>`
-        select distinct i.value, canonical.id as record_id
-        from record_identifiers i
-        join records r on r.id = i.record_id and r.workspace_id = i.workspace_id
-        left join records canonical on canonical.id = coalesce(r.merged_into_id, r.id)
-          and canonical.workspace_id = i.workspace_id and canonical.object_type_id = ${object.id}
-          and canonical.deleted_at is null and canonical.merged_into_id is null
-          and canonical.private_to_user is null
-        where i.workspace_id = ${workspaceId} and i.field_id = ${field.id}
-          and i.kind = 'email' and i.value = any(${contact.emails}::text[])
-          and r.object_type_id = ${object.id}`
-      : [];
+  const byEmail = holdersBy(
+    await identifierHolders(
+      tx,
+      workspaceId,
+      object,
+      target.field,
+      'email',
+      contacts.flatMap((contact) => contact.emails),
+    ),
+    (row) => row.value,
+  );
+  const emailKnown = (contact: SourceContact) => contact.emails.some((email) => byEmail.has(email));
+  const byTail = holdersBy(
+    await identifierHolders(
+      tx,
+      workspaceId,
+      object,
+      phoneMatchField(object, target.binding),
+      'phone',
+      contacts.flatMap((contact) =>
+        emailKnown(contact) ? [] : contact.phones.flatMap((phone) => phoneTail(phone) ?? []),
+      ),
+    ),
+    (row) => phoneTail(row.value),
+  );
+  return contacts.map((contact) => {
     // The primary email decides first when two addresses belong to different people.
-    const byEmail = contact.emails.flatMap((email) => {
-      const live = rows.filter((row) => row.value === email && row.record_id);
-      return live.length === 1 && live[0]?.record_id
-        ? [{ handle: email, recordId: live[0].record_id }]
-        : [];
-    })[0];
-    if (byEmail) {
-      matched.push({ contact, ...byEmail, free: false });
-      continue;
+    for (const email of contact.emails) {
+      const live = (byEmail.get(email) ?? []).flatMap((row) => row.record_id ?? []);
+      if (live.length === 1 && live[0])
+        return { contact, handle: email, recordId: live[0], free: false };
     }
-    const phones = rows.length
-      ? { live: [], found: true }
-      : await matchPhones(
-          tx,
-          workspaceId,
-          object,
-          phoneMatchField(object, binding),
-          contact.phones,
-        );
-    const [only, ...others] = phones.live;
-    matched.push({
+    const handle = contactHandle(contact);
+    // Whoever holds the email is unavailable, so a number doesn't stand in for it.
+    if (emailKnown(contact)) return { contact, handle, free: false };
+    const holders = contact.phones.flatMap((phone) =>
+      (byTail.get(phoneTail(phone)) ?? []).filter((row) => samePhone(phone, row.value)),
+    );
+    const live = new Set(holders.flatMap((row) => row.record_id ?? []));
+    const [only] = live;
+    return {
       contact,
-      handle: contactHandle(contact),
-      ...(only && !others.length ? { recordId: only } : {}),
+      handle,
+      ...(only && live.size === 1 ? { recordId: only } : {}),
       // An email of their own still tells apart people who share a number.
-      free: !rows.length && (!phones.found || (others.length > 0 && contact.emails.length > 0)),
-    });
-  }
-  return matched;
+      free: !holders.length || (live.size > 1 && contact.emails.length > 0),
+    };
+  });
 }
 
 /** Replaces who an item waits for. */
@@ -247,24 +261,20 @@ export async function awaitedItems(
         select a.item_id, a.handle from source_awaited_people a cross join unnest(a.emails) e(value)
         join record_identifiers i on i.workspace_id = a.workspace_id and i.kind = 'email'
           and i.value = e.value
-        where a.workspace_id = ${workspaceId}
+        where a.workspace_id = ${workspaceId} and a.installation_id = ${installationId}
+          and a.account_id = ${accountId}
         union
         select a.item_id, a.handle from source_awaited_people a cross join unnest(a.phones) p(value)
         join record_identifiers i on i.workspace_id = a.workspace_id and i.kind = 'phone'
           and right(i.value, 7) = right(p.value, 7)
-        where a.workspace_id = ${workspaceId})
+        where a.workspace_id = ${workspaceId} and a.installation_id = ${installationId}
+          and a.account_id = ${accountId})
     order by md5(w.item_id::text || ${randomUUID()}), w.item_id, w.handle`;
+  const matches = await matchContacts(tx, workspaceId, schema, policy, rows.map(awaitedContact));
   const items = new Map<string, string[]>();
-  // The same person is often in many items.
-  const found = new Map<string, string | undefined>();
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     if (items.size === 25 && !items.has(row.item_id)) break;
-    const key = JSON.stringify([row.emails, row.phones]);
-    if (!found.has(key)) {
-      const [match] = await matchContacts(tx, workspaceId, schema, policy, [awaitedContact(row)]);
-      found.set(key, match?.recordId);
-    }
-    const recordId = found.get(key);
+    const recordId = matches[index]?.recordId;
     if (recordId) items.set(row.item_id, [...(items.get(row.item_id) ?? []), recordId]);
   }
   return [...items].map(([sourceItemId, people]) => ({ sourceItemId, people }));

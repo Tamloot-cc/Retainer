@@ -9,7 +9,7 @@ import { NativeSelect } from '../../ui/native-select.js';
 import { OperationFailure } from '../automations/failure.js';
 import { objectByName } from '../state.js';
 import { canCreateField } from './bindings.js';
-import { detailKey, type Installation, type Release, useRefreshExtensions } from './model.js';
+import { detailKey, type Installation, type Release, useBindingUpdate } from './model.js';
 
 export function BindingDecisions({
   installation,
@@ -22,30 +22,7 @@ export function BindingDecisions({
 }) {
   const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
-  const refresh = useRefreshExtensions();
-  const detail = useQuery({
-    queryKey: detailKey(installation.id),
-    queryFn: ({ signal }) => api.extension(installation.id, signal),
-    // The list can finish polling before this detail query sees setup complete.
-    refetchInterval: (query) =>
-      installation.state === 'active' && query.state.data?.state === 'active' ? false : 2000,
-  });
-
-  const apply = useMutation({
-    mutationFn: (update: Pick<Parameters<typeof api.updateExtensionBindings>[1], 'changes'>) => {
-      if (!detail.data || detail.data.bindingsRevision === undefined)
-        throw new Error('Refresh the destinations.');
-      return api.updateExtensionBindings(installation.id, {
-        releaseDigest: detail.data.releaseDigest,
-        revision: detail.data.bindingsRevision,
-        ...update,
-      });
-    },
-    onSettled: async () => {
-      await detail.refetch();
-      await refresh();
-    },
-  });
+  const { detail, apply } = useBindingUpdate(installation);
   const canSuggest = release.manifest.functions.some((fn) => fn.trigger.kind === 'configure');
   const suggestions = useQuery({
     queryKey: [...detailKey(installation.id), 'suggestions', installation.generation],
