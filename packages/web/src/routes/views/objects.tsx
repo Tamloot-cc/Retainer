@@ -73,7 +73,7 @@ import { GroupedTable } from './grouped-table.js';
 import { rememberView, useLastView, usePinnedView } from './last-view.js';
 import { ColumnsMenu, FilterMenu, SortMenu } from './list-controls.js';
 import {
-  addFilter,
+  addClause,
   type ColumnPrefs,
   defaultColumnOrder,
   defaultColumnWidth,
@@ -1127,18 +1127,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                       custom={custom.length > 0}
                       onEditAgent={onEditAgent}
                       onApply={(clause) => {
-                        const next = addFilter(
-                          { clauses, custom },
-                          clause,
-                          object.fields.find((f) => f.name === clause.field),
-                          i18n,
-                        );
-                        setError(
-                          next
-                            ? undefined
-                            : msg`“Integration” can mean several sources, so you can’t filter by it.`,
-                        );
-                        if (next) setFilter(next);
+                        setError(undefined);
+                        setFilter({ clauses: addClause(clauses, clause), custom });
                       }}
                       onError={setError}
                     />

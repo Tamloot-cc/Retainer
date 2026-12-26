@@ -4,14 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { actorName } from '../provenance/actor.js';
 import { ActorBadge, ActorMark, SourceBadge } from '../provenance/index.js';
 import { displayValue, eventColumnField } from '../routes/events/event-list.js';
-import { gmailRegistrationId } from '../routes/extensions/names.js';
 import { eventChannelLabel } from '../routes/state.js';
-import {
-  addFilter,
-  describeClause,
-  type FilterClause,
-  type FilterParts,
-} from '../routes/views/list-state.js';
+import { describeClause } from '../routes/views/list-state.js';
 import { describeFilter } from '../routes/views/settings-summary.js';
 import { isolatedName, renderLocalized as render } from '../test-render.js';
 import { categoryColor, objectColor } from './colors.js';
@@ -117,49 +111,23 @@ describe('record and source identity', () => {
     expect(eventChannelLabel('slack', i18n)).toBe('slack');
   });
 
-  it.each(['en', 'he'] as const)('filters by a source under the name shown in %s', (locale) => {
-    const { i18n } = render(<span />, { locale });
+  it('names only an extension’s source in lists and filters, which take the stored text', () => {
+    const { i18n } = render(<span />);
     const source = eventColumnField({ objects: [] }, 'channel', i18n);
     const object = { fields: [source] } as ObjectView;
-    const none = { clauses: [], custom: [] };
-    const typed = (value: string, operator = 'eq', parts: FilterParts = none) =>
-      addFilter(parts, { field: 'channel', operator, value }, source, i18n) as FilterParts;
-    const resend = `source:${RESEND_INBOX_REGISTRATION_ID}`;
-    for (const channel of [resend, 'zoom', 'voice_agent', 'slack']) {
-      const shown = String(displayValue(source, channel, i18n));
+    for (const [channel, shown] of [
+      [`source:${RESEND_INBOX_REGISTRATION_ID}`, 'Resend Inbox'],
+      ['zoom', 'zoom'],
+      ['voice_agent', 'voice_agent'],
+    ] as const) {
+      expect(displayValue(source, channel, i18n)).toBe(shown);
       const clause = { field: 'channel', operator: 'eq', value: channel };
-      expect(typed(shown)).toEqual({ clauses: [clause], custom: [] });
-      expect(typed(channel)).toEqual({ clauses: [clause], custom: [] });
-      expect(describeClause(clause, source, undefined, undefined, i18n).value).toBe(shown);
-      expect(describeFilter({ channel }, object, undefined, i18n)).toContain(shown);
+      expect(describeClause(clause, source).value).toBe(shown);
+      expect(describeFilter({ channel }, object)).toBe(`Source is ${shown}`);
     }
-    expect(typed(' resend inbox ').clauses[0]?.value).toBe(resend);
-
-    // Agents and the Gmail extension both log what reads as Gmail.
-    const gmail = ['gmail', `source:${gmailRegistrationId}`];
-    const both = typed('Gmail', 'eq', typed('Zoom'));
-    expect(both.clauses).toEqual([{ field: 'channel', operator: 'in', value: gmail }]);
-    expect(
-      describeClause(both.clauses[0] as FilterClause, source, undefined, undefined, i18n).value,
-    ).toBe('Gmail');
-    const without = typed('Gmail', 'neq');
-    expect(without).toEqual({ clauses: [], custom: [{ not: { channel: { in: gmail } } }] });
-    expect(typed('gmail', 'neq', without)).toEqual(without);
-    expect(
-      describeFilter(without.custom[0] ?? {}, object, undefined, i18n).match(/Gmail/g),
-    ).toHaveLength(1);
-
-    // The fallback name is no particular source, so it is refused rather than matching nothing.
-    const unknown = String(displayValue(source, 'source:unknown', i18n));
-    expect(typed(unknown)).toBeUndefined();
-    expect(typed(unknown, 'neq')).toBeUndefined();
-    expect(typed('source:unknown').clauses[0]?.value).toBe('source:unknown');
-
-    // A workspace's own text field keeps what was typed.
-    const own = { ...source, name: 'platform' };
-    const clause = { field: 'platform', operator: 'eq', value: 'Gmail' };
-    expect(addFilter(none, clause, own, i18n)?.clauses).toEqual([clause]);
-    expect(displayValue(own, 'zoom', i18n)).toBe('zoom');
+    // A workspace's own field is never renamed.
+    const own = { ...source, readOnly: false };
+    expect(displayValue(own, 'source:x', i18n)).toBe('source:x');
   });
 
   it('uses the event object color for source attribution', () => {

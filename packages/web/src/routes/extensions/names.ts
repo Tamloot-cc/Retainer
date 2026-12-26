@@ -26,5 +26,3 @@ const names = new Map<string, string>([
 export function extensionName(registrationId: string, fallback: string) {
   return names.get(registrationId) ?? fallback;
 }
-
-export const extensionIds = [...names.keys()];

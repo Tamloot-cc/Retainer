@@ -18,7 +18,7 @@ import { api, useWorkspace } from '../api/client.js';
 import { canRetryRead, isTransientReadError, readErrorMessage } from '../api/read-errors.js';
 import { isolate } from '../locales/format.js';
 import { Button, Notice, Stack } from '../ui/index.js';
-import { extensionIds, extensionName } from './extensions/names.js';
+import { extensionName } from './extensions/names.js';
 export type ViewSearch = {
   /** Open the Activity tab explicitly, even when review items are waiting. */
   home?: string;
@@ -98,21 +98,6 @@ export const eventChannelLabel = (channel: string, i18n: I18n) => {
   if (isExtensionChannel(channel))
     return extensionName(channel.slice(EXTENSION_CHANNEL_PREFIX.length), i18n._(msg`Integration`));
   return channelNames.get(channel) ?? channel;
-};
-/**
- * Every stored channel a reader sees under the typed name: "Gmail" is both what
- * agents log and what the Gmail extension does. Anything else is taken as stored.
- * None for "Integration", which stands for any extension without a known name.
- */
-export const eventChannelsNamed = (text: string, i18n: I18n) => {
-  const name = text.trim().toLowerCase();
-  const found = [
-    ...channelNames.keys(),
-    'voice_agent',
-    ...extensionIds.map((id) => EXTENSION_CHANNEL_PREFIX + id),
-  ].filter((channel) => eventChannelLabel(channel, i18n).toLowerCase() === name);
-  if (name === i18n._(msg`Integration`).toLowerCase()) return [];
-  return found.length ? found : [text];
 };
 /** The object (or event type) by its singular API name. */
 export const objectByName = (
