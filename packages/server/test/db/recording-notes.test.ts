@@ -182,7 +182,9 @@ describe('recording notes', () => {
     if (!job) throw new Error('notes not dispatched');
     await Promise.all([worker.run(job), worker.run(job)]);
     expect(model).toHaveBeenCalledTimes(1);
-    const system = JSON.parse(String(model.mock.calls[0]?.[1]?.body)).system[0].text;
+    const system = JSON.parse(
+      new TextDecoder().decode(model.mock.calls[0]?.[1]?.body as Uint8Array<ArrayBuffer>),
+    ).system[0].text;
     expect(system).toMatch(/exact label from the transcript/);
     expect(system).toMatch(/exact supplied person key/);
     expect(system).toMatch(/identify it as prior context/);
