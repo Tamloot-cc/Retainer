@@ -936,8 +936,12 @@ export async function markDeleted(
   await stopJobsForRecords(tx, context.workspaceId, sorted);
   await pruneHiddenViewGroups(tx, context.workspaceId, sorted, context.actor);
   if (sorted.length)
-    await tx`update source_items set state='retracted',updated_at=clock_timestamp()
-    where id in(select item_id from source_revisions where event_id=any(${sorted}::uuid[]) and is_current)`;
+    // A retracted item is never imported again, so it stops waiting for people.
+    await tx`with retracted as (
+      update source_items set state='retracted',updated_at=clock_timestamp()
+      where id in(select item_id from source_revisions where event_id=any(${sorted}::uuid[]) and is_current)
+      returning id)
+    delete from source_awaited_people where item_id in(select id from retracted)`;
   await retractLinkedInThreadsOf(tx, context.workspaceId, sorted);
   await tx`update source_tasks set state='local_deleted',content_digest=null where record_id=any(${sorted}::uuid[]) and state='synced' and record_id<>all(${[...(context.managedTaskRemovalIds ?? [])]}::uuid[])`;
   await closeSuggestionsFor(tx, context, sorted);

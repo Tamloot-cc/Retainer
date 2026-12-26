@@ -39,6 +39,9 @@ export function sourceRoutes(app: Hono<AppEnv>, sources: Sources) {
       ),
     ),
   );
+  app.get('/extensions/:id/source-items/awaited', requireScope('read'), async (c) =>
+    c.json(await sources.awaited(c.get('caller'), idParam(c))),
+  );
   app.get('/extensions/:id/source-sync', requireScope('read'), async (c) =>
     c.json(
       await sources.syncStatus(

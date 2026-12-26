@@ -41,6 +41,25 @@ const email = z
   .email()
   .max(320)
   .transform((s) => s.toLowerCase());
+/**
+ * Tamloot keeps phones as typed. Drops formatting, including the invisible
+ * marks a copied number carries, and anything that isn't a full number.
+ */
+const phones = z
+  .array(z.string())
+  .default([])
+  .transform((values) =>
+    [
+      ...new Set(
+        values.flatMap((value) => {
+          if (/\p{L}/u.test(value)) return [];
+          const digits = value.replace(/\D/g, '');
+          if (digits.length < 7 || digits.length > 17) return [];
+          return [/^\D*\+/.test(value) ? `+${digits}` : digits];
+        }),
+      ),
+    ].slice(0, 200),
+  );
 export const tamlootMe = z.object({ data: z.object({ user_id: z.uuid(), email }) });
 export const tamlootHead = z.object({ data: z.object({ cursor: z.string().min(1).max(8000) }) });
 export const tamlootChanges = z.object({
@@ -73,7 +92,9 @@ export const tamlootSession = z.object({
     title: z.string().max(500).nullable(),
     recording_status: z.string(),
     participants: z
-      .array(z.object({ name: z.string().max(200).nullable(), emails: z.array(email).max(200) }))
+      .array(
+        z.object({ name: z.string().max(200).nullable(), emails: z.array(email).max(200), phones }),
+      )
       .max(200),
     notes: z.array(z.object({ title: z.string().nullable(), content: z.string().nullable() })),
   }),
@@ -86,6 +107,7 @@ export const tamlootTasks = z.object({
         content: z.string().min(1).max(20000),
         status: z.enum(['open', 'done']),
         contact_emails: z.array(email).max(200),
+        contact_phones: phones,
       }),
     )
     .max(500),
@@ -187,7 +209,8 @@ export const TAMLOOT_BINDINGS: ExtensionBinding[] = [
   {
     key: 'person',
     label: 'People',
-    description: 'Match and optionally create meeting participants by email address.',
+    description:
+      'Match and optionally create meeting participants, by email address and then by phone.',
     class: 'entity',
     access: 'write',
     required: false,
@@ -219,6 +242,21 @@ export const TAMLOOT_BINDINGS: ExtensionBinding[] = [
           label: 'Emails',
           type: 'emails',
           description: "The person's email addresses.",
+        },
+      },
+      {
+        key: 'phones',
+        label: 'Phones',
+        description:
+          "A meeting participant's phone numbers, used to match them to a person when no email does.",
+        types: ['phones'],
+        required: false,
+        create: {
+          universalId: '6d0c1d5e-7a52-4c0b-9f43-2b7be1c6a9d4',
+          name: 'phones',
+          label: 'Phones',
+          type: 'phones',
+          description: "The person's phone numbers.",
         },
       },
     ],
@@ -305,7 +343,17 @@ export function tamlootManifest(build: {
         options: ['never', 'everyone'],
         secret: false,
         reconnect: false,
-        description: 'Whether a meeting participant who isn’t in this workspace yet is added.',
+        description:
+          'Everyone adds meeting participants who aren’t in this workspace yet. Never only links people who are already here.',
+      },
+      onlyKnownPeople: {
+        type: 'boolean',
+        label: 'Only import meetings with someone already in this workspace',
+        required: false,
+        default: false,
+        secret: false,
+        reconnect: false,
+        description: 'Other meetings and their tasks are skipped.',
       },
       onSourceDelete: {
         type: 'string',
@@ -337,7 +385,7 @@ export function tamlootManifest(build: {
         secret: false,
         reconnect: true,
         description:
-          'Choose a whole number from 1 to 3650. Previously imported meetings are also checked on reconnect.',
+          'Choose a whole number from 0 to 3650. With 0, only meetings from now on are imported. Previously imported meetings are also checked on reconnect.',
       },
     },
     oauth: {

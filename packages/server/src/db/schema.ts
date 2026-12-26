@@ -2562,6 +2562,50 @@ export const sourceBindings = pgTable(
     }),
   ],
 ).enableRLS();
+/**
+ * People in a source item who weren't in the workspace when it was imported or
+ * skipped, so it can be checked again once they are. Never shown or searched,
+ * and gone with the item's connection.
+ */
+export const sourceAwaitedPeople = pgTable(
+  'source_awaited_people',
+  {
+    workspaceId: workspaceId(),
+    installationId: uuid('installation_id').notNull(),
+    accountId: uuid('account_id').notNull(),
+    itemId: uuid('item_id').notNull(),
+    /** The participant's handle on the event, if there is one. */
+    handle: text('handle').notNull(),
+    /** Normalized as `record_identifiers` stores them. */
+    emails: text('emails').array().notNull(),
+    phones: text('phones').array().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.itemId, t.handle] }),
+    foreignKey({
+      name: 'source_awaited_people_binding_fk',
+      columns: [t.workspaceId, t.installationId, t.accountId],
+      foreignColumns: [
+        sourceBindings.workspaceId,
+        sourceBindings.installationId,
+        sourceBindings.accountId,
+      ],
+    }).onDelete('cascade'),
+    tenantFk(
+      'source_awaited_people_item_fk',
+      [t.workspaceId, t.itemId],
+      [sourceItems.workspaceId, sourceItems.id],
+    ),
+    index('source_awaited_people_binding_idx').on(t.workspaceId, t.installationId, t.accountId),
+    pgPolicy('source_awaited_people_workspace', {
+      for: 'all',
+      to: 'retainer_app',
+      using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
+      withCheck: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
+    }),
+  ],
+).enableRLS();
 // Only operation clocks and fixed bounds survive KV erasure; no provider cursor or payload.
 export const sourceSyncState = pgTable(
   'source_sync_state',
