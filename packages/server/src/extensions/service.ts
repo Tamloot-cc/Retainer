@@ -1521,7 +1521,6 @@ export class Extensions {
       await cancelRuns(
         tx,
         plan.existing.id,
-        undefined,
         plan.release.digest === plan.existing.release_digest
           ? 'installation_changed'
           : 'extension_upgraded',
@@ -2342,7 +2341,7 @@ export class Extensions {
       // Ordinary settings update in place: runs started under the old values are
       // fenced (new generation), but the installation stays enabled and its
       // standalone credentials keep their grant.
-      await cancelRuns(tx, id, current.generation + 1, 'installation_changed');
+      await cancelRuns(tx, id, 'installation_changed', current.generation + 1);
       // The scan cursor and any open enumeration were computed under the old
       // settings (a backfill window, a filter). Resuming from them could skip
       // items the new settings bring into scope, so the next scan starts over.
@@ -2441,7 +2440,7 @@ export class Extensions {
           'schema_binding_conflict',
           'retained schema bindings must be repaired with a validated upgrade',
         );
-      await cancelRuns(tx, id, current.generation + 1);
+      await cancelRuns(tx, id, 'installation_changed', current.generation + 1);
       const [row] = await tx<
         Row[]
       >`update extension_installations set state=${standalone ? 'active' : 'installing'},setup_kind='install',generation=generation+1,
@@ -2550,7 +2549,7 @@ export class Extensions {
           : state;
       const nextGeneration =
         current.generation + (current.state === nextState && current.last_error === null ? 0 : 1);
-      await cancelRuns(tx, id, nextGeneration);
+      await cancelRuns(tx, id, 'installation_disabled', nextGeneration);
       // A refused inbox address stays recorded, so the admin can still choose another.
       // Repeating a disable keeps the grant: every path that disables a standalone
       // installation already advanced it, and paths that disable without doing so

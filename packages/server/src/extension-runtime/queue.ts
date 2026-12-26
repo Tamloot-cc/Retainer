@@ -53,7 +53,7 @@ import {
   supersedePartialRelease,
   sweepPartialReleases,
 } from './lifecycle.js';
-import { cancelRuns, failDisconnectCleanup, lockQueue } from './locks.js';
+import { type CancelCode, cancelRuns, failDisconnectCleanup, lockQueue } from './locks.js';
 
 export type Lease = {
   connectionId?: string | null;
@@ -967,7 +967,7 @@ export class ExtensionQueue {
             return;
           }
           await failDisconnectCleanup(tx, installation.id, 'cleanup_deadline_expired');
-          await cancelRuns(tx, installation.id);
+          await cancelRuns(tx, installation.id, 'installation_disabled');
           await tx`update extension_installations set state='uninstalled',generation=generation+1,
             last_error='cleanup_deadline_expired',updated_at=now() where id=${installation.id}`;
           await tx`select retainer_finish_extension_cleanup(${installation.id}::uuid)`;
@@ -1127,9 +1127,11 @@ export class ExtensionQueue {
         return null;
       }
       if (job.generation !== installation.generation || !sameRelease(installation, job)) {
-        const code = sameRelease(installation, job)
-          ? 'installation_disabled'
-          : 'extension_upgraded';
+        const code: CancelCode = !sameRelease(installation, job)
+          ? 'extension_upgraded'
+          : ['disabled', 'uninstalling', 'uninstalled'].includes(installation.state)
+            ? 'installation_disabled'
+            : 'installation_changed';
         await tx`update extension_jobs set status='cancelled',code=${code},lease_until=null where id=${id}`;
         await tx`update extension_attempts set status='cancelled',code=${code},finished_at=now()
           where job_id=${id} and finished_at is null`;

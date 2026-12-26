@@ -53,7 +53,7 @@ export async function uninstallForWorkspaceDeletion(
       resolution?.available && resolution.manifest.execution === 'standalone'
         ? 'uninstalled'
         : 'uninstalling';
-    await cancelRuns(tx, current.id, current.generation + 1);
+    await cancelRuns(tx, current.id, 'installation_disabled', current.generation + 1);
     await tx`update extension_installations set state=${next},last_error=null,
       cleanup_deadline=case when ${next}='uninstalling' then clock_timestamp()+interval '24 hours' else null end,
       generation=generation+1,grant_generation=grant_generation+1,updated_at=now()

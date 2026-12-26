@@ -5552,8 +5552,8 @@ msgid "Stopped because the extension was updated."
 msgstr "Stopped because the extension was updated."
 
 #: src/routes/extensions/run-details.ts
-msgid "Stopped because the extension’s settings changed."
-msgstr "Stopped because the extension’s settings changed."
+msgid "Stopped because the extension’s setup changed."
+msgstr "Stopped because the extension’s setup changed."
 
 #: src/routes/jobs/plain.ts
 msgid "Stopped before anyone answered"

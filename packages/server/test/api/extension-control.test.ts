@@ -297,35 +297,29 @@ describe('hosted settings update in place (grant_generation)', () => {
     const { body } = await t.request(`/v1/extensions/${h.id}`, { key: h.keys.admin });
     expect((await change(h, body.settingsRevision)).status).toBe(200);
     expect(await outcome()).toEqual({ status: 'cancelled', code: 'installation_changed' });
+    // A run left behind by the change is stopped when claimed, for the same reason.
+    await requeue();
+    expect(await queue().claim(h.workspace, run?.id, randomUUID())).toBeNull();
+    expect(await outcome()).toEqual({ status: 'cancelled', code: 'installation_changed' });
     await queue().complete(await claim(h.workspace, h.id, 'install'), { status: 'succeeded' });
 
     await requeue();
-    const registry = new ExtensionCatalog(
-      [managed, managedNext].map((manifest) => ({
-        manifest,
-        actorCeiling: 'integration',
-        runtimeEnabled: true,
-      })),
-    );
-    const service = new Extensions(
-      t.sql,
-      registry,
-      broker,
-      new Set(registry.list().map((r) => r.digest)),
-    );
-    const target = {
-      registrationId: managed.universalId,
-      version: managedNext.version,
-      digest: registry.get(managed.universalId, managedNext.version).digest,
-    };
-    expect(await service.autoUpgrade(h.workspace, h.id, [target])).toBe('upgraded');
+    const service = new Extensions(t.sql, catalog, broker, activation);
+    expect(await service.autoUpgrade(h.workspace, h.id)).toBe('upgraded');
     expect(await outcome()).toEqual({ status: 'cancelled', code: 'extension_upgraded' });
 
-    // A run left behind on the old release is stopped when claimed, for the same reason.
+    // The same for one left behind on the old release.
     await requeue();
-    const upgraded = new ExtensionQueue(t.sql, registry.runtime);
-    expect(await upgraded.claim(h.workspace, run?.id, randomUUID())).toBeNull();
+    expect(await queue().claim(h.workspace, run?.id, randomUUID())).toBeNull();
     expect(await outcome()).toEqual({ status: 'cancelled', code: 'extension_upgraded' });
+
+    await requeue();
+    const disabled = await t.request(`/v1/extensions/${h.id}/disable`, {
+      key: h.keys.admin,
+      body: {},
+    });
+    expect(disabled.status).toBe(200);
+    expect(await outcome()).toEqual({ status: 'cancelled', code: 'installation_disabled' });
   });
   it.each([false, true])(
     'recovers a failed upgrade unless disabled after discovery (disable=%s)',
