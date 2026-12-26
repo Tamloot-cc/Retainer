@@ -38,6 +38,7 @@ const note = () => ({
 const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const signal = () => new AbortController().signal;
+const unpaced = { pacingMs: 0 };
 const invocation = (functionId: string, input: unknown = {}): Invocation => ({
   protocolVersion: 1,
   runId: randomUUID(),
@@ -96,7 +97,7 @@ describe('reviewed Granola contract and bounded provider transport', () => {
         });
       return response({ ...note(), transcript: undefined });
     };
-    const result = await new GranolaProvider('provider-key', signal(), transport, 0).note(
+    const result = await new GranolaProvider('provider-key', signal(), transport, unpaced).note(
       noteId.toUpperCase(),
     );
     expect(result.transcript?.map((s) => s.text)).toEqual(['First segment', 'Last segment']);
@@ -118,7 +119,7 @@ describe('reviewed Granola contract and bounded provider transport', () => {
       });
     };
     await expect(
-      new GranolaProvider('key', signal(), transport, 0).note(noteId),
+      new GranolaProvider('key', signal(), transport, unpaced).note(noteId),
     ).rejects.toMatchObject({ code: 'provider_revision_changed', retry: true });
   });
   it('never treats an unprocessed 404 as deletion and bounds retry-after without retaining error bodies', async () => {
@@ -135,7 +136,7 @@ describe('reviewed Granola contract and bounded provider transport', () => {
           headers: { 'retry-after': '99999' },
         });
       await expect(
-        new GranolaProvider('key', signal(), transport, 0).note(noteId),
+        new GranolaProvider('key', signal(), transport, unpaced).note(noteId),
       ).rejects.toMatchObject({ code, retry, message: code });
     }
     const provider = new GranolaProvider('key', signal(), async () => response({}));
@@ -156,7 +157,7 @@ describe('reviewed Granola contract and bounded provider transport', () => {
         return response({ transcript: [], hasMore: true, cursor: 'same' });
       return response(note());
     };
-    const provider = new GranolaProvider('key', signal(), stalled, 0);
+    const provider = new GranolaProvider('key', signal(), stalled, unpaced);
     await expect(provider.note(noteId)).rejects.toMatchObject({
       code: 'provider_pagination_stalled',
     });
@@ -286,14 +287,14 @@ describe('Granola durable enumeration', () => {
       }
       throw new Error(`Unexpected fixture path ${u.pathname}`);
     };
-    expect(await executeGranola(run, signal(), transport, { pacingMs: 0 })).toEqual({
+    expect(await executeGranola(run, signal(), transport, unpaced)).toEqual({
       status: 'succeeded',
     });
     expect(checkpoints[0].children).toHaveLength(1);
     expect(checkpoints[0].scanComplete).toBeUndefined();
     expect(JSON.stringify(checkpoints[0].children)).not.toContain('private-provider-cursor');
     expect(
-      await executeGranola({ ...run, runId: randomUUID() }, signal(), transport, { pacingMs: 0 }),
+      await executeGranola({ ...run, runId: randomUUID() }, signal(), transport, unpaced),
     ).toEqual({
       status: 'succeeded',
     });
@@ -346,7 +347,7 @@ describe('Granola durable enumeration', () => {
       }
       throw new Error('unexpected transport');
     };
-    expect(await executeGranola(run, signal(), transport, { pacingMs: 0 })).toEqual({
+    expect(await executeGranola(run, signal(), transport, unpaced)).toEqual({
       status: 'succeeded',
     });
     const scan = checkpoint.children[0].input;
@@ -398,7 +399,7 @@ describe('Granola durable enumeration', () => {
         { ...run, functionId: GRANOLA.scan, input: scan },
         signal(),
         pageTransport,
-        { pacingMs: 0 },
+        unpaced,
       ),
     ).toEqual({ status: 'succeeded' });
     expect(checkpoint.scanComplete.through).toBe(scan.through);
@@ -503,7 +504,7 @@ describe('Granola owned webhook setup and cleanup', () => {
         }
         throw new Error(`Unexpected fixture ${u.pathname}`);
       };
-      expect(await executeGranola(run, signal(), transport, { pacingMs: 0 })).toEqual({
+      expect(await executeGranola(run, signal(), transport, unpaced)).toEqual({
         status: 'succeeded',
       });
       expect(bound).toBe(true);
@@ -554,7 +555,7 @@ describe('Granola owned webhook setup and cleanup', () => {
         return response({ error: { code: 'connection_required' } }, 409);
       throw new Error('unexpected write after failed ownership proof');
     };
-    expect(await executeGranola(run, signal(), transport, { pacingMs: 0 })).toEqual({
+    expect(await executeGranola(run, signal(), transport, unpaced)).toEqual({
       status: 'failed',
       code: 'provider_workspace_key_required',
     });
@@ -582,7 +583,7 @@ describe('Granola owned webhook setup and cleanup', () => {
         ],
       });
     };
-    expect(await executeGranola(run, signal(), transport, { pacingMs: 0 })).toEqual({
+    expect(await executeGranola(run, signal(), transport, unpaced)).toEqual({
       status: 'succeeded',
     });
     expect(deleted).toEqual(['/v1/webhook-endpoints/whe_123456789abcde']);
@@ -632,7 +633,7 @@ describe('Granola cursor recovery', () => {
         }
         throw new Error('unexpected fixture call');
       };
-      const result = await executeGranola(run, signal(), transport, { pacingMs: 0 });
+      const result = await executeGranola(run, signal(), transport, unpaced);
       if (mode === 'updated') {
         expect(result).toEqual({ status: 'failed', code: 'provider_cursor_recovery_required' });
         expect(checkpoint).toBeNull();

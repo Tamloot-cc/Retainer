@@ -399,6 +399,7 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
     const note = index === 17 ? confirmation : `Accepted note ${index}.`;
     await jobs.note(owner, jobId, note.padEnd(4000, 'x'), `visit-note-${index}`);
   }
+  let polls = 0;
   const execute = async (claim: ClaimedJobRun, signal = AbortSignal.timeout(10_000)) => {
     const effectsUntil = required(claim.run.effects_until);
     const invocation: JobInvocation = {
@@ -418,7 +419,6 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
       return app.inProcessFetch(url, init);
     });
   };
-  let polls = 0;
   let deliveries = 0;
   let markFirstTurn!: (turn: { url: string; key: string }) => void;
   const firstTurn = new Promise<{ url: string; key: string }>((resolve) => {

@@ -445,7 +445,7 @@ export async function executeGranola(
   const id = invocation.installationId;
   try {
     const key = await sdk.extensionSecret(id, 'apiKey'),
-      provider = new GranolaProvider(key.value, signal, transport, options.pacingMs);
+      provider = new GranolaProvider(key.value, signal, transport, options);
     if (invocation.functionId === GRANOLA.cleanup) {
       await cleanup(sdk, id, provider);
       return { status: 'succeeded' };
