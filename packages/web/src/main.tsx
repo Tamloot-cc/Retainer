@@ -86,14 +86,6 @@ import { accessRequestsQuery } from './routes/automations/access-requests.js';
 import { validateAutomationSearch } from './routes/automations/one.js';
 import { validateAutomationsSearch } from './routes/automations/search.js';
 import { CommandPalette } from './routes/command.js';
-import {
-  DeveloperContext,
-  readViewLevel,
-  useSimple,
-  type ViewLevel,
-  viewHintKey,
-  writeViewLevel,
-} from './routes/developer.js';
 import { clearDrafts } from './routes/draft.js';
 import { appLinksKey } from './routes/extensions/model.js';
 import { validatePagesSearch } from './routes/pages/search.js';
@@ -107,6 +99,14 @@ import {
 } from './routes/route-loading.js';
 import type { ReportFn, ViewSearch } from './routes/state.js';
 import { QueryError, ReportContext, sortObjects } from './routes/state.js';
+import {
+  readViewLevel,
+  useSimple,
+  ViewContext,
+  type ViewLevel,
+  viewHintKey,
+  writeViewLevel,
+} from './routes/view.js';
 import { HomeReviewContext } from './ui/home-navigation.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
 import { KeyLanguageMenu } from './ui/key-language.js';
@@ -215,7 +215,7 @@ function Layout() {
     rememberHintDismissed(preferenceScope);
     setStored({ ...preferences, hintDismissed: true });
   };
-  const developerView = useMemo(
+  const view = useMemo(
     () => ({
       level: preferences.level,
       set: (level: ViewLevel) => {
@@ -296,7 +296,7 @@ function Layout() {
   });
   const settingUp = schema.data?.workspace.initialized === false;
   // Simple's way to more tools: a toast once per visit. Closing it ends it for good.
-  const hintActions = useRef({ dismissHint, switchLevel: developerView.set });
+  const hintActions = useRef({ dismissHint, switchLevel: view.set });
   const hintOpen = useRef(false);
   useEffect(
     () => () => {
@@ -305,7 +305,7 @@ function Layout() {
     },
     [],
   );
-  hintActions.current = { dismissHint, switchLevel: developerView.set };
+  hintActions.current = { dismissHint, switchLevel: view.set };
   // Signed in with an agent's or integration's key: a toast that stays for the session.
   const keyNotice =
     session.actor.type !== 'user' ? i18n._(keyActorMessages[session.actor.type]) : null;
@@ -447,11 +447,11 @@ function Layout() {
       )
         return;
       e.preventDefault();
-      developerView.set(nextViewLevel(developerView.level));
+      view.set(nextViewLevel(view.level));
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [developerView, appShown]);
+  }, [view, appShown]);
   if (!schema.data && !schema.error) return <Splash label={t`Loading workspace…`} />;
   if (!schema.data)
     return (
@@ -491,7 +491,7 @@ function Layout() {
         accounts: !!accountState,
       }}
     >
-      <DeveloperContext.Provider value={developerView}>
+      <ViewContext.Provider value={view}>
         <ReportContext.Provider value={setReport}>
           <Shell
             key={`shell:${preferenceScope}`}
@@ -557,7 +557,7 @@ function Layout() {
                 : undefined
             }
             viewLevel={viewLevel}
-            onViewLevelChange={developerView.set}
+            onViewLevelChange={view.set}
             onSignOut={signOut}
             onSearch={(opener) => {
               commandOpener.current = opener;
@@ -597,7 +597,7 @@ function Layout() {
             </Suspense>
           ) : null}
         </ReportContext.Provider>
-      </DeveloperContext.Provider>
+      </ViewContext.Provider>
     </WorkspaceContext.Provider>
   );
 }

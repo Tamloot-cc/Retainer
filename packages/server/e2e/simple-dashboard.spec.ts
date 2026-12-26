@@ -46,7 +46,7 @@ test('Simple keeps saved dashboard data and Chat starters while direct configura
   await page.goto(`${r.url}/app/chat?new=dashboard`);
   const message = page.getByRole('textbox', { name: 'Message' });
   await message.fill('Show me records by month');
-  for (let cycle = 0; cycle < 3; cycle++) await page.keyboard.press('ControlOrMeta+.');
+  for (let cycle = 0; cycle < 2; cycle++) await page.keyboard.press('ControlOrMeta+.');
   await expect(message).toHaveValue('Show me records by month');
   await page.getByRole('button', { name: /^Account: / }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Simple', exact: true })).toBeChecked();

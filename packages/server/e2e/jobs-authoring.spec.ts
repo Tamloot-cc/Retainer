@@ -1096,7 +1096,11 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   await expect(page.getByText(/up to 1 run and 1 day\./)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Customer handoff' })).toBeVisible();
   await expect(page.getByText(/Revised sample/)).toBeVisible();
+  // The code itself is for Agent view.
+  await expect(page.getByText('Plan code')).toHaveCount(0);
+  await selectViewLevel(page, 'Agent');
   await expect(page.getByText('Plan code')).toBeVisible();
+  await selectViewLevel(page, 'Standard');
 
   await page.getByRole('button', { name: 'Dry run' }).click();
   await page.getByRole('textbox', { name: 'Reason (optional)' }).fill('Browser sample');

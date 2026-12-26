@@ -6,7 +6,7 @@ import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { isolatedName, renderLocalized as render } from '../../test-render.js';
-import { DeveloperContext } from '../../ui/view-level.js';
+import { ViewContext } from '../../ui/view-level.js';
 import { ReportContext } from '../state.js';
 import { RecordRunButtons, useActionHost, useRecordMenu } from './actions.js';
 
@@ -76,7 +76,7 @@ function mount(
   { write = true, jobsAvailable = false, report = vi.fn() } = {},
 ) {
   render(
-    <DeveloperContext.Provider value={{ level: 'off', set: () => {} }}>
+    <ViewContext.Provider value={{ level: 'off', set: () => {} }}>
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
@@ -94,7 +94,7 @@ function mount(
           <ReportContext.Provider value={report}>{ui}</ReportContext.Provider>
         </WorkspaceContext.Provider>
       </QueryClientProvider>
-    </DeveloperContext.Provider>,
+    </ViewContext.Provider>,
   );
   return report;
 }

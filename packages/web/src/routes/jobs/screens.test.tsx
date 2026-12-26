@@ -21,7 +21,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { isolate } from '../../locales/format.js';
 import { renderLocalized as render } from '../../test-render.js';
-import { DeveloperContext } from '../../ui/view-level.js';
+import { ViewContext } from '../../ui/view-level.js';
 import { AutomationPage } from '../automations/one-page.js';
 import { AutomationsPage } from '../automations/page.js';
 import { router } from '../extensions/test-router.js';
@@ -47,7 +47,7 @@ const admin = {
 
 function show(children: ReactNode, session: Session = admin) {
   return render(
-    <DeveloperContext.Provider value={{ level: 'off', set: () => {} }}>
+    <ViewContext.Provider value={{ level: 'off', set: () => {} }}>
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
@@ -57,7 +57,7 @@ function show(children: ReactNode, session: Session = admin) {
           {children}
         </WorkspaceContext.Provider>
       </QueryClientProvider>
-    </DeveloperContext.Provider>,
+    </ViewContext.Provider>,
   );
 }
 
@@ -449,7 +449,7 @@ it('confirms before stopping every live job when the workspace uses accounts', a
     .spyOn(api, 'decideAutomationChange')
     .mockResolvedValue({ stopped: 2 } as AutomationChangeReceipt);
   render(
-    <DeveloperContext.Provider value={{ level: 'off', set: () => {} }}>
+    <ViewContext.Provider value={{ level: 'off', set: () => {} }}>
       <QueryClientProvider client={new QueryClient()}>
         <WorkspaceContext.Provider
           value={{
@@ -461,7 +461,7 @@ it('confirms before stopping every live job when the workspace uses accounts', a
           <JobPlanControls plan={detail()} live={2} />
         </WorkspaceContext.Provider>
       </QueryClientProvider>
-    </DeveloperContext.Provider>,
+    </ViewContext.Provider>,
   );
   const open = async () => {
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }));

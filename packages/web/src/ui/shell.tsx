@@ -143,7 +143,7 @@ type ShellProps = {
   pagesAvailable?: boolean;
   /** Apps installed in the workspace that people open signed in, each on its own site. */
   apps?: ShellApp[];
-  /** The View control in the account menu: Standard, Developer or Agent. */
+  /** The View control in the account menu: Simple, Standard or Agent. */
   viewLevel: ViewLevel;
   onViewLevelChange: (level: ViewLevel) => void;
   onSignOut: () => void;

@@ -231,10 +231,10 @@ test('lists facts as a built-in and event types beside objects, and shows what a
     .click();
   await expect(page.getByRole('heading', { name: 'Facts', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/object=fact/);
-  // Records and events are explained above the lists. Developer view adds how each is written.
+  // Records and events are explained above the lists. Agent view adds how each is written.
   await expect(page.getByText('Agents and integrations add them.')).toBeVisible();
   await expect(page.getByText('upsert_record', { exact: true })).toHaveCount(0);
-  await selectViewLevel(page, 'Developer');
+  await selectViewLevel(page, 'Agent');
   await expect(page.getByText('upsert_record', { exact: true })).toBeVisible();
   await expect(page.getByText('log_event', { exact: true })).toBeVisible();
   await selectViewLevel(page, 'Standard');
@@ -243,7 +243,12 @@ test('lists facts as a built-in and event types beside objects, and shows what a
     .getByRole('button', { name: /^Conversations/ })
     .click();
   await expect(page.getByRole('heading', { name: 'Conversations', exact: true })).toBeVisible();
+  // API names are for Agent view.
+  await expect(page.getByText('When it happened', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('occurredAt', { exact: true })).toHaveCount(0);
+  await selectViewLevel(page, 'Agent');
   await expect(page.getByText('occurredAt', { exact: true })).toBeVisible();
+  await selectViewLevel(page, 'Standard');
   await page.goto(`${r.url}/app/e/${meeting.id}`);
   await expect(page.getByRole('heading', { name: 'Pilot review' })).toBeVisible();
   await expect(page.getByText('Conversation · Source: calendar', { exact: false })).toBeVisible();
@@ -423,7 +428,8 @@ test.describe('Schema on touch screens', () => {
       await expect(fieldList.getByRole('listitem')).toHaveCount(1);
       expect(await fieldList.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       const field = fieldList.getByRole('button', { name: /^Job title/ });
-      await expect(field).toContainText('jobTitle');
+      await expect(field).toContainText('Text');
+      await expect(field).not.toContainText('jobTitle');
       await field.tap();
       const sheet = page.getByRole('dialog', { name: 'Job title' });
       await sheet.getByRole('button', { name: 'Close', exact: true }).tap();

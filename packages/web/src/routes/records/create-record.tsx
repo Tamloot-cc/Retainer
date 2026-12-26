@@ -24,7 +24,7 @@ import {
   Row,
 } from '../../ui/index.js';
 import { DISMISS_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
-import { useAgentDescription, useApiName, useSimple } from '../developer.js';
+import { useAgentDescription, useApiName, useSimple } from '../view.js';
 import { CreateProperty, hasPropertyPicker } from './create-property.js';
 import { fieldValueHint, recordWriteFailure } from './words.js';
 import {

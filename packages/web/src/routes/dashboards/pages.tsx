@@ -23,9 +23,9 @@ import { Menu, MenuAction, MenuLink, MenuSeparator } from '../../ui/menu.js';
 import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
 import { OperationFailure } from '../automations/failure.js';
-import { DeveloperContext, useSimple } from '../developer.js';
 import { QueryError, useReport } from '../state.js';
 import { UndoReport } from '../undo-report.js';
+import { AgentLine, useSimple, ViewContext } from '../view.js';
 import { dashboardKey } from './keys.js';
 
 const DashboardView = lazy(() =>
@@ -144,7 +144,7 @@ function DashboardDetail({
   const { session } = useWorkspace();
   const simple = useSimple();
   const canAsk = canStart('dashboard', session);
-  const { set: setView } = useContext(DeveloperContext);
+  const { set: setView } = useContext(ViewContext);
   const client = useQueryClient();
   const navigate = useNavigate();
   const base = dashboardKey(session.workspace.id);
@@ -302,6 +302,7 @@ function DashboardDetail({
           <Trans>Created by</Trans> {actorLabel(dashboard.createdBy, i18n)} ·{' '}
           {dashboard.visibility === 'workspace' ? t`Shared with workspace` : t`Private`}
         </p>
+        <AgentLine id={dashboard.id} read={['get_dashboard']} write={['save_dashboard']} />
         {simple && dashboard.issues.length > 0 && !canAsk && (
           <Notice>
             {editable ? (

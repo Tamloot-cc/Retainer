@@ -1,6 +1,6 @@
 import { ENRICHMENT } from '@retainer/runner/enrichment-contract';
 import { expect, test } from './fixtures.js';
-import { openRecordType, signIn } from './helpers.js';
+import { openRecordType, selectViewLevel, signIn } from './helpers.js';
 
 test.use({ recordButtonFixture: true });
 
@@ -68,6 +68,8 @@ test('filters run history and opens run details on a narrow screen', async ({
   );
 
   await signIn(page, r.url, r.keys.user);
+  // A run's technical details are for Agent view.
+  await selectViewLevel(page, 'Agent');
   await page.goto(`${r.url}/app/extensions/${installation}?tab=runs`);
   const history = page.getByRole('region', { name: 'Run history' });
   await expect(history.getByText('Queued', { exact: true })).toBeVisible();

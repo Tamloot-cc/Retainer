@@ -21,10 +21,7 @@ export async function signIn(page: Page, url: string, key: string) {
 }
 
 /** Choose a level of the View control in the account menu. */
-export async function selectViewLevel(
-  page: Page,
-  level: 'Simple' | 'Standard' | 'Developer' | 'Agent',
-) {
+export async function selectViewLevel(page: Page, level: 'Simple' | 'Standard' | 'Agent') {
   await page.getByRole('button', { name: /^Account: / }).click();
   await page.getByRole('menuitemradio', { name: level, exact: true }).click();
   await page.keyboard.press('Escape');

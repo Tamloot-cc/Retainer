@@ -14,10 +14,10 @@ import {
   useListReturn,
 } from '../../ui/index.js';
 import { calendarDate } from '../calendars/record-calendar.js';
-import { useSimple } from '../developer.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { JobRecordButtons } from '../jobs/record-start.js';
 import { classLabel, failedToLoad, objectByName, QueryError, recordTitle } from '../state.js';
+import { useSimple } from '../view.js';
 import { RecordActions, RecordRunButtons } from './actions.js';
 import { useMemoryNav } from './record-memory.js';
 import { RecordSummary, recordSummary } from './record-summary.js';

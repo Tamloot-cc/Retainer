@@ -26,7 +26,7 @@ async function suggestPhone(
   return patient;
 }
 
-test('a fresh scope ignores the old key and remembers each of the four levels independently', async ({
+test('a fresh scope ignores the old key and remembers each of the three levels independently', async ({
   page,
   retainer: r,
 }) => {
@@ -42,7 +42,7 @@ test('a fresh scope ignores the old key and remembers each of the four levels in
   await page.getByRole('combobox').fill('add patient');
   await expect(page.getByRole('option', { name: /^Add Patient/ })).toBeVisible();
   await page.keyboard.press('Escape');
-  const levels = ['Simple', 'Standard', 'Developer', 'Agent'] as const;
+  const levels = ['Simple', 'Standard', 'Agent'] as const;
   for (const level of levels) {
     await page.goto(`${r.url}/app/briefing`);
     await expect(page.getByRole('heading', { name: 'Connection instructions' })).toBeVisible();
@@ -52,21 +52,20 @@ test('a fresh scope ignores the old key and remembers each of the four levels in
     await expect(navigation.getByRole('link', { name: 'Agent briefing' })).toHaveCount(
       level === 'Agent' ? 1 : 0,
     );
-    await expect(page.getByRole('button', { name: /^Leave (Developer|Agent) view$/ })).toHaveCount(
-      level === 'Developer' || level === 'Agent' ? 1 : 0,
+    await expect(page.getByRole('button', { name: 'Leave Agent view' })).toHaveCount(
+      level === 'Agent' ? 1 : 0,
     );
     await page.keyboard.press('ControlOrMeta+.');
   }
   await expect(account).toContainText('Simple view');
   await page.keyboard.press('ControlOrMeta+k');
   await expect(page.getByRole('option', { name: /Switch to Standard view/ })).toBeVisible();
-  await expect(page.getByRole('option', { name: /Switch to Developer view/ })).toBeVisible();
   await expect(page.getByRole('option', { name: /Switch to Agent view/ })).toBeVisible();
   await expect(page.getByRole('option', { name: /^Schema / })).toHaveCount(0);
-  await page.getByRole('option', { name: /Switch to Developer view/ }).click();
-  await expect(account).toContainText('Developer view');
+  await page.getByRole('option', { name: /Switch to Agent view/ }).click();
+  await expect(account).toContainText('Agent view');
   await page.reload();
-  await expect(account).toContainText('Developer view');
+  await expect(account).toContainText('Agent view');
   await signOut(page);
   await signIn(page, r.url, r.keys.reader);
   await expect(account).toContainText('Simple view');
@@ -75,7 +74,7 @@ test('a fresh scope ignores the old key and remembers each of the four levels in
   await expect(account).toContainText('Simple view');
   await signOut(page);
   await signIn(page, r.url, r.keys.user);
-  await expect(account).toContainText('Developer view');
+  await expect(account).toContainText('Agent view');
 });
 
 test('Simple Home combines decisions and calendar, keeps paging and remains after the last decision', async ({
@@ -110,7 +109,7 @@ test('Simple Home combines decisions and calendar, keeps paging and remains afte
   await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
 });
 
-test('Simple Home on a narrow screen keeps the four radio choices reachable', async ({
+test('Simple Home on a narrow screen keeps the three radio choices reachable', async ({
   page,
   retainer: r,
 }) => {
@@ -119,7 +118,7 @@ test('Simple Home on a narrow screen keeps the four radio choices reachable', as
   await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await page.getByRole('button', { name: /^Account: / }).click();
-  for (const level of ['Simple', 'Standard', 'Developer', 'Agent'])
+  for (const level of ['Simple', 'Standard', 'Agent'])
     await expect(page.getByRole('menuitemradio', { name: level, exact: true })).toBeInViewport();
 });
 
@@ -309,7 +308,7 @@ test('the view shortcut keeps an open record editor and its unsaved input', asyn
   await page.getByRole('button', { name: `Edit ${isolatedName('Job title')}` }).click();
   const input = page.getByRole('textbox', { name: 'Job title', exact: true });
   await input.fill('Unfinished draft');
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 3; i++) {
     await input.press('ControlOrMeta+.');
     await expect(input).toHaveValue('Unfinished draft');
     await expect(input).toBeFocused();

@@ -2,8 +2,8 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import type { AutomationAccessRequest } from '@retainer/shared';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { useSimple } from '../developer.js';
 import { linkClass } from '../jobs/decision.js';
+import { useSimple } from '../view.js';
 
 export function accessRequestsQuery(workspace: string, enabled: boolean) {
   return queryOptions({

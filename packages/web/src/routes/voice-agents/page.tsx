@@ -23,10 +23,10 @@ import { OperationFailure } from '../automations/failure.js';
 import { useAutomationChanges, useChangeLabel } from '../automations/manage.js';
 import { Redirect } from '../automations/redirect.js';
 import { BuildProblems } from '../builds/preview.js';
-import { useSimple } from '../developer.js';
 import { buttonLinkClass, DoneStrip, linkClass, Strip } from '../jobs/decision.js';
 import { Group } from '../jobs/how.js';
 import { QueryError } from '../state.js';
+import { useSimple } from '../view.js';
 import { ListedMembers } from './listed-members.js';
 import { CustomerPreview, useVoiceAgent, VoiceDefinition, voiceBlockerText } from './preview.js';
 

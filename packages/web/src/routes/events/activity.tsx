@@ -46,7 +46,6 @@ import { nextIndex, usePageKeys } from '../../ui/keyboard.js';
 import { type ShortcutEntry, usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
 import { AgentChangesSection } from '../automations/agent-changes.js';
-import { useSimple } from '../developer.js';
 import { recordWriteFailure } from '../records/words.js';
 import { loadModule } from '../route-loading.js';
 import {
@@ -62,6 +61,7 @@ import {
   useRecordLabel,
   useView,
 } from '../state.js';
+import { useSimple } from '../view.js';
 import {
   feedQuery,
   feedSearch,

@@ -17,7 +17,7 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Menu, MenuAction, Notice } from '../../ui/index.js';
 import { OperationFailure } from '../automations/failure.js';
 import { AutomationSetup } from '../automations/setup.js';
-import { useSimple } from '../developer.js';
+import { useSimple } from '../view.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
 import { jobsKey, requestPlanChange, useVersionWords } from './model.js';

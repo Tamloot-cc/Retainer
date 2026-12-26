@@ -447,7 +447,7 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
 - **Agent briefing** (in Agent view) and **Settings** sit at the end. The
   account menu holds **Your account** in accounts mode, the **View** and
   **Theme** stepped controls, keyboard shortcuts, Documentation and Sign out.
-  The four View levels are Simple (default), Standard, Developer and Agent. The selection is saved in this browser for the current workspace and actor. Cycle View with Command + period and Theme with Command + apostrophe. Use
+  The three View levels are Simple (default), Standard and Agent. The selection is saved in this browser for the current workspace and actor. Cycle View with Command + period and Theme with Command + apostrophe. Use
   Control in place of Command outside macOS.
 - The sidebar collapses to an icon rail with its toggle or ⌘\, remembered
   in `localStorage`. Records and Events open in anchored panels
@@ -651,7 +651,7 @@ Three areas:
   - _Linked_ (`?tab=linked`): `GET /v1/records/:id/linked`, grouped by
     object, with the total shown for each group. Each row links to the
     record and shows its select values and the label of the relation field that
-    connects it, with the record that owns the field. Developer view also
+    connects it, with the record that owns the field. Agent view also
     shows the field API name. Load more
     appends the next page to the same groups.
   - _Agent context_ (`?tab=context`, entity records, Agent view only):
@@ -732,12 +732,10 @@ A tab of Settings. Read-only in v1. Agents change the schema; people approve (5.
 changes are waiting:
 
 - **Objects.** It opens with one short paragraph per class: what a record
-  is and how it is written (`upsert_record`,
-  `POST /v1/objects/:object/upsert`), and what an event is and how it is
-  logged (`log_event`, `POST /v1/events`). Then a list of objects (standard first, with icon and field count)
-  beside the selected one (`?object=`): its API names, owner, label field,
+  is and what an event is. Then a list of objects (standard first, with icon and field count)
+  beside the selected one (`?object=`): its owner, label field,
   description and a link to its records. Its fields are a table that can be
-  filtered: label and API name, type with an icon and what the settings add
+  filtered: label, type with an icon and what the settings add
   ("Single select · 4 options", "Relation · One Company"), checks for
   Required, Unique, Filterable and Searchable. A field shows its owner
   (`system`, `workspace`, `agent`) only when that differs from its object's,
@@ -750,8 +748,8 @@ changes are waiting:
   (`occurredAt`, `channel` shown as Source, `externalId`); their protected
   title and summary fields are marked. Under the objects, a "Built-in" list holds facts
   (`builtIns` from `GET /v1/schema`): each shows its description, its fields
-  with a line on each, and the tools that write and read it, with nothing to
-  edit.
+  with a line on each, with nothing to edit. Agent view adds API names,
+  stored values and the tools (5.8).
 - **Diagram.** The objects as cards on a React Flow canvas (`@xyflow/react`)
   that pans, zooms and lets cards be dragged. Each card lists the field that
   names its records and its relation fields, with what each links to ("One
@@ -780,47 +778,61 @@ changes are waiting:
 A workspace with no template applied shows the template list
 (`GET /v1/templates`) and an Apply button for `schema:write` keys.
 
-### 5.8 Developer view and Agent view
+### 5.8 Agent view
 
-The account menu's **View** control has four levels, **Simple**, **Standard**,
-**Developer** and **Agent** ([Simple view](docs/specs/simple-view.md),
+The account menu's **View** control has three levels, **Simple**, **Standard**
+and **Agent** ([Simple view](docs/specs/simple-view.md),
 [Agent view](docs/specs/agent-view.md)). Simple is the first-visit default.
 The browser stores the chosen level under a scoped `retainer:view-level:v2`
 key for each workspace, actor and staff distinction. It holds `simple`,
-`off`, `developer` or `agent`. The old browser-wide key is ignored. With
-storage refused, the choice lasts for the visit. In the menu the levels are
-radio stops on a stepped slider, stacked on narrow screens. At Developer
-and Agent each page header has a badge that returns to Standard. ⌘. cycles
-through all four levels and ⌘K offers the other three. Permissions and
-available agent tools stay the same. `useSimple()` is true at Simple only,
-`useDeveloper()` at Developer and Agent, and `useAgentView()` at Agent only.
-At Developer (and Agent):
+`off` or `agent`; any other value starts in Simple. The old browser-wide key
+is ignored. With storage refused, the choice lasts for the visit. In the menu
+the levels are radio stops on a stepped slider, stacked on narrow screens. At
+Agent each page header has a badge that returns to Standard. ⌘. cycles
+through the three levels and ⌘K offers the other two. Permissions and
+available agent tools stay the same. `useSimple()` is true at Simple only and
+`useAgentView()` at Agent only.
+
+Anything only an agent or its builder needs belongs in Agent view: API names,
+IDs, stored values, tools, routes, code and raw JSON. Standard uses labels and
+plain words. At Agent, how agents address, read and write what is on the page:
 
 - Object and field labels show their API names beside them: list column
   headers and the list's title, the filter and sort menus, the record's
   fields and relations, the event's details, and the create form.
-- Record and event pages, and the side sheet, show a Developer section: the
-  object's API name and class (`entity` or `event`), the record ID with a
-  copy button, and the write path: `upsert_record`,
-  `POST /v1/objects/:object/upsert` and `PATCH /v1/records/:id` for
-  entities, `log_event` and `POST /v1/events` for events.
+- Record and event pages, and the side sheet, show a **For agents** section:
+  the object's API name and class (`entity` or `event`), the record ID with a
+  copy button, and the tools and routes that read it (`get_context`,
+  `get_record` and `get_timeline`; for an event, `get_record` and
+  `get_event_content`) and write it (`upsert_record`; nothing for an entry a
+  connected calendar manages). An event says how it was logged (`log_event`)
+  and how it is corrected: `upsert_record`, or `correct_synced_event` when it
+  is synced.
+- Lists, dashboards, pages and automations show the same in one line
+  (`AgentLine`): the ID, except on a list, and the tools that read and write
+  them.
 - Event rows show their raw identity: on a record's timeline, `via` and
   `externalId`; in the activity feed, the type's API name, `channel` and
-  `externalId`. The Comments tab names its route, and each comment its ID and
-  author actor.
-- The Schema page and an event list name the tools and routes that write
-  each kind of record, and a replaced or removed value or fact shows its API
-  status, `superseded` or `retracted`. Below Developer the same places use
-  plain words.
+  `externalId`. The Comments tab names its tool and route, and each comment
+  its ID and author actor.
+- The Schema page shows API names, select options' stored values, universal
+  IDs, field descriptions, how agents read and write each object, and
+  **Schema details** (version, template and workspace bindings). An event
+  list names the tool and route that log events. A replaced or removed value
+  or fact shows its API status, `superseded` or `retracted`. Below Agent the
+  same places use labels and plain words.
+- An extension run's **Technical details** (times, result code, run ID), an
+  automation version's **Plan code**, and the raw output of each action in an
+  agent preview.
 - A **JSON** tab on record and event pages shows the REST response as
-  returned (`?tab=json`; without developer view the address falls back to
-  the first tab).
+  returned (`?tab=json`; below Agent the address falls back to the first tab).
 
-At Agent, everything above plus what Retainer tells agents:
+And what Retainer tells agents:
 
-- Field descriptions under the field's label on records, events and the
-  create form; in the API name's tooltip in list column headers and the
-  filter and sort menus; the object's description under its list title.
+- Field descriptions under the field's label on records, events, the create
+  form and the Schema page; in the API name's tooltip in list column headers
+  and the filter and sort menus; the object's description under its list
+  title.
 - An **Agent context** tab after JSON on entity records and their side
   sheet (`?tab=context`): the `get_context` pack with its size, what was
   left out, a 2,000 / 8,000 / 16,000 budget picker and a raw JSON toggle.
@@ -1351,9 +1363,9 @@ Same rules as `ARCHITECTURE.md` section 11: a real database, never a mock.
 
 | Layer      | Covers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | How                                                                                                                              |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Unit       | Field modules: every type round-trips through its shared schema; money to micros; registry completeness; list URL state, columns, paging and footer totals; event list columns; feed filters in the URL, its query and day grouping; comment permissions, order and drafts; which tabs a record has and their counts; the developer view switch; saved views over the URL, board columns and calendar days; schema page descriptions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Vitest                                                                                                                           |
+| Unit       | Field modules: every type round-trips through its shared schema; money to micros; registry completeness; list URL state, columns, paging and footer totals; event list columns; feed filters in the URL, its query and day grouping; comment permissions, order and drafts; which tabs a record has and their counts; the View control; saved views over the URL, board columns and calendar days; schema page descriptions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Vitest                                                                                                                           |
 | Component  | Displays and inputs per type, composite list editing, the inline property editor, Escape order and outside clicks in the side sheet                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Vitest and Testing Library                                                                                                       |
-| End to end | Sign in; review accept, reject, bulk and keyboard; schema approval; inline and stale record edits; list sort, filters, columns and side sheet; list selection with bulk delete and merge, column totals and editing in the grid; saving a board view with column totals, moving a card and a calendar record from the keyboard, and saving or resetting a view's unsaved filter; ⌘K search across objects, events and facts; record creation and its field errors; delete with cascade warning; suggested and manual merges; deleting an event;                    read-only keys; session replacement; the Records and Activity sidebar groups and event list explanations; activity feed filters; commenting on a company and on a conversation with a retried post, editing and deleting; an agent refused; event page tabs; an `about` link to an event refused; long text and still tabs in the sheet; developer view | Playwright against the real server and Postgres, a fresh database per test, seeded through the REST API with agent and user keys |
+| End to end | Sign in; review accept, reject, bulk and keyboard; schema approval; inline and stale record edits; list sort, filters, columns and side sheet; list selection with bulk delete and merge, column totals and editing in the grid; saving a board view with column totals, moving a card and a calendar record from the keyboard, and saving or resetting a view's unsaved filter; ⌘K search across objects, events and facts; record creation and its field errors; delete with cascade warning; suggested and manual merges; deleting an event;                    read-only keys; session replacement; the Records and Activity sidebar groups and event list explanations; activity feed filters; commenting on a company and on a conversation with a retried post, editing and deleting; an agent refused; event page tabs; an `about` link to an event refused; long text and still tabs in the sheet; Agent view | Playwright against the real server and Postgres, a fresh database per test, seeded through the REST API with agent and user keys |
 
 Recording ([recording spec](docs/specs/recording.md) §16.2): unit tests for
 how audio becomes parts and for the queue that keeps them until they are

@@ -24,7 +24,7 @@ type GridColumn = {
   id: string;
   label: string;
   description?: string | null;
-  /** Developer view: the API name, shown after the label. */
+  /** Agent view: the API name, shown after the label. */
   apiName?: string;
   width: number;
   sortable?: boolean;

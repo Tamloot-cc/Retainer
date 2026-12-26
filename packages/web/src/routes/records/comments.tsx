@@ -30,9 +30,9 @@ import {
   SAVE_OR_SUBMIT_SHORTCUT,
   SUBMIT_SHORTCUT,
 } from '../../ui/keyboard.js';
-import { useDeveloper } from '../developer.js';
 import { useDraft } from '../draft.js';
 import { byCursor, QueryError } from '../state.js';
+import { AgentLine, useAgentView } from '../view.js';
 import { recordWriteFailure } from './words.js';
 
 /** Near the limit, the box says how much is left. */
@@ -60,8 +60,10 @@ const lengthProblem = (body: string) => body.length > MAX_COMMENT_LENGTH;
 /** A record's comments and, for people who may write, the box to add one. */
 export function CommentsPanel({ recordId }: { recordId: string }) {
   const { t, i18n } = useLingui();
-  const { session } = useWorkspace(),
-    developer = useDeveloper();
+  const { session, schema } = useWorkspace();
+  // The schema says how agents reach comments, as the Schema page shows it.
+  const builtIn = schema.builtIns.find((b) => b.name === 'comment');
+  const paths = (names: string[]) => names.map((name) => name.replace(':id', recordId));
   const queryKey = [session.workspace.id, 'comments', recordId];
   const comments = useInfiniteQuery({
     queryKey,
@@ -112,11 +114,8 @@ export function CommentsPanel({ recordId }: { recordId: string }) {
           following.current = el.scrollHeight - el.clientHeight - el.scrollTop < 24;
         }}
       >
-        {developer ? (
-          <Row>
-            {/* i18n-lint-ignore: Developer API request path */}
-            <Code>{`GET /v1/records/${recordId}/comments`}</Code>
-          </Row>
+        {builtIn ? (
+          <AgentLine read={paths(builtIn.readWith)} write={paths(builtIn.writeWith)} />
         ) : null}
         {comments.error ? (
           <QueryError
@@ -161,7 +160,7 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
   const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     client = useQueryClient(),
-    developer = useDeveloper();
+    agentView = useAgentView();
   const allowed = commentPermissions(comment, session);
   const [editing, setEditing] = useState(false),
     [confirm, setConfirm] = useState(false),
@@ -232,7 +231,7 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
             </span>
           ) : null}
         </div>
-        {developer ? (
+        {agentView ? (
           <Row>
             <Code>{comment.id}</Code>
             <Code>{`${comment.author.type}:${comment.author.id}`}</Code>

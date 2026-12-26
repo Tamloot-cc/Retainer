@@ -278,10 +278,10 @@ task relation field can point at, on any record page.
 - **Pickers:** the About picker and the Activity feed's **Linked** picker
   offer entities only (C4).
 
-### 5.3 Developer view
+### 5.3 Agent view
 
 - Comments show their ID and author actor.
-- The Comments tab names its REST path.
+- The Comments tab names its tool and REST path.
 
 ## 6. Implementation order
 

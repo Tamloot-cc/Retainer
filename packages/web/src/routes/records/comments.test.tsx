@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { renderLocalized as render } from '../../test-render.js';
+import { ViewContext } from '../view.js';
 import { CommentsPanel, commentPermissions, conversationOrder } from './comments.js';
 
 const dana = { type: 'user', id: 'dana', name: 'Dana' } as const;
@@ -34,15 +35,29 @@ const page = (items: PresentedComment[], nextCursor: string | null = null) => ({
   nextCursor,
 });
 
+const schema = {
+  objects: [],
+  builtIns: [
+    {
+      name: 'comment',
+      readWith: ['list_comments', 'GET /v1/records/:id/comments'],
+      writeWith: ['POST /v1/records/:id/comments'],
+    },
+  ],
+};
+
 function show(
   as: Session = session(),
   recordId = 'r1',
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  level: 'off' | 'agent' = 'off',
 ) {
   return render(
     <QueryClientProvider client={client}>
-      <WorkspaceContext.Provider value={{ session: as, schema: { objects: [] } } as never}>
-        <CommentsPanel recordId={recordId} />
+      <WorkspaceContext.Provider value={{ session: as, schema } as never}>
+        <ViewContext.Provider value={{ level, set: vi.fn() }}>
+          <CommentsPanel recordId={recordId} />
+        </ViewContext.Provider>
       </WorkspaceContext.Provider>
     </QueryClientProvider>,
   );
@@ -97,6 +112,18 @@ describe('comments panel', () => {
     expect(shown[0]).toContain('first');
     expect(shown[2]).toContain('third');
     expect(screen.queryByRole('button', { name: 'Load earlier comments' })).toBeNull();
+  });
+
+  it('says in Agent view how agents read and write them, for this record', async () => {
+    vi.spyOn(api, 'listComments').mockResolvedValue(page([]) as never);
+    show();
+    expect(await screen.findByText('No comments yet')).toBeTruthy();
+    expect(screen.queryByText('list_comments')).toBeNull();
+    cleanup();
+    show(session(), 'r1', undefined, 'agent');
+    expect(await screen.findByText('list_comments')).toBeTruthy();
+    expect(screen.getByText('GET /v1/records/r1/comments')).toBeTruthy();
+    expect(screen.getByText('POST /v1/records/r1/comments')).toBeTruthy();
   });
 
   it('says so when there are none, and offers no box to an agent or a reader', async () => {

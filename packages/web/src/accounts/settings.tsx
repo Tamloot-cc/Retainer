@@ -19,9 +19,9 @@ import { canMutate, useWorkspace } from '../api/client.js';
 import { staleRead } from '../api/read-errors.js';
 import { membersKey } from '../fields/member/member.js';
 import { isolate } from '../locales/format.js';
-import { useSimple } from '../routes/developer.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
 import { failedToLoad, QueryError, useView } from '../routes/state.js';
+import { useSimple } from '../routes/view.js';
 import {
   ActionGroup,
   Button,

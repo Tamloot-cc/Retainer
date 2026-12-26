@@ -6,7 +6,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Dialog, EntryTime, Notice } from '../../ui/index.js';
-import { useSimple } from '../developer.js';
+import { useSimple } from '../view.js';
 import { changeLabels } from './change.js';
 import { useAutomationCopy } from './copy.js';
 import { OperationFailure } from './failure.js';

@@ -17,8 +17,8 @@ import {
   PanelHeader,
   Popover,
 } from '../../ui/index.js';
-import { useApiName } from '../developer.js';
 import { objectByName, sortObjects } from '../state.js';
+import { useApiName } from '../view.js';
 import {
   type FeedFilters,
   MODE_LABEL,

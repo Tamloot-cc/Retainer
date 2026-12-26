@@ -18,7 +18,7 @@ it('offers a retry only when the cause is unknown', () => {
   );
 });
 
-it('keeps the API status words for Developer view', () => {
+it('keeps the API status words for Agent view', () => {
   expect(recordStatus('retracted', i18n)).toBe('removed');
   expect(recordStatus('superseded', i18n)).toBe('replaced');
   expect(recordStatus('retracted', i18n, true)).toBe('retracted');

@@ -13,6 +13,7 @@ import { Fragment, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isolate } from '../../locales/format.js';
 import {
+  Badge,
   Check,
   Code,
   Muted,
@@ -28,6 +29,7 @@ import {
 } from '../../ui/index.js';
 import { NativeSelect } from '../../ui/native-select.js';
 import { recordWriteFailure } from '../records/words.js';
+import { useAgentView } from '../view.js';
 import { CORE_ROLE_TEXT, FieldTypeLabel, OWNERS, OwnerBadge } from './schema-labels.js';
 import {
   canRollUpEvents,
@@ -114,6 +116,7 @@ export function FieldDetails({
 }) {
   const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
+  const agentView = useAgentView();
   const s = field.settings;
   const { target, targets, inverse } = relationEnds(field, schema.objects);
   const flags = [
@@ -133,9 +136,11 @@ export function FieldDetails({
       {field.description ? <Muted>{field.description}</Muted> : null}
       <Section title={t`Definition`}>
         <PropertyList>
-          <Property label={t`API name`}>
-            <Code>{field.name}</Code>
-          </Property>
+          {agentView ? (
+            <Property label={t`API name`}>
+              <Code>{field.name}</Code>
+            </Property>
+          ) : null}
           <Property label={t`Type`}>
             <FieldTypeLabel field={field} />
           </Property>
@@ -171,7 +176,7 @@ export function FieldDetails({
             </Property>
           ) : null}
           {s.maxValues ? <Property label={t`Most values`}>{s.maxValues}</Property> : null}
-          {field.universalId ? (
+          {agentView && field.universalId ? (
             <Property label={t`Universal ID`}>
               <Code>{field.universalId}</Code>
             </Property>
@@ -266,7 +271,11 @@ export function FieldDetails({
       ) : null}
       {s.options ? (
         <Section title={t`Options (${s.options.length})`}>
-          {s.options.length ? (
+          {!s.options.length ? (
+            <Muted>
+              <Trans>No options yet</Trans>
+            </Muted>
+          ) : agentView ? (
             <PropertyList>
               {s.options.map((o) => (
                 <Property key={o.value} label={o.label}>
@@ -275,9 +284,11 @@ export function FieldDetails({
               ))}
             </PropertyList>
           ) : (
-            <Muted>
-              <Trans>No options yet</Trans>
-            </Muted>
+            <Row>
+              {s.options.map((o) => (
+                <Badge key={o.value}>{o.label}</Badge>
+              ))}
+            </Row>
           )}
         </Section>
       ) : null}

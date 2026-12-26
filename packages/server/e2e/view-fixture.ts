@@ -1,6 +1,6 @@
 import type { BrowserContext } from '@playwright/test';
 
-export type InitialView = 'simple' | 'off' | 'developer' | 'agent' | null;
+export type InitialView = 'simple' | 'off' | 'agent' | null;
 
 /**
  * The existing advanced walkthroughs select Standard in each new shell scope.

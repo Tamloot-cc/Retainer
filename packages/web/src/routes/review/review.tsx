@@ -69,7 +69,6 @@ import {
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { AccountAccessRequests, useAccessRequests } from '../automations/access-requests.js';
 import { AgentChangesSection } from '../automations/agent-changes.js';
-import { useSimple } from '../developer.js';
 import { MergeSuggestionCard } from '../records/merge.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import { recordWriteFailure } from '../records/words.js';
@@ -81,6 +80,7 @@ import {
 } from '../schema/change-details.js';
 import { summarizeSchemaChange, useSchemaChanges } from '../schema/schema-model.js';
 import { eventTitle, objectByName, QueryError, ReadMore, recordTitle, useView } from '../state.js';
+import { useSimple } from '../view.js';
 import { AgentQuestionCard } from './agent-question.js';
 import { AssignedToYou } from './assigned-to-you.js';
 import { DeletionRequestCard } from './deletion-request.js';

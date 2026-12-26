@@ -98,13 +98,11 @@ test('Simple search intersects saved and temporary terms across every layout and
   await page.getByRole('searchbox', { name: 'Search this view' }).fill('March');
   await expect(row('Implant Shiri March')).toBeVisible();
   await expect(row('Implant Shiri undated')).toHaveCount(0);
-  for (const view of ['Developer', 'Agent'] as const) {
-    await level(page, view);
-    await expect(page.getByRole('searchbox', { name: 'Additional search' })).toHaveValue('Shiri');
-    await expect(page.getByRole('searchbox', { name: 'Search this view' })).toHaveValue('March');
-    await expect(row('Implant Shiri March')).toBeVisible();
-    await expect(row('Implant Shiri undated')).toHaveCount(0);
-  }
+  await level(page, 'Agent');
+  await expect(page.getByRole('searchbox', { name: 'Additional search' })).toHaveValue('Shiri');
+  await expect(page.getByRole('searchbox', { name: 'Search this view' })).toHaveValue('March');
+  await expect(row('Implant Shiri March')).toBeVisible();
+  await expect(row('Implant Shiri undated')).toHaveCount(0);
   await level(page, 'Simple');
   await expect(query).toHaveValue('Shiri');
   await expect(row('Implant Shiri March')).toBeVisible();
@@ -262,7 +260,7 @@ test('keeps the form and its draft when the level changes and preserves other re
   const form = page.getByRole('dialog', { name: `New ${isolatedName('Company')}` });
   await form.getByRole('textbox', { name: 'Name', exact: true }).fill('Harbor Steel');
   await form.getByRole('button', { name: 'More details' }).click();
-  // The draft is held by the existing field editor through all four levels.
+  // The draft is held by the existing field editor through all three levels.
   await form.getByRole('textbox', { name: 'Industry', exact: true }).fill('Metalwork');
   await page.keyboard.press('ControlOrMeta+.');
   await expect(form.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
@@ -271,7 +269,7 @@ test('keeps the form and its draft when the level changes and preserves other re
   await expect(form.getByRole('button', { name: 'Industry Metalwork', exact: true })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+.');
   await expect(form.getByText('industry', { exact: true }).first()).toBeVisible();
-  for (let cycle = 0; cycle < 2; cycle++) await page.keyboard.press('ControlOrMeta+.');
+  await page.keyboard.press('ControlOrMeta+.');
   await expect(form.getByRole('textbox', { name: 'Industry', exact: true })).toHaveValue(
     'Metalwork',
   );
@@ -287,8 +285,8 @@ test('keeps the form and its draft when the level changes and preserves other re
   await page.getByRole('button', { name: `Edit ${isolatedName('Name')}`, exact: true }).click();
   const edit = page.getByRole('textbox', { name: 'Name', exact: true });
   await edit.fill('Harbor Glassworks');
-  await level(page, 'Developer');
-  await page.getByRole('button', { name: 'Leave Developer view' }).click();
+  await level(page, 'Agent');
+  await page.getByRole('button', { name: 'Leave Agent view' }).click();
   await expect(edit).toHaveValue('Harbor Glassworks');
   expect((await r.request(`/records/${record.id}`)).fields.name).toBe('Harbor Glass');
   await expect(

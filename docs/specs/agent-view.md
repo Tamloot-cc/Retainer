@@ -1,13 +1,13 @@
 # Agent view: spec
 
-Status: **implemented**, 2026-11-28. Experimental: it ships
-behind the same account-menu control as Developer view and changes nothing
-for people who leave it off.
+Status: **implemented**, 2026-11-28. Developer view merged into it
+2026-12-26: Agent is now the one level above Standard. It changes nothing for
+people who leave it off.
 
 This spec amends:
 
 - `FRONTEND.md` §5.3a (the account menu and the sidebar), §5.4 (a new record
-  tab), §5.8 (Developer view becomes one of four levels) and §9.1 (one new
+  tab), §5.8 (the View levels) and §9.1 (one new
   route).
 - `conversations-and-activity.md` §5.7 (decision D8: the switch has three
   levels).
@@ -26,23 +26,24 @@ workspace: the instructions it gets on connecting, the description of each
 field, or the pack of values, facts and events it gets for one record. When
 an agent writes something odd, the reason is usually in one of those.
 
-Agent view shows them. It is the fourth level of the Developer view control:
+Agent view shows them, with the names, IDs and tools an agent uses. It is the
+third level of the View control:
 
-| Level     | Shows                                                              |
-| --------- | ------------------------------------------------------------------ |
-| Simple    | Daily work, business labels and decisions.                         |
-| Standard  | All workspace tools and configuration.                             |
-| Developer | API names, IDs, write paths and the JSON tab, as today.            |
-| Agent     | Everything in Developer, plus what Retainer tells agents (§4–§6).  |
+| Level    | Shows                                                                                   |
+| -------- | --------------------------------------------------------------------------------------- |
+| Simple   | Daily work, business labels and decisions.                                              |
+| Standard | All workspace tools and configuration, in labels and plain words.                       |
+| Agent    | API names, IDs, stored values, tools, routes, code and JSON (`FRONTEND.md` §5.8), plus what Retainer tells agents (§4–§6). |
 
-The levels nest, because an agent works with the same API names and IDs
-that Developer view shows.
+There was a Developer level between Standard and Agent. An agent works with
+the same API names and IDs it showed, so two levels asked people to choose
+between halves of one thing.
 
 ## 2. Decided
 
 | #  | Decision                                                                                                                                  |
 | -- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| A1 | One control with four levels (Simple, Standard, Developer, Agent), not a second switch. Each level only adds to the one before.                       |
+| A1 | One control with three levels (Simple, Standard, Agent), not a second switch. Each level only adds to the one before.                               |
 | A2 | Agent view shows what **Retainer sends to agents**. It never claims to show what an agent sees: the agent's own prompt and other tools are unknown to Retainer. |
 | A3 | A record gets an **Agent context** tab: the `get_context` result for that record, with what was left out.                                 |
 | A4 | Field and object descriptions appear beside the labels they describe.                                                                     |
@@ -52,7 +53,7 @@ that Developer view shows.
 
 ## 3. The control
 
-The account menu's **Developer view** switch is a four-level control labelled **View**, with **Simple**, **Standard**, **Developer** and **Agent**. See [Simple view](simple-view.md) for the daily-work screens.
+The account menu has a three-level control labelled **View**, with **Simple**, **Standard** and **Agent**. See [Simple view](simple-view.md) for the daily-work screens.
 
 - In the account menu it is a stepped slider: a stop for each level, the
   track filled up to the chosen one, since each level adds to the one before.
@@ -60,36 +61,34 @@ The account menu's **Developer view** switch is a four-level control labelled **
   stops are the menu's radio items, so arrow keys and Enter work as in any
   menu. The line under the person's name still names the level when it is
   not Standard.
-- At Developer and Agent, every page header ends in a badge naming the level
-  (**Developer view ×**, **Agent view ×**). Its button goes back to
+- At Agent, every page header ends in a badge naming the level
+  (**Agent view ×**). Its button goes back to
   Standard, so someone who forgot the level was on sees why the page shows
   more.
-- **⌘.** (Ctrl+. on Windows and Linux) steps Simple → Standard → Developer → Agent →
-  Simple, shown beside the control's heading. It works only while the app
+- **⌘.** (Ctrl+. on Windows and Linux) steps Simple → Standard → Agent → Simple, shown beside the control's heading. It works only while the app
   itself is shown: the loading, error and setup screens show no level, so
   there it does nothing. Unlike ⌘K it also works before the workspace is
-  set up when a person signed in with a key sees the app then. Find anything (⌘K) lists **Switch to … view** for the three
+  set up when a person signed in with a key sees the app then. Find anything (⌘K) lists **Switch to … view** for the two
   other levels, for every actor.
 
 - Remembered per workspace and actor (including staff sessions) in this browser
-  under the scoped `retainer:view-level:v2` key, holding `simple`, `off`,
-  `developer` or `agent`. The previous browser-wide key is ignored. A fresh
+  under the scoped `retainer:view-level:v2` key, holding `simple`, `off` or
+  `agent`. The previous browser-wide key is ignored. A fresh
   scope, an invalid value or refused storage starts in Simple. The control
   continues working for the visit, including when storage is unavailable.
 - Available to every actor, with existing permissions.
-- `useSimple()` is true at Simple only, `useDeveloper()` at Developer and Agent,
-  and `useAgentView()` at Agent only.
+- `useSimple()` is true at Simple only and `useAgentView()` at Agent only.
 
 ## 4. Descriptions beside labels
 
-At Agent level, a field's description shows wherever its API name shows in
-Developer view:
+At Agent level, a field's description shows beside its API name:
 
 - On a record and an event: under the field's label, in muted text.
 - In the create form: under the field's label.
 - In list column headers and the filter and sort menus: in the tooltip of
   the API name, since there is no room for a line.
 - On an object's list: the object's description under the list title.
+- On the Schema page: under each field's name.
 
 A field with no description shows nothing here. §6.4 lists those in one
 place.
@@ -246,7 +245,7 @@ One PR.
 
 | Layer       | Tests                                                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit        | The four levels and their storage, including refused storage; which tabs a record has at each level; the context tab's sections, counts and left-out lines from a fixed pack; the missing-descriptions list from a fixed schema. |
+| Unit        | The three levels and their storage, including refused storage; which tabs a record has at each level; the context tab's sections, counts and left-out lines from a fixed pack; the missing-descriptions list from a fixed schema. |
 | Integration | `GET /v1/agent-briefing` returns the same tool names and descriptions as `tools/list` for the same caller, the instructions the MCP server announces, and every guide `get_guide` serves; it refuses a caller without `read`. |
 | Playwright  | Choose Agent in the account menu; a field description appears on a record; the Agent context tab shows a seeded fact and a left-out line at a small budget; the briefing page lists a seeded field under missing descriptions. |
 

@@ -36,15 +36,14 @@ information and action to do it in Simple.
 | --- | --- |
 | **Simple** | Daily work, business labels, individual actions and decisions |
 | **Standard** | All existing workspace tools, configuration, filters and history |
-| **Developer** | Standard plus API names, identifiers, write paths and technical details |
-| **Agent** | Developer plus instructions, descriptions and the Agent briefing link |
+| **Agent** | Standard plus API names, identifiers, tools, technical details, instructions, descriptions and the Agent briefing link |
 
 - Keep the stepped control, radio semantics and keyboard behavior. Show the
   active level under the account name when different from Standard. Fit all
-  four choices on a phone, using a vertical list if needed.
+  three choices on a phone, using a vertical list if needed.
 - ⌘. or Ctrl+. cycles in table order and wraps to Simple. Find anything
-  offers the other three levels. The Developer and Agent header badges still
-  return to Standard. Simple gets no persistent page badge.
+  offers the other two levels. The Agent header badge still
+  returns to Standard. Simple gets no persistent page badge.
 - Switching on a shared page keeps the URL, selected record, search, scroll
   position and unsaved input. Never submit, discard or retry work on switch.
   If a focused control disappears, move focus to the nearest surviving heading.
@@ -58,13 +57,13 @@ information and action to do it in Simple.
 
 Use the existing shell preference scope (workspace ID, actor type, actor ID
 and staff distinction). Store the level locally per scope in this browser,
-under a new key. Use `simple`, `off` (Standard), `developer` and `agent`.
+under a new key. Use `simple`, `off` (Standard) and `agent`.
 
 Read a valid scoped choice before rendering workspace navigation and again
 on account or workspace change. Otherwise start in Simple. Ignore the old
 browser-wide `retainer:view-level:v1` key and any malformed value. This is
 an intentional one-time reset on upgrade, including for people who chose
-Developer or Agent. Do not migrate the old choice. Once a person selects a
+Developer or Agent then. Do not migrate the old choice. Once a person selects a
 level in this scope, keep it across visits. If storage fails, remember the
 choice for the visit. Store no credentials or record data.
 
@@ -302,9 +301,8 @@ or include patient details just to identify the page.
 
 Keep the change in the web app. Extend the shared View context and reuse
 the current components and reads. Use explicit level checks in
-`ui/view-level.ts` and `routes/developer.tsx`. Today `useDeveloper()` and
-the header badge treat every value except `off` as technical. Both must
-recognize **only** Developer and Agent. Derive Simple presentation from a
+`ui/view-level.ts` and `routes/view.tsx`. `useAgentView()` and the header
+badge recognize **only** Agent. Derive Simple presentation from a
 shared predicate. Keep display choices independent of authorization.
 
 Resolve preferences in `main.tsx` using the existing shell scope. Update
@@ -331,7 +329,7 @@ Each PR includes its tests and updates the affected user guides.
 
 1. Extend the level control, predicates, preference handling and shortcut
    cycle. Make Simple the default with the one-time reset. Update
-   [Agent view](agent-view.md) to document the four levels and persistence.
+   [Agent view](agent-view.md) to document the levels and persistence.
 2. Apply Simple visibility to the shell, settings, command palette, recents
    and shortcuts. Keep direct links and open editors working.
 3. Change both Home entry points together. Reuse review handlers, counts
@@ -341,7 +339,7 @@ Each PR includes its tests and updates the affected user guides.
    Verify a fresh session lands on Simple Home on desktop and phone.
 
 Other work pages keep their existing Standard presentation in Simple until
-PR 2. The shared level checks must already exclude Developer and Agent facts.
+PR 2. The shared level checks must already exclude Agent facts.
 
 #### PR 2 — Lists, profiles and daily operations (§§5–6)
 
@@ -392,11 +390,11 @@ in Simple without opening configuration or asking Chat for directions.
 
 ### Automated coverage
 
-- **Level and scope tests** cover all four levels, the shortcut cycle, badge,
+- **Level and scope tests** cover all three levels, the shortcut cycle, badge,
   menu and palette, no stored choice, the ignored old key, corrupt or
   denied storage, changing accounts on a shared device and returning to
-  another workspace. Simple never enables Developer facts. Only Agent
-  shows the briefing link. Open `/briefing` directly at all four levels
+  another workspace. Simple never enables Agent facts. Only Agent
+  shows the briefing link. Open `/briefing` directly at all three levels
   and verify the selected level stays unchanged.
 - **Navigation tests** cover an empty workspace, many lists, only events,
   renamed labels, Hebrew labels, a removed object, keyboard and touch, a
@@ -416,6 +414,6 @@ in Simple without opening configuration or asking Chat for directions.
   waiting for approval. Check the resulting data and requests.
 - **Playwright** covers the clinic path on desktop and phone against real
   Postgres, plus a second workspace with unrelated object labels. Run the
-  existing advanced flows explicitly in Standard, Developer and Agent.
+  existing advanced flows explicitly in Standard and Agent.
   Verify the default independently. No test should depend on having visited
   another workspace first.

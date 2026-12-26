@@ -46,13 +46,6 @@ import { DISMISS_SHORTCUT, SAVE_OR_SUBMIT_SHORTCUT, SUBMIT_SHORTCUT } from '../.
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { CalendarEntryDetails, calendarDate } from '../calendars/record-calendar.js';
 import { useRememberCommand } from '../command-recents.js';
-import {
-  DeveloperFacts,
-  useAgentDescription,
-  useApiName,
-  useDeveloper,
-  useSimple,
-} from '../developer.js';
 import { EventDetailsView } from '../events/event-details.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { JobRecordButtons, RecordJobs } from '../jobs/record-start.js';
@@ -65,6 +58,7 @@ import {
   recordTitle,
   relationsTo,
 } from '../state.js';
+import { AgentFacts, useAgentDescription, useAgentView, useApiName, useSimple } from '../view.js';
 import { RecordActions } from './actions.js';
 import { type MemoryNav, type MemoryState, MemoryTabs, pointsAt } from './record-memory.js';
 import { RecordSummary, recordSummary } from './record-summary.js';
@@ -73,7 +67,7 @@ import { isWritable } from './write-model.js';
 
 function AssertionCard({ assertion }: { assertion: AssertionView }) {
   const { i18n } = useLingui();
-  const developer = useDeveloper();
+  const agentView = useAgentView();
   const { schema } = useWorkspace();
   const field = objectByName(schema, assertion.object)?.fields.find(
     (f) => f.name === assertion.field,
@@ -84,7 +78,7 @@ function AssertionCard({ assertion }: { assertion: AssertionView }) {
       <Stack>
         <Row>
           <Badge tone={assertion.status === 'active' ? 'quiet' : 'neutral'}>
-            {recordStatus(assertion.status, i18n, developer)}
+            {recordStatus(assertion.status, i18n, agentView)}
           </Badge>
           <RecordLink id={assertion.recordId}>
             {recordTitle({ label: assertion.recordLabel })}
@@ -329,7 +323,7 @@ export function RecordView({
                 : 'flex min-w-0 flex-col gap-5'
             }
           >
-            <DeveloperFacts record={r} object={object} />
+            <AgentFacts record={r} object={object} />
             {r.event ? (
               <Section title={t`Event`}>
                 <EventDetailsView id={r.id} event={r.event} editable={canWrite} />

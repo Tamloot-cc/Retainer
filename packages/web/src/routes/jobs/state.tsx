@@ -15,8 +15,8 @@ import {
 import { Entry, EntryText, RelativeTime } from '../../ui/entry.js';
 import { Badge } from '../../ui/index.js';
 import { useAutomationCopy } from '../automations/copy.js';
-import { useSimple } from '../developer.js';
 import { englishI18n } from '../records/words.js';
+import { useSimple } from '../view.js';
 import { jobErrorLabel, jobErrorText, stateReasonText } from './plain.js';
 
 const states = {

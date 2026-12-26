@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { NetworkError } from '../../api/read-errors.js';
 import { renderLocalized as render } from '../../test-render.js';
+import { ViewContext, type ViewLevel } from '../view.js';
 import { navigation } from './connect-return.js';
 import { ExtensionPage, InstallationCredentials, SourceSyncStatus } from './detail.js';
 import { ExtensionsPage } from './list.js';
@@ -78,6 +79,7 @@ function mount(
   admin = true,
   person = false,
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  level: ViewLevel = 'off',
 ) {
   return render(
     <QueryClientProvider client={client}>
@@ -92,7 +94,7 @@ function mount(
           schema: { objects: [] } as unknown as SchemaDescription,
         }}
       >
-        {element}
+        <ViewContext.Provider value={{ level, set: vi.fn() }}>{element}</ViewContext.Provider>
       </WorkspaceContext.Provider>
     </QueryClientProvider>,
   );
@@ -943,8 +945,8 @@ describe('extension pages and human approval', () => {
     expect(input.closest('details')?.open).toBe(true);
     expect(within(manual).getByText('Record unavailable')).toBeTruthy();
     expect(within(manual).getByText('350 ms')).toBeTruthy();
-    await userEvent.click(within(manual).getByText('Technical details'));
-    expect(within(manual).getByRole('button', { name: 'Copy run ID' })).toBeTruthy();
+    // The run's ID and result code are for Agent view.
+    expect(within(manual).queryByText('Technical details')).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: 'Older runs' }));
     expect(await screen.findByText('Unexpected error')).toBeTruthy();
@@ -964,6 +966,33 @@ describe('extension pages and human approval', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry run' }));
     expect(await screen.findByText('Run queued for retry.')).toBeTruthy();
     expect(retry).toHaveBeenCalledWith(installation.id, failed.id, expect.any(String));
+  });
+
+  it('shows a run’s technical details in Agent view', async () => {
+    vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [release] });
+    vi.spyOn(api, 'extensions').mockResolvedValue({ installations: [installation] });
+    vi.spyOn(api, 'extensionRuns').mockResolvedValue({
+      runs: [
+        {
+          id: 'run-1',
+          functionName: 'enrichCompanyNow',
+          triggerKind: 'recordButton',
+          status: 'succeeded',
+          attempt: 1,
+          code: 'nothing_to_fill',
+          createdAt: '2026-11-27T10:00:00Z',
+          updatedAt: '2026-11-27T10:00:05Z',
+        },
+      ],
+      nextCursor: null,
+    } as never);
+    router.params = { id: installation.id };
+    router.search = { tab: 'runs' };
+    mount(<ExtensionPage />, true, false, undefined, 'agent');
+    const list = await screen.findByRole('list', { name: 'Extension runs' });
+    expect(within(list).getByText('Technical details')).toBeTruthy();
+    expect(within(list).getByText('nothing_to_fill')).toBeTruthy();
+    expect(within(list).getByRole('button', { name: 'Copy run ID' })).toBeTruthy();
   });
   it('saves settings on the Settings tab and sends credential changes to Reconnect', async () => {
     vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [release] });
