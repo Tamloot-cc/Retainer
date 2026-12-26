@@ -178,6 +178,10 @@ test('expands bounded results and removes old hits immediately when the query ch
   await input.fill('Palette');
   const hits = dialog.getByRole('option').filter({ hasText: 'Palette person' });
   await expect(hits).toHaveCount(5);
+  // The list animates to the height of its results. Until it gets there, "Show more results" is
+  // below the fold: Playwright scrolls to it, and the growing list slides it away mid-click.
+  const list = dialog.getByRole('listbox');
+  await expect.poll(() => list.evaluate((node) => node.scrollHeight - node.clientHeight)).toBe(0);
   await dialog.getByRole('option').filter({ hasText: 'Show more results' }).click();
   await expect(hits).toHaveCount(7);
   await expect(dialog.getByRole('option').filter({ hasText: 'Show more results' })).toHaveCount(0);

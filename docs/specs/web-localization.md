@@ -399,6 +399,11 @@ Remaining English, reason, owner and blocking status:
   the same populated screen in both languages on desktop and a narrow phone.
   Check at 320px for clipping and unintended page overflow. Include an open
   menu or dialog and a mixed value such as **דנה Levi · Acme Q4**.
+- Run the full journey once, on desktop, and call `evidence`
+  (`localization-helpers.ts`) on each main screen: it also checks that screen
+  at 320px with touch, without loading the app again. Start a separate test at
+  320px only for controls that exist only on a phone, such as the navigation
+  drawer. Don't repeat a whole journey at both widths.
 - Verify actions still send identical IDs and values. Confirm translated
   accessible names, keyboard and touch use, focus return and error recovery.
   Explicitly identify any remaining English product text. A user's English
