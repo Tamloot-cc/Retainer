@@ -685,25 +685,110 @@ it('accepts sending the reviewed creation default when the stored setting was om
     });
   const saved = await save('everyone', installed.body.settingsRevision);
   expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-  expect((await save('never', saved.body.settingsRevision)).body.error.code).toBe(
-    'binding_plan_required',
-  );
   const detail = await h.app.request(`/v1/extensions/${installed.body.id}`, { key: h.key });
-  const changePolicy = (createPeople: string) =>
-    h.app.request(`/v1/extensions/${installed.body.id}/bindings`, {
-      key: h.key,
-      body: {
-        releaseDigest: detail.body.releaseDigest,
-        revision: detail.body.bindingsRevision,
-        changes: [],
-        createPeople,
-      },
-    });
-  const changed = await changePolicy('never');
+  const changed = await save('never', saved.body.settingsRevision);
   expect(changed.status, JSON.stringify(changed.body)).toBe(200);
   expect(changed.body.settings.createPeople).toBe('never');
   expect(changed.body.bindingsRevision).toBeGreaterThan(detail.body.bindingsRevision);
-  expect((await changePolicy('everyone')).status).toBe(409);
+  expect((await save('everyone', saved.body.settingsRevision)).status).toBe(409);
+});
+
+it('changes nothing when duplicates block adding people, and everything once they are gone', async () => {
+  const h = await setup(
+    new ExtensionCatalog([
+      {
+        manifest: extensionFixture({ ...contacts, execution: 'standalone' }),
+        actorCeiling: 'integration',
+      },
+    ]),
+  );
+  const made = await h.change([
+    {
+      op: 'create_object',
+      object: {
+        nameSingular: 'customer',
+        namePlural: 'customers',
+        labelSingular: 'Customer',
+        labelPlural: 'Customers',
+        labelField: 'name',
+        fields: [
+          { name: 'name', label: 'Name', type: 'text' },
+          { name: 'addresses', label: 'Addresses', type: 'emails' },
+        ],
+      },
+    },
+  ]);
+  expect(made.status, JSON.stringify(made.body)).toBe(200);
+  const records: string[] = [];
+  for (const name of ['First customer', 'Second customer']) {
+    const record = await h.app.request('/v1/objects/customer/records', {
+      key: h.key,
+      body: { values: { name, addresses: 'shared@example.test' } },
+    });
+    expect(record.status).toBe(201);
+    records.push(record.body.id);
+  }
+  const input = {
+    registrationId: contacts.universalId,
+    version: contacts.version,
+    settings: { createPeople: 'never' },
+    bindings: {
+      contacts: {
+        action: 'existing',
+        objects: ['customer'],
+        fields: { addresses: { action: 'existing', field: 'addresses' } },
+      },
+    },
+  };
+  const reviewed = await h.preview(input);
+  expect(reviewed.status, JSON.stringify(reviewed.body)).toBe(200);
+  const installed = await h.commit(reviewed.body.planDigest, input);
+  expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+  const id = installed.body.id;
+  await db.owner`insert into source_sync_state
+    (workspace_id,installation_id,generation,scan_id,mode,lower_bound,upper_bound)
+    values (${h.workspace.id},${id},1,${randomUUID()},'updated',now(),now())`;
+  const stored = async () => {
+    const [row] = await db.owner`select settings,settings_revision,bindings,bindings_revision,
+      (select count(*)::int from source_sync_state where installation_id=${id}) cursors,
+      (select f.is_unique from fields f join object_types o on o.id=f.object_type_id
+        where o.workspace_id=${h.workspace.id} and o.name_singular='customer' and f.name='addresses') is_unique
+      from extension_installations where id=${id}`;
+    return row!;
+  };
+  const save = () =>
+    h.app.request(`/v1/extensions/${id}/settings`, {
+      key: h.key,
+      method: 'PATCH',
+      body: {
+        settings: { createPeople: 'everyone' },
+        expectedRevision: installed.body.settingsRevision,
+      },
+    });
+
+  const before = await stored();
+  expect(before).toMatchObject({ cursors: 1, is_unique: false });
+  const blocked = await save();
+  expect(blocked.status, JSON.stringify(blocked.body)).toBe(422);
+  expect(blocked.body.error.message).toContain('First customer, Second customer');
+  expect(await stored()).toEqual(before);
+
+  const fixed = await h.app.request(`/v1/records/${records[1]}`, {
+    method: 'PATCH',
+    key: h.key,
+    body: { values: { addresses: 'second@example.test' } },
+  });
+  expect(fixed.status, JSON.stringify(fixed.body)).toBe(200);
+  const saved = await save();
+  expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+  const after = await stored();
+  expect(after).toMatchObject({
+    settings: { createPeople: 'everyone' },
+    bindings: { createPeople: 'everyone' },
+    cursors: 0,
+    is_unique: true,
+  });
+  expect(after.bindings_revision).toBeGreaterThan(before.bindings_revision);
 });
 
 it('allows standalone updates and matched upserts through an update-only binding', async () => {

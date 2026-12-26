@@ -4,6 +4,7 @@ import {
   type ExtensionInstallation,
   type ExtensionManifest,
   newestReleases,
+  settingAccepts,
 } from '@retainer/extension';
 
 import { allowedCreationPolicy } from './creation-policy.js';
@@ -90,6 +91,14 @@ export function upgradeSettings(
 ) {
   const settings: ExtensionInstallation['settings'] = {};
   const missing: string[] = [];
+  // Tamloot's former "only known people" switch is now a people policy. Dropping
+  // it would import every meeting the admin chose to leave out.
+  if (
+    stored.onlyKnownPeople === true &&
+    !manifest.settings.onlyKnownPeople &&
+    manifest.settings.createPeople?.options?.includes('known_only')
+  )
+    stored = { ...stored, createPeople: 'known_only' };
   for (const [key, def] of Object.entries(manifest.settings)) {
     if (def.level === 'connection' || def.generated) continue;
     if (def.secret) {
@@ -100,9 +109,8 @@ export function upgradeSettings(
     if (value === undefined) {
       if (def.required) missing.push(key);
     } else if (
-      typeof value !== def.type ||
+      !settingAccepts(def, value) ||
       (key === 'createPeople' && !allowedCreationPolicy(manifest.createPeople, value)) ||
-      (def.options && !def.options.includes(String(value))) ||
       (def.consent && value !== true)
     ) {
       missing.push(key);

@@ -93,8 +93,6 @@ export const sourceEventSchema = z.strictObject({
       .max(200)
       .default([]),
     about: z.array(z.uuid()).max(200).default([]),
-    /** Skip an event not imported yet when nobody in it is already in the workspace. */
-    onlyKnownPeople: z.boolean().optional(),
     /** Remember who nobody matched, so a scan can find this item once they are in the workspace. */
     awaitPeople: z.boolean().optional(),
   }),

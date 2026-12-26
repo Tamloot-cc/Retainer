@@ -26,7 +26,7 @@ test('a member connects and disconnects; an admin sees and disconnects every own
   await own.getByRole('button', { name: 'Connect account', exact: true }).click();
   const dialog = page.getByRole('form', { name: 'Connect your Member-browser account' });
   await expect(dialog.getByLabel('Share member data (required)')).toHaveCount(0);
-  await expect(dialog.getByLabel('History days (required)')).toHaveValue('31');
+  await expect(dialog.getByLabel('History days')).toHaveValue('31');
   await dialog.getByLabel('Member API key (required)').fill('fixture-member-key');
   await dialog.getByRole('button', { name: 'Connect account', exact: true }).click();
   await expect(dialog).not.toBeVisible();

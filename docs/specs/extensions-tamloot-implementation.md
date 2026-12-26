@@ -343,8 +343,8 @@ defineExtension({
       level: 'installation',
       required: true,
       default: 'everyone',
-      options: ['never', 'everyone'],
-      label: 'Create people',
+      options: ['everyone', 'never', 'known_only'],
+      label: 'Which meetings to import',
     },
     onSourceDelete: {
       type: 'string',
@@ -399,7 +399,8 @@ defineExtension({
 ```
 
 Tamloot v1 does not return the outbound-contact or organizer evidence required
-by the platform's `contacted_first` policy. Offer only `everyone` and `never`;
+by the platform's `contacted_first` policy. Offer only `everyone`, `never` and
+`known_only`;
 never infer outbound contact from presence in the participant list. The ceiling
 and default remain `everyone`.
 

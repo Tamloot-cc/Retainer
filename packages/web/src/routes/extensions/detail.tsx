@@ -11,7 +11,6 @@ import {
   Server,
   Settings2,
   ShieldCheck,
-  Users,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAccount } from '../../accounts/context.js';
@@ -51,7 +50,6 @@ import { failedToLoad, QueryError, useView } from '../state.js';
 import { BindingSummary } from './bindings.js';
 import { ExtensionIcon } from './branding.js';
 import { MemberConnectionPanel } from './connections.js';
-import { asksCreatePeople, CreatePeopleSetting } from './create-people.js';
 import { BindingDecisions } from './decisions.js';
 import { InboxAddressCard, inboxAddressSetting } from './inbox-address.js';
 import {
@@ -73,6 +71,7 @@ import {
   status,
   useExtensions,
   useRefreshExtensions,
+  waitingLabels,
 } from './model.js';
 import { extensionName } from './names.js';
 import { RunHistory } from './run-history.js';
@@ -303,8 +302,8 @@ function InstalledExtension({
       ) : null}
       {installation.waiting?.length ? (
         <Notice announce={false}>
-          <Trans>Waiting for destinations:</Trans>{' '}
-          {installation.waiting.map((item) => item.label).join(', ')}.
+          <Trans>Waiting for destinations:</Trans> {waitingLabels(installation, release).join(', ')}
+          .
         </Notice>
       ) : null}
       {release && admin && installation.state === 'active' && installation.waiting?.length ? (
@@ -426,11 +425,7 @@ function Overview({
     <div className="grid min-w-0 gap-3 lg:grid-cols-2">
       <ExtensionCard title={t`Access`} icon={ShieldCheck}>
         <p className="text-sm">
-          {accessText(
-            installation.grantedScopes,
-            installation.grantedActor,
-            installation.grantedUses,
-          )}
+          {accessText(installation.grantedScopes, installation.grantedUses, i18n)}
         </p>
       </ExtensionCard>
       {installation.grantedUses.includes('model') ? (
@@ -443,19 +438,19 @@ function Overview({
           <SourceSyncStatus installationId={installation.id} />
         </ExtensionCard>
       ) : null}
-      <ExtensionCard title={t`Where it runs`} icon={Server}>
-        {release ? (
-          <p className="text-sm">
-            {release.manifest.execution === 'standalone'
-              ? t`As its own app, which reaches this workspace with its app credentials.`
-              : t`Inside Retainer.`}
-          </p>
-        ) : (
-          <Muted>
-            <Trans>The installed version is no longer available.</Trans>
-          </Muted>
-        )}
-      </ExtensionCard>
+      {release?.manifest.execution === 'hosted' ? null : (
+        <ExtensionCard title={t`Where it runs`} icon={Server}>
+          {release ? (
+            <p className="text-sm">
+              <Trans>As its own app, which reaches this workspace with its app credentials.</Trans>
+            </p>
+          ) : (
+            <Muted>
+              <Trans>The installed version is no longer available.</Trans>
+            </Muted>
+          )}
+        </ExtensionCard>
+      )}
     </div>
   );
 }
@@ -521,8 +516,19 @@ function SettingsForm({
   onSaved: (revision: number) => Promise<unknown>;
   onDismiss: () => void;
 }) {
-  const { t, i18n } = useLingui();
-  const [values, setValues] = useState<Settings>(() => initialSettings(release, installation));
+  const { t } = useLingui();
+  const [initial] = useState<Settings>(() => {
+    const settings = initialSettings(release, installation);
+    // Without a stored choice the release's own policy applies, not the form's default.
+    return release.manifest.settings.createPeople
+      ? {
+          ...settings,
+          createPeople: installation.settings.createPeople ?? release.manifest.createPeople,
+        }
+      : settings;
+  });
+  const [values, setValues] = useState(initial);
+  const changed = Object.keys(values).some((key) => values[key] !== initial[key]);
   const save = useMutation({
     mutationFn: () =>
       api.updateExtensionSettings(installation.id, {
@@ -532,20 +538,19 @@ function SettingsForm({
     onSuccess: (updated) => onSaved(updated.settingsRevision),
   });
   const address = inboxAddressSetting(installation.registrationId);
-  const omitSettings = ['createPeople', ...(address ? [address] : [])];
+  // Agreed to at setup and not taken back here: said below instead of asked again.
+  const consents = Object.entries(release.manifest.settings).filter(
+    ([key, setting]) => setting.consent && installation.settings[key] === true,
+  );
+  const omitSettings = [...consents.map(([key]) => key), ...(address ? [address] : [])];
   const hasSettings = hasInstallationSettings(release, omitSettings);
   usePageShortcuts(
     hasSettings && !save.isPending
       ? { label: t`Extension settings`, entries: [[t`Save extension settings`, SAVE_SHORTCUT]] }
       : undefined,
   );
-  const people = asksCreatePeople(release) ? (
-    <ExtensionCard title={t`People`} icon={Users}>
-      <CreatePeopleSetting installation={installation} release={release} />
-    </ExtensionCard>
-  ) : null;
-  if (!hasSettings) return people ?? <Empty title={t`No settings`} />;
-  const form = (
+  if (!hasSettings) return <Empty title={t`No settings`} />;
+  return (
     <form
       className="flex max-w-2xl flex-col gap-4"
       onKeyDown={(event) => submitOnShortcut(event, 's')}
@@ -563,7 +568,7 @@ function SettingsForm({
               type="submit"
               variant="primary"
               shortcut={SAVE_SHORTCUT}
-              disabled={save.isPending}
+              disabled={save.isPending || !changed}
             >
               {save.isPending ? t`Saving…` : t`Save settings`}
             </Button>
@@ -587,6 +592,8 @@ function SettingsForm({
           <SettingFields
             release={release}
             omitSettings={omitSettings}
+            registrationId={installation.registrationId}
+            paused={installation.state === 'active' ? [] : ['createPeople']}
             values={values}
             secrets={{}}
             existing={installation}
@@ -598,19 +605,20 @@ function SettingsForm({
             onSecret={() => {}}
           />
         </fieldset>
-        <Muted>
-          <Trans>Saving restarts pending runs with the new values.</Trans>
-        </Muted>
+        <div className="flex flex-col gap-1">
+          {consents.map(([key, setting]) => (
+            <Muted key={key} small>
+              {setting.description ?? setting.label}
+            </Muted>
+          ))}
+          <Muted small>
+            {release.manifest.source
+              ? t`Changes apply from the next import. What was already imported stays.`
+              : t`Saving restarts pending runs with the new values.`}
+          </Muted>
+        </div>
       </ExtensionCard>
     </form>
-  );
-  return people ? (
-    <div className="flex max-w-2xl flex-col gap-4">
-      {people}
-      {form}
-    </div>
-  ) : (
-    form
   );
 }
 
@@ -725,7 +733,7 @@ export function SourceSyncStatus({ installationId }: { installationId: string })
         <Trans>failed imports</Trans>
       </p>
       <Muted small>
-        <Trans>A completed scan can still have pending or failed imports.</Trans>
+        <Trans>After a check, some imports can still be waiting or have failed.</Trans>
       </Muted>
     </section>
   );

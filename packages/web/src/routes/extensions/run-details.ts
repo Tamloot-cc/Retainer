@@ -1,4 +1,5 @@
 import { msg, t } from '@lingui/core/macro';
+import { TAMLOOT_REGISTRATION_ID } from '@retainer/extension';
 import type { api } from '../../api/client.js';
 import { englishI18n } from '../records/words.js';
 import { stateLabel } from './model.js';
@@ -73,6 +74,36 @@ const exaOutcomes = new Map([
   ['provider_rate_limited', msg`Exa rate limited the request.`],
 ]);
 
+const tamlootFunctions = new Map([
+  ['connect', msg`Connect to Tamloot`],
+  ['poll', msg`Check for new meetings`],
+  ['scan', msg`Look through past meetings`],
+  ['sync-session', msg`Import a meeting`],
+  ['configure', msg`Suggest destinations`],
+  ['disconnect', msg`Disconnect from Tamloot`],
+]);
+
+const tamlootOutcomes = new Map([
+  ['suggestions_ready', msg`Destination suggestions are ready to review.`],
+  [
+    'suggestions_ready_without_model',
+    msg`Destination suggestions are ready, based on your field names.`,
+  ],
+  ['provider_unauthorized', msg`Tamloot no longer accepts this connection. Connect again.`],
+  ['provider_forbidden', msg`Tamloot refused the request.`],
+  ['provider_unavailable', msg`Tamloot was unavailable.`],
+  ['provider_rate_limited', msg`Tamloot asked Retainer to slow down.`],
+  ['provider_content_too_large', msg`The meeting is too large to import.`],
+  ['source_task_schema_degraded', msg`The meeting was imported. Its tasks need a destination.`],
+  ['source_tasks_incomplete', msg`The meeting was imported. Some of its tasks were not.`],
+  ['source_account_changed', msg`This is a different Tamloot account than the one connected.`],
+]);
+
+const words = new Map([
+  [exaRegistrationId, { functions: exaFunctions, outcomes: exaOutcomes }],
+  [TAMLOOT_REGISTRATION_ID, { functions: tamlootFunctions, outcomes: tamlootOutcomes }],
+]);
+
 /** Codes from Retainer itself whose own words would say too little. */
 const platformOutcomes = new Map([
   ['extension_upgraded', msg`Stopped because the extension was updated.`],
@@ -85,11 +116,11 @@ export const runTriggerLabel = (kind: string, i18n = englishI18n()) => {
 };
 
 export function runDetails(registrationId: string, run: ExtensionRun, i18n = englishI18n()) {
-  const isExa = registrationId === exaRegistrationId;
+  const own = words.get(registrationId);
   const trigger = run.triggerKind && runTriggerLabel(run.triggerKind, i18n);
-  const name = isExa && run.functionName ? exaFunctions.get(run.functionName) : undefined;
+  const name = run.functionName ? own?.functions.get(run.functionName) : undefined;
   const code = run.code ?? '';
-  const result = (isExa ? exaOutcomes.get(code) : undefined) ?? platformOutcomes.get(code);
+  const result = own?.outcomes.get(code) ?? platformOutcomes.get(code);
   const title = run.functionName
     ? ((name ? i18n._(name) : undefined) ??
       stateLabel(
@@ -101,7 +132,9 @@ export function runDetails(registrationId: string, run: ExtensionRun, i18n = eng
     : trigger || t(i18n)`Extension run`;
   const outcome = run.code
     ? ((result ? i18n._(result) : undefined) ?? stateLabel(run.code, i18n))
-    : isExa && run.functionName === 'setup' && run.status === 'succeeded'
+    : registrationId === exaRegistrationId &&
+        run.functionName === 'setup' &&
+        run.status === 'succeeded'
       ? t(i18n)`Exa connection verified.`
       : null;
   return { title, trigger: title === trigger ? null : trigger, outcome };

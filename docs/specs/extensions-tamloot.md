@@ -153,10 +153,13 @@ retracted. Syncing both in one job, revision first, avoids that.
   create-people policy, which uses the participant's `name`.
 - `medium` stays empty, and there is no transcript and no contributed field
   on `conversation` in v1 (see §5).
-- "Only import meetings with someone already in this workspace"
-  (`onlyKnownPeople`, off by default) skips a meeting, with its tasks, when no
-  participant matches. The others in an imported meeting still follow the
-  create-people policy.
+- "Which meetings to import" (`createPeople`) is one choice of three:
+  `everyone` (the default) imports all meetings and adds new people, `never`
+  imports all meetings and adds nobody, and `known_only` skips a meeting, with
+  its tasks, when no participant matches, and adds nobody from the others.
+  "Only known people, but add the rest" is left out on purpose: each added
+  person would let in more meetings, until the filter no longer filters.
+  Changing the choice imports what the earlier one skipped, where it now fits.
 - **People added later.** When a meeting is skipped, or imported with someone
   unmatched, `source_awaited_people` keeps that contact's normalized emails and
   phones with the source item: no name, title or notes. Each poll asks
@@ -360,6 +363,6 @@ keeps these outcomes and refines the task-write steps for concurrency.
    linked contacts, which already leave out rooms, group calendars and the
    owner's own addresses (#2394), and calendar sync links every invitee.
    Colleagues on a call are still created. The server applies this policy
-   when it imports a source event; admins can lower it to `never`. Tamloot
+   when it imports a source event; it can be lowered to `never` or `known_only`. Tamloot
    v1 does not expose outbound-contact evidence, so its bundle does not offer
    `contacted_first` (the platform requires that evidence).

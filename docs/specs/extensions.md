@@ -1267,8 +1267,8 @@ Provider contract references: [API access](https://docs.granola.ai/introduction)
 [webhooks](https://docs.granola.ai/webhooks). These were checked on 2026-11-11;
 provider fixtures establish local behavior, not a live account or hosted proof.
 
-Create-people policy: `never` default, `contacted_first`, or `everyone`, with a
-standard visible setting. Enforce it server-side for the managed participant
+Create-people policy: `never` default, `known_only` (also skips events with
+nobody known), `contacted_first`, or `everyone`, with a standard visible setting. Enforce it server-side for the managed participant
 operation, not merely in the SDK. `contacted_first` needs explicit provider
 evidence of outbound contact/organizer identity, not presence on an attendee list.
 Always respect ambiguous matches and phone-only matching limits.

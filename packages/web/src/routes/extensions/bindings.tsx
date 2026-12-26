@@ -98,7 +98,7 @@ function defaultChoice(binding: ExtensionBinding, objects: readonly ObjectView[]
     objects.find(
       (object) =>
         object.nameSingular === (binding.create?.nameSingular ?? binding.key) ||
-        object.labelPlural === binding.label ||
+        object.labelPlural === (binding.create?.labelPlural ?? binding.label) ||
         object.labelSingular === binding.create?.labelSingular,
     );
   return existing
@@ -120,7 +120,9 @@ export const canCreateField = (binding: ExtensionBinding, rule: Rule) =>
 
 function defaultField(binding: ExtensionBinding, rule: Rule, object?: ObjectView): FieldChoice {
   const suggested = fieldCandidates(object, rule).find(
-    (entry) => entry.name === (rule.create?.name ?? rule.key) || entry.label === rule.label,
+    (entry) =>
+      entry.name === (rule.create?.name ?? rule.key) ||
+      entry.label === (rule.create?.label ?? rule.label),
   );
   if (suggested && !rule.owned) return { action: 'existing', field: suggested.name };
   return canCreateField(binding, rule) ? { action: 'create' } : { action: 'skip' };

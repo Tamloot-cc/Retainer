@@ -215,9 +215,7 @@ describe('member connection controls', () => {
     await user.click(await screen.findByRole('button', { name: 'Connect account' }));
     const dialog = screen.getByRole('form', { name: 'Connect your Tamloot account' });
     expect(within(dialog).queryByLabelText(/Share meetings/)).toBeNull();
-    expect(
-      (within(dialog).getByLabelText('History days (required)') as HTMLInputElement).value,
-    ).toBe('31');
+    expect((within(dialog).getByLabelText('History days') as HTMLInputElement).value).toBe('31');
     await user.type(within(dialog).getByLabelText('Tamloot key (required)'), 'fixture-key');
     await user.click(within(dialog).getByRole('button', { name: 'Connect account' }));
     await waitFor(() =>
@@ -410,7 +408,7 @@ describe('connecting with OAuth', () => {
     const assign = vi.spyOn(navigation, 'assign').mockImplementation(() => {});
     const { user } = mountOAuth();
     const form = await screen.findByRole('form', { name: 'Connect with Tamloot' });
-    const days = within(form).getByLabelText('History days (required)') as HTMLInputElement;
+    const days = within(form).getByLabelText('History days') as HTMLInputElement;
     expect(days.value).toBe('31');
     // Secrets never appear beside the button.
     expect(within(form).queryByLabelText(/Tamloot key/)).toBeNull();
@@ -505,7 +503,7 @@ describe('connecting with OAuth', () => {
     ]);
     mountOAuth();
     expect(await screen.findByText('Importing…')).toBeTruthy();
-    expect(screen.getByText(/No completed scan yet/)).toBeTruthy();
+    expect(screen.getByText(/Not yet/)).toBeTruthy();
     expect(
       screen.getByText(
         'Disconnecting stops imports; imported records stay. Retainer then gives up its access in Tamloot, retrying for up to a day.',
@@ -521,7 +519,7 @@ describe('connecting with OAuth', () => {
     cleanup();
     list.mockResolvedValue({ connections: [oauthConnection] });
     mountOAuth();
-    expect(await screen.findByText('Last completed scan')).toBeTruthy();
+    expect(await screen.findByText('Last checked')).toBeTruthy();
     expect(screen.queryByText(/Record a meeting/)).toBeNull();
   });
   it('shows needs reconnect with its reason and reconnects with the connection and generation', async () => {
@@ -547,9 +545,7 @@ describe('connecting with OAuth', () => {
     ).toBeTruthy();
     expect(screen.getByText(/If you don't connect again, disconnect/)).toBeTruthy();
     const form = screen.getByRole('form', { name: 'Connect with Tamloot' });
-    expect((within(form).getByLabelText('History days (required)') as HTMLInputElement).value).toBe(
-      '14',
-    );
+    expect((within(form).getByLabelText('History days') as HTMLInputElement).value).toBe('14');
     await user.click(within(form).getByRole('button', { name: 'Connect with Tamloot' }));
     await waitFor(() =>
       expect(authorize).toHaveBeenCalledWith('installation', {
@@ -712,7 +708,13 @@ describe('connecting with OAuth', () => {
     rows([{ ...connection, owner: { type: 'user', id: 'eli', name: 'Eli' } }]);
     mountOAuth({ admin: true, inst: installation });
     const region = await screen.findByRole('region', { name: 'Member connections' });
-    expect(within(region).getByText('Last completed scan')).toBeTruthy();
-    expect(within(region).getByText('Failed imports')).toBeTruthy();
+    expect(within(region).getByText('Last checked')).toBeTruthy();
+    expect(within(region).queryByText('Failed imports')).toBeNull();
+  });
+  it('counts failed imports only when there are some', async () => {
+    rows([{ ...connection, failedItems: 2, owner: { type: 'user', id: 'eli', name: 'Eli' } }]);
+    mountOAuth({ admin: true, inst: installation });
+    const region = await screen.findByRole('region', { name: 'Member connections' });
+    expect(within(region).getByText('Failed imports').nextSibling?.textContent).toBe('2');
   });
 });

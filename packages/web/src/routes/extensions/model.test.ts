@@ -62,9 +62,9 @@ describe('plain words before and during setup', () => {
     expect(sharingNote({ connection: 'workspace' }, 'Exa')).toBeUndefined();
   });
   it('says model use sends the data involved to Anthropic', () => {
-    expect(accessText(['read'], 'integration', ['model'])).toContain(
+    expect(accessText(['read'], ['model'])).toContain(
       'This extension can send workspace data to Anthropic',
     );
-    expect(accessText(['read'], 'integration')).not.toContain('Anthropic');
+    expect(accessText(['read'])).not.toContain('Anthropic');
   });
 });

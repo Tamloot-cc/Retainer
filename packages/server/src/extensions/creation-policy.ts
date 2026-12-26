@@ -1,14 +1,14 @@
-import type { ExtensionManifest } from '@retainer/extension';
+import { CREATE_PEOPLE_POLICIES, type ExtensionManifest } from '@retainer/extension';
 import { AppError } from '../errors.js';
-
-const levels = ['never', 'contacted_first', 'everyone'] as const;
 
 export function allowedCreationPolicy(
   ceiling: ExtensionManifest['createPeople'],
   requested: unknown,
 ) {
-  const choice = levels.find((level) => level === requested);
-  return choice && levels.indexOf(choice) <= levels.indexOf(ceiling) ? choice : undefined;
+  const choice = CREATE_PEOPLE_POLICIES.find((level) => level === requested);
+  return choice && CREATE_PEOPLE_POLICIES.indexOf(choice) <= CREATE_PEOPLE_POLICIES.indexOf(ceiling)
+    ? choice
+    : undefined;
 }
 
 export function creationPolicy(

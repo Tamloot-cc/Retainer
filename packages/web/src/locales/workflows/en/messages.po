@@ -103,14 +103,6 @@ msgstr ", if {filter}"
 msgid ", only to {only}"
 msgstr ", only to {only}"
 
-#: src/routes/extensions/connections.tsx
-msgid ", retrying for up to a day. Revoking Retainer in"
-msgstr ", retrying for up to a day. Revoking Retainer in"
-
-#: src/routes/extensions/connections.tsx
-msgid ": Settings → Connected apps. That disconnects every Retainer workspace that uses this"
-msgstr ": Settings → Connected apps. That disconnects every Retainer workspace that uses this"
-
 #: src/routes/jobs/detail.tsx
 msgid ". Anything it already sent stays sent. You can’t undo this."
 msgstr ". Anything it already sent stays sent. You can’t undo this."
@@ -118,10 +110,6 @@ msgstr ". Anything it already sent stays sent. You can’t undo this."
 #: src/routes/extensions/detail.tsx
 msgid ". Members can check"
 msgstr ". Members can check"
-
-#: src/routes/extensions/connections.tsx
-msgid ". To be sure, revoke Retainer in"
-msgstr ". To be sure, revoke Retainer in"
 
 #: src/routes/jobs/record-start.tsx
 msgid "’s account"
@@ -354,6 +342,10 @@ msgstr "{n} need you"
 msgid "{n} started."
 msgstr "{n} started."
 
+#: src/routes/extensions/setup.tsx
+msgid "{name} destinations"
+msgstr "{name} destinations"
+
 #: src/routes/automations/copy.ts
 msgid "{name} is blocked"
 msgstr "{name} is blocked"
@@ -403,12 +395,28 @@ msgid "{outdated} unapproved changes were made for an earlier version. Ask the a
 msgstr "{outdated} unapproved changes were made for an earlier version. Ask the agent to prepare them again."
 
 #: src/routes/extensions/connections.tsx
+msgid "{provider} access may remain. The member can revoke Retainer in {provider}."
+msgstr "{provider} access may remain. The member can revoke Retainer in {provider}."
+
+#: src/routes/extensions/connections.tsx
 msgid "{provider} couldn't be reached to end an earlier connection. Try again in a few minutes."
 msgstr "{provider} couldn't be reached to end an earlier connection. Try again in a few minutes."
 
 #: src/routes/extensions/connections.tsx
 msgid "{provider} didn't finish connecting. Try again."
 msgstr "{provider} didn't finish connecting. Try again."
+
+#: src/routes/extensions/connections.tsx
+msgid "{provider} isn't connected: connecting took too long. Try again."
+msgstr "{provider} isn't connected: connecting took too long. Try again."
+
+#: src/routes/extensions/connections.tsx
+msgid "{provider} isn't connected: the request was declined. You can try again."
+msgstr "{provider} isn't connected: the request was declined. You can try again."
+
+#: src/routes/extensions/connections.tsx
+msgid "{provider} isn't connected. You can try again."
+msgstr "{provider} isn't connected. You can try again."
 
 #: src/routes/jobs/triggers.tsx
 msgid "{shown} match now."
@@ -463,10 +471,6 @@ msgstr "1 needs you"
 msgid "a {text}"
 msgstr "a {text}"
 
-#: src/routes/extensions/detail.tsx
-msgid "A completed scan can still have pending or failed imports."
-msgstr "A completed scan can still have pending or failed imports."
-
 #: src/routes/jobs/plain.ts
 msgid "a field"
 msgstr "a field"
@@ -478,6 +482,18 @@ msgstr "a filter on fields this workspace no longer has"
 #: src/routes/jobs/plain.ts
 msgid "A mailbox answered"
 msgstr "A mailbox answered"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "A meeting participant's email addresses, used to match them to a person."
+msgstr "A meeting participant's email addresses, used to match them to a person."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "A meeting participant's full name."
+msgstr "A meeting participant's full name."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "A meeting participant's phone numbers, used to match them to a person when no email does."
+msgstr "A meeting participant's phone numbers, used to match them to a person when no email does."
 
 #: src/routes/automations/conversations.tsx
 msgid "A message was not answered"
@@ -589,10 +605,6 @@ msgstr "Account access to allow"
 msgid "Account consent revoked."
 msgstr "Account consent revoked."
 
-#: src/routes/extensions/connections.tsx
-msgid "account."
-msgstr "account."
-
 #: src/routes/automations/copy.ts
 msgid "Accounts"
 msgstr "Accounts"
@@ -600,6 +612,10 @@ msgstr "Accounts"
 #: src/routes/jobs/start-window.tsx
 msgid "Acknowledge missed start"
 msgstr "Acknowledge missed start"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Action items from Tamloot meetings."
+msgstr "Action items from Tamloot meetings."
 
 #: src/routes/jobs/detail.tsx
 msgid "Actions"
@@ -660,6 +676,10 @@ msgstr "Affected phone lines ·"
 msgid "After {0} days"
 msgstr "After {0} days"
 
+#: src/routes/extensions/detail.tsx
+msgid "After a check, some imports can still be waiting or have failed."
+msgstr "After a check, some imports can still be waiting or have failed."
+
 #: src/routes/automations/copy.ts
 #: src/routes/jobs/plain.ts
 msgid "After an answered call"
@@ -701,6 +721,14 @@ msgstr "All"
 msgid "All {0} in progress stop. Its start rules can still start new ones."
 msgstr "All {0} in progress stop. Its start rules can still start new ones."
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "All meetings, and add new people"
+msgstr "All meetings, and add new people"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "All meetings, without adding people"
+msgstr "All meetings, without adding people"
+
 #: src/routes/extensions/run-history.tsx
 msgid "All runs"
 msgstr "All runs"
@@ -712,6 +740,10 @@ msgstr "Allow"
 #: src/routes/extensions/connections.tsx
 msgid "Allow drafting and sending email"
 msgstr "Allow drafting and sending email"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Allow members to share Tamloot meetings with this workspace"
+msgstr "Allow members to share Tamloot meetings with this workspace"
 
 #: src/routes/automations/access-requests.tsx
 msgid "Allow this automation to use your account?"
@@ -734,10 +766,6 @@ msgstr "Already populated"
 #: src/routes/jobs/plain.ts
 msgid "Also uses"
 msgstr "Also uses"
-
-#: src/routes/extensions/connections.tsx
-msgid "always ends it."
-msgstr "always ends it."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "Always enforced"
@@ -1343,6 +1371,10 @@ msgstr "changes"
 msgid "Changes"
 msgstr "Changes"
 
+#: src/routes/extensions/detail.tsx
+msgid "Changes apply from the next import. What was already imported stays."
+msgstr "Changes apply from the next import. What was already imported stays."
+
 #: src/routes/jobs/plain.ts
 msgid "Changes its description."
 msgstr "Changes its description."
@@ -1417,6 +1449,10 @@ msgstr "Check calling or line availability"
 #: src/routes/extensions/run-details.ts
 msgid "Check Exa connection"
 msgstr "Check Exa connection"
+
+#: src/routes/extensions/run-details.ts
+msgid "Check for new meetings"
+msgstr "Check for new meetings"
 
 #: src/routes/automations/copy.ts
 msgid "Check message"
@@ -1539,6 +1575,10 @@ msgstr "Complete Google authorization to connect Gmail."
 msgid "Completed"
 msgstr "Completed"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Completed Tamloot meetings with notes and participants."
+msgstr "Completed Tamloot meetings with notes and participants."
+
 #: src/routes/extensions/run-details.ts
 msgid "Configuration"
 msgstr "Configuration"
@@ -1558,6 +1598,10 @@ msgstr "Connect from the app. Revoke the connection here."
 #: src/routes/extensions/connections.tsx
 msgid "Connect Gmail"
 msgstr "Connect Gmail"
+
+#: src/routes/extensions/run-details.ts
+msgid "Connect to Tamloot"
+msgstr "Connect to Tamloot"
 
 #: src/routes/extensions/connections.tsx
 msgid "Connect with {provider}"
@@ -1852,6 +1896,10 @@ msgstr "Create"
 msgid "Create a key"
 msgstr "Create a key"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Create a read-only key in Tamloot Settings → API keys."
+msgstr "Create a read-only key in Tamloot Settings → API keys."
+
 #: src/routes/extensions/detail.tsx
 msgid "Create installation key"
 msgstr "Create installation key"
@@ -1883,6 +1931,10 @@ msgstr "day"
 #: src/routes/jobs/plain.ts
 msgid "days"
 msgstr "days"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Days of history"
+msgstr "Days of history"
 
 #: src/routes/automations/setup.tsx
 #: src/routes/jobs/bulk-review.tsx
@@ -2022,6 +2074,10 @@ msgstr "Disconnect {owner}"
 #: src/routes/extensions/connections.tsx
 msgid "Disconnect account"
 msgstr "Disconnect account"
+
+#: src/routes/extensions/run-details.ts
+msgid "Disconnect from Tamloot"
+msgstr "Disconnect from Tamloot"
 
 #: src/routes/extensions/model.ts
 msgid "Disconnected"
@@ -2226,6 +2282,10 @@ msgctxt "Email count noun"
 msgid "emails"
 msgstr "emails"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Emails"
+msgstr "Emails"
+
 #: src/routes/jobs/plain.ts
 msgid "Emails {only}"
 msgstr "Emails {only}"
@@ -2338,6 +2398,10 @@ msgstr "Everyone"
 msgid "Everyone connects their own account. The workspace shares what it brings in."
 msgstr "Everyone connects their own account. The workspace shares what it brings in."
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Everyone in this workspace can read imported meetings, notes, participants and tasks."
+msgstr "Everyone in this workspace can read imported meetings, notes, participants and tasks."
+
 #: src/routes/automations/pause-dialog.tsx
 msgid "Everything stops until you resume."
 msgstr "Everything stops until you resume."
@@ -2379,6 +2443,10 @@ msgstr "existing"
 #: src/routes/jobs/state.tsx
 msgid "Expired"
 msgstr "Expired"
+
+#: src/routes/extensions/setup.tsx
+msgid "extension"
+msgstr "extension"
 
 #: src/routes/extensions/detail.tsx
 msgid "Extension"
@@ -2654,6 +2722,10 @@ msgstr "hour"
 msgid "hours"
 msgstr "hours"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "How far back to import. With 0, only meetings from now on are imported."
+msgstr "How far back to import. With 0, only meetings from now on are imported."
+
 #: src/routes/automations/setup-tab.tsx
 msgid "How far it may go."
 msgstr "How far it may go."
@@ -2701,8 +2773,12 @@ msgid "If it can’t help"
 msgstr "If it can’t help"
 
 #: src/routes/extensions/connections.tsx
-msgid "If you don't connect again, disconnect: imports stay stopped and Retainer gives up its access in"
-msgstr "If you don't connect again, disconnect: imports stay stopped and Retainer gives up its access in"
+msgid "If you don't connect again, disconnect: imports stay stopped and Retainer gives up its access in {provider}, retrying for up to a day. Revoking Retainer in {provider} always ends it."
+msgstr "If you don't connect again, disconnect: imports stay stopped and Retainer gives up its access in {provider}, retrying for up to a day. Revoking Retainer in {provider} always ends it."
+
+#: src/routes/extensions/run-details.ts
+msgid "Import a meeting"
+msgstr "Import a meeting"
 
 #: src/routes/extensions/calendar-sources.tsx
 msgid "Import meetings"
@@ -2778,13 +2854,13 @@ msgstr "Input"
 msgid "Input tokens"
 msgstr "Input tokens"
 
-#: src/routes/extensions/detail.tsx
-msgid "Inside Retainer."
-msgstr "Inside Retainer."
-
 #: src/routes/extensions/setup.tsx
 msgid "Install"
 msgstr "Install"
+
+#: src/routes/extensions/setup.tsx
+msgid "Install {name}"
+msgstr "Install {name}"
 
 #: src/routes/extensions/run-details.ts
 msgid "Installation"
@@ -2877,6 +2953,10 @@ msgstr "It calls people."
 #: src/routes/jobs/draft-decision.tsx
 msgid "It calls with a private account. The account’s owner must review and publish it."
 msgstr "It calls with a private account. The account’s owner must review and publish it."
+
+#: src/routes/extensions/model.ts
+msgid "It can hand tasks to the workspace agent."
+msgstr "It can hand tasks to the workspace agent."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "It can’t use {memberName}’s account, so it stays off."
@@ -3168,8 +3248,8 @@ msgid "Last change:"
 msgstr "Last change:"
 
 #: src/routes/extensions/connections.tsx
-msgid "Last completed scan"
-msgstr "Last completed scan"
+msgid "Last checked"
+msgstr "Last checked"
 
 #: src/routes/automations/people.tsx
 msgid "Last contact"
@@ -3325,6 +3405,10 @@ msgstr "Loading…"
 msgid "Longest call"
 msgstr "Longest call"
 
+#: src/routes/extensions/run-details.ts
+msgid "Look through past meetings"
+msgstr "Look through past meetings"
+
 #: src/routes/jobs/plain.ts
 msgid "Lost access"
 msgstr "Lost access"
@@ -3369,6 +3453,10 @@ msgstr "Makes links to the page {title}"
 msgid "Manually"
 msgstr "Manually"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Match and optionally create meeting participants, by email address and then by phone."
+msgstr "Match and optionally create meeting participants, by email address and then by phone."
+
 #: src/routes/jobs/plain.ts
 msgid "Matched a rule that stops the automation"
 msgstr "Matched a rule that stops the automation"
@@ -3394,6 +3482,10 @@ msgstr "May have tried to {step}; it isn’t known whether it went through"
 #: src/routes/jobs/detail.tsx
 msgid "Meant to finish ({0}), but news had arrived, so it runs again"
 msgstr "Meant to finish ({0}), but news had arrived, so it runs again"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Meetings"
+msgstr "Meetings"
 
 #: src/routes/extensions/connections.tsx
 msgid "Member connections"
@@ -3519,6 +3611,7 @@ msgid "moves"
 msgstr "moves"
 
 #: src/routes/automations/setup-tab.tsx
+#: src/routes/extensions/manifest-copy.ts
 msgid "Name"
 msgstr "Name"
 
@@ -3706,10 +3799,6 @@ msgstr "No cancelled runs"
 msgid "No check has run yet. The first runs at the next scheduled time."
 msgstr "No check has run yet. The first runs at the next scheduled time."
 
-#: src/routes/extensions/connections.tsx
-msgid "No completed scan yet"
-msgstr "No completed scan yet"
-
 #: src/routes/automations/conversations.tsx
 msgid "No conversations yet"
 msgstr "No conversations yet"
@@ -3753,6 +3842,10 @@ msgstr "No matching automations"
 #: src/routes/jobs/preview.tsx
 msgid "No matching records or events"
 msgstr "No matching records or events"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "No meetings to import yet. Record a meeting with Tamloot and it shows up here a few minutes after it ends."
+msgstr "No meetings to import yet. Record a meeting with Tamloot and it shows up here a few minutes after it ends."
 
 #: src/routes/extensions/detail.tsx
 msgid "No model calls this month yet"
@@ -3811,6 +3904,10 @@ msgstr "No value"
 #: src/routes/automations/people.tsx
 msgid "Nobody"
 msgstr "Nobody"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Nobody is added. If you add someone later, their skipped meetings are imported then."
+msgstr "Nobody is added. If you add someone later, their skipped meetings are imported then."
 
 #: src/routes/automations/copy.ts
 msgid "None could be retried. Open them to see why."
@@ -3904,6 +4001,10 @@ msgstr "Not set"
 #: src/routes/automations/setup-tab.tsx
 msgid "Not set up"
 msgstr "Not set up"
+
+#: src/routes/extensions/connections.tsx
+msgid "Not yet"
+msgstr "Not yet"
 
 #: src/routes/jobs/detail.tsx
 msgid "Note sent."
@@ -4082,9 +4183,17 @@ msgstr "Only {memberName} can start this."
 msgid "Only between conversations"
 msgstr "Only between conversations"
 
+#: src/routes/extensions/model.ts
+msgid "Only events with people you already have"
+msgstr "Only events with people you already have"
+
 #: src/routes/automations/abilities.ts
 msgid "Only in a live conversation"
 msgstr "Only in a live conversation"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Only meetings with people you already have"
+msgstr "Only meetings with people you already have"
 
 #: src/routes/extensions/model.ts
 msgid "Only people you contacted first"
@@ -4184,6 +4293,10 @@ msgstr "Open Retainer"
 msgid "Open saved view"
 msgstr "Open saved view"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Open Tamloot"
+msgstr "Open Tamloot"
+
 #: src/routes/jobs/draft-decision.tsx
 msgid "Open the newer draft"
 msgstr "Open the newer draft"
@@ -4236,6 +4349,14 @@ msgstr "Pace"
 #: src/routes/jobs/plain.ts
 msgid "Pages"
 msgstr "Pages"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Participants are linked only if they’re already in this workspace."
+msgstr "Participants are linked only if they’re already in this workspace."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Participants who aren’t in this workspace yet are added."
+msgstr "Participants who aren’t in this workspace yet are added."
 
 #: src/routes/jobs/version-page.tsx
 msgid "Past"
@@ -4302,7 +4423,7 @@ msgstr "Pending"
 msgid "pending imports ·"
 msgstr "pending imports ·"
 
-#: src/routes/extensions/detail.tsx
+#: src/routes/extensions/manifest-copy.ts
 msgid "People"
 msgstr "People"
 
@@ -4311,6 +4432,10 @@ msgstr "People"
 #: src/routes/jobs/plain.ts
 msgid "Per {0}: up to {1}."
 msgstr "Per {0}: up to {1}."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Person"
+msgstr "Person"
 
 #: src/routes/automations/change.tsx
 #: src/routes/automations/channel.ts
@@ -4324,6 +4449,10 @@ msgstr "Phone number"
 #: src/routes/jobs/plain.ts
 msgid "phones"
 msgstr "phones"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Phones"
+msgstr "Phones"
 
 #: src/routes/jobs/plain.ts
 msgid "Phones people"
@@ -4414,6 +4543,10 @@ msgstr "Proposed"
 #: src/routes/jobs/plain.ts
 msgid "proposed{by} {0}"
 msgstr "proposed{by} {0}"
+
+#: src/routes/extensions/connections.tsx
+msgid "Provided for connection"
+msgstr "Provided for connection"
 
 #: src/routes/builds/preview.tsx
 msgid "Publish"
@@ -4529,6 +4662,10 @@ msgstr "Reception keeps answering. New calls will no longer start this follow-up
 #: src/routes/extensions/setup.tsx
 msgid "Reconnect"
 msgstr "Reconnect"
+
+#: src/routes/extensions/setup.tsx
+msgid "Reconnect {name}"
+msgstr "Reconnect {name}"
 
 #: src/routes/extensions/connections.tsx
 msgid "Reconnect account"
@@ -4687,8 +4824,8 @@ msgid "Retainer checks it first, then turns it on. You don’t need to do anythi
 msgstr "Retainer checks it first, then turns it on. You don’t need to do anything."
 
 #: src/routes/extensions/connections.tsx
-msgid "Retainer couldn't confirm it ended its access in"
-msgstr "Retainer couldn't confirm it ended its access in"
+msgid "Retainer couldn't confirm it ended its access in {provider}. To be sure, revoke Retainer in {provider}: Settings → Connected apps. That disconnects every Retainer workspace that uses this {provider} account."
+msgstr "Retainer couldn't confirm it ended its access in {provider}. To be sure, revoke Retainer in {provider}: Settings → Connected apps. That disconnects every Retainer workspace that uses this {provider} account."
 
 #: src/routes/automations/failure.tsx
 #: src/routes/extensions/connections.tsx
@@ -4974,10 +5111,6 @@ msgstr "Saved a fact"
 msgid "Saved a record"
 msgstr "Saved a record"
 
-#: src/routes/extensions/create-people.tsx
-msgid "Saved as soon as you choose."
-msgstr "Saved as soon as you choose."
-
 #. placeholder {0}: listWords(facts, i18n)
 #: src/routes/jobs/plain.ts
 msgid "Saves facts about {0}."
@@ -5177,6 +5310,10 @@ msgstr "Setup"
 #: src/routes/extensions/model.ts
 msgid "Setup failed"
 msgstr "Setup failed"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Share each connected member’s completed Tamloot meetings and tasks with this workspace."
+msgstr "Share each connected member’s completed Tamloot meetings and tasks with this workspace."
 
 #: src/routes/builds/preview.tsx
 msgid "Shared with workspace"
@@ -5504,6 +5641,7 @@ msgid "Starts with"
 msgstr "Starts with"
 
 #: src/routes/automations/copy.ts
+#: src/routes/extensions/manifest-copy.ts
 msgid "Status"
 msgstr "Status"
 
@@ -5624,10 +5762,6 @@ msgstr "Sync"
 msgid "Sync paused"
 msgstr "Sync paused"
 
-#: src/routes/extensions/connections.tsx
-msgid "Synced data is shared with the workspace."
-msgstr "Synced data is shared with the workspace."
-
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Syncs new one-to-one texts you send and receive when the customer matches one Person here. Members and agents with access to the conversation can read them. Earlier chat history isn't imported. Imported conversations stay after you disconnect."
 msgstr "Syncs new one-to-one texts you send and receive when the customer matches one Person here. Members and agents with access to the conversation can read them. Earlier chat history isn't imported. Imported conversations stay after you disconnect."
@@ -5635,6 +5769,30 @@ msgstr "Syncs new one-to-one texts you send and receive when the customer matche
 #: src/routes/jobs/plain.ts
 msgid "Takes new kinds of action"
 msgstr "Takes new kinds of action"
+
+#: src/routes/extensions/run-details.ts
+msgid "Tamloot asked Retainer to slow down."
+msgstr "Tamloot asked Retainer to slow down."
+
+#: src/routes/extensions/run-details.ts
+msgid "Tamloot no longer accepts this connection. Connect again."
+msgstr "Tamloot no longer accepts this connection. Connect again."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Tamloot read-only API key"
+msgstr "Tamloot read-only API key"
+
+#: src/routes/extensions/run-details.ts
+msgid "Tamloot refused the request."
+msgstr "Tamloot refused the request."
+
+#: src/routes/extensions/run-details.ts
+msgid "Tamloot was unavailable."
+msgstr "Tamloot was unavailable."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Tasks"
+msgstr "Tasks"
 
 #. placeholder {0}: installation.settings.historyDays ?? 90
 #: src/routes/extensions/connections.tsx
@@ -5678,6 +5836,10 @@ msgstr "The {who}’s {filter}."
 #: src/routes/jobs/triggers.tsx
 msgid "The acting member or an approved account was unavailable."
 msgstr "The acting member or an approved account was unavailable."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "The action item, in a short sentence."
+msgstr "The action item, in a short sentence."
 
 #: src/routes/jobs/detail.tsx
 msgid "The agent already read it."
@@ -5805,6 +5967,10 @@ msgstr "The connection dropped while sending. It waits for your answer."
 msgid "The connection dropped while sending. They wait for your answer."
 msgstr "The connection dropped while sending. They wait for your answer."
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "The contact associated with the action item."
+msgstr "The contact associated with the action item."
+
 #: src/routes/jobs/triggers.tsx
 msgid "The contact matched the automation’s stop condition."
 msgstr "The contact matched the automation’s stop condition."
@@ -5857,6 +6023,18 @@ msgstr "The installed version is no longer available."
 #: src/routes/automations/setup-tab.tsx
 msgid "The mailbox of whoever starts it"
 msgstr "The mailbox of whoever starts it"
+
+#: src/routes/extensions/run-details.ts
+msgid "The meeting is too large to import."
+msgstr "The meeting is too large to import."
+
+#: src/routes/extensions/run-details.ts
+msgid "The meeting was imported. Its tasks need a destination."
+msgstr "The meeting was imported. Its tasks need a destination."
+
+#: src/routes/extensions/run-details.ts
+msgid "The meeting was imported. Some of its tasks were not."
+msgstr "The meeting was imported. Some of its tasks were not."
 
 #: src/routes/extensions/run-details.ts
 msgid "The model could not confirm a match."
@@ -6042,6 +6220,18 @@ msgstr "This email address isn’t available. Choose another name."
 msgid "This extension can access data throughout this workspace."
 msgstr "This extension can access data throughout this workspace."
 
+#: src/routes/extensions/model.ts
+msgid "This extension can read and change this workspace’s data."
+msgstr "This extension can read and change this workspace’s data."
+
+#: src/routes/extensions/model.ts
+msgid "This extension can read this workspace’s data."
+msgstr "This extension can read this workspace’s data."
+
+#: src/routes/extensions/model.ts
+msgid "This extension can send workspace data to Anthropic for AI processing."
+msgstr "This extension can send workspace data to Anthropic for AI processing."
+
 #: src/routes/extensions/detail.tsx
 msgid "This extension can’t run right now. Pending work is saved. Ask whoever runs Retainer for you to restore it."
 msgstr "This extension can’t run right now. Pending work is saved. Ask whoever runs Retainer for you to restore it."
@@ -6077,6 +6267,10 @@ msgstr "This has expired. Ask the agent to prepare it again."
 #: src/routes/extensions/connections.tsx
 msgid "This is a different Google account. Disconnect the current account before switching."
 msgstr "This is a different Google account. Disconnect the current account before switching."
+
+#: src/routes/extensions/run-details.ts
+msgid "This is a different Tamloot account than the one connected."
+msgstr "This is a different Tamloot account than the one connected."
 
 #: src/routes/jobs/start-card.tsx
 msgid "This is no longer available. Ask the agent to prepare it again."
@@ -6158,6 +6352,10 @@ msgstr "This workspace has no free phone number. It can still get a web link."
 #: src/routes/extensions/inbox-address.tsx
 msgid "This workspace keeps the address it had. It can’t be changed."
 msgstr "This workspace keeps the address it had. It can’t be changed."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Title"
+msgstr "Title"
 
 #: src/routes/jobs/plain.ts
 msgid "today"
@@ -6362,6 +6560,10 @@ msgstr "Update"
 #: src/routes/automations/abilities.ts
 msgid "Update {0}"
 msgstr "Update {0}"
+
+#: src/routes/extensions/setup.tsx
+msgid "Update {name}"
+msgstr "Update {name}"
 
 #: src/routes/jobs/plain.ts
 msgid "Update a record"
@@ -6755,6 +6957,10 @@ msgstr "WhatsApp, {messages, plural, one {# message} other {# messages}}"
 msgid "When {0}{1} has a new {event}, it {2}."
 msgstr "When {0}{1} has a new {event}, it {2}."
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "When a meeting is deleted in Tamloot"
+msgstr "When a meeting is deleted in Tamloot"
+
 #: src/routes/automations/copy.ts
 msgid "When a record changes"
 msgstr "When a record changes"
@@ -6855,6 +7061,14 @@ msgstr "Where it runs"
 #: src/routes/automations/people.tsx
 msgid "Where it stands"
 msgstr "Where it stands"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Whether the action item is open or done."
+msgstr "Whether the action item is open or done."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Which meetings to import"
+msgstr "Which meetings to import"
 
 #: src/routes/extensions/list.tsx
 msgid "Whoever runs Retainer for you can add extensions."

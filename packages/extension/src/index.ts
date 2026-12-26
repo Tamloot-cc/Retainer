@@ -1,5 +1,5 @@
 import { nextOccurrence } from './cron.js';
-import { SYSTEM_LIFECYCLE_FUNCTION_ID } from './protocol.js';
+import { CREATE_PEOPLE_POLICIES, SYSTEM_LIFECYCLE_FUNCTION_ID } from './protocol.js';
 import { parseServerRange, satisfiesServerRange } from './semver.js';
 import { verifierHeaderAllowed } from './webhook.js';
 
@@ -55,6 +55,10 @@ export const TAMLOOT_REGISTRATION_ID = '54326882-cc28-4983-a5fe-cf0298520b68';
  * an item it imported; absent, the release's `onSourceDelete` applies.
  */
 export const SOURCE_DELETE_SETTING = 'onSourceDelete';
+export type CreatePeoplePolicy = (typeof CREATE_PEOPLE_POLICIES)[number];
+/** Whether a policy ever adds someone. */
+export const addsPeople = (policy: CreatePeoplePolicy) =>
+  policy !== 'never' && policy !== 'known_only';
 const sourceDeletePolicies = z.enum(['keep', 'retract']);
 /** What happens to imported content when the source deletes it, for these installation settings. */
 export function sourceDeletePolicy(
@@ -72,6 +76,7 @@ export function sourceDeletePolicy(
  */
 export const POLICY_OPTION_LABELS: Record<string, Record<string, string>> = {
   createPeople: {
+    known_only: 'Only events with people you already have',
     never: 'Never',
     contacted_first: 'Only people you contacted first',
     everyone: 'Everyone',
@@ -440,7 +445,7 @@ const manifestSchema = z.strictObject({
     .min(1)
     .max(2),
   connection: z.enum(['workspace', 'member']),
-  createPeople: z.enum(['never', 'contacted_first', 'everyone']),
+  createPeople: z.enum(CREATE_PEOPLE_POLICIES),
   onSourceDelete: sourceDeletePolicies,
   calendar: z.strictObject({ qualify: z.enum(['participants', 'guests', 'all']) }).optional(),
   /** Reviewed, release-pinned ingestion authority; provider code attests only through setup. */
@@ -500,6 +505,8 @@ const manifestSchema = z.strictObject({
       /** Form defaults only; approval requests still carry explicit non-secret values. */
       default: z.union([z.string(), z.boolean(), z.number().finite()]).optional(),
       options: z.array(z.string().min(1).max(200)).min(1).max(20).optional(),
+      /** For a number: whole numbers in this range only. */
+      range: z.strictObject({ min: z.number().int(), max: z.number().int() }).optional(),
       /** Explicit sharing acknowledgement; the server refuses false in a preview or commit. */
       consent: z.boolean().optional(),
     }),
@@ -759,6 +766,20 @@ export function supportsServer(
     return satisfiesServerRange(serverVersion, manifest.serverRange);
   return manifest.serverVersions?.includes(serverVersion) ?? false;
 }
+/** Whether a value fits a non-secret setting: its type, its choices and its range. */
+export function settingAccepts(
+  setting: Pick<ExtensionManifest['settings'][string], 'type' | 'options' | 'range'>,
+  value: unknown,
+): value is string | boolean | number {
+  return (
+    typeof value === setting.type &&
+    (!setting.options || setting.options.includes(String(value))) &&
+    (!setting.range ||
+      (Number.isInteger(value) &&
+        Number(value) >= setting.range.min &&
+        Number(value) <= setting.range.max))
+  );
+}
 /** Member credentials and hooks have their own scope; workspace releases retain the first contract. */
 function checkConnections(manifest: ExtensionManifest): void {
   const hooks = (kind: 'connect' | 'disconnect') =>
@@ -999,6 +1020,13 @@ function validManifest(value: unknown): ExtensionManifest {
           setting.default === true))
     )
       throw new Error('unsupported_manifest: invalid setting default, choices or consent');
+    if (
+      setting.range &&
+      (setting.type !== 'number' ||
+        setting.range.min > setting.range.max ||
+        (setting.default !== undefined && !settingAccepts(setting, setting.default)))
+    )
+      throw new Error('unsupported_manifest: invalid setting range');
   }
   checkConnections(manifest);
   const hookRoutes = new Set<string>();

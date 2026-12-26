@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { disconnectHook, type ExtensionManifest } from '@retainer/extension';
+import { disconnectHook, type ExtensionManifest, settingAccepts } from '@retainer/extension';
 import { GmailProviderError, gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import { z } from 'zod';
 import { disconnectConnection } from '../calendars/lifecycle.js';
@@ -83,8 +83,7 @@ export function validateConnectionSettings(
     if (
       definition?.level !== 'connection' ||
       definition.secret ||
-      typeof value !== definition.type ||
-      (definition.options && !definition.options.includes(String(value)))
+      !settingAccepts(definition, value)
     )
       throw new AppError(
         422,
