@@ -219,6 +219,8 @@ Shift+Enter adds a line, as in Chat. An unsent draft stays with its chat.
 ## 10. The page
 
 `/app/whatsapp`, and `/app/whatsapp/:chat` for one chat.
+[Design board](https://claude.ai/artifact/MTTsaWboEuzyvGbnrF9FTE), private to
+the maintainers.
 
 - **List:** name, object, last message, time, and a mark when it needs a
   reply. Newest first. The number shows only when the workspace has several.
