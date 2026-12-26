@@ -461,6 +461,32 @@ it('offers the created patient handle on the next WhatsApp message and links the
   ).toEqual([{ record_id: patient, handle: customer }]);
 });
 
+it('carries the last chat into the next one until its conversation is deleted', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  /** Sends one message, closes the chat, and returns what the model was given for the answer. */
+  const chat = async (body: string) => {
+    fakeModel.mockClear();
+    await message(f, body);
+    await f.drain();
+    const given = JSON.stringify(fakeModel.mock.calls);
+    await db.owner`update customer_messages set received_at = received_at - interval '61 minutes'`;
+    await f.sweep();
+    await f.drain();
+    return given;
+  };
+  await chat('My first question');
+  expect(await chat('My second question')).toContain('My first question');
+  const ended = await conversations();
+  expect(ended.map(({ status }) => status)).toEqual(['logged', 'logged']);
+  await db.owner`update records set deleted_at = now()
+    where id = any(${ended.map(({ event_id }) => event_id as string)}::uuid[])`;
+  const given = await chat('My third question');
+  expect(given).toContain('My third question');
+  expect(given).not.toContain('My first question');
+  expect(given).not.toContain('My second question');
+});
+
 it('hands out a lost job again and gives up after three attempts', async () => {
   const f = await fixture();
   await setCustomerNumberWhatsApp(db.owner, line, true);

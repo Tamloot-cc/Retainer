@@ -40,6 +40,9 @@ include breaking changes.
 
 ### Fixed
 
+- **Deleted WhatsApp chats stay deleted.** An agent no longer gets the last
+  messages of a chat whose conversation was deleted when the same number writes
+  again within 48 hours.
 - **Resend Inbox recovers from a deleted inbox.** If the inbox was deleted at
   Resend, enabling, upgrading or reinstalling the extension creates a new one at
   the workspace's address. Before, setup kept pointing at the missing one.

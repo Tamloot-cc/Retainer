@@ -412,6 +412,7 @@ export async function prepareBrief(
   ]);
 }
 
+/** The end of the last text conversation from the same number, unless its event was deleted. */
 export async function previousTurns(
   tx: Tx,
   agent: string | null,
@@ -419,9 +420,10 @@ export async function previousTurns(
 ): Promise<CustomerTranscript> {
   if (!number || !agent) return [];
   const [prior] = await tx<{ transcript: CustomerTranscript }[]>`
-    select finish->'transcript' as transcript from customer_conversations
-    where agent_id = ${agent} and caller_number = ${number} and channel = 'text'
-      and status = 'logged' and ended_at > now() - interval '48 hours'
-    order by ended_at desc limit 1`;
+    select c.finish->'transcript' as transcript from customer_conversations c
+    join records r on r.id = c.event_id and r.deleted_at is null
+    where c.agent_id = ${agent} and c.caller_number = ${number} and c.channel = 'text'
+      and c.status = 'logged' and c.ended_at > now() - interval '48 hours'
+    order by c.ended_at desc limit 1`;
   return prior?.transcript?.slice(-12) ?? [];
 }
