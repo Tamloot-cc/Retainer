@@ -375,10 +375,6 @@ msgstr "Anything using it stops working now."
 msgid "API keys"
 msgstr "API keys"
 
-#: src/accounts/settings-navigation.tsx
-msgid "API keys and connected apps"
-msgstr "API keys and connected apps"
-
 #: src/routes/briefing/briefing.tsx
 msgid "API name"
 msgstr "API name"
@@ -427,6 +423,14 @@ msgstr "Ask an owner or admin of your organization to add you to a workspace."
 msgid "Ask an owner or admin of your organization to create workspaces."
 msgstr "Ask an owner or admin of your organization to create workspaces."
 
+#: src/accounts/numbers.tsx
+msgid "Ask whoever runs Retainer for you to add one."
+msgstr "Ask whoever runs Retainer for you to add one."
+
+#: src/accounts/numbers.tsx
+msgid "Automation"
+msgstr "Automation"
+
 #: src/accounts/cli-history.ts
 msgid "Automation applied"
 msgstr "Automation applied"
@@ -469,6 +473,10 @@ msgstr "Calendar"
 #: src/accounts/settings.tsx
 msgid "Call the REST API"
 msgstr "Call the REST API"
+
+#: src/accounts/numbers.tsx
+msgid "Calls"
+msgstr "Calls"
 
 #: src/accounts/connections.tsx
 #: src/accounts/settings.tsx
@@ -552,6 +560,10 @@ msgstr "Chat is unavailable"
 #: src/accounts/settings-navigation.tsx
 msgid "Chat privately with your workspace agent on WhatsApp"
 msgstr "Chat privately with your workspace agent on WhatsApp"
+
+#: src/accounts/settings.tsx
+msgid "Chat with the agent on WhatsApp"
+msgstr "Chat with the agent on WhatsApp"
 
 #: src/accounts/cli-approval.tsx
 msgid "Check request status"
@@ -785,6 +797,10 @@ msgstr "Couldn’t load member connections"
 #: src/accounts/settings.tsx
 msgid "Couldn’t load organization settings"
 msgstr "Couldn’t load organization settings"
+
+#: src/accounts/numbers.tsx
+msgid "Couldn’t load phone numbers"
+msgstr "Couldn’t load phone numbers"
 
 #: src/accounts/onboarding.tsx
 msgid "Couldn’t load suggested changes"
@@ -1434,6 +1450,10 @@ msgstr "Loading members…"
 msgid "Loading passkeys…"
 msgstr "Loading passkeys…"
 
+#: src/accounts/numbers.tsx
+msgid "Loading phone numbers…"
+msgstr "Loading phone numbers…"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Loading sidebar settings…"
 msgstr "Loading sidebar settings…"
@@ -1513,10 +1533,6 @@ msgstr "Member"
 msgid "Member actions"
 msgstr "Member actions"
 
-#: src/accounts/whatsapp.tsx
-msgid "Member connections"
-msgstr "Member connections"
-
 #: src/accounts/format.ts
 msgid "Member: only the workspaces they are added to, with the role set there"
 msgstr "Member: only the workspaces they are added to, with the role set there"
@@ -1524,6 +1540,10 @@ msgstr "Member: only the workspaces they are added to, with the role set there"
 #: src/accounts/settings.tsx
 msgid "Members"
 msgstr "Members"
+
+#: src/accounts/whatsapp.tsx
+msgid "Members using WhatsApp"
+msgstr "Members using WhatsApp"
 
 #: src/accounts/settings-navigation.tsx
 msgid "Members, their roles and the workspace’s name"
@@ -1620,13 +1640,13 @@ msgstr "No key? Ask whoever runs Retainer for you."
 msgid "No matching workspaces"
 msgstr "No matching workspaces"
 
-#: src/accounts/whatsapp.tsx
-msgid "No member connections yet"
-msgstr "No member connections yet"
-
 #: src/accounts/your-account.tsx
 msgid "No passkeys yet"
 msgstr "No passkeys yet"
+
+#: src/accounts/numbers.tsx
+msgid "No phone numbers yet"
+msgstr "No phone numbers yet"
 
 #: src/accounts/member-assignments.tsx
 msgid "No records assigned to them"
@@ -1640,6 +1660,14 @@ msgstr "No results for “{0}”"
 #: src/accounts/settings.tsx
 msgid "None yet"
 msgstr "None yet"
+
+#: src/accounts/numbers.tsx
+msgid "Not answered"
+msgstr "Not answered"
+
+#: src/accounts/numbers.tsx
+msgid "Number"
+msgstr "Number"
 
 #: src/routes/view.tsx
 msgid "Object"
@@ -1803,6 +1831,14 @@ msgstr "Personal memory"
 #: src/accounts/cli-history.ts
 msgid "phone calls"
 msgstr "phone calls"
+
+#: src/accounts/numbers.tsx
+msgid "Phone numbers"
+msgstr "Phone numbers"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Phone numbers, API keys and connected apps"
+msgstr "Phone numbers, API keys and connected apps"
 
 #: src/main.tsx
 msgid "Platform admin"
@@ -2935,9 +2971,9 @@ msgstr "What still needs approval?"
 msgid "What workspace roles can do"
 msgstr "What workspace roles can do"
 
-#: src/accounts/settings-navigation.tsx
-msgid "WhatsApp and connected apps"
-msgstr "WhatsApp and connected apps"
+#: src/accounts/numbers.tsx
+msgid "WhatsApp"
+msgstr "WhatsApp"
 
 #: src/accounts/settings-errors.tsx
 msgid "WhatsApp did not confirm delivery. Request a new code."
@@ -2952,8 +2988,12 @@ msgid "WhatsApp templates"
 msgstr "WhatsApp templates"
 
 #: src/accounts/settings-navigation.tsx
-msgid "WhatsApp, API keys and connected apps"
-msgstr "WhatsApp, API keys and connected apps"
+msgid "WhatsApp, phone numbers and connected apps"
+msgstr "WhatsApp, phone numbers and connected apps"
+
+#: src/accounts/settings-navigation.tsx
+msgid "WhatsApp, phone numbers, API keys and connected apps"
+msgstr "WhatsApp, phone numbers, API keys and connected apps"
 
 #: src/accounts/your-account.tsx
 msgid "Where you have access"
@@ -2962,6 +3002,10 @@ msgstr "Where you have access"
 #: src/accounts/settings-navigation.tsx
 msgid "Who has access to this workspace, and their roles"
 msgstr "Who has access to this workspace, and their roles"
+
+#: src/accounts/numbers.tsx
+msgid "Whoever runs Retainer for you adds numbers. Choose which one an automation answers in its setup."
+msgstr "Whoever runs Retainer for you adds numbers. Choose which one an automation answers in its setup."
 
 #: src/accounts/settings.tsx
 msgid "Whoever runs Retainer for you manages members and API keys."
@@ -2988,6 +3032,10 @@ msgstr "Works for <0>{0}</0>"
 msgid "Works once, for 7 days. You won't see it again."
 msgstr "Works once, for 7 days. You won't see it again."
 
+#: src/accounts/numbers.tsx
+msgid "Works with"
+msgstr "Works with"
+
 #: src/accounts/cli-approval.tsx
 #: src/accounts/oauth.tsx
 #: src/accounts/settings-navigation.tsx
@@ -2997,10 +3045,6 @@ msgstr "Workspace"
 #: src/accounts/oauth.tsx
 msgid "Workspace access"
 msgstr "Workspace access"
-
-#: src/accounts/settings.tsx
-msgid "Workspace agent on WhatsApp"
-msgstr "Workspace agent on WhatsApp"
 
 #: src/accounts/cli-history.ts
 msgid "Workspace agent sends"
@@ -3165,6 +3209,10 @@ msgstr "Your new key"
 #: src/accounts/whatsapp.tsx
 msgid "Your number is connected to another workspace."
 msgstr "Your number is connected to another workspace."
+
+#: src/accounts/whatsapp.tsx
+msgid "Your number isn’t connected."
+msgstr "Your number isn’t connected."
 
 #: src/accounts/your-account.tsx
 msgid "Your other devices are signed out. Reload to check this one."

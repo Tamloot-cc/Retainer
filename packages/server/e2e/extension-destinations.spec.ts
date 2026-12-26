@@ -34,8 +34,10 @@ test('discloses model access before install and keeps a skipped destination dism
     (await r.request(`/extensions/${installed.id}`, undefined, r.keys.user)).bindingChoices.task,
   ).toEqual({ action: 'skip' });
   await r.finishConfigure(true);
-  await page.goto(`${r.url}/app/extensions/${installed.id}/bindings`);
-  await page.getByRole('combobox', { name: 'Create people', exact: true }).selectOption('never');
+  await page.goto(`${r.url}/app/extensions/${installed.id}?tab=settings`);
+  await expect(page.getByText('Only import meetings with someone already')).toBeVisible();
+  await page.getByRole('button', { name: /^Create people/ }).click();
+  await page.getByRole('option', { name: 'Never' }).click();
   await expect
     .poll(
       async () =>

@@ -33,6 +33,42 @@ export function normalizePhone(raw: string, countryCode?: string): string {
   return number.trim().startsWith('+') ? `+${digits}` : digits;
 }
 
+/** The last digits of a normalized number, the same with or without a country code. Null when too short to tell people apart. */
+export function phoneTail(phone: string): string | null {
+  const digits = phone.replace(/\D/g, '');
+  return digits.length < 7 ? null : digits.slice(-7);
+}
+
+const withoutZeros = (digits: string) => digits.replace(/^0+/, '');
+
+/** How a normalized number can be read: with its country code, and as dialed inside its country. */
+function phoneReadings(phone: string) {
+  const international = phone.startsWith('+');
+  const digits = phone.replace(/\D/g, '');
+  // A number saved without its plus sign may still start with a country code.
+  const parsed = digits.startsWith('0') ? undefined : parsePhoneNumberFromString(`+${digits}`);
+  const full = international || parsed?.isValid() ? digits : null;
+  const national = full && parsed ? withoutZeros(parsed.nationalNumber) : null;
+  return { full, national, local: international ? null : withoutZeros(digits) };
+}
+
+/**
+ * Whether two normalized numbers are the same line when either may lack its
+ * country code or plus sign: +972501234567, 972501234567 and 0501234567.
+ * Two numbers that both have a country code must match in full.
+ */
+export function samePhone(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (!phoneTail(a) || !phoneTail(b)) return false;
+  const [x, y] = [phoneReadings(a), phoneReadings(b)];
+  if (x.full && x.full === y.full) return true;
+  // Only a number without a plus sign has a local reading.
+  return (
+    (!!x.local && (x.local === y.local || x.local === y.national)) ||
+    (!!y.local && y.local === x.national)
+  );
+}
+
 /** The host of a URL, lowercased and without a leading "www.". */
 export function normalizeDomain(url: string): string | null {
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `https://${url}`;

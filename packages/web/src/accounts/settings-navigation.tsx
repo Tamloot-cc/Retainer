@@ -58,10 +58,10 @@ export function useSettingsNavigation() {
         hint: !admin
           ? t`Chat privately with your workspace agent on WhatsApp`
           : simple
-            ? t`WhatsApp and connected apps`
+            ? t`WhatsApp, phone numbers and connected apps`
             : whatsappStatus
-              ? t`WhatsApp, API keys and connected apps`
-              : t`API keys and connected apps`,
+              ? t`WhatsApp, phone numbers, API keys and connected apps`
+              : t`Phone numbers, API keys and connected apps`,
       });
     if (admin)
       tabs.push({

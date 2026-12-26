@@ -58,8 +58,19 @@ export type SourceEventImport = {
     /** The full text behind the event (a transcript, a message body), at most EVENT_CONTENT_MAX characters. */
     content?: string;
     fields?: Record<string, unknown>;
-    participants?: { email: string; name?: string; contacted?: boolean }[];
+    /** One entry per person. Phones are tried when none of the emails matches. */
+    participants?: {
+      email?: string;
+      otherEmails?: string[];
+      phones?: string[];
+      name?: string;
+      contacted?: boolean;
+    }[];
     about?: string[];
+    /** Skip an event not imported yet when nobody in it is already in the workspace. */
+    onlyKnownPeople?: boolean;
+    /** Remember who nobody matched, so `awaitedSourceItems` lists this item once they are in the workspace. */
+    awaitPeople?: boolean;
   };
 };
 export type SourceEventResult = {

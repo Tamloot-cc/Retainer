@@ -6,7 +6,7 @@ import {
   newestReleases,
   POLICY_OPTION_LABELS,
 } from '@retainer/extension';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
@@ -148,6 +148,36 @@ export function useRefreshExtensions() {
       client.invalidateQueries({ queryKey }),
       client.invalidateQueries({ queryKey: [session.workspace.id, 'schema'] }),
     ]);
+}
+
+/** An installation's current detail, and a save of its destinations against the revision shown. */
+export function useBindingUpdate(installation: Installation) {
+  const refresh = useRefreshExtensions();
+  const detail = useQuery({
+    queryKey: detailKey(installation.id),
+    queryFn: ({ signal }) => api.extension(installation.id, signal),
+    // The list can finish polling before this detail query sees setup complete.
+    refetchInterval: (query) =>
+      installation.state === 'active' && query.state.data?.state === 'active' ? false : 2000,
+  });
+  const apply = useMutation({
+    mutationFn: (
+      update: Pick<Parameters<typeof api.updateExtensionBindings>[1], 'changes' | 'createPeople'>,
+    ) => {
+      if (!detail.data || detail.data.bindingsRevision === undefined)
+        throw new Error('Refresh the destinations.');
+      return api.updateExtensionBindings(installation.id, {
+        releaseDigest: detail.data.releaseDigest,
+        revision: detail.data.bindingsRevision,
+        ...update,
+      });
+    },
+    onSettled: async () => {
+      await detail.refetch();
+      await refresh();
+    },
+  });
+  return { detail, apply };
 }
 
 /** The release an installation runs, if this server still offers it. */

@@ -375,10 +375,6 @@ msgstr "כל מה שמשתמש בו מפסיק לפעול מיד."
 msgid "API keys"
 msgstr "מפתחות API"
 
-#: src/accounts/settings-navigation.tsx
-msgid "API keys and connected apps"
-msgstr "מפתחות API ואפליקציות מחוברות"
-
 #: src/routes/briefing/briefing.tsx
 msgid "API name"
 msgstr "שם API"
@@ -427,6 +423,14 @@ msgstr "אפשר לפנות לבעלי הארגון או למנהלי המערכ
 msgid "Ask an owner or admin of your organization to create workspaces."
 msgstr "כדי ליצור סביבות עבודה יש לפנות לבעלי הארגון או למנהל הארגון."
 
+#: src/accounts/numbers.tsx
+msgid "Ask whoever runs Retainer for you to add one."
+msgstr "אפשר לבקש ממי שמפעיל עבורך את Retainer להוסיף מספר."
+
+#: src/accounts/numbers.tsx
+msgid "Automation"
+msgstr "אוטומציה"
+
 #: src/accounts/cli-history.ts
 msgid "Automation applied"
 msgstr "אוטומציה הוחלה"
@@ -469,6 +473,10 @@ msgstr "לוח שנה"
 #: src/accounts/settings.tsx
 msgid "Call the REST API"
 msgstr "קריאה ל־REST API"
+
+#: src/accounts/numbers.tsx
+msgid "Calls"
+msgstr "שיחות"
 
 #: src/accounts/connections.tsx
 #: src/accounts/settings.tsx
@@ -552,6 +560,10 @@ msgstr "הצ׳אט אינו זמין"
 #: src/accounts/settings-navigation.tsx
 msgid "Chat privately with your workspace agent on WhatsApp"
 msgstr "שיחה פרטית ב־WhatsApp עם הסוכן של סביבת העבודה"
+
+#: src/accounts/settings.tsx
+msgid "Chat with the agent on WhatsApp"
+msgstr "צ׳אט עם הסוכן ב־WhatsApp"
 
 #: src/accounts/cli-approval.tsx
 msgid "Check request status"
@@ -785,6 +797,10 @@ msgstr "לא ניתן לטעון את חיבורי החברים"
 #: src/accounts/settings.tsx
 msgid "Couldn’t load organization settings"
 msgstr "לא ניתן לטעון את הגדרות הארגון"
+
+#: src/accounts/numbers.tsx
+msgid "Couldn’t load phone numbers"
+msgstr "לא ניתן לטעון את מספרי הטלפון"
 
 #: src/accounts/onboarding.tsx
 msgid "Couldn’t load suggested changes"
@@ -1434,6 +1450,10 @@ msgstr "חברים בטעינה…"
 msgid "Loading passkeys…"
 msgstr "מפתחות הגישה נטענים…"
 
+#: src/accounts/numbers.tsx
+msgid "Loading phone numbers…"
+msgstr "מספרי הטלפון בטעינה…"
+
 #: src/accounts/simple-sidebar.tsx
 msgid "Loading sidebar settings…"
 msgstr "הגדרות סרגל הצד בטעינה…"
@@ -1513,10 +1533,6 @@ msgstr "חבר"
 msgid "Member actions"
 msgstr "פעולות לחברים"
 
-#: src/accounts/whatsapp.tsx
-msgid "Member connections"
-msgstr "חיבורי חברים"
-
 #: src/accounts/format.ts
 msgid "Member: only the workspaces they are added to, with the role set there"
 msgstr "חברות בארגון – גישה לסביבות עבודה שהוקצו לך, בהתאם להרשאה בכל סביבה"
@@ -1524,6 +1540,10 @@ msgstr "חברות בארגון – גישה לסביבות עבודה שהוק�
 #: src/accounts/settings.tsx
 msgid "Members"
 msgstr "חברים"
+
+#: src/accounts/whatsapp.tsx
+msgid "Members using WhatsApp"
+msgstr "חברים שמחוברים ב־WhatsApp"
 
 #: src/accounts/settings-navigation.tsx
 msgid "Members, their roles and the workspace’s name"
@@ -1620,13 +1640,13 @@ msgstr "אין לך מפתח? אפשר לבקש ממי שמפעיל עבורך �
 msgid "No matching workspaces"
 msgstr "אין סביבות עבודה תואמות"
 
-#: src/accounts/whatsapp.tsx
-msgid "No member connections yet"
-msgstr "אין עדיין חיבורים של חברים"
-
 #: src/accounts/your-account.tsx
 msgid "No passkeys yet"
 msgstr "אין עדיין מפתחות גישה"
+
+#: src/accounts/numbers.tsx
+msgid "No phone numbers yet"
+msgstr "אין עדיין מספרי טלפון"
 
 #: src/accounts/member-assignments.tsx
 msgid "No records assigned to them"
@@ -1640,6 +1660,14 @@ msgstr "אין תוצאות עבור ״{0}״"
 #: src/accounts/settings.tsx
 msgid "None yet"
 msgstr "אין עדיין"
+
+#: src/accounts/numbers.tsx
+msgid "Not answered"
+msgstr "אין מענה"
+
+#: src/accounts/numbers.tsx
+msgid "Number"
+msgstr "מספר"
 
 #: src/routes/view.tsx
 msgid "Object"
@@ -1803,6 +1831,14 @@ msgstr "זיכרון אישי"
 #: src/accounts/cli-history.ts
 msgid "phone calls"
 msgstr "שיחות טלפון"
+
+#: src/accounts/numbers.tsx
+msgid "Phone numbers"
+msgstr "מספרי טלפון"
+
+#: src/accounts/settings-navigation.tsx
+msgid "Phone numbers, API keys and connected apps"
+msgstr "מספרי טלפון, מפתחות API ואפליקציות מחוברות"
 
 #: src/main.tsx
 msgid "Platform admin"
@@ -2935,9 +2971,9 @@ msgstr "מה עדיין דורש אישור?"
 msgid "What workspace roles can do"
 msgstr "הרשאות התפקידים בסביבת העבודה"
 
-#: src/accounts/settings-navigation.tsx
-msgid "WhatsApp and connected apps"
-msgstr "WhatsApp ואפליקציות מחוברות"
+#: src/accounts/numbers.tsx
+msgid "WhatsApp"
+msgstr "WhatsApp"
 
 #: src/accounts/settings-errors.tsx
 msgid "WhatsApp did not confirm delivery. Request a new code."
@@ -2952,8 +2988,12 @@ msgid "WhatsApp templates"
 msgstr "תבניות WhatsApp"
 
 #: src/accounts/settings-navigation.tsx
-msgid "WhatsApp, API keys and connected apps"
-msgstr "WhatsApp, מפתחות API ואפליקציות מחוברות"
+msgid "WhatsApp, phone numbers and connected apps"
+msgstr "WhatsApp, מספרי טלפון ואפליקציות מחוברות"
+
+#: src/accounts/settings-navigation.tsx
+msgid "WhatsApp, phone numbers, API keys and connected apps"
+msgstr "WhatsApp, מספרי טלפון, מפתחות API ואפליקציות מחוברות"
 
 #: src/accounts/your-account.tsx
 msgid "Where you have access"
@@ -2962,6 +3002,10 @@ msgstr "הרשאות הגישה שלך"
 #: src/accounts/settings-navigation.tsx
 msgid "Who has access to this workspace, and their roles"
 msgstr "למי יש גישה לסביבת העבודה ומה התפקידים שלהם"
+
+#: src/accounts/numbers.tsx
+msgid "Whoever runs Retainer for you adds numbers. Choose which one an automation answers in its setup."
+msgstr "מי שמפעיל עבורך את Retainer מוסיף מספרים. בהגדרות של כל אוטומציה בוחרים באיזה מספר היא עונה."
 
 #: src/accounts/settings.tsx
 msgid "Whoever runs Retainer for you manages members and API keys."
@@ -2988,6 +3032,10 @@ msgstr "עובד עבור <0>{0}</0>"
 msgid "Works once, for 7 days. You won't see it again."
 msgstr "תקף לשימוש אחד, במשך 7 ימים. הקישור לא יוצג שוב."
 
+#: src/accounts/numbers.tsx
+msgid "Works with"
+msgstr "ערוצים"
+
 #: src/accounts/cli-approval.tsx
 #: src/accounts/oauth.tsx
 #: src/accounts/settings-navigation.tsx
@@ -2997,10 +3045,6 @@ msgstr "סביבת עבודה"
 #: src/accounts/oauth.tsx
 msgid "Workspace access"
 msgstr "גישה לסביבות עבודה"
-
-#: src/accounts/settings.tsx
-msgid "Workspace agent on WhatsApp"
-msgstr "הסוכן של סביבת העבודה ב־WhatsApp"
 
 #: src/accounts/cli-history.ts
 msgid "Workspace agent sends"
@@ -3165,6 +3209,10 @@ msgstr "המפתח החדש שלך"
 #: src/accounts/whatsapp.tsx
 msgid "Your number is connected to another workspace."
 msgstr "המספר שלך מחובר לסביבת עבודה אחרת."
+
+#: src/accounts/whatsapp.tsx
+msgid "Your number isn’t connected."
+msgstr "המספר שלך אינו מחובר."
 
 #: src/accounts/your-account.tsx
 msgid "Your other devices are signed out. Reload to check this one."

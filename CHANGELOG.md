@@ -11,6 +11,9 @@ include breaking changes.
 - **Pages in Simple view.** The sidebar links to Pages when the server has a
   Pages address. An admin can hide the link, and a workspace that already chose
   its Simple links can add it under **Settings → Workspace**.
+- **Phone numbers in Settings.** Admins see the workspace's phone numbers under
+  **Settings → Connections**, whether each works with WhatsApp, and the
+  automation it belongs to.
 
 ### Changed
 

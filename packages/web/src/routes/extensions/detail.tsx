@@ -11,6 +11,7 @@ import {
   Server,
   Settings2,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAccount } from '../../accounts/context.js';
@@ -50,6 +51,7 @@ import { failedToLoad, QueryError, useView } from '../state.js';
 import { BindingSummary } from './bindings.js';
 import { ExtensionIcon, extensionName } from './branding.js';
 import { MemberConnectionPanel } from './connections.js';
+import { asksCreatePeople, CreatePeopleSetting } from './create-people.js';
 import { BindingDecisions } from './decisions.js';
 import { InboxAddressCard, inboxAddressSetting } from './inbox-address.js';
 import {
@@ -536,8 +538,13 @@ function SettingsForm({
       ? { label: t`Extension settings`, entries: [[t`Save extension settings`, SAVE_SHORTCUT]] }
       : undefined,
   );
-  if (!hasSettings) return <Empty title={t`No settings`} />;
-  return (
+  const people = asksCreatePeople(release) ? (
+    <ExtensionCard title={t`People`} icon={Users}>
+      <CreatePeopleSetting installation={installation} release={release} />
+    </ExtensionCard>
+  ) : null;
+  if (!hasSettings) return people ?? <Empty title={t`No settings`} />;
+  const form = (
     <form
       className="flex max-w-2xl flex-col gap-4"
       onKeyDown={(event) => submitOnShortcut(event, 's')}
@@ -595,6 +602,14 @@ function SettingsForm({
         </Muted>
       </ExtensionCard>
     </form>
+  );
+  return people ? (
+    <div className="flex max-w-2xl flex-col gap-4">
+      {people}
+      {form}
+    </div>
+  ) : (
+    form
   );
 }
 
