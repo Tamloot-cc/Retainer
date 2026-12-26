@@ -22,7 +22,7 @@ test('a member connects through the provider and back; the callback finishes onl
   await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: /^oauth-browser/ }).click();
   const own = page.getByRole('region', { name: 'Your Oauth-browser connection' });
-  await expect(own.getByLabel('History days (required)')).toHaveValue('31');
+  await expect(own.getByLabel('History days')).toHaveValue('31');
   await own.getByRole('button', { name: 'Connect with Oauth-browser' }).click();
   await expect(page.getByRole('heading', { name: 'Provider approval' })).toBeVisible();
   if (!authorize) throw new Error('Retainer never reached the authorize page');
