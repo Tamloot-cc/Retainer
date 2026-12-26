@@ -77,6 +77,7 @@ feature was built and keep that voice. For current behavior, read
 | [Voice agents](specs/voice-agents.md) | Built | Agents that answer calls, messages and web links |
 | [Outbound calls from Jobs](specs/voice-agents-outbound.md) | Built | A job that phones someone |
 | [WhatsApp templates from Jobs](specs/whatsapp-templates.md) | Built | A job that sends an approved template |
+| [WhatsApp page](specs/whatsapp-page.md) | Proposed | Members read and answer the workspace's WhatsApp chats |
 
 ### Workspace agent and chat
 

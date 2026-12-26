@@ -1169,6 +1169,8 @@ They start low and are raised from real use.
   the customer knows, before an action marked as sensitive.
 - **The workspace's own WhatsApp number,** with a rule for when the agent
   answers and when a person does (§2).
+  [whatsapp-page.md](whatsapp-page.md) §6 proposes that rule for the numbers
+  the operator assigns.
 - **A typed chat on the web,** and a talk button to embed in the
   workspace's own site.
 - **Handing a call to a person,** keypad input, and live text of a call in
