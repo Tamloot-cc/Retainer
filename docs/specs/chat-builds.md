@@ -73,7 +73,7 @@ With the product owner, 2026-11-27:
 | Draft      | An `openui-lang` fence: the program        | A `retainer-view` fence: the view's settings as JSON       | A `retainer-routine` fence naming the checked source and its preview        |
 | Check      | `check_dashboard`                          | `check_view`                                               | `validate_routine`, then `preview_routine`                                  |
 | Preview    | The dashboard, drawn in the card           | Summary, count, first rows or groups; **Open** on the page | Retainer's facts, recent matches, the dry run and the builder's report      |
-| Keep       | **Pin**, or **Update** and **Save as new** | **Save view**, or **Update** and **Save as new**           | **Propose**; an admin approves on the Routines page                         |
+| Keep       | **Save dashboard**, **Update** or **Save as new** | **Save view**, or **Update** and **Save as new**           | **Propose**; an admin approves on the Routines page                         |
 | Kept as    | A private dashboard                        | A private view                                             | A proposal; nothing runs until it is approved                               |
 | Edit later | **Edit with the agent** on the dashboard   | **Edit with the agent** on the view                        | **Edit with the agent** on the routine: a new proposal, the old one runs on |
 
@@ -104,7 +104,7 @@ voice settings offer **Edit with agent**. See [the voice agent spec](voice-agent
    route runs the same check, so a draft the check refuses is never kept,
    and the card shows its problems. A view's card runs the check when it
    opens and offers no keep button on a failed draft (views.md §6.3). A
-   dashboard's card learns of a failure when Pin is refused, and stays
+   dashboard's card learns of a failure when Save dashboard is refused, and stays
    that way: its tiles already show their own errors.
 5. **The preview uses the viewer's access** and real data. It never copies
    numbers or records into the draft.
@@ -196,7 +196,7 @@ list as it was. In place of the general intro and suggestions it shows:
 
 - **A short explanation** in the feature's words, behind the info button
   beside the title. For dashboards: "Describe it and the agent drafts it
-  with your real numbers. Pin it to keep it. Only you see it until you share
+  with your real numbers. Save the dashboard to keep it. Only you see it until you share
   it." Views say Save; automations say that one can go live as soon as its
   checks pass, and that this can be undone.
 - **The composer**, with a removable skill badge and a placeholder naming

@@ -25,7 +25,11 @@ test('Simple keeps saved dashboard data and Chat starters while direct configura
   await expect(
     page.getByRole('region', { name: 'Companies tracked' }).getByText('1', { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Dashboard actions' })).toHaveCount(0);
+  const tab = page.getByRole('button', { name: 'Dashboard: Workshop snapshot' });
+  await tab.click();
+  await expect(page.getByRole('menuitem', { name: 'Open this one first' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Edit with agent' })).toBeVisible();
   const shots = process.env.RETAINER_SIMPLE_OPERATIONS_SHOTS;
   const widths = [
@@ -40,7 +44,7 @@ test('Simple keeps saved dashboard data and Chat starters while direct configura
     await page.setViewportSize({ width: 1440, height: 900 });
   }
   await page.keyboard.press('ControlOrMeta+.');
-  await page.getByRole('button', { name: 'Dashboard actions' }).click();
+  await tab.click();
   await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.goto(`${r.url}/app/chat?new=dashboard`);

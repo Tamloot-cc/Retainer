@@ -42,11 +42,13 @@ test.describe('saved dashboards', () => {
     await retainer.request('/objects/company/views', { name: 'Leads', kind: 'table' }, key);
     await signIn(page, retainer.url, key);
     await page.getByRole('link', { name: 'Dashboards', exact: true }).click();
-    await page.getByRole('link', { name: /Pipeline/ }).click();
-    await page.getByRole('button', { name: 'Dashboard actions' }).click();
+    // The page opens on a dashboard, and its tab is its menu.
+    await expect(page).toHaveURL(new RegExp(`/dashboards/${dashboard.id}$`));
+    await page.getByRole('button', { name: 'Dashboard: Pipeline' }).click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
     await expect(page.getByText('Deleted Pipeline.')).toBeVisible();
+    await expect(page.getByText('What do you want to keep an eye on?')).toBeVisible();
     if (process.env.RETAINER_AUTOMATION_SCREENSHOTS)
       await page.screenshot({
         animations: 'disabled',
@@ -54,8 +56,7 @@ test.describe('saved dashboards', () => {
       });
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(page.getByText('Restored.')).toBeVisible();
-    // The old link works again.
-    await page.getByRole('link', { name: /Pipeline/ }).click();
+    // It opens again at its old address.
     await expect(page).toHaveURL(new RegExp(`/dashboards/${dashboard.id}$`));
 
     await page.getByRole('link', { name: 'Companies', exact: true }).click();
@@ -67,6 +68,78 @@ test.describe('saved dashboards', () => {
     await expect(page.getByText('Deleted Leads.')).toBeVisible();
     await page.getByRole('button', { name: 'Undo', exact: true }).last().click();
     await expect(page.getByRole('button', { name: /^(View: )?Leads$/ })).toBeVisible();
+  });
+
+  test('opens on a dashboard and switches between them in tabs', async ({ page, retainer }) => {
+    const key = retainer.keys.user;
+    const make = (name: string, visibility: string) =>
+      retainer.request('/dashboards', { name, program, visibility }, key);
+    const first = await make('Pipeline', 'workspace');
+    const second = await make('Team activity', 'workspace');
+    const third = await make('Renewals', 'private');
+    const at = (id: string) => new RegExp(`/dashboards/${id}$`);
+    const shot = async (name: string) => {
+      if (process.env.RETAINER_DASHBOARD_SHOTS)
+        await page.screenshot({
+          animations: 'disabled',
+          path: `${process.env.RETAINER_DASHBOARD_SHOTS}/${name}.png`,
+        });
+    };
+    const sidebar = page.getByRole('link', { name: 'Dashboards', exact: true });
+    await signIn(page, retainer.url, key);
+    await sidebar.click();
+    await expect(page).toHaveURL(at(first.id));
+    await expect(page.getByRole('region', { name: 'Companies tracked' })).toBeVisible();
+    await shot('tabs');
+
+    // The last one open comes back, until one is chosen to open first.
+    await page.getByRole('button', { name: 'Renewals', exact: true }).click();
+    await expect(page).toHaveURL(at(third.id));
+    await expect(page.getByRole('region', { name: 'Companies tracked' })).toBeVisible();
+    await page.getByRole('link', { name: 'Home', exact: true }).click();
+    await sidebar.click();
+    await expect(page).toHaveURL(at(third.id));
+    await page.getByRole('button', { name: 'Team activity', exact: true }).click();
+    const open = page.getByRole('button', { name: 'Dashboard: Team activity' });
+    await open.click();
+    await shot('tab-menu');
+    await page.getByRole('menuitem', { name: 'Open this one first' }).click();
+    await page.getByRole('button', { name: 'Pipeline', exact: true }).click();
+    await expect(page).toHaveURL(at(first.id));
+    await page.goto(`${retainer.url}/app/dashboards`);
+    await expect(page).toHaveURL(at(second.id));
+
+    await open.click();
+    await page.getByRole('menuitem', { name: 'Rename' }).click();
+    await page.getByRole('textbox', { name: 'Name' }).fill('Team');
+    await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click();
+    await expect(page.getByRole('button', { name: 'Dashboard: Team', exact: true })).toBeVisible();
+
+    // On a phone the open tab's menu holds the others.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('phone');
+    await page.getByRole('button', { name: 'Dashboard: Team', exact: true }).click();
+    await shot('phone-menu');
+    await page.getByRole('menuitemradio', { name: 'Renewals' }).click();
+    await expect(page).toHaveURL(at(third.id));
+    expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+  });
+
+  test('starts a first dashboard from a suggestion', async ({ page, retainer }) => {
+    retainer.anthropic?.enqueue({
+      blocks: [{ type: 'text', text: 'Here is a first draft.' }],
+      stopReason: 'end_turn',
+    });
+    await signIn(page, retainer.url, retainer.keys.user);
+    await page.getByRole('link', { name: 'Dashboards', exact: true }).click();
+    const suggestion = page.getByRole('button', { name: 'Deals by Stage' });
+    await expect(suggestion).toBeVisible();
+    if (process.env.RETAINER_DASHBOARD_SHOTS)
+      await page.screenshot({ path: `${process.env.RETAINER_DASHBOARD_SHOTS}/first.png` });
+    await suggestion.click();
+    await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/);
+    await expect(page.getByLabel('You')).toContainText('Deals by Stage');
+    await expect(page.getByText('Here is a first draft.')).toBeVisible();
   });
 
   test('hides a metric default while loading and displays a successful zero', async ({
@@ -96,7 +169,6 @@ test.describe('saved dashboards', () => {
     });
     try {
       await page.getByRole('link', { name: 'Dashboards', exact: true }).click();
-      await page.getByRole('link', { name: /Company count/ }).click();
       const metric = page.getByRole('region', { name: 'Companies tracked' });
       await expect(metric.getByRole('progressbar', { name: 'Loading data' })).toBeVisible();
       await expect(metric.getByText('0', { exact: true })).toHaveCount(0);
@@ -113,17 +185,16 @@ test.describe('saved dashboards', () => {
       await page.getByRole('button', { name: 'Try again' }).click();
       await expect(page.getByText('Couldn’t refresh this dashboard')).toHaveCount(0);
 
-      await page.goto(`${retainer.url}/app/dashboards`);
-      const card = page.getByRole('link', { name: /Company count/ });
-      await expect(card).toBeVisible();
+      const tab = page.getByRole('button', { name: 'Dashboard: Company count' });
+      await expect(tab).toBeVisible();
       await page.route('**/v1/dashboards', (route) => route.abort());
       await refreshVisiblePage(page);
       await expect(page.getByText('Couldn’t refresh dashboards')).toBeVisible();
-      await expect(card).toBeVisible();
+      await expect(tab).toBeVisible();
       await page.unroute('**/v1/dashboards');
       await page.getByRole('button', { name: 'Try again' }).click();
       await expect(page.getByText('Couldn’t refresh dashboards')).toHaveCount(0);
-      await expect(card).toBeVisible();
+      await expect(tab).toBeVisible();
     } finally {
       release();
     }
@@ -155,7 +226,7 @@ test.describe('saved dashboards', () => {
     const keepSignal = page.waitForResponse(
       (response) => response.url().includes('/v1/builds/') && response.url().endsWith('/keep'),
     );
-    await page.getByRole('button', { name: 'Pin', exact: true }).click();
+    await page.getByRole('button', { name: 'Save dashboard', exact: true }).click();
     const keepResponse = await keepSignal;
     expect(keepResponse.request().postDataJSON()).toEqual({ action: 'pin' });
     expect(activity.request().postDataJSON().build.draftKey).toContain(
@@ -166,13 +237,12 @@ test.describe('saved dashboards', () => {
     const ownerChat = new URL(page.url()).pathname;
     await page.reload();
     await expect(saved).toBeVisible();
-    await page.getByRole('link', { name: 'Dashboards', exact: true }).click();
     const visitSignal = page.waitForResponse(
       (response) =>
         response.url().endsWith('/v1/feature-activity') &&
         response.request().postDataJSON().event === 'open',
     );
-    await page.getByRole('link', { name: /Company snapshot/ }).click();
+    await page.getByRole('link', { name: 'Dashboards', exact: true }).click();
     const visit = await visitSignal;
     expect(visit.status()).toBe(204);
     expect(visit.request().postDataJSON()).toMatchObject({
@@ -190,9 +260,12 @@ test.describe('saved dashboards', () => {
     await expect(chart.getByRole('cell', { name: 'Lead', exact: true })).toBeVisible();
     expect(retainer.anthropic?.requests.length).toBe(callsBefore);
 
-    await page.getByRole('button', { name: 'Dashboard actions' }).click();
+    const openTab = page.getByRole('button', { name: 'Dashboard: Company snapshot' });
+    await openTab.click();
     await page.getByRole('menuitem', { name: 'Share with workspace' }).click();
+    await openTab.click();
     await expect(page.getByText(/Shared with workspace/)).toBeVisible();
+    await page.keyboard.press('Escape');
 
     const second = await browser.newPage();
     try {
@@ -276,7 +349,7 @@ test.describe('saved dashboards', () => {
     );
     await signIn(page, retainer.url, key);
     await page.goto(`${retainer.url}/app/dashboards/${selected.id}`);
-    await page.getByRole('button', { name: 'Dashboard actions' }).click();
+    await page.getByRole('button', { name: `Dashboard: ${longName}` }).click();
     await page.getByRole('menuitem', { name: 'Open source chat' }).click();
     await expect(page).toHaveURL(
       (url) =>
@@ -342,7 +415,7 @@ test.describe('saved dashboards', () => {
       await expect(
         page.getByRole('region', { name: 'Companies tracked' }).getByText('1', { exact: true }),
       ).toBeVisible();
-      await page.getByRole('button', { name: 'Pin', exact: true }).click();
+      await page.getByRole('button', { name: 'Save dashboard', exact: true }).click();
       await expect(page.getByRole('link', { name: 'Open dashboard' })).toBeVisible();
     } finally {
       await client.close();
@@ -356,9 +429,9 @@ test.describe('saved dashboards', () => {
     });
     await signIn(page, retainer.url, retainer.keys.user);
     await page.getByRole('link', { name: 'Dashboards', exact: true }).click();
-    await page.getByRole('link', { name: 'New dashboard' }).click();
+    await page.getByRole('link', { name: 'Describe your own' }).click();
     await expect(page).toHaveURL(/\/chat\?new=dashboard$/);
-    await expectHint(page, 'Chat', 'Pin it to keep it.');
+    await expectHint(page, 'Chat', 'Save the dashboard to keep it.');
     await expect(page.getByRole('button', { name: 'Remove Dashboard skill' })).toBeVisible();
     const message = page.getByRole('textbox', { name: 'Message' });
     await expect(message).toBeEmpty();

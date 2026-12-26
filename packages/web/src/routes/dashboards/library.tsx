@@ -28,6 +28,8 @@ import { isDashboardResult } from './tools.js';
 
 const Chart = lazy(() => import('./charts.js'));
 export const DashboardIssues = createContext<DashboardIssue[]>([]);
+/** Off for a saved dashboard: its tab already names it. */
+export const DashboardTitleShown = createContext(true);
 
 export function Details({ label, messages }: { label: string; messages: string[] }) {
   return (
@@ -317,12 +319,19 @@ function Metric(component: ComponentRenderProps) {
   );
 }
 
+function DashboardTitle({ children }: { children: string }) {
+  const shown = useContext(DashboardTitleShown);
+  return (
+    <h2 className={shown ? 'text-lg font-semibold' : 'sr-only'} dir="auto">
+      {children}
+    </h2>
+  );
+}
+
 const renderers: Record<DashboardComponentName, ComponentRenderer> = {
   Dashboard: ({ props, renderNode }) => (
     <div className="flex min-w-0 flex-col gap-3">
-      <h2 className="text-lg font-semibold" dir="auto">
-        {text(props.title)}
-      </h2>
+      <DashboardTitle>{text(props.title)}</DashboardTitle>
       {renderNode(props.children)}
     </div>
   ),

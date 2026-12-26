@@ -31,7 +31,7 @@ A person can ask Retainer chat or a connected MCP agent to build a pipeline
 dashboard, a view of stalled deals, a routine that flags stale records, or a
 voice agent that answers service questions. The agent learns the feature, drafts from the workspace's schema and data, and
 prepares a checked draft in Retainer. The person reviews the same draft in
-Retainer and clicks **Pin**, **Save view**, or **Propose**. An admin approves
+Retainer and clicks **Save dashboard**, **Save view**, or **Propose**. An admin approves
 a routine or publishes a voice agent before it runs live.
 
 ```mermaid
@@ -61,7 +61,7 @@ such as a dashboard statement, a view setting, or a routine manifest path.
 
 | Feature | Definition and check | Preview | Keep |
 | --- | --- | --- | --- |
-| Dashboard | Name and complete OpenUI program. Check its statements, queries, and metrics using the dashboard checker. | Render the program with the viewer's live data. | Pin privately, update an explicit target, or save a new private copy. |
+| Dashboard | Name and complete OpenUI program. Check its statements, queries, and metrics using the dashboard checker. | Render the program with the viewer's live data. | Save privately, update an explicit target, or save a new private copy. |
 | View | Object and complete settings. Check layout, fields, filters, sorting, and grouping using the views service. An edit may be supplied as changes against a named revision and resolved to a complete definition on preparation. | Show the count and first rows or groups, with **Open** for the full temporary view. | Save privately, update an explicit target, or save a new private copy. |
 | Routine | Checked `sourceId`, name, description, summary, report, optional flow, and optional preview reference. Check the source, target, report, and current type-check eligibility using the routines service. | Show Retainer's facts, current eligibility count, and the existing dry-run result when available. | Create an inactive proposal for a new routine or a new version. Approval is a separate action on the Routines page. |
 

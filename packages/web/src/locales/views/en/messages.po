@@ -33,7 +33,7 @@ msgid "· Only the time is shared"
 msgstr "· Only the time is shared"
 
 #. placeholder {0}: dashboard.name
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 msgid "“{0}” will be removed from Dashboards."
 msgstr "“{0}” will be removed from Dashboards."
 
@@ -153,6 +153,14 @@ msgstr "{label} is not empty"
 #: src/routes/views/list-state.ts
 msgid "{label}: mixed currencies"
 msgstr "{label}: mixed currencies"
+
+#: src/routes/dashboards/suggestions.ts
+msgid "{labelPlural} by {fieldLabel}"
+msgstr "{labelPlural} by {fieldLabel}"
+
+#: src/routes/dashboards/suggestions.ts
+msgid "{labelPlural} by month"
+msgstr "{labelPlural} by month"
 
 #: src/routes/views/views-state.ts
 msgid "{plural} have no date field to place on a calendar"
@@ -294,6 +302,10 @@ msgstr "Agenda"
 #: src/routes/views/view-bar.tsx
 msgid "All {0}"
 msgstr "All {0}"
+
+#: src/routes/dashboards/pages.tsx
+msgid "All dashboards"
+msgstr "All dashboards"
 
 #: src/routes/calendars/calendar-grid.tsx
 #: src/routes/calendars/calendar-model.ts
@@ -469,7 +481,7 @@ msgid "Can be restored until {until}. It comes back unpublished."
 msgstr "Can be restored until {until}. It comes back unpublished."
 
 #: src/routes/calendars/schedule-dialog.tsx
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 #: src/routes/pages/links.tsx
 #: src/routes/pages/page.tsx
 #: src/routes/views/view-bar.tsx
@@ -857,6 +869,10 @@ msgid "Dashboard actions"
 msgstr "Dashboard actions"
 
 #: src/routes/dashboards/pages.tsx
+msgid "Dashboard: {name}"
+msgstr "Dashboard: {name}"
+
+#: src/routes/dashboards/pages.tsx
 msgid "Dashboards"
 msgstr "Dashboards"
 
@@ -891,11 +907,11 @@ msgstr "Delete “{0}”?"
 msgid "Delete answers"
 msgstr "Delete answers"
 
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 msgid "Delete dashboard"
 msgstr "Delete dashboard"
 
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 msgid "Delete dashboard?"
 msgstr "Delete dashboard?"
 
@@ -921,7 +937,7 @@ msgstr "Delete…"
 
 #. placeholder {0}: dashboard.name
 #. placeholder {0}: view.name
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 #: src/routes/views/view-bar.tsx
 msgid "Deleted <0>{0}</0>."
 msgstr "Deleted <0>{0}</0>."
@@ -946,6 +962,10 @@ msgstr "descending"
 #: src/routes/views/list-controls.tsx
 msgid "Descending"
 msgstr "Descending"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Describe your own"
+msgstr "Describe your own"
 
 #: src/routes/views/view-bar.tsx
 msgid "Description"
@@ -1475,14 +1495,6 @@ msgstr "Move {0} left"
 msgid "Move {0} right"
 msgstr "Move {0} right"
 
-#: src/routes/views/view-bar.tsx
-msgid "Move earlier"
-msgstr "Move earlier"
-
-#: src/routes/views/view-bar.tsx
-msgid "Move later"
-msgstr "Move later"
-
 #: src/routes/views/list-controls.tsx
 msgid "Move left"
 msgstr "Move left"
@@ -1495,7 +1507,7 @@ msgstr "Move right"
 msgid "My calendar"
 msgstr "My calendar"
 
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 #: src/routes/pages/editor.tsx
 #: src/routes/views/view-bar.tsx
 msgid "Name"
@@ -1504,6 +1516,10 @@ msgstr "Name"
 #: src/routes/pages/parameters.tsx
 msgid "Name in the page"
 msgstr "Name in the page"
+
+#: src/routes/dashboards/suggestions.ts
+msgid "New {labelPlural} by month"
+msgstr "New {labelPlural} by month"
 
 #: src/routes/views/objects.tsx
 msgid "New {singular}"
@@ -1752,7 +1768,7 @@ msgstr "Only the view goes, for everyone in the workspace. The {0} stay."
 msgid "Only the view goes. The {0} stay."
 msgstr "Only the view goes. The {0} stay."
 
-#: src/routes/views/view-bar.tsx
+#: src/routes/dashboards/pages.tsx
 msgid "Only you"
 msgstr "Only you"
 
@@ -1801,6 +1817,10 @@ msgstr "Open in Standard"
 msgid "Open source chat"
 msgstr "Open source chat"
 
+#: src/routes/dashboards/pages.tsx
+msgid "Open this one first"
+msgstr "Open this one first"
+
 #: src/routes/views/chat-block.tsx
 msgid "Open view"
 msgstr "Open view"
@@ -1808,6 +1828,10 @@ msgstr "Open view"
 #: src/routes/pages/preview.tsx
 msgid "Opening preview…"
 msgstr "Opening preview…"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Opens first"
+msgstr "Opens first"
 
 #: src/routes/pages/personalize.tsx
 #: src/routes/pages/preview.tsx
@@ -1913,13 +1937,13 @@ msgstr "Personalized"
 msgid "Personalized link"
 msgstr "Personalized link"
 
+#: src/routes/dashboards/pages.tsx
+msgid "Pick one to start, or describe your own. The agent builds it in a chat."
+msgstr "Pick one to start, or describe your own. The agent builds it in a chat."
+
 #: src/routes/views/view-bar.tsx
 msgid "Pin as default"
 msgstr "Pin as default"
-
-#: src/routes/dashboards/chat-block.tsx
-msgid "Pin dashboard"
-msgstr "Pin dashboard"
 
 #: src/routes/views/view-bar.tsx
 msgid "Pinned default"
@@ -1962,10 +1986,6 @@ msgstr "Previous month"
 #: src/routes/calendars/page.tsx
 msgid "Previous week"
 msgstr "Previous week"
-
-#: src/routes/dashboards/pages.tsx
-msgid "Private"
-msgstr "Private"
 
 #: src/routes/pages/links.tsx
 msgid "Public"
@@ -2093,11 +2113,12 @@ msgstr "Removed field"
 msgid "Removed object"
 msgstr "Removed object"
 
+#: src/routes/dashboards/dialogs.tsx
 #: src/routes/dashboards/pages.tsx
 msgid "Rename"
 msgstr "Rename"
 
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 msgid "Rename dashboard"
 msgstr "Rename dashboard"
 
@@ -2195,6 +2216,10 @@ msgstr "Save changes for everyone"
 msgid "Save changes to this view"
 msgstr "Save changes to this view"
 
+#: src/routes/dashboards/chat-block.tsx
+msgid "Save dashboard"
+msgstr "Save dashboard"
+
 #: src/routes/pages/editor.tsx
 msgid "Save draft"
 msgstr "Save draft"
@@ -2289,10 +2314,6 @@ msgstr "Set <0>RETAINER_PAGES_ORIGIN</0> on the server."
 #: src/routes/dashboards/pages.tsx
 msgid "Share with workspace"
 msgstr "Share with workspace"
-
-#: src/routes/dashboards/pages.tsx
-msgid "Shared"
-msgstr "Shared"
 
 #: src/routes/dashboards/pages.tsx
 msgid "Shared with workspace"
@@ -2478,6 +2499,10 @@ msgstr "Start from an example"
 #: src/routes/pages/parameters.tsx
 msgid "Start with a letter, then use letters, digits and underscores."
 msgstr "Start with a letter, then use letters, digits and underscores."
+
+#: src/routes/dashboards/pages.tsx
+msgid "Stop opening this one first"
+msgstr "Stop opening this one first"
 
 #: src/routes/pages/links.tsx
 msgid "Stops working on"
@@ -2819,10 +2844,6 @@ msgstr "View data table"
 msgid "View draft"
 msgstr "View draft"
 
-#: src/routes/views/view-bar.tsx
-msgid "View menu"
-msgstr "View menu"
-
 #: src/routes/calendars/record-calendar.tsx
 msgid "View record"
 msgstr "View record"
@@ -2835,10 +2856,9 @@ msgstr "View settings"
 msgid "View tools"
 msgstr "View tools"
 
-#. placeholder {0}: tab.name
 #: src/routes/views/view-bar.tsx
-msgid "View: {0}"
-msgstr "View: {0}"
+msgid "View: {name}"
+msgstr "View: {name}"
 
 #: src/routes/views/view-bar.tsx
 msgid "Views"
@@ -2851,6 +2871,10 @@ msgstr "Visible columns"
 #: src/routes/calendars/page.tsx
 msgid "Week"
 msgstr "Week"
+
+#: src/routes/dashboards/pages.tsx
+msgid "What do you want to keep an eye on?"
+msgstr "What do you want to keep an eye on?"
 
 #: src/routes/pages/preview.tsx
 msgid "What the visitor’s page receives"

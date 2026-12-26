@@ -1571,6 +1571,14 @@ msgstr "רשומות מוזגו"
 msgid "Missing descriptions"
 msgstr "תיאורים חסרים"
 
+#: src/routes/tab-strip.tsx
+msgid "Move earlier"
+msgstr "העברה מוקדם יותר"
+
+#: src/routes/tab-strip.tsx
+msgid "Move later"
+msgstr "העברה מאוחר יותר"
+
 #: src/accounts/settings.tsx
 #: src/accounts/your-account.tsx
 msgid "Name"
@@ -1694,6 +1702,10 @@ msgstr "רק מנהל סביבת העבודה יכול לשנות את שמה."
 #: src/accounts/format.ts
 msgid "Only the workspaces they are added to, with the role set there"
 msgstr "גישה רק לסביבות העבודה שאליהן צורפו, בהתאם לתפקיד שנקבע בכל אחת מהן"
+
+#: src/routes/tab-strip.tsx
+msgid "Only you"
+msgstr "רק לך"
 
 #: src/accounts/memory.tsx
 msgid "Only you and your agents see this."

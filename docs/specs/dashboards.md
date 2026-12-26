@@ -41,7 +41,7 @@ A person asks the agent for a dashboard in plain words: "deals by stage this
 quarter, with total pipeline and the biggest open deals". The agent answers
 with a short sentence and a live dashboard, drawn in the chat: headline
 numbers, charts and tables over the workspace's records. "Show the amount
-instead of the count" changes it in place. **Pin** saves it, and it appears
+instead of the count" changes it in place. **Save dashboard** saves it, and it appears
 under **Dashboards** in the sidebar, next to Chat.
 
 A saved dashboard is a short program in OpenUI Lang, an open declarative
@@ -53,7 +53,7 @@ people can see different numbers on the same dashboard if their access
 differs, and opening one never calls a model.
 
 ```
- person ──"deals by stage…"──▶ agent ──program──▶ chat shows it live ──Pin──▶ dashboards row
+ person ──"deals by stage…"──▶ agent ──program──▶ chat shows it live ──Save─▶ dashboards row
                                 │                                               │
                  get_guide("dashboards"), describe_schema,          opened later: queries run
                  aggregate_records, check_dashboard                in the browser, no model call
@@ -518,13 +518,13 @@ largest slices and folds the rest into "Other" in the browser.
 An answer with an `openui-lang` fence shows its prose as Markdown and the
 dashboard in place, drawn as it streams. Under a finished dashboard:
 
-- **Pin to Dashboards** saves it, named by its `Dashboard` title, with this
+- **Save dashboard** saves it, named by its `Dashboard` title, with this
   chat as `chat_id`. It becomes **Saved** with a link to it.
 - In a chat a dashboard was saved from, a later version offers **Update
   "Deals"** and **Save as new**. Update changes the dashboard most recently
   saved from this chat, and names it on the button. When the new version's
   title differs from that dashboard's name, the person has probably asked
-  for a different dashboard, so **Pin to Dashboards** is the main button
+  for a different dashboard, so **Save dashboard** is the main button
   and Update the second one.
 
 Views and Routines are meant to be made in the chat the same way (§2), so
@@ -539,7 +539,7 @@ three parts are built for more than dashboards:
    of buttons under it. The dashboard renderer is what goes inside the
    frame, and knows nothing about saving.
 3. **The keep buttons.** The card takes its buttons from the feature that
-   owns the block. Dashboards gives it Pin, Update and Save as new. A view
+   owns the block. Dashboards gives it Save dashboard, Update and Save as new. A view
    would give it Save, and a routine Propose.
 
 Nothing else is made general ahead of need: no shared "draft" type on the
@@ -553,14 +553,18 @@ the spike, outside the main bundle.
 ### 8.2 Dashboards — `/app/dashboards`
 
 An item in the sidebar's top group, after Chat, shown when the agent is
-available. The page lists the dashboards the person can see, each opening at
-`/app/dashboards/:id`, which shows the dashboard full width with its name,
-who made it, **Edit with the agent**, **Share with workspace** or **Make
-private**, **Rename** and **Delete**. Empty state: "No dashboards yet. Ask
-the agent for one, such as 'deals by stage this quarter', then pin it."
+available. Since 2026-12-27 it opens on a dashboard at `/app/dashboards/:id`,
+full width, with the others the person can see as tabs above it. `FRONTEND.md`
+§5.11 says which one opens and what the tab's menu holds. The header has
+**Edit with agent** and **New dashboard**.
 
-**New dashboard** (2026-11-28), and the empty state's **Open
-chat**, open a new chat (`/chat?new=dashboard`) with the dashboards skill
+With no dashboards, the page asks "What do you want to keep an eye on?" and
+offers up to four built from the workspace's schema, such as "Deals by Stage".
+Picking one starts a chat that builds it. Someone who can't save dashboards
+gets "No dashboards yet" and **Open chat**.
+
+**New dashboard** (2026-11-28), and the first page's **Describe your
+own**, open a new chat (`/chat?new=dashboard`) with the dashboards skill
 chosen. The person describes what they want, or asks for ideas; the dashboards
 guide's **Suggesting** section covers that answer. Views and automations start
 the same way: `chat-builds.md` §5.2.
@@ -677,7 +681,7 @@ which lists copied source; plain dependencies need none.
   as agent tools with the person's access; a web chat's first message
   names the guide and a terminal chat's does not.
 - **End to end (Playwright)**: with a stubbed agent stream, a chat answer
-  renders a dashboard; Pin saves it; the Dashboards page shows it with live
+  renders a dashboard; Save dashboard saves it; the Dashboards page shows it with live
   numbers; a record change shows after reload; a viewer without access to
   an object sees that tile's error and the rest of the dashboard; a second
   person opening **Edit with the agent** on a shared dashboard gets a new

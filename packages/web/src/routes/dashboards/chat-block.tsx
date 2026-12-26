@@ -3,7 +3,6 @@ import { type BuildContext, RetainerApiError } from '@retainer/sdk';
 import type { DashboardSummary, SavedDashboard } from '@retainer/shared';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { Pin } from 'lucide-react';
 import { useId, useMemo } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { ActionGroup, Button, Notice } from '../../ui/index.js';
@@ -134,7 +133,7 @@ function KeepButtons({
           disabled={waiting || save.isPending}
           onClick={() => save.mutate(undefined)}
         >
-          <Pin size={14} /> {updateFirst ? t`Save as new` : t`Pin dashboard`}
+          {updateFirst ? t`Save as new` : t`Save dashboard`}
         </Button>
       </ActionGroup>
     </div>

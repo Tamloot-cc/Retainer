@@ -16,17 +16,11 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
-  ArrowLeft,
-  ArrowRight,
   CalendarDays,
-  ChevronDown,
-  Ellipsis,
   ListChecks,
   Lock,
   type LucideIcon,
   MessageSquarePlus,
-  Pin,
-  PinOff,
   Plus,
   Settings2,
   SlidersHorizontal,
@@ -34,11 +28,10 @@ import {
   Table2,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
 import { isolate } from '../../locales/format.js';
-import { cn } from '../../ui/core.js';
 import {
   Button,
   Checkbox,
@@ -50,13 +43,10 @@ import {
   Inset,
   Menu,
   MenuAction,
-  MenuChoice,
-  MenuChoices,
   MenuItem,
   MenuLabel,
   MenuLink,
   MenuList,
-  MenuSeparator,
   Muted,
   Notice,
   PanelBody,
@@ -70,10 +60,11 @@ import {
 import { SAVE_SHORTCUT } from '../../ui/keyboard.js';
 import { operationFailure } from '../automations/failure.js';
 import { useReport } from '../state.js';
+import { type StripTab, TabStrip } from '../tab-strip.js';
 import { UndoReport } from '../undo-report.js';
 import { useSimple, ViewContext } from '../view.js';
 import type { ColumnPrefs } from './list-state.js';
-import { aggregateLabel, moveColumn as moveTab } from './list-state.js';
+import { aggregateLabel } from './list-state.js';
 import type { MobilePanel } from './view-tools.js';
 import {
   boardGroups,
@@ -81,7 +72,6 @@ import {
   KIND_LABELS,
   LAYOUT_FIELDS,
   layoutFields,
-  orderedTabs,
   toggleHidden,
   ViewSaves,
   viewsKey,
@@ -188,260 +178,73 @@ export function ViewSwitcher({
   const { t } = useLingui();
   const simple = useSimple();
   const { set: setLevel } = useContext(ViewContext);
-  const strip = useRef<HTMLDivElement>(null);
-  const [overflow, setOverflow] = useState(false);
-  const [compact, setCompact] = useState(false);
   const selected = draft ? 'draft' : (current?.id ?? (calendar ? 'calendar' : ''));
   const { session } = useWorkspace();
   const orderKey = `retainer:view-order:v1:${session.workspace.id}:${session.actor.id}:${object.nameSingular}`;
-  const [order, setOrder] = useState<unknown>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(orderKey) ?? '[]');
-    } catch {
-      return [];
-    }
-  });
-  const dragged = useRef<string | null>(null);
-  const [target, setTarget] = useState<string | null>(null);
-  const focusSelected = useRef(false);
-  function choose(id: string) {
-    if (id === selected) return;
-    focusSelected.current = true;
-    onSelect(id);
-  }
   const allLabel = t`All ${isolate(object.labelPlural)}`;
-  const available: {
-    id: string;
-    name: string;
-    kind: SavedViewKind;
-    description?: string | null;
-    visibility?: SavedViewVisibility;
-  }[] = [
-    { id: '', name: allLabel, kind: 'table' },
+  const tab = (view: { id: string; name: string; kind: SavedViewKind }): StripTab => ({
+    id: view.id,
+    name: view.name,
+    icon: KIND_ICONS[view.kind],
+  });
+  const saved = (view: SavedView): StripTab => ({
+    ...tab(view),
+    description: view.description,
+    onlyYou: view.visibility === 'private',
+  });
+  const tabs = [
+    tab({ id: '', name: allLabel, kind: 'table' }),
     ...(calendar === undefined
       ? []
-      : [{ id: 'calendar', name: t`Calendar`, kind: 'calendar' as const }]),
-    ...views,
+      : [tab({ id: 'calendar', name: t`Calendar`, kind: 'calendar' })]),
+    ...views.map(saved),
+    ...(draft && current ? [{ ...saved(current), id: 'draft', fixed: true }] : []),
   ];
-  const tabs = orderedTabs(available, order);
-  const ids = tabs.map((tab) => tab.id);
-  const index = ids.indexOf(selected);
-  if (draft && current) tabs.push({ ...current, id: 'draft' });
-  function move(from: string, to: string) {
-    const next = moveTab(ids, from, to);
-    if (next === ids) return;
-    setOrder(next);
-    try {
-      localStorage.setItem(orderKey, JSON.stringify(next));
-    } catch {
-      /* Keep the order for this visit. */
-    }
-  }
-  function endDrag() {
-    dragged.current = null;
-    setTarget(null);
-  }
-
-  // Re-measure when labels or selection change even if the outer width is fixed.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the rendered tabs determine scrollWidth.
-  useLayoutEffect(() => {
-    const node = strip.current;
-    if (!node) return;
-    if (focusSelected.current) {
-      node.querySelector<HTMLButtonElement>('[aria-current]')?.focus({ preventScroll: true });
-      focusSelected.current = false;
-    }
-    function measure() {
-      if (!node) return;
-      setCompact((node.parentElement?.clientWidth ?? node.clientWidth) < (phone ? 380 : 230));
-      setOverflow(node.scrollWidth > node.clientWidth);
-      node.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    if (node.firstElementChild) observer.observe(node.firstElementChild);
-    if (node.parentElement) observer.observe(node.parentElement);
-    return () => observer.disconnect();
-  }, [selected, views, compact, phone, order]);
-  const choices = (
-    <MenuChoices value={selected} onChange={choose}>
-      {tabs.map((tab) => (
-        <MenuChoice
-          key={tab.id}
-          value={tab.id}
-          end={
-            tab.id === pinned ? (
-              <Pin size={13} />
-            ) : tab.visibility === 'private' ? (
-              <Lock size={13} />
-            ) : undefined
-          }
-        >
-          <IconLabel icon={KIND_ICONS[tab.kind]}>{tab.name}</IconLabel>
-        </MenuChoice>
-      ))}
-    </MenuChoices>
-  );
   return (
     <div className="relative flex min-w-0 flex-1 items-center self-end">
-      <div
-        ref={strip}
-        className={cn(
-          'flex min-w-0 items-center overflow-x-auto [scrollbar-width:none]',
-          compact && 'w-full max-w-[240px]',
-        )}
+      <TabStrip
+        tabs={tabs}
+        selected={selected}
+        phone={phone}
+        orderKey={orderKey}
+        pinned={pinned}
+        onPin={onPin}
+        onSelect={onSelect}
+        labels={{
+          open: (name) => t`View: ${name}`,
+          menu: t`View actions`,
+          list: t`Views`,
+          all: t`All views`,
+          pin: t`Pin as default`,
+          unpin: t`Unpin default view`,
+          pinned: t`Pinned default`,
+        }}
       >
-        {/* Max-content keeps equal tracks sized to the longest tab even when the strip scrolls. */}
-        <div
-          className={
-            compact ? 'w-full' : 'grid w-max shrink-0 grid-flow-col auto-cols-[minmax(168px,1fr)]'
-          }
-        >
-          {tabs.map((tab) => {
-            const active = selected === tab.id;
-            if (compact && !active) return null;
-            const Icon = pinned === tab.id ? Pin : KIND_ICONS[tab.kind];
-            const label = active ? t`View: ${tab.name}` : tab.name;
-            const button = (
-              <Button
-                variant="ghost"
-                size="small"
-                touch
-                key={tab.id}
-                draggable={!compact && tab.id !== 'draft' && ids.length > 1}
-                onDragStart={(event) => {
-                  dragged.current = tab.id;
-                  event.dataTransfer.effectAllowed = 'move';
-                  event.dataTransfer.setData('text/plain', tab.name);
-                }}
-                onDragOver={(event) => {
-                  if (dragged.current === null || tab.id === 'draft') return;
-                  event.preventDefault();
-                  setTarget(tab.id);
-                }}
-                onDrop={(event) => {
-                  if (dragged.current === null || tab.id === 'draft') return;
-                  event.preventDefault();
-                  move(dragged.current, tab.id);
-                  endDrag();
-                }}
-                onDragEnd={endDrag}
-                aria-current={active ? 'page' : undefined}
-                aria-label={label}
-                tooltip={[
-                  tab.name,
-                  tab.description,
-                  tab.visibility === 'private' ? t`Only you` : '',
-                  pinned === tab.id ? t`Pinned default` : '',
-                  active ? t`View menu` : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-                className={cn(
-                  'h-9 md:h-9 min-w-0 max-w-[240px] gap-1.5 rounded-b-none rounded-t-lg border border-transparent px-3 focus-visible:-outline-offset-2',
-                  active &&
-                    'border-border border-b-transparent bg-background text-foreground [&>svg:first-child]:text-primary',
-                  target === tab.id && 'ring-2 ring-inset ring-primary',
-                  compact && 'w-full px-1.5 @max-[23rem]/view:gap-1',
-                )}
-                onClick={active ? undefined : () => choose(tab.id)}
-              >
-                <Icon size={14} aria-hidden className={!phone && compact ? 'hidden' : undefined} />
-                <span className="truncate">{tab.name}</span>
-                {tab.visibility === 'private' && (
-                  <Lock
-                    size={11}
-                    aria-hidden
-                    className={!phone && compact ? 'hidden' : undefined}
-                  />
-                )}
-                <ChevronDown size={13} aria-hidden className={active ? undefined : 'invisible'} />
-              </Button>
-            );
-            if (!active) return button;
-            return (
-              <Menu openOnClick key={tab.id} label={t`View actions`} trigger={button}>
-                <div className="px-2 py-1 text-xs text-muted-foreground wrap-anywhere">
-                  {tab.name}
-                </div>
-                {!draft && (
-                  <MenuAction onSelect={() => onPin(pinned === selected ? null : selected)}>
-                    {pinned === selected ? <PinOff size={14} /> : <Pin size={14} />}
-                    {pinned === selected ? t`Unpin default view` : t`Pin as default`}
-                  </MenuAction>
-                )}
-                {!draft && ids.length > 1 && (
-                  <>
-                    <MenuAction
-                      disabled={index <= 0}
-                      onSelect={() => move(selected, ids[index - 1] ?? selected)}
-                    >
-                      <ArrowLeft size={14} className="rtl:rotate-180" />
-                      <Trans>Move earlier</Trans>
-                    </MenuAction>
-                    <MenuAction
-                      disabled={index < 0 || index >= ids.length - 1}
-                      onSelect={() => move(selected, ids[index + 1] ?? selected)}
-                    >
-                      <ArrowRight size={14} className="rtl:rotate-180" />
-                      <Trans>Move later</Trans>
-                    </MenuAction>
-                  </>
-                )}
-                {current && !simple && (
-                  <MenuAction onSelect={onDetails}>
-                    <ListChecks size={14} />
-                    {details ? t`Hide view settings` : t`Show view settings`}
-                  </MenuAction>
-                )}
-                {onEditAgent && (
-                  <MenuAction onSelect={onEditAgent}>
-                    <MessageSquarePlus size={14} />
-                    <Trans>Edit with the agent</Trans>
-                  </MenuAction>
-                )}
-                {current && writable && !draft && !simple && (
-                  <>
-                    <MenuAction onSelect={onEdit}>
-                      <Settings2 size={14} />
-                      <Trans>Edit view…</Trans>
-                    </MenuAction>
-                    <MenuAction destructive onSelect={onDelete}>
-                      <Trash2 size={14} />
-                      <Trans>Delete view…</Trans>
-                    </MenuAction>
-                  </>
-                )}
-                {(compact || (phone && overflow)) && tabs.length > 1 && (
-                  <>
-                    <MenuSeparator />
-                    {choices}
-                  </>
-                )}
-              </Menu>
-            );
-          })}
-        </div>
-      </div>
-      {overflow && !phone && !compact && (
-        <Menu
-          label={t`Views`}
-          trigger={
-            <Button
-              variant="ghost"
-              size="icon"
-              touch
-              className="shrink-0"
-              aria-label={t`All views`}
-            >
-              <Ellipsis size={16} />
-            </Button>
-          }
-        >
-          {choices}
-        </Menu>
-      )}
+        {current && !simple && (
+          <MenuAction onSelect={onDetails}>
+            <ListChecks size={14} />
+            {details ? t`Hide view settings` : t`Show view settings`}
+          </MenuAction>
+        )}
+        {onEditAgent && (
+          <MenuAction onSelect={onEditAgent}>
+            <MessageSquarePlus size={14} />
+            <Trans>Edit with the agent</Trans>
+          </MenuAction>
+        )}
+        {current && writable && !draft && !simple && (
+          <>
+            <MenuAction onSelect={onEdit}>
+              <Settings2 size={14} />
+              <Trans>Edit view…</Trans>
+            </MenuAction>
+            <MenuAction destructive onSelect={onDelete}>
+              <Trash2 size={14} />
+              <Trans>Delete view…</Trans>
+            </MenuAction>
+          </>
+        )}
+      </TabStrip>
       {writable && (
         <AddView
           object={object}

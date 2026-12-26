@@ -1074,12 +1074,12 @@ msgid "Describe a view…"
 msgstr "Describe a view…"
 
 #: src/routes/agent/starter.ts
-msgid "Describe it and the agent drafts it with your real numbers. Pin it to keep it. Only you see it until you share it."
-msgstr "Describe it and the agent drafts it with your real numbers. Pin it to keep it. Only you see it until you share it."
+msgid "Describe it and the agent drafts it with your real numbers. Save the dashboard to keep it. Only you see it until you share it."
+msgstr "Describe it and the agent drafts it with your real numbers. Save the dashboard to keep it. Only you see it until you share it."
 
 #: src/routes/agent/starter.ts
-msgid "Describe it and the agent drafts it with your real numbers. Pin it to share it with the workspace."
-msgstr "Describe it and the agent drafts it with your real numbers. Pin it to share it with the workspace."
+msgid "Describe it and the agent drafts it with your real numbers. Save the dashboard to share it with the workspace."
+msgstr "Describe it and the agent drafts it with your real numbers. Save the dashboard to share it with the workspace."
 
 #: src/routes/agent/starter.ts
 msgid "Describe the {plural} you want to see, and how to sort or group them. Save the view to keep it. Only you see it until you share it."

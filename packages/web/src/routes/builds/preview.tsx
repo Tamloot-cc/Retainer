@@ -37,7 +37,7 @@ import {
 } from '../voice-agents/preview.js';
 
 const labels: Record<FeatureBuildAction, MessageDescriptor> = {
-  pin: msg`Pin`,
+  pin: msg`Save dashboard`,
   save_view: msg`Save view`,
   update: msg`Update`,
   save_as_new: msg`Save as new`,
@@ -117,7 +117,6 @@ function KeptBuild({
   });
   function statusText() {
     if (currentDraft !== receipt.draftId) return t`Another revision was kept.`;
-    if (receipt.action === 'pin') return t`Pinned`;
     if (feature !== 'voice_agent') return t`Saved`;
     if (publication?.state === 'changed') return t`Voice review changed`;
     if (publication?.state === 'published') return t`Voice published`;

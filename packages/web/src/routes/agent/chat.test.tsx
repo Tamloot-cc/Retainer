@@ -873,7 +873,7 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
   const companies = { nameSingular: 'company', namePlural: 'companies', labelPlural: 'Companies' };
 
   it.each([
-    ['dashboard', {}, /Pin it to keep it/, 'Dashboard'],
+    ['dashboard', {}, /Save the dashboard to keep it/, 'Dashboard'],
     ['view', { object: 'company' }, /Save the view to keep it/, 'View · \u2068Companies\u2069'],
     ['automation', {}, /It can go live as soon as its checks pass/, 'Automation'],
   ] as const)('opens with the %s skill, creating no chat', async (kind, extra, about, badge) => {

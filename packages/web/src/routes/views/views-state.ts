@@ -286,21 +286,6 @@ export function timeOf(field: FieldView, value: unknown): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : clockTime(date);
 }
 
-/** Keep only available tabs and append new ones in their original order. */
-export function orderedTabs<T extends { id: string }>(tabs: T[], order: unknown): T[] {
-  if (!Array.isArray(order)) return tabs;
-  const remaining = new Map(tabs.map((tab) => [tab.id, tab]));
-  const result: T[] = [];
-  for (const id of order) {
-    const tab = remaining.get(id);
-    if (tab) {
-      result.push(tab);
-      remaining.delete(id);
-    }
-  }
-  return [...result, ...remaining.values()];
-}
-
 /** Object search requires every word to match. Keep the temporary constraint out of the view definition. */
 export function combineListSearch(saved: string, temporary: string): string | undefined {
   return [saved.trim(), temporary.trim()].filter(Boolean).join(' ') || undefined;

@@ -664,11 +664,11 @@ test.describe('chat drafts and first-run actions', () => {
   }) => {
     await signIn(page, r.url, r.keys.user);
     await page.goto(`${r.url}/app/dashboards`);
-    await expect(page.getByText('No dashboards yet')).toBeVisible();
+    await expect(page.getByText('What do you want to keep an eye on?')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Open chat' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'New dashboard' })).toHaveCount(1);
+    await expect(page.getByRole('link', { name: 'Describe your own' })).toHaveCount(1);
     await capture(page, 'dashboard-empty');
-    await page.getByRole('link', { name: 'New dashboard' }).click();
+    await page.getByRole('link', { name: 'Describe your own' }).click();
     await expect(page).toHaveURL(/\/chat\?new=dashboard$/);
     await page.goto(`${r.url}/app/chat`);
     await expectHint(page, 'Chat', 'Only you can see your chats.');
@@ -684,7 +684,7 @@ test.describe('chat drafts and first-run actions', () => {
       const mobile = await phone.newPage();
       await signIn(mobile, r.url, r.keys.reader);
       await mobile.goto(`${r.url}/app/dashboards`);
-      await expect(mobile.getByRole('link', { name: 'New dashboard' })).toHaveCount(0);
+      await expect(mobile.getByRole('link', { name: 'Describe your own' })).toHaveCount(0);
       await expect(mobile.getByRole('link', { name: 'Open chat' })).toHaveAttribute(
         'href',
         '/app/chat',
@@ -717,12 +717,12 @@ test.describe('chat drafts and first-run actions', () => {
         for (const width of [320, 390]) {
           await author.setViewportSize({ width, height: width === 320 ? 568 : 844 });
           await author.goto(`${r.url}/app/dashboards`);
-          await touchTarget(author.getByRole('link', { name: 'New dashboard' }));
-          await author.goto(`${r.url}/app/dashboards/${dashboard.id}`);
+          await expect(author).toHaveURL(new RegExp(`/dashboards/${dashboard.id}$`));
           await adjacentTargets(
             author.getByRole('button', { name: 'Edit with agent' }),
-            author.getByRole('button', { name: 'Dashboard actions' }),
+            author.getByRole('link', { name: 'New dashboard' }),
           );
+          await touchTarget(author.getByRole('button', { name: 'Dashboard: Company count' }));
           if (width === 390) await capture(author, 'dashboard-touch');
           await author.goto(`${r.url}/app/chat/${thread.id}`);
           await touchTarget(author.getByRole('link', { name: 'New chat' }));
