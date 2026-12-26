@@ -49,11 +49,11 @@ const thinking = (n: number) => ({
 async function turn(
   sessionId: string,
   text: string,
-  options: { pollIntervalMs?: number } = {},
+  options: { pollIntervalMs?: number; reportRetryMs?: number } = {},
 ): Promise<{ outcome: TurnOutcome; sse: string; chunks: Array<Record<string, unknown>> }> {
   const claim = await client.claim(sessionId, { streamToken: 'stream-token', title: text });
   const running = await runTurn(
-    { api: client, mastraUrl: db.mastraUrl, pollIntervalMs: options.pollIntervalMs },
+    { api: client, mastraUrl: db.mastraUrl, ...options },
     { claim, text },
   );
   const sse = await new Response(running.stream).text();
@@ -450,13 +450,7 @@ describe('a chat turn', () => {
 
   it('never resends a response that has started to stream', async () => {
     anthropic.enqueue({ ...answerStep(), dropAfterEvents: 3 }, answerStep());
-    const { outcome, chunks } = await turn(crypto.randomUUID(), 'Hello');
-    console.log(
-      'DBG',
-      anthropic.requests.length,
-      JSON.stringify(outcome),
-      JSON.stringify(chunks).slice(0, 1500),
-    );
+    const { outcome } = await turn(crypto.randomUUID(), 'Hello');
     expect(anthropic.requests).toHaveLength(1);
     expect(outcome.status).not.toBe('completed');
   });
@@ -482,7 +476,7 @@ describe('a chat turn', () => {
   it('ends the turn when a report cannot be made', async () => {
     api.reportStatus = 500;
     anthropic.enqueue(toolStep, answerStep());
-    const { outcome } = await turn(crypto.randomUUID(), 'Hello');
+    const { outcome } = await turn(crypto.randomUUID(), 'Hello', { reportRetryMs: 0 });
     expect(outcome).toMatchObject({ status: 'failed', errorCode: 'report_failed' });
     expect(anthropic.requests).toHaveLength(1);
   });

@@ -273,7 +273,8 @@ describe('signed run credentials and transactional admission', () => {
     expect(normal.status).toBe(201);
     expect(run.status).toBe(201);
     expect(run.body.id).not.toBe(normal.body.id);
-    await db.owner`update extension_write_budgets set window_start=date_trunc('minute',clock_timestamp()),count=59 where installation_id=${id}`;
+    // A window ahead of the clock: no new minute can begin and reset the count.
+    await db.owner`update extension_write_budgets set window_start=window_start+interval '1 hour',count=59 where installation_id=${id}`;
     const writes = await Promise.all(
       [1, 2].map((n) =>
         t.request('/v1/objects/company/records', {

@@ -20,6 +20,8 @@ export class GranolaProvider {
     private readonly key: string,
     private readonly signal: AbortSignal,
     private readonly transport: typeof fetch = fetch,
+    /** `pacingMs` is the minimum spacing between requests; tests set 0. */
+    private readonly options: { pacingMs?: number } = {},
   ) {}
   async request<T>(
     path: string,
@@ -40,7 +42,7 @@ export class GranolaProvider {
       throw new GranolaError('invalid_provider_path');
     const wait = this.nextRequest - Date.now();
     if (wait > 0) await delay(wait, undefined, { signal: this.signal });
-    this.nextRequest = Date.now() + 250;
+    this.nextRequest = Date.now() + (this.options.pacingMs ?? 250);
     const url = new URL(path, GRANOLA_ORIGIN);
     for (const [name, value] of Object.entries(options.query ?? {}))
       url.searchParams.set(name, value);

@@ -434,6 +434,8 @@ export async function executeGranola(
   invocation: Invocation,
   signal: AbortSignal,
   transport: typeof fetch = fetch,
+  /** Test seam: request pacing. Production uses the default. */
+  options: { pacingMs?: number } = {},
 ): Promise<ExecutionResult> {
   const sdk = new RetainerClient({
     baseUrl: invocation.apiOrigin,
@@ -443,7 +445,7 @@ export async function executeGranola(
   const id = invocation.installationId;
   try {
     const key = await sdk.extensionSecret(id, 'apiKey'),
-      provider = new GranolaProvider(key.value, signal, transport);
+      provider = new GranolaProvider(key.value, signal, transport, options);
     if (invocation.functionId === GRANOLA.cleanup) {
       await cleanup(sdk, id, provider);
       return { status: 'succeeded' };

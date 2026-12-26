@@ -380,7 +380,7 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
       source,
       inputSchema: visitInput,
       grantCeiling: { records: [], model: true, tools: [] },
-      limits: { maxRuns: 3, maxDays: 1, maxSends: 0, runSeconds: 4 },
+      limits: { maxRuns: 3, maxDays: 1, maxSends: 0, runSeconds: 9 },
       intentSteps: { followUp: { scope: 'batch', operation: 'agent.turn' } },
     }),
   );
@@ -399,6 +399,7 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
     const note = index === 17 ? confirmation : `Accepted note ${index}.`;
     await jobs.note(owner, jobId, note.padEnd(4000, 'x'), `visit-note-${index}`);
   }
+  let polls = 0;
   const execute = async (claim: ClaimedJobRun, signal = AbortSignal.timeout(10_000)) => {
     const effectsUntil = required(claim.run.effects_until);
     const invocation: JobInvocation = {
@@ -413,7 +414,10 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
       artifact: checked,
       runToken: await tokens.issueJob(claim.lease, effectsUntil),
     };
-    return executeJobPlan(invocation, signal, app.inProcessFetch);
+    return executeJobPlan(invocation, signal, (url, init) => {
+      if (init?.method === 'GET' && String(url).includes('/effects/')) polls++;
+      return app.inProcessFetch(url, init);
+    });
   };
   let deliveries = 0;
   let markFirstTurn!: (turn: { url: string; key: string }) => void;
@@ -485,8 +489,9 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
           markFirstTurn({ url, key });
           return;
         }
-        // A visit can finish after the usual third runner poll on a short lease.
-        await delay(1800);
+        // A run this short polls faster: at the usual pace, eight polls outlast it.
+        const seen = polls;
+        await vi.waitFor(() => expect(polls - seen).toBeGreaterThanOrEqual(8), 9_000);
         const { notes, ...report } = output;
         const close = await app.request(`${url}/close`, {
           key,
@@ -502,7 +507,7 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
   });
   const claim = required(await engine.claim(workspaceId, jobId));
   expect(Buffer.byteLength(JSON.stringify(claim.deliveries))).toBeGreaterThan(65_536);
-  expect(required(claim.run.effects_until).getTime() - claim.run.claimed_at.getTime()).toBe(4000);
+  expect(required(claim.run.effects_until).getTime() - claim.run.claimed_at.getTime()).toBe(9000);
   const firstAbort = new AbortController();
   let firstWorker: Promise<void> | undefined;
   const firstRun = execute(

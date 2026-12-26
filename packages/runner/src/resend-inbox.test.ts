@@ -322,6 +322,7 @@ function harness(options: { address?: string; name?: string; workspaceId?: strin
       new AbortController().signal,
       transport,
       () => now,
+      { replayDelaysMs: [0, 0] },
     );
 
   /** Drains the poll, then imports every queued child, like the queue would. */

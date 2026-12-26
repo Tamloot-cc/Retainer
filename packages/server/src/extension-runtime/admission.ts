@@ -8,6 +8,30 @@ import { AppError } from '../errors.js';
 import { admitCalendarCopyReceipt, admitExtensionJob } from '../job-runtime/extension-tools.js';
 import { isPartialReleaseJob } from './lifecycle.js';
 
+/**
+ * Counts one write against the installation's (or its connection's) 60 a minute.
+ * A write can read the clock, wait for the row and arrive after the next minute
+ * has begun, so the window only moves forward: a late write counts in the later one.
+ */
+async function spendWrite(
+  tx: Tx,
+  workspace: string,
+  installationId: string,
+  connectionId: string | null = null,
+) {
+  const [budget] =
+    await tx`insert into extension_write_budgets as b(workspace_id,installation_id,connection_id,window_start,count)
+    values(${workspace},${installationId},${connectionId},date_trunc('minute',clock_timestamp()),1)
+    on conflict(workspace_id,installation_id,connection_id) do update set
+      window_start=greatest(b.window_start,excluded.window_start),
+      count=case when b.window_start<excluded.window_start then 1 else b.count+1 end
+    where b.window_start<excluded.window_start or b.count<60 returning count`;
+  if (!budget)
+    throw new AppError(429, 'quota_exceeded', 'installation write budget exceeded', {
+      retryAfterSeconds: 60,
+    });
+}
+
 /** Called after the schema lock, before idempotency or record locks. */
 export async function admitRun(
   tx: Tx,
@@ -103,19 +127,7 @@ export async function admitRun(
     throw new AppError(403, 'forbidden', 'run scopes exceed the current installation grant');
   if (write && !run.scopes.includes('write'))
     throw new AppError(403, 'forbidden', 'run credential requires write scope');
-  if (write) {
-    const [budget] =
-      await tx`insert into extension_write_budgets(workspace_id,installation_id,connection_id,window_start,count)
-      values(${workspace},${run.installationId},${run.connectionId ?? null},date_trunc('minute',clock_timestamp()),1)
-      on conflict(workspace_id,installation_id,connection_id) do update set
-        window_start=excluded.window_start,
-        count=case when extension_write_budgets.window_start<>excluded.window_start then 1 else extension_write_budgets.count+1 end
-      where extension_write_budgets.window_start<>excluded.window_start or extension_write_budgets.count<60 returning count`;
-    if (!budget)
-      throw new AppError(429, 'quota_exceeded', 'installation write budget exceeded', {
-        retryAfterSeconds: 60,
-      });
-  }
+  if (write) await spendWrite(tx, workspace, run.installationId, run.connectionId);
   return {
     actor: {
       type: installation.granted_actor,
@@ -183,18 +195,7 @@ export async function admitInstallation(
     >`select retainer_extension_oauth_client_active(${credential.client_id}) as allowed`;
     if (!client?.allowed) throw new AppError(401, 'unauthorized', 'standalone client is disabled');
   }
-  if (write) {
-    const [budget] =
-      await tx`insert into extension_write_budgets(workspace_id,installation_id,window_start,count)
-      values(${workspace},${binding.installationId},date_trunc('minute',clock_timestamp()),1)
-      on conflict(workspace_id,installation_id,connection_id) do update set window_start=excluded.window_start,
-        count=case when extension_write_budgets.window_start<>excluded.window_start then 1 else extension_write_budgets.count+1 end
-      where extension_write_budgets.window_start<>excluded.window_start or extension_write_budgets.count<60 returning count`;
-    if (!budget)
-      throw new AppError(429, 'quota_exceeded', 'installation write budget exceeded', {
-        retryAfterSeconds: 60,
-      });
-  }
+  if (write) await spendWrite(tx, workspace, binding.installationId);
   return {
     actor: { type: installation.granted_actor, id: binding.installationId },
     scopes: binding.scopes,

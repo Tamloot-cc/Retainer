@@ -192,6 +192,7 @@ async function setup(modelKey = true) {
       },
       new AbortController().signal,
       (url, init) => app.inProcessFetch(url, init),
+      { pacingMs: 0 },
     );
     await queue.complete(job, result);
     return result;

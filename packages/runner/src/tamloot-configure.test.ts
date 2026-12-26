@@ -150,7 +150,7 @@ function configure(answer: Answer, options: { model?: boolean; bindings?: unknow
     saved,
     prompts,
     transport,
-    run: () => executeTamloot(invocation, new AbortController().signal, transport),
+    run: () => executeTamloot(invocation, new AbortController().signal, transport, { pacingMs: 0 }),
   };
 }
 const sent = (prompt: Record<string, unknown> | undefined) =>

@@ -588,6 +588,38 @@ describe('standalone installation keys with real RLS Postgres', () => {
       if (result.status === 'rejected')
         expect(result.reason).toMatchObject({ code: 'quota_exceeded' });
   });
+  it('never moves the write window back for writes that arrive from an earlier minute', async () => {
+    const h = await setup(),
+      caller = await lookupInstallationKey(app.sql, (await h.issue()).key);
+    if (!caller) throw new Error('missing caller');
+    const spend = (writes: number) =>
+      Promise.allSettled(
+        Array.from({ length: writes }, () => withWrite(app.sql, caller, async () => undefined)),
+      );
+    const budget = async () =>
+      (
+        await db.owner`select window_start,count from extension_write_budgets where installation_id=${h.installation.id}`
+      )[0];
+    await spend(1);
+    // Another writer has already opened a later window, so every write below is a late one.
+    const [later] =
+      await db.owner`update extension_write_budgets set window_start=window_start+interval '1 hour',count=50
+        where installation_id=${h.installation.id} returning window_start`;
+    const outcomes = await spend(16);
+    expect(outcomes.filter((r) => r.status === 'fulfilled')).toHaveLength(10);
+    for (const result of outcomes)
+      if (result.status === 'rejected')
+        expect(result.reason).toMatchObject({ code: 'quota_exceeded' });
+    expect(await budget()).toEqual({ window_start: later?.window_start, count: 60 });
+    // A window that has passed still gives way to a new one.
+    const [passed] =
+      await db.owner`update extension_write_budgets set window_start=window_start-interval '2 hours'
+        where installation_id=${h.installation.id} returning window_start`;
+    expect((await spend(1))[0]?.status).toBe('fulfilled');
+    const renewed = await budget();
+    expect(renewed?.count).toBe(1);
+    expect(renewed?.window_start.getTime()).toBeGreaterThan(passed?.window_start.getTime());
+  });
 });
 
 describe('standalone credentials bind to the grant, not the release (grant_generation)', () => {

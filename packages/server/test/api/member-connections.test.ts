@@ -369,7 +369,12 @@ describe('member connection API, broker and execution with real Postgres', () =>
         if (!caller.run) throw new Error('run missing');
         return admitRun(tx, h.workspace, caller.run, true);
       });
-    // The record creation already spent one of Dana's sixty writes.
+    // The record creation already spent one of Dana's sixty writes. A window ahead of
+    // the clock keeps the count when a new minute begins.
+    const [spent] =
+      await db.owner`update extension_write_budgets set window_start=window_start+interval '1 hour'
+        where installation_id=${h.id} and connection_id=${a.cid} returning count`;
+    expect(spent?.count).toBe(1);
     await Promise.all(Array.from({ length: 59 }, () => spend(one)));
     await expect(spend(one)).rejects.toMatchObject({ code: 'quota_exceeded' });
     await expect(spend(two)).resolves.toMatchObject({ actor: { type: 'integration', id: h.id } });

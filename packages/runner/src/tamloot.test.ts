@@ -47,7 +47,9 @@ describe('Tamloot release and provider boundaries', () => {
       });
       return Response.json({ secret: 'do not expose' }, { status: 401 });
     };
-    const provider = new TamlootProvider('private-key', new AbortController().signal, transport);
+    const provider = new TamlootProvider('private-key', new AbortController().signal, transport, {
+      pacingMs: 0,
+    });
     await expect(provider.request('/v1/me', z.unknown())).rejects.toMatchObject({
       code: 'provider_unauthorized',
       message: 'provider_unauthorized',
@@ -69,8 +71,11 @@ describe('Tamloot release and provider boundaries', () => {
       ['/v1/sessions/12345678-1234-1234-1234-123456789abc', 404, 'provider_session_deleted'],
       ['/v1/me', 429, 'provider_rate_limited'],
     ] as const) {
-      const provider = new TamlootProvider('key', new AbortController().signal, async () =>
-        Response.json({}, { status, headers: { 'retry-after': '120' } }),
+      const provider = new TamlootProvider(
+        'key',
+        new AbortController().signal,
+        async () => Response.json({}, { status, headers: { 'retry-after': '120' } }),
+        { pacingMs: 0 },
       );
       await expect(provider.request(path, z.unknown())).rejects.toMatchObject({
         code,
@@ -84,6 +89,7 @@ describe('Tamloot release and provider boundaries', () => {
         'key',
         new AbortController().signal,
         async () => new Response(body),
+        { pacingMs: 0 },
       );
       await expect(provider.request('/v1/me', z.unknown())).rejects.toMatchObject({
         code: body.length > 100 ? 'provider_content_too_large' : 'provider_invalid_response',

@@ -214,6 +214,7 @@ async function setup(enableWebhooks = false) {
       },
       new AbortController().signal,
       transport,
+      { pacingMs: 0 },
     );
     await queue.complete(job, result);
     return result;

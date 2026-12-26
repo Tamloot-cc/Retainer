@@ -28,6 +28,8 @@ import { parsePinnedTools } from './tools.js';
 export const TURN_GRACE_MS = 60_000;
 /** How often the runtime asks the API whether the turn was cancelled (spec §6.5). */
 export const POLL_INTERVAL_MS = 5_000;
+/** The first wait before a step's report is sent again; each later one adds as much. */
+const REPORT_RETRY_MS = 300;
 /** Titles are the start of the first message (spec §3.1). */
 export const TITLE_LENGTH = 80;
 
@@ -47,6 +49,8 @@ export type TurnDeps = {
   mastraUrl: string;
   pollIntervalMs?: number;
   graceMs?: number;
+  /** The base wait between tries of a step's report; tests set 0. */
+  reportRetryMs?: number;
 };
 
 /** The first 80 characters of a message's text, whitespace collapsed. */
@@ -440,7 +444,7 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
         return answer;
       } catch (error) {
         if (error instanceof RuntimeApiError && error.status >= 400 && error.status < 500) break;
-        await sleep(300 * (attempt + 1));
+        await sleep((deps.reportRetryMs ?? REPORT_RETRY_MS) * (attempt + 1));
       }
     }
     // A step that can't be counted ends the turn rather than start another
