@@ -2,8 +2,9 @@
 
 Status: **proposed** 2026-12-26, revised the same day: the page and Automations
 don't depend on each other, and the feature stays out of existing code (§3.2).
-Only §6.2 is built. High level: what it does and what it must hold. It says how
-to build it only where that keeps the feature separate.
+Only §6.2 is built. A read-only [version 0](whatsapp-page-v0.md) comes first.
+High level: what it does and what it must hold. It says how to build it only
+where that keeps the feature separate.
 
 A page where members read and answer every WhatsApp chat of the workspace.
 Today people write to the workspace's numbers, automations answer, and a
@@ -55,8 +56,9 @@ or the WhatsApp extension ([whatsapp-coexistence.md](whatsapp-coexistence.md)).
 ## 3. One record of every message
 
 **Every message to or from a workspace number is stored once, as its own
-row, whether or not an automation answers it or the page is on.** The one
-exception is a flood from a single sender, which the chat shows. This is the
+row, whether or not an automation answers it or the page is on.** The
+exceptions are a flood from a single sender, which the chat shows, and a copy
+that fails to save, which never holds up an automation (§3.2). This is the
 main work in version 1. Today most messages are stored, but not all, and not
 in a form a page can use:
 
@@ -119,18 +121,20 @@ under `/v1/whatsapp-chats`.
 
 Both folders can be changed, or removed, without rewriting Automations.
 
-- **Incoming:** the Twilio webhook makes one new call. It stores the message in
-  the channel, then passes it to Automations as today. Both are safe to
-  repeat, so when Twilio delivers a message again, whichever step failed is
-  completed.
+- **Incoming:** the Twilio webhook makes one new call. It passes the message to
+  Automations as today, and stores it in the channel. If one fails, the other
+  still happens. Both are safe to repeat.
 - **Outgoing:** Automations already send through two functions they are given,
   one for text (`CustomerMessageSender`) and one for templates
   (`WhatsAppProvider`). Where each process starts, the channel wraps both. The
-  wrapped function stores the message, sends it and keeps the result, so all
-  three of today's ways to send are covered.
-- **What the callers add** is the workspace, the author and their own ID for
-  the message, so a retry stays one row. Their queues, limits and retries stay
-  as they are. The text sender starts returning Twilio's message ID.
+  wrapped function sends the message, then stores it with the result, so all
+  three of today's ways to send are covered. Storing never stops, delays or
+  repeats an automation's message. If it fails, the page may miss that message.
+  Only a member's message is stored before it is sent (§8).
+- **What the callers add** is the workspace, the author, their own ID for the
+  message, so a retry stays one row, and a template's filled-in text and button
+  labels. Their queues, limits and retries stay as they are. The text sender
+  starts returning Twilio's message ID.
 - **Twilio's code stays where it is.** The channel is given it at startup, as
   Core can't import `voice-agents`.
 - **Logging:** the page gives the channel a function, also at startup. The
@@ -469,6 +473,10 @@ Governance, privacy and security:
 | Usage and cost by number | Twilio's console |
 
 ## 14. Delivery
+
+[Version 0](whatsapp-page-v0.md) comes first: the channel without member
+sending and delivery reports, then a page that only reads. The steps below
+extend it and replace none of its tables.
 
 1. **The channel** (§3): its folder and tables, the call in the webhook, the
    wrapped senders, delivery reports, and username senders. Useful alone, as
