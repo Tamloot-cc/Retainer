@@ -3,6 +3,7 @@ import {
   LINKEDIN_SNAPSHOT_LIMITS,
   LINKEDIN_SYNC_MODE,
   nameSpeakersSchema,
+  readCapped,
   recordingPartSchema,
   recordingSettingsSchema,
   sealRecordingSchema,
@@ -17,7 +18,7 @@ import { recheckRecorder } from '../../db/recorder.js';
 import { inWorkspace } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
 import type { FileStorage } from '../../file-storage/contract.js';
-import { idParam, limitParam, readBody, readCapped } from '../../http/request.js';
+import { idParam, limitParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import {
   DELIVERY_MAX_BYTES,

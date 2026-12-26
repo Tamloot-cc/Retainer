@@ -1,6 +1,11 @@
 import type { CustomerSession } from '@retainer/shared';
 import { expect, it, vi } from 'vitest';
-import { anthropicCustomerModel, type CustomerTextModel, runCustomerReply } from './customer.js';
+import {
+  anthropicCustomerModel,
+  CustomerFilesRefused,
+  type CustomerTextModel,
+  runCustomerReply,
+} from './customer.js';
 
 const session = (): CustomerSession => ({
   instructions: 'Test instructions',
@@ -224,7 +229,16 @@ it('shows the model each file with its message, and goes on without one it canno
   const input = {
     session: {
       ...session(),
-      opening: { history: [{ role: 'customer' as const, text: '[photo]', at, messageId: 'b' }] },
+      opening: {
+        history: [
+          {
+            role: 'customer' as const,
+            text: '[photo]',
+            at,
+            file: { messageId: 'b', type: 'image/jpeg' },
+          },
+        ],
+      },
     },
     action: vi.fn(),
     text: '[PDF] And this?',
@@ -241,24 +255,26 @@ it('shows the model each file with its message, and goes on without one it canno
     { role: 'user', text: '[PDF] And this?', file: pdf },
   ];
   const withoutFiles = withFiles.map(({ role, text }) => ({ role, text }));
-  const tried = async (statusCode: number) => {
+  const tried = async (error: Error) => {
     const model = vi
       .fn<CustomerTextModel>()
-      .mockRejectedValueOnce(Object.assign(new Error('provider'), { statusCode }))
+      .mockRejectedValueOnce(error)
       .mockResolvedValueOnce(reply);
     expect((await runCustomerReply({ ...input, model })).status).toBe('reply_ready');
     return model.mock.calls.map(([, messages]) => messages);
   };
-  expect(await tried(400)).toEqual([withFiles, withoutFiles]);
+  expect(await tried(new CustomerFilesRefused())).toEqual([withFiles, withoutFiles]);
   // A busy provider says nothing about the file.
-  expect(await tried(529)).toEqual([withFiles, withFiles]);
+  expect(await tried(new Error('Overloaded'))).toEqual([withFiles, withFiles]);
 });
 
 it('sends photos and PDFs in the provider’s own format', async () => {
   let body: { messages: unknown[] } | undefined;
   vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+  let refuse = false;
   vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
     body = JSON.parse(String(init.body));
+    if (refuse) return Response.json({ type: 'error' }, { status: 400 });
     return Response.json({
       type: 'message',
       id: 'msg_1',
@@ -271,8 +287,10 @@ it('sends photos and PDFs in the provider’s own format', async () => {
     });
   });
   try {
-    await anthropicCustomerModel()(
-      { ...session(), model: { provider: 'anthropic', model: 'claude-sonnet-5-6' } },
+    const model = anthropicCustomerModel();
+    const real = { ...session(), model: { provider: 'anthropic', model: 'claude-sonnet-5-6' } };
+    await model(
+      real,
       [
         { role: 'user', text: '[photo]', file: { mediaType: 'image/png', data: Buffer.from('a') } },
         { role: 'assistant', text: 'Got it.' },
@@ -304,6 +322,12 @@ it('sends photos and PDFs in the provider’s own format', async () => {
         ],
       },
     ]);
+    refuse = true;
+    const ask = (message: { file?: { mediaType: string; data: Uint8Array } }) =>
+      model(real, [{ role: 'user', text: 'Hi', ...message }], AbortSignal.timeout(1000));
+    const locked = { file: { mediaType: 'application/pdf', data: new Uint8Array([1]) } };
+    await expect(ask(locked)).rejects.toThrow(CustomerFilesRefused);
+    await expect(ask({})).rejects.not.toThrow(CustomerFilesRefused);
   } finally {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();

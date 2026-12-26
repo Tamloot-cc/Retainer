@@ -1,10 +1,10 @@
 import {
   actionInChannel,
   type CustomerChannel,
+  type CustomerHistory,
   type CustomerModel,
   type CustomerSession,
   type CustomerTool,
-  type CustomerTranscript,
   type VoiceAgentDefinition,
 } from '@retainer/shared';
 import type { AgentGoal } from '../db/agent-work.js';
@@ -102,7 +102,7 @@ export function compileCustomerSession(
   channel: CustomerChannel,
   customer: CustomerNumber,
   brief: string,
-  history: CustomerTranscript,
+  history: CustomerHistory,
   deadline: Date,
   model: CustomerModel,
   recording: boolean,

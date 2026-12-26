@@ -264,7 +264,6 @@ type PreviewTurn = {
   key: string;
   role: 'customer' | 'agent' | 'no_answer';
   text: string;
-  at: string;
 };
 
 export function CustomerPreview({
@@ -351,12 +350,11 @@ export function CustomerPreview({
       return { answer, turn: { role: 'agent' as const, text: answer.text } };
     },
     onSuccess: ({ answer, turn }, { message, revision }) => {
-      const at = new Date().toISOString();
       setConversationId(answer.conversationId);
       setHistory((previous) => [
         ...previous,
-        { key: crypto.randomUUID(), role: 'customer', text: message, at },
-        { key: crypto.randomUUID(), ...turn, at },
+        { key: crypto.randomUUID(), role: 'customer', text: message },
+        { key: crypto.randomUUID(), ...turn },
       ]);
       setTrace((previous) => [
         ...previous,

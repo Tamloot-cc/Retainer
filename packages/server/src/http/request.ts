@@ -1,36 +1,10 @@
 import { bindingWriteStampSchema } from '@retainer/extension';
-import { isProfileAlias } from '@retainer/shared';
+import { isProfileAlias, readCapped } from '@retainer/shared';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import { AppError, profileNotSupported } from '../errors.js';
 
 export const deleteBindingsInput = z.strictObject({ bindings: bindingWriteStampSchema.optional() });
-
-/** Reads a body of at most `maxBytes`, or undefined (and the rest cancelled) when it is larger. */
-export async function readCapped(
-  body: ReadableStream<Uint8Array> | null,
-  maxBytes: number,
-): Promise<Uint8Array | undefined> {
-  if (!body) return new Uint8Array();
-  const reader = body.getReader(),
-    chunks: Uint8Array[] = [];
-  let bytes = 0;
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      bytes += next.value.byteLength;
-      if (bytes > maxBytes) {
-        await reader.cancel().catch(() => {});
-        return undefined;
-      }
-      chunks.push(next.value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks);
-}
 
 /** Parses a JSON body with a schema; malformed JSON and invalid shapes are 400s. */
 export async function readBody<T extends z.ZodType>(

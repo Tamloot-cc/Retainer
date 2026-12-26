@@ -328,27 +328,20 @@ export const customerLineReply = z
     path: ['reason'],
     message: 'no_answer needs a reason',
   });
+/** A file that came with a WhatsApp message, for the runtime to open by the message's ID. */
+export type CustomerFile = { messageId: string; type: string };
 /** What a claimed message-line job asks of the text runtime (spec §5.4). */
 export type CustomerLineJob =
   | {
       task: 'reply';
-      message: { id: string; text: string; receivedAt: string };
-      /** Files the model can read, this message's and the latest before it, by message. */
-      files: Array<{ messageId: string; type: string }>;
+      message: { id: string; text: string; receivedAt: string; file?: CustomerFile };
     }
   | { task: 'close' };
 
-/** The most bytes of a file the text model takes, by its type. Any other type is not read. */
-export const CUSTOMER_FILE_BYTES: Readonly<Record<string, number>> = {
-  'image/jpeg': 7_000_000,
-  'image/png': 7_000_000,
-  'image/webp': 7_000_000,
-  'image/gif': 7_000_000,
-  'application/pdf': 16_000_000,
-};
-
 export type CustomerLineReply = z.infer<typeof customerLineReply>;
 export type CustomerTranscript = z.infer<typeof customerTranscript>;
+/** The earlier lines a text model reads, each with the file that came with it. */
+export type CustomerHistory = Array<CustomerTranscript[number] & { file?: CustomerFile }>;
 export type CustomerTrace = z.infer<typeof customerTrace>;
 export type CustomerFinish = z.infer<typeof customerFinish>;
 export type CustomerModel = { provider: string; model: string; voice?: string };
@@ -394,8 +387,7 @@ export type CustomerSession = {
   opening:
     | { greeting: string; outbound?: true }
     | {
-        /** `messageId` ties a WhatsApp message to the files the runtime opened. */
-        history: Array<CustomerTranscript[number] & { messageId?: string }>;
+        history: CustomerHistory;
       };
   limits: { deadline: string; silenceSeconds: number; replyLength: number; steps: number };
   model: CustomerModel;

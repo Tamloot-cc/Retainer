@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { anthropicCustomerModel, runCustomerReply } from '@retainer/agent/runtime';
-import { type CustomerTranscript, voiceAgentDefinition } from '@retainer/shared';
+import { voiceAgentDefinition } from '@retainer/shared';
 import { CUSTOMER_TEXT_MODEL } from '../src/voice-agents/service.js';
 import { compileCustomerSession } from '../src/voice-agents/session.js';
 
@@ -183,13 +183,18 @@ async function run(scenario: Scenario, language: 0 | 1) {
     const at = new Date(now - (10 - index) * 60_000).toISOString();
     const messageId = `m${index}`;
     if (file) files.set(messageId, file);
-    return { role, text: text[language], at, messageId };
+    return {
+      role,
+      text: text[language],
+      at,
+      ...(file && { file: { messageId, type: file.mediaType } }),
+    };
   });
   if (scenario.file) files.set('now', scenario.file);
   const brief = [
     { record: 'r1', type: 'patient', matched: true, fields: { name: 'Dana Levi' } },
     ...(scenario.team
-      ? [{ date: `${new Date(now - 20 * 60_000).toISOString()}`, summary: scenario.team }]
+      ? [{ date: new Date(now - 20 * 60_000).toISOString(), summary: scenario.team }]
       : []),
   ];
   const session = compileCustomerSession(
@@ -244,7 +249,7 @@ async function run(scenario: Scenario, language: 0 | 1) {
       : result.status === 'no_answer'
         ? `(silent: ${result.reason})`
         : result.status;
-  return { passed, said, usage: result.usage };
+  return { passed, said };
 }
 
 const jobs = scenarios

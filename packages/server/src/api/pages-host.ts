@@ -1,10 +1,9 @@
-import { PAGE_LIMITS, type PageAnswer, type PageReceipt } from '@retainer/shared';
+import { PAGE_LIMITS, type PageAnswer, type PageReceipt, readCapped } from '@retainer/shared';
 import { type Context, Hono } from 'hono';
 import type { Sql } from '../db/client.js';
 import { isWriterAdmissionDenied } from '../db/writer-lease.js';
 import { AppError } from '../errors.js';
 import { MAINTENANCE_RETRY_SECONDS, readOnlyViolation } from '../http/maintenance.js';
-import { readCapped } from '../http/request.js';
 import { log } from '../log.js';
 import { answersTooLarge } from '../pages/answers.js';
 import {

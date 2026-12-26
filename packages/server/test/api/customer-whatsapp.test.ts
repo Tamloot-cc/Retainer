@@ -149,15 +149,14 @@ async function fixture(
       agent: agentId,
       confirmWorkspace: workspace.id,
     });
-  const runtime = new CustomerRuntimeApi(apiOrigin, text.secret, async (input, init) => {
-    const address = input.toString();
-    if (!address.startsWith(apiOrigin)) {
-      // The runtime's credentials stay with Retainer.
-      expect(init?.headers).toBeUndefined();
-      return options.file?.(address) ?? new Response(null, { status: 404 });
-    }
-    return t.app.request(address, init);
-  });
+  const runtime = new CustomerRuntimeApi(apiOrigin, text.secret, async (input, init) =>
+    t.app.request(input.toString(), init),
+  );
+  const download: typeof fetch = async (address, init) => {
+    // The runtime's credentials stay with Retainer.
+    expect(init?.headers).toBeUndefined();
+    return options.file?.(String(address)) ?? new Response(null, { status: 404 });
+  };
   /** Runs handed-out jobs one at a time, as the agent runtime would. */
   const drain = async () => {
     let ran = 0;
@@ -167,6 +166,7 @@ async function fixture(
         id: job.conversationId,
         admission: job.admission,
         model: options.model ?? fakeModel,
+        download,
       }).catch(() => undefined);
       ran++;
     }
@@ -185,6 +185,7 @@ async function fixture(
     sent,
     send,
     driver,
+    runtime,
     drain,
     sweep,
   };
@@ -1018,22 +1019,16 @@ it('refuses a silence without a reason', async () => {
   const f = await fixture();
   await setCustomerNumberWhatsApp(db.owner, line, true);
   await message(f, 'Hi');
-  const [job] = f.jobs as Job[];
-  const call = async (path: string, token: string, body: object) =>
-    f.app.request(`/v1/voice-agents/runtime/conversations/${job?.conversationId}/${path}`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  const claim = (await (
-    await call('claim', text.secret, { admission: job?.admission })
-  ).json()) as {
-    token: string;
-    line: { message: { id: string } };
-  };
-  const path = `messages/${claim.line.message.id}/reply`;
+  const [job] = f.jobs as [Job];
+  const { token, line: asked } = await f.runtime.claim(job.conversationId, job.admission);
+  if (asked?.task !== 'reply') throw new Error('Not a reply');
   for (const reason of [undefined, ' '])
-    expect((await call(path, claim.token, { status: 'no_answer', reason })).status).toBe(400);
+    await expect(
+      f.runtime.lineReply(job.conversationId, token, asked.message.id, {
+        status: 'no_answer',
+        reason,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
   expect((await messages()).map(({ status }) => status)).toEqual(['processing']);
 });
 
@@ -1062,18 +1057,9 @@ it('opens a file only for the conversation it was sent in', async () => {
   const [theirs] = await db.owner<{ id: string }[]>`select id from customer_messages`;
   await message(f, 'Hi', { From: 'whatsapp:+12025550199' });
   const job = f.jobs.at(-1) as Job;
-  const claim = (await (
-    await f.app.request(`/v1/voice-agents/runtime/conversations/${job.conversationId}/claim`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${text.secret}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ admission: job.admission }),
-    })
-  ).json()) as { token: string };
-  const open = (token: string) =>
-    f.app.request(
-      `/v1/voice-agents/runtime/conversations/${job.conversationId}/messages/${theirs?.id}/file`,
-      { method: 'POST', headers: { authorization: `Bearer ${token}` } },
-    );
-  expect((await open(claim.token)).status).toBe(404);
-  expect((await open(text.secret)).status).toBe(401);
+  const { token } = await f.runtime.claim(job.conversationId, job.admission);
+  const open = (key: string) =>
+    f.runtime.fileLink(job.conversationId, key, theirs?.id ?? '', AbortSignal.timeout(5000));
+  await expect(open(token)).rejects.toMatchObject({ status: 404 });
+  await expect(open(text.secret)).rejects.toMatchObject({ status: 401 });
 });

@@ -35,6 +35,10 @@ export function twilioWhatsAppSender(accountSid: string, authToken: string): Cus
   };
 }
 
+/** For the Twilio addresses its client does not cover. */
+export const twilioAuthorization = (accountSid: string, authToken: string) =>
+  `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`;
+
 /** Where Twilio keeps media: signed addresses, or S3 for an account without media authentication. */
 const MEDIA_HOSTS = new Set(['mms.twiliocdn.com', 's3-external-1.amazonaws.com']);
 
@@ -44,7 +48,7 @@ export function twilioMediaLink(
   authToken: string,
   transport: typeof fetch = fetch,
 ): CustomerMediaLink {
-  const authorization = `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`;
+  const authorization = twilioAuthorization(accountSid, authToken);
   return async ({ message, media }) => {
     const response = await transport(
       `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages/${message}/Media/${media}`,

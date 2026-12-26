@@ -1,9 +1,8 @@
-import { twilioCallSid, whatsappMessageSid } from '@retainer/shared';
+import { readCapped, twilioCallSid, whatsappMediaSid, whatsappMessageSid } from '@retainer/shared';
 import type { Context, Hono } from 'hono';
 import twilio from 'twilio';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
-import { readCapped } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import type { CustomerConversations } from '../../voice-agents/conversation.js';
 import type { CustomerLines } from '../../voice-agents/lines.js';
@@ -47,11 +46,10 @@ const message = z.object({
 /** The message's file. One we cannot name still counts as a file, only not one to open. */
 function attachment(fields: z.infer<typeof message>) {
   if (!fields.NumMedia) return undefined;
-  const [, from, id] =
-    /\/Messages\/([A-Za-z0-9]+)\/Media\/(ME[a-fA-F0-9]{32})$/.exec(fields.MediaUrl0 ?? '') ?? [];
+  const [, from, id] = /\/Messages\/([^/]+)\/Media\/([^/]+)$/.exec(fields.MediaUrl0 ?? '') ?? [];
   const type = fields.MediaContentType0?.split(';')[0]?.trim().toLowerCase();
   return {
-    ...(id && from === fields.MessageSid && { id }),
+    ...(from === fields.MessageSid && whatsappMediaSid.safeParse(id).success && { id }),
     ...(type && /^[a-z]+\/[a-z0-9.+-]+$/.test(type) && { type }),
   };
 }

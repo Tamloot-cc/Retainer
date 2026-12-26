@@ -91,36 +91,10 @@ export class CustomerRuntimeApi {
     );
   }
 
-  /** The bytes of a file the customer sent, or null when it is larger than the model takes. */
-  async file(id: string, token: string, messageId: string, maxBytes: number, signal: AbortSignal) {
-    const { url } = await this.post<{ url: string }>(
-      id,
-      `messages/${encodeURIComponent(messageId)}/file`,
-      token,
-      {},
-      signal,
-    );
-    // The provider's temporary address. It needs no credential, so none is sent.
-    const response = await this.fetcher(url, { redirect: 'error', signal });
-    if (!response.ok || !response.body) throw new CustomerRuntimeError(response.status);
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    const reader = response.body.getReader();
-    for (let part = await reader.read(); !part.done; part = await reader.read()) {
-      size += part.value.byteLength;
-      if (size > maxBytes) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(part.value);
-    }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return bytes;
+  /** A temporary address for the file of a message. It needs no credential. */
+  async fileLink(id: string, token: string, messageId: string, signal: AbortSignal) {
+    const path = `messages/${encodeURIComponent(messageId)}/file`;
+    return (await this.post<{ url: string }>(id, path, token, {}, signal)).url;
   }
 
   finish(id: string, token: string, result: CustomerFinish) {

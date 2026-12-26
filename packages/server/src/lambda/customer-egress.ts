@@ -1,5 +1,6 @@
 import {
   twilioCallSid,
+  whatsappMediaSid,
   whatsappMessageSid,
   whatsappTemplateContent,
   whatsappTemplateSid,
@@ -41,7 +42,7 @@ const eventSchema = z.strictObject({
     z.strictObject({
       kind: z.literal('whatsapp_media'),
       message: whatsappMessageSid,
-      media: z.string().regex(/^ME[a-fA-F0-9]{32}$/),
+      media: whatsappMediaSid,
     }),
     whatsappDispatch.extend({ kind: z.literal('whatsapp_template_send') }),
     z.strictObject({ kind: z.literal('whatsapp_template_lookup'), sid: whatsappTemplateSid }),

@@ -1,9 +1,8 @@
-import {
-  CUSTOMER_FILE_BYTES,
-  type CustomerFinish,
-  type CustomerLineJob,
-  type CustomerLineReply,
-  type CustomerTranscript,
+import type {
+  CustomerFinish,
+  CustomerHistory,
+  CustomerLineJob,
+  CustomerLineReply,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { agentPlan } from '../db/agent-work.js';
@@ -72,8 +71,6 @@ const RESPONSE_ATTEMPTS = 3;
 const SENDER_MESSAGES_PER_HOUR = 30;
 const REPLY_SECONDS = 180;
 const CLOSE_SECONDS = 120;
-/** The files a model gets with one message: its own, and the latest before it. */
-const FILES_PER_REPLY = 4;
 
 export type MessageStatus =
   | 'queued'
@@ -93,6 +90,7 @@ type MessageRow = {
   text: string | null;
   reply: string | null;
   attachment: boolean;
+  media_id: string | null;
   media_type: string | null;
   received_at: Date;
   due_at: Date;
@@ -102,33 +100,34 @@ type MessageRow = {
   delivery_attempts: number;
 };
 
+type MessageContent = Pick<MessageRow, 'text' | 'attachment' | 'media_id' | 'media_type'>;
+
+const FILE_NAMES: Record<string, string | undefined> = {
+  image: 'photo',
+  audio: 'voice note',
+  video: 'video',
+};
+
 /** A message in words: what kind of file came, if any, and what the customer wrote. */
-function messageText({
-  text,
-  attachment,
-  media_type: type,
-}: Pick<MessageRow, 'text' | 'attachment' | 'media_type'>) {
+function messageText({ text, attachment, media_type: type }: MessageContent) {
   if (text && !attachment) return text;
-  const kind =
-    type === 'application/pdf'
-      ? 'PDF'
-      : type?.startsWith('image/')
-        ? 'photo'
-        : type?.startsWith('audio/')
-          ? 'voice note'
-          : type?.startsWith('video/')
-            ? 'video'
-            : attachment
-              ? 'file'
-              : 'message without text';
+  const named = type === 'application/pdf' ? 'PDF' : FILE_NAMES[type?.split('/')[0] ?? ''];
+  const kind = named ?? (attachment ? 'file' : 'message without text');
   return `[${kind}]${text ? ` ${text}` : ''}`.slice(0, 8000);
 }
+
+const messageFile = ({
+  id,
+  media_id,
+  media_type,
+}: Pick<MessageRow, 'id' | 'media_id' | 'media_type'>) =>
+  media_id && media_type ? { file: { messageId: id, type: media_type } } : undefined;
 
 /**
  * The conversation from its stored messages, oldest first. Messages still
  * queued are not part of it yet. With `before`, only the exchanges that came
  * before that message, so a model never sees what the customer wrote later, each
- * with its message's ID for the files that came with it.
+ * with the file that came with it.
  */
 export async function lineTranscript(
   tx: Tx,
@@ -136,29 +135,27 @@ export async function lineTranscript(
   before?: string,
   /** The most recent messages to read, for a model's context. */
   limit?: number,
-): Promise<Array<CustomerTranscript[number] & { messageId?: string }>> {
+): Promise<CustomerHistory> {
   const rows = await tx<
-    (Pick<
-      MessageRow,
-      'id' | 'text' | 'attachment' | 'media_type' | 'reply' | 'status' | 'received_at'
-    > & {
-      no_answer: string | null;
-      replied_at: Date;
-    })[]
-  >`select id, text, attachment, media_type, reply, no_answer, status, received_at, due_at as replied_at
+    (MessageContent &
+      Pick<MessageRow, 'id' | 'reply' | 'status' | 'received_at'> & {
+        no_answer: string | null;
+        replied_at: Date;
+      })[]
+  >`select id, text, attachment, media_id, media_type, reply, no_answer, status, received_at, due_at as replied_at
     from customer_messages
     where conversation_id = ${id} and status <> 'queued'
       ${before ? tx`and (received_at, id) < (select received_at, id from customer_messages where id = ${before})` : tx``}
     order by received_at desc, id desc ${limit ? tx`limit ${limit}` : tx``}`;
   rows.reverse();
-  const transcript: Array<CustomerTranscript[number] & { messageId?: string }> = [];
+  const transcript: CustomerHistory = [];
   for (const row of rows) {
     transcript.push({
       role: 'customer',
       text: messageText(row),
       at: row.received_at.toISOString(),
       ...(row.status === 'no_answer' && { noAnswer: row.no_answer ?? '' }),
-      ...(before && { messageId: row.id }),
+      ...(before && messageFile(row)),
     });
     if (row.reply && ['sending', 'sent', 'uncertain'].includes(row.status))
       transcript.push({
@@ -175,21 +172,14 @@ export async function lineJob(tx: Tx, row: ConversationRow): Promise<CustomerLin
   const [message] = await tx<MessageRow[]>`select * from customer_messages
     where conversation_id = ${row.id} and status = 'processing'`;
   if (!message) return { task: 'close' };
-  // People often send a photo and ask about it in their next message.
-  const files = await tx<{ id: string; media_type: string }[]>`
-    select id, media_type from customer_messages
-    where conversation_id = ${row.id} and media_id is not null
-      and media_type = any(${Object.keys(CUSTOMER_FILE_BYTES)})
-      and (received_at, id) <= (select received_at, id from customer_messages where id = ${message.id})
-    order by received_at desc, id desc limit ${FILES_PER_REPLY}`;
   return {
     task: 'reply',
     message: {
       id: message.id,
       text: messageText(message),
       receivedAt: message.received_at.toISOString(),
+      ...messageFile(message),
     },
-    files: files.map((file) => ({ messageId: file.id, type: file.media_type })),
   };
 }
 
@@ -276,7 +266,12 @@ export class CustomerLines {
         await tx`select pg_advisory_xact_lock(17237, hashtext(${`${line.id}:${from}`}))`;
 
         const text = message.body.trim().slice(0, 8000) || null;
-        const content = { text, attachment: message.attachment };
+        const content: MessageContent = {
+          text,
+          attachment: !!message.attachment,
+          media_id: message.attachment?.id ?? null,
+          media_type: message.attachment?.type ?? null,
+        };
         // A sender over the hourly limit is dropped before anything is
         // stored, whether or not anyone could answer, so a flood adds no rows.
         const [recent] = await tx<{ count: number }[]>`
@@ -341,11 +336,7 @@ export class CustomerLines {
           transcript: [
             {
               role: 'customer',
-              text: messageText({
-                text,
-                attachment: !!message.attachment,
-                media_type: message.attachment?.type ?? null,
-              }),
+              text: messageText(content),
               at: new Date().toISOString(),
             },
           ],
@@ -391,17 +382,14 @@ export class CustomerLines {
     workspace: string,
     conversation: string,
     sid: string,
-    {
-      text,
-      attachment,
-    }: { text: string | null; attachment?: { id?: string; type?: string } | undefined },
+    { text, attachment, media_id, media_type }: MessageContent,
     status: MessageStatus,
   ) {
     await tx`insert into customer_messages
       (workspace_id, conversation_id, provider, provider_message_id, status, text, attachment,
         media_id, media_type, received_at)
-      values (${workspace}, ${conversation}, 'twilio', ${sid}, ${status}, ${text}, ${!!attachment},
-        ${attachment?.id ?? null}, ${attachment?.type ?? null}, clock_timestamp())
+      values (${workspace}, ${conversation}, 'twilio', ${sid}, ${status}, ${text}, ${attachment},
+        ${media_id}, ${media_type}, clock_timestamp())
       on conflict (provider, provider_message_id) do nothing`;
   }
 

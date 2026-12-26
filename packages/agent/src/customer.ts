@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import {
-  CUSTOMER_FILE_BYTES,
   type CustomerActionResult,
+  type CustomerFile,
   type CustomerFinish,
-  type CustomerLineJob,
   type CustomerRuntimeApi,
   type CustomerSession,
+  readCapped,
 } from '@retainer/shared';
 import { errorFields, logEvent } from './logger.js';
 
@@ -29,6 +29,20 @@ type Action = (
   input: Args,
   signal: AbortSignal,
 ) => Promise<CustomerActionResult>;
+
+/** The provider would not read a file it was shown, such as a locked PDF. */
+export class CustomerFilesRefused extends Error {}
+
+/** The most bytes of a file the model takes, by its type. Any other type is not read. */
+const FILE_BYTES: Readonly<Record<string, number | undefined>> = {
+  'image/jpeg': 7_000_000,
+  'image/png': 7_000_000,
+  'image/webp': 7_000_000,
+  'image/gif': 7_000_000,
+  'application/pdf': 16_000_000,
+};
+/** The files one reply can show: people often send a photo and ask about it in the next message. */
+const FILES_PER_REPLY = 4;
 
 const CACHED = { type: 'ephemeral' } as const;
 
@@ -95,25 +109,33 @@ export function anthropicCustomerModel(): CustomerTextModel {
           });
       }
     }
-    const response = await model.doGenerate({
-      prompt,
-      abortSignal,
-      // Thinking counts against this too. `replyLength` holds the reply itself.
-      maxOutputTokens: 4000,
-      providerOptions: {
-        anthropic: {
-          effort: 'medium',
-          // Automatic caching too: each step after an action reads the one before it.
-          ...(session.tools.length > 0 && { cacheControl: CACHED }),
+    const response = await model
+      .doGenerate({
+        prompt,
+        abortSignal,
+        // Thinking counts against this too. `replyLength` holds the reply itself.
+        maxOutputTokens: 4000,
+        providerOptions: {
+          anthropic: {
+            effort: 'medium',
+            // Automatic caching too: each step after an action reads the one before it.
+            ...(session.tools.length > 0 && { cacheControl: CACHED }),
+          },
         },
-      },
-      tools: session.tools.map((tool) => ({
-        type: 'function',
-        name: tool.name,
-        description: tool.description,
-        inputSchema: tool.parameters,
-      })),
-    });
+        tools: session.tools.map((tool) => ({
+          type: 'function',
+          name: tool.name,
+          description: tool.description,
+          inputSchema: tool.parameters,
+        })),
+      })
+      .then(undefined, (error: unknown) => {
+        const status = (error as { statusCode?: unknown } | null)?.statusCode;
+        const refused = status === 400 || status === 413;
+        if (refused && messages.some((message) => 'file' in message))
+          throw new CustomerFilesRefused('The provider refused the files', { cause: error });
+        throw error;
+      });
     return {
       text: response.content
         .flatMap((part) => (part.type === 'text' ? [part.text] : []))
@@ -197,8 +219,8 @@ export async function runCustomerReply({
   for (let attempt = 0; attempt < 3 && Date.now() < deadline; attempt++) {
     const messages: ModelMessage[] = [
       ...history.map(
-        ({ role, text, messageId }): ModelMessage =>
-          role === 'customer' ? said(messageId, text) : { role: 'assistant', text },
+        ({ role, text, file }): ModelMessage =>
+          role === 'customer' ? said(file?.messageId, text) : { role: 'assistant', text },
       ),
       said(messageId, text),
     ];
@@ -223,12 +245,12 @@ export async function runCustomerReply({
         messages.push({ calls: response.calls, text: response.text });
         const results: Array<Call & { result: CustomerActionResult }> = [];
         const toolFor = (call: Call) => session.tools.find(({ name }) => name === call.name);
-        const silence = response.calls.find((call) => toolFor(call)?.noAnswer);
+        const silent = response.calls.filter((call) => toolFor(call)?.noAnswer);
         // Words beside the choice to stay silent explain it. They are not for the customer.
-        if (words && !silence) written.push(words);
+        if (words && !silent.length) written.push(words);
         for (const call of response.calls) {
+          if (silent.includes(call)) continue;
           const tool = toolFor(call);
-          if (tool?.noAnswer) continue;
           if (tool?.effect === 'write' || tool?.effect === 'send') effectStarted = true;
           const result =
             tool && !tool.end
@@ -242,25 +264,22 @@ export async function runCustomerReply({
           actions.push({ name: call.name, result });
           results.push({ ...call, result });
         }
-        if (silence) {
-          const why = typeof silence.input.reason === 'string' ? silence.input.reason.trim() : '';
+        // Judged last: an action beside it still means the customer must hear what happened.
+        for (const call of silent) {
+          const why = typeof call.input.reason === 'string' ? call.input.reason.trim() : '';
           if (!effectStarted && why)
             return { status: 'no_answer' as const, reason: why.slice(0, 500), actions, usage };
           const reason = effectStarted
             ? 'You already did something for the customer, so tell them what happened.'
             : 'Say why the message needs no answer, or answer it.';
-          for (const call of response.calls)
-            if (toolFor(call)?.noAnswer)
-              results.push({ ...call, result: { outcome: 'refused', reason } });
+          results.push({ ...call, result: { outcome: 'refused', reason } });
         }
         messages.push({ results });
       }
     } catch (error) {
       if (effectStarted) return { status: 'uncertain' as const, actions, usage };
-      // The provider refuses a file it cannot read, such as a locked PDF. The next
-      // attempt goes without files, and the agent sees only that they came.
-      const status = (error as { statusCode?: unknown } | null)?.statusCode;
-      if (status === 400 || status === 413) readable = new Map();
+      // The next attempt goes without files, and the agent sees only that they came.
+      if (error instanceof CustomerFilesRefused) readable = new Map();
     }
   }
   return { status: effectStarted ? ('uncertain' as const) : ('failed' as const), actions, usage };
@@ -327,20 +346,36 @@ async function openFiles(
   api: CustomerRuntimeApi,
   id: string,
   token: string,
-  files: Extract<CustomerLineJob, { task: 'reply' }>['files'],
+  sent: Array<CustomerFile | undefined>,
+  download: typeof fetch,
 ) {
+  const files = sent
+    .flatMap((file) => {
+      const maxBytes = file && FILE_BYTES[file.type];
+      return maxBytes ? [{ ...file, maxBytes }] : [];
+    })
+    .slice(-FILES_PER_REPLY);
   const opened = new Map<string, ModelFile>();
-  await Promise.all(
-    files.map(async ({ messageId, type }) => {
-      try {
-        const signal = AbortSignal.timeout(20_000);
-        const data = await api.file(id, token, messageId, CUSTOMER_FILE_BYTES[type] ?? 0, signal);
-        if (data?.byteLength) opened.set(messageId, { mediaType: type, data });
-      } catch (error) {
-        logEvent('warn', 'customer_file_failed', { id, ...errorFields(error) });
-      }
-    }),
-  );
+  const failed = (error: unknown) => {
+    logEvent('warn', 'customer_file_failed', { id, ...errorFields(error) });
+  };
+  const downloads: Promise<void>[] = [];
+  for (const { messageId, type, maxBytes } of files) {
+    // One address at a time: hosted, they come through the function that also sends replies.
+    const url = await api.fileLink(id, token, messageId, AbortSignal.timeout(15_000)).catch(failed);
+    if (!url) continue;
+    const open = async () => {
+      const response = await download(url, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) throw new Error(`The file's address answered ${response.status}`);
+      const data = await readCapped(response.body, maxBytes);
+      if (data?.byteLength) opened.set(messageId, { mediaType: type, data });
+    };
+    downloads.push(open().catch(failed));
+  }
+  await Promise.all(downloads);
   return opened;
 }
 
@@ -357,29 +392,26 @@ export async function runCustomerLine({
   id,
   admission,
   model,
+  download = fetch,
 }: {
   api: CustomerRuntimeApi;
   id: string;
   admission: string;
   model: CustomerTextModel;
+  /** Fetches a file from the provider's temporary address. */
+  download?: typeof fetch;
 }) {
   const { token, session, line } = await api.claim(id, admission);
   if (!line || !('history' in session.opening)) throw new Error('Not a message job');
   if (line.task === 'reply') {
     const { message } = line;
-    // A file from before the messages the model still sees has nothing to go with.
-    const inView = new Set([message.id, ...session.opening.history.map((item) => item.messageId)]);
+    const sent = [...session.opening.history, message].map(({ file }) => file);
     const result = await runCustomerReply({
       session,
       model,
       messageId: message.id,
       text: message.text,
-      files: await openFiles(
-        api,
-        id,
-        token,
-        line.files.filter(({ messageId }) => inView.has(messageId)),
-      ),
+      files: await openFiles(api, id, token, sent, download),
       receivedAt: Date.parse(message.receivedAt),
       action: (name, key, args, signal) => api.action(id, token, name, key, args, signal),
     });
