@@ -145,8 +145,7 @@ Both folders can be changed, or removed, without rewriting Automations.
   phone numbers settings, and translations. The first Pages PR (#493) is the
   model.
 
-Only the check in §6.1 changes how an automation answers, so it has its own
-small PR.
+None of this changes how an automation answers.
 
 ## 4. Who a chat is with
 
@@ -231,32 +230,18 @@ new:
 
 ### 6.1 When both could answer
 
-The automation decides whether an answer is needed (§6.2), and the channel
-checks once more just before sending.
+The automation decides alone, from what is on the record (§6.2). Neither side
+waits for the other, asks it or stops it, and the channel sends what each gives
+it.
 
-**The check covers a member who replies while the automation is still
-writing.**
-
-1. When the automation starts on a message, it notes the newest message in
-   the chat, then reads the record. Only messages Twilio already accepted
-   count, so one still on its way is new. Those are on the record, as
-   acceptance and logging are saved together.
-2. It hands its answer to the channel with that note.
-3. If anyone has sent the person something since, the channel refuses the
-   answer. It doesn't say or know who. The person writing again is no reason
-   to refuse.
-4. The automation reads the record again and decides again, within its usual
-   three attempts. After that the chat stays in **Needs a reply**.
-
-If the automation has already done something, such as booking a visit, its
-answer is sent anyway. The person needs to know, and the action must not run
-twice. The check is for answers only. Templates and an assignment's planned
-messages go out as planned.
+So if a member replies in the seconds an automation is writing its answer, the
+person gets both. From the next message on, the automation has read what the
+member said. We accept this (§6.3) rather than tie the two together.
 
 ### 6.2 The update in Automations
 
 Its own PR, useful without this page and with no mention of it. Built on
-2026-12-26 (#541). The check of §6.1 needs the channel, and comes last (§14).
+2026-12-26 (#541). Version 1 needs no other change in how Automations answer.
 
 - **No answer needed** becomes a result of a WhatsApp message, next to an
   answer and a failure. The agent chooses it on purpose and gives a short
@@ -303,9 +288,10 @@ Its own PR, useful without this page and with no mention of it. Built on
   shouldn't. A wrong silence stays in **Needs a reply**.
 - A "thanks" that got no answer stays there too, until someone presses **Mark
   as done**. Better a chat too many in the list than one missed.
-- There is no lock and no fixed pause after a member writes. A pause would
-  also block simple questions. If wrong answers prove common, it can become an
-  optional setting (§13).
+- A person can get two answers when a member and an automation write at the
+  same moment (§6.1).
+- There is no lock, and no fixed pause after a member writes. A pause would
+  also block simple questions.
 - An assignment woken by a sitting reads what was said by the time it runs. It
   isn't woken again for later messages of the same sitting.
 - If logging fails, an automation may answer without knowing what the member
@@ -469,7 +455,6 @@ Functionality:
 | Messages from before the channel went live | The automation's conversations and the timeline |
 | A timeline event for a message nobody answers | The chat, on the page and through agents |
 | Automations answering people who hide their number, and joining their chat to an earlier one with the number | The team answers from the page |
-| A fixed pause for an automation after a member writes | It judges each message (§6.2) |
 | WhatsApp calls in the chat | The call on the timeline |
 | Saved replies, reactions, replying to one message | Plain messages |
 
@@ -491,11 +476,10 @@ Governance, privacy and security:
 2. **The update in Automations** (§6.2). Live since 2026-12-26 (#541).
 3. **The page:** its folder and tables, the switch, logging on the record, MCP
    tools, CLI, guide, and Hebrew. It can merge while it is off everywhere.
-4. **The check before an automation's answer** (§6.1). The only change to how
-   Automations answer, so it is on its own.
 
-All four are live before the page is turned on in a real workspace. A demo
-workspace can use it after the third.
+All three are live before the page is turned on in a real workspace. Before
+that, look at which of its assignments listen for conversations, as what
+members write will reach them too (§6).
 
 ## 15. Done when
 
@@ -505,9 +489,6 @@ workspace can use it after the third.
 - These run concurrently: a member's send and an automation's answer in one
   chat, the same send twice, and a delivery report before the send's
   response.
-- An automation's answer is refused when a member's message was sent, or was
-  still on its way, after the automation started. It is sent when only the
-  person wrote again, and when an action already ran.
 - "No answer needed" sends nothing, isn't retried, keeps its reason, and is
   refused after an action with an effect. An empty answer is still a failure.
 - An evaluation with the real model covers §6.2's examples in English and
@@ -543,14 +524,15 @@ workspace can use it after the third.
 
 By the owner, 2026-12-26:
 
-1. **No direct dependency between the page and Automations.** Chats are
-   documented on the record, and an automation decides for itself (§6).
+1. **As little dependency as possible between the page and Automations.** Chats
+   are documented on the record, and an automation decides for itself (§6). We
+   accept small rough edges over new links between the two (§6.3).
 2. **Messages are stored while the page is off** (§3).
 3. **The simpler way for people who hide their number:** stored, and answered
    from the page (§3).
 4. **MCP and the CLI are part of version 1** (§11).
-5. **When both could answer,** the automation judges, with a default rule and a
-   check just before sending. No lock and no fixed pause (§6.1, §6.2).
+5. **When both could answer,** the automation judges, with a default rule. No
+   check just before sending, no lock and no fixed pause (§6.1, §6.2).
 6. **The feature stays separate** (§3.1, §3.2): a channel and a page, each in
    its own folder, and wrapped senders instead of a rewrite.
 7. **One event per sitting** (§6), so an automation still sees the rest of the
