@@ -228,7 +228,7 @@ export class Sources {
       // cleanup.
       if (['uninstalling', 'uninstalled'].includes(current.state))
         throw new AppError(409, 'installation_disabled', 'the extension is not installed');
-      await cancelRuns(tx, id, current.generation + 1);
+      await cancelRuns(tx, id, 'connection_disconnected', current.generation + 1);
       await tx`delete from source_bindings where installation_id=${id}`;
       await tx`delete from source_sync_state where installation_id=${id}`;
       await tx`update webhook_bindings set state='retired',updated_at=clock_timestamp() where installation_id=${id} and state<>'retired'`;

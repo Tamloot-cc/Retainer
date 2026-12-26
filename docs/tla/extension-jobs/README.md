@@ -68,7 +68,7 @@ transaction. "lease dead" means `status='running' and lease_until<=clock_timesta
 | (insert) | queued | partial release | | `lifecycle.ts:116-133` |
 | (insert) agent-result child | queued | agent task completion | **parent's** gen, conn gen, release, `dedupe_key='agent-result:<task>'` | `agent-runtime/tasks.ts:320-331` |
 | queued (newest live change job for the record, `attempt=0`, same gen and release) | queued | change dispatch (coalesce) | rewrites input, `dedupe_key`, extends `expires_at` | `queue.ts:437-475` |
-| queued ∨ lease dead, gen ≠ current or release not granted | cancelled `installation_disabled` | claim | attempts closed | `queue.ts:1079-1088` |
+| queued ∨ lease dead, gen ≠ current or release not granted | cancelled `extension_upgraded` (release differs), `installation_disabled` (turned off) or `installation_changed` | claim | attempts closed | `queue.ts:1079-1088` |
 | same, disconnect cleanup past its deadline | failed `cleanup_deadline_expired` | claim | attempts closed | `queue.ts:1101-1112` |
 | same, conn gen ≠ current | cancelled `connection_disconnected` | claim | attempts closed | `queue.ts:1113-1122` |
 | same, tool call whose routine run stopped | cancelled `caller_stopped` | claim | **attempts not closed** | `queue.ts:1127-1137` |
@@ -84,7 +84,7 @@ transaction. "lease dead" means `status='running' and lease_until<=clock_timesta
 | waiting, `agent_task_id` matches | succeeded | agent task completion (no registration lock) | | `agent-runtime/tasks.ts:315-317` |
 | queued ∨ lease dead, `expires_at` passed | failed `job_expired` | expiry sweep | attempts closed | `worker/changes.ts:166-175` |
 | partial release, queued ∨ lease dead, past deadline | failed `cleanup_deadline_expired` | sweep, upgrade | | `lifecycle.ts:86-99` |
-| queued, running, waiting (any lease) | cancelled `installation_disabled` | cancelRuns (every release, settings or state change) | attempts closed, tasks cancelled | `locks.ts:44-56` |
+| queued, running, waiting (any lease) | cancelled `extension_upgraded` (release), `installation_changed` (settings, enable), `installation_disabled` (disable, uninstall) or `connection_disconnected` (source disconnect) | cancelRuns (every release, settings or state change) | attempts closed, tasks cancelled | `locks.ts:44-56` |
 | disconnect cleanup or partial release, queued/running, gen ≠ new | queued with the new gen | cancelRuns with a cleanup generation | `fence+1` | `locks.ts:22-41` |
 | preserved change job, queued/running (cancelled just before in the same tx) | queued with the new gen | upgrade | `fence+1` | `extensions/service.ts:1455-1464`, `1531-1536` |
 | queued, running, waiting on the connection | cancelled `connection_disconnected` | disconnect | attempts closed, tasks cancelled | `extension-runtime/connections.ts:18-27` |

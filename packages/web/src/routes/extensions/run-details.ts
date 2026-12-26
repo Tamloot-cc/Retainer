@@ -73,6 +73,12 @@ const exaOutcomes = new Map([
   ['provider_rate_limited', msg`Exa rate limited the request.`],
 ]);
 
+/** Codes from Retainer itself whose own words would say too little. */
+const platformOutcomes = new Map([
+  ['extension_upgraded', msg`Stopped because the extension was updated.`],
+  ['installation_changed', msg`Stopped because the extension’s setup changed.`],
+]);
+
 export const runTriggerLabel = (kind: string, i18n = englishI18n()) => {
   const label = triggers.get(kind);
   return label ? i18n._(label) : stateLabel(kind, i18n);
@@ -82,7 +88,8 @@ export function runDetails(registrationId: string, run: ExtensionRun, i18n = eng
   const isExa = registrationId === exaRegistrationId;
   const trigger = run.triggerKind && runTriggerLabel(run.triggerKind, i18n);
   const name = isExa && run.functionName ? exaFunctions.get(run.functionName) : undefined;
-  const result = isExa && run.code ? exaOutcomes.get(run.code) : undefined;
+  const code = run.code ?? '';
+  const result = (isExa ? exaOutcomes.get(code) : undefined) ?? platformOutcomes.get(code);
   const title = run.functionName
     ? ((name ? i18n._(name) : undefined) ??
       stateLabel(

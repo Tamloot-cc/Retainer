@@ -545,7 +545,7 @@ it('orders an answer with a control transition cancelling its invocation, withou
   });
   const disabling = inWorkspace(e.app.sql, e.workspace, async (tx) => {
     await lockExtension(tx, e.workspace, registration);
-    await cancelRuns(tx, e.installationId);
+    await cancelRuns(tx, e.installationId, 'installation_disabled');
   });
   await lockWaiters(db, 1); // the transition waits for the job
   const answering = inWorkspace(e.app.sql, e.workspace, (tx) =>
@@ -642,7 +642,9 @@ it('cancels the task of a waiting invocation that is cancelled', async () => {
   const { job, client } = await e.start();
   const { taskId } = await client.start(request);
   await e.queue.complete(job, { status: 'succeeded', wait: taskId });
-  await inWorkspace(e.app.sql, e.workspace, (tx) => cancelRuns(tx, e.installationId));
+  await inWorkspace(e.app.sql, e.workspace, (tx) =>
+    cancelRuns(tx, e.installationId, 'installation_disabled'),
+  );
   const [task] = await db.owner<
     { state: string }[]
   >`select state from agent_tasks where session_id = ${taskId}`;

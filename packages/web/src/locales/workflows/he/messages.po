@@ -5547,6 +5547,14 @@ msgstr "נעצרה"
 msgid "Stopped all {n}."
 msgstr "כל ה־{n} נעצרו."
 
+#: src/routes/extensions/run-details.ts
+msgid "Stopped because the extension was updated."
+msgstr "ההרצה נעצרה כי ההרחבה עודכנה."
+
+#: src/routes/extensions/run-details.ts
+msgid "Stopped because the extension’s setup changed."
+msgstr "ההרצה נעצרה כי הגדרות ההרחבה השתנו."
+
 #: src/routes/jobs/plain.ts
 msgid "Stopped before anyone answered"
 msgstr "נעצר לפני שנענתה השיחה"

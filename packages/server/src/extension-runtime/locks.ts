@@ -7,12 +7,19 @@ export async function lockQueue(tx: Tx, workspace: string, installation: string)
   await tx`select pg_advisory_xact_lock(21062::int4, hashtext(${`${workspace}:${installation}`}))`;
 }
 
+/** Why an installation's runs were cancelled, as people read it on each run. */
+export type CancelCode =
+  | 'extension_upgraded'
+  | 'installation_changed'
+  | 'installation_disabled'
+  | 'connection_disconnected';
+
 /** Called with the installation lock exclusive, after admitted operations drain. */
 export async function cancelRuns(
   tx: Tx,
   installationId: string,
+  code: CancelCode,
   cleanupGeneration?: number,
-  code = 'installation_disabled',
 ) {
   if (cleanupGeneration !== undefined) {
     // Same-release transitions retain cleanup's job identity and retry budget.
