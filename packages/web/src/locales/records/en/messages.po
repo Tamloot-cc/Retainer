@@ -2595,10 +2595,6 @@ msgstr "Read only"
 msgid "Read only: filled in by Retainer."
 msgstr "Read only: filled in by Retainer."
 
-#: src/routes/schema/objects-tab.tsx
-msgid "Read with"
-msgstr "Read with"
-
 #: src/routes/review/review.tsx
 msgid "Recent activity"
 msgstr "Recent activity"
@@ -3650,10 +3646,6 @@ msgstr "Workspace contact: {0}. "
 #: src/routes/records/action-review.tsx
 msgid "Write access is required to confirm this action."
 msgstr "Write access is required to confirm this action."
-
-#: src/routes/schema/objects-tab.tsx
-msgid "Written with"
-msgstr "Written with"
 
 #: src/fields/common.tsx
 #: src/routes/records/create-property.tsx

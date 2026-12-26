@@ -2595,10 +2595,6 @@ msgstr "קריאה בלבד"
 msgid "Read only: filled in by Retainer."
 msgstr "לקריאה בלבד: Retainer ממלאת את הערך."
 
-#: src/routes/schema/objects-tab.tsx
-msgid "Read with"
-msgstr "קריאה באמצעות"
-
 #: src/routes/review/review.tsx
 msgid "Recent activity"
 msgstr "פעילות אחרונה"
@@ -3650,10 +3646,6 @@ msgstr "איש קשר בסביבת העבודה: {0}. "
 #: src/routes/records/action-review.tsx
 msgid "Write access is required to confirm this action."
 msgstr "נדרשת הרשאת כתיבה כדי לאשר פעולה זו."
-
-#: src/routes/schema/objects-tab.tsx
-msgid "Written with"
-msgstr "נכתב באמצעות"
 
 #: src/fields/common.tsx
 #: src/routes/records/create-property.tsx

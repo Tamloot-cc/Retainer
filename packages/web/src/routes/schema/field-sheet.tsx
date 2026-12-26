@@ -271,13 +271,11 @@ export function FieldDetails({
       ) : null}
       {s.options ? (
         <Section title={t`Options (${s.options.length})`}>
-          {s.options.length && !agentView ? (
-            <Row>
-              {s.options.map((o) => (
-                <Badge key={o.value}>{o.label}</Badge>
-              ))}
-            </Row>
-          ) : s.options.length ? (
+          {!s.options.length ? (
+            <Muted>
+              <Trans>No options yet</Trans>
+            </Muted>
+          ) : agentView ? (
             <PropertyList>
               {s.options.map((o) => (
                 <Property key={o.value} label={o.label}>
@@ -286,9 +284,11 @@ export function FieldDetails({
               ))}
             </PropertyList>
           ) : (
-            <Muted>
-              <Trans>No options yet</Trans>
-            </Muted>
+            <Row>
+              {s.options.map((o) => (
+                <Badge key={o.value}>{o.label}</Badge>
+              ))}
+            </Row>
           )}
         </Section>
       ) : null}

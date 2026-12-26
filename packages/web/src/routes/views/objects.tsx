@@ -177,6 +177,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const apiName = useApiName();
   const simple = useSimple();
   const agentDescription = useAgentDescription();
+  const paths = objectPaths(schemaObject);
   // An event type lists its built-in columns and links beside its fields (5.3).
   const object = useMemo(
     () => eventListObject(schemaObject, schema, i18n),
@@ -978,8 +979,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       </DescriptionLine>
       <AgentLine
         className="shrink-0 border-b border-border px-3 py-2 md:px-5"
-        read={objectPaths(schemaObject).read.tools}
-        write={objectPaths(schemaObject).write.tools}
+        read={paths.read.tools}
+        write={paths.write.tools}
       />
       {!blocked && (
         <div className="@container/view shrink-0 border-b border-border bg-muted/40 px-1 md:px-5">

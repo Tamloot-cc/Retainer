@@ -141,15 +141,7 @@ export function ApiLabel({ name }: { name: string }) {
   return useAgentView() ? <ApiName>{name}</ApiName> : null;
 }
 
-function Codes({ path }: { path: AgentPath }) {
-  return (
-    <Row>
-      {[...path.tools, ...path.routes].map((name) => (
-        <Code key={name}>{name}</Code>
-      ))}
-    </Row>
-  );
-}
+const codes = (names: string[]) => names.map((name) => <Code key={name}>{name}</Code>);
 
 /** The rows of a property list that say how agents read and write something. */
 export function AgentPathProperties({ read, log, correct, write }: AgentPaths) {
@@ -163,7 +155,7 @@ export function AgentPathProperties({ read, log, correct, write }: AgentPaths) {
   return rows.map(([label, path]) =>
     path ? (
       <Property key={label} label={label}>
-        <Codes path={path} />
+        <Row>{codes([...path.tools, ...path.routes])}</Row>
       </Property>
     ) : null,
   );
@@ -220,7 +212,6 @@ export function AgentLine({
 }) {
   const { i18n } = useLingui();
   if (!useAgentView()) return null;
-  const tools = (names: string[]) => names.map((name) => <Code key={name}>{name}</Code>);
   return (
     <section
       aria-label={i18n._(msg`For agents`)}
@@ -236,10 +227,10 @@ export function AgentLine({
         </span>
       ) : null}
       <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {i18n._(msg`Read with`)} {tools(read)}
+        {i18n._(msg`Read with`)} {codes(read)}
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {i18n._(msg`Written with`)} {tools(write)}
+        {i18n._(msg`Written with`)} {codes(write)}
       </span>
     </section>
   );

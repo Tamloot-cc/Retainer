@@ -31,7 +31,7 @@ import {
 } from '../../ui/keyboard.js';
 import { useDraft } from '../draft.js';
 import { byCursor, QueryError } from '../state.js';
-import { useAgentView } from '../view.js';
+import { AgentLine, useAgentView } from '../view.js';
 import { recordWriteFailure } from './words.js';
 
 /** Near the limit, the box says how much is left. */
@@ -61,8 +61,10 @@ export const authorName = (author: Actor) => author.name || author.id;
 /** A record's comments and, for people who may write, the box to add one. */
 export function CommentsPanel({ recordId }: { recordId: string }) {
   const { t, i18n } = useLingui();
-  const { session } = useWorkspace(),
-    agentView = useAgentView();
+  const { session, schema } = useWorkspace();
+  // The schema says how agents reach comments, as the Schema page shows it.
+  const builtIn = schema.builtIns.find((b) => b.name === 'comment');
+  const paths = (names: string[]) => names.map((name) => name.replace(':id', recordId));
   const queryKey = [session.workspace.id, 'comments', recordId];
   const comments = useInfiniteQuery({
     queryKey,
@@ -113,12 +115,8 @@ export function CommentsPanel({ recordId }: { recordId: string }) {
           following.current = el.scrollHeight - el.clientHeight - el.scrollTop < 24;
         }}
       >
-        {agentView ? (
-          <Row>
-            {['list_comments', `GET /v1/records/${recordId}/comments`].map((name) => (
-              <Code key={name}>{name}</Code>
-            ))}
-          </Row>
+        {builtIn ? (
+          <AgentLine read={paths(builtIn.readWith)} write={paths(builtIn.writeWith)} />
         ) : null}
         {comments.error ? (
           <QueryError

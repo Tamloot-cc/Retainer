@@ -54,6 +54,7 @@ const deal = object('deal', {
   ],
 });
 const schema = {
+  builtIns: [],
   objects: [
     object('company', { fields: [relation('company', 'Parent company')] }),
     object('person'),

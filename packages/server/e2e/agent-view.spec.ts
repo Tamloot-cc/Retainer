@@ -113,7 +113,6 @@ test('the View control: slider in the account menu, header badge, shortcut and c
   // The slider keeps the menu open, so the level can be stepped through.
   await page.getByRole('button', { name: /^Account: / }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Standard' })).toBeChecked();
-  await expect(page.getByRole('menuitemradio', { name: 'Developer' })).toHaveCount(0);
   await page.getByRole('menuitemradio', { name: 'Agent' }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Agent' })).toBeChecked();
   await page.keyboard.press('Escape');

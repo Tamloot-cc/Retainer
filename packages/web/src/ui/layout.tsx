@@ -169,7 +169,7 @@ export function Code({ children }: { children: ReactNode }) {
 /**
  * An API name beside the label people read, shown in Agent view: quiet
  * and monospace. `title` is its tooltip, such as the field's description in
- * agent view where there is no room for a line.
+ * a table header, where there is no room for a line.
  */
 export function ApiName({ children, title }: { children: ReactNode; title?: string | undefined }) {
   return (
@@ -185,8 +185,8 @@ export function ApiName({ children, title }: { children: ReactNode; title?: stri
 }
 
 /**
- * A field or object description as a quiet line, shown in agent view where
- * Agent view shows the API name. Renders nothing for blank text.
+ * A field or object description as a quiet line, shown in Agent view
+ * beside the API name. Renders nothing for blank text.
  */
 export function DescriptionLine({
   children,

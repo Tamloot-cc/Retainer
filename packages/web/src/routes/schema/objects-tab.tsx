@@ -318,20 +318,10 @@ function BuiltInDetail({ builtIn }: { builtIn: BuiltInView }) {
       {agentView ? (
         <Section title={t`How agents use it`}>
           <PropertyList>
-            <Property label={t`Written with`}>
-              <Row>
-                {builtIn.writeWith.map((tool) => (
-                  <Code key={tool}>{tool}</Code>
-                ))}
-              </Row>
-            </Property>
-            <Property label={t`Read with`}>
-              <Row>
-                {builtIn.readWith.map((tool) => (
-                  <Code key={tool}>{tool}</Code>
-                ))}
-              </Row>
-            </Property>
+            <AgentPathProperties
+              read={{ tools: builtIn.readWith, routes: [] }}
+              write={{ tools: builtIn.writeWith, routes: [] }}
+            />
           </PropertyList>
         </Section>
       ) : null}
