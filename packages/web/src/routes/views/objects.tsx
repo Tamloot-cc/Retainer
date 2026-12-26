@@ -73,7 +73,7 @@ import { GroupedTable } from './grouped-table.js';
 import { rememberView, useLastView, usePinnedView } from './last-view.js';
 import { ColumnsMenu, FilterMenu, SortMenu } from './list-controls.js';
 import {
-  addClause,
+  addFilter,
   type ColumnPrefs,
   defaultColumnOrder,
   defaultColumnWidth,
@@ -1128,7 +1128,14 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                       onEditAgent={onEditAgent}
                       onApply={(clause) => {
                         setError(undefined);
-                        setFilter({ clauses: addClause(clauses, clause), custom });
+                        setFilter(
+                          addFilter(
+                            { clauses, custom },
+                            clause,
+                            object.fields.find((f) => f.name === clause.field),
+                            i18n,
+                          ),
+                        );
                       }}
                       onError={setError}
                     />

@@ -18,7 +18,7 @@ import { api, useWorkspace } from '../api/client.js';
 import { canRetryRead, isTransientReadError, readErrorMessage } from '../api/read-errors.js';
 import { isolate } from '../locales/format.js';
 import { Button, Notice, Stack } from '../ui/index.js';
-import { extensionName, extensionNamed } from './extensions/names.js';
+import { extensionIds, extensionName } from './extensions/names.js';
 export type ViewSearch = {
   /** Open the Activity tab explicitly, even when review items are waiting. */
   home?: string;
@@ -90,21 +90,27 @@ const channelNames = new Map([
   ['linkedin', 'LinkedIn'],
 ]);
 const EXTENSION_CHANNEL_PREFIX = 'source:';
+/** Whether an extension logs to this channel, rather than an agent or Retainer itself. */
+export const isExtensionChannel = (channel: string) => channel.startsWith(EXTENSION_CHANNEL_PREFIX);
 /** An event's source channel on screen, by name: an extension's channel holds its ID. */
 export const eventChannelLabel = (channel: string, i18n: I18n) => {
   if (channel === 'voice_agent') return i18n._(msg`Automation`);
-  if (channel.startsWith(EXTENSION_CHANNEL_PREFIX))
+  if (isExtensionChannel(channel))
     return extensionName(channel.slice(EXTENSION_CHANNEL_PREFIX.length), i18n._(msg`Integration`));
   return channelNames.get(channel) ?? channel;
 };
-/** The stored channel for a source typed by its name on screen; anything else is taken as stored. */
-export const eventChannelNamed = (text: string, i18n: I18n) => {
+/**
+ * Every stored channel a reader sees under the typed name: "Gmail" is both what
+ * agents log and what the Gmail extension does. Anything else is taken as stored.
+ */
+export const eventChannelsNamed = (text: string, i18n: I18n) => {
   const name = text.trim().toLowerCase();
-  const known = [...channelNames.keys(), 'voice_agent'].find(
-    (channel) => eventChannelLabel(channel, i18n).toLowerCase() === name,
-  );
-  const extension = extensionNamed(name);
-  return known ?? (extension ? EXTENSION_CHANNEL_PREFIX + extension : text);
+  const found = [
+    ...channelNames.keys(),
+    'voice_agent',
+    ...extensionIds.map((id) => EXTENSION_CHANNEL_PREFIX + id),
+  ].filter((channel) => eventChannelLabel(channel, i18n).toLowerCase() === name);
+  return found.length ? found : [text];
 };
 /** The object (or event type) by its singular API name. */
 export const objectByName = (

@@ -34,7 +34,7 @@ import {
   SelectMenu,
 } from '../../ui/index.js';
 import { useAgentDescription, useApiName } from '../developer.js';
-import { listFilterOperators, typedValue } from '../events/event-list.js';
+import { listFilterOperators } from '../events/event-list.js';
 import {
   type FilterClause,
   isSortable,
@@ -199,11 +199,7 @@ export function FilterMenu({
   function apply() {
     if (!selected) return;
     try {
-      onApply({
-        field: selected.name,
-        operator,
-        value: typedValue(selected, filterValue(selected, operator, value), i18n),
-      });
+      onApply({ field: selected.name, operator, value: filterValue(selected, operator, value) });
       if (mobile) mobile.onOpenChange(false);
       else setOpen(false);
       setField('');

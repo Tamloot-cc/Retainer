@@ -3,9 +3,15 @@ import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { actorName } from '../provenance/actor.js';
 import { ActorBadge, ActorMark, SourceBadge } from '../provenance/index.js';
-import { displayValue, eventColumnField, typedValue } from '../routes/events/event-list.js';
+import { displayValue, eventColumnField } from '../routes/events/event-list.js';
+import { gmailRegistrationId } from '../routes/extensions/names.js';
 import { eventChannelLabel } from '../routes/state.js';
-import { describeClause } from '../routes/views/list-state.js';
+import {
+  addFilter,
+  describeClause,
+  type FilterClause,
+  type FilterParts,
+} from '../routes/views/list-state.js';
 import { describeFilter } from '../routes/views/settings-summary.js';
 import { isolatedName, renderLocalized as render } from '../test-render.js';
 import { categoryColor, objectColor } from './colors.js';
@@ -114,21 +120,39 @@ describe('record and source identity', () => {
   it.each(['en', 'he'] as const)('filters by a source under the name shown in %s', (locale) => {
     const { i18n } = render(<span />, { locale });
     const source = eventColumnField({ objects: [] }, 'channel', i18n);
+    const object = { fields: [source] } as ObjectView;
+    const none = { clauses: [], custom: [] };
+    const typed = (value: string, operator = 'eq', parts: FilterParts = none) =>
+      addFilter(parts, { field: 'channel', operator, value }, source, i18n);
     const resend = `source:${RESEND_INBOX_REGISTRATION_ID}`;
     for (const channel of [resend, 'zoom', 'voice_agent', 'slack']) {
-      const shown = displayValue(source, channel, i18n);
-      expect(typedValue(source, shown, i18n)).toBe(channel);
-      expect(typedValue(source, channel, i18n)).toBe(channel);
+      const shown = String(displayValue(source, channel, i18n));
       const clause = { field: 'channel', operator: 'eq', value: channel };
+      expect(typed(shown)).toEqual({ clauses: [clause], custom: [] });
+      expect(typed(channel)).toEqual({ clauses: [clause], custom: [] });
       expect(describeClause(clause, source, undefined, undefined, i18n).value).toBe(shown);
-      expect(
-        describeFilter({ channel }, { fields: [source] } as ObjectView, undefined, i18n),
-      ).toContain(String(shown));
+      expect(describeFilter({ channel }, object, undefined, i18n)).toContain(shown);
     }
-    expect(typedValue(source, ' resend inbox ', i18n)).toBe(resend);
+    expect(typed(' resend inbox ').clauses[0]?.value).toBe(resend);
+
+    // Agents and the Gmail extension both log what reads as Gmail.
+    const gmail = ['gmail', `source:${gmailRegistrationId}`];
+    const both = typed('Gmail', 'eq', typed('Zoom'));
+    expect(both.clauses).toEqual([{ field: 'channel', operator: 'in', value: gmail }]);
+    expect(
+      describeClause(both.clauses[0] as FilterClause, source, undefined, undefined, i18n).value,
+    ).toBe('Gmail');
+    const without = typed('Gmail', 'neq');
+    expect(without).toEqual({ clauses: [], custom: [{ not: { channel: { in: gmail } } }] });
+    expect(typed('gmail', 'neq', without)).toEqual(without);
+    expect(
+      describeFilter(without.custom[0] ?? {}, object, undefined, i18n).match(/Gmail/g),
+    ).toHaveLength(1);
+
     // A workspace's own text field keeps what was typed.
     const own = { ...source, name: 'platform' };
-    expect(typedValue(own, 'Zoom', i18n)).toBe('Zoom');
+    const clause = { field: 'platform', operator: 'eq', value: 'Gmail' };
+    expect(addFilter(none, clause, own, i18n).clauses).toEqual([clause]);
     expect(displayValue(own, 'zoom', i18n)).toBe('zoom');
   });
 

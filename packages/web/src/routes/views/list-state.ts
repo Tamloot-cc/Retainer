@@ -19,9 +19,9 @@ import {
 } from '@retainer/shared';
 import { dateText, microsToDecimal, moneyText } from '../../fields/common.js';
 import { clampWidth } from '../../ui/data-grid.js';
-import { displayValue, eventColumnOrder } from '../events/event-list.js';
+import { displayValue, eventColumnOrder, isSourceColumn } from '../events/event-list.js';
 import { englishI18n } from '../records/words.js';
-import { objectLabel, recordTitle } from '../state.js';
+import { eventChannelsNamed, objectLabel, recordTitle } from '../state.js';
 
 // ---------------------------------------------------------------------------
 // Columns: which fields show, in what order, at what width. Saved per object.
@@ -220,6 +220,41 @@ export function addClause(clauses: FilterClause[], clause: FilterClause): Filter
   return clauses.map((c, j) => (j === i ? clause : c));
 }
 
+/**
+ * Adds a clause a person typed. A source is typed by name, so it covers every
+ * stored source of that name, and replaces the source chosen before it.
+ */
+export function addFilter(
+  { clauses, custom }: FilterParts,
+  clause: FilterClause,
+  field: FieldView | undefined,
+  i18n: I18n,
+): FilterParts {
+  const channels =
+    isSourceColumn(field) && typeof clause.value === 'string'
+      ? eventChannelsNamed(clause.value, i18n)
+      : undefined;
+  if (!channels) return { clauses: addClause(clauses, clause), custom };
+  const [only] = channels;
+  if (clause.operator === 'neq') {
+    if (channels.length === 1)
+      return { clauses: addClause(clauses, { ...clause, value: only }), custom };
+    const part = { not: { [clause.field]: { in: channels } } };
+    const added = custom.some((c) => JSON.stringify(c) === JSON.stringify(part));
+    return { clauses, custom: added ? custom : [...custom, part] };
+  }
+  const others = clauses.filter((c) => c.field !== clause.field || c.operator === 'neq');
+  return {
+    clauses: [
+      ...others,
+      channels.length === 1
+        ? { ...clause, value: only }
+        : { ...clause, operator: 'in', value: channels },
+    ],
+    custom,
+  };
+}
+
 const OPERATOR_LABELS: Record<FilterOperator, MessageDescriptor> = {
   within: msg`is within`,
   eq: msg`is`,
@@ -281,6 +316,7 @@ function formatFilterValue(
   i18n = englishI18n(),
   memberName = (id: string) => plainMemberName(id, i18n),
 ): string {
+  if (isSourceColumn(field)) return [displayValue(field, value, i18n)].flat().join(', ');
   if (Array.isArray(value))
     return value
       .map((v) => formatFilterValue(v, field, references, objects, i18n, memberName))
@@ -299,7 +335,7 @@ function formatFilterValue(
   if (field?.type === 'select' || field?.type === 'multi_select')
     return field.settings.options?.find((o) => o.value === value)?.label ?? String(value);
   if (isPlainObject(value)) return JSON.stringify(value);
-  return String(displayValue(field, value, i18n));
+  return String(value);
 }
 
 // ---------------------------------------------------------------------------

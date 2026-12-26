@@ -58,6 +58,7 @@ import {
   byCursor,
   eventChannelLabel,
   eventTitle,
+  isExtensionChannel,
   joined,
   list,
   objectByName,
@@ -420,7 +421,20 @@ export function RecordActivity({
                 options={[
                   { value: '', label: t`All sources` },
                   ...(channel && !sources.includes(channel) ? [channel, ...sources] : sources).map(
-                    (value) => ({ value, label: eventChannelLabel(value, i18n) }),
+                    (value, _, all) => {
+                      const label = eventChannelLabel(value, i18n);
+                      // An extension can share its name with what agents log themselves.
+                      const shared = all.some(
+                        (other) => other !== value && eventChannelLabel(other, i18n) === label,
+                      );
+                      return {
+                        value,
+                        label:
+                          shared && isExtensionChannel(value)
+                            ? `${label} · ${t`Integration`}`
+                            : label,
+                      };
+                    },
                   ),
                 ]}
                 value={channel}
