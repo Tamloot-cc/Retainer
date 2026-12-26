@@ -34,6 +34,12 @@ export async function workspaceNumbers(tx: Tx, workspaceId: string): Promise<Voi
   }));
 }
 
+/** The workspace's numbers that have WhatsApp now. */
+export const whatsappNumbers = async (tx: Tx, workspaceId: string): Promise<string[]> =>
+  (await workspaceNumbers(tx, workspaceId)).flatMap(({ number, whatsapp }) =>
+    whatsapp ? [number] : [],
+  );
+
 /** Ends a line. Calls already started finish; its call follow-up stops starting. */
 export async function detachLine(tx: Tx, workspaceId: string, lineId: string, actor: Actor) {
   const [line] = await tx<{ id: string }[]>`update voice_agent_lines

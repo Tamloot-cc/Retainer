@@ -82,6 +82,7 @@ const noArguments = new Set([
   'page list',
   'page create',
   'page submissions',
+  'whatsapp chats',
 ]);
 const twoArguments = new Set([
   'role',
@@ -117,8 +118,8 @@ const fileCommands = new Set([
   'page create',
 ]);
 
-/** The options of each page command. Any other page option is refused, never ignored. */
-const pageOptions: Record<string, readonly (keyof Options)[]> = {
+/** Options that only these commands take. Anywhere else they are refused, never ignored. */
+const ownOptions: Record<string, readonly (keyof Options)[]> = {
   'page list': ['deleted'],
   'page get': ['source', 'version'],
   'page create': ['title', 'parameters'],
@@ -128,8 +129,9 @@ const pageOptions: Record<string, readonly (keyof Options)[]> = {
   'page link': ['version', 'reviewed', 'inputs', 'recipient', 'context', 'expires', 'label'],
   'page get-link': ['url'],
   'page submissions': ['page', 'version', 'link', 'deleted'],
+  'whatsapp chats': ['object', 'unmatched'],
 };
-const allPageOptions = [...new Set(Object.values(pageOptions).flat())];
+const allOwnOptions = [...new Set(Object.values(ownOptions).flat())];
 
 const idempotentJobs = new Set(['job note', 'job-plan run-now']);
 
@@ -148,7 +150,8 @@ function validateArguments(command: string, args: string[], options: Options) {
     command === 'guide' ||
     command === 'extension address' ||
     command === 'elevate' ||
-    command === 'automation preview';
+    command === 'automation preview' ||
+    command === 'whatsapp page';
   const many = command === 'record delete' && args.length > 0;
   if (many) required(options.reason, '--reason');
   if (!many && (args.length > expected || (args.length !== expected && !optional)))
@@ -185,16 +188,21 @@ function validateArguments(command: string, args: string[], options: Options) {
     throw new Usage('Give one --record <id>.');
   if (command === 'records delete-impact' && !options.record?.length)
     throw new Usage('Give at least one --record <id>.');
-  const misplaced = allPageOptions.find(
-    (name) => options[name] !== undefined && !pageOptions[command]?.includes(name),
+  const misplaced = allOwnOptions.find(
+    (name) => options[name] !== undefined && !ownOptions[command]?.includes(name),
   );
   if (misplaced) throw new Usage(`--${misplaced} does not apply to retainer ${command}.`);
   if (command === 'page create') required(options.title, '--title <title>');
   if (command === 'page update' || command === 'page publish')
     required(options.revision, '--revision <n>');
   if (command === 'page link') required(options.version, '--version <n>');
-  if (command === 'page submissions' && (options.record?.length ?? 0) > 1)
+  if (
+    (command === 'page submissions' || command === 'whatsapp chats') &&
+    (options.record?.length ?? 0) > 1
+  )
     throw new Usage('Give one --record <id>.');
+  if (command === 'whatsapp page' && args[0] && !['on', 'off'].includes(args[0]))
+    throw new Usage('Use whatsapp page on or whatsapp page off.');
   if (command === 'key create' && !['read', 'write', 'schema'].includes(options.access ?? ''))
     throw new Usage('Choose --access read, write or schema.');
 }
@@ -231,6 +239,8 @@ function parse(argv: string[]) {
       filter: { type: 'string' },
       channel: { type: 'string' },
       query: { type: 'string' },
+      object: { type: 'string' },
+      unmatched: { type: 'boolean' },
       after: { type: 'string' },
       cursor: { type: 'string' },
       'expected-version': { type: 'string' },
@@ -1033,6 +1043,23 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     }
     case 'page restore-submission':
       return wrap(await api.restorePageSubmission(first()));
+    case 'whatsapp chats':
+      return wrap(
+        await api.whatsAppChats({
+          search: options.query,
+          object: options.object,
+          unmatched: options.unmatched,
+          record: options.record?.[0],
+          number: options.number,
+          ...(options.cursor ? { cursor: options.cursor } : {}),
+        }),
+      );
+    case 'whatsapp chat':
+      return wrap(
+        await api.whatsAppChat(first(), options.cursor ? { cursor: options.cursor } : {}),
+      );
+    case 'whatsapp page':
+      return wrap(args[0] ? await api.setWhatsAppPage(args[0] === 'on') : await api.whatsAppPage());
     case 'build prepare': {
       const result = await api.prepareBuild(await readInput<PrepareBuildInput>());
       if (!result.ok) return { data: result, exit: 1 };

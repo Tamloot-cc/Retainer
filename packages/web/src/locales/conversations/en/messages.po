@@ -222,6 +222,10 @@ msgstr "{seconds, plural, one {# second} other {# seconds}}"
 msgid "{shown}, answered by {current}"
 msgstr "{shown}, answered by {current}"
 
+#: src/routes/whatsapp/list.tsx
+msgid "{waitingShown} new"
+msgstr "{waitingShown} new"
+
 #: src/routes/voice-agents/preview.tsx
 msgid "+12025550123"
 msgstr "+12025550123"
@@ -259,6 +263,14 @@ msgstr "A workspace admin can turn it on in Settings."
 #: src/routes/events/event-list.tsx
 msgid "About"
 msgstr "About"
+
+#: src/routes/whatsapp/words.ts
+msgid "About {shown} messages weren’t saved"
+msgstr "About {shown} messages weren’t saved"
+
+#: src/routes/whatsapp/words.ts
+msgid "About 1 message wasn’t saved"
+msgstr "About 1 message wasn’t saved"
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Accepted"
@@ -338,6 +350,10 @@ msgstr "AI notes need an optional text field. Ask your agent to add one."
 msgid "All events"
 msgstr "All events"
 
+#: src/routes/whatsapp/list.tsx
+msgid "All numbers"
+msgstr "All numbers"
+
 #: src/routes/events/feed-filters.tsx
 msgid "All record changes"
 msgstr "All record changes"
@@ -365,6 +381,10 @@ msgstr "Also affects"
 #: src/routes/voice-agents/listed-members.tsx
 msgid "Always assigned."
 msgstr "Always assigned."
+
+#: src/routes/whatsapp/page.tsx
+msgid "An Admin can turn it on."
+msgstr "An Admin can turn it on."
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "An earlier reply is unconfirmed. Check the Business App."
@@ -561,6 +581,7 @@ msgstr "Changes to approve"
 
 #: src/routes/agent/chat.tsx
 #: src/routes/agent/composer.tsx
+#: src/routes/whatsapp/chat.tsx
 msgid "Chat"
 msgstr "Chat"
 
@@ -571,6 +592,10 @@ msgstr "Chat tests"
 #: src/routes/voice-agents/preview.tsx
 msgid "Chat with it"
 msgstr "Chat with it"
+
+#: src/routes/whatsapp/list.tsx
+msgid "Chats"
+msgstr "Chats"
 
 #: src/routes/events/event.tsx
 msgid "Check status"
@@ -612,6 +637,10 @@ msgstr "Checking the view"
 msgid "Checking…"
 msgstr "Checking…"
 
+#: src/routes/whatsapp/page.tsx
+msgid "Choose a chat"
+msgstr "Choose a chat"
+
 #: src/routes/voice-agents/numbers.tsx
 msgid "Choose a number…"
 msgstr "Choose a number…"
@@ -623,6 +652,14 @@ msgstr "Choose another filter"
 #: src/routes/voice-agents/listed-members.tsx
 msgid "Choose up to {MAX_LISTED_MEMBERS}. The change waits for approval."
 msgstr "Choose up to {MAX_LISTED_MEMBERS}. The change waits for approval."
+
+#: src/routes/whatsapp/list.tsx
+msgid "Clear filters"
+msgstr "Clear filters"
+
+#: src/routes/whatsapp/list.tsx
+msgid "Clear search"
+msgstr "Clear search"
 
 #: src/routes/events/activity.tsx
 msgid "cleared"
@@ -644,6 +681,10 @@ msgstr "Connecting…"
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Consent needed"
 msgstr "Consent needed"
+
+#: src/routes/whatsapp/words.ts
+msgid "Contact"
+msgstr "Contact"
 
 #: src/routes/agent/composer.tsx
 msgid "Contacts"
@@ -680,6 +721,10 @@ msgstr "Couldn’t add it to the timeline. An admin can check Settings → Recor
 #: src/routes/voice-agents/numbers.tsx
 msgid "Couldn’t change the number. Try again."
 msgstr "Couldn’t change the number. Try again."
+
+#: src/routes/whatsapp/switch.tsx
+msgid "Couldn’t change the WhatsApp page. Try again."
+msgstr "Couldn’t change the WhatsApp page. Try again."
 
 #: src/routes/events/activity.tsx
 msgid "Couldn’t check for new activity. "
@@ -733,6 +778,10 @@ msgstr "Couldn’t load more activity"
 msgid "Couldn’t load more automations"
 msgstr "Couldn’t load more automations"
 
+#: src/routes/whatsapp/list.tsx
+msgid "Couldn’t load more chats"
+msgstr "Couldn’t load more chats"
+
 #: src/routes/recordings/event-recording.tsx
 msgid "Couldn’t load more of the transcript"
 msgstr "Couldn’t load more of the transcript"
@@ -740,6 +789,10 @@ msgstr "Couldn’t load more of the transcript"
 #: src/routes/recordings/page.tsx
 msgid "Couldn’t load more recordings"
 msgstr "Couldn’t load more recordings"
+
+#: src/routes/whatsapp/chat.tsx
+msgid "Couldn’t load older messages"
+msgstr "Couldn’t load older messages"
 
 #: src/routes/recordings/event-recording.tsx
 msgid "Couldn’t load recording audio"
@@ -765,6 +818,10 @@ msgstr "Couldn’t load sources"
 msgid "Couldn’t load the browser check. Reload to try again."
 msgstr "Couldn’t load the browser check. Reload to try again."
 
+#: src/routes/whatsapp/list.tsx
+msgid "Couldn’t load the chats"
+msgstr "Couldn’t load the chats"
+
 #: src/routes/events/event-details.tsx
 msgid "Couldn’t load the full text. Try again."
 msgstr "Couldn’t load the full text. Try again."
@@ -789,11 +846,16 @@ msgstr "Couldn’t load the numbers. Reload to try again."
 msgid "Couldn’t load the transcript"
 msgstr "Couldn’t load the transcript"
 
+#: src/routes/whatsapp/switch.tsx
+msgid "Couldn’t load the WhatsApp page setting"
+msgstr "Couldn’t load the WhatsApp page setting"
+
 #: src/routes/voice-agents/page.tsx
 msgid "Couldn’t load this automation"
 msgstr "Couldn’t load this automation"
 
 #: src/routes/agent/chat.tsx
+#: src/routes/whatsapp/chat.tsx
 msgid "Couldn’t load this chat"
 msgstr "Couldn’t load this chat"
 
@@ -836,6 +898,10 @@ msgstr "Couldn’t refresh this automation"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Couldn’t refresh what the agent did"
 msgstr "Couldn’t refresh what the agent did"
+
+#: src/routes/whatsapp/list.tsx
+msgid "Couldn’t refresh. These chats may be out of date."
+msgstr "Couldn’t refresh. These chats may be out of date."
 
 #: src/routes/recordings/event-notes.tsx
 msgid "Couldn’t remove the fact. Try again."
@@ -1132,6 +1198,10 @@ msgstr "Event deleted: {0, plural, one {# value removed} other {# values removed
 msgid "Events"
 msgstr "Events"
 
+#: src/routes/whatsapp/list.tsx
+msgid "Everyone"
+msgstr "Everyone"
+
 #. placeholder {0}: isolate(workspaceName)
 #: src/routes/recordings/page.tsx
 msgid "Everyone in {0} will be able to open the recording."
@@ -1141,6 +1211,10 @@ msgstr "Everyone in {0} will be able to open the recording."
 #: src/routes/recordings/page.tsx
 msgid "Everyone in {0} will be able to read the text."
 msgstr "Everyone in {0} will be able to read the text."
+
+#: src/routes/whatsapp/switch.tsx
+msgid "Everyone in {workspace} will see the chats on these numbers."
+msgstr "Everyone in {workspace} will see the chats on these numbers."
 
 #: src/routes/events/activity-state.ts
 msgid "Everything"
@@ -1176,6 +1250,10 @@ msgstr "Failed"
 msgid "Fields"
 msgstr "Fields"
 
+#: src/routes/whatsapp/words.ts
+msgid "File"
+msgstr "File"
+
 #: src/routes/events/feed-filters.tsx
 msgid "Filter"
 msgstr "Filter"
@@ -1187,6 +1265,14 @@ msgstr "Filter activity"
 #: src/routes/events/feed-filters.tsx
 msgid "Filter by"
 msgstr "Filter by"
+
+#: src/routes/whatsapp/list.tsx
+msgid "Filter by number"
+msgstr "Filter by number"
+
+#: src/routes/whatsapp/list.tsx
+msgid "Filter by object"
+msgstr "Filter by object"
 
 #: src/routes/agent/skills.ts
 msgid "Filter, sort or group records"
@@ -1289,6 +1375,11 @@ msgstr "Handed off, but the call ended first"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Handed off, no action ran"
 msgstr "Handed off, no action ran"
+
+#: src/routes/whatsapp/chat.tsx
+#: src/routes/whatsapp/words.ts
+msgid "Hidden number"
+msgstr "Hidden number"
 
 #: src/routes/events/activity.tsx
 msgid "Home"
@@ -1397,9 +1488,17 @@ msgstr "Loading automation…"
 msgid "Loading automations…"
 msgstr "Loading automations…"
 
+#: src/routes/whatsapp/list.tsx
+msgid "Loading chats…"
+msgstr "Loading chats…"
+
 #: src/routes/events/event.tsx
 msgid "Loading event…"
 msgstr "Loading event…"
+
+#: src/routes/whatsapp/chat.tsx
+msgid "Loading messages…"
+msgstr "Loading messages…"
 
 #: src/routes/agent/chat-blocks.tsx
 #: src/routes/agent/tool-results.tsx
@@ -1407,6 +1506,7 @@ msgid "Loading preview…"
 msgstr "Loading preview…"
 
 #: src/routes/events/activity.tsx
+#: src/routes/whatsapp/page.tsx
 msgid "Loading record…"
 msgstr "Loading record…"
 
@@ -1481,6 +1581,10 @@ msgstr "Looking through {object}"
 msgid "Makes personal links to the page {0}"
 msgstr "Makes personal links to the page {0}"
 
+#: src/routes/whatsapp/words.ts
+msgid "May not have been sent"
+msgstr "May not have been sent"
+
 #: src/routes/recordings/event-recording.tsx
 msgid "Meeting audio"
 msgstr "Meeting audio"
@@ -1496,6 +1600,7 @@ msgstr "Message"
 
 #: src/routes/agent/chat.tsx
 #: src/routes/agent/messages.tsx
+#: src/routes/whatsapp/chat.tsx
 msgid "Messages"
 msgstr "Messages"
 
@@ -1552,12 +1657,17 @@ msgid "No answer needed"
 msgstr "No answer needed"
 
 #: src/routes/agent/chat.tsx
+#: src/routes/whatsapp/list.tsx
 msgid "No chats yet"
 msgstr "No chats yet"
 
 #: src/routes/events/activity.tsx
 msgid "No matching activity"
 msgstr "No matching activity"
+
+#: src/routes/whatsapp/list.tsx
+msgid "No matching chats"
+msgstr "No matching chats"
 
 #: src/routes/agent/mentions.ts
 msgid "No matching contacts"
@@ -1636,6 +1746,11 @@ msgstr "Not discarded yet. Retainer keeps trying and sends nothing more."
 msgid "not found"
 msgstr "not found"
 
+#: src/routes/whatsapp/chat.tsx
+#: src/routes/whatsapp/list.tsx
+msgid "Not in Retainer"
+msgstr "Not in Retainer"
+
 #: src/routes/recordings/event-recording.tsx
 msgid "Not named"
 msgstr "Not named"
@@ -1643,6 +1758,10 @@ msgstr "Not named"
 #: src/routes/recordings/page.tsx
 msgid "Not on the calendar"
 msgstr "Not on the calendar"
+
+#: src/routes/whatsapp/words.ts
+msgid "Not sent"
+msgstr "Not sent"
 
 #: src/routes/recordings/page.tsx
 msgid "Not sent yet"
@@ -1815,6 +1934,10 @@ msgstr "Participants"
 msgid "Past conversations"
 msgstr "Past conversations"
 
+#: src/routes/whatsapp/words.ts
+msgid "PDF"
+msgstr "PDF"
+
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Pending"
 msgstr "Pending"
@@ -1830,6 +1953,10 @@ msgstr "Phone number with country code"
 #: src/routes/events/event-details.tsx
 msgid "Phone only"
 msgstr "Phone only"
+
+#: src/routes/whatsapp/words.ts
+msgid "Photo"
+msgstr "Photo"
 
 #. placeholder {0}: clock(turn.startMs)
 #: src/routes/recordings/event-recording.tsx
@@ -2227,6 +2354,10 @@ msgstr "Search activity"
 msgid "Search activity…"
 msgstr "Search activity…"
 
+#: src/routes/whatsapp/list.tsx
+msgid "Search names and numbers"
+msgstr "Search names and numbers"
+
 #: src/routes/agent/model.ts
 msgid "Searched"
 msgstr "Searched"
@@ -2341,12 +2472,17 @@ msgid "Show less"
 msgstr "Show less"
 
 #: src/routes/recordings/page.tsx
+#: src/routes/whatsapp/list.tsx
 msgid "Show more"
 msgstr "Show more"
 
 #: src/routes/events/activity.tsx
 msgid "Show new updates"
 msgstr "Show new updates"
+
+#: src/routes/whatsapp/chat.tsx
+msgid "Show older messages"
+msgstr "Show older messages"
 
 #: src/routes/events/feed-filters.tsx
 msgid "Show: {text}"
@@ -2693,6 +2829,10 @@ msgstr "The same for people linked to a matching record, such as their children,
 msgid "The test call stopped. Check your microphone and connection."
 msgstr "The test call stopped. Check your microphone and connection."
 
+#: src/routes/whatsapp/page.tsx
+msgid "The WhatsApp page is off"
+msgstr "The WhatsApp page is off"
+
 #: src/routes/voice-agents/proposal-link.tsx
 msgid "They change how it answers from the next call."
 msgstr "They change how it answers from the next call."
@@ -2765,6 +2905,14 @@ msgstr "this needs a CLI elevation"
 msgid "This number no longer matches just one person."
 msgstr "This number no longer matches just one person."
 
+#: src/routes/whatsapp/chat.tsx
+msgid "This page is read-only"
+msgstr "This page is read-only"
+
+#: src/routes/whatsapp/page.tsx
+msgid "This page shows what was sent, not what arrived."
+msgstr "This page shows what was sent, not what arrived."
+
 #: src/routes/events/event.tsx
 msgid "This record is not an event."
 msgstr "This record is not an event."
@@ -2822,6 +2970,7 @@ msgid "To turn it on, set RETAINER_FILE_STORAGE on the server."
 msgstr "To turn it on, set RETAINER_FILE_STORAGE on the server."
 
 #: src/routes/events/activity-state.ts
+#: src/routes/whatsapp/words.ts
 msgid "Today"
 msgstr "Today"
 
@@ -2854,12 +3003,17 @@ msgstr "Tried, but it didn't work"
 #: src/routes/agent/messages.tsx
 #: src/routes/events/activity.tsx
 #: src/routes/recordings/event-notes.tsx
+#: src/routes/whatsapp/list.tsx
 msgid "Try again"
 msgstr "Try again"
 
 #: src/routes/voice-agents/page.tsx
 msgid "Try it"
 msgstr "Try it"
+
+#: src/routes/whatsapp/page.tsx
+msgid "Turn it on in Settings"
+msgstr "Turn it on in Settings"
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Turn on"
@@ -2926,6 +3080,8 @@ msgstr "Untitled meeting"
 
 #: src/routes/events/activity.tsx
 #: src/routes/events/event-details.tsx
+#: src/routes/whatsapp/chat.tsx
+#: src/routes/whatsapp/words.ts
 msgid "Untitled record"
 msgstr "Untitled record"
 
@@ -2995,6 +3151,10 @@ msgstr "Value"
 msgid "Via field {0}"
 msgstr "Via field {0}"
 
+#: src/routes/whatsapp/words.ts
+msgid "Video"
+msgstr "Video"
+
 #: src/routes/agent/skills.ts
 msgid "View"
 msgstr "View"
@@ -3010,6 +3170,10 @@ msgstr "Voice and bot protection must be set up on the server first."
 #: src/routes/voice-agents/preview.tsx
 msgid "Voice and chat tests are unavailable in this workspace."
 msgstr "Voice and chat tests are unavailable in this workspace."
+
+#: src/routes/whatsapp/words.ts
+msgid "Voice message"
+msgstr "Voice message"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Voice test"
@@ -3069,8 +3233,13 @@ msgstr "What this meeting added"
 
 #: src/routes/agent/chat.tsx
 #: src/routes/voice-agents/numbers.tsx
+#: src/routes/whatsapp/page.tsx
 msgid "WhatsApp"
 msgstr "WhatsApp"
+
+#: src/routes/whatsapp/switch.tsx
+msgid "WhatsApp page"
+msgstr "WhatsApp page"
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "WhatsApp reply"
@@ -3083,6 +3252,10 @@ msgstr "When it calls"
 #: src/routes/events/event-list.tsx
 msgid "When it happened"
 msgstr "When it happened"
+
+#: src/routes/whatsapp/list.tsx
+msgid "When someone writes to one of these numbers, the chat appears here:"
+msgstr "When someone writes to one of these numbers, the chat appears here:"
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "When the customer opted in"
@@ -3144,6 +3317,11 @@ msgstr "would save changes"
 msgid "Write notes from recordings"
 msgstr "Write notes from recordings"
 
+#. placeholder {0}: chat.number
+#: src/routes/whatsapp/chat.tsx
+msgid "writes to <0>{0}</0>"
+msgstr "writes to <0>{0}</0>"
+
 #: src/routes/recordings/parts.ts
 msgid "Writing out the text"
 msgstr "Writing out the text"
@@ -3169,6 +3347,7 @@ msgid "Written by AI from the transcript. Check before you rely on it."
 msgstr "Written by AI from the transcript. Check before you rely on it."
 
 #: src/routes/events/activity-state.ts
+#: src/routes/whatsapp/words.ts
 msgid "Yesterday"
 msgstr "Yesterday"
 

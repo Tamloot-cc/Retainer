@@ -177,7 +177,7 @@ component into a route to avoid a dependency.
 | `records` | `fields/`, `provenance/`, `routes/{records,schema,review}/` |
 | `views` | `routes/{views,calendars,dashboards}/` |
 | `workflows` | `routes/{automations,jobs,extensions,builds}/` |
-| `conversations` | `routes/{agent,events,recordings,voice-agents}/` |
+| `conversations` | `routes/{agent,events,recordings,voice-agents,whatsapp}/` |
 | `shared` | `ui/`, `api/`, shared styles and remaining product copy outside the groups above |
 
 Foundation puts Recordings directly in `conversations`. That owner extends

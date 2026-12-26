@@ -143,6 +143,9 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `GET /v1/page-links/:id` · `POST …/revoke`          | `read` · `write` | Read a link (`?include=url` for its address), or close it for good   |
 | `GET /v1/page-submissions` · `/:id`                 | `read`           | What visitors answered                                               |
 | `DELETE /v1/page-submissions/:id` · `POST …/restore` | `write`         | Delete answers, or restore them within 30 days                       |
+| `GET /v1/whatsapp-chats`                            | `read`           | [WhatsApp chats](specs/whatsapp-page-v0.md), newest first; `?search=`, `?object=`, `?unmatched=true`, `?record=`, `?number=`, cursor |
+| `GET /v1/whatsapp-chats/:id`                        | `read`           | One chat and its messages, newest first, by cursor                   |
+| `GET` · `PUT /v1/whatsapp-chats/page`               | `read` · `admin` | Whether the WhatsApp page is on, or turn it on or off                |
 | `POST /v1/undo/:id`                                 | `write`          | Undo a change to a view, dashboard or automation, with `undo.id` from its result |
 | `GET` · `POST /v1/objects/:object/views`            | `read` · `write` | List the saved views the caller can see, or save one                 |
 | `GET` · `PATCH` · `DELETE /v1/views/:id`            | `read` · `write` | Read, change or delete a saved view                                  |

@@ -50,7 +50,10 @@ const LAYERS = [
       'whatsapp-channel',
     ],
   ],
-  ['features', ['views', 'dashboards', 'pages', 'comments', 'retrieval', 'reads']],
+  [
+    'features',
+    ['views', 'dashboards', 'pages', 'whatsapp-chats', 'comments', 'retrieval', 'reads'],
+  ],
   [
     'admin',
     [
@@ -98,6 +101,11 @@ const ACCOUNTS_ENTRIES = ['packages/server/src/index.ts', 'packages/server/src/l
  * a model, so nothing else may import it.
  */
 const MODEL_IMPORTERS = ['api', 'extension-control', 'operator', 'lambda'];
+/**
+ * The WhatsApp page stays removable: automations and other features never use
+ * it (docs/specs/whatsapp-page-v0.md §3).
+ */
+const WHATSAPP_CHATS_LAYERS = ['interfaces', 'entry'];
 /**
  * The core never reaches the workspace agent: the core never calls a model.
  */
@@ -250,6 +258,15 @@ for (const file of sourceFiles(SERVER)) {
     }
     if (to === 'model' && from !== 'model' && !MODEL_IMPORTERS.includes(from)) {
       problems.push(`${name}: only ${MODEL_IMPORTERS.join(', ')} may import model`);
+    }
+    if (
+      to === 'whatsapp-chats' &&
+      from !== to &&
+      !WHATSAPP_CHATS_LAYERS.includes(layerName(from))
+    ) {
+      problems.push(
+        `${name}: only the ${WHATSAPP_CHATS_LAYERS.join(' and ')} layers may import whatsapp-chats`,
+      );
     }
     if (AGENT_MODULES.includes(to) && layerName(from) === 'core') {
       problems.push(`${name}: the core must not import ${to}`);

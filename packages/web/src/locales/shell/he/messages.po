@@ -2978,6 +2978,8 @@ msgid "What workspace roles can do"
 msgstr "הרשאות התפקידים בסביבת העבודה"
 
 #: src/accounts/numbers.tsx
+#: src/accounts/simple-sidebar.tsx
+#: src/routes/command.tsx
 msgid "WhatsApp"
 msgstr "WhatsApp"
 

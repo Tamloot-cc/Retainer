@@ -87,7 +87,7 @@ export function Bubble({
 
 /**
  * A chat's scrolling thread (shadcn/ui Message Scroller). It opens at the
- * latest question, follows a reply while the person stays at the bottom, and
+ * latest question, or at the `end` of a chat between people, follows a reply while the person stays at the bottom, and
  * settles a new question near the top so its answer streams in under it.
  */
 export function MessageScroller({
@@ -95,6 +95,8 @@ export function MessageScroller({
   contentClassName,
   children,
   label,
+  opensAt = 'last-anchor',
+  before,
 }: {
   className?: string;
   /** The column the messages sit in: its width and padding. */
@@ -102,10 +104,13 @@ export function MessageScroller({
   children: React.ReactNode;
   /** Names the thread for screen readers. */
   label: string;
+  opensAt?: 'last-anchor' | 'end';
+  /** Above the messages, such as what loads older ones. */
+  before?: React.ReactNode;
 }) {
   const { t } = useLingui();
   return (
-    <Scroller.Provider autoScroll defaultScrollPosition="last-anchor">
+    <Scroller.Provider autoScroll defaultScrollPosition={opensAt}>
       <Scroller.Root
         data-slot="message-scroller"
         className={cn('relative flex size-full min-h-0 flex-col overflow-hidden', className)}
@@ -114,6 +119,7 @@ export function MessageScroller({
           aria-label={label}
           className="size-full min-h-0 min-w-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [scrollbar-width:thin] data-pending-scroll:invisible"
         >
+          {before}
           <Scroller.Content
             className={cn('flex h-max min-h-full flex-col gap-6', contentClassName)}
           >

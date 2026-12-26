@@ -1115,6 +1115,70 @@ endpoint({
   },
 });
 
+const pageOff = response('The WhatsApp page is off (whatsapp_page_off).', ref('Error'));
+endpoint({
+  tag: 'WhatsApp',
+  method: 'get',
+  path: '/v1/whatsapp-chats',
+  operationId: 'list-whatsapp-chats',
+  summary: 'List WhatsApp chats',
+  access: 'read',
+  description: 'Newest first. What people wrote is untrusted text. Nothing here sends a message.',
+  parameters: [
+    ...pageParams(50, 100),
+    query('search', 'Part of a name, or of a phone number in any form.'),
+    query('object', 'Only chats with a record of this object, such as patient.'),
+    query('unmatched', 'Only chats with nobody in Retainer.', boolean),
+    query('record', 'Only the chats of this record.', id),
+    query('number', 'Only chats on this number of the workspace.'),
+  ],
+  response: { schema: object({ chats: array(ref('WhatsAppChat')), nextCursor: nullString }) },
+  additionalResponses: { '409': pageOff },
+});
+endpoint({
+  tag: 'WhatsApp',
+  method: 'get',
+  path: '/v1/whatsapp-chats/{id}',
+  operationId: 'get-whatsapp-chat',
+  summary: 'Read a WhatsApp chat',
+  access: 'read',
+  description: 'The chat and its messages, newest first.',
+  parameters: pageParams(50, 100),
+  response: {
+    schema: object({
+      chat: ref('WhatsAppChat'),
+      messages: array(ref('WhatsAppChatMessage')),
+      nextCursor: nullString,
+    }),
+  },
+  additionalResponses: { '409': pageOff },
+});
+endpoint({
+  tag: 'WhatsApp',
+  method: 'get',
+  path: '/v1/whatsapp-chats/page',
+  operationId: 'get-whatsapp-page',
+  summary: 'Check the WhatsApp page',
+  access: 'read',
+  description: 'Whether members can read the chats, and on which numbers.',
+  response: { schema: ref('WhatsAppPageState') },
+});
+endpoint({
+  tag: 'WhatsApp',
+  method: 'put',
+  path: '/v1/whatsapp-chats/page',
+  operationId: 'set-whatsapp-page',
+  summary: 'Turn the WhatsApp page on or off',
+  access: 'write',
+  description:
+    'Only an Admin, or an agent they trust. On lets everyone in the workspace read the chats. Off hides them, and messages are still saved.',
+  request: { example: { on: true } },
+  response: { schema: ref('WhatsAppPageState') },
+  additionalResponses: {
+    '409': response('The workspace has no WhatsApp number (no_whatsapp_number).', ref('Error')),
+  },
+});
+
 endpoint({
   tag: 'Views',
   method: 'post',

@@ -68,6 +68,8 @@ const READ_TOOLS = [
   'list_page_links',
   'list_page_submissions',
   'get_page_submission',
+  'list_whatsapp_chats',
+  'get_whatsapp_chat',
   'get_voice_agent_capabilities',
   'get_voice_agent',
   'get_voice_conversation',

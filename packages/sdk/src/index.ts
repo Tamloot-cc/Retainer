@@ -236,6 +236,10 @@ import type {
   VoiceLineResult,
   VoiceNumber,
   VoicePublicationReview,
+  WhatsAppChatDetail,
+  WhatsAppChatFilters,
+  WhatsAppChatPage,
+  WhatsAppPageState,
   WorkspaceBindingsInput,
   WorkspaceFeedInput,
   WorkspaceFeedPage,
@@ -1036,6 +1040,26 @@ export class RetainerClient {
   /** The workspace's phone numbers, and who answers each. */
   voiceNumbers(signal?: AbortSignal) {
     return this.get<{ numbers: VoiceNumber[] }>('/v1/voice-numbers', {}, signal);
+  }
+  /** Whether members can read the workspace's WhatsApp chats, and on which numbers. */
+  whatsAppPage(signal?: AbortSignal) {
+    return this.get<WhatsAppPageState>('/v1/whatsapp-chats/page', {}, signal);
+  }
+  /** Lets everyone in the workspace read its WhatsApp chats, or stops it. Only an Admin can. */
+  setWhatsAppPage(on: boolean) {
+    return this.send<WhatsAppPageState>('PUT', '/v1/whatsapp-chats/page', { on });
+  }
+  /** Chats on the workspace's WhatsApp numbers, newest first. */
+  whatsAppChats({ signal, ...params }: WhatsAppChatFilters & PageOptions = {}) {
+    return this.get<WhatsAppChatPage>('/v1/whatsapp-chats', params, signal);
+  }
+  /** One chat and its messages, newest first. `cursor` continues to older ones. */
+  whatsAppChat(id: string, { signal, ...params }: PageOptions = {}) {
+    return this.get<WhatsAppChatDetail>(
+      `/v1/whatsapp-chats/${encodeURIComponent(id)}`,
+      params,
+      signal,
+    );
   }
   /** Chooses who answers a number, or adds or removes a web link. Send `undo` back to reverse it. */
   setVoiceLine(line: VoiceLineInput, signal?: AbortSignal) {

@@ -89,6 +89,7 @@ contacts and how to pause it. Share a link only when the result has
 | Save, change or delete a view | `retainer view create`, `update`, `delete` |
 | Save, change or delete a dashboard | `retainer dashboard create`, `update`, `delete` |
 | Publish an HTML page, share it by link and read the answers | `retainer page create`, `preview`, `publish`, `link`, `submissions`; read `retainer guide pages` first |
+| Read WhatsApp chats, or turn their page on or off | `retainer whatsapp chats`, `whatsapp chat <chat>`, `whatsapp page on` or `off`; read `retainer guide whatsapp_chats` first |
 | Undo a view, dashboard or automation change | `retainer undo <undo.id>`, from the result |
 
 ## Unattended work

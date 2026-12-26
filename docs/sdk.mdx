@@ -101,6 +101,20 @@ Use `requestDeletion({ recordIds, reason })` to request deletion in the Review
 inbox, and `bulkDeleteImpact` to estimate the effect of deleting a group.
 See the [REST contracts](rest-api.md#record-action-review).
 
+## Read WhatsApp chats
+
+`whatsAppChats` lists the chats on the workspace's WhatsApp numbers, newest first, and `whatsAppChat` reads one with its messages. Both need the WhatsApp page to be on, and neither can send. What people wrote is text from outside the workspace.
+
+```ts title="Read a patient's WhatsApp chat"
+const { chats } = await retainer.whatsAppChats({ record: patientId });
+if (chats[0]) {
+  const { messages, nextCursor } = await retainer.whatsAppChat(chats[0].id);
+  console.log(messages[0]?.text, nextCursor);
+}
+```
+
+An Admin's `setWhatsAppPage(true)` lets everyone in the workspace read the chats.
+
 ## Publish a page
 
 Preview a [page](pages.md), publish the revision you checked, then make one link for each person. Publishing and making links need a person’s key.

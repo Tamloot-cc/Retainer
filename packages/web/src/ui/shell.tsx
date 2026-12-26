@@ -41,6 +41,7 @@ import logOutAnimation from 'react-useanimations/lib/logOut';
 import mailAnimation from 'react-useanimations/lib/mail';
 import mapPinAnimation from 'react-useanimations/lib/mapPin';
 import chatAnimation from 'react-useanimations/lib/messageCircle';
+import whatsappAnimation from 'react-useanimations/lib/messageSquare';
 import messageSquareAnimation from 'react-useanimations/lib/messageSquare';
 import monitorAnimation from 'react-useanimations/lib/monitor';
 import phoneAnimation from 'react-useanimations/lib/phone';
@@ -141,6 +142,8 @@ type ShellProps = {
   /** The workspace agent's chat runs on this server (agent spec §6). */
   agentAvailable?: boolean;
   pagesAvailable?: boolean;
+  /** An Admin turned on the page of WhatsApp chats. */
+  whatsappOn?: boolean;
   /** Apps installed in the workspace that people open signed in, each on its own site. */
   apps?: ShellApp[];
   /** The View control in the account menu: Simple, Standard or Agent. */
@@ -447,6 +450,7 @@ function Sidebar({
   settingsActive,
   agentAvailable,
   pagesAvailable,
+  whatsappOn,
   apps,
   viewLevel,
   onViewLevelChange,
@@ -652,6 +656,15 @@ function Sidebar({
             to="/chat"
             icon={chatAnimation}
             label={t`Chat`}
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
+        ) : null}
+        {whatsappOn && showTool('whatsapp') ? (
+          <NavLink
+            to="/whatsapp"
+            icon={whatsappAnimation}
+            label={t`WhatsApp`}
             collapsed={collapsed}
             onNavigate={onNavigate}
           />
@@ -1136,6 +1149,7 @@ function NavLink({
     | '/briefing'
     | '/automations'
     | '/chat'
+    | '/whatsapp'
     | '/dashboards'
     | '/pages'
     | '/recordings'

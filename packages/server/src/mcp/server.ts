@@ -10,6 +10,7 @@ import type { FileStorage } from '../file-storage/contract.js';
 import { Files } from '../files/service.js';
 import { type AutomationAvailability, listAutomations } from '../reads/automations.js';
 import { VERSION } from '../version.js';
+import { whatsappNumbers } from '../voice-agents/numbers.js';
 import { VoiceAgents } from '../voice-agents/service.js';
 import { SERVER_ICON } from './icon.js';
 import { INSTRUCTIONS } from './instructions.js';
@@ -24,6 +25,7 @@ import { registerPageTools } from './tools/pages.js';
 import { registerReadTools } from './tools/read.js';
 import { registerSavedTools } from './tools/saved.js';
 import { registerSetupTools } from './tools/setup.js';
+import { registerWhatsAppChatTools } from './tools/whatsapp-chats.js';
 import { registerWorkspaceTools } from './tools/workspace.js';
 import { registerWriteTools } from './tools/write.js';
 
@@ -104,6 +106,7 @@ export function createMcpServer(
   if (options.buildSurface === 'mcp') {
     registerWorkspaceTools(server, sql, caller, options.publicOrigin);
     registerPageTools(server, { sql, origin: options.pagesOrigin }, caller);
+    registerWhatsAppChatTools(server, { sql, whatsappNumbers }, caller);
   }
   if (options.jobs && options.buildSurface)
     registerJobTools(server, caller, options.jobs, options.buildSurface);

@@ -10,6 +10,7 @@ import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { readBody } from '../http/request.js';
 import type { AppEnv } from '../http/response.js';
+import { whatsappPageOn } from '../whatsapp-chats/service.js';
 import { hashApiKey } from './keys.js';
 export const SESSION_COOKIE = 'retainer_session';
 export async function lookupKey(sql: Sql, raw: string): Promise<Caller> {
@@ -63,6 +64,7 @@ async function presentSession(sql: Sql, caller: Caller, waitForSchema = true): P
       actor: caller.actor,
       scopes: [...caller.scopes],
       person: caller.person !== undefined,
+      ...((await whatsappPageOn(tx, caller.workspaceId)) ? { whatsappPage: true as const } : {}),
     };
   });
 }

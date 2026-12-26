@@ -8,6 +8,13 @@ include breaking changes.
 
 ### Added
 
+- **WhatsApp page.** Everyone in a workspace can read the chats on its WhatsApp
+  numbers: what people wrote, what automations sent, and whose chat each one is.
+  An Admin turns it on under **Settings → Connections → Phone numbers**. Agents
+  and scripts read the same with `list_whatsapp_chats` and `get_whatsapp_chat`,
+  `/v1/whatsapp-chats`, the SDK and `retainer whatsapp chats`. The page is
+  read-only. A workspace that already chose its Simple links can add it under
+  **Settings → Workspace**.
 - **Pages in Simple view.** The sidebar links to Pages when the server has a
   Pages address. An admin can hide the link, and a workspace that already chose
   its Simple links can add it under **Settings → Workspace**.

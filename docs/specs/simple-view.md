@@ -104,7 +104,7 @@ Dana Cohen ▾
   **Agent briefing** navigation entry. The [briefing page](agent-view.md)
   at `/briefing` still opens by direct link at every level.
 - Under **Settings → Workspace → Simple view sidebar**, a workspace admin
-  chooses whether Chat, Calendar, Dashboards, Pages, Automations, Record and
+  chooses whether Chat, WhatsApp, Calendar, Dashboards, Pages, Automations, Record and
   each other entity and event list appear. The contact list is checked and disabled.
   Save one shared workspace selection, using stable object IDs, for all members
   and devices. Initially show all available entries. After a selection is saved,

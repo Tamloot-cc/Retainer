@@ -107,6 +107,7 @@ import {
   viewHintKey,
   writeViewLevel,
 } from './routes/view.js';
+import { useWhatsAppOn, validateWhatsAppSearch } from './routes/whatsapp/state.js';
 import { HomeReviewContext } from './ui/home-navigation.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
 import { KeyLanguageMenu } from './ui/key-language.js';
@@ -369,6 +370,7 @@ function Layout() {
   });
   // Recordings (recording spec §12): for members who can write, once Recording is on.
   const recorder = useRecorderLink(session);
+  const whatsappOn = useWhatsAppOn();
   const inbox = useQuery({
     ...reviewPreviewQuery(session.workspace.id),
     enabled: !settingUp,
@@ -498,6 +500,7 @@ function Layout() {
             workspace={session.workspace.name}
             agentAvailable={session.agentAvailable === true}
             pagesAvailable={session.pagesAvailable === true}
+            whatsappOn={whatsappOn}
             user={{
               name: actorName(session.actor, i18n),
               detail: accountState?.staff
@@ -761,6 +764,14 @@ const pagesRoute = createRoute({
   validateSearch: validatePagesSearch,
 });
 
+// The chat is a child, so the list stays as it was while chats open and close.
+const whatsappRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/whatsapp',
+  validateSearch: validateWhatsAppSearch,
+  component: lazyRouteComponent(() => import('./routes/whatsapp/page.js'), 'WhatsAppPage'),
+});
+
 const accountRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/account',
@@ -782,6 +793,7 @@ const accountRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   accountRoute,
+  whatsappRoute.addChildren([createRoute({ getParentRoute: () => whatsappRoute, path: '$chat' })]),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/builds/$workspaceId/$draftId',

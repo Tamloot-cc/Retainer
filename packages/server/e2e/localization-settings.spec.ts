@@ -106,6 +106,14 @@ test.describe('Settings', () => {
       const numbers = page.getByRole('region', { name: 'Phone numbers', exact: true });
       await expect(numbers.getByText('+12025550123')).toBeVisible();
       await expect(numbers.getByText('Not answered')).toBeVisible();
+      // The WhatsApp page's switch, and the link it adds for everyone.
+      const link = page.getByRole('link', { name: 'WhatsApp', exact: true });
+      const whatsapp = page.getByRole('switch', { name: 'WhatsApp page', exact: true });
+      await expect(whatsapp).not.toBeChecked();
+      await expect(link).toHaveCount(0);
+      await whatsapp.click();
+      await expect(whatsapp).toBeChecked();
+      await expect(link).toBeVisible();
       await evidence(page, info, 'connections-en');
       await saveLanguage(a.owner, owner.email, 'he');
       await page.goto(settings);

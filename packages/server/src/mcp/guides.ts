@@ -10,6 +10,7 @@ import { INPUT_SCHEMA_RULES } from '@retainer/shared';
 import { z } from 'zod';
 import { dashboardGuide } from '../dashboards/guide.js';
 import { pagesGuide } from '../pages/guide.js';
+import { whatsappChatsGuide } from '../whatsapp-chats/guide.js';
 
 /**
  * How to shape a schema. Shared by discover_schema, which designs one, and
@@ -884,6 +885,13 @@ export const GUIDES = {
       'Write an HTML page, personalize it for each person, publish it, share links and read the answers.',
     text: pagesGuide,
     promptIntro: 'Help me make a page that people can open from a link.',
+  },
+  whatsapp_chats: {
+    title: 'Read WhatsApp chats',
+    description:
+      'Read the chats on the workspace’s WhatsApp numbers: who each one is with, what was said and what was sent.',
+    text: whatsappChatsGuide,
+    promptIntro: 'Help me read our WhatsApp chats.',
   },
   log_from_chat: {
     title: 'Log what your user tells you',

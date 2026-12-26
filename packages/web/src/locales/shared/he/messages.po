@@ -83,6 +83,10 @@ msgstr "אפליקציות"
 msgid "Automations"
 msgstr "אוטומציות"
 
+#: src/ui/chats.tsx
+msgid "Back to chats"
+msgstr "חזרה לצ׳אטים"
+
 #: src/ui/index.tsx
 msgid "Back to Standard view"
 msgstr "חזרה לתצוגה רגילה"
@@ -611,6 +615,10 @@ msgstr "תצוגה"
 #: src/ui/review.tsx
 msgid "was "
 msgstr "לפני "
+
+#: src/ui/shell.tsx
+msgid "WhatsApp"
+msgstr "WhatsApp"
 
 #: src/ui/review.tsx
 msgid "Why"

@@ -121,6 +121,9 @@ import {
   type UnresolvedParticipant,
   type Via,
   type ViewCheckResult,
+  type WhatsAppChat,
+  type WhatsAppChatMessage,
+  type WhatsAppPageState,
   WORKSPACE_BINDING_REQUIREMENTS,
   WORKSPACE_ROLES,
   type WorkspaceMember,
@@ -944,6 +947,39 @@ const pageDetail = response<PageDetail>()(
       .optional(),
   }),
 );
+const whatsAppMessage = response<WhatsAppChatMessage>()(
+  z.object({
+    id,
+    direction: z.enum(['in', 'out']).describe('in is from the contact, out from the workspace.'),
+    author: actorSchema.nullable().describe('Who sent it, or null for the contact.'),
+    kind: z.enum(['text', 'template', 'attachment']),
+    text: text.nullable(),
+    buttons: z.array(text).describe('The labels of a template’s buttons.'),
+    attachment: z
+      .object({ type: text.nullable() })
+      .nullable()
+      .describe('The file’s MIME type. The file itself is not kept.'),
+    status: z
+      .enum(['sent', 'failed', 'uncertain'])
+      .nullable()
+      .describe('What was sent, not what arrived. Null for a received message.'),
+    sentAt: timestamp,
+  }),
+);
+const whatsAppChat = response<WhatsAppChat>()(
+  z.object({
+    id,
+    number: text.describe('The workspace’s number.'),
+    contact: z.object({
+      phone: text.nullable().describe('Null when the person hides their number.'),
+      name: text.nullable().describe('The name on their WhatsApp profile.'),
+    }),
+    records: z.array(recordReference).describe('Every record with the contact’s number.'),
+    lastMessage: whatsAppMessage.nullable(),
+    lastMessageAt: timestamp,
+    unsavedMessages: z.int().describe('About how many messages came too fast to save.'),
+  }),
+);
 const pageWarnings = { warnings: z.array(text).describe('What will not work once served.') };
 const pageRecord = z.object({
   id,
@@ -1105,6 +1141,7 @@ const responses = {
       voiceAvailable: z.literal(true).optional(),
       agentAvailable: z.literal(true).optional(),
       pagesAvailable: z.literal(true).optional(),
+      whatsappPage: z.literal(true).optional(),
     }),
   ),
   Error: response<ErrorBody>()(
@@ -1317,6 +1354,21 @@ const responses = {
       program: text,
       issues: z.array(z.object({ statement: text, message: text })),
       undo: undoReference.optional(),
+    }),
+  ),
+  WhatsAppChat: whatsAppChat,
+  WhatsAppChatMessage: whatsAppMessage,
+  WhatsAppPageState: response<WhatsAppPageState>()(
+    z.object({
+      on: z.boolean(),
+      numbers: z.array(
+        z.object({
+          number: text,
+          connected: z.boolean().describe('False once the number left the workspace.'),
+        }),
+      ),
+      changedBy: actorSchema.nullable(),
+      changedAt: timestamp.nullable(),
     }),
   ),
   PageSummary: pageSummary,

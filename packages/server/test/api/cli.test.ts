@@ -7,7 +7,12 @@ import { createApiKey } from '../../src/auth/keys.js';
 import { lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Jobs } from '../../src/jobs/service.js';
+import {
+  assignCustomerNumber,
+  setCustomerNumberWhatsApp,
+} from '../../src/operator/customer-numbers.js';
 import { VoiceAgents } from '../../src/voice-agents/service.js';
+import { saveReceived } from '../../src/whatsapp-channel/messages.js';
 import { deliverMail } from '../../src/worker/mail.js';
 import {
   createOrganization,
@@ -1843,6 +1848,40 @@ it('lets the CLI draft pages, and share them only when the person trusts it', as
     [page, 'DELETE'],
   ] as const)
     expect((await json(path, method, body)).status, `${method} ${path}`).toBe(403);
+});
+
+it('lets the CLI read WhatsApp chats, and use the switch only when an Admin trusts it', async () => {
+  const t = await fixture();
+  const page = '/v1/whatsapp-chats/page';
+  expect((await t.request(page)).status).toBe(200);
+  expect((await t.request('/v1/whatsapp-chats')).status).toBe(409);
+  expect((await t.request(page, 'PUT', { on: false })).status).toBe(403);
+  await db.owner`update cli_logins set trusted_at=now() where user_id=${t.person.userId}`;
+  const number = '+12025550123';
+  await assignCustomerNumber(db.owner, {
+    number,
+    providerId: `PN${randomUUID().replaceAll('-', '')}`,
+    workspace: t.workspace.id,
+    confirmWorkspace: t.workspace.id,
+  });
+  await setCustomerNumberWhatsApp(db.owner, number, true);
+  await saveReceived(db.owner, {
+    to: number,
+    from: '+12025550141',
+    sid: `SM${randomUUID()}`,
+    body: 'Are you open?',
+    at: new Date(),
+  });
+  expect((await t.request(page, 'PUT', { on: true })).status).toBe(200);
+  const list = (await (await t.request('/v1/whatsapp-chats')).json()) as any;
+  expect(list.chats).toMatchObject([{ number, contact: { phone: '+12025550141' } }]);
+  const chat = await t.request(`/v1/whatsapp-chats/${list.chats[0].id}`);
+  expect(await chat.json()).toMatchObject({ messages: [{ text: 'Are you open?' }] });
+  const off = await t.request(page, 'PUT', { on: false });
+  expect(await off.json()).toMatchObject({
+    on: false,
+    changedBy: { type: 'user', id: t.person.userId, via: expect.stringContaining('CLI') },
+  });
 });
 
 it('records what unattended work does with pages, without any address', async () => {

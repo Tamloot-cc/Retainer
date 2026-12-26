@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { api, useWorkspace } from '../api/client.js';
 import { recordingOn, useRecordingConfig } from '../routes/recordings/use-recorder.js';
 import { failedToLoad, QueryError } from '../routes/state.js';
+import { useWhatsAppOn } from '../routes/whatsapp/state.js';
 import { Button, Checkbox, Muted, Notice, Stack } from '../ui/index.js';
 import { commonMessages } from '../ui/messages.js';
 import { SettingsSection } from '../ui/settings-section.js';
@@ -20,6 +21,7 @@ export const simpleSidebarQuery = (workspace: string, schemaVersion: number) =>
 
 const toolLabels = {
   chat: msg`Chat`,
+  whatsapp: msg`WhatsApp`,
   calendar: msg`Calendar`,
   dashboards: msg`Dashboards`,
   pages: msg`Pages`,
@@ -39,8 +41,10 @@ export function SimpleSidebarSetting() {
   const options = simpleSidebarQuery(session.workspace.id, schema.workspace.schemaVersion);
   const query = useQuery(options);
   const recording = useRecordingConfig(session.workspace.id);
+  const whatsappOn = useWhatsAppOn();
   const tools = SIMPLE_SIDEBAR_TOOLS.filter((tool) => {
     if (tool === 'chat' || tool === 'dashboards') return session.agentAvailable;
+    if (tool === 'whatsapp') return whatsappOn;
     if (tool === 'pages') return session.pagesAvailable;
     if (tool === 'record') return recordingOn(recording.data);
     return true;

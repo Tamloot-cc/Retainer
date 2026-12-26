@@ -531,6 +531,13 @@ it.each([
   [['members', 'search', 'dana'], '/v1/members?search=dana'],
   [['members', 'former', '--cursor', '100'], '/v1/members?former=true&cursor=100'],
   [['assigned'], '/v1/assigned'],
+  [
+    ['whatsapp', 'chats', '--query', 'dana', '--unmatched', '--number', '+12025550137'],
+    '/v1/whatsapp-chats?search=dana&unmatched=true&number=%2B12025550137',
+  ],
+  [['whatsapp', 'chat', 'c1', '--cursor', 'older'], '/v1/whatsapp-chats/c1?cursor=older'],
+  [['whatsapp', 'page'], '/v1/whatsapp-chats/page'],
+  [['whatsapp', 'page', 'on'], '/v1/whatsapp-chats/page'],
 ])('reads %j from the workspace', async (args, expected) => {
   const paths: string[] = [];
   const server = createServer((request, response) => {

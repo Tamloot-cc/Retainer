@@ -222,6 +222,10 @@ msgstr "{seconds, plural, one {שנייה אחת} two {שתי שניות} other 
 msgid "{shown}, answered by {current}"
 msgstr "{shown}, עונה בו {current}"
 
+#: src/routes/whatsapp/list.tsx
+msgid "{waitingShown} new"
+msgstr "{waitingShown} חדשים"
+
 #: src/routes/voice-agents/preview.tsx
 msgid "+12025550123"
 msgstr "+12025550123"
@@ -259,6 +263,14 @@ msgstr "מנהל של סביבת העבודה יכול להפעיל אותה ב�
 #: src/routes/events/event-list.tsx
 msgid "About"
 msgstr "אודות"
+
+#: src/routes/whatsapp/words.ts
+msgid "About {shown} messages weren’t saved"
+msgstr "כ־{shown} הודעות לא נשמרו"
+
+#: src/routes/whatsapp/words.ts
+msgid "About 1 message wasn’t saved"
+msgstr "הודעה אחת בערך לא נשמרה"
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Accepted"
@@ -338,6 +350,10 @@ msgstr "לסיכום AI נדרש שדה טקסט אופציונלי. אפשר ל
 msgid "All events"
 msgstr "כל האירועים"
 
+#: src/routes/whatsapp/list.tsx
+msgid "All numbers"
+msgstr "כל המספרים"
+
 #: src/routes/events/feed-filters.tsx
 msgid "All record changes"
 msgstr "כל שינויי הרשומות"
@@ -365,6 +381,10 @@ msgstr "משפיע גם על"
 #: src/routes/voice-agents/listed-members.tsx
 msgid "Always assigned."
 msgstr "משויכים תמיד."
+
+#: src/routes/whatsapp/page.tsx
+msgid "An Admin can turn it on."
+msgstr "מנהל מערכת יכול להפעיל אותו."
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "An earlier reply is unconfirmed. Check the Business App."
@@ -561,6 +581,7 @@ msgstr "שינויים לאישור"
 
 #: src/routes/agent/chat.tsx
 #: src/routes/agent/composer.tsx
+#: src/routes/whatsapp/chat.tsx
 msgid "Chat"
 msgstr "צ׳אט"
 
@@ -571,6 +592,10 @@ msgstr "בדיקות צ׳אט"
 #: src/routes/voice-agents/preview.tsx
 msgid "Chat with it"
 msgstr "צ׳אט עם הסוכן"
+
+#: src/routes/whatsapp/list.tsx
+msgid "Chats"
+msgstr "צ׳אטים"
 
 #: src/routes/events/event.tsx
 msgid "Check status"
@@ -612,6 +637,10 @@ msgstr "בדיקת התצוגה"
 msgid "Checking…"
 msgstr "בבדיקה…"
 
+#: src/routes/whatsapp/page.tsx
+msgid "Choose a chat"
+msgstr "אפשר לבחור צ׳אט"
+
 #: src/routes/voice-agents/numbers.tsx
 msgid "Choose a number…"
 msgstr "בחירת מספר…"
@@ -623,6 +652,14 @@ msgstr "בחירת סינון אחר"
 #: src/routes/voice-agents/listed-members.tsx
 msgid "Choose up to {MAX_LISTED_MEMBERS}. The change waits for approval."
 msgstr "אפשר לבחור עד {MAX_LISTED_MEMBERS}. השינוי ימתין לאישור."
+
+#: src/routes/whatsapp/list.tsx
+msgid "Clear filters"
+msgstr "ניקוי מסננים"
+
+#: src/routes/whatsapp/list.tsx
+msgid "Clear search"
+msgstr "ניקוי חיפוש"
 
 #: src/routes/events/activity.tsx
 msgid "cleared"
@@ -644,6 +681,10 @@ msgstr "מתבצע חיבור…"
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Consent needed"
 msgstr "נדרשת הסכמה"
+
+#: src/routes/whatsapp/words.ts
+msgid "Contact"
+msgstr "איש קשר"
 
 #: src/routes/agent/composer.tsx
 msgid "Contacts"
@@ -680,6 +721,10 @@ msgstr "ההוספה לציר הזמן נכשלה. מנהל יכול לבדוק 
 #: src/routes/voice-agents/numbers.tsx
 msgid "Couldn’t change the number. Try again."
 msgstr "החלפת המספר נכשלה. אפשר לנסות שוב."
+
+#: src/routes/whatsapp/switch.tsx
+msgid "Couldn’t change the WhatsApp page. Try again."
+msgstr "לא ניתן לשנות את דף ה־WhatsApp. אפשר לנסות שוב."
 
 #: src/routes/events/activity.tsx
 msgid "Couldn’t check for new activity. "
@@ -733,6 +778,10 @@ msgstr "לא ניתן לטעון פעילות נוספת"
 msgid "Couldn’t load more automations"
 msgstr "טעינת אוטומציות נוספות נכשלה"
 
+#: src/routes/whatsapp/list.tsx
+msgid "Couldn’t load more chats"
+msgstr "לא ניתן לטעון צ׳אטים נוספים"
+
 #: src/routes/recordings/event-recording.tsx
 msgid "Couldn’t load more of the transcript"
 msgstr "לא ניתן לטעון תמלול נוסף"
@@ -740,6 +789,10 @@ msgstr "לא ניתן לטעון תמלול נוסף"
 #: src/routes/recordings/page.tsx
 msgid "Couldn’t load more recordings"
 msgstr "לא ניתן לטעון הקלטות נוספות"
+
+#: src/routes/whatsapp/chat.tsx
+msgid "Couldn’t load older messages"
+msgstr "לא ניתן לטעון הודעות ישנות יותר"
 
 #: src/routes/recordings/event-recording.tsx
 msgid "Couldn’t load recording audio"
@@ -765,6 +818,10 @@ msgstr "לא ניתן לטעון את המקורות"
 msgid "Couldn’t load the browser check. Reload to try again."
 msgstr "טעינת בדיקת הדפדפן נכשלה. אפשר לטעון את הדף מחדש ולנסות שוב."
 
+#: src/routes/whatsapp/list.tsx
+msgid "Couldn’t load the chats"
+msgstr "לא ניתן לטעון את הצ׳אטים"
+
 #: src/routes/events/event-details.tsx
 msgid "Couldn’t load the full text. Try again."
 msgstr "לא ניתן לטעון את הטקסט המלא. אפשר לנסות שוב."
@@ -789,11 +846,16 @@ msgstr "טעינת המספרים נכשלה. אפשר לטעון את הדף מ
 msgid "Couldn’t load the transcript"
 msgstr "לא ניתן לטעון את התמלול"
 
+#: src/routes/whatsapp/switch.tsx
+msgid "Couldn’t load the WhatsApp page setting"
+msgstr "לא ניתן לטעון את ההגדרה של דף ה־WhatsApp"
+
 #: src/routes/voice-agents/page.tsx
 msgid "Couldn’t load this automation"
 msgstr "טעינת האוטומציה נכשלה"
 
 #: src/routes/agent/chat.tsx
+#: src/routes/whatsapp/chat.tsx
 msgid "Couldn’t load this chat"
 msgstr "לא ניתן לטעון את הצ׳אט הזה"
 
@@ -836,6 +898,10 @@ msgstr "לא ניתן היה לרענן את האוטומציה"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Couldn’t refresh what the agent did"
 msgstr "לא ניתן לרענן את פעולות הסוכן"
+
+#: src/routes/whatsapp/list.tsx
+msgid "Couldn’t refresh. These chats may be out of date."
+msgstr "הרענון נכשל. ייתכן שהצ׳אטים לא מעודכנים."
 
 #: src/routes/recordings/event-notes.tsx
 msgid "Couldn’t remove the fact. Try again."
@@ -1132,6 +1198,10 @@ msgstr "האירוע נמחק: {0, plural, one {ערך אחד הוסר} two {ש�
 msgid "Events"
 msgstr "אירועים"
 
+#: src/routes/whatsapp/list.tsx
+msgid "Everyone"
+msgstr "כולם"
+
 #. placeholder {0}: isolate(workspaceName)
 #: src/routes/recordings/page.tsx
 msgid "Everyone in {0} will be able to open the recording."
@@ -1141,6 +1211,10 @@ msgstr "לכל חברי {0} תהיה גישה להקלטה."
 #: src/routes/recordings/page.tsx
 msgid "Everyone in {0} will be able to read the text."
 msgstr "לכל חברי {0} תהיה גישה לטקסט."
+
+#: src/routes/whatsapp/switch.tsx
+msgid "Everyone in {workspace} will see the chats on these numbers."
+msgstr "כל חברי {workspace} יראו את הצ׳אטים במספרים האלה."
 
 #: src/routes/events/activity-state.ts
 msgid "Everything"
@@ -1176,6 +1250,10 @@ msgstr "נכשלה"
 msgid "Fields"
 msgstr "שדות"
 
+#: src/routes/whatsapp/words.ts
+msgid "File"
+msgstr "קובץ"
+
 #: src/routes/events/feed-filters.tsx
 msgid "Filter"
 msgstr "סינון"
@@ -1187,6 +1265,14 @@ msgstr "סינון פעילות"
 #: src/routes/events/feed-filters.tsx
 msgid "Filter by"
 msgstr "סינון לפי"
+
+#: src/routes/whatsapp/list.tsx
+msgid "Filter by number"
+msgstr "סינון לפי מספר"
+
+#: src/routes/whatsapp/list.tsx
+msgid "Filter by object"
+msgstr "סינון לפי אובייקט"
 
 #: src/routes/agent/skills.ts
 msgid "Filter, sort or group records"
@@ -1289,6 +1375,11 @@ msgstr "הטיפול הועבר, אך השיחה הסתיימה לפני כן"
 #: src/routes/voice-agents/conversation-trace.tsx
 msgid "Handed off, no action ran"
 msgstr "הטיפול הועבר, אך לא בוצעה פעולה"
+
+#: src/routes/whatsapp/chat.tsx
+#: src/routes/whatsapp/words.ts
+msgid "Hidden number"
+msgstr "מספר חסוי"
 
 #: src/routes/events/activity.tsx
 msgid "Home"
@@ -1397,9 +1488,17 @@ msgstr "טוען אוטומציה…"
 msgid "Loading automations…"
 msgstr "טעינת אוטומציות…"
 
+#: src/routes/whatsapp/list.tsx
+msgid "Loading chats…"
+msgstr "הצ׳אטים נטענים…"
+
 #: src/routes/events/event.tsx
 msgid "Loading event…"
 msgstr "טעינת אירוע…"
+
+#: src/routes/whatsapp/chat.tsx
+msgid "Loading messages…"
+msgstr "ההודעות נטענות…"
 
 #: src/routes/agent/chat-blocks.tsx
 #: src/routes/agent/tool-results.tsx
@@ -1407,6 +1506,7 @@ msgid "Loading preview…"
 msgstr "טעינת תצוגה מקדימה…"
 
 #: src/routes/events/activity.tsx
+#: src/routes/whatsapp/page.tsx
 msgid "Loading record…"
 msgstr "טעינת רשומה…"
 
@@ -1481,6 +1581,10 @@ msgstr "סריקה של {object}"
 msgid "Makes personal links to the page {0}"
 msgstr "יצירת קישורים אישיים לדף {0}"
 
+#: src/routes/whatsapp/words.ts
+msgid "May not have been sent"
+msgstr "ייתכן שלא נשלח"
+
 #: src/routes/recordings/event-recording.tsx
 msgid "Meeting audio"
 msgstr "שמע הפגישה"
@@ -1496,6 +1600,7 @@ msgstr "הודעה"
 
 #: src/routes/agent/chat.tsx
 #: src/routes/agent/messages.tsx
+#: src/routes/whatsapp/chat.tsx
 msgid "Messages"
 msgstr "הודעות"
 
@@ -1552,12 +1657,17 @@ msgid "No answer needed"
 msgstr "אין צורך במענה"
 
 #: src/routes/agent/chat.tsx
+#: src/routes/whatsapp/list.tsx
 msgid "No chats yet"
 msgstr "עדיין אין צ׳אטים"
 
 #: src/routes/events/activity.tsx
 msgid "No matching activity"
 msgstr "לא נמצאה פעילות תואמת"
+
+#: src/routes/whatsapp/list.tsx
+msgid "No matching chats"
+msgstr "אין צ׳אטים תואמים"
 
 #: src/routes/agent/mentions.ts
 msgid "No matching contacts"
@@ -1636,6 +1746,11 @@ msgstr "ההקלטה עדיין לא נמחקה. Retainer ממשיכה לנסו�
 msgid "not found"
 msgstr "לא נמצא"
 
+#: src/routes/whatsapp/chat.tsx
+#: src/routes/whatsapp/list.tsx
+msgid "Not in Retainer"
+msgstr "לא ב־Retainer"
+
 #: src/routes/recordings/event-recording.tsx
 msgid "Not named"
 msgstr "ללא שם"
@@ -1643,6 +1758,10 @@ msgstr "ללא שם"
 #: src/routes/recordings/page.tsx
 msgid "Not on the calendar"
 msgstr "לא מופיעה ביומן"
+
+#: src/routes/whatsapp/words.ts
+msgid "Not sent"
+msgstr "לא נשלח"
 
 #: src/routes/recordings/page.tsx
 msgid "Not sent yet"
@@ -1815,6 +1934,10 @@ msgstr "משתתפים"
 msgid "Past conversations"
 msgstr "שיחות קודמות"
 
+#: src/routes/whatsapp/words.ts
+msgid "PDF"
+msgstr "PDF"
+
 #: src/routes/events/whatsapp-reply.tsx
 msgid "Pending"
 msgstr "בהמתנה"
@@ -1830,6 +1953,10 @@ msgstr "מספר טלפון עם קידומת מדינה"
 #: src/routes/events/event-details.tsx
 msgid "Phone only"
 msgstr "טלפון בלבד"
+
+#: src/routes/whatsapp/words.ts
+msgid "Photo"
+msgstr "תמונה"
 
 #. placeholder {0}: clock(turn.startMs)
 #: src/routes/recordings/event-recording.tsx
@@ -2227,6 +2354,10 @@ msgstr "חיפוש פעילות"
 msgid "Search activity…"
 msgstr "חיפוש פעילות…"
 
+#: src/routes/whatsapp/list.tsx
+msgid "Search names and numbers"
+msgstr "חיפוש שם או מספר"
+
 #: src/routes/agent/model.ts
 msgid "Searched"
 msgstr "בוצע חיפוש"
@@ -2341,12 +2472,17 @@ msgid "Show less"
 msgstr "הצגת פחות"
 
 #: src/routes/recordings/page.tsx
+#: src/routes/whatsapp/list.tsx
 msgid "Show more"
 msgstr "הצגת עוד"
 
 #: src/routes/events/activity.tsx
 msgid "Show new updates"
 msgstr "הצגת עדכונים חדשים"
+
+#: src/routes/whatsapp/chat.tsx
+msgid "Show older messages"
+msgstr "הצגת הודעות ישנות יותר"
 
 #: src/routes/events/feed-filters.tsx
 msgid "Show: {text}"
@@ -2693,6 +2829,10 @@ msgstr "המידע הזה זמין גם לגבי אנשים המקושרים ל�
 msgid "The test call stopped. Check your microphone and connection."
 msgstr "שיחת הבדיקה נעצרה. כדאי לבדוק את המיקרופון ואת החיבור לאינטרנט."
 
+#: src/routes/whatsapp/page.tsx
+msgid "The WhatsApp page is off"
+msgstr "דף ה־WhatsApp כבוי"
+
 #: src/routes/voice-agents/proposal-link.tsx
 msgid "They change how it answers from the next call."
 msgstr "הם משנים את אופן המענה החל מהשיחה הבאה."
@@ -2765,6 +2905,14 @@ msgstr "נדרשת הרשאה מוגברת ל־CLI"
 msgid "This number no longer matches just one person."
 msgstr "המספר כבר לא שייך לאדם אחד בלבד."
 
+#: src/routes/whatsapp/chat.tsx
+msgid "This page is read-only"
+msgstr "אפשר רק לקרוא בדף הזה"
+
+#: src/routes/whatsapp/page.tsx
+msgid "This page shows what was sent, not what arrived."
+msgstr "הדף מציג מה נשלח, לא מה הגיע."
+
 #: src/routes/events/event.tsx
 msgid "This record is not an event."
 msgstr "רשומה זו אינה אירוע."
@@ -2822,6 +2970,7 @@ msgid "To turn it on, set RETAINER_FILE_STORAGE on the server."
 msgstr "כדי להפעיל אותה, יש להגדיר RETAINER_FILE_STORAGE בשרת."
 
 #: src/routes/events/activity-state.ts
+#: src/routes/whatsapp/words.ts
 msgid "Today"
 msgstr "היום"
 
@@ -2854,12 +3003,17 @@ msgstr "ניסה, אך הפעולה נכשלה"
 #: src/routes/agent/messages.tsx
 #: src/routes/events/activity.tsx
 #: src/routes/recordings/event-notes.tsx
+#: src/routes/whatsapp/list.tsx
 msgid "Try again"
 msgstr "ניסיון נוסף"
 
 #: src/routes/voice-agents/page.tsx
 msgid "Try it"
 msgstr "ניסיון"
+
+#: src/routes/whatsapp/page.tsx
+msgid "Turn it on in Settings"
+msgstr "הפעלה בהגדרות"
 
 #: src/routes/voice-agents/decision-card.tsx
 msgid "Turn on"
@@ -2926,6 +3080,8 @@ msgstr "פגישה ללא כותרת"
 
 #: src/routes/events/activity.tsx
 #: src/routes/events/event-details.tsx
+#: src/routes/whatsapp/chat.tsx
+#: src/routes/whatsapp/words.ts
 msgid "Untitled record"
 msgstr "רשומה ללא שם"
 
@@ -2995,6 +3151,10 @@ msgstr "ערך"
 msgid "Via field {0}"
 msgstr "דרך השדה {0}"
 
+#: src/routes/whatsapp/words.ts
+msgid "Video"
+msgstr "סרטון"
+
 #: src/routes/agent/skills.ts
 msgid "View"
 msgstr "תצוגה"
@@ -3010,6 +3170,10 @@ msgstr "קודם יש להגדיר בשרת קול והגנה מפני בוטי�
 #: src/routes/voice-agents/preview.tsx
 msgid "Voice and chat tests are unavailable in this workspace."
 msgstr "בדיקות קול וצ׳אט אינן זמינות בסביבת העבודה הזו."
+
+#: src/routes/whatsapp/words.ts
+msgid "Voice message"
+msgstr "הודעה קולית"
 
 #: src/routes/voice-agents/preview.tsx
 msgid "Voice test"
@@ -3069,8 +3233,13 @@ msgstr "מה נוסף מהפגישה"
 
 #: src/routes/agent/chat.tsx
 #: src/routes/voice-agents/numbers.tsx
+#: src/routes/whatsapp/page.tsx
 msgid "WhatsApp"
 msgstr "WhatsApp"
+
+#: src/routes/whatsapp/switch.tsx
+msgid "WhatsApp page"
+msgstr "דף WhatsApp"
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "WhatsApp reply"
@@ -3083,6 +3252,10 @@ msgstr "בעת שיחה יוצאת"
 #: src/routes/events/event-list.tsx
 msgid "When it happened"
 msgstr "מתי זה קרה"
+
+#: src/routes/whatsapp/list.tsx
+msgid "When someone writes to one of these numbers, the chat appears here:"
+msgstr "כשכותבים לאחד מהמספרים האלה, הצ׳אט מופיע כאן:"
 
 #: src/routes/events/whatsapp-reply.tsx
 msgid "When the customer opted in"
@@ -3144,6 +3317,11 @@ msgstr "היה שומר שינויים"
 msgid "Write notes from recordings"
 msgstr "כתיבת סיכומים מהקלטות"
 
+#. placeholder {0}: chat.number
+#: src/routes/whatsapp/chat.tsx
+msgid "writes to <0>{0}</0>"
+msgstr "כותבים אל <0>{0}</0>"
+
 #: src/routes/recordings/parts.ts
 msgid "Writing out the text"
 msgstr "בתמלול"
@@ -3169,6 +3347,7 @@ msgid "Written by AI from the transcript. Check before you rely on it."
 msgstr "נכתב על ידי AI מתוך התמלול. כדאי לבדוק לפני שמסתמכים."
 
 #: src/routes/events/activity-state.ts
+#: src/routes/whatsapp/words.ts
 msgid "Yesterday"
 msgstr "אתמול"
 
