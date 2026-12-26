@@ -3,7 +3,6 @@ import { RetainerApiError } from '@retainer/sdk';
 import {
   inputSchema,
   type JobBulkPrepareInput,
-  type JobPlanVersion,
   type JobRecordAction,
   type PreparedJobBatch,
 } from '@retainer/shared';
@@ -27,8 +26,7 @@ import { JobBatchApproval, JobBatchStarted } from './batch-approval.js';
 import { linkClass } from './decision.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
-import { jobsKey, useVersionWords } from './model.js';
-import { shortLimitsText } from './plain.js';
+import { jobsKey } from './model.js';
 import { JobRow } from './state.js';
 
 const maxJobBatchSize = 50;
@@ -200,7 +198,7 @@ export function JobRecordStart({
               disabled={pending || start.isError}
               onSubmit={submit}
             >
-              <RecordJobSummary evidence={review.evidence} version={version} />
+              <RecordJobSummary evidence={review.evidence} changed={reviewChanged} />
               {prepare.error && <Notice error>{<OperationFailure error={prepare.error} />}</Notice>}
               {updated && <Notice>{updated}</Notice>}
               {start.error && <Notice error>{<OperationFailure error={start.error} />}</Notice>}
@@ -309,43 +307,39 @@ function sameScope(previous: PreparedJobBatch, next: PreparedJobBatch) {
   return !!previous.scopeProof && scope(previous) === scope(next);
 }
 
-/** What the job does and whose account it uses, above the button that starts it. */
+/** A way to what the automation does, and whose account it uses if that changed while reviewing. */
 function RecordJobSummary({
-  evidence,
-  version,
+  evidence: { member, accounts, planId },
+  changed,
 }: {
   evidence: PreparedJobBatch;
-  version: JobPlanVersion | undefined;
+  changed: boolean;
 }) {
-  const { i18n } = useLingui();
-  const { member, accounts, description, goal, limits } = evidence;
-  const words = useVersionWords(version);
   return (
     <div className="flex flex-col gap-2 text-sm text-muted-foreground wrap-anywhere">
+      {changed ? (
+        <p>
+          <Trans>From</Trans> <bdi>{member.name}</bdi>
+          <Trans>’s account</Trans>
+          {accounts.length ? (
+            <>
+              {' ('}
+              <bdi>{accounts.map(({ label }) => label).join(', ')}</bdi>)
+            </>
+          ) : null}
+        </p>
+      ) : null}
       <p>
-        <Trans>From</Trans> <bdi>{member.name}</bdi>
-        <Trans>’s account</Trans>
-        {accounts.length ? (
-          <>
-            {' ('}
-            <bdi>{accounts.map(({ label }) => label).join(', ')}</bdi>)
-          </>
-        ) : null}
-      </p>
-      <p dir="auto">
-        {description || goal} {shortLimitsText(limits, words.send, i18n)}{' '}
         <Link
           className={linkClass}
           to="/automations/$id"
-          params={{ id: evidence.planId }}
+          params={{ id: planId }}
           search={{ tab: 'setup' }}
           target="_blank"
         >
           <Trans>How it works</Trans>
         </Link>
       </p>
-      {/* Who hears from it is decided here, so it is never only behind the link. */}
-      {words.abilities.length ? <p>{words.abilities.join(' ')}</p> : null}
     </div>
   );
 }

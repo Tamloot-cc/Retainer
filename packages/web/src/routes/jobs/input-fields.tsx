@@ -123,6 +123,8 @@ function isObject(value: unknown): boolean {
 
 // Nullable fields distinguish omitted, explicit null and empty text.
 const inlineText = (field: InputSchema) => field.type === 'string' && !field.nullable;
+// Checked is yes, and unchecked leaves it out.
+const inlineYes = (field: InputSchema) => field.type === 'boolean' && !field.nullable;
 
 function JobInputField({
   name,
@@ -138,8 +140,20 @@ function JobInputField({
   const [included, setIncluded] = useState(required);
   const onlyNull = field.type === 'null';
   const [isNull, setIsNull] = useState(onlyNull);
+  const label = fieldLabel(name);
+  const hint = field.description ? (
+    <InfoHint label={label}>
+      <bdi>{field.description}</bdi>
+    </InfoHint>
+  ) : null;
+  if (!required && inlineYes(field))
+    return (
+      <div className="flex items-center gap-1.5">
+        <Checkbox name={name} value="true" label={label} />
+        {hint}
+      </div>
+    );
   if (!required && inlineText(field)) {
-    const label = fieldLabel(name);
     return (
       <div className="space-y-1.5">
         <div className="flex items-center gap-1.5">
@@ -151,11 +165,7 @@ function JobInputField({
               </span>
             </span>
           </Label>
-          {field.description && (
-            <InfoHint label={label}>
-              <bdi>{field.description}</bdi>
-            </InfoHint>
-          )}
+          {hint}
         </div>
         <Textarea prose rows={3} id={id} name={name} dir="auto" maxLength={field.maxLength} />
       </div>

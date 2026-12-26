@@ -89,7 +89,7 @@ function setup(hasInputs: boolean, single = false) {
       },
     ],
     limits: { maxRuns: 3, maxDays: 10, maxSends: 1 },
-    input: hasInputs ? { introduction: 'Hi there', urgent: false } : {},
+    input: hasInputs ? { introduction: 'Hi there', urgent: true } : {},
     records: [
       { requestedId: 'a', id: 'a', label: 'Dana' },
       ...(single ? [] : [{ requestedId: 'b', id: 'b', label: 'Ari' }]),
@@ -127,7 +127,8 @@ it.each(['blank', 'edited', 'account changed', 'same account label'])(
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Review job' })).toBeNull();
     const button = screen.getByRole('button', { name: 'Start' });
-    expect(screen.getByText(/^From/).textContent).toBe('From Casey’s account (casey@example.test)');
+    // What it may do stays behind the link.
+    expect(screen.queryByText(/^From|Follow up with each person/)).toBeNull();
     expect(screen.getByRole('link', { name: 'How it works' }).getAttribute('href')).toBe(
       '/automations/plan?tab=setup',
     );
@@ -228,18 +229,15 @@ it.each([false, true])(
     });
     if (hasInputs) {
       await user.type(await screen.findByRole('textbox', { name: 'Introduction' }), 'Hi there');
-      await user.click(screen.getByRole('checkbox', { name: 'Urgent (optional)' }));
-      await user.selectOptions(screen.getByRole('combobox', { name: 'Urgent value' }), 'false');
+      await user.click(screen.getByRole('checkbox', { name: 'Urgent' }));
+      expect(screen.queryByRole('combobox')).toBeNull();
       await user.click(screen.getByRole('button', { name: 'Review all 2' }));
       await user.click(await screen.findByRole('button', { name: 'Edit inputs' }));
       expect(screen.getByRole('textbox', { name: 'Introduction' })).toHaveProperty(
         'value',
         'Hi there',
       );
-      expect(screen.getByRole('combobox', { name: 'Urgent value' })).toHaveProperty(
-        'value',
-        'false',
-      );
+      expect(screen.getByRole('checkbox', { name: 'Urgent' })).toHaveProperty('checked', true);
       await user.click(screen.getByRole('button', { name: 'Review all 2' }));
     } else {
       await screen.findByRole('button', { name: 'Start 2' });
