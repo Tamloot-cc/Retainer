@@ -3,7 +3,10 @@ import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { actorName } from '../provenance/actor.js';
 import { ActorBadge, ActorMark, SourceBadge } from '../provenance/index.js';
+import { displayValue, eventColumnField, typedValue } from '../routes/events/event-list.js';
 import { eventChannelLabel } from '../routes/state.js';
+import { describeClause } from '../routes/views/list-state.js';
+import { describeFilter } from '../routes/views/settings-summary.js';
 import { isolatedName, renderLocalized as render } from '../test-render.js';
 import { categoryColor, objectColor } from './colors.js';
 import { initials, ObjectIcon, RecordAvatar } from './identity.js';
@@ -106,6 +109,27 @@ describe('record and source identity', () => {
     );
     expect(eventChannelLabel('voice_agent', i18n)).toBe('Automation');
     expect(eventChannelLabel('slack', i18n)).toBe('slack');
+  });
+
+  it.each(['en', 'he'] as const)('filters by a source under the name shown in %s', (locale) => {
+    const { i18n } = render(<span />, { locale });
+    const source = eventColumnField({ objects: [] }, 'channel', i18n);
+    const resend = `source:${RESEND_INBOX_REGISTRATION_ID}`;
+    for (const channel of [resend, 'zoom', 'voice_agent', 'slack']) {
+      const shown = displayValue(source, channel, i18n);
+      expect(typedValue(source, shown, i18n)).toBe(channel);
+      expect(typedValue(source, channel, i18n)).toBe(channel);
+      const clause = { field: 'channel', operator: 'eq', value: channel };
+      expect(describeClause(clause, source, undefined, undefined, i18n).value).toBe(shown);
+      expect(
+        describeFilter({ channel }, { fields: [source] } as ObjectView, undefined, i18n),
+      ).toContain(String(shown));
+    }
+    expect(typedValue(source, ' resend inbox ', i18n)).toBe(resend);
+    // A workspace's own text field keeps what was typed.
+    const own = { ...source, name: 'platform' };
+    expect(typedValue(own, 'Zoom', i18n)).toBe('Zoom');
+    expect(displayValue(own, 'zoom', i18n)).toBe('zoom');
   });
 
   it('uses the event object color for source attribution', () => {

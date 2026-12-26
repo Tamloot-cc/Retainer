@@ -48,11 +48,11 @@ import { useRememberCommand } from '../command-recents.js';
 import { useAgentDescription, useApiName, useSimple } from '../developer.js';
 import {
   DEFAULT_EVENT_SORT,
+  displayValue,
   eventListObject,
   LoggedByAgents,
   occurredCalendar,
   ParticipantsCell,
-  shownValue,
   withEventValues,
 } from '../events/event-list.js';
 import {
@@ -447,7 +447,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 <Display
                   key={f.name}
                   field={f}
-                  value={shownValue(r, f, i18n)}
+                  value={displayValue(f, r.fields[f.name], i18n)}
                   compact
                   textLines={density}
                   references={references}

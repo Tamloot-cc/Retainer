@@ -21,8 +21,6 @@ import {
   tregRegistrationId,
 } from './names.js';
 
-export { exaRegistrationId, extensionName } from './names.js';
-
 const logos = new Map<string, string>([
   [exaRegistrationId, exa],
   [gmailRegistrationId, gmail],

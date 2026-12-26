@@ -25,38 +25,44 @@ import {
 import { actorLabel, actorWords } from './actor.js';
 
 const actorIcons = { agent: Bot, user: UserRound, integration: Plug, system: Cog };
-export function ActorBadge({ actor }: { actor: Actor }) {
+/** What a badge or mark shows of an actor; no `kind` when the label already says it. */
+function useActorParts(actor: Actor) {
   const { i18n } = useLingui();
   const label = actorLabel(actor, i18n);
   const kind = i18n._(actorWords[actor.type]);
-  const Icon = actorIcons[actor.type];
+  return {
+    label,
+    kind: kind === label ? null : kind,
+    Icon: actorIcons[actor.type],
+    identity: `actor:${actor.type}:${actor.id}`,
+  };
+}
+export function ActorBadge({ actor }: { actor: Actor }) {
+  const { label, kind, Icon, identity } = useActorParts(actor);
   return (
-    <IdentityTag identity={`actor:${actor.type}:${actor.id}`}>
+    <IdentityTag identity={identity}>
       <Icon size={12} aria-hidden className="shrink-0" />
       <span className="truncate" title={label}>
         <bdi>{label}</bdi>
       </span>
-      {label === kind ? null : <span className="shrink-0">· {kind}</span>}
+      {kind ? <span className="shrink-0">· {kind}</span> : null}
     </IdentityTag>
   );
 }
 /** Who acted, where that is a side note: an icon with the details on hover, focus or tap. */
 export function ActorMark({ actor }: { actor: Actor }) {
-  const { i18n } = useLingui();
-  const label = actorLabel(actor, i18n);
-  const kind = i18n._(actorWords[actor.type]);
-  const Icon = actorIcons[actor.type];
+  const { label, kind, Icon, identity } = useActorParts(actor);
   return (
     <Tooltip
-      triggerLabel={label === kind ? kind : `${label} · ${kind}`}
+      triggerLabel={kind ? `${label} · ${kind}` : label}
       content={
         <>
           <bdi>{label}</bdi>
-          {label === kind ? null : <Muted small> · {kind}</Muted>}
+          {kind ? <Muted small> · {kind}</Muted> : null}
         </>
       }
     >
-      <IdentityTag identity={`actor:${actor.type}:${actor.id}`}>
+      <IdentityTag identity={identity}>
         <Icon size={14} aria-hidden className="my-0.5 shrink-0" />
       </IdentityTag>
     </Tooltip>

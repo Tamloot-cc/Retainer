@@ -10,7 +10,9 @@ export const actorWords = {
   system: msg`system`,
 };
 /** Holds an ID a machine made, such as a UUID or an account ID: never shown to a reader. */
-const holdsId = (text: string) => /[0-9a-f]{8}-[0-9a-f]{4}-|(?=[a-z]*\d)[a-z0-9]{20,}/i.test(text);
+const holdsId = (text: string) =>
+  /[0-9a-f]{8}-[0-9a-f]{4}-/i.test(text) ||
+  !!text.match(/[a-z0-9]{20,}/gi)?.some((run) => /\d/.test(run));
 /**
  * An actor's name, or what kind of actor it is when only an ID is known. A name
  * can hold an ID too: the workspace agent of an unnamed key is named after it.

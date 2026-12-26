@@ -18,7 +18,7 @@ import { api, useWorkspace } from '../api/client.js';
 import { canRetryRead, isTransientReadError, readErrorMessage } from '../api/read-errors.js';
 import { isolate } from '../locales/format.js';
 import { Button, Notice, Stack } from '../ui/index.js';
-import { extensionName } from './extensions/names.js';
+import { extensionName, extensionNamed } from './extensions/names.js';
 export type ViewSearch = {
   /** Open the Activity tab explicitly, even when review items are waiting. */
   home?: string;
@@ -89,13 +89,22 @@ const channelNames = new Map([
   [WHATSAPP_TEMPLATE_CHANNEL, 'WhatsApp'],
   ['linkedin', 'LinkedIn'],
 ]);
-const EXTENSION_CHANNEL = 'source:';
+const EXTENSION_CHANNEL_PREFIX = 'source:';
 /** An event's source channel on screen, by name: an extension's channel holds its ID. */
 export const eventChannelLabel = (channel: string, i18n: I18n) => {
   if (channel === 'voice_agent') return i18n._(msg`Automation`);
-  if (channel.startsWith(EXTENSION_CHANNEL))
-    return extensionName(channel.slice(EXTENSION_CHANNEL.length)) ?? i18n._(msg`Integration`);
+  if (channel.startsWith(EXTENSION_CHANNEL_PREFIX))
+    return extensionName(channel.slice(EXTENSION_CHANNEL_PREFIX.length), i18n._(msg`Integration`));
   return channelNames.get(channel) ?? channel;
+};
+/** The stored channel for a source typed by its name on screen; anything else is taken as stored. */
+export const eventChannelNamed = (text: string, i18n: I18n) => {
+  const name = text.trim().toLowerCase();
+  const known = [...channelNames.keys(), 'voice_agent'].find(
+    (channel) => eventChannelLabel(channel, i18n).toLowerCase() === name,
+  );
+  const extension = extensionNamed(name);
+  return known ?? (extension ? EXTENSION_CHANNEL_PREFIX + extension : text);
 };
 /** The object (or event type) by its singular API name. */
 export const objectByName = (

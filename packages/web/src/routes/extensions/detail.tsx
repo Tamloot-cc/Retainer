@@ -48,7 +48,7 @@ import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { OperationFailure } from '../automations/failure.js';
 import { failedToLoad, QueryError, useView } from '../state.js';
 import { BindingSummary } from './bindings.js';
-import { ExtensionIcon, extensionName } from './branding.js';
+import { ExtensionIcon } from './branding.js';
 import { MemberConnectionPanel } from './connections.js';
 import { BindingDecisions } from './decisions.js';
 import { InboxAddressCard, inboxAddressSetting } from './inbox-address.js';
@@ -72,6 +72,7 @@ import {
   useExtensions,
   useRefreshExtensions,
 } from './model.js';
+import { extensionName } from './names.js';
 import { RunHistory } from './run-history.js';
 import { SettingFields } from './setting-fields.js';
 import { ExtensionCard, ExtensionFacts } from './surface.js';

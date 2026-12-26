@@ -23,8 +23,10 @@ const names = new Map<string, string>([
   [tregRegistrationId, 'treg'],
 ]);
 
-export function extensionName(registrationId: string): string | undefined;
-export function extensionName(registrationId: string, fallback: string): string;
-export function extensionName(registrationId: string, fallback?: string) {
+export function extensionName(registrationId: string, fallback: string) {
   return names.get(registrationId) ?? fallback;
 }
+
+/** The extension a reader calls `name`, whatever its letter case. */
+export const extensionNamed = (name: string) =>
+  [...names].find(([, known]) => known.toLowerCase() === name.toLowerCase())?.[0];

@@ -19,7 +19,7 @@ import { fields } from '../../fields/index.js';
 import { englishI18n } from '../../locales/i18n.js';
 import { Code, FitList, Muted, PanelBody, Popover, Stack } from '../../ui/index.js';
 import { useDeveloper } from '../developer.js';
-import { eventChannelLabel } from '../state.js';
+import { eventChannelLabel, eventChannelNamed } from '../state.js';
 
 // Event type lists (5.3): the grid of an object list, with an event's
 // built-in columns and links shown as columns beside its fields.
@@ -182,11 +182,15 @@ export function withEventValues<T extends PresentedRecord>(record: T): T {
   };
 }
 
-/** A cell's value to display: an event's source by name, everything else as stored. */
-export const shownValue = (record: PresentedRecord, field: FieldView, i18n: I18n) =>
-  record.event?.channel && field.name === 'channel' && field.readOnly
-    ? eventChannelLabel(record.event.channel, i18n)
-    : record.fields[field.name];
+/** The built-in Source column. Its name is reserved, so an event field can't take it. */
+const isSourceColumn = (field: FieldView | undefined) =>
+  field?.name === 'channel' && field.readOnly && field.owner === 'system';
+/** A field's value to display, in a cell or a filter: a source by name, the rest as stored. */
+export const displayValue = (field: FieldView | undefined, value: unknown, i18n: I18n) =>
+  isSourceColumn(field) && typeof value === 'string' ? eventChannelLabel(value, i18n) : value;
+/** The stored value for one typed as `displayValue` shows it. */
+export const typedValue = (field: FieldView, value: unknown, i18n: I18n) =>
+  isSourceColumn(field) && typeof value === 'string' ? eventChannelNamed(value, i18n) : value;
 
 /** The operators the query engine takes on a built-in column; fields keep their own. */
 export function listFilterOperators(field: FieldView): readonly string[] {

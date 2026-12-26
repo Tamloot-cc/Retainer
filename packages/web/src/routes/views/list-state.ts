@@ -19,7 +19,7 @@ import {
 } from '@retainer/shared';
 import { dateText, microsToDecimal, moneyText } from '../../fields/common.js';
 import { clampWidth } from '../../ui/data-grid.js';
-import { eventColumnOrder } from '../events/event-list.js';
+import { displayValue, eventColumnOrder } from '../events/event-list.js';
 import { englishI18n } from '../records/words.js';
 import { objectLabel, recordTitle } from '../state.js';
 
@@ -299,7 +299,7 @@ function formatFilterValue(
   if (field?.type === 'select' || field?.type === 'multi_select')
     return field.settings.options?.find((o) => o.value === value)?.label ?? String(value);
   if (isPlainObject(value)) return JSON.stringify(value);
-  return String(value);
+  return String(displayValue(field, value, i18n));
 }
 
 // ---------------------------------------------------------------------------
