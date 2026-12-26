@@ -49,7 +49,11 @@ export function dashboardTools(
         const { object, ...input } = dashboardAggregateSchema.parse(args);
         const result = await client.aggregate(object, input);
         const data = dashboardAggregateData(result);
-        if (input.groupBy === 'channel') {
+        // Only events have a source; a record can have its own field of that name.
+        const ofRecords = schema.objects.some(
+          (o) => o.class !== 'event' && [o.nameSingular, o.namePlural].includes(object),
+        );
+        if (input.groupBy === 'channel' && !ofRecords) {
           const names = new Map(
             sourceOptions(result.groups ?? [], i18n).map(({ value, label }) => [value, label]),
           );

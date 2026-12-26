@@ -142,3 +142,21 @@ it('names the sources of an event breakdown, never an extension’s ID', async (
     groups: [{ label: 'Automation' }, { label: 'Integration · Acme' }, { label: 'No value' }],
   });
 });
+
+it('keeps the option labels of a record’s own channel field', async () => {
+  const api = {
+    queryRecords: vi.fn(),
+    aggregate: vi.fn().mockResolvedValue({
+      total: 1,
+      values: [],
+      groups: [{ value: 'zoom', label: 'Zoom referrals', total: 1, values: [] }],
+    }),
+  };
+  const schema = {
+    objects: [{ nameSingular: 'deal', namePlural: 'deals', class: 'entity', fields: [] }],
+  } as unknown as SchemaDescription;
+  const reads = dashboardTools(api, schema, englishI18n());
+  expect(await reads.aggregate_records?.({ object: 'deal', groupBy: 'channel' })).toMatchObject({
+    groups: [{ label: 'Zoom referrals' }],
+  });
+});
