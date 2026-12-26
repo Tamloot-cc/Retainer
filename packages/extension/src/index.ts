@@ -1,5 +1,5 @@
 import { nextOccurrence } from './cron.js';
-import { SYSTEM_LIFECYCLE_FUNCTION_ID } from './protocol.js';
+import { CREATE_PEOPLE_POLICIES, SYSTEM_LIFECYCLE_FUNCTION_ID } from './protocol.js';
 import { parseServerRange, satisfiesServerRange } from './semver.js';
 import { verifierHeaderAllowed } from './webhook.js';
 
@@ -55,17 +55,6 @@ export const TAMLOOT_REGISTRATION_ID = '54326882-cc28-4983-a5fe-cf0298520b68';
  * an item it imported; absent, the release's `onSourceDelete` applies.
  */
 export const SOURCE_DELETE_SETTING = 'onSourceDelete';
-/**
- * Who an import may add, from least to most. `known_only` also skips an event
- * when nobody in it is in the workspace yet, so people an import adds can never
- * widen what it imports.
- */
-export const CREATE_PEOPLE_POLICIES = [
-  'known_only',
-  'never',
-  'contacted_first',
-  'everyone',
-] as const;
 export type CreatePeoplePolicy = (typeof CREATE_PEOPLE_POLICIES)[number];
 /** Whether a policy ever adds someone. */
 export const addsPeople = (policy: CreatePeoplePolicy) =>

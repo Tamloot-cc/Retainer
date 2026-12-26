@@ -6,9 +6,20 @@ import { z } from 'zod';
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 /** One release incident ID: a short kind and an ID, at most 89 characters. */
 export const RELEASE_INCIDENT_PATTERN = /^[a-z]{1,8}:[a-z0-9-]{1,80}$/;
+/**
+ * Who an import may add, from least to most. `known_only` also skips an event
+ * when nobody in it is in the workspace yet, so people an import adds can never
+ * widen what it imports.
+ */
+export const CREATE_PEOPLE_POLICIES = [
+  'known_only',
+  'never',
+  'contacted_first',
+  'everyone',
+] as const;
 const bindingPlanSchema = z.strictObject({
   bindings_revision: z.number().int().positive(),
-  createPeople: z.enum(['known_only', 'never', 'contacted_first', 'everyone']),
+  createPeople: z.enum(CREATE_PEOPLE_POLICIES),
   bindings: z.record(
     z.string(),
     z

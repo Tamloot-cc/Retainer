@@ -516,7 +516,7 @@ function SettingsForm({
   onSaved: (revision: number) => Promise<unknown>;
   onDismiss: () => void;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const [initial] = useState<Settings>(() => {
     const settings = initialSettings(release, installation);
     // Without a stored choice the release's own policy applies, not the form's default.

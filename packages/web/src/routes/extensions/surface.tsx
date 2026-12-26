@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { cn } from '../../ui/core.js';
+import { Muted } from '../../ui/index.js';
 import {
   ReviewCard,
   ReviewCardBody,
@@ -43,5 +43,9 @@ export function ExtensionFacts({ items }: { items: [string, ReactNode][] }) {
 
 /** A quiet paragraph, spaced from its neighbours like the rest of a card. */
 export function Note({ children, small = false }: { children: ReactNode; small?: boolean }) {
-  return <p className={cn('text-muted-foreground', small ? 'text-xs/5' : 'text-sm')}>{children}</p>;
+  return (
+    <p className={small ? 'text-xs/5' : 'text-sm'}>
+      <Muted small={small}>{children}</Muted>
+    </p>
+  );
 }

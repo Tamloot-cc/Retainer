@@ -1,6 +1,5 @@
 import {
   bindingChoicesSchema,
-  CREATE_PEOPLE_POLICIES,
   compareVersions,
   disconnectHook,
   type ExtensionAppLink,
@@ -1522,7 +1521,11 @@ export class Extensions {
           ? 'installation_changed'
           : 'extension_upgraded',
       );
-      if (input.reconnect || input.replaceSourceAccount)
+      // What another people policy skipped may be wanted now, so the scan starts over.
+      const policyChanged =
+        !!plan.existing.bindings &&
+        plan.bound?.plan.createPeople !== plan.existing.bindings.createPeople;
+      if (input.reconnect || input.replaceSourceAccount || policyChanged)
         await tx`delete from source_sync_state where installation_id=${plan.existing.id}`;
     }
     const manifest = plan.release.manifest;
@@ -2331,8 +2334,6 @@ export class Extensions {
           bindings: bindingChoicesFromPlan(state, current.bindings),
         };
         const plan = await this.plan(tx, caller, planned, false, state);
-        // As below: what the old policy skipped may be wanted now.
-        await tx`delete from source_sync_state where installation_id=${id}`;
         return this.commitPlan(
           tx,
           caller,
