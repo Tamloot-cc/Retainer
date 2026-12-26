@@ -209,6 +209,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
           description:
             'Anything to keep in mind for this patient, such as tone, pace or what to avoid.',
         },
+        sendNow: { type: 'boolean', description: 'Send the first message at once.' },
       },
       additionalProperties: false,
     },
@@ -908,14 +909,15 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const guidance = modal.getByRole('textbox', { name: 'Guidance (optional)' });
   await expect(guidance).toBeVisible();
   await expect(modal.getByText('Dana Amir')).toBeVisible();
-  await expect(modal.getByRole('checkbox')).toHaveCount(0);
   await expect(modal.getByRole('button', { name: 'Review job' })).toHaveCount(0);
   await modal.getByRole('button', { name: 'Cancel' }).click();
   await expect(followUp).toBeFocused();
   await followUp.click();
   const startJob = modal.getByRole('button', { name: 'Start', exact: true });
   await expect(startJob).toBeVisible();
-  await expect(modal.getByText(/^From Ada Front’s account/)).toBeVisible();
+  await modal.getByRole('checkbox', { name: 'Send Now' }).check();
+  await expect(modal.getByRole('combobox')).toHaveCount(0);
+  await expect(modal.getByRole('link', { name: 'How it works' })).toBeVisible();
   await capture(page, '6-record-action');
   await page.setViewportSize({ width: 320, height: 760 });
   await page.evaluate("document.documentElement.dir = 'rtl'");
@@ -938,7 +940,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   await startJob.click();
   await expect(modal.getByText('Started.')).toBeVisible();
   expect(await sql`select input from jobs where focus_record_id=${record.id}`).toEqual([
-    { input: { guidance: 'עדיף בבוקר' } },
+    { input: { guidance: 'עדיף בבוקר', sendNow: true } },
   ]);
 
   await request(`/v1/jobs/${jobId}/stop`, {});
