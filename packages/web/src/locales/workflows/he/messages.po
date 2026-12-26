@@ -4476,14 +4476,6 @@ msgstr "מתקשרת לאנשים בדרך חדשה"
 msgid "Picked up, said nothing"
 msgstr "ענה אך לא דיבר"
 
-#: src/routes/builds/preview.tsx
-msgid "Pin"
-msgstr "הצמדה"
-
-#: src/routes/builds/preview.tsx
-msgid "Pinned"
-msgstr "הוצמד"
-
 #: src/routes/jobs/plain.ts
 msgid "Placed a call"
 msgstr "בוצעה שיחה"
@@ -5085,6 +5077,10 @@ msgstr "שמירת הכתובת"
 #: src/routes/builds/preview.tsx
 msgid "Save as new"
 msgstr "שמירה כחדש"
+
+#: src/routes/builds/preview.tsx
+msgid "Save dashboard"
+msgstr "שמירת לוח המחוונים"
 
 #: src/routes/extensions/detail.tsx
 msgid "Save extension settings"

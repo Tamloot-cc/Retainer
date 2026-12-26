@@ -2,6 +2,7 @@ import type { AggregateGroup, FieldView, SavedView } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import { createUiI18n } from '../../locales/i18n.js';
 import { isolatedName } from '../../test-render.js';
+import { orderedTabs } from '../tab-strip.js';
 import {
   andFilter,
   applyChange,
@@ -16,7 +17,6 @@ import {
   hasChanges,
   monthDays,
   movedTo,
-  orderedTabs,
   parseMonth,
   rangeCondition,
   sortParam,

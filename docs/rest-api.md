@@ -133,7 +133,7 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `POST /v1/objects/:object/upsert`                   | `write`          | Update or create a record found by `id` or `match`, with `ifMissing` |
 | `POST /v1/objects/:object/query`                    | `read`           | Filter, sort and page records of one object                          |
 | `POST /v1/objects/:object/aggregate`                | `read`           | Count, and per-field totals over, the records a filter matches       |
-| `GET` · `POST /v1/dashboards`                      | `read` · `write` | List visible dashboards or pin a validated program                  |
+| `GET` · `POST /v1/dashboards`                      | `read` · `write` | List visible dashboards or save a validated program                 |
 | `GET` · `PATCH` · `DELETE /v1/dashboards/:id`       | `read` · `write` | Read, update or delete a dashboard                                  |
 | `GET` · `POST /v1/pages`                            | `read` · `write` | List [pages](pages.md), or create a draft                           |
 | `GET` · `PATCH` · `DELETE /v1/pages/:id`            | `read` · `write` | Read, edit or delete a page; `?include=source` adds its HTML         |

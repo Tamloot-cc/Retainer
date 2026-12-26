@@ -33,7 +33,7 @@ msgid "· Only the time is shared"
 msgstr "· מוצג הזמן בלבד"
 
 #. placeholder {0}: dashboard.name
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 msgid "“{0}” will be removed from Dashboards."
 msgstr "״{0}״ יוסר מלוחות המחוונים."
 
@@ -153,6 +153,14 @@ msgstr "{label} אינו ריק"
 #: src/routes/views/list-state.ts
 msgid "{label}: mixed currencies"
 msgstr "{label}: מטבעות מעורבים"
+
+#: src/routes/dashboards/suggestions.ts
+msgid "{labelPlural} by {fieldLabel}"
+msgstr "{labelPlural} לפי {fieldLabel}"
+
+#: src/routes/dashboards/suggestions.ts
+msgid "{labelPlural} by month"
+msgstr "{labelPlural} לפי חודש"
 
 #: src/routes/views/views-state.ts
 msgid "{plural} have no date field to place on a calendar"
@@ -294,6 +302,10 @@ msgstr "סדר יום"
 #: src/routes/views/view-bar.tsx
 msgid "All {0}"
 msgstr "כל {0}"
+
+#: src/routes/dashboards/pages.tsx
+msgid "All dashboards"
+msgstr "כל לוחות המחוונים"
 
 #: src/routes/calendars/calendar-grid.tsx
 #: src/routes/calendars/calendar-model.ts
@@ -469,7 +481,7 @@ msgid "Can be restored until {until}. It comes back unpublished."
 msgstr "אפשר לשחזר עד {until}. הדף יחזור כשאינו מפורסם."
 
 #: src/routes/calendars/schedule-dialog.tsx
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 #: src/routes/pages/links.tsx
 #: src/routes/pages/page.tsx
 #: src/routes/views/view-bar.tsx
@@ -857,6 +869,10 @@ msgid "Dashboard actions"
 msgstr "פעולות בלוח המחוונים"
 
 #: src/routes/dashboards/pages.tsx
+msgid "Dashboard: {name}"
+msgstr "לוח מחוונים: {name}"
+
+#: src/routes/dashboards/pages.tsx
 msgid "Dashboards"
 msgstr "לוחות מחוונים"
 
@@ -891,11 +907,11 @@ msgstr "למחוק את ״{0}״?"
 msgid "Delete answers"
 msgstr "מחיקת התשובות"
 
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 msgid "Delete dashboard"
 msgstr "מחיקת לוח מחוונים"
 
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 msgid "Delete dashboard?"
 msgstr "למחוק את לוח המחוונים?"
 
@@ -921,7 +937,7 @@ msgstr "מחיקה…"
 
 #. placeholder {0}: dashboard.name
 #. placeholder {0}: view.name
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 #: src/routes/views/view-bar.tsx
 msgid "Deleted <0>{0}</0>."
 msgstr "<0>{0}</0> נמחק."
@@ -946,6 +962,10 @@ msgstr "יורד"
 #: src/routes/views/list-controls.tsx
 msgid "Descending"
 msgstr "סדר יורד"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Describe your own"
+msgstr "תיאור לוח משלך"
 
 #: src/routes/views/view-bar.tsx
 msgid "Description"
@@ -1475,14 +1495,6 @@ msgstr "העברת {0} שמאלה"
 msgid "Move {0} right"
 msgstr "העברת {0} ימינה"
 
-#: src/routes/views/view-bar.tsx
-msgid "Move earlier"
-msgstr "העברה מוקדם יותר"
-
-#: src/routes/views/view-bar.tsx
-msgid "Move later"
-msgstr "העברה מאוחר יותר"
-
 #: src/routes/views/list-controls.tsx
 msgid "Move left"
 msgstr "העברה שמאלה"
@@ -1495,7 +1507,7 @@ msgstr "העברה ימינה"
 msgid "My calendar"
 msgstr "היומן שלי"
 
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 #: src/routes/pages/editor.tsx
 #: src/routes/views/view-bar.tsx
 msgid "Name"
@@ -1504,6 +1516,10 @@ msgstr "שם"
 #: src/routes/pages/parameters.tsx
 msgid "Name in the page"
 msgstr "השם בדף"
+
+#: src/routes/dashboards/suggestions.ts
+msgid "New {labelPlural} by month"
+msgstr "{labelPlural} חדשים לפי חודש"
 
 #: src/routes/views/objects.tsx
 msgid "New {singular}"
@@ -1752,7 +1768,7 @@ msgstr "רק התצוגה נמחקת, לכל חברי סביבת העבודה. {
 msgid "Only the view goes. The {0} stay."
 msgstr "רק התצוגה נמחקת. {0} נשארים."
 
-#: src/routes/views/view-bar.tsx
+#: src/routes/dashboards/pages.tsx
 msgid "Only you"
 msgstr "רק לך"
 
@@ -1801,6 +1817,10 @@ msgstr "פתיחה במצב רגיל"
 msgid "Open source chat"
 msgstr "פתיחת צ׳אט המקור"
 
+#: src/routes/dashboards/pages.tsx
+msgid "Open this one first"
+msgstr "לפתוח את זה ראשון"
+
 #: src/routes/views/chat-block.tsx
 msgid "Open view"
 msgstr "פתיחת תצוגה"
@@ -1808,6 +1828,10 @@ msgstr "פתיחת תצוגה"
 #: src/routes/pages/preview.tsx
 msgid "Opening preview…"
 msgstr "התצוגה המקדימה נפתחת…"
+
+#: src/routes/dashboards/pages.tsx
+msgid "Opens first"
+msgstr "נפתח ראשון"
 
 #: src/routes/pages/personalize.tsx
 #: src/routes/pages/preview.tsx
@@ -1913,13 +1937,13 @@ msgstr "אישי"
 msgid "Personalized link"
 msgstr "קישור אישי"
 
+#: src/routes/dashboards/pages.tsx
+msgid "Pick one to start, or describe your own. The agent builds it in a chat."
+msgstr "אפשר לבחור הצעה או לתאר לוח משלך. הסוכן יבנה אותו בצ׳אט."
+
 #: src/routes/views/view-bar.tsx
 msgid "Pin as default"
 msgstr "הצמדה כברירת מחדל"
-
-#: src/routes/dashboards/chat-block.tsx
-msgid "Pin dashboard"
-msgstr "הצמדת לוח מחוונים"
 
 #: src/routes/views/view-bar.tsx
 msgid "Pinned default"
@@ -1962,10 +1986,6 @@ msgstr "החודש הקודם"
 #: src/routes/calendars/page.tsx
 msgid "Previous week"
 msgstr "השבוע הקודם"
-
-#: src/routes/dashboards/pages.tsx
-msgid "Private"
-msgstr "פרטי"
 
 #: src/routes/pages/links.tsx
 msgid "Public"
@@ -2093,11 +2113,12 @@ msgstr "שדה שהוסר"
 msgid "Removed object"
 msgstr "אובייקט שהוסר"
 
+#: src/routes/dashboards/dialogs.tsx
 #: src/routes/dashboards/pages.tsx
 msgid "Rename"
 msgstr "שינוי שם"
 
-#: src/routes/dashboards/pages.tsx
+#: src/routes/dashboards/dialogs.tsx
 msgid "Rename dashboard"
 msgstr "שינוי שם לוח מחוונים"
 
@@ -2195,6 +2216,10 @@ msgstr "שמירת שינויים עבור כולם"
 msgid "Save changes to this view"
 msgstr "שמירת שינויים בתצוגה"
 
+#: src/routes/dashboards/chat-block.tsx
+msgid "Save dashboard"
+msgstr "שמירת לוח המחוונים"
+
 #: src/routes/pages/editor.tsx
 msgid "Save draft"
 msgstr "שמירת הטיוטה"
@@ -2289,10 +2314,6 @@ msgstr "יש להגדיר <0>RETAINER_PAGES_ORIGIN</0> בשרת."
 #: src/routes/dashboards/pages.tsx
 msgid "Share with workspace"
 msgstr "שיתוף עם סביבת העבודה"
-
-#: src/routes/dashboards/pages.tsx
-msgid "Shared"
-msgstr "משותף"
 
 #: src/routes/dashboards/pages.tsx
 msgid "Shared with workspace"
@@ -2478,6 +2499,10 @@ msgstr "התחלה מדוגמה"
 #: src/routes/pages/parameters.tsx
 msgid "Start with a letter, then use letters, digits and underscores."
 msgstr "יש להתחיל באות באנגלית, ואז להשתמש באותיות באנגלית, ספרות וקווים תחתונים."
+
+#: src/routes/dashboards/pages.tsx
+msgid "Stop opening this one first"
+msgstr "לא לפתוח את זה ראשון"
 
 #: src/routes/pages/links.tsx
 msgid "Stops working on"
@@ -2819,10 +2844,6 @@ msgstr "צפייה בטבלת הנתונים"
 msgid "View draft"
 msgstr "טיוטת תצוגה"
 
-#: src/routes/views/view-bar.tsx
-msgid "View menu"
-msgstr "תפריט תצוגה"
-
 #: src/routes/calendars/record-calendar.tsx
 msgid "View record"
 msgstr "צפייה ברשומה"
@@ -2835,10 +2856,9 @@ msgstr "הגדרות תצוגה"
 msgid "View tools"
 msgstr "כלי תצוגה"
 
-#. placeholder {0}: tab.name
 #: src/routes/views/view-bar.tsx
-msgid "View: {0}"
-msgstr "תצוגה: {0}"
+msgid "View: {name}"
+msgstr "תצוגה: {name}"
 
 #: src/routes/views/view-bar.tsx
 msgid "Views"
@@ -2851,6 +2871,10 @@ msgstr "עמודות מוצגות"
 #: src/routes/calendars/page.tsx
 msgid "Week"
 msgstr "שבוע"
+
+#: src/routes/dashboards/pages.tsx
+msgid "What do you want to keep an eye on?"
+msgstr "אחרי מה כדאי לעקוב?"
 
 #: src/routes/pages/preview.tsx
 msgid "What the visitor’s page receives"

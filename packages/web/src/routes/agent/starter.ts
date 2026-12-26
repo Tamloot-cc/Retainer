@@ -32,10 +32,10 @@ export function chatStarter(
         about: staff
           ? t(
               i18n,
-            )`Describe it and the agent drafts it with your real numbers. Pin it to share it with the workspace.`
+            )`Describe it and the agent drafts it with your real numbers. Save the dashboard to share it with the workspace.`
           : t(
               i18n,
-            )`Describe it and the agent drafts it with your real numbers. Pin it to keep it. Only you see it until you share it.`,
+            )`Describe it and the agent drafts it with your real numbers. Save the dashboard to keep it. Only you see it until you share it.`,
         skill: { kind: 'dashboard' },
       };
     case 'view': {

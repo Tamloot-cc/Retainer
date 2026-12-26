@@ -8,7 +8,7 @@ Read `ARCHITECTURE.md` first; this document uses its section numbers.
 Retainer is used by agents through REST and MCP. The web app is for the
 people those agents work for. It does the jobs only a person can do and lets
 them see what the agents remembered and why. It is not a CRM front end:
-its only dashboards are ones the agent drafts and a person pins (5.11).
+its only dashboards are ones the agent drafts and a person saves (5.11).
 Email comes in through extensions (Gmail), not the web app. People can chat
 with the workspace agent (5.10), whose avatar is the Retainer mark ([assistant avatar spec](docs/specs/assistant-avatar.md)).
 
@@ -934,12 +934,22 @@ A person's chats with the workspace agent ([agent spec](docs/specs/agent.md)
 ### 5.11 Dashboards — `/app/dashboards`
 
 Dashboard drafts render through the dashboard's live queries under the
-viewer's session. **Pin** keeps a private dashboard. An edit names the
+viewer's session. **Save dashboard** keeps a private dashboard. An edit names the
 saved dashboard and revision and offers **Update** or **Save as new**.
 Charts also offer their data in a table.
 
-The saved dashboard detail offers rename, sharing, deletion and access to
-the source chat when available. After a deletion, a report offers **Undo**,
+`/app/dashboards` opens a dashboard, never a list. Every dashboard the person
+can see is a tab, in the same strip as a list's views (`routes/tab-strip.tsx`).
+It opens the one chosen with **Open this one first**, else the last one open,
+else the first tab. That choice, the last one open and the tab order are kept
+in the browser. A lock marks a dashboard only its maker sees.
+
+The open tab is its menu: who made it, **Open this one first**, move, the
+source chat when available, sharing, rename and delete. Simple view has no
+sharing, rename or delete. A dashboard that can't be loaded says so under the
+tabs, so the others stay in reach. With no dashboards, the page asks what to
+keep an eye on and offers up to four from the workspace's own objects. Picking
+one starts the chat that builds it. After a deletion, a report offers **Undo**,
 as it does for a saved view (`ARCHITECTURE.md` 1.4). **Edit with the agent** opens a new chat
 with the saved ID, revision, program and any issues.
 

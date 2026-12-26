@@ -6,7 +6,11 @@ const lastViewKey = (workspace: string, object: string) =>
   `retainer:view:v1:${workspace}:${object}`;
 
 export function usePinnedView(workspace: string, object: string) {
-  const key = `retainer:pinned-view:v1:${workspace}:${object}`;
+  return usePinned(`retainer:pinned-view:v1:${workspace}:${object}`);
+}
+
+/** What this browser opens first, kept under `key`. */
+export function usePinned(key: string) {
   const [pinned, setPinned] = useState(() => {
     try {
       return localStorage.getItem(key);

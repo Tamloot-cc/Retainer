@@ -28,6 +28,11 @@ include breaking changes.
 
 ### Changed
 
+- **Dashboards open on a dashboard.** The Dashboards page shows the last
+  dashboard you had open, with the others as tabs above it. The open tab's menu
+  chooses which one opens first, moves it, shares, renames or deletes it. A
+  workspace with none gets suggestions from its own objects. In chat, **Pin** is
+  now **Save dashboard**.
 - **Event lists name every source.** The Source column reads "Zoom" and
   "Automation" instead of `zoom` and `voice_agent`. Saved filters and links are
   unchanged.

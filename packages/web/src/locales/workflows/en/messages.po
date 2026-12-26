@@ -4476,14 +4476,6 @@ msgstr "Phones people in a new way"
 msgid "Picked up, said nothing"
 msgstr "Picked up, said nothing"
 
-#: src/routes/builds/preview.tsx
-msgid "Pin"
-msgstr "Pin"
-
-#: src/routes/builds/preview.tsx
-msgid "Pinned"
-msgstr "Pinned"
-
 #: src/routes/jobs/plain.ts
 msgid "Placed a call"
 msgstr "Placed a call"
@@ -5085,6 +5077,10 @@ msgstr "Save address"
 #: src/routes/builds/preview.tsx
 msgid "Save as new"
 msgstr "Save as new"
+
+#: src/routes/builds/preview.tsx
+msgid "Save dashboard"
+msgstr "Save dashboard"
 
 #: src/routes/extensions/detail.tsx
 msgid "Save extension settings"

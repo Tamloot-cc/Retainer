@@ -1,119 +1,177 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { type SavedDashboard, sameActor, type UpdateDashboard } from '@retainer/shared';
+import {
+  type DashboardSummary,
+  type SavedDashboard,
+  type Session,
+  sameActor,
+} from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { Ellipsis, LayoutDashboard, MessageSquare, MessageSquarePlus } from 'lucide-react';
-import { lazy, Suspense, useContext, useId, useState } from 'react';
+import {
+  ArrowRight,
+  LayoutDashboard,
+  Lock,
+  MessageSquare,
+  MessageSquarePlus,
+  Pencil,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { lazy, type ReactNode, Suspense, useContext, useEffect, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { actorLabel } from '../../provenance/actor.js';
-import {
-  ActionGroup,
-  Button,
-  Dialog,
-  Empty,
-  Input,
-  Loading,
-  Notice,
-  Page,
-  RelativeTime,
-} from '../../ui/index.js';
-import { Menu, MenuAction, MenuLink, MenuSeparator } from '../../ui/menu.js';
+import { Button, Empty, Loading, Notice, Page } from '../../ui/index.js';
+import { MenuAction, MenuLink, MenuSeparator } from '../../ui/menu.js';
+import { usePhoneLayout } from '../../ui/phone-layout.js';
 import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
+import { skillMessage } from '../agent/skills.js';
 import { OperationFailure } from '../automations/failure.js';
-import { QueryError, useReport } from '../state.js';
-import { UndoReport } from '../undo-report.js';
+import { QueryError } from '../state.js';
+import { type StripTab, TabStrip } from '../tab-strip.js';
 import { AgentLine, useSimple, ViewContext } from '../view.js';
+import { usePinned } from '../views/last-view.js';
+import {
+  type DashboardDialog,
+  DeleteDashboard,
+  RenameDashboard,
+  useChangeDashboard,
+} from './dialogs.js';
 import { dashboardKey } from './keys.js';
+import {
+  dashboardOrderKey,
+  openingDashboard,
+  pinnedDashboardKey,
+  rememberDashboard,
+} from './opening.js';
+import { dashboardSuggestions } from './suggestions.js';
 
 const DashboardView = lazy(() =>
   import('./dashboard-view.js').then(({ DashboardView }) => ({ default: DashboardView })),
 );
 
-export function DashboardsPage() {
-  const { t } = useLingui();
-  const simple = useSimple();
-  const { session } = useWorkspace();
+function useDashboardList(session: Session) {
   const list = useQuery({
     queryKey: [...dashboardKey(session.workspace.id), 'list'],
     queryFn: (context) =>
       readWithStaleData(context, () => api.dashboards(undefined, context.signal)),
   });
+  return {
+    list,
+    dashboards: !list.error || isTransientReadError(list.error) ? list.data?.dashboards : undefined,
+  };
+}
+
+function ListError({
+  list,
+  loaded,
+}: Pick<ReturnType<typeof useDashboardList>, 'list'> & { loaded: boolean }) {
+  const { t } = useLingui();
+  return list.error ? (
+    <QueryError
+      error={list.error}
+      title={loaded ? t`Couldn’t refresh dashboards` : t`Couldn’t load dashboards`}
+      stale={loaded ? t`Showing the last loaded dashboards.` : undefined}
+      retry={() => void list.refetch()}
+      retrying={list.isFetching}
+    />
+  ) : null;
+}
+
+/** `/dashboards`: opens a dashboard, or offers a first one. */
+export function DashboardsPage() {
+  const { t } = useLingui();
+  const simple = useSimple();
+  const { session } = useWorkspace();
+  const navigate = useNavigate();
+  const { list, dashboards } = useDashboardList(session);
   const canBuild = canStart('dashboard', session);
-  const data = !list.error || isTransientReadError(list.error) ? list.data : undefined;
+  const opening =
+    dashboards && openingDashboard(dashboards, session.workspace.id, session.actor.id)?.id;
+  useEffect(() => {
+    if (opening) void navigate({ to: '/dashboards/$id', params: { id: opening }, replace: true });
+  }, [opening, navigate]);
   return (
-    <Page
-      title={t`Dashboards`}
-      icon={<LayoutDashboard size={16} />}
-      actions={
-        canBuild ? (
-          <Button asChild touch>
-            <Link to="/chat" search={{ new: 'dashboard' }}>
-              <MessageSquarePlus size={14} /> <Trans>New dashboard</Trans>
-            </Link>
-          </Button>
-        ) : undefined
-      }
-    >
-      <div className="flex flex-col gap-4">
-        {list.error ? (
-          <QueryError
-            error={list.error}
-            title={data ? t`Couldn’t refresh dashboards` : t`Couldn’t load dashboards`}
-            stale={data ? t`Showing the last loaded dashboards.` : undefined}
-            retry={() => void list.refetch()}
-            retrying={list.isFetching}
-          />
-        ) : null}
-        {list.isPending ? (
-          <Loading>
-            <Trans>Loading dashboards…</Trans>
-          </Loading>
-        ) : data?.dashboards.length ? (
-          <ul className="divide-y divide-border rounded-lg border border-border">
-            {data.dashboards.map((dashboard) => (
-              <li key={dashboard.id}>
-                <Link
-                  to="/dashboards/$id"
-                  params={{ id: dashboard.id }}
-                  className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <LayoutDashboard
-                    size={16}
-                    className="shrink-0 text-muted-foreground"
-                    aria-hidden
-                  />
-                  <span className="min-w-0 flex-1 truncate font-medium" dir="auto">
-                    {dashboard.name}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {dashboard.visibility === 'workspace' ? t`Shared` : t`Private`}
-                  </span>
-                  <span className="hidden text-xs text-muted-foreground sm:inline">
-                    <RelativeTime at={dashboard.updatedAt} />
-                  </span>
+    <Page title={t`Dashboards`} icon={<LayoutDashboard size={16} />}>
+      {!opening && <ListError list={list} loaded={!!dashboards} />}
+      {list.isPending || opening ? (
+        <Loading>
+          <Trans>Loading dashboards…</Trans>
+        </Loading>
+      ) : !dashboards ? null : canBuild ? (
+        <FirstDashboard />
+      ) : (
+        <Empty
+          title={t`No dashboards yet`}
+          action={
+            simple && !session.agentAvailable ? undefined : (
+              <Button asChild touch>
+                <Link to="/chat">
+                  <Trans>Open chat</Trans>
                 </Link>
-              </li>
-            ))}
-          </ul>
-        ) : list.isSuccess ? (
-          <Empty
-            title={t`No dashboards yet`}
-            action={
-              canBuild || (simple && !session.agentAvailable) ? undefined : (
-                <Button asChild touch>
-                  <Link to="/chat">
-                    <Trans>Open chat</Trans>
-                  </Link>
-                </Button>
-              )
-            }
-          />
-        ) : null}
-      </div>
+              </Button>
+            )
+          }
+        />
+      )}
     </Page>
+  );
+}
+
+function FirstDashboard() {
+  const { i18n } = useLingui();
+  const { schema } = useWorkspace();
+  const navigate = useNavigate();
+  const start = useMutation({
+    mutationFn: (text: string) => newChat(skillMessage({ kind: 'dashboard' }, text)),
+    onSuccess: ({ id }) => void navigate({ to: '/chat/$id', params: { id } }),
+  });
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 md:pt-12">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-xl font-semibold tracking-tight">
+          <Trans>What do you want to keep an eye on?</Trans>
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          <Trans>Pick one to start, or describe your own. The agent builds it in a chat.</Trans>
+        </p>
+      </div>
+      {start.error ? (
+        <Notice error>
+          <OperationFailure error={start.error} />
+        </Notice>
+      ) : null}
+      <ul className="grid gap-3 sm:grid-cols-2">
+        {dashboardSuggestions(schema, i18n).map((text) => (
+          <li key={text}>
+            <Button
+              touch
+              disabled={start.isPending || start.isSuccess}
+              onClick={() => start.mutate(text)}
+              className="h-auto min-h-14 w-full justify-between gap-3 rounded-xl px-4 py-3 text-start whitespace-normal md:h-auto"
+            >
+              <span className="min-w-0 wrap-anywhere" dir="auto">
+                {text}
+              </span>
+              <ArrowRight
+                size={16}
+                aria-hidden
+                className="shrink-0 text-muted-foreground rtl:rotate-180"
+              />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <div>
+        <Button asChild touch>
+          <Link to="/chat" search={{ new: 'dashboard' }}>
+            <MessageSquarePlus size={14} aria-hidden /> <Trans>Describe your own</Trans>
+          </Link>
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -132,286 +190,266 @@ function firstDashboardMessage(dashboard: SavedDashboard) {
   ].join('\n\n');
 }
 
-function DashboardDetail({
+function DashboardBody({
   dashboard,
-  refreshFailure,
+  failure,
 }: {
   dashboard: SavedDashboard;
-  refreshFailure: React.ReactNode;
+  /** What went wrong with the last action or refresh. */
+  failure: ReactNode;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   useSavedFeatureOpen('dashboard', dashboard.id, dashboard.issues.length > 0);
   const { session } = useWorkspace();
   const simple = useSimple();
-  const canAsk = canStart('dashboard', session);
   const { set: setView } = useContext(ViewContext);
+  useEffect(
+    () => rememberDashboard(session.workspace.id, dashboard.id),
+    [session.workspace.id, dashboard.id],
+  );
+  return (
+    <>
+      {failure}
+      {simple && dashboard.issues.length > 0 && !canStart('dashboard', session) && (
+        <Notice>
+          {hasScope(session, 'write') ? (
+            <>
+              <Trans>Chat is unavailable.</Trans>{' '}
+              <Button size="small" touch onClick={() => setView('off')}>
+                <Trans>Open in Standard</Trans>
+              </Button>
+            </>
+          ) : (
+            t`Ask a workspace admin to help fix this dashboard.`
+          )}
+        </Notice>
+      )}
+      <Suspense
+        fallback={
+          <Loading>
+            <Trans>Loading dashboard…</Trans>
+          </Loading>
+        }
+      >
+        <DashboardView saved program={dashboard.program} issues={dashboard.issues} />
+      </Suspense>
+    </>
+  );
+}
+
+/** `/dashboards/:id`: one dashboard, with the others as tabs above it. */
+export function DashboardPage() {
+  const { t, i18n } = useLingui();
+  const { id } = useParams({ strict: false }) as { id: string };
+  const { session } = useWorkspace();
+  const workspace = session.workspace.id;
+  const simple = useSimple();
+  const phone = usePhoneLayout();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const base = dashboardKey(session.workspace.id);
-  const detail = [...base, 'detail', dashboard.id];
-  const editable = hasScope(session, 'write');
-  const canManage = editable && !simple;
-  const owned = sameActor(session.actor, dashboard.createdBy);
-  const [dialog, setDialog] = useState<'rename' | 'delete'>();
-  const [draft, setDraft] = useState('');
-  const nameField = useId();
-  const [renameRevision, setRenameRevision] = useState('');
+  const base = dashboardKey(workspace);
+  const { list, dashboards } = useDashboardList(session);
+  const detail = useQuery({
+    queryKey: [...base, 'detail', id],
+    queryFn: (context) => readWithStaleData(context, () => api.dashboard(id, context.signal)),
+  });
+  const data = !detail.error || isTransientReadError(detail.error) ? detail.data : undefined;
+  const listed = dashboards?.find((dashboard) => dashboard.id === id);
+  const current: DashboardSummary | undefined = data ?? (detail.error ? undefined : listed);
+  const [pinned, setPinned] = usePinned(pinnedDashboardKey(workspace));
+  const [dialog, setDialog] = useState<DashboardDialog>();
+  const canAsk = canStart('dashboard', session);
+  const canManage = hasScope(session, 'write') && !simple;
   const openChat = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (target: string) => {
       // The detail cache can still contain a program read before a schema rename.
-      const current = await api.dashboard(dashboard.id);
-      client.setQueryData(detail, current);
-      const chat = await newChat(firstDashboardMessage(current));
-      return { chatId: chat.id, current };
+      const fresh = await api.dashboard(target);
+      client.setQueryData([...base, 'detail', target], fresh);
+      return newChat(firstDashboardMessage(fresh));
     },
-    onSuccess: ({ chatId }) => {
-      void navigate({
-        to: '/chat/$id',
-        params: { id: chatId },
-      });
-    },
+    onSuccess: (chat) => void navigate({ to: '/chat/$id', params: { id: chat.id } }),
   });
-  const change = useMutation({
-    mutationFn: (input: UpdateDashboard) => api.updateDashboard(dashboard.id, input),
-    onSuccess: (updated) => {
-      client.setQueryData(detail, updated);
-      void client.invalidateQueries({ queryKey: [...base, 'list'] });
-      if (updated.chatId)
-        void client.invalidateQueries({ queryKey: [...base, 'chat', updated.chatId] });
-      setDialog(undefined);
-    },
+  const share = useChangeDashboard();
+  const actionError =
+    (openChat.variables === id && openChat.error) ||
+    (share.variables?.id === id && share.error) ||
+    null;
+  const tab = (dashboard: DashboardSummary): StripTab => ({
+    id: dashboard.id,
+    name: dashboard.id === id && data ? data.name : dashboard.name,
+    icon: LayoutDashboard,
+    onlyYou: (dashboard.id === id && data ? data : dashboard).visibility === 'private',
   });
-  const report = useReport();
-  const remove = useMutation({
-    mutationFn: () => api.deleteDashboard(dashboard.id),
-    onSuccess: async ({ undo }) => {
-      const refresh = () => client.invalidateQueries({ queryKey: [...base, 'list'] });
-      void refresh();
-      await navigate({ to: '/dashboards' });
-      client.removeQueries({ queryKey: detail });
-      report(
-        <UndoReport id={undo.id} onUndone={refresh}>
-          <Trans>
-            Deleted <bdi>{dashboard.name}</bdi>.
-          </Trans>
-        </UndoReport>,
-      );
-    },
-  });
-  const error = openChat.error ?? change.error ?? remove.error;
-  const busy = change.isPending || remove.isPending;
-  const close = () => {
-    if (busy) return;
-    change.reset();
-    remove.reset();
-    setDialog(undefined);
-  };
+  const tabs = [
+    ...(dashboards ?? []).map(tab),
+    // One the list lacks: just saved, or no longer there.
+    ...(listed ? [] : [data ? { ...tab(data), fixed: true } : missingTab(id, t`Dashboard`)]),
+  ];
+  const failure = (
+    <>
+      <ListError list={list} loaded={!!dashboards} />
+      {detail.error ? (
+        <QueryError
+          error={detail.error}
+          title={data ? t`Couldn’t refresh this dashboard` : t`Couldn’t load this dashboard`}
+          stale={data ? t`Showing the last loaded dashboard.` : undefined}
+          retry={() => void detail.refetch()}
+          retrying={detail.isFetching}
+        />
+      ) : null}
+      {actionError ? (
+        <Notice error>
+          <OperationFailure error={actionError} />
+        </Notice>
+      ) : null}
+    </>
+  );
+  const showSource = !!current?.chatId && (!simple || session.agentAvailable);
   return (
     <Page
-      title={dashboard.name}
-      eyebrow={t`Dashboards`}
-      eyebrowLink={{ to: '/dashboards' }}
+      layout="fill"
+      title={t`Dashboards`}
+      icon={<LayoutDashboard size={16} />}
       actions={
         <>
-          {(!simple || canAsk) && (
+          {data && (!simple || canAsk) && (
             <Button
               variant="outline"
-              size="small"
               touch
+              className="pointer-coarse:min-w-11"
               disabled={openChat.isPending}
-              onClick={() => openChat.mutate()}
+              onClick={() => openChat.mutate(id)}
             >
               <MessageSquare size={14} aria-hidden />
-              {dashboard.issues.length ? t`Fix with agent` : t`Edit with agent`}
+              <span className="max-sm:sr-only">
+                {data.issues.length ? t`Fix with agent` : t`Edit with agent`}
+              </span>
             </Button>
           )}
-          {canManage || (dashboard.chatId && (!simple || session.agentAvailable)) ? (
-            <Menu
-              label={t`Dashboard actions`}
-              align="end"
-              trigger={
-                <Button
-                  variant="ghost"
-                  size="iconSmall"
-                  aria-label={t`Dashboard actions`}
-                  disabled={busy}
-                  touch
-                >
-                  <Ellipsis size={16} />
-                </Button>
+          {canAsk && (
+            <Button asChild variant="primary" touch className="pointer-coarse:min-w-11">
+              <Link to="/chat" search={{ new: 'dashboard' }}>
+                <MessageSquarePlus size={14} aria-hidden />
+                <span className="max-sm:sr-only">
+                  <Trans>New dashboard</Trans>
+                </span>
+              </Link>
+            </Button>
+          )}
+        </>
+      }
+    >
+      <AgentLine
+        className="shrink-0 border-b border-border px-3 py-2 md:px-5"
+        id={id}
+        read={['get_dashboard']}
+        write={['save_dashboard']}
+      />
+      <div className="@container/view shrink-0 border-b border-border bg-muted/40 px-1 md:px-5">
+        <nav
+          aria-label={t`Dashboards`}
+          className="relative flex min-h-10 min-w-0 items-end pt-1 pointer-coarse:min-h-12"
+        >
+          {list.isPending && !data ? null : (
+            <TabStrip
+              tabs={tabs}
+              selected={id}
+              phone={phone}
+              orderKey={dashboardOrderKey(workspace, session.actor.id)}
+              pinned={pinned}
+              onPin={setPinned}
+              onSelect={(next) => void navigate({ to: '/dashboards/$id', params: { id: next } })}
+              labels={{
+                open: (name) => t`Dashboard: ${name}`,
+                menu: t`Dashboard actions`,
+                list: t`Dashboards`,
+                all: t`All dashboards`,
+                pin: t`Open this one first`,
+                unpin: t`Stop opening this one first`,
+                pinned: t`Opens first`,
+              }}
+              menuDetail={
+                current && (
+                  <>
+                    <Trans>Created by</Trans> {actorLabel(current.createdBy, i18n)} ·{' '}
+                    {current.visibility === 'workspace' ? t`Shared with workspace` : t`Only you`}
+                  </>
+                )
               }
             >
-              {dashboard.chatId ? (
+              {showSource && current?.chatId ? (
                 <MenuLink>
                   <Link
                     to="/chat/$id"
-                    params={{ id: dashboard.chatId }}
-                    search={{ dashboard: dashboard.id, dashboardRevision: dashboard.updatedAt }}
+                    params={{ id: current.chatId }}
+                    search={{ dashboard: current.id, dashboardRevision: current.updatedAt }}
                   >
-                    <MessageSquare size={15} aria-hidden />
+                    <MessageSquare size={14} aria-hidden />
                     <Trans>Open source chat</Trans>
                   </Link>
                 </MenuLink>
               ) : null}
-              {dashboard.chatId && canManage ? <MenuSeparator /> : null}
-              {canManage ? (
+              {current && canManage ? (
                 <>
-                  {owned ? (
+                  {sameActor(session.actor, current.createdBy) ? (
                     <MenuAction
                       onSelect={() =>
-                        change.mutate({
-                          visibility: dashboard.visibility === 'private' ? 'workspace' : 'private',
-                          expectedUpdatedAt: dashboard.updatedAt,
+                        share.mutate({
+                          id: current.id,
+                          visibility: current.visibility === 'private' ? 'workspace' : 'private',
+                          expectedUpdatedAt: current.updatedAt,
                         })
                       }
                     >
-                      {dashboard.visibility === 'private'
-                        ? t`Share with workspace`
-                        : t`Make private`}
+                      {current.visibility === 'private' ? <Users size={14} /> : <Lock size={14} />}
+                      {current.visibility === 'private' ? t`Share with workspace` : t`Make private`}
                     </MenuAction>
                   ) : null}
-                  <MenuAction
-                    onSelect={() => {
-                      change.reset();
-                      setDraft(dashboard.name);
-                      setRenameRevision(dashboard.updatedAt);
-                      setDialog('rename');
-                    }}
-                  >
+                  <MenuAction onSelect={() => setDialog({ kind: 'rename', dashboard: current })}>
+                    <Pencil size={14} />
                     <Trans>Rename</Trans>
                   </MenuAction>
+                  <MenuSeparator />
                   <MenuAction
                     destructive
-                    onSelect={() => {
-                      remove.reset();
-                      setDialog('delete');
-                    }}
+                    onSelect={() => setDialog({ kind: 'delete', dashboard: current })}
                   >
+                    <Trash2 size={14} />
                     <Trans>Delete</Trans>
                   </MenuAction>
                 </>
               ) : null}
-            </Menu>
-          ) : null}
-        </>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        {refreshFailure}
-        <p className="text-sm text-muted-foreground">
-          <Trans>Created by</Trans> {actorLabel(dashboard.createdBy, i18n)} ·{' '}
-          {dashboard.visibility === 'workspace' ? t`Shared with workspace` : t`Private`}
-        </p>
-        <AgentLine id={dashboard.id} read={['get_dashboard']} write={['save_dashboard']} />
-        {simple && dashboard.issues.length > 0 && !canAsk && (
-          <Notice>
-            {editable ? (
-              <>
-                <Trans>Chat is unavailable.</Trans>{' '}
-                <Button size="small" touch onClick={() => setView('off')}>
-                  <Trans>Open in Standard</Trans>
-                </Button>
-              </>
-            ) : (
-              t`Ask a workspace admin to help fix this dashboard.`
-            )}
-          </Notice>
-        )}
-        {error && !dialog ? <Notice error>{<OperationFailure error={error} />}</Notice> : null}
-        <Suspense
-          fallback={
-            <Loading>
-              <Trans>Loading dashboard…</Trans>
-            </Loading>
-          }
-        >
-          <DashboardView saved program={dashboard.program} issues={dashboard.issues} />
-        </Suspense>
+            </TabStrip>
+          )}
+        </nav>
       </div>
-      <Dialog
-        open={!!dialog}
-        onOpenChange={(open) => {
-          if (!open) close();
-        }}
-        title={dialog === 'delete' ? t`Delete dashboard?` : t`Rename dashboard`}
-        closeDisabled={busy}
-        description={
-          dialog === 'delete' ? t`“${dashboard.name}” will be removed from Dashboards.` : undefined
-        }
-      >
-        {error ? <Notice error>{<OperationFailure error={error} />}</Notice> : null}
-        {dialog === 'rename' ? (
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (draft.trim())
-                change.mutate({ name: draft.trim(), expectedUpdatedAt: renameRevision });
-            }}
-          >
-            <div className="flex flex-col gap-1 text-sm">
-              <label htmlFor={nameField}>
-                <Trans>Name</Trans>
-              </label>
-              <Input
-                id={nameField}
-                value={draft}
-                maxLength={100}
-                onChange={(event) => setDraft(event.target.value)}
-              />
-            </div>
-            <ActionGroup className="justify-end">
-              <Button type="button" onClick={close} disabled={busy}>
-                <Trans>Cancel</Trans>
-              </Button>
-              <Button type="submit" variant="primary" disabled={busy || !draft.trim()}>
-                <Trans>Rename</Trans>
-              </Button>
-            </ActionGroup>
-          </form>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 md:px-5 md:py-4">
+        {data ? (
+          <DashboardBody key={id} dashboard={data} failure={failure} />
         ) : (
-          <ActionGroup className="justify-end">
-            <Button onClick={close} disabled={busy}>
-              <Trans>Cancel</Trans>
-            </Button>
-            <Button variant="destructive" onClick={() => remove.mutate()} disabled={busy}>
-              <Trans>Delete dashboard</Trans>
-            </Button>
-          </ActionGroup>
+          <>
+            {failure}
+            {detail.isPending && (
+              <Loading>
+                <Trans>Loading dashboard…</Trans>
+              </Loading>
+            )}
+          </>
         )}
-      </Dialog>
+      </div>
+      {dialog?.dashboard.id === id && dialog.kind === 'rename' ? (
+        <RenameDashboard dashboard={dialog.dashboard} onClose={() => setDialog(undefined)} />
+      ) : null}
+      {dialog?.dashboard.id === id && dialog.kind === 'delete' ? (
+        <DeleteDashboard dashboard={dialog.dashboard} onClose={() => setDialog(undefined)} />
+      ) : null}
     </Page>
   );
 }
 
-export function DashboardPage() {
-  const { t } = useLingui();
-  const { id } = useParams({ strict: false }) as { id: string };
-  const { session } = useWorkspace();
-  const dashboard = useQuery({
-    queryKey: [...dashboardKey(session.workspace.id), 'detail', id],
-    queryFn: (context) => readWithStaleData(context, () => api.dashboard(id, context.signal)),
-  });
-  const data =
-    !dashboard.error || isTransientReadError(dashboard.error) ? dashboard.data : undefined;
-  const failure = dashboard.error ? (
-    <QueryError
-      error={dashboard.error}
-      title={data ? t`Couldn’t refresh this dashboard` : t`Couldn’t load this dashboard`}
-      stale={data ? t`Showing the last loaded dashboard.` : undefined}
-      retry={() => void dashboard.refetch()}
-      retrying={dashboard.isFetching}
-    />
-  ) : null;
-  if (!data)
-    return (
-      <Page title={t`Dashboard`} eyebrow={t`Dashboards`} eyebrowLink={{ to: '/dashboards' }}>
-        {failure ?? (
-          <Loading>
-            <Trans>Loading dashboard…</Trans>
-          </Loading>
-        )}
-      </Page>
-    );
-  return <DashboardDetail key={id} dashboard={data} refreshFailure={failure} />;
-}
+const missingTab = (id: string, name: string): StripTab => ({
+  id,
+  name,
+  icon: LayoutDashboard,
+  fixed: true,
+});

@@ -133,12 +133,13 @@ for (const width of [1440, 320]) {
         );
 
         await page.goto(`${r.url}/app/dashboards/${dashboard.id}`);
-        await expect(page.getByRole('heading', { name: 'דנה Levi · Snapshot' })).toBeVisible();
         await expect(
           page.getByRole('region', { name: 'Companies tracked' }).getByText('1', { exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole('button', { name: he ? 'פעולות בלוח המחוונים' : 'Dashboard actions' }),
+          page.getByRole('button', {
+            name: `${he ? 'לוח מחוונים' : 'Dashboard'}: דנה Levi · Snapshot`,
+          }),
         ).toBeVisible();
         await page.screenshot({ path: info.outputPath(`dashboard-${locale}-${width}.png`) });
 
@@ -180,7 +181,10 @@ for (const width of [1440, 320]) {
           page.getByRole('region', { name: 'Companies tracked' }).getByText('1', { exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole('button', { name: he ? 'הצמדה' : 'Pin', exact: true }),
+          page.getByRole('button', {
+            name: he ? 'שמירת לוח המחוונים' : 'Save dashboard',
+            exact: true,
+          }),
         ).toBeVisible();
         await page.screenshot({ path: info.outputPath(`build-preview-${locale}-${width}.png`) });
         await page.goto(path);

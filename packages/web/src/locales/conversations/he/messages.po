@@ -1074,12 +1074,12 @@ msgid "Describe a view…"
 msgstr "תיאור תצוגה…"
 
 #: src/routes/agent/starter.ts
-msgid "Describe it and the agent drafts it with your real numbers. Pin it to keep it. Only you see it until you share it."
-msgstr "מתארים, והסוכן מכין טיוטה עם הנתונים האמיתיים. הצמדה שומרת אותה, ורק לך יש גישה עד לשיתוף."
+msgid "Describe it and the agent drafts it with your real numbers. Save the dashboard to keep it. Only you see it until you share it."
+msgstr "מתארים, והסוכן מכין טיוטה עם הנתונים האמיתיים. צריך לשמור את לוח המחוונים כדי שיישאר, ורק לך יש גישה עד לשיתוף."
 
 #: src/routes/agent/starter.ts
-msgid "Describe it and the agent drafts it with your real numbers. Pin it to share it with the workspace."
-msgstr "מתארים, והסוכן מכין טיוטה עם הנתונים האמיתיים. הצמדה משתפת אותה עם סביבת העבודה."
+msgid "Describe it and the agent drafts it with your real numbers. Save the dashboard to share it with the workspace."
+msgstr "מתארים, והסוכן מכין טיוטה עם הנתונים האמיתיים. שמירת לוח המחוונים משתפת אותו עם סביבת העבודה."
 
 #: src/routes/agent/starter.ts
 msgid "Describe the {plural} you want to see, and how to sort or group them. Save the view to keep it. Only you see it until you share it."

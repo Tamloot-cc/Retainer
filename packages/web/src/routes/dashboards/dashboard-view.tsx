@@ -5,7 +5,7 @@ import type { DashboardIssue } from '@retainer/shared';
 import { useMemo, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { useDraftPreview } from '../../api/feature-activity.js';
-import { DashboardIssues, Details, dashboardLibrary } from './library.js';
+import { DashboardIssues, DashboardTitleShown, Details, dashboardLibrary } from './library.js';
 import { renderableProgram } from './program.js';
 import { dashboardTools } from './tools.js';
 
@@ -52,16 +52,18 @@ export function DashboardView({
   return (
     <DashboardIssues.Provider value={safe.issues}>
       {safe.program && (
-        <Renderer
-          response={safe.program}
-          library={dashboardLibrary}
-          isStreaming={streaming}
-          toolProvider={live ? providers : undefined}
-          onError={setErrors}
-          publishObservability={false}
-        >
-          <Renderer.DefaultContent />
-        </Renderer>
+        <DashboardTitleShown.Provider value={!saved}>
+          <Renderer
+            response={safe.program}
+            library={dashboardLibrary}
+            isStreaming={streaming}
+            toolProvider={live ? providers : undefined}
+            onError={setErrors}
+            publishObservability={false}
+          >
+            <Renderer.DefaultContent />
+          </Renderer>
+        </DashboardTitleShown.Provider>
       )}
       {!streaming && messages.length > 0 && (
         <div className="mt-2">
