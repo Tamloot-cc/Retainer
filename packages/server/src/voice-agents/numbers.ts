@@ -13,6 +13,7 @@ import { voiceAutomationImpact } from './automation-impact.js';
  * order an incoming call takes them.
  */
 
+/** The workspace's numbers. An archived agent keeps its line but answers nobody, so it is not named. */
 export async function workspaceNumbers(tx: Tx, workspaceId: string): Promise<VoiceNumber[]> {
   const rows = await tx<
     {
@@ -26,6 +27,7 @@ export async function workspaceNumbers(tx: Tx, workspaceId: string): Promise<Voi
     left join voice_agent_lines l on l.workspace_id=n.workspace_id and l.number_id=n.id
       and l.detached_at is null
     left join voice_agents a on a.workspace_id=l.workspace_id and a.id=l.agent_id
+      and a.pause_reason is distinct from 'archived'
     where n.workspace_id=${workspaceId} and n.provider='twilio' and n.unassigned_at is null
     order by n.number`;
   return rows.map(({ agent_id, agent, ...row }) => ({
@@ -47,8 +49,8 @@ export async function detachLine(tx: Tx, workspaceId: string, lineId: string, ac
 }
 
 export async function numberLine(tx: Tx, workspaceId: string, numberId: string) {
-  const [line] = await tx<{ id: string; agent_id: string; name: string }[]>`
-    select l.id,l.agent_id,a.name from voice_agent_lines l
+  const [line] = await tx<{ id: string; agent_id: string; name: string; archived: boolean }[]>`
+    select l.id,l.agent_id,a.name,a.pause_reason is not distinct from 'archived' as archived from voice_agent_lines l
     join voice_agents a on a.workspace_id=l.workspace_id and a.id=l.agent_id
     where l.workspace_id=${workspaceId} and l.number_id=${numberId} and l.detached_at is null`;
   return line;
@@ -118,7 +120,8 @@ export async function attachNumber(
     throw new AppError(409, 'voice_agent_archived', 'This voice agent is archived.');
   const impact = await voiceAutomationImpact(tx, workspaceId, agentId);
   if (current) await detachLine(tx, workspaceId, current.id, actor);
-  const previous = current ? { agentId: current.agent_id, name: current.name } : null;
+  const previous =
+    current && !current.archived ? { agentId: current.agent_id, name: current.name } : null;
   const [before] = await tx<{ id: string }[]>`select id from voice_agent_lines
     where workspace_id=${workspaceId} and agent_id=${agentId} and number_id=${numberId}
     order by detached_at desc nulls last limit 1`;

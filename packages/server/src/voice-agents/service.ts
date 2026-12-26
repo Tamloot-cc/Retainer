@@ -1059,7 +1059,7 @@ export class VoiceAgents {
         number: number.number,
         lineId: null,
         previous: number.answeredBy,
-        undo: line ? { numberId, agentId: line.agent_id } : null,
+        undo: line && !line.archived ? { numberId, agentId: line.agent_id } : null,
       };
     });
   }

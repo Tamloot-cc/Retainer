@@ -1174,7 +1174,7 @@ export function Table({
                 className={cn(
                   'h-9 whitespace-nowrap border-b border-border bg-muted/50 px-3 font-medium',
                   i === 0 && 'sticky start-0 z-10 bg-muted',
-                  h.align === 'center' && 'text-center',
+                  h.align === 'center' ? 'text-center' : 'text-start',
                 )}
               >
                 {h.label}

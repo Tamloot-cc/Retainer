@@ -11,9 +11,14 @@ include breaking changes.
 - **Pages in Simple view.** The sidebar links to Pages when the server has a
   Pages address. An admin can hide the link, and a workspace that already chose
   its Simple links can add it under **Settings → Workspace**.
+- **Phone numbers in Settings.** Admins see the workspace's phone numbers under
+  **Settings → Connections**, whether each works with WhatsApp, and the
+  automation it belongs to.
 
 ### Fixed
 
+- **Archived automations no longer hold a phone number.** A number whose
+  automation was archived now counts as unanswered, so another can take it.
 - **Resend Inbox recovers from a deleted inbox.** If the inbox was deleted at
   Resend, enabling, upgrading or reinstalling the extension creates a new one at
   the workspace's address. Before, setup kept pointing at the missing one.

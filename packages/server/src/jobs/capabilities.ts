@@ -26,6 +26,7 @@ async function callers(tx: Tx, workspaceId: string) {
     left join voice_agent_lines l on l.workspace_id=n.workspace_id and l.number_id=n.id
       and l.detached_at is null
     left join voice_agents a on a.workspace_id=l.workspace_id and a.id=l.agent_id
+      and a.pause_reason is distinct from 'archived'
     where n.workspace_id=${workspaceId} and n.provider='twilio' and n.unassigned_at is null
     order by n.number`;
   return { agents, numbers };
