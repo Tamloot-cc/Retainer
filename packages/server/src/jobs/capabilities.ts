@@ -91,7 +91,7 @@ export function jobCapabilities(
             }[]
           >`select id,installation_id,generation,coalesce(settings->'gmailCompose'='true'::jsonb,false) as gmail_compose
         from extension_connections where workspace_id=${caller.workspaceId} and owner_id=${caller.person.id}
-        and state='active' and health='ok'`
+        and state='active' and health<>'needs_reconnect'`
         : [];
       return {
         timeZone: workspace?.time_zone ?? 'UTC',

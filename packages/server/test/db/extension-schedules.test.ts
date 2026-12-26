@@ -4,7 +4,7 @@ import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
-import { extensionFixture } from '../helpers/extensions.js';
+import { extensionFixture, usableByJobs } from '../helpers/extensions.js';
 
 const db = useTestDatabase(),
   scheduleId = randomUUID(),
@@ -143,5 +143,104 @@ describe('transactional schedule ticks', () => {
     expect(schedule?.last_occurrence).toBeNull();
     await t.request(`/v1/extensions/${id}/disable`, { key, method: 'POST' });
     expect(await queue.scheduleTick(workspace, id)).toEqual({ scheduled: 0 });
+  });
+});
+
+describe('workspace connection health', () => {
+  async function polled() {
+    const { workspace, id, queue, key } = await setup();
+    await db.owner`update extension_installations set connection_health='ok' where id=${id}`;
+    await queue.scheduleTick(workspace, id);
+    const run = async (
+      jobId: string,
+      result: { status: 'succeeded' | 'failed'; code?: string },
+    ) => {
+      const lease = await queue.claim(workspace, jobId, 'health-worker');
+      if (!lease) throw new Error('run was not claimed');
+      await queue.complete(lease, result);
+    };
+    const poll = async (result: { status: 'succeeded' | 'failed'; code?: string }) => {
+      await db.owner`update extension_schedules set next_due_at=now()-interval '1 minute' where installation_id=${id}`;
+      await queue.scheduleTick(workspace, id);
+      const [job] =
+        await db.owner`select id from extension_jobs where installation_id=${id} and trigger_kind='schedule' and status='queued'`;
+      await run(job?.id, result);
+      return job?.id as string;
+    };
+    const health = async () =>
+      (
+        await db.owner`select connection_health,last_error from extension_installations where id=${id}`
+      )[0];
+    const jobsCanUse = () => usableByJobs(t.sql, workspace, id);
+    return { workspace, id, queue, key, run, poll, health, jobsCanUse };
+  }
+
+  it('recovers from a failed poll on the next successful one, but a failed item stays visible', async () => {
+    const h = await polled();
+    await h.poll({ status: 'failed', code: 'handler_failed' });
+    expect(await h.health()).toEqual({
+      connection_health: 'degraded',
+      last_error: 'handler_failed',
+    });
+    expect(await h.jobsCanUse()).toBe(true);
+    await h.poll({ status: 'succeeded' });
+    expect(await h.health()).toEqual({ connection_health: 'ok', last_error: null });
+
+    const page = await h.queue.enqueue(h.workspace, h.id, {
+      functionId: jobId,
+      input: {},
+      dedupeKey: 'page',
+    });
+    await h.run(page.id, { status: 'failed', code: 'handler_failed' });
+    await h.poll({ status: 'succeeded' });
+    expect((await h.health())?.connection_health).toBe('degraded');
+    expect(await h.jobsCanUse()).toBe(true);
+  });
+
+  it('a failed tool call never holds back recovery', async () => {
+    const h = await polled();
+    const page = await h.queue.enqueue(h.workspace, h.id, {
+      functionId: jobId,
+      input: {},
+      dedupeKey: 'tool',
+    });
+    await db.owner`update extension_jobs set trigger_kind='tool',status='failed',code='tool_failed' where id=${page.id}`;
+    await h.poll({ status: 'failed', code: 'handler_failed' });
+    await h.poll({ status: 'succeeded' });
+    expect(await h.health()).toEqual({ connection_health: 'ok', last_error: null });
+  });
+
+  it('a rejected credential keeps blocking until its run is retried, whatever else runs', async () => {
+    const h = await polled();
+    const failed = await h.poll({ status: 'failed', code: 'provider_unauthorized' });
+    const blocked = {
+      connection_health: 'needs_reconnect',
+      last_error: 'provider_unauthorized',
+    };
+    expect(await h.jobsCanUse()).toBe(false);
+    // Neither an ordinary failure nor a later success hides it.
+    const page = await h.queue.enqueue(h.workspace, h.id, {
+      functionId: jobId,
+      input: {},
+      dedupeKey: 'page',
+    });
+    await h.run(page.id, { status: 'failed', code: 'handler_failed' });
+    expect(await h.health()).toEqual(blocked);
+    await h.poll({ status: 'succeeded' });
+    expect(await h.health()).toEqual(blocked);
+    expect(await h.jobsCanUse()).toBe(false);
+
+    const retry = await t.request(`/v1/extensions/${h.id}/runs/${failed}/retry`, {
+      key: h.key,
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'retry' },
+    });
+    expect(retry.status).toBe(200);
+    await h.run(failed, { status: 'succeeded' });
+    expect(await h.health()).toEqual({
+      connection_health: 'degraded',
+      last_error: 'handler_failed',
+    });
+    expect(await h.jobsCanUse()).toBe(true);
   });
 });

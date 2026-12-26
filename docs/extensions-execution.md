@@ -215,10 +215,28 @@ platform fails to run it. Any other handler exception is a terminal
 three such releases of a job consume no attempt. Hosted coordinator timeouts must
 cover the longest handler timeout plus the 15-second grace. The executor refills each of its slots as soon as a run
 finishes, so a long run never holds back other installations. Terminal failures
-are retained for inspection. A successful retry clears degraded connection health only when
-no unresolved failures remain in the current generation. Schedule maintenance
+are retained for inspection. Schedule maintenance
 recovers missed ticks and initialization after a worker crash; disabled installs
 accumulate none. An expired worker cannot acknowledge or write after replacement.
+
+## Connection health
+
+A member connection's `health` and an installation's `connectionHealth` follow the same rule:
+
+- `needs_reconnect`: the provider rejected the credential. Jobs and tools can't use the
+  account until it reconnects. For a workspace-level extension, retry the failed run or
+  save the settings again.
+- `degraded`: a background run failed. People see it with the last error, but it never
+  stops Jobs or tools from using the account.
+- `ok`: set by a successful run once the current generation has no unresolved failure.
+
+A later success of the same scheduled function resolves its failed run, which stays listed
+and can still be retried. Any other failed run, such as one item's import, and any
+rejected credential stay unresolved until the run is retried. While a rejected credential
+is unresolved, no other failure or success replaces `needs_reconnect`. Failed runs are pruned after
+30 days, and one that is gone no longer counts. Failed tool calls and
+configure runs never count, and a member connection's failures never count against the
+installation.
 
 ## Automatic upgrades
 
