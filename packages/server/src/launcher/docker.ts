@@ -423,12 +423,13 @@ export class DockerSandbox {
           inspected.Options['com.docker.network.bridge.gateway_mode_ipv4'] !== 'isolated'
         )
           throw new Error('execution network isolation is unavailable');
-        for (const [container, origin] of [
-          [this.options.apiContainer, this.options.apiOrigin],
-          ...(closed ? [] : [[this.options.proxyContainer, this.options.proxyOrigin]]),
-        ]) {
-          if (!container) continue;
-          if (!origin) throw new Error('missing trusted endpoint');
+        // An open run reaches the API through the proxy, which has its own lasting
+        // network to it. Joining the API to this network too would let the proxy
+        // carry another run's requests over it, and they would hang once it is removed.
+        const [container, origin] = closed
+          ? [this.options.apiContainer, this.options.apiOrigin]
+          : [this.options.proxyContainer, this.options.proxyOrigin];
+        if (container) {
           const connected = await this.engine.call('POST', `/networks/${network}/connect`, {
             Container: container,
             EndpointConfig: { Aliases: [new URL(origin).hostname] },

@@ -22,7 +22,8 @@ services:
       # Extension model calls (docs/extensions-execution.md); unset answers 503 model_unavailable.
       RETAINER_MODEL_API_KEY: "${RETAINER_MODEL_API_KEY:-}"
       RETAINER_MODEL_UPSTREAM_ORIGIN: "${RETAINER_MODEL_UPSTREAM_ORIGIN:-}"
-    networks: [default, extension-control]
+    # The egress proxy reaches the API over extension-egress, which outlives every run.
+    networks: [default, extension-control, extension-egress]
     healthcheck:
       test:
         [

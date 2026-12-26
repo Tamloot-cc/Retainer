@@ -70,7 +70,13 @@ export class GmailProvider {
     options: { onMissing?: () => Missing; onEmpty?: () => T } = {},
   ): Promise<T | Missing> {
     const signal = AbortSignal.any([this.signal, AbortSignal.timeout(20000)]);
-    const response = await this.read(path, query, signal);
+    let response: Response;
+    try {
+      response = await this.read(path, query, signal);
+    } catch (error) {
+      if (signal.aborted) throw new GmailProviderError('provider_unavailable', true);
+      throw error;
+    }
     if (response.status === 204 && options.onEmpty) return options.onEmpty();
     if (response.ok) return readResponse(response, schema, signal);
     await gmailFailure(response, signal, true);

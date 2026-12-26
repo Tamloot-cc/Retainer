@@ -219,7 +219,7 @@ it('gives verifiers their own slots and reuses a passing health check', async ()
   }
 });
 
-it('passes each deployment credential only to its job bundle', async () => {
+it('joins only the proxy to a run’s network and passes each credential only to its bundle', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'retainer-engine-'));
   const socketPath = join(directory, 'docker.sock');
   const releaseDigest = 'a'.repeat(64);
@@ -232,11 +232,14 @@ it('passes each deployment credential only to its job bundle', async () => {
     functionIds: [functionId],
   }));
   const environments: string[][] = [];
+  const connected: string[] = [];
   const engine = createServer(async (req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.url === '/v1.47/version') {
       res.end(JSON.stringify({ Version: '28.0.4' }));
-    } else if (req.url === '/v1.47/containers/trusted-proxy/json') {
+    } else if (
+      ['trusted-api', 'trusted-proxy'].some((name) => req.url === `/v1.47/containers/${name}/json`)
+    ) {
       res.end(JSON.stringify({ State: { Running: true } }));
     } else if (req.url?.startsWith('/v1.47/images/')) {
       const bundle = bundles.find((b) => req.url?.includes(encodeURIComponent(b.image)));
@@ -255,6 +258,9 @@ it('passes each deployment credential only to its job bundle', async () => {
     } else if (req.url === '/v1.47/networks/create') {
       res.end(JSON.stringify({ Id: network }));
     } else if (req.url === `/v1.47/networks/${network}/connect`) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk);
+      connected.push(JSON.parse(Buffer.concat(chunks).toString()).Container);
       res.end('{}');
     } else if (req.method === 'GET' && req.url === `/v1.47/networks/${network}`) {
       res.end(
@@ -280,7 +286,7 @@ it('passes each deployment credential only to its job bundle', async () => {
     const sandbox = new DockerSandbox({
       socketPath,
       networkPrefix: 'credential-proof',
-      apiContainer: '',
+      apiContainer: 'trusted-api',
       apiOrigin: 'https://api.example',
       proxyContainer: 'trusted-proxy',
       proxyOrigin: 'http://proxy:3128',
@@ -311,6 +317,8 @@ it('passes each deployment credential only to its job bundle', async () => {
         ),
       ).rejects.toThrow('Docker operation failed');
     }
+    // Run networks come and go; the proxy must never reach the API through one.
+    expect(connected).toEqual(bundles.map(() => 'trusted-proxy'));
     expect(
       environments.map((env) =>
         env.filter((value) => /^(EXA_API_KEY|TREG_TOKEN|RESEND_INBOX_API_KEY)=/.test(value)),
