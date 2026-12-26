@@ -2,7 +2,13 @@ import type { I18n } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import type { AggregateGroup, FieldView, ObjectView, SchemaDescription } from '@retainer/shared';
-import { isInverseRelation, relationTargets, WHATSAPP_TEMPLATE_CHANNEL } from '@retainer/shared';
+import {
+  EXTENSION_CHANNEL_PREFIX,
+  isInverseRelation,
+  relationTargets,
+  UNNAMED_EXTENSION,
+  WHATSAPP_TEMPLATE_CHANNEL,
+} from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { type NavigateOptions, useNavigate, useSearch } from '@tanstack/react-router';
 import {
@@ -89,7 +95,6 @@ const channelNames = new Map([
   [WHATSAPP_TEMPLATE_CHANNEL, 'WhatsApp'],
   ['linkedin', 'LinkedIn'],
 ]);
-const EXTENSION_CHANNEL_PREFIX = 'source:';
 /** Whether an extension logs to this channel, rather than an agent or Retainer itself. */
 export const isExtensionChannel = (channel: string) => channel.startsWith(EXTENSION_CHANNEL_PREFIX);
 /** An event's source channel on screen, by name: an extension's channel holds its ID. */
@@ -110,21 +115,27 @@ export function channelOptions(channels: { value: string; name?: string }[], i18
     ...channel,
     label: eventChannelLabel(channel.value, i18n),
   }));
-  const isPlain = ({ value }: { value: string }) =>
-    !isExtensionChannel(value) && value !== WHATSAPP_TEMPLATE_CHANNEL;
-  const options = named.map((channel) => {
-    const { value, name, label } = channel;
-    const twins = named.filter((other) => other !== channel && other.label === label);
-    let detail: string | undefined;
+  const detailOf = ({ value, name, label }: (typeof named)[number]) => {
     // An extension this app can't name goes by its installed name.
     if (isExtensionChannel(value) && label === integration)
-      detail = name === integration ? undefined : name;
-    else if (!twins.length) detail = undefined;
-    else if (isExtensionChannel(value)) detail = integration;
-    else if (value === WHATSAPP_TEMPLATE_CHANNEL) detail = i18n._(msg`Templates`);
+      return name === UNNAMED_EXTENSION ? undefined : name;
+    const twins = named.filter((other) => other.value !== value && other.label === label);
+    if (!twins.length) return undefined;
+    if (isExtensionChannel(value)) return integration;
+    if (value === WHATSAPP_TEMPLATE_CHANNEL) return i18n._(msg`Templates`);
     // Logged under two spellings, such as `zoom` and `Zoom`: text an agent wrote, not an ID.
-    else if (twins.some(isPlain)) detail = value;
-    return { value, label: detail ? `${label} · ${detail}` : label };
+    return twins.some(
+      (twin) => !isExtensionChannel(twin.value) && twin.value !== WHATSAPP_TEMPLATE_CHANNEL,
+    )
+      ? value
+      : undefined;
+  };
+  const options = named.map((channel) => {
+    const detail = detailOf(channel);
+    return {
+      value: channel.value,
+      label: detail ? `${channel.label} · ${detail}` : channel.label,
+    };
   });
   // Extensions nobody can name are numbered.
   return options.map((option) => {

@@ -202,6 +202,9 @@ function useSources(object: string, enabled = true) {
     queryFn: ({ signal }) =>
       api.aggregate(object, { groupBy: 'channel', limit: AGGREGATE_MAX_GROUPS }, signal),
     enabled,
+    // It counts every event of the type, and the sources rarely change.
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 

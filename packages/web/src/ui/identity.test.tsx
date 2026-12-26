@@ -123,7 +123,7 @@ describe('record and source identity', () => {
       { value: 'Zoom' },
       { value: 'linkedin' },
       { value: unknown(1), name: 'Acme' },
-      { value: unknown(2) },
+      { value: unknown(2), name: 'Integration' },
       { value: unknown(3) },
     ];
     const labels = (locale: 'en' | 'he') =>
@@ -141,6 +141,8 @@ describe('record and source identity', () => {
       'Integration 2',
     ]);
     expect(new Set(labels('he')).size).toBe(channels.length);
+    // The server's English stand-in for an unnamed extension is not shown.
+    expect(labels('he')).toContain('אינטגרציה 1');
     expect(labels('he').join()).not.toMatch(/source:|0a2e53b7/);
   });
 

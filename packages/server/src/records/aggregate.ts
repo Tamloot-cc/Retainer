@@ -12,8 +12,10 @@ import {
   canGroupByMember,
   canGroupByRelation,
   canPlaceBy,
+  EXTENSION_CHANNEL_PREFIX,
   type GroupMatch,
   isMemberSet,
+  UNNAMED_EXTENSION,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { z } from 'zod';
@@ -338,7 +340,7 @@ export async function aggregateRecords(
  * name is the installation's own, kept after it is uninstalled.
  */
 async function extensionSources(tx: Tx, channels: string[]): Promise<Map<string, string>> {
-  const prefix = 'source:';
+  const prefix = EXTENSION_CHANNEL_PREFIX;
   const sources = channels.filter((channel) => channel.startsWith(prefix));
   if (!sources.length) return new Map();
   const rows = await tx<{ channel: string; name: string | null }[]>`
@@ -346,7 +348,7 @@ async function extensionSources(tx: Tx, channels: string[]): Promise<Map<string,
     from extension_installations
     where ${prefix}::text || registration_id::text = any(${sources}::text[])`;
   const names = new Map(rows.map((row) => [row.channel, row.name]));
-  return new Map(sources.map((source) => [source, names.get(source) ?? 'Integration']));
+  return new Map(sources.map((source) => [source, names.get(source) ?? UNNAMED_EXTENSION]));
 }
 
 /**
