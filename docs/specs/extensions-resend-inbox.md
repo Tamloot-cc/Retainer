@@ -58,7 +58,7 @@ Non-goals (v1):
   (§3.4).
 - Attachments as files, in or out. Inbound attachments are listed by name;
   outbound mail has none.
-- Rich HTML mail out, CC, BCC and reply-all.
+- CC, BCC and reply-all.
 - Drafts, labels, folders, assignment, the spam folder, bounce handling and
   Resend's inbox agent.
 - More than one address per workspace, a custom domain, or changing the address
@@ -162,7 +162,7 @@ Three tools, all with a `workspace` connection:
 | Tool | Effect | Input | Output |
 |---|---|---|---|
 | `inbox_info` | `read` | none | `address` |
-| `inbox_send_email` | `send` | `to` (one address), `subject` (1–500 characters, one line), `body` (plain text, 1–18,000 characters, so any script fits the 64 KiB run envelope) | `emailId`, `from` |
+| `inbox_send_email` | `send` | `to` (one address), `subject` (1–500 characters, one line), `body` (plain text, 1–18,000 characters, so any script fits the 64 KiB run envelope), optional `html` (the same message, designed, up to 24,000 characters) | `emailId`, `from` |
 | `inbox_reply` | `send` | `replyReference` (from an event's content), `body` | `emailId`, `from` |
 
 No tool takes an inbox ID, a sender address or a Resend thread or email ID.
@@ -348,6 +348,12 @@ every reply. An email never changes, so its event and citations hold.
   direction, next to the original plain text. Gmail's tools use the same
   function (`rtlEmailHtml` in `packages/shared`,
   [extensions-gmail.md](extensions-gmail.md)).
+- **Designed email:** a new email can also carry `html`, the same message with
+  buttons, link text and colors. It is sent as given, next to `body`, and
+  replaces the right-to-left copy. The Conversation keeps `body`, so both must
+  say the same. A Job should hold the design in its code and let its agent
+  write only the words. Together the two must fit the 64 KiB run envelope.
+  Replies stay plain text.
 - **Lost responses:** the queue never runs a tool job twice, so the handler
   replays the same request with the same key, up to twice, while the run has
   time. If no attempt gets an answer, a draft reports `send_failed` and a send
@@ -549,7 +555,7 @@ mailbox by hand (§7). Deleting it automatically comes later (§10).
   their own inbox and never the key.
 - Webhooks, once `serverRoute` can route by a body field (shared with Slack).
 - Deleting the mailbox automatically when its workspace is permanently deleted.
-- Attachments, CC and reply-all, rich HTML mail.
+- Attachments, CC and reply-all.
 
 ## 11. Choosing the address
 

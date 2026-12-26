@@ -718,6 +718,11 @@ const sendInput = z.strictObject({
     .max(RESEND_INBOX_LIMITS.subject)
     .refine((s) => s.trim().length > 0 && !/[\r\n]/.test(s)),
   body: z.string().min(1).max(RESEND_INBOX_LIMITS.body),
+  html: z
+    .string()
+    .max(RESEND_INBOX_LIMITS.html)
+    .refine((s) => s.trim().length > 0)
+    .optional(),
 });
 const replyInput = z.strictObject({
   replyReference: z.uuid(),
@@ -740,10 +745,10 @@ function sendKey(runId: string, now: number) {
   return (phase: string) => `retainer-resend-inbox:${runId}:${phase}`;
 }
 
-/** The plain text, with an HTML copy for right-to-left text so mail apps align it. */
+/** The plain text, with the designed copy, or one for right-to-left text so mail apps align it. */
 type EmailBody = { text: string; html?: string };
-function emailBody(text: string): EmailBody {
-  const html = rtlEmailHtml(text);
+function emailBody(text: string, designed?: string): EmailBody {
+  const html = designed ?? rtlEmailHtml(text);
   return html ? { text, html } : { text };
 }
 
@@ -802,7 +807,7 @@ async function sendEmail(
   const draft = await phase(
     () =>
       client.createDraft(
-        { to: [input.to], subject: input.subject, ...emailBody(input.body) },
+        { to: [input.to], subject: input.subject, ...emailBody(input.body, input.html) },
         key('draft'),
       ),
     'send_failed', // A draft alone delivers nothing.
