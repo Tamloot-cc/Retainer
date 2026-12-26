@@ -22,6 +22,22 @@ function withDatabase(url: string, database: string, user?: { name: string; pass
 }
 
 /**
+ * `pool.end()` resolves before its sockets close, and a forced drop that gets
+ * there first kills the session, which a pool with no error listener throws. A
+ * connection still open after the wait is a leak: the forced drop shows it.
+ */
+async function connectionsClosed(admin: pg.Client, database: string): Promise<void> {
+  for (const until = Date.now() + 5_000; Date.now() < until; ) {
+    const { rowCount } = await admin.query(
+      'select 1 from pg_stat_activity where datname = $1 limit 1',
+      [database],
+    );
+    if (!rowCount) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/**
  * A fresh database for one test file, with Mastra's tables and a role that
  * reaches only the `mastra` schema, granted the way the migration step does.
  */
@@ -59,6 +75,7 @@ export async function createMastraTestDatabase(): Promise<MastraTestDatabase> {
       const a = new pg.Client({ connectionString: adminUrl });
       await a.connect();
       try {
+        await connectionsClosed(a, name);
         await a.query(`drop database if exists "${name}" with (force)`);
         await a.query(`drop role if exists "${role.name}"`);
       } finally {

@@ -759,7 +759,12 @@ type SendPhase = <T>(
  * again. A clear refusal is `send_failed`; `unfinished` names what is known when no
  * attempt got an answer.
  */
-function sendPhase(signal: AbortSignal, deadline: number, now: () => number): SendPhase {
+function sendPhase(
+  signal: AbortSignal,
+  deadline: number,
+  now: () => number,
+  replayDelaysMs: readonly number[],
+): SendPhase {
   return async (request, unfinished) => {
     let ambiguous = false;
     for (let attempt = 0; ; attempt++) {
@@ -772,7 +777,7 @@ function sendPhase(signal: AbortSignal, deadline: number, now: () => number): Se
         // 409 means the same key is still being processed.
         const refused = status !== undefined && status >= 400 && status < 500 && status !== 409;
         ambiguous ||= !refused;
-        const base = SEND_REPLAY_DELAYS_MS[attempt];
+        const base = replayDelaysMs[attempt];
         const wait = Math.max(base ?? 0, limited ? error.retryAfterSeconds * 1000 : 0);
         if (
           (refused && !limited) ||
@@ -844,6 +849,8 @@ export async function executeResendInbox(
   signal: AbortSignal,
   transport: typeof fetch = fetch,
   now: () => number = Date.now,
+  /** Test seam: the waits between replays of a send. Production uses the default. */
+  options: { replayDelaysMs?: readonly number[] } = {},
 ): Promise<ExecutionResult> {
   if (!RESEND_INBOX_FUNCTION_IDS.includes(invocation.functionId))
     return { status: 'failed', code: 'function_not_bundled' };
@@ -863,7 +870,12 @@ export async function executeResendInbox(
     const apiKey = process.env.RESEND_INBOX_API_KEY?.trim();
     if (!apiKey) return { status: 'failed', code: 'provider_not_configured' };
     const resend = new Resend(apiKey, signal, transport);
-    const phase = sendPhase(signal, Date.parse(invocation.deadline), now);
+    const phase = sendPhase(
+      signal,
+      Date.parse(invocation.deadline),
+      now,
+      options.replayDelaysMs ?? SEND_REPLAY_DELAYS_MS,
+    );
     switch (invocation.functionId) {
       case RESEND_INBOX.setup:
         await setup(sdk, id, resend);

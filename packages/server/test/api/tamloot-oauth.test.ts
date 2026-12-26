@@ -109,6 +109,7 @@ async function setup() {
       },
       new AbortController().signal,
       transport,
+      { pacingMs: 0 },
     ).catch((error) => {
       if (isRetryLater(error)) return retryLaterResult(error);
       throw error;
