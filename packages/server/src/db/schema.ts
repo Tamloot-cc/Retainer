@@ -5102,6 +5102,78 @@ export const customerMessages = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * One workspace number and one contact, for the WhatsApp page
+ * (docs/specs/whatsapp-page-v0.md §3). Only `whatsapp-channel` writes here.
+ */
+export const whatsappNumberChats = pgTable(
+  'whatsapp_number_chats',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    /** The number itself: its chats stay readable once it is unassigned. */
+    number: text('number').notNull(),
+    /** A phone number, or WhatsApp's ID for someone who hides theirs. */
+    contact: text('contact').notNull(),
+    /** The name on the person's WhatsApp profile. */
+    contactName: text('contact_name'),
+    lastMessageAt: timestamptz('last_message_at').notNull(),
+    lastInboundAt: timestamptz('last_inbound_at'),
+    /** Messages past the hourly limit, counted and not kept. Approximate. */
+    unsavedMessages: integer('unsaved_messages').notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('whatsapp_number_chats_ws_id_uq').on(t.workspaceId, t.id),
+    unique('whatsapp_number_chats_contact_uq').on(t.workspaceId, t.number, t.contact),
+    index('whatsapp_number_chats_recent_idx').on(t.workspaceId, t.lastMessageAt, t.id),
+    tenantPolicy('whatsapp_number_chats_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** Copies of what was said. Automations keep their own queue in `customer_messages`. */
+export const whatsappNumberMessages = pgTable(
+  'whatsapp_number_messages',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    chatId: uuid('chat_id').notNull(),
+    /** The provider's ID of a received message, or the sender's own ID of a sent one. */
+    key: text('key').notNull(),
+    direction: text('direction').notNull(),
+    /** Who sent it. Null for the contact. */
+    author: jsonb('author').$type<Actor>(),
+    kind: text('kind').notNull(),
+    text: text('text'),
+    /** The labels of a template's buttons. */
+    buttons: text('buttons').array().notNull().default(sql`'{}'::text[]`),
+    /** The attached file at the provider, and its MIME type. The file itself is not kept. */
+    mediaId: text('media_id'),
+    mediaType: text('media_type'),
+    status: text('status'),
+    providerMessageId: text('provider_message_id'),
+    sentAt: timestamptz('sent_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('whatsapp_number_messages_key_uq').on(t.workspaceId, t.key),
+    index('whatsapp_number_messages_chat_idx').on(t.workspaceId, t.chatId, t.sentAt, t.id),
+    tenantFk(
+      'whatsapp_number_messages_chat_fk',
+      [t.workspaceId, t.chatId],
+      [whatsappNumberChats.workspaceId, whatsappNumberChats.id],
+    ),
+    check('whatsapp_number_messages_kind', sql`${t.kind} in ('text','template','attachment')`),
+    check(
+      'whatsapp_number_messages_direction',
+      sql`(${t.direction} = 'in' and ${t.author} is null and ${t.status} is null) or
+    (${t.direction} = 'out' and ${t.author} is not null and ${t.status} is not null
+      and ${t.status} in ('sent','failed','uncertain'))`,
+    ),
+    tenantPolicy('whatsapp_number_messages_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
 // Ingress and maintenance resolve identities and due work before a workspace
 // is known. Ordinary workspace transactions retain the workspace policy.
 function agentWhatsAppRegistryPolicy(name: string) {

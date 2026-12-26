@@ -41,6 +41,7 @@ import {
   type VoiceAgents,
 } from './service.js';
 import { twilioMediaLink, twilioWhatsAppSender } from './twilio.js';
+import { sendWithCopy } from './whatsapp-copy.js';
 
 export { CustomerSendRefused } from './service.js';
 
@@ -575,12 +576,14 @@ export class CustomerLines {
           line_number: string;
           caller_number: string;
           agent_id: string | null;
+          agent_name: string | null;
           last: Date;
           active: boolean;
           due: boolean;
         })[]
       >`
         select m.*, n.number as line_number, c.caller_number, c.agent_id,
+          (select name from voice_agents a where a.id = c.agent_id) as agent_name,
           (m.due_at <= clock_timestamp()) as due,
           (n.whatsapp and n.unassigned_at is null and l.detached_at is null) as active,
           (select max(received_at) from customer_messages x where x.conversation_id = c.id) as last
@@ -608,11 +611,24 @@ export class CustomerLines {
     let status: MessageStatus = 'sent';
     let retry = false;
     try {
-      await send({
-        from: reserved.line_number,
-        to: reserved.caller_number,
-        body: reserved.reply ?? '',
-      });
+      const message = { from: reserved.line_number, to: reserved.caller_number };
+      const body = reserved.reply ?? '';
+      await sendWithCopy(
+        this.sql,
+        {
+          ...message,
+          workspace,
+          key: `answer:${reserved.id}`,
+          author: {
+            type: 'agent',
+            id: reserved.agent_id ?? id,
+            ...(reserved.agent_name && { name: reserved.agent_name }),
+          },
+          kind: 'text',
+          text: body,
+        },
+        () => send({ ...message, body }),
+      );
     } catch (error) {
       if (error instanceof CustomerSendRefused) {
         retry = error.retry && reserved.delivery_attempts + 1 < 5;

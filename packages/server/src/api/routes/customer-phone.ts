@@ -13,17 +13,17 @@ import {
   type OutboundCalls,
 } from '../../voice-agents/outbound.js';
 import { streamTwiml } from '../../voice-agents/twilio.js';
-import {
-  type OutboundWhatsApp,
-  twilioDelivery,
-  whatsappStatusPath,
-} from '../../voice-agents/whatsapp-outbound.js';
+import { type OutboundWhatsApp, whatsappStatusPath } from '../../voice-agents/whatsapp-outbound.js';
+import { twilioDelivery } from '../../voice-agents/whatsapp-transport.js';
+import { saveReceived } from '../../whatsapp-channel/messages.js';
 
 const callPath = '/voice-agents/hooks/twilio/call';
 const messagePath = '/voice-agents/hooks/twilio/message';
 /** A phone number, or a WhatsApp address (`whatsapp:+…`) for WhatsApp calls and messages. */
 const address = z.string().regex(/^(?:whatsapp:)?\+[1-9][0-9]{7,14}$/);
 const whatsappAddress = z.string().regex(/^whatsapp:\+[1-9][0-9]{7,14}$/);
+/** WhatsApp's ID for someone who hides their number: a country, sometimes `ENT`, and the ID. */
+const hiddenSender = z.string().regex(/^whatsapp:[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/);
 const inbound = z.object({
   AccountSid: z.string(),
   CallSid: twilioCallSid,
@@ -35,7 +35,8 @@ const message = z.object({
   AccountSid: z.string(),
   MessageSid: whatsappMessageSid,
   To: whatsappAddress,
-  From: whatsappAddress,
+  From: z.union([whatsappAddress, hiddenSender]),
+  ProfileName: z.string().optional(),
   Body: z.string().max(16_000).default(''),
   NumMedia: z.coerce.number().int().min(0).max(100).default(0),
   // A WhatsApp message carries at most one file.
@@ -195,17 +196,28 @@ export function customerPhoneWebhook(
     const parsed = message.safeParse(await signedForm(c, messagePath, publicOrigin, credentials));
     if (!parsed.success || parsed.data.AccountSid !== credentials.accountSid)
       throw new AppError(400, 'invalid_request', 'Invalid inbound Twilio message');
-    const { To, From, MessageSid, Body } = parsed.data;
-    // Stored before Twilio is answered, so a retry finds it and changes nothing.
-    const filed = await lines.receive({
+    const { To, From, MessageSid, Body, ProfileName } = parsed.data;
+    const received = {
       to: plain(To),
       from: plain(From),
       sid: MessageSid,
       body: Body,
       attachment: attachment(parsed.data),
-    });
-    // The reply is sent separately; the webhook answers with no message.
-    if (filed) await lines.pump(filed.workspace, filed.conversation);
+    };
+    const at = new Date();
+    try {
+      // Automations answer phone numbers only.
+      if (whatsappAddress.safeParse(From).success) {
+        // Stored before Twilio is answered, so a retry finds it and changes nothing.
+        const filed = await lines.receive(received);
+        // The reply is sent separately; the webhook answers with no message.
+        if (filed) await lines.pump(filed.workspace, filed.conversation);
+      }
+    } finally {
+      // The WhatsApp page's copy, whatever became of the answer. It never throws.
+      const profileName = ProfileName?.trim().slice(0, 200) || undefined;
+      await saveReceived(conversations.agents.sql, { ...received, profileName, at });
+    }
     c.header('Cache-Control', 'no-store');
     return c.body('<?xml version="1.0" encoding="UTF-8"?><Response></Response>', 200, {
       'Content-Type': 'text/xml; charset=utf-8',

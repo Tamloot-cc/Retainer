@@ -1,4 +1,5 @@
 import {
+  type Actor,
   JOB_WHATSAPP_OPERATION,
   jobWhatsAppRequestSchema,
   type WhatsAppDeliveryStatus,
@@ -54,7 +55,9 @@ import {
   loadCustomerVersion,
   type VoiceAgents,
 } from './service.js';
+import { sendWithCopy } from './whatsapp-copy.js';
 import { renderWhatsAppTemplate, type WhatsAppProvider } from './whatsapp-provider.js';
+import { twilioDelivery } from './whatsapp-transport.js';
 
 export const whatsappStatusPath = '/voice-agents/hooks/twilio/whatsapp-status';
 const whatsappOperation = ({ capability }: Pick<JobEffect, 'capability'>) =>
@@ -91,24 +94,6 @@ const resultSchema = z.object({
 });
 const deliveryRank = { accepted: 0, sent: 1, delivered: 2, read: 3, failed: 2 } as const;
 
-export function twilioDelivery(status: string): WhatsAppDeliveryStatus | undefined {
-  switch (status) {
-    case 'accepted':
-    case 'queued':
-    case 'sending':
-    case 'scheduled':
-      return 'accepted';
-    case 'sent':
-    case 'delivered':
-    case 'read':
-      return status;
-    case 'undelivered':
-    case 'failed':
-    case 'canceled':
-      return 'failed';
-  }
-}
-
 type Receipt = {
   workspace: string;
   actionId: string;
@@ -137,6 +122,17 @@ async function capabilityRefusal(
     from records where id=${booking ?? null} and deleted_at is null`;
   const contacts = record && (await confirmedContacts(tx, schema, action, record));
   return contacts?.includes(contact.id) ? null : 'whatsapp_booking_changed';
+}
+
+/** The automation a job works for: the agent its plan belongs to, or the plan itself. */
+async function jobAuthor(tx: Tx, { workspaceId, jobId }: JobLease): Promise<Actor> {
+  const [row] = await tx<{ id: string; name: string }[]>`
+    select coalesce(a.id, p.id) as id, coalesce(a.name, v.name) as name from jobs j
+    join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+    join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+    left join voice_agents a on a.workspace_id=p.workspace_id and a.id=p.agent_id
+    where j.workspace_id=${workspaceId} and j.id=${jobId}`;
+  return { type: 'agent', id: row?.id ?? jobId, ...(row && { name: row.name }) };
 }
 
 export class OutboundWhatsApp {
@@ -297,24 +293,38 @@ export class OutboundWhatsApp {
         summary: `The business sent a WhatsApp message.\n${current.summary}`,
       };
       await tx`update job_actions set resolved_input=${tx.json(jsonValue(snapshot))} where id=${actionId}`;
-      return submitted.dispatch_nonce;
+      return {
+        nonce: submitted.dispatch_nonce,
+        copy: {
+          workspace: lease.workspaceId,
+          from: envelope.from,
+          to: envelope.to,
+          key: `job:${actionId}`,
+          author: await jobAuthor(tx, lease),
+          kind: 'template' as const,
+          text: current.summary,
+          buttons: current.template.content.buttons.map((button) => button.text),
+        },
+      };
     });
     if (!prepared) return;
     const url = new URL(whatsappStatusPath, this.publicOrigin);
     url.search = new URLSearchParams({
       workspace: lease.workspaceId,
       action: actionId,
-      nonce: prepared,
+      nonce: prepared.nonce,
     }).toString();
     let accepted: Awaited<ReturnType<WhatsAppProvider['send']>>;
     try {
-      accepted = await this.provider.send({
-        from: envelope.from,
-        to: envelope.to,
-        sid: envelope.sid,
-        variables: input.variables,
-        statusCallback: url.href,
-      });
+      accepted = await sendWithCopy(this.sql, prepared.copy, () =>
+        this.provider.send({
+          from: envelope.from,
+          to: envelope.to,
+          sid: envelope.sid,
+          variables: input.variables,
+          statusCallback: url.href,
+        }),
+      );
     } catch (error) {
       const outcome =
         error instanceof CustomerSendRefused
@@ -324,14 +334,14 @@ export class OutboundWhatsApp {
             }
           : { status: 'unknown' as const, errorCode: 'dispatch_unconfirmed' };
       await inWorkspace(this.sql, lease.workspaceId, (tx) =>
-        resolveJobAction(tx, lease.workspaceId, actionId, prepared, outcome),
+        resolveJobAction(tx, lease.workspaceId, actionId, prepared.nonce, outcome),
       );
       return;
     }
     await this.receive({
       workspace: lease.workspaceId,
       actionId,
-      nonce: prepared,
+      nonce: prepared.nonce,
       messageSid: accepted.messageSid,
       from: envelope.from,
       to: envelope.to,

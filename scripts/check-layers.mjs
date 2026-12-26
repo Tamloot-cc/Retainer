@@ -37,7 +37,19 @@ const LAYERS = [
       'file-storage',
     ],
   ],
-  ['core', ['calendars', 'recordings', 'records', 'memory', 'files', 'sources', 'changes']],
+  [
+    'core',
+    [
+      'calendars',
+      'recordings',
+      'records',
+      'memory',
+      'files',
+      'sources',
+      'changes',
+      'whatsapp-channel',
+    ],
+  ],
   ['features', ['views', 'dashboards', 'pages', 'comments', 'retrieval', 'reads']],
   [
     'admin',

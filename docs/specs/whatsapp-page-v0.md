@@ -1,6 +1,6 @@
 # WhatsApp page, version 0: read-only
 
-Status: **proposed** 2026-12-26. Not built.
+Status: **partly built** 2026-12-26: the channel (§3). The page is not built.
 
 A page where members, and their agents, read every WhatsApp chat of the
 workspace. Nobody writes from it. It is the first part of
@@ -55,10 +55,10 @@ automation answers, and version 1 would replace that work.
 - **Incoming:** the Twilio webhook passes the message to Automations as today,
   and saves a copy. If one fails, the other still happens. Both are safe to
   repeat.
-- **Outgoing:** the channel wraps the two functions Automations send through,
-  so an answer, a template sent in a conversation and an assignment's template
-  are all covered. It sends first, as today, and then saves a copy with the
-  result.
+- **Outgoing:** the three places where Automations send, an answer, a template
+  in a conversation and an assignment's template, go through one small function
+  (`voice-agents/whatsapp-copy.ts`). It sends first, as today, and then gives
+  the channel a copy with the result.
 - **Saving a copy for the page never stops, delays or repeats an automation's
   message.** If saving fails, the message is still sent, and the page may miss
   it. Saving has a short time limit, and the automation always gets Twilio's

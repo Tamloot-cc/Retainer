@@ -1,4 +1,5 @@
 import {
+  type WhatsAppDeliveryStatus,
   type WhatsAppTemplateContent,
   whatsappTemplateSid,
   whatsappVariables,
@@ -18,3 +19,28 @@ export type WhatsAppProvider = {
     request: z.infer<typeof whatsappDispatch>,
   ): Promise<{ messageSid: string; status: string; errorCode?: number }>;
 };
+
+export function twilioDelivery(status: string): WhatsAppDeliveryStatus | undefined {
+  switch (status) {
+    case 'accepted':
+    case 'queued':
+    case 'sending':
+    case 'scheduled':
+      return 'accepted';
+    case 'sent':
+    case 'delivered':
+    case 'read':
+      return status;
+    case 'undelivered':
+    case 'failed':
+    case 'canceled':
+      return 'failed';
+  }
+}
+
+/** The provider took the request but already says the message won't go out. */
+export const providerRejected = ({
+  status,
+  errorCode,
+}: Awaited<ReturnType<WhatsAppProvider['send']>>) =>
+  !!errorCode || twilioDelivery(status) === 'failed';
