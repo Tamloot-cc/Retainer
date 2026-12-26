@@ -8,11 +8,11 @@ import { api, WorkspaceContext } from '../../api/client.js';
 import { NetworkError } from '../../api/read-errors.js';
 import { renderLocalized as render } from '../../test-render.js';
 import { ViewContext, type ViewLevel } from '../view.js';
-import { exaRegistrationId } from './branding.js';
 import { navigation } from './connect-return.js';
 import { ExtensionPage, InstallationCredentials, SourceSyncStatus } from './detail.js';
 import { ExtensionsPage } from './list.js';
 import { queryKey } from './model.js';
+import { exaRegistrationId } from './names.js';
 import { ExtensionInstallPage, ExtensionSetup } from './setup.js';
 import { router } from './test-router.js';
 

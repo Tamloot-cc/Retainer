@@ -18,6 +18,7 @@ import { api, useWorkspace } from '../api/client.js';
 import { canRetryRead, isTransientReadError, readErrorMessage } from '../api/read-errors.js';
 import { isolate } from '../locales/format.js';
 import { Button, Notice, Stack } from '../ui/index.js';
+import { extensionName } from './extensions/names.js';
 export type ViewSearch = {
   /** Open the Activity tab explicitly, even when review items are waiting. */
   home?: string;
@@ -80,9 +81,24 @@ export const classLabel = (
 /** How an event is named on screen. */
 export const eventTitle = (e: { title: string | null }, fallback = 'Untitled event') =>
   e.title || fallback;
-/** An event's source channel on screen: template sends are WhatsApp to a reader. */
-export const eventChannelLabel = (channel: string) =>
-  channel === WHATSAPP_TEMPLATE_CHANNEL ? 'WhatsApp' : channel;
+const channelNames = new Map([
+  ['gmail', 'Gmail'],
+  ['zoom', 'Zoom'],
+  ['whatsapp', 'WhatsApp'],
+  // Template sends are WhatsApp to a reader.
+  [WHATSAPP_TEMPLATE_CHANNEL, 'WhatsApp'],
+  ['linkedin', 'LinkedIn'],
+]);
+const EXTENSION_CHANNEL_PREFIX = 'source:';
+/** Whether an extension logs to this channel, rather than an agent or Retainer itself. */
+export const isExtensionChannel = (channel: string) => channel.startsWith(EXTENSION_CHANNEL_PREFIX);
+/** An event's source channel on screen, by name: an extension's channel holds its ID. */
+export const eventChannelLabel = (channel: string, i18n: I18n) => {
+  if (channel === 'voice_agent') return i18n._(msg`Automation`);
+  if (isExtensionChannel(channel))
+    return extensionName(channel.slice(EXTENSION_CHANNEL_PREFIX.length), i18n._(msg`Integration`));
+  return channelNames.get(channel) ?? channel;
+};
 /** The object (or event type) by its singular API name. */
 export const objectByName = (
   schema: Pick<SchemaDescription, 'objects'>,

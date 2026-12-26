@@ -42,8 +42,12 @@ deadline limits. Container output is bounded and is not persisted as logs. The
 run token arrives through stdin rather than environment or command arguments.
 
 Each execution has a fresh internal bridge in isolated gateway mode: it has no
-bridge-host address or route to other Docker networks. Only the API and egress
-proxy join it. DNS results are checked and pinned at the proxy, including new
+bridge-host address or route to other Docker networks. Only the egress proxy
+joins it, and carries the run's API calls over `extension-egress`, a lasting
+network it shares with the API. The API never joins an open run's network: the
+proxy could then route another run's calls over it, and they would hang when the
+network is removed. A closed Job run has no proxy, so the API joins its network
+instead. DNS results are checked and pinned at the proxy, including new
 connections following redirects. The configured API authority and, when the files overlay is enabled, its exact byte-service authority are the only
 private-network exceptions; loopback, metadata and link-local remain forbidden.
 Only reviewed first-party bundles are supported; this is not a certification for

@@ -7,6 +7,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { actorName } from '../../provenance/actor.js';
 import { categoryColor } from '../../ui/colors.js';
 import { initials } from '../../ui/identity.js';
 import {
@@ -55,8 +56,6 @@ export const conversationOrder = (pages: { items: PresentedComment[] }[]) =>
   pages.flatMap((p) => p.items).reverse();
 
 const lengthProblem = (body: string) => body.length > MAX_COMMENT_LENGTH;
-
-export const authorName = (author: Actor) => author.name || author.id;
 
 /** A record's comments and, for people who may write, the box to add one. */
 export function CommentsPanel({ recordId }: { recordId: string }) {
@@ -190,12 +189,12 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
         data-color={categoryColor(`actor:${comment.author.type}:${comment.author.id}`)}
         className="category-tag mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
       >
-        {initials(authorName(comment.author))}
+        {initials(actorName(comment.author, i18n))}
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           <bdi className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">
-            {mine ? t`You` : authorName(comment.author)}
+            {mine ? t`You` : actorName(comment.author, i18n)}
           </bdi>
           <EntryTime at={comment.createdAt} />
           {comment.editedAt ? (

@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { readWithStaleData } from '../../api/read-errors.js';
 import { useUiFormat } from '../../locales/format.js';
-import { actorLabel } from '../../provenance/index.js';
+import { actorLabel } from '../../provenance/actor.js';
 import {
   ActionGroup,
   Button,
@@ -99,7 +99,7 @@ export function LinksTab({
 }
 
 function LinkRow({ link }: { link: PageLink }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const format = useUiFormat();
   const { session } = useWorkspace();
   const client = useQueryClient();
@@ -127,7 +127,7 @@ function LinkRow({ link }: { link: PageLink }) {
     link.expiresAt &&
     format.timestamp(new Date(link.expiresAt), { dateStyle: 'medium' }, { timeStyle: 'short' });
   const version = link.version;
-  const author = actorLabel(link.createdBy);
+  const author = actorLabel(link.createdBy, i18n);
   return (
     <li className="grid gap-2 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">

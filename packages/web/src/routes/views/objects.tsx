@@ -47,6 +47,7 @@ import { operationFailure } from '../automations/failure.js';
 import { useRememberCommand } from '../command-recents.js';
 import {
   DEFAULT_EVENT_SORT,
+  displayValue,
   eventListObject,
   LoggedByAgents,
   occurredCalendar,
@@ -447,7 +448,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 <Display
                   key={f.name}
                   field={f}
-                  value={r.fields[f.name]}
+                  value={displayValue(f, r.fields[f.name], i18n)}
                   compact
                   textLines={density}
                   references={references}
@@ -513,7 +514,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           }),
         };
       }),
-    [columns, writable, object.class, density, t, isEvent],
+    [columns, writable, object.class, density, t, i18n, isEvent],
   );
 
   const rows = useMemo(

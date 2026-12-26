@@ -110,14 +110,14 @@ msgid "{0} was already merged into "
 msgstr "{0} כבר מוזגה לתוך "
 
 #. placeholder {0}: isolate(field.label)
-#. placeholder {1}: isolate(assignedBy.name || assignedBy.id)
+#. placeholder {1}: isolate(actorName(assignedBy, i18n))
 #: src/routes/review/assigned-to-you.tsx
 msgid "{0}, set by {1}"
 msgstr "{0}, נקבע על ידי {1}"
 
 #. placeholder {0}: isolate(name)
 #. placeholder {1}: isolate(actor.via)
-#: src/provenance/index.tsx
+#: src/provenance/actor.ts
 msgid "{0}, through {1}"
 msgstr "{0}, דרך {1}"
 
@@ -355,7 +355,7 @@ msgstr "כתובת"
 msgid "Adds ready-made objects and fields."
 msgstr "מוסיף אובייקטים ושדות מוכנים."
 
-#: src/provenance/index.tsx
+#: src/provenance/actor.ts
 msgid "agent"
 msgstr "סוכן"
 
@@ -588,10 +588,6 @@ msgstr "פריט ביומן"
 #: src/routes/records/record-view.tsx
 msgid "Calendar entry details"
 msgstr "פרטי פריט ביומן"
-
-#: src/routes/records/record-activity.tsx
-msgid "Calling automation"
-msgstr "אוטומציית שיחות"
 
 #. placeholder {0}: diff.affectedVoiceAgents.map((agent) => agent.name).join(', ')
 #: src/routes/schema/change-details.tsx
@@ -1708,8 +1704,12 @@ msgstr "הגדרה ראשונית של סביבת העבודה"
 msgid "Inspect "
 msgstr "בדיקת "
 
-#: src/provenance/index.tsx
+#: src/provenance/actor.ts
 msgid "integration"
+msgstr "אינטגרציה"
+
+#: src/routes/records/record-activity.tsx
+msgid "Integration"
 msgstr "אינטגרציה"
 
 #: src/routes/schema/field-sheet.tsx
@@ -3211,7 +3211,7 @@ msgstr "הצעות"
 msgid "superseded"
 msgstr "הוחלפה"
 
-#: src/provenance/index.tsx
+#: src/provenance/actor.ts
 msgid "system"
 msgstr "מערכת"
 
@@ -3504,7 +3504,7 @@ msgstr "כתובת URL {0}"
 msgid "Use a nonempty JSON array"
 msgstr "יש להזין מערך JSON שאינו ריק"
 
-#: src/provenance/index.tsx
+#: src/provenance/actor.ts
 msgid "user"
 msgstr "משתמש"
 

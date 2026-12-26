@@ -16,6 +16,7 @@ import { useMemberNames } from '../../fields/member/member.js';
 import { formatFor } from '../../locales/format.js';
 import { Button } from '../../ui/index.js';
 import { ActionTooltip } from '../../ui/tooltip.js';
+import { displayValue } from '../events/event-list.js';
 import { englishI18n } from '../records/words.js';
 import { recordTitle } from '../state.js';
 import { aggregateLabel, isPlainObject, operatorLabel, plainMemberName } from './list-state.js';
@@ -138,7 +139,7 @@ export function describeFilter(
               );
             if (typeof value === 'string') return nameOf(value);
           }
-          return valueLabel(value, options, relative, i18n);
+          return valueLabel(displayValue(definition, value, i18n), options, relative, i18n);
         }
         return Object.entries(isPlainObject(condition) ? condition : { eq: condition })
           .map(([op, value]) => {

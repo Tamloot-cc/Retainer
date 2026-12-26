@@ -1,7 +1,13 @@
-import type { FieldView, ObjectView } from '@retainer/shared';
+import { type FieldView, type ObjectView, RESEND_INBOX_REGISTRATION_ID } from '@retainer/shared';
+import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ActorBadge, SourceBadge } from '../provenance/index.js';
-import { renderLocalized as render } from '../test-render.js';
+import { actorName } from '../provenance/actor.js';
+import { ActorBadge, ActorMark, SourceBadge } from '../provenance/index.js';
+import { displayValue, eventColumnField } from '../routes/events/event-list.js';
+import { eventChannelLabel } from '../routes/state.js';
+import { describeClause } from '../routes/views/list-state.js';
+import { describeFilter } from '../routes/views/settings-summary.js';
+import { isolatedName, renderLocalized as render } from '../test-render.js';
 import { categoryColor, objectColor } from './colors.js';
 import { initials, ObjectIcon, RecordAvatar } from './identity.js';
 import { recordCategory } from './record-colors.js';
@@ -56,6 +62,72 @@ describe('record and source identity', () => {
     expect(view.container.firstElementChild?.getAttribute('data-color')).toBe(before);
     expect(view.container.textContent).toContain('Research agent');
     expect(view.container.textContent).toContain('agent');
+  });
+
+  it.each(['agent', 'integration', 'user', 'system'] as const)(
+    'shows only an icon for a %s and names it in the tooltip',
+    async (type) => {
+      const view = render(<ActorMark actor={{ type, id: 'a1', name: 'Front desk' }} />);
+      expect(view.container.textContent).toBe('');
+      fireEvent.click(screen.getByRole('button', { name: `Front desk · ${type}` }));
+      expect((await screen.findByRole('tooltip')).textContent).toBe(`Front desk · ${type}`);
+    },
+  );
+
+  it('never shows an ID a machine made', () => {
+    const uuid = '01a2aeb0-a3fe-7f36-8c94-23064a24ba65';
+    const view = render(
+      <ActorBadge
+        actor={{ type: 'agent', id: uuid, name: 'Front desk', via: `voice_agent:${uuid}:${uuid}` }}
+      />,
+    );
+    expect(view.container.textContent).toBe('Front desk· agent');
+    for (const id of [uuid, 'Zk3vQ9sXb1LmT7RwYc5NdE2HfJ8GpA4U']) {
+      view.rerender(<ActorBadge actor={{ type: 'agent', id }} />);
+      expect(view.container.textContent).toBe('agent');
+    }
+    const named = { type: 'agent' as const, id: 'a1', name: `Retainer agent for ${uuid}` };
+    view.rerender(<ActorBadge actor={named} />);
+    expect(view.container.textContent).toBe('agent');
+    view.rerender(<ActorMark actor={named} />);
+    expect(screen.getByRole('button', { name: 'agent' })).toBeTruthy();
+    // The account menu names the signed-in person the same way.
+    expect(actorName({ type: 'user', id: uuid }, view.i18n)).toBe('user');
+    view.rerender(
+      <ActorBadge actor={{ type: 'user', id: 'u1', name: 'Dana', via: 'Retainer CLI' }} />,
+    );
+    expect(view.container.textContent).toContain(
+      `${isolatedName('Dana')}, through ${isolatedName('Retainer CLI')}`,
+    );
+  });
+
+  it('names an event source instead of its stored channel', () => {
+    const { i18n } = render(<span />);
+    expect(eventChannelLabel(`source:${RESEND_INBOX_REGISTRATION_ID}`, i18n)).toBe('Resend Inbox');
+    expect(eventChannelLabel('source:0a2e53b7-0000-4000-8000-000000000000', i18n)).toBe(
+      'Integration',
+    );
+    expect(eventChannelLabel('voice_agent', i18n)).toBe('Automation');
+    expect(eventChannelLabel('slack', i18n)).toBe('slack');
+  });
+
+  it('names only an extension’s source in lists and filters, which take the stored text', () => {
+    const { i18n } = render(<span />);
+    const source = eventColumnField({ objects: [] }, 'channel', i18n);
+    const object = { fields: [source] } as ObjectView;
+    for (const [channel, shown] of [
+      [`source:${RESEND_INBOX_REGISTRATION_ID}`, 'Resend Inbox'],
+      ['zoom', 'zoom'],
+      ['voice_agent', 'voice_agent'],
+    ] as const) {
+      expect(displayValue(source, channel, i18n)).toBe(shown);
+      const clause = { field: 'channel', operator: 'eq', value: channel };
+      expect(describeClause(clause, source).value).toBe(shown);
+      expect(describeFilter({ channel }, object)).toBe(`Source is ${shown}`);
+    }
+    // A workspace's own field is never renamed.
+    const own = { ...source, readOnly: false };
+    expect(displayValue(own, 'source:x', i18n)).toBe('source:x');
   });
 
   it('uses the event object color for source attribution', () => {

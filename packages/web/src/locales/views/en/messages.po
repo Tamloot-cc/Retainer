@@ -2794,7 +2794,7 @@ msgid "Version {version}"
 msgstr "Version {version}"
 
 #. placeholder {0}: format.date(new Date(current.publishedAt), { dateStyle: 'medium' })
-#. placeholder {1}: actorLabel(current.publishedBy)
+#. placeholder {1}: actorLabel(current.publishedBy, i18n)
 #: src/routes/pages/page.tsx
 msgid "Version {version}, published {0} by {1}"
 msgstr "Version {version}, published {0} by {1}"

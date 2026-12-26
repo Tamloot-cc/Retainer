@@ -17,7 +17,7 @@ import { ArrowLeft, Lightbulb, Link2, PencilLine, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
-import { ActorBadge, FactSources } from '../../provenance/index.js';
+import { ActorBadge, ActorMark, FactSources } from '../../provenance/index.js';
 import {
   Badge,
   Button,
@@ -563,7 +563,7 @@ function ClaimRow({ assertion }: { assertion: AssertionView }) {
         </>
       }
       time={<EntryTime at={assertion.observedAt} />}
-      footer={<ActorBadge actor={assertion.actor} />}
+      footer={<ActorMark actor={assertion.actor} />}
     >
       <Row>
         <Muted small>

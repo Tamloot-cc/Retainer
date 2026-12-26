@@ -76,6 +76,8 @@ try {
     api,
     '--network',
     network,
+    '--network-alias',
+    'fixture-api',
     '--entrypoint',
     'node',
     image.Id,
@@ -135,8 +137,8 @@ try {
   assert.equal(executionNetwork.Options['com.docker.network.bridge.gateway_mode_ipv4'], 'isolated');
   assert.equal(
     Object.keys(executionNetwork.Containers).length,
-    3,
-    'only API, proxy and this run may share the execution network',
+    2,
+    'only the proxy and this run may share the execution network',
   );
   const runner = Object.entries(executionNetwork.Containers).find(([, container]) =>
     container.Name.startsWith('retainer-run-'),
@@ -170,13 +172,19 @@ try {
   assert(result.rawBlocked);
   assert(result.noDockerSocket);
   assert.equal(result.api, 200);
-  assert.deepEqual(await activeRun, { status: 'succeeded' });
+  // These still wait for the API when the first run's network is removed, which
+  // must not cut them off.
+  const overlapping = [0, 2000].map(async (wait) => {
+    await delay(wait);
+    return sandbox.run(bundleId, invocation(), new AbortController().signal);
+  });
+  assert.deepEqual(
+    await Promise.all([activeRun, ...overlapping]),
+    Array(3).fill({ status: 'succeeded' }),
+  );
   activeRun = undefined;
   await assert.rejects(() => docker('container', 'inspect', runnerName));
   await assert.rejects(() => docker('network', 'inspect', executionNetwork.Id));
-  assert.deepEqual(await sandbox.run(bundleId, invocation(), new AbortController().signal), {
-    status: 'succeeded',
-  });
   const leftover = (await docker('network', 'ls', '--format', '{{.Name}}'))
     .split('\n')
     .filter((name) => name.startsWith(`${prefix}-`) && name !== network);
@@ -184,7 +192,8 @@ try {
   console.log(
     JSON.stringify({
       status: 'passed',
-      freshExecutions: 2,
+      freshExecutions: 3,
+      overlappingRunsIsolated: true,
       resourceLimits: true,
       privateAndMetadataBlocked: true,
       rawEgressBlocked: true,

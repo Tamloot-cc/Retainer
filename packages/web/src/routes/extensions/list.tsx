@@ -17,10 +17,11 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { QueryError } from '../state.js';
-import { ExtensionIcon, extensionName } from './branding.js';
+import { ExtensionIcon } from './branding.js';
 import { navigation } from './connect-return.js';
 import { BindingDecisions } from './decisions.js';
 import { installedRelease, sharingNote, status, useExtensions } from './model.js';
+import { extensionName } from './names.js';
 
 /**
  * Extensions: the ones this workspace has installed, each opening its own

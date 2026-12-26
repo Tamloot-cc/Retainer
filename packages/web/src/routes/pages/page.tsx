@@ -7,7 +7,7 @@ import { type ReactNode, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import { useUiFormat } from '../../locales/format.js';
-import { actorLabel } from '../../provenance/index.js';
+import { actorLabel } from '../../provenance/actor.js';
 import { ActionGroup, Button, Dialog, Loading, Notice, Page, Tabs } from '../../ui/index.js';
 import { Menu, MenuAction } from '../../ui/menu.js';
 import { QueryError, useReport } from '../state.js';
@@ -60,7 +60,7 @@ export function PagePage() {
 }
 
 function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const format = useUiFormat();
   const { session } = useWorkspace();
   const client = useQueryClient();
@@ -177,7 +177,7 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
           <PageStateBadges page={page} />
           {current ? (
             <span>
-              {t`Version ${version}, published ${format.date(new Date(current.publishedAt), { dateStyle: 'medium' })} by ${actorLabel(current.publishedBy)}`}
+              {t`Version ${version}, published ${format.date(new Date(current.publishedAt), { dateStyle: 'medium' })} by ${actorLabel(current.publishedBy, i18n)}`}
             </span>
           ) : null}
           {draft.unsaved ? (

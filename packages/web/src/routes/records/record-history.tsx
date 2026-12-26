@@ -8,7 +8,7 @@ import { PencilLine } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
 import { fields as fieldModules } from '../../fields/index.js';
 import { useUiFormat } from '../../locales/format.js';
-import { ActorBadge, SourceBadge } from '../../provenance/index.js';
+import { ActorMark, SourceBadge } from '../../provenance/index.js';
 import {
   Badge,
   Button,
@@ -215,7 +215,7 @@ export function FieldChange({
       time={<time dateTime={item.at}>{clockTime(item.at)}</time>}
       footer={
         <>
-          <ActorBadge actor={item.actor} />
+          <ActorMark actor={item.actor} />
           {item.confidence < 1 ? (
             <Muted small>
               <Trans>Confidence {Math.round(item.confidence * 100)}%</Trans>

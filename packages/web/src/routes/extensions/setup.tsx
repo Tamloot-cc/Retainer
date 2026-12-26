@@ -17,7 +17,7 @@ import { Button, Checkbox, Empty, Loading, Notice, Page, Row, Stack } from '../.
 import { OperationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
 import { BindingFields, displayedChoices } from './bindings.js';
-import { ExtensionIcon, extensionName } from './branding.js';
+import { ExtensionIcon } from './branding.js';
 import { BindingDecisions } from './decisions.js';
 import { FixedInboxAddress, InboxAddressField, inboxAddressSetting } from './inbox-address.js';
 import {
@@ -30,6 +30,7 @@ import {
   useExtensions,
   useRefreshExtensions,
 } from './model.js';
+import { extensionName } from './names.js';
 import { SettingFields } from './setting-fields.js';
 import { WhatsAppSettings } from './whatsapp-settings.js';
 

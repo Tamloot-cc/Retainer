@@ -9,7 +9,7 @@ import { Ellipsis } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
-import { ActorBadge } from '../../provenance/index.js';
+import { ActorMark } from '../../provenance/index.js';
 import {
   Button,
   Dialog,
@@ -198,7 +198,7 @@ function EventView({ id }: { id: string }) {
                 <Trans>·</Trans>
               </span>{' '}
               <bdi>
-                <Trans>Source:</Trans> <bdi>{eventChannelLabel(e.channel)}</bdi>
+                <Trans>Source:</Trans> <bdi>{eventChannelLabel(e.channel, i18n)}</bdi>
               </bdi>
             </span>
           ) : null}{' '}
@@ -265,7 +265,7 @@ function EventView({ id }: { id: string }) {
               <Trans>No summary</Trans>
             </Muted>
           )}
-          <ActorBadge actor={r.createdBy} />
+          <ActorMark actor={r.createdBy} />
         </Stack>
       </Panel>
       <Panel title={t`Details`}>

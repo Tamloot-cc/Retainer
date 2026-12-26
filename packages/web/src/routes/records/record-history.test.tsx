@@ -158,7 +158,7 @@ describe('RecordHistory', () => {
     // A claim that isn't the current value says so, and implies no diff.
     expect(within(lost).getByText('Won')).toBeTruthy();
     expect(within(lost).getByText('Not the current value')).toBeTruthy();
-    expect(within(lost).getByText('Scout')).toBeTruthy();
+    expect(within(lost).getByRole('button', { name: 'Scout · agent' })).toBeTruthy();
     expect(within(lost).getByText('Confidence 60%')).toBeTruthy();
     expect(within(lost).getByRole('link', { name: /Renewal call ·/ })).toBeTruthy();
     expect(lost.textContent).not.toMatch(/changed|from New|previous/i);
@@ -167,7 +167,7 @@ describe('RecordHistory', () => {
     const current = screen.getByText('Account owner set to').closest('li') as HTMLElement;
     expect(within(current).getByText('Avi Cohen')).toBeTruthy();
     expect(within(current).queryByText('Not the current value')).toBeNull();
-    expect(within(current).getByText('Maayan')).toBeTruthy();
+    expect(within(current).getByRole('button', { name: 'Maayan · user' })).toBeTruthy();
 
     // Two days, and nothing to choose between kinds of item.
     expect(screen.getAllByRole('list', { name: /^History for / })).toHaveLength(2);

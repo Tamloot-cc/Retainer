@@ -1,4 +1,3 @@
-import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Actor, AssertionView, FactSource, FieldView, Provenance } from '@retainer/shared';
 import { Bot, Cog, Plug, UserRound } from 'lucide-react';
@@ -23,29 +22,50 @@ import {
   Stack,
   Tooltip,
 } from '../ui/index.js';
-export function actorLabel(actor: Actor) {
-  return `${actor.name || actor.id}${actor.via ? `, through ${actor.via}` : ''}`;
-}
+import { actorLabel, actorWords } from './actor.js';
 
-const actorWords = {
-  agent: msg`agent`,
-  user: msg`user`,
-  integration: msg`integration`,
-  system: msg`system`,
-};
+const actorIcons = { agent: Bot, user: UserRound, integration: Plug, system: Cog };
+/** What a badge or mark shows of an actor; no `kind` when the label already says it. */
+function useActorParts(actor: Actor) {
+  const { i18n } = useLingui();
+  const label = actorLabel(actor, i18n);
+  const kind = i18n._(actorWords[actor.type]);
+  return {
+    label,
+    kind: kind === label ? null : kind,
+    Icon: actorIcons[actor.type],
+    identity: `actor:${actor.type}:${actor.id}`,
+  };
+}
 export function ActorBadge({ actor }: { actor: Actor }) {
-  const { t, i18n } = useLingui();
-  const name = actor.name || actor.id;
-  const label = actor.via ? t`${isolate(name)}, through ${isolate(actor.via)}` : name;
-  const Icon = { agent: Bot, user: UserRound, integration: Plug, system: Cog }[actor.type];
+  const { label, kind, Icon, identity } = useActorParts(actor);
   return (
-    <IdentityTag identity={`actor:${actor.type}:${actor.id}`}>
+    <IdentityTag identity={identity}>
       <Icon size={12} aria-hidden className="shrink-0" />
       <span className="truncate" title={label}>
         <bdi>{label}</bdi>
       </span>
-      <span className="shrink-0">· {i18n._(actorWords[actor.type])}</span>
+      {kind ? <span className="shrink-0">· {kind}</span> : null}
     </IdentityTag>
+  );
+}
+/** Who acted, where that is a side note: an icon with the details on hover, focus or tap. */
+export function ActorMark({ actor }: { actor: Actor }) {
+  const { label, kind, Icon, identity } = useActorParts(actor);
+  return (
+    <Tooltip
+      triggerLabel={kind ? `${label} · ${kind}` : label}
+      content={
+        <>
+          <bdi>{label}</bdi>
+          {kind ? <Muted small> · {kind}</Muted> : null}
+        </>
+      }
+    >
+      <IdentityTag identity={identity}>
+        <Icon size={14} aria-hidden className="my-0.5 shrink-0" />
+      </IdentityTag>
+    </Tooltip>
   );
 }
 /** What a fact rests on: each source event with its quote, or its author alone. */

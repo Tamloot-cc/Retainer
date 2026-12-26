@@ -215,7 +215,7 @@ describe('MemoryTabs', () => {
     const set = show(record({}));
     await userEvent.click(await screen.findByRole('button', { name: /Filter by source/ }));
     expect(screen.getByRole('option', { name: 'All sources' })).toBeTruthy();
-    await userEvent.click(screen.getByRole('option', { name: 'Calling automation' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Automation' }));
     expect(set).toHaveBeenCalledWith({ channel: 'voice_agent' });
   });
 

@@ -253,6 +253,22 @@ describe('GmailProvider', () => {
     });
   });
 
+  it('retries a request that reaches its own time limit', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    try {
+      const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+        init?.signal?.throwIfAborted();
+        return Response.json({});
+      });
+      await expect(providerFor(fetch).history(historyId)).rejects.toMatchObject({
+        code: 'provider_unavailable',
+        retry: true,
+      });
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it('caps response reads and keeps invalid response details out of diagnostics', async () => {
     const fetch = respond({ emailAddress: 'private@example.com', historyId: 'secret-invalid-id' });
     const provider = providerFor(fetch);
