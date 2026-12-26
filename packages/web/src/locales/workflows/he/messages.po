@@ -103,14 +103,6 @@ msgstr ", אם {filter}"
 msgid ", only to {only}"
 msgstr ", רק אל {only}"
 
-#: src/routes/extensions/connections.tsx
-msgid ", retrying for up to a day. Revoking Retainer in"
-msgstr " עם ניסיונות חוזרים למשך יום לכל היותר. ביטול ההרשאה ל־Retainer ב־"
-
-#: src/routes/extensions/connections.tsx
-msgid ": Settings → Connected apps. That disconnects every Retainer workspace that uses this"
-msgstr ": הגדרות ← אפליקציות מחוברות. פעולה זו מנתקת כל סביבת עבודה של Retainer שמשתמשת ב־"
-
 #: src/routes/jobs/detail.tsx
 msgid ". Anything it already sent stays sent. You can’t undo this."
 msgstr ". כל מה שכבר נשלח נשאר. אי אפשר לבטל."
@@ -118,10 +110,6 @@ msgstr ". כל מה שכבר נשלח נשאר. אי אפשר לבטל."
 #: src/routes/extensions/detail.tsx
 msgid ". Members can check"
 msgstr ". חברי הסביבה יכולים לבדוק ב־"
-
-#: src/routes/extensions/connections.tsx
-msgid ". To be sure, revoke Retainer in"
-msgstr ". ליתר ביטחון, אפשר לבטל את ההרשאה ל־Retainer ב־"
 
 #: src/routes/jobs/record-start.tsx
 msgid "’s account"
@@ -354,6 +342,10 @@ msgstr "{n} ממתינים לתשובה"
 msgid "{n} started."
 msgstr "{n} התחילו."
 
+#: src/routes/extensions/setup.tsx
+msgid "{name} destinations"
+msgstr "היעדים של {name}"
+
 #: src/routes/automations/copy.ts
 msgid "{name} is blocked"
 msgstr "{name} חסום"
@@ -403,12 +395,28 @@ msgid "{outdated} unapproved changes were made for an earlier version. Ask the a
 msgstr "{outdated} שינויים שלא אושרו נעשו לגרסה קודמת. אפשר לבקש מהסוכן להכין אותם שוב."
 
 #: src/routes/extensions/connections.tsx
+msgid "{provider} access may remain. The member can revoke Retainer in {provider}."
+msgstr "ייתכן שהגישה ל־{provider} עדיין קיימת. אפשר לבטל את הגישה של Retainer מתוך {provider}."
+
+#: src/routes/extensions/connections.tsx
 msgid "{provider} couldn't be reached to end an earlier connection. Try again in a few minutes."
 msgstr "לא ניתן היה להגיע ל־{provider} כדי לסיים חיבור קודם. אפשר לנסות שוב בעוד מספר דקות."
 
 #: src/routes/extensions/connections.tsx
 msgid "{provider} didn't finish connecting. Try again."
 msgstr "החיבור ל־{provider} לא הושלם. אפשר לנסות שוב."
+
+#: src/routes/extensions/connections.tsx
+msgid "{provider} isn't connected: connecting took too long. Try again."
+msgstr "{provider} לא מחובר: החיבור נמשך זמן רב מדי. אפשר לנסות שוב."
+
+#: src/routes/extensions/connections.tsx
+msgid "{provider} isn't connected: the request was declined. You can try again."
+msgstr "{provider} לא מחובר: הבקשה נדחתה. אפשר לנסות שוב."
+
+#: src/routes/extensions/connections.tsx
+msgid "{provider} isn't connected. You can try again."
+msgstr "{provider} לא מחובר. אפשר לנסות שוב."
 
 #: src/routes/jobs/triggers.tsx
 msgid "{shown} match now."
@@ -478,6 +486,18 @@ msgstr "מסנן על שדות שכבר אינם קיימים בסביבת הע�
 #: src/routes/jobs/plain.ts
 msgid "A mailbox answered"
 msgstr "תא קולי ענה"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "A meeting participant's email addresses, used to match them to a person."
+msgstr "כתובות הדוא״ל של מי שהשתתפו בפגישה, לזיהוי האדם המתאים."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "A meeting participant's full name."
+msgstr "השם המלא של מי שהשתתפו בפגישה."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "A meeting participant's phone numbers, used to match them to a person when no email does."
+msgstr "מספרי הטלפון של מי שהשתתפו בפגישה, לזיהוי כשאין התאמה לפי דוא״ל."
 
 #: src/routes/automations/conversations.tsx
 msgid "A message was not answered"
@@ -589,10 +609,6 @@ msgstr "גישה לחשבון לאישור"
 msgid "Account consent revoked."
 msgstr "הרשאת החשבון בוטלה."
 
-#: src/routes/extensions/connections.tsx
-msgid "account."
-msgstr " חשבון."
-
 #: src/routes/automations/copy.ts
 msgid "Accounts"
 msgstr "חשבונות"
@@ -600,6 +616,10 @@ msgstr "חשבונות"
 #: src/routes/jobs/start-window.tsx
 msgid "Acknowledge missed start"
 msgstr "אישור שמועד ההתחלה הוחמץ"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Action items from Tamloot meetings."
+msgstr "משימות שעלו בפגישות ב־Tamloot."
 
 #: src/routes/jobs/detail.tsx
 msgid "Actions"
@@ -701,6 +721,14 @@ msgstr "הכול"
 msgid "All {0} in progress stop. Its start rules can still start new ones."
 msgstr "כל ה{0} שבתהליך נעצרים. כללי ההתחלה עדיין יכולים להתחיל חדשים."
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "All meetings, and add new people"
+msgstr "כל הפגישות, כולל הוספת אנשים חדשים"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "All meetings, without adding people"
+msgstr "כל הפגישות, בלי להוסיף אנשים"
+
 #: src/routes/extensions/run-history.tsx
 msgid "All runs"
 msgstr "כל ההרצות"
@@ -712,6 +740,10 @@ msgstr "אישור"
 #: src/routes/extensions/connections.tsx
 msgid "Allow drafting and sending email"
 msgstr "מתן הרשאה לכתיבת טיוטות ולשליחת דוא״ל"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Allow members to share Tamloot meetings with this workspace"
+msgstr "חברי סביבת העבודה יכולים לשתף איתה פגישות מ־Tamloot"
 
 #: src/routes/automations/access-requests.tsx
 msgid "Allow this automation to use your account?"
@@ -734,10 +766,6 @@ msgstr "כבר מולא"
 #: src/routes/jobs/plain.ts
 msgid "Also uses"
 msgstr "משתמש גם ב־"
-
-#: src/routes/extensions/connections.tsx
-msgid "always ends it."
-msgstr " תמיד מסיים אותה."
 
 #: src/routes/automations/setup-tab.tsx
 msgid "Always enforced"
@@ -1343,6 +1371,10 @@ msgstr "שינויים"
 msgid "Changes"
 msgstr "שינויים"
 
+#: src/routes/extensions/detail.tsx
+msgid "Changes apply from the next import. What was already imported stays."
+msgstr "השינויים חלים מהייבוא הבא. מה שכבר יובא נשאר."
+
 #: src/routes/jobs/plain.ts
 msgid "Changes its description."
 msgstr "משנה את התיאור."
@@ -1417,6 +1449,10 @@ msgstr "בדיקת זמינות שיחות או קו"
 #: src/routes/extensions/run-details.ts
 msgid "Check Exa connection"
 msgstr "בדיקת החיבור ל־Exa"
+
+#: src/routes/extensions/run-details.ts
+msgid "Check for new meetings"
+msgstr "בדיקה אם יש פגישות חדשות"
 
 #: src/routes/automations/copy.ts
 msgid "Check message"
@@ -1539,6 +1575,10 @@ msgstr "להתחברות ל־Gmail יש להשלים את ההרשאה ב־Googl
 msgid "Completed"
 msgstr "הסתיימו"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Completed Tamloot meetings with notes and participants."
+msgstr "פגישות שהסתיימו ב־Tamloot, עם הסיכומים והמשתתפים."
+
 #: src/routes/extensions/run-details.ts
 msgid "Configuration"
 msgstr "הגדרה"
@@ -1558,6 +1598,10 @@ msgstr "מתחברים מתוך האפליקציה. מבטלים את החיבו
 #: src/routes/extensions/connections.tsx
 msgid "Connect Gmail"
 msgstr "חיבור Gmail"
+
+#: src/routes/extensions/run-details.ts
+msgid "Connect to Tamloot"
+msgstr "חיבור ל־Tamloot"
 
 #: src/routes/extensions/connections.tsx
 msgid "Connect with {provider}"
@@ -1852,6 +1896,10 @@ msgstr "יצירה"
 msgid "Create a key"
 msgstr "יצירת מפתח"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Create a read-only key in Tamloot Settings → API keys."
+msgstr "יוצרים מפתח לקריאה בלבד ב־Tamloot, תחת Settings ← API keys."
+
 #: src/routes/extensions/detail.tsx
 msgid "Create installation key"
 msgstr "יצירת מפתח התקנה"
@@ -1883,6 +1931,10 @@ msgstr "יום"
 #: src/routes/jobs/plain.ts
 msgid "days"
 msgstr "ימים"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Days of history"
+msgstr "ימי היסטוריה"
 
 #: src/routes/automations/setup.tsx
 #: src/routes/jobs/bulk-review.tsx
@@ -2022,6 +2074,10 @@ msgstr "ניתוק {owner}"
 #: src/routes/extensions/connections.tsx
 msgid "Disconnect account"
 msgstr "ניתוק חשבון"
+
+#: src/routes/extensions/run-details.ts
+msgid "Disconnect from Tamloot"
+msgstr "ניתוק מ־Tamloot"
 
 #: src/routes/extensions/model.ts
 msgid "Disconnected"
@@ -2226,6 +2282,10 @@ msgctxt "Email count noun"
 msgid "emails"
 msgstr "הודעות דוא״ל"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Emails"
+msgstr "כתובות דוא״ל"
+
 #: src/routes/jobs/plain.ts
 msgid "Emails {only}"
 msgstr "שולח דוא״ל אל {only}"
@@ -2338,6 +2398,10 @@ msgstr "כולם"
 msgid "Everyone connects their own account. The workspace shares what it brings in."
 msgstr "כל אחד מחבר חשבון משלו. מה שמיובא ממנו משותף עם סביבת העבודה."
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Everyone in this workspace can read imported meetings, notes, participants and tasks."
+msgstr "כל מי שבסביבת העבודה יכול לקרוא את הפגישות, הסיכומים, המשתתפים והמשימות שיובאו."
+
 #: src/routes/automations/pause-dialog.tsx
 msgid "Everything stops until you resume."
 msgstr "הכול נעצר עד לחידוש."
@@ -2379,6 +2443,10 @@ msgstr "קיים"
 #: src/routes/jobs/state.tsx
 msgid "Expired"
 msgstr "פג תוקף"
+
+#: src/routes/extensions/setup.tsx
+msgid "extension"
+msgstr "הרחבה"
 
 #: src/routes/extensions/detail.tsx
 msgid "Extension"
@@ -2654,6 +2722,10 @@ msgstr "שעה"
 msgid "hours"
 msgstr "שעות"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "How far back to import. With 0, only meetings from now on are imported."
+msgstr "כמה ימים אחורה לייבא. עם 0 ייובאו רק פגישות מעכשיו והלאה."
+
 #: src/routes/automations/setup-tab.tsx
 msgid "How far it may go."
 msgstr "עד לאן מותר לה להגיע."
@@ -2701,8 +2773,12 @@ msgid "If it can’t help"
 msgstr "אם אין ביכולתה לעזור"
 
 #: src/routes/extensions/connections.tsx
-msgid "If you don't connect again, disconnect: imports stay stopped and Retainer gives up its access in"
-msgstr "אם לא מחברים שוב, יש לנתק. הייבוא נשאר מופסק ו־Retainer מוותר על הגישה שלו ב־"
+msgid "If you don't connect again, disconnect: imports stay stopped and Retainer gives up its access in {provider}, retrying for up to a day. Revoking Retainer in {provider} always ends it."
+msgstr "אם לא מתחברים שוב, כדאי לנתק: הייבוא נשאר מופסק ו־Retainer מוותר על הגישה שלו ב־{provider}, עם ניסיונות חוזרים עד יממה. ביטול ההרשאה של Retainer ב־{provider} תמיד מסיים אותה."
+
+#: src/routes/extensions/run-details.ts
+msgid "Import a meeting"
+msgstr "ייבוא פגישה"
 
 #: src/routes/extensions/calendar-sources.tsx
 msgid "Import meetings"
@@ -2778,13 +2854,13 @@ msgstr "קלט"
 msgid "Input tokens"
 msgstr "טוקנים של קלט"
 
-#: src/routes/extensions/detail.tsx
-msgid "Inside Retainer."
-msgstr "בתוך Retainer."
-
 #: src/routes/extensions/setup.tsx
 msgid "Install"
 msgstr "התקנה"
+
+#: src/routes/extensions/setup.tsx
+msgid "Install {name}"
+msgstr "התקנת {name}"
 
 #: src/routes/extensions/run-details.ts
 msgid "Installation"
@@ -2877,6 +2953,10 @@ msgstr "מתקשרת לאנשים."
 #: src/routes/jobs/draft-decision.tsx
 msgid "It calls with a private account. The account’s owner must review and publish it."
 msgstr "השיחות נעשות בחשבון פרטי. בעל החשבון צריך לבדוק ולפרסם."
+
+#: src/routes/extensions/model.ts
+msgid "It can hand tasks to the workspace agent."
+msgstr "היא יכולה להעביר משימות לסוכן של סביבת העבודה."
 
 #: src/routes/jobs/draft-decision.tsx
 msgid "It can’t use {memberName}’s account, so it stays off."
@@ -3168,8 +3248,8 @@ msgid "Last change:"
 msgstr "השינוי האחרון:"
 
 #: src/routes/extensions/connections.tsx
-msgid "Last completed scan"
-msgstr "הסריקה האחרונה שהושלמה"
+msgid "Last checked"
+msgstr "בדיקה אחרונה"
 
 #: src/routes/automations/people.tsx
 msgid "Last contact"
@@ -3325,6 +3405,10 @@ msgstr "בטעינה…"
 msgid "Longest call"
 msgstr "אורך שיחה מרבי"
 
+#: src/routes/extensions/run-details.ts
+msgid "Look through past meetings"
+msgstr "מעבר על פגישות קודמות"
+
 #: src/routes/jobs/plain.ts
 msgid "Lost access"
 msgstr "אין גישה"
@@ -3369,6 +3453,10 @@ msgstr "יוצר קישורים לדף {title}"
 msgid "Manually"
 msgstr "הפעלה ידנית"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Match and optionally create meeting participants, by email address and then by phone."
+msgstr "זיהוי המשתתפים בפגישות לפי דוא״ל ואז לפי טלפון, והוספתם אם בחרת בכך."
+
 #: src/routes/jobs/plain.ts
 msgid "Matched a rule that stops the automation"
 msgstr "התאים לכלל שעוצר את האוטומציה"
@@ -3394,6 +3482,10 @@ msgstr "ייתכן שניסה לבצע {step}; לא ידוע אם הצליח"
 #: src/routes/jobs/detail.tsx
 msgid "Meant to finish ({0}), but news had arrived, so it runs again"
 msgstr "נועד להסתיים ({0}), אבל הגיע עדכון חדש ולכן יופעל שוב"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Meetings"
+msgstr "פגישות"
 
 #: src/routes/extensions/connections.tsx
 msgid "Member connections"
@@ -3519,6 +3611,7 @@ msgid "moves"
 msgstr "מזיז"
 
 #: src/routes/automations/setup-tab.tsx
+#: src/routes/extensions/manifest-copy.ts
 msgid "Name"
 msgstr "שם"
 
@@ -3706,10 +3799,6 @@ msgstr "אין הרצות שבוטלו"
 msgid "No check has run yet. The first runs at the next scheduled time."
 msgstr "עדיין לא בוצעה בדיקה. הראשונה תתבצע במועד המתוזמן הבא."
 
-#: src/routes/extensions/connections.tsx
-msgid "No completed scan yet"
-msgstr "טרם הושלמה סריקה"
-
 #: src/routes/automations/conversations.tsx
 msgid "No conversations yet"
 msgstr "אין עדיין שיחות"
@@ -3753,6 +3842,10 @@ msgstr "אין אוטומציות תואמות"
 #: src/routes/jobs/preview.tsx
 msgid "No matching records or events"
 msgstr "אין רשומות או אירועים תואמים"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "No meetings to import yet. Record a meeting with Tamloot and it shows up here a few minutes after it ends."
+msgstr "עדיין אין פגישות לייבוא. פגישה שמוקלטת ב־Tamloot תופיע כאן כמה דקות אחרי שתסתיים."
 
 #: src/routes/extensions/detail.tsx
 msgid "No model calls this month yet"
@@ -3811,6 +3904,10 @@ msgstr "ללא ערך"
 #: src/routes/automations/people.tsx
 msgid "Nobody"
 msgstr "אף אחד"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Nobody is added. If you add someone later, their skipped meetings are imported then."
+msgstr "לא נוספים אנשים. אם מוסיפים מישהו בהמשך, הפגישות שלו שדולגו ייובאו אז."
 
 #: src/routes/automations/copy.ts
 msgid "None could be retried. Open them to see why."
@@ -3904,6 +4001,10 @@ msgstr "לא הוגדר"
 #: src/routes/automations/setup-tab.tsx
 msgid "Not set up"
 msgstr "לא הוגדר"
+
+#: src/routes/extensions/connections.tsx
+msgid "Not yet"
+msgstr "עדיין לא"
 
 #: src/routes/jobs/detail.tsx
 msgid "Note sent."
@@ -4082,9 +4183,17 @@ msgstr "רק {memberName} יכול להתחיל את זה."
 msgid "Only between conversations"
 msgstr "רק בין שיחות"
 
+#: src/routes/extensions/model.ts
+msgid "Only events with people you already have"
+msgstr "רק אירועים עם אנשים שכבר קיימים"
+
 #: src/routes/automations/abilities.ts
 msgid "Only in a live conversation"
 msgstr "רק בשיחה פעילה"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Only meetings with people you already have"
+msgstr "רק פגישות עם אנשים שכבר קיימים"
 
 #: src/routes/extensions/model.ts
 msgid "Only people you contacted first"
@@ -4184,6 +4293,10 @@ msgstr "פתיחת Retainer"
 msgid "Open saved view"
 msgstr "פתיחת תצוגה שמורה"
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "Open Tamloot"
+msgstr "פתיחת Tamloot"
+
 #: src/routes/jobs/draft-decision.tsx
 msgid "Open the newer draft"
 msgstr "פתיחת הטיוטה החדשה יותר"
@@ -4236,6 +4349,14 @@ msgstr "קצב"
 #: src/routes/jobs/plain.ts
 msgid "Pages"
 msgstr "דפים"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Participants are linked only if they’re already in this workspace."
+msgstr "משתתפים מקושרים רק אם הם כבר קיימים בסביבת העבודה."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Participants who aren’t in this workspace yet are added."
+msgstr "משתתפים שעדיין לא קיימים בסביבת העבודה נוספים אליה."
 
 #: src/routes/jobs/version-page.tsx
 msgid "Past"
@@ -4302,7 +4423,7 @@ msgstr "בהמתנה"
 msgid "pending imports ·"
 msgstr "ייבואים ממתינים ·"
 
-#: src/routes/extensions/detail.tsx
+#: src/routes/extensions/manifest-copy.ts
 msgid "People"
 msgstr "אנשים"
 
@@ -4311,6 +4432,10 @@ msgstr "אנשים"
 #: src/routes/jobs/plain.ts
 msgid "Per {0}: up to {1}."
 msgstr "לכל {0}: עד {1}."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Person"
+msgstr "אדם"
 
 #: src/routes/automations/change.tsx
 #: src/routes/automations/channel.ts
@@ -4324,6 +4449,10 @@ msgstr "מספר טלפון"
 #: src/routes/jobs/plain.ts
 msgid "phones"
 msgstr "מתקשר"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Phones"
+msgstr "טלפונים"
 
 #: src/routes/jobs/plain.ts
 msgid "Phones people"
@@ -4414,6 +4543,10 @@ msgstr "הוצע"
 #: src/routes/jobs/plain.ts
 msgid "proposed{by} {0}"
 msgstr "הוצע{by} {0}"
+
+#: src/routes/extensions/connections.tsx
+msgid "Provided for connection"
+msgstr "נמסר לצורך החיבור"
 
 #: src/routes/builds/preview.tsx
 msgid "Publish"
@@ -4529,6 +4662,10 @@ msgstr "המענה לשיחות ימשיך. שיחות חדשות לא יפעי�
 #: src/routes/extensions/setup.tsx
 msgid "Reconnect"
 msgstr "חיבור מחדש"
+
+#: src/routes/extensions/setup.tsx
+msgid "Reconnect {name}"
+msgstr "חיבור מחדש של {name}"
 
 #: src/routes/extensions/connections.tsx
 msgid "Reconnect account"
@@ -4687,8 +4824,8 @@ msgid "Retainer checks it first, then turns it on. You don’t need to do anythi
 msgstr "Retainer בודק אותה ואז מפעיל אותה. אין צורך לעשות דבר."
 
 #: src/routes/extensions/connections.tsx
-msgid "Retainer couldn't confirm it ended its access in"
-msgstr "Retainer לא הצליח לאשר שהגישה שלו הסתיימה ב־"
+msgid "Retainer couldn't confirm it ended its access in {provider}. To be sure, revoke Retainer in {provider}: Settings → Connected apps. That disconnects every Retainer workspace that uses this {provider} account."
+msgstr "לא הצלחנו לוודא שהגישה של Retainer ב־{provider} הסתיימה. ליתר ביטחון, אפשר לבטל את ההרשאה של Retainer ב־{provider}: הגדרות ← אפליקציות מחוברות. הביטול מנתק כל סביבת עבודה של Retainer שמשתמשת בחשבון {provider} הזה."
 
 #: src/routes/automations/failure.tsx
 #: src/routes/extensions/connections.tsx
@@ -4974,10 +5111,6 @@ msgstr "נשמרה עובדה"
 msgid "Saved a record"
 msgstr "נשמרה רשומה"
 
-#: src/routes/extensions/create-people.tsx
-msgid "Saved as soon as you choose."
-msgstr "נשמר מיד עם הבחירה."
-
 #. placeholder {0}: listWords(facts, i18n)
 #: src/routes/jobs/plain.ts
 msgid "Saves facts about {0}."
@@ -5177,6 +5310,10 @@ msgstr "הגדרות"
 #: src/routes/extensions/model.ts
 msgid "Setup failed"
 msgstr "ההגדרה נכשלה"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Share each connected member’s completed Tamloot meetings and tasks with this workspace."
+msgstr "שיתוף הפגישות שהסתיימו והמשימות מ־Tamloot של כל מי שחיברו חשבון, עם סביבת העבודה."
 
 #: src/routes/builds/preview.tsx
 msgid "Shared with workspace"
@@ -5504,6 +5641,7 @@ msgid "Starts with"
 msgstr "מתחיל עם"
 
 #: src/routes/automations/copy.ts
+#: src/routes/extensions/manifest-copy.ts
 msgid "Status"
 msgstr "מצב"
 
@@ -5624,10 +5762,6 @@ msgstr "סנכרון"
 msgid "Sync paused"
 msgstr "הסנכרון מושהה"
 
-#: src/routes/extensions/connections.tsx
-msgid "Synced data is shared with the workspace."
-msgstr "נתונים מסונכרנים משותפים עם סביבת העבודה."
-
 #: src/routes/extensions/whatsapp-settings.tsx
 msgid "Syncs new one-to-one texts you send and receive when the customer matches one Person here. Members and agents with access to the conversation can read them. Earlier chat history isn't imported. Imported conversations stay after you disconnect."
 msgstr "מסנכרן הודעות אישיות חדשות שנשלחות ומתקבלות, כשללקוח יש Person מתאים אחד כאן. חברים וסוכנים עם הרשאות לשיחה יכולים לקרוא אותן. היסטוריית צ׳אט קודמת לא מיובאת. שיחות שיובאו נשארות אחרי ניתוק."
@@ -5635,6 +5769,30 @@ msgstr "מסנכרן הודעות אישיות חדשות שנשלחות ומת�
 #: src/routes/jobs/plain.ts
 msgid "Takes new kinds of action"
 msgstr "מבצעת סוגי פעולות חדשים"
+
+#: src/routes/extensions/run-details.ts
+msgid "Tamloot asked Retainer to slow down."
+msgstr "התקבלו יותר מדי בקשות ב־Tamloot בזמן קצר."
+
+#: src/routes/extensions/run-details.ts
+msgid "Tamloot no longer accepts this connection. Connect again."
+msgstr "החיבור ל־Tamloot כבר לא תקף. צריך להתחבר שוב."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Tamloot read-only API key"
+msgstr "מפתח API של Tamloot לקריאה בלבד"
+
+#: src/routes/extensions/run-details.ts
+msgid "Tamloot refused the request."
+msgstr "הבקשה נדחתה על ידי Tamloot."
+
+#: src/routes/extensions/run-details.ts
+msgid "Tamloot was unavailable."
+msgstr "השירות של Tamloot לא היה זמין."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Tasks"
+msgstr "משימות"
 
 #. placeholder {0}: installation.settings.historyDays ?? 90
 #: src/routes/extensions/connections.tsx
@@ -5678,6 +5836,10 @@ msgstr "{who} – {filter}."
 #: src/routes/jobs/triggers.tsx
 msgid "The acting member or an approved account was unavailable."
 msgstr "האדם שבשמו פועלים או חשבון מאושר לא היו זמינים."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "The action item, in a short sentence."
+msgstr "המשימה, במשפט קצר."
 
 #: src/routes/jobs/detail.tsx
 msgid "The agent already read it."
@@ -5805,6 +5967,10 @@ msgstr "החיבור נותק בזמן השליחה. היא ממתינה לתש�
 msgid "The connection dropped while sending. They wait for your answer."
 msgstr "החיבור נותק בזמן השליחה. הן ממתינות לתשובה שלך."
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "The contact associated with the action item."
+msgstr "איש הקשר שהמשימה נוגעת אליו."
+
 #: src/routes/jobs/triggers.tsx
 msgid "The contact matched the automation’s stop condition."
 msgstr "איש הקשר תואם את תנאי העצירה של האוטומציה."
@@ -5857,6 +6023,18 @@ msgstr "הגרסה המותקנת כבר אינה זמינה."
 #: src/routes/automations/setup-tab.tsx
 msgid "The mailbox of whoever starts it"
 msgstr "התיבה של מי שהתחיל אותה"
+
+#: src/routes/extensions/run-details.ts
+msgid "The meeting is too large to import."
+msgstr "הפגישה גדולה מדי לייבוא."
+
+#: src/routes/extensions/run-details.ts
+msgid "The meeting was imported. Its tasks need a destination."
+msgstr "הפגישה יובאה. למשימות שלה עדיין צריך לבחור יעד."
+
+#: src/routes/extensions/run-details.ts
+msgid "The meeting was imported. Some of its tasks were not."
+msgstr "הפגישה יובאה, אבל חלק מהמשימות שלה לא."
 
 #: src/routes/extensions/run-details.ts
 msgid "The model could not confirm a match."
@@ -6042,6 +6220,18 @@ msgstr "כתובת האימייל הזאת לא זמינה. בחרו שם אחר
 msgid "This extension can access data throughout this workspace."
 msgstr "ההרחבה יכולה לגשת לנתונים בכל סביבת העבודה."
 
+#: src/routes/extensions/model.ts
+msgid "This extension can read and change this workspace’s data."
+msgstr "ההרחבה יכולה לקרוא ולשנות את הנתונים בסביבת העבודה."
+
+#: src/routes/extensions/model.ts
+msgid "This extension can read this workspace’s data."
+msgstr "ההרחבה יכולה לקרוא את הנתונים בסביבת העבודה."
+
+#: src/routes/extensions/model.ts
+msgid "This extension can send workspace data to Anthropic for AI processing."
+msgstr "ההרחבה יכולה לשלוח נתונים מסביבת העבודה ל־Anthropic לעיבוד בבינה מלאכותית."
+
 #: src/routes/extensions/detail.tsx
 msgid "This extension can’t run right now. Pending work is saved. Ask whoever runs Retainer for you to restore it."
 msgstr "ההרחבה אינה יכולה לפעול כרגע. העבודה הממתינה נשמרת. יש לבקש ממי שמפעיל עבורך את Retainer להחזיר אותה לפעולה."
@@ -6077,6 +6267,10 @@ msgstr "תוקף הבקשה פג. יש לבקש מהסוכן להכין אותה
 #: src/routes/extensions/connections.tsx
 msgid "This is a different Google account. Disconnect the current account before switching."
 msgstr "זה חשבון Google אחר. יש לנתק את החשבון הנוכחי לפני ההחלפה."
+
+#: src/routes/extensions/run-details.ts
+msgid "This is a different Tamloot account than the one connected."
+msgstr "זה חשבון Tamloot אחר מזה שמחובר."
 
 #: src/routes/jobs/start-card.tsx
 msgid "This is no longer available. Ask the agent to prepare it again."
@@ -6158,6 +6352,10 @@ msgstr "אין בסביבת העבודה מספר טלפון פנוי. עדיי�
 #: src/routes/extensions/inbox-address.tsx
 msgid "This workspace keeps the address it had. It can’t be changed."
 msgstr "סביבת העבודה שומרת על הכתובת שהייתה לה. אי אפשר לשנות אותה."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Title"
+msgstr "כותרת"
 
 #: src/routes/jobs/plain.ts
 msgid "today"
@@ -6362,6 +6560,10 @@ msgstr "עדכון"
 #: src/routes/automations/abilities.ts
 msgid "Update {0}"
 msgstr "עדכון {0}"
+
+#: src/routes/extensions/setup.tsx
+msgid "Update {name}"
+msgstr "עדכון {name}"
 
 #: src/routes/jobs/plain.ts
 msgid "Update a record"
@@ -6755,6 +6957,10 @@ msgstr "WhatsApp, {messages, plural, one {הודעה אחת} two {שתי הוד�
 msgid "When {0}{1} has a new {event}, it {2}."
 msgstr "כאשר ל־{0}{1} יש {event} חדש, הוא {2}."
 
+#: src/routes/extensions/manifest-copy.ts
+msgid "When a meeting is deleted in Tamloot"
+msgstr "כשפגישה נמחקת ב־Tamloot"
+
 #: src/routes/automations/copy.ts
 msgid "When a record changes"
 msgstr "כשמעדכנים רשומה"
@@ -6855,6 +7061,14 @@ msgstr "היכן פועלת"
 #: src/routes/automations/people.tsx
 msgid "Where it stands"
 msgstr "איפה זה עומד"
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Whether the action item is open or done."
+msgstr "האם המשימה פתוחה או הושלמה."
+
+#: src/routes/extensions/manifest-copy.ts
+msgid "Which meetings to import"
+msgstr "אילו פגישות לייבא"
 
 #: src/routes/extensions/list.tsx
 msgid "Whoever runs Retainer for you can add extensions."

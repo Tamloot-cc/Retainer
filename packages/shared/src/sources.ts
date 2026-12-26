@@ -67,8 +67,6 @@ export type SourceEventImport = {
       contacted?: boolean;
     }[];
     about?: string[];
-    /** Skip an event not imported yet when nobody in it is already in the workspace. */
-    onlyKnownPeople?: boolean;
     /** Remember who nobody matched, so `awaitedSourceItems` lists this item once they are in the workspace. */
     awaitPeople?: boolean;
   };

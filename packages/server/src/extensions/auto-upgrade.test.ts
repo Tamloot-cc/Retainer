@@ -128,3 +128,23 @@ it('requests a replacement when the stored contact policy exceeds the new ceilin
     missing: [],
   });
 });
+
+it('keeps importing only known people when the former switch becomes a policy', () => {
+  const release = manifest({
+    createPeople: 'everyone',
+    settings: {
+      createPeople: {
+        type: 'string',
+        required: true,
+        secret: false,
+        reconnect: false,
+        label: 'Which meetings to import',
+        options: ['everyone', 'never', 'known_only'],
+      },
+    },
+  });
+  const upgraded = (onlyKnownPeople: boolean) =>
+    upgradeSettings(release, { createPeople: 'everyone', onlyKnownPeople }, []);
+  expect(upgraded(true)).toEqual({ settings: { createPeople: 'known_only' }, missing: [] });
+  expect(upgraded(false)).toEqual({ settings: { createPeople: 'everyone' }, missing: [] });
+});

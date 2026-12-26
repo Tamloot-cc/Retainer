@@ -1,4 +1,5 @@
 import {
+  addsPeople,
   bindableField,
   type ExtensionBinding,
   type ExtensionBindingChoices,
@@ -98,7 +99,7 @@ export function createsRecords(
   declaration: ExtensionBinding,
   createPeople: StoredBindingPlan['createPeople'],
 ): boolean {
-  return declaration.creates === true || (!!declaration.match && createPeople !== 'never');
+  return declaration.creates === true || (!!declaration.match && addsPeople(createPeople));
 }
 
 /** A managed path may insert only through its own reviewed destination. */
@@ -171,7 +172,7 @@ export function validateBindingPlan(state: SchemaState, plan: StoredBindingPlan)
       }
       seen.set(choice.id, write);
 
-      if (rule.key === declaration.match && plan.createPeople !== 'never' && !field.isUnique)
+      if (rule.key === declaration.match && addsPeople(plan.createPeople) && !field.isUnique)
         issue(
           `Make ${field.label} unique before creating contacts through ${declaration.label}.`,
           rule.key,

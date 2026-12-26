@@ -19,7 +19,7 @@ describe('Tamloot release and provider boundaries', () => {
       onSourceDelete: 'retract',
     });
     expect(manifest.settings.createPeople.default).toBe('everyone');
-    expect(manifest.settings.createPeople.options).toEqual(['never', 'everyone']);
+    expect(manifest.settings.createPeople.options).toEqual(['everyone', 'never', 'known_only']);
     expect(manifest.settings.apiKey.level).toBe('connection');
     expect(manifest.source).toMatchObject({ event: 'meeting', people: 'person', tasks: 'task' });
     expect(() => defineExtension({ ...manifest, bindings: [] })).toThrow('write event binding');

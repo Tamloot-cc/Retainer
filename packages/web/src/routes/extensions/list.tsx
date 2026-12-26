@@ -20,7 +20,7 @@ import { QueryError } from '../state.js';
 import { ExtensionIcon } from './branding.js';
 import { navigation } from './connect-return.js';
 import { BindingDecisions } from './decisions.js';
-import { installedRelease, sharingNote, status, useExtensions } from './model.js';
+import { installedRelease, sharingNote, status, useExtensions, waitingLabels } from './model.js';
 import { extensionName } from './names.js';
 
 /**
@@ -146,8 +146,7 @@ export function ExtensionsPage() {
                       ) : null}
                       {installation.waiting?.length ? (
                         <Badge>
-                          {installation.waiting.map((item) => item.label).join(', ')}{' '}
-                          <Trans>waiting</Trans>
+                          {waitingLabels(installation, release).join(', ')} <Trans>waiting</Trans>
                         </Badge>
                       ) : null}
                     </Row>

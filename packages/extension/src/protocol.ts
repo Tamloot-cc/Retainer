@@ -8,7 +8,7 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const RELEASE_INCIDENT_PATTERN = /^[a-z]{1,8}:[a-z0-9-]{1,80}$/;
 const bindingPlanSchema = z.strictObject({
   bindings_revision: z.number().int().positive(),
-  createPeople: z.enum(['never', 'contacted_first', 'everyone']),
+  createPeople: z.enum(['known_only', 'never', 'contacted_first', 'everyone']),
   bindings: z.record(
     z.string(),
     z

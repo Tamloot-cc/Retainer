@@ -4,6 +4,7 @@ import {
   type ExtensionManifest,
   type ExtensionSuggestions,
   SUGGESTION_REASON_MAX,
+  settingAccepts,
 } from '@retainer/extension';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
@@ -117,8 +118,7 @@ export async function saveSuggestions(
         !definition ||
         definition.secret ||
         definition.level === 'connection' ||
-        typeof value !== definition.type ||
-        (definition.options && !definition.options.includes(String(value))) ||
+        !settingAccepts(definition, value) ||
         (definition.consent && value !== true)
       )
         throw new AppError(

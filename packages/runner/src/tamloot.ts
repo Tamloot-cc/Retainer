@@ -40,8 +40,7 @@ const DAY = 86400000,
 const settingsSchema = z.object({
   shareMeetings: z.literal(true),
   backfillDays: z.number().int().min(0).max(3650),
-  createPeople: z.enum(['never', 'everyone']),
-  onlyKnownPeople: z.boolean().default(false),
+  createPeople: z.enum(['known_only', 'never', 'everyone']),
 });
 const feedSchema = z.object({
   cursor: z.string().min(1).max(8000),
@@ -316,7 +315,6 @@ async function importSession(
   id: string,
   provider: TamlootProvider,
   itemId: string,
-  onlyKnownPeople: boolean,
   approvedBindings?: Invocation['bindings'],
 ) {
   const bindings = approvedBindings ?? (await sdk.extensionBindings(id));
@@ -365,7 +363,6 @@ async function importSession(
       title: session.title ?? 'Tamloot meeting',
       summary: tamlootSummary(session.notes),
       participants,
-      ...(onlyKnownPeople ? { onlyKnownPeople } : {}),
       awaitPeople: true,
     },
   });
@@ -522,7 +519,6 @@ export async function executeTamloot(
           id,
           provider,
           z.strictObject({ sourceItemId: z.uuid() }).parse(invocation.input).sourceItemId,
-          settings.data.onlyKnownPeople,
           invocation.bindings,
         );
       return { status: 'succeeded' };

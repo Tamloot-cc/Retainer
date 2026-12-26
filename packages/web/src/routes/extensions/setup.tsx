@@ -1,8 +1,9 @@
+import type { I18n } from '@lingui/core';
+import { t as translate } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
   type ExtensionBindingChoices,
   type ExtensionInstallInput,
-  MODEL_USE_NOTICE,
   releaseUses,
   usesAi,
 } from '@retainer/extension';
@@ -13,7 +14,7 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { isTransientReadError } from '../../api/read-errors.js';
-import { Button, Checkbox, Empty, Loading, Notice, Page, Row, Stack } from '../../ui/index.js';
+import { Button, Checkbox, Empty, Loading, Notice, Page, Row } from '../../ui/index.js';
 import { OperationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
 import { BindingFields, displayedChoices } from './bindings.js';
@@ -25,6 +26,7 @@ import {
   type Installation,
   initialSettings,
   installedRelease,
+  modelNotice,
   type Release,
   upgradeRelease,
   useExtensions,
@@ -36,12 +38,13 @@ import { WhatsAppSettings } from './whatsapp-settings.js';
 
 /** What the flow does: a first install (or a reinstall), or a change to an installed extension. */
 type SetupMode = 'install' | 'upgrade' | 'reconnect' | 'bindings';
-const TITLES: Record<SetupMode, (name: string) => string> = {
-  install: (name) => `Install ${name}`,
-  upgrade: (name) => `Update ${name}`,
-  reconnect: (name) => `Reconnect ${name}`,
-  bindings: (name) => `${name} destinations`,
-};
+const setupTitle = (mode: SetupMode, name: string, i18n: I18n) =>
+  ({
+    install: () => translate(i18n)`Install ${name}`,
+    upgrade: () => translate(i18n)`Update ${name}`,
+    reconnect: () => translate(i18n)`Reconnect ${name}`,
+    bindings: () => translate(i18n)`${name} destinations`,
+  })[mode]();
 
 export function ExtensionSetup({
   release,
@@ -60,7 +63,7 @@ export function ExtensionSetup({
   onCancel: () => void;
   onDone: (id: string) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { schema } = useWorkspace();
   const manifest = release.manifest;
   const [values, setValues] = useState(() => initialSettings(release, installation));
@@ -139,13 +142,20 @@ export function ExtensionSetup({
         if (!availabilityBlocked && !save.isPending) save.mutate();
       }}
     >
-      <Stack>
-        <p>{manifest.description}</p>
-        {mode === 'install' ? (
-          <p>
-            <Trans>This extension can access data throughout this workspace.</Trans>
-          </p>
-        ) : null}
+      <div className="flex max-w-3xl flex-col gap-5">
+        <div className="flex max-w-2xl flex-col gap-1 text-sm">
+          <p>{manifest.description}</p>
+          {mode === 'install' ? (
+            <p className="text-muted-foreground">
+              <Trans>This extension can access data throughout this workspace.</Trans>
+            </p>
+          ) : null}
+          {disclosesAi ? (
+            <p id={aiNoticeId} className="text-muted-foreground">
+              {modelNotice(i18n)}
+            </p>
+          ) : null}
+        </div>
         {asksAddress ? (
           typeof heldAddress === 'string' ? (
             <FixedInboxAddress address={heldAddress} />
@@ -160,6 +170,7 @@ export function ExtensionSetup({
         ) : null}
         <SettingFields
           omitSettings={address ? [address] : []}
+          registrationId={manifest.universalId}
           release={release}
           existing={installation}
           values={values}
@@ -182,7 +193,6 @@ export function ExtensionSetup({
             label={t`Use a different provider account`}
           />
         ) : null}
-        {disclosesAi ? <p id={aiNoticeId}>{MODEL_USE_NOTICE}</p> : null}
         {mode === 'install' && userBindings.length ? (
           <BindingFields
             extension={extensionName(manifest.universalId, manifest.name)}
@@ -222,7 +232,7 @@ export function ExtensionSetup({
             <Trans>Cancel</Trans>
           </Button>
         </Row>
-      </Stack>
+      </div>
     </form>
   );
 }
@@ -272,7 +282,7 @@ function useVerifiedSetup(target: string, verified: boolean) {
 
 /** `/extensions/new/:registration`: set up the newest release of an extension. */
 export function ExtensionInstallPage() {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { registration } = useParams({ strict: false }) as { registration: string };
   const navigate = useNavigate();
   const { session } = useWorkspace();
@@ -321,7 +331,7 @@ export function ExtensionInstallPage() {
   const name = extensionName(release.manifest.universalId, release.manifest.name);
   if (!canMutate(session, 'admin'))
     return (
-      <SetupPage title={TITLES.install(name)}>
+      <SetupPage title={setupTitle('install', name, i18n)}>
         <Notice>
           <Trans>A workspace admin can set up this extension.</Trans>
         </Notice>
@@ -329,7 +339,7 @@ export function ExtensionInstallPage() {
     );
   if (existing && existing.state !== 'uninstalled')
     return (
-      <SetupPage title={TITLES.install(name)}>
+      <SetupPage title={setupTitle('install', name, i18n)}>
         <Notice>
           <Row>
             {name} <Trans>is already installed.</Trans>
@@ -342,7 +352,7 @@ export function ExtensionInstallPage() {
     );
   if (existing && !retained.data)
     return (
-      <SetupPage title={TITLES.install(name)}>
+      <SetupPage title={setupTitle('install', name, i18n)}>
         {retained.error ? (
           <QueryError
             error={retained.error}
@@ -373,7 +383,7 @@ export function ExtensionInstallPage() {
     />
   );
   return (
-    <SetupPage title={TITLES.install(name)}>
+    <SetupPage title={setupTitle('install', name, i18n)}>
       {failure}
       {registration !== WHATSAPP_REGISTRATION_ID ? (
         setup
@@ -389,7 +399,7 @@ export function ExtensionInstallPage() {
 }
 
 function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const { id } = useParams({ strict: false }) as { id: string };
   const navigate = useNavigate();
   const { session } = useWorkspace();
@@ -408,9 +418,9 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
   const installation = data?.installed.find((i) => i.id === id);
   const currentRelease = installation && installedRelease(data?.releases ?? [], installation);
   const name = installation
-    ? extensionName(installation.registrationId, currentRelease?.manifest.name ?? 'extension')
-    : 'extension';
-  const title = TITLES[mode](name);
+    ? extensionName(installation.registrationId, currentRelease?.manifest.name ?? t`extension`)
+    : t`extension`;
+  const title = setupTitle(mode, name, i18n);
   const fail = error ?? detail.error;
   const failure = fail ? (
     <QueryError

@@ -1,5 +1,6 @@
 import {
   bindingChoicesSchema,
+  CREATE_PEOPLE_POLICIES,
   compareVersions,
   disconnectHook,
   type ExtensionAppLink,
@@ -14,6 +15,7 @@ import {
   releaseUses,
   runsHostedCode,
   SIDEBAR_INSTALLATION_PARAM,
+  settingAccepts,
   usesAi,
 } from '@retainer/extension';
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
@@ -131,24 +133,20 @@ export const upgradeInputSchema = z.strictObject({
   settings: installInputSchema.shape.settings.optional(),
   secretRefs: installInputSchema.shape.secretRefs,
 });
-export const bindingUpdateSchema = z
-  .strictObject({
-    releaseDigest: z.string().regex(/^[a-f0-9]{64}$/),
-    revision: z.number().int().nonnegative(),
-    createPeople: z.enum(['never', 'contacted_first', 'everyone']).optional(),
-    changes: z.array(
+export const bindingUpdateSchema = z.strictObject({
+  releaseDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  revision: z.number().int().nonnegative(),
+  changes: z
+    .array(
       z.strictObject({
         binding: z.string(),
         field: z.string().optional(),
         action: z.enum(['skip', 'existing', 'create']),
         id: z.uuid().optional(),
       }),
-    ),
-  })
-  .refine(
-    (input) => input.changes.length > 0 || input.createPeople !== undefined,
-    'Choose a destination or contact creation policy.',
-  );
+    )
+    .min(1, 'Choose a destination.'),
+});
 export const commitInputSchema = installInputSchema.extend({
   planDigest: z.string().regex(/^[a-f0-9]{64}$/),
 });
@@ -796,8 +794,7 @@ export class Extensions {
         definition.level === 'connection' ||
         definition.generated ||
         definition.secret ||
-        typeof value !== definition.type ||
-        (definition.options && !definition.options.includes(String(value))) ||
+        !settingAccepts(definition, value) ||
         (definition.consent && value !== true)
       )
         throw new AppError(
@@ -2075,10 +2072,7 @@ export class Extensions {
         installationId: id,
         registrationId: row.registration_id,
         version: row.version,
-        settings:
-          request.createPeople === undefined
-            ? row.settings
-            : { ...row.settings, createPeople: request.createPeople },
+        settings: row.settings,
         bindings: choices,
       };
       const plan = await this.plan(tx, caller, input, false, state).catch((error: unknown) => {
@@ -2261,15 +2255,11 @@ export class Extensions {
   ) {
     mayDecide(by);
     return inWorkspace(this.sql, by.workspaceId, async (tx) => {
-      await lockSchemaShared(tx, by.workspaceId);
-      await admitStaff(tx, by);
-      const [candidate] = await tx<Row[]>`select * from extension_installations where id = ${id}`;
-      if (!candidate) throw notFound('extension installation');
-      await lockInstallation(tx, by.workspaceId, candidate.registration_id);
+      // Exclusive from the start: a new people policy may change a field, and two
+      // saves that each upgraded a shared lock would deadlock.
+      const current = await this.lockedInstallation(tx, by, id, false);
       const caller = await decider(tx, by, 'change extension settings');
       await recheckElevation(tx, caller.cli, 'admin');
-      const [current] = await tx<Row[]>`select * from extension_installations where id = ${id}`;
-      if (!current) throw notFound('extension installation');
       // Uninstalling has already retired secrets and webhooks; a settings change
       // must not cancel its cleanup or turn it back into a disabled installation.
       if (current.state === 'uninstalling')
@@ -2284,15 +2274,6 @@ export class Extensions {
         throw conflict('stale_plan', 'settings revision changed');
       const release = this.catalog.get(current.registration_id, current.version);
       if (hash(input.settings) === hash(current.settings)) return present(current);
-      if (
-        current.bindings &&
-        creationPolicy(release.manifest, input.settings.createPeople) !==
-          current.bindings.createPeople
-      )
-        throw conflict(
-          'binding_plan_required',
-          'Review a new binding plan to change who can be created.',
-        );
       // Account/credential changes need a reconnect flow; never treat them as ordinary settings.
       for (const [key, definition] of Object.entries(release.manifest.settings)) {
         if (
@@ -2318,9 +2299,8 @@ export class Extensions {
         if (
           !definition ||
           definition.level === 'connection' ||
-          typeof value !== definition.type ||
+          !settingAccepts(definition, value) ||
           definition.secret ||
-          (definition.options && !definition.options.includes(String(value))) ||
           (definition.consent && value !== true)
         )
           throw new AppError(
@@ -2329,6 +2309,39 @@ export class Extensions {
             'unknown, secret or incorrectly typed setting',
             { key },
           );
+      }
+      // Who an import may add is part of the approved destinations: adding people
+      // needs a field that can tell them apart, so the plan is resolved again.
+      if (
+        current.bindings &&
+        creationPolicy(release.manifest, input.settings.createPeople) !==
+          current.bindings.createPeople
+      ) {
+        if (current.state !== 'active')
+          throw conflict(
+            'installation_disabled',
+            'Who an import adds can change only while the extension is active. Enable it, or wait for setup to finish, then try again.',
+          );
+        const state = await loadSchemaState(tx, caller.workspaceId);
+        const planned = {
+          installationId: id,
+          registrationId: current.registration_id,
+          version: current.version,
+          settings: input.settings,
+          bindings: bindingChoicesFromPlan(state, current.bindings),
+        };
+        const plan = await this.plan(tx, caller, planned, false, state);
+        // As below: what the old policy skipped may be wanted now.
+        await tx`delete from source_sync_state where installation_id=${id}`;
+        return this.commitPlan(
+          tx,
+          caller,
+          planned,
+          plan,
+          `settings:${id}:${current.settings_revision}`,
+          hash(planned),
+          [],
+        );
       }
       const inboxClaim = await planInboxAddress(
         tx,

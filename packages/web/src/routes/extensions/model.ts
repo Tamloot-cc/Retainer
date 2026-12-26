@@ -1,17 +1,14 @@
 import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
-import {
-  type ExtensionManifest,
-  MODEL_USE_NOTICE,
-  newestReleases,
-  POLICY_OPTION_LABELS,
-} from '@retainer/extension';
+import { useLingui } from '@lingui/react';
+import { type ExtensionManifest, newestReleases, POLICY_OPTION_LABELS } from '@retainer/extension';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
 import type { BadgeTone } from '../../ui/index.js';
 import { englishI18n } from '../records/words.js';
+import { localizedManifest } from './manifest-copy.js';
 
 export type Release = Awaited<ReturnType<typeof api.extensionCatalog>>['releases'][number];
 export type Installation = Awaited<ReturnType<typeof api.extensions>>['installations'][number];
@@ -50,6 +47,8 @@ export const optionLabel = (setting: string, value: string, i18n = englishI18n()
   const label = POLICY_OPTION_LABELS[setting]?.[value];
   if (label) {
     switch (value) {
+      case 'known_only':
+        return t(i18n)`Only events with people you already have`;
       case 'never':
         return t(i18n)`Never`;
       case 'contacted_first':
@@ -88,6 +87,7 @@ export const isGone = (installation: Installation) => GONE.includes(installation
 
 /** The catalog and the installations, polled while one is changing state. */
 export function useExtensions() {
+  const { i18n } = useLingui();
   const { session } = useWorkspace();
   const scope = [
     session.workspace.id,
@@ -115,16 +115,26 @@ export function useExtensions() {
   const errors = [catalog.error, installations.error];
   const definitiveError = errors.find((error) => error && !isTransientReadError(error));
   const error = definitiveError ?? catalog.error ?? installations.error;
+  const { locale } = i18n;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `i18n` keeps its identity when the language changes.
+  const releases = useMemo(
+    () =>
+      catalog.data?.releases.map((release) => ({
+        ...release,
+        manifest: localizedManifest(release.manifest, i18n),
+      })),
+    [catalog.data, i18n, locale],
+  );
   const data = useMemo(
     () =>
-      !definitiveError && catalog.data && installations.data
+      !definitiveError && releases && installations.data
         ? {
-            releases: catalog.data.releases,
+            releases,
             installed: installations.data.installations,
-            newest: newestReleases(catalog.data.releases),
+            newest: newestReleases(releases),
           }
         : undefined,
-    [catalog.data, installations.data, definitiveError],
+    [releases, installations.data, definitiveError],
   );
   return {
     data,
@@ -161,9 +171,7 @@ export function useBindingUpdate(installation: Installation) {
       installation.state === 'active' && query.state.data?.state === 'active' ? false : 2000,
   });
   const apply = useMutation({
-    mutationFn: (
-      update: Pick<Parameters<typeof api.updateExtensionBindings>[1], 'changes' | 'createPeople'>,
-    ) => {
+    mutationFn: (update: Pick<Parameters<typeof api.updateExtensionBindings>[1], 'changes'>) => {
       if (!detail.data || detail.data.bindingsRevision === undefined)
         throw new Error('Refresh the destinations.');
       return api.updateExtensionBindings(installation.id, {
@@ -293,16 +301,33 @@ export const canReconnect = (release: Release, installation: Installation) =>
   (!!release.manifest.source ||
     Object.values(release.manifest.settings).some((setting) => setting.reconnect));
 
+/** Said wherever an extension gains, or has, access to a model. */
+export const modelNotice = (i18n = englishI18n()) =>
+  t(i18n)`This extension can send workspace data to Anthropic for AI processing.`;
+
 /** What the extension may do, in plain words. */
 export const accessText = (
   scopes: readonly string[],
-  actor: string,
   uses: readonly string[] = [],
+  i18n = englishI18n(),
 ) =>
-  `It can ${scopes.join(' and ')} workspace CRM data. Its changes are recorded as made by an ${actor}.${
-    uses.includes('agent')
-      ? ` It can hand tasks to the workspace agent. ${MODEL_USE_NOTICE}`
-      : uses.includes('model')
-        ? ` ${MODEL_USE_NOTICE}`
-        : ''
-  }`;
+  [
+    scopes.includes('write')
+      ? t(i18n)`This extension can read and change this workspace’s data.`
+      : t(i18n)`This extension can read this workspace’s data.`,
+    uses.includes('agent') ? t(i18n)`It can hand tasks to the workspace agent.` : '',
+    uses.includes('agent') || uses.includes('model') ? modelNotice(i18n) : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+/** What waits for a destination, in the extension's own words. */
+export const waitingLabels = (installation: Installation, release: Release | undefined) =>
+  installation.waiting?.map((item) => {
+    const binding = release?.manifest.bindings?.find((entry) => entry.key === item.binding);
+    return (
+      (item.kind === 'field'
+        ? binding?.fields.find((field) => field.key === item.key)?.label
+        : binding?.label) ?? item.label
+    );
+  }) ?? [];

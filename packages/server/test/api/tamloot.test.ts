@@ -28,9 +28,9 @@ beforeAll(async () => {
   );
 });
 async function fixture(
-  createPeople: 'never' | 'everyone' = 'everyone',
+  createPeople: 'known_only' | 'never' | 'everyone' = 'everyone',
   custom = false,
-  settings: { onlyKnownPeople?: boolean; backfillDays?: number } = {},
+  settings: { backfillDays?: number } = {},
 ) {
   const manifest = tamlootManifest({
       packageDigest: 'a'.repeat(64),
@@ -163,11 +163,7 @@ async function fixture(
   const input = {
     registrationId: manifest.universalId,
     version: manifest.version,
-    settings: {
-      shareMeetings: true,
-      createPeople,
-      onlyKnownPeople: settings.onlyKnownPeople ?? false,
-    },
+    settings: { shareMeetings: true, createPeople },
     bindings: custom
       ? {
           person: {
@@ -943,7 +939,7 @@ describe('Tamloot people matching', () => {
   }, 60000);
 
   it('imports only meetings with someone already in the workspace when asked to', async () => {
-    const h = await fixture('everyone', false, { onlyKnownPeople: true });
+    const h = await fixture('known_only');
     await h.connect();
     allSucceeded(await h.drain());
     expect(await meetings(h)).toHaveLength(0);
@@ -955,6 +951,45 @@ describe('Tamloot people matching', () => {
     h.setVersion(2);
     allSucceeded(await h.poll());
     expect(await meetings(h)).toHaveLength(1);
+  }, 60000);
+
+  it('adds nobody from a meeting with someone known, so other meetings stay out', async () => {
+    const h = await fixture('known_only');
+    h.setParticipants([
+      { name: 'Dana', emails: ['dana@tamloot.test'], phones: [] },
+      { name: 'Noa', emails: ['noa@tamloot.test'], phones: [] },
+    ]);
+    const id = await person(h, { name: 'Dana', emails: 'dana@tamloot.test' });
+    await h.connect();
+    allSucceeded(await h.drain());
+    expect(await meetings(h)).toHaveLength(1);
+    expect((await people(h)).map((row) => row.id)).toEqual([id]);
+    expect(await awaited(h)).toEqual([{ handle: 'noa@tamloot.test' }]);
+  }, 60000);
+
+  it('imports what was skipped after an admin asks for all meetings', async () => {
+    const h = await fixture('known_only');
+    await h.connect();
+    allSucceeded(await h.drain());
+    expect(await meetings(h)).toHaveLength(0);
+    h.quietFeed();
+    const before = (await h.app.request(h.base, { key: h.keys.admin })).body;
+    const save = (settings: Record<string, unknown>, expectedRevision = before.settingsRevision) =>
+      h.app.request(`${h.base}/settings`, {
+        key: h.keys.admin,
+        method: 'PATCH',
+        body: { settings, expectedRevision },
+      });
+    const all = { shareMeetings: true, createPeople: 'never', onSourceDelete: 'keep' };
+    // Two admins saving at once: one wins, the other is told to look again.
+    const results = await Promise.all([save(all), save(all)]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    const saved = (await h.app.request(h.base, { key: h.keys.admin })).body;
+    expect(saved.settings).toEqual(all);
+    allSucceeded(await h.drain());
+    allSucceeded(await h.poll());
+    expect(await meetings(h)).toHaveLength(1);
+    expect(await people(h)).toHaveLength(0);
   }, 60000);
 
   it('imports no history with 0 days, even when an old meeting is edited', async () => {
@@ -974,7 +1009,7 @@ describe('Tamloot people matching', () => {
     db.owner`select handle from source_awaited_people where workspace_id = ${h.workspace}`;
 
   it('imports a skipped meeting once someone in it is added, by phone, and forgets the details', async () => {
-    const h = await fixture('everyone', false, { onlyKnownPeople: true });
+    const h = await fixture('known_only');
     h.setParticipants([{ name: 'Dana', emails: ['dana@tamloot.test'], phones: ['050-1234567'] }]);
     await h.connect();
     allSucceeded(await h.drain());
@@ -1055,7 +1090,7 @@ describe('Tamloot people matching', () => {
   }, 60000);
 
   it('imports a meeting when its person is added while it is being skipped', async () => {
-    const h = await fixture('everyone', false, { onlyKnownPeople: true });
+    const h = await fixture('known_only');
     await h.connect();
     allSucceeded(await h.drain());
     let release = () => {};

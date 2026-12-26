@@ -382,7 +382,7 @@ the approval includes the schema change, explained in plain words, and
 approved with the rest.
 
 - **Match field unique.** When the plan lets the installation create people
-  (its `createPeople` choice isn't `never`), the `match` field must have unique
+  (its `createPeople` choice isn't `never` or `known_only`), the `match` field must have unique
   claims. `createPeople` is part of the plan, not an ordinary setting, so
   changing it is a re-plan and re-runs these checks. The release's ceiling
   only bounds the choice. If the chosen emails field doesn't, the approval includes

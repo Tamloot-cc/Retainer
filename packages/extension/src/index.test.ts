@@ -11,6 +11,7 @@ import {
   mergeBindingChoices,
   recordButtonInputSchema,
   runsHostedCode,
+  settingAccepts,
   sourceDeletePolicy,
 } from './index.js';
 
@@ -1265,4 +1266,20 @@ it('merges proposed fields and values only when their target agrees', () => {
       task: { action: 'existing', objects: ['action'] },
     }).task,
   ).toEqual({ action: 'existing', objects: ['action'] });
+});
+
+it('accepts only setting values inside their type, options and range', () => {
+  const days = { type: 'number' as const, range: { min: 0, max: 10 } };
+  expect([0, 10, -1, 11, 1.5, Number.NaN, '3'].map((v) => settingAccepts(days, v))).toEqual([
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+  ]);
+  const choice = { type: 'string' as const, options: ['a', 'b'] };
+  expect(settingAccepts(choice, 'a')).toBe(true);
+  expect(settingAccepts(choice, 'c')).toBe(false);
 });

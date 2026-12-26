@@ -1,6 +1,7 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { ExtensionInstallation, ExtensionManifest } from '@retainer/extension';
-import { Checkbox, Input, Label, Muted, SelectMenu } from '../../ui/index.js';
+import { Checkbox, Input, Label, Muted, Radio, SelectMenu } from '../../ui/index.js';
+import { explainedOptions } from './manifest-copy.js';
 import { optionLabel } from './model.js';
 
 type Installation = ExtensionInstallation;
@@ -24,6 +25,8 @@ export function SettingFields({
   omitSecrets = false,
   omitSettings = [],
   onlyKeys,
+  registrationId,
+  paused = [],
 }: {
   release: Release;
   values: Settings;
@@ -42,6 +45,10 @@ export function SettingFields({
   omitSecrets?: boolean;
   omitSettings?: readonly string[];
   onlyKeys?: string[];
+  /** Whose options to explain in place, when Retainer has words for them. */
+  registrationId?: string;
+  /** Settings that can't change now, such as while setup runs. */
+  paused?: readonly string[];
 }) {
   const { t, i18n } = useLingui();
   const presence = connectionSecrets
@@ -67,19 +74,24 @@ export function SettingFields({
               allowNewCredentials &&
               (definition.secret ? !presence?.[key] : !Object.hasOwn(existing.settings, key))
             );
-          const caption = definition.required
-            ? t`${definition.label} (required)`
-            : definition.label;
+          // A field that starts filled in has nothing left to require.
+          const prefilled =
+            definition.default !== undefined &&
+            (!!definition.options || definition.type === 'number');
+          const caption =
+            definition.required && !prefilled
+              ? t`${definition.label} (required)`
+              : definition.label;
           const details =
             definition.description || locked ? (
-              <>
+              <span className="flex flex-col gap-1 font-normal">
                 {definition.description ? <Muted small>{definition.description}</Muted> : null}
                 {locked ? (
                   <Muted small>
                     <Trans>Use Reconnect to change credentials or account settings.</Trans>
                   </Muted>
                 ) : null}
-              </>
+              </span>
             ) : null;
           if (!definition.secret && !definition.options && definition.type === 'boolean')
             return (
@@ -93,6 +105,32 @@ export function SettingFields({
                 label={caption}
                 description={details}
               />
+            );
+          const explained =
+            registrationId && definition.options
+              ? explainedOptions(registrationId, key, definition.options, i18n)
+              : undefined;
+          if (explained)
+            return (
+              <fieldset
+                key={key}
+                disabled={locked || paused.includes(key)}
+                className="flex min-w-0 flex-col gap-2"
+              >
+                <legend className="mb-2 text-sm font-medium">{caption}</legend>
+                {explained.map((option) => (
+                  <Radio
+                    key={option.value}
+                    variant="option"
+                    name={key}
+                    value={option.value}
+                    checked={values[key] === option.value}
+                    onChange={() => onChange(key, option.value)}
+                    label={option.label}
+                    description={option.hint}
+                  />
+                ))}
+              </fieldset>
             );
           return (
             <Label key={key}>
@@ -119,7 +157,7 @@ export function SettingFields({
                   onChange={(e) => onSecret(key, e.target.value)}
                 />
               ) : definition.options ? (
-                <fieldset disabled={locked}>
+                <fieldset disabled={locked || paused.includes(key)} className="max-w-sm">
                   <SelectMenu
                     label={definition.label}
                     value={typeof values[key] === 'string' ? String(values[key]) : null}
@@ -131,18 +169,25 @@ export function SettingFields({
                     fill
                   />
                 </fieldset>
+              ) : definition.type === 'number' ? (
+                <span className="w-24">
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={definition.range?.min}
+                    max={definition.range?.max}
+                    value={Number.isNaN(values[key]) ? '' : String(values[key] ?? '')}
+                    disabled={locked}
+                    required={definition.required}
+                    onChange={(e) => onChange(key, e.target.valueAsNumber)}
+                  />
+                </span>
               ) : (
                 <Input
-                  type={definition.type === 'number' ? 'number' : 'text'}
                   value={String(values[key] ?? '')}
                   disabled={locked}
                   required={definition.required}
-                  onChange={(e) =>
-                    onChange(
-                      key,
-                      definition.type === 'number' ? e.target.valueAsNumber : e.target.value,
-                    )
-                  }
+                  onChange={(e) => onChange(key, e.target.value)}
                 />
               )}
               {details}

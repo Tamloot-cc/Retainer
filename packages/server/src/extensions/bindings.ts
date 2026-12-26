@@ -1,4 +1,5 @@
 import {
+  addsPeople,
   type ExtensionBinding,
   type ExtensionBindingChoices,
   type ExtensionManifest,
@@ -398,7 +399,7 @@ export function resolveBindingPlan(
         });
         continue;
       }
-      const unique = rule.key === declaration.match && createPeople !== 'never';
+      const unique = rule.key === declaration.match && addsPeople(createPeople);
       const fieldId =
         target?.universalId ??
         (suggestion && nextId(deriveUuid(`${objectId}:${suggestion.universalId}`)));

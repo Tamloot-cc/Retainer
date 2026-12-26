@@ -718,14 +718,17 @@ export class Sources {
     const digest = requestHash(canonical);
     return { object, fields, contacts, projection, digest };
   }
-  /** Matches each contact to a person, creating those the policy allows. Null when nobody was known and `onlyKnown` asks for someone. */
+  /** Matches each contact to a person, creating those the policy allows. Null when nobody is known and the policy imports only events with someone who is. */
   private async bindParticipants(
     tx: Tx,
     context: WriteContext,
     policy: SourcePolicy,
     contacts: readonly SourceContact[],
-    onlyKnown: boolean,
+    imported: boolean,
   ): Promise<{ handle: string; recordId?: string }[] | null> {
+    const mode = policy.plan.createPeople ?? 'never';
+    // An event already imported stays, whoever is known now.
+    const onlyKnown = mode === 'known_only' && !imported;
     const target = peopleTarget(context.schema, policy);
     if (!target)
       return onlyKnown ? null : contacts.map((contact) => ({ handle: contactHandle(contact) }));
@@ -736,7 +739,6 @@ export class Sources {
       throw conflict('binding_unavailable', 'The approved contact matching field is unavailable.');
     const name = bound('name');
     const phoneField = bound('phones');
-    const mode = policy.plan.createPeople ?? 'never';
     // Match everyone before creating anyone: an event nobody known is in may be skipped.
     const matched = await matchContacts(tx, context.workspaceId, context.schema, policy, contacts);
     if (onlyKnown && !matched.some(({ recordId }) => recordId)) return null;
@@ -1062,7 +1064,7 @@ export class Sources {
             context,
             policy,
             normalized.contacts,
-            !!input.event.onlyKnownPeople && !current,
+            !!current,
           );
           if (input.event.awaitPeople)
             await awaitPeople(

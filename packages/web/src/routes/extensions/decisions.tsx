@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
 import { useId, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { isolate } from '../../locales/format.js';
 import { Badge, Button, Loading, MappingDisclosure, Notice } from '../../ui/index.js';
 import { NativeSelect } from '../../ui/native-select.js';
 import { OperationFailure } from '../automations/failure.js';
@@ -156,7 +157,7 @@ export function BindingDecisions({
             label={group.label}
             summary={
               [
-                target && target !== group.label ? `→ ${target}` : null,
+                target && target !== group.label ? isolate(target) : null,
                 fields ? (fields === 1 ? t`1 field` : t`${fields} fields`) : null,
                 skipped ? t`${skipped} skipped` : null,
               ]
