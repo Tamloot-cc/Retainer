@@ -17,7 +17,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useContext, useEffect, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
@@ -126,7 +126,6 @@ function FirstDashboard() {
   const navigate = useNavigate();
   const start = useMutation({
     mutationFn: (text: string) => newChat(skillMessage({ kind: 'dashboard' }, text)),
-    onSuccess: ({ id }) => void navigate({ to: '/chat/$id', params: { id } }),
   });
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 md:pt-12">
@@ -149,7 +148,11 @@ function FirstDashboard() {
             <Button
               touch
               disabled={start.isPending || start.isSuccess}
-              onClick={() => start.mutate(text)}
+              onClick={() =>
+                start.mutate(text, {
+                  onSuccess: ({ id }) => void navigate({ to: '/chat/$id', params: { id } }),
+                })
+              }
               className="h-auto min-h-14 w-full justify-between gap-3 rounded-xl px-4 py-3 text-start whitespace-normal md:h-auto"
             >
               <span className="min-w-0 wrap-anywhere" dir="auto">
@@ -267,8 +270,18 @@ export function DashboardPage() {
       client.setQueryData([...base, 'detail', target], fresh);
       return newChat(firstDashboardMessage(fresh));
     },
-    onSuccess: (chat) => void navigate({ to: '/chat/$id', params: { id: chat.id } }),
   });
+  const openId = useRef(id);
+  useEffect(() => {
+    openId.current = id;
+  }, [id]);
+  const editWithAgent = () =>
+    openChat.mutate(id, {
+      // Someone who moved to another tab, or left the page, stays where they are.
+      onSuccess: (chat) => {
+        if (openId.current === id) void navigate({ to: '/chat/$id', params: { id: chat.id } });
+      },
+    });
   const share = useChangeDashboard();
   const actionError =
     (openChat.variables === id && openChat.error) ||
@@ -318,7 +331,7 @@ export function DashboardPage() {
               touch
               className="pointer-coarse:min-w-11"
               disabled={openChat.isPending}
-              onClick={() => openChat.mutate(id)}
+              onClick={editWithAgent}
             >
               <MessageSquare size={14} aria-hidden />
               <span className="max-sm:sr-only">

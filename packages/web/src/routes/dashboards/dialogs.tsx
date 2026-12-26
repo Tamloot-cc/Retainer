@@ -18,8 +18,11 @@ export function useChangeDashboard() {
   return useMutation({
     mutationFn: ({ id, ...input }: UpdateDashboard & { id: string }) =>
       api.updateDashboard(id, input),
-    onSuccess: (updated) => {
-      client.setQueryData([...base, 'detail', updated.id], updated);
+    onSuccess: async (updated) => {
+      const detail = [...base, 'detail', updated.id];
+      // A read still on its way may hold the dashboard as it was before.
+      await client.cancelQueries({ queryKey: detail });
+      client.setQueryData(detail, updated);
       void client.invalidateQueries({ queryKey: [...base, 'list'] });
       if (updated.chatId)
         void client.invalidateQueries({ queryKey: [...base, 'chat', updated.chatId] });
@@ -106,7 +109,12 @@ export function DeleteDashboard({
     mutationFn: () => api.deleteDashboard(dashboard.id),
     onSuccess: async ({ undo }) => {
       const list = [...base, 'list'];
-      const refresh = () => client.invalidateQueries({ queryKey: list });
+      // Its source chat offers to update it, so that changes too.
+      const refresh = () =>
+        Promise.all([
+          client.invalidateQueries({ queryKey: list }),
+          client.invalidateQueries({ queryKey: [...base, 'chat'] }),
+        ]);
       // Take it off the tabs first, or /dashboards could open it again.
       await client.cancelQueries({ queryKey: list });
       client.setQueryData<{ dashboards: DashboardSummary[] }>(

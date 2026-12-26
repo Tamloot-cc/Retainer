@@ -48,17 +48,22 @@ const schema = {
   ],
 } as unknown as SchemaDescription;
 
-function show(page: ReactNode, dashboards: DashboardSummary[], scopes = ['read', 'write']) {
+function show(
+  page: ReactNode,
+  dashboards: DashboardSummary[],
+  scopes = ['read', 'write'],
+  detail?: Promise<SavedDashboard>,
+) {
   vi.spyOn(api, 'dashboards').mockResolvedValue({ dashboards });
   vi.spyOn(api, 'dashboard').mockImplementation(async (id) => {
+    if (detail) return detail;
     const found = dashboards.find((dashboard) => dashboard.id === id);
     if (!found) throw new Error('missing');
     return { ...found, program: '', issues: [] } as SavedDashboard;
   });
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const tree = () => (
+    <QueryClientProvider client={client}>
       <WorkspaceContext.Provider
         value={{
           session: {
@@ -72,8 +77,17 @@ function show(page: ReactNode, dashboards: DashboardSummary[], scopes = ['read',
       >
         {page}
       </WorkspaceContext.Provider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(tree());
+  return {
+    client,
+    /** Follows a tab to its address, as the router would. */
+    goTo(id: string) {
+      router.params = { id };
+      rerender(tree());
+    },
+  };
 }
 
 beforeEach(() => {
@@ -180,6 +194,76 @@ describe('/dashboards/:id', () => {
     expect(await screen.findByText('Couldn’t load this dashboard')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Pipeline' })).toBeTruthy();
     expect(localStorage.getItem('retainer:last-dashboard:v1:workspace')).toBeNull();
+  });
+});
+
+/** A promise the test settles when it chooses. */
+function later<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe('changes that finish late', () => {
+  const two = [
+    summary('a', 'Pipeline', { visibility: 'private' }),
+    summary('b', 'Team', { visibility: 'private' }),
+  ];
+  const full = (dashboard: DashboardSummary | undefined, extra: Partial<DashboardSummary> = {}) =>
+    ({ ...dashboard, ...extra, program: '', issues: [] }) as unknown as SavedDashboard;
+  type Chat = Awaited<ReturnType<typeof api.createAgentChat>>;
+  const choose = async (tab: string, item: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: `Dashboard: ${tab}` }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+  };
+
+  it('keeps a new sharing choice when an older read arrives after it', async () => {
+    router.params = { id: 'a' };
+    // The menu works from the list while this read is still on its way.
+    const old = later<SavedDashboard>();
+    const { client } = show(<DashboardPage />, two, undefined, old.promise);
+    const shared = full(two[0], { visibility: 'workspace' });
+    vi.spyOn(api, 'updateDashboard').mockResolvedValue(shared);
+    await choose('Pipeline', 'Share with workspace');
+    const key = ['workspace', 'dashboards', 'detail', 'a'];
+    await waitFor(() => expect(client.getQueryData(key)).toEqual(shared));
+    old.resolve(full(two[0]));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(client.getQueryData(key)).toEqual(shared);
+  });
+
+  it('does not pull someone out of the tab they moved to', async () => {
+    router.params = { id: 'a' };
+    const { goTo } = show(<DashboardPage />, two);
+    const chat = later<Chat>();
+    const create = vi.spyOn(api, 'createAgentChat').mockReturnValue(chat.promise);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit with agent' }));
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    goTo('b');
+    await screen.findByRole('button', { name: 'Dashboard: Team' });
+    chat.resolve({ id: 'chat' } as Chat);
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Edit with agent' }).disabled,
+      ).toBe(false),
+    );
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the source chat after a delete, which offers to update it', async () => {
+    router.params = { id: 'a' };
+    const { client } = show(<DashboardPage />, two);
+    const chat = ['workspace', 'dashboards', 'chat', 'source'];
+    client.setQueryData(chat, { dashboards: two });
+    vi.spyOn(api, 'deleteDashboard').mockResolvedValue({ undo: { id: 'undo' } } as Awaited<
+      ReturnType<typeof api.deleteDashboard>
+    >);
+    await choose('Pipeline', 'Delete');
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete dashboard' }));
+    await waitFor(() => expect(client.getQueryState(chat)?.isInvalidated).toBe(true));
+    expect(router.navigate).toHaveBeenCalledWith({ to: '/dashboards' });
   });
 });
 
