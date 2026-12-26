@@ -52,6 +52,7 @@ import {
   LoggedByAgents,
   occurredCalendar,
   ParticipantsCell,
+  shownValue,
   withEventValues,
 } from '../events/event-list.js';
 import {
@@ -446,7 +447,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                 <Display
                   key={f.name}
                   field={f}
-                  value={r.fields[f.name]}
+                  value={shownValue(r, f, i18n)}
                   compact
                   textLines={density}
                   references={references}
@@ -512,7 +513,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           }),
         };
       }),
-    [columns, writable, object.class, density, t, isEvent],
+    [columns, writable, object.class, density, t, i18n, isEvent],
   );
 
   const rows = useMemo(

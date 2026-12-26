@@ -318,7 +318,7 @@ export function EventDetailsView({
         </Property>
         <Property label={t`Source`} apiName={apiName('channel')}>
           {event.channel ? (
-            <bdi>{eventChannelLabel(event.channel)}</bdi>
+            <bdi>{eventChannelLabel(event.channel, i18n)}</bdi>
           ) : (
             <Muted>
               <Trans>None</Trans>

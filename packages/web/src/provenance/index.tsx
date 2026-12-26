@@ -1,4 +1,3 @@
-import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Actor, AssertionView, FactSource, FieldView, Provenance } from '@retainer/shared';
 import { Bot, Cog, Plug, UserRound } from 'lucide-react';
@@ -23,29 +22,44 @@ import {
   Stack,
   Tooltip,
 } from '../ui/index.js';
-export function actorLabel(actor: Actor) {
-  return `${actor.name || actor.id}${actor.via ? `, through ${actor.via}` : ''}`;
-}
+import { actorLabel, actorWords } from './actor.js';
 
-const actorWords = {
-  agent: msg`agent`,
-  user: msg`user`,
-  integration: msg`integration`,
-  system: msg`system`,
-};
+const actorIcons = { agent: Bot, user: UserRound, integration: Plug, system: Cog };
 export function ActorBadge({ actor }: { actor: Actor }) {
-  const { t, i18n } = useLingui();
-  const name = actor.name || actor.id;
-  const label = actor.via ? t`${isolate(name)}, through ${isolate(actor.via)}` : name;
-  const Icon = { agent: Bot, user: UserRound, integration: Plug, system: Cog }[actor.type];
+  const { i18n } = useLingui();
+  const label = actorLabel(actor, i18n);
+  const kind = i18n._(actorWords[actor.type]);
+  const Icon = actorIcons[actor.type];
   return (
     <IdentityTag identity={`actor:${actor.type}:${actor.id}`}>
       <Icon size={12} aria-hidden className="shrink-0" />
       <span className="truncate" title={label}>
         <bdi>{label}</bdi>
       </span>
-      <span className="shrink-0">· {i18n._(actorWords[actor.type])}</span>
+      {label === kind ? null : <span className="shrink-0">· {kind}</span>}
     </IdentityTag>
+  );
+}
+/** Who acted, where that is a side note: an icon with the details on hover, focus or tap. */
+export function ActorMark({ actor }: { actor: Actor }) {
+  const { i18n } = useLingui();
+  const label = actorLabel(actor, i18n);
+  const kind = i18n._(actorWords[actor.type]);
+  const Icon = actorIcons[actor.type];
+  return (
+    <Tooltip
+      triggerLabel={label === kind ? kind : `${label} · ${kind}`}
+      content={
+        <>
+          <bdi>{label}</bdi>
+          {label === kind ? null : <Muted small> · {kind}</Muted>}
+        </>
+      }
+    >
+      <IdentityTag identity={`actor:${actor.type}:${actor.id}`}>
+        <Icon size={14} aria-hidden className="my-0.5 shrink-0" />
+      </IdentityTag>
+    </Tooltip>
   );
 }
 /** What a fact rests on: each source event with its quote, or its author alone. */

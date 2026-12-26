@@ -427,6 +427,10 @@ msgstr "Ask an owner or admin of your organization to add you to a workspace."
 msgid "Ask an owner or admin of your organization to create workspaces."
 msgstr "Ask an owner or admin of your organization to create workspaces."
 
+#: src/routes/state.tsx
+msgid "Automation"
+msgstr "Automation"
+
 #: src/accounts/cli-history.ts
 msgid "Automation applied"
 msgstr "Automation applied"
@@ -1300,6 +1304,7 @@ msgid "Installed extensions and available services"
 msgstr "Installed extensions and available services"
 
 #: src/main.tsx
+#: src/routes/state.tsx
 msgid "Integration"
 msgstr "Integration"
 

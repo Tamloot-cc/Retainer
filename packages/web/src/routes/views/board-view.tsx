@@ -32,7 +32,7 @@ import {
   Inset,
   Notice,
 } from '../../ui/index.js';
-import { withEventValues } from '../events/event-list.js';
+import { shownValue, withEventValues } from '../events/event-list.js';
 import type { MoveNotice } from '../records/record-move.js';
 import { useRecordMoves } from '../records/record-move.js';
 import { isWritable } from '../records/write-model.js';
@@ -151,7 +151,7 @@ export function BoardView({
           value: (
             <Display
               field={f}
-              value={record.fields[f.name]}
+              value={shownValue(record, f, i18n)}
               compact
               references={references}
               members={members}

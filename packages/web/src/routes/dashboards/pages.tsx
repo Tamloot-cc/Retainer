@@ -7,7 +7,7 @@ import { lazy, Suspense, useContext, useId, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
 import { useSavedFeatureOpen } from '../../api/feature-activity.js';
 import { isTransientReadError, readWithStaleData } from '../../api/read-errors.js';
-import { actorLabel } from '../../provenance/index.js';
+import { actorLabel } from '../../provenance/actor.js';
 import {
   ActionGroup,
   Button,
@@ -139,7 +139,7 @@ function DashboardDetail({
   dashboard: SavedDashboard;
   refreshFailure: React.ReactNode;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   useSavedFeatureOpen('dashboard', dashboard.id, dashboard.issues.length > 0);
   const { session } = useWorkspace();
   const simple = useSimple();
@@ -299,7 +299,7 @@ function DashboardDetail({
       <div className="flex flex-col gap-4">
         {refreshFailure}
         <p className="text-sm text-muted-foreground">
-          <Trans>Created by</Trans> {actorLabel(dashboard.createdBy)} ·{' '}
+          <Trans>Created by</Trans> {actorLabel(dashboard.createdBy, i18n)} ·{' '}
           {dashboard.visibility === 'workspace' ? t`Shared with workspace` : t`Private`}
         </p>
         {simple && dashboard.issues.length > 0 && !canAsk && (

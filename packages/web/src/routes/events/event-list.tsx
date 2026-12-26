@@ -19,6 +19,7 @@ import { fields } from '../../fields/index.js';
 import { englishI18n } from '../../locales/i18n.js';
 import { Code, FitList, Muted, PanelBody, Popover, Stack } from '../../ui/index.js';
 import { useDeveloper } from '../developer.js';
+import { eventChannelLabel } from '../state.js';
 
 // Event type lists (5.3): the grid of an object list, with an event's
 // built-in columns and links shown as columns beside its fields.
@@ -180,6 +181,12 @@ export function withEventValues<T extends PresentedRecord>(record: T): T {
     },
   };
 }
+
+/** A cell's value to display: an event's source by name, everything else as stored. */
+export const shownValue = (record: PresentedRecord, field: FieldView, i18n: I18n) =>
+  record.event?.channel && field.name === 'channel' && field.readOnly
+    ? eventChannelLabel(record.event.channel, i18n)
+    : record.fields[field.name];
 
 /** The operators the query engine takes on a built-in column; fields keep their own. */
 export function listFilterOperators(field: FieldView): readonly string[] {

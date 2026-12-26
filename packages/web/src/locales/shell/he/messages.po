@@ -427,6 +427,10 @@ msgstr "אפשר לפנות לבעלי הארגון או למנהלי המערכ
 msgid "Ask an owner or admin of your organization to create workspaces."
 msgstr "כדי ליצור סביבות עבודה יש לפנות לבעלי הארגון או למנהל הארגון."
 
+#: src/routes/state.tsx
+msgid "Automation"
+msgstr "אוטומציה"
+
 #: src/accounts/cli-history.ts
 msgid "Automation applied"
 msgstr "אוטומציה הוחלה"
@@ -1300,6 +1304,7 @@ msgid "Installed extensions and available services"
 msgstr "הרחבות מותקנות ושירותים זמינים"
 
 #: src/main.tsx
+#: src/routes/state.tsx
 msgid "Integration"
 msgstr "אינטגרציה"
 
