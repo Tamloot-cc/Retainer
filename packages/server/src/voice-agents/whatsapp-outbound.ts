@@ -57,6 +57,7 @@ import {
 } from './service.js';
 import { sendWithCopy } from './whatsapp-copy.js';
 import { renderWhatsAppTemplate, type WhatsAppProvider } from './whatsapp-provider.js';
+import { twilioDelivery } from './whatsapp-transport.js';
 
 export const whatsappStatusPath = '/voice-agents/hooks/twilio/whatsapp-status';
 const whatsappOperation = ({ capability }: Pick<JobEffect, 'capability'>) =>
@@ -92,24 +93,6 @@ const resultSchema = z.object({
   reason: z.string().nullable(),
 });
 const deliveryRank = { accepted: 0, sent: 1, delivered: 2, read: 3, failed: 2 } as const;
-
-export function twilioDelivery(status: string): WhatsAppDeliveryStatus | undefined {
-  switch (status) {
-    case 'accepted':
-    case 'queued':
-    case 'sending':
-    case 'scheduled':
-      return 'accepted';
-    case 'sent':
-    case 'delivered':
-    case 'read':
-      return status;
-    case 'undelivered':
-    case 'failed':
-    case 'canceled':
-      return 'failed';
-  }
-}
 
 type Receipt = {
   workspace: string;
@@ -312,9 +295,16 @@ export class OutboundWhatsApp {
       await tx`update job_actions set resolved_input=${tx.json(jsonValue(snapshot))} where id=${actionId}`;
       return {
         nonce: submitted.dispatch_nonce,
-        author: await jobAuthor(tx, lease),
-        text: current.summary,
-        buttons: current.template.content.buttons.map((button) => button.text),
+        copy: {
+          workspace: lease.workspaceId,
+          from: envelope.from,
+          to: envelope.to,
+          key: `job:${actionId}`,
+          author: await jobAuthor(tx, lease),
+          kind: 'template' as const,
+          text: current.summary,
+          buttons: current.template.content.buttons.map((button) => button.text),
+        },
       };
     });
     if (!prepared) return;
@@ -326,28 +316,14 @@ export class OutboundWhatsApp {
     }).toString();
     let accepted: Awaited<ReturnType<WhatsAppProvider['send']>>;
     try {
-      const { author, text, buttons } = prepared;
-      const { from, to, sid } = envelope;
-      accepted = await sendWithCopy(
-        this.sql,
-        {
-          workspace: lease.workspaceId,
-          from,
-          to,
-          key: `job:${actionId}`,
-          author,
-          kind: 'template',
-          text,
-          buttons,
-        },
-        () =>
-          this.provider.send({
-            from,
-            to,
-            sid,
-            variables: input.variables,
-            statusCallback: url.href,
-          }),
+      accepted = await sendWithCopy(this.sql, prepared.copy, () =>
+        this.provider.send({
+          from: envelope.from,
+          to: envelope.to,
+          sid: envelope.sid,
+          variables: input.variables,
+          statusCallback: url.href,
+        }),
       );
     } catch (error) {
       const outcome =

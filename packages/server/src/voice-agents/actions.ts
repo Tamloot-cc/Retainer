@@ -82,12 +82,13 @@ import {
   storedValue,
   toolValue,
 } from './values.js';
-import { type MessageCopy, providerRejected, sendWithCopy } from './whatsapp-copy.js';
+import { type MessageCopy, sendWithCopy } from './whatsapp-copy.js';
 import {
   renderWhatsAppTemplate,
   twilioTemplates,
   type WhatsAppProvider,
 } from './whatsapp-provider.js';
+import { providerRejected } from './whatsapp-transport.js';
 
 type Args = Record<string, unknown>;
 type StoredAction = {

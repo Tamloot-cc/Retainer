@@ -13,11 +13,8 @@ import {
   type OutboundCalls,
 } from '../../voice-agents/outbound.js';
 import { streamTwiml } from '../../voice-agents/twilio.js';
-import {
-  type OutboundWhatsApp,
-  twilioDelivery,
-  whatsappStatusPath,
-} from '../../voice-agents/whatsapp-outbound.js';
+import { type OutboundWhatsApp, whatsappStatusPath } from '../../voice-agents/whatsapp-outbound.js';
+import { twilioDelivery } from '../../voice-agents/whatsapp-transport.js';
 import { saveReceived } from '../../whatsapp-channel/messages.js';
 
 const callPath = '/voice-agents/hooks/twilio/call';

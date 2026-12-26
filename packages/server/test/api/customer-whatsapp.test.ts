@@ -19,7 +19,7 @@ import { saveReceived } from '../../src/whatsapp-channel/messages.js';
 import { sweepVoiceAgents } from '../../src/worker/voice-agents.js';
 import { startTestApp } from '../helpers/app.js';
 import { bookingActions } from '../helpers/customer-booking.js';
-import { createTestDatabase, type TestDatabase, useTestDatabase } from '../helpers/db.js';
+import { createTestDatabase, holdLock, type TestDatabase, useTestDatabase } from '../helpers/db.js';
 
 useTestDatabase({ perTestPools: true });
 /** Each test gets its own database: the line number is assigned once per database. */
@@ -1155,28 +1155,17 @@ it('copies messages nobody answers, and from people who hide their number', asyn
 it.each(['fails', 'hangs'])('answers exactly once while saving a copy %s', async (problem) => {
   const f = await fixture();
   await setCustomerNumberWhatsApp(db.owner, line, true);
-  let release = () => {};
-  let held: Promise<unknown> = Promise.resolve();
-  if (problem === 'fails') {
-    await db.owner`alter table whatsapp_number_chats rename to missing_chats`;
-  } else {
-    await new Promise<void>((locked) => {
-      held = db.owner.begin(async (tx) => {
-        await tx`lock table whatsapp_number_chats in access exclusive mode`;
-        locked();
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
-      });
-    });
-  }
+  const lock =
+    problem === 'hangs'
+      ? await holdLock(db, (tx) => tx`lock table whatsapp_number_chats in access exclusive mode`)
+      : undefined;
+  if (!lock) await db.owner`alter table whatsapp_number_chats rename to missing_chats`;
   expect((await message(f, 'Are you open?')).status).toBe(200);
   expect(await f.drain()).toBe(1);
   await f.sweep();
-  release();
-  await held;
+  await lock?.release();
   // The page misses both, and nothing saves them late.
-  if (problem === 'hangs') expect(await copies()).toEqual([]);
+  if (lock) expect(await copies()).toEqual([]);
   expect(f.sent).toEqual([{ from: line, to: customer, body: 'Thanks, noted.' }]);
   expect((await messages()).map(({ status }) => status)).toEqual(['sent']);
 });

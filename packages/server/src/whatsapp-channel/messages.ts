@@ -46,12 +46,11 @@ export type SentMessage = {
 };
 
 export function saveReceived(sql: Sql, message: ReceivedMessage): Promise<void> {
-  const deadline = Date.now() + SAVE_WAIT_MS;
-  return withoutFailing(
+  return withoutFailing((limitTime) =>
     sql.begin(async (transaction) => {
       const tx = transaction as unknown as Tx;
-      await limitTime(tx, deadline);
-      const number = normalizePhone(message.to);
+      await limitTime(tx);
+      const number = address(message.to);
       const [route] = await tx<{ workspace: string | null }[]>`
         select retainer_customer_message_workspace(${number}, ${message.sid}) as workspace`;
       const workspace = route?.workspace;
@@ -62,21 +61,27 @@ export function saveReceived(sql: Sql, message: ReceivedMessage): Promise<void> 
 }
 
 async function receive(tx: Tx, workspace: string, number: string, message: ReceivedMessage) {
-  const contact = message.from.startsWith('+') ? normalizePhone(message.from) : message.from;
-  const chat = await lockChat(tx, workspace, number, contact, message.at);
+  const contact = address(message.from);
+  await tx`insert into whatsapp_number_chats (workspace_id, number, contact, last_message_at)
+    values (${workspace}, ${number}, ${contact}, ${message.at})
+    on conflict (workspace_id, number, contact) do nothing`;
+  const [chat] = await tx<{ id: string }[]>`select id from whatsapp_number_chats
+    where workspace_id = ${workspace} and number = ${number} and contact = ${contact} for update`;
+  if (!chat) throw new Error('WhatsApp chat insertion returned no row');
   // The provider may deliver a message again. The chat's lock makes this check final.
-  const [seen] = await tx`select 1 from whatsapp_number_messages
-    where workspace_id = ${workspace} and key = ${message.sid}`;
-  if (seen) return;
-  const [recent] = await tx<{ count: number }[]>`select count(*)::int as count
-    from whatsapp_number_messages where workspace_id = ${workspace} and chat_id = ${chat}
-      and direction = 'in' and sent_at > ${message.at}::timestamptz - interval '1 hour'`;
-  const saved = (recent?.count ?? 0) < SAVED_PER_HOUR;
+  const [prior] = await tx<{ seen: boolean; recent: number }[]>`select
+    exists(select 1 from whatsapp_number_messages
+      where workspace_id = ${workspace} and key = ${message.sid}) as seen,
+    (select count(*)::int from whatsapp_number_messages
+      where workspace_id = ${workspace} and chat_id = ${chat.id} and direction = 'in'
+        and sent_at > ${message.at}::timestamptz - interval '1 hour') as recent`;
+  if (prior?.seen) return;
+  const saved = (prior?.recent ?? 0) < SAVED_PER_HOUR;
   if (saved)
     await tx`insert into whatsapp_number_messages
       (workspace_id, chat_id, key, direction, kind, text, media_id, media_type,
         provider_message_id, sent_at)
-      values (${workspace}, ${chat}, ${message.sid}, 'in',
+      values (${workspace}, ${chat.id}, ${message.sid}, 'in',
         ${message.attachment ? 'attachment' : 'text'}, ${message.body.trim() || null},
         ${message.attachment?.id ?? null}, ${message.attachment?.type ?? null},
         ${message.sid}, ${message.at})`;
@@ -85,69 +90,64 @@ async function receive(tx: Tx, workspace: string, number: string, message: Recei
       last_inbound_at = greatest(last_inbound_at, ${message.at}),
       contact_name = coalesce(${message.profileName ?? null}, contact_name),
       unsaved_messages = unsaved_messages + ${saved ? 0 : 1}
-    where workspace_id = ${workspace} and id = ${chat}`;
+    where workspace_id = ${workspace} and id = ${chat.id}`;
 }
 
 export function saveSent(sql: Sql, message: SentMessage): Promise<void> {
   const { workspace } = message;
-  const deadline = Date.now() + SAVE_WAIT_MS;
-  return withoutFailing(
+  return withoutFailing((limitTime) =>
     inWorkspace(sql, workspace, async (tx) => {
-      await limitTime(tx, deadline);
-      const chat = await lockChat(tx, workspace, message.from, message.to, message.at);
+      await limitTime(tx);
+      const [chat] = await tx<{ id: string }[]>`insert into whatsapp_number_chats as chat
+        (workspace_id, number, contact, last_message_at)
+        values (${workspace}, ${address(message.from)}, ${address(message.to)}, ${message.at})
+        on conflict (workspace_id, number, contact) do update
+          set last_message_at = greatest(chat.last_message_at, excluded.last_message_at)
+        returning id`;
+      if (!chat) throw new Error('WhatsApp chat insertion returned no row');
       // A later try updates its message, and nothing takes back one that was sent.
-      await tx`insert into whatsapp_number_messages
+      await tx`insert into whatsapp_number_messages as message
         (workspace_id, chat_id, key, direction, author, kind, text, buttons, status,
           provider_message_id, sent_at)
-        values (${workspace}, ${chat}, ${message.key}, 'out',
+        values (${workspace}, ${chat.id}, ${message.key}, 'out',
           ${tx.json(jsonValue(message.author))}, ${message.kind}, ${message.text},
           ${message.buttons ?? []}, ${message.status}, ${message.providerMessageId ?? null},
           ${message.at})
         on conflict (workspace_id, key) do update set status = excluded.status,
           provider_message_id =
-            coalesce(excluded.provider_message_id, whatsapp_number_messages.provider_message_id)
-          where whatsapp_number_messages.status <> 'sent'`;
-      await tx`update whatsapp_number_chats
-        set last_message_at = greatest(last_message_at, ${message.at})
-        where workspace_id = ${workspace} and id = ${chat}`;
+            coalesce(excluded.provider_message_id, message.provider_message_id)
+          where message.status <> 'sent'`;
     }),
   );
 }
 
-/** The chat of one workspace number and one contact, created if new, and locked. */
-async function lockChat(tx: Tx, workspace: string, number: string, contact: string, at: Date) {
-  await tx`insert into whatsapp_number_chats (workspace_id, number, contact, last_message_at)
-    values (${workspace}, ${number}, ${contact}, ${at})
-    on conflict (workspace_id, number, contact) do nothing`;
-  const [chat] = await tx<{ id: string }[]>`select id from whatsapp_number_chats
-    where workspace_id = ${workspace} and number = ${number} and contact = ${contact} for update`;
-  if (!chat) throw new Error('WhatsApp chat insertion returned no row');
-  return chat.id;
-}
+/** One form for each phone number, so a chat is never split. An ID stays as it is. */
+const address = (value: string) => (value.startsWith('+') ? normalizePhone(value) : value);
 
 /**
- * Gives the connection back by the time the caller stops waiting, as a pool
- * may have only one: a copy that got its connection too late does nothing.
+ * Runs a save its caller can't fail or wait long for. The save calls
+ * `limitTime` first, so it gives its connection back by the time the caller
+ * goes on: a pool may have only one.
  */
-async function limitTime(tx: Tx, deadline: number) {
-  if (Date.now() >= deadline) throw tooLate();
-  await tx`select set_config('lock_timeout', ${String(LOCK_MS)}, true),
-    set_config('statement_timeout', ${String(SAVE_WAIT_MS / 2)}, true)`;
-}
-
-const tooLate = () => new Error('it took too long');
-
-async function withoutFailing(save: Promise<unknown>) {
+async function withoutFailing(save: (limitTime: (tx: Tx) => Promise<void>) => Promise<unknown>) {
+  const deadline = Date.now() + SAVE_WAIT_MS;
+  const tooLate = () => new Error('it took too long');
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(tooLate()), SAVE_WAIT_MS);
   });
+  const limitTime = async (tx: Tx) => {
+    // It waited too long for a connection.
+    if (Date.now() >= deadline) throw tooLate();
+    await tx`select set_config('lock_timeout', ${String(LOCK_MS)}, true),
+      set_config('statement_timeout', ${String(SAVE_WAIT_MS / 2)}, true)`;
+  };
   try {
-    await Promise.race([save, late]);
+    await Promise.race([save(limitTime), late]);
   } catch (error) {
     // The database's own message can quote the text, so only its code is logged.
     const { code } = error as { code?: string };
-    log.warn(`Could not save a copy of a WhatsApp message: ${code ?? (error as Error).name}`);
+    log.warn(`Could not save a copy of a WhatsApp message: ${code ?? (error as Error).message}`);
   } finally {
     clearTimeout(timer);
   }

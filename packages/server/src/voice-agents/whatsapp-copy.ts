@@ -1,14 +1,10 @@
 import type { Sql } from '../db/client.js';
 import { type SentMessage, saveSent } from '../whatsapp-channel/messages.js';
 import { CustomerSendRefused } from './service.js';
-import type { WhatsAppProvider } from './whatsapp-transport.js';
+import { providerRejected, type WhatsAppProvider } from './whatsapp-transport.js';
 
 export type MessageCopy = Omit<SentMessage, 'status' | 'providerMessageId' | 'at'>;
 type Accepted = Awaited<ReturnType<WhatsAppProvider['send']>>;
-
-/** The provider took the request but already says the message won't go out. */
-export const providerRejected = ({ status, errorCode }: Accepted) =>
-  !!errorCode || ['failed', 'undelivered', 'canceled'].includes(status);
 
 /**
  * Sends a WhatsApp message, then saves a copy for the WhatsApp page. The
