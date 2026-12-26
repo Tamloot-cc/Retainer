@@ -471,10 +471,6 @@ msgstr "1 needs you"
 msgid "a {text}"
 msgstr "a {text}"
 
-#: src/routes/extensions/detail.tsx
-msgid "A completed scan can still have pending or failed imports."
-msgstr "A completed scan can still have pending or failed imports."
-
 #: src/routes/jobs/plain.ts
 msgid "a field"
 msgstr "a field"
@@ -679,6 +675,10 @@ msgstr "Affected phone lines ·"
 #: src/routes/automations/setup-tab.tsx
 msgid "After {0} days"
 msgstr "After {0} days"
+
+#: src/routes/extensions/detail.tsx
+msgid "After a check, some imports can still be waiting or have failed."
+msgstr "After a check, some imports can still be waiting or have failed."
 
 #: src/routes/automations/copy.ts
 #: src/routes/jobs/plain.ts

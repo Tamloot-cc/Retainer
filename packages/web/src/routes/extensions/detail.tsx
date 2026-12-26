@@ -733,7 +733,7 @@ export function SourceSyncStatus({ installationId }: { installationId: string })
         <Trans>failed imports</Trans>
       </p>
       <Muted small>
-        <Trans>A completed scan can still have pending or failed imports.</Trans>
+        <Trans>After a check, some imports can still be waiting or have failed.</Trans>
       </Muted>
     </section>
   );

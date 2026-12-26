@@ -267,9 +267,7 @@ describe('extension pages and human approval', () => {
     mount(<SourceSyncStatus installationId="installation" />);
     expect(await screen.findByText(/Last successful scan:/)).toBeTruthy();
     expect(screen.getByText('4 pending imports · 2 failed imports')).toBeTruthy();
-    expect(
-      screen.getByText(/A completed scan can still have pending or failed imports/),
-    ).toBeTruthy();
+    expect(screen.getByText(/some imports can still be waiting or have failed/)).toBeTruthy();
   });
   it('defaults contact creation safely and makes sharing consent explicit before review', async () => {
     const choices = {
