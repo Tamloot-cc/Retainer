@@ -129,8 +129,22 @@ const ownOptions: Record<string, readonly (keyof Options)[]> = {
   'page link': ['version', 'reviewed', 'inputs', 'recipient', 'context', 'expires', 'label'],
   'page get-link': ['url'],
   'page submissions': ['page', 'version', 'link', 'deleted'],
-  'whatsapp chats': ['object', 'unmatched'],
+  'whatsapp chats': ['unmatched'],
 };
+/** Every option these commands take, besides the ones all commands share. */
+const onlyOptions: Record<string, readonly (keyof Options)[]> = {
+  'whatsapp chats': ['query', 'object', 'unmatched', 'record', 'number', 'cursor'],
+  'whatsapp chat': ['cursor'],
+  'whatsapp page': [],
+};
+const sharedOptions: readonly string[] = [
+  'json',
+  'help',
+  'server',
+  'workspace',
+  'remote',
+  'reason',
+] satisfies (keyof Options)[];
 const allOwnOptions = [...new Set(Object.values(ownOptions).flat())];
 
 const idempotentJobs = new Set(['job note', 'job-plan run-now']);
@@ -188,8 +202,14 @@ function validateArguments(command: string, args: string[], options: Options) {
     throw new Usage('Give one --record <id>.');
   if (command === 'records delete-impact' && !options.record?.length)
     throw new Usage('Give at least one --record <id>.');
-  const misplaced = allOwnOptions.find(
-    (name) => options[name] !== undefined && !ownOptions[command]?.includes(name),
+  const only = onlyOptions[command];
+  const given = (Object.keys(options) as (keyof Options)[]).filter(
+    (name) => options[name] !== undefined,
+  );
+  const misplaced = given.find((name) =>
+    only
+      ? !only.includes(name) && !sharedOptions.includes(name)
+      : allOwnOptions.includes(name) && !ownOptions[command]?.includes(name),
   );
   if (misplaced) throw new Usage(`--${misplaced} does not apply to retainer ${command}.`);
   if (command === 'page create') required(options.title, '--title <title>');

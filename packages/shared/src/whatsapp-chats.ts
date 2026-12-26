@@ -84,10 +84,5 @@ export const whatsAppChatFilters = {
     .optional()
     .describe('Only chats on this number of the workspace.'),
 };
-export type WhatsAppChatFilters = {
-  search?: string | undefined;
-  object?: string | undefined;
-  unmatched?: boolean | undefined;
-  record?: string | undefined;
-  number?: string | undefined;
-};
+const chatFilters = z.object(whatsAppChatFilters);
+export type WhatsAppChatFilters = z.infer<typeof chatFilters>;

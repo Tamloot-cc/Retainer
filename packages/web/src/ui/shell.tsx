@@ -41,7 +41,6 @@ import logOutAnimation from 'react-useanimations/lib/logOut';
 import mailAnimation from 'react-useanimations/lib/mail';
 import mapPinAnimation from 'react-useanimations/lib/mapPin';
 import chatAnimation from 'react-useanimations/lib/messageCircle';
-import whatsappAnimation from 'react-useanimations/lib/messageSquare';
 import messageSquareAnimation from 'react-useanimations/lib/messageSquare';
 import monitorAnimation from 'react-useanimations/lib/monitor';
 import phoneAnimation from 'react-useanimations/lib/phone';
@@ -663,7 +662,7 @@ function Sidebar({
         {whatsappOn && showTool('whatsapp') ? (
           <NavLink
             to="/whatsapp"
-            icon={whatsappAnimation}
+            icon={messageSquareAnimation}
             label={t`WhatsApp`}
             collapsed={collapsed}
             onNavigate={onNavigate}

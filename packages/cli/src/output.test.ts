@@ -577,7 +577,9 @@ it.each([
   [['page', 'publish', 'page', '--revision', '1', '--inputs', '{}'], '--inputs'],
   [['page', 'links', 'page', '--deleted'], '--deleted'],
   [['page', 'submissions', '--record', 'a', '--record', 'b'], '--record'],
-] as const)('validates page usage before login for %j', async (args, message) => {
+  [['whatsapp', 'chat', 'c1', '--query', 'refund'], '--query'],
+  [['whatsapp', 'chats', '--channel', 'x'], '--channel'],
+] as const)('validates usage before login for %j', async (args, message) => {
   await expect(command(...args)).resolves.toMatchObject({
     code: 2,
     data: { error: 'invalid_usage', message: expect.stringContaining(message) },

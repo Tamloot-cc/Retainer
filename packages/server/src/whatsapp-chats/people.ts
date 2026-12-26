@@ -2,6 +2,7 @@ import type { RecordReference } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { invalid, notFound } from '../errors.js';
 import { phoneTail, samePhone } from '../records/derive.js';
+import { followMerges } from '../records/participant-matches.js';
 import { references } from '../records/references.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 
@@ -88,12 +89,8 @@ export async function filterRecord(
   schema: CompiledSchema,
   id: string,
 ): Promise<string> {
-  const [row] = await tx<{ id: string }[]>`select record.id from records held
-    join records record on record.workspace_id = held.workspace_id
-      and record.id = coalesce(held.merged_into_id, held.id)
-    where held.workspace_id = ${workspaceId} and held.id = ${id}
-      and record.deleted_at is null and record.private_to_user is null
-      and record.object_type_id = any(${schema.entityTypeIds}::uuid[])`;
-  if (!row) throw notFound('record');
+  const [row] = await followMerges(tx, workspaceId, [id], true);
+  if (!row || row.deleted_at || !schema.entityTypeIds.includes(row.object_type_id))
+    throw notFound('record');
   return row.id;
 }

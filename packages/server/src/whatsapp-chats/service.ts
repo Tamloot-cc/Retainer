@@ -54,17 +54,26 @@ function refuseExtensions(caller: Caller) {
     throw forbidden('extensions cannot use the WhatsApp page; ask a person or their agent');
 }
 
+function inPage<T>(
+  host: WhatsAppChatsHost,
+  caller: Caller,
+  write: boolean,
+  fn: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  refuseExtensions(caller);
+  return inWorkspace(host.sql, caller.workspaceId, async (tx) => {
+    await lockSchemaShared(tx, caller.workspaceId);
+    await admitCaller(tx, caller, write);
+    return fn(tx);
+  });
+}
+
 function inChats<T>(
   host: WhatsAppChatsHost,
   caller: Caller,
   fn: (tx: Tx, schema: CompiledSchema) => Promise<T>,
 ): Promise<T> {
-  refuseExtensions(caller);
-  if (!caller.scopes.includes('read') && !caller.scopes.includes('admin'))
-    throw forbidden('this needs the "read" scope');
-  return inWorkspace(host.sql, caller.workspaceId, async (tx) => {
-    await lockSchemaShared(tx, caller.workspaceId);
-    await admitCaller(tx, caller, false);
+  return inPage(host, caller, false, async (tx) => {
     if (!(await whatsappPageOn(tx, caller.workspaceId)))
       throw new AppError(
         409,
@@ -77,12 +86,10 @@ function inChats<T>(
   });
 }
 
-const visiblePhone = (contact: string) => (contact.startsWith('+') ? contact : null);
-
-const present = ({ contact, contactName, ...chat }: StoredChat, people: People): WhatsAppChat => ({
+const present = ({ phone, contactName, ...chat }: StoredChat, people: People): WhatsAppChat => ({
   ...chat,
-  contact: { phone: visiblePhone(contact), name: contactName },
-  records: people.get(contact) ?? [],
+  contact: { phone, name: contactName },
+  records: (phone && people.get(phone)) || [],
 });
 
 /** The digits to look for in a phone number, or null when the text isn't one. */
@@ -140,7 +147,7 @@ export function listWhatsAppChats(
         tx,
         workspaceId,
         schema,
-        chats.flatMap(({ contact }) => visiblePhone(contact) ?? []),
+        chats.flatMap(({ phone }) => phone ?? []),
       ));
     return { chats: chats.map((chat) => present(chat, people)), nextCursor };
   });
@@ -157,8 +164,7 @@ export function getWhatsAppChat(
     const { workspaceId } = caller;
     const chat = await getChat(tx, workspaceId, id);
     if (!chat) throw notFound('WhatsApp chat');
-    const phone = visiblePhone(chat.contact);
-    const people = await matchPeople(tx, workspaceId, schema, phone ? [phone] : []);
+    const people = await matchPeople(tx, workspaceId, schema, chat.phone ? [chat.phone] : []);
     return {
       chat: present(chat, people),
       ...(await listMessages(tx, workspaceId, id, paging)),
@@ -190,12 +196,7 @@ export function getWhatsAppPage(
   host: WhatsAppChatsHost,
   caller: Caller,
 ): Promise<WhatsAppPageState> {
-  refuseExtensions(caller);
-  return inWorkspace(host.sql, caller.workspaceId, async (tx) => {
-    await lockSchemaShared(tx, caller.workspaceId);
-    await admitCaller(tx, caller, false);
-    return pageState(host, tx, caller.workspaceId);
-  });
+  return inPage(host, caller, false, (tx) => pageState(host, tx, caller.workspaceId));
 }
 
 /** An Admin's switch, or their trusted agent's. Turning it off never depends on a number. */
@@ -205,15 +206,12 @@ export function setWhatsAppPage(
   on: boolean,
 ): Promise<WhatsAppPageState> {
   refuseExtensions(caller);
-  if (caller.staff) throw forbidden(`Only a workspace Admin can ${DECISION}.`);
   const person = caller.actor.type === 'user';
-  if (person && !caller.scopes.includes('admin'))
+  if (caller.staff || (person && !caller.scopes.includes('admin')))
     throw forbidden(`Only a workspace Admin can ${DECISION}.`);
   if (!person && !trustConnection(caller)) throw trustRequired('admin', DECISION);
-  return inWorkspace(host.sql, caller.workspaceId, async (tx) => {
+  return inPage(host, caller, true, async (tx) => {
     const { workspaceId } = caller;
-    await lockSchemaShared(tx, workspaceId);
-    await admitCaller(tx, caller, true);
     const { actor } = await decideAs(tx, caller, 'admin', DECISION);
     if (on && !(await host.whatsappNumbers(tx, workspaceId)).length)
       throw new AppError(

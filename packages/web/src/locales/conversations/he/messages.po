@@ -899,7 +899,7 @@ msgstr "לא ניתן היה לרענן את האוטומציה"
 msgid "Couldn’t refresh what the agent did"
 msgstr "לא ניתן לרענן את פעולות הסוכן"
 
-#: src/routes/whatsapp/list.tsx
+#: src/routes/whatsapp/parts.tsx
 msgid "Couldn’t refresh. These chats may be out of date."
 msgstr "הרענון נכשל. ייתכן שהצ׳אטים לא מעודכנים."
 
@@ -3003,7 +3003,7 @@ msgstr "ניסה, אך הפעולה נכשלה"
 #: src/routes/agent/messages.tsx
 #: src/routes/events/activity.tsx
 #: src/routes/recordings/event-notes.tsx
-#: src/routes/whatsapp/list.tsx
+#: src/routes/whatsapp/parts.tsx
 msgid "Try again"
 msgstr "ניסיון נוסף"
 

@@ -5,14 +5,15 @@ import { likeLiteral } from '../records/query.js';
 
 /**
  * Reads the stored chats and messages. It says nothing of who a contact is in
- * the workspace: `contact` is a phone number starting with "+", or WhatsApp's
- * ID for someone who hides theirs.
+ * the workspace. A stored contact is a phone number starting with "+", or
+ * WhatsApp's ID for someone who hides theirs.
  */
 
 export type StoredChat = {
   id: string;
   number: string;
-  contact: string;
+  /** Null when the contact hides it. */
+  phone: string | null;
   contactName: string | null;
   lastMessage: WhatsAppChatMessage | null;
   lastMessageAt: string;
@@ -66,7 +67,7 @@ const presentMessage = (row: MessageRow): WhatsAppChatMessage => ({
 const presentChat = (row: ChatRow): StoredChat => ({
   id: row.id,
   number: row.number,
-  contact: row.contact,
+  phone: row.contact.startsWith('+') ? row.contact : null,
   contactName: row.contact_name,
   lastMessage: row.last_message && presentMessage(row.last_message),
   lastMessageAt: row.last_message_at.toISOString(),

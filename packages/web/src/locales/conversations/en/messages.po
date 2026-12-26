@@ -899,7 +899,7 @@ msgstr "Couldn’t refresh this automation"
 msgid "Couldn’t refresh what the agent did"
 msgstr "Couldn’t refresh what the agent did"
 
-#: src/routes/whatsapp/list.tsx
+#: src/routes/whatsapp/parts.tsx
 msgid "Couldn’t refresh. These chats may be out of date."
 msgstr "Couldn’t refresh. These chats may be out of date."
 
@@ -3003,7 +3003,7 @@ msgstr "Tried, but it didn't work"
 #: src/routes/agent/messages.tsx
 #: src/routes/events/activity.tsx
 #: src/routes/recordings/event-notes.tsx
-#: src/routes/whatsapp/list.tsx
+#: src/routes/whatsapp/parts.tsx
 msgid "Try again"
 msgstr "Try again"
 

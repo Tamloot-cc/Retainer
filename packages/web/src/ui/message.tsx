@@ -87,8 +87,8 @@ export function Bubble({
 
 /**
  * A chat's scrolling thread (shadcn/ui Message Scroller). It opens at the
- * latest question, or at the `end` of a chat between people, follows a reply while the person stays at the bottom, and
- * settles a new question near the top so its answer streams in under it.
+ * latest question, or at the `end` of a chat between people. It follows a reply
+ * while the person stays at the bottom, and settles a new question near the top so its answer streams in under it.
  */
 export function MessageScroller({
   className,

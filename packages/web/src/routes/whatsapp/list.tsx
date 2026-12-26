@@ -1,7 +1,7 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { WhatsAppChat } from '@retainer/shared';
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkspace } from '../../api/client.js';
 import { useUiFormat } from '../../locales/format.js';
 import { actorName } from '../../provenance/actor.js';
@@ -11,27 +11,18 @@ import {
   ChatBlank,
   ChatFilters,
   ChatGhosts,
-  ChatNote,
   ChatRow,
   ChatRows,
   ChatSearch,
   ChatTools,
-  ContactAvatar,
   Inset,
   NewChats,
-  ReachEnd,
   SelectMenu,
 } from '../../ui/index.js';
-import { failedToLoad, QueryError, ReadMore, useDebounced } from '../state.js';
+import { failedToLoad, QueryError, useDebounced } from '../state.js';
+import { ChatAvatar, MoreOnReach, RefreshFailed } from './parts.js';
 import { type useChats, useSteadyChats, type WhatsAppSearch } from './state.js';
-import {
-  chatObjects,
-  chatTitle,
-  contactName,
-  messageSummary,
-  messageTrouble,
-  rowTime,
-} from './words.js';
+import { chatObjects, chatTitle, messageSummary, messageTrouble, rowTime } from './words.js';
 
 const EVERYONE = '';
 /** Not an object's name: those start with a letter. */
@@ -58,11 +49,9 @@ export function ChatFinder({ search, numbers }: { search: WhatsAppSearch; number
       search: (prev: WhatsAppSearch) => ({ ...prev, ...change }),
       replace: true,
     });
-  const current = useRef(search.q ?? '');
-  current.current = search.q ?? '';
   // biome-ignore lint/correctness/useExhaustiveDependencies: only typing that settled searches.
   useEffect(() => {
-    if (settled !== current.current) narrow({ q: settled || undefined });
+    if (settled !== (search.q ?? '')) narrow({ q: settled || undefined });
   }, [settled]);
   const objects = schema.objects.filter(
     (object) => object.class === 'entity' && object.fields.some(({ type }) => type === 'phones'),
@@ -117,7 +106,7 @@ export function ChatFinder({ search, numbers }: { search: WhatsAppSearch; number
   );
 }
 
-function Row({
+const Row = memo(function Row({
   chat,
   search,
   showNumber,
@@ -137,13 +126,7 @@ function Row({
         params: { chat: chat.id },
         search: { ...search, record: undefined },
       }}
-      avatar={
-        <ContactAvatar
-          name={contactName(chat, i18n)?.replace(/^~/, '') ?? null}
-          object={objects[0]?.name}
-          several={chat.records.length > 1}
-        />
-      }
+      avatar={<ChatAvatar chat={chat} />}
       name={chatTitle(chat, i18n)}
       time={<time dateTime={chat.lastMessageAt}>{rowTime(chat.lastMessageAt, i18n)}</time>}
       author={last?.author ? actorName(last.author, i18n) : undefined}
@@ -165,7 +148,7 @@ function Row({
       trouble={last ? messageTrouble(last, i18n) : undefined}
     />
   );
-}
+});
 
 /** Mount one for each search: a new search starts a new order. */
 export function ChatList({
@@ -220,18 +203,7 @@ export function ChatList({
             ) : null
           }
           after={
-            query.isFetchNextPageError ? (
-              <Inset>
-                <ReadMore
-                  compact
-                  query={query}
-                  label={t`Show more`}
-                  failure={t`Couldn’t load more chats`}
-                />
-              </Inset>
-            ) : query.hasNextPage ? (
-              <ReachEnd busy={query.isFetching} onReach={() => void query.fetchNextPage()} />
-            ) : null
+            <MoreOnReach query={query} label={t`Show more`} failure={t`Couldn’t load more chats`} />
           }
         >
           {chats.map((chat) => (
@@ -277,36 +249,5 @@ export function ChatList({
       )}
       <RefreshFailed query={query} />
     </>
-  );
-}
-
-/** What is on screen stays when a refresh fails, and says so. */
-export function RefreshFailed({
-  query,
-}: {
-  query: {
-    error: Error | null;
-    isFetchNextPageError: boolean;
-    isFetching: boolean;
-    refetch: () => unknown;
-  };
-}) {
-  const { t } = useLingui();
-  if (!query.error || query.isFetchNextPageError) return null;
-  return (
-    <ChatNote>
-      <span>
-        <Trans>Couldn’t refresh. These chats may be out of date.</Trans>
-      </span>
-      <Button
-        variant="ghost"
-        size="small"
-        touch
-        disabled={query.isFetching}
-        onClick={() => void query.refetch()}
-      >
-        {t`Try again`}
-      </Button>
-    </ChatNote>
   );
 }

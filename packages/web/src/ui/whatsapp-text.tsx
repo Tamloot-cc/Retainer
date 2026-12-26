@@ -52,13 +52,15 @@ function blocks(text: string): Block[] {
 
 const words = (run: Run): string => (typeof run === 'string' ? run : run.runs.map(words).join(''));
 
-/** The words of a message on one line, without its formatting marks. */
-export const whatsAppPlain = (text: string) =>
-  blocks(text)
+const plain = (list: Block[]) =>
+  list
     .map((block) => (block.kind === 'code' ? block.text : block.runs.map(words).join('')))
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+/** The words of a message on one line, without its formatting marks. */
+export const whatsAppPlain = (text: string) => plain(blocks(text));
 
 function styled(list: Run[]): ReactNode[] {
   return list.map((run, i) => {
@@ -75,9 +77,10 @@ function styled(list: Run[]): ReactNode[] {
 
 /** A message as WhatsApp shows it, reading the way its own language does. */
 export function WhatsAppText({ children }: { children: string }) {
+  const parts = blocks(children);
   return (
-    <div dir={textDirection(whatsAppPlain(children))} className="wrap-anywhere">
-      {blocks(children).map((block, i) => {
+    <div dir={textDirection(plain(parts))} className="wrap-anywhere">
+      {parts.map((block, i) => {
         // biome-ignore lint/suspicious/noArrayIndexKey: the lines of a sent message never reorder.
         const key = i;
         if (block.kind === 'code')

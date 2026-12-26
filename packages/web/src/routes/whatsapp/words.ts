@@ -10,12 +10,15 @@ import { objectLabel } from '../state.js';
 export function contactName({ records, contact }: WhatsAppChat, i18n: I18n): string | null {
   if (records.length)
     return records.map(({ label }) => label || i18n._(msg`Untitled record`)).join(', ');
-  // As WhatsApp marks a name that people gave themselves.
-  return contact.name ? `~${contact.name}` : null;
+  return contact.name;
 }
 
-export const chatTitle = (chat: WhatsAppChat, i18n: I18n): string =>
-  contactName(chat, i18n) ?? chat.contact.phone ?? i18n._(msg`Hidden number`);
+export function chatTitle(chat: WhatsAppChat, i18n: I18n): string {
+  const name = contactName(chat, i18n);
+  // As WhatsApp marks a name that people gave themselves.
+  if (name) return chat.records.length ? name : `~${name}`;
+  return chat.contact.phone ?? i18n._(msg`Hidden number`);
+}
 
 /** The objects of the people a chat is with, each once. */
 export const chatObjects = ({ records }: WhatsAppChat, schema: SchemaDescription) =>

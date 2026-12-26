@@ -2,11 +2,12 @@ import { RetainerApiError } from '@retainer/sdk';
 import type { WhatsAppChat, WhatsAppChatFilters, WhatsAppPageState } from '@retainer/shared';
 import {
   type QueryClient,
+  queryOptions,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { api, useAuth, useWorkspace } from '../../api/client.js';
 import { readWithStaleData, staleRead } from '../../api/read-errors.js';
 import { byCursor } from '../state.js';
@@ -48,28 +49,26 @@ function forgetChats(client: QueryClient, workspaceId: string) {
     client.removeQueries({ queryKey: [...whatsAppKey(workspaceId), part], type: 'inactive' });
 }
 
-/** Whether the page is on, and the workspace's WhatsApp numbers. */
-export function useWhatsAppPage(enabled = true) {
-  const { session } = useWorkspace();
-  return useQuery({
-    queryKey: pageKey(session.workspace.id),
+const pageQuery = (workspaceId: string) =>
+  queryOptions({
+    queryKey: pageKey(workspaceId),
     queryFn: staleRead(async ({ client, signal }) => {
       const state = await api.whatsAppPage(signal);
-      if (!state.on) forgetChats(client, session.workspace.id);
+      if (!state.on) forgetChats(client, workspaceId);
       return state;
     }),
-    enabled,
   });
+
+/** Whether the page is on, and the workspace's WhatsApp numbers. */
+export function useWhatsAppPage() {
+  const { session } = useWorkspace();
+  return useQuery(pageQuery(session.workspace.id));
 }
 
 /** For the sidebar: what the session said when it opened, until the page or its switch says more. */
 export function useWhatsAppOn(): boolean {
   const { session } = useAuth();
-  const { data } = useQuery({
-    queryKey: pageKey(session.workspace.id),
-    queryFn: ({ signal }) => api.whatsAppPage(signal),
-    enabled: false,
-  });
+  const { data } = useQuery({ ...pageQuery(session.workspace.id), enabled: false });
   return data?.on ?? session.whatsappPage === true;
 }
 
@@ -77,15 +76,12 @@ export function useKeepWhatsAppPage() {
   const client = useQueryClient();
   const { session } = useWorkspace();
   const id = session.workspace.id;
-  return useCallback(
-    async (state: WhatsAppPageState) => {
-      // A read that began before the switch would put the old answer back.
-      await client.cancelQueries({ queryKey: whatsAppKey(id) });
-      client.setQueryData(pageKey(id), state);
-      if (!state.on) forgetChats(client, id);
-    },
-    [client, id],
-  );
+  return async (state: WhatsAppPageState) => {
+    // A read that began before the switch would put the old answer back.
+    await client.cancelQueries({ queryKey: whatsAppKey(id) });
+    client.setQueryData(pageKey(id), state);
+    if (!state.on) forgetChats(client, id);
+  };
 }
 
 export const isPageOff = (error: unknown) =>

@@ -1,6 +1,6 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { WhatsAppChat } from '@retainer/shared';
-import { useEffect, useRef } from 'react';
+import type { WhatsAppChat, WhatsAppChatMessage } from '@retainer/shared';
+import { memo, useEffect, useRef } from 'react';
 import { useWorkspace } from '../../api/client.js';
 import { actorName } from '../../provenance/actor.js';
 import {
@@ -8,16 +8,14 @@ import {
   ChatFoot,
   ChatHead,
   ChatMessage,
-  ContactAvatar,
   Inset,
   Loading,
-  ReachEnd,
   RecordLink,
 } from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
 import { usePhoneLayout } from '../../ui/phone-layout.js';
-import { failedToLoad, objectLabel, QueryError, ReadMore } from '../state.js';
-import { RefreshFailed } from './list.js';
+import { failedToLoad, objectLabel, QueryError } from '../state.js';
+import { ChatAvatar, MoreOnReach, RefreshFailed } from './parts.js';
 import { useChat, type WhatsAppSearch } from './state.js';
 import {
   attachmentLabel,
@@ -43,13 +41,7 @@ function Head({ chat, search }: { chat: WhatsAppChat | undefined; search: WhatsA
     <ChatHead
       ref={title}
       back={{ to: '/whatsapp', search: { ...search, record: undefined } }}
-      avatar={
-        <ContactAvatar
-          name={name?.replace(/^~/, '') ?? null}
-          object={chat?.records[0]?.object}
-          several={(chat?.records.length ?? 0) > 1}
-        />
-      }
+      avatar={<ChatAvatar chat={chat} />}
       title={
         !chat ? (
           t`Chat`
@@ -88,6 +80,34 @@ function Head({ chat, search }: { chat: WhatsAppChat | undefined; search: WhatsA
     />
   );
 }
+
+/** Polling keeps the message it already had, so only a changed one renders again. */
+const Message = memo(function Message({
+  message,
+  day,
+}: {
+  message: WhatsAppChatMessage;
+  day: string | undefined;
+}) {
+  const { i18n } = useLingui();
+  const type = message.attachment?.type ?? null;
+  return (
+    <ChatMessage
+      day={day}
+      out={message.direction === 'out'}
+      text={message.text}
+      attachment={
+        message.attachment
+          ? { image: !!type?.startsWith('image/'), label: attachmentLabel(type, i18n) }
+          : undefined
+      }
+      buttons={message.buttons}
+      author={message.author ? actorName(message.author, i18n) : undefined}
+      time={<time dateTime={message.sentAt}>{messageTime(message.sentAt, i18n)}</time>}
+      trouble={messageTrouble(message, i18n)}
+    />
+  );
+});
 
 /** Mount one for each chat. `listed` names it until its messages arrive. */
 export function ChatView({
@@ -129,44 +149,21 @@ export function ChatView({
             opensAt="end"
             contentClassName="gap-2.5 px-3 py-4 md:px-5 [&>:first-child]:mt-auto"
             before={
-              query.isFetchNextPageError ? (
-                <Inset>
-                  <ReadMore
-                    compact
-                    query={query}
-                    label={t`Show older messages`}
-                    failure={t`Couldn’t load older messages`}
-                  />
-                </Inset>
-              ) : query.hasNextPage ? (
-                <ReachEnd busy={query.isFetching} onReach={() => void query.fetchNextPage()} />
-              ) : null
+              <MoreOnReach
+                query={query}
+                label={t`Show older messages`}
+                failure={t`Couldn’t load older messages`}
+              />
             }
           >
             {messages.map((message, i) => {
               const day = messageDay(message.sentAt, i18n);
               const previous = messages[i - 1];
-              const type = message.attachment?.type ?? null;
               return (
                 <MessageScrollerItem key={message.id} messageId={message.id}>
-                  <ChatMessage
+                  <Message
+                    message={message}
                     day={previous && messageDay(previous.sentAt, i18n) === day ? undefined : day}
-                    out={message.direction === 'out'}
-                    text={message.text}
-                    attachment={
-                      message.attachment
-                        ? {
-                            image: !!type?.startsWith('image/'),
-                            label: attachmentLabel(type, i18n),
-                          }
-                        : undefined
-                    }
-                    buttons={message.buttons}
-                    author={message.author ? actorName(message.author, i18n) : undefined}
-                    time={
-                      <time dateTime={message.sentAt}>{messageTime(message.sentAt, i18n)}</time>
-                    }
-                    trouble={messageTrouble(message, i18n)}
                   />
                 </MessageScrollerItem>
               );

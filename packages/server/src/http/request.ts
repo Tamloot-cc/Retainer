@@ -35,6 +35,16 @@ export async function readBody<T extends z.ZodType>(
   return parsed.data;
 }
 
+/** A yes or no in a query string. */
+export const queryFlag = z.enum(['true', 'false']).transform((value) => value === 'true');
+
+/** A misspelled filter is refused, never ignored: ignoring it would widen the list. */
+export function readQuery<T extends z.ZodType>(c: Context, schema: T): z.infer<T> {
+  const parsed = schema.safeParse(c.req.query());
+  if (!parsed.success) throw zodError(parsed.error);
+  return parsed.data;
+}
+
 export function zodError(error: z.ZodError): AppError {
   return new AppError(400, 'invalid_request', 'the request does not match the expected shape', {
     issues: error.issues.map((issue) => ({
