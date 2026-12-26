@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { json } from 'node:stream/consumers';
 import { JOB_RUNNER_FUNCTION_ID } from '@retainer/shared';
 import { expect, it } from 'vitest';
 import { DockerSandbox } from './docker.js';
@@ -258,9 +259,7 @@ it('joins only the proxy to a run’s network and passes each credential only to
     } else if (req.url === '/v1.47/networks/create') {
       res.end(JSON.stringify({ Id: network }));
     } else if (req.url === `/v1.47/networks/${network}/connect`) {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(chunk);
-      connected.push(JSON.parse(Buffer.concat(chunks).toString()).Container);
+      connected.push(((await json(req)) as { Container: string }).Container);
       res.end('{}');
     } else if (req.method === 'GET' && req.url === `/v1.47/networks/${network}`) {
       res.end(
@@ -272,9 +271,7 @@ it('joins only the proxy to a run’s network and passes each credential only to
       );
     } else {
       if (req.url?.startsWith('/v1.47/containers/create?')) {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(chunk);
-        environments.push(JSON.parse(Buffer.concat(chunks).toString()).Env);
+        environments.push(((await json(req)) as { Env: string[] }).Env);
       }
       // Stop at container creation so only the launch configuration is tested.
       res.writeHead(500);
