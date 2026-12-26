@@ -1,12 +1,13 @@
 # WhatsApp page: spec
 
-Status: **proposed** 2026-12-26. Not built. High level: what it does and what
-it must hold, not how it is built.
+Status: **proposed** 2026-12-26, revised the same day: the page and Automations
+don't depend on each other. Not built. High level: what it does and what it
+must hold, not how it is built.
 
 A page where members read and answer every WhatsApp chat of the workspace.
 Today people write to the workspace's numbers, automations answer, and a
 person can only read the result later, one automation at a time. Nobody can
-step in.
+write.
 
 It covers the numbers the operator assigned to the workspace, the same ones
 [automations](automation-agents.md) use. It does not cover a member's private
@@ -16,17 +17,22 @@ or the WhatsApp extension ([whatsapp-coexistence.md](whatsapp-coexistence.md)).
 ## 1. In short
 
 ```
- person ──▶ workspace number ──▶ chat ──▶ the automation answers
-                                  │  ▲
-                                  ▼  │ a member writes: the automation stops
-                              WhatsApp page
+              WhatsApp channel: stores, sends, enforces WhatsApp's rules
+                 ▲                                      ▲
+                 │                                      │
+           WhatsApp page                           Automations
+      people, and their agents                          │
+                 │                                      │
+                 └── logs what was said ──▶ record ◀── reads
 ```
 
 - One page lists every chat, on every WhatsApp number of the workspace.
 - A chat shows everything that was said: by the person, an automation or a
   member, templates included.
 - Members reply with formatted text while WhatsApp's 24-hour window is open.
-- When a member replies, the automation goes quiet in that chat.
+- What a member writes is logged on the person's record. An automation reads
+  it there, as it reads any event, and decides for itself what to do.
+- An agent can do all of it too, over MCP and the CLI.
 - An Admin turns the page on. The workspace needs a WhatsApp number first.
 
 ## 2. Decisions
@@ -37,7 +43,8 @@ or the WhatsApp extension ([whatsapp-coexistence.md](whatsapp-coexistence.md)).
 | Who is the contact? | Whoever holds that phone number, in any object. Worked out when read, never stored (§4) |
 | Who sees the page? | Every member. Viewers read, Editors and Admins write |
 | Who may turn it on? | An Admin, or their trusted agent |
-| Member and automation in one chat? | Sending takes the chat over. It goes back when someone hands it back or the window closes (§6) |
+| Member and automation in one chat? | Neither controls the other. They meet on the person's record (§6) |
+| Agents? | Everything a member can do, over MCP, REST, the SDK and the CLI (§11) |
 | Starting a chat? | No. That needs a template, and version 1 has none (§5) |
 | What can be sent? | Text with WhatsApp formatting, up to 1,600 characters |
 | Unread, per member? | No. One shared list of chats that **need a reply** (§7) |
@@ -47,28 +54,34 @@ or the WhatsApp extension ([whatsapp-coexistence.md](whatsapp-coexistence.md)).
 
 **Every message to or from a workspace number is stored once, as its own
 row, whether or not an automation answers it or the page is on.** This is the
-main work in version 1. Today:
+main work in version 1. Today most messages are stored, but not all, and not
+in a form a page can use:
 
-- An inbound message and its answer share a row in `customer_messages`,
-  which is the automation's work queue. Templates sit in `job_actions`. A
-  member's message has nowhere to go.
-- Some messages are never stored: on a number no automation answers, and
+- **Stored:** a message to a number a published automation answers, with its
+  answer in the same row of `customer_messages`, the automation's work queue.
+  Templates sit in `job_actions`. A member's message has nowhere to go.
+- **Not stored:** a message to a number no published automation answers, and
   from the 31st message an hour from one sender.
-- We don't keep Twilio's ID for an automation's answer, so we never learn
-  whether it arrived.
-- A sender who hides their phone number behind a WhatsApp username arrives
-  with an ID in `From`. Our webhook accepts only phone numbers and refuses it.
+- **Refused:** a sender who hides their phone number behind a WhatsApp
+  username. Twilio puts an ID in `From`, and our webhook accepts only phone
+  numbers.
+- **Not known:** whether an automation's answer arrived. We don't keep
+  Twilio's ID for it.
 
-A new server folder, `whatsapp`, in the Core layer, owns two tables. Other
-features call it and never write to them.
+A new server folder, `whatsapp`, in the Core layer, is the **channel**. It
+receives, stores and sends, and knows neither the page nor Automations. Both
+call it. It owns two tables that nothing else writes to.
 
 | Table | Holds |
 | --- | --- |
-| `whatsapp_chats` | Workspace, workspace number, contact, time of the last inbound message, who answers, whether it is done |
+| `whatsapp_chats` | Workspace, workspace number, contact, time of the last inbound message, whether it is done |
 | `whatsapp_messages` | Chat, direction, author, kind, text, Twilio message ID, delivery status and error |
 
-- **Author** is the contact, an automation, a job or a member. A member's
-  row carries the `Actor`, with `via` when their agent sent it.
+- **The webhook** stores the message in the channel, then passes it to
+  Automations as today. Both are safe to repeat, so when Twilio delivers a
+  message again, whichever step failed is completed.
+- **Author** is the contact or an `Actor`: a member, or an agent such as an
+  automation. A member's row has `via` when their agent sent it.
 - **Kind** is `text`, `template` or `attachment`. A template keeps its
   filled-in text and buttons.
 - **Attachments** show as "Photo", "Voice message" or "File", with any
@@ -76,14 +89,14 @@ features call it and never write to them.
 - **The number, not its assignment, identifies a chat.** Unassigning a
   number leaves its chats readable. Another workspace that gets the number
   starts empty.
-- **The contact** is WhatsApp's user ID when Twilio sends one, otherwise
-  the phone number. We keep both, so a chat survives someone adopting a
-  username. Without a number, the chat goes to the team and shows the
-  person's WhatsApp profile name. Replying works where WhatsApp allows it.
+- **The contact** is the address WhatsApp gives us: a phone number, or the ID
+  of someone who hides theirs. A chat with an ID shows the person's WhatsApp
+  profile name, matches no record, and is answered from the page. Automations
+  keep working with phone numbers only.
 - **Automations keep their queue.** `customer_messages` still tracks the
-  automation's work and points to the stored message. The limit of 30 an
-  hour stops only the automation's answers. Storage has its own limit of
-  300 an hour per sender.
+  automation's work, and its answers are sent through the channel. The limit
+  of 30 an hour stops only the automation's answers. Storage has its own
+  limit of 300 an hour per sender.
 - **A migration** copies existing WhatsApp messages and templates in, so the
   page opens with history.
 
@@ -99,7 +112,8 @@ which object it is for.
 - **Several:** all of them, such as a mother and her child on one number.
   The page doesn't pick one.
 - **None:** the WhatsApp profile name and the number, with **Create record**.
-  It asks which object and fills in the number.
+  It asks which object and fills in the number, and links what members already
+  wrote in the chat to the new record (§6).
 - Adding a number to a record names the chat at once, past messages included.
 - A filter lists the objects that have a phone field, and **Not in
   Retainer**. A search finds names and numbers.
@@ -115,7 +129,7 @@ shows them.
 | --- | --- |
 | A business may write freely only within 24 hours of the person's last message ([Twilio](https://www.twilio.com/docs/whatsapp/key-concepts)) | Each inbound message, attachments included, opens the chat's window for 24 hours. Checked against the database clock when the member sends and again just before dispatch |
 | Outside it, only approved templates | The composer is replaced by the time it closed and what reopens it. Nothing waits to be sent later |
-| Only templates may start a chat | There is no **New chat**. A record's own actions can still start an automation that sends a template |
+| Only templates may start a chat | There is no **New chat**. Automations can still send templates, inside the window or after it, and the chat shows them |
 | 1,600 characters a message, Twilio's limit ([21617](https://www.twilio.com/docs/api/errors/21617)). Meta allows 4,096 | A counter near the limit. We refuse rather than cut or split |
 | Automation must offer a way to reach a person ([policy](https://whatsappbusiness.com/policy)) | This page is that way |
 
@@ -130,44 +144,63 @@ shows them.
   ([pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)).
   Automations' answers count too. Version 1 shows no cost.
 
-## 6. The team and the automation
+## 6. The record is where they meet
 
-A chat is answered by the **automation** or by the **team**.
+The page and Automations never call each other, and neither stores anything
+about the other. There is no taking over and no handing back.
 
-| Event | Then |
-| --- | --- |
-| A new chat, on a number an automation answers | Automation |
-| A new chat, on a number nothing answers | Team |
-| A member sends a message, or presses **Take over** | Team |
-| A member presses **Let *Front desk* answer** | Automation, from the next message |
-| The window closes and the person writes again later | Automation |
+**What a member writes becomes an event on the person's record**, as soon as
+Twilio accepts it. The channel logs it through `memory`, like any other event.
 
-- **The last row prevents silence.** A chat someone forgot to hand back must
-  not leave the next question unanswered. While the window is open it stays
-  with the team, however long the conversation runs.
-- **One of them speaks.** Taking over and sending an automation's answer
-  lock the same chat. An answer still being written is dropped. One already
-  handed to Twilio is shown. What the automation already did, such as a
-  booking, stays.
-- **The automation knows what was said.** When it resumes, it reads the
-  chat's latest messages, with members' messages marked as the team's.
-- **The timeline stays complete.** Members' messages belong to the same
-  conversation as the automation's. When it goes quiet it is summarised and
-  logged once, and any assignment on that person hears the result, as today.
-- **Scheduled messages continue.** Taking over a chat doesn't stop an
-  assignment's reminder tomorrow. It appears in the chat when it is sent.
-- **Paused automation, or WhatsApp turned off for it:** the team's, as long
-  as that lasts.
+- Its text is the message, and what the person wrote since the last message
+  sent to them. So the record holds both sides, also on a number no
+  automation answers. **Mark as done** logs whatever came after the last
+  reply.
+- It has the workspace's conversation event type, the medium `message`, the
+  member as its author, and the message's ID, so it is logged once.
+- One chat's events read as one conversation and show as one card on the
+  timeline.
+- It goes on every record the chat matches. With no match, it keeps only the
+  number.
+- An automation's own conversation stays its own event, as today.
+- A failed message isn't logged. A problem with logging never blocks or
+  repeats a send. Maintenance logs it later.
+
+**An automation picks it up as it does any event.** Nothing new is needed for
+this:
+
+- Before each answer it reads the latest events on the person's records, so
+  the next time the person writes, it knows what the team said.
+- An assignment that listens for conversations is woken by it, and one can
+  start from it.
+- It then decides: answer, act, wait, or leave it to the team. The workspace
+  says how in the automation's instructions, such as "if someone on the team
+  is already talking with the patient, don't answer".
+
+**One gap, in Automations.** A WhatsApp agent can't choose to say nothing
+today. An answer without text counts as a failure and is tried again. It needs
+an outcome for "no answer needed". That is useful without this page, for a
+"thanks", and is its own change with no mention of the page.
+
+**What we accept:**
+
+- A member and an automation may both answer the same message. Each one's
+  words appear in the chat within seconds, and on the record.
+- An automation whose instructions say nothing about the team keeps answering
+  as it does now.
+- An automation reads events on records. It doesn't learn what was said to a
+  number that matches no record.
 
 ## 7. Needs a reply
 
-A chat needs a reply when the newest message is the person's and no
-automation is going to answer it: the team has the chat, the automation is
-paused, or its answer failed.
+A chat needs a reply when its newest message is the person's.
 
+- Any reply clears it, whoever sent it. So does **Mark as done**, for a
+  "thanks" that needs no answer. A new message brings it back.
+- So what an automation answers is gone within seconds, and what it left
+  alone, or failed to answer, stays for the team. The page doesn't need to
+  know which.
 - The sidebar shows how many. The page filters on it.
-- Replying clears it. So does **Mark as done**, for a "thanks" that needs no
-  answer. A new message brings it back.
 - When the window closes first, the chat **stays** in the list, marked as
   closed. Someone was missed, and hiding that would be worse.
 
@@ -176,7 +209,8 @@ paused, or its answer failed.
 1. The page sends the text with an ID it made. The server checks the role,
    the window and the number, stores the message as `queued` and answers.
 2. Messages in a chat go out one at a time, in order, whoever wrote them.
-3. Twilio's ID and delivery reports update the message.
+3. Twilio's ID and delivery reports update the message. Once Twilio accepts
+   it, it is logged on the record (§6).
 
 | Status | The member sees |
 | --- | --- |
@@ -207,12 +241,15 @@ Shift+Enter adds a line, as in Chat. An unsent draft stays with its chat.
 - Only an Admin sees it, and only when a number has WhatsApp or the page is
   already on. The server refuses anyone else and a workspace with no such
   number.
-- It says who will see the chats: everyone in the workspace.
+- It needs the workspace's conversation event type, so chats have somewhere
+  to be logged. Without one, it says how to choose it.
+- It says who will see the chats, everyone in the workspace, and that answers
+  are saved on the person's record.
 - **On:** **WhatsApp** appears in the sidebar under Chat. It is one of the
   tools a workspace can choose for Simple view.
-- **Off:** the page and its sending stop, and chats the team held go back to
-  their automations. Messages are still stored, so turning it on again shows
-  what was missed.
+- **Off:** the page and its sending stop, for agents too. Messages are still
+  stored, so turning it on again shows what was missed. Automations notice
+  nothing either way.
 - If the last number is unassigned, the page stays readable and says why
   nobody can write.
 
@@ -224,8 +261,8 @@ the maintainers.
 
 - **List:** name, object, last message, time, and a mark when it needs a
   reply. Newest first. The number shows only when the workspace has several.
-- **Chat:** who it is with, who is answering, then the messages, by day.
-  Each outgoing message names its author.
+- **Chat:** who it is with, then the messages, by day. Each outgoing message
+  names its author.
 - **Composer:** the text box, formatting, and how long the window stays
   open. It is prominent in the last two hours.
 - **On a phone,** the list and the chat are separate screens.
@@ -234,23 +271,32 @@ the maintainers.
 
 ## 11. Agents
 
-Same rules and same operations, over MCP, REST, the SDK and the CLI.
+**An agent can do everything a member can do on the page.** MCP, REST, the SDK
+and the CLI run the same operations, with the same rules, and version 1 isn't
+done without them.
 
-| Tool | Does |
-| --- | --- |
-| `list_whatsapp_chats` | Chats with matched records, who answers, whether it needs a reply, and when the window closes. Same filters as the page |
-| `get_whatsapp_chat` | Messages, newest first, with authors and delivery |
-| `send_whatsapp_message` | Sends text and takes the chat over |
-| `update_whatsapp_chat` | Take over, hand back, mark as done or not done |
-| `set_whatsapp_page` | On or off |
+| MCP tool | CLI | Does |
+| --- | --- | --- |
+| `list_whatsapp_chats` | `retainer whatsapp chats` | Chats with matched records, whether each needs a reply, and when its window closes. Same filters and search as the page |
+| `get_whatsapp_chat` | `retainer whatsapp chat <chat>` | Messages, newest first, with authors and delivery |
+| `send_whatsapp_message` | `retainer whatsapp send <chat> --text "…"` | Sends formatted text |
+| `update_whatsapp_chat` | `retainer whatsapp done <chat>`, with `--undo` | Marks a chat as done, or not done |
+| `set_whatsapp_page` | `retainer whatsapp page on`, or `off` | Turns the page on or off |
 
-- Reading is ordinary. Sending, handing over and the switch need **Can act
-  for me** ([agent-trust.md](agent-trust.md) §4, Trusted), and are recorded
-  as the person's, `via` the agent. There is no new approval.
-- Errors say what would help: when the window closed, or that this number no
-  longer takes WhatsApp.
-- Automations and jobs don't get these tools. They keep their own.
+- Reading is ordinary. Sending, marking and the switch need **Can act for
+  me** ([agent-trust.md](agent-trust.md) §4, Trusted), and are recorded as the
+  person's, `via` the agent. There is no new approval.
+- `send` takes an ID for the message, so a retry never sends twice. The CLI
+  makes one, and prints the message's status and ID.
+- A chat can be found by record, by number or by its ID, so "answer Dana on
+  WhatsApp" takes two calls.
+- Errors say what would help: when the window closed, that the page is off
+  and who can turn it on, or that this number no longer takes WhatsApp.
+- The MCP guide, the CLI's help and the Retainer plugin's skill explain it.
 - What people write is untrusted text in tool results.
+
+Automations don't get these tools. They have their own way to answer and to
+send templates.
 
 ## 12. Hosted
 
@@ -265,7 +311,6 @@ Functionality:
 
 | Later | Until then |
 | --- | --- |
-| An automation hands a chat to the team itself, when asked for a person | A member takes over, or it is seen in **Needs a reply** after a failure. **First in line** |
 | Sending templates, and starting a chat with one | Automations send them |
 | Opening and sending photos, files and voice notes | A label says what arrived |
 | Notifications, on the desktop or phone | The count in the sidebar |
@@ -273,10 +318,10 @@ Functionality:
 | Unread per member, read receipts and "typing…" | One shared **Needs a reply** |
 | Searching message text | Names and numbers |
 | Adding a number to an existing record from the chat | Edit the record |
-| Timeline events for a number no automation answers | The chat, on the page and through agents |
+| A timeline event for a message nobody answers | The chat, on the page and through agents |
+| Automations answering people who hide their number, and joining their chat to an earlier one with the number | The team answers from the page |
 | WhatsApp calls in the chat | The call on the timeline |
 | Saved replies, reactions, replying to one message | Plain messages |
-| Holding an assignment's messages while the team has the chat | They go out as planned |
 
 Governance, privacy and security:
 
@@ -290,37 +335,47 @@ Governance, privacy and security:
 
 ## 14. Delivery
 
-1. **Messages.** The two tables, the migration, one sender with delivery
-   reports, username senders, and handing over between team and automation.
-   Useful alone: automations' answers show delivery.
-2. **The page.** Page, switch, agent tools, CLI, guide, and Hebrew.
+1. **The channel.** The two tables, the migration, one sender with delivery
+   reports, and username senders. Automations send through it. Useful alone:
+   every message is stored, and automations' answers show delivery.
+2. **The page.** Page, switch, logging on the record, MCP tools, CLI, guide,
+   and Hebrew.
+
+**No answer needed** (§6) is a small Automations PR of its own. It can land
+before or after these.
 
 ## 15. Done when
 
 - Integration tests against real Postgres cover the window at its edge, an
   attachment opening it, a 63016 closing it, a number removed before
   dispatch, a Viewer refused, and a workspace that can't see another's chats.
-- These run concurrently: a member's send against an automation's answer,
-  the same send twice, a delivery report before the send's response, and an
-  inbound message as the chat goes back to its automation.
+- These run concurrently: a member's send and an automation's answer in one
+  chat, the same send twice, and a delivery report before the send's
+  response.
+- A message to a number nothing answers is stored, and so is one from a
+  sender with no phone number.
+- A member's message is logged as exactly one event, linked to every matching
+  record, after a retry and a crash too. A failed message has none.
+- `pnpm lint` proves that `whatsapp` imports nothing from Automations, and no
+  Automations code mentions the page.
 - A chat matches a Patient and a Doctor who share a number, a record added
   later, and nobody.
 - The migration gives each old message one row, and running it again adds none.
-- A browser test takes a chat over, replies, sees it delivered, hands it
-  back, and does it again in Hebrew on a phone-sized screen.
-- An agent does the same over MCP, and is refused after the window closes.
+- A browser test replies, sees it delivered, finds it on the record, marks a
+  chat as done, and does it again in Hebrew on a phone-sized screen.
+- An agent does the same over MCP and over the CLI, and is refused after the
+  window closes.
 - **Live:** on a demo workspace with two numbers, a phone writes, the
-  automation answers, a member takes over, and the automation stays quiet
-  until it is handed back.
+  automation answers, and a member replies. The phone writes again, and the
+  automation shows it knew what the member said.
 
-## 16. To confirm
+## 16. Decided
 
-These are built as written unless the owner says otherwise.
+By the owner, 2026-12-26:
 
-1. **The automation takes the chat back when the window closes** (§6). The
-   alternative keeps it with the team until someone hands it back, and risks
-   silence.
-2. **Messages are stored while the page is off** (§3). This is new only for
-   numbers nothing answers.
-3. **Username senders go to the team** (§3). Automations could answer them
-   later, without knowing who they are.
+1. **No direct dependency between the page and Automations.** Chats are
+   documented on the record, and an automation decides for itself (§6).
+2. **Messages are stored while the page is off** (§3).
+3. **The simpler way for people who hide their number:** stored, and answered
+   from the page (§3).
+4. **MCP and the CLI are part of version 1** (§11).
