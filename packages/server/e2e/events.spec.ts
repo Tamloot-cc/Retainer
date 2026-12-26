@@ -90,11 +90,11 @@ test('groups the sidebar into Records and Activity, and explains what event list
   // No New button, and a line that says why.
   await expect(page.getByRole('button', { name: /^New / })).toHaveCount(0);
   await expect(page.getByText('Logged by agents and integrations.')).toBeVisible();
-  // The tool and route behind that line are for Developer view.
+  // The tool and route behind that line are for Agent view.
   await expect(
     page.getByRole('button', { name: 'Logged by agents and integrations.' }),
   ).toHaveCount(0);
-  await selectViewLevel(page, 'Developer');
+  await selectViewLevel(page, 'Agent');
   await page.getByRole('button', { name: 'Logged by agents and integrations.' }).click();
   await expect(page.getByRole('dialog', { name: 'How events are logged' })).toContainText(
     'POST /v1/events',

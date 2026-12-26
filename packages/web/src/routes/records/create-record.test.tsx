@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { isolatedName, renderLocalized as render } from '../../test-render.js';
-import { DeveloperContext, type ViewLevel } from '../../ui/view-level.js';
+import { ViewContext, type ViewLevel } from '../../ui/view-level.js';
 import { CreateRecordDialog } from './create-record.js';
 
 const title: FieldView = {
@@ -58,13 +58,13 @@ const schema: SchemaDescription = {
 function renderComposer(level: ViewLevel = 'off') {
   const onCreated = vi.fn();
   render(
-    <DeveloperContext.Provider value={{ level: level, set: () => {} }}>
+    <ViewContext.Provider value={{ level: level, set: () => {} }}>
       <QueryClientProvider client={new QueryClient()}>
         <WorkspaceContext.Provider value={{ session, schema }}>
           <CreateRecordDialog object={object} onClose={vi.fn()} onCreated={onCreated} />
         </WorkspaceContext.Provider>
       </QueryClientProvider>
-    </DeveloperContext.Provider>,
+    </ViewContext.Provider>,
   );
   return { user: userEvent.setup(), onCreated };
 }

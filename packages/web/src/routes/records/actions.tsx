@@ -34,7 +34,6 @@ import {
   usePointMenu,
   usePointMenuOpening,
 } from '../../ui/index.js';
-import { useSimple } from '../developer.js';
 import { isEventColumn } from '../events/event-list.js';
 import {
   ExtensionRunWatch,
@@ -43,6 +42,7 @@ import {
 } from '../extensions/record-buttons.js';
 import { JobRecordStart, useJobRecordActions } from '../jobs/record-start.js';
 import { objectByName, recordTitle, useReport } from '../state.js';
+import { useSimple } from '../view.js';
 import { MergeDialog, MergePicker } from './merge.js';
 import { BulkDeleteDialog, DeleteDialog, dropRecords, plural } from './record-actions.js';
 import { FieldHistoryDialog } from './record-view.js';

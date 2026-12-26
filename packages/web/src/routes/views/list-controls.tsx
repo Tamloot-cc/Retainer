@@ -33,8 +33,8 @@ import {
   Segmented,
   SelectMenu,
 } from '../../ui/index.js';
-import { useAgentDescription, useApiName } from '../developer.js';
 import { listFilterOperators } from '../events/event-list.js';
+import { useAgentDescription, useApiName } from '../view.js';
 import {
   type FilterClause,
   isSortable,
@@ -67,7 +67,7 @@ const fieldOption = (f: FieldView, apiName?: string) => ({
   content: <FieldLabel field={f} />,
 });
 
-/** A field's name with its type's icon, and its API name in developer view. */
+/** A field's name with its type's icon, and its API name in Agent view. */
 function FieldLabel({ field }: { field: FieldView }) {
   const apiName = useApiName()(field.name);
   const description = useAgentDescription()(field.description);

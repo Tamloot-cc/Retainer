@@ -186,14 +186,6 @@ msgstr "Deleted"
 msgid "Deletion requests"
 msgstr "Deletion requests"
 
-#: src/ui/view-level.ts
-msgid "Developer"
-msgstr "Developer"
-
-#: src/ui/view-level.ts
-msgid "Developer view"
-msgstr "Developer view"
-
 #: src/ui/messages.ts
 msgid "Dismiss"
 msgstr "Dismiss"
@@ -259,10 +251,6 @@ msgstr "Language"
 #: src/ui/index.tsx
 msgid "Leave Agent view"
 msgstr "Leave Agent view"
-
-#: src/ui/index.tsx
-msgid "Leave Developer view"
-msgstr "Leave Developer view"
 
 #: src/ui/theme.ts
 msgid "Light"

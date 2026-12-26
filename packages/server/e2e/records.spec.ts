@@ -540,7 +540,7 @@ test('the record sheet keeps long text inside it, and its tabs still as they cha
   }
 });
 
-test('shows API names, IDs, write paths and JSON in developer view, remembered per browser', async ({
+test('shows API names, IDs, write paths and JSON in Agent view, remembered per browser', async ({
   page,
   retainer: r,
 }) => {
@@ -562,7 +562,7 @@ test('shows API names, IDs, write paths and JSON in developer view, remembered p
   await expect(page.getByRole('button', { name: 'JSON' })).toHaveCount(0);
 
   await page.getByRole('button', { name: /^Account: / }).click();
-  await page.getByRole('menuitemradio', { name: 'Developer' }).click();
+  await page.getByRole('menuitemradio', { name: 'Agent' }).click();
   await expect(page.getByText('upsert_record', { exact: true })).toBeVisible();
   await expect(page.getByText(`PATCH /v1/records/${dana.id}`)).toBeVisible();
   await expect(page.getByText(dana.id, { exact: true })).toBeVisible();
@@ -580,6 +580,7 @@ test('shows API names, IDs, write paths and JSON in developer view, remembered p
   await page.goto(`${r.url}/app/e/${event.id}`);
   await expect(page.getByText('log_event', { exact: true })).toBeVisible();
   await expect(page.getByText('POST /v1/events', { exact: true })).toBeVisible();
+  await expect(page.getByText(`PATCH /v1/records/${event.id}`)).toBeVisible();
   // Column headers show API names too, and the switch survives a reload.
   await page.reload();
   await page.goto(`${r.url}/app/o/person`);

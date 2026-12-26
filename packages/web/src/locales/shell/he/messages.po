@@ -693,7 +693,7 @@ msgstr "ההנחיה הועתקה. אפשר להדביק אותה אצל הסו�
 msgid "Copy address"
 msgstr "העתקת כתובת"
 
-#: src/routes/developer.tsx
+#: src/routes/view.tsx
 msgid "Copy ID"
 msgstr "העתקת מזהה"
 
@@ -716,6 +716,10 @@ msgstr "העתקת הנחיית הגדרה"
 #: src/accounts/settings.tsx
 msgid "Copy: {title}"
 msgstr "העתקה: {title}"
+
+#: src/routes/view.tsx
+msgid "Corrected with"
+msgstr "תיקון באמצעות"
 
 #: src/accounts/onboarding.tsx
 msgid "Couldn’t apply this setup. Ask your agent to fix it."
@@ -1028,10 +1032,6 @@ msgstr "תיאור"
 msgid "Details"
 msgstr "פרטים"
 
-#: src/routes/developer.tsx
-msgid "Developer"
-msgstr "מפתח"
-
 #: src/accounts/oauth.tsx
 msgid "Device"
 msgstr "מכשיר"
@@ -1234,6 +1234,10 @@ msgstr "שינויי מבנה נכשלו"
 msgid "Fields of {0}"
 msgstr "שדות של {0}"
 
+#: src/routes/view.tsx
+msgid "For agents"
+msgstr "לסוכנים"
+
 #: src/accounts/your-account.tsx
 msgid "For your security, adding a passkey needs a recent sign-in. <0>Sign in again</0> and you'll come back here."
 msgstr "מטעמי אבטחה, הוספת מפתח גישה מחייבת כניסה עדכנית לחשבון. אפשר <0>להתחבר שוב</0> ולחזור לכאן."
@@ -1262,7 +1266,7 @@ msgstr "היסטוריה"
 msgid "Home"
 msgstr "בית"
 
-#: src/routes/developer.tsx
+#: src/routes/view.tsx
 msgid "ID"
 msgstr "מזהה"
 
@@ -1468,6 +1472,10 @@ msgstr "סביבות העבודה בטעינה…"
 msgid "Loading…"
 msgstr "בטעינה…"
 
+#: src/routes/view.tsx
+msgid "Logged with"
+msgstr "תועד באמצעות"
+
 #: src/main.tsx
 msgid "Looking for more tools? Choose Standard under Account → View."
 msgstr "כלים נוספים זמינים בבחירת רגילה בתפריט חשבון ← תצוגה."
@@ -1633,7 +1641,7 @@ msgstr "אין תוצאות עבור ״{0}״"
 msgid "None yet"
 msgstr "אין עדיין"
 
-#: src/routes/developer.tsx
+#: src/routes/view.tsx
 msgid "Object"
 msgstr "אובייקט"
 
@@ -1855,6 +1863,10 @@ msgstr "קריאה וכתיבה"
 #: src/accounts/format.ts
 msgid "Read only"
 msgstr "קריאה בלבד"
+
+#: src/routes/view.tsx
+msgid "Read with"
+msgstr "קריאה באמצעות"
 
 #: src/accounts/oauth.tsx
 msgid "Read workspace records"
@@ -2395,10 +2407,6 @@ msgid "Switch to Agent view"
 msgstr "מעבר לתצוגת סוכן"
 
 #: src/routes/command.tsx
-msgid "Switch to Developer view"
-msgstr "מעבר לתצוגת מפתח"
-
-#: src/routes/command.tsx
 msgid "Switch to Simple view"
 msgstr "מעבר לתצוגה פשוטה"
 
@@ -2797,7 +2805,7 @@ msgstr "שינוי בוטל"
 msgid "Undo"
 msgstr "ביטול פעולה"
 
-#: src/routes/developer.tsx
+#: src/routes/view.tsx
 msgid "Unknown"
 msgstr "לא ידוע"
 
@@ -3064,7 +3072,7 @@ msgstr "קריאה וכתיבה"
 msgid "Write workspace records"
 msgstr "כתיבת רשומות בסביבת העבודה"
 
-#: src/routes/developer.tsx
+#: src/routes/view.tsx
 msgid "Written with"
 msgstr "נכתב באמצעות"
 

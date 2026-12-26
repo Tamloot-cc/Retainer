@@ -53,7 +53,8 @@ test('agent view shows descriptions, the agent context and what agents are told'
 
   await page.getByRole('button', { name: /^Account: / }).click();
   await page.getByRole('menuitemradio', { name: 'Agent' }).click();
-  // Agent includes everything in Developer.
+  // How the record is read and written, and what its fields mean.
+  await expect(page.getByText('get_context', { exact: true })).toBeVisible();
   await expect(page.getByText('upsert_record', { exact: true })).toBeVisible();
   await expect(page.getByText(description)).toBeVisible();
 
@@ -106,19 +107,19 @@ test('the View control: slider in the account menu, header badge, shortcut and c
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  const badge = page.locator('header').getByText(/^(Developer|Agent) view$/);
+  const badge = page.locator('header').getByText('Agent view', { exact: true });
   await expect(badge).toHaveCount(0);
 
   // The slider keeps the menu open, so the level can be stepped through.
   await page.getByRole('button', { name: /^Account: / }).click();
-  await page.getByRole('menuitemradio', { name: 'Developer' }).click();
-  await expect(page.getByRole('menuitemradio', { name: 'Developer' })).toBeChecked();
+  await expect(page.getByRole('menuitemradio', { name: 'Standard' })).toBeChecked();
+  await expect(page.getByRole('menuitemradio', { name: 'Developer' })).toHaveCount(0);
+  await page.getByRole('menuitemradio', { name: 'Agent' }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Agent' })).toBeChecked();
   await page.keyboard.press('Escape');
-  await expect(badge).toHaveText('Developer view');
-
-  // The shortcut steps on to Agent, then round to Simple.
-  await page.keyboard.press('ControlOrMeta+.');
   await expect(badge).toHaveText('Agent view');
+
+  // The shortcut steps round to Simple, then Standard.
   await page.keyboard.press('ControlOrMeta+.');
   await expect(badge).toHaveCount(0);
   await expect(page.getByText(/Simple view/)).toBeVisible();

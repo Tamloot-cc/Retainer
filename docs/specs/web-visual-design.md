@@ -77,7 +77,7 @@ Each category has foreground and tinted background variants in both themes.
   record/page titles at 20px and section titles at 16px where appropriate.
   Preserve readable prose and a comfortable touch target on mobile.
 - Use weight and text roles before adding more heading sizes. Keep code, API
-  names and IDs in monospace and preserve Developer view.
+  names and IDs in monospace and preserve Agent view.
 - Use a 4px spacing rhythm (4/8/12/16/24/32). Default controls are 32px;
   compact desktop toolbar actions are 24px, with comfortable mobile targets.
 - Group view/filter/sort/column controls together. Keep the primary create action
@@ -125,7 +125,7 @@ Each category has foreground and tinted background variants in both themes.
 - Review pending, conflicts, failures and completion retain explicit labels and
   distinct semantic indicators. Never encode confidence using decoration alone.
 - Keep source/history available without exposing technical identifiers in normal
-  views. Preserve Developer view and all existing provenance information.
+  views. Preserve Agent view and all existing provenance information.
 
 ## Accessibility and motion
 

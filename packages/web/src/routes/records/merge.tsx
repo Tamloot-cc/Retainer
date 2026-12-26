@@ -29,7 +29,6 @@ import {
   ReviewIcon,
   ReviewPair,
 } from '../../ui/review.js';
-import { useSimple } from '../developer.js';
 import {
   objectByName,
   QueryError,
@@ -37,6 +36,7 @@ import {
   useDebounced,
   useReport,
 } from '../state.js';
+import { useSimple } from '../view.js';
 import { useRecord } from './record-view.js';
 import { recordWriteFailure } from './words.js';
 import { defaultSurvivor, type MergeChoice, mergeRows, mergeValues } from './write-model.js';

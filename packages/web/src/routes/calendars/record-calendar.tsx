@@ -18,9 +18,9 @@ import {
   Section,
   Stack,
 } from '../../ui/index.js';
-import { useSimple } from '../developer.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import { QueryError, recordTitle, useRecordLabel } from '../state.js';
+import { useSimple } from '../view.js';
 import { MeetingRow } from './meeting-row.js';
 
 export function calendarDate(entry: CalendarEntryReference, format = uiFormat('en')) {

@@ -165,7 +165,7 @@
   something twice, such as creating a second key, say what may have
   happened and what to check first instead.
 - Use plain words. Tool names, API routes and stored states belong in
-  Developer and Agent view, and server settings are named only to admins.
+  Agent view, and server settings are named only to admins.
 
 ## Undo and destructive actions
 

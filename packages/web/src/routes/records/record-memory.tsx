@@ -41,8 +41,8 @@ import {
   Tabs,
 } from '../../ui/index.js';
 import { RecordCalendar } from '../calendars/record-calendar.js';
-import { ApiLabel, useAgentView, useDeveloper, useSimple } from '../developer.js';
 import { byCursor, objectByName, QueryError, recordTitle, useView } from '../state.js';
+import { ApiLabel, useAgentView, useSimple } from '../view.js';
 import { AgentContextPanel } from './agent-context.js';
 import { CommentsPanel } from './comments.js';
 import { RecordActivity } from './record-activity.js';
@@ -125,8 +125,7 @@ export function memoryTabs(
   {
     isEvent,
     counts,
-    developer,
-    agent = false,
+    agentView,
 
     calendarEntry = false,
   }: {
@@ -134,9 +133,8 @@ export function memoryTabs(
 
     calendarEntry?: boolean;
     counts?: RecordCounts;
-    developer: boolean;
-    /** Agent view: entity records add the Agent context tab after JSON (agent view spec §5). */
-    agent?: boolean;
+    /** Adds JSON, then Agent context on anything but an event (agent view spec §5). */
+    agentView: boolean;
   },
   i18n: I18n = englishI18n(),
 ) {
@@ -159,10 +157,10 @@ export function memoryTabs(
           { value: 'facts', label: translate(i18n)`Facts` },
           { value: 'linked', label: translate(i18n)`Linked` },
         ];
-  const all: MemoryTab[] = developer
+  const all: MemoryTab[] = agentView
     ? [...tabs, { value: 'json', label: translate(i18n)`JSON` }]
     : tabs;
-  if (agent && !isEvent) all.push({ value: 'context', label: translate(i18n)`Agent context` });
+  if (agentView && !isEvent) all.push({ value: 'context', label: translate(i18n)`Agent context` });
   return all.map((t) => ({ ...t, hint: i18n._(TAB_HINTS[t.value]) }));
 }
 
@@ -180,16 +178,14 @@ export function MemoryTabs({
 }) {
   const { t, i18n } = useLingui();
   const { schema } = useWorkspace(),
-    developer = useDeveloper(),
-    agent = useAgentView();
+    agentView = useAgentView();
   const simple = useSimple();
   const isEvent = !!record.event;
   const allTabs = memoryTabs(
     {
       isEvent,
       counts: record.counts,
-      developer,
-      agent,
+      agentView,
       calendarEntry: !!record.calendar,
     },
     i18n,
@@ -219,7 +215,7 @@ export function MemoryTabs({
           : '@container flex h-[clamp(18rem,calc(100dvh-12rem),48rem)] min-w-0 flex-col rounded-xl border border-border px-3 pb-3 [overflow-anchor:none]'
       }
     >
-      <Tabs wrapLabels={!developer && !agent} value={section} items={tabs} onChange={select} />
+      <Tabs wrapLabels={!agentView} value={section} items={tabs} onChange={select} />
 
       {section === 'events' && tab !== 'calendar' ? (
         <RecordActivity
@@ -285,7 +281,7 @@ function FactRow({
   children?: React.ReactNode;
 }) {
   const { t, i18n } = useLingui();
-  const developer = useDeveloper();
+  const agentView = useAgentView();
   return (
     <Entry
       icon={Lightbulb}
@@ -298,7 +294,7 @@ function FactRow({
             </Badge>
           ) : null}
           {fact.status && fact.status !== 'current' ? (
-            <Badge>{recordStatus(fact.status, i18n, developer)}</Badge>
+            <Badge>{recordStatus(fact.status, i18n, agentView)}</Badge>
           ) : null}
         </>
       }
@@ -546,7 +542,7 @@ function LinkedPanel({ recordId, anchorObject }: { recordId: string; anchorObjec
 
 /** A value another record's field took from this event. */
 function ClaimRow({ assertion }: { assertion: AssertionView }) {
-  const developer = useDeveloper();
+  const agentView = useAgentView();
   const { i18n } = useLingui();
   const { schema } = useWorkspace();
   const field = objectByName(schema, assertion.object)?.fields.find(
@@ -562,7 +558,7 @@ function ClaimRow({ assertion }: { assertion: AssertionView }) {
             {recordTitle({ label: assertion.recordLabel })}
           </RecordLink>
           {assertion.status === 'active' ? null : (
-            <Badge>{recordStatus(assertion.status, i18n, developer)}</Badge>
+            <Badge>{recordStatus(assertion.status, i18n, agentView)}</Badge>
           )}
         </>
       }

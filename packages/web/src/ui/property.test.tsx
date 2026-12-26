@@ -77,7 +77,7 @@ describe('PropertyEditor', () => {
             <span>Search</span>
           </button>
         </nav>
-        <button type="button" data-view-level-control="" aria-label="Leave Developer view">
+        <button type="button" data-view-level-control="" aria-label="Leave Agent view">
           Standard
         </button>
         <button type="button" data-view-level-control="">
@@ -94,7 +94,7 @@ describe('PropertyEditor', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Job title' }), 'Draft');
     await userEvent.click(screen.getByRole('button', { name: 'Account: Dana' }));
     await userEvent.click(screen.getByRole('button', { name: 'Search' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Leave Developer view' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Leave Agent view' }));
     await userEvent.click(screen.getByRole('button', { name: 'Switch to Standard' }));
     await userEvent.click(screen.getByRole('button', { name: 'Choose level in palette' }));
     expect(onCancel).not.toHaveBeenCalled();

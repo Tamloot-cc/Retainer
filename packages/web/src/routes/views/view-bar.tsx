@@ -69,9 +69,9 @@ import {
 } from '../../ui/index.js';
 import { SAVE_SHORTCUT } from '../../ui/keyboard.js';
 import { operationFailure } from '../automations/failure.js';
-import { DeveloperContext, useSimple } from '../developer.js';
 import { useReport } from '../state.js';
 import { UndoReport } from '../undo-report.js';
+import { useSimple, ViewContext } from '../view.js';
 import type { ColumnPrefs } from './list-state.js';
 import { aggregateLabel, moveColumn as moveTab } from './list-state.js';
 import type { MobilePanel } from './view-tools.js';
@@ -187,7 +187,7 @@ export function ViewSwitcher({
 }) {
   const { t } = useLingui();
   const simple = useSimple();
-  const { set: setLevel } = useContext(DeveloperContext);
+  const { set: setLevel } = useContext(ViewContext);
   const strip = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -560,7 +560,7 @@ export function MissingLayoutField({
 }) {
   const { i18n } = useLingui();
   const simple = useSimple();
-  const { set: setLevel } = useContext(DeveloperContext);
+  const { set: setLevel } = useContext(ViewContext);
   const layout = LAYOUT_FIELDS[kind];
   return (
     <Inset>

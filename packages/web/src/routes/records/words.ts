@@ -38,13 +38,13 @@ const statusWords: Record<string, ReturnType<typeof msg>> = {
   accepted: msg`accepted`,
   conflict: msg`conflict`,
 };
-/** The words the API uses, for Developer and Agent view. */
+/** The words the API uses, for Agent view. */
 const apiStatusWords: typeof statusWords = {
   superseded: msg`superseded`,
   retracted: msg`retracted`,
 };
-export function recordStatus(status: string, i18n: I18n, developer = false) {
-  const word = (developer ? apiStatusWords[status] : undefined) ?? statusWords[status];
+export function recordStatus(status: string, i18n: I18n, apiWords = false) {
+  const word = (apiWords ? apiStatusWords[status] : undefined) ?? statusWords[status];
   return word ? i18n._(word) : status;
 }
 

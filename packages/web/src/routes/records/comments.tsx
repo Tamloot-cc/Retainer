@@ -29,9 +29,9 @@ import {
   SAVE_OR_SUBMIT_SHORTCUT,
   SUBMIT_SHORTCUT,
 } from '../../ui/keyboard.js';
-import { useDeveloper } from '../developer.js';
 import { useDraft } from '../draft.js';
 import { byCursor, QueryError } from '../state.js';
+import { useAgentView } from '../view.js';
 import { recordWriteFailure } from './words.js';
 
 /** Near the limit, the box says how much is left. */
@@ -62,7 +62,7 @@ export const authorName = (author: Actor) => author.name || author.id;
 export function CommentsPanel({ recordId }: { recordId: string }) {
   const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
-    developer = useDeveloper();
+    agentView = useAgentView();
   const queryKey = [session.workspace.id, 'comments', recordId];
   const comments = useInfiniteQuery({
     queryKey,
@@ -113,10 +113,11 @@ export function CommentsPanel({ recordId }: { recordId: string }) {
           following.current = el.scrollHeight - el.clientHeight - el.scrollTop < 24;
         }}
       >
-        {developer ? (
+        {agentView ? (
           <Row>
-            {/* i18n-lint-ignore: Developer API request path */}
-            <Code>{`GET /v1/records/${recordId}/comments`}</Code>
+            {['list_comments', `GET /v1/records/${recordId}/comments`].map((name) => (
+              <Code key={name}>{name}</Code>
+            ))}
           </Row>
         ) : null}
         {comments.error ? (
@@ -162,7 +163,7 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
   const { t, i18n } = useLingui();
   const { session } = useWorkspace(),
     client = useQueryClient(),
-    developer = useDeveloper();
+    agentView = useAgentView();
   const allowed = commentPermissions(comment, session);
   const [editing, setEditing] = useState(false),
     [confirm, setConfirm] = useState(false),
@@ -233,7 +234,7 @@ function CommentRow({ comment }: { comment: PresentedComment }) {
             </span>
           ) : null}
         </div>
-        {developer ? (
+        {agentView ? (
           <Row>
             <Code>{comment.id}</Code>
             <Code>{`${comment.author.type}:${comment.author.id}`}</Code>

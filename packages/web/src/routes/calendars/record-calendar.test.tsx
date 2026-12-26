@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { renderLocalized as render } from '../../test-render.js';
-import { DeveloperContext, type ViewLevel } from '../developer.js';
+import { ViewContext, type ViewLevel } from '../view.js';
 import { CalendarEntryDetails } from './record-calendar.js';
 
 vi.mock('@tanstack/react-router', async (original) =>
@@ -32,9 +32,9 @@ function show(level: ViewLevel) {
           schema: { objects: [] } as never,
         }}
       >
-        <DeveloperContext.Provider value={{ level, set: vi.fn() }}>
+        <ViewContext.Provider value={{ level, set: vi.fn() }}>
           <CalendarEntryDetails entry={entry} showSummary={false} />
-        </DeveloperContext.Provider>
+        </ViewContext.Provider>
       </WorkspaceContext.Provider>
     </QueryClientProvider>,
   );
@@ -56,7 +56,7 @@ describe('calendar entry links', () => {
     );
   });
 
-  it.each(['off', 'developer', 'agent'] as const)(
+  it.each(['off', 'agent'] as const)(
     'keeps the existing links in %s without more reads',
     (level) => {
       const read = vi.spyOn(api, 'record');

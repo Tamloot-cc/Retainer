@@ -102,7 +102,7 @@ function openSection(name: 'Records' | 'Events') {
 
 describe('the View control', () => {
   it('links the agent briefing at Agent level only', () => {
-    shell(false, { viewLevel: 'developer' });
+    shell(false, { viewLevel: 'off' });
     expect(screen.queryByRole('link', { name: 'Agent briefing' })).toBeNull();
     cleanup();
     shell(false, { viewLevel: 'agent' });
@@ -185,7 +185,7 @@ describe('the sidebar', () => {
   });
 
   it('uses the interface language for Automations in all view levels', () => {
-    for (const viewLevel of ['simple', 'off', 'developer'] as const) {
+    for (const viewLevel of ['simple', 'off', 'agent'] as const) {
       shell(false, { viewLevel, locale: 'he' });
       expect(screen.getByRole('link', { name: 'אוטומציות' })).toBeTruthy();
       cleanup();

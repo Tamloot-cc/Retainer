@@ -28,7 +28,6 @@ import {
 import { DISMISS_SHORTCUT, SUBMIT_SHORTCUT } from '../../ui/keyboard.js';
 import { Menu, MenuAction } from '../../ui/menu.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
-import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { MemoryTabs, useMemoryNav } from '../records/record-memory.js';
 import { useRecord } from '../records/record-view.js';
 import { recordWriteFailure } from '../records/words.js';
@@ -40,6 +39,7 @@ import {
   objectByName,
   QueryError,
 } from '../state.js';
+import { AgentFacts, useAgentDescription, useApiName } from '../view.js';
 import { EventDetailsView, EventTime } from './event-details.js';
 
 /**
@@ -251,7 +251,7 @@ function EventView({ id }: { id: string }) {
         </>
       }
     >
-      <DeveloperFacts record={r} object={type} />
+      <AgentFacts record={r} object={type} />
       <Panel title={t`Summary`}>
         <Stack>
           {e.summary ? (

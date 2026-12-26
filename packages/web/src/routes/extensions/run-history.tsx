@@ -20,6 +20,7 @@ import { useUiFormat } from '../../locales/format.js';
 import { Badge, Button, CopyButton, Empty, Loading, Notice } from '../../ui/index.js';
 import { OperationFailure } from '../automations/failure.js';
 import { QueryError } from '../state.js';
+import { useAgentView } from '../view.js';
 import { type Installation, queryKey, stateLabel } from './model.js';
 import { type ExtensionRun, runDetails } from './run-details.js';
 import { RunInspection, RunSection } from './run-inspection.js';
@@ -66,6 +67,7 @@ function RunRow({
   const { t, i18n } = useLingui();
   const uiFormat = useUiFormat();
   const [open, setOpen] = useState(false);
+  const agentView = useAgentView();
   const { title, trigger, outcome } = runDetails(registrationId, run, i18n);
   const status =
     run.status === 'succeeded' || run.status === 'failed'
@@ -119,51 +121,55 @@ function RunRow({
         </summary>
         <div className="space-y-3 border-t border-border/70 px-4 py-3 sm:ps-16">
           <RunInspection installationId={installationId} run={run} outcome={outcome} open={open} />
-          <RunSection
-            label={t`Technical details`}
-            icon={Info}
-            preview={run.attempt === 1 ? t`1 attempt` : t`${uiFormat.number(run.attempt)} attempts`}
-          >
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm sm:gap-x-5">
-              <dt className="mt-0.5 text-xs text-muted-foreground">
-                <Trans>Queued at</Trans>
-              </dt>
-              <dd>
-                <time dateTime={run.createdAt}>
-                  {uiFormat.timestamp(created, { dateStyle: 'medium' }, { timeStyle: 'medium' })}
-                </time>
-              </dd>
-              <dt className="mt-0.5 text-xs text-muted-foreground">
-                <Trans>Last updated</Trans>
-              </dt>
-              <dd>
-                <time dateTime={run.updatedAt}>
-                  {uiFormat.timestamp(
-                    new Date(run.updatedAt),
-                    { dateStyle: 'medium' },
-                    { timeStyle: 'medium' },
-                  )}
-                </time>
-              </dd>
-              {run.code ? (
-                <>
-                  <dt className="mt-0.5 text-xs text-muted-foreground">
-                    <Trans>Result code</Trans>
-                  </dt>
-                  <dd>
-                    <code className="text-xs [overflow-wrap:anywhere]">{run.code}</code>
-                  </dd>
-                </>
-              ) : null}
-              <dt className="mt-0.5 text-xs text-muted-foreground">
-                <Trans>Run ID</Trans>
-              </dt>
-              <dd className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 sm:flex">
-                <code className="text-xs [overflow-wrap:anywhere]">{run.id}</code>
-                <CopyButton value={run.id} label={t`Copy run ID`} iconOnly />
-              </dd>
-            </dl>
-          </RunSection>
+          {agentView ? (
+            <RunSection
+              label={t`Technical details`}
+              icon={Info}
+              preview={
+                run.attempt === 1 ? t`1 attempt` : t`${uiFormat.number(run.attempt)} attempts`
+              }
+            >
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm sm:gap-x-5">
+                <dt className="mt-0.5 text-xs text-muted-foreground">
+                  <Trans>Queued at</Trans>
+                </dt>
+                <dd>
+                  <time dateTime={run.createdAt}>
+                    {uiFormat.timestamp(created, { dateStyle: 'medium' }, { timeStyle: 'medium' })}
+                  </time>
+                </dd>
+                <dt className="mt-0.5 text-xs text-muted-foreground">
+                  <Trans>Last updated</Trans>
+                </dt>
+                <dd>
+                  <time dateTime={run.updatedAt}>
+                    {uiFormat.timestamp(
+                      new Date(run.updatedAt),
+                      { dateStyle: 'medium' },
+                      { timeStyle: 'medium' },
+                    )}
+                  </time>
+                </dd>
+                {run.code ? (
+                  <>
+                    <dt className="mt-0.5 text-xs text-muted-foreground">
+                      <Trans>Result code</Trans>
+                    </dt>
+                    <dd>
+                      <code className="text-xs [overflow-wrap:anywhere]">{run.code}</code>
+                    </dd>
+                  </>
+                ) : null}
+                <dt className="mt-0.5 text-xs text-muted-foreground">
+                  <Trans>Run ID</Trans>
+                </dt>
+                <dd className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 sm:flex">
+                  <code className="text-xs [overflow-wrap:anywhere]">{run.id}</code>
+                  <CopyButton value={run.id} label={t`Copy run ID`} iconOnly />
+                </dd>
+              </dl>
+            </RunSection>
+          ) : null}
           {canRetry ? (
             <Button size="small" disabled={retrying} onClick={onRetry}>
               <RotateCcw size={13} aria-hidden />

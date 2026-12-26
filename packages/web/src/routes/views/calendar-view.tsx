@@ -25,11 +25,11 @@ import {
   Notice,
 } from '../../ui/index.js';
 import { recordCategory } from '../../ui/record-colors.js';
-import { useSimple } from '../developer.js';
 import { isEventColumn, withEventValues } from '../events/event-list.js';
 import { useRecordMoves } from '../records/record-move.js';
 import { isWritable } from '../records/write-model.js';
 import { QueryError, recordTitle } from '../state.js';
+import { useSimple } from '../view.js';
 import { MissingLayoutField } from './view-bar.js';
 import {
   andFilter,

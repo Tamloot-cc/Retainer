@@ -20,7 +20,6 @@ import {
 } from '../../ui/index.js';
 import { AutomationChatPanel, EditChatToggle, useEditChat } from '../agent/automation.js';
 import { AutomationBreadcrumbs } from '../agent/automation-breadcrumbs.js';
-import { useSimple } from '../developer.js';
 import { buttonLinkClass, Strip } from '../jobs/decision.js';
 import { notAllowed, useJobPlan, useJobPlanStats, useJobWords } from '../jobs/model.js';
 import {
@@ -35,6 +34,7 @@ import { usePlanControls } from '../jobs/plan-controls.js';
 import { JobPreview } from '../jobs/preview.js';
 import { liveTotal } from '../jobs/state.js';
 import { QueryError } from '../state.js';
+import { AgentLine, useSimple } from '../view.js';
 import { MemberWarnings } from '../voice-agents/listed-members.js';
 import { useVoiceAgent } from '../voice-agents/preview.js';
 import { ProposalLink } from '../voice-agents/proposal-link.js';
@@ -327,6 +327,11 @@ function AutomationView({
             </p>
           ) : null}
         </div>
+        <AgentLine
+          id={overview.id}
+          read={['get_automation']}
+          write={['prepare_automation', 'request_automation_change']}
+        />
         {failure}
         {pausing ? (
           <PauseDialog

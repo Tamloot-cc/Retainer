@@ -6,9 +6,9 @@ import { Badge, Loading } from '../../ui/index.js';
 import { useAutomationCopy } from '../automations/copy.js';
 import { AutomationLink } from '../automations/link.js';
 import { type useAutomationChanges, useChangeLabel } from '../automations/manage.js';
-import { useSimple } from '../developer.js';
 import { linkClass } from '../jobs/decision.js';
 import { byCursor, QueryError, ReadMore } from '../state.js';
+import { useSimple } from '../view.js';
 
 /** The automations after each call, each once with its controls, then those that call people. */
 export function AfterCalls({

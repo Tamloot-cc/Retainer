@@ -2,6 +2,7 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { ChevronDown } from 'lucide-react';
 import { Fragment, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Badge, WithHint } from '../../ui/index.js';
+import { useAgentView } from '../view.js';
 import { linkClass } from './decision.js';
 import type { changedRows, VersionRow } from './plain.js';
 
@@ -181,9 +182,10 @@ function Was({ text }: { text: string }) {
   );
 }
 
-/** A plan's code, closed until asked for. */
+/** A plan's code, closed until asked for. Agent view only: the groups above it say what it does. */
 export function PlanCode({ source }: { source: string | null | undefined }) {
-  if (!source) return null;
+  const agentView = useAgentView();
+  if (!source || !agentView) return null;
   return (
     <details className="group border-t border-border pt-3 text-sm">
       <summary className="flex cursor-pointer list-none items-center justify-between font-medium focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">

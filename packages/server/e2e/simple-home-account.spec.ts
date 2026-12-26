@@ -179,7 +179,7 @@ test('the clinic Home shows genuine calendar entries and decisions, with scoped 
     await mobile.getByRole('button', { name: 'Open navigation' }).click();
     const accountMenu = mobile.getByRole('button', { name: /^Account: / });
     await accountMenu.click();
-    for (const level of ['Simple', 'Standard', 'Developer', 'Agent']) {
+    for (const level of ['Simple', 'Standard', 'Agent']) {
       const bounds = await mobile
         .getByRole('menuitemradio', { name: level, exact: true })
         .boundingBox();
@@ -234,9 +234,9 @@ test('a refused View preference survives the account page for this visit', async
   const account = page.getByRole('button', { name: /^Account: / });
   await expect(account).toContainText('Simple view');
   await account.click();
-  await page.getByRole('menuitemradio', { name: 'Developer', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Agent', exact: true }).click();
   await page.getByRole('menuitem', { name: /Your account/ }).click();
   await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
   await page.goBack();
-  await expect(account).toContainText('Developer view');
+  await expect(account).toContainText('Agent view');
 });

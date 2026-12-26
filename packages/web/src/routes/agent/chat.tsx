@@ -21,10 +21,10 @@ import {
 } from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
 import { dashboardKey } from '../dashboards/keys.js';
-import { useSimple } from '../developer.js';
 import { useDraft } from '../draft.js';
 import { jobsKey } from '../jobs/model.js';
 import { failedToLoad, QueryError } from '../state.js';
+import { useSimple } from '../view.js';
 import { AutomationBreadcrumbs } from './automation-breadcrumbs.js';
 import type { ChatsSearch } from './chats-search.js';
 import { type ChatDraft, Composer } from './composer.js';

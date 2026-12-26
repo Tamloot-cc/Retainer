@@ -51,7 +51,6 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { composing } from '../../ui/keyboard.js';
-import { useDeveloper, useSimple } from '../developer.js';
 import { fieldLabel, REASONS, ViaLabel } from '../events/event-details.js';
 import { JobStateBadge } from '../jobs/state.js';
 import {
@@ -64,6 +63,7 @@ import {
   QueryError,
   useDebounced,
 } from '../state.js';
+import { useAgentView, useSimple } from '../view.js';
 import { clockTime } from '../views/views-state.js';
 import { authorName } from './comments.js';
 import { CandidateRecord } from './record-actions.js';
@@ -105,7 +105,7 @@ function Communication({
 }) {
   const { t, i18n } = useLingui();
   const { schema } = useWorkspace(),
-    developer = useDeveloper();
+    agentView = useAgentView();
   const object = objectByName(schema, record.object);
   const event = e.event;
   const source = event.channel?.toLowerCase();
@@ -184,7 +184,7 @@ function Communication({
             ))}
           </Row>
         ) : null}
-        {developer ? (
+        {agentView ? (
           <Stack gap="small">
             <Code>
               <Trans>via {JSON.stringify(e.via)}</Trans>

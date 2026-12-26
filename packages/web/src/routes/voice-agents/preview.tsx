@@ -21,6 +21,7 @@ import { SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { useDraft } from '../draft.js';
 import { Clamped, Fact, Group } from '../jobs/how.js';
+import { useAgentView } from '../view.js';
 import { type BrowserCallState, browserCustomerCall, CALL_STATUS } from './audio.js';
 import { actionSentences, callsText, languageText } from './words.js';
 
@@ -269,6 +270,7 @@ export function CustomerPreview({
 }) {
   const { t, i18n } = useLingui();
   const { session } = useWorkspace();
+  const agentView = useAgentView();
   const agents = useQuery({
     queryKey: voiceAgentsKey(session.workspace.id),
     queryFn: ({ signal }) => api.voiceAgents(signal),
@@ -488,7 +490,7 @@ export function CustomerPreview({
                     <Trans>{name} ·</Trans> {result.example ? t`Example · ` : ''}
                     {result.outcome.replaceAll('_', ' ')}
                     {result.reason && <div>{result.reason}</div>}
-                    {result.output && (
+                    {agentView && result.output && (
                       <pre dir="ltr" className="whitespace-pre-wrap break-all">
                         {JSON.stringify(result.output, null, 2)}
                       </pre>

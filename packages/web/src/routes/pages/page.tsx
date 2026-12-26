@@ -11,6 +11,7 @@ import { actorLabel } from '../../provenance/index.js';
 import { ActionGroup, Button, Dialog, Loading, Notice, Page, Tabs } from '../../ui/index.js';
 import { Menu, MenuAction } from '../../ui/menu.js';
 import { QueryError, useReport } from '../state.js';
+import { AgentLine } from '../view.js';
 import { ContentTab, usePageDraft } from './editor.js';
 import { CreateLinkDialog, LinksTab, ResumedLinks } from './links.js';
 import { PreviewTab } from './preview.js';
@@ -185,6 +186,7 @@ function Details({ page, failure }: { page: PageDetail; failure: ReactNode }) {
             </span>
           ) : null}
         </div>
+        <AgentLine id={page.id} read={['get_page']} write={['update_page', 'publish_page']} />
         <Tabs
           label={t`Page sections`}
           value={tab}

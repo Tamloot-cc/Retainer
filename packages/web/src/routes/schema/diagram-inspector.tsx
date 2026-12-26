@@ -12,6 +12,7 @@ import {
   Muted,
   TextButton,
 } from '../../ui/index.js';
+import { ApiLabel } from '../view.js';
 import { type DiagramSelection, diagramEdgeSelection } from './diagram-model.js';
 import { FieldDetails } from './field-sheet.js';
 import { ABOUT_ROW, ANY_RECORD_NODE } from './schema-model.js';
@@ -211,7 +212,7 @@ export function DiagramInspector({
         ) : null}
         {object && !selection.row ? (
           <div className="space-y-1">
-            <Code>{object.nameSingular}</Code>
+            <ApiLabel name={object.nameSingular} />
             {object.description ? <Muted>{object.description}</Muted> : null}
           </div>
         ) : null}

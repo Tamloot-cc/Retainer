@@ -6,8 +6,8 @@ import type { ReactNode } from 'react';
 import { account as accountApi } from '../api/account.js';
 import { api, useWorkspace } from '../api/client.js';
 import { staleRead } from '../api/read-errors.js';
-import { useSimple } from '../routes/developer.js';
 import { useView } from '../routes/state.js';
+import { useSimple } from '../routes/view.js';
 import { Page, Tabs } from '../ui/index.js';
 import { useAccount } from './context.js';
 

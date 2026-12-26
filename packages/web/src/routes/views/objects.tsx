@@ -45,7 +45,6 @@ import { canStart } from '../agent/chats-search.js';
 import { newChat } from '../agent/first-message.js';
 import { operationFailure } from '../automations/failure.js';
 import { useRememberCommand } from '../command-recents.js';
-import { useAgentDescription, useApiName, useSimple } from '../developer.js';
 import {
   DEFAULT_EVENT_SORT,
   eventListObject,
@@ -66,6 +65,7 @@ import { CreateRecordDialog } from '../records/create-record.js';
 import { InlineEditor, RecordSheet } from '../records/record-view.js';
 import { isWritable } from '../records/write-model.js';
 import { QueryError, recordTitle, useView } from '../state.js';
+import { AgentLine, objectPaths, useAgentDescription, useApiName, useSimple } from '../view.js';
 import { BoardView } from './board-view.js';
 import { CalendarView } from './calendar-view.js';
 import { GroupedTable } from './grouped-table.js';
@@ -976,6 +976,11 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
       <DescriptionLine className="shrink-0 border-b border-border px-3 py-2 md:px-5">
         {agentDescription(schemaObject.description)}
       </DescriptionLine>
+      <AgentLine
+        className="shrink-0 border-b border-border px-3 py-2 md:px-5"
+        read={objectPaths(schemaObject).read.tools}
+        write={objectPaths(schemaObject).write.tools}
+      />
       {!blocked && (
         <div className="@container/view shrink-0 border-b border-border bg-muted/40 px-1 md:px-5">
           {showSelectBar ? (

@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { isolatedName, renderLocalized as render } from '../../test-render.js';
-import { DeveloperContext } from '../developer.js';
+import { ViewContext } from '../view.js';
 import { defaultMemoryTab, MemoryTabs, memoryTabs } from './record-memory.js';
 
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 describe('which tabs a record has', () => {
-  const entity = { isEvent: false, developer: false };
+  const entity = { isEvent: false, agentView: false };
 
   it('keeps entity navigation stable regardless of counts', () => {
     const tabs = memoryTabs({ ...entity, counts: { comments: 2, facts: 0, linked: 3, claims: 0 } });
@@ -87,16 +87,12 @@ describe('which tabs a record has', () => {
     ]);
   });
 
-  it('adds JSON in the developer view', () => {
-    expect(labels(memoryTabs({ ...entity, developer: true })).at(-1)).toBe('JSON');
-  });
-
-  it('adds Agent context after JSON in agent view, for entity records only', () => {
-    const agent = { ...entity, developer: true, agent: true };
+  it('adds JSON, then Agent context on entity records only, in Agent view', () => {
+    const agent = { ...entity, agentView: true };
     expect(labels(memoryTabs(agent)).slice(-2)).toEqual(['JSON', 'Agent context']);
     expect(memoryTabs(agent).at(-1)?.value).toBe('context');
-    expect(labels(memoryTabs({ ...agent, isEvent: true }))).not.toContain('Agent context');
-    expect(labels(memoryTabs({ ...entity, developer: true }))).not.toContain('Agent context');
+    expect(labels(memoryTabs({ ...agent, isEvent: true })).at(-1)).toBe('JSON');
+    expect(labels(memoryTabs(entity))).not.toContain('JSON');
   });
 
   it('keeps Facts on an event only when facts are stored on it, so none become unreachable', () => {
@@ -129,7 +125,7 @@ describe('MemoryTabs', () => {
   function show(
     r: PresentedRecord,
     tab?: string,
-    { fact, developer = false }: { fact?: string; developer?: boolean } = {},
+    { fact, agentView = false }: { fact?: string; agentView?: boolean } = {},
   ) {
     const set = vi.fn();
     render(
@@ -144,11 +140,9 @@ describe('MemoryTabs', () => {
             schema,
           }}
         >
-          <DeveloperContext.Provider
-            value={{ level: developer ? 'developer' : 'off', set: vi.fn() }}
-          >
+          <ViewContext.Provider value={{ level: agentView ? 'agent' : 'off', set: vi.fn() }}>
             <MemoryTabs record={r} nav={{ tab, fact, set }} />
-          </DeveloperContext.Provider>
+          </ViewContext.Provider>
         </WorkspaceContext.Provider>
       </QueryClientProvider>,
     );
@@ -345,7 +339,7 @@ describe('MemoryTabs', () => {
     expect(screen.getByRole('list', { name: 'deals' }).textContent).toContain('Expansion');
     expect(linked.mock.calls[1]?.[1]).toMatchObject({ cursor: 'c2' });
   });
-  it('uses the owning object’s relation label and shows API names in Developer view', async () => {
+  it('uses the owning object’s relation label and shows API names in Agent view', async () => {
     vi.spyOn(api, 'linkedRecords').mockResolvedValue({
       items: [
         {
@@ -372,7 +366,7 @@ describe('MemoryTabs', () => {
     expect(screen.queryByText('company', { exact: true })).toBeNull();
 
     cleanup();
-    show(record({}), 'linked', { developer: true });
+    show(record({}), 'linked', { agentView: true });
     expect(await screen.findAllByText('company', { exact: true })).toHaveLength(2);
   });
 });

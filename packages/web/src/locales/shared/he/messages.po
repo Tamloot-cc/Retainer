@@ -186,14 +186,6 @@ msgstr "נמחק"
 msgid "Deletion requests"
 msgstr "בקשות מחיקה"
 
-#: src/ui/view-level.ts
-msgid "Developer"
-msgstr "מפתח"
-
-#: src/ui/view-level.ts
-msgid "Developer view"
-msgstr "תצוגת מפתח"
-
 #: src/ui/messages.ts
 msgid "Dismiss"
 msgstr "סגירה"
@@ -259,10 +251,6 @@ msgstr "שפה"
 #: src/ui/index.tsx
 msgid "Leave Agent view"
 msgstr "יציאה מתצוגת סוכן"
-
-#: src/ui/index.tsx
-msgid "Leave Developer view"
-msgstr "יציאה מתצוגת מפתח"
 
 #: src/ui/theme.ts
 msgid "Light"

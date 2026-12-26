@@ -23,6 +23,7 @@ import {
   CardGrid,
   Check,
   Code,
+  DescriptionLine,
   Empty,
   EntityHeader,
   Input,
@@ -46,9 +47,9 @@ import {
   Tr,
 } from '../../ui/index.js';
 import { NativeSelect } from '../../ui/native-select.js';
-import { useDeveloper } from '../developer.js';
 import { recordWriteFailure } from '../records/words.js';
 import { objectByName, QueryError, sortObjects, useView } from '../state.js';
+import { AgentPathProperties, objectPaths, useAgentDescription, useAgentView } from '../view.js';
 import { CalendarSettings } from './calendar-settings.js';
 import { FieldSheet, FLAGS } from './field-sheet.js';
 import { CORE_ROLE_TEXT, FieldTypeLabel, OwnerBadge } from './schema-labels.js';
@@ -214,7 +215,7 @@ export function ObjectsTab() {
  * (5.8): a record is kept up to date; an event happened once.
  */
 function ClassIntro() {
-  const developer = useDeveloper();
+  const agentView = useAgentView();
   return (
     <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
       <div className="space-y-1">
@@ -226,7 +227,7 @@ function ClassIntro() {
             Things you track, like people, companies and deals. Every value keeps who wrote it and
             why.
           </Trans>{' '}
-          {developer ? (
+          {agentView ? (
             <Trans>
               Agents write them with <Code>upsert_record</Code> (
               <Code>POST /v1/objects/:object/upsert</Code>). People edit them here.
@@ -244,7 +245,7 @@ function ClassIntro() {
           <Trans>
             What happened, like conversations and notes. They show where values and facts came from.
           </Trans>{' '}
-          {developer ? (
+          {agentView ? (
             <Trans>
               Agents and integrations log them with <Code>log_event</Code> (
               <Code>POST /v1/events</Code>). The same source and ID adds to the same event.
@@ -264,7 +265,7 @@ function ClassIntro() {
  */
 function BuiltInDetail({ builtIn }: { builtIn: BuiltInView }) {
   const { t } = useLingui();
-  const developer = useDeveloper();
+  const agentView = useAgentView();
   return (
     <>
       <EntityHeader
@@ -272,7 +273,7 @@ function BuiltInDetail({ builtIn }: { builtIn: BuiltInView }) {
         title={builtIn.labelPlural}
         meta={
           <>
-            <Code>{builtIn.name}</Code>
+            {agentView ? <Code>{builtIn.name}</Code> : null}
             <Badge>
               <Trans>Built in</Trans>
             </Badge>
@@ -314,7 +315,7 @@ function BuiltInDetail({ builtIn }: { builtIn: BuiltInView }) {
           </Table>
         </div>
       </div>
-      {developer ? (
+      {agentView ? (
         <Section title={t`How agents use it`}>
           <PropertyList>
             <Property label={t`Written with`}>
@@ -349,7 +350,8 @@ function ObjectDetail({
   onOpenField: (name: string) => void;
 }) {
   const { t, i18n } = useLingui();
-  const developer = useDeveloper();
+  const agentView = useAgentView(),
+    agentDescription = useAgentDescription();
   const { schema } = useWorkspace();
   const [query, setQuery] = useState('');
   const label = object.fields.find((f) => f.name === object.labelField);
@@ -362,8 +364,12 @@ function ObjectDetail({
         title={object.labelPlural}
         meta={
           <>
-            <Code>{object.nameSingular}</Code>
-            <Code>{object.namePlural}</Code>
+            {agentView ? (
+              <>
+                <Code>{object.nameSingular}</Code>
+                <Code>{object.namePlural}</Code>
+              </>
+            ) : null}
             {object.class === 'event' ? (
               <Badge>
                 <Trans>Event</Trans>
@@ -397,6 +403,13 @@ function ObjectDetail({
           </Button>
         }
       />
+      {agentView ? (
+        <Section title={t`How agents use it`}>
+          <PropertyList>
+            <AgentPathProperties {...objectPaths(object)} />
+          </PropertyList>
+        </Section>
+      ) : null}
       <CalendarSettings key={JSON.stringify(object.calendar)} object={object} />
       <Row>
         <div className="min-w-0 flex-1 sm:max-w-xs pointer-coarse:[&>input]:min-h-11 pointer-coarse:[&>input]:text-base">
@@ -484,7 +497,8 @@ function ObjectDetail({
                         ) : null}
                         {f.owner !== object.owner ? <OwnerBadge owner={f.owner} /> : null}
                       </Row>
-                      <Code>{f.name}</Code>
+                      {agentView ? <Code>{f.name}</Code> : null}
+                      <DescriptionLine>{agentDescription(f.description)}</DescriptionLine>
                     </Td>
                     <Td>
                       <FieldTypeLabel field={f} />
@@ -512,7 +526,7 @@ function ObjectDetail({
         <Section
           title={t`Event columns`}
           hint={
-            developer
+            agentView
               ? t`Every event has these. Agents fill them with log_event.`
               : t`Every event has these.`
           }
@@ -521,7 +535,7 @@ function ObjectDetail({
             {(object.eventColumns ?? []).map((c) => (
               <Property key={c} label={i18n._(EVENT_COLUMN_INFO[c].label)}>
                 <Row>
-                  <Code>{c}</Code>
+                  {agentView ? <Code>{c}</Code> : null}
                   <Muted>{i18n._(EVENT_COLUMN_INFO[c].description)}</Muted>
                 </Row>
               </Property>
@@ -548,6 +562,8 @@ function CompactField({
   onOpen: () => void;
 }) {
   const { i18n } = useLingui();
+  const agentView = useAgentView(),
+    agentDescription = useAgentDescription();
   return (
     <li data-schema-field={field.name}>
       <button
@@ -558,10 +574,11 @@ function CompactField({
         <span className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
           <span className="font-medium">{field.label}</span>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            <Code>{field.name}</Code>
+            {agentView ? <Code>{field.name}</Code> : null}
             <FieldTypeLabel field={field} />
             {detail ? <span className="min-w-0">{detail}</span> : null}
           </span>
+          <DescriptionLine>{agentDescription(field.description)}</DescriptionLine>
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {isLabel ? (
               <Badge tone="quiet">

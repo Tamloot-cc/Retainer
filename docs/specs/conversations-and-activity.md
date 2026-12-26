@@ -74,7 +74,7 @@ backup, plus one new meeting logged with facts and tasks, 89 events in all.
 
 In scope: the base event types, one cross-type event query, the guide and
 schema text that steer agents, and the web app's navigation, event lists,
-an activity feed, wording and a developer view.
+an activity feed, wording and an agent view.
 
 Out of scope: the evidence model, event identity, links, rollups, the
 timeline, internal notes and custom event types. They stay as the merged spec
@@ -91,7 +91,7 @@ defines them.
 | D5  | Events can be queried across all event types, workspace-wide.                                                                                                                                               | One `query_records` call per type       |
 | D6  | The web app shows two areas, **Records** and **Activity**. "Event" stays the API word. _Amended 2026-12-06: the web app says **Events** too; "Activity" means the Home feed._                               | One flat "Objects" list; three words    |
 | D7  | People can write notes in the web app. Every other event is still logged by agents and integrations. _Amended by [comments spec](comments.md) C6: people write comments; no event is written from the app._ | "Only agents log events" for every type |
-| D8  | A developer view shows API names, class, IDs and the write tool across the app.                                                                                                                             | Schema page only                        |
+| D8  | Agent view shows API names,     class, IDs and the write tool across the app.                                                                                                                             | Schema page only                        |
 
 ## 4. System design
 
@@ -262,24 +262,12 @@ a note is the same permission with no new risk.
 "Interaction" no longer appears in the UI or the docs, except where
 ARCHITECTURE.md records history.
 
-### 5.7 Developer view (D8)
+### 5.7 Agent view (D8)
 
-The account menu's **View** control has four levels: Simple, Standard,
-Developer and Agent ([simple-view.md](simple-view.md), [agent-view.md](agent-view.md)).
-The level is remembered in this browser per workspace and actor. Agent includes
-all of Developer, and the control is available to every actor. At Developer:
-
-- Object and field labels show their API names beside them in lists,
-  headers, filters and forms.
-- Record and event headers show the class (`entity` or `event`), the record
-  ID with a copy button, and the write path: `upsert_record` /
-  `POST /v1/objects/:object/upsert` (or `PATCH /v1/records/:id` for this
-  record) for entities, `log_event` / `POST /v1/events` for events.
-- Event rows show the raw `via` and `externalId`.
-- A **JSON** tab on record and event pages shows the REST response as
-  returned.
-
-It changes what is displayed, never what is sent.
+This shipped as Developer view and is now part of Agent view, the third level
+of the account menu's **View** control. `FRONTEND.md` §5.8 lists what it
+shows, and [agent-view.md](agent-view.md) covers the control. It changes what
+is displayed, never what is sent.
 
 ### 5.8 Schema page
 
@@ -294,7 +282,7 @@ It changes what is displayed, never what is sent.
 | Phase | Work                                                                                                                     | Depends on |
 | ----- | ------------------------------------------------------------------------------------------------------------------------ | ---------- |
 | 1     | Shell groups (5.1), class label (5.5), wording (5.6), event list defaults and explanations (5.3, except the note button) | none       |
-| 2     | Developer view (5.7), schema page text and diagram (5.8), writing notes (5.4) with the note list button                  | none       |
+| 2     | Agent view (5.7),     schema page text and diagram (5.8), writing notes (5.4) with the note list button                  | none       |
 | 3     | Base template change (4.1), guide and instruction text (4.3), reserved-name reasons                                      | none       |
 | 4     | Cross-type event query: REST, MCP, SDK (4.2)                                                                             | none       |
 | 5     | All activity feed (5.2)                                                                                                  | 4          |
@@ -388,10 +376,10 @@ is a small change to `main.tsx`, `ui/shell.tsx` and `routes/views/objects.tsx`.
   why it has no New button and why it can't be merged.
 - A person can write a note from the feed and from the note list. It appears
   in the `about` records' timelines, and a retried submit creates one note.
-- With Developer view on, a record shows its API name, class, ID and write
+- With Agent view on, a record shows its API name, class, ID and write
   path. With it off, none of these appear.
 - Playwright covers the two sidebar groups, the feed's filters, writing a
-  note and the developer switch.
+  note and the View control.
 
 ## 9. Documents to update
 

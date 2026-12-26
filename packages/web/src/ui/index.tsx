@@ -50,7 +50,7 @@ declare module '@tanstack/react-router' {
 }
 
 import { ActionTooltip, InfoHint, Tooltip, WithHint } from './tooltip.js';
-import { DeveloperContext, isDeveloper, VIEW_NAMES } from './view-level.js';
+import { isAgentView, VIEW_NAMES, ViewContext } from './view-level.js';
 
 // Adapted from shadcn/ui Button (MIT); see THIRD_PARTY.md.
 const buttonVariants = cva(
@@ -395,7 +395,7 @@ export function FormField({
   children,
 }: {
   label: string;
-  /** Developer view: the API name, shown beside the label. */
+  /** Agent view: the API name, shown beside the label. */
   apiName?: string;
   /** Agent view: the description, as a muted line under the label. */
   descriptionLine?: string | undefined;
@@ -438,17 +438,16 @@ const CRUMB =
   'hidden max-w-48 truncate text-muted-foreground first-letter:uppercase sm:inline-block';
 
 /**
- * In Developer or Agent view, a note at the end of every page header that
+ * In Agent view, a note at the end of every page header that
  * the page shows more than usual, with a way straight back to Standard.
  */
 function ViewBadge() {
-  const view = useContext(DeveloperContext);
+  const view = useContext(ViewContext);
   const { i18n } = useLingui();
-  if (!isDeveloper(view.level)) return null;
+  if (!isAgentView(view.level)) return null;
   const label = i18n._(VIEW_NAMES[view.level]);
   const back = i18n._(msg`Back to Standard view`);
-  const leave =
-    view.level === 'agent' ? i18n._(msg`Leave Agent view`) : i18n._(msg`Leave Developer view`);
+  const leave = i18n._(msg`Leave Agent view`);
   return (
     <span className="ms-auto flex h-6 shrink-0 items-center gap-0.5 rounded-full bg-selection ps-2.5 pe-0.5 text-xs font-medium text-selection-foreground">
       {label}
@@ -508,7 +507,7 @@ export function Page({
   title: ReactNode;
   icon?: ReactNode;
   avatar?: ReactNode;
-  /** Developer view: the API name, shown beside the title. */
+  /** Agent view: the API name, shown beside the title. */
   apiName?: string;
   actions?: ReactNode;
   children: ReactNode;

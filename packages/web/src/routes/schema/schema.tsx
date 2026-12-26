@@ -6,6 +6,7 @@ import { SettingsFrame, useSettingsNavigation } from '../../accounts/settings-na
 import { useWorkspace } from '../../api/client.js';
 import { Button, Muted, Notice, Tabs } from '../../ui/index.js';
 import { useView } from '../state.js';
+import { useAgentView } from '../view.js';
 import { HistoryTab } from './history-tab.js';
 import { ObjectsTab } from './objects-tab.js';
 import { useSchemaChanges } from './schema-model.js';
@@ -14,6 +15,7 @@ const DiagramTab = lazy(() => import('./diagram-tab.js').then((m) => ({ default:
 
 export function SchemaPage() {
   const { t } = useLingui();
+  const agentView = useAgentView();
   const { schema } = useWorkspace(),
     { search, setSearch } = useView();
   const { tabs } = useSettingsNavigation();
@@ -65,28 +67,30 @@ export function SchemaPage() {
       ) : (
         <HistoryTab />
       )}
-      <details className="text-sm">
-        <summary className="cursor-pointer py-2 font-medium pointer-coarse:min-h-11">
-          <Trans>Schema details</Trans>
-        </summary>
-        <Muted>
-          <Trans>Version {schema.workspace.schemaVersion}</Trans>
-          {templates ? t` · Template: ${templates}` : ''}
-          {t` · Agents propose changes; people approve them.`}
-        </Muted>
-        {bindings ? (
+      {agentView ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer py-2 font-medium pointer-coarse:min-h-11">
+            <Trans>Schema details</Trans>
+          </summary>
           <Muted>
-            <Trans>Workspace contact: {bindings.contact.object.name}. </Trans>
-            {bindings.contact.linkedin && (
-              <Trans>LinkedIn profile: {bindings.contact.linkedin.name}. </Trans>
-            )}
-            <Trans>
-              Conversation: {bindings.conversation.object.name}. Notes:{' '}
-              {bindings.conversation.notes.name}.
-            </Trans>
+            <Trans>Version {schema.workspace.schemaVersion}</Trans>
+            {templates ? t` · Template: ${templates}` : ''}
+            {t` · Agents propose changes; people approve them.`}
           </Muted>
-        ) : null}
-      </details>
+          {bindings ? (
+            <Muted>
+              <Trans>Workspace contact: {bindings.contact.object.name}. </Trans>
+              {bindings.contact.linkedin && (
+                <Trans>LinkedIn profile: {bindings.contact.linkedin.name}. </Trans>
+              )}
+              <Trans>
+                Conversation: {bindings.conversation.object.name}. Notes:{' '}
+                {bindings.conversation.notes.name}.
+              </Trans>
+            </Muted>
+          ) : null}
+        </details>
+      ) : null}
     </SettingsFrame>
   );
 }

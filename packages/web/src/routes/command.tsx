@@ -49,13 +49,7 @@ import { ShortcutKeys } from '../ui/core.js';
 import { ObjectIcon, RecordAvatar } from '../ui/index.js';
 import { DISMISS_SHORTCUT, SUBMIT_SHORTCUT } from '../ui/keyboard.js';
 import { ActionTooltip } from '../ui/tooltip.js';
-import {
-  DeveloperContext,
-  isSimple,
-  VIEW_ICONS,
-  VIEW_LEVELS,
-  VIEW_SHORTCUT,
-} from '../ui/view-level.js';
+import { isSimple, VIEW_ICONS, VIEW_LEVELS, VIEW_SHORTCUT, ViewContext } from '../ui/view-level.js';
 import { canStart } from './agent/chats-search.js';
 import {
   type RecentCommand,
@@ -190,7 +184,7 @@ function PaletteContents({
   const navigate = useNavigate();
   const [text, setText] = useState('');
   const [expanded, setExpanded] = useState(false);
-  const view = useContext(DeveloperContext);
+  const view = useContext(ViewContext);
   const simple = isSimple(view.level);
   const [selected, setSelected] = useState('');
   const newTab = useRef(false);
@@ -326,7 +320,6 @@ function PaletteContents({
   const viewTitles = {
     simple: t`Switch to Simple view`,
     off: t`Switch to Standard view`,
-    developer: t`Switch to Developer view`,
     agent: t`Switch to Agent view`,
   };
   const viewShortcut = display(VIEW_SHORTCUT);

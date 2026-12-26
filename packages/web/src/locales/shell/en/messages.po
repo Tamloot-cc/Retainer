@@ -693,7 +693,7 @@ msgstr "Copied. Paste the prompt into your agent."
 msgid "Copy address"
 msgstr "Copy address"
 
-#: src/routes/developer.tsx
+#: src/routes/view.tsx
 msgid "Copy ID"
 msgstr "Copy ID"
 
@@ -716,6 +716,10 @@ msgstr "Copy setup prompt"
 #: src/accounts/settings.tsx
 msgid "Copy: {title}"
 msgstr "Copy: {title}"
+
+#: src/routes/view.tsx
+msgid "Corrected with"
+msgstr "Corrected with"
 
 #: src/accounts/onboarding.tsx
 msgid "Couldn’t apply this setup. Ask your agent to fix it."
@@ -1028,10 +1032,6 @@ msgstr "Description"
 msgid "Details"
 msgstr "Details"
 
-#: src/routes/developer.tsx
-msgid "Developer"
-msgstr "Developer"
-
 #: src/accounts/oauth.tsx
 msgid "Device"
 msgstr "Device"
@@ -1234,6 +1234,10 @@ msgstr "Failed schema changes"
 msgid "Fields of {0}"
 msgstr "Fields of {0}"
 
+#: src/routes/view.tsx
+msgid "For agents"
+msgstr "For agents"
+
 #: src/accounts/your-account.tsx
 msgid "For your security, adding a passkey needs a recent sign-in. <0>Sign in again</0> and you'll come back here."
 msgstr "For your security, adding a passkey needs a recent sign-in. <0>Sign in again</0> and you'll come back here."
@@ -1262,7 +1266,7 @@ msgstr "History"
 msgid "Home"
 msgstr "Home"
 
-#: src/routes/developer.tsx
+#: src/routes/view.tsx
 msgid "ID"
 msgstr "ID"
 
@@ -1468,6 +1472,10 @@ msgstr "Loading workspaces…"
 msgid "Loading…"
 msgstr "Loading…"
 
+#: src/routes/view.tsx
+msgid "Logged with"
+msgstr "Logged with"
+
 #: src/main.tsx
 msgid "Looking for more tools? Choose Standard under Account → View."
 msgstr "Looking for more tools? Choose Standard under Account → View."
@@ -1633,7 +1641,7 @@ msgstr "No results for “{0}”"
 msgid "None yet"
 msgstr "None yet"
 
-#: src/routes/developer.tsx
+#: src/routes/view.tsx
 msgid "Object"
 msgstr "Object"
 
@@ -1855,6 +1863,10 @@ msgstr "Read and write"
 #: src/accounts/format.ts
 msgid "Read only"
 msgstr "Read only"
+
+#: src/routes/view.tsx
+msgid "Read with"
+msgstr "Read with"
 
 #: src/accounts/oauth.tsx
 msgid "Read workspace records"
@@ -2395,10 +2407,6 @@ msgid "Switch to Agent view"
 msgstr "Switch to Agent view"
 
 #: src/routes/command.tsx
-msgid "Switch to Developer view"
-msgstr "Switch to Developer view"
-
-#: src/routes/command.tsx
 msgid "Switch to Simple view"
 msgstr "Switch to Simple view"
 
@@ -2797,7 +2805,7 @@ msgstr "Undid a change"
 msgid "Undo"
 msgstr "Undo"
 
-#: src/routes/developer.tsx
+#: src/routes/view.tsx
 msgid "Unknown"
 msgstr "Unknown"
 
@@ -3064,7 +3072,7 @@ msgstr "write"
 msgid "Write workspace records"
 msgstr "Write workspace records"
 
-#: src/routes/developer.tsx
+#: src/routes/view.tsx
 msgid "Written with"
 msgstr "Written with"
 

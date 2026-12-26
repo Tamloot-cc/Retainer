@@ -59,7 +59,7 @@ export function Property({
 }: {
   label: string;
   description?: string | null;
-  /** Developer view: the API name, shown beside the label. */
+  /** Agent view: the API name, shown beside the label. */
   apiName?: string;
   /** Agent view: the description, as a muted line under the label. */
   descriptionLine?: string | undefined;

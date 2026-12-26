@@ -12,6 +12,15 @@ include breaking changes.
   Pages address. An admin can hide the link, and a workspace that already chose
   its Simple links can add it under **Settings → Workspace**.
 
+### Changed
+
+- **Developer view is now part of Agent view.** The View control has three
+  levels: Simple, Standard and Agent. Agent view shows everything Developer
+  view did, and also how agents read each record, list, dashboard, page and
+  automation. API names on the Schema page, an extension run's technical
+  details, a plan's code and raw tool output in a preview moved there from
+  Standard. A browser that had Developer chosen starts in Simple.
+
 ### Fixed
 
 - **Resend Inbox recovers from a deleted inbox.** If the inbox was deleted at

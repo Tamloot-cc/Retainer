@@ -36,7 +36,6 @@ import { SAVE_OR_SUBMIT_SHORTCUT, submitOnShortcut } from '../../ui/keyboard.js'
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { EditWithAgent } from '../agent/automation.js';
 import { newChat } from '../agent/first-message.js';
-import { useApiName } from '../developer.js';
 import { EventNotes } from '../recordings/event-notes.js';
 import { EventRecording } from '../recordings/event-recording.js';
 import { CandidateRecord } from '../records/record-actions.js';
@@ -50,6 +49,7 @@ import {
   useDebounced,
   useRecordLabel,
 } from '../state.js';
+import { useApiName } from '../view.js';
 import { ConversationTrace } from '../voice-agents/conversation-trace.js';
 import { WhatsAppDelivery } from './whatsapp-delivery.js';
 import { WhatsAppReply } from './whatsapp-reply.js';
